@@ -6,6 +6,10 @@
    do `sm` pela largura, mas com 375 pt de altura cabia uma fileira só. */
 @custom-variant roomy (@media (min-width: 640px) and (min-height: 501px));
 
+/* Tela de toque sem mouse: alvo de pelo menos 44 px (iOS) sem inflar o
+   layout do desktop, onde os chips e ícones compactos continuam valendo. */
+@custom-variant touch (@media (hover: none) and (pointer: coarse));
+
 @layer base {
   :root {
     color-scheme: dark;

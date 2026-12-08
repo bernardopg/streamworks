@@ -190,7 +190,7 @@ export default function Sidebar({
                     onClick={onClearHistory}
                     title="Limpar histórico"
                     aria-label="Limpar histórico de reprodução"
-                    className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-ink-500 transition hover:bg-red-500/10 hover:text-red-400 focus:outline-none focus:ring-2 focus:ring-red-500/30 md:hidden desktop:flex"
+                    className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-ink-500 transition touch:h-11 touch:w-11 hover:bg-red-500/10 hover:text-red-400 focus:outline-none focus:ring-2 focus:ring-red-500/30 md:hidden desktop:flex"
                   >
                     ✕
                   </button>

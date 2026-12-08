@@ -17,6 +17,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Hub (PWA e Electron) em tela de toque: chips de filtro, botões de ícone e
+  "Atualizar" ganham alvo de 44 px; o mouse continua com os controles
+  compactos. No celular estreito, as ações de cada categoria em Perfil descem
+  para a linha de baixo em vez de reduzir o nome a reticências.
 - Hub: a fileira de addon não repete o tipo quando já tem esse nome
   ("Filmes · Minha lista", e não "Filmes · Filmes · Minha lista").
 

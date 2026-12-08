@@ -3,7 +3,7 @@ import { getRuntimeSettings, saveRuntimeSettings } from '@/api/client'
 import type { RuntimeSetting, RuntimeSettingsResponse } from '@/api/client'
 import { deferEffect } from '@/lib/deferEffect'
 
-const inputClass = 'w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-ink-200 outline-none focus:border-violet-400/40'
+const inputClass = 'w-full touch:min-h-11 rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-ink-200 outline-none focus:border-violet-400/40'
 
 function isTrue(value: string | undefined): boolean {
   return value != null && ['1', 'true', 'yes', 'on'].includes(value.toLowerCase())

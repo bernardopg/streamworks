@@ -104,7 +104,7 @@ export default function OperationsOverview({ backendReady }: { backendReady: boo
     return (
       <div role="alert" className="rounded-xl border border-red-400/20 bg-red-400/[0.06] px-4 py-3 text-sm text-red-300">
         Falha ao carregar a visão geral: {error}
-        <button onClick={() => void refresh()} className="ml-3 underline">tentar de novo</button>
+        <button onClick={() => void refresh()} className="ml-3 underline touch:min-h-11">tentar de novo</button>
       </div>
     )
   }
@@ -123,7 +123,7 @@ export default function OperationsOverview({ backendReady }: { backendReady: boo
         <button
           onClick={() => void refresh()}
           disabled={loading}
-          className="rounded px-2 py-1 font-bold uppercase tracking-[0.14em] text-violet-300 hover:text-violet-200 disabled:opacity-40"
+          className="rounded px-2 py-1 font-bold uppercase touch:min-h-11 tracking-[0.14em] text-violet-300 hover:text-violet-200 disabled:opacity-40"
         >
           {loading ? 'Atualizando…' : 'Atualizar'}
         </button>

@@ -131,7 +131,7 @@ function ShelfRow({ row, initial, onSelect }: { row: Row; initial?: AddonItem[];
         <span className="font-normal normal-case tracking-normal text-ink-500">{rowOrigin(row)}</span>
       </h3>
       {error
-        ? <p className="flex items-center gap-3 py-3 text-xs text-amber-200/80">{error}<button onClick={() => void load(0)} className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] font-bold text-ink-100 hover:bg-white/10">Tentar de novo</button></p>
+        ? <p className="flex items-center gap-3 py-3 text-xs text-amber-200/80">{error}<button onClick={() => void load(0)} className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] font-bold text-ink-100 hover:bg-white/10 touch:min-h-11">Tentar de novo</button></p>
         : loading && items.length === 0
           ? <RowSkeleton />
           : (
