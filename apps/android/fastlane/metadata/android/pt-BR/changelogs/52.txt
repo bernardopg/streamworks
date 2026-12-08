@@ -1,0 +1,1 @@
+StreamWorks 1.22.1 deixa os addons mais firmes: uma rajada de respostas lentas não pausa mais um addon saudável, e o servidor alcança os addons mais rápido em redes com IPv6 lento.
