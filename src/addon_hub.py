@@ -311,11 +311,17 @@ class AddonHub:
             }
         for item in items:
             item["addon"] = addon.key
+        # Addon interno (lista do usuário) tem página de tamanho conhecido:
+        # página incompleta é a última, sem oferecer "Mais" à toa.
+        short = (
+            addon.url.startswith(addon_contract.INTERNAL_SCHEME)
+            and len(items) < addon_contract.INTERNAL_PAGE_SIZE
+        )
         return {
             "ok": True,
             "addon": self._report(addon, "ok", len(items)),
             "items": items,
-            "has_more": bool(items) and "skip" in declared["extra"],
+            "has_more": bool(items) and "skip" in declared["extra"] and not short,
             "next_skip": skip + len(items),
         }
 

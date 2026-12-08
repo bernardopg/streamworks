@@ -7,6 +7,19 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Lista M3U e conta Xtream do usuário, como addon. Em Configurações → Addons
+  há o quadro "Sua lista ou conta": cole a URL da lista, ou o servidor, o
+  usuário e a senha da conta. Canais, filmes e séries aparecem no Cinema, em
+  Addons, e na busca, no Hub, no Android e na TV. A lista é relida a cada 12
+  horas; a URL com a credencial fica só no servidor e some ao remover.
+
+### Alterado
+
+- Hub: a fileira de addon não repete o tipo quando já tem esse nome
+  ("Filmes · Minha lista", e não "Filmes · Filmes · Minha lista").
+
 ### Corrigido
 
 - Addons: a ponte de id do IMDb para o catálogo próprio confere o ano. A

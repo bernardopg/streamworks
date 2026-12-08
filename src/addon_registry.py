@@ -230,9 +230,14 @@ class AddonRegistry:
             raise AddonContractError(addon_fetch.error_message(exc.category)) from exc
         return addon_contract.parse_manifest(body)
 
-    def install(self, url: object) -> dict[str, Any]:
-        """Instala (ou reinstala com outra configuração) um addon por URL."""
-        base_url = addon_contract.normalize_base_url(url)
+    def install(self, url: object, *, internal: bool = False) -> dict[str, Any]:
+        """Instala (ou reinstala com outra configuração) um addon por URL.
+
+        ``internal`` é para provedor embutido (lista do usuário), cuja base
+        ``internal://…`` quem atende é o próprio servidor: a URL não vem do
+        usuário e não passa pela normalização de URL de addon.
+        """
+        base_url = str(url) if internal else addon_contract.normalize_base_url(url)
         manifest = self._load_manifest(base_url)
         now = int(self._clock())
         encoded = json.dumps(manifest, ensure_ascii=False, sort_keys=True)

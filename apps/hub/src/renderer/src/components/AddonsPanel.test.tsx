@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchAddons, installAddon, refreshAddon, removeAddon, updateAddon } from '@/api/client'
-import type { AddonRecord } from '@/api/client'
+import { createAddonList, fetchAddons, installAddon, refreshAddon, removeAddon, updateAddon } from '@/api/client'
+import type { AddonListInfo, AddonRecord } from '@/api/client'
 import AddonsPanel from './AddonsPanel'
 
 vi.mock('@/api/client', () => ({
   fetchAddons: vi.fn(),
+  createAddonList: vi.fn(),
   installAddon: vi.fn(),
   updateAddon: vi.fn(),
   removeAddon: vi.fn(),
@@ -51,9 +52,57 @@ function listed(...addons: AddonRecord[]) {
   vi.mocked(fetchAddons).mockResolvedValue({ ok: true, addons, limits: { addons: 32 } })
 }
 
+const list: AddonRecord = { ...addon, id: 'lista.0123456789', name: 'Minha lista', description: 'Lista M3U: 1200 canais, 1 filmes e 0 séries.', types: ['tv', 'movie'] }
+const listInfo: AddonListInfo = { kind: 'm3u', live: 1200, movies: 1, series: 0, refreshed_at: 1_800_000_000, error: '' }
+
 describe('AddonsPanel', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+  })
+
+  it('mostra a lista do usuário com tipo, contagens e erro de releitura', async () => {
+    vi.mocked(fetchAddons).mockResolvedValue({
+      ok: true,
+      addons: [list, addon],
+      limits: { addons: 32 },
+      lists: { [list.id]: { ...listInfo, error: 'o addon não respondeu a tempo' } },
+    })
+    vi.mocked(refreshAddon).mockResolvedValue({ ok: true, addon: list })
+    vi.mocked(removeAddon).mockResolvedValue({ ok: true })
+    render(<AddonsPanel backendReady={true} />)
+    expect(await screen.findByText('Minha lista')).toBeInTheDocument()
+    const badge = screen.getAllByText('Lista M3U').find(node => node.tagName === 'SPAN')
+    expect(badge).toBeDefined()
+    expect(screen.getByText('1.200 canais · 1 filme')).toBeInTheDocument()
+    expect(screen.getByText(/Não foi possível reler a lista: o addon não respondeu a tempo/)).toBeInTheDocument()
+    // A descrição e a versão do addon interno não aparecem; as do addon comum, sim.
+    expect(screen.queryByText(/Lista M3U: 1200 canais/)).not.toBeInTheDocument()
+    expect(screen.getAllByText('v1.0.0')).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Atualizar Minha lista' }))
+    expect(await screen.findByText('Lista relida.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Remover Minha lista' }))
+    expect(await screen.findByText('Lista removida, com a credencial.')).toBeInTheDocument()
+  })
+
+  it('adiciona uma lista M3U e uma conta Xtream pelo formulário', async () => {
+    listed()
+    vi.mocked(createAddonList).mockResolvedValue({ ok: true, addon: list })
+    render(<AddonsPanel backendReady={true} />)
+    await screen.findByText('Nenhum addon instalado')
+    fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Minha lista' } })
+    fireEvent.change(screen.getByLabelText('URL da lista'), { target: { value: 'http://painel.exemplo.invalid/lista.m3u' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }))
+    expect(await screen.findByText('Lista adicionada.')).toBeInTheDocument()
+    expect(createAddonList).toHaveBeenCalledWith({ kind: 'm3u', name: 'Minha lista', url: 'http://painel.exemplo.invalid/lista.m3u' })
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Conta Xtream' }))
+    fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Conta' } })
+    fireEvent.change(screen.getByLabelText('Servidor'), { target: { value: 'http://painel.exemplo.invalid:8080' } })
+    fireEvent.change(screen.getByLabelText('Usuário'), { target: { value: 'u' } })
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'segredo' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }))
+    expect(await screen.findByText('Conta adicionada.')).toBeInTheDocument()
   })
 
   it('mostra o estado vazio e o aviso de responsabilidade', async () => {

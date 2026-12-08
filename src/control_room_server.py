@@ -414,7 +414,9 @@ from iptv_logo import TvLogoIndex, load_tv_logo_index  # noqa: E402
 from iptv_vod_catalog import VodCatalog  # noqa: E402
 import hub_guide  # noqa: E402
 import addon_export  # noqa: E402
+import addon_fetch  # noqa: E402
 import addon_hub  # noqa: E402
+import addon_lists  # noqa: E402
 from addon_registry import AddonRegistry  # noqa: E402
 import device_tokens  # noqa: E402
 import config_entities  # noqa: E402
@@ -3526,6 +3528,8 @@ if _TAILNET_HOSTNAME:
 # mas são seguros de confiar na LAN doméstica (iPad/iPhone via Tailscale).
 _CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
 _TAILSCALE_V6_NETWORK = ipaddress.ip_network("fd7a:115c:a1e0::/48")
+#: Escritas de addons: as do agregador e a criação de lista do usuário.
+_ADDON_POST_PATHS = (*addon_hub.POST_PATHS, addon_lists.POST_PATH)
 _MUTATING_PATHS = {
     "/api/play",
     "/api/stop",
@@ -3542,7 +3546,7 @@ _MUTATING_PATHS = {
     "/api/devices",
     "/api/devices/revoke",
     # Instalar, alterar e remover addon: só com o token de controle.
-    *addon_hub.POST_PATHS,
+    *_ADDON_POST_PATHS,
     *_PIPELINE_ENDPOINTS,
 }
 #: Leituras com dados pessoais (favoritos guardam URLs com credenciais): exigem
@@ -3555,7 +3559,7 @@ _DEVICE_SCOPED_PATHS = {
     "/api/preferences": "preferences",
     # ADD-05: instalar, alterar e remover addon pelo aparelho, só com o
     # escopo "addons", que não vem no token padrão.
-    **dict.fromkeys(addon_hub.POST_PATHS, "addons"),
+    **dict.fromkeys(_ADDON_POST_PATHS, "addons"),
 }
 
 
@@ -5685,13 +5689,33 @@ _ADDON_HUB_LOCK = threading.Lock()
 _ADDON_HUB: tuple[Path, addon_hub.AddonHub] | None = None
 
 
+_ADDON_LISTS: tuple[Path, addon_lists.ListStore] | None = None
+
+
 def _addon_hub() -> addon_hub.AddonHub:
     """Agregador de addons do ``DATA_DIR`` atual (um por processo)."""
-    global _ADDON_HUB
+    global _ADDON_HUB, _ADDON_LISTS
     with _ADDON_HUB_LOCK:
         if _ADDON_HUB is None or _ADDON_HUB[0] != DATA_DIR:
-            _ADDON_HUB = (DATA_DIR, addon_hub.AddonHub(AddonRegistry(DATA_DIR)))
+            # As listas do usuário são addons internos: a mesma busca atende
+            # ``internal://lista/…`` do banco e o resto pela rede.
+            lists = addon_lists.ListStore(DATA_DIR)
+            fetch = lists.wrap(addon_fetch.fetch)
+            registry = AddonRegistry(DATA_DIR, fetch=fetch)
+            lists.on_reload = registry.clear_cache
+            _ADDON_LISTS = (DATA_DIR, lists)
+            _ADDON_HUB = (DATA_DIR, addon_hub.AddonHub(registry, fetch=fetch))
         return _ADDON_HUB[1]
+
+
+def _addon_lists() -> addon_lists.ListStore:
+    """Listas do usuário do ``DATA_DIR`` atual, as mesmas do agregador."""
+    global _ADDON_LISTS
+    _addon_hub()
+    with _ADDON_HUB_LOCK:
+        if _ADDON_LISTS is None or _ADDON_LISTS[0] != DATA_DIR:
+            _ADDON_LISTS = (DATA_DIR, addon_lists.ListStore(DATA_DIR))
+        return _ADDON_LISTS[1]
 
 
 def _vod_catalog() -> VodCatalog:
@@ -6338,6 +6362,8 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     relay.remember(stream_url)
                 if parsed.path == "/api/addons" and addon_status == HTTPStatus.OK:
                     addon_body["can_manage"] = _can_manage_addons(self)
+                    # Quais addons são listas do usuário, com as contagens.
+                    addon_body["lists"] = _addon_lists().public()
                 json_response(
                     self, addon_body, status=addon_status, cache_control="no-store"
                 )
@@ -6612,9 +6638,9 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     )
                     return
 
-                if parsed.path in addon_hub.POST_PATHS:
-                    addon_status, addon_body = addon_hub.handle_post(
-                        _addon_hub(), parsed.path, payload
+                if parsed.path in _ADDON_POST_PATHS:
+                    addon_status, addon_body = addon_lists.handle_post(
+                        _addon_lists(), _addon_hub(), parsed.path, payload
                     )
                     json_response(
                         self, addon_body, status=addon_status, cache_control="no-store"
