@@ -17,7 +17,7 @@ import { formatPlaybackClock } from '@/lib/format'
 import BrandMark from './BrandMark'
 import CategoryRow from './CategoryRow'
 
-export const VERSION = '1.21.1'
+export const VERSION = '1.21.2'
 const ANDROID_GUIDE = 'https://github.com/bernardopg/streamworks/blob/main/docs/platforms/android.md'
 
 interface Props {

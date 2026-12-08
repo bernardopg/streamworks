@@ -1,0 +1,1 @@
+StreamWorks 1.21.2 tidies up the Cinema: adult content only shows when its genre is picked in the filter, and the guide no longer shows "Now: No Data" on channels without listings. On desktop, the Hub now gets the Cinema and the guide from the server.

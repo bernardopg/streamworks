@@ -7,6 +7,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.21.2] - 2026-12-07
+
 ### Adicionado
 
 - Hub desktop: Cinema e guia de programação vindos do servidor. O Hub lê os
@@ -2418,7 +2420,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.21.1...main
+[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.21.2...main
+[1.21.2]: https://github.com/bernardopg/streamworks/releases/tag/v1.21.2
 [1.21.1]: https://github.com/bernardopg/streamworks/releases/tag/v1.21.1
 [1.21.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.21.0
 [1.20.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.20.0

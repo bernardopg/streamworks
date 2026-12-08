@@ -46,14 +46,14 @@ de uma vez a partir do JSON.
 | `sites_https` | Met | Project site, repository and downloads are all on github.com over HTTPS. |
 | `discussion` | Met | GitHub Issues and GitHub Discussions are searchable, addressable by URL and open to anyone. https://github.com/bernardopg/streamworks/discussions |
 | `english` | Met | Documentation is written in Brazilian Portuguese, and the maintainer accepts and answers issues, discussions and pull requests in English, as stated in CONTRIBUTING.md. https://github.com/bernardopg/streamworks/blob/main/CONTRIBUTING.md |
-| `maintained` | Met | Actively maintained: frequent commits and releases (v1.21.1 on 2026-12-07). https://github.com/bernardopg/streamworks/commits/main |
+| `maintained` | Met | Actively maintained: frequent commits and releases (v1.21.2 on 2026-12-07). https://github.com/bernardopg/streamworks/commits/main |
 | `repo_public` | Met | https://github.com/bernardopg/streamworks |
 | `repo_track` | Met | Git tracks every change, author and date. |
 | `repo_interim` | Met | All work lands on main through pull requests between releases; interim versions are public. |
 | `repo_distributed` | Met | Git, a distributed version control system. |
 | `version_unique` | Met | Each release has a unique vX.Y.Z tag; tools/check_release_metadata.py keeps eight manifests on the same version. https://github.com/bernardopg/streamworks/releases |
 | `version_semver` | Met | Semantic Versioning, stated in the changelog. https://github.com/bernardopg/streamworks/blob/main/CHANGELOG.md |
-| `version_tags` | Met | Releases are git tags (v1.21.1), protected by a ruleset against deletion and rewriting. https://github.com/bernardopg/streamworks/tags |
+| `version_tags` | Met | Releases are git tags (v1.21.2), protected by a ruleset against deletion and rewriting. https://github.com/bernardopg/streamworks/tags |
 | `release_notes` | Met | CHANGELOG.md follows Keep a Changelog, with human-readable entries per release; GitHub Releases reproduce them. https://github.com/bernardopg/streamworks/blob/main/CHANGELOG.md |
 | `release_notes_vulns` | Met | The changelog has a 'Segurança' section per release that names the advisory fixed (for example GHSA-25mm-r35j-6hgm in tar and GHSA-ghv9-86vm in cross-spawn). https://github.com/bernardopg/streamworks/blob/main/CHANGELOG.md |
 | `report_process` | Met | Bug reports go to GitHub Issues with a template; described in CONTRIBUTING.md. https://github.com/bernardopg/streamworks/issues/new/choose |
