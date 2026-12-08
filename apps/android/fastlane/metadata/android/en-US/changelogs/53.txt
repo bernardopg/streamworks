@@ -1,0 +1,1 @@
+StreamWorks 1.23.0: an add-on title now also lists the sources from your own catalog, and the server can offer its catalog as an add-on to other compatible apps.

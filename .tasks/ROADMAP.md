@@ -40,7 +40,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M5 — Pipeline em memória limitada | 0 | 0 | 9 | 0% |
 | M6 — Configuração ao vivo | 0 | 1 | 7 | 0% |
 | M7 — Hub e PWA: plataforma e distribuição | 0 | 0 | 8 | 0% |
-| M8 — Addons, provedores do usuário e servidores remotos | 1 | 7 | 7 | 7% |
+| M8 — Addons, provedores do usuário e servidores remotos | 2 | 6 | 7 | 13% |
 
 | Sprint | Datas | Done | In Progress | Progresso |
 |---|---|---|---|---|

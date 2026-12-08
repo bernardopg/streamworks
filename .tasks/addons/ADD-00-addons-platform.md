@@ -30,7 +30,7 @@ nem distribui addons. Desenho em [addons.md](../../docs/architecture/addons.md).
 - [ ] [ADD-09](ADD-09-builtin-providers.md): Provedores embutidos: lista M3U, conta Xtream Codes, portal Stalker e guia XMLTV
 - [ ] [ADD-10](ADD-10-remote-servers.md): Servidores remotos: Jellyfin/Emby, Plex, WebDAV e SMB
 - [ ] [ADD-11](ADD-11-tracking-sync.md): Progresso, listas e histórico: Trakt/SIMKL e sincronização entre aparelhos
-- [ ] [ADD-12](ADD-12-sdk-example.md): SDK e addon de exemplo: o catálogo do StreamWorks como addon
+- [x] [ADD-12](ADD-12-sdk-example.md): SDK e addon de exemplo: o catálogo do StreamWorks como addon
 - [ ] [ADD-13](ADD-13-kodi-bridge.md): Ponte com o Kodi: addon de vídeo que consome o StreamWorks
 - [ ] [ADD-14](ADD-14-tests-docs.md): Addons: testes de contrato, fuzzing, E2E e documentação de uso
 
