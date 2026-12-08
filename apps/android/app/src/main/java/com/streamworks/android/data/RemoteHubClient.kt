@@ -35,6 +35,8 @@ data class VodEpisodes(val ok: Boolean = false, val available: Boolean = false, 
  * limitadas e cancelamento. Pelo gateway essas rotas exigem o mesmo bearer do
  * catálogo; o app não dispara operações no servidor.
  */
+private const val ADDON_MAX_BYTES = 4 * 1024 * 1024
+
 class RemoteHubClient(base: String, private val catalogToken: () -> String = { "" }) {
     private val baseUrl = ControlRoomEndpoint.normalize(base, allowCleartext = true).getOrThrow().toHttpUrl()
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
@@ -46,8 +48,11 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         params: Map<String, String> = emptyMap(),
         maxBytes: Int = 8 * 1024 * 1024,
         checkOk: Boolean = true,
+        segments: List<String> = emptyList(),
     ): String = withContext(Dispatchers.IO) {
         val url = baseUrl.newBuilder().addPathSegments(path.removePrefix("/"))
+        // Ids de addon têm ":" e outros sinais: cada um entra como um segmento codificado.
+        segments.forEach { url.addPathSegment(it) }
         params.forEach { (key, value) -> url.addQueryParameter(key, value) }
         val builder = Request.Builder().url(url.build())
         validatedHttpToken(catalogToken()).takeIf { it.isNotBlank() }?.let {
@@ -86,6 +91,35 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         require(id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "Identificador de série inválido" }
         return json.decodeFromString(request("api/vod/series/$id/episodes", if (season == null) emptyMap() else mapOf("season" to season.toString())))
     }
+    // -- addons (ADD-05): só leitura; instalar e remover é no Hub ---------------
+    private fun requireAddonPart(value: String, what: String) =
+        require(value.isNotBlank() && value.length <= 256 && '/' !in value && value.none { it.isISOControl() }) { "$what de addon inválido" }
+
+    /** Fileiras que os addons instalados no servidor oferecem. Servidor antigo responde 404. */
+    suspend fun addonCatalogs(): AddonCatalogs =
+        json.decodeFromString(request("api/addons/catalogs", maxBytes = ADDON_MAX_BYTES))
+
+    suspend fun addonCatalog(row: AddonCatalogRow): AddonPage {
+        listOf(row.addon to "Id", row.type to "Tipo", row.id to "Catálogo").forEach { (value, what) -> requireAddonPart(value, what) }
+        // `ok: false` aqui é "este addon falhou", não erro do servidor: a fileira some.
+        return json.decodeFromString(request("api/addons/catalog", maxBytes = ADDON_MAX_BYTES, checkOk = false, segments = listOf(row.addon, row.type, row.id)))
+    }
+
+    suspend fun addonSearch(query: String): AddonSearch {
+        require(query.trim().length in 2..200) { "Busca curta demais" }
+        return json.decodeFromString(request("api/addons/search", mapOf("q" to query.trim()), maxBytes = ADDON_MAX_BYTES))
+    }
+
+    suspend fun addonMeta(type: String, id: String): AddonMeta? {
+        requireAddonPart(type, "Tipo"); requireAddonPart(id, "Id")
+        return json.decodeFromString<AddonMetaEnvelope>(request("api/addons/meta", maxBytes = ADDON_MAX_BYTES, checkOk = false, segments = listOf(type, id))).meta
+    }
+
+    suspend fun addonStreams(type: String, id: String): List<AddonStream> {
+        requireAddonPart(type, "Tipo"); requireAddonPart(id, "Id")
+        return json.decodeFromString<AddonStreams>(request("api/addons/streams", maxBytes = ADDON_MAX_BYTES, segments = listOf(type, id))).streams
+    }
+
     /** "Agora" e "a seguir" dos `tvg_id` pedidos; o servidor limita a 200 ids. */
     suspend fun guide(ids: List<String>): GuideEnvelope {
         require(ids.isNotEmpty() && ids.size <= 200) { "Lista de canais do guia inválida" }
