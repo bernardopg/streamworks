@@ -148,7 +148,8 @@ Ids próprios têm o prefixo `streamworks:` (`movie:`, `series:`, `episode:`,
 do VOD tem o id do IMDb, o addon responde nos títulos catalogados por outro
 addon (`tt…` para filme, `tt…:temporada:episódio` para série). A ponte acha a
 chave do título no cache de fichas (`keys_for_imdb`) e os títulos por ela
-(`VodCatalog.titles_matching`).
+(`VodCatalog.titles_matching`). A chave não tem o ano, então a ponte
+descarta o título cujo ano difere do da ficha em mais de um (homônimos).
 
 Autorização: clientes do protocolo não mandam cabeçalho, então o token do
 aparelho vai no caminho e precisa do escopo `catalog`, porque as respostas

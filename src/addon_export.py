@@ -195,6 +195,19 @@ def _vod_stream(item: Mapping[str, Any]) -> dict[str, Any]:
     )
 
 
+def _year_fits(item_year: object, sheet_year: int | None) -> bool:
+    """O título do catálogo pode ser o da ficha, pelo ano?
+
+    A chave de título não tem o ano, então homônimos de anos diferentes
+    dividem a ficha. Ano conhecido nos dois lados e mais de um de diferença
+    é outro filme; sem ano em algum lado não há como dizer, e o título fica
+    (o Cinema do Hub já mostra essa ficha para ele).
+    """
+    if not isinstance(item_year, int) or sheet_year is None:
+        return True
+    return abs(item_year - sheet_year) <= 1
+
+
 def _same_episode(item: Mapping[str, Any], season: int, episode: int) -> bool:
     return int(item.get("season") or 1) == season and item.get("episode") == episode
 
@@ -208,7 +221,7 @@ class CatalogExport:
         live: LiveSource,
         *,
         metadata_db: Path | None = None,
-        imdb_keys: Callable[[Path, str, str], list[str]] = keys_for_imdb,
+        imdb_keys: Callable[[Path, str, str], dict[str, int | None]] = keys_for_imdb,
     ) -> None:
         self.vod = vod
         self.live = live
@@ -482,19 +495,22 @@ class CatalogExport:
         """Streams do VOD para um id do IMDb (ficha de outro addon)."""
         if self.metadata_db is None or content_type not in {"movie", "series"}:
             return []
-        keys = self._imdb_keys(self.metadata_db, content_type, imdb.group(1))
+        sheets = self._imdb_keys(self.metadata_db, content_type, imdb.group(1))
         if content_type == "movie":
             return [
                 _vod_stream(item)
-                for key in keys
+                for key, year in sheets.items()
                 for item in self.vod.titles_matching("movie", key)
+                if _year_fits(item.get("year"), year)
             ]
         if imdb.group(2) is None:
             return []
         season, episode = int(imdb.group(2)), int(imdb.group(3))
         streams: list[dict[str, Any]] = []
-        for key in keys:
+        for key, year in sheets.items():
             for series in self.vod.titles_matching("series", key):
+                if not _year_fits(series.get("year"), year):
+                    continue
                 found = self.vod.series_videos(str(series["id"]))
                 streams.extend(
                     _vod_stream(item)

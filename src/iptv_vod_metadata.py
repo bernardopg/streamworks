@@ -397,29 +397,33 @@ def lookup_cached(path: Path, kind: str, keys: Iterable[str]) -> dict[str, Any]:
     return {key: json.loads(payload) for key, payload in rows}
 
 
-def keys_for_imdb(path: Path, kind: str, imdb_id: str) -> list[str]:
-    """Chaves de título do cache cuja ficha tem este id do IMDb.
+def keys_for_imdb(path: Path, kind: str, imdb_id: str) -> dict[str, int | None]:
+    """Chaves de título do cache cuja ficha tem este id do IMDb, com o ano.
 
     O cache é indexado pela chave do título, não pelo id externo; a busca
-    filtra o JSON por texto e confere o campo depois de decodificar. Cache
-    ausente ou ilegível devolve vazio.
+    filtra o JSON por texto e confere o campo depois de decodificar. O ano da
+    ficha vai junto porque a chave não o tem: "Duna" de 1984 e de 2021 têm a
+    mesma chave e uma ficha só. Cache ausente ou ilegível devolve vazio.
     """
     if not re.fullmatch(r"tt\d{5,10}", imdb_id) or not path.is_file():
-        return []
+        return {}
     try:
         with contextlib.closing(
             sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
         ) as connection:
             rows = connection.execute(
                 "SELECT key,payload FROM meta WHERE kind=? AND status='found' "
-                "AND payload LIKE ?",
+                "AND payload LIKE ? ORDER BY key",
                 (kind, f'%"{imdb_id}"%'),
             ).fetchall()
     except sqlite3.Error:
-        return []
-    return sorted(
-        key for key, payload in rows if json.loads(payload).get("imdb_id") == imdb_id
-    )
+        return {}
+    found: dict[str, int | None] = {}
+    for key, payload in rows:
+        sheet = json.loads(payload)
+        if sheet.get("imdb_id") == imdb_id:
+            found[key] = _year(sheet.get("year"))
+    return found
 
 
 def _catalog_titles(vod_db: Path, kind: str) -> dict[str, int | None]:

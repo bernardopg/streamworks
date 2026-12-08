@@ -288,15 +288,23 @@ def test_vod_reads_answer_empty_without_a_catalog(tmp_path: Path) -> None:
 def test_keys_for_imdb_reads_the_cache(vod: VodCatalog, tmp_path: Path) -> None:
     cache = vod.metadata_db
     assert cache is not None
-    assert keys_for_imdb(cache, "movie", MOVIE_IMDB) == ["filme de acao"]
-    assert keys_for_imdb(cache, "series", MOVIE_IMDB) == []
-    assert keys_for_imdb(cache, "movie", "tt9999999") == []
+    assert keys_for_imdb(cache, "movie", MOVIE_IMDB) == {"filme de acao": 2025}
+    assert keys_for_imdb(cache, "series", MOVIE_IMDB) == {}
+    assert keys_for_imdb(cache, "movie", "tt9999999") == {}
     # Id fora do formato não vira LIKE; cache ausente ou ilegível responde vazio.
-    assert keys_for_imdb(cache, "movie", '%"') == []
-    assert keys_for_imdb(tmp_path / "ausente.db", "movie", MOVIE_IMDB) == []
+    assert keys_for_imdb(cache, "movie", '%"') == {}
+    assert keys_for_imdb(tmp_path / "ausente.db", "movie", MOVIE_IMDB) == {}
     broken = tmp_path / "quebrado.db"
     broken.write_bytes(b"isto nao e sqlite")
-    assert keys_for_imdb(broken, "movie", MOVIE_IMDB) == []
+    assert keys_for_imdb(broken, "movie", MOVIE_IMDB) == {}
+    # Outra ficha que só cita o id no texto não conta; ficha sem ano vale.
+    extra = MetadataCache(cache)
+    extra.store("movie", "cita o id", {"imdb_id": "tt7", "overview": MOVIE_IMDB})
+    extra.store("movie", "sem ano", {"imdb_id": MOVIE_IMDB, "year": None})
+    assert keys_for_imdb(cache, "movie", MOVIE_IMDB) == {
+        "filme de acao": 2025,
+        "sem ano": None,
+    }
 
 
 # -- manifesto ---------------------------------------------------------------
@@ -625,6 +633,48 @@ def test_streams_for_imdb_ids_bridge_to_the_vod(
     assert export.streams("tv", MOVIE_IMDB) == {"streams": []}
     no_cache = addon_export.CatalogExport(export.vod, LiveStore())
     assert no_cache.streams("movie", MOVIE_IMDB) == {"streams": []}
+
+
+def test_bridge_skips_homonyms_from_another_year(tmp_path: Path) -> None:
+    """A chave não tem o ano: "Duna" de 1984 não é fonte de "Duna" de 2021."""
+
+    def title(url: str, year: int | None, **more: Any) -> dict[str, Any]:
+        return {"id": url, "title": "Duna", "url": url, "year": year, **more}
+
+    class Vod:
+        def titles_matching(self, kind: str, key: str) -> list[dict[str, Any]]:
+            if kind == "series":
+                return [title("serie-1984", 1984), title("serie-2021", 2021)]
+            return [
+                title("https://vod.example/duna-2021.mp4", 2021),
+                title("https://vod.example/duna-2020.mp4", 2020),
+                title("https://vod.example/duna-1984.mp4", 1984),
+                title("https://vod.example/duna-sem-ano.mp4", None),
+            ]
+
+        def series_videos(self, series_id: str) -> dict[str, Any]:
+            url = f"https://vod.example/{series_id}.mp4"
+            return {"items": [title(url, None, season=1, episode=1)]}
+
+    export = addon_export.CatalogExport(
+        Vod(),  # type: ignore[arg-type]
+        EmptyLive(),
+        metadata_db=tmp_path / "cache.db",
+        imdb_keys=lambda _path, _kind, _imdb: {"duna": 2021},
+    )
+    movie = export.streams("movie", "tt1160419")
+    assert movie is not None
+    assert [s["url"].rsplit("/", 1)[1] for s in movie["streams"]] == [
+        "duna-2021.mp4",
+        "duna-2020.mp4",
+        "duna-sem-ano.mp4",
+    ]
+    series = export.streams("series", "tt1160419:1:1")
+    assert series is not None
+    assert [s["url"] for s in series["streams"]] == [
+        "https://vod.example/serie-2021.mp4"
+    ]
+    assert addon_export._year_fits(1984, None) is True
 
 
 def test_streams_refuse_unknown_ids(export: addon_export.CatalogExport) -> None:
