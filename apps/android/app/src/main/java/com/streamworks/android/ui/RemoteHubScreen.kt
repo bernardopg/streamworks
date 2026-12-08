@@ -71,6 +71,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.data.VodTitle
+import com.streamworks.android.data.addonRef
+import com.streamworks.android.data.isAddonSeries
 
 /**
  * Cinema e Estatísticas, as duas telas que leem o servidor além do catálogo.
@@ -230,6 +232,7 @@ internal fun VodTitle.subtitleLine(): String {
 }
 
 private val CINEMA_TABS = listOf("movies" to "Filmes", "series" to "Séries", "recordings" to "Programas")
+private val ADDONS_TAB = "addons" to "Addons"
 
 @Composable
 internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose: () -> Unit, onPlay: (ChannelGroup) -> Unit) {
@@ -241,6 +244,9 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
     val returnFocus = remember { FocusRequester() }
     val firstTab = remember { FocusRequester() }
     val keyboardFocus = wantsInitialFocus()
+    // A aba Addons só existe quando o servidor tem addons com catálogo.
+    val tabs = if (state.hasAddons) CINEMA_TABS + ADDONS_TAB else CINEMA_TABS
+    val tabTitle = (tabs.firstOrNull { it.first == state.kind } ?: CINEMA_TABS.first()).second.lowercase()
     LaunchedEffect(detail == null, state.series == null, state.items.isNotEmpty()) {
         if (!keyboardFocus || detail != null || returnId == null || state.items.isEmpty()) return@LaunchedEffect
         repeat(FOCUS_TRAP_FRAMES) {
@@ -296,7 +302,7 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                 // Na TV: teclado do app (o do sistema pode não ter D-pad) e
                 // busca disparada com uma pausa, porque não há tecla "buscar".
                 Text(
-                    query.ifEmpty { "Buscar em ${CINEMA_TABS.first { it.first == state.kind }.second.lowercase()}" },
+                    query.ifEmpty { "Buscar em $tabTitle" },
                     color = if (query.isEmpty()) SW.TextMuted else SW.TextPrimary,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
@@ -312,7 +318,7 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                 val field = remember { FocusRequester() }
                 OutlinedTextField(
                     query, { query = it },
-                    label = { Text("Buscar em ${CINEMA_TABS.first { it.first == state.kind }.second.lowercase()}") },
+                    label = { Text("Buscar em $tabTitle") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { vm.load(query = query) }),
@@ -321,7 +327,7 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                 LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-                items(CINEMA_TABS) { (kind, title) ->
+                items(tabs) { (kind, title) ->
                     SelectChip(title, kind == state.kind, { vm.load(kind, query) }, if (kind == CINEMA_TABS.first().first) Modifier.focusRequester(firstTab) else Modifier)
                 }
             }
@@ -357,11 +363,21 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
         }
         if (series != null) EpisodeGrid(state, focusFor, onOpen = { returnId = it.id; detail = it }) else PosterGrid(state, vm, focusFor, onOpen = { item ->
             returnId = item.id
-            if (state.kind == "series") vm.episodes(item) else detail = item
+            if (state.kind == "series" || item.isAddonSeries()) vm.episodes(item) else detail = item
         })
     }
     // A ficha fica aberta durante a reprodução: ao sair do player, volta-se a ela.
-    detail?.let { item -> VodDetail(item, onPlay = { onPlay(item.toPlaybackGroup()) }, onClose = { detail = null }) }
+    detail?.let { item ->
+        val addon = item.addonRef() != null
+        // Episódio de addon toca com o nome da série; o título dele é só "Piloto".
+        val name = state.series?.takeIf { addon && item.episode != null }?.let { "${it.displayTitle()} · T${item.season ?: 1}E${item.episode}" } ?: item.displayTitle()
+        VodDetail(
+            item,
+            onPlay = { if (addon) vm.playAddon(item, name, onPlay) else onPlay(item.toPlaybackGroup()) },
+            onClose = { vm.clearNotice(); detail = null },
+            addon = addon, busy = state.resolving, notice = state.notice,
+        )
+    }
 }
 
 /** "8,2 mil" para o subtítulo; o número exato não ajuda a 3 metros. */
@@ -456,10 +472,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.EpisodeGrid(state: Re
 
 /** Ficha do título: fundo, pôster, sinopse e "Assistir" já focado no controle. */
 @Composable
-private fun VodDetail(item: VodTitle, onPlay: () -> Unit, onClose: () -> Unit) {
+private fun VodDetail(
+    item: VodTitle, onPlay: () -> Unit, onClose: () -> Unit,
+    addon: Boolean = false, busy: Boolean = false, notice: String? = null,
+) {
     val tv = LocalFormFactor.current == FormFactor.TV
     val playFocus = remember { FocusRequester() }
-    val playable = item.url.startsWith("http://") || item.url.startsWith("https://")
+    // Título de addon não traz URL: os streams são pedidos ao servidor ao tocar.
+    val playable = addon || item.url.startsWith("http://") || item.url.startsWith("https://")
     FocusTrap(Modifier.fillMaxSize().background(SW.Ink).clickable(enabled = false) {}, initial = playFocus) {
         val backdrop = tmdbImage(item.meta?.backdrop_path.orEmpty(), "w780")
         if (backdrop != null) {
@@ -473,7 +493,7 @@ private fun VodDetail(item: VodTitle, onPlay: () -> Unit, onClose: () -> Unit) {
                 ),
             )
         }
-        val poster = tmdbImage(item.meta?.poster_path.orEmpty(), "w342")
+        val poster = tmdbImage(item.meta?.poster_path.orEmpty(), "w342") ?: item.logo.takeIf { addon && it.startsWith("https://") }
         val heading: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(item.displayTitle(), color = SW.TextPrimary, style = if (tv) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -489,13 +509,13 @@ private fun VodDetail(item: VodTitle, onPlay: () -> Unit, onClose: () -> Unit) {
                         .focusRequester(playFocus)
                         .background(if (playable) SW.Violet else SW.GlassFill, RoundedCornerShape(12.dp))
                         .focusHalo(12)
-                        .clickable(interactionSource = null, indication = null, enabled = playable, onClick = onPlay)
+                        .clickable(interactionSource = null, indication = null, enabled = playable && !busy, onClick = onPlay)
                         .padding(horizontal = 22.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                    Text(if (playable) "Assistir" else "Indisponível", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(if (busy) "Buscando streams…" else if (playable) "Assistir" else "Indisponível", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 }
                 Box(
                     Modifier
@@ -507,11 +527,14 @@ private fun VodDetail(item: VodTitle, onPlay: () -> Unit, onClose: () -> Unit) {
             }
         }
         val overview: @Composable () -> Unit = {
-            Text(
-                item.meta?.overview.orEmpty().ifBlank { "Sem sinopse." },
-                color = SW.TextSecondary, style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.widthIn(max = 640.dp),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                notice?.let { Text(it, color = SW.Rose, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.widthIn(max = 640.dp)) }
+                Text(
+                    item.meta?.overview.orEmpty().ifBlank { "Sem sinopse." },
+                    color = SW.TextSecondary, style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.widthIn(max = 640.dp),
+                )
+            }
         }
         val posterImage: @Composable (Modifier) -> Unit = { mod ->
             if (poster != null) AsyncImage(

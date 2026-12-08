@@ -19,7 +19,8 @@ entrega é responsabilidade de quem o instalou.
 | Abrir `externalUrl` e YouTube fora do app | Hub (desktop e PWA) |
 | Fontes dos addons na ficha de um filme do Cinema próprio | Hub (desktop e PWA), pelo id do IMDb ou do TMDB |
 | Legendas de addon no player (SRT e WebVTT) | Hub (desktop e PWA), também para os filmes do Cinema próprio |
-| Addons no app Android e na TV | ainda não ([ADD-05](../../.tasks/addons/ADD-05-android-tv.md)) |
+| Aba Addons no Cinema do app Android e da TV, com o servidor | Android e Android TV: grade, busca, séries e reprodução com troca de fonte |
+| Instalar addon pelo app Android, e addons sem servidor | ainda não ([ADD-05](../../.tasks/addons/ADD-05-android-tv.md)) |
 | Torrents (`infoHash`): debrid ou motor no servidor | ainda não (ADD-07 e ADD-08); o stream aparece como indisponível |
 
 ## Instalar

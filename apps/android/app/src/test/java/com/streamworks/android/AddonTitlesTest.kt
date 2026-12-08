@@ -1,0 +1,159 @@
+package com.streamworks.android
+
+import com.streamworks.android.data.AddonCatalogRow
+import com.streamworks.android.data.AddonItem
+import com.streamworks.android.data.AddonMeta
+import com.streamworks.android.data.AddonStream
+import com.streamworks.android.data.AddonVideo
+import com.streamworks.android.data.MAX_ADDON_VARIANTS
+import com.streamworks.android.data.RemoteHubClient
+import com.streamworks.android.data.VodTitle
+import com.streamworks.android.data.addonRef
+import com.streamworks.android.data.episodes
+import com.streamworks.android.data.isAddonSeries
+import com.streamworks.android.data.seasons
+import com.streamworks.android.data.toPlaybackGroup
+import com.streamworks.android.data.toVodTitle
+import com.streamworks.android.data.unplayableReason
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** ADD-05: títulos e streams de addon no formato que o Cinema e o player já usam. */
+class AddonTitlesTest {
+    private val movie = AddonItem("sx:1", "movie", "Filme Um", "https://img.exemplo.invalid/um.jpg", "2024–", listOf("Drama", "Ação"), "Sinopse")
+    private val series = AddonItem("tt9", "series", "Série Nove")
+
+    @Test
+    fun addonItemBecomesACinemaTitle() {
+        val title = movie.toVodTitle()
+        assertEquals("addon:movie:sx:1", title.id)
+        assertEquals("Filme Um", title.title)
+        assertEquals("https://img.exemplo.invalid/um.jpg", title.logo)
+        assertEquals("Drama", title.genre)
+        assertEquals(2024, title.year)
+        assertEquals("Sinopse", title.meta?.overview)
+        // O id do conteúdo pode ter ":" (episódio do IMDb): só o tipo é cortado.
+        assertEquals("movie" to "sx:1", title.addonRef())
+        assertFalse(title.isAddonSeries())
+        assertTrue(series.toVodTitle().isAddonSeries())
+        assertNull(series.toVodTitle().year)
+        assertNull(VodTitle(id = "vod_1", title = "Do catálogo").addonRef())
+        assertNull(VodTitle(id = "addon:movie:", title = "Sem id").addonRef())
+        assertNull(VodTitle(id = "addon::x", title = "Sem tipo").addonRef())
+    }
+
+    @Test
+    fun seriesMetaBecomesSeasonsAndEpisodes() {
+        val meta = AddonMeta(
+            "tt9", "series", "Série Nove", description = "Sobre a série", genres = listOf("Drama"),
+            videos = listOf(
+                AddonVideo("tt9:0:1", "Extra", 0, 1),
+                AddonVideo("tt9:2:1", "", 2, 1),
+                AddonVideo("tt9:1:2", "Segundo", 1, 2),
+                AddonVideo("tt9:1:1", "Piloto", 1, 1),
+                AddonVideo("tt9:solto", "Sem temporada"),
+            ),
+        )
+        assertEquals(listOf(1 to 3, 2 to 1, 0 to 1), meta.seasons().map { it.season to it.episode_count })
+        val parent = series.toVodTitle()
+        val first = meta.episodes(parent, 1)
+        assertEquals(listOf("Sem temporada", "Piloto", "Segundo"), first.map { it.title })
+        assertEquals("addon:series:tt9:1:1", first[1].id)
+        assertEquals(1, first[1].season)
+        assertEquals(1, first[1].episode)
+        // Episódio não é confundido com a série ao ser aberto.
+        assertFalse(first[1].isAddonSeries())
+        assertEquals("series" to "tt9:1:1", first[1].addonRef())
+        val second = meta.episodes(parent, 2).single()
+        assertEquals("Episódio 1", second.title)
+        assertEquals("Série Nove", second.meta?.title)
+        assertTrue(meta.episodes(parent, 7).isEmpty())
+    }
+
+    @Test
+    fun onlyPlayableStreamsBecomeSources() {
+        val title = movie.toVodTitle()
+        val streams = listOf(
+            AddonStream("url", "2160p", url = "https://cdn.exemplo.invalid/a.m3u8", quality = "4K", addon_name = "Addon Um", playable = true, headers = mapOf("Referer" to "https://cdn.exemplo.invalid/")),
+            AddonStream("infoHash", "Torrent", playable = false, reason = "torrent precisa de um resolvedor"),
+            AddonStream("url", "", url = "http://cdn.exemplo.invalid/b.mp4", quality = "", addon_name = "Addon Dois", playable = true),
+            AddonStream("url", "Interno", url = "http://10.0.0.1/c.mp4", playable = false, reason = "endereço de rede interna"),
+            AddonStream("url", "Esquema estranho", url = "rtmp://cdn.exemplo.invalid/d", playable = true),
+        )
+        val group = streams.toPlaybackGroup(title, "Filme Um")!!
+        assertEquals("addon:movie:sx:1", group.key)
+        assertEquals("Filme Um", group.display_name)
+        assertEquals(2, group.variant_count)
+        assertEquals(listOf("4K", "HD"), group.variants.map { it.quality })
+        assertEquals("Addon Um · 2160p", group.primary.label)
+        assertEquals("Addon Dois", group.variants[1].label)
+        assertEquals("https://cdn.exemplo.invalid/", group.primary.headers["Referer"])
+        assertEquals("https://img.exemplo.invalid/um.jpg", group.primary.logo)
+
+        assertNull(streams.filterNot { it.playable }.toPlaybackGroup(title, "Filme Um"))
+        assertEquals("torrent precisa de um resolvedor", streams.unplayableReason())
+        assertEquals("Nenhum addon tem stream para este título.", emptyList<AddonStream>().unplayableReason())
+        assertEquals("Os streams deste título só abrem fora do app.", listOf(AddonStream("externalUrl")).unplayableReason())
+        val many = List(30) { AddonStream("url", url = "https://cdn.exemplo.invalid/$it.mp4", playable = true) }
+        assertEquals(MAX_ADDON_VARIANTS, many.toPlaybackGroup(title, "Filme Um")!!.variant_count)
+    }
+
+    @Test
+    fun clientReadsAddonRoutesThroughTheGateway() = runBlocking {
+        val paths = mutableListOf<String>()
+        var bearer: String? = null
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            paths += exchange.requestURI.rawPath + (exchange.requestURI.rawQuery?.let { "?$it" } ?: "")
+            bearer = exchange.requestHeaders.getFirst("Authorization")
+            val path = exchange.requestURI.rawPath
+            val body = when {
+                path.endsWith("/api/addons/catalogs") -> """{"ok":true,"catalogs":[{"addon":"org.exemplo.um","addon_name":"Addon Um","type":"movie","id":"destaques","name":"Destaques","search":true,"search_only":false,"genres":[]}]}"""
+                "/api/addons/catalog/" in path -> """{"ok":true,"items":[{"id":"sx:1","type":"movie","name":"Filme Um","poster":"","genres":["Drama"],"campo_novo":1}],"has_more":false}"""
+                path.endsWith("/api/addons/search") -> """{"ok":true,"query":"um","rows":[{"addon":"a","items":[{"id":"sx:1","type":"movie","name":"Filme Um"}]}]}"""
+                "/api/addons/meta/" in path && path.endsWith("nada") -> """{"ok":false,"meta":null,"addons":[]}"""
+                "/api/addons/meta/" in path -> """{"ok":true,"meta":{"id":"tt9","type":"series","name":"Série","videos":[{"id":"tt9:1:1","title":"Piloto","season":1,"episode":1}]}}"""
+                else -> """{"ok":true,"streams":[{"kind":"url","url":"https://cdn.exemplo.invalid/a.m3u8","playable":true,"quality":"FHD","subtitles":[]}],"addons":[]}"""
+            }.toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val api = RemoteHubClient("http://127.0.0.1:${server.address.port}/catalog") { "device-token" }
+            val row = api.addonCatalogs().catalogs.single()
+            assertEquals("Addon Um", row.addon_name)
+            assertEquals("Filme Um", api.addonCatalog(row).items.single().name)
+            assertEquals(1, api.addonSearch(" um ").rows.single().items.size)
+            assertEquals("Piloto", api.addonMeta("series", "tt9")!!.videos.single().title)
+            assertNull(api.addonMeta("series", "nada"))
+            assertTrue(api.addonStreams("series", "tt9:1:1").single().playable)
+            assertEquals("Bearer device-token", bearer)
+            assertEquals(
+                listOf(
+                    "/catalog/api/addons/catalogs",
+                    "/catalog/api/addons/catalog/org.exemplo.um/movie/destaques",
+                    "/catalog/api/addons/search?q=um",
+                    "/catalog/api/addons/meta/series/tt9",
+                    "/catalog/api/addons/meta/series/nada",
+                    "/catalog/api/addons/streams/series/tt9:1:1",
+                ),
+                paths,
+            )
+            // Nada que mude o caminho do pedido sai do aparelho.
+            for (bad in listOf("", "a/b", "x\n", "y".repeat(300))) {
+                assertTrue(runCatching { api.addonStreams("movie", bad) }.isFailure)
+                assertTrue(runCatching { api.addonMeta(bad, "tt1") }.isFailure)
+                assertTrue(runCatching { api.addonCatalog(AddonCatalogRow(bad, "movie", "x")) }.isFailure)
+            }
+            assertTrue(runCatching { api.addonSearch("a") }.isFailure)
+            assertEquals(6, paths.size)
+        } finally { server.stop(0) }
+    }
+}

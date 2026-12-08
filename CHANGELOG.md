@@ -15,8 +15,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   busca dos addons e a ficha lista os streams por addon. Stream `url` toca no
   player; `infoHash` aparece como indisponível até existir um resolvedor. O
   servidor guarda os addons em `data/addons.db`, nunca devolve a URL e recusa
-  endereço de rede interna. CLI: `streamworks addons`. O app Android ainda não
-  mostra addons.
+  endereço de rede interna. CLI: `streamworks addons`.
 - `tools/addon_sdk/example_addon.py`: addon de exemplo que serve uma pasta de
   vídeos, para quem quer escrever um addon.
 - Hub, player: legendas externas dos addons (SRT e WebVTT), com menu de
@@ -27,6 +26,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Addons: streams ordenados (o que toca primeiro, da melhor qualidade para a
   pior), com selo de qualidade e de áudio. Fonte com cara de conteúdo adulto
   fica oculta.
+- Android e Android TV: aba Addons no Cinema quando o servidor tem addons.
+  A grade junta as fileiras, a busca consulta todos os addons, e os streams
+  que tocam entram no player como fontes do mesmo título. Instalar e remover
+  continua no Hub.
 
 ### Corrigido
 
