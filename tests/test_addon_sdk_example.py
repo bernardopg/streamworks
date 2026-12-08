@@ -91,12 +91,13 @@ def test_installed_through_the_real_fetch_and_played(
         assert hub.meta("movie", "pasta:inexistente")["ok"] is False
 
         # As legendas ao lado do vídeo chegam ao player já em WebVTT.
+        # Português vem na frente: é a que o player liga primeiro.
         assert [(item["lang"], item["label"]) for item in stream["subtitles"]] == [
-            ("und", "UND"),
             ("pt", "Português"),
             ("und", "UND"),
+            ("und", "UND"),
         ]
-        track = stream["subtitles"][1]
+        track = stream["subtitles"][0]
         assert hub.subtitle_vtt(track["url"]) == (
             "WEBVTT\n\n1\n00:00:01.000 --> 00:00:03.000\nOlá\n"
         )

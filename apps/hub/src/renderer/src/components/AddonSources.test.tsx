@@ -91,8 +91,11 @@ describe('AddonSources', () => {
     ]))
 
     fireEvent.click(screen.getByRole('button', { name: 'Assistir Sintético' }))
+    // Um só stream toca: não há outra fonte para oferecer.
+    expect(onPlay.mock.calls[0][1]).toBeUndefined()
     expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({
-      id: 'addon:org.exemplo.um:tt1',
+      id: 'addon:tt1#0',
+      label: 'Addon Um · Sintético',
       url: 'https://cdn.exemplo.invalid/um.m3u8',
       headers: { Referer: 'https://cdn.exemplo.invalid/' },
       quality: 'FHD',
@@ -101,7 +104,30 @@ describe('AddonSources', () => {
         { url: '/api/addons/subtitle?url=inline', lang: 'eng', label: 'Inglês', source: '' },
         { url: '/api/addons/subtitle?url=pt', lang: 'por', label: 'Português', source: 'Legendas' },
       ],
-    }))
+    }), undefined)
+  })
+
+  it('entrega os outros streams que tocam como fontes, com o escolhido primeiro', async () => {
+    vi.mocked(fetchAddonStreams).mockResolvedValue({
+      ok: true,
+      streams: [
+        { ...stream, name: 'Primeiro', url: 'https://cdn.exemplo.invalid/1.m3u8' },
+        { ...stream, kind: 'infoHash', name: 'Torrent', url: undefined, playable: false, reason: 'sem resolvedor' },
+        { ...stream, name: 'Segundo', url: 'https://cdn.exemplo.invalid/2.m3u8', quality: 'HD', addon: 'org.exemplo.dois', addon_name: 'Addon Dois' },
+        { ...stream, name: '', url: 'https://cdn.exemplo.invalid/3.m3u8', quality: '', addon: 'org.exemplo.dois', addon_name: 'Addon Dois' },
+      ],
+      addons: [],
+    })
+    const onPlay = vi.fn()
+    render(<AddonSources type="movie" id="tt1" title={title} onPlay={onPlay} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Assistir Segundo' }))
+    const [chosen, variants] = onPlay.mock.calls[0]
+    expect(chosen).toEqual(expect.objectContaining({ id: 'addon:tt1#1', url: 'https://cdn.exemplo.invalid/2.m3u8', label: 'Addon Dois · Segundo' }))
+    // Ids únicos por fonte; o torrent não entra; o escolhido vem primeiro.
+    expect(variants.map((variant: { id: string }) => variant.id)).toEqual(['addon:tt1#1', 'addon:tt1#0', 'addon:tt1#2'])
+    expect(variants[0]).toBe(chosen)
+    expect(variants[2]).toEqual(expect.objectContaining({ label: 'Addon Dois', quality: 'HD' }))
   })
 
   it('avisa quando não há stream e quando a consulta falha', async () => {

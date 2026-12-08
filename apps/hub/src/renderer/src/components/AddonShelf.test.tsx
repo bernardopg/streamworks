@@ -148,7 +148,7 @@ describe('AddonShelf', () => {
     expect(sources).toHaveAttribute('data-id', 'sx:1')
     expect(sources).toHaveAttribute('data-title', 'Filme <i>Um</i>|movie')
     fireEvent.click(screen.getByRole('button', { name: 'stub fonte' }))
-    expect(onPlay).toHaveBeenCalledWith({ id: 'stub' })
+    expect(onPlay).toHaveBeenCalledWith({ id: 'stub' }, undefined)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 

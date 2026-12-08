@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Clapperboard, Film, Layers3, Play, Search, Star, Tv2, X } from 'lucide-react'
 import { fetchVodEpisodes, fetchVodMovies, fetchVodRecordings, fetchVodSeries, fetchVodSummary } from '@/api/client'
-import type { Channel, SubtitleTrack, VodItem, VodMeta, VodSeries, VodSummary } from '@/types'
+import type { Channel, ChannelVariant, SubtitleTrack, VodItem, VodMeta, VodSeries, VodSummary } from '@/types'
 import { countryFlag, countryName } from '@/lib/country'
 import { formatPlaybackClock } from '@/lib/format'
 import { useAppContext } from '@/context/AppContext'
@@ -12,7 +12,8 @@ import AddonSources from './AddonSources'
 import { deferEffect } from '@/lib/deferEffect'
 
 interface Props {
-  onPlay: (channel: Channel) => void
+  /** `variants`: as outras fontes do título (streams de addon), para o player trocar e cair na próxima. */
+  onPlay: (channel: Channel, variants?: ChannelVariant[]) => void
 }
 
 type Tab = 'movies' | 'series' | 'recordings'
@@ -301,7 +302,7 @@ export default function CinemaPanel({ onPlay }: Props) {
         Capas, sinopses e fichas técnicas: <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer" className="text-ink-500 underline-offset-2 hover:underline">TMDB</a>. Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.
       </p>
 
-      {selectedMovie && <TitleDrawer item={selectedMovie} onClose={() => setSelectedMovie(null)} onPlay={subtitles => { setSelectedMovie(null); onPlay({ ...asChannel(selectedMovie, 'movie'), subtitles }) }} onPlayChannel={channel => { setSelectedMovie(null); onPlay(channel) }} />}
+      {selectedMovie && <TitleDrawer item={selectedMovie} onClose={() => setSelectedMovie(null)} onPlay={subtitles => { setSelectedMovie(null); onPlay({ ...asChannel(selectedMovie, 'movie'), subtitles }) }} onPlayChannel={(channel, variants) => { setSelectedMovie(null); onPlay(channel, variants) }} />}
       {selectedSeries && <SeriesDrawer series={selectedSeries} onClose={() => setSelectedSeries(null)} onPlay={item => { setSelectedSeries(null); onPlay(asChannel(item, 'episode')) }} />}
     </div>
   )
@@ -449,7 +450,7 @@ function Backdrop({ meta }: { meta?: VodMeta | null }) {
   return <div className="relative aspect-video max-h-72 w-full overflow-hidden"><img src={tmdbImage(meta.backdrop_path, 'w1280')} alt="" className="h-full w-full object-cover" /><div className="absolute inset-0 bg-gradient-to-t from-[#0b0b12] via-[#0b0b12]/30 to-transparent" /></div>
 }
 
-function TitleDrawer({ item, onClose, onPlay, onPlayChannel }: { item: VodItem; onClose: () => void; onPlay: (subtitles?: SubtitleTrack[]) => void; onPlayChannel: (channel: Channel) => void }) {
+function TitleDrawer({ item, onClose, onPlay, onPlayChannel }: { item: VodItem; onClose: () => void; onPlay: (subtitles?: SubtitleTrack[]) => void; onPlayChannel: (channel: Channel, variants?: ChannelVariant[]) => void }) {
   const dialogRef = useDrawer(onClose)
   const meta = item.meta
   const title = meta?.title || item.title

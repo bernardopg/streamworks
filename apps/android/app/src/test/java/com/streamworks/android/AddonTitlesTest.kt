@@ -4,6 +4,9 @@ import com.streamworks.android.data.AddonCatalogRow
 import com.streamworks.android.data.AddonItem
 import com.streamworks.android.data.AddonMeta
 import com.streamworks.android.data.AddonStream
+import com.streamworks.android.data.AddonSubtitle
+import com.streamworks.android.data.AddonSubtitleStore
+import com.streamworks.android.data.registerSubtitles
 import com.streamworks.android.data.AddonVideo
 import com.streamworks.android.data.MAX_ADDON_VARIANTS
 import com.streamworks.android.data.RemoteHubClient
@@ -105,6 +108,37 @@ class AddonTitlesTest {
     }
 
     @Test
+    fun eachSourceGetsItsOwnSubtitlesThenTheSharedOnes() {
+        AddonSubtitleStore.clear()
+        val title = movie.toVodTitle()
+        val pt = AddonSubtitle("https://s.exemplo.invalid/pt.srt", "por", "Português")
+        val en = AddonSubtitle("https://s.exemplo.invalid/en.srt", "eng", "")
+        val streams = listOf(
+            AddonStream("infoHash", "Torrent", playable = false, subtitles = listOf(en)),
+            AddonStream("url", "A", url = "https://cdn.exemplo.invalid/a.mp4", playable = true, subtitles = listOf(en, pt)),
+            AddonStream("url", "B", url = "https://cdn.exemplo.invalid/b.mp4", playable = true),
+        )
+        val group = streams.toPlaybackGroup(title, "Filme Um")!!
+        streams.registerSubtitles(group, listOf(pt)) { "proxy?url=$it" }
+
+        val first = AddonSubtitleStore.forVariant(group.variants[0].id)
+        // As do stream primeiro; a compartilhada repetida não entra duas vezes.
+        assertEquals(listOf("proxy?url=https://s.exemplo.invalid/en.srt", "proxy?url=https://s.exemplo.invalid/pt.srt"), first.map { it.url })
+        assertEquals(listOf("ENG", "Português"), first.map { it.label })
+        assertEquals(listOf("por"), AddonSubtitleStore.forVariant(group.variants[1].id).map { it.lang })
+        assertTrue(AddonSubtitleStore.forVariant("vod:outro").isEmpty())
+
+        // Sem legendas, a entrada antiga da mesma fonte some.
+        streams.registerSubtitles(group, emptyList()) { it }
+        assertTrue(AddonSubtitleStore.forVariant(group.variants[1].id).isEmpty())
+        // O registro é limitado: as fontes mais antigas saem.
+        repeat(80) { AddonSubtitleStore.put("v$it", listOf(com.streamworks.android.data.ExternalSubtitle("u", "por", "Português"))) }
+        assertTrue(AddonSubtitleStore.forVariant("v0").isEmpty())
+        assertEquals(1, AddonSubtitleStore.forVariant("v79").size)
+        AddonSubtitleStore.clear()
+    }
+
+    @Test
     fun clientReadsAddonRoutesThroughTheGateway() = runBlocking {
         val paths = mutableListOf<String>()
         var bearer: String? = null
@@ -117,6 +151,7 @@ class AddonTitlesTest {
                 path.endsWith("/api/addons/catalogs") -> """{"ok":true,"catalogs":[{"addon":"org.exemplo.um","addon_name":"Addon Um","type":"movie","id":"destaques","name":"Destaques","search":true,"search_only":false,"genres":[]}]}"""
                 "/api/addons/catalog/" in path -> """{"ok":true,"items":[{"id":"sx:1","type":"movie","name":"Filme Um","poster":"","genres":["Drama"],"campo_novo":1}],"has_more":false}"""
                 path.endsWith("/api/addons/search") -> """{"ok":true,"query":"um","rows":[{"addon":"a","items":[{"id":"sx:1","type":"movie","name":"Filme Um"}]}]}"""
+                "/api/addons/subtitles/" in path -> """{"ok":true,"subtitles":[{"id":"1","url":"https://s.exemplo.invalid/pt.srt","lang":"por","label":"Português","track":"/api/addons/subtitle?url=x"}],"addons":[]}"""
                 "/api/addons/meta/" in path && path.endsWith("nada") -> """{"ok":false,"meta":null,"addons":[]}"""
                 "/api/addons/meta/" in path -> """{"ok":true,"meta":{"id":"tt9","type":"series","name":"Série","videos":[{"id":"tt9:1:1","title":"Piloto","season":1,"episode":1}]}}"""
                 else -> """{"ok":true,"streams":[{"kind":"url","url":"https://cdn.exemplo.invalid/a.m3u8","playable":true,"quality":"FHD","subtitles":[]}],"addons":[]}"""
@@ -134,6 +169,12 @@ class AddonTitlesTest {
             assertEquals("Piloto", api.addonMeta("series", "tt9")!!.videos.single().title)
             assertNull(api.addonMeta("series", "nada"))
             assertTrue(api.addonStreams("series", "tt9:1:1").single().playable)
+            assertEquals("Português", api.addonSubtitles("series", "tt9:1:1").single().label)
+            // O player busca a legenda pelo proxy do servidor, dentro do prefixo do gateway.
+            assertEquals(
+                "http://127.0.0.1:${server.address.port}/catalog/api/addons/subtitle?url=https%3A%2F%2Fs.exemplo.invalid%2Fa%20b.srt",
+                api.subtitleProxyUrl("https://s.exemplo.invalid/a b.srt"),
+            )
             assertEquals("Bearer device-token", bearer)
             assertEquals(
                 listOf(
@@ -143,6 +184,7 @@ class AddonTitlesTest {
                     "/catalog/api/addons/meta/series/tt9",
                     "/catalog/api/addons/meta/series/nada",
                     "/catalog/api/addons/streams/series/tt9:1:1",
+                    "/catalog/api/addons/subtitles/series/tt9:1:1",
                 ),
                 paths,
             )
@@ -150,10 +192,11 @@ class AddonTitlesTest {
             for (bad in listOf("", "a/b", "x\n", "y".repeat(300))) {
                 assertTrue(runCatching { api.addonStreams("movie", bad) }.isFailure)
                 assertTrue(runCatching { api.addonMeta(bad, "tt1") }.isFailure)
+                assertTrue(runCatching { api.addonSubtitles("movie", bad) }.isFailure)
                 assertTrue(runCatching { api.addonCatalog(AddonCatalogRow(bad, "movie", "x")) }.isFailure)
             }
             assertTrue(runCatching { api.addonSearch("a") }.isFailure)
-            assertEquals(6, paths.size)
+            assertEquals(7, paths.size)
         } finally { server.stop(0) }
     }
 }

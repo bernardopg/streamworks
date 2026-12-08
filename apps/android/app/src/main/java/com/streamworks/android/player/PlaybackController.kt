@@ -17,9 +17,18 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.common.Format
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory
+import androidx.media3.extractor.text.SubtitleExtractor
+import com.streamworks.android.data.CatalogCredentialStore
+import com.streamworks.android.data.ControlRoomEndpoint
+import com.streamworks.android.data.ExternalSubtitle
+import com.streamworks.android.data.validatedHttpToken
 import androidx.media3.session.MediaSession
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -127,6 +136,7 @@ class PlaybackController(context: Context) {
     private var currentUrl: String? = null
     private var currentReloadToken: Long = 0
     private var currentHeaders: Map<String, String> = emptyMap()
+    private var currentSubtitles: List<ExternalSubtitle> = emptyList()
     // TS original enquanto o HLS negociado da mesma origem ainda é tentado.
     private var fallbackTsUrl: String? = null
     private var liveTsReopens = 0
@@ -188,7 +198,10 @@ class PlaybackController(context: Context) {
         if (castPlayer?.isCastSessionAvailable == true) switchTo(castPlayer)
     }
 
-    fun setMedia(url: String, title: String, subtitle: String, reloadToken: Long = 0, headers: Map<String, String> = emptyMap(), resumePlayback: Boolean = false) {
+    fun setMedia(
+        url: String, title: String, subtitle: String, reloadToken: Long = 0, headers: Map<String, String> = emptyMap(),
+        resumePlayback: Boolean = false, subtitles: List<ExternalSubtitle> = emptyList(),
+    ) {
         val cleanHeaders = StreamHeaders.sanitize(headers)
         if (!shouldReplaceMedia(url, reloadToken, currentUrl, currentReloadToken, activePlayer.mediaItemCount > 0) && cleanHeaders == currentHeaders) return
         saveProgress()
@@ -198,6 +211,7 @@ class PlaybackController(context: Context) {
             castNoticeState.value = "Esta fonte exige headers privados. Reprodução mantida no dispositivo; o receptor Cast padrão não aceita esses headers."
         } else castNoticeState.value = null
         currentHeaders = cleanHeaders
+        currentSubtitles = subtitles
         if (url == currentUrl && reloadToken != currentReloadToken) {
             activePlayer.stop()
             activePlayer.clearMediaItems()
@@ -286,7 +300,7 @@ class PlaybackController(context: Context) {
             OkHttpDataSource.Factory(sourceClient).setUserAgent(currentHeaders["User-Agent"] ?: UA)
                 .setDefaultRequestProperties(currentHeaders),
         )
-        return when (detectKind(url)) {
+        return withSubtitles(when (detectKind(url)) {
             Kind.HLS -> HlsMediaSource.Factory(OriginalUriDataSource.Factory(dataSourceFactory))
                 .setAllowChunklessPreparation(true)
                 .createMediaSource(item)
@@ -297,7 +311,32 @@ class PlaybackController(context: Context) {
                     .setMediaMetadata(metadata).build(),
             )
             Kind.UNKNOWN -> DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(item)
+        })
+    }
+
+    /**
+     * Junta as legendas externas (ADD-06) à fonte. O servidor entrega cada uma
+     * já em WebVTT; aqui elas são lidas como o Media3 lê uma legenda avulsa.
+     * O bearer do aparelho só vai para o próprio servidor, nunca para a fonte.
+     */
+    private fun withSubtitles(main: MediaSource): MediaSource {
+        val subtitles = currentSubtitles
+        if (subtitles.isEmpty()) return main
+        val server = ControlRoomEndpoint(appContext).url.value
+        val token = runCatching { validatedHttpToken(CatalogCredentialStore(appContext).bearerToken()) }.getOrDefault("")
+        val parsers = DefaultSubtitleParserFactory()
+        val sources = subtitles.filter { StreamHeaders.sameOrigin(server, it.url) }.map { subtitle ->
+            val format = Format.Builder()
+                .setSampleMimeType(MimeTypes.TEXT_VTT)
+                .setLanguage(subtitle.lang)
+                .setLabel(subtitle.label)
+                .build()
+            val http = OkHttpDataSource.Factory(okHttp).setUserAgent(UA)
+            if (token.isNotBlank()) http.setDefaultRequestProperties(mapOf("Authorization" to "Bearer $token"))
+            ProgressiveMediaSource.Factory(http, ExtractorsFactory { arrayOf(SubtitleExtractor(parsers.create(format), format)) })
+                .createMediaSource(MediaItem.fromUri(subtitle.url))
         }
+        return if (sources.isEmpty()) main else MergingMediaSource(main, *sources.toTypedArray())
     }
 
     fun switchTo(target: Player) {

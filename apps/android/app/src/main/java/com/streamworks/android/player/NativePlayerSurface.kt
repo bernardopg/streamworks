@@ -17,7 +17,17 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.ui.compose.ContentFrame
 
 /**
@@ -29,6 +39,9 @@ import androidx.media3.ui.compose.ContentFrame
 internal fun NativePlayerSurface(player: Player, modifier: Modifier) {
     var playing by remember(player) { mutableStateOf(player.isPlaying) }
     var tracks by remember(player) { mutableStateOf(player.currentTracks) }
+    // Falas da legenda ativa. A superfície do Media3 Compose não as desenha;
+    // sem isto o botão de legendas ligava a faixa e nada aparecia.
+    var cues by remember(player) { mutableStateOf(emptyList<String>()) }
     val view = LocalView.current
     val keepAwake = playing && player.isCommandAvailable(Player.COMMAND_SET_VIDEO_SURFACE) &&
         tracks.groups.any { group -> group.type == C.TRACK_TYPE_VIDEO &&
@@ -43,6 +56,7 @@ internal fun NativePlayerSurface(player: Player, modifier: Modifier) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
             override fun onTracksChanged(value: Tracks) { tracks = value }
+            override fun onCues(cueGroup: CueGroup) { cues = cueLines(cueGroup) }
         }
         player.addListener(listener)
         playing = player.isPlaying
@@ -58,7 +72,32 @@ internal fun NativePlayerSurface(player: Player, modifier: Modifier) {
         if (player.isCommandAvailable(Player.COMMAND_SET_VIDEO_SURFACE)) {
             ContentFrame(player = player, modifier = Modifier.fillMaxSize())
         }
+        if (cues.isNotEmpty()) SubtitleLines(cues, Modifier.align(Alignment.BottomCenter))
     }
+}
+
+/** Texto das falas, sem estilo: legenda de imagem (DVB, PGS) não tem texto e fica de fora. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun cueLines(group: CueGroup): List<String> =
+    group.cues.mapNotNull { cue -> cue.text?.toString()?.trim()?.takeIf { it.isNotEmpty() } }
+
+@Composable
+private fun SubtitleLines(lines: List<String>, modifier: Modifier) {
+    // Proporcional à tela: legível a três metros na TV e sem tomar o celular.
+    val height = LocalConfiguration.current.screenHeightDp
+    val size = (height * 0.05f).coerceIn(15f, 34f)
+    Text(
+        lines.joinToString("\n"),
+        color = Color.White,
+        fontSize = size.sp,
+        lineHeight = (size * 1.3f).sp,
+        fontWeight = FontWeight.SemiBold,
+        textAlign = TextAlign.Center,
+        modifier = modifier
+            .padding(start = 24.dp, end = 24.dp, bottom = (height * 0.1f).dp)
+            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    )
 }
 
 internal fun playbackTime(milliseconds: Long): String {
