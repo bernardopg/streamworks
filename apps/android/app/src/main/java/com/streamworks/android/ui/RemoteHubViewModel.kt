@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
+import com.streamworks.android.data.AddonNeedsConfiguration
 import com.streamworks.android.data.CatalogCredentialStore
 import com.streamworks.android.data.PipelineStats
 import com.streamworks.android.data.RemoteHubClient
@@ -48,6 +49,9 @@ data class RemoteHubState(
     val canManageAddons: Boolean = false,
     val addonBusy: Boolean = false,
     val addonNotice: String? = null,
+    /** Página de configuração a abrir no navegador; `addonConfigureNeeded`: a instalação esperou por ela. */
+    val addonConfigureUrl: String? = null,
+    val addonConfigureNeeded: Boolean = false,
 )
 
 class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
@@ -96,13 +100,16 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     private fun manageAddons(done: String, action: suspend (RemoteHubClient) -> Unit) {
         val api = client ?: return
         if (state.value.addonBusy) return
-        mutable.value = state.value.copy(addonBusy = true, addonNotice = null)
+        mutable.value = state.value.copy(addonBusy = true, addonNotice = null, addonConfigureUrl = null)
         viewModelScope.launch {
+            var configure: AddonNeedsConfiguration? = null
             val notice = try { action(api); done } catch (error: CancellationException) { throw error }
+                catch (error: AddonNeedsConfiguration) { configure = error; "Este addon precisa ser configurado antes." }
                 catch (error: Exception) { error.message ?: "O servidor recusou o pedido" }
             val result = try { api.addonsInstalled() } catch (error: CancellationException) { throw error } catch (_: Exception) { null }
             mutable.value = state.value.copy(
                 addonBusy = false, addonNotice = notice,
+                addonConfigureUrl = configure?.configureUrl, addonConfigureNeeded = configure != null,
                 addons = result?.addons ?: state.value.addons,
                 addonLists = result?.lists ?: state.value.addonLists,
                 canManageAddons = result?.can_manage ?: state.value.canManageAddons,
@@ -110,6 +117,23 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun installAddon(url: String) = manageAddons("Addon instalado.") { it.addonInstall(url) }
+    /** Busca a página de configuração de um addon instalado para abrir no navegador. */
+    fun configureAddon(id: String) {
+        val api = client ?: return
+        if (state.value.addonBusy) return
+        mutable.value = state.value.copy(addonBusy = true, addonNotice = null, addonConfigureUrl = null)
+        viewModelScope.launch {
+            mutable.value = try {
+                state.value.copy(addonBusy = false, addonConfigureUrl = api.addonConfigure(id), addonConfigureNeeded = false)
+            } catch (error: CancellationException) { throw error } catch (error: Exception) {
+                state.value.copy(addonBusy = false, addonNotice = error.message ?: "O servidor recusou o pedido")
+            }
+        }
+    }
+    /** Link de addon recebido pelo sistema: só preenche o campo. */
+    fun addonLinkReceived() {
+        mutable.value = state.value.copy(addonNotice = "Link de addon recebido. Confira o endereço e toque em Instalar.", addonConfigureUrl = null)
+    }
     fun addList(name: String, url: String) = manageAddons("Lista adicionada.") { it.addonListCreate(name, url) }
     fun addAccount(name: String, server: String, username: String, password: String) =
         manageAddons("Conta adicionada.") { it.addonAccountCreate(name, server, username, password) }

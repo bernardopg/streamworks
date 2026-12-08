@@ -13,7 +13,7 @@ entrega é responsabilidade de quem o instalou.
 | Recurso | Estado |
 | --- | --- |
 | Instalar por URL, ordenar, habilitar, remover | Hub (desktop e PWA) e CLI |
-| Addon que pede configuração (`/configure`) e link `streamworks://addon` | Hub (desktop e PWA): [como funciona](#addon-que-pede-configuração) |
+| Addon que pede configuração (`/configure`) e link `streamworks://addon` | Hub (desktop e PWA) e celular Android: [como funciona](#addon-que-pede-configuração) |
 | Fileiras de catálogo e busca no Cinema | Hub (desktop e PWA) |
 | Ficha do título, temporadas e episódios | Hub (desktop e PWA) |
 | Tocar stream `url` (HTTP, HLS, DASH) no player do Hub | Hub (desktop e PWA) |
@@ -60,6 +60,10 @@ de conferir o endereço:
   configuração pode oferecer no lugar do `stremio://`.
 - `https://<servidor>/app/#/install-addon/<URL codificada>` faz o mesmo na
   PWA, inclusive por QR.
+- No celular Android, `streamworks://addon?url=…` e os links `stremio://…`
+  dos sites de addon abrem a tela **Addons** com a URL no campo. Um QR com o
+  link, lido pela câmera do sistema, faz o mesmo. A TV não recebe links: no
+  modo com servidor, o addon instalado pelo celular ou pelo Hub aparece nela.
 
 Pela linha de comando, na máquina que roda o servidor:
 

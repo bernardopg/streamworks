@@ -9,6 +9,8 @@ import com.streamworks.android.data.AddonSubtitleStore
 import com.streamworks.android.data.registerSubtitles
 import com.streamworks.android.data.AddonVideo
 import com.streamworks.android.data.AddonListInfo
+import com.streamworks.android.data.AddonLink
+import com.streamworks.android.data.AddonNeedsConfiguration
 import com.streamworks.android.data.InstalledAddon
 import com.streamworks.android.data.looksLikeListUrl
 import com.streamworks.android.data.summary
@@ -206,6 +208,63 @@ class AddonTitlesTest {
             assertEquals(before, seen.size)
             assertTrue(looksLikeAddonUrl("http://nas.lan:7000/manifest.json"))
         } finally { server.stop(0) }
+    }
+
+    @Test
+    fun addonLinksOnlyYieldTheManifestUrl() {
+        val manifest = "https://addon.exemplo.invalid/cfg/manifest.json"
+        val encoded = java.net.URLEncoder.encode(manifest, "UTF-8")
+        assertEquals(manifest, AddonLink.urlFrom("streamworks://addon?url=$encoded"))
+        assertEquals(manifest, AddonLink.urlFrom("streamworks://addon/?url=$encoded"))
+        assertEquals("stremio://addon.exemplo.invalid/manifest.json", AddonLink.urlFrom("stremio://addon.exemplo.invalid/manifest.json"))
+        assertNull(AddonLink.urlFrom("streamworks://play?url=$encoded"))
+        assertNull(AddonLink.urlFrom("streamworks://addon/outra?url=$encoded"))
+        assertNull(AddonLink.urlFrom("streamworks://addon"))
+        assertNull(AddonLink.urlFrom("https://addon.exemplo.invalid/manifest.json"))
+        assertNull(AddonLink.urlFrom("streamworks://addon?url=" + java.net.URLEncoder.encode("javascript:alert(1)", "UTF-8")))
+        assertNull(AddonLink.urlFrom("streamworks://addon?url=" + java.net.URLEncoder.encode("https://eu:senha@addon.exemplo.invalid/manifest.json", "UTF-8")))
+        assertNull(AddonLink.urlFrom("streamworks://addon?url=" + "a".repeat(5000)))
+        assertNull(AddonLink.urlFrom("stremio://x"))
+        assertNull(AddonLink.urlFrom(null))
+        AddonLink.offer(manifest)
+        assertEquals(manifest, AddonLink.flow.value)
+        assertEquals(manifest, AddonLink.take())
+        assertNull(AddonLink.take())
+    }
+
+    @Test
+    fun addonThatNeedsConfigurationBringsItsPage() = runBlocking {
+        val seen = mutableListOf<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val sent = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
+            seen += exchange.requestURI.rawPath
+            val body = when {
+                exchange.requestURI.rawPath.endsWith("/configure") -> """{"ok":true,"configure_url":"https://addon.exemplo.invalid/cfg/configure"}"""
+                "precisa" in sent -> """{"ok":false,"error":"este addon precisa ser configurado","configure_url":"https://addon.exemplo.invalid/configure"}"""
+                "estranho" in sent -> """{"ok":false,"configure_url":"javascript:alert(1)"}"""
+                else -> """{"ok":true}"""
+            }.toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val api = RemoteHubClient("http://127.0.0.1:${server.address.port}/catalog") { "device-token" }
+            val needs = runCatching { api.addonInstall("https://addon.exemplo.invalid/precisa/manifest.json") }.exceptionOrNull()
+            assertTrue(needs is AddonNeedsConfiguration)
+            assertEquals("https://addon.exemplo.invalid/configure", (needs as AddonNeedsConfiguration).configureUrl)
+            assertEquals("este addon precisa ser configurado", needs.message)
+            // Página fora de http(s) não vira botão: é recusa comum.
+            val odd = runCatching { api.addonInstall("https://addon.exemplo.invalid/estranho/manifest.json") }.exceptionOrNull()
+            assertFalse(odd is AddonNeedsConfiguration)
+            api.addonInstall("https://addon.exemplo.invalid/cfg/manifest.json")
+            assertEquals("https://addon.exemplo.invalid/cfg/configure", api.addonConfigure("org.exemplo.um"))
+            assertEquals("/catalog/api/addons/configure", seen.last())
+            assertTrue(InstalledAddon("x").configurable.not())
+        } finally {
+            server.stop(0)
+        }
     }
 
     @Test

@@ -5,8 +5,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.MediaType.Companion.toMediaType
@@ -145,8 +147,30 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
     /** Instala pelo servidor. Exige o escopo "addons" na credencial do aparelho. */
     suspend fun addonInstall(url: String) {
         require(looksLikeAddonUrl(url)) { "Cole a URL do manifesto do addon (https://…/manifest.json)" }
-        request("api/addons", body = jsonBody("url" to kotlinx.serialization.json.JsonPrimitive(url.trim())))
+        val answer = json.decodeFromString<JsonObject>(
+            request("api/addons", body = jsonBody("url" to kotlinx.serialization.json.JsonPrimitive(url.trim())), checkOk = false),
+        )
+        if (answer["ok"]?.jsonPrimitive?.booleanOrNull == true) return
+        // `configurationRequired`: a URL de base não entrega nada; o servidor
+        // devolve a página de configuração do addon para abrir no navegador.
+        val page = configurePage(answer)
+        if (page != null) throw AddonNeedsConfiguration(answer["error"]?.jsonPrimitive?.contentOrNull.orEmpty(), page)
+        error("Resposta recusada ou incompatível")
     }
+
+    /** Página de configuração de um addon instalado (leva a configuração atual). */
+    suspend fun addonConfigure(id: String): String {
+        requireAddonPart(id, "Id")
+        val answer = json.decodeFromString<JsonObject>(
+            request("api/addons/configure", body = jsonBody("id" to kotlinx.serialization.json.JsonPrimitive(id))),
+        )
+        return configurePage(answer) ?: error("O servidor não devolveu a página de configuração")
+    }
+
+    private fun configurePage(answer: JsonObject): String? =
+        answer["configure_url"]?.jsonPrimitive?.contentOrNull?.takeIf { page ->
+            page.length <= 4096 && page.toHttpUrlOrNull() != null
+        }
 
     /** ADD-09: lista M3U do usuário. O servidor a baixa e a instala como addon. */
     suspend fun addonListCreate(name: String, url: String) {
@@ -213,3 +237,7 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         return checkNotNull(envelope.stats) { "O servidor ainda não publicou estatísticas" }
     }
 }
+
+/** O addon precisa ser configurado antes: abra [configureUrl] no navegador. */
+class AddonNeedsConfiguration(message: String, val configureUrl: String) :
+    IllegalStateException(message.ifBlank { "Este addon precisa ser configurado antes" })

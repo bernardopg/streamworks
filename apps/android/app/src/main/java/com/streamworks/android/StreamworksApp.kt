@@ -50,6 +50,7 @@ fun StreamworksApp(
                         startup?.startsWith("cat:") == true -> vm.selectCategory(startup.removePrefix("cat:"))
                         startup == "favorites" -> vm.showFavorites()
                         startup == "recents" -> vm.showRecents()
+                        startup == "addons" -> vm.openRemote("addons")
                     }
                 }
                 StreamworksRoot(vm, isInPip)
