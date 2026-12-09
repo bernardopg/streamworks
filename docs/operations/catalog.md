@@ -209,9 +209,10 @@ na montagem pelo control-room:
 
 - **prateleiras nomeadas** (Esportes, Notícias, Filmes e Séries etc.):
   entram completas;
-- **fontes por canal:** no máximo `IPTV_MOBILE_CATALOG_MAX_VARIANTS` (padrão
-  4, as de melhor qualidade, mais a principal). Canais FAST chegavam a 504
-  variantes, de cerca de 1 KB cada;
+- **fontes por canal:** uma por edição e qualidade (duas na que abre, para a
+  queda automática), completadas até `IPTV_MOBILE_CATALOG_MAX_VARIANTS`
+  (padrão 4) e nunca mais que 16, mais a principal. Canais FAST chegavam a
+  504 variantes, de cerca de 1 KB cada;
 - **prateleira "todos"** (os canais sem categoria): entra em ordem de
   qualidade até fechar `IPTV_MOBILE_CATALOG_BUDGET_MIB` (padrão 40). A ordem
   vem primeiro do número de fontes, saturado em 2 (ter reserva conta), depois
@@ -230,6 +231,26 @@ mais e logo.
 
 Passo seguinte, se o catálogo seguir crescendo: o app baixar "todos" sob
 demanda, por página (os chunks v2 já são paginados), e buscar no servidor.
+
+## Um card por canal
+
+Desde 2026-12-08 o card é o canal, não o canal num país. "ESPN 2" do Brasil,
+da Argentina, sem país e o feed latino-americano (ESPN 2 Latin America, Sur,
+Centro) formam um card só; o país virou a **edição** de cada fonte
+(`variants[].country`, e `countries` no card). O card abre na edição
+brasileira, depois na sem país, na América Latina e nas outras; o player
+escolhe edição e qualidade em vez de "Fonte 1…40".
+
+O mesmo agrupamento tira do nome o que o provedor pendura: código no fim
+(`3 ESPN 2._a0u 2`), a posição na lista que vem junto com ele, o carimbo
+`-IXP` e a qualidade colada no número (`ESPN 5HD`). As famílias padronizadas
+(ESPN, SporTV, Premiere…) usam a logo oficial em todas as edições; nas
+outras, a família adota o provedor de logo que cobre mais cards dela, sem
+inventar logo para quem não tem.
+
+Na prateleira Esportes do run de 2026-12-08, os cards com ESPN no nome caíram
+de 44 para 11, e a prateleira de 705 para 578 cards. O filtro de país acha o card
+por qualquer edição dele.
 
 ## Rollback da geração servida aos clientes
 

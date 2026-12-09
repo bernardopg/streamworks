@@ -46,6 +46,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Canais: um card por canal. Edições por país (ESPN 2 do Brasil, da
+  Argentina, sem país, América Latina) e cópias com código do provedor
+  (`3 ESPN 2._a0u 2`, `ESPN 3-IXP`, `ESPN 5HD`) entram no mesmo card, que
+  abre na edição brasileira. A família usa um padrão de logo só. No Android,
+  o player escolhe edição e qualidade em vez de "Fonte 1…N", e a queda
+  automática fica na mesma edição e qualidade.
 - Hub (PWA e Electron) em tela de toque: chips de filtro, botões de ícone e
   "Atualizar" ganham alvo de 44 px; o mouse continua com os controles
   compactos. No celular estreito, as ações de cada categoria em Perfil descem

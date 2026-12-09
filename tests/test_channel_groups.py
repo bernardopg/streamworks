@@ -150,6 +150,7 @@ def test_grouping_parity_fixture_matches_the_producer(case):
     clean = crs._clean_title(case["title"])
     assert clean == case["clean_title"]
     assert crs._channel_group_key(clean) == case["group_key"]
+    assert crs._title_group_country(clean) == case["edition"]
     assert crs._channel_base_name(clean) == case["base_name"]
     assert crs._channel_brand(clean) == case["brand"]
     assert crs._channel_display_name(clean) == case["display_name"]
@@ -169,10 +170,13 @@ def test_clean_title_removes_enriched_suffix_after_mojibake_fix():
 def test_country_prefix_unifies_brand_but_not_channel_identity():
     assert crs._channel_brand("BR: ESPN 2 HD") == "ESPN"
     assert crs._channel_display_name("BR: ESPN 2 HD") == "ESPN 2"
-    # Edição brasileira não é a mesma programação da edição sem país.
-    assert crs._channel_group_key("BR: ESPN 2 HD") != crs._channel_group_key(
+    # Um card por canal (decisão de 2026-12-08): a edição brasileira e a sem
+    # país são o mesmo card; o país vira a edição da fonte.
+    assert crs._channel_group_key("BR: ESPN 2 HD") == crs._channel_group_key(
         "ESPN 2 HD"
     )
+    assert crs._title_group_country("BR: ESPN 2 HD") == "BR"
+    assert crs._title_group_country("ESPN 2 HD") == ""
 
 
 def test_infer_channel_country_uses_group_code_and_tvg_id_token():
@@ -200,8 +204,9 @@ def test_country_suffix_separates_editions_without_splitting_the_brand():
     # O país sai do nome do card: quem sinaliza a edição é o distintivo.
     assert crs._channel_display_name("Dazn 01 Br HD") == "Dazn"
     assert crs._infer_channel_country("Dazn 01 Br HD") == "BR"
-    # Em geral a programação é outra e os cards continuam separados.
-    assert crs._channel_group_key("Canal 5 MX") != crs._channel_group_key("Canal 5 CO")
+    # Um card por canal: o país vira a edição escolhida dentro do card.
+    assert crs._channel_group_key("Canal 5 MX") == crs._channel_group_key("Canal 5 CO")
+    assert crs._title_group_country("Canal 5 MX") == "MX"
     # O DAZN é exceção a pedido do usuário: toda edição vai para o card BR.
     assert crs._channel_group_key("Dazn 01 Br HD") == crs._channel_group_key(
         "Dazn 01 Pt HD"
@@ -322,13 +327,14 @@ def test_groups_preserve_first_seen_order():
         _ch("CANAL OFF HD", "http://3", "a"),
     ]
     names = [g["display_name"] for g in crs._build_channel_groups(channels)]
-    assert names == ["BAND SPORTS", "ESPN", "CANAL OFF"]
+    # Band Sports e ESPN são famílias padronizadas: nome oficial no card.
+    assert names == ["BandSports", "ESPN", "CANAL OFF"]
 
 
 def test_group_picks_first_non_empty_logo():
     channels = [
-        _ch("ESPN HD", "http://1", "a", logo=""),
-        _ch("ESPN SD", "http://2", "a", logo="http://logo/espn.png"),
+        _ch("CANAL TESTE HD", "http://1", "a", logo=""),
+        _ch("CANAL TESTE SD", "http://2", "a", logo="http://logo/espn.png"),
     ]
     groups = crs._build_channel_groups(channels)
     assert groups[0]["logo"] == "http://logo/espn.png"
@@ -337,14 +343,14 @@ def test_group_picks_first_non_empty_logo():
 def test_group_aggregates_logo_candidates_and_uses_first_as_fallback():
     channels = [
         _ch(
-            "ESPN HD",
+            "CANAL TESTE HD",
             "http://1",
             "a",
             logo="",
             logo_candidates=["https://cdn.example/espn-a.png"],
         ),
         _ch(
-            "ESPN SD",
+            "CANAL TESTE SD",
             "http://2",
             "b",
             logo="",
@@ -372,13 +378,13 @@ def test_group_prefers_explicit_logo_over_an_earlier_generated_fallback():
     groups = crs._build_channel_groups(
         [
             _ch(
-                "ESPN HD",
+                "CANAL TESTE HD",
                 "http://1",
                 "a",
                 logo_candidates=["https://fallback.example/espn.png"],
             ),
             _ch(
-                "ESPN SD",
+                "CANAL TESTE SD",
                 "http://2",
                 "b",
                 logo="https://playlist.example/espn.png",
@@ -464,8 +470,8 @@ def _country_ch(title: str, url: str, country: str = "") -> dict:
     return channel
 
 
-def test_country_editions_merge_and_foreign_editions_stay_apart() -> None:
-    """Grafia sem país herda o país do canal; edição de outro país fica à parte."""
+def test_country_editions_share_one_card_brazil_first() -> None:
+    """Um card por canal: a edição é da fonte, e a brasileira abre primeiro."""
     groups = crs._build_channel_groups(
         [
             _country_ch("Dazn 02 HD", "http://1", "br"),
@@ -477,9 +483,36 @@ def test_country_editions_merge_and_foreign_editions_stay_apart() -> None:
         ]
     )
     by_key = {group["key"]: len(group["variants"]) for group in groups}
-    # DAZN é forçado ao Brasil; a regra genérica vale para as outras marcas.
-    assert by_key == {"BRDAZN2": 4, "BRESPN4": 2}
+    assert by_key == {"DAZN2": 4, "ESPN4": 2}
     assert {group["brand"] for group in groups} == {"DAZN", "ESPN"}
+    # DAZN é forçado ao Brasil; o título vence o país do catálogo.
+    dazn = next(group for group in groups if group["key"] == "DAZN2")
+    assert {variant["country"] for variant in dazn["variants"]} == {"BR"}
+    assert dazn["country"] == "BR" and dazn["countries"] == ["BR"]
+
+
+def test_one_card_lists_every_edition_and_opens_the_brazilian_one() -> None:
+    groups = crs._build_channel_groups(
+        [
+            _country_ch("ESPN 2 SD", "http://ar", "ar"),
+            _country_ch("ESPN 2 Latin America FHD", "http://lat", "us"),
+            _country_ch("ESPN 2 HD", "http://sem"),
+            _country_ch("ESPN 2 HD", "http://br", "br"),
+            _country_ch("3 ESPN 2._a0u 2", "http://lixo"),
+            _country_ch("ESPN 2-IXP", "http://ixp"),
+        ]
+    )
+    assert len(groups) == 1
+    espn2 = groups[0]
+    assert espn2["display_name"] == "ESPN 2"
+    assert espn2["countries"] == ["BR", "", "LATAM", "AR"]
+    # Abre na brasileira mesmo havendo FHD na latino-americana.
+    assert espn2["country"] == "BR"
+    assert espn2["primary"]["url"] == "http://br"
+    assert [v["country"] for v in espn2["variants"]][:2] == ["BR", ""]
+    # A família padronizada usa a logo oficial em todas as edições.
+    assert espn2["logo"] == "https://img.nnl.pw/draco/espn-2.png"
+    assert {v["logo"] for v in espn2["variants"]} == {espn2["logo"]}
 
 
 def test_spelling_aliases_share_one_card() -> None:
@@ -559,8 +592,9 @@ def test_group_search_matches_variant_titles_and_brand(monkeypatch):
 
     assert len(_names("clubes")) == 1
     assert len(_names("premiere")) == 1
-    assert _names("sportv") == ["Sportv"]
-    assert _names("descoberta") == ["Sportv"]
+    # Família padronizada: o card leva o nome oficial.
+    assert _names("sportv") == ["SporTV"]
+    assert _names("descoberta") == ["SporTV"]
 
 
 def test_group_brand_filter_is_applied_server_side(monkeypatch):
@@ -582,7 +616,7 @@ def test_group_brand_filter_is_applied_server_side(monkeypatch):
     assert [g["display_name"] for g in found["groups"]] == [
         "SporTV",
         "SporTV 2",
-        "SPORTV 4",
+        "SporTV 4",
     ]
     assert store.get_channel_groups("esportes", brand="marca inexistente")["total"] == 0
 
@@ -604,11 +638,11 @@ def test_get_category_brands_unknown_category(monkeypatch):
     "title, expected",
     [
         # Grafias do mesmo canal espalhadas por fontes diferentes.
-        ("CazeTV", "BRCAZETV"),
-        ("Cazé TV", "BRCAZETV"),
-        ("CAZÉ TV FHD", "BRCAZETV"),
-        ("Caze TV (BR)", "BRCAZETV"),
-        ("Cazetv 🇧🇷⚽️🎾🏐", "BRCAZETV"),
+        ("CazeTV", "CAZETV"),
+        ("Cazé TV", "CAZETV"),
+        ("CAZÉ TV FHD", "CAZETV"),
+        ("Caze TV (BR)", "CAZETV"),
+        ("Cazetv 🇧🇷⚽️🎾🏐", "CAZETV"),
         ("Canal Goat", "CANALGOAT"),
         ("Canal Goat!", "CANALGOAT"),
         ("Canal Goat (BR)", "CANALGOAT"),
@@ -764,25 +798,25 @@ def test_brazilian_families_share_key_name_and_logo() -> None:
         ]
     )
     by_key = {group["key"]: group for group in groups}
-    assert len(by_key["BRESPN"]["variants"]) == 3
-    assert len(by_key["BRESPN2"]["variants"]) == 2
-    assert len(by_key["BRPREMIERE2"]["variants"]) == 3
-    assert len(by_key["BRDAZN2"]["variants"]) == 2
-    assert by_key["BRDAZN2"]["country"] == "BR"
+    assert len(by_key["ESPN"]["variants"]) == 3
+    assert len(by_key["ESPN2"]["variants"]) == 2
+    assert len(by_key["PREMIERE2"]["variants"]) == 3
+    assert len(by_key["DAZN2"]["variants"]) == 2
+    assert by_key["DAZN2"]["country"] == "BR"
     names = {key: group["display_name"] for key, group in by_key.items()}
-    assert names["BRESPN2"] == "ESPN 2"
-    assert names["BRSPORTV"] == "SporTV"
-    assert names["BRPREMIERE2"] == "Premiere 2"
-    assert names["BRPREMIERECLUBES"] == "Premiere Clubes"
-    assert names["BRCAZETV"] == "CazéTV 01"
-    assert names["BRCAZETV2"] == "CazéTV 02"
-    assert names["BRDAZN2"] == "DAZN 2"
+    assert names["ESPN2"] == "ESPN 2"
+    assert names["SPORTV"] == "SporTV"
+    assert names["PREMIERE2"] == "Premiere 2"
+    assert names["PREMIERECLUBES"] == "Premiere Clubes"
+    assert names["CAZETV"] == "CazéTV 01"
+    assert names["CAZETV2"] == "CazéTV 02"
+    assert names["DAZN2"] == "DAZN 2"
     premiere_logo = crs._DRACO_LOGO.format("premiere")
-    assert by_key["BRPREMIERE2"]["logo"] == premiere_logo
-    assert {v["logo"] for v in by_key["BRPREMIERE2"]["variants"]} == {premiere_logo}
-    assert by_key["BRPREMIERE2"]["primary"]["logo_candidates"][0] == premiere_logo
-    assert by_key["BRESPN2"]["logo"].endswith("/espn-2.png")
-    assert by_key["BRDAZN2"]["logo"].endswith("/belgium/dazn-2-be.png")
+    assert by_key["PREMIERE2"]["logo"] == premiere_logo
+    assert {v["logo"] for v in by_key["PREMIERE2"]["variants"]} == {premiere_logo}
+    assert by_key["PREMIERE2"]["primary"]["logo_candidates"][0] == premiere_logo
+    assert by_key["ESPN2"]["logo"].endswith("/espn-2.png")
+    assert by_key["DAZN2"]["logo"].endswith("/belgium/dazn-2-be.png")
     assert crs._canonical_presentation("BRDAZN7") == ("DAZN 7", "")
 
 
@@ -929,7 +963,8 @@ def test_international_sport_brands_get_edition_and_logo() -> None:
     assert card("TNA Wrestling") == "USTNAWRESTLING"
     assert card("Flograppliing Eventos") == "USFLOGRAPPLING"
     assert card("SportOutdoor.TV") == "ITSPORTOUTDOORTV"
-    assert crs._channel_group_key("801 NSports") == "BRNSPORTS"
+    assert crs._channel_group_key("801 NSports") == "NSPORTS"
+    assert crs._title_group_country("801 NSports") == "BR"
     for key in ("BRNSPORTS", "BRNSPORTS2SC", "ITSPORTOUTDOORTV", "BRPFLMMA"):
         presentation = crs._canonical_presentation(key)
         assert presentation is not None and presentation[1]
@@ -944,3 +979,119 @@ def test_intl_family_prefix_is_a_real_country_code() -> None:
     assert crs._canonical_presentation("WINSPORTS") is None
     assert crs._canonical_presentation("COWINSPORTS") is None
     assert crs._canonical_presentation("NSPORTS")[0] == "NSports"
+
+
+@pytest.mark.parametrize(
+    "title, expected",
+    [
+        ("3 ESPN 2._a0u 2", "ESPN 2"),
+        ("6 ESPN 2 4k_a0ue", "ESPN 2 4k"),
+        ("ESPN 3-IXP", "ESPN 3"),
+        ("ESPN 5HD", "ESPN 5 HD"),
+        # Sem o código do provedor, o número inicial é nome: "5 Kids".
+        ("5 Kids", "5 Kids"),
+        ("Canal_Teste", "Canal_Teste"),
+    ],
+)
+def test_provider_noise_leaves_the_channel_name(title, expected) -> None:
+    assert crs._strip_provider_noise(title) == expected
+
+
+def test_latin_american_feeds_are_editions_of_the_same_channel() -> None:
+    for title in ("ESPN 2 Latin America", "ESPN 2 SUR", "ESPN2 Centro", "ESPN LAM"):
+        assert crs._group_key_parts(crs._clean_title(title))[0] == crs.LATAM, title
+    assert crs._channel_group_key("ESPN 2 Latin America") == "ESPN2"
+    assert crs._channel_brand("ESPN 2 Latin America") == "ESPN"
+    assert crs._group_key_parts("ESPN COL")[0] == "CO"
+    # Fora das marcas internacionais, "Sur" continua sendo nome.
+    assert crs._channel_group_key("Canal Sur") == "CANALSUR"
+
+
+def test_country_filter_finds_a_card_by_any_edition(monkeypatch) -> None:
+    store = crs.ChannelStore()
+    groups = crs._build_channel_groups(
+        [
+            _country_ch("ESPN 2 HD", "http://br", "br"),
+            _country_ch("ESPN 2 SD", "http://ar", "ar"),
+            _country_ch("Canal Sem País", "http://x"),
+        ]
+    )
+    monkeypatch.setattr(store, "refresh", lambda: None)
+    store._by_category_groups = {"esportes": groups}
+    found = store.get_channel_groups("esportes", country="ar")
+    assert [g["display_name"] for g in found["groups"]] == ["ESPN 2"]
+    counts = {c["country"]: c["count"] for c in found["countries"]}
+    assert counts == {"": 1, "AR": 1, "BR": 1}
+    unknown = store.get_channel_groups("esportes", country="__UNKNOWN__")
+    assert [g["display_name"] for g in unknown["groups"]] == ["Canal Sem País"]
+    # Card antigo, sem a lista de edições, ainda filtra pelo país principal.
+    assert crs._group_countries({"country": "br"}) == {"BR"}
+
+
+def test_family_logos_follow_the_provider_most_of_the_family_uses() -> None:
+    def card(title: str, *logos: str) -> dict:
+        return _ch(title, f"http://{title}", logo=logos[0], logo_candidates=list(logos))
+
+    groups = crs._build_channel_groups(
+        [
+            card("Rede Teste", "https://a.test/pack/rede.png"),
+            card(
+                "Rede Teste 2",
+                "https://b.test/x/2.png",
+                "https://a.test/pack/rede-2.png",
+            ),
+            card("Rede Teste 3", "https://c.test/y/3.png"),
+            card("Outra Marca", "https://z.test/o.png"),
+        ]
+    )
+    logos = {g["display_name"]: g["logo"] for g in groups}
+    # "a.test/pack" cobre dois cards da família: o 2 troca para a logo de lá.
+    assert logos["Rede Teste 2"] == "https://a.test/pack/rede-2.png"
+    assert {v["logo"] for v in groups[1]["variants"]} == {logos["Rede Teste 2"]}
+    # Sem logo daquele provedor, o card mantém a sua; outra marca nem entra.
+    assert logos["Rede Teste 3"] == "https://c.test/y/3.png"
+    assert logos["Outra Marca"] == "https://z.test/o.png"
+    # Família em que nenhum provedor se repete fica como está.
+    solo = crs._build_channel_groups(
+        [card("Solo 1", "https://p.test/1.png"), card("Solo 2", "https://q.test/2.png")]
+    )
+    assert [g["logo"] for g in solo] == ["https://p.test/1.png", "https://q.test/2.png"]
+
+
+def test_mobile_snapshot_keeps_a_source_per_edition_and_quality() -> None:
+    def variant(index: int, country: str, quality: str) -> dict:
+        return {
+            "id": str(index),
+            "url": f"http://{index}",
+            "country": country,
+            "quality": quality,
+        }
+
+    variants = [
+        variant(0, "BR", "FHD"),
+        variant(1, "BR", "FHD"),
+        variant(2, "BR", "FHD"),
+        variant(3, "BR", "HD"),
+        *[variant(10 + i, "", "SD") for i in range(5)],
+        variant(20, "AR", "SD"),
+        variant(21, "AR", "SD"),
+    ]
+    group = {"key": "ESPN2", "primary": variants[0], "variants": variants}
+    kept = crs._snapshot_group(group, max_variants=4)
+    ids = [v["id"] for v in kept["variants"]]
+    # Duas da edição que abre (reserva na mesma qualidade), uma das outras.
+    assert ids == ["0", "1", "3", "10", "20"]
+    assert kept["variant_count"] == 5
+    assert kept["qualities"] == ["FHD", "HD", "SD"]
+    # O teto vale mesmo com muitas combinações.
+    many = [variant(i, f"C{i}", "SD") for i in range(40)]
+    capped = crs._mobile_variants(many, 4)
+    assert len(capped) == crs.MOBILE_CATALOG_MAX_EDITION_VARIANTS
+    # Card pequeno completa pela ordem até o limite normal.
+    assert crs._mobile_variants(
+        [variant(0, "BR", "HD"), variant(1, "BR", "HD"), variant(2, "BR", "HD")], 3
+    ) == [
+        variant(0, "BR", "HD"),
+        variant(1, "BR", "HD"),
+        variant(2, "BR", "HD"),
+    ]

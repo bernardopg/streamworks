@@ -460,12 +460,13 @@ def test_snapshot_group_caps_variants_and_keeps_primary():
     assert capped["qualities"] == ["FHD", "HD", "SD"]
     assert "catalog" not in capped["variants"][0]
     assert "logo_candidates" not in capped
-    # Principal já entre as melhores: nada é trocado.
+    # Principal já entre as escolhidas: nada é trocado. Fica uma fonte de cada
+    # qualidade (o seletor de qualidade precisa delas) antes da segunda HD.
     group["primary"] = variants[1]
     assert [v["id"] for v in crs._snapshot_group(group, 3)["variants"]] == [
         "v0",
         "v1",
-        "v2",
+        "v3",
     ]
     # Sem teto, o grupo segue íntegro.
     uncapped = crs._snapshot_group(group)

@@ -193,8 +193,9 @@ class ChannelGroupingTest {
     @Test
     fun `channelGroupKey cola espacos e ignora pontuacao decorativa`() {
         // CazéTV só existe no Brasil: a chave já nasce com a edição BR.
-        assertEquals("BRCAZETV", ChannelGrouping.channelGroupKey("Cazé TV FHD"))
-        assertEquals("BRCAZETV", ChannelGrouping.channelGroupKey("CazeTV"))
+        assertEquals("CAZETV", ChannelGrouping.channelGroupKey("Cazé TV FHD"))
+        assertEquals("CAZETV", ChannelGrouping.channelGroupKey("CazeTV"))
+        assertEquals("BR", ChannelGrouping.channelEdition("CazeTV"))
         assertEquals("CANALGOAT", ChannelGrouping.channelGroupKey("Canal Goat!"))
         // "SPORT TV" continua distinto de "SPORTV".
         assertEquals("SPORTTV", ChannelGrouping.channelGroupKey("Sport TV HD"))
@@ -255,10 +256,12 @@ class ChannelGroupingTest {
     fun `pais separa a edicao mas nao a marca`() {
         assertEquals("ESPN", ChannelGrouping.channelBrand("BR: ESPN 2 HD"))
         assertEquals("ESPN 2", ChannelGrouping.channelDisplayName("BR: ESPN 2 HD"))
-        assertNotEquals(
+        // Um card por canal: o país é a edição da fonte.
+        assertEquals(
             ChannelGrouping.channelGroupKey("ESPN 2 HD"),
             ChannelGrouping.channelGroupKey("BR: ESPN 2 HD"),
         )
+        assertEquals("BR", ChannelGrouping.channelEdition("BR: ESPN 2 HD"))
         // Sufixo de país descreve a mesma edição que o prefixo.
         assertEquals("DAZN", ChannelGrouping.channelBrand("Dazn 01 Br HD"))
         assertEquals("Dazn", ChannelGrouping.channelDisplayName("Dazn 01 Br HD"))
@@ -266,11 +269,12 @@ class ChannelGroupingTest {
             ChannelGrouping.channelGroupKey("BR: Dazn 2"),
             ChannelGrouping.channelGroupKey("Dazn 02 Br HD"),
         )
-        // Em geral cada edição tem seu card; o DAZN vai todo para o Brasil.
-        assertNotEquals(
+        // Edições de países diferentes dividem o card; o DAZN é sempre Brasil.
+        assertEquals(
             ChannelGrouping.channelGroupKey("Canal 5 MX"),
             ChannelGrouping.channelGroupKey("Canal 5 CO"),
         )
+        assertEquals("MX", ChannelGrouping.channelEdition("Canal 5 MX"))
         assertEquals(
             ChannelGrouping.channelGroupKey("Dazn 01 Pt HD"),
             ChannelGrouping.channelGroupKey("Dazn 01 Br HD"),
@@ -354,6 +358,7 @@ class ChannelGroupingTest {
             val checks = listOf(
                 Triple("clean_title", ChannelGrouping.cleanTitle(title), clean),
                 Triple("group_key", ChannelGrouping.channelGroupKey(clean), field("group_key")),
+                Triple("edition", ChannelGrouping.channelEdition(clean), field("edition")),
                 Triple("base_name", ChannelGrouping.channelBaseName(clean), field("base_name")),
                 Triple("brand", ChannelGrouping.channelBrand(clean), field("brand")),
                 Triple(
@@ -374,5 +379,30 @@ class ChannelGroupingTest {
             emptyList<String>(),
             divergences,
         )
+    }
+
+    @Test
+    fun `um card junta edicoes e fragmentos do provedor e abre na brasileira`() {
+        fun ch(title: String, url: String, quality: String) =
+            Channel(id = url, title = ChannelGrouping.cleanTitle(title), url = url, quality = quality)
+        val groups = ChannelGrouping.buildChannelGroups(
+            listOf(
+                ch("ESPN 2 Latin America", "http://lat", "FHD"),
+                ch("ESPN 2", "http://sem", "HD"),
+                ch("BR: ESPN 2", "http://br", "HD"),
+                ch("3 ESPN 2._a0u 2", "http://lixo", "SD"),
+                ch("ESPN 2-IXP", "http://ixp", "SD"),
+                ch("AR: ESPN 2", "http://ar", "SD"),
+            ),
+        )
+        assertEquals(1, groups.size)
+        val card = groups.single()
+        assertEquals(listOf("BR", "", ChannelGrouping.LATAM, "AR"), card.countries)
+        assertEquals("BR", card.country)
+        assertEquals("http://br", card.primary.url)
+        assertEquals("ESPN 2", ChannelGrouping.stripProviderNoise("3 ESPN 2._a0u 2"))
+        assertEquals("5 Kids", ChannelGrouping.stripProviderNoise("5 Kids"))
+        assertEquals("ESPN 5 HD", ChannelGrouping.stripProviderNoise("ESPN 5HD"))
+        assertEquals(3, ChannelGrouping.editionRank("AR"))
     }
 }

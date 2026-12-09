@@ -58,6 +58,8 @@ data class ChannelVariant(
     val group: String = "",
     val source: String = "",
     val quality: String = "SD",
+    /** Edição: país da fonte (ISO), `LATAM` ou vazio. Um card junta as edições. */
+    val country: String = "",
     val tvg_id: String = "",
     val label: String = "",
     val headers: Map<String, String> = emptyMap(),
@@ -73,6 +75,10 @@ data class ChannelGroup(
     val group: String = "",
     val quality: String = "SD",
     val qualities: List<String> = emptyList(),
+    /** Edição que o card abre (a da variante principal). */
+    val country: String = "",
+    /** Todas as edições do card, na ordem: Brasil, sem país, América Latina, outras. */
+    val countries: List<String> = emptyList(),
     val variant_count: Int = 1,
     val primary: ChannelVariant,
     val variants: List<ChannelVariant>,
