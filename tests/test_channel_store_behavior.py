@@ -237,8 +237,8 @@ def test_padded_and_unpadded_first_channel_land_on_one_card(
         g["key"]: sorted(v["title"] for v in g["variants"])
         for g in store.get_channel_groups("esportes", limit=99)["groups"]
     }
-    assert grupos["BRDAZN"] == ["Dazn 01 HD", "Dazn 1"]
-    assert grupos["BRDAZN2"] == ["Dazn 02 HD", "Dazn 2"]
+    assert grupos["DAZN"] == ["Dazn 01 HD", "Dazn 1"]
+    assert grupos["DAZN2"] == ["Dazn 02 HD", "Dazn 2"]
     assert grupos["ARTE"] == ["Arte HD"]
     assert grupos["ARTE1"] == ["Arte 1 HD"]
 

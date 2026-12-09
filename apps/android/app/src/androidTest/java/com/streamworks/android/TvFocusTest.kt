@@ -308,10 +308,11 @@ class TvFocusTest {
         compose.runOnIdle { assertEquals(1, favorite) }
 
         key(KeyEvent.KEYCODE_DPAD_DOWN)
-        // As variantes aparecem como "Fonte N"; o id da fonte é do pipeline.
-        compose.onNode(isFocused()).assert(hasText("Fonte 1").or(hasText("Fonte 2")))
+        // A escolha é por qualidade (e edição, quando há mais de uma), não
+        // "Fonte N": o id da fonte é do pipeline.
+        compose.onNode(isFocused()).assert(hasText("HD"))
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        compose.runOnIdle { assertTrue(variantUrl.startsWith("https://fixture.invalid/espn-")) }
+        compose.runOnIdle { assertEquals("https://fixture.invalid/espn-0.m3u8", variantUrl) }
     }
 
 

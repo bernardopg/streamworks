@@ -28,6 +28,22 @@ object ChannelGrouping {
         RegexOption.IGNORE_CASE,
     )
 
+    // Código interno do provedor colado no fim ("3 ESPN 2._a0u 2"): quem o usa
+    // também numera a posição na lista no começo, que só sai junto com o código.
+    private val PROVIDER_CODE_RE = Regex("""[.\s]*_[a-z0-9]{2,4}(?:\s\d)?$""")
+    private val POSITION_PREFIX_RE = Regex("""^\d{1,2}\s+(?=\D)""")
+    private val PROVIDER_TAG_RE = Regex("""[\s\-]+IXP$""", RegexOption.IGNORE_CASE)
+    private val GLUED_QUALITY_RE = Regex("""(?<=\d)(UHD|FHD|HD|SD)\b""", RegexOption.IGNORE_CASE)
+
+    /** Tira código, posição e carimbo que o provedor pendura no nome. */
+    fun stripProviderNoise(title: String): String {
+        var t = title
+        val stripped = PROVIDER_CODE_RE.replace(t, "")
+        if (stripped != t) t = POSITION_PREFIX_RE.replace(stripped, "")
+        t = PROVIDER_TAG_RE.replace(t, "")
+        return GLUED_QUALITY_RE.replace(t) { " ${it.groupValues[1]}" }
+    }
+
     private val GARBAGE_MARKERS = listOf(
         "chrome/", "mozilla/", "gecko)", "tvg-id=", "iptv-group=", "tvg-logo=", "tvg-name=",
     )
@@ -129,10 +145,27 @@ object ChannelGrouping {
 
     // Marcas internacionais com edição por país no nome: "ESPN Brasil 4" é a
     // edição brasileira do ESPN 4. Lista fechada: "TV Brasil" é nome próprio.
-    private val EDITION_RE = Regex(
-        "(ESPN|DAZN|FOXSPORTS|TNTSPORTS|ELEVENSPORTS|DISNEY\\+?|STAR\\+)" +
-            "(BRASIL|BRAZIL|ARGENTINA|MEXICO|CHILE|COLOMBIA|PORTUGAL|ESPANA)(\\d{0,3})",
-    )
+    private const val EDITION_BRANDS = "ESPN|DAZN|FOXSPORTS|TNTSPORTS|ELEVENSPORTS|DISNEY\\+?|STAR\\+"
+    private const val EDITION_NAMES = "BRASIL|BRAZIL|ARGENTINA|MEXICO|CHILE|COLOMBIA|PORTUGAL|ESPANA" +
+        "|BRA|ARG|MEX|CHI|COL|LATINAMERICA|LATAM|LATIN|LAM|SUR|CENTRO|NORTE"
+    private val EDITION_RE = Regex("($EDITION_BRANDS)($EDITION_NAMES)(\\d{0,3})")
+    // "ESPN 2 Latin America": a edição vem depois do número.
+    private val EDITION_AFTER_RE = Regex("($EDITION_BRANDS)(\\d{0,3})($EDITION_NAMES)")
+
+    /** Edição regional sem país único: o feed latino-americano das marcas. */
+    const val LATAM = "LATAM"
+    // Sur, Centro e Norte são os feeds regionais da mesma grade latino-americana.
+    private val LATAM_EDITIONS = setOf("LATINAMERICA", "LATAM", "LATIN", "LAM", "SUR", "CENTRO", "NORTE")
+
+    private fun editionCountry(name: String) = if (name in LATAM_EDITIONS) LATAM else countryCode(name)
+
+    /** Ordem das edições num card: Brasil, sem país, América Latina, o resto. */
+    fun editionRank(country: String): Int = when (country) {
+        "BR" -> 0
+        "" -> 1
+        LATAM -> 2
+        else -> 3
+    }
 
     private val COUNTRY_CODES = mapOf(
         "BR" to "BR", "BRA" to "BR", "BRAZIL" to "BR", "BRASIL" to "BR",
@@ -289,7 +322,7 @@ object ChannelGrouping {
     // custo dominante do sync (28k canais, chamado 3×/canal entre key/brand/display).
     private val basePartsCache =
         java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
-    private val groupKeyCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val groupKeyCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
 
     /**
      * Devolve (país, nome-base) a partir do título limpo.
@@ -308,7 +341,7 @@ object ChannelGrouping {
     private fun computeBaseNameParts(cleanTitle: String): Pair<String, String> {
         val (prefixCountry, afterPrefix) = splitCountryPrefix(cleanTitle)
         val (pipeCountry, afterPipe) = splitPipePrefix(afterPrefix)
-        var t = SUPERSCRIPT_RE.replace(FAST_CHANNEL_NUMBER_RE.replace(afterPipe, ""), "")
+        var t = SUPERSCRIPT_RE.replace(FAST_CHANNEL_NUMBER_RE.replace(stripProviderNoise(afterPipe), ""), "")
         t = VARIANT_TAG_RE.replace(t, "")
         t = QUALITY_TOKEN_RE.replace(t, " ")
         t = ALT_FEED_RE.replace(t, " ")
@@ -334,10 +367,18 @@ object ChannelGrouping {
      * Deriva do nome-base e ainda remove emoji, símbolos decorativos, pontuação
      * e TODO espaço interno: "CazeTV" / "Cazé TV" / "Cazetv 🇧🇷⚽️" → "CAZETV".
      */
-    fun channelGroupKey(cleanTitle: String): String =
-        groupKeyCache.getOrPut(cleanTitle) { computeGroupKey(cleanTitle) }
+    fun channelGroupKey(cleanTitle: String): String = groupParts(cleanTitle).second
 
-    private fun computeGroupKey(cleanTitle: String): String {
+    /**
+     * Edição que o título declara: país (ISO), [LATAM] ou vazio. Desde
+     * 2026-12-08 ela é da fonte, não do card: um card por canal.
+     */
+    fun channelEdition(cleanTitle: String): String = groupParts(cleanTitle).first
+
+    private fun groupParts(cleanTitle: String): Pair<String, String> =
+        groupKeyCache.getOrPut(cleanTitle) { computeGroupParts(cleanTitle) }
+
+    private fun computeGroupParts(cleanTitle: String): Pair<String, String> {
         // Os símbolos saem ANTES do nome-base: o NFKD de stripAccents decompõe
         // letras cercadas em letras normais (Ⓢ → S), e aí "XSport Ⓢ" viraria
         // "XSPORTS" e colidiria com o XSPORTS brasileiro.
@@ -370,8 +411,11 @@ object ChannelGrouping {
             }
         }
         EDITION_RE.matchEntire(key)?.let {
-            if (country.isEmpty()) country = countryCode(it.groupValues[2])
+            if (country.isEmpty()) country = editionCountry(it.groupValues[2])
             key = it.groupValues[1] + it.groupValues[3]
+        } ?: EDITION_AFTER_RE.matchEntire(key)?.let {
+            if (country.isEmpty()) country = editionCountry(it.groupValues[3])
+            key = it.groupValues[1] + it.groupValues[2]
         }
         key = KEY_ALIASES[key] ?: key
         KEY_REWRITES.firstOrNull { (pattern, _) -> pattern.matches(key) }?.let { (pattern, replacement) ->
@@ -390,7 +434,7 @@ object ChannelGrouping {
         // Nessas famílias o canal 1 é o nome sem número: "ESPN 1" é o ESPN.
         FIRST_CHANNEL_RE.matchEntire(key)?.let { key = it.groupValues[1] }
         if (key.isEmpty()) key = channelBaseName(withoutCountry)
-        return if (country.isNotEmpty()) "$country$key" else key
+        return country to key
     }
 
     /**
@@ -405,7 +449,7 @@ object ChannelGrouping {
         if (brand == "PREMIERE" || brand.startsWith("PREMIERE ")) return "PREMIERE"
         val compactBrand = WHITESPACE_RE.replace(brand, "")
         if (BAND_BRAND_RE.matchEntire(compactBrand) != null) return "BAND SPORTS"
-        EDITION_RE.matchEntire(compactBrand)?.let {
+        (EDITION_RE.matchEntire(compactBrand) ?: EDITION_AFTER_RE.matchEntire(WHITESPACE_RE.replace(base, "")))?.let {
             return it.groupValues[1].replace(Regex("SPORTS$"), " SPORTS")
         }
         if (DAZN_BRAND_RE.matchEntire(compactBrand) != null) return "DAZN"
@@ -418,7 +462,7 @@ object ChannelGrouping {
     /** Nome humano: remove qualidade/tags mas preserva acentos e capitalização. */
     fun channelDisplayName(cleanTitle: String): String {
         val (_, withoutCountry) = splitCountryPrefix(cleanTitle)
-        var t = FAST_CHANNEL_NUMBER_RE.replace(splitPipePrefix(withoutCountry).second, "")
+        var t = FAST_CHANNEL_NUMBER_RE.replace(stripProviderNoise(splitPipePrefix(withoutCountry).second), "")
         t = SUPERSCRIPT_RE.replace(t, "")
         t = VARIANT_TAG_RE.replace(t, "")
         t = QUALITY_TOKEN_RE.replace(t, " ")
@@ -530,6 +574,8 @@ object ChannelGrouping {
                     group = ch.group,
                     source = ch.source,
                     quality = ch.quality,
+                    // Edição que o título declara; o catálogo local não traz país.
+                    country = channelEdition(ch.title),
                     tvg_id = ch.tvg_id,
                     label = variantLabel(ch),
                     headers = ch.headers,
@@ -538,8 +584,11 @@ object ChannelGrouping {
         }
 
         return groups.values.map { acc ->
+            // Edição brasileira primeiro, depois a sem país; dentro dela, qualidade.
             val variants = acc.variants.sortedWith(
-                compareByDescending<ChannelVariant> { QUALITY_RANK[it.quality] ?: 0 }
+                compareBy<ChannelVariant> { editionRank(it.country) }
+                    .thenBy { it.country }
+                    .thenByDescending { QUALITY_RANK[it.quality] ?: 0 }
                     .thenBy { it.source }
                     .thenBy { it.title },
             )
@@ -553,6 +602,9 @@ object ChannelGrouping {
                 group = acc.group,
                 quality = qualities.firstOrNull() ?: "SD",
                 qualities = qualities,
+                country = variants.first().country,
+                countries = variants.map { it.country }.distinct()
+                    .sortedWith(compareBy<String> { editionRank(it) }.thenBy { it }),
                 variant_count = variants.size,
                 primary = variants.first(),
                 variants = variants,

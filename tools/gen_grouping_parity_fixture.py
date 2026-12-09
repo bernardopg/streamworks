@@ -13,7 +13,12 @@ real mais os casos-limite conhecidos. `tests/test_channel_groups.py` e
 
 Uso::
 
-    .venv/bin/python tools/gen_grouping_parity_fixture.py
+    .venv/bin/python tools/gen_grouping_parity_fixture.py            # mesmos títulos
+    .venv/bin/python tools/gen_grouping_parity_fixture.py --resample # nova amostra
+
+Sem ``--resample`` a amostra é a da fixture atual (mais os casos-limite): o
+catálogo muda todo dia, e uma amostra nova esconderia no diff o que a regra
+mudou.
 
 Rode ao mudar qualquer regra de agrupamento e confira o diff — ele mostra
 exatamente quais canais mudaram de card.
@@ -90,6 +95,20 @@ EDGE_CASES = (
     # Nome por extenso não é país.
     "TV Brasil",
     "RTP Portugal",
+    # Código e posição do provedor (2026-12-08): o mesmo ESPN em cinco cards.
+    "3 ESPN 2._a0u 2",
+    "6 ESPN 2 4k_a0ue",
+    "3 ESPN2_a08s",
+    "1 ESPN 5 HD_a0uh",
+    "5 Kids",
+    "ESPN 3-IXP",
+    "ESPN 5HD",
+    # Edição no fim do nome: América Latina e os feeds regionais dela.
+    "ESPN 2 Latin America",
+    "ESPN 2 SUR",
+    "ESPN Centro",
+    "ESPN COL",
+    "ESPN Premium",
 )
 
 
@@ -103,13 +122,24 @@ def _catalog_titles() -> list[str]:
     ]
 
 
+def _current_titles() -> list[str]:
+    if not FIXTURE.exists():
+        return []
+    doc = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    return [case["title"] for case in doc.get("cases", [])]
+
+
 def main() -> int:
-    titles = _catalog_titles()
-    if len(titles) < SAMPLE_SIZE:
-        print(f"[erro] catálogo com apenas {len(titles)} títulos", file=sys.stderr)
-        return 1
-    random.seed(SEED)
-    sample = sorted(set(EDGE_CASES) | set(random.sample(titles, SAMPLE_SIZE)))
+    if "--resample" in sys.argv[1:] or not FIXTURE.exists():
+        titles = _catalog_titles()
+        if len(titles) < SAMPLE_SIZE:
+            print(f"[erro] catálogo com apenas {len(titles)} títulos", file=sys.stderr)
+            return 1
+        random.seed(SEED)
+        sampled = set(random.sample(titles, SAMPLE_SIZE))
+    else:
+        sampled = set(_current_titles())
+    sample = sorted(set(EDGE_CASES) | sampled)
     cases = []
     for title in sample:
         clean = crs._clean_title(title)
@@ -118,6 +148,8 @@ def main() -> int:
                 "title": title,
                 "clean_title": clean,
                 "group_key": crs._channel_group_key(clean),
+                # O país é da fonte, não do card: vira a edição da variante.
+                "edition": crs._title_group_country(clean),
                 "base_name": crs._channel_base_name(clean),
                 "brand": crs._channel_brand(clean),
                 "display_name": crs._channel_display_name(clean),

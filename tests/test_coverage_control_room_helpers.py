@@ -84,7 +84,7 @@ def test_canonical_family_without_official_logo_keeps_variant_logos() -> None:
         [_ch("BR: ESPN 7", "http://a/e7", logo="https://logo.test/e7.png")]
     )
     assert [(g["key"], g["display_name"], g["logo"]) for g in groups] == [
-        ("BRESPN7", "ESPN 7", "https://logo.test/e7.png")
+        ("ESPN7", "ESPN 7", "https://logo.test/e7.png")
     ]
 
 

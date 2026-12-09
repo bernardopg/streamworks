@@ -39,6 +39,7 @@ from urllib.parse import (
     urlencode,
     urljoin,
     urlparse,
+    urlsplit,
 )
 from urllib.request import Request, urlopen
 
@@ -74,6 +75,10 @@ CATCH_ALL_CATEGORY = "todos"
 MOBILE_CATALOG_MAX_VARIANTS = max(
     1, int(os.environ.get("IPTV_MOBILE_CATALOG_MAX_VARIANTS", "4"))
 )
+# Teto quando o card junta edições (país) e qualidades: o player escolhe por
+# edição e por qualidade, então cada combinação precisa de uma fonte, e a
+# edição que abre precisa de uma reserva na mesma qualidade.
+MOBILE_CATALOG_MAX_EDITION_VARIANTS = 16
 
 # Campos que o cliente móvel declara em ChannelGroup/ChannelVariant
 # (apps/android/.../catalog/Models.kt). Tudo fora disso era serializado,
@@ -90,6 +95,8 @@ SNAPSHOT_GROUP_FIELDS = frozenset(
         "group",
         "quality",
         "qualities",
+        "country",
+        "countries",
         "variant_count",
         "primary",
         "variants",
@@ -104,6 +111,7 @@ SNAPSHOT_VARIANT_FIELDS = frozenset(
         "group",
         "source",
         "quality",
+        "country",
         "tvg_id",
         "label",
         "headers",
@@ -115,6 +123,36 @@ def _snapshot_variant(variant: object) -> object:
     if not isinstance(variant, dict):
         return variant
     return {k: v for k, v in variant.items() if k in SNAPSHOT_VARIANT_FIELDS}
+
+
+def _mobile_variants(variants: list, max_variants: int) -> list:
+    """Fontes que vão para o aparelho, na ordem do card.
+
+    Uma por edição e qualidade (duas na que abre, para a queda na mesma
+    qualidade), completadas pela ordem até ``max_variants``. Sem isso o
+    seletor de qualidade só via as quatro primeiras, todas da mesma edição.
+    """
+    dicts = [v for v in variants if isinstance(v, dict)]
+    first = (
+        (str(dicts[0].get("country") or ""), str(dicts[0].get("quality") or ""))
+        if dicts
+        else None
+    )
+    chosen: set[int] = set()
+    per_slot: collections.Counter[tuple[str, str]] = collections.Counter()
+    for index, variant in enumerate(variants):
+        if not isinstance(variant, dict):
+            continue
+        slot = (str(variant.get("country") or ""), str(variant.get("quality") or ""))
+        if per_slot[slot] < (2 if slot == first else 1):
+            per_slot[slot] += 1
+            chosen.add(index)
+    for index in range(len(variants)):
+        if len(chosen) >= max_variants:
+            break
+        chosen.add(index)
+    kept = [variants[index] for index in sorted(chosen)]
+    return kept[: max(max_variants, MOBILE_CATALOG_MAX_EDITION_VARIANTS)]
 
 
 def _snapshot_group(group: dict, max_variants: int | None = None) -> dict:
@@ -131,7 +169,7 @@ def _snapshot_group(group: dict, max_variants: int | None = None) -> dict:
     if isinstance(variants, list):
         kept = variants
         if max_variants is not None and len(variants) > max_variants:
-            kept = variants[:max_variants]
+            kept = _mobile_variants(variants, max_variants)
             primary = group.get("primary")
             primary_id = primary.get("id") if isinstance(primary, dict) else None
             if primary_id is not None and all(
@@ -619,6 +657,27 @@ _SUPERSCRIPT_RE = re.compile(r"[¹²³⁰-⁹\u02b0-\u02ff\u1d2c-\u1d6a]+")
 _EDGE_NOISE_RE = re.compile(r"^[\s\-\|•·:]+|[\s\-\|•·:]+$")
 # Número de canal colado ao nome: "ESPN2" -> "ESPN 2" (só quando há letra antes).
 _GLUED_NUM_RE = re.compile(r"([A-Za-z])(\d{1,2})$")
+# Código interno do provedor colado no fim ("3 ESPN 2._a0u 2", "3 ESPN2_a08s"):
+# minúsculas e dígitos depois de "_". Quem o usa também numera a posição na
+# lista no começo do nome ("3 ESPN 2"), que só sai junto com o código: sozinho,
+# um número inicial pode ser nome ("5 Kids").
+_PROVIDER_CODE_RE = re.compile(r"[.\s]*_[a-z0-9]{2,4}(?:\s\d)?$")
+_POSITION_PREFIX_RE = re.compile(r"^\d{1,2}\s+(?=\D)")
+# Carimbo do provedor no fim do nome: "ESPN 3-IXP".
+_PROVIDER_TAG_RE = re.compile(r"[\s\-]+IXP$", re.IGNORECASE)
+# Qualidade colada no número: "ESPN 5HD" é o ESPN 5 em HD.
+_GLUED_QUALITY_RE = re.compile(r"(?<=\d)(UHD|FHD|HD|SD)\b", re.IGNORECASE)
+
+
+def _strip_provider_noise(title: str) -> str:
+    """Tira código, posição e carimbo que o provedor pendura no nome."""
+    stripped = _PROVIDER_CODE_RE.sub("", title)
+    if stripped != title:
+        title = _POSITION_PREFIX_RE.sub("", stripped)
+    title = _PROVIDER_TAG_RE.sub("", title)
+    return _GLUED_QUALITY_RE.sub(r" \1", title)
+
+
 # Número do canal com zero à esquerda. Algumas fontes numeram a família
 # inteira ("Sportv 01", "Espn 01", "Cazé TV 01", "Premiere 01 Clubes") enquanto
 # as outras escrevem o primeiro canal sem número. Sem normalizar, cada grafia
@@ -821,6 +880,7 @@ def _base_name_parts(clean_title: str) -> tuple[str, str]:
     """
     country, t = _strip_country_prefix(clean_title)
     pipe_country, t = _split_pipe_prefix(t)  # "MIXER | ESPN" -> "ESPN"
+    t = _strip_provider_noise(t)
     t = _FAST_CHANNEL_NUMBER_RE.sub("", t)
     country = country or pipe_country
     t = _SUPERSCRIPT_RE.sub("", t)  # COMBATE HD² -> COMBATE HD
@@ -861,8 +921,14 @@ _KEY_PUNCT_RE = re.compile(r"[^\w\s+&]", re.UNICODE)
 
 @lru_cache(maxsize=65536)
 def _channel_group_key(clean_title: str) -> str:
-    country, key = _group_key_parts(clean_title)
-    return f"{country}{key}" if country else key
+    """Chave do card: um card por canal, de qualquer país.
+
+    Desde 2026-12-08 o país é da FONTE, não do card: "ESPN 2" do Brasil, da
+    Argentina e sem país viram um card só, e o usuário escolhe a edição e a
+    qualidade dentro dele. Antes eram até cinco cards "ESPN 2" com logos
+    diferentes na mesma prateleira.
+    """
+    return _group_key_parts(clean_title)[1]
 
 
 def _title_group_country(clean_title: str) -> str:
@@ -1058,20 +1124,35 @@ _KEY_REWRITES: tuple[tuple[re.Pattern[str], str], ...] = (
 # Marcas internacionais com edição por país escrita no nome: "ESPN Brasil 4" é
 # a edição brasileira do ESPN 4, não outro canal. A lista é fechada porque em
 # nomes comuns o país faz parte da identidade ("TV Brasil", "Canal Brasil").
+_EDITION_BRANDS = r"ESPN|DAZN|FOXSPORTS|TNTSPORTS|ELEVENSPORTS|DISNEY\+?|STAR\+"
+_EDITION_NAMES = (
+    r"BRASIL|BRAZIL|ARGENTINA|MEXICO|CHILE|COLOMBIA|PORTUGAL|ESPANA"
+    r"|BRA|ARG|MEX|CHI|COL"
+    r"|LATINAMERICA|LATAM|LATIN|LAM|SUR|CENTRO|NORTE"
+)
 _EDITION_RE = re.compile(
-    r"(?P<brand>ESPN|DAZN|FOXSPORTS|TNTSPORTS|ELEVENSPORTS|DISNEY\+?|STAR\+)"
-    r"(?P<edition>BRASIL|BRAZIL|ARGENTINA|MEXICO|CHILE|COLOMBIA|PORTUGAL|ESPANA)"
-    r"(?P<number>\d{0,3})"
+    rf"(?P<brand>{_EDITION_BRANDS})(?P<edition>{_EDITION_NAMES})(?P<number>\d{{0,3}})"
+)
+# "ESPN 2 Latin America": a edição vem depois do número.
+_EDITION_AFTER_RE = re.compile(
+    rf"(?P<brand>{_EDITION_BRANDS})(?P<number>\d{{0,3}})(?P<edition>{_EDITION_NAMES})"
+)
+#: Edição regional, sem país único: o feed latino-americano das marcas.
+LATAM = "LATAM"
+# Sur, Centro e Norte são os feeds regionais da mesma grade latino-americana.
+_LATAM_EDITIONS = frozenset(
+    {"LATINAMERICA", "LATAM", "LATIN", "LAM", "SUR", "CENTRO", "NORTE"}
 )
 
 
 def _split_edition(key: str) -> tuple[str, str]:
     """Separa o país escrito no nome de uma marca internacional."""
-    match = _EDITION_RE.fullmatch(key)
+    match = _EDITION_RE.fullmatch(key) or _EDITION_AFTER_RE.fullmatch(key)
     if not match:
         return "", key
+    edition = match.group("edition")
     return (
-        _country_code(match.group("edition")),
+        LATAM if edition in _LATAM_EDITIONS else _country_code(edition),
         f"{match.group('brand')}{match.group('number')}",
     )
 
@@ -1158,7 +1239,9 @@ def _channel_brand(clean_title: str) -> str:
     compact_brand = re.sub(r"\s+", "", brand)
     if re.fullmatch(r"BAND(?:SPORTS?|ESPORTES?)", compact_brand):
         return "BAND SPORTS"
-    edition = _EDITION_RE.fullmatch(compact_brand)
+    edition = _EDITION_RE.fullmatch(compact_brand) or _EDITION_AFTER_RE.fullmatch(
+        re.sub(r"\s+", "", base)
+    )
     if edition:
         return re.sub(r"(SPORTS)$", r" \1", edition.group("brand"))
     if re.fullmatch(r"DAZNSPORTS?", compact_brand):
@@ -1176,7 +1259,7 @@ def _channel_brand(clean_title: str) -> str:
 def _channel_display_name(clean_title: str) -> str:
     """Nome humano do card sem prefixo técnico de país/qualidade/feed."""
     _, title_without_country = _strip_country_prefix(clean_title)
-    t = _strip_pipe_prefix(title_without_country)
+    t = _strip_provider_noise(_strip_pipe_prefix(title_without_country))
     t = _FAST_CHANNEL_NUMBER_RE.sub("", t)
     t = _SUPERSCRIPT_RE.sub("", t)
     t = _VARIANT_TAG_RE.sub("", t)
@@ -1610,11 +1693,11 @@ _CANONICAL_FAMILIES: tuple[
     tuple[re.Pattern[str], Callable[[str], tuple[str, str]]], ...
 ] = (
     (
-        re.compile(r"BRESPN(\d?)"),
+        re.compile(r"BRESPN(\d?|PREMIUM|EXTRA)"),
         lambda n: (
-            f"ESPN {n}".strip(),
-            _DRACO_LOGO.format(f"espn-{n}" if n else "espn")
-            if n in ("", "2", "3", "4", "5", "6")
+            f"ESPN {n.title() if n.isalpha() else n}".strip(),
+            _DRACO_LOGO.format(f"espn-{n.lower()}" if n else "espn")
+            if n in ("", "2", "3", "4", "5", "6", "PREMIUM", "EXTRA")
             else "",
         ),
     ),
@@ -1715,7 +1798,7 @@ def _canonical_logo_urls() -> frozenset[str]:
             "RECORDSP",
         )
         for number in ("", *map(str, range(1, 10)))
-    ] + ["BRPREMIERECLUBES"]
+    ] + ["BRPREMIERECLUBES", "BRESPNPREMIUM", "BRESPNEXTRA"]
     keys += [f"BR{key.replace(chr(92), '')}" for key, _, _ in _SPORT_FAMILIES]
     keys += [key for key, _, _ in _INTL_SPORT_FAMILIES]
     urls = set()
@@ -1825,6 +1908,19 @@ def _first_channel_aliases(channels: list[dict]) -> dict[str, str]:
     return aliases
 
 
+def _group_countries(group: dict) -> set[str]:
+    """Edições de um card, em maiúsculas ("" = sem país declarado)."""
+    codes = group.get("countries")
+    if not isinstance(codes, list):
+        codes = [group.get("country") or ""]
+    return {str(code or "").upper() for code in codes}
+
+
+def _edition_rank(country: str) -> int:
+    """Ordem das edições num card: Brasil, sem país, América Latina, o resto."""
+    return {"BR": 0, "": 1, LATAM: 2}.get(country, 3)
+
+
 def _build_channel_groups(
     channels: list[dict], aliases: dict[str, str] | None = None
 ) -> list[dict]:
@@ -1841,14 +1937,11 @@ def _build_channel_groups(
     for ch in channels:
         key = _channel_group_key(ch["title"])
         key = aliases.get(key, key)
-        # Título sem país ("Dazn 02 HD") herda o país do canal para cair no
-        # mesmo card da grafia com país ("Dazn 02 Br HD"). Sem isso a mesma
-        # edição virava dois cards e a portuguesa um terceiro, todos iguais.
-        channel_country = _catalog_country((ch.get("catalog") or {}).get("country"))
-        key_country = _title_group_country(ch["title"])
-        if channel_country and not key_country:
-            key = f"{channel_country}{key}"
-            key_country = channel_country
+        # O país é da fonte (edição), não do card: o que o título declara vale
+        # mais que o do catálogo, que costuma ser o da lista que a publicou.
+        edition = _title_group_country(ch["title"]) or _catalog_country(
+            (ch.get("catalog") or {}).get("country")
+        )
         logo_candidates = ch.get("logo_candidates") or []
         grp = groups.get(key)
         if grp is None:
@@ -1865,19 +1958,12 @@ def _build_channel_groups(
                 "genre": ch.get("genre", ""),
                 "_seen_urls": set(),
                 "_group_votes": collections.Counter(),
-                "_country_votes": collections.Counter(),
-                # País que entrou na chave: é ele que separa este card dos
-                # das outras edições, então é ele que o card exibe.
-                "_key_country": key_country,
                 "variants": [],
             }
             groups[key] = grp
             order.append(key)
         if ch.get("group"):
             grp["_group_votes"][ch["group"]] += 1
-        country = _catalog_country((ch.get("catalog") or {}).get("country"))
-        if country:
-            grp["_country_votes"][country] += 1
         grp["_display_candidates"].append(_channel_display_name(ch["title"]))
         for logo in logo_candidates:
             _append_unique(grp["logo_candidates"], logo)
@@ -1904,6 +1990,7 @@ def _build_channel_groups(
                 "genre": ch.get("genre", ""),
                 "source": ch.get("source", ""),
                 "quality": ch.get("quality", "SD"),
+                "country": edition,
                 "tvg_id": ch.get("tvg_id", ""),
                 "catalog": ch.get("catalog", {}),
                 "categories": ch.get("categories", []),
@@ -1914,9 +2001,13 @@ def _build_channel_groups(
     result: list[dict] = []
     for key in order:
         grp = groups[key]
+        # Edição brasileira primeiro (o app é em português), depois a sem país
+        # declarado; dentro da edição, a melhor qualidade.
         variants = sorted(
             grp["variants"],
             key=lambda v: (
+                _edition_rank(v["country"]),
+                v["country"],
                 -_QUALITY_RANK.get(v["quality"], 0),
                 v["source"],
                 v["title"],
@@ -1927,18 +2018,23 @@ def _build_channel_groups(
             key=lambda q: -_QUALITY_RANK.get(q, 0),
         )
         grp["group"] = _pick_group_label(grp["_group_votes"]) or grp["group"]
-        country_votes = grp["_country_votes"]
-        grp["country"] = (
-            min(country_votes.items(), key=lambda item: (-item[1], item[0]))[0]
-            if country_votes
-            else ""
+        # O card mostra a edição que abre (a da variante principal) e lista
+        # todas, para o filtro de país achar o canal por qualquer uma.
+        grp["country"] = variants[0]["country"] if variants else ""
+        countries = sorted(
+            {v["country"] for v in variants},
+            key=lambda code: (_edition_rank(code), code),
         )
-        if grp["_key_country"]:
-            grp["country"] = grp["_key_country"]
         grp["display_name"] = (
             _pick_display_name(grp["_display_candidates"]) or grp["display_name"]
         )
-        canonical = _canonical_presentation(key)
+        # As famílias padronizadas são brasileiras; o card que tem a edição
+        # brasileira (ou sem país) usa a logo oficial em todas as edições.
+        canonical = _canonical_presentation(key) or (
+            _canonical_presentation(f"BR{key}")
+            if countries and countries[0] in ("BR", "")
+            else None
+        )
         if canonical:
             grp["display_name"], canonical_logo = canonical
             if canonical_logo:
@@ -1967,6 +2063,7 @@ def _build_channel_groups(
                 "group_raw": grp["group_raw"],
                 "genre": grp["genre"],
                 "country": grp["country"],
+                "countries": countries,
                 "quality": qualities[0] if qualities else "SD",
                 "qualities": qualities,
                 "variant_count": len(variants),
@@ -1980,9 +2077,70 @@ def _build_channel_groups(
                 ),
                 "primary": variants[0],
                 "variants": variants,
+                "_canonical_logo": bool(canonical and canonical[1]),
             }
         )
+    _harmonize_family_logos(result)
+    for group in result:
+        group.pop("_canonical_logo", None)
     return result
+
+
+def _logo_provider(url: str) -> str:
+    """Quem desenhou a logo: host e pasta ("img.nnl.pw/draco")."""
+    parts = urlsplit(url)
+    return f"{parts.netloc.lower()}{parts.path.rsplit('/', 1)[0]}"
+
+
+def _harmonize_family_logos(groups: list[dict]) -> None:
+    """Mesmo desenho de logo em toda a família (ESPN, ESPN 2…ESPN 7).
+
+    Cada card pegava a logo da fonte que chegou primeiro, e a prateleira
+    mostrava cinco estilos para a mesma marca. Aqui vence o provedor de logo
+    que cobre mais cards da família (a logo oficial, quando existe, já conta
+    a favor); cada card troca para a logo DELE nesse provedor. Card sem logo
+    daquele provedor mantém a sua: logo não se inventa.
+    """
+    by_brand: dict[str, list[dict]] = collections.defaultdict(list)
+    for group in groups:
+        by_brand[str(group.get("brand") or "")].append(group)
+    for brand, members in by_brand.items():
+        if not brand or len(members) < 2:
+            continue
+        options: list[dict[str, str]] = []
+        for group in members:
+            found: dict[str, str] = {}
+            urls = [group.get("logo") or "", *(group.get("logo_candidates") or [])]
+            urls += [v.get("logo") or "" for v in group.get("variants") or []]
+            for url in urls:
+                if url.startswith(("http://", "https://")):
+                    found.setdefault(_logo_provider(url), url)
+            options.append(found)
+        votes: collections.Counter[str] = collections.Counter()
+        for group, found in zip(members, options):
+            for provider in found:
+                # A logo oficial pesa mais: é o padrão que a família já usa.
+                votes[provider] += (
+                    3
+                    if group.get("_canonical_logo")
+                    and (provider == _logo_provider(group.get("logo") or ""))
+                    else 1
+                )
+        if not votes:
+            continue
+        best, count = min(votes.items(), key=lambda item: (-item[1], item[0]))
+        if count < 2:
+            continue
+        for group, found in zip(members, options):
+            logo = found.get(best)
+            if not logo or group.get("_canonical_logo") or logo == group.get("logo"):
+                continue
+            group["logo"] = logo
+            group["logo_candidates"] = [logo] + [
+                url for url in group.get("logo_candidates") or [] if url != logo
+            ]
+            for variant in group.get("variants") or []:
+                variant["logo"] = logo
 
 
 def _profile_matches_channel(channel: dict, profile: dict) -> bool:
@@ -2825,7 +2983,7 @@ class ChannelStore:
                 ]
 
             country_counts = collections.Counter(
-                str(group.get("country") or "").upper() for group in pool
+                code for group in pool for code in _group_countries(group)
             )
             countries = [
                 {"country": code, "count": count}
@@ -2837,9 +2995,7 @@ class ChannelStore:
                 if wanted_country == "__UNKNOWN__":
                     wanted_country = ""
                 pool = [
-                    group
-                    for group in pool
-                    if str(group.get("country") or "").upper() == wanted_country
+                    group for group in pool if wanted_country in _group_countries(group)
                 ]
 
             if sort_by == "country":

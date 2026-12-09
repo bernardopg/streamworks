@@ -106,14 +106,9 @@ import com.streamworks.android.player.rememberPlaybackController
 
 private const val PLAYBACK_BUFFER_TIMEOUT_MS = 18_000L
 
-internal fun nextVariantUrl(group: ChannelGroup, currentUrl: String): String? {
-    val idx = group.variants.indexOfFirst { it.url == currentUrl }
-    return if (idx >= 0 && idx + 1 < group.variants.size) {
-        group.variants[idx + 1].url
-    } else {
-        null
-    }
-}
+/** Próxima fonte na queda automática: mesma edição e qualidade primeiro. */
+internal fun nextVariantUrl(group: ChannelGroup, currentUrl: String): String? =
+    SourceChoice.next(group, currentUrl)?.url
 
 // ---- Player overlay ------------------------------------------------------
 
@@ -301,7 +296,7 @@ fun PlayerOverlay(
                     if (showInfo && !isInPip && error == null) ChannelInfoPanel(
                         group = group,
                         quality = variant.quality,
-                        sourceName = if (group.variants.size > 1) variantName(group.variants, variant) else null,
+                        sourceName = if (SourceChoice.editions(group).size > 1) SourceChoice.editionLabel(variant.country) else null,
                         position = zapPosition,
                         guide = guideInfo,
                         nowSeconds = infoNow,
@@ -365,7 +360,7 @@ fun PlayerOverlay(
                     Column(Modifier.weight(1f)) {
                         Text(group.display_name, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
-                            listOf(subtitle, variantName(group.variants, variant), variant.quality).filter { it.isNotBlank() }.joinToString("  ·  "),
+                            listOf(subtitle, SourceChoice.label(group, variant)).filter { it.isNotBlank() }.joinToString("  ·  "),
                             color = SW.TextMuted,
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
@@ -380,16 +375,7 @@ fun PlayerOverlay(
                 controller.castNotice?.let { Text(it, modifier = Modifier.padding(horizontal = 16.dp), color = SW.Rose, style = MaterialTheme.typography.bodySmall) }
                 if (group.variant_count > 1) {
                     Spacer(Modifier.height(14.dp))
-                    SectionLabel("Fontes disponíveis", SW.VioletSoft)
-                    Spacer(Modifier.height(10.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(group.variants, key = { it.id + it.url }) { v: ChannelVariant ->
-                            VariantChip(v, variantName(group.variants, v), active = v.url == currentUrl) { onPickVariant(v.url) }
-                        }
-                    }
+                    SourceSelector(group, variant, Modifier.padding(horizontal = 16.dp)) { onPickVariant(it.url) }
                 }
 
                 // Relacionados preenchem o espaço abaixo do player (browse enquanto assiste).
@@ -520,12 +506,21 @@ private fun PlayerSettingsSheet(
         contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal) },
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-            SheetHeading("Fonte")
-            group.variants.forEach { v ->
-                SheetRow(
-                    listOf(variantName(group.variants, v), v.quality).filter { it.isNotBlank() }.joinToString(" · "),
-                    selected = v.url == currentUrl,
-                ) { onPickVariant(v.url) }
+            val current = group.variants.firstOrNull { it.url == currentUrl } ?: group.primary
+            val editions = SourceChoice.editions(group)
+            if (editions.size > 1) {
+                SheetHeading("Edição")
+                editions.forEach { edition ->
+                    SheetRow(SourceChoice.editionLabel(edition), selected = edition == current.country) {
+                        SourceChoice.pick(group, edition, current.quality)?.let { onPickVariant(it.url) }
+                    }
+                }
+            }
+            SheetHeading("Qualidade")
+            SourceChoice.qualities(group, current.country).forEach { quality ->
+                SheetRow(quality, selected = quality == current.quality) {
+                    SourceChoice.pick(group, current.country, quality)?.let { onPickVariant(it.url) }
+                }
             }
             if (audioGroups.size > 1) {
                 SheetHeading("Áudio")
@@ -576,31 +571,57 @@ private fun SheetRow(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Edição (se o card tem mais de uma) e qualidade, como chips. `highlight`
+ * marca a escolha atual; na ficha, antes de tocar, nada está escolhido.
+ */
 @Composable
-private fun VariantChip(v: ChannelVariant, name: String, active: Boolean, onClick: () -> Unit) {
+private fun SourceSelector(
+    group: ChannelGroup,
+    current: ChannelVariant,
+    modifier: Modifier = Modifier,
+    highlight: Boolean = true,
+    onPick: (ChannelVariant) -> Unit,
+) {
+    val editions = SourceChoice.editions(group)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (editions.size > 1) {
+            SectionLabel("Edição", SW.VioletSoft)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(editions, key = { "edition-$it" }) { edition ->
+                    ChoiceChip(SourceChoice.editionLabel(edition), active = highlight && edition == current.country) {
+                        SourceChoice.pick(group, edition, current.quality)?.let(onPick)
+                    }
+                }
+            }
+        }
+        SectionLabel("Qualidade", SW.VioletSoft)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(SourceChoice.qualities(group, current.country), key = { "quality-$it" }) { quality ->
+                ChoiceChip(quality, active = highlight && quality == current.quality) {
+                    SourceChoice.pick(group, current.country, quality)?.let(onPick)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChoiceChip(text: String, active: Boolean, onClick: () -> Unit) {
     val haptic = rememberHaptics()
-    Column(
-        Modifier
+    Text(
+        text,
+        modifier = Modifier
             .clip(RoundedCornerShape(13.dp))
             .then(if (active) Modifier.neonGlow(SW.Violet, 13, 0.4f) else Modifier)
             .then(if (active) Modifier.background(SW.Violet, RoundedCornerShape(13.dp)) else Modifier.glassSurface(13))
             .focusHalo(13)
             .clickable { haptic(); onClick() }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Text(
-            name,
-            color = if (active) Color.White else SW.TextSecondary,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-        )
-        Text(
-            v.quality,
-            color = if (active) Color.White.copy(alpha = 0.85f) else SW.Emerald,
-            style = MaterialTheme.typography.labelSmall,
-        )
-    }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        color = if (active) Color.White else SW.TextSecondary,
+        style = MaterialTheme.typography.labelLarge,
+        maxLines = 1,
+    )
 }
 
 // ---- Channel detail sheet ------------------------------------------------
@@ -723,12 +744,7 @@ fun ChannelDetailSheet(
                 }
             }
             if (group.variant_count > 1) {
-                Text("Fontes disponíveis", color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(group.variants, key = { it.id + it.url }) { v ->
-                        VariantChip(v, variantName(group.variants, v), active = false) { onPlayVariant(v.url) }
-                    }
-                }
+                SourceSelector(group, group.primary, highlight = false) { onPlayVariant(it.url) }
             }
         }
     }
