@@ -20,7 +20,7 @@ import SubtitleControl from './SubtitleControl'
 import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiPlay, isElectron } from '@/api/client'
 import { probeStream } from '@/lib/streamProbe'
 import { formatPlaybackClock } from '@/lib/format'
-import { displayTitle, resolutionLabel, sourceLabels } from '@/lib/display'
+import { displayTitle, friendlySourceName, resolutionLabel, sourceLabels } from '@/lib/display'
 import { formatClock, useGuide } from '@/lib/guide'
 import { isAppleMobile, useMediaQuery } from '@/lib/media'
 import * as presentation from '@/lib/videoPresentation'
@@ -386,7 +386,7 @@ export default function VideoPlayer({
       const next = variants?.find(v => !triedSourcesRef.current.has(v.id))
       if (next && triedSourcesRef.current.size <= MAX_AUTO_SOURCE_FALLBACKS) {
         setConnectionNote(
-          `Fonte ${channel.source || 'atual'} falhou; tentando ${next.source || 'próxima fonte'}…`,
+          `Fonte ${channel.source ? friendlySourceName(channel.source) : 'atual'} falhou; tentando ${next.source ? friendlySourceName(next.source) : 'próxima fonte'}…`,
         )
         onPlay(next, 'inline', variants)
         return
@@ -1261,7 +1261,7 @@ export default function VideoPlayer({
               {channel.group}
             </span>
           )}
-          {channel.source && <span className="rounded-full border border-white/10 px-2.5 py-1 font-mono">{channel.source}</span>}
+          {channel.source && <span className="rounded-full border border-white/10 px-2.5 py-1 font-mono" title={channel.source}>{friendlySourceName(channel.source)}</span>}
         </div>
 
         <div className="mb-5 rounded-2xl border border-white/10 bg-black/20 p-3">
@@ -1298,6 +1298,8 @@ export default function VideoPlayer({
                     <QualityBadge quality={v.quality} />
                     <span className="min-w-0 flex-1 truncate text-[11px] font-mono text-ink-300">
                       {variantLabels[index]}
+                      {/* HUB-09: a fonte que toca mostra a resolução real do vídeo. */}
+                      {current && resolution ? ` · ${resolution}` : ''}
                     </span>
                     {current
                       ? <span className="text-[10px] font-black text-emerald-300">ATUAL</span>
@@ -1507,7 +1509,7 @@ export default function VideoPlayer({
                               className="rounded-lg border border-white/10 bg-bg-elevated px-3 py-1.5 text-xs text-ink-300 transition hover:border-violet-400/30 hover:text-white"
                               title={`${alt.source} · ${alt.url.slice(0, 60)}`}
                             >
-                              {alt.source || 'fonte alternativa'}
+                              {alt.source ? friendlySourceName(alt.source) : 'fonte alternativa'}
                             </button>
                           ))}
                         </div>

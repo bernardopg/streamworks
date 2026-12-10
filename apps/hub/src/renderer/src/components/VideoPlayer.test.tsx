@@ -749,7 +749,7 @@ describe('VideoPlayer - probe e estados de erro', () => {
     const { onClose, onPlay } = renderPlayer()
     await waitErrorPanel()
     const altBtn = await screen.findByRole('listitem')
-    expect(altBtn).toHaveTextContent('fonte-b')
+    expect(altBtn).toHaveTextContent('Fonte B')
     fireEvent.click(altBtn)
     expect(onClose).toHaveBeenCalled()
     await waitFor(() => expect(onPlay).toHaveBeenCalledWith(alt, 'inline'))
@@ -1207,11 +1207,17 @@ describe('VideoPlayer - controles, atalhos e drawer', () => {
     const variants = [base as ChannelVariant, variant]
     const { onPlay, onSwitchMode } = await renderPlaying({ variants })
 
+    // HUB-09: a fonte que toca mostra a resolução real, e o nome é legível.
+    const video = getVideo()
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: 1080 })
+    fireEvent(video, new Event('resize'))
     fireEvent.click(screen.getByLabelText('Abrir/fechar painel do canal'))
     expect(screen.getByText('Fontes & qualidade')).toBeInTheDocument()
     expect(screen.getByText('ATUAL')).toBeInTheDocument()
+    expect(screen.getByText('Fonte A · 1080p')).toBeInTheDocument()
+    expect(screen.queryByText(/fonte-a/)).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /fonte-b/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Fonte B/ }))
     expect(onPlay).toHaveBeenCalledWith(variant, 'inline', variants)
 
     fireEvent.click(screen.getByRole('button', { name: 'Abrir no mpv' }))
@@ -1542,8 +1548,8 @@ describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
       { ...channel({ id: 'b', source: 'igual' }), label: 'HD · igual' },
     ]
     renderPlayer({ channel: variants[0], variants })
-    expect(screen.getByText('Fonte 1 · igual')).toBeInTheDocument()
-    expect(screen.getByText('Fonte 2 · igual')).toBeInTheDocument()
+    expect(screen.getByText('Fonte 1 · Igual')).toBeInTheDocument()
+    expect(screen.getByText('Fonte 2 · Igual')).toBeInTheDocument()
   })
 })
 

@@ -238,6 +238,64 @@ describe('OperationsOverview', () => {
     expect(await screen.findByText('sem relatório')).toBeInTheDocument()
   })
 
+  it('mostra a latência das rotas e alerta a rota lenta', async () => {
+    vi.mocked(fetchOperationsOverview).mockResolvedValue({
+      ...overview,
+      latency: {
+        window: 512,
+        min_samples: 20,
+        routes: [
+          { route: '/api/logo-proxy', count: 40, p50_ms: 800, p95_ms: 150000, max_ms: 151000, limit_ms: 2000 },
+          { route: '/api/state', count: 90, p50_ms: 3.2, p95_ms: 12.6, max_ms: 20, limit_ms: null },
+        ],
+        alerts: [{ route: '/api/logo-proxy', p95_ms: 150000, limit_ms: 2000, count: 40 }],
+      },
+    })
+    const { unmount } = render(<OperationsOverview backendReady />)
+    const card = await screen.findByRole('region', { name: 'Latência das rotas' })
+    expect(within(card).getByText('1 rota lenta')).toBeInTheDocument()
+    expect(within(card).getByRole('alert')).toHaveTextContent('/api/logo-proxy: p95 150 s, limite 2 s (40 pedidos)')
+    expect(within(card).getByText('150 s / 2 s')).toBeInTheDocument()
+    expect(within(card).getByText('13 ms')).toBeInTheDocument()
+    expect(within(card).getByText(/Últimos 512 pedidos/)).toBeInTheDocument()
+    unmount()
+
+    vi.mocked(fetchOperationsOverview).mockResolvedValue({
+      ...overview,
+      latency: {
+        window: 512,
+        min_samples: 20,
+        routes: [
+          { route: '/api/a', count: 30, p50_ms: 1, p95_ms: 3000, max_ms: 3000, limit_ms: 1000 },
+          { route: '/api/b', count: 30, p50_ms: 1, p95_ms: 3000, max_ms: 3000, limit_ms: 1000 },
+        ],
+        alerts: [
+          { route: '/api/a', p95_ms: 3000, limit_ms: 1000, count: 30 },
+          { route: '/api/b', p95_ms: 3000, limit_ms: 1000, count: 30 },
+        ],
+      },
+    })
+    const second = render(<OperationsOverview backendReady />)
+    expect(await screen.findByText('2 rotas lentas')).toBeInTheDocument()
+    second.unmount()
+
+    vi.mocked(fetchOperationsOverview).mockResolvedValue({
+      ...overview,
+      latency: { window: 512, min_samples: 20, routes: [{ route: '/api/state', count: 1, p50_ms: 1, p95_ms: 1, max_ms: 1, limit_ms: null }], alerts: [] },
+    })
+    const third = render(<OperationsOverview backendReady />)
+    expect(await screen.findByText('dentro do limite')).toBeInTheDocument()
+    third.unmount()
+
+    vi.mocked(fetchOperationsOverview).mockResolvedValue({
+      ...overview,
+      latency: { window: 512, min_samples: 20, routes: [], alerts: [] },
+    })
+    render(<OperationsOverview backendReady />)
+    expect(await screen.findByText(/Nenhum pedido \/api\//)).toBeInTheDocument()
+    expect(screen.getByText('sem dados')).toBeInTheDocument()
+  })
+
   it('trata backend parado, falha, recarga e ausência de dados', async () => {
     vi.useRealTimers()
     const user = userEvent.setup()

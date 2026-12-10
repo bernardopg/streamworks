@@ -205,6 +205,14 @@ No laptop:
   card "Versões" com um aviso para cada divergência: host e cálculo em
   commits diferentes, imagem atrás do `main`, índice de outro run ou
   derivados que falharam.
+- **Latência das rotas (OPS-05):** o control-room guarda as últimas 512
+  durações de cada rota `/api/` (parte variável do caminho fora) e a aba
+  Operações mostra p50 e p95 por rota no card "Latência das rotas". O proxy de
+  logo (`/api/logo-proxy`, 2 s) e `/api/channel-groups` (1,5 s) têm limite de
+  p95; acima dele, com pelo menos 20 pedidos na janela, o card mostra o
+  alerta. `STREAMWORKS_LATENCY_LIMITS` troca ou acrescenta limites
+  (`/api/logo-proxy=2000,/api/state=250`). A janela é do processo: reiniciar
+  o control-room zera os números.
 - **Host de publicação acompanha o `main` (OPS-01):** a cada publicação,
   `publish_to_host.sh` chama `tools/ci/deploy_host.sh`. Se a revisão da
   imagem do control-room do host difere do `origin/main`, ele monta o

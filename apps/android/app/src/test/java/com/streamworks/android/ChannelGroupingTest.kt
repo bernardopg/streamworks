@@ -134,11 +134,29 @@ class ChannelGroupingTest {
             title = "Globo HD [ALTER]",
             url = "http://x",
             quality = "HD",
-            source = "br-main",
+            source = "rsrch40-alice-tv-m3u",
         )
-        val label = ChannelGrouping.variantLabel(ch)
-        assertTrue(label.contains("HD"))
-        assertTrue(label.contains("br-main"))
+        // HUB-09: o nome técnico da fonte vira nome legível.
+        assertEquals("HD · Alice TV [ALTER]", ChannelGrouping.variantLabel(ch))
+    }
+
+    @Test
+    fun `nome legivel da fonte igual ao do servidor e do Hub`() {
+        var dir: File? = File("").absoluteFile
+        var fixture: File? = null
+        while (dir != null && fixture == null) {
+            val candidate = File(dir, "tests/fixtures/source_names.json")
+            if (candidate.isFile) fixture = candidate
+            dir = dir.parentFile
+        }
+        assertNotNull("fixture de nomes de fonte não encontrada", fixture)
+        val cases = Json.parseToJsonElement(fixture!!.readText()).jsonObject.getValue("cases").jsonArray
+        assertTrue(cases.size > 10)
+        for (element in cases) {
+            val case = element.jsonObject
+            val slug = case.getValue("slug").jsonPrimitive.content
+            assertEquals(slug, case.getValue("name").jsonPrimitive.content, ChannelGrouping.friendlySourceName(slug))
+        }
     }
 
     @Test

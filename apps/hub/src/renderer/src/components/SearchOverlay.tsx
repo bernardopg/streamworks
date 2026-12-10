@@ -6,6 +6,7 @@ import { useAppContext } from '@/context/AppContext'
 import { channelToGroup } from '@/lib/groups'
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
+import { friendlySourceName } from '@/lib/display'
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -389,7 +390,7 @@ function SearchResult({ id, channel, query, active, onSetActive, onPlay }: Resul
       <div className="flex items-center gap-2 flex-shrink-0">
         <QualityBadge quality={channel.quality} />
         {channel.source && (
-          <span className="text-[10px] font-mono text-ink-500 hidden md:block">{channel.source}</span>
+          <span className="text-[10px] font-mono text-ink-500 hidden md:block" title={channel.source}>{friendlySourceName(channel.source)}</span>
         )}
       </div>
 

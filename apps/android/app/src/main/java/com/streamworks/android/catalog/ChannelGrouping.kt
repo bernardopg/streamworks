@@ -573,9 +573,53 @@ object ChannelGrouping {
     }
 
     /** Rótulo curto da variante: "FHD · br-main [ALTER]". */
+    // HUB-09: nome legível da fonte, como `_friendly_source_name` (servidor) e
+    // `friendlySourceName` (Hub); a fixture tests/fixtures/source_names.json
+    // confere os três.
+    private val SOURCE_PREFIX_RE = Regex("""^(?:rsrch|disc|tg|seed|crawl|gh|ext)\d*$""")
+    private val SOURCE_TRAILING =
+        setOf("m3u", "m3u8", "list", "lista", "playlist", "index", "raw", "main", "master")
+    private val SOURCE_TRAILING_RE = Regex("""^(?:m3u8?|lista|list)\d+$|^\d+$""")
+    private val SOURCE_ACRONYMS =
+        setOf("tv", "fm", "am", "hd", "tcl", "uk", "us", "iptv", "fast", "hls", "epg", "vod")
+    private val SOURCE_ACRONYM_RE = Regex("""^(?:tv|fm)\d+$""")
+    private val SOURCE_SPLIT_RE = Regex("""[-_.\s]+""")
+    private val COUNTRY_TOKEN_RE = Regex("^[a-z]{2}$")
+
+    /** Nome legível da fonte; "Fonte" quando nada sobra do nome técnico. */
+    fun friendlySourceName(slug: String): String {
+        val tokens = slug.trim().lowercase().split(SOURCE_SPLIT_RE).filter { it.isNotEmpty() }
+        var start = 0
+        var country = false
+        while (start < tokens.size) {
+            val token = tokens[start]
+            if (SOURCE_PREFIX_RE.matches(token) || token == "global") {
+                start++
+            } else if (!country && COUNTRY_TOKEN_RE.matches(token)) {
+                // Só um código de país: "br-rc" é a fonte "Rc".
+                country = true
+                start++
+            } else {
+                break
+            }
+        }
+        var end = tokens.size
+        while (end > start && (tokens[end - 1] in SOURCE_TRAILING || SOURCE_TRAILING_RE.matches(tokens[end - 1]))) {
+            end--
+        }
+        val words = tokens.subList(start, end).map { token ->
+            if (token in SOURCE_ACRONYMS || SOURCE_ACRONYM_RE.matches(token)) {
+                token.uppercase()
+            } else {
+                token.replaceFirstChar { it.uppercase() }
+            }
+        }
+        return words.joinToString(" ").ifEmpty { "Fonte" }
+    }
+
     fun variantLabel(ch: Channel): String {
         val quality = ch.quality
-        val source = ch.source.ifBlank { "fonte" }
+        val source = friendlySourceName(ch.source)
         val tag = VARIANT_TAG_RE.find(ch.title)?.value?.trim().orEmpty()
         val sup = SUPERSCRIPT_RE.find(ch.title)?.value.orEmpty()
         val extra = when {

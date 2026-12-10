@@ -1,0 +1,22 @@
+{
+  "_comment": "Nome legível da fonte no seletor (HUB-09). Casos sintéticos, no formato dos nomes do registro de fontes; nenhum é uma fonte real. Lido por tests/test_source_names.py, pelo Vitest (display.test.ts) e pelo ChannelGroupingTest.kt: os três lados derivam o mesmo nome.",
+  "cases": [
+    {"slug": "br-dono-canais", "name": "Dono Canais"},
+    {"slug": "rsrch40-alice-tv-m3u", "name": "Alice TV"},
+    {"slug": "rsrch7-bob-lista-m3u8", "name": "Bob"},
+    {"slug": "disc26-annasofia-tv2", "name": "Annasofia TV2"},
+    {"slug": "global-iptv-index", "name": "IPTV"},
+    {"slug": "us-pluto", "name": "Pluto"},
+    {"slug": "us-tcl", "name": "TCL"},
+    {"slug": "br-exemplo-lista2", "name": "Exemplo"},
+    {"slug": "br-exemplo-2", "name": "Exemplo"},
+    {"slug": "br_fonte.publica", "name": "Fonte Publica"},
+    {"slug": "tg-canal-noticias-fm", "name": "Canal Noticias FM"},
+    {"slug": "Já Legível", "name": "Já Legível"},
+    {"slug": "pt-rtp-playlist-main", "name": "Rtp"},
+    {"slug": "br-rc", "name": "Rc"},
+    {"slug": "rsrch3-us-uk-mix", "name": "UK Mix"},
+    {"slug": "m3u", "name": "Fonte"},
+    {"slug": "", "name": "Fonte"}
+  ]
+}
