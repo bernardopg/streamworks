@@ -377,6 +377,7 @@ def build(
             "reason": reason,
             "adult": bool(channel.get("nsfw")),
             "origin": entry_source(entry),
+            "referenced": reference.channel is not None,
         }
         channel["quality"] = facets[channel["id"]]["quality"]
         channels.append(channel)
@@ -385,12 +386,17 @@ def build(
     groups = crs._build_channel_groups(channels, aliases)
     cards: list[dict[str, Any]] = []
     totals: collections.Counter[str] = collections.Counter()
+    # Marcas com algum canal na base de referência: o filtro "Emissoras" as
+    # aceita mesmo sem logo nem segunda edição (CAT-05).
+    reference_brands: set[str] = set()
     for group in groups:
         variants = []
         genres: collections.Counter[str] = collections.Counter()
         adult = False
         for variant in group["variants"]:
             extra = facets[variant["id"]]
+            if extra["referenced"] and group["brand"]:
+                reference_brands.add(group["brand"])
             genres[extra["genre"]] += 1
             adult = adult or extra["adult"]
             row = {name: variant.get(name, "") for name in _VARIANT_FIELDS}
@@ -446,6 +452,7 @@ def build(
         "input": source_path.name,
         "urls": str(sum(totals.values())),
         "cards": str(len(cards)),
+        "reference_brands": json.dumps(sorted(reference_brands), ensure_ascii=False),
     }
     channel_index.write(output, cards, meta_rows)
     return {

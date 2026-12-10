@@ -29,7 +29,7 @@ liberação parcial do cofre.
 - [ ] [CAT-02](CAT-02-android-index.md): Android consome o índice único com os mesmos filtros do Hub
 - [ ] [CAT-03](CAT-03-profile-keywords-audit.md): Palavras-chave dos perfis e auditoria de classificação a cada run
 - [ ] [CAT-04](CAT-04-pipeline-genre-noise.md): Gênero do pipeline com menos ruído na origem
-- [ ] [CAT-05](CAT-05-real-broadcasters.md): Filtro de emissoras só com emissoras de verdade
+- [x] [CAT-05](CAT-05-real-broadcasters.md): Filtro de emissoras só com emissoras de verdade
 - [ ] [CAT-06](CAT-06-index-memory.md): Índice no host com memória e carga sob controle
 - [ ] [CAT-07](CAT-07-editions.md): Edições do mesmo canal: card por país ou card global
 - [x] [CAT-08](CAT-08-android-display-names.md): Nomes de card no Android iguais aos do Hub

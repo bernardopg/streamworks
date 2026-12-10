@@ -265,12 +265,33 @@ reprova a divergência.
 Cada família declara:
 
 - **marca**: o filtro Emissora junta a família ("ESPN Premium", "ESPN Extra" e
-  "ESPNU" caem em ESPN);
+  "ESPNU" caem em ESPN), e a marca de família sempre aparece na lista
+  "Emissoras";
 - **prateleira**: o card entra nela fora do teto de cards e sai de outra
   prateleira temática em que a curadoria por fonte o tenha posto;
 - **modalidades**: Premiere carrega Futebol mesmo sem a palavra no título;
 - **palavras-chave próprias**: `premiere`, `pfc`, `espn` e `sportv` nos
   `include` dos perfis só valem para a própria família.
+
+### Lista "Emissoras" (CAT-05)
+
+A lista "Emissoras" da barra lateral e do filtro de cada categoria só traz
+emissoras de verdade (`channel_index.network_brands`, o mesmo critério no
+índice e no caminho antigo sem índice). Entra a marca que:
+
+- é família do registro; ou
+- não tem nome de evento, campeonato ou pacote (`campeonato`, `championship`,
+  `copa`, `league`, `serie`, `pass`, `jogo`, horário, "x" entre times) nem é
+  palavra genérica sozinha (`SPORT`, `NEWS`, `CHANNEL`) e tem cards em mais
+  de uma edição, ou logo próprio, ou algum canal que casou com a base de
+  referência (o builder grava essas marcas em `meta.reference_brands`).
+
+Os eventos das listas brasileiras chegam sem logo e sem país; os pacotes FAST
+com logo (NBA League Pass, NHRA Championship) caem pelo nome. Esses cards
+continuam na busca, na modalidade e no filtro `brand=` de links salvos. No
+índice de 2026-12-10, as 12 primeiras emissoras de Esportes passaram a ser
+ESPN, Premiere, Motorvision, Fox Sports, Sportynet, beIN Sports, CazéTV,
+DAZN, Digi Sport, Max Sport, Prima Sport e Setanta Sports.
 
 As palavras-chave dos perfis passaram a casar no começo de palavra, não como
 substring: `sport` não casa no meio de "Esportes", e palavras de até duas letras

@@ -9,6 +9,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Filtro de emissoras só com emissoras de verdade (CAT-05): a lista
+  "Emissoras" deixa de trazer campeonatos, eventos e pacotes (Campeonato
+  Paranaense, NBA League Pass, NHRA Championship); entram família do
+  registro, marca com mais de uma edição, logo próprio ou presente na base de
+  referência.
 - Latência por rota no Control Room (OPS-05): p50 e p95 das rotas `/api/` no
   card "Latência das rotas" da aba Operações, com alerta quando o p95 do proxy
   de logo ou de `/api/channel-groups` passa do limite

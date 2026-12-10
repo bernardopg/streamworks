@@ -38,6 +38,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import channel_families
+
 SCHEMA_VERSION = 1
 
 #: Categorias (slug, rótulo), na ordem das abas.
@@ -92,6 +94,77 @@ def fold(text: str) -> str:
     """Texto sem acento e em minúsculas, para busca e ordenação."""
     decomposed = unicodedata.normalize("NFKD", text)
     return decomposed.encode("ascii", "ignore").decode().casefold()
+
+
+#: Nome de evento, campeonato ou pacote de jogos, não de emissora. Até
+#: 2026-12-10 a lista "Emissoras" de Esportes trazia NHRA Championship Drag
+#: Racing, NBA League Pass, Campeonato Paranaense, Brasileirão Série C e
+#: "13:00 - Escócia x Belarus" entre ESPN e Premiere. Esses cards continuam na
+#: busca e na modalidade; só saem da lista de emissoras.
+_EVENT_BRAND_RE = re.compile(
+    r"\b(?:campeonato|championship|copa|cup|liga|league|bundesliga|serie|"
+    r"brasileirao|torneio|pass|jogos?|vs)\b"
+    r"|\b\d{1,2}\s*[:h]\s*\d{2}\b"
+    r"|\s[x×]\s"
+)
+#: Palavra de gênero sozinha não é emissora ("SPORT" juntava canais de cinco
+#: países diferentes; "NEWS" e "CHANNEL", de Notícias e Entretenimento).
+_GENERIC_BRANDS = frozenset(
+    {
+        "sport",
+        "sports",
+        "esporte",
+        "esportes",
+        "deporte",
+        "deportes",
+        "news",
+        "noticias",
+        "channel",
+        "canal",
+        "kanal",
+        "tv",
+    }
+)
+
+
+def is_event_brand(brand: str) -> bool:
+    """A marca é nome de evento, campeonato, pacote ou palavra genérica?"""
+    folded = fold(brand).strip()
+    return folded in _GENERIC_BRANDS or bool(_EVENT_BRAND_RE.search(folded))
+
+
+def network_brands(
+    members: Iterable[tuple[str, Iterable[str], bool]],
+    reference_brands: Iterable[str] = (),
+) -> frozenset[str]:
+    """Marcas que são emissoras de verdade (CAT-05).
+
+    ``members`` traz, por card, ``(marca, países das variantes, tem logo)``.
+    Entra a marca que é família do registro (``channel_families.json``); fora
+    dele, a que não tem nome de evento e tem cards em mais de uma edição, ou
+    logo próprio, ou casou com a base de referência (``reference_brands``,
+    gravado pelo builder em ``meta``). Os eventos das listas brasileiras
+    chegam sem logo e sem país; os pacotes FAST com logo caem pelo nome.
+    """
+    countries: dict[str, set[str]] = {}
+    with_logo: set[str] = set()
+    for brand, editions, has_logo in members:
+        if not brand:
+            continue
+        countries.setdefault(brand, set()).update(c for c in editions if c)
+        if has_logo:
+            with_logo.add(brand)
+    families = {family.brand for family in channel_families.registry().families}
+    referenced = set(reference_brands)
+    return frozenset(
+        brand
+        for brand, editions in countries.items()
+        if brand in families
+        or (
+            not is_event_brand(brand)
+            and (len(editions) > 1 or brand in with_logo or brand in referenced)
+        )
+    )
 
 
 def natural_key(text: str) -> tuple[Any, ...]:
@@ -265,6 +338,21 @@ class ChannelIndex:
         }
         self._facet_cache: dict[tuple[Any, ...], dict[str, list[dict[str, Any]]]] = {}
         self._facet_lock = threading.Lock()
+        try:
+            reference = json.loads(self.meta.get("reference_brands") or "[]")
+        except ValueError:
+            reference = []
+        self.networks = network_brands(
+            (
+                (
+                    card.brand,
+                    (v.get("country", "") for v in card.variants),
+                    bool(card.logo),
+                )
+                for card in cards
+            ),
+            reference if isinstance(reference, list) else [],
+        )
 
     @property
     def run_id(self) -> str:
@@ -383,9 +471,9 @@ class ChannelIndex:
             ]
         ordered["brand"] = [
             {"value": brand, "label": brand, "count": n}
-            for brand, n in brands.most_common(80)
-            if brand
-        ]
+            for brand, n in brands.most_common()
+            if brand in self.networks
+        ][:80]
         return ordered
 
 

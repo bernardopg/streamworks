@@ -638,3 +638,167 @@ def test_index_routes_answer_over_http(tmp_path, monkeypatch) -> None:
     assert int(headers["Content-Length"]) == len(playlist)
     assert playlist.decode().startswith("#EXTM3U\n")
     assert "https://tv.test/e2-br" in playlist.decode()
+
+
+@pytest.mark.parametrize(
+    ("brand", "event"),
+    [
+        ("NHRA CHAMPIONSHIP DRAG RACING", True),
+        ("NBA LEAGUE PASS", True),
+        ("CAMPEONATO PARANAENSE", True),
+        ("BRASILEIRÃO SÉRIE C", True),
+        ("13:00 - ESCOCIA X BELARUS", True),
+        ("Flamengo vs Vasco", True),
+        ("SPORT", True),
+        ("News", True),
+        ("ESPN", False),
+        ("SETANTA SPORTS", False),
+        ("TV CULTURA", False),
+        ("SPORT TV", False),
+    ],
+)
+def test_is_event_brand(brand: str, event: bool) -> None:
+    assert ci.is_event_brand(brand) is event
+
+
+def test_network_brands_criteria() -> None:
+    networks = ci.network_brands(
+        [
+            # Família do registro entra mesmo sem logo nem país.
+            ("SPORTV", [""], False),
+            # Duas edições.
+            ("MOTORVISION", ["DE"], False),
+            ("MOTORVISION", ["US", ""], False),
+            # Logo próprio.
+            ("DIGI SPORT", ["RO"], True),
+            # Casou com a referência.
+            ("BEIN SPORTS", [""], False),
+            # Uma edição, sem logo, fora da referência: não é emissora.
+            ("NORDESTE FC", ["", ""], False),
+            # Nome de evento sai mesmo com logo e duas edições.
+            ("NBA LEAGUE PASS", ["US", "CA"], True),
+            ("", ["BR"], True),
+        ],
+        reference_brands=["BEIN SPORTS"],
+    )
+    assert networks == {"SPORTV", "MOTORVISION", "DIGI SPORT", "BEIN SPORTS"}
+
+
+def _sports_card(key: str, brand: str, *, country: str = "", logo: str = "") -> dict:
+    return {
+        "key": key,
+        "name": key,
+        "brand": brand,
+        "genre": "esportes",
+        "sports": ["Futebol"],
+        "adult": False,
+        "logo": logo,
+        "logo_candidates": [logo] if logo else [],
+        "variants": [_variant(key.lower(), country=country)],
+    }
+
+
+def test_sports_brand_facet_lists_only_networks(tmp_path: Path) -> None:
+    """Aceite do CAT-05: em Esportes, as 12 primeiras emissoras são redes de TV.
+
+    Os eventos têm mais cards que as redes, como no índice real de
+    2026-12-10 (NBA League Pass, NHRA e campeonatos estaduais entre ESPN e
+    Premiere); antes do critério eles ocupavam o topo da lista.
+    """
+    networks = [
+        "ESPN",
+        "PREMIERE",
+        "SPORTV",
+        "DAZN",
+        "CAZE TV",
+        "TNT SPORTS",
+        "FOX SPORTS",
+        "MOTORVISION",
+        "DIGI SPORT",
+        "SETANTA SPORTS",
+        "TSN",
+        "BEIN SPORTS",
+    ]
+    events = [
+        "NBA LEAGUE PASS",
+        "NHRA CHAMPIONSHIP DRAG RACING",
+        "CAMPEONATO PARANAENSE",
+        "CONMEBOL TV",
+        "BRASILEIRAO SERIE C",
+    ]
+    cards = [
+        _sports_card(f"EV{i}{j}", brand, logo="https://l.test/e.png" if i < 2 else "")
+        for i, brand in enumerate(events)
+        for j in range(5)
+    ]
+    for i, brand in enumerate(networks):
+        for j in range(2):
+            cards.append(
+                _sports_card(
+                    f"NET{i}{j}",
+                    brand,
+                    country=("BR", "AR")[j] if brand == "MOTORVISION" else "",
+                    logo="" if brand in ("MOTORVISION", "BEIN SPORTS") else "x.png",
+                )
+            )
+    path = tmp_path / "index.db"
+    ci.write(
+        path,
+        cards,
+        {"run_id": "run-1", "reference_brands": json.dumps(["BEIN SPORTS"])},
+    )
+    index = ci.load(path)
+    assert index is not None
+    facets = index.facets(ci.Filters.from_query({"category": "esportes"}))
+    brands = [item["value"] for item in facets["brand"]]
+    assert set(brands[:12]) == set(networks)
+    assert not set(brands) & set(events)
+    # Os eventos seguem na modalidade e no filtro por marca (busca, links).
+    assert facets["sport"] == [{"value": "Futebol", "label": "Futebol", "count": 49}]
+    pinned = index.query(ci.Filters.from_query({"brand": "CAMPEONATO PARANAENSE"}))
+    assert pinned.total == 5
+
+
+def test_index_tolerates_bad_reference_brands_meta(tmp_path: Path) -> None:
+    for raw in ("{", '{"a": 1}'):
+        path = tmp_path / "index.db"
+        ci.write(
+            path,
+            [_sports_card("A1", "BEIN SPORTS")],
+            {"run_id": "r", "reference_brands": raw},
+        )
+        index = ci.load(path)
+        assert index is not None
+        assert index.networks == frozenset()
+
+
+def test_build_records_brands_that_matched_the_reference(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        crs.ChannelStore, "_catalog_metadata", staticmethod(lambda *_: {})
+    )
+    bein = channel_reference.RefChannel(
+        id="beInSports.qa", name="beIN Sports", country="QA", categories=(), nsfw=False
+    )
+
+    class _Reference(channel_reference.ReferenceIndex):
+        def resolve(self, tvg_id, key, hints=()):
+            if key.startswith("BEIN"):
+                return channel_reference.Resolution(channel=bein, country="QA")
+            return channel_reference.Resolution()
+
+    logos = crs.ChannelLogoIndex.empty()
+    monkeypatch.setattr(crs, "_reference", lambda: (_Reference(), logos))
+    playlist = _m3u(
+        tmp_path / "functional.m3u",
+        [
+            ("beIN Sports 3", "https://tv.test/bein3.m3u8", "Esportes"),
+            ("Nordeste FC", "https://tv.test/nfc.m3u8", "Esportes"),
+        ],
+    )
+    output = tmp_path / "index.db"
+    builder.build(playlist, playlist, None, tmp_path / "sem.json", output, "run-r")
+    loaded = ci.load(output)
+    assert loaded is not None
+    assert json.loads(loaded.meta["reference_brands"]) == ["BEIN SPORTS"]
+    assert "BEIN SPORTS" in loaded.networks
+    assert "NORDESTE FC" not in loaded.networks
