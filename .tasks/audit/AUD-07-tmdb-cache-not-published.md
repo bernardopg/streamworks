@@ -34,8 +34,13 @@ Publicar o cache de fichas de forma atômica logo depois do enrich, como os outr
 
 ## Passos de implementação
 
-- [ ] Copiar `vod_metadata.db` para o host com arquivo temporário e `mv` atômico, depois do enrich.
-- [ ] Usar o backup online do SQLite (`.backup`) para não copiar o banco no meio de uma escrita.
+- [x] `publish_to_host.sh` (bloco 5d) copia o `vod_metadata.db` quando ele ou o `-wal`
+      mudaram desde a última publicação (carimbo `data/cache/.vod_metadata.published` com o
+      mtime copiado), para `.incoming-meta/` no host e troca por `mv`. Vai em todo ciclo do
+      timer, então chega minutos depois do enrich.
+- [x] Cópia pela API de backup online do SQLite (`sqlite3.Connection.backup`), em modo
+      `DELETE`; no host o rename apaga o `-wal` e o `-shm` do banco anterior, para o banco
+      novo nunca herdar WAL alheio.
 - [ ] Expor a contagem de fichas e a data do cache no card "Versões" da aba Operações.
 
 ## Critérios de aceite
@@ -44,8 +49,12 @@ Publicar o cache de fichas de forma atômica logo depois do enrich, como os outr
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste shell (bats ou pytest com subprocess) que roda o trecho de publicação contra diretórios locais e confere que o cache chega e que a troca é atômica.
-- [ ] Teste: falha no meio da cópia mantém o cache antigo no destino.
+- [x] `test_publish_ships_vod_metadata_cache_when_it_changes` (`tests/test_deploy_host.py`):
+      roda o `publish_to_host.sh` contra diretórios locais; o cache chega, sem WAL, sem
+      `-wal`/`-shm` velhos, não é recopiado sem mudança e uma ficha nova vai no ciclo
+      seguinte. Falha sem a correção.
+- [x] `test_publish_keeps_host_cache_when_copy_fails`: banco local corrompido não toca o
+      cache do host nem grava o carimbo.
 
 ### Benchmark
 
@@ -54,10 +63,19 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Fichas de filme no host | 17.430 (2026-11-29) | igual ao local no mesmo dia | `sqlite3 -readonly` nos dois lados |
 | Atraso entre enrich e host | ∞ (nunca chega) | ≤ 10 min | mtime nos dois lados |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [x] Medido em 2026-12-10, com `sqlite3 -readonly` nos dois lados: antes, o host tinha o
+      cache de 2026-11-29 (59 MB, 17.430 fichas de filme); depois do primeiro ciclo do
+      publish com o bloco 5d (18:26:49), host e cálculo têm o mesmo banco (63,9 MB, 23.870
+      entradas de filme e 9.120 de série na tabela `meta`), em modo `delete`. O publish roda
+      a cada 5 min, então o atraso entre enrich e host fica abaixo de 10 min.
 - [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
 - [ ] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
+- 2026-12-10: implementada no branch `fix/aud-07-vod-metadata-publish`. O timer de publicação
+  roda o script do checkout de trabalho (defeito da AUD-13), então o bloco novo rodou na
+  produção antes do merge; o checkout voltou ao `main` logo depois. A contagem de fichas
+  e a data do cache no card "Versões" ficam para a AUD-33, que reescreve o que a aba
+  Operações lê do host.
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

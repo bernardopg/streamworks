@@ -15,6 +15,8 @@
 # 5. mantém no host só os N snapshots mais novos, nunca o apontado;
 # 5c. em toda chamada, publica o snapshot do VOD quando ele mudou: manifesto e
 #    vod.db para vod-snapshots/<run_id> e só então o ponteiro vod-current.json;
+# 5d. em toda chamada, publica as fichas do Cinema (data/cache/vod_metadata.db)
+#    quando mudaram, por cópia online do SQLite e rename no host;
 # 6. em toda chamada, envia o dashboard (status, stats), o estado da fila, o
 #    índice do guia de programação (data/guide/index.json.gz) e os derivados
 #    do post_publish.sh (playlist por país, relatórios da raiz);
@@ -190,6 +192,49 @@ if [ -f "$VOD_POINTER" ]; then
     "${SSH[@]}" "$HOST" "cd '${REMOTE_VODS}' && ls -1t | grep -v '^\\.' | grep -vx '${LOCAL_VOD}' | tail -n +${KEEP} | xargs -r rm -rf --"
     echo "$(stamp) VOD ${LOCAL_VOD} publicado"
   fi
+fi
+
+# 5d. Fichas do Cinema (TMDB/OMDb, AUD-07). O enrich grava em
+# data/cache/vod_metadata.db, fora do snapshot, e até 2026-12-10 esse arquivo
+# nunca ia ao host: lá ficaram as fichas de 2026-11-29 (17.430 filmes contra
+# 19.620 aqui). Vai quando muda, por cópia online do SQLite (o enrich pode estar
+# escrevendo) e com rename no host, para o control-room nunca ler meio banco.
+# O carimbo guarda o mtime copiado: mudança durante a cópia sai no ciclo seguinte.
+META_DB="${DATA_DIR}/cache/vod_metadata.db"
+META_STAMP="${DATA_DIR}/cache/.vod_metadata.published"
+# Em WAL a escrita cai primeiro no -wal: vale o mais novo dos dois. Só o -wal
+# com conteúdo conta: a própria cópia somente leitura cria um -wal vazio, que
+# fazia o banco ser copiado de novo a cada ciclo sem mudança alguma.
+META_NEWEST="$META_DB"
+if [ -s "${META_DB}-wal" ] && [ "${META_DB}-wal" -nt "$META_DB" ]; then
+  META_NEWEST="${META_DB}-wal"
+fi
+if [ -f "$META_DB" ] && [ "$META_NEWEST" -nt "$META_STAMP" ]; then
+  META_TMP="$(mktemp -d)"
+  touch -r "$META_NEWEST" "${META_TMP}/mtime"
+  if python3 - "$META_DB" "${META_TMP}/vod_metadata.db" <<'PY'; then
+import sqlite3
+import sys
+
+source = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True, timeout=30)
+target = sqlite3.connect(sys.argv[2])
+with target:
+    source.backup(target)
+# Sem WAL no host: o banco copiado não pode herdar -wal/-shm do anterior.
+target.execute("PRAGMA journal_mode=DELETE")
+target.close()
+source.close()
+PY
+    "${SSH[@]}" "$HOST" "mkdir -p '${REMOTE_ROOT}/data/cache/.incoming-meta'"
+    "${RSYNC[@]}" "${META_TMP}/vod_metadata.db" \
+      "${HOST}:${REMOTE_ROOT}/data/cache/.incoming-meta/"
+    "${SSH[@]}" "$HOST" "cd '${REMOTE_ROOT}/data/cache' && mv .incoming-meta/vod_metadata.db vod_metadata.db && rm -f vod_metadata.db-wal vod_metadata.db-shm && rmdir .incoming-meta"
+    touch -r "${META_TMP}/mtime" "$META_STAMP"
+    echo "$(stamp) fichas do Cinema publicadas"
+  else
+    echo "$(stamp) cópia do vod_metadata.db falhou; fichas não publicadas" >&2
+  fi
+  rm -rf "$META_TMP"
 fi
 
 # 6. Dashboard, status e estado da fila: pequenos, vão sempre.
