@@ -132,7 +132,7 @@ def record_start(
     existing = _read(path)
     if existing.get("started_at") and existing.get("status") == "running":
         payload["started_at"] = existing["started_at"]
-    for key in ("attempt", "previous_started_at"):
+    for key in ("attempt", "previous_started_at", "lock_waited_s"):
         if existing.get(key) is not None:
             payload[key] = existing[key]
     _atomic_write(path, payload)
@@ -206,6 +206,34 @@ def record_connection(
     return payload
 
 
+def record_lock_wait(
+    root: Path,
+    *,
+    run_id: str,
+    holder: str = "",
+    waited_s: int | None = None,
+) -> dict[str, Any]:
+    """Marca o run como aguardando o lock global, ou o fim da espera (PIPE-04).
+
+    Sem ``waited_s``: o run espera o lock dos jobs pesados e ``lock_wait``
+    diz desde quando e quem o registrou; a aba Operações mostra "aguardando
+    lock". Com ``waited_s``: o lock veio, a marca sai e fica o tempo de espera.
+    """
+    path = state_path(root, run_id)
+    payload = _read(path)
+    if not payload:
+        raise FileNotFoundError(f"run sem estado inicial: {run_id}")
+    if waited_s is None:
+        payload["lock_wait"] = {"since": now_iso(), "holder": holder or None}
+    else:
+        payload["lock_wait"] = None
+        payload["lock_waited_s"] = max(0, int(waited_s))
+    payload["updated_at"] = now_iso()
+    _atomic_write(path, payload)
+    _write_latest_if_matching(root, payload)
+    return payload
+
+
 def record_finish(
     root: Path,
     *,
@@ -231,6 +259,8 @@ def record_finish(
             "duration": duration or None,
             "report": report or None,
             "reason": reason or None,
+            # Um run que desistiu do lock não está mais "aguardando".
+            "lock_wait": None,
             "finished_at": finished_at or now_iso(),
             "updated_at": now_iso(),
         }
@@ -559,6 +589,15 @@ def _parser() -> argparse.ArgumentParser:
     finish.add_argument("--reason", default="")
     finish.add_argument("--finished-at")
 
+    lock_wait = sub.add_parser(
+        "lock-wait", help="run aguardando o lock dos jobs pesados (PIPE-04)"
+    )
+    lock_wait.add_argument("--run-id", required=True)
+    lock_wait.add_argument("--holder", default="")
+    lock_wait.add_argument(
+        "--waited", type=int, help="segundos esperados; encerra a espera"
+    )
+
     reconcile = sub.add_parser(
         "reconcile", help="fecha runs running órfãos quando o lock está livre"
     )
@@ -651,6 +690,10 @@ def main() -> int:
             report=args.report,
             reason=args.reason,
             finished_at=args.finished_at,
+        )
+    elif args.command == "lock-wait":
+        payload = record_lock_wait(
+            args.root, run_id=args.run_id, holder=args.holder, waited_s=args.waited
         )
     elif args.command == "aux":
         payload = record_aux(

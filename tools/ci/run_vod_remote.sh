@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Runner operacional do pipeline VOD.
 #
-# Mantém o VOD isolado do pipeline linear: lock, log, run-state e eventos
-# Telegram usam um namespace próprio. A notificação final resume validação,
-# cache, catálogo SQLite e snapshot atômico publicado.
+# Log, run-state e eventos Telegram do VOD usam um namespace próprio. Desde a
+# PIPE-04 o VOD também segura o lock global dos jobs pesados (o mesmo do daily
+# e da full): o lock próprio recusa um segundo VOD, o global espera o job
+# pesado em curso. A notificação final resume validação, cache, catálogo
+# SQLite e snapshot atômico publicado.
 #
 # Uso:
 #   run_vod_remote.sh                         # valida playlists/current/vod-normalized.m3u
@@ -33,6 +35,8 @@ START_EPOCH="$(date +%s)"
 STARTED_AT="$(now '+%Y-%m-%d %H:%M %Z')"
 STARTED_AT_DISPLAY="$(TZ="$DISPLAY_TZ" date '+%Y-%m-%d %H:%M %Z')"
 VOD_LOCK="${STREAMWORKS_VOD_LOCK:-/run/lock/streamworks-vod.lock}"
+PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}"
+VOD_LOCK_WAIT="${STREAMWORKS_VOD_LOCK_WAIT:-14400}"
 NOTIFY="yes"
 NOTIFY_SCRIPT="${ROOT}/tools/ci/notify_telegram.sh"
 RUN_SLOT="${STREAMWORKS_RUN_SLOT:-manual}"
@@ -103,8 +107,7 @@ trap 'on_signal INT' INT
 
 mkdir -p "$LOG_DIR"
 
-# Lock independente do pipeline linear: um VOD nunca bloqueia daily/full e um
-# segundo VOD é recusado imediatamente com telemetria própria.
+# Lock próprio: um segundo VOD é recusado imediatamente com telemetria própria.
 exec 8>"$VOD_LOCK"
 if ! flock -n 8; then
   SKIP_MESSAGE="pipeline VOD ignorado: outra validação VOD está ativa ($VOD_LOCK)"
@@ -163,12 +166,38 @@ run_state start --run-id "$RUN_UUID" --kind vod --preset vod \
   --slot "$RUN_SLOT" --log "$LOG_FILE" --requested-by "$REQUESTED_BY" \
   ${CONTEXT_FILE:+--context-file "$CONTEXT_FILE"}
 
+# Lock global dos jobs pesados (PIPE-04): daily, full e VOD nunca rodam juntos.
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/heavy_lock.sh"
+# Chamada por heavy_lock_acquire antes de esperar.
+# shellcheck disable=SC2329
+vod_waiting_lock() {
+  run_state lock-wait --run-id "$RUN_UUID" --holder "$1"
+  echo "$(now '+%F %T %Z') aguardando o lock dos jobs pesados ($1)" | tee -a "$LOG_FILE"
+  notificar waiting-lock --info "Pipeline VOD aguardando lock" "Run: ${RUN_UUID}
+Lock registrado por: $1
+Espera máxima: ${VOD_LOCK_WAIT}s"
+}
+exec 9>"$PIPELINE_LOCK"
+if ! heavy_lock_acquire 9 "$PIPELINE_LOCK" "$VOD_LOCK_WAIT" vod "$RUN_UUID" vod_waiting_lock; then
+  SKIP_MESSAGE="pipeline VOD não iniciou: ${PIPELINE_LOCK} ocupado por mais de ${VOD_LOCK_WAIT}s (registrado por ${HEAVY_LOCK_HOLDER})"
+  echo "$(now '+%F %T %Z') ${SKIP_MESSAGE}" | tee -a "$LOG_FILE"
+  write_footer "skipped_lock"
+  run_state finish --run-id "$RUN_UUID" --status skipped --exit-code 75 \
+    --duration "$(elapsed)" --reason lock_timeout
+  notificar skipped-lock --warn "Pipeline VOD adiado por lock" "$SKIP_MESSAGE"
+  exit 75
+fi
+if [ "$HEAVY_LOCK_WAITED" -gt 0 ]; then
+  run_state lock-wait --run-id "$RUN_UUID" --waited "$HEAVY_LOCK_WAITED"
+fi
+
 notificar started --info "Pipeline VOD iniciado" "Run: ${RUN_UUID}
 Data de referência: ${DATE} (${PIPELINE_TZ})
 Início: ${STARTED_AT} / ${STARTED_AT_DISPLAY}
 Entrada: playlists/current/vod-normalized.m3u${CONTEXT_LINE:+
 ${CONTEXT_LINE}}
-Lock separado do pipeline linear: ${VOD_LOCK}
+Lock global dos jobs pesados: ${PIPELINE_LOCK}
 Você será avisado ao concluir."
 
 PIPELINE_STATUS="ok"

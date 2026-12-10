@@ -85,18 +85,33 @@ run_state start \
   --run-id "$RUN_UUID" --kind full --preset "$FULL_PRESET" --slot "$RUN_SLOT" \
   --log "$RUNNER_LOG" --requested-by "$REQUESTED_BY"
 
+# Lock global dos jobs pesados (PIPE-04), o mesmo do daily e do VOD. Ocupado,
+# a full avisa que está esperando (Telegram e aba Operações) e espera.
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/heavy_lock.sh"
+# Chamada por heavy_lock_acquire antes de esperar.
+# shellcheck disable=SC2329
+full_waiting_lock() {
+  run_state lock-wait --run-id "$RUN_UUID" --holder "$1"
+  echo "$(date '+%F %T %Z') aguardando o lock dos jobs pesados ($1)" | tee -a "$RUNNER_LOG"
+  notificar waiting-lock --info "Full-validation aguardando lock" "Run: ${RUN_UUID}
+Lock registrado por: $1
+Espera máxima: ${LOCK_WAIT}s"
+}
 LOCK_WAIT="${STREAMWORKS_FULL_LOCK_WAIT:-14400}"
 exec 9>"$PIPELINE_LOCK"
-lock_started="$(date +%s)"
-if ! flock -w "$LOCK_WAIT" 9; then
-  message="Full-validation não iniciou: ${PIPELINE_LOCK} ocupado por mais de ${LOCK_WAIT}s."
+if ! heavy_lock_acquire 9 "$PIPELINE_LOCK" "$LOCK_WAIT" full "$RUN_UUID" full_waiting_lock; then
+  message="Full-validation não iniciou: ${PIPELINE_LOCK} ocupado por mais de ${LOCK_WAIT}s (registrado por ${HEAVY_LOCK_HOLDER})."
   echo "$(date '+%F %T %Z') $message" | tee -a "$RUNNER_LOG"
   run_state finish \
     --run-id "$RUN_UUID" --status skipped --exit-code 75 --reason lock_timeout
   notificar skipped-lock --warn "Full-validation adiada" "$message"
   exit 75
 fi
-echo "$(date '+%F %T %Z') lock adquirido waited=$(( $(date +%s) - lock_started ))s" \
+if [ "$HEAVY_LOCK_WAITED" -gt 0 ]; then
+  run_state lock-wait --run-id "$RUN_UUID" --waited "$HEAVY_LOCK_WAITED"
+fi
+echo "$(date '+%F %T %Z') lock adquirido waited=${HEAVY_LOCK_WAITED}s" \
   | tee -a "$RUNNER_LOG"
 echo "started_at=$(date -Is)" | tee -a "$RUNNER_LOG"
 

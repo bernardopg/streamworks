@@ -473,6 +473,12 @@ export interface RunHistoryEntry {
   connection: RunHistoryConnection | null;
   has_snapshot: boolean;
   is_active: boolean;
+  /** Motivo do pulo ou da falha (`lock_busy`, `lock_timeout`...). */
+  reason?: string | null;
+  /** PIPE-04: run esperando o lock dos jobs pesados. */
+  lock_wait?: { since: string; holder: string | null } | null;
+  /** Segundos que o run esperou o lock antes de começar. */
+  lock_waited_s?: number | null;
 }
 
 export interface RunHistoryResponse {

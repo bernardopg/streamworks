@@ -247,6 +247,43 @@ Rodar um job na mão: `systemctl --user start streamworks-job@daily.service`
 (log em `journalctl --user -u streamworks-job@daily`). Para devolver o pipeline
 ao homelab, desligue os timers aqui e suba lá com `--profile pipeline-host`.
 
+### Lock global e cadência dos jobs pesados (PIPE-04)
+
+Daily, full-validation e VOD seguram o mesmo lock,
+`/run/lock/streamworks-pipeline.lock` (`tools/ci/heavy_lock.sh`): dois jobs
+pesados nunca rodam juntos. Até 2026-12-10 o VOD tinha só o lock dele e podia
+rodar junto com um daily ou uma full disparados pelo bot.
+
+| Job | Lock ocupado | Ajuste |
+|---|---|---|
+| daily | pula na hora (`skipped`, `reason=lock_busy`); o próximo horário cobre | `STREAMWORKS_DAILY_LOCK_WAIT` (s, padrão 0) |
+| full | espera até 4 h; esgotado, `skipped` com `reason=lock_timeout` | `STREAMWORKS_FULL_LOCK_WAIT` (s, padrão 14400) |
+| VOD | espera até 4 h; esgotado, `skipped` com `reason=lock_timeout` | `STREAMWORKS_VOD_LOCK_WAIT` (s, padrão 14400) |
+
+O lock próprio do VOD continua: um segundo VOD é recusado na hora. Quem pega
+o lock grava o dono em `streamworks-pipeline.lock.owner`. Um job que vai
+esperar avisa no Telegram ("… aguardando lock", com o dono registrado) e
+marca o run com `lock_wait` no run-state. O histórico de runs do Hub mostra
+"aguardando lock" e o dono; um run pulado mostra o motivo, e o detalhe mostra
+quanto o run esperou. Retenção, saúde de fontes e auto-block usam o mesmo lock
+sem gravar dono; nesse caso o aviso diz "job sem registro".
+
+A cadência de cada tipo é ajuste do catálogo (`src/runtime_settings.py`,
+grupo "Agenda"), editável no `.env` ou na aba de ajustes do Hub, que vence o
+`.env`:
+
+| Ajuste | Escolhas | Padrão |
+|---|---|---|
+| `STREAMWORKS_CADENCE_DAILY` | `24h`, `12h`, `8h`, `6h` (a partir das 04:00) | `24h`: 04:00 |
+| `STREAMWORKS_CADENCE_FULL` | `weekly`, `twice-weekly` (quarta e sábado) | quarta 12:00 |
+| `STREAMWORKS_CADENCE_VOD` | `weekly`, `twice-weekly` (domingo e quinta) | domingo 12:00 |
+
+`tools/ci/job_cadence.py` roda no começo de todo `laptop_job.sh`, inclusive na
+publicação a cada 5 minutos. Ele grava `OnCalendar` num drop-in de cada timer
+(`~/.config/systemd/user/streamworks-job@<job>.timer.d/cadence.conf`) e
+recarrega o systemd só quando algo mudou. Na escolha padrão o drop-in sai e
+vale o `.timer` versionado. Valor inválido vale o padrão.
+
 ## Serviços
 
 | Serviço | Função |

@@ -269,6 +269,33 @@ SETTINGS: tuple[Setting, ...] = (
         0,
         604800,
     ),
+    # PIPE-04: cadência por tipo de run. Os timers do systemd da máquina de
+    # cálculo leem estes valores (tools/ci/job_cadence.py) em até 5 minutos;
+    # o lock global impede dois jobs pesados ao mesmo tempo.
+    Setting(
+        "STREAMWORKS_CADENCE_DAILY",
+        "Agenda",
+        "Cadência do daily linear",
+        "24h: todo dia às 04:00; 12h, 8h e 6h repetem a partir das 04:00.",
+        "choice",
+        choices=("24h", "12h", "8h", "6h"),
+    ),
+    Setting(
+        "STREAMWORKS_CADENCE_FULL",
+        "Agenda",
+        "Cadência da full-validation",
+        "weekly: quarta às 12:00; twice-weekly: quarta e sábado às 12:00.",
+        "choice",
+        choices=("weekly", "twice-weekly"),
+    ),
+    Setting(
+        "STREAMWORKS_CADENCE_VOD",
+        "Agenda",
+        "Cadência do VOD",
+        "weekly: domingo às 12:00; twice-weekly: domingo e quinta às 12:00.",
+        "choice",
+        choices=("weekly", "twice-weekly"),
+    ),
     Setting("IPTV_LOGO_SCAN", "Logos", "Varredura de logos", "", "bool"),
     Setting(
         "IPTV_LOGO_CONCURRENCY",
@@ -281,6 +308,47 @@ SETTINGS: tuple[Setting, ...] = (
     ),
 )
 BY_KEY = {setting.key: setting for setting in SETTINGS}
+
+#: Ajuste de cadência → (job do timer, padrão, ``OnCalendar`` por escolha).
+#: O padrão repete o ``deploy/systemd/laptop/streamworks-job@<job>.timer``.
+JOB_CADENCES: dict[str, tuple[str, str, dict[str, str]]] = {
+    "STREAMWORKS_CADENCE_DAILY": (
+        "daily",
+        "24h",
+        {
+            "24h": "*-*-* 04:00",
+            "12h": "*-*-* 04,16:00",
+            "8h": "*-*-* 04,12,20:00",
+            "6h": "*-*-* 04,10,16,22:00",
+        },
+    ),
+    "STREAMWORKS_CADENCE_FULL": (
+        "full",
+        "weekly",
+        {"weekly": "Wed *-*-* 12:00", "twice-weekly": "Wed,Sat *-*-* 12:00"},
+    ),
+    "STREAMWORKS_CADENCE_VOD": (
+        "vod",
+        "weekly",
+        {"weekly": "Sun *-*-* 12:00", "twice-weekly": "Sun,Thu *-*-* 12:00"},
+    ),
+}
+
+
+def job_calendars(values: dict[str, str]) -> dict[str, tuple[str, bool]]:
+    """``job → (OnCalendar, é o padrão)`` para os timers da máquina de cálculo.
+
+    ``values`` junta o ``.env`` e os ajustes salvos pela UI (estes por cima).
+    Valor fora das escolhas vale o padrão: um ajuste estragado nunca deixa o
+    timer sem horário.
+    """
+    calendars: dict[str, tuple[str, bool]] = {}
+    for key, (job, default, choices) in JOB_CADENCES.items():
+        choice = values.get(key, default)
+        if choice not in choices:
+            choice = default
+        calendars[job] = (choices[choice], choice == default)
+    return calendars
 
 
 def settings_path(config_dir: Path) -> Path:

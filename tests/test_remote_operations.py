@@ -131,17 +131,18 @@ def test_retention_reclaims_staging_left_by_interrupted_runs(tmp_path: Path) -> 
 
 def test_periodic_jobs_wait_for_the_pipeline_lock_instead_of_skipping() -> None:
     """Jobs periódicos não podem desaparecer quando uma validação se alonga."""
-    for name in (
-        "source_health_remote.sh",
-        "run_full_validation_remote.sh",
-        "host_block_remote.sh",
-    ):
+    for name in ("source_health_remote.sh", "host_block_remote.sh"):
         script = (CI_TOOLS / name).read_text(encoding="utf-8")
         code = [
             line for line in script.splitlines() if not line.lstrip().startswith("#")
         ]
         assert any("flock -w" in line for line in code)
         assert not any("flock -n" in line for line in code)
+    # A full espera pelo helper do lock global (PIPE-04), com 4 h de prazo.
+    full = (CI_TOOLS / "run_full_validation_remote.sh").read_text(encoding="utf-8")
+    assert 'LOCK_WAIT="${STREAMWORKS_FULL_LOCK_WAIT:-14400}"' in full
+    assert 'heavy_lock_acquire 9 "$PIPELINE_LOCK" "$LOCK_WAIT" full' in full
+    assert "flock -n" not in full
 
 
 def test_source_health_reports_the_revival_candidate_name() -> None:

@@ -147,6 +147,49 @@ describe('RunHistoryPanel', () => {
     expect(screen.getByTitle('sem túnel detectado')).toBeInTheDocument()
   })
 
+  it('mostra o run esperando o lock dos jobs pesados e o motivo do pulo (PIPE-04)', async () => {
+    vi.mocked(fetchRunHistory).mockResolvedValue({
+      ok: true,
+      runs: [
+        run('run-vod-waiting01', {
+          kind: 'vod',
+          preset: 'vod',
+          status: 'running',
+          finished_at: null,
+          duration: null,
+          lock_wait: { since: '2026-12-10T12:00:01Z', holder: 'full f1 desde 2026-12-10 12:00' },
+        }),
+        run('run-daily-skip01', {
+          kind: 'daily',
+          status: 'skipped',
+          exit_code: 75,
+          reason: 'lock_busy',
+        }),
+        run('run-full-late001', { lock_waited_s: 4500, reason: 'outro_motivo' }),
+        run('run-full-quick01', { lock_waited_s: 42 }),
+        run('run-full-short01', { lock_waited_s: 600, lock_wait: { since: 'x', holder: null }, status: 'running' }),
+      ],
+    })
+    render(<RunHistoryPanel backendReady={true} />)
+
+    expect(await screen.findByText('Pipeline VOD')).toBeInTheDocument()
+    expect(screen.getAllByText('aguardando lock')).toHaveLength(2)
+    expect(screen.getByText('lock com full f1 desde 2026-12-10 12:00')).toBeInTheDocument()
+    expect(screen.getByText('lock com outro job')).toBeInTheDocument()
+    expect(screen.getByText('outro job pesado em execução')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /run-full-lat/ }))
+    expect(screen.getByText('1h15')).toBeInTheDocument()
+    expect(screen.getByText('outro_motivo')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /run-full-qui/ }))
+    expect(screen.getByText('42s')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /run-full-sho/ }))
+    expect(screen.getByText('10 min')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /run-daily-sk/ }))
+    // No cabeçalho e no detalhe "Motivo".
+    expect(screen.getAllByText('outro job pesado em execução')).toHaveLength(2)
+  })
+
   it('publica run aprovado após confirmação e trata falhas', async () => {
     const onPlaylistUpdated = vi.fn()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
