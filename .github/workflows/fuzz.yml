@@ -1,10 +1,14 @@
-# Fuzzing dos parsers que recebem texto de terceiros (listas M3U, linhas
-# #EXTINF, headers de playback e nomes de canal), com Atheris/libFuzzer.
+# Fuzzing dos parsers que recebem entrada de terceiros, com Atheris/libFuzzer,
+# um job por alvo (COV-15):
+# - m3u: listas M3U, linhas #EXTINF, headers de playback e nomes de canal;
+# - epg: guias XMLTV;
+# - hls: reescrita de manifesto do relay HLS, allowlist e URL do mpv;
+# - config: sources/blocked_hosts/filters e runtime_settings.json.
 #
-# Em PR que toca os parsers roda 2 minutos, o bastante para pegar regressão
-# grosseira. Toda semana roda 20 minutos contra o `main` parado. Um crash
-# reprova o job e sobe o input como artifact para reprodução local
-# (`python tools/fuzz/fuzz_m3u.py crash-<hash>`).
+# Em PR que toca os parsers roda 2 minutos por alvo, o bastante para pegar
+# regressão grosseira. Toda semana roda 20 minutos por alvo contra o `main`
+# parado. Um crash reprova o job e sobe o input como artifact para reprodução
+# local (`python tools/fuzz/fuzz_<alvo>.py crash-<hash>`).
 name: Fuzzing
 
 on:
@@ -13,6 +17,10 @@ on:
       - src/iptv_pipeline.py
       - src/iptv_playback_headers.py
       - src/iptv_slug.py
+      - src/hub_guide.py
+      - src/control_room_server.py
+      - src/config_entities.py
+      - src/runtime_settings.py
       - tools/fuzz/**
       - .github/workflows/fuzz.yml
       - .github/ci-tools/requirements-fuzz.txt
@@ -38,9 +46,13 @@ defaults:
 
 jobs:
   atheris:
-    name: Atheris (parsers M3U)
+    name: Atheris (${{ matrix.target }})
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [m3u, epg, hls, config]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,6 +67,7 @@ jobs:
       - env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_SECONDS: ${{ inputs.seconds }}
+          TARGET: ${{ matrix.target }}
         run: |
           case "$EVENT_NAME" in
             pull_request) seconds=120 ;;
@@ -68,13 +81,13 @@ jobs:
           # entram só para leitura, como segundo diretório.
           mkdir -p "$RUNNER_TEMP/corpus" fuzz-out
           cd fuzz-out
-          python ../tools/fuzz/fuzz_m3u.py \
+          python "../tools/fuzz/fuzz_${TARGET}.py" \
             -max_total_time="$seconds" -timeout=10 -rss_limit_mb=2048 \
-            "$RUNNER_TEMP/corpus" ../tools/fuzz/corpus/m3u
+            "$RUNNER_TEMP/corpus" "../tools/fuzz/corpus/${TARGET}"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-crashes
+          name: fuzz-crashes-${{ matrix.target }}
           path: fuzz-out/
           retention-days: 30
           if-no-files-found: ignore

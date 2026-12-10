@@ -49,6 +49,8 @@ FILTER_OFF_PREFIX = "#off "
 
 _GITHUB_PAGE_HOSTS = frozenset({"github.com", "www.github.com"})
 _SOURCE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+# Sempre com ``fullmatch``: o ``$`` aceita um "\n" no fim, e o host
+# "cdn.test\n" passava na validação e quebrava a linha no arquivo (COV-15).
 _HOST_RE = re.compile(
     r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})?"
     r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})?)*$"
@@ -61,6 +63,29 @@ _STATE_NOTE_RE = re.compile(r"(?:\s*\((?:quarentena|reativado)[^)]*\))+\s*$")
 _EXPIRES_RE = re.compile(r"expira\s+(20\d{2}-\d{2}-\d{2})")
 _STREAMS_RE = re.compile(r"(\d+)\s+(?:streams|urls)")
 _RATE_RE = re.compile(r"(\d+(?:[.,]\d+)?)%")
+
+
+def _breaks_line(value: str) -> bool:
+    """O valor vira mais de uma linha quando o arquivo é relido.
+
+    O arquivo é lido com ``splitlines``, que quebra também em ``\r``, ``\v``,
+    ``\f``, ``\x1c``–``\x1e``, ``\x85``, ``\u2028`` e ``\u2029``: um filtro
+    "a\r.*" gravado pela UI voltava como dois filtros, e o ``.*`` descartava o
+    catálogo inteiro (achado pelo fuzzing da COV-15).
+    """
+    return bool(value) and value.splitlines() != [value]
+
+
+def _hostname(url: str) -> str:
+    """Host de uma URL colada no campo; IPv6 malformado vira host vazio.
+
+    ``urlparse("http://[x").hostname`` levanta ``ValueError``, que escapava
+    da validação como erro 500 em vez de mensagem para a UI (COV-15).
+    """
+    try:
+        return urlparse(url).hostname or ""
+    except ValueError:
+        return ""
 
 
 class ConfigItemError(ValueError):
@@ -117,7 +142,7 @@ def _parse_source(line: str, number: int) -> Item | None:
     parts = [part.strip() for part in body.split("|")]
     if len(parts) < 2 or not re.match(r"^https?://", parts[1], re.IGNORECASE):
         return None
-    if not _SOURCE_NAME_RE.match(parts[0]):
+    if not _SOURCE_NAME_RE.fullmatch(parts[0]):
         return None
     notes = "|".join(parts[3:]) if len(parts) > 3 else ""
     state, reason, state_date, auto = "active", "", "", False
@@ -171,23 +196,27 @@ def _validate_source(fields: Mapping[str, str]) -> dict[str, str]:
     url = str(fields.get("url", "")).strip()
     group = str(fields.get("group", "")).strip() or "ungrouped"
     notes = " ".join(str(fields.get("notes", "")).split())
-    if not _SOURCE_NAME_RE.match(name):
+    if not _SOURCE_NAME_RE.fullmatch(name):
         raise ConfigItemError(
             "nome inválido: use letras, números, ponto, hífen e sublinhado"
         )
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    try:
+        parsed = urlparse(url)
+        hostname = parsed.hostname
+    except ValueError as exc:  # "http://[x": IPv6 malformado
+        raise ConfigItemError(f"URL inválida: {exc}") from exc
+    if parsed.scheme not in ("http", "https") or not hostname:
         raise ConfigItemError("a URL precisa começar com http:// ou https://")
     # Host exato: "github.com" como substring casaria também
     # "github.com.exemplo.net" ou um caminho que cite o domínio.
-    if parsed.hostname.lower() in _GITHUB_PAGE_HOSTS and "/blob/" in parsed.path:
+    if hostname.lower() in _GITHUB_PAGE_HOSTS and "/blob/" in parsed.path:
         raise ConfigItemError(
             "use a URL raw do GitHub (raw.githubusercontent.com), não a página /blob/"
         )
     for label, value in (("url", url), ("grupo", group), ("notas", notes)):
-        if "|" in value or "\n" in value:
+        if "|" in value or _breaks_line(value):
             raise ConfigItemError(f"{label} não pode conter '|' nem quebra de linha")
-    if not re.match(r"^[A-Za-z0-9_./-]+$", group):
+    if not re.fullmatch(r"[A-Za-z0-9_./-]+", group):
         raise ConfigItemError("grupo inválido: use o formato country/br/community")
     return {"name": name, "url": url, "group": group, "notes": notes}
 
@@ -203,7 +232,7 @@ def _parse_host(line: str, number: int) -> Item | None:
     host = host.strip()
     # Cabeçalho ("# Hosts bloqueados na etapa normalize.") tem espaço e não é
     # hostname; só linha comentada com um host sozinho conta como ignorada.
-    if not host or " " in host or not _HOST_RE.match(host) or "." not in host:
+    if not host or " " in host or not _HOST_RE.fullmatch(host) or "." not in host:
         return None
     note = note.strip()
     expires = _EXPIRES_RE.search(note)
@@ -234,11 +263,11 @@ def _format_host(fields: Mapping[str, str], state: str) -> str:
 def _validate_host(fields: Mapping[str, str]) -> dict[str, str]:
     host = str(fields.get("host", "")).strip().lower()
     if "://" in host:
-        host = urlparse(host).hostname or ""
+        host = _hostname(host)
     host = host.split("/", 1)[0].split(":", 1)[0]
     # "#" abre o comentário da linha; dentro da nota ele partiria o registro.
     note = " ".join(str(fields.get("note", "")).replace("#", " ").split())
-    if not _HOST_RE.match(host) or "." not in host:
+    if not _HOST_RE.fullmatch(host) or "." not in host:
         raise ConfigItemError("host inválido: informe só o domínio ou o IP")
     return {"host": host, "note": note}
 
@@ -272,7 +301,7 @@ def _validate_filter(fields: Mapping[str, str]) -> dict[str, str]:
         raise ConfigItemError("a expressão não pode ficar vazia")
     if pattern.startswith("#"):
         raise ConfigItemError("a expressão não pode começar com '#'")
-    if "\n" in pattern:
+    if _breaks_line(pattern):
         raise ConfigItemError("a expressão precisa caber em uma linha")
     try:
         re.compile(pattern, re.IGNORECASE)

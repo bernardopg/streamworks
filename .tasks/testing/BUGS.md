@@ -381,3 +381,56 @@ documentado.
 - Limites: o índice ainda discorda em canais que a base de referência põe em
   outra categoria (AXN e Sony Channel em Filmes, MTV de programa em
   Entretenimento); a auditoria de cada run mede essa diferença.
+
+## Filtro ou fonte gravados pela UI quebravam em várias linhas
+
+- Onde: `src/config_entities.py`, em `_validate_filter`, `_validate_source`
+  e `_validate_host`.
+- Ambiente: fuzzing com Atheris (`tools/fuzz/fuzz_config.py`), Python 3.14,
+  2026-12-10.
+- Esperado x observado: um item aceito pela aba de configuração é gravado
+  como uma linha e volta igual. A validação só recusava `\n`, mas o arquivo
+  é relido com `splitlines`, que também quebra em `\r`, `\v`, `\f`,
+  `\x1c`–`\x1e`, `\x85`, `\u2028` e `\u2029`. Um filtro "a\r.*" virava dois
+  filtros, e o `.*` descartava o catálogo inteiro. O host passava com um
+  `\n` antes da porta ("cdn.test\n:8080") porque o `$` do regex aceita um
+  `\n` final.
+- Causa confirmada: checagem de quebra de linha incompleta e regex com
+  `match` + `$` em vez de `fullmatch`.
+- Correção (2026-12-10, PR da COV-15): `_breaks_line` recusa qualquer valor
+  que o `splitlines` partiria, e os regex de nome, host e grupo usam
+  `fullmatch`. Testes que falham sem ela em `tests/test_fuzz_regressions.py`
+  (`test_filter_with_any_line_break_is_rejected`,
+  `test_source_field_with_carriage_return_is_rejected`,
+  `test_host_with_newline_before_port_or_path_is_rejected`).
+- Limites: arquivo editado à mão com esses caracteres continua sendo lido
+  linha a linha, como sempre foi.
+
+## URL com IPv6 malformado derrubava a validação e o relay HLS
+
+- Onde: `src/config_entities.py` (`_validate_host`, `_validate_source`) e
+  `src/control_room_server.py` (`HlsRelay.rewrite_manifest`).
+- Ambiente: fuzzing com Atheris (`fuzz_config.py`, `fuzz_hls.py`), Python
+  3.14, 2026-12-10.
+- Esperado x observado: `urlparse("http://[x")` e `urljoin` levantam
+  `ValueError: Invalid IPv6 URL`. Na configuração isso escapava do
+  `ConfigItemError` e virava erro 500 em vez de mensagem na UI. No relay,
+  uma linha dessas num manifesto de terceiro derrubava a reescrita inteira e
+  o canal parava por causa de um segmento.
+- Correção (2026-12-10, PR da COV-15): a validação traduz o `ValueError` em
+  `ConfigItemError`; o relay troca a linha inválida por linha em branco (e
+  `URI=""` no atributo), e o resto do manifesto segue. Testes:
+  `test_malformed_ipv6_url_is_a_validation_error` e
+  `test_bad_manifest_line_does_not_break_the_rewrite`.
+
+## Ajuste numérico infinito ou NaN derrubava runtime_settings
+
+- Onde: `src/runtime_settings.py`, em `_normalize`.
+- Ambiente: fuzzing com Atheris (`fuzz_config.py`), Python 3.14, 2026-12-10.
+- Esperado x observado: "1e999", "Infinity" e "NaN" viram `float`.
+  Infinito derrubava o `int()` com `OverflowError`, fora dos erros que
+  `validate` traduz (a aba de ajustes recebia erro 500), e NaN passava por
+  todos os limites e era salvo.
+- Correção (2026-12-10, PR da COV-15): valor não finito é recusado com
+  "esperado número finito". Teste:
+  `test_non_finite_numbers_are_rejected_not_raised`.
