@@ -1986,14 +1986,38 @@ def load_allowlist() -> list[str]:
     return hosts
 
 
-def load_blocked_hosts() -> set[str]:
+# Bloqueio automático tirado de runs de canais: o VOD do mesmo host pode estar
+# vivo (archive.org tinha 18 canais e 2.652 títulos), então ele não vale no
+# normalize do VOD (AUD-08).
+BLOCKED_SCOPE_LIVE = "escopo canais"
+
+
+def load_blocked_hosts(scope: str | None = None) -> set[str]:
+    """Hosts bloqueados; ``scope="vod"`` ignora os bloqueios só de canais."""
     blocked_file = CONFIG_DIR / "blocked_hosts.txt"
     blocked: set[str] = set()
     for line in read_lines(blocked_file):
-        raw = line.split("#", 1)[0].strip().lower().strip(".")
-        if raw:
-            blocked.add(raw)
+        raw, _, comment = line.partition("#")
+        raw = raw.strip().lower().strip(".")
+        if not raw:
+            continue
+        if scope == "vod" and BLOCKED_SCOPE_LIVE in comment:
+            continue
+        blocked.add(raw)
     return blocked
+
+
+def _vod_run_ids() -> list[str]:
+    """Runs VOD, pelos relatórios em ``data/vod-reports/<dia>/run-<id>.json``.
+
+    O ``catalog.db`` não guarda o tipo do run, e um run VOD valida milhões de
+    URLs: sem separá-lo, o pico de um host no VOD fazia o run de canais
+    parecer colapso (AUD-08).
+    """
+    return sorted(
+        path.stem.removeprefix("run-")
+        for path in (DATA_DIR / "vod-reports").glob("*/run-*.json")
+    )
 
 
 def is_host_blocked(host: str, blocked_hosts: set[str]) -> bool:
@@ -2811,6 +2835,7 @@ def suggest_blocked_hosts(
                 WITH recent AS (
                   SELECT run_id FROM pipeline_runs
                   WHERE status='completed'
+                    AND run_id NOT IN (SELECT value FROM json_each(?))
                     AND EXISTS (SELECT 1 FROM validation_results v WHERE v.run_id=pipeline_runs.run_id)
                   ORDER BY started_at DESC LIMIT ?
                 )
@@ -2829,7 +2854,12 @@ def suggest_blocked_hosts(
                    AND SUM(CASE WHEN vr.status='ok' THEN 1 ELSE 0 END) = 0
                 ORDER BY streams DESC
                 """,
-                (max(1, runs), max(1, min_streams), max(1, runs)),
+                (
+                    json.dumps(_vod_run_ids()),
+                    max(1, runs),
+                    max(1, min_streams),
+                    max(1, runs),
+                ),
             ).fetchall()
         ]
     suggestions = []
@@ -2877,6 +2907,7 @@ def suggest_collapsed_hosts(
                      ROW_NUMBER() OVER (ORDER BY started_at DESC) AS rn
               FROM pipeline_runs
               WHERE status='completed'
+                AND run_id NOT IN (SELECT value FROM json_each(?))
                 AND EXISTS (SELECT 1 FROM validation_results v WHERE v.run_id=pipeline_runs.run_id)
               ORDER BY started_at DESC LIMIT ?
             )
@@ -2890,7 +2921,7 @@ def suggest_collapsed_hosts(
               AND vr.status IN ('ok', 'failed')
             GROUP BY s.host, r.rn
             """,
-            (max(1, baseline_runs),),
+            (json.dumps(_vod_run_ids()), max(1, baseline_runs)),
         ).fetchall():
             host = str(host_raw).lower().strip(".")
             if host:
@@ -2948,7 +2979,9 @@ def apply_blocked_hosts(
             note = f"colapso {item.get('peak', '?')}->{item.get('streams', '?')}"
         else:
             note = f"{item.get('streams', '?')} streams 0% ok"
-        lines.append(f"{host}  # auto: {note} ({today_str()}{expiry})")
+        lines.append(
+            f"{host}  # auto: {note} ({today_str()}{expiry}; {BLOCKED_SCOPE_LIVE})"
+        )
     if not lines:
         return 0
     existing = blocked_file.read_text(encoding="utf-8") if blocked_file.exists() else ""
@@ -6305,7 +6338,7 @@ def normalize_playlist(
             f"normalize: {len(reopened)} host(s) auto-bloqueado(s) expiraram e "
             f"voltam a ser validados: {', '.join(reopened[:10])}"
         )
-    blocked_hosts = load_blocked_hosts()
+    blocked_hosts = load_blocked_hosts(scope="vod" if scope == "vod" else None)
     feedback(f"normalize: lendo {input_file}")
     entry_iter: Iterable[Entry] = iter_playlist_file(
         input_file,

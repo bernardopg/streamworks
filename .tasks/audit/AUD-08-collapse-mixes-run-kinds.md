@@ -35,9 +35,17 @@ Comparar só runs do mesmo tipo e manter blocklist por escopo (linear, VOD).
 
 ## Passos de implementação
 
-- [ ] Filtrar `pipeline_runs` por `run_kind` em `suggest_collapsed_hosts` e `suggest_blocked_hosts`.
-- [ ] Blocklist com escopo (`# scope: live|vod|all`) e normalize aplicando só o escopo dele.
-- [ ] Remover o bloqueio indevido do archive.org e registrar o motivo.
+- [x] `suggest_collapsed_hosts` e `suggest_blocked_hosts` excluem os runs VOD da janela
+      (`run_id NOT IN json_each(?)`). O `catalog.db` não guarda o tipo do run; os runs VOD
+      vêm de `data/vod-reports/<dia>/run-<id>.json` (`_vod_run_ids`), sem migração do banco
+      de 15,8 GB.
+- [x] Bloqueio automático grava `escopo canais` no comentário; `load_blocked_hosts(scope="vod")`
+      o ignora e o `normalize --vod-only` usa esse escopo. Bloqueio manual continua valendo
+      para os dois.
+- [x] Na produção, em 2026-12-10, removidos os dois bloqueios de colapso ativos, ambos
+      vindos de pico em run VOD: "colapso 2652->18" (archive.org) e "colapso 643->2". O
+      código novo não sugere nenhum dos dois sobre o `catalog.db` real. Backup em
+      `config/blocked_hosts.txt.bak-2026-12-10-aud08`.
 
 ## Critérios de aceite
 
@@ -45,14 +53,16 @@ Comparar só runs do mesmo tipo e manter blocklist por escopo (linear, VOD).
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: histórico sintético com run VOD de 2.652 ok e runs lineares estáveis de 18 não sugere colapso no linear.
-- [ ] Teste: host bloqueado com escopo `live` não é filtrado no `normalize --vod`.
+- [x] `test_collapse_ignores_peak_from_vod_runs` e `test_dead_host_ignores_vod_runs`
+      (`tests/test_ops_hardening.py`), os dois falham sem a correção.
+- [x] `test_auto_block_is_live_scope_and_vod_normalize_ignores_it`: o filme do host com
+      bloqueio automático passa no normalize do VOD; o do bloqueio manual sai.
 
 ### Benchmark
 
 | Métrica | Linha de base | Meta | Como medir |
 |---|---|---|---|
-| Hosts bloqueados por colapso entre tipos de run | 1 (archive.org) | 0 | relatório do host-block |
+| Hosts bloqueados por colapso entre tipos de run | 2 (archive.org e outro, 643->2) | 0 | relatório do host-block |
 | Títulos VOD do archive.org | ~2,6 mil no run anterior | mantidos no VOD seguinte | `funnel.json` do VOD |
 
 - [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
@@ -61,4 +71,6 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-10: implementada no branch `fix/aud-08-collapse-run-kind`. O benchmark do VOD
+  sai no run de domingo, 2026-12-13.
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
