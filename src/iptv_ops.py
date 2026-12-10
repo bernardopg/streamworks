@@ -1434,6 +1434,21 @@ def _cmd_channel_index(args: argparse.Namespace) -> dict[str, object]:
     return {"ok": True}
 
 
+def _cmd_funnel(args: argparse.Namespace) -> dict[str, object]:
+    """Funil de URLs, canais e títulos de um run (AUD-19)."""
+    import iptv_pipeline
+    import run_funnel
+
+    argv = [args.run_id, "--data-dir", str(iptv_pipeline.DATA_DIR)]
+    if args.vod_db:
+        argv += ["--vod-db", str(args.vod_db)]
+    if args.stdout:
+        argv.append("--stdout")
+    if run_funnel.main(argv):
+        raise RuntimeError(f"funil do run {args.run_id} não foi gerado")
+    return {"ok": True}
+
+
 def _cmd_country_playlist(args: argparse.Namespace) -> dict[str, object]:
     # Import tardio: country_playlist carrega o control_room_server, que importa
     # este módulo.
@@ -2574,6 +2589,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--refresh-reference", action="store_true")
     p.set_defaults(func=_cmd_channel_index)
+
+    p = sub.add_parser(
+        "funnel", help="funil de URLs, canais e títulos de um run (AUD-19)"
+    )
+    p.add_argument("run_id")
+    p.add_argument("--vod-db", type=Path, default=None)
+    p.add_argument("--stdout", action="store_true", help="só imprime, não grava")
+    p.set_defaults(func=_cmd_funnel)
 
     for name, help_text in (
         ("playlist-pais", "gera a playlist completa de um país, organizada por seção"),

@@ -98,6 +98,12 @@ step channel-index "índice de canais" \
   "$PYTHON" "${ROOT}/src/channel_index_build.py"
 step index-check "conferência do índice" \
   "$PYTHON" "${ROOT}/src/channel_index_build.py" --verify
+# AUD-19: funil de URLs e canais do run (régua dos benchmarks do S00). Depende
+# do índice deste run; sem run_id (execução manual) não há o que medir.
+if [ -n "$RUN_ID" ]; then
+  step funnel "funil do run" \
+    "$PYTHON" "${ROOT}/src/run_funnel.py" "$RUN_ID" --data-dir "${ROOT}/data"
+fi
 step classification-audit "auditoria da classificação" \
   "$PYTHON" "${ROOT}/tools/audit_channel_classification.py" \
   --index "${ROOT}/data/channel_index.db" --profiles "${ROOT}/config/profiles.json" \
