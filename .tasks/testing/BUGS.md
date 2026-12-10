@@ -484,3 +484,17 @@ documentado.
   `not_tested_reasons` e em `failure_classes`; o funil somava os dois.
 - Correção (2026-12-10, AUD-19, PR #103): `unsupported_drm` fora das classes
   de falha somadas. O teste de fechamento falha sem a correção.
+
+## Publicação recopiava as fichas do Cinema a cada ciclo sem mudança
+
+- Onde: `tools/ci/publish_to_host.sh`, bloco 5d (AUD-07).
+- Ambiente: Python 3.14 no CI (`Pytest 3.14`), SQLite em WAL.
+- Esperado: o `vod_metadata.db` ir ao host só quando muda. Observado: o
+  segundo ciclo sem mudança copiava de novo; na produção seriam ~64 MB a cada
+  5 minutos sempre que um escritor tivesse fechado o banco antes.
+- Causa confirmada: a cópia abre o banco em modo somente leitura, e o SQLite
+  cria um `-wal` vazio mais novo que o banco. O teste do 3.11 não via porque a
+  conexão do próprio teste ficava aberta (`with sqlite3.connect` não fecha).
+- Correção (2026-12-10, PR #104): só um `-wal` com conteúdo conta como
+  mudança. `test_publish_ships_vod_metadata_cache_when_it_changes` falha sem
+  ela no 3.14.
