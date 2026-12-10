@@ -273,12 +273,29 @@ def format_summary(triage):
 """
 
 
+STUB_POLICY = """
+import json, os
+from pathlib import Path
+
+
+def run_source_policy(**kwargs):
+    with Path(os.environ["STUB_LOG"]).open("a") as handle:
+        handle.write(json.dumps(["policy", kwargs["report_date"]]) + "\\n")
+    return {}
+
+
+def format_summary(report, limit=10):
+    return "política sombra"
+"""
+
+
 def _run_source_health(tmp_path: Path, **env: str) -> tuple[str, list[list[object]]]:
     assert EMBEDDED is not None
     stubs = tmp_path / "stubs"
     stubs.mkdir()
     (stubs / "iptv_pipeline.py").write_text(STUB_PIPELINE, encoding="utf-8")
     (stubs / "iptv_source_triage.py").write_text(STUB_TRIAGE, encoding="utf-8")
+    (stubs / "iptv_source_policy.py").write_text(STUB_POLICY, encoding="utf-8")
     (tmp_path / "sources.txt").write_text("", encoding="utf-8")
     log = tmp_path / "calls.jsonl"
     result = subprocess.run(
@@ -306,6 +323,9 @@ def test_source_health_applies_by_default(tmp_path: Path) -> None:
     assert ["apply_quarantine", ["cl-m3u-cl"]] in calls
     assert ["triage", True] in calls
     assert "Quarentena com resgate ao cofre: 1 fonte" in output
+    # PIPE-06: a política de custo em modo sombra roda e entra no resumo.
+    assert ["policy", "2026-12-01"] in calls
+    assert "💸 política sombra" in output
 
 
 def test_source_health_report_only_keeps_every_source(tmp_path: Path) -> None:

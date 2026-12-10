@@ -76,6 +76,7 @@ from iptv_vod_metadata import (  # noqa: E402
 )
 from iptv_vod_metadata import enrich_from_env  # noqa: E402
 from iptv_source_triage import format_summary, run_source_triage  # noqa: E402
+import iptv_source_policy  # noqa: E402
 from iptv_report_archive import report_series  # noqa: E402
 import device_tokens  # noqa: E402
 import addon_check  # noqa: E402
@@ -1527,6 +1528,21 @@ def _cmd_source_triage(args: argparse.Namespace) -> dict[str, Any] | str:
     return {key: value for key, value in report.items() if key != "sources"}
 
 
+def _cmd_source_policy(args: argparse.Namespace) -> dict[str, Any] | str:
+    """PIPE-06: ordem, frequência e quarentena por custo, em modo sombra."""
+    report = iptv_source_policy.run_source_policy(
+        reports_dir=REPORTS_DIR,
+        catalog_path=DATA_DIR / "catalog.db",
+        report_date=args.date or today_str(),
+        write=not args.no_write,
+    )
+    if args.summary:
+        return iptv_source_policy.format_summary(report, limit=args.limit)
+    return {
+        key: value for key, value in report.items() if key not in {"sources", "hosts"}
+    }
+
+
 def _cmd_addons(args: argparse.Namespace) -> dict[str, Any]:
     """ADD-02: instala, lista e altera addons no registro do servidor."""
     if args.action == "check":
@@ -2246,6 +2262,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="aplica a quarentena por TTL às descobertas com decisão quarantine",
     )
     p.set_defaults(func=_cmd_source_triage)
+
+    p = sub.add_parser(
+        "source-policy",
+        help="PIPE-06: ordem, frequência e quarentena por custo (modo sombra)",
+    )
+    p.add_argument("--date", default=None, help="data do relatório (padrão: hoje)")
+    p.add_argument(
+        "--limit", type=int, default=10, help="fontes listadas no resumo (padrão: 10)"
+    )
+    p.add_argument(
+        "--no-write",
+        action="store_true",
+        help="não grava data/reports/<data>/source_policy.json",
+    )
+    p.add_argument("--summary", action="store_true", help="imprime o resumo de texto")
+    p.set_defaults(func=_cmd_source_policy)
 
     p = sub.add_parser("daily", help="executa o fluxo diário completo")
     p.add_argument(

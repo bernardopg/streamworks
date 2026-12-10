@@ -215,6 +215,25 @@ except Exception as exc:  # noqa: BLE001
     errors += 1
     lines.append(f"🧭 Triagem de fontes falhou: {type(exc).__name__}: {exc}")
 
+try:
+    # PIPE-06: ordem, frequência e quarentena por custo, em modo sombra. Só
+    # relata e grava data/reports/<dia>/source_policy.json; nada é aplicado.
+    from iptv_pipeline import DATA_DIR, REPORTS_DIR, today_str
+    from iptv_source_policy import format_summary as policy_summary
+    from iptv_source_policy import run_source_policy
+
+    policy = run_source_policy(
+        reports_dir=REPORTS_DIR,
+        catalog_path=DATA_DIR / "catalog.db",
+        report_date=today_str(),
+    )
+    lines.append("💸 " + policy_summary(policy, limit=5))
+except FileNotFoundError:
+    lines.append("💸 Política de custo: validation.json de hoje ausente")
+except Exception as exc:  # noqa: BLE001
+    errors += 1
+    lines.append(f"💸 Política de custo falhou: {type(exc).__name__}: {exc}")
+
 print("\n".join(lines))
 raise SystemExit(1 if errors else 0)
 PY
