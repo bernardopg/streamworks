@@ -251,6 +251,7 @@ private fun CatalogScreen(
     var settingsOpen by remember { mutableStateOf(false) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val menuFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     fun navigate(action: () -> Unit) {
         vm.closeSearch()
         action()
@@ -295,6 +296,10 @@ private fun CatalogScreen(
                 onAddons = { navigate { vm.openRemote("addons") } },
                 onSync = { navigate(vm::sync) },
                 onDiagnostics = { navigate(vm::exportDiagnostics) },
+                open = drawer.isOpen,
+                onClose = { scope.launch { drawer.close() } },
+                returnFocus = menuFocus,
+                backEnabled = !overlayOpen && drawer.isOpen,
             )
         },
     ) {
@@ -324,6 +329,7 @@ private fun CatalogScreen(
                 },
                 onExportDiagnostics = vm::exportDiagnostics,
                 onMenu = { scope.launch { drawer.open() } },
+                menuFocus = menuFocus,
             )
             }
 
@@ -436,7 +442,7 @@ private fun CatalogScreen(
             }
         }
         BackHandler(enabled = !overlayOpen && settingsOpen) { settingsOpen = false }
-        BackHandler(enabled = !overlayOpen && drawer.isOpen) { scope.launch { drawer.close() } }
+        // O voltar da gaveta mora no CatalogDrawer, que devolve o foco ao menu.
 
         AnimatedVisibility(
             visible = exitArmed,

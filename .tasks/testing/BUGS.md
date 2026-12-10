@@ -434,3 +434,23 @@ documentado.
 - Correção (2026-12-10, PR da COV-15): valor não finito é recusado com
   "esperado número finito". Teste:
   `test_non_finite_numbers_are_rejected_not_raised`.
+
+## Gaveta fechada recebia o foco do controle remoto na TV
+
+- Onde: `apps/android/.../ui/CatalogDrawer.kt` (e a folha de ajustes do player
+  em `PlayerOverlay.kt`).
+- Ambiente: emulador Android TV API 24 (`streamworks-atv-api24`), build
+  debug, 2026-12-10.
+- Esperado x observado: fechada, a gaveta de navegação fica fora da tela.
+  Com o foco no botão de menu, a seta para a esquerda levava o foco para os
+  itens da gaveta invisível, e o halo sumia da tela. Aberta pelo menu, a
+  gaveta não tomava o foco. A folha de ajustes do player (tecla MENU) abria
+  sem foco em nenhuma linha.
+- Causa confirmada: a gaveta do Material 3 fica composta mesmo fechada, sem
+  `focusProperties` que recusem a entrada, e nenhuma das duas pedia o foco ao
+  abrir.
+- Correção (2026-12-10, PR da ATV-04): `onEnter`/`onExit` condicionados a
+  `open` e foco inicial em "Início"; voltar devolve o foco ao menu. A folha
+  pede o foco na qualidade atual e não tem puxador na TV. Teste que falha sem
+  ela: `TvOverlayFocusTest` (`drawerTakesFocusTrapsDpadAndBackReturnsToMenu`,
+  `playerSettingsOpenOnCurrentQualityAndBackReturnsToGear`).
