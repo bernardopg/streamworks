@@ -1,7 +1,7 @@
 ---
 id: AUD-03
 title: "Pulo do circuit breaker gravado como falha testada"
-status: To Do
+status: In Progress
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -36,11 +36,23 @@ Pulo é ausência de teste, nunca falha. O marcador do pulo tem de ser estrutura
 
 ## Passos de implementação
 
-- [ ] Marcar o resultado com `untested_reason="circuit_breaker"` em campo próprio, sem depender do texto do detalhe.
-- [ ] `_is_untested_skip` lê o campo; o catálogo grava `skipped` para esses casos.
-- [ ] O auto-block conta só testes reais.
-- [ ] O gate da full passa a usar `failure_classes` e reprova acima do limiar de transitórios.
-- [ ] Script de reparo opcional que reclassifica as falhas falsas já gravadas no `catalog.db` (dry-run primeiro).
+- [x] Marcador do pulo no início do detalhe: na 2ª passagem, o pulo do breaker mantém
+      `[circuit-breaker]` na frente em vez de `[transient] [circuit-breaker]`
+      (`src/iptv_pipeline.py`, segunda passagem). O campo estrutural próprio fica
+      para a AUD-20, que cria o módulo único de classificação de resultado; hoje o
+      detalhe é o contrato lido por cache, catálogo, cofre e relatórios.
+- [x] `_is_untested_skip` reconhece o pulo e o catálogo grava `skipped`
+      (`record_validation(tested=not _is_untested_skip(detail))`). O motivo ganhou
+      nome próprio, `retry_circuit`, separado do `host_circuit` da 1ª passagem.
+- [x] O auto-block conta só testes reais: `suggest_blocked_hosts` e
+      `suggest_collapsed_hosts` já filtram `status IN ('ok','failed')`; o defeito
+      era o pulo chegar como `failed`.
+- [x] O gate da full usa `max(transient_unresolved, failure_classes.transient +
+      retry_circuit)` e aceita `retry_circuit` como cobertura (teve teste fresco),
+      no `full_quality_gate` e no `full_candidate_gate` (`src/iptv_quality.py`).
+- [x] Script de reparo descartado: as sugestões de bloqueio leem só os últimos
+      runs, então as falhas falsas antigas saem da janela sozinhas em poucos
+      runs; reescrever `validation_results` de 15,8 GB não compensa.
 
 ## Critérios de aceite
 
@@ -48,9 +60,18 @@ Pulo é ausência de teste, nunca falha. O marcador do pulo tem de ser estrutura
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste de regressão: URL pulada pelo breaker na 2ª passagem é gravada `skipped`, não `failed`.
-- [ ] Teste: `suggest_collapsed_hosts` ignora pulos ao calcular a taxa de sucesso.
-- [ ] Teste do gate: 13% de transitórios em `failure_classes` reprova a full sintética.
+- [x] Teste de regressão: `test_breaker_skip_in_second_pass_stays_untested`
+      (`tests/test_validation_request_context.py`). Sem a correção: 6 inválidas e 6
+      suspeitas no cofre; com ela: 2 inválidas, 4 `retry_circuit`. Falha sem a
+      correção (controle negativo rodado).
+- [x] `suggest_collapsed_hosts` e `suggest_blocked_hosts` ignoram pulos:
+      `test_blocked_and_collapsed_hosts_ignore_untested_skips`
+      (`tests/test_ops_hardening.py`), que já existia.
+- [x] Teste do gate: `test_full_gates_count_retry_breaker_skips_as_unresolved_not_gap`
+      e `test_full_candidate_gate_accepts_retry_breaker_skips`
+      (`tests/test_transient_retry_and_gate.py`): 25% de transitórios por
+      `failure_classes` reprova no teto de 20%; pulo do breaker principal segue
+      sendo buraco de cobertura.
 
 ### Benchmark
 
@@ -65,4 +86,8 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-10: o `fresh_tested` passa a excluir as URLs que terminam como
+  `retry_circuit`, porque o único teste delas foi um transitório inconclusivo.
+  O teste `test_deferred_retry_gives_up_on_host_that_keeps_timing_out` fixava
+  o valor antigo (7) e foi atualizado para 3, com a explicação.
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

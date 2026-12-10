@@ -7,12 +7,20 @@ from typing import Any
 # Pulos por decisão, não por falta de cobertura: DRM que o player não toca e
 # rejeitos do cofre, que falharam em runs seguidos e têm reteste agendado.
 _INTENTIONAL_NOT_TESTED = ("unsupported_drm", "vault_rejected")
+# Pulados pelo breaker da 2ª passagem depois de um teste fresco inconclusivo:
+# a cobertura existiu, o veredito não. Entram como transitórios não resolvidos
+# (AUD-03), nunca como falha testada.
+_RETRY_NOT_TESTED = ("retry_circuit",)
+
+
+def _reason_total(reasons: object, keys: tuple[str, ...]) -> int:
+    if not isinstance(reasons, dict):
+        return 0
+    return sum(int(reasons.get(key, 0) or 0) for key in keys)
 
 
 def _intentional_not_tested(reasons: object) -> int:
-    if not isinstance(reasons, dict):
-        return 0
-    return sum(int(reasons.get(key, 0) or 0) for key in _INTENTIONAL_NOT_TESTED)
+    return _reason_total(reasons, _INTENTIONAL_NOT_TESTED)
 
 
 def full_quality_gate(
@@ -26,13 +34,27 @@ def full_quality_gate(
     total = int(validation.get("total_checked", 0))
     fresh = int(validation.get("fresh_tested", 0))
     valid = int(validation.get("fresh_valid", 0))
-    unresolved = int(validation.get("transient_unresolved", 0))
+    reasons = validation.get("not_tested_reasons")
+    retried = _reason_total(reasons, _RETRY_NOT_TESTED)
+    failure_classes = validation.get("failure_classes")
+    classified_transient = (
+        int(failure_classes.get("transient", 0) or 0)
+        if isinstance(failure_classes, dict)
+        else 0
+    )
+    # ``transient_unresolved`` só conta o que foi adiado para a 2ª passagem;
+    # ``failure_classes`` vê todo transitório. O maior dos dois evita o gate
+    # cego que media 1,2% com 13,4% de transitórios no run (AUD-03).
+    unresolved = max(
+        int(validation.get("transient_unresolved", 0)),
+        classified_transient + retried,
+    )
     published = int(validation.get("published", valid))
     held = int((validation.get("hysteresis") or {}).get("held", 0))
     errors: list[str] = []
     not_tested = int(validation.get("not_tested", 0))
-    unsupported_drm = _intentional_not_tested(validation.get("not_tested_reasons"))
-    if total <= 0 or fresh + unsupported_drm != total or not_tested != unsupported_drm:
+    covered = _intentional_not_tested(reasons) + retried
+    if total <= 0 or fresh + covered != total or not_tested != covered:
         errors.append("full sem cobertura fresca integral")
     if int(validation.get("cache_hits", 0)):
         errors.append("full reutilizou resultados de cache")
@@ -162,8 +184,11 @@ def full_candidate_gate(report: dict[str, Any]) -> dict[str, Any]:
             fail("streams", "validação não cobre toda a lista normalizada")
         if tested + not_tested != total or valid + invalid + not_tested != total:
             fail("streams", "contagens da validação são incoerentes")
-        unsupported_drm = _intentional_not_tested(validation.get("not_tested_reasons"))
-        if not_tested != unsupported_drm:
+        reasons = validation.get("not_tested_reasons")
+        covered = _intentional_not_tested(reasons) + _reason_total(
+            reasons, _RETRY_NOT_TESTED
+        )
+        if not_tested != covered:
             fail("streams", "há streams testáveis não testados")
         exhaustive = (
             bool(validation.get("http_preflight_enabled"))

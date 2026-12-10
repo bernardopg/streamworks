@@ -377,3 +377,49 @@ def test_probe_in_worker_thread_does_not_open_pipeline_run(monkeypatch) -> None:
     assert result == (True, "ok", 1.0)
     assert opened == []
     assert hasattr(pipeline.validate_playlist, "__wrapped__")
+
+
+def test_full_gates_count_retry_breaker_skips_as_unresolved_not_gap() -> None:
+    """AUD-03: pulo do breaker da 2ª passagem é transitório não resolvido.
+
+    O stream teve um teste fresco inconclusivo; não é buraco de cobertura e
+    não é falha testada. O gate passa a ver ``failure_classes`` também.
+    """
+    validation = {
+        "total_checked": 1000,
+        "fresh_tested": 950,
+        "fresh_valid": 700,
+        "transient_unresolved": 10,
+        "published": 700,
+        "hysteresis": {"held": 0},
+        "not_tested": 50,
+        "not_tested_reasons": {"retry_circuit": 50},
+        "failure_classes": {"transient": 40},
+        "cache_hits": 0,
+    }
+    result = full_quality_gate(validation, None, max_transient_pct=20.0)
+    assert result["ok"] is True
+    # max(10, 40 + 50) = 90 → 9%.
+    assert result["transient_pct"] == 9.0
+
+    validation["failure_classes"] = {"transient": 200}
+    blocked = full_quality_gate(validation, None, max_transient_pct=20.0)
+    assert blocked["ok"] is False
+    assert any("transitórias" in error for error in blocked["errors"])
+
+    # Pulo do breaker principal continua sendo buraco de cobertura na full.
+    validation["failure_classes"] = {"transient": 40}
+    validation["not_tested_reasons"] = {"host_circuit": 50}
+    gap = full_quality_gate(validation, None, max_transient_pct=20.0)
+    assert "full sem cobertura fresca integral" in gap["errors"]
+
+
+def test_full_candidate_gate_accepts_retry_breaker_skips() -> None:
+    report = _candidate_report()
+    report["validate"]["not_tested_reasons"] = {"retry_circuit": 1}
+
+    result = full_candidate_gate(report)
+
+    assert not any(
+        "streams testáveis não testados" in failure for failure in result["failures"]
+    )

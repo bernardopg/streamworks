@@ -237,7 +237,11 @@ def test_deferred_retry_gives_up_on_host_that_keeps_timing_out(
     assert attempts[flaky_url] == 2
     assert report["deferred_retries_attempted"] == len(dead) + 1
     assert report["deferred_retries_recovered"] == 1
-    assert report["fresh_tested"] == len(dead) + 1
+    # As 4 URLs que o breaker pulou na 2ª passagem só tiveram um timeout, que
+    # não é veredito: terminam não testadas (AUD-03). Testadas de fato: o
+    # flaky e as 2 retestadas antes de o breaker abrir.
+    assert report["fresh_tested"] == 3
+    assert report["not_tested_reasons"] == {"retry_circuit": len(dead) - 2}
 
 
 def test_host_answered_preflight_marks_slow_host_not_down() -> None:
@@ -245,3 +249,41 @@ def test_host_answered_preflight_marks_slow_host_not_down() -> None:
     assert iptv_pipeline._host_answered_preflight("timeout | preflight=http=302")
     assert not iptv_pipeline._host_answered_preflight("timeout | preflight=http=000")
     assert not iptv_pipeline._host_answered_preflight("timeout")
+
+
+def test_breaker_skip_in_second_pass_stays_untested(project_env, monkeypatch) -> None:
+    """AUD-03: pulo do breaker na 2ª passagem não vira falha testada.
+
+    O prefixo ``[transient]`` escondia o marcador ``[circuit-breaker]``; o
+    catálogo gravava ``failed`` e o cofre e o auto-block contavam falhas que
+    nunca foram testadas.
+    """
+    current = project_env["current"]
+    dead = [f"http://dead.example/{index}" for index in range(6)]
+    (current / "normalized.m3u").write_text(
+        "#EXTM3U\n"
+        + "".join(
+            f'#EXTINF:-1 iptv-source="source-{index}",Canal {index}\n{url}\n'
+            for index, url in enumerate(dead)
+        ),
+        encoding="utf-8",
+    )
+
+    def probe(_url, _timeout, _user_agent, **_kwargs):
+        return False, "timeout"
+
+    monkeypatch.setattr(iptv_pipeline, "validate_stream", probe)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_DEFERRED_RETRIES", True)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_TRANSIENT_RETRIES", 1)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_DEFERRED_RETRY_LIMIT", 50)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_HOST_CIRCUIT_BREAKER", False)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_HOST_CIRCUIT_THRESHOLD", 2)
+    monkeypatch.setenv("IPTV_ACTIVE_DEFERRED_RETRY_WORKERS", "1")
+
+    report = validate_playlist(use_cache=False, workers=1)
+
+    skipped = report["not_tested_reasons"].get("retry_circuit", 0)
+    # 2 retestadas de fato falham; as outras 4 o breaker pulou sem testar.
+    assert skipped == len(dead) - 2
+    assert report["invalid"] == 2
+    assert report["failure_classes"].get("transient", 0) == 2
