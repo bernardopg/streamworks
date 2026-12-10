@@ -467,6 +467,61 @@ def operations_overview(
         "integrations": integrations_overview(os.environ if env is None else env),
         "runs": latest_runs(root),
         "queue": queue_overview(root),
+        "classification": classification_overview(root),
+    }
+
+
+CLASSIFICATION_REPORT = Path("data") / "reports" / "classification-audit.json"
+
+
+def classification_overview(root: Path) -> dict[str, Any]:
+    """CAT-03: resumo da auditoria de classificação do último run publicado.
+
+    ``tools/audit_channel_classification.py --index`` grava o relatório no
+    ``post_publish.sh`` de cada run, e a publicação o leva ao host. A aba
+    Operações mostra o total e as palavras-chave que mais puxam canais de
+    outra categoria.
+    """
+    try:
+        report = json.loads((root / CLASSIFICATION_REPORT).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return {"available": False}
+    if not isinstance(report, Mapping):
+        return {"available": False}
+    findings = report.get("findings")
+    findings = findings if isinstance(findings, Mapping) else {}
+    keywords = [
+        {
+            "keyword": str(item.get("keyword", "")),
+            "profile": str(item.get("profile", "")),
+            "cards": _int_or_none(item.get("cards")) or 0,
+        }
+        for item in (findings.get("keyword_cross_category") or [])[:5]
+        if isinstance(item, Mapping)
+    ]
+    families = [
+        {
+            "key": str(item.get("key", "")),
+            "family": str(item.get("family", "")),
+            "genre": str(item.get("genre", "")),
+            "expected": str(item.get("expected", "")),
+        }
+        for item in (findings.get("index_family_outside_genre") or [])[:5]
+        if isinstance(item, Mapping)
+    ]
+    totals = report.get("totals")
+    return {
+        "available": True,
+        "run_id": report.get("run_id") or None,
+        "generated_at": report.get("generated_at") or None,
+        "cards": _int_or_none(report.get("cards")),
+        "total": _int_or_none(report.get("total")) or 0,
+        "totals": {
+            str(name): _int_or_none(count) or 0
+            for name, count in (totals.items() if isinstance(totals, Mapping) else [])
+        },
+        "keywords": keywords,
+        "families": families,
     }
 
 

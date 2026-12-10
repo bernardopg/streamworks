@@ -339,6 +339,18 @@ export interface VersionsOverview {
   warnings: string[];
 }
 
+/** CAT-03: auditoria de classificação do último run publicado. */
+export interface ClassificationOverview {
+  available: boolean;
+  run_id?: string | null;
+  generated_at?: string | null;
+  cards?: number | null;
+  total?: number;
+  totals?: Record<string, number>;
+  keywords?: { keyword: string; profile: string; cards: number }[];
+  families?: { key: string; family: string; genre: string; expected: string }[];
+}
+
 /** GET /api/operations/overview — nunca traz valores de segredos. */
 export interface OperationsOverviewResponse {
   ok: boolean;
@@ -350,6 +362,8 @@ export interface OperationsOverviewResponse {
   queue: { id?: string; kind?: string; preset?: string; status?: string; requested_by?: string; created_at?: string } | null;
   /** Ausente em backends anteriores ao OPS-03. */
   versions?: VersionsOverview;
+  /** Ausente em backends anteriores à CAT-03. */
+  classification?: ClassificationOverview;
 }
 
 export interface PresetsResponse {

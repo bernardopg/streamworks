@@ -419,7 +419,7 @@
       "catol",
       "gospel",
       "aparecida",
-      "vida"
+      "rede vida"
     ],
     "exclude": [
       "adult",
@@ -1004,7 +1004,8 @@
       "dw",
       "rt",
       "france 24",
-      "bbc"
+      "bbc news",
+      "bbc world"
     ],
     "exclude": [
       "adult",
@@ -1220,9 +1221,7 @@
       "document",
       "documentary",
       "documentario",
-      "documentário",
-      "cultura",
-      "culture"
+      "documentário"
     ],
     "exclude": [
       "adult",

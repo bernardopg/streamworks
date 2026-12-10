@@ -482,6 +482,39 @@ object ChannelGrouping {
         return brand.ifBlank { base }
     }
 
+    // Enfeite nas pontas do nome do card ("☆ Drive Channel 🇧🇷"), como o
+    // `_DISPLAY_EDGE_DECOR_RE` do servidor. Só as pontas: "Canal+" e "Yes!"
+    // ficam como estão, e "#" não conta como enfeite.
+    private const val EDGE_DECOR_CLASS =
+        """[\s\p{Z}\x{10000}-\x{10FFFF}\u2190-\u2bff\u2600-\u27bf\ufe0f]"""
+    private val DISPLAY_EDGE_DECOR_RE = Regex("^$EDGE_DECOR_CLASS+|$EDGE_DECOR_CLASS+$")
+    private val NON_LETTER_RE = Regex("[^A-Z]")
+
+    /** Quantidade de emoji e símbolo decorativo num nome (`_decor_noise_score`). */
+    fun decorNoiseScore(name: String): Int =
+        NON_BMP_RE.findAll(name).count() + DECOR_SYMBOL_RE.findAll(name).count()
+
+    /** Nome do card sem enfeite nas pontas; vazio volta o original. */
+    fun tidyDisplayName(name: String): String =
+        DISPLAY_EDGE_DECOR_RE.replace(name, "").trim().ifEmpty { name }
+
+    /**
+     * Nome do card de um grupo: a grafia mais limpa entre as variantes, como
+     * `_pick_display_name` do servidor (CAT-08). Menos enfeite vence, depois o
+     * nome mais curto; empate fica com a primeira vista. Apelido ("Pfc") perde
+     * para o nome oficial quando ele aparece.
+     */
+    fun pickDisplayName(candidates: List<String>): String {
+        if (candidates.isEmpty()) return ""
+        val official = candidates.filter {
+            NON_LETTER_RE.replace(stripAccents(it).uppercase(), "") !in KEY_ALIASES
+        }
+        val best = official.ifEmpty { candidates }.minWith(
+            compareBy<String>({ decorNoiseScore(it) }, { it.codePointCount(0, it.length) }),
+        )
+        return tidyDisplayName(best)
+    }
+
     /** Nome humano: remove qualidade/tags mas preserva acentos e capitalização. */
     fun channelDisplayName(cleanTitle: String): String {
         val (_, withoutCountry) = splitCountryPrefix(cleanTitle)
@@ -572,6 +605,7 @@ object ChannelGrouping {
             val brand: String,
             var logo: String,
             val group: String,
+            val names: MutableList<String> = ArrayList(),
             val seenUrls: MutableSet<String> = HashSet(),
             val variants: MutableList<ChannelVariant> = ArrayList(),
         )
@@ -598,6 +632,8 @@ object ChannelGrouping {
                     group = ch.group,
                 )
             }
+            // Toda grafia conta para o nome do card, como no servidor.
+            acc.names.add(displayName)
             if (ch.url in acc.seenUrls) continue
             acc.seenUrls.add(ch.url)
             if (acc.logo.isBlank() && ch.logo.isNotBlank()) acc.logo = ch.logo
@@ -636,7 +672,7 @@ object ChannelGrouping {
                 .sortedByDescending { QUALITY_RANK[it] ?: 0 }
             ChannelGroup(
                 key = acc.key,
-                display_name = acc.displayName,
+                display_name = pickDisplayName(acc.names).ifEmpty { acc.displayName },
                 brand = acc.brand,
                 logo = acc.logo,
                 group = acc.group,

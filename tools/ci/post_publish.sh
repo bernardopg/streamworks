@@ -14,6 +14,10 @@
 #
 # 3. Conferência: o índice gravado tem o run_id do snapshot publicado
 #    (channel_index_build.py --verify). O servidor ignora índice de outro run.
+# 4. Auditoria da classificação sobre o índice (CAT-03):
+#    data/reports/classification-audit.json, que a publicação leva ao host e a
+#    aba Operações do Hub resume. Achado não é falha; falha é a auditoria não
+#    rodar.
 #
 # Falhar aqui nunca invalida o run: o snapshot já está publicado e o Hub cai no
 # functional enquanto o índice não sai. Cada passo registra o resultado no log
@@ -94,5 +98,9 @@ step channel-index "índice de canais" \
   "$PYTHON" "${ROOT}/src/channel_index_build.py"
 step index-check "conferência do índice" \
   "$PYTHON" "${ROOT}/src/channel_index_build.py" --verify
+step classification-audit "auditoria da classificação" \
+  "$PYTHON" "${ROOT}/tools/audit_channel_classification.py" \
+  --index "${ROOT}/data/channel_index.db" --profiles "${ROOT}/config/profiles.json" \
+  --limit 10 --json "${ROOT}/data/reports/classification-audit.json"
 notify_failures
 exit 0

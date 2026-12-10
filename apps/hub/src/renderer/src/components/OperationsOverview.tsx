@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchOperationsOverview } from '@/api/client'
 import { formatDuration, relativeTime } from '@/lib/format'
-import type { OperationsOverviewResponse, OperationsRun, VersionsOverview } from '@/types'
+import type { ClassificationOverview, OperationsOverviewResponse, OperationsRun, VersionsOverview } from '@/types'
 import { deferEffect } from '@/lib/deferEffect'
 
 const RUN_LABELS: Record<string, string> = {
@@ -138,6 +138,57 @@ function VersionsCard({ versions }: { versions: VersionsOverview }) {
   )
 }
 
+const FINDING_LABELS: Record<string, string> = {
+  index_family_outside_genre: 'Família fora da prateleira',
+  keyword_cross_category: 'Palavra-chave em outra categoria',
+}
+
+function ClassificationCard({ audit }: { audit: ClassificationOverview }) {
+  if (!audit.available) {
+    return (
+      <Card title="Classificação" aside={<Badge tone="off">sem relatório</Badge>}>
+        <p className="text-xs text-ink-500">O run publicado ainda não gravou a auditoria de classificação.</p>
+      </Card>
+    )
+  }
+  const total = audit.total ?? 0
+  return (
+    <Card
+      title="Classificação"
+      aside={total
+        ? <Badge tone="warn">{total === 1 ? '1 achado' : `${total} achados`}</Badge>
+        : <Badge tone="ok">sem achados</Badge>}
+    >
+      {Object.entries(audit.totals ?? {}).map(([name, count]) => (
+        <Row key={name} label={FINDING_LABELS[name] ?? name} value={count} />
+      ))}
+      {(audit.keywords ?? []).length > 0 && (
+        <ul className="mt-2 space-y-1 text-[11px] text-ink-400" aria-label="Palavras-chave que puxam outra categoria">
+          {(audit.keywords ?? []).map(item => (
+            <li key={`${item.profile}:${item.keyword}`}>
+              <span className="font-mono text-ink-200">{item.keyword}</span> em {item.profile} · {item.cards} cards
+            </li>
+          ))}
+        </ul>
+      )}
+      {(audit.families ?? []).length > 0 && (
+        <ul className="mt-2 space-y-1 text-[11px] text-ink-400" aria-label="Famílias fora da prateleira">
+          {(audit.families ?? []).map(item => (
+            <li key={item.key}>
+              <span className="font-mono text-ink-200">{item.key}</span> em {item.genre}, esperado {item.expected}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-[11px] text-ink-500">
+        {[audit.cards != null && `${audit.cards.toLocaleString('pt-BR')} cards auditados`, audit.generated_at && relativeTime(audit.generated_at)]
+          .filter(Boolean)
+          .join(' · ')}
+      </p>
+    </Card>
+  )
+}
+
 export default function OperationsOverview({ backendReady }: { backendReady: boolean }) {
   const [data, setData] = useState<OperationsOverviewResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -177,7 +228,7 @@ export default function OperationsOverview({ backendReady }: { backendReady: boo
   }
   if (!data) return <p className="text-sm text-ink-500">Carregando…</p>
 
-  const { network, schedule, integrations, runs, queue, versions } = data
+  const { network, schedule, integrations, runs, queue, versions, classification } = data
   const jobs = schedule.jobs
   const missingJobs = jobs.filter(job => !job.scheduled).length
   const missingIntegrations = integrations.filter(item => !item.configured).length
@@ -197,6 +248,7 @@ export default function OperationsOverview({ backendReady }: { backendReady: boo
       </div>
 
       {versions && <VersionsCard versions={versions} />}
+      {classification && <ClassificationCard audit={classification} />}
 
       <div className="grid gap-4 desktop:grid-cols-2">
         <Card

@@ -32,7 +32,7 @@ liberação parcial do cofre.
 - [ ] [CAT-05](CAT-05-real-broadcasters.md): Filtro de emissoras só com emissoras de verdade
 - [ ] [CAT-06](CAT-06-index-memory.md): Índice no host com memória e carga sob controle
 - [ ] [CAT-07](CAT-07-editions.md): Edições do mesmo canal: card por país ou card global
-- [ ] [CAT-08](CAT-08-android-display-names.md): Nomes de card no Android iguais aos do Hub
+- [x] [CAT-08](CAT-08-android-display-names.md): Nomes de card no Android iguais aos do Hub
 
 ## Critérios de aceite
 

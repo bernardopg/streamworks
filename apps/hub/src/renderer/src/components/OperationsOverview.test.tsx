@@ -189,6 +189,55 @@ describe('OperationsOverview', () => {
     expect(screen.queryByRole('region', { name: 'Versões' })).not.toBeInTheDocument()
   })
 
+  it('mostra a auditoria de classificação com achados, sem achados e sem relatório', async () => {
+    vi.mocked(fetchOperationsOverview).mockResolvedValue({
+      ...overview,
+      classification: {
+        available: true,
+        run_id: 'run-1',
+        generated_at: '2026-09-22T16:00:00Z',
+        cards: 23456,
+        total: 3,
+        totals: { index_family_outside_genre: 1, keyword_cross_category: 2 },
+        keywords: [{ keyword: 'cultura', profile: 'news-and-docs', cards: 12 }],
+        families: [{ key: 'SPORTV3', family: 'sportv', genre: 'outros', expected: 'esportes' }],
+      },
+    })
+    const { unmount } = render(<OperationsOverview backendReady />)
+    const card = await screen.findByRole('region', { name: 'Classificação' })
+    expect(within(card).getByText('3 achados')).toBeInTheDocument()
+    expect(within(card).getByText('Palavra-chave em outra categoria')).toBeInTheDocument()
+    expect(within(card).getByText('cultura')).toBeInTheDocument()
+    expect(within(card).getByText(/em news-and-docs · 12 cards/)).toBeInTheDocument()
+    expect(within(card).getByText(/em outros, esperado esportes/)).toBeInTheDocument()
+    expect(within(card).getByText(/23\.456 cards auditados · há 2h/)).toBeInTheDocument()
+    unmount()
+
+    vi.mocked(fetchOperationsOverview).mockResolvedValue({
+      ...overview,
+      classification: { available: true, total: 1, totals: { keyword_cross_category: 1 } },
+    })
+    const second = render(<OperationsOverview backendReady />)
+    const single = await screen.findByRole('region', { name: 'Classificação' })
+    expect(within(single).getByText('1 achado')).toBeInTheDocument()
+    second.unmount()
+
+    vi.mocked(fetchOperationsOverview).mockResolvedValue({
+      ...overview,
+      classification: { available: true, total: 0, totals: {}, cards: null, generated_at: null },
+    })
+    const third = render(<OperationsOverview backendReady />)
+    expect(await screen.findByText('sem achados')).toBeInTheDocument()
+    third.unmount()
+
+    vi.mocked(fetchOperationsOverview).mockResolvedValue({
+      ...overview,
+      classification: { available: false },
+    })
+    render(<OperationsOverview backendReady />)
+    expect(await screen.findByText('sem relatório')).toBeInTheDocument()
+  })
+
   it('trata backend parado, falha, recarga e ausência de dados', async () => {
     vi.useRealTimers()
     const user = userEvent.setup()

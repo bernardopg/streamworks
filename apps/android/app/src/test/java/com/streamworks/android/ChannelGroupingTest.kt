@@ -372,11 +372,38 @@ class ChannelGroupingTest {
                     ChannelFamilies.familyForKey(field("group_key"))?.id.orEmpty(),
                     field("family"),
                 ),
+                Triple(
+                    "card_name",
+                    ChannelGrouping.pickDisplayName(listOf(field("display_name"))),
+                    field("card_name"),
+                ),
             )
             for ((field, actual, expected) in checks) {
                 if (actual != expected) {
                     divergences += "$title | $field: kotlin=<$actual> python=<$expected>"
                 }
+            }
+        }
+        // CAT-08: grupo com várias grafias mostra o mesmo nome de card do Hub.
+        val groups = Json.parseToJsonElement(fixture.readText())
+            .jsonObject.getValue("groups").jsonArray
+        assertTrue("fixture sem grupos", groups.size >= 10)
+        for (element in groups) {
+            val group = element.jsonObject
+            val titles = group.getValue("titles").jsonArray.map { it.jsonPrimitive.content }
+            val expected = group.getValue("card_name").jsonPrimitive.content
+            val names = titles.map { ChannelGrouping.channelDisplayName(ChannelGrouping.cleanTitle(it)) }
+            val actual = ChannelGrouping.pickDisplayName(names)
+            if (actual != expected) divergences += "$titles | card_name: kotlin=<$actual> python=<$expected>"
+            // O mesmo nome sai do agrupamento de verdade.
+            val built = ChannelGrouping.buildChannelGroups(
+                titles.mapIndexed { i, t ->
+                    Channel(id = "$i", title = ChannelGrouping.cleanTitle(t), url = "http://g/$i")
+                },
+            )
+            val card = built.firstOrNull { it.key == group.getValue("group_key").jsonPrimitive.content }
+            if (card != null && card.display_name != expected) {
+                divergences += "$titles | buildChannelGroups: kotlin=<${card.display_name}> python=<$expected>"
             }
         }
         assertEquals(

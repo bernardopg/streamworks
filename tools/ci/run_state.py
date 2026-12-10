@@ -33,7 +33,12 @@ AUX_STATUSES = {"started", "completed", "failed", "deferred_lock"}
 AUX_HISTORY_LIMIT = 30
 # OPS-02: derivados do snapshot gravados por tools/ci/post_publish.sh no run
 # que os gerou. "failed" em qualquer passo vira aviso no Telegram e no Hub.
-POST_PUBLISH_STEPS = {"country-playlist", "channel-index", "index-check"}
+POST_PUBLISH_STEPS = {
+    "country-playlist",
+    "channel-index",
+    "index-check",
+    "classification-audit",
+}
 POST_PUBLISH_STATUSES = {"ok", "failed"}
 # OPS-03: versões da máquina de cálculo, gravadas por tools/ci/laptop_job.sh e
 # levadas ao host pelo pipeline-status.json.

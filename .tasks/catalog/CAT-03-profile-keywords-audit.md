@@ -1,15 +1,15 @@
 ---
 id: CAT-03
 title: "Palavras-chave dos perfis e auditoria de classificação a cada run"
-status: To Do
+status: In Progress
 assignee: bernardopg
 parent: CAT-00
 priority: Medium
 milestone: M9
-sprint: S03
+sprint: S01
 tags: [catalog, classification, pipeline, audit]
 related_tasks: [OPS-02]
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 ---
 ## Descrição
 
@@ -22,16 +22,28 @@ específico do pipeline, mas o perfil continua errado, e
 
 ## Passos de implementação
 
-- [ ] Auditoria no `post_publish.sh`, gravando o relatório em `data/reports/`.
-- [ ] Achados novos da auditoria: palavra-chave que casa mais de N canais de
-      outra categoria da referência, e famílias fora da prateleira.
-- [ ] Revisar os perfis de exemplo em `config/` e documentar a regra de
-      palavra inteira e de família dona da palavra.
-- [ ] Teste da auditoria com fixture sintética.
+- [x] Auditoria no `post_publish.sh`, gravando o relatório em `data/reports/`:
+      passo `classification-audit` (registrado no run-state como os outros),
+      `tools/audit_channel_classification.py --index` sobre o índice único,
+      saída em `data/reports/classification-audit.json`, que a publicação já
+      leva ao host (arquivos soltos de `data/reports/`).
+- [x] Achados novos da auditoria: `keyword_cross_category` (palavra-chave que
+      casa mais de `--keyword-threshold`, padrão 5, cards de outra categoria)
+      e `index_family_outside_genre` (família com gênero fora da prateleira).
+- [x] Revisar os perfis de exemplo em `config/` e documentar a regra de
+      palavra inteira e de família dona da palavra: `cultura`/`culture` saem
+      de news-and-docs, `bbc` vira `bbc news`/`bbc world`, `vida` vira
+      `rede vida`; regra em `docs/operations/catalog.md`.
+- [x] Teste da auditoria com fixture sintética
+      (`tests/test_audit_channel_classification.py`), e card "Classificação"
+      na aba Operações (`classification` em `/api/operations/overview`).
 
 ## Critérios de aceite
 
 - [ ] Um run publicado grava o relatório de auditoria, e o Control Room mostra
       o total de achados.
-- [ ] Nenhum perfil de exemplo casa Animal Planet, BBC History ou um grupo
-      "VIDAA" fora da prateleira certa.
+- [x] Nenhum perfil de exemplo casa Animal Planet, BBC History ou um grupo
+      "VIDAA" fora da prateleira certa:
+      `test_example_profiles_keep_known_channels_on_the_right_shelf`, que
+      reprova com os perfis antigos (Animal Planet no grupo "Cultura" ia para
+      Notícias).
