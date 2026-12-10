@@ -223,7 +223,8 @@ jobs:
           pytest tests -q --tb=short -W error \
             --ignore=tests/test_benchmarks.py \
             --junitxml=pytest-report.xml --cov=src --cov-branch \
-            --cov-fail-under=93 --cov-report=xml --cov-report=term | tee pytest.log
+            --cov-fail-under=93 --cov-report=xml --cov-report=lcov:python.lcov \
+            --cov-report=term | tee pytest.log
       - if: always()
         run: |
           total="$(grep -E '^TOTAL' pytest.log | tail -1 || true)"
@@ -241,6 +242,7 @@ jobs:
           path: |
             pytest-report.xml
             coverage.xml
+            python.lcov
           retention-days: 7
           if-no-files-found: ignore
 
@@ -327,8 +329,59 @@ jobs:
           path: |
             apps/hub/test-results/
             apps/hub/coverage/cobertura-coverage.xml
+            apps/hub/coverage/lcov.info
           retention-days: 7
           if-no-files-found: ignore
+
+  # COV-03: linha de produção nova ou alterada precisa de 80% de cobertura. Usa
+  # a cobertura que o pytest e o Vitest deste run já gravaram, sem rodar a
+  # suíte de novo. O PR mede `src/` e o renderer do Hub; `tools/`, o Electron,
+  # o Android e o dashboard ficam com o workflow `Coverage` (arquivo sem
+  # medição neste run não entra na conta). A guarda reprova piso que desce
+  # sem `lowered_reason` no `tools/coverage/floors.json`.
+  coverage-diff:
+    name: Cobertura das linhas alteradas
+    needs: [pytest, vitest]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request'
+      && needs.pytest.result == 'success' && needs.vitest.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pytest-report
+          path: coverage/pytest
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vitest-report
+          path: coverage/vitest
+      - name: Pisos que descem precisam de motivo
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 tools/coverage/coverage_ratchet.py guard --base "$BASE_SHA"
+      - name: Linhas alteradas cobertas
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 tools/coverage/coverage_report.py coverage/pr \
+            coverage/pytest/python.lcov coverage/vitest/coverage/lcov.info@apps/hub >/dev/null
+          {
+            echo "### Linhas alteradas"
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          rc=0
+          python3 tools/coverage/coverage_ratchet.py check --skip-floors \
+            --floors tools/coverage/floors.json --lcov coverage/pr/merged.lcov \
+            --files coverage/pr/files.json --diff-base "$BASE_SHA" \
+            | tee -a "$GITHUB_STEP_SUMMARY" || rc=$?
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
 
   hub-e2e:
     name: Hub E2E (Chromium + Electron)
@@ -569,6 +622,7 @@ jobs:
       - eslint
       - typescript
       - vitest
+      - coverage-diff
       - hub-e2e
       - build-hub
       - site

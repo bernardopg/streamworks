@@ -42,6 +42,10 @@ jobs:
       run: ${{ steps.check.outputs.run }}
       base: ${{ steps.check.outputs.base }}
     steps:
+      # A base é o commit do último run que chegou ao fim (verde ou vermelho),
+      # não o do último verde: com o verde, um run reprovado congelava a base e
+      # a janela das linhas alteradas só crescia, deixando o workflow vermelho
+      # para sempre (2026-12-05 a 12-09). Run cancelado não conta.
       - name: Commit medido pelo último relatório
         id: check
         env:
@@ -49,7 +53,8 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           base=$(gh run list -R "$GITHUB_REPOSITORY" -w coverage.yml --branch main \
-            --status success --limit 1 --json headSha -q '.[0].headSha // empty')
+            --status completed --limit 20 --json headSha,conclusion \
+            -q '[.[] | select(.conclusion == "success" or .conclusion == "failure")][0].headSha // empty')
           echo "base=$base" >> "$GITHUB_OUTPUT"
           if [ "$EVENT" = schedule ] && [ "$base" = "$GITHUB_SHA" ]; then
             echo "Cobertura de $GITHUB_SHA já publicada."
@@ -122,6 +127,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       ratchet: ${{ steps.ratchet.outcome }}
+      failures: ${{ steps.ratchet.outputs.failures }}
       complete: ${{ steps.build.outputs.complete }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -168,11 +174,21 @@ jobs:
           BASE_SHA: ${{ needs.changes.outputs.base }}
         run: |
           args=(check --floors tools/coverage/floors.json --summary coverage/site/summary.json
-            --lcov coverage/site/merged.lcov --json-out coverage/site/ratchet.json)
+            --lcov coverage/site/merged.lcov --files coverage/site/files.json
+            --json-out coverage/site/ratchet.json)
           if [ -n "${BASE_SHA:-}" ] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
             args+=(--diff-base "${BASE_SHA}")
           fi
-          python3 tools/coverage/coverage_ratchet.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          rc=0
+          python3 tools/coverage/coverage_ratchet.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY" || rc=$?
+          # O job "Pisos de cobertura" repete cada falha: quem abre o run
+          # vermelho vê o componente e quanto falta sem caçar o passo certo.
+          {
+            echo "failures<<RATCHET_EOF"
+            jq -r '.failures[]?' coverage/site/ratchet.json 2>/dev/null || true
+            echo "RATCHET_EOF"
+          } >> "$GITHUB_OUTPUT"
+          exit "$rc"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-site
@@ -215,12 +231,19 @@ jobs:
       - name: Reprovar quando um componente caiu abaixo do piso
         env:
           RATCHET: ${{ needs.report.outputs.ratchet }}
+          FAILURES: ${{ needs.report.outputs.failures }}
         run: |
           case "$RATCHET" in
             success) echo "Todos os componentes medidos estão no piso ou acima." ;;
             skipped|"") echo "Pisos não conferidos: faltou um coletor." ;;
             *)
-              echo "::error::Cobertura abaixo de um piso; o passo 'Conferir pisos' do job Relatório lista qual."
+              if [ -n "$FAILURES" ]; then
+                while IFS= read -r failure; do
+                  [ -n "$failure" ] && echo "::error::$failure"
+                done <<< "$FAILURES"
+              else
+                echo "::error::A catraca falhou sem listar o motivo; veja o passo 'Conferir pisos' do job Relatório."
+              fi
               exit 1
               ;;
           esac

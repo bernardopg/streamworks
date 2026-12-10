@@ -38,6 +38,7 @@ antes do usuário. Divisão, metas e critérios de medição em [README.md](READ
 - [ ] [COV-15](COV-15-fuzzing.md): Ampliar fuzzing para EPG, HLS, URLs do proxy e configuração
 - [ ] [COV-16](COV-16-final-validation.md): Validação final do épico de cobertura
 - [ ] [COV-17](COV-17-catalog-e2e.md): E2E do catálogo indexado no navegador e no Electron
+- [ ] [COV-18](COV-18-site-coverage.md): Site público: cobertura do Vitest e do conferidor do build
 
 ## Critérios de aceite
 

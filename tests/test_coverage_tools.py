@@ -233,7 +233,7 @@ def test_ratchet_fails_below_floor_and_on_shrunk_denominator(
     args = ["check", "--floors", str(_floors(tmp_path)), "--summary", str(summary)]
     assert ratchet.main(args) == 1
     out = capsys.readouterr().out
-    assert "::error::tools: 69.9% < piso 70% (meta 90%)" in out
+    assert "::error::tools: 69.9% < piso 70% (faltam 0.10 pontos; meta 90%)" in out
     assert "::error::pipeline: 90 linhas instrumentadas < mínimo 100" in out
 
 
@@ -289,6 +289,211 @@ def test_ratchet_changed_lines_use_git_diff_against_base(
     assert "nenhuma instrumentada" in capsys.readouterr().out
 
 
+def test_ratchet_reports_floor_without_instrumented_lines(
+    tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    summary = tmp_path / "summary.json"
+    summary.write_text(
+        json.dumps(
+            {"components": {"tools": {"measured": True, "lines_percent": None}}}
+        ),
+        encoding="utf-8",
+    )
+    args = ["check", "--floors", str(_floors(tmp_path)), "--summary", str(summary)]
+    assert ratchet.main(args) == 1
+    assert "sem linhas instrumentadas" in capsys.readouterr().out
+
+
+def _repo_with_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str]
+) -> str:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "README").write_text("base\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "base")
+    base = _git(repo, "rev-parse", "HEAD")
+    for rel, text in files.items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(text, encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "mudança")
+    monkeypatch.setattr(ratchet, "ROOT", repo)
+    return base
+
+
+def test_changed_lines_count_only_eligible_and_instrumented_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    """Android e arquivo estimado não entram; a conta sai por componente."""
+    kotlin = f"apps/android/app/src/main/java/{KT_PACKAGE}/Tela.kt"
+    base = _repo_with_change(
+        tmp_path,
+        monkeypatch,
+        {
+            "src/a.py": "a = 1\nb = 2\n",
+            "tools/t.py": "t = 1\n",
+            "src/reporting/dashboard/app.js": "x()\n",
+            kotlin: "fun a() {}\n",
+        },
+    )
+    lcov = _lcov(
+        tmp_path / "merged.lcov",
+        {
+            "src/a.py": {1: 1, 2: 1},
+            "tools/t.py": {1: 0},
+            "src/reporting/dashboard/app.js": {1: 0},
+            kotlin: {1: 0},
+        },
+    )
+    files = tmp_path / "files.json"
+    files.write_text(
+        json.dumps(
+            {
+                "src/a.py": {"estimated": False},
+                "tools/t.py": {"estimated": True},
+                "src/reporting/dashboard/app.js": {"estimated": True},
+            }
+        ),
+        encoding="utf-8",
+    )
+    floors = tmp_path / "floors.json"
+    floors.write_text(
+        json.dumps(
+            {
+                "components": {},
+                "changed_production_lines": {
+                    "min_percent": 80,
+                    "components": ["pipeline", "tools", "dashboard"],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    out = tmp_path / "ratchet.json"
+    args = [
+        "check",
+        "--skip-floors",
+        "--floors",
+        str(floors),
+        "--lcov",
+        str(lcov),
+        "--files",
+        str(files),
+        "--diff-base",
+        base,
+        "--json-out",
+        str(out),
+    ]
+    assert ratchet.main(args) == 0
+    text = capsys.readouterr().out
+    assert "2/2 (100.0%, mínimo 80.0%)" in text
+    assert "  - pipeline: 2/2" in text
+    assert "sem instrumentação nesta execução (fora da conta): 2" in text
+    changed = json.loads(out.read_text(encoding="utf-8"))["changed"]
+    assert changed["by_component"] == {"pipeline": {"covered": 2, "total": 2}}
+    assert changed["unmeasured"] == 2
+    assert changed["components"] == ["dashboard", "pipeline", "tools"]
+    assert json.loads(out.read_text(encoding="utf-8"))["components"] == {}
+
+
+def test_check_requires_summary_unless_floors_are_skipped(
+    tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        ratchet.main(["check", "--floors", str(_floors(tmp_path))])
+    assert exc.value.code == 2
+    assert "--summary é obrigatório" in capsys.readouterr().err
+
+
+def _floors_doc(**overrides: object) -> dict:
+    doc: dict = {
+        "components": {
+            "tools": {"min_percent": 77.3, "target_percent": 90, "min_lines": 4606},
+            "android": {"min_percent": 22.4, "target_percent": 60, "min_lines": 10},
+        },
+        "changed_production_lines": {"min_percent": 80.0},
+    }
+    doc.update(overrides)
+    return doc
+
+
+REASON = "medição mudou de ferramenta e o número antigo não se compara"
+
+
+def test_lowered_floors_need_a_written_reason() -> None:
+    old = _floors_doc()
+    assert ratchet.lowered_floors(old, _floors_doc()) == []
+    raised = _floors_doc()
+    raised["components"]["tools"]["min_percent"] = 79.3
+    assert ratchet.lowered_floors(old, raised) == []
+
+    lowered = _floors_doc()
+    lowered["components"]["tools"]["min_percent"] = 70
+    lowered["components"]["tools"]["min_lines"] = 4000
+    problems = ratchet.lowered_floors(old, lowered)
+    assert problems == [
+        "tools: min_percent desceu de 77.3 para 70 sem lowered_reason "
+        "(mínimo 20 caracteres)",
+        "tools: min_lines desceu de 4606 para 4000 sem lowered_reason "
+        "(mínimo 20 caracteres)",
+    ]
+    lowered["components"]["tools"]["lowered_reason"] = "curto"
+    assert len(ratchet.lowered_floors(old, lowered)) == 2
+    lowered["components"]["tools"]["lowered_reason"] = REASON
+    assert ratchet.lowered_floors(old, lowered) == []
+
+
+def test_rule_changes_and_removed_component_need_a_reason() -> None:
+    old = _floors_doc()
+    new = _floors_doc(
+        components={"tools": old["components"]["tools"]},
+        changed_production_lines={"min_percent": 70.0, "components": ["tools"]},
+    )
+    problems = ratchet.lowered_floors(old, new)
+    assert problems == [
+        "android: componente removido sem lowered_reason (mínimo 20 caracteres)",
+        "linhas alteradas: min_percent desceu de 80.0 para 70.0 sem "
+        "lowered_reason (mínimo 20 caracteres)",
+        "linhas alteradas: android saiu da regra sem lowered_reason "
+        "(mínimo 20 caracteres)",
+    ]
+    new["changed_production_lines"]["lowered_reason"] = REASON
+    assert ratchet.lowered_floors(old, new) == []
+
+
+def test_guard_compares_with_floors_at_base(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    repo = tmp_path / "repo"
+    floors = repo / ratchet.FLOORS_PATH
+    floors.parent.mkdir(parents=True)
+    _git(repo, "init", "-q")
+    (repo / "README").write_text("x\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "sem pisos")
+    without = _git(repo, "rev-parse", "HEAD")
+    floors.write_text(json.dumps(_floors_doc()), encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "pisos")
+    base = _git(repo, "rev-parse", "HEAD")
+    monkeypatch.setattr(ratchet, "ROOT", repo)
+
+    assert ratchet.main(["guard", "--base", without]) == 0
+    assert "nada a comparar" in capsys.readouterr().out
+    assert ratchet.main(["guard", "--base", base]) == 0
+    assert "nenhum piso desceu" in capsys.readouterr().out
+
+    lowered = _floors_doc()
+    lowered["components"]["android"]["min_percent"] = 20
+    floors.write_text(json.dumps(lowered), encoding="utf-8")
+    assert ratchet.main(["guard", "--base", base]) == 1
+    assert "::error::android: min_percent desceu de 22.4 para 20" in (
+        capsys.readouterr().out
+    )
+
+
 def test_versioned_floors_cover_every_measured_component() -> None:
     floors = json.loads(
         (ROOT / "tools/coverage/floors.json").read_text(encoding="utf-8")
@@ -297,4 +502,28 @@ def test_versioned_floors_cover_every_measured_component() -> None:
     assert set(floors["components"]) <= known
     for cid, floor in floors["components"].items():
         assert floor["min_percent"] <= floor["target_percent"], cid
-    assert floors["changed_production_lines"]["min_percent"] >= 80
+    rule = floors["changed_production_lines"]
+    assert rule["min_percent"] >= 80
+    # Todo componente fica dentro da regra das linhas alteradas ou fora dela
+    # com o motivo e a tarefa que o traz de volta.
+    eligible = set(rule["components"])
+    excluded = rule.get("excluded", {})
+    assert eligible <= known and not eligible & set(excluded)
+    assert eligible | set(excluded) == known
+    for cid, why in excluded.items():
+        assert "COV-" in why, cid
+
+
+def test_versioned_floors_pass_the_guard_against_main() -> None:
+    """O floors.json do commit atual não desce piso sem motivo."""
+    shown = subprocess.run(
+        ["git", "show", f"origin/main:{ratchet.FLOORS_PATH}"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if shown.returncode != 0:
+        pytest.skip("origin/main indisponível neste checkout")
+    current = json.loads((ROOT / ratchet.FLOORS_PATH).read_text(encoding="utf-8"))
+    assert ratchet.lowered_floors(json.loads(shown.stdout), current) == []
