@@ -54,16 +54,16 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M6 — Configuração ao vivo | 0 | 1 | 7 | 0% |
 | M7 — Hub e PWA: plataforma e distribuição | 2 | 1 | 8 | 18% |
 | M8 — Addons, provedores do usuário e servidores remotos | 6 | 3 | 6 | 40% |
-| M9 — Catálogo único classificado e em produção | 1 | 4 | 5 | 10% |
+| M9 — Catálogo único classificado e em produção | 2 | 4 | 4 | 20% |
 | M10 — Operação contínua e observável | 3 | 2 | 0 | 60% |
 
 | Sprint | Datas | Done | In Progress | Progresso |
 |---|---|---|---|---|
-| [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | 9/12 | 3 | 75% |
+| [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | 10/13 | 3 | 77% |
 | [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | 0/8 | 5 | 0% |
 | [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | 0/7 | 3 | 0% |
 | [S04](sprints/S04.md) | 2027-01-14 a 2027-01-27 | 0/8 | 3 | 0% |
-| [S05](sprints/S05.md) | 2027-01-28 a 2027-02-10 | 0/7 | 2 | 0% |
+| [S05](sprints/S05.md) | 2027-01-28 a 2027-02-10 | 0/6 | 2 | 0% |
 | [S06](sprints/S06.md) | 2027-02-11 a 2027-02-24 | 0/8 | 2 | 0% |
 | [S07](sprints/S07.md) | 2027-02-25 a 2027-03-10 | 0/7 | 0 | 0% |
 | [S08](sprints/S08.md) | 2027-03-11 a 2027-03-24 | 0/7 | 0 | 0% |

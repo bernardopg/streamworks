@@ -1257,12 +1257,22 @@ def _brand_facets(groups: list[dict]) -> list[dict[str, object]]:
         if brand:
             brands[brand] += 1
     order = {label: index for index, (label, _) in enumerate(_SPORT_TAG_RULES)}
+    # Só emissoras de verdade, com o mesmo critério do índice (CAT-05).
+    networks = channel_index.network_brands(
+        (
+            str(group.get("brand") or group.get("display_name") or ""),
+            (str(v.get("country") or "") for v in group.get("variants") or ()),
+            bool(group.get("logo")),
+        )
+        for group in groups
+    )
     return [
         {"brand": label, "count": sports[label], "kind": "sport"}
         for label in sorted(sports, key=lambda label: order[label])
     ] + [
         {"brand": brand, "count": count, "kind": "brand"}
         for brand, count in sorted(brands.items(), key=lambda item: (-item[1], item[0]))
+        if brand in networks
     ]
 
 

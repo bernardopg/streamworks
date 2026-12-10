@@ -45,8 +45,37 @@ def test_title_made_only_of_decoration_has_no_group_key() -> None:
 
 
 def test_brand_facets_skip_groups_without_any_name() -> None:
-    facets = crs._brand_facets([{"brand": ""}, {"display_name": "Canal X"}])
+    facets = crs._brand_facets(
+        [{"brand": ""}, {"display_name": "Canal X", "logo": "https://l.test/x.png"}]
+    )
     assert facets == [{"brand": "Canal X", "count": 1, "kind": "brand"}]
+
+
+def test_brand_facets_list_only_networks() -> None:
+    """CAT-05: campeonato sem logo nem país sai de "Emissoras"; a modalidade fica."""
+
+    def group(brand: str, country: str = "", logo: str = "", sports=()) -> dict:
+        return {
+            "brand": brand,
+            "logo": logo,
+            "sports": list(sports),
+            "variants": [{"country": country}],
+        }
+
+    facets = crs._brand_facets(
+        [
+            group("CAMPEONATO PARANAENSE", sports=["Futebol"]),
+            group("CAMPEONATO PARANAENSE", sports=["Futebol"]),
+            group("MOTORVISION", "DE"),
+            group("MOTORVISION", "US"),
+            group("SPORTV", "BR"),
+        ]
+    )
+    assert facets == [
+        {"brand": "Futebol", "count": 2, "kind": "sport"},
+        {"brand": "MOTORVISION", "count": 2, "kind": "brand"},
+        {"brand": "SPORTV", "count": 1, "kind": "brand"},
+    ]
 
 
 @pytest.mark.parametrize("title", ["DAZN Sports", "Dazn Sport HD"])

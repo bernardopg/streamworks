@@ -1,14 +1,14 @@
 ---
 id: CAT-05
 title: "Filtro de emissoras só com emissoras de verdade"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: CAT-00
 priority: Low
 milestone: M9
-sprint: S05
+sprint: S01
 tags: [catalog, hub, ux]
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 ---
 ## Descrição
 
@@ -19,11 +19,29 @@ com mais de um card entra.
 
 ## Passos de implementação
 
-- [ ] Critério de emissora: família do registro, ou marca com cards em mais de
+- [x] Critério de emissora: família do registro, ou marca com cards em mais de
       uma edição ou com logo próprio, ou presente na referência como rede.
-- [ ] Eventos e campeonatos viram filtro de modalidade ou ficam só na busca.
-- [ ] Teste do critério no índice.
+      `channel_index.network_brands`; o builder grava as marcas da referência
+      em `meta.reference_brands`; o caminho sem índice (`_brand_facets`) usa
+      o mesmo critério.
+- [x] Eventos e campeonatos viram filtro de modalidade ou ficam só na busca.
+      Nome de evento, campeonato, pacote ou palavra genérica sai da lista
+      (`is_event_brand`); o card segue na modalidade, na busca e no `brand=`.
+- [x] Teste do critério no índice. `tests/test_channel_index.py`
+      (`test_is_event_brand`, `test_network_brands_criteria`,
+      `test_sports_brand_facet_lists_only_networks`,
+      `test_build_records_brands_that_matched_the_reference`).
 
 ## Critérios de aceite
 
-- [ ] Em Esportes, as 12 primeiras emissoras são redes de TV.
+- [x] Em Esportes, as 12 primeiras emissoras são redes de TV. Índice montado
+      do run publicado em 2026-12-10 (133.914 URLs funcionais): ESPN,
+      Premiere, Motorvision, Fox Sports, Sportynet, beIN Sports, CazéTV, DAZN,
+      Digi Sport, Max Sport, Prima Sport e Setanta Sports. Antes, NBA League
+      Pass, NHRA Championship, Campeonato Paranaense, Conmebol TV e Nordeste
+      FC estavam entre as 15 primeiras.
+
+## Notas
+
+- O Android monta a própria lista de marcas a partir do snapshot; este
+  critério vale para o Hub (índice e caminho sem índice).
