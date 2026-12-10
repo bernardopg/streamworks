@@ -133,6 +133,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Publicação no host: a playlist por país (`brasil-completa.m3u`) e os
+  relatórios da raiz (`classification-audit.json`) do `post_publish.sh`
+  passam a ir ao host em toda publicação. Eles ficam prontos depois do
+  ponteiro, e só iam quando o run mudava, ou seja, no run seguinte.
 - Hub: a sonda da origem tem prazo no renderer (15 s) e na negociação de HLS
   da origem (4 s). Uma sonda sem resposta prendia o player em "Validando
   origem", e a promessa pendente no cache prendia também a próxima abertura;

@@ -15,8 +15,9 @@
 # 5. mantém no host só os N snapshots mais novos, nunca o apontado;
 # 5c. em toda chamada, publica o snapshot do VOD quando ele mudou: manifesto e
 #    vod.db para vod-snapshots/<run_id> e só então o ponteiro vod-current.json;
-# 6. em toda chamada, envia o dashboard (status, stats), o estado da fila e o
-#    índice do guia de programação (data/guide/index.json.gz);
+# 6. em toda chamada, envia o dashboard (status, stats), o estado da fila, o
+#    índice do guia de programação (data/guide/index.json.gz) e os derivados
+#    do post_publish.sh (playlist por país, relatórios da raiz);
 # 7. em toda chamada, implanta o origin/main no host quando a revisão do
 #    control-room de lá ficou para trás (tools/ci/deploy_host.sh, OPS-01).
 #
@@ -205,6 +206,24 @@ fi
 # o control-room o relê quando o mtime muda. Índice de outro run não responde.
 if [ -f "${DATA_DIR}/channel_index.db" ]; then
   "${RSYNC[@]}" "${DATA_DIR}/channel_index.db" "${HOST}:${REMOTE_ROOT}/data/"
+fi
+# 6b. Derivados do post_publish.sh: playlist por país e relatórios da raiz
+# (auditoria de classificação). Eles ficam prontos minutos depois do ponteiro,
+# e o publish que viu o snapshot novo já passou pelo bloco 3, que só roda
+# quando o run muda: em 2026-12-10 a brasil-completa.m3u e o
+# classification-audit.json do run publicado ficaram só na máquina de
+# cálculo. Aqui o host já aponta o run local (o bloco 3 publicou ou o run não
+# mudou), e o rsync pula o que não mudou.
+if [ -n "$LOCAL_RUN" ]; then
+  if [ -d "${PLAYLISTS_DIR}/current" ]; then
+    find "${PLAYLISTS_DIR}/current" -maxdepth 1 -type f \
+      \( -name 'brasil-completa.m3u' -o -name 'pais-*.m3u' \) -print0 |
+      xargs -0 -r -I{} "${RSYNC[@]}" {} "${HOST}:${REMOTE_ROOT}/playlists/current/"
+  fi
+  if [ -d "${DATA_DIR}/reports" ]; then
+    find "${DATA_DIR}/reports" -maxdepth 1 -type f -print0 |
+      xargs -0 -r -I{} "${RSYNC[@]}" {} "${HOST}:${REMOTE_ROOT}/data/reports/"
+  fi
 fi
 if [ -d "${DATA_DIR}/pipeline-queue" ]; then
   "${RSYNC[@]}" --exclude 'pending/' --exclude 'running/' \
