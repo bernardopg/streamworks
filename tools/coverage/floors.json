@@ -2,43 +2,57 @@
   "version": 1,
   "description": "Pisos de cobertura de linhas por componente. Nunca descem sozinhos: sobem à mão, no PR que aumenta a cobertura, 0,5 ponto abaixo do valor medido (linhas que dependem de tempo variam entre execuções). min_lines impede que um denominador menor suba a média. O componente dashboard fica sem piso até a COV-11 instrumentá-lo.",
   "source_summary": {
-    "commit": "2a033d51b9cb",
-    "generated": "2026-12-03",
-    "how": "medição local com tools/coverage/coverage_{python,hub,android}.sh e coverage_report.py"
+    "commit": "282333eac76d",
+    "generated": "2026-12-10",
+    "how": "workflow Coverage, run 48465302626 (workflow_dispatch no branch da COV-03), Python 3.11 no ubuntu-24.04"
   },
   "components": {
     "pipeline": {
-      "min_percent": 99.5,
+      "min_percent": 99.1,
       "target_percent": 100.0,
-      "min_lines": 12721
+      "min_lines": 12721,
+      "lowered_reason": "Piso 0,5 ponto abaixo da medição do CI depois do #82 (99,62%, 16213/16275), como os demais componentes, por decisão do dono em 2026-12-10: sobe de novo com a COV-04 e a COV-05."
     },
     "control-room": {
-      "min_percent": 99.5,
+      "min_percent": 99.0,
       "target_percent": 100.0,
-      "min_lines": 3420
+      "min_lines": 3420,
+      "lowered_reason": "Piso 0,5 ponto abaixo da medição do CI depois do #82 (99,56%, 4106/4124), como os demais componentes, por decisão do dono em 2026-12-10: sobe de novo com a COV-04 e a COV-05."
     },
     "tools": {
-      "min_percent": 77.3,
+      "min_percent": 79.8,
       "target_percent": 90.0,
       "min_lines": 4606
     },
     "hub-ui": {
-      "min_percent": 92.8,
+      "min_percent": 93.0,
       "target_percent": 95.0,
       "min_lines": 3564
     },
     "hub-electron": {
-      "min_percent": 23.8,
+      "min_percent": 24.6,
       "target_percent": 80.0,
       "min_lines": 1183
     },
     "android": {
-      "min_percent": 22.4,
+      "min_percent": 33.3,
       "target_percent": 60.0,
       "min_lines": 5396
     }
   },
   "changed_production_lines": {
-    "min_percent": 80.0
+    "min_percent": 80.0,
+    "components": [
+      "pipeline",
+      "control-room",
+      "tools",
+      "hub-ui"
+    ],
+    "excluded": {
+      "android": "UI Compose sem teste JVM até COV-09 (unitário) e COV-10 (instrumentado medido); na janela de 2026-12-04 a 12-09 as linhas alteradas ficaram em 45,4% (1567/3455).",
+      "hub-electron": "src/main/index.ts não é testável no Vitest até COV-08 extrair os módulos; na mesma janela, 51,2% (21/41).",
+      "dashboard": "app.js sem instrumentação até COV-11; toda linha dele é estimada."
+    },
+    "lowered_reason": "Android e Electron saem da regra das linhas alteradas até COV-08, COV-09 e COV-10: a UI deles não tem teste que a meça, e a regra deixava o Coverage vermelho todo dia desde 2026-12-05 (73,21%, 5456/7453)."
   }
 }

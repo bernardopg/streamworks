@@ -26,6 +26,9 @@ __pycache__/
 *.pyc
 *.pyo
 .coverage
+# Relatórios do gate do pytest (ci.yml), na raiz quando o comando roda local.
+/coverage.xml
+/python.lcov
 .mypy_cache/
 .pytest_cache/
 *.egg-info/

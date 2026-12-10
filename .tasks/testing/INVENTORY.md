@@ -21,6 +21,42 @@ python3 tools/coverage/coverage_report.py coverage/site coverage/python/python.l
   coverage/hub/lcov.info@apps/hub coverage/android/android-unit.xml
 ```
 
+## Conferência com o primeiro run do CI
+
+O primeiro run completo do workflow `Coverage` no `main` (run 47283697286,
+commit `2bedb1ad2164`, 2026-12-04, `ubuntu-24.04` com Python 3.11, Node 24 e
+o JaCoCo do AGP) reproduz o baseline local. As contagens de cada arquivo desse
+run estão versionadas em [baseline-2bedb1a.tsv](baseline-2bedb1a.tsv), porque
+o artifact `coverage-site` expira em 30 dias.
+
+| Componente | Local em `2a033d5` (Python 3.14) | CI em `2bedb1a` (Python 3.11) | Diferença |
+|---|---:|---:|---|
+| pipeline | 12.721/12.721 | 12.718/12.721 | 3 linhas, ambiente (abaixo) |
+| control-room | 3.420/3.420 | 3.420/3.420 | nenhuma |
+| tools | 2.942/4.003 | 3.583/4.606 | +603 linhas e +641 cobertas de código novo |
+| hub-ui | 3.328/3.564 | 3.328/3.564 | nenhuma |
+| hub-electron | 287/1.183 | 287/1.183 | nenhuma |
+| android | 1.236/5.396 | 1.236/5.396 | nenhuma |
+| dashboard | 0/1.186 (estimado) | 0/1.186 (estimado) | nenhuma |
+
+As diferenças têm causa conhecida:
+
+- **tools:** entre os dois commits entraram `tools/coverage/coverage_ratchet.py`
+  (93/94), `tools/coverage/coverage_report.py` (208/223) e
+  `tools/tasks_check.py` (262/265), e `tools/check_agent_instructions.py`
+  ganhou testes (0/61 para 79/82). Somam 582 linhas novas, 21 alteradas e 642
+  cobertas. `tools/ci/telegram_bot.py` perdeu 1 linha (943 para 942): um ramo
+  que depende do relógio do teste. Por isso o piso de `tools` partiu de 77,8%,
+  não de 73,5%.
+- **pipeline:** 3 linhas de `src/iptv_pipeline.py` dependem do estado da
+  máquina, não do código. A 8243 e a 8244 somam o RSS de processos `ffmpeg`
+  em `/proc`: aqui o pipeline roda `ffmpeg`, no runner não há nenhum. A 818 é
+  o `print` sem o prefixo do journald, decidido por `_USE_JOURNAL`, estado do
+  módulo que os testes trocam; a máquina local passa por ela e o runner não.
+  Teste que depende da máquina é defeito de teste e fica com a
+  [COV-04](COV-04-backend-mutation.md).
+- Hub, Electron, Android e Control Room batem linha a linha.
+
 Os 20 maiores déficits de linhas por componente:
 
 ## tools: Ferramentas operacionais e de CI (Python)
@@ -142,12 +178,34 @@ Sem linha ou branch descoberto no baseline.
 
 ## Fora de qualquer medição
 
-- Scripts shell (`tools/**/*.sh`, `deploy/docker/*.sh`): só ShellCheck, sem
-  cobertura de linha. Comportamento crítico (entrypoint do container,
-  `tools/ci/*.sh`) deve ser exercido por teste de integração (COV-13).
-- Testes instrumentados do Android (`androidTest/`): rodam no job
-  `android-emulator-smoke` do CI, sem coleta de cobertura (COV-10).
-- Playwright (`apps/hub/e2e/`): roda no job `hub-e2e`, sem coleta de
-  cobertura; o dashboard estático só é exercido ali (COV-11, COV-12).
-- Fuzzing (`tools/fuzz/`): roda no `fuzz.yml`; o harness fica fora do
-  denominador de `tools/` (COV-15).
+Levantado em 2026-12-10 cruzando `git ls-files` com o `files.json` do último
+run do `Coverage` (`4fd0aa1`). Todo código versionado de produção que nenhum
+coletor mede tem tarefa dona:
+
+| Código | Como roda hoje | Tarefa dona |
+|---|---|---|
+| Scripts de operação (`tools/ci/*.sh`, `tools/docker/*.sh`) | ShellCheck no CI; rodam nos timers e no contêiner | [COV-13](COV-13-pipeline-container-scale.md) |
+| Empacotamento e ícones (`tools/package_linux_archives.sh`, `smoke_linux_package.sh`, `prepare_python_runtime.sh`, `prepare_electron_icons.sh`, `stage_aur_icons.sh`, `icon_sizes.sh`, `generate_brand_assets.sh`) | ShellCheck; o workflow de release roda o pacote | [COV-14](COV-14-devices-simulators.md) |
+| Aparelhos Android (`tools/android_device.sh`, `tools/android_emulator.sh`) | ShellCheck; uso manual e pelos agentes | [COV-14](COV-14-devices-simulators.md) |
+| Coletores (`tools/coverage/*.sh`) | rodam toda noite no workflow `Coverage`, que reprova se falharem | [COV-02](COV-02-coverage-workflow.md) |
+| Lançador `streamworks` (raiz, Python sem extensão) | testes o chamam por subprocesso, que o `pytest-cov` não segue | [COV-06](COV-06-tools.md) |
+| Testes instrumentados do Android (`androidTest/`) | job `android-emulator-smoke`, sem coleta | [COV-10](COV-10-android-instrumented.md) |
+| Relatório estático (`src/reporting/dashboard/app.js`) | só o Playwright o abre, sem coleta | [COV-11](COV-11-dashboard-js.md) |
+| Service worker do PWA (`apps/hub/src/renderer/public/sw.js`) | só no navegador; o Vitest não o carrega | [COV-12](COV-12-e2e-real-backend.md) |
+| Fluxos E2E (`apps/hub/e2e/`) | job `hub-e2e` contra `mockBackend.ts`, sem coleta | [COV-12](COV-12-e2e-real-backend.md) |
+| Fuzzing (`tools/fuzz/`) | `fuzz.yml`; o harness fica fora do denominador de `tools/` | [COV-15](COV-15-fuzzing.md) |
+| Site público (`site/src/`, `site/scripts/check-dist.ts`) | Vitest e build no job `Site público`, sem coleta | [COV-18](COV-18-site-coverage.md) |
+
+Fora por regra, sem tarefa, porque não é código de produção com lógica a
+testar:
+
+- entrada que só monta a aplicação: `apps/hub/src/renderer/src/main.tsx`
+  (o Vitest do CI também a exclui);
+- só tipos: `apps/hub/src/renderer/src/types/index.ts` e os `*.d.ts`;
+- configuração de build e de teste: `apps/hub/*.config.{ts,js}`,
+  `site/*.config.{ts,mjs}`, `apps/android/**/*.gradle.kts`;
+- atalho de desenvolvimento: `apps/android/dev-quick.sh`.
+
+Arquivo novo em `src/`, `tools/`, `apps/hub/src/` ou `apps/android/app/src/main/`
+entra sozinho no relatório: o que nenhum teste carrega conta como descoberto
+(estimado).

@@ -9,7 +9,7 @@ milestone: M1
 sprint: S01
 tags: [coverage, ci, github-actions]
 related_tasks: [COV-01, COV-03]
-last_updated: 2026-12-03
+last_updated: 2026-12-10
 ---
 ## Descrição
 
@@ -26,9 +26,11 @@ shields.io), não de um branch de badges.
 
 - [x] Escrever o workflow com actions pinadas por SHA, `persist-credentials: false` e permissões mínimas por job.
 - [x] Gerar `summary.md` no resumo do run, artifact `coverage-site` e `badges/*.json`.
-- [ ] Habilitar o GitHub Pages com origem "GitHub Actions" e criar a variável `COVERAGE_PAGES=true` no repositório.
+- [x] Habilitar o GitHub Pages com origem "GitHub Actions" e criar a variável `COVERAGE_PAGES=true` no repositório:
+      conferido em 2026-12-10 (`build_type: workflow`, variável criada em 2026-12-03, site respondendo 200).
 - [ ] Rodar o workflow por `workflow_dispatch` no `main` e conferir site, badges e resumo.
-- [ ] Trocar os badges estáticos do `COVERAGE.md` pelos endpoints publicados, se ainda não resolverem.
+- [x] Trocar os badges estáticos do `COVERAGE.md` pelos endpoints publicados, se ainda não resolverem:
+      os badges já são endpoints do shields.io e resolvem (`badges/coverage.json` publicado de `4fd0aa1`).
 
 ## Critérios de aceite
 

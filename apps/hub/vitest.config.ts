@@ -20,7 +20,7 @@ export default defineConfig({
       provider: 'v8',
       // Sem `all`: removido no Vitest 4. O relatório volta a cobrir arquivos
       // não testados por causa do `include` abaixo, que é o substituto oficial.
-      reporter: ['text', 'html', 'json-summary', 'cobertura'],
+      reporter: ['text', 'html', 'json-summary', 'cobertura', 'lcovonly'],
       reportsDirectory: './coverage',
       include: ['src/renderer/src/**/*.{ts,tsx}'],
       exclude: [

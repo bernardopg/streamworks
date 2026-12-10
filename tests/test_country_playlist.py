@@ -371,3 +371,64 @@ def test_run_writes_the_funnel_report(playlist, tmp_path, monkeypatch) -> None:
     assert stats["referencia"] == "remote"
     report = json.loads(Path(stats["relatorio"]).read_text(encoding="utf-8"))
     assert report["country"] == "BR"
+
+
+def test_validation_details_read_only_the_requested_run(tmp_path, monkeypatch) -> None:
+    """O motivo da reprovação sai do catalog.db; outro run não vaza."""
+    import contextlib
+    import sqlite3
+
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    urls = ["https://tv.test/a.m3u8", "https://tv.test/b.m3u8"]
+    assert bp._validation_details("run-1", urls) == {}
+    with contextlib.closing(sqlite3.connect(tmp_path / "catalog.db")) as db, db:
+        db.execute(
+            "CREATE TABLE stream_variants (variant_id INTEGER, secret_fingerprint TEXT)"
+        )
+        db.execute(
+            "CREATE TABLE validation_results (variant_id INTEGER, run_id TEXT, "
+            "status TEXT, detail_sanitized TEXT)"
+        )
+        for number, (url, run_id, detail) in enumerate(
+            [(urls[0], "run-1", "HTTP 403"), (urls[1], "run-0", "timeout")], 1
+        ):
+            db.execute(
+                "INSERT INTO stream_variants VALUES (?, ?)",
+                (number, bp.catalog_variant_fingerprint(url)),
+            )
+            db.execute(
+                "INSERT INTO validation_results VALUES (?, ?, 'invalid', ?)",
+                (number, run_id, detail),
+            )
+    assert bp._validation_details(None, urls) == {}
+    assert bp._validation_details("run-1", urls) == {urls[0]: "HTTP 403"}
+    many = [*urls, *(f"https://tv.test/x{n}" for n in range(600))]
+    assert bp._validation_details("run-0", many) == {urls[1]: "timeout"}
+
+
+def test_validation_details_survive_unreadable_catalog(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    (tmp_path / "catalog.db").write_text("não é sqlite", encoding="utf-8")
+    assert bp._validation_details("run-1", ["https://tv.test/a"]) == {}
+
+    def refuse(*_args, **_kwargs):
+        raise bp.sqlite3.OperationalError("bloqueado")
+
+    monkeypatch.setattr(bp.sqlite3, "connect", refuse)
+    assert bp._validation_details("run-1", ["https://tv.test/a"]) == {}
+
+
+def test_failed_write_leaves_no_temporary_file(playlist, tmp_path, monkeypatch) -> None:
+    """Erro no meio da escrita apaga o temporário e mantém a playlist anterior."""
+    output = tmp_path / "out" / "brasil.m3u"
+    output.parent.mkdir()
+    output.write_text("#EXTM3U\n# anterior\n", encoding="utf-8")
+
+    def explode(*_args, **_kwargs):
+        raise RuntimeError("disco cheio")
+
+    monkeypatch.setattr(bp, "_write_card", explode)
+    with pytest.raises(RuntimeError, match="disco cheio"):
+        bp.build(playlist, output, _profiles(tmp_path))
+    assert sorted(p.name for p in output.parent.iterdir()) == ["brasil.m3u"]
+    assert output.read_text(encoding="utf-8") == "#EXTM3U\n# anterior\n"

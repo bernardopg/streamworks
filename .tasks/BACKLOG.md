@@ -130,7 +130,7 @@ proposta; o planning de cada sprint confirma.
 | S05 | 2027-01-28 a 02-10 | Detalhes, player e busca no padrão novo | ATV-06, ADD-05, UX-06, UX-07, UX-08, CAT-05, HUB-09, OPS-05 | COV-05 |
 | S06 | 2027-02-11 a 02-24 | App rápido em aparelho modesto e release Android 7+ | ATV-09, SITE-01, UX-09, UX-10, UX-11, ATV-08, ATV-12 | COV-06 |
 | S07 | 2027-02-25 a 03-10 | Pipeline em memória limitada; índice leve no host | PIPE-01, PIPE-02, PIPE-03, CAT-06 | COV-07, COV-08 |
-| S08 | 2027-03-11 a 03-24 | Cadência, preflight e custo de catálogo | PIPE-04, PIPE-05, PIPE-07, CAT-07 | COV-10, COV-11 |
+| S08 | 2027-03-11 a 03-24 | Cadência, preflight e custo de catálogo | PIPE-04, PIPE-05, PIPE-07, CAT-07 | COV-10, COV-11, COV-18 |
 | S09 | 2027-03-25 a 04-07 | Configuração ao vivo, primeira metade | CFG-01, CFG-02, CFG-03, PIPE-06, PIPE-08, OPS-04 | — |
 | S10 | 2027-04-08 a 04-21 | Configuração ao vivo, segunda metade; Safari e iPad | CFG-04..07, HUB-01, HUB-02 | — |
 | S11 | 2027-04-22 a 05-05 | Debrid, torrent e servidores remotos; distribuição do Hub | ADD-07, ADD-08, ADD-10, ADD-14, HUB-04, HUB-05 | — |

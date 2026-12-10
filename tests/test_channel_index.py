@@ -502,3 +502,139 @@ def test_specific_pipeline_genre_beats_generic_profile_keyword(
     loaded = ci.load(output)
     assert loaded is not None
     assert [card.genre for card in loaded.cards] == ["documentarios"]
+
+
+def _catalog_with_results(path: Path, rows: list[tuple[str, str, str, str]]) -> None:
+    """``catalog.db`` mínimo: variantes e o resultado da validação por run."""
+    import sqlite3
+
+    with contextlib.closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute(
+            "CREATE TABLE stream_variants (variant_id INTEGER PRIMARY KEY, "
+            "secret_fingerprint TEXT)"
+        )
+        connection.execute(
+            "CREATE TABLE validation_results (variant_id INTEGER, run_id TEXT, "
+            "status TEXT, detail_sanitized TEXT)"
+        )
+        for number, (url, run_id, status, detail) in enumerate(rows, 1):
+            connection.execute(
+                "INSERT INTO stream_variants VALUES (?, ?)",
+                (number, builder.catalog_variant_fingerprint(url)),
+            )
+            connection.execute(
+                "INSERT INTO validation_results VALUES (?, ?, ?, ?)",
+                (number, run_id, status, detail),
+            )
+
+
+def test_validation_rows_read_the_run_results_from_the_catalog(
+    tmp_path, monkeypatch
+) -> None:
+    """O status e o motivo da validação saem do catalog.db, só do run pedido."""
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    urls = [f"https://tv.test/{n}.m3u8" for n in range(3)]
+    assert builder._validation_rows("run-1", urls) == {}
+    _catalog_with_results(
+        tmp_path / "catalog.db",
+        [
+            (urls[0], "run-1", "valid", ""),
+            (urls[1], "run-1", "invalid", "HTTP 404"),
+            (urls[2], "run-0", "valid", "outro run"),
+        ],
+    )
+    assert builder._validation_rows(None, urls) == {}
+    assert builder._validation_rows("run-1", urls) == {
+        urls[0]: ("valid", ""),
+        urls[1]: ("invalid", "HTTP 404"),
+    }
+    # Mais de 500 URLs vão em lotes e a resposta junta todos.
+    many = [*urls, *(f"https://tv.test/x{n}" for n in range(600))]
+    assert len(builder._validation_rows("run-1", many)) == 2
+
+
+def test_validation_rows_survive_a_catalog_without_results(
+    tmp_path, monkeypatch
+) -> None:
+    import sqlite3
+
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    with contextlib.closing(sqlite3.connect(tmp_path / "catalog.db")) as connection:
+        connection.execute("CREATE TABLE outra (x)")
+    assert builder._validation_rows("run-1", ["https://tv.test/a"]) == {}
+
+
+def test_build_main_writes_the_index_and_refreshes_the_reference(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(
+        crs.ChannelStore, "_catalog_metadata", staticmethod(lambda *_: {})
+    )
+    refreshed: list[Path] = []
+    monkeypatch.setattr(channel_reference, "refresh_cache", refreshed.append)
+    functional = _m3u(
+        tmp_path / "functional.m3u",
+        [("Globo SP", "https://tv.test/globo.m3u8", "Geral")],
+    )
+    output = tmp_path / "index.db"
+    args = [
+        "--refresh-reference",
+        "--functional",
+        str(functional),
+        "--normalized",
+        str(functional),
+        "--at-risk",
+        str(tmp_path / "sem-risco.m3u"),
+        "--profiles",
+        str(tmp_path / "sem-perfis.json"),
+        "--output",
+        str(output),
+        "--run-id",
+        "run-main",
+    ]
+    assert builder.main(args) == 0
+    assert refreshed == [tmp_path / "cache" / channel_reference.CACHE_NAME]
+    stats = json.loads(capsys.readouterr().out)
+    assert stats["run_id"] == "run-main" and stats["urls"] == 1
+    assert ci.read_meta(output)["run_id"] == "run-main"
+
+
+def test_index_routes_answer_over_http(tmp_path, monkeypatch) -> None:
+    """Categorias, grupos, marcas e playlist saem do índice ativo pela rota."""
+    from test_control_room_http_contracts import request, server_for
+
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    ci.write(tmp_path / "channel_index.db", _cards(), {"run_id": "run-1"})
+    monkeypatch.setattr(
+        crs.ChannelStore, "_published_run_id", staticmethod(lambda: "run-1")
+    )
+    monkeypatch.setattr(
+        crs, "_CHANNEL_INDEX", ci.IndexHolder(lambda: crs.DATA_DIR / "channel_index.db")
+    )
+    with server_for() as (port, _store):
+        status, _, data = request(port, "GET", "/api/categories")
+        categories = json.loads(data)
+        groups_status, _, groups = request(
+            port, "GET", "/api/channel-groups?category=esportes&health=all&limit=x"
+        )
+        brands = json.loads(
+            request(port, "GET", "/api/category-brands?category=esportes")[2]
+        )
+        m3u_status, headers, playlist = request(
+            port, "GET", "/api/catalog.m3u?country=BR&genre=esportes"
+        )
+    assert status == 200
+    assert categories["source"] == "channel_index"
+    assert categories["run_id"] == "run-1"
+    assert {tab["slug"] for tab in categories["categories"]} >= {"esportes", "todos"}
+    assert groups_status == 200
+    body = json.loads(groups)
+    # ``limit`` inválido volta ao padrão em vez de derrubar a rota.
+    assert body["run_id"] == "run-1" and body["total"] == 2
+    assert {"brand": "ESPN", "count": 1, "kind": "brand"} in brands["brands"]
+    assert m3u_status == 200
+    assert headers["Content-Type"] == "audio/x-mpegurl; charset=utf-8"
+    assert int(headers["Content-Length"]) == len(playlist)
+    assert playlist.decode().startswith("#EXTM3U\n")
+    assert "https://tv.test/e2-br" in playlist.decode()
