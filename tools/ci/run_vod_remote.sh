@@ -226,6 +226,14 @@ else
   ERROR_DETAIL="Etapa 'vod' falhou (exit ${RC}). Veja o log anexo."
 fi
 
+if [ "$PIPELINE_STATUS" = "ok" ]; then
+  # AUD-19: funil de URLs e títulos distintos do run. Falha aqui só avisa.
+  if ! "$PYTHON" "$ROOT/src/run_funnel.py" "$RUN_UUID" --data-dir "$ROOT/data" \
+    --vod-db "${CURRENT_PLAYLISTS}/vod.db" >>"$LOG_FILE" 2>&1; then
+    echo "⚠️ funil do VOD não gerado" | tee -a "$LOG_FILE"
+  fi
+fi
+
 REPORT_TODAY="${ROOT}/data/vod-reports/${DATE}"
 VOD_REPORT="${REPORT_TODAY}/validation.json"
 if [ ! -f "$VOD_REPORT" ]; then
