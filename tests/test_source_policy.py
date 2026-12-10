@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -143,7 +144,7 @@ def _origins() -> list[tuple[str, str, str, str]]:
 def test_policy_decides_frequency_without_losing_channels(tmp_path: Path) -> None:
     db = tmp_path / "catalog.db"
     _catalog(db, _origins())
-    with sqlite3.connect(db) as conn:
+    with closing(sqlite3.connect(db)) as conn:
         valid = policy.load_run_valid(conn, RUN)
     assert ("unica", "canal-exclusivo", "a.test") in valid
     assert not any(source == "instavel" for source, _c, _h in valid)
