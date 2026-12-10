@@ -16,6 +16,8 @@ por vez:
   cabe em memória limitada (M5), configuração ao vivo (M6), pendências do
   Hub e do PWA (M7), addons e provedores do usuário (M8) e operação contínua
   e observável (M10).
+- **Distribuição nova:** app nativo para iOS por sideload, sem conta paga da
+  Apple (M11), e app para TV Samsung com Tizen, começando pela Q80AA (M12).
 
 O backlog operacional (deploy no homelab, fontes, medições de produção) fica
 no `TODO.md` local, fora do repositório público.
@@ -38,6 +40,8 @@ o que sobrou.
 | [S09](sprints/S09.md) a [S10](sprints/S10.md) | 2027-03-25 a 2027-04-21 | M6 | Configuração ao vivo; Safari e iPad |
 | [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | M8 | Debrid, torrent e servidores remotos |
 | [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | M3 | App completo testado de verdade |
+| [S13](sprints/S13.md) | 2027-05-20 a 2027-06-02 | M11 | App iOS: stack, cliente mínimo, `.ipa` e reassinatura pelo Tailscale |
+| [S14](sprints/S14.md) | 2027-06-03 a 2027-06-16 | M12, M11 | App na TV Samsung Q80AA; validação do iOS no iPhone |
 
 <!-- board:begin progress -->
 ## Progresso
@@ -56,6 +60,8 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M8 — Addons, provedores do usuário e servidores remotos | 6 | 3 | 6 | 40% |
 | M9 — Catálogo único classificado e em produção | 6 | 1 | 3 | 60% |
 | M10 — Operação contínua e observável | 4 | 1 | 0 | 80% |
+| M11 — App nativo para iOS por sideload | 0 | 0 | 6 | 0% |
+| M12 — StreamWorks na TV Samsung (Tizen) | 0 | 0 | 7 | 0% |
 
 | Sprint | Datas | Done | In Progress | Progresso |
 |---|---|---|---|---|
@@ -71,6 +77,8 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | [S10](sprints/S10.md) | 2027-04-08 a 2027-04-21 | 0/6 | 0 | 0% |
 | [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | 0/6 | 0 | 0% |
 | [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 1/9 | 0 | 11% |
+| [S13](sprints/S13.md) | 2027-05-20 a 2027-06-02 | 0/5 | 0 | 0% |
+| [S14](sprints/S14.md) | 2027-06-03 a 2027-06-16 | 0/8 | 0 | 0% |
 <!-- board:end progress -->
 
 ## M9 — Catálogo único classificado e em produção
@@ -155,3 +163,20 @@ do Stremio), acrescenta listas M3U e contas Xtream, liga servidores remotos
 (Jellyfin, Plex, NAS) e resolve torrents por debrid ou pelo motor do servidor.
 Desenho em [addons.md](../docs/architecture/addons.md); épico
 [ADD-00](addons/ADD-00-addons-platform.md). Tarefas: ADD-01 a ADD-14.
+
+## M11 — App nativo para iOS por sideload
+
+**Depois do M3.** Cliente nativo para iPhone e iPad sem conta paga do Apple
+Developer Program: o CI gera um `.ipa` sem assinatura, a release publica a
+fonte da SideStore, a instalação usa a SideStore e o iLoader e a reassinatura
+a cada 7 dias roda na máquina de desenvolvimento pelo Tailscale, sem
+LocalDevVPN, como já acontece com o WingDrive. Épico
+[IOS-00](ios/IOS-00-native-ios-sideload.md). Tarefas: IOS-01 a IOS-05.
+
+## M12 — StreamWorks na TV Samsung (Tizen)
+
+**Depois do M11.** Web app Tizen (`.wgt`) para TVs Samsung, começando pela
+Q80AA de 55" (2021, Tizen 6.0): instalação pessoal pelo modo desenvolvedor
+com certificado Samsung ligado ao DUID da TV (ou pela TizenBrew), interface
+10-foot operável só com o controle e player `webapis.avplay`. Épico
+[TZN-00](tizen/TZN-00-samsung-tv-tizen.md). Tarefas: TZN-01 a TZN-06.
