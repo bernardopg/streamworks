@@ -8197,6 +8197,11 @@ def _summarize_validation_outcomes(
                 if detail.startswith("[unsupported-drm]")
                 else "vault_rejected"
                 if detail.startswith("[vault]")
+                # Pulo do breaker da 2ª passagem: o stream teve um teste
+                # fresco inconclusivo na 1ª. O gate da full conta como
+                # transitório não resolvido, não como buraco de cobertura.
+                else "retry_circuit"
+                if "deferred_retry=1" in detail
                 else "host_circuit"
             )
             not_tested_reasons[reason] = not_tested_reasons.get(reason, 0) + 1
@@ -9518,11 +9523,22 @@ def validate_playlist(
                     if ok:
                         deferred_retries_recovered += 1
                     retry_skipped = detail.startswith("[circuit-breaker]")
-                    final_detail = (
-                        f"{detail} | deferred_retry=1"
-                        if ok
-                        else f"[transient] {detail} | deferred_retry=1; first={first_detail[:160]}"
-                    )
+                    # O marcador do pulo precisa abrir o detalhe: é por ele que
+                    # ``_is_untested_skip`` reconhece o stream não testado. Com
+                    # o prefixo ``[transient]`` na frente, o catálogo gravava
+                    # ``failed`` e cofre, auto-block e gate contavam falhas que
+                    # ninguém testou (AUD-03).
+                    if ok:
+                        final_detail = f"{detail} | deferred_retry=1"
+                    elif retry_skipped:
+                        final_detail = (
+                            f"{detail} | deferred_retry=1; first={first_detail[:160]}"
+                        )
+                    else:
+                        final_detail = (
+                            f"[transient] {detail} | deferred_retry=1; "
+                            f"first={first_detail[:160]}"
+                        )
                     results[index] = (entry, ok, final_detail)
                     # Pulo do breaker não é veredito sobre a URL; não vai ao cache.
                     if cache is not None and not retry_skipped:
