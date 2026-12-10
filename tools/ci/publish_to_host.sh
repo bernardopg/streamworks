@@ -202,9 +202,11 @@ fi
 # O carimbo guarda o mtime copiado: mudança durante a cópia sai no ciclo seguinte.
 META_DB="${DATA_DIR}/cache/vod_metadata.db"
 META_STAMP="${DATA_DIR}/cache/.vod_metadata.published"
-# Em WAL a escrita cai primeiro no -wal: vale o mais novo dos dois.
+# Em WAL a escrita cai primeiro no -wal: vale o mais novo dos dois. Só o -wal
+# com conteúdo conta: a própria cópia somente leitura cria um -wal vazio, que
+# fazia o banco ser copiado de novo a cada ciclo sem mudança alguma.
 META_NEWEST="$META_DB"
-if [ -f "${META_DB}-wal" ] && [ "${META_DB}-wal" -nt "$META_DB" ]; then
+if [ -s "${META_DB}-wal" ] && [ "${META_DB}-wal" -nt "$META_DB" ]; then
   META_NEWEST="${META_DB}-wal"
 fi
 if [ -f "$META_DB" ] && [ "$META_NEWEST" -nt "$META_STAMP" ]; then

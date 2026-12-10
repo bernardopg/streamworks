@@ -7,6 +7,7 @@ gravam o que receberam. Nada sai da máquina.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -547,7 +548,7 @@ def _publish_env(tmp_path: Path) -> tuple[dict[str, str], Path, Path]:
 
 
 def _fichas(path: Path) -> int:
-    with sqlite3.connect(path) as conn:
+    with contextlib.closing(sqlite3.connect(path)) as conn, conn:
         return int(conn.execute("SELECT COUNT(*) FROM fichas").fetchone()[0])
 
 
@@ -559,7 +560,7 @@ def test_publish_ships_vod_metadata_cache_when_it_changes(tmp_path: Path) -> Non
     """
     env, data, remote = _publish_env(tmp_path)
     meta = data / "cache" / "vod_metadata.db"
-    with sqlite3.connect(meta) as conn:
+    with contextlib.closing(sqlite3.connect(meta)) as conn, conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("CREATE TABLE fichas (k TEXT)")
         conn.executemany("INSERT INTO fichas VALUES (?)", [("a",), ("b",)])
@@ -574,7 +575,7 @@ def test_publish_ships_vod_metadata_cache_when_it_changes(tmp_path: Path) -> Non
     shipped = stale / "vod_metadata.db"
     assert _fichas(shipped) == 2
     # Sem WAL no host e sem -wal/-shm do banco anterior.
-    with sqlite3.connect(shipped) as conn:
+    with contextlib.closing(sqlite3.connect(shipped)) as conn, conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
     assert not (stale / "vod_metadata.db-wal").exists()
     assert not (stale / "vod_metadata.db-shm").exists()
@@ -587,7 +588,7 @@ def test_publish_ships_vod_metadata_cache_when_it_changes(tmp_path: Path) -> Non
 
     # Ficha nova: vai no ciclo seguinte.
     time.sleep(1.1)
-    with sqlite3.connect(meta) as conn:
+    with contextlib.closing(sqlite3.connect(meta)) as conn, conn:
         conn.execute("INSERT INTO fichas VALUES ('c')")
     third = _run("publish_to_host.sh", env=env)
     assert "fichas do Cinema publicadas" in third.stdout
