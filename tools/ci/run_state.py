@@ -420,14 +420,20 @@ def record_compute_versions(
     dirty: bool,
     image: str,
     image_revision: str,
+    main: str = "",
     at: str | None = None,
 ) -> dict[str, Any]:
-    """Revisão do checkout e da imagem que rodam os jobs na máquina de cálculo."""
+    """Revisão do checkout e da imagem que rodam os jobs na máquina de cálculo.
+
+    ``main`` é o origin/main de onde a imagem é reconstruída (OPS-01); o
+    checkout só fornece os scripts que os timers chamam.
+    """
     payload: dict[str, Any] = {
         "schema": "streamworks-compute-versions/v1",
         "checkout": checkout or None,
         "branch": branch or None,
         "dirty": bool(dirty),
+        "main": main or None,
         "image": image or None,
         "image_revision": (
             image_revision if image_revision and image_revision != "unknown" else None
@@ -589,6 +595,7 @@ def _parser() -> argparse.ArgumentParser:
     versions.add_argument("--checkout", default="")
     versions.add_argument("--branch", default="")
     versions.add_argument("--dirty", action="store_true")
+    versions.add_argument("--main", default="")
     versions.add_argument("--image", default="")
     versions.add_argument("--image-revision", default="")
 
@@ -666,6 +673,7 @@ def main() -> int:
             dirty=args.dirty,
             image=args.image,
             image_revision=args.image_revision,
+            main=args.main,
         )
     elif args.command == "aux-health":
         for issue in aux_health(args.root):

@@ -174,12 +174,17 @@ No laptop:
 
 - **Imagem acompanha o `main`:** o código entra na imagem (`COPY` no
   Dockerfile), e o build grava o commit no label
-  `org.opencontainers.image.revision` (`STREAMWORKS_REVISION`). Antes de cada
-  job, `laptop_job.sh` compara esse commit com o checkout e reconstrói a imagem
-  quando o `main` andou. Só reconstrói com o checkout no `main` e sem
-  alteração local; fora disso avisa no log e segue na imagem atual, para
-  nunca levar trabalho em andamento aos runs. Um `flock` impede dois builds
-  ao mesmo tempo.
+  `org.opencontainers.image.revision` e no ambiente (`STREAMWORKS_REVISION`).
+  Antes de cada job, `laptop_job.sh` compara esse commit com o `origin/main`
+  e, quando o `main` andou, reconstrói a imagem a partir de uma exportação do
+  `origin/main` (`tools/ci/export_main.sh`, em
+  `$(dirname STREAMWORKS_DATA_DIR)/deploy/main`, ou
+  `STREAMWORKS_DEPLOY_WORKDIR`), não do checkout. Os timers chamam os scripts
+  deste checkout, que pode estar num branch de trabalho: a imagem não depende
+  mais disso, e trabalho em andamento nunca chega aos runs. O `Dockerfile`
+  instala as dependências antes de copiar o código, então um commit sem
+  mudança de dependência reconstrói em segundos. Um `flock`
+  (`streamworks-main-export.lock`) serializa o rebuild e a implantação do host.
 - **Derivados do snapshot em todo run:** daily e full-validation chamam
   `tools/ci/post_publish.sh` quando publicam, qualquer que seja o gatilho
   (timer, cron do host ou fila do bot). Ele gera a playlist completa do Brasil
@@ -198,13 +203,22 @@ No laptop:
   (`compute` e `derivatives`). O control-room expõe o bloco `versions` em
   `/api/state` e `/api/operations/overview`, e a aba Operações do Hub mostra o
   card "Versões" com um aviso para cada divergência: host e cálculo em
-  commits diferentes, imagem atrás do checkout, índice de outro run ou
+  commits diferentes, imagem atrás do `main`, índice de outro run ou
   derivados que falharam.
-- **Host de publicação:** o control-room de lá ainda é atualizado à mão
-  (`git pull`, build do Hub e
-  `STREAMWORKS_REVISION="$(git rev-parse HEAD)" docker compose build
-  control-room`); sem `STREAMWORKS_REVISION` o card "Versões" avisa que a
-  revisão do host é desconhecida. A implantação contínua é a tarefa OPS-01.
+- **Host de publicação acompanha o `main` (OPS-01):** a cada publicação,
+  `publish_to_host.sh` chama `tools/ci/deploy_host.sh`. Se a revisão da
+  imagem do control-room do host difere do `origin/main`, ele monta o
+  renderer do Hub aqui (o host tem 2 núcleos), envia para
+  `apps/hub/out/renderer.next` no host e roda lá, por SSH,
+  `tools/ci/deploy_host_remote.sh`: checkout por fast-forward, build com
+  `STREAMWORKS_REVISION`, troca do renderer, recriação do control-room e
+  espera do healthcheck. Build quebrado não toca no contêiner; contêiner novo
+  que não fica `healthy` em 4 minutos volta à imagem (tag
+  `streamworks-local:rollback`), ao renderer e ao checkout de antes. O
+  resultado fica em `data/run-state/host-deploy.json`; uma revisão que falhou
+  só é tentada de novo depois de `STREAMWORKS_HOST_DEPLOY_RETRY_SECONDS`
+  (padrão 3600). `tools/ci/deploy_host.sh --check` mostra as revisões sem
+  implantar; `STREAMWORKS_HOST_DEPLOY=0` no `.env` desliga.
 
 Instalação dos timers:
 

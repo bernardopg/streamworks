@@ -95,6 +95,7 @@ function VersionsCard({ versions }: { versions: VersionsOverview }) {
         <div>
           <Row label="Código do host" value={<span className="font-mono">{shortRev(versions.code_revision)}</span>} />
           <Row label="Imagem do cálculo" value={<span className="font-mono">{shortRev(compute?.image_revision)}</span>} />
+          {compute?.main ? <Row label="Main publicado" value={<span className="font-mono">{shortRev(compute.main)}</span>} /> : null}
           <Row
             label="Checkout do cálculo"
             value={compute

@@ -107,7 +107,7 @@ describe('OperationsOverview', () => {
       versions: {
         status: 'ok',
         code_revision: 'abcdef1234567890',
-        compute: { checkout: 'abcdef1234567890', branch: 'main', dirty: false, image_revision: 'abcdef1234567890' },
+        compute: { main: 'abcdef1234567890', checkout: 'abcdef1234567890', branch: 'main', dirty: false, image_revision: 'abcdef1234567890' },
         index: { run_id: 'run-aaaa1111', built_at: '2026-09-22T16:00:00Z', cards: 12345, urls: 40000, matches_published: true },
         published_run_id: 'run-aaaa1111',
         derivatives: {
@@ -123,7 +123,8 @@ describe('OperationsOverview', () => {
 
     const versions = await screen.findByRole('region', { name: 'Versões' })
     expect(within(versions).getByText('alinhado')).toBeInTheDocument()
-    expect(within(versions).getAllByText('abcdef123456')).toHaveLength(2)
+    expect(within(versions).getAllByText('abcdef123456')).toHaveLength(3)
+    expect(within(versions).getByText('Main publicado')).toBeInTheDocument()
     expect(within(versions).getByText('abcdef123456 · main')).toBeInTheDocument()
     expect(within(versions).getByText(/12\.345 cards · há 2h/)).toBeInTheDocument()
     const steps = within(versions).getByRole('list', { name: 'Passos dos derivados' })

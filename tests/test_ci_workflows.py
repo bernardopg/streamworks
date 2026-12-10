@@ -407,3 +407,32 @@ def test_openssf_answers_cover_every_passing_criterion() -> None:
     for name, status in statuses.items():
         assert len(answers[f"{name}_justification"]) >= 10, name
         assert f"| `{name}` | {status} |" in doc, name
+
+
+def test_coverage_pages_only_publishes_a_complete_report() -> None:
+    """COV-02: coletor que falha deixa o componente sem medição e o Pages parado.
+
+    O relatório monta com o que veio (o resumo diz o que faltou), mas
+    ``complete`` só vira ``true`` com os três coletores verdes, e tanto o
+    artifact do Pages quanto o deploy dependem dele e do `main`.
+    """
+    jobs = _load(WORKFLOWS / "coverage.yml")["jobs"]
+    report = jobs["report"]
+    build = next(step for step in report["steps"] if step.get("id") == "build")
+    script = build["run"]
+    for result in ("PYTHON_RESULT", "HUB_RESULT", "ANDROID_RESULT"):
+        assert f'"${result}" = success' in script
+        assert f'[ "${result}" = success ] || echo' in script
+    assert "complete=true" in script and "complete=false" in script
+    upload = next(
+        step
+        for step in report["steps"]
+        if "upload-pages-artifact" in str(step.get("uses", ""))
+    )
+    assert "steps.build.outputs.complete == 'true'" in upload["if"]
+    assert "refs/heads/main" in upload["if"]
+    pages = jobs["pages"]
+    assert "needs.report.outputs.complete == 'true'" in pages["if"]
+    assert "refs/heads/main" in pages["if"]
+    # Sem coletor nenhum o relatório nem roda.
+    assert "needs.python.result == 'success'" in report["if"]

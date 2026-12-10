@@ -21,9 +21,9 @@ agente segue a skill [`streamworks-test-coverage`](.agents/skills/streamworks-te
 
 ## Componentes
 
-Medição do CI: workflow `Coverage`, run 48465302626, commit `282333eac76d`
-(o `main` depois do #82 mais os testes da COV-03), 2026-12-10, `ubuntu-24.04`,
-Python 3.11, Vitest v8 e JaCoCo do AGP. O baseline de 2026-12-03 e a
+Medição do CI publicada no Pages: workflow `Coverage` no `main`, run
+48466717816, commit `ce5834370f2f`, 2026-12-10, `ubuntu-24.04`, Python 3.11,
+Vitest v8 e JaCoCo do AGP. O baseline de 2026-12-03 e a
 conferência dele com o primeiro run do CI estão em
 [`.tasks/testing/INVENTORY.md`](.tasks/testing/INVENTORY.md).
 
@@ -34,7 +34,7 @@ conferência dele com o primeiro run do CI estão em
 | Ferramentas | `tools/` | **80,3%** (4.198/5.227) | 75,9% (1.340/1.766) | 7/36 | 79,8% | 90% |
 | Hub React | `apps/hub/src/renderer/` | **93,5%** (3.870/4.137) | 85,0% (4.098/4.823) | 0/65 | 93,0% | 95% |
 | Hub Electron | `apps/hub/src/main/`, `src/preload/` | **25,2%** (308/1.223) | 32,2% (256/795) | 2/11 | 24,6% | 80% |
-| Android (JVM) | `apps/android/app/src/main/` | **33,8%** (2.939/8.686) | 35,9% (2.280/6.352) | 22/71 | 33,3% | 60% |
+| Android (JVM) | `apps/android/app/src/main/` | **33,8%** (2.939/8.686) | 35,9% (2.281/6.352) | 22/71 | 33,3% | 60% |
 | Relatório estático | `src/reporting/dashboard/` | **0%** estimado (0/1.186) | sem medição | 1/1 | sem piso | 80% |
 | **Total medido** | | **77,4%** (31.634/40.858) | | | | |
 

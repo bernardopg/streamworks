@@ -23,21 +23,28 @@ RUN apt-get update \
     && useradd --uid "${STREAMWORKS_UID}" --gid streamworks --create-home streamworks
 
 WORKDIR /opt/streamworks
-COPY --chown=streamworks:streamworks . /opt/streamworks
-
-RUN find src tools/ci deploy/docker -type f -print0 \
-    | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1 > .image-digest \
-    && chown streamworks:streamworks .image-digest
-
 
 # Toda dependência entra por hash (requirements-*.txt); o pacote em si entra
 # sem dependências e sem ambiente de build isolado, que baixaria o backend de
 # build fora dos pins. O pip da imagem base basta: atualizá-lo aqui seria um
 # download sem versão nem hash.
+#
+# As dependências vêm antes do código: um commit que não mexe nelas reaproveita
+# esta camada. O host de publicação (2 núcleos) reconstrói a imagem a cada
+# merge (OPS-01), e com o código copiado antes ele reinstalava tudo.
+COPY requirements-runtime.txt /opt/streamworks/
+COPY deploy/docker/requirements-docker.txt deploy/docker/requirements-build.txt \
+     /opt/streamworks/deploy/docker/
 RUN python -m venv /opt/streamworks/.venv \
     && /opt/streamworks/.venv/bin/python -m pip install --no-cache-dir --require-hashes \
        -r requirements-runtime.txt -r deploy/docker/requirements-docker.txt \
-       -r deploy/docker/requirements-build.txt \
+       -r deploy/docker/requirements-build.txt
+
+COPY --chown=streamworks:streamworks . /opt/streamworks
+
+RUN find src tools/ci deploy/docker -type f -print0 \
+    | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1 > .image-digest \
+    && chown streamworks:streamworks .image-digest \
     && /opt/streamworks/.venv/bin/python -m pip install --no-cache-dir --no-deps \
        --no-build-isolation -e . \
     && chmod +x streamworks tools/ci/*.sh tools/ci/*.py \
