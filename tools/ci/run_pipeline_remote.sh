@@ -421,6 +421,12 @@ if [ "${#HEALTH_METRICS[@]}" -eq 14 ]; then
   SLOWEST_SECONDS="${HEALTH_METRICS[13]}"
 fi
 
+# Derivados do snapshot (playlist do Brasil e índice único de canais) em todo
+# run publicado, qualquer que seja o gatilho: ver tools/ci/post_publish.sh.
+if [ "$PIPELINE_STATUS" = "ok" ]; then
+  "${ROOT}/tools/ci/post_publish.sh" "$LOG_FILE" || true
+fi
+
 # O rodapé precisa existir antes da notificação e do anexo: watchdog e usuário
 # recebem um log autocontido, inclusive quando o envio ao Telegram falhar.
 echo "" | tee -a "$LOG_FILE"

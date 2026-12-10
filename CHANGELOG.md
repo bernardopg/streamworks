@@ -9,6 +9,27 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Índice único de canais (`streamworks channel-index`): todas as URLs do run,
+  não só as validadas, com categoria, país, qualidade, formato, saúde e
+  classificação (+18). O Hub filtra por todos eles; as abas viram filtros
+  pré-aplicados, a tela abre nas funcionais com "Saúde: Todas" para ver o
+  resto, e `/api/catalog.m3u` exporta qualquer filtro como playlist.
+- Playlist por país: `streamworks playlist-pais --pais XX` (atalho
+  `playlist-brasil`) grava a playlist completa do país, por seção (Abertos,
+  Esportes, Eventos ao Vivo, Notícias, Filmes e Séries, 24 Horas, Infantil,
+  Documentários, Variedades, Música, Religiosos, Rádios e Internacional), e o
+  funil do país em `data/reports/`. Os jobs `daily` e `full` geram e publicam
+  a do Brasil.
+- Catálogo de referência de canais (base do iptv-org): país, prateleira, logo
+  oficial e conteúdo adulto para cada entrada, no Hub e na playlist por país.
+  Telecine, HBO Family, Multishow, Gloob e Megapix sem país passam a contar
+  como brasileiros.
+- Liberação parcial do cofre: a cada run, 5% dos streams em descanso (25% dos
+  canais de família) voltam à validação (`IPTV_STREAM_VAULT_PROBATION_PCT`,
+  `IPTV_STREAM_VAULT_PROBATION_KNOWN_PCT`).
+- Registro de famílias de canais (`src/channel_families.json`), lido pelo
+  Hub e pelo Android, e a auditoria `tools/audit_channel_classification.py`.
+
 - Android sem servidor: addons, listas M3U e contas Xtream instalados no
   próprio aparelho, com a URL e a senha cifradas pelo Keystore, a rede da casa
   bloqueada até o usuário liberar e as legendas de addon baixadas para o cache
@@ -46,6 +67,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- CI: ShellCheck 0.12.0 (a 0.12 acrescentou o SC2337, corrigido em
+  `android_emulator_boot.sh` e `watchdog.sh`), Trivy 0.77.0, imagem do
+  `archlinux:base-devel` atualizada, `github/codeql-action` v4.39.6,
+  `actions/setup-node` v7.2.0 e dependências transitivas do `pip-audit`
+  regeneradas com hash. O ambiente local também passa a usar ShellCheck 0.12.x.
 - Canais: um card por canal. Edições por país (ESPN 2 do Brasil, da
   Argentina, sem país, América Latina) e cópias com código do provedor
   (`3 ESPN 2._a0u 2`, `ESPN 3-IXP`, `ESPN 5HD`) entram no mesmo card, que
@@ -61,6 +87,42 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Índice de canais: filme com "combate" ou "NASCAR" no nome, telejornal,
+  rádio esportiva e canal de agro ou de cães saíram da aba Esportes; o grupo
+  da fonte passou a valer mais que a palavra do título, e o `group-title` do
+  pipeline deixou de confirmar a si mesmo. Infantil voltou a reunir os grupos
+  "Canais ⫸ Infantil", "Desenhos 24h" e "ANIMAÇÕES … INFANTIL".
+- Índice de canais: a ordem por país põe o Brasil primeiro e não espalha o
+  mesmo país por várias seções; ESPN 2, ESPN 3 e ESPN 6 voltaram à seção
+  Brasil (a fonte 4K sem país não decide mais a edição do card).
+- Índice de canais: cópias do mesmo stream FAST com parâmetro de anúncio
+  diferente viram uma fonte (Goal TV: 497 → 4 fontes).
+- Hub: o proxy de logo aceita os logos dos cards do índice (Canal OFF, GE
+  FAST e FIFA+ mostravam as iniciais); o seletor de fontes mostra a bandeira
+  da edição e a saúde da fonte e não corta o nome sem reticências; o filtro de
+  país separa "Sem país" de "América Latina", abre no Brasil e não soma o
+  mesmo canal várias vezes em "Todos"; o cabeçalho mostra o total do servidor
+  em vez de "60+".
+- Runs disparados pelo bot ou pelo cron do host publicavam sem montar o
+  índice de canais, e o Hub voltava ao catálogo antigo: a playlist do Brasil
+  e o índice saem agora de `tools/ci/post_publish.sh`, chamado por todo run
+  publicado. A imagem do pipeline se reconstrói sozinha quando o `main` anda.
+- Índice de canais: Animal Planet e BBC History voltaram a Documentários
+  (gênero específico do pipeline vence palavra-chave genérica de perfil); "TV
+  Aliança Catarinense" deixou de ser Futebol; "XFC TV | Distro TV", "☆ Drive
+  Channel 🇧🇷", "852 Stingray…" e "Fifa Plus" ganharam nome limpo e um card só.
+- Hub: o proxy de logo responde no primeiro acesso sem recarregar o catálogo
+  inteiro (150 s antes); o player mostra o nome do card; os filtros ficam numa
+  faixa com rolagem no celular.
+- Esportes no Hub e no Android: SporTV, SporTV 2 e Premiere 2 a 8 ficavam
+  fora porque o teto de 600 cards enchia de canais FAST estrangeiros; agora
+  a família do registro entra sempre e a edição brasileira disputa o teto
+  primeiro. Golden Premiere, Universal Premiere, Paris Premiere e as rádios
+  ESPN saíram de Esportes: `premiere`, `espn` e `sportv` só valem para a
+  própria família, e a palavra-chave casa no começo de palavra.
+- Marca sem bandeira nem carimbo no filtro Emissora ("SPORTV 3 🇧🇷" virou
+  SporTV; ESPN Premium, Extra e U caem em ESPN), e rádio homônima de canal de
+  TV ganhou card próprio.
 - Addons: a ponte de id do IMDb para o catálogo próprio confere o ano. A
   chave do título não tem o ano, então um homônimo de outra década podia
   aparecer como fonte de um título de addon. Ano conhecido dos dois lados e

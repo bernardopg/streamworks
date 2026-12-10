@@ -137,6 +137,94 @@ describe('CategoryGrid', () => {
     )
   })
 
+  it('filtra pelo índice único: saúde, qualidade e classificação', async () => {
+    vi.mocked(fetchCategoryBrands).mockResolvedValue({
+      ok: true,
+      category: 'todos',
+      brands: [],
+      facets: {
+        genre: [{ value: 'esportes', label: 'Esportes', count: 4 }],
+        quality: [{ value: 'FHD', label: 'FHD', count: 2 }],
+        format: [{ value: 'HLS', label: 'HLS', count: 3 }],
+        health: [
+          { value: 'ok', label: 'Funcionando', count: 3 },
+          { value: 'falhou', label: 'Falhou', count: 1 },
+        ],
+      },
+    })
+    vi.mocked(fetchChannelGroups).mockResolvedValue({
+      ok: true, total: 1, offset: 0, limit: 60, groups: [channelToGroup(sportv)],
+      facets: { health: [{ value: 'ok', label: 'Funcionando', count: 3 }] },
+    })
+
+    render(
+      <AppContext.Provider value={makeAppContext()}>
+        <CategoryGrid
+          category={{ slug: 'todos', title: 'Todos os Canais', count: 1 }}
+          groups={[channelToGroup(sportv)]}
+          brandFilter={null}
+          onPlay={vi.fn()}
+          onClearBrand={vi.fn()}
+        />
+      </AppContext.Provider>,
+    )
+
+    // Saúde abre em "Funcionando"; "Todas" pede health=all ao servidor.
+    fireEvent.click(await screen.findByRole('button', { name: /^saúde/i }))
+    fireEvent.click(screen.getByRole('option', { name: /todas/i }).querySelector('button')!)
+    await waitFor(() => expect(fetchChannelGroups).toHaveBeenCalledWith(
+      expect.objectContaining({ category: 'todos', health: 'all' }),
+    ))
+
+    fireEvent.click(screen.getByRole('button', { name: /^qualidade/i }))
+    fireEvent.click(screen.getByRole('option', { name: /fhd/i }).querySelector('button')!)
+    await waitFor(() => expect(fetchChannelGroups).toHaveBeenCalledWith(
+      expect.objectContaining({ quality: 'FHD', health: 'all' }),
+    ))
+
+    fireEvent.click(screen.getByRole('button', { name: /^categoria/i }))
+    fireEvent.click(screen.getByRole('option', { name: /esportes/i }).querySelector('button')!)
+    fireEvent.click(screen.getByRole('button', { name: /^formato/i }))
+    fireEvent.click(screen.getByRole('option', { name: /hls/i }).querySelector('button')!)
+    fireEvent.click(screen.getByRole('button', { name: /^classificação/i }))
+    fireEvent.click(screen.getByRole('option', { name: /\+18/i }).querySelector('button')!)
+    await waitFor(() => expect(fetchChannelGroups).toHaveBeenCalledWith(
+      expect.objectContaining({ genre: 'esportes', format: 'HLS', adult: '1' }),
+    ))
+  })
+
+  it('mostra o total do servidor, não só a página carregada', async () => {
+    vi.mocked(fetchCategoryBrands).mockResolvedValue({
+      ok: true, category: 'todos', brands: [],
+      facets: { health: [{ value: 'ok', label: 'Funcionando', count: 3 }] },
+    })
+    const group = { ...channelToGroup(sportv), country: '' }
+    vi.mocked(fetchChannelGroups).mockResolvedValue({
+      ok: true, total: 67, offset: 0, limit: 60, groups: [group],
+      countries: [{ country: '', count: 9 }],
+      facets: { health: [{ value: 'ok', label: 'Funcionando', count: 3 }] },
+    })
+
+    render(
+      <AppContext.Provider value={makeAppContext()}>
+        <CategoryGrid
+          category={{ slug: 'todos', title: 'Todos os Canais', count: 1 }}
+          groups={[group]}
+          brandFilter={null}
+          onPlay={vi.fn()}
+          onClearBrand={vi.fn()}
+        />
+      </AppContext.Provider>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: /^saúde/i }))
+    fireEvent.click(screen.getByRole('option', { name: /todas/i }).querySelector('button')!)
+    // Cabeçalho com o total da consulta; seção com a contagem da faceta.
+    expect(await screen.findByText('67')).toBeInTheDocument()
+    const section = screen.getByRole('region', { name: /sem país/i })
+    expect(section).toHaveTextContent('9')
+  })
+
   it('filtra por modalidade e emissora pelos dropdowns', async () => {
     vi.mocked(fetchCategoryBrands).mockResolvedValue({
       ok: true,

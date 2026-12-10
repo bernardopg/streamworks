@@ -91,7 +91,19 @@ export async function fetchChannels(opts: {
   return get(`/api/channels${qs ? '?' + qs : ''}`)
 }
 
-export async function fetchChannelGroups(opts: {
+/** Filtros do índice único de canais (servidor com `channel_index`). */
+export interface CatalogFilters {
+  /** Categoria (slug do índice: esportes, filmes...). */
+  genre?: string
+  quality?: string
+  format?: string
+  /** `''` = funcionando (padrão do servidor), `all` = todas. */
+  health?: string
+  /** `''` = livre (padrão), `1` = só +18, `all` = ambos. */
+  adult?: string
+}
+
+export async function fetchChannelGroups(opts: CatalogFilters & {
   category?: string
   q?: string
   brand?: string
@@ -109,6 +121,10 @@ export async function fetchChannelGroups(opts: {
   if (opts.brand) params.set('brand', opts.brand)
   if (opts.sport) params.set('sport', opts.sport)
   if (opts.country != null) params.set('country', opts.country)
+  for (const key of ['genre', 'quality', 'format', 'health', 'adult'] as const) {
+    const value = opts[key]
+    if (value) params.set(key, value)
+  }
   if (opts.sort) params.set('sort', opts.sort)
   if (opts.limit != null) params.set('limit', String(opts.limit))
   if (opts.offset != null) params.set('offset', String(opts.offset))
@@ -205,10 +221,23 @@ export async function revokeDevice(id: string): Promise<{ ok: boolean; revoked?:
   return post('/api/devices/revoke', { id })
 }
 
+export interface FacetValue {
+  value: string
+  label: string
+  count: number
+}
+
+/** Contagens por filtro; só o servidor com índice único as envia. */
+export type CatalogFacets = Partial<Record<
+  'genre' | 'country' | 'quality' | 'format' | 'health' | 'adult' | 'sport' | 'brand',
+  FacetValue[]
+>>
+
 export interface CategoryBrandsResponse {
   ok: boolean
   category: string
   brands: { brand: string; count: number; kind?: 'sport' | 'brand' }[]
+  facets?: CatalogFacets
 }
 
 export async function fetchCategoryBrands(category: string): Promise<CategoryBrandsResponse> {

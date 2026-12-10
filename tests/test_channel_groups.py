@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+import channel_families
 import control_room_server as crs
 
 _PARITY_FIXTURE = (
@@ -154,6 +155,8 @@ def test_grouping_parity_fixture_matches_the_producer(case):
     assert crs._channel_base_name(clean) == case["base_name"]
     assert crs._channel_brand(clean) == case["brand"]
     assert crs._channel_display_name(clean) == case["display_name"]
+    family = channel_families.family_for_key(case["group_key"])
+    assert (family.id if family else "") == case["family"]
 
 
 def test_espn_and_espn2_are_different_groups():
@@ -328,7 +331,7 @@ def test_groups_preserve_first_seen_order():
     ]
     names = [g["display_name"] for g in crs._build_channel_groups(channels)]
     # Band Sports e ESPN são famílias padronizadas: nome oficial no card.
-    assert names == ["BandSports", "ESPN", "CANAL OFF"]
+    assert names == ["BandSports", "ESPN", "Canal OFF"]
 
 
 def test_group_picks_first_non_empty_logo():
@@ -404,7 +407,7 @@ def test_group_prefers_explicit_logo_over_an_earlier_generated_fallback():
         ("SPORTV 2 HD", "SPORTV"),
         ("PREMIERE 3 HD", "PREMIERE"),
         ("BAND SPORTS HD", "BAND SPORTS"),
-        ("GE TV HD (TCL TV)", "GE TV"),
+        ("GE TV HD (TCL TV)", "GE"),
     ],
 )
 def test_channel_brand(title, brand):
@@ -1095,3 +1098,45 @@ def test_mobile_snapshot_keeps_a_source_per_edition_and_quality() -> None:
         variant(1, "BR", "HD"),
         variant(2, "BR", "HD"),
     ]
+
+
+def test_fast_platform_tails_and_decor_do_not_split_cards() -> None:
+    """Plataforma FAST, link, número FAST e enfeite não abrem card à parte."""
+    channels = [
+        {
+            "id": f"c{index}",
+            "title": crs._clean_title(title),
+            "url": f"https://tv.test/{index}.m3u8",
+            "group": "Esportes",
+            "group_raw": "",
+            "source": "br-a",
+            "quality": "HD",
+            "logo": "",
+            "catalog": {},
+        }
+        for index, title in enumerate(
+            [
+                "XFC TV | Distro TV",
+                "XFC TV | Distro TV | link 2",
+                "10025 Fifa Plus (BR)",
+                "FIFA+",
+                "☆ Drive Channel 🇧🇷",
+            ]
+        )
+    ]
+    groups = {g["key"]: g for g in crs._build_channel_groups(channels)}
+    assert groups["XFCTV"]["display_name"] == "XFC TV"
+    assert len(groups["XFCTV"]["variants"]) == 2
+    assert groups["FIFA+"]["display_name"] == "FIFA+"
+    assert len(groups["FIFA+"]["variants"]) == 2
+    (drive,) = [g for key, g in groups.items() if "DRIVE" in key]
+    assert drive["display_name"] == "Drive Channel"
+    assert crs._tidy_display_name("Canal+") == "Canal+"
+    assert crs._tidy_display_name("🇧🇷") == "🇧🇷"
+
+
+def test_state_championship_needs_context() -> None:
+    """Gentílico sozinho não é futebol: "TV Aliança Catarinense" é TV aberta."""
+    assert crs._sport_tags("TV Alianca Catarinense", "", "TVALIANCACATARINENSE") == ()
+    assert crs._sport_tags("Campeonato Catarinense", "", "X") == ("Futebol",)
+    assert crs._sport_tags("Paranaense 2026", "", "X") == ("Futebol",)

@@ -36,10 +36,13 @@ interface CategoryData {
   loaded: boolean
 }
 
+// Abas do servidor antigo (perfis) e do índice único de canais (categorias):
+// o servidor novo manda as segundas, cada uma um filtro pré-aplicado.
 const CATEGORY_ORDER = [
-  'destaque', 'esportes', 'noticias', 'filmes-series',
-  'infantil', 'musica', 'religiosos', 'oficiais',
-  'latam', 'portugues', 'internacional', 'todos',
+  'destaque', 'abertos', 'esportes', 'noticias', 'filmes-series', 'filmes', 'series',
+  'infantil', 'documentarios', 'ciencia', 'musica', 'religiosos', 'entretenimento',
+  'educacao', 'compras', 'radio', 'oficiais', 'latam', 'portugues', 'internacional',
+  'outros', 'todos',
 ]
 
 const VIRTUAL_FAVORITES: Category = { slug: '__favorites__', title: 'Meus Favoritos', count: 0 }

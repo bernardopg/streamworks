@@ -1,3 +1,5 @@
+import { countryFlag } from './country'
+
 // Limpeza de rótulos vindos das playlists para exibição. Os dados originais
 // continuam intactos (busca, favoritos e player usam o título cru).
 
@@ -14,19 +16,40 @@ export function displayTitle(title: string): string {
   return stripFlags(title).replace(OPTION_SUFFIX, '').trim() || title
 }
 
+const HEALTH_NOTES: Record<string, string> = {
+  instavel: 'instável',
+  falhou: 'falhou',
+  descansando: 'descansando',
+  nao_testado: 'não testado',
+}
+
+interface SourceLike {
+  source?: string
+  country?: string
+  health?: string
+}
+
 /**
  * Rótulo de cada fonte de um grupo. Quando várias fontes têm o mesmo nome
  * (5× "disc26-annasophia-tv2"), numera para que dê para diferenciá-las.
+ * Card com edições de vários países ganha a bandeira de cada uma (ESPN Brasil
+ * e ESPN Latin America no mesmo seletor), e fonte que não está funcionando
+ * diz por quê, para ninguém escolher às cegas.
  */
-export function sourceLabels(sources: { source?: string }[]): string[] {
+export function sourceLabels(sources: SourceLike[]): string[] {
   const counts = new Map<string, number>()
   for (const item of sources) {
     const name = item.source || 'fonte'
     counts.set(name, (counts.get(name) ?? 0) + 1)
   }
+  const countries = new Set(sources.map(item => item.country ?? ''))
+  const showCountry = countries.size > 1
   return sources.map((item, index) => {
     const name = item.source || 'fonte'
-    return (counts.get(name) ?? 0) > 1 ? `Fonte ${index + 1} · ${name}` : name
+    let label = (counts.get(name) ?? 0) > 1 ? `Fonte ${index + 1} · ${name}` : name
+    if (showCountry) label = `${countryFlag(item.country) ?? '🌐'} ${label}`
+    const note = HEALTH_NOTES[item.health ?? '']
+    return note ? `${label} · ${note}` : label
   })
 }
 

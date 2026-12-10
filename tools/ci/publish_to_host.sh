@@ -199,6 +199,11 @@ if [ -f "${DATA_DIR}/guide/index.json.gz" ]; then
   "${SSH[@]}" "$HOST" "mkdir -p '${REMOTE_ROOT}/data/guide'"
   "${RSYNC[@]}" "${DATA_DIR}/guide/index.json.gz" "${HOST}:${REMOTE_ROOT}/data/guide/"
 fi
+# Índice único de canais (channel_index_build.py): o rsync troca por rename e
+# o control-room o relê quando o mtime muda. Índice de outro run não responde.
+if [ -f "${DATA_DIR}/channel_index.db" ]; then
+  "${RSYNC[@]}" "${DATA_DIR}/channel_index.db" "${HOST}:${REMOTE_ROOT}/data/"
+fi
 if [ -d "${DATA_DIR}/pipeline-queue" ]; then
   "${RSYNC[@]}" --exclude 'pending/' --exclude 'running/' \
     "${DATA_DIR}/pipeline-queue/" "${HOST}:${REMOTE_ROOT}/data/pipeline-queue/"

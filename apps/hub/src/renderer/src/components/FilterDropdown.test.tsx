@@ -37,6 +37,16 @@ describe('FilterDropdown', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
   })
 
+  it('só conta "todos" quando recebe a contagem exata', () => {
+    const { unmount } = render(<FilterDropdown label="País" options={options.slice(0, 3)} value="" onChange={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: /país/i }))
+    expect(screen.getByRole('option', { name: /todos/i })).toHaveTextContent(/^Todos$/)
+    unmount()
+    render(<FilterDropdown label="País" options={options.slice(0, 3)} value="" onChange={vi.fn()} allCount={5} />)
+    fireEvent.click(screen.getByRole('button', { name: /país/i }))
+    expect(screen.getByRole('option', { name: /todos/i })).toHaveTextContent('Todos5')
+  })
+
   it('fecha ao clicar fora e avisa quando a busca não acha nada', () => {
     render(<FilterDropdown label="País" options={options} value="" onChange={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: /país/i }))

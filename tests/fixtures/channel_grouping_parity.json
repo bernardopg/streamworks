@@ -8,6 +8,7 @@
       "edition": "",
       "base_name": "+PERFIL",
       "brand": "+PERFIL",
+      "family": "",
       "display_name": "+Perfil"
     },
     {
@@ -17,6 +18,7 @@
       "edition": "",
       "base_name": "ESPN 5",
       "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN 5"
     },
     {
@@ -26,6 +28,7 @@
       "edition": "",
       "base_name": "1001 NOITES",
       "brand": "1001 NOITES",
+      "family": "",
       "display_name": "1001 Noites"
     },
     {
@@ -35,7 +38,18 @@
       "edition": "",
       "base_name": "DESIMPEDIDOS",
       "brand": "DESIMPEDIDOS",
+      "family": "desimpedidos",
       "display_name": "Desimpedidos"
+    },
+    {
+      "title": "10025 Fifa Plus (BR)",
+      "clean_title": "Fifa Plus (BR)",
+      "group_key": "FIFA+",
+      "edition": "",
+      "base_name": "FIFA PLUS",
+      "brand": "FIFA PLUS",
+      "family": "",
+      "display_name": "Fifa Plus"
     },
     {
       "title": "1006 Grjngo Brasil (BR)",
@@ -44,6 +58,7 @@
       "edition": "",
       "base_name": "1006 GRJNGO BRASIL",
       "brand": "1006 GRJNGO BRASIL",
+      "family": "",
       "display_name": "1006 Grjngo Brasil"
     },
     {
@@ -53,7 +68,18 @@
       "edition": "",
       "base_name": "GLORY KICK BOXING",
       "brand": "GLORY KICK BOXING",
+      "family": "",
       "display_name": "Glory Kick Boxing"
+    },
+    {
+      "title": "119 Caze TV",
+      "clean_title": "119 Caze TV",
+      "group_key": "CAZETV",
+      "edition": "BR",
+      "base_name": "119 CAZE TV",
+      "brand": "CAZE TV",
+      "family": "cazetv",
+      "display_name": "119 Caze TV"
     },
     {
       "title": "137 Hardcore Pawn Negócios Extremos (BR)",
@@ -62,6 +88,7 @@
       "edition": "",
       "base_name": "137 HARDCORE PAWN NEGOCIOS EXTREMOS",
       "brand": "137 HARDCORE PAWN NEGOCIOS EXTREMOS",
+      "family": "",
       "display_name": "137 Hardcore Pawn Negócios Extremos"
     },
     {
@@ -71,6 +98,7 @@
       "edition": "",
       "base_name": "DESIMPEDIDOS",
       "brand": "DESIMPEDIDOS",
+      "family": "desimpedidos",
       "display_name": "Desimpedidos"
     },
     {
@@ -80,6 +108,7 @@
       "edition": "",
       "base_name": "TENNIS TV CLASSICS",
       "brand": "TENNIS TV CLASSICS",
+      "family": "",
       "display_name": "Tennis TV Classics"
     },
     {
@@ -89,6 +118,7 @@
       "edition": "",
       "base_name": "24 KITCHEN",
       "brand": "24 KITCHEN",
+      "family": "",
       "display_name": "24 Kitchen"
     },
     {
@@ -97,7 +127,8 @@
       "group_key": "247FRIENDS",
       "edition": "",
       "base_name": "24/7 | FRIENDS",
-      "brand": "24/7 | FRIENDS",
+      "brand": "24/7 FRIENDS",
+      "family": "",
       "display_name": "24/7 | Friends"
     },
     {
@@ -107,6 +138,7 @@
       "edition": "",
       "base_name": "240 SPARKLEMOVIES",
       "brand": "240 SPARKLEMOVIES",
+      "family": "",
       "display_name": "240 SparkleMovies"
     },
     {
@@ -116,6 +148,7 @@
       "edition": "",
       "base_name": "24H-O LABORATORIO DE DEXTER",
       "brand": "24H-O LABORATORIO DE DEXTER",
+      "family": "",
       "display_name": "24H-O Laboratorio de Dexter"
     },
     {
@@ -125,6 +158,7 @@
       "edition": "",
       "base_name": "24H-TIM MUSIC RIO MONOBLOCO",
       "brand": "24H-TIM MUSIC RIO MONOBLOCO",
+      "family": "",
       "display_name": "24H-TIM Music Rio Monobloco"
     },
     {
@@ -134,7 +168,18 @@
       "edition": "",
       "base_name": "ESPN 2",
       "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN 2"
+    },
+    {
+      "title": "3 ESPN. 4K_a0u1",
+      "clean_title": "3 ESPN. 4K_a0u1",
+      "group_key": "ESPN",
+      "edition": "",
+      "base_name": "ESPN.",
+      "brand": "ESPN",
+      "family": "espn",
+      "display_name": "ESPN."
     },
     {
       "title": "3 ESPN2_a08s",
@@ -143,6 +188,7 @@
       "edition": "",
       "base_name": "ESPN 2",
       "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN 2"
     },
     {
@@ -151,7 +197,8 @@
       "group_key": "306SONYONESERIEDARIDERE",
       "edition": "",
       "base_name": "306 SONY ONE | SERIE DA RIDERE",
-      "brand": "306 SONY ONE | SERIE DA RIDERE",
+      "brand": "306 SONY ONE SERIE DA RIDERE",
+      "family": "",
       "display_name": "306 Sony One | Serie da Ridere"
     },
     {
@@ -161,6 +208,7 @@
       "edition": "",
       "base_name": "30A INVESTMENT PITCH",
       "brand": "30A INVESTMENT PITCH",
+      "family": "",
       "display_name": "30A Investment Pitch"
     },
     {
@@ -170,6 +218,7 @@
       "edition": "",
       "base_name": "360 TUNEBOX",
       "brand": "360 TUNEBOX",
+      "family": "",
       "display_name": "360 TuneBox"
     },
     {
@@ -179,6 +228,7 @@
       "edition": "",
       "base_name": "430 FAILARMY",
       "brand": "430 FAILARMY",
+      "family": "",
       "display_name": "430 FailArmy"
     },
     {
@@ -188,6 +238,7 @@
       "edition": "",
       "base_name": "446 THE THERAPY CROUCH",
       "brand": "446 THE THERAPY CROUCH",
+      "family": "",
       "display_name": "446 The Therapy Crouch"
     },
     {
@@ -197,6 +248,7 @@
       "edition": "",
       "base_name": "5 KIDS",
       "brand": "5 KIDS",
+      "family": "",
       "display_name": "5 Kids"
     },
     {
@@ -206,6 +258,7 @@
       "edition": "",
       "base_name": "ESPN 2",
       "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN 2"
     },
     {
@@ -215,6 +268,7 @@
       "edition": "",
       "base_name": "7 CANALE 7",
       "brand": "7 CANALE",
+      "family": "",
       "display_name": "7 Canale 7"
     },
     {
@@ -224,6 +278,7 @@
       "edition": "",
       "base_name": "711 FREETV FAMILIA",
       "brand": "711 FREETV FAMILIA",
+      "family": "",
       "display_name": "711 FreeTV Familia"
     },
     {
@@ -233,6 +288,7 @@
       "edition": "",
       "base_name": "DESIMPEDIDOS",
       "brand": "DESIMPEDIDOS",
+      "family": "desimpedidos",
       "display_name": "Desimpedidos"
     },
     {
@@ -242,6 +298,7 @@
       "edition": "",
       "base_name": "CANAL GOAT",
       "brand": "CANAL GOAT",
+      "family": "canalgoat",
       "display_name": "CANAL GOAT"
     },
     {
@@ -251,7 +308,18 @@
       "edition": "",
       "base_name": "830 REAL EMERGENCY",
       "brand": "830 REAL EMERGENCY",
+      "family": "",
       "display_name": "830 Real Emergency"
+    },
+    {
+      "title": "852 Stingray Hinos de futebol",
+      "clean_title": "Stingray Hinos de futebol",
+      "group_key": "STINGRAYHINOSDEFUTEBOL",
+      "edition": "",
+      "base_name": "STINGRAY HINOS DE FUTEBOL",
+      "brand": "STINGRAY HINOS DE FUTEBOL",
+      "family": "",
+      "display_name": "Stingray Hinos de futebol"
     },
     {
       "title": "876 태군노래자랑",
@@ -260,6 +328,7 @@
       "edition": "",
       "base_name": "876 태군노래자랑",
       "brand": "876 태군노래자랑",
+      "family": "",
       "display_name": "876 태군노래자랑"
     },
     {
@@ -269,6 +338,7 @@
       "edition": "",
       "base_name": "953 GOLDSTAR TV",
       "brand": "953 GOLDSTAR TV",
+      "family": "",
       "display_name": "953 Goldstar TV"
     },
     {
@@ -278,6 +348,7 @@
       "edition": "",
       "base_name": "A3CINE",
       "brand": "A3CINE",
+      "family": "",
       "display_name": "A3Cine"
     },
     {
@@ -287,6 +358,7 @@
       "edition": "",
       "base_name": "ABP GANGA",
       "brand": "ABP GANGA",
+      "family": "",
       "display_name": "ABP Ganga"
     },
     {
@@ -296,6 +368,7 @@
       "edition": "",
       "base_name": "ADN",
       "brand": "ADN",
+      "family": "",
       "display_name": "ADN"
     },
     {
@@ -304,7 +377,8 @@
       "group_key": "ADTV",
       "edition": "",
       "base_name": "ADTV S",
-      "brand": "ADTV S",
+      "brand": "ADTV",
+      "family": "",
       "display_name": "ADtv Ⓢ"
     },
     {
@@ -314,6 +388,7 @@
       "edition": "",
       "base_name": "AMC SERIES",
       "brand": "AMC SERIES",
+      "family": "",
       "display_name": "AMC Series"
     },
     {
@@ -322,7 +397,8 @@
       "group_key": "AMC",
       "edition": "",
       "base_name": "AMC 🇦🇷",
-      "brand": "AMC 🇦🇷",
+      "brand": "AMC",
+      "family": "",
       "display_name": "AMC 🇦🇷"
     },
     {
@@ -332,6 +408,7 @@
       "edition": "AR",
       "base_name": "SEE TV",
       "brand": "SEE TV",
+      "family": "",
       "display_name": "SEE TV"
     },
     {
@@ -341,6 +418,7 @@
       "edition": "",
       "base_name": "ARTV",
       "brand": "ARTV",
+      "family": "",
       "display_name": "ARTV"
     },
     {
@@ -350,6 +428,7 @@
       "edition": "",
       "base_name": "ATN NEWS",
       "brand": "ATN NEWS",
+      "family": "",
       "display_name": "ATN News"
     },
     {
@@ -359,6 +438,7 @@
       "edition": "",
       "base_name": "AXN",
       "brand": "AXN",
+      "family": "",
       "display_name": "AXN"
     },
     {
@@ -368,6 +448,7 @@
       "edition": "",
       "base_name": "ACCUWEATHER",
       "brand": "ACCUWEATHER",
+      "family": "",
       "display_name": "Accuweather"
     },
     {
@@ -377,6 +458,7 @@
       "edition": "",
       "base_name": "ADESSO TV",
       "brand": "ADESSO TV",
+      "family": "",
       "display_name": "Adesso TV"
     },
     {
@@ -386,6 +468,7 @@
       "edition": "",
       "base_name": "AFROLANDTV",
       "brand": "AFROLANDTV",
+      "family": "",
       "display_name": "AfroLandTV"
     },
     {
@@ -395,6 +478,7 @@
       "edition": "",
       "base_name": "AL ARABY TV",
       "brand": "AL ARABY TV",
+      "family": "",
       "display_name": "Al Araby TV"
     },
     {
@@ -403,7 +487,8 @@
       "group_key": "ANIMALPLANET",
       "edition": "",
       "base_name": "ANIMAL PLANET 🌎",
-      "brand": "ANIMAL PLANET 🌎",
+      "brand": "ANIMAL PLANET",
+      "family": "",
       "display_name": "Animal Planet 🌎"
     },
     {
@@ -413,6 +498,7 @@
       "edition": "",
       "base_name": "ANTENA 3",
       "brand": "ANTENA",
+      "family": "",
       "display_name": "Antena 3"
     },
     {
@@ -422,6 +508,7 @@
       "edition": "",
       "base_name": "ARMONIA TEVE SANA",
       "brand": "ARMONIA TEVE SANA",
+      "family": "",
       "display_name": "Armonia Teve Sana"
     },
     {
@@ -431,6 +518,7 @@
       "edition": "",
       "base_name": "ARTE 1",
       "brand": "ARTE",
+      "family": "",
       "display_name": "Arte 1"
     },
     {
@@ -440,6 +528,7 @@
       "edition": "",
       "base_name": "ASHARQ NEWS",
       "brand": "ASHARQ NEWS",
+      "family": "",
       "display_name": "Asharq News"
     },
     {
@@ -449,7 +538,18 @@
       "edition": "",
       "base_name": "AUTENTIC HISTORY",
       "brand": "AUTENTIC HISTORY",
+      "family": "",
       "display_name": "Autentic History"
+    },
+    {
+      "title": "BAND TV SPORTS",
+      "clean_title": "BAND TV SPORTS",
+      "group_key": "BANDSPORTS",
+      "edition": "",
+      "base_name": "BAND TV SPORTS",
+      "brand": "BAND SPORTS",
+      "family": "bandsports",
+      "display_name": "BAND TV SPORTS"
     },
     {
       "title": "BCU Russian",
@@ -458,6 +558,7 @@
       "edition": "",
       "base_name": "BCU RUSSIAN",
       "brand": "BCU RUSSIAN",
+      "family": "",
       "display_name": "BCU Russian"
     },
     {
@@ -467,6 +568,7 @@
       "edition": "BR",
       "base_name": "ESPN 2",
       "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN 2"
     },
     {
@@ -476,6 +578,7 @@
       "edition": "",
       "base_name": "BRK NEWS",
       "brand": "BRK NEWS",
+      "family": "",
       "display_name": "BRK News"
     },
     {
@@ -485,6 +588,7 @@
       "edition": "",
       "base_name": "BAND ESPORTE",
       "brand": "BAND SPORTS",
+      "family": "bandsports",
       "display_name": "Band Esporte"
     },
     {
@@ -494,6 +598,7 @@
       "edition": "",
       "base_name": "BAND NEWS",
       "brand": "BAND NEWS",
+      "family": "",
       "display_name": "Band News"
     },
     {
@@ -503,6 +608,7 @@
       "edition": "",
       "base_name": "BANDSPORTS",
       "brand": "BAND SPORTS",
+      "family": "bandsports",
       "display_name": "BandSports"
     },
     {
@@ -512,6 +618,7 @@
       "edition": "",
       "base_name": "BARAZA TV DEEP HOUSE",
       "brand": "BARAZA TV DEEP HOUSE",
+      "family": "",
       "display_name": "Baraza TV Deep House"
     },
     {
@@ -521,6 +628,7 @@
       "edition": "",
       "base_name": "BASSMASTER",
       "brand": "BASSMASTER",
+      "family": "",
       "display_name": "Bassmaster"
     },
     {
@@ -530,6 +638,7 @@
       "edition": "",
       "base_name": "BLOOMBERG ORIGINALS",
       "brand": "BLOOMBERG ORIGINALS",
+      "family": "",
       "display_name": "Bloomberg Originals"
     },
     {
@@ -539,6 +648,7 @@
       "edition": "",
       "base_name": "BLOOMBERG TV+",
       "brand": "BLOOMBERG TV+",
+      "family": "",
       "display_name": "Bloomberg TV+"
     },
     {
@@ -548,6 +658,7 @@
       "edition": "",
       "base_name": "BUENA TV",
       "brand": "BUENA TV",
+      "family": "",
       "display_name": "Buena TV"
     },
     {
@@ -557,6 +668,7 @@
       "edition": "",
       "base_name": "CANAL 25 JUNDIAI",
       "brand": "CANAL 25 JUNDIAI",
+      "family": "",
       "display_name": "CANAL 25 JUNDIAI"
     },
     {
@@ -566,6 +678,7 @@
       "edition": "",
       "base_name": "CBN FAMILY",
       "brand": "CBN FAMILY",
+      "family": "",
       "display_name": "CBN Family"
     },
     {
@@ -575,6 +688,7 @@
       "edition": "",
       "base_name": "CBS NEWS NEW YORK",
       "brand": "CBS NEWS NEW YORK",
+      "family": "",
       "display_name": "CBS News New York"
     },
     {
@@ -584,6 +698,7 @@
       "edition": "",
       "base_name": "CINDIE",
       "brand": "CINDIE",
+      "family": "",
       "display_name": "CINDIE"
     },
     {
@@ -593,6 +708,7 @@
       "edition": "",
       "base_name": "COPE RONDA",
       "brand": "COPE RONDA",
+      "family": "",
       "display_name": "COPE Ronda"
     },
     {
@@ -602,7 +718,18 @@
       "edition": "",
       "base_name": "CAMP COOL KIDS",
       "brand": "CAMP COOL KIDS",
+      "family": "",
       "display_name": "Camp Cool Kids"
+    },
+    {
+      "title": "Canais | PREMIERE 6 ALT",
+      "clean_title": "Canais | PREMIERE 6 ALT",
+      "group_key": "PREMIERE6",
+      "edition": "",
+      "base_name": "PREMIERE 6",
+      "brand": "PREMIERE",
+      "family": "premiere",
+      "display_name": "PREMIERE 6"
     },
     {
       "title": "Canal 8 C&C Producciones",
@@ -611,6 +738,7 @@
       "edition": "",
       "base_name": "CANAL 8 C&C PRODUCCIONES",
       "brand": "CANAL 8 C&C PRODUCCIONES",
+      "family": "",
       "display_name": "Canal 8 C&C Producciones"
     },
     {
@@ -620,6 +748,7 @@
       "edition": "",
       "base_name": "CANAL DO BOI",
       "brand": "CANAL DO BOI",
+      "family": "",
       "display_name": "Canal DO Boi"
     },
     {
@@ -629,6 +758,7 @@
       "edition": "",
       "base_name": "CANAL EDUCACAO",
       "brand": "CANAL EDUCACAO",
+      "family": "",
       "display_name": "Canal Educacao"
     },
     {
@@ -638,6 +768,7 @@
       "edition": "",
       "base_name": "CANAL GOAT",
       "brand": "CANAL GOAT",
+      "family": "canalgoat",
       "display_name": "Canal Goat"
     },
     {
@@ -647,6 +778,7 @@
       "edition": "",
       "base_name": "CANAL GOAT 3",
       "brand": "CANAL GOAT",
+      "family": "canalgoat",
       "display_name": "Canal Goat 3"
     },
     {
@@ -656,6 +788,7 @@
       "edition": "",
       "base_name": "CANAL INSTITUCIONAL",
       "brand": "CANAL INSTITUCIONAL",
+      "family": "",
       "display_name": "Canal Institucional"
     },
     {
@@ -665,6 +798,7 @@
       "edition": "",
       "base_name": "CANAL SUR RADIO CADIZ",
       "brand": "CANAL SUR RADIO CADIZ",
+      "family": "",
       "display_name": "Canal Sur Radio Cádiz"
     },
     {
@@ -674,6 +808,7 @@
       "edition": "",
       "base_name": "CANAL VTV HND",
       "brand": "CANAL VTV HND",
+      "family": "",
       "display_name": "Canal VTV HND"
     },
     {
@@ -683,6 +818,7 @@
       "edition": "",
       "base_name": "CARTOON NETWORK",
       "brand": "CARTOON NETWORK",
+      "family": "",
       "display_name": "Cartoon Network"
     },
     {
@@ -691,7 +827,8 @@
       "group_key": "CAZETV",
       "edition": "BR",
       "base_name": "CAZETV 🇧🇷⚽️",
-      "brand": "CAZETV 🇧🇷⚽️",
+      "brand": "CAZE TV",
+      "family": "cazetv",
       "display_name": "Cazetv 🇧🇷⚽️"
     },
     {
@@ -701,6 +838,7 @@
       "edition": "BR",
       "base_name": "CAZE TV",
       "brand": "CAZE TV",
+      "family": "cazetv",
       "display_name": "Cazé TV"
     },
     {
@@ -710,6 +848,7 @@
       "edition": "",
       "base_name": "CHINA TRAVEL",
       "brand": "CHINA TRAVEL",
+      "family": "",
       "display_name": "China Travel"
     },
     {
@@ -719,6 +858,7 @@
       "edition": "",
       "base_name": "CHRONO TV",
       "brand": "CHRONO TV",
+      "family": "",
       "display_name": "Chrono TV"
     },
     {
@@ -728,6 +868,7 @@
       "edition": "",
       "base_name": "CINEMAN MARVEL",
       "brand": "CINEMAN MARVEL",
+      "family": "",
       "display_name": "CineMan Marvel"
     },
     {
@@ -737,6 +878,7 @@
       "edition": "",
       "base_name": "CIUDAD TV RESISTENCIA",
       "brand": "CIUDAD TV RESISTENCIA",
+      "family": "",
       "display_name": "Ciudad TV Resistencia"
     },
     {
@@ -746,6 +888,7 @@
       "edition": "",
       "base_name": "CLAN",
       "brand": "CLAN",
+      "family": "",
       "display_name": "Clan"
     },
     {
@@ -755,6 +898,7 @@
       "edition": "",
       "base_name": "CLASSIC MUSIC",
       "brand": "CLASSIC MUSIC",
+      "family": "",
       "display_name": "Classic Music"
     },
     {
@@ -764,6 +908,7 @@
       "edition": "",
       "base_name": "COMBATE",
       "brand": "COMBATE",
+      "family": "combate",
       "display_name": "Combate"
     },
     {
@@ -773,6 +918,7 @@
       "edition": "",
       "base_name": "CONTROVERSIA TV",
       "brand": "CONTROVERSIA TV",
+      "family": "",
       "display_name": "Controversia TV"
     },
     {
@@ -782,6 +928,7 @@
       "edition": "",
       "base_name": "COOKING PANDA",
       "brand": "COOKING PANDA",
+      "family": "",
       "display_name": "Cooking Panda"
     },
     {
@@ -791,6 +938,7 @@
       "edition": "",
       "base_name": "CULTURA FAST",
       "brand": "CULTURA FAST",
+      "family": "",
       "display_name": "Cultura Fast"
     },
     {
@@ -800,6 +948,7 @@
       "edition": "",
       "base_name": "DBS TV",
       "brand": "DBS TV",
+      "family": "",
       "display_name": "DBS TV"
     },
     {
@@ -809,6 +958,7 @@
       "edition": "",
       "base_name": "DHE",
       "brand": "DHE",
+      "family": "",
       "display_name": "DHE"
     },
     {
@@ -818,6 +968,7 @@
       "edition": "",
       "base_name": "DATELINE 24/7",
       "brand": "DATELINE 24/7",
+      "family": "",
       "display_name": "Dateline 24/7"
     },
     {
@@ -827,6 +978,7 @@
       "edition": "BR",
       "base_name": "DAZN",
       "brand": "DAZN",
+      "family": "dazn",
       "display_name": "Dazn"
     },
     {
@@ -836,6 +988,7 @@
       "edition": "BR",
       "base_name": "DAZN",
       "brand": "DAZN",
+      "family": "dazn",
       "display_name": "Dazn"
     },
     {
@@ -845,6 +998,7 @@
       "edition": "BR",
       "base_name": "DAZN 1",
       "brand": "DAZN",
+      "family": "dazn",
       "display_name": "Dazn 1"
     },
     {
@@ -854,6 +1008,7 @@
       "edition": "",
       "base_name": "DEEJAY TV",
       "brand": "DEEJAY TV",
+      "family": "",
       "display_name": "DeeJay TV"
     },
     {
@@ -863,6 +1018,7 @@
       "edition": "",
       "base_name": "DHEIVEEGAM TV",
       "brand": "DHEIVEEGAM TV",
+      "family": "",
       "display_name": "Dheiveegam TV"
     },
     {
@@ -872,6 +1028,7 @@
       "edition": "",
       "base_name": "DIKIJ",
       "brand": "DIKIJ",
+      "family": "",
       "display_name": "Dikij"
     },
     {
@@ -881,6 +1038,7 @@
       "edition": "",
       "base_name": "DISCOVERING CHINA",
       "brand": "DISCOVERING CHINA",
+      "family": "",
       "display_name": "Discovering China"
     },
     {
@@ -889,7 +1047,8 @@
       "group_key": "DISCOVERYCHANNEL",
       "edition": "",
       "base_name": "DISCOVERY CHANNEL 🇧🇷",
-      "brand": "DISCOVERY CHANNEL 🇧🇷",
+      "brand": "DISCOVERY CHANNEL",
+      "family": "",
       "display_name": "Discovery Channel 🇧🇷"
     },
     {
@@ -899,6 +1058,7 @@
       "edition": "",
       "base_name": "DISCOVERY ID",
       "brand": "DISCOVERY ID",
+      "family": "",
       "display_name": "Discovery ID"
     },
     {
@@ -908,6 +1068,7 @@
       "edition": "",
       "base_name": "DISCOVERY TURBO",
       "brand": "DISCOVERY TURBO",
+      "family": "",
       "display_name": "Discovery Turbo"
     },
     {
@@ -917,6 +1078,7 @@
       "edition": "",
       "base_name": "DRIVE+SPEED",
       "brand": "DRIVE+SPEED",
+      "family": "",
       "display_name": "Drive+Speed"
     },
     {
@@ -926,6 +1088,7 @@
       "edition": "",
       "base_name": "DRONE TV",
       "brand": "DRONE TV",
+      "family": "",
       "display_name": "Drone TV"
     },
     {
@@ -935,6 +1098,7 @@
       "edition": "",
       "base_name": "DUNGEON TV",
       "brand": "DUNGEON TV",
+      "family": "",
       "display_name": "Dungeon TV"
     },
     {
@@ -944,6 +1108,7 @@
       "edition": "",
       "base_name": "PLAY TV",
       "brand": "PLAY TV",
+      "family": "",
       "display_name": "Play TV"
     },
     {
@@ -953,7 +1118,18 @@
       "edition": "",
       "base_name": "DISCOVERY PAKISTAN",
       "brand": "DISCOVERY PAKISTAN",
+      "family": "",
       "display_name": "DISCOVERY PAKISTAN"
+    },
+    {
+      "title": "ESPN 1 🇦🇷 (Op. 9)",
+      "clean_title": "ESPN 1 🇦🇷 (Op. 9)",
+      "group_key": "ESPN",
+      "edition": "",
+      "base_name": "ESPN 1 🇦🇷",
+      "brand": "ESPN",
+      "family": "espn",
+      "display_name": "ESPN 1 🇦🇷"
     },
     {
       "title": "ESPN 2",
@@ -962,6 +1138,7 @@
       "edition": "",
       "base_name": "ESPN 2",
       "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN 2"
     },
     {
@@ -971,6 +1148,7 @@
       "edition": "LATAM",
       "base_name": "ESPN 2 LATIN AMERICA",
       "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN 2 Latin America"
     },
     {
@@ -980,7 +1158,18 @@
       "edition": "LATAM",
       "base_name": "ESPN 2 SUR",
       "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN 2 SUR"
+    },
+    {
+      "title": "ESPN 3 FHD*",
+      "clean_title": "ESPN 3 FHD*",
+      "group_key": "ESPN3",
+      "edition": "",
+      "base_name": "ESPN 3 *",
+      "brand": "ESPN",
+      "family": "espn",
+      "display_name": "ESPN 3 *"
     },
     {
       "title": "ESPN 3-IXP",
@@ -989,6 +1178,7 @@
       "edition": "",
       "base_name": "ESPN 3",
       "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN 3"
     },
     {
@@ -998,6 +1188,7 @@
       "edition": "",
       "base_name": "ESPN 5",
       "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN 5"
     },
     {
@@ -1007,6 +1198,7 @@
       "edition": "BR",
       "base_name": "ESPN BRASIL 4",
       "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN BRASIL 4"
     },
     {
@@ -1016,6 +1208,7 @@
       "edition": "CO",
       "base_name": "ESPN COL",
       "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN COL"
     },
     {
@@ -1025,7 +1218,18 @@
       "edition": "LATAM",
       "base_name": "ESPN CENTRO",
       "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN Centro"
+    },
+    {
+      "title": "ESPN Extra [FHD]",
+      "clean_title": "ESPN Extra [FHD]",
+      "group_key": "ESPNEXTRA",
+      "edition": "",
+      "base_name": "ESPN EXTRA",
+      "brand": "ESPN",
+      "family": "espn",
+      "display_name": "ESPN Extra"
     },
     {
       "title": "ESPN FHD [H265]",
@@ -1034,6 +1238,7 @@
       "edition": "",
       "base_name": "ESPN",
       "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN"
     },
     {
@@ -1042,8 +1247,19 @@
       "group_key": "ESPNPREMIUM",
       "edition": "",
       "base_name": "ESPN PREMIUM",
-      "brand": "ESPN PREMIUM",
+      "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN Premium"
+    },
+    {
+      "title": "ESPN Premium 🇦🇷 (Op. 8)",
+      "clean_title": "ESPN Premium 🇦🇷 (Op. 8)",
+      "group_key": "ESPNPREMIUM",
+      "edition": "",
+      "base_name": "ESPN PREMIUM 🇦🇷",
+      "brand": "ESPN",
+      "family": "espn",
+      "display_name": "ESPN Premium 🇦🇷"
     },
     {
       "title": "ESPN2 HD",
@@ -1052,7 +1268,18 @@
       "edition": "",
       "base_name": "ESPN 2",
       "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN 2"
+    },
+    {
+      "title": "ESPNU (720p)",
+      "clean_title": "ESPNU (720p)",
+      "group_key": "ESPNU",
+      "edition": "",
+      "base_name": "ESPNU",
+      "brand": "ESPN",
+      "family": "espn",
+      "display_name": "ESPNU"
     },
     {
       "title": "Eden TV (540p)",
@@ -1061,6 +1288,7 @@
       "edition": "",
       "base_name": "EDEN TV",
       "brand": "EDEN TV",
+      "family": "",
       "display_name": "Eden TV"
     },
     {
@@ -1069,7 +1297,8 @@
       "group_key": "ELGOURMET",
       "edition": "",
       "base_name": "EL GOURMET 🇦🇷",
-      "brand": "EL GOURMET 🇦🇷",
+      "brand": "EL GOURMET",
+      "family": "",
       "display_name": "El Gourmet 🇦🇷"
     },
     {
@@ -1079,6 +1308,7 @@
       "edition": "",
       "base_name": "ESCAPE TV",
       "brand": "ESCAPE TV",
+      "family": "",
       "display_name": "Escape TV"
     },
     {
@@ -1088,6 +1318,7 @@
       "edition": "",
       "base_name": "EURONEWS LIVE",
       "brand": "EURONEWS LIVE",
+      "family": "",
       "display_name": "Euronews LIVE"
     },
     {
@@ -1097,6 +1328,7 @@
       "edition": "",
       "base_name": "EUROSPORT 1",
       "brand": "EUROSPORT",
+      "family": "",
       "display_name": "Eurosport 1"
     },
     {
@@ -1106,6 +1338,7 @@
       "edition": "",
       "base_name": "EUROSPORT CZECHIA",
       "brand": "EUROSPORT CZECHIA",
+      "family": "",
       "display_name": "Eurosport Czechia"
     },
     {
@@ -1115,6 +1348,7 @@
       "edition": "",
       "base_name": "FIFA+",
       "brand": "FIFA+",
+      "family": "",
       "display_name": "FIFA+"
     },
     {
@@ -1124,6 +1358,7 @@
       "edition": "",
       "base_name": "FILMBOX+ ONE",
       "brand": "FILMBOX+ ONE",
+      "family": "",
       "display_name": "FILMBOX+ One"
     },
     {
@@ -1133,6 +1368,7 @@
       "edition": "",
       "base_name": "FMH MOVIES",
       "brand": "FMH MOVIES",
+      "family": "",
       "display_name": "FMH Movies"
     },
     {
@@ -1142,6 +1378,7 @@
       "edition": "",
       "base_name": "FOX ESA",
       "brand": "FOX ESA",
+      "family": "",
       "display_name": "FOX ESA"
     },
     {
@@ -1151,6 +1388,7 @@
       "edition": "",
       "base_name": "FUTBOL NETWORK",
       "brand": "FUTBOL NETWORK",
+      "family": "",
       "display_name": "FUTBOL NETWORK"
     },
     {
@@ -1159,7 +1397,8 @@
       "group_key": "FX",
       "edition": "",
       "base_name": "FX 🇦🇷",
-      "brand": "FX 🇦🇷",
+      "brand": "FX",
+      "family": "",
       "display_name": "FX 🇦🇷"
     },
     {
@@ -1168,8 +1407,19 @@
       "group_key": "FX",
       "edition": "",
       "base_name": "FX 🇦🇷",
-      "brand": "FX 🇦🇷",
+      "brand": "FX",
+      "family": "",
       "display_name": "FX 🇦🇷"
+    },
+    {
+      "title": "Film1 Premiere",
+      "clean_title": "Film1 Premiere",
+      "group_key": "FILM1PREMIERE",
+      "edition": "",
+      "base_name": "FILM1 PREMIERE",
+      "brand": "FILM1 PREMIERE",
+      "family": "",
+      "display_name": "Film1 Premiere"
     },
     {
       "title": "Filmzie",
@@ -1178,6 +1428,7 @@
       "edition": "",
       "base_name": "FILMZIE",
       "brand": "FILMZIE",
+      "family": "",
       "display_name": "Filmzie"
     },
     {
@@ -1187,6 +1438,7 @@
       "edition": "",
       "base_name": "FLIPPING NATION",
       "brand": "FLIPPING NATION",
+      "family": "",
       "display_name": "Flipping Nation"
     },
     {
@@ -1196,7 +1448,28 @@
       "edition": "",
       "base_name": "FOX SOUL",
       "brand": "FOX SOUL",
+      "family": "",
       "display_name": "Fox Soul"
+    },
+    {
+      "title": "Fox Sports 2 🇦🇷",
+      "clean_title": "Fox Sports 2 🇦🇷",
+      "group_key": "FOXSPORTS2",
+      "edition": "",
+      "base_name": "FOX SPORTS 2 🇦🇷",
+      "brand": "FOX SPORTS",
+      "family": "foxsports",
+      "display_name": "Fox Sports 2 🇦🇷"
+    },
+    {
+      "title": "GE Fast",
+      "clean_title": "GE Fast",
+      "group_key": "GEFAST",
+      "edition": "",
+      "base_name": "GE FAST",
+      "brand": "GE",
+      "family": "getv",
+      "display_name": "GE Fast"
     },
     {
       "title": "GLOBO MG",
@@ -1205,6 +1478,7 @@
       "edition": "",
       "base_name": "GLOBO MG",
       "brand": "GLOBO MG",
+      "family": "",
       "display_name": "GLOBO MG"
     },
     {
@@ -1213,7 +1487,8 @@
       "group_key": "GAMETOON",
       "edition": "",
       "base_name": "GAMETOON 🇺🇸",
-      "brand": "GAMETOON 🇺🇸",
+      "brand": "GAMETOON",
+      "family": "",
       "display_name": "GameToon 🇺🇸"
     },
     {
@@ -1223,6 +1498,7 @@
       "edition": "",
       "base_name": "GENERATION SITCOMS",
       "brand": "GENERATION SITCOMS",
+      "family": "",
       "display_name": "Generation Sitcoms"
     },
     {
@@ -1232,6 +1508,7 @@
       "edition": "",
       "base_name": "GHOST HUNTERS CHANNEL",
       "brand": "GHOST HUNTERS CHANNEL",
+      "family": "",
       "display_name": "Ghost Hunters Channel"
     },
     {
@@ -1241,6 +1518,7 @@
       "edition": "",
       "base_name": "GLOBAL BIZ",
       "brand": "GLOBAL BIZ",
+      "family": "",
       "display_name": "Global Biz"
     },
     {
@@ -1250,6 +1528,7 @@
       "edition": "",
       "base_name": "GLOBO EPTV SUL MINAS",
       "brand": "GLOBO EPTV SUL MINAS",
+      "family": "",
       "display_name": "Globo EPTV Sul Minas"
     },
     {
@@ -1259,6 +1538,7 @@
       "edition": "",
       "base_name": "GLOBO NSC TV BLUMENAU",
       "brand": "GLOBO NSC TV BLUMENAU",
+      "family": "",
       "display_name": "Globo NSC TV Blumenau"
     },
     {
@@ -1268,6 +1548,7 @@
       "edition": "",
       "base_name": "GLOBO RPC CASCAVEL",
       "brand": "GLOBO RPC CASCAVEL",
+      "family": "",
       "display_name": "Globo RPC Cascavel"
     },
     {
@@ -1277,6 +1558,7 @@
       "edition": "",
       "base_name": "GLOBO RPC TV CURITIBA",
       "brand": "GLOBO RPC TV CURITIBA",
+      "family": "",
       "display_name": "Globo RPC TV Curitiba"
     },
     {
@@ -1286,6 +1568,7 @@
       "edition": "",
       "base_name": "GLOBO RBS PASSO FUNDO",
       "brand": "GLOBO RBS PASSO FUNDO",
+      "family": "",
       "display_name": "Globo Rbs Passo Fundo"
     },
     {
@@ -1295,6 +1578,7 @@
       "edition": "",
       "base_name": "GLOBO REDE AMAZONICA MANAUS",
       "brand": "GLOBO REDE AMAZONICA MANAUS",
+      "family": "",
       "display_name": "Globo Rede Amazonica Manaus"
     },
     {
@@ -1304,6 +1588,7 @@
       "edition": "",
       "base_name": "GLOBO REDE AMAZONICA PORTO VELHO",
       "brand": "GLOBO REDE AMAZONICA PORTO VELHO",
+      "family": "",
       "display_name": "Globo Rede Amazonica Porto Velho"
     },
     {
@@ -1313,6 +1598,7 @@
       "edition": "",
       "base_name": "GLOBO TV ALVORADA DO SUL",
       "brand": "GLOBO TV ALVORADA DO SUL",
+      "family": "",
       "display_name": "Globo TV Alvorada do Sul"
     },
     {
@@ -1322,6 +1608,7 @@
       "edition": "",
       "base_name": "GLOBO TV ANHANGUERA",
       "brand": "GLOBO TV ANHANGUERA",
+      "family": "",
       "display_name": "Globo TV Anhanguera"
     },
     {
@@ -1331,6 +1618,7 @@
       "edition": "",
       "base_name": "GLOBO TV CLUBE TERESINA",
       "brand": "GLOBO TV CLUBE TERESINA",
+      "family": "",
       "display_name": "Globo TV Clube Teresina"
     },
     {
@@ -1340,6 +1628,7 @@
       "edition": "",
       "base_name": "GLOBO TV FRONTEIRA PRESIDENTE PRUDENTE",
       "brand": "GLOBO TV FRONTEIRA PRESIDENTE PRUDENTE",
+      "family": "",
       "display_name": "Globo TV Fronteira Presidente Prudente"
     },
     {
@@ -1349,6 +1638,17 @@
       "edition": "",
       "base_name": "GOAL TV",
       "brand": "GOAL TV",
+      "family": "",
+      "display_name": "Goal TV"
+    },
+    {
+      "title": "Goal TV | Pluto TV",
+      "clean_title": "Goal TV | Pluto TV",
+      "group_key": "GOALTV",
+      "edition": "",
+      "base_name": "GOAL TV",
+      "brand": "GOAL TV",
+      "family": "",
       "display_name": "Goal TV"
     },
     {
@@ -1358,7 +1658,18 @@
       "edition": "",
       "base_name": "GOD STANDS TV",
       "brand": "GOD STANDS TV",
+      "family": "",
       "display_name": "God Stands TV"
+    },
+    {
+      "title": "Golden Premiere 2 HD",
+      "clean_title": "Golden Premiere 2 HD",
+      "group_key": "GOLDENPREMIERE2",
+      "edition": "",
+      "base_name": "GOLDEN PREMIERE 2",
+      "brand": "GOLDEN PREMIERE",
+      "family": "",
+      "display_name": "Golden Premiere 2"
     },
     {
       "title": "Goldmines Movies (576p)",
@@ -1367,6 +1678,7 @@
       "edition": "",
       "base_name": "GOLDMINES MOVIES",
       "brand": "GOLDMINES MOVIES",
+      "family": "",
       "display_name": "Goldmines Movies"
     },
     {
@@ -1376,6 +1688,7 @@
       "edition": "",
       "base_name": "HBO",
       "brand": "HBO",
+      "family": "",
       "display_name": "HBO"
     },
     {
@@ -1385,6 +1698,7 @@
       "edition": "",
       "base_name": "HBO MUNDI",
       "brand": "HBO MUNDI",
+      "family": "",
       "display_name": "HBO Mundi"
     },
     {
@@ -1394,6 +1708,7 @@
       "edition": "",
       "base_name": "HLDR-DTV",
       "brand": "HLDR-DTV",
+      "family": "",
       "display_name": "HLDR-DTV"
     },
     {
@@ -1403,6 +1718,7 @@
       "edition": "",
       "base_name": "HELICONIA RADIO TV",
       "brand": "HELICONIA RADIO TV",
+      "family": "",
       "display_name": "Heliconia Radio TV"
     },
     {
@@ -1412,6 +1728,7 @@
       "edition": "",
       "base_name": "HISTORY CHANNEL",
       "brand": "HISTORY CHANNEL",
+      "family": "",
       "display_name": "History Channel"
     },
     {
@@ -1421,6 +1738,7 @@
       "edition": "",
       "base_name": "HISTORY",
       "brand": "HISTORY",
+      "family": "",
       "display_name": "History"
     },
     {
@@ -1430,6 +1748,7 @@
       "edition": "",
       "base_name": "HOME & HEALTH",
       "brand": "HOME & HEALTH",
+      "family": "",
       "display_name": "Home & Health"
     },
     {
@@ -1439,6 +1758,7 @@
       "edition": "",
       "base_name": "HOMERUN TV",
       "brand": "HOMERUN TV",
+      "family": "",
       "display_name": "Homerun TV"
     },
     {
@@ -1448,6 +1768,7 @@
       "edition": "",
       "base_name": "HOOP TV",
       "brand": "HOOP TV",
+      "family": "",
       "display_name": "Hoop TV"
     },
     {
@@ -1457,6 +1778,7 @@
       "edition": "",
       "base_name": "HOPE CHANNEL RUSSIA",
       "brand": "HOPE CHANNEL RUSSIA",
+      "family": "",
       "display_name": "Hope Channel Russia"
     },
     {
@@ -1466,6 +1788,7 @@
       "edition": "",
       "base_name": "HOT ONES",
       "brand": "HOT ONES",
+      "family": "",
       "display_name": "Hot Ones"
     },
     {
@@ -1475,6 +1798,7 @@
       "edition": "",
       "base_name": "HUNT FISH TV",
       "brand": "HUNT FISH TV",
+      "family": "",
       "display_name": "Hunt Fish TV"
     },
     {
@@ -1484,6 +1808,7 @@
       "edition": "",
       "base_name": "HUNTER.FM",
       "brand": "HUNTER.FM",
+      "family": "",
       "display_name": "Hunter.FM"
     },
     {
@@ -1493,6 +1818,7 @@
       "edition": "",
       "base_name": "INEWS",
       "brand": "INEWS",
+      "family": "",
       "display_name": "INews"
     },
     {
@@ -1502,6 +1828,7 @@
       "edition": "",
       "base_name": "IMAM HUSSEIN TV 3",
       "brand": "IMAM HUSSEIN TV",
+      "family": "",
       "display_name": "Imam Hussein TV 3"
     },
     {
@@ -1511,6 +1838,7 @@
       "edition": "",
       "base_name": "INAZUMA ELEVEN COLLECTION",
       "brand": "INAZUMA ELEVEN COLLECTION",
+      "family": "",
       "display_name": "Inazuma Eleven Collection"
     },
     {
@@ -1520,6 +1848,7 @@
       "edition": "",
       "base_name": "INMINENTE TV",
       "brand": "INMINENTE TV",
+      "family": "",
       "display_name": "Inminente TV"
     },
     {
@@ -1528,7 +1857,8 @@
       "group_key": "INVESTIGATIONDISCOVERY",
       "edition": "",
       "base_name": "INVESTIGATION DISCOVERY 🌎",
-      "brand": "INVESTIGATION DISCOVERY 🌎",
+      "brand": "INVESTIGATION DISCOVERY",
+      "family": "",
       "display_name": "Investigation Discovery 🌎"
     },
     {
@@ -1538,6 +1868,7 @@
       "edition": "",
       "base_name": "JUST FOR LAUGHS COMEDY",
       "brand": "JUST FOR LAUGHS COMEDY",
+      "family": "",
       "display_name": "Just For Laughs Comedy"
     },
     {
@@ -1547,6 +1878,7 @@
       "edition": "",
       "base_name": "JUST FOR LAUGHS GAGS",
       "brand": "JUST FOR LAUGHS GAGS",
+      "family": "",
       "display_name": "Just For Laughs Gags"
     },
     {
@@ -1556,6 +1888,7 @@
       "edition": "",
       "base_name": "K 24",
       "brand": "K",
+      "family": "",
       "display_name": "K 24"
     },
     {
@@ -1565,6 +1898,7 @@
       "edition": "",
       "base_name": "KIMT CBD NEWS 3",
       "brand": "KIMT CBD NEWS",
+      "family": "",
       "display_name": "KIMT CBD News 3"
     },
     {
@@ -1574,6 +1908,7 @@
       "edition": "",
       "base_name": "KINOSVIDANIE",
       "brand": "KINOSVIDANIE",
+      "family": "",
       "display_name": "Kinosvidanie"
     },
     {
@@ -1583,6 +1918,7 @@
       "edition": "",
       "base_name": "LATIN POP",
       "brand": "LATIN POP",
+      "family": "",
       "display_name": "LATIN POP"
     },
     {
@@ -1592,6 +1928,7 @@
       "edition": "",
       "base_name": "LOS40 CLASSIC VIGO",
       "brand": "LOS40 CLASSIC VIGO",
+      "family": "",
       "display_name": "LOS40 Classic Vigo"
     },
     {
@@ -1601,6 +1938,7 @@
       "edition": "",
       "base_name": "LANTHUNG TV",
       "brand": "LANTHUNG TV",
+      "family": "",
       "display_name": "Lanthung TV"
     },
     {
@@ -1610,6 +1948,7 @@
       "edition": "",
       "base_name": "LATIN ZONE TV",
       "brand": "LATIN ZONE TV",
+      "family": "",
       "display_name": "Latin Zone TV"
     },
     {
@@ -1619,6 +1958,7 @@
       "edition": "",
       "base_name": "LATINA NOTICIAS 24/7",
       "brand": "LATINA NOTICIAS 24/7",
+      "family": "",
       "display_name": "Latina Noticias 24/7"
     },
     {
@@ -1628,6 +1968,7 @@
       "edition": "",
       "base_name": "LAW & CRIME",
       "brand": "LAW & CRIME",
+      "family": "",
       "display_name": "Law & Crime"
     },
     {
@@ -1637,6 +1978,7 @@
       "edition": "",
       "base_name": "LIETUVOS RYTAS TV",
       "brand": "LIETUVOS RYTAS TV",
+      "family": "",
       "display_name": "Lietuvos Rytas TV"
     },
     {
@@ -1646,6 +1988,7 @@
       "edition": "",
       "base_name": "LIFETIME MOVIE FAVORITES",
       "brand": "LIFETIME MOVIE FAVORITES",
+      "family": "",
       "display_name": "Lifetime Movie Favorites"
     },
     {
@@ -1655,6 +1998,7 @@
       "edition": "",
       "base_name": "LIFETIME",
       "brand": "LIFETIME",
+      "family": "",
       "display_name": "Lifetime"
     },
     {
@@ -1664,6 +2008,7 @@
       "edition": "",
       "base_name": "LITTLE HOUSE ON THE PRAIRIE",
       "brand": "LITTLE HOUSE ON THE PRAIRIE",
+      "family": "",
       "display_name": "Little House on the Prairie"
     },
     {
@@ -1673,6 +2018,7 @@
       "edition": "",
       "base_name": "LOVE RADIO MALAYBALAY",
       "brand": "LOVE RADIO MALAYBALAY",
+      "family": "",
       "display_name": "Love Radio Malaybalay"
     },
     {
@@ -1682,6 +2028,7 @@
       "edition": "",
       "base_name": "LOVENATURE",
       "brand": "LOVENATURE",
+      "family": "",
       "display_name": "LoveNature"
     },
     {
@@ -1691,6 +2038,7 @@
       "edition": "",
       "base_name": "MBC 놀면 뭐하니",
       "brand": "MBC 놀면 뭐하니",
+      "family": "",
       "display_name": "MBC 놀면 뭐하니"
     },
     {
@@ -1700,6 +2048,7 @@
       "edition": "",
       "base_name": "MDF.1",
       "brand": "MDF.1",
+      "family": "",
       "display_name": "MDF.1"
     },
     {
@@ -1709,6 +2058,7 @@
       "edition": "",
       "base_name": "ESPN",
       "brand": "ESPN",
+      "family": "espn",
       "display_name": "ESPN"
     },
     {
@@ -1718,6 +2068,7 @@
       "edition": "",
       "base_name": "MM КРИМИНАЛ",
       "brand": "MM КРИМИНАЛ",
+      "family": "",
       "display_name": "MM Криминал"
     },
     {
@@ -1727,6 +2078,7 @@
       "edition": "",
       "base_name": "BOLLYWOOD OLD",
       "brand": "BOLLYWOOD OLD",
+      "family": "",
       "display_name": "Bollywood OLD"
     },
     {
@@ -1736,6 +2088,7 @@
       "edition": "",
       "base_name": "MATCH! PLANETA",
       "brand": "MATCH! PLANETA",
+      "family": "",
       "display_name": "Match! Planeta"
     },
     {
@@ -1745,6 +2098,7 @@
       "edition": "",
       "base_name": "METV+",
       "brand": "METV+",
+      "family": "",
       "display_name": "MeTV+"
     },
     {
@@ -1754,6 +2108,7 @@
       "edition": "",
       "base_name": "MIAMI TV",
       "brand": "MIAMI TV",
+      "family": "",
       "display_name": "Miami TV"
     },
     {
@@ -1763,6 +2118,7 @@
       "edition": "",
       "base_name": "MLS 9 NASHVILLE SC VS TORONTO FC 8 30 PM ET SAT",
       "brand": "MLS 9 NASHVILLE SC VS TORONTO FC 8 30 PM ET SAT",
+      "family": "",
       "display_name": "Mls 9 Nashville SC Vs Toronto FC 8 30 PM ET Sat"
     },
     {
@@ -1772,6 +2128,7 @@
       "edition": "",
       "base_name": "MUNDO SERIES",
       "brand": "MUNDO SERIES",
+      "family": "",
       "display_name": "Mundo Series"
     },
     {
@@ -1781,6 +2138,7 @@
       "edition": "",
       "base_name": "MUNSIF TV",
       "brand": "MUNSIF TV",
+      "family": "",
       "display_name": "Munsif TV"
     },
     {
@@ -1790,6 +2148,7 @@
       "edition": "",
       "base_name": "MYTV",
       "brand": "MYTV",
+      "family": "",
       "display_name": "MyTV"
     },
     {
@@ -1799,6 +2158,7 @@
       "edition": "",
       "base_name": "NACTV",
       "brand": "NACTV",
+      "family": "",
       "display_name": "NACTV"
     },
     {
@@ -1808,6 +2168,7 @@
       "edition": "",
       "base_name": "NBA LEAGUE PASS 5",
       "brand": "NBA LEAGUE PASS",
+      "family": "",
       "display_name": "NBA League Pass 5"
     },
     {
@@ -1817,6 +2178,7 @@
       "edition": "",
       "base_name": "NBC WTOV-TV",
       "brand": "NBC WTOV-TV",
+      "family": "",
       "display_name": "NBC WTOV-TV"
     },
     {
@@ -1826,6 +2188,7 @@
       "edition": "",
       "base_name": "NHRA CHAMPIONSHIP DRAG RACING 2",
       "brand": "NHRA CHAMPIONSHIP DRAG RACING",
+      "family": "",
       "display_name": "NHRA Championship Drag Racing 2"
     },
     {
@@ -1835,6 +2198,7 @@
       "edition": "BR",
       "base_name": "NSPORTS",
       "brand": "NSPORTS",
+      "family": "nsports",
       "display_name": "NSports"
     },
     {
@@ -1844,6 +2208,7 @@
       "edition": "",
       "base_name": "NATIONAL GEOGRAPHIC WILD",
       "brand": "NATIONAL GEOGRAPHIC WILD",
+      "family": "",
       "display_name": "National Geographic Wild"
     },
     {
@@ -1852,7 +2217,8 @@
       "group_key": "NEWBRASIL",
       "edition": "",
       "base_name": "NEW BRASIL 🇧🇷",
-      "brand": "NEW BRASIL 🇧🇷",
+      "brand": "NEW BRASIL",
+      "family": "",
       "display_name": "New Brasil 🇧🇷"
     },
     {
@@ -1862,6 +2228,7 @@
       "edition": "",
       "base_name": "NEWS 1",
       "brand": "NEWS",
+      "family": "",
       "display_name": "News 1"
     },
     {
@@ -1871,6 +2238,7 @@
       "edition": "",
       "base_name": "NICK JR",
       "brand": "NICK JR",
+      "family": "",
       "display_name": "Nick JR"
     },
     {
@@ -1880,6 +2248,7 @@
       "edition": "",
       "base_name": "NIKI JUNIOR",
       "brand": "NIKI JUNIOR",
+      "family": "",
       "display_name": "Niki Junior"
     },
     {
@@ -1889,6 +2258,7 @@
       "edition": "",
       "base_name": "NOSEY",
       "brand": "NOSEY",
+      "family": "",
       "display_name": "Nosey"
     },
     {
@@ -1898,6 +2268,7 @@
       "edition": "",
       "base_name": "NOE",
       "brand": "NOE",
+      "family": "",
       "display_name": "Noé"
     },
     {
@@ -1906,7 +2277,8 @@
       "group_key": "NSPORTS2SC",
       "edition": "",
       "base_name": "NSPORTS 2 SC",
-      "brand": "NSPORTS 2 SC",
+      "brand": "NSPORTS",
+      "family": "nsports",
       "display_name": "Nsports 2 SC"
     },
     {
@@ -1916,6 +2288,7 @@
       "edition": "",
       "base_name": "NUEVO TIEMPO TV",
       "brand": "NUEVO TIEMPO TV",
+      "family": "",
       "display_name": "Nuevo Tiempo TV"
     },
     {
@@ -1925,7 +2298,18 @@
       "edition": "",
       "base_name": "NURAFSHON TV",
       "brand": "NURAFSHON TV",
+      "family": "",
       "display_name": "Nurafshon TV"
+    },
+    {
+      "title": "OFF",
+      "clean_title": "OFF",
+      "group_key": "CANALOFF",
+      "edition": "",
+      "base_name": "OFF",
+      "brand": "CANAL OFF",
+      "family": "canaloff",
+      "display_name": "OFF"
     },
     {
       "title": "ONDA OESTE",
@@ -1934,6 +2318,7 @@
       "edition": "",
       "base_name": "ONDA OESTE",
       "brand": "ONDA OESTE",
+      "family": "",
       "display_name": "ONDA OESTE"
     },
     {
@@ -1943,6 +2328,7 @@
       "edition": "",
       "base_name": "OMROEP LINGEWAARD",
       "brand": "OMROEP LINGEWAARD",
+      "family": "",
       "display_name": "Omroep Lingewaard"
     },
     {
@@ -1952,6 +2338,7 @@
       "edition": "",
       "base_name": "OROMAR TV+",
       "brand": "OROMAR TV+",
+      "family": "",
       "display_name": "Oromar TV+"
     },
     {
@@ -1961,6 +2348,7 @@
       "edition": "",
       "base_name": "OUTSIDE TV",
       "brand": "OUTSIDE TV",
+      "family": "",
       "display_name": "Outside TV"
     },
     {
@@ -1970,6 +2358,7 @@
       "edition": "",
       "base_name": "PFL MMA",
       "brand": "PFL MMA",
+      "family": "",
       "display_name": "PFL MMA"
     },
     {
@@ -1979,6 +2368,7 @@
       "edition": "",
       "base_name": "PRUEBA 4",
       "brand": "PRUEBA",
+      "family": "",
       "display_name": "PRUEBA 4"
     },
     {
@@ -1988,6 +2378,7 @@
       "edition": "",
       "base_name": "PANAMERICANA",
       "brand": "PANAMERICANA",
+      "family": "",
       "display_name": "Panamericana"
     },
     {
@@ -1997,7 +2388,18 @@
       "edition": "",
       "base_name": "PANORAMA DRAMA",
       "brand": "PANORAMA DRAMA",
+      "family": "",
       "display_name": "Panorama Drama"
+    },
+    {
+      "title": "Paris Premiere (720p)",
+      "clean_title": "Paris Premiere (720p)",
+      "group_key": "PARISPREMIERE",
+      "edition": "",
+      "base_name": "PARIS PREMIERE",
+      "brand": "PARIS PREMIERE",
+      "family": "",
+      "display_name": "Paris Premiere"
     },
     {
       "title": "Pedro Muñoz FM",
@@ -2006,6 +2408,7 @@
       "edition": "",
       "base_name": "PEDRO MUNOZ FM",
       "brand": "PEDRO MUNOZ FM",
+      "family": "",
       "display_name": "Pedro Muñoz FM"
     },
     {
@@ -2015,6 +2418,7 @@
       "edition": "",
       "base_name": "PEEKFLICK",
       "brand": "PEEKFLICK",
+      "family": "",
       "display_name": "Peekflick"
     },
     {
@@ -2024,6 +2428,7 @@
       "edition": "",
       "base_name": "PELIMEX",
       "brand": "PELIMEX",
+      "family": "",
       "display_name": "Pelimex"
     },
     {
@@ -2033,6 +2438,7 @@
       "edition": "",
       "base_name": "PEOPLE ARE AWESOME",
       "brand": "PEOPLE ARE AWESOME",
+      "family": "",
       "display_name": "People Are Awesome"
     },
     {
@@ -2042,6 +2448,7 @@
       "edition": "",
       "base_name": "PLAYING FOR CHANGE",
       "brand": "PLAYING FOR CHANGE",
+      "family": "",
       "display_name": "Playing For Change"
     },
     {
@@ -2051,6 +2458,7 @@
       "edition": "",
       "base_name": "POKEMON HORIZONTES A SERIE",
       "brand": "POKEMON HORIZONTES A SERIE",
+      "family": "",
       "display_name": "Pokemon Horizontes A Serie"
     },
     {
@@ -2060,7 +2468,18 @@
       "edition": "",
       "base_name": "PORTLANDIA",
       "brand": "PORTLANDIA",
+      "family": "",
       "display_name": "Portlandia"
+    },
+    {
+      "title": "Premiere",
+      "clean_title": "Premiere",
+      "group_key": "PREMIERE",
+      "edition": "",
+      "base_name": "PREMIERE",
+      "brand": "PREMIERE",
+      "family": "",
+      "display_name": "Premiere"
     },
     {
       "title": "Premiere 01 Clubes FHD",
@@ -2069,6 +2488,7 @@
       "edition": "",
       "base_name": "PREMIERE 1 CLUBES",
       "brand": "PREMIERE",
+      "family": "premiere",
       "display_name": "Premiere 1 Clubes"
     },
     {
@@ -2078,6 +2498,7 @@
       "edition": "",
       "base_name": "PREMIERE 1",
       "brand": "PREMIERE",
+      "family": "premiere",
       "display_name": "Premiere 1"
     },
     {
@@ -2087,7 +2508,18 @@
       "edition": "",
       "base_name": "PREMIERE FC",
       "brand": "PREMIERE",
+      "family": "premiere",
       "display_name": "Premiere FC"
+    },
+    {
+      "title": "Premiere FC 🇧🇷 (Op. 1)",
+      "clean_title": "Premiere FC 🇧🇷 (Op. 1)",
+      "group_key": "PREMIERECLUBES",
+      "edition": "",
+      "base_name": "PREMIERE FC 🇧🇷",
+      "brand": "PREMIERE",
+      "family": "premiere",
+      "display_name": "Premiere FC 🇧🇷"
     },
     {
       "title": "Premiere HD",
@@ -2096,6 +2528,7 @@
       "edition": "",
       "base_name": "PREMIERE",
       "brand": "PREMIERE",
+      "family": "",
       "display_name": "Premiere"
     },
     {
@@ -2105,6 +2538,7 @@
       "edition": "",
       "base_name": "QATAR TELEVISION THE HOLY QURAN",
       "brand": "QATAR TELEVISION THE HOLY QURAN",
+      "family": "",
       "display_name": "Qatar Television The Holy Quran"
     },
     {
@@ -2114,6 +2548,7 @@
       "edition": "",
       "base_name": "RCN NOVELAS",
       "brand": "RCN NOVELAS",
+      "family": "",
       "display_name": "RCN Novelas"
     },
     {
@@ -2123,6 +2558,7 @@
       "edition": "",
       "base_name": "RTP PORTUGAL",
       "brand": "RTP PORTUGAL",
+      "family": "",
       "display_name": "RTP Portugal"
     },
     {
@@ -2132,6 +2568,7 @@
       "edition": "",
       "base_name": "RADIO ALBALAD TV",
       "brand": "RADIO ALBALAD TV",
+      "family": "",
       "display_name": "Radio Albalad TV"
     },
     {
@@ -2141,6 +2578,7 @@
       "edition": "",
       "base_name": "RADIO HOREB",
       "brand": "RADIO HOREB",
+      "family": "",
       "display_name": "Radio Horeb"
     },
     {
@@ -2150,6 +2588,7 @@
       "edition": "",
       "base_name": "RADIO LOGRONO",
       "brand": "RADIO LOGRONO",
+      "family": "",
       "display_name": "Radio Logroño"
     },
     {
@@ -2159,6 +2598,7 @@
       "edition": "",
       "base_name": "RADIOWA CZWORKA",
       "brand": "RADIOWA CZWORKA",
+      "family": "",
       "display_name": "Radiowa Czworka"
     },
     {
@@ -2167,7 +2607,8 @@
       "group_key": "RAI3",
       "edition": "",
       "base_name": "RAI 3 G",
-      "brand": "RAI 3 G",
+      "brand": "RAI",
+      "family": "",
       "display_name": "Rai 3 Ⓖ"
     },
     {
@@ -2177,6 +2618,7 @@
       "edition": "",
       "base_name": "RBS TV CRUZ ALTA",
       "brand": "RBS TV CRUZ ALTA",
+      "family": "",
       "display_name": "Rbs TV Cruz Alta"
     },
     {
@@ -2186,6 +2628,7 @@
       "edition": "",
       "base_name": "RCT TV",
       "brand": "RCT TV",
+      "family": "",
       "display_name": "Rct Tv"
     },
     {
@@ -2195,6 +2638,7 @@
       "edition": "",
       "base_name": "RECEITA FAST",
       "brand": "RECEITA FAST",
+      "family": "",
       "display_name": "Receita Fast"
     },
     {
@@ -2204,6 +2648,7 @@
       "edition": "",
       "base_name": "RED BULL TV",
       "brand": "RED BULL TV",
+      "family": "",
       "display_name": "Red Bull TV"
     },
     {
@@ -2213,6 +2658,7 @@
       "edition": "",
       "base_name": "RED BULL TV",
       "brand": "RED BULL TV",
+      "family": "",
       "display_name": "Red Bull TV"
     },
     {
@@ -2222,6 +2668,7 @@
       "edition": "",
       "base_name": "RED BULL TV",
       "brand": "RED BULL TV",
+      "family": "",
       "display_name": "Red Bull TV"
     },
     {
@@ -2231,6 +2678,7 @@
       "edition": "",
       "base_name": "RED BULL TV",
       "brand": "RED BULL TV",
+      "family": "",
       "display_name": "Red Bull TV"
     },
     {
@@ -2240,6 +2688,7 @@
       "edition": "",
       "base_name": "RED RUBI",
       "brand": "RED RUBI",
+      "family": "",
       "display_name": "Red Rubi"
     },
     {
@@ -2248,7 +2697,8 @@
       "group_key": "RETROTV",
       "edition": "",
       "base_name": "RETRO TV 🇨🇿",
-      "brand": "RETRO TV 🇨🇿",
+      "brand": "RETRO TV",
+      "family": "",
       "display_name": "Retro tv 🇨🇿"
     },
     {
@@ -2258,6 +2708,7 @@
       "edition": "",
       "base_name": "ROTANA AFLAM+",
       "brand": "ROTANA AFLAM+",
+      "family": "",
       "display_name": "Rotana Aflam+"
     },
     {
@@ -2267,6 +2718,7 @@
       "edition": "",
       "base_name": "SBT BRASILIA",
       "brand": "SBT BRASILIA",
+      "family": "",
       "display_name": "SBT Brasilia"
     },
     {
@@ -2276,6 +2728,7 @@
       "edition": "",
       "base_name": "SBT PIAUI",
       "brand": "SBT PIAUI",
+      "family": "",
       "display_name": "SBT Piaui"
     },
     {
@@ -2285,6 +2738,7 @@
       "edition": "",
       "base_name": "SER ARCO NORTE",
       "brand": "SER ARCO NORTE",
+      "family": "",
       "display_name": "SER Arco Norte"
     },
     {
@@ -2294,6 +2748,7 @@
       "edition": "",
       "base_name": "SPACE",
       "brand": "SPACE",
+      "family": "",
       "display_name": "SPACE"
     },
     {
@@ -2303,7 +2758,18 @@
       "edition": "",
       "base_name": "SPEEDVISION",
       "brand": "SPEEDVISION",
+      "family": "",
       "display_name": "SPEEDVISION"
+    },
+    {
+      "title": "SPORT TV Türkmenistan",
+      "clean_title": "SPORT TV Türkmenistan",
+      "group_key": "SPORTTVTURKMENISTAN",
+      "edition": "",
+      "base_name": "SPORT TV TURKMENISTAN",
+      "brand": "SPORT TV TURKMENISTAN",
+      "family": "",
+      "display_name": "SPORT TV Türkmenistan"
     },
     {
       "title": "SideWalks TV",
@@ -2312,6 +2778,7 @@
       "edition": "",
       "base_name": "SIDEWALKS TV",
       "brand": "SIDEWALKS TV",
+      "family": "",
       "display_name": "SideWalks TV"
     },
     {
@@ -2321,6 +2788,7 @@
       "edition": "",
       "base_name": "SKY TV KARUR",
       "brand": "SKY TV KARUR",
+      "family": "",
       "display_name": "Sky TV Karur"
     },
     {
@@ -2330,6 +2798,7 @@
       "edition": "",
       "base_name": "SONIC TV",
       "brand": "SONIC TV",
+      "family": "",
       "display_name": "Sonic TV"
     },
     {
@@ -2339,6 +2808,7 @@
       "edition": "",
       "base_name": "SONIC TV",
       "brand": "SONIC TV",
+      "family": "",
       "display_name": "Sonic TV"
     },
     {
@@ -2348,6 +2818,7 @@
       "edition": "",
       "base_name": "SONY MOVIES",
       "brand": "SONY MOVIES",
+      "family": "",
       "display_name": "Sony Movies"
     },
     {
@@ -2357,6 +2828,7 @@
       "edition": "",
       "base_name": "SOONER: COMING OF AGE",
       "brand": "SOONER: COMING OF AGE",
+      "family": "",
       "display_name": "Sooner: Coming of Age"
     },
     {
@@ -2366,6 +2838,7 @@
       "edition": "",
       "base_name": "SOONER: NEXT GEN",
       "brand": "SOONER: NEXT GEN",
+      "family": "",
       "display_name": "Sooner: Next Gen"
     },
     {
@@ -2375,6 +2848,7 @@
       "edition": "",
       "base_name": "SPACE SERIES",
       "brand": "SPACE SERIES",
+      "family": "",
       "display_name": "Space Series"
     },
     {
@@ -2383,8 +2857,19 @@
       "group_key": "SPACE",
       "edition": "",
       "base_name": "SPACE 🇦🇷",
-      "brand": "SPACE 🇦🇷",
+      "brand": "SPACE",
+      "family": "",
       "display_name": "Space 🇦🇷"
+    },
+    {
+      "title": "SporTV 3 🇧🇷 (Op. 3)",
+      "clean_title": "SporTV 3 🇧🇷 (Op. 3)",
+      "group_key": "SPORTV3",
+      "edition": "",
+      "base_name": "SPORTV 3 🇧🇷",
+      "brand": "SPORTV",
+      "family": "sportv",
+      "display_name": "SporTV 3 🇧🇷"
     },
     {
       "title": "SporTV HD",
@@ -2393,6 +2878,7 @@
       "edition": "",
       "base_name": "SPORTV",
       "brand": "SPORTV",
+      "family": "sportv",
       "display_name": "SporTV"
     },
     {
@@ -2402,7 +2888,18 @@
       "edition": "",
       "base_name": "SPORT FISHING TV",
       "brand": "SPORT FISHING TV",
+      "family": "",
       "display_name": "Sport Fishing TV"
+    },
+    {
+      "title": "Sport TV 2",
+      "clean_title": "Sport TV 2",
+      "group_key": "SPORTTV2",
+      "edition": "",
+      "base_name": "SPORT TV 2",
+      "brand": "SPORT TV",
+      "family": "sporttv-pt",
+      "display_name": "Sport TV 2"
     },
     {
       "title": "SportOutdoor.TV",
@@ -2411,6 +2908,7 @@
       "edition": "",
       "base_name": "SPORTOUTDOOR.TV",
       "brand": "SPORTOUTDOOR.TV",
+      "family": "",
       "display_name": "SportOutdoor.TV"
     },
     {
@@ -2420,6 +2918,7 @@
       "edition": "",
       "base_name": "SPORTV",
       "brand": "SPORTV",
+      "family": "sportv",
       "display_name": "Sportv"
     },
     {
@@ -2429,6 +2928,7 @@
       "edition": "",
       "base_name": "SPORTV 2",
       "brand": "SPORTV",
+      "family": "sportv",
       "display_name": "Sportv 2"
     },
     {
@@ -2438,6 +2938,7 @@
       "edition": "",
       "base_name": "SPORTYNET 2",
       "brand": "SPORTYNET",
+      "family": "sportynet",
       "display_name": "SportyNet 2"
     },
     {
@@ -2447,6 +2948,7 @@
       "edition": "",
       "base_name": "STAR MOVIES",
       "brand": "STAR MOVIES",
+      "family": "",
       "display_name": "Star Movies"
     },
     {
@@ -2455,7 +2957,8 @@
       "group_key": "STINGRAYFLASHBACK70S",
       "edition": "",
       "base_name": "STINGRAY FLASHBACK 70'S 🇨🇦",
-      "brand": "STINGRAY FLASHBACK 70'S 🇨🇦",
+      "brand": "STINGRAY FLASHBACK 70'S",
+      "family": "",
       "display_name": "Stingray Flashback 70's 🇨🇦"
     },
     {
@@ -2465,6 +2968,7 @@
       "edition": "",
       "base_name": "STINGRAY HIT LIST",
       "brand": "STINGRAY HIT LIST",
+      "family": "",
       "display_name": "Stingray Hit List"
     },
     {
@@ -2474,6 +2978,7 @@
       "edition": "",
       "base_name": "STINGRAY SPA",
       "brand": "STINGRAY SPA",
+      "family": "",
       "display_name": "Stingray SPA"
     },
     {
@@ -2483,6 +2988,7 @@
       "edition": "",
       "base_name": "STINGRAY ZEN LIFE",
       "brand": "STINGRAY ZEN LIFE",
+      "family": "",
       "display_name": "Stingray Zen Life"
     },
     {
@@ -2492,6 +2998,7 @@
       "edition": "",
       "base_name": "STOKES TWINS",
       "brand": "STOKES TWINS",
+      "family": "",
       "display_name": "Stokes Twins"
     },
     {
@@ -2501,6 +3008,7 @@
       "edition": "",
       "base_name": "SUCCES TV TAMIL",
       "brand": "SUCCES TV TAMIL",
+      "family": "",
       "display_name": "Succes TV Tamil"
     },
     {
@@ -2510,6 +3018,7 @@
       "edition": "",
       "base_name": "SUPERYACHT TV",
       "brand": "SUPERYACHT TV",
+      "family": "",
       "display_name": "Superyacht TV"
     },
     {
@@ -2519,6 +3028,7 @@
       "edition": "",
       "base_name": "TELEISLAS",
       "brand": "TELEISLAS",
+      "family": "",
       "display_name": "TELEISLAS"
     },
     {
@@ -2528,7 +3038,18 @@
       "edition": "",
       "base_name": "TELEPACIFICO",
       "brand": "TELEPACIFICO",
+      "family": "",
       "display_name": "TELEPACIFICO"
+    },
+    {
+      "title": "TNT Sports Premiun HD",
+      "clean_title": "TNT Sports Premiun HD",
+      "group_key": "TNTSPORTSPREMIUN",
+      "edition": "",
+      "base_name": "TNT SPORTS PREMIUN",
+      "brand": "TNT SPORTS",
+      "family": "tntsports",
+      "display_name": "TNT Sports Premiun"
     },
     {
       "title": "TOI Global (1080p)",
@@ -2537,6 +3058,7 @@
       "edition": "",
       "base_name": "TOI GLOBAL",
       "brand": "TOI GLOBAL",
+      "family": "",
       "display_name": "TOI Global"
     },
     {
@@ -2546,6 +3068,7 @@
       "edition": "",
       "base_name": "TV APARECIDA",
       "brand": "TV APARECIDA",
+      "family": "",
       "display_name": "TV Aparecida"
     },
     {
@@ -2555,6 +3078,7 @@
       "edition": "",
       "base_name": "TV BRASIL",
       "brand": "TV BRASIL",
+      "family": "",
       "display_name": "TV Brasil"
     },
     {
@@ -2564,6 +3088,7 @@
       "edition": "",
       "base_name": "TV CHOSUN 식객 허영만의 백반기행",
       "brand": "TV CHOSUN 식객 허영만의 백반기행",
+      "family": "",
       "display_name": "TV CHOSUN 식객 허영만의 백반기행"
     },
     {
@@ -2573,6 +3098,7 @@
       "edition": "",
       "base_name": "TV FRONTEIRA",
       "brand": "TV FRONTEIRA",
+      "family": "",
       "display_name": "TV Fronteira"
     },
     {
@@ -2582,6 +3108,7 @@
       "edition": "",
       "base_name": "TV JADRAN",
       "brand": "TV JADRAN",
+      "family": "",
       "display_name": "TV Jadran"
     },
     {
@@ -2591,6 +3118,7 @@
       "edition": "",
       "base_name": "TV METROPOLES",
       "brand": "TV METROPOLES",
+      "family": "",
       "display_name": "TV Metropoles"
     },
     {
@@ -2600,6 +3128,7 @@
       "edition": "",
       "base_name": "TV MU",
       "brand": "TV MU",
+      "family": "",
       "display_name": "TV Mu"
     },
     {
@@ -2609,6 +3138,7 @@
       "edition": "",
       "base_name": "TV PERU",
       "brand": "TV PERU",
+      "family": "",
       "display_name": "TV Peru"
     },
     {
@@ -2618,6 +3148,7 @@
       "edition": "",
       "base_name": "TV RA-TIM-BUM",
       "brand": "TV RA-TIM-BUM",
+      "family": "",
       "display_name": "TV Ra-Tim-Bum"
     },
     {
@@ -2627,6 +3158,7 @@
       "edition": "",
       "base_name": "TV TEM SOROCABA",
       "brand": "TV TEM SOROCABA",
+      "family": "",
       "display_name": "TV Tem Sorocaba"
     },
     {
@@ -2636,6 +3168,7 @@
       "edition": "",
       "base_name": "TVO CANAL 23",
       "brand": "TVO CANAL",
+      "family": "",
       "display_name": "TVO Canal 23"
     },
     {
@@ -2645,6 +3178,7 @@
       "edition": "",
       "base_name": "TVS HOLLYWOOD HISTORY",
       "brand": "TVS HOLLYWOOD HISTORY",
+      "family": "",
       "display_name": "TVS Hollywood History"
     },
     {
@@ -2654,6 +3188,7 @@
       "edition": "",
       "base_name": "TELERADIONORTE",
       "brand": "TELERADIONORTE",
+      "family": "",
       "display_name": "TeleRadioNorte"
     },
     {
@@ -2663,6 +3198,7 @@
       "edition": "",
       "base_name": "TELECINE PIPOCA",
       "brand": "TELECINE PIPOCA",
+      "family": "",
       "display_name": "Telecine Pipoca"
     },
     {
@@ -2672,6 +3208,7 @@
       "edition": "",
       "base_name": "TELEISLAS",
       "brand": "TELEISLAS",
+      "family": "",
       "display_name": "Teleislas"
     },
     {
@@ -2681,6 +3218,7 @@
       "edition": "",
       "base_name": "TELEMAX",
       "brand": "TELEMAX",
+      "family": "",
       "display_name": "Telemax"
     },
     {
@@ -2690,6 +3228,7 @@
       "edition": "",
       "base_name": "TELESISTEMA RD",
       "brand": "TELESISTEMA RD",
+      "family": "",
       "display_name": "Telesistema RD"
     },
     {
@@ -2699,6 +3238,7 @@
       "edition": "",
       "base_name": "TELESUR",
       "brand": "TELESUR",
+      "family": "",
       "display_name": "Telesur"
     },
     {
@@ -2708,6 +3248,7 @@
       "edition": "",
       "base_name": "TELEVISION CANARIA",
       "brand": "TELEVISION CANARIA",
+      "family": "",
       "display_name": "Television Canaria"
     },
     {
@@ -2717,6 +3258,7 @@
       "edition": "",
       "base_name": "THAIRATH TV",
       "brand": "THAIRATH TV",
+      "family": "",
       "display_name": "Thairath TV"
     },
     {
@@ -2726,6 +3268,7 @@
       "edition": "",
       "base_name": "THE BOLD AND THE BEAUTIFUL",
       "brand": "THE BOLD AND THE BEAUTIFUL",
+      "family": "",
       "display_name": "The Bold and the Beautiful"
     },
     {
@@ -2735,6 +3278,7 @@
       "edition": "",
       "base_name": "THE GRAPPLING NETWORK",
       "brand": "THE GRAPPLING NETWORK",
+      "family": "",
       "display_name": "The Grappling Network"
     },
     {
@@ -2744,6 +3288,7 @@
       "edition": "",
       "base_name": "THE PET COLLECTIVE",
       "brand": "THE PET COLLECTIVE",
+      "family": "",
       "display_name": "The Pet Collective"
     },
     {
@@ -2753,6 +3298,7 @@
       "edition": "",
       "base_name": "THE RED GREEN CHANNEL",
       "brand": "THE RED GREEN CHANNEL",
+      "family": "",
       "display_name": "The Red Green Channel"
     },
     {
@@ -2762,6 +3308,7 @@
       "edition": "",
       "base_name": "THEASYLUMMOVIES",
       "brand": "THEASYLUMMOVIES",
+      "family": "",
       "display_name": "TheAsylumMovies"
     },
     {
@@ -2771,6 +3318,7 @@
       "edition": "",
       "base_name": "TIEN GIANG TV",
       "brand": "TIEN GIANG TV",
+      "family": "",
       "display_name": "Tien Giang TV"
     },
     {
@@ -2780,6 +3328,7 @@
       "edition": "",
       "base_name": "TINY HOUSE NATION",
       "brand": "TINY HOUSE NATION",
+      "family": "",
       "display_name": "Tiny House Nation"
     },
     {
@@ -2789,6 +3338,7 @@
       "edition": "",
       "base_name": "TODAY'S HOME",
       "brand": "TODAY'S HOME",
+      "family": "",
       "display_name": "Today's Home"
     },
     {
@@ -2798,6 +3348,7 @@
       "edition": "",
       "base_name": "TOONAMI AFTERMATH",
       "brand": "TOONAMI AFTERMATH",
+      "family": "",
       "display_name": "Toonami Aftermath"
     },
     {
@@ -2806,7 +3357,8 @@
       "group_key": "TRAVEL+",
       "edition": "",
       "base_name": "TRAVEL+ 🇧🇷",
-      "brand": "TRAVEL+ 🇧🇷",
+      "brand": "TRAVEL+",
+      "family": "",
       "display_name": "Travel+ 🇧🇷"
     },
     {
@@ -2816,6 +3368,7 @@
       "edition": "",
       "base_name": "TRUFA TV",
       "brand": "TRUFA TV",
+      "family": "",
       "display_name": "Trufa TV"
     },
     {
@@ -2825,6 +3378,7 @@
       "edition": "",
       "base_name": "TYC SPORTS FAN",
       "brand": "TYC SPORTS FAN",
+      "family": "",
       "display_name": "TyC Sports FAN"
     },
     {
@@ -2834,6 +3388,7 @@
       "edition": "",
       "base_name": "UBISOFT TV BRASIL",
       "brand": "UBISOFT TV BRASIL",
+      "family": "",
       "display_name": "UBISOFT TV Brasil"
     },
     {
@@ -2843,6 +3398,7 @@
       "edition": "",
       "base_name": "UCV TV",
       "brand": "UCV TV",
+      "family": "",
       "display_name": "UCV TV"
     },
     {
@@ -2852,6 +3408,7 @@
       "edition": "",
       "base_name": "UFC FIGHT PASS",
       "brand": "UFC FIGHT PASS",
+      "family": "",
       "display_name": "UFC Fight Pass"
     },
     {
@@ -2861,6 +3418,7 @@
       "edition": "",
       "base_name": "ULKE TV",
       "brand": "ULKE TV",
+      "family": "",
       "display_name": "ULKE TV"
     },
     {
@@ -2870,6 +3428,7 @@
       "edition": "",
       "base_name": "UP CHANNEL",
       "brand": "UP CHANNEL",
+      "family": "",
       "display_name": "UP CHANNEL"
     },
     {
@@ -2879,6 +3438,7 @@
       "edition": "",
       "base_name": "US PARAMOUNT TV",
       "brand": "US PARAMOUNT TV",
+      "family": "",
       "display_name": "US Paramount TV"
     },
     {
@@ -2888,6 +3448,7 @@
       "edition": "",
       "base_name": "UNCHAINEDTV",
       "brand": "UNCHAINEDTV",
+      "family": "",
       "display_name": "UnchainedTV"
     },
     {
@@ -2897,6 +3458,7 @@
       "edition": "",
       "base_name": "UNIVERSAL PREMIERE",
       "brand": "UNIVERSAL PREMIERE",
+      "family": "",
       "display_name": "Universal Premiere"
     },
     {
@@ -2906,6 +3468,7 @@
       "edition": "",
       "base_name": "VIJU TV1000 ACTION",
       "brand": "VIJU TV1000 ACTION",
+      "family": "",
       "display_name": "Viju TV1000 Action"
     },
     {
@@ -2915,6 +3478,7 @@
       "edition": "",
       "base_name": "WATCHMOJO",
       "brand": "WATCHMOJO",
+      "family": "",
       "display_name": "WatchMojo"
     },
     {
@@ -2924,6 +3488,7 @@
       "edition": "",
       "base_name": "WESHORT",
       "brand": "WESHORT",
+      "family": "",
       "display_name": "WeShort"
     },
     {
@@ -2933,6 +3498,7 @@
       "edition": "",
       "base_name": "WEATHERSPY",
       "brand": "WEATHERSPY",
+      "family": "",
       "display_name": "WeatherSpy"
     },
     {
@@ -2941,7 +3507,8 @@
       "group_key": "WHOATHATWASWILD",
       "edition": "",
       "base_name": "WHOA! THAT WAS WILD!",
-      "brand": "WHOA! THAT WAS WILD!",
+      "brand": "WHOA! THAT WAS WILD",
+      "family": "",
       "display_name": "Whoa! That was Wild!"
     },
     {
@@ -2951,7 +3518,28 @@
       "edition": "",
       "base_name": "WOOHOO",
       "brand": "WOOHOO",
+      "family": "",
       "display_name": "Woohoo"
+    },
+    {
+      "title": "XFC TV | Distro TV",
+      "clean_title": "XFC TV | Distro TV",
+      "group_key": "XFCTV",
+      "edition": "",
+      "base_name": "XFC TV",
+      "brand": "XFC TV",
+      "family": "",
+      "display_name": "XFC TV"
+    },
+    {
+      "title": "XFC TV | Distro TV | link 2",
+      "clean_title": "XFC TV | Distro TV | link 2",
+      "group_key": "XFCTV",
+      "edition": "",
+      "base_name": "XFC TV",
+      "brand": "XFC TV",
+      "family": "",
+      "display_name": "XFC TV"
     },
     {
       "title": "XSport Ⓢ",
@@ -2959,7 +3547,8 @@
       "group_key": "XSPORTS",
       "edition": "",
       "base_name": "XSPORT S",
-      "brand": "XSPORT S",
+      "brand": "XSPORTS",
+      "family": "xsports",
       "display_name": "XSport Ⓢ"
     },
     {
@@ -2969,6 +3558,7 @@
       "edition": "",
       "base_name": "Z!CHANNEL",
       "brand": "Z!CHANNEL",
+      "family": "",
       "display_name": "Z!Channel"
     },
     {
@@ -2978,6 +3568,7 @@
       "edition": "",
       "base_name": "ZEE BHARAT",
       "brand": "ZEE BHARAT",
+      "family": "",
       "display_name": "Zee Bharat"
     },
     {
@@ -2987,6 +3578,7 @@
       "edition": "",
       "base_name": "A PEQUENA SEREIA",
       "brand": "A PEQUENA SEREIA",
+      "family": "",
       "display_name": "A Pequena Sereia"
     },
     {
@@ -2996,6 +3588,7 @@
       "edition": "",
       "base_name": "ARLEQUINA",
       "brand": "ARLEQUINA",
+      "family": "",
       "display_name": "Arlequina"
     },
     {
@@ -3005,6 +3598,7 @@
       "edition": "",
       "base_name": "AS MENINAS SUPERPODEROSAS",
       "brand": "AS MENINAS SUPERPODEROSAS",
+      "family": "",
       "display_name": "As Meninas Superpoderosas"
     },
     {
@@ -3014,6 +3608,7 @@
       "edition": "",
       "base_name": "AS TARTARUGAS NINJA",
       "brand": "AS TARTARUGAS NINJA",
+      "family": "",
       "display_name": "As Tartarugas Ninja"
     },
     {
@@ -3023,6 +3618,7 @@
       "edition": "",
       "base_name": "BLEACH - ARRANKAR A LUTA FEROZ",
       "brand": "BLEACH - ARRANKAR A LUTA FEROZ",
+      "family": "",
       "display_name": "Bleach - Arrankar A Luta Feroz"
     },
     {
@@ -3032,6 +3628,7 @@
       "edition": "",
       "base_name": "BLEACH - O EXERCITO DE INVASAO DAS 13 DIVISOES",
       "brand": "BLEACH - O EXERCITO DE INVASAO DAS 13 DIVISOES",
+      "family": "",
       "display_name": "Bleach - O Exercito de Invasao das 13 Divisoes"
     },
     {
@@ -3041,6 +3638,7 @@
       "edition": "",
       "base_name": "CHUCK NORRIS O HOMEM DA LEI",
       "brand": "CHUCK NORRIS O HOMEM DA LEI",
+      "family": "",
       "display_name": "Chuck Norris O Homem da Lei"
     },
     {
@@ -3050,6 +3648,7 @@
       "edition": "",
       "base_name": "COBRA KAI",
       "brand": "COBRA KAI",
+      "family": "",
       "display_name": "Cobra Kai"
     },
     {
@@ -3059,6 +3658,7 @@
       "edition": "",
       "base_name": "COMO DEFENDER UM ASSASSINO",
       "brand": "COMO DEFENDER UM ASSASSINO",
+      "family": "",
       "display_name": "Como Defender um Assassino"
     },
     {
@@ -3068,6 +3668,7 @@
       "edition": "",
       "base_name": "DENNIS O PIMENTINHA",
       "brand": "DENNIS O PIMENTINHA",
+      "family": "",
       "display_name": "Dennis o Pimentinha"
     },
     {
@@ -3077,6 +3678,7 @@
       "edition": "",
       "base_name": "DIGIMON DIGITAL MONSTERS",
       "brand": "DIGIMON DIGITAL MONSTERS",
+      "family": "",
       "display_name": "Digimon Digital Monsters"
     },
     {
@@ -3086,6 +3688,7 @@
       "edition": "",
       "base_name": "ESCOLINHA DO PROFESSOR RAIMUNDO NOVA GERACAO",
       "brand": "ESCOLINHA DO PROFESSOR RAIMUNDO NOVA GERACAO",
+      "family": "",
       "display_name": "Escolinha do Professor Raimundo Nova Geracao"
     },
     {
@@ -3095,6 +3698,7 @@
       "edition": "",
       "base_name": "JOVEM SHELDON",
       "brand": "JOVEM SHELDON",
+      "family": "",
       "display_name": "Jovem Sheldon"
     },
     {
@@ -3104,6 +3708,7 @@
       "edition": "",
       "base_name": "KEVIN PODE ESPERAR",
       "brand": "KEVIN PODE ESPERAR",
+      "family": "",
       "display_name": "Kevin Pode Esperar"
     },
     {
@@ -3113,6 +3718,7 @@
       "edition": "",
       "base_name": "LARGADOS E PELADOS A TRIBO",
       "brand": "LARGADOS E PELADOS A TRIBO",
+      "family": "",
       "display_name": "Largados e Pelados A Tribo"
     },
     {
@@ -3122,6 +3728,7 @@
       "edition": "",
       "base_name": "LARGADOS E PELADOS",
       "brand": "LARGADOS E PELADOS",
+      "family": "",
       "display_name": "Largados e Pelados"
     },
     {
@@ -3131,6 +3738,7 @@
       "edition": "",
       "base_name": "O MUNDO MARAVILHOSAMENTE ESTRANHO DE GUMBALL",
       "brand": "O MUNDO MARAVILHOSAMENTE ESTRANHO DE GUMBALL",
+      "family": "",
       "display_name": "O Mundo Maravilhosamente Estranho de Gumball"
     },
     {
@@ -3140,6 +3748,7 @@
       "edition": "",
       "base_name": "O SHOW DO GARFIELD",
       "brand": "O SHOW DO GARFIELD",
+      "family": "",
       "display_name": "O Show do Garfield"
     },
     {
@@ -3149,6 +3758,7 @@
       "edition": "",
       "base_name": "OS INCRIVEIS ESPIOES",
       "brand": "OS INCRIVEIS ESPIOES",
+      "family": "",
       "display_name": "Os Incriveis Espioes"
     },
     {
@@ -3158,6 +3768,7 @@
       "edition": "",
       "base_name": "OS MISTERIOS DE FRAJOLA E PIU PIU",
       "brand": "OS MISTERIOS DE FRAJOLA E PIU PIU",
+      "family": "",
       "display_name": "Os Misterios de Frajola e Piu Piu"
     },
     {
@@ -3167,6 +3778,7 @@
       "edition": "",
       "base_name": "POKEMON",
       "brand": "POKEMON",
+      "family": "",
       "display_name": "Pokemon"
     },
     {
@@ -3176,6 +3788,7 @@
       "edition": "",
       "base_name": "QUILOS MORTAIS",
       "brand": "QUILOS MORTAIS",
+      "family": "",
       "display_name": "Quilos Mortais"
     },
     {
@@ -3185,6 +3798,7 @@
       "edition": "",
       "base_name": "SUPERMANSION",
       "brand": "SUPERMANSION",
+      "family": "",
       "display_name": "Supermansion"
     },
     {
@@ -3194,6 +3808,7 @@
       "edition": "",
       "base_name": "TICO E TECO VIDA NO PARQUE",
       "brand": "TICO E TECO VIDA NO PARQUE",
+      "family": "",
       "display_name": "Tico e Teco Vida no Parque"
     },
     {
@@ -3203,6 +3818,7 @@
       "edition": "",
       "base_name": "TODO MUNDO ODEIA O CHRIS",
       "brand": "TODO MUNDO ODEIA O CHRIS",
+      "family": "",
       "display_name": "Todo Mundo Odeia o Chris"
     },
     {
@@ -3212,6 +3828,7 @@
       "edition": "",
       "base_name": "TOP CHEF BRASIL",
       "brand": "TOP CHEF BRASIL",
+      "family": "",
       "display_name": "Top Chef Brasil"
     },
     {
@@ -3221,6 +3838,7 @@
       "edition": "",
       "base_name": "TRATAMENTO DE CHOQUE",
       "brand": "TRATAMENTO DE CHOQUE",
+      "family": "",
       "display_name": "Tratamento de Choque"
     },
     {
@@ -3230,6 +3848,7 @@
       "edition": "",
       "base_name": "5 ALGUMA COISA",
       "brand": "5 ALGUMA COISA",
+      "family": "",
       "display_name": "5 Alguma Coisa"
     },
     {
@@ -3239,6 +3858,7 @@
       "edition": "",
       "base_name": "ARTE",
       "brand": "ARTE",
+      "family": "",
       "display_name": "arte"
     },
     {
@@ -3248,6 +3868,7 @@
       "edition": "",
       "base_name": "EURONEWS ENGLISH",
       "brand": "EURONEWS ENGLISH",
+      "family": "",
       "display_name": "euronews english"
     },
     {
@@ -3257,6 +3878,7 @@
       "edition": "",
       "base_name": "INDEX.M3U 8",
       "brand": "INDEX.M3U",
+      "family": "",
       "display_name": "index.m3u 8"
     },
     {
@@ -3265,7 +3887,8 @@
       "group_key": "AXMEN",
       "edition": "",
       "base_name": "☆ AX MEN 🇺🇸",
-      "brand": "☆ AX MEN 🇺🇸",
+      "brand": "AX MEN",
+      "family": "",
       "display_name": "☆ AX Men 🇺🇸"
     },
     {
@@ -3274,7 +3897,8 @@
       "group_key": "COCINAFAMILIAR",
       "edition": "",
       "base_name": "☆ COCINA FAMILIAR 🇪🇸",
-      "brand": "☆ COCINA FAMILIAR 🇪🇸",
+      "brand": "COCINA FAMILIAR",
+      "family": "",
       "display_name": "☆ Cocina Familiar 🇪🇸"
     },
     {
@@ -3283,7 +3907,8 @@
       "group_key": "FIFA+",
       "edition": "",
       "base_name": "☆ FIFA+ 🇲🇽",
-      "brand": "☆ FIFA+ 🇲🇽",
+      "brand": "FIFA+",
+      "family": "",
       "display_name": "☆ Fifa+ 🇲🇽"
     },
     {
@@ -3292,7 +3917,8 @@
       "group_key": "STINGRAYGREATESTHITS",
       "edition": "",
       "base_name": "☆ STINGRAY GREATEST HITS",
-      "brand": "☆ STINGRAY GREATEST HITS",
+      "brand": "STINGRAY GREATEST HITS",
+      "family": "",
       "display_name": "☆ Stingray Greatest Hits"
     },
     {
@@ -3301,7 +3927,8 @@
       "group_key": "TRAVELXP",
       "edition": "",
       "base_name": "☆ TRAVELXP 🇩🇪🇬🇧",
-      "brand": "☆ TRAVELXP 🇩🇪🇬🇧",
+      "brand": "TRAVELXP",
+      "family": "",
       "display_name": "☆ Travelxp 🇩🇪🇬🇧"
     },
     {
@@ -3311,6 +3938,7 @@
       "edition": "",
       "base_name": "石大壮ZZ",
       "brand": "石大壮ZZ",
+      "family": "",
       "display_name": "石大壮zz"
     },
     {
@@ -3319,7 +3947,8 @@
       "group_key": "美剧解说",
       "edition": "",
       "base_name": "美剧「解说」",
-      "brand": "美剧「解说」",
+      "brand": "美剧 解说",
+      "family": "",
       "display_name": "美剧「解说」"
     }
   ]

@@ -253,13 +253,14 @@ def test_thematic_shelf_cap_never_splits_a_brand_already_on_it(
         _entry("SporTV HD", "https://curada.test/sportv", source="curada"),
         _entry("SporTV 2 HD", "https://nova.test/sportv2", source="descoberta"),
         _entry("SporTV 4 HD", "https://nova.test/sportv4", source="descoberta"),
-        _entry("Combate HD", "https://nova.test/combate", source="descoberta"),
+        # Marca nova fora do registro de famílias: o teto ainda a barra.
+        _entry("Fishing TV HD", "https://nova.test/fishing", source="descoberta"),
     ]
     profiles = [
         {
             "slug": "brasil-esportes",
             "sources": ["curada"],
-            "include": ["sportv", "combate"],
+            "include": ["sportv", "fishing"],
             "max_entries": 1,
         }
     ]

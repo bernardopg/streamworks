@@ -93,6 +93,8 @@ from iptv_vod import VodClassification, build_vod_database, classify_vod
 from iptv_vod_metadata import DEFAULT_CACHE_PATH as VOD_METADATA_CACHE
 from iptv_vod_metadata import DEFAULT_STATE_PATH as VOD_ENRICH_STATE
 from iptv_vod_metadata import enrich_from_env
+import channel_families
+import channel_reference
 from iptv_vault import StreamVault, VaultPolicy
 from iptv_logo import (
     ChannelLogoIndex,
@@ -297,6 +299,13 @@ def _build_urllib_opener() -> OpenerDirector | None:
         handler = ProxyHandler(proxies)
         return build_opener(handler)
     return None  # usa o opener global padrão (que já lê env vars)
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, "") or default)
+    except ValueError:
+        return default
 
 
 def _env_flag(name: str, default: bool) -> bool:
@@ -644,6 +653,18 @@ DEFAULT_HOST_CIRCUIT_BREAKER = _env_flag("IPTV_HOST_CIRCUIT_BREAKER", True)
 # bateia com reteste espaçado (7, 14, 28, 56 dias). Vale para daily, full e
 # disparos manuais; 0 volta a testar tudo a cada run.
 DEFAULT_STREAM_VAULT = _env_flag("IPTV_STREAM_VAULT", True)
+# Liberação parcial do cofre: a cada run, uma fatia dos streams em descanso é
+# testada mesmo assim. Em 2026-12-09, 81% das 6.514 entradas brasileiras fora
+# do functional estavam descansando (6 a 12 falhas, volta só em 7 a 56 dias),
+# e 30% de uma amostra de 200 delas respondia na hora. Canal de família do
+# registro (Premiere, SporTV...) volta com fatia maior: perder um desses custa
+# mais que retestar um FAST qualquer.
+DEFAULT_VAULT_PROBATION_PCT = max(
+    0.0, min(100.0, _env_float("IPTV_STREAM_VAULT_PROBATION_PCT", 5.0))
+)
+DEFAULT_VAULT_PROBATION_KNOWN_PCT = max(
+    0.0, min(100.0, _env_float("IPTV_STREAM_VAULT_PROBATION_KNOWN_PCT", 25.0))
+)
 # Inventário VOD no catalog.db do run linear. Nenhum leitor o consome: o
 # exportador direto e a série F6 juntam com ``validation_results`` (só linear) e
 # o Cinema lê o ``vod.db`` do pipeline VOD. Em 2026-10-18 eram 2,59 M das 5,97 M
@@ -1390,6 +1411,20 @@ def now_iso() -> str:
 
 def today_str() -> str:
     return datetime.now().strftime("%Y-%m-%d")
+
+
+def vault_probation_selected(entry: Entry, day: str) -> bool:
+    """O stream em descanso entra na fatia de reteste deste dia?
+
+    A escolha é determinística por dia e URL: o mesmo run reproduz a mesma
+    fatia, e dias seguidos sorteiam fatias diferentes.
+    """
+    known = channel_families.family_for_title(entry.title or "") is not None
+    pct = DEFAULT_VAULT_PROBATION_KNOWN_PCT if known else DEFAULT_VAULT_PROBATION_PCT
+    if pct <= 0:
+        return False
+    digest = hashlib.sha256(f"{day}|{entry.url}".encode()).hexdigest()
+    return int(digest[:8], 16) % 10_000 < pct * 100
 
 
 def report_date_str() -> str:
@@ -7219,6 +7254,14 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
         if DEFAULT_LOGO_CHANNEL_INDEX
         else ChannelLogoIndex.empty(source="disabled")
     )
+    if DEFAULT_LOGO_CHANNEL_INDEX:
+        # Catálogo de referência de canais (país, categorias, adulto): o Hub e
+        # a playlist por país leem este cache; ver channel_reference.
+        reference_status = channel_reference.refresh_cache(
+            DATA_DIR / "cache" / channel_reference.CACHE_NAME,
+            timeout_seconds=max(DEFAULT_LOGO_INDEX_TIMEOUT, 30),
+        )
+        feedback(f"logos: catálogo de referência iptv-org {reference_status}")
     feedback(
         f"logos: índice iptv-org por id source={channel_logo_index.source} "
         f"entries={channel_logo_index.entries}"
@@ -8631,12 +8674,19 @@ def validate_playlist(
             feedback(f"validate: cofre desativado; {exc}", level="error")
             vault_enabled = False
     vault_skipped = 0
+    vault_probation = 0
+    probation_day = report_date_str()
     for entry in entries_limited:
         if entry_uses_drm(entry):
             results.append((entry, False, "[unsupported-drm] license-required"))
             drm_unsupported += 1
             continue
         resting = vault_resting.get(vault_keys.get(entry.url, ""))
+        if resting is not None and vault_probation_selected(entry, probation_day):
+            # Volta à bateia neste run; se responder, o cofre o devolve a ouro.
+            vault_probation += 1
+            to_test.append(entry)
+            continue
         if resting is not None:
             next_check = datetime.fromtimestamp(resting[0]).date().isoformat()
             results.append(
@@ -8681,6 +8731,7 @@ def validate_playlist(
     feedback(
         f"validate: cache_hits={cache_hits}/{total_entries} "
         f"cofre_descansando={vault_skipped} "
+        f"cofre_liberados={vault_probation} "
         f"cache_revalidar={len(cache_revalidation_selected)} "
         f"pendentes_para_teste={len(to_test)}"
     )
@@ -9614,6 +9665,7 @@ def validate_playlist(
     vault_report: dict[str, object] = {
         "enabled": vault_enabled,
         "skipped": vault_skipped,
+        "probation": vault_probation,
         "transitions": {},
         "states": {},
     }

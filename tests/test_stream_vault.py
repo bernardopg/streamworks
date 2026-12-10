@@ -434,3 +434,59 @@ def test_stats_expose_vault_metrics(project_env) -> None:
     report = iptv_pipeline.stream_vault_report()
     assert report["rescued_streams"] == 1
     assert report["states"] == {}
+
+
+def test_probation_retests_part_of_the_resting_streams(
+    project_env, monkeypatch
+) -> None:
+    """Fatia diária de reteste: canal de família volta com fatia maior.
+
+    Em 2026-12-09, 30% de uma amostra de streams brasileiros em descanso
+    respondia na hora; sem reteste eles só voltariam em 7 a 56 dias.
+    """
+    dead_known = "https://cdn.test/premiere4.m3u8"
+    dead_other = "https://cdn.test/fast.m3u8"
+    _write_playlist(
+        project_env["current"] / "normalized.m3u",
+        [("fonte", "PREMIERE 4 FHD", dead_known), ("fonte", "Canal FAST", dead_other)],
+    )
+    calls: list[str] = []
+
+    def probe(url, _timeout, _user_agent, **_kwargs):
+        calls.append(url)
+        return False, "[http] failure=http_4xx; http=404", 0.1
+
+    monkeypatch.setattr(iptv_pipeline, "validate_stream_timed", probe)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_ACTIVE_DEFERRED_RETRIES", False)
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_HOST_CIRCUIT_BREAKER", False)
+    for _ in range(3):
+        iptv_pipeline.validate_playlist(use_cache=False, workers=1)
+
+    # Fatia de 100% só para canal conhecido: o Premiere volta, o FAST descansa.
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_VAULT_PROBATION_KNOWN_PCT", 100.0)
+    calls.clear()
+    report = iptv_pipeline.validate_playlist(use_cache=False, workers=1)
+    assert calls == [dead_known]
+    assert report["stream_vault"]["probation"] == 1
+    assert report["stream_vault"]["skipped"] == 1
+
+    # Fatia geral de 100%: os dois voltam.
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_VAULT_PROBATION_PCT", 100.0)
+    calls.clear()
+    iptv_pipeline.validate_playlist(use_cache=False, workers=1)
+    assert sorted(calls) == [dead_other, dead_known]
+
+
+def test_probation_selection_is_stable_per_day() -> None:
+    entry = iptv_pipeline.Entry(
+        source="s",
+        source_url="",
+        source_group="g",
+        source_notes="",
+        url="https://x.test/a",
+        title="Canal",
+    )
+    first = [iptv_pipeline.vault_probation_selected(entry, "2026-12-09")]
+    assert first * 3 == [
+        iptv_pipeline.vault_probation_selected(entry, "2026-12-09") for _ in range(3)
+    ]

@@ -74,6 +74,37 @@ case "$job" in
     ;;
 esac
 
+# A imagem leva o código (COPY no Dockerfile): sem rebuild, um merge no main só
+# valeria quando alguém lembrasse de rodar "docker compose build". Aqui a
+# imagem é reconstruída quando o commit gravado nela difere do checkout, mas
+# só com o checkout no main e sem alteração local, para nunca levar trabalho
+# em andamento aos runs. Fora disso o job segue na imagem atual, com aviso.
+refresh_image() {
+  local head branch image current
+  head="$(git -C "$REPO" rev-parse HEAD 2>/dev/null)" || return 0
+  branch="$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null)"
+  image="$(grep -m 1 '^streamworks-local:' < <("${COMPOSE[@]}" config --images 2>/dev/null))" || return 0
+  current="$(docker image inspect "$image" \
+    --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' 2>/dev/null || true)"
+  if [ "$current" = "$head" ]; then
+    return 0
+  fi
+  if [ "$branch" != main ] || [ -n "$(git -C "$REPO" status --porcelain 2>/dev/null)" ]; then
+    echo "aviso: imagem ${image} (${current:-sem revisão}) difere do checkout ${head:0:12} (${branch}, com alterações locais ou fora do main); o job segue na imagem atual" >&2
+    return 0
+  fi
+  echo "imagem ${image} em ${current:-sem revisão}; reconstruindo em ${head:0:12}" >&2
+  # Um build por vez: dois timers no mesmo minuto não constroem duas vezes.
+  (
+    flock 9
+    STREAMWORKS_REVISION="$head" "${COMPOSE[@]}" build scheduler >&2 ||
+      echo "rebuild da imagem falhou; o job segue na imagem atual" >&2
+  ) 9>"${XDG_RUNTIME_DIR:-/tmp}/streamworks-image-build.lock"
+}
+if [ "${job:-}" != publish ]; then
+  refresh_image
+fi
+
 # O DNS dos jobs é o unbound da stack (172.28.0.53); sobe se não estiver.
 "${COMPOSE[@]}" up -d --no-build unbound >/dev/null
 

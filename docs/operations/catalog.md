@@ -252,6 +252,235 @@ Na prateleira Esportes do run de 2026-12-08, os cards com ESPN no nome caíram
 de 44 para 11, e a prateleira de 705 para 578 cards. O filtro de país acha o card
 por qualquer edição dele.
 
+## Famílias de canais e prateleiras temáticas
+
+Desde 2026-12-09 o registro `src/channel_families.json` decide a classificação
+das famílias de canais: Premiere, SporTV, ESPN, BandSports, Combate, CazéTV,
+ge TV, DAZN, X Sports, SportyNet, Canal GOAT, NSports, Desimpedidos, Fox
+Sports, TNT Sports e Sport TV. Ele fica em `src/` porque o `config/` do
+contêiner é bind mount mutável. O Android lê uma cópia idêntica
+(`apps/android/app/src/main/resources/`); `tests/test_channel_families.py`
+reprova a divergência.
+
+Cada família declara:
+
+- **marca**: o filtro Emissora junta a família ("ESPN Premium", "ESPN Extra" e
+  "ESPNU" caem em ESPN);
+- **prateleira**: o card entra nela fora do teto de cards e sai de outra
+  prateleira temática em que a curadoria por fonte o tenha posto;
+- **modalidades**: Premiere carrega Futebol mesmo sem a palavra no título;
+- **palavras-chave próprias**: `premiere`, `pfc`, `espn` e `sportv` nos
+  `include` dos perfis só valem para a própria família.
+
+As palavras-chave dos perfis passaram a casar no começo de palavra, não como
+substring: `sport` não casa no meio de "Esportes", e palavras de até duas letras
+(`rt`, `dw`) exigem palavra inteira. O `exclude` continua por substring.
+
+Rádio é reconhecida pelo grupo da fonte ("Radio · United States"), pela
+frequência AM/FM ou por "Rádio" no começo do título. Ela nunca entra em
+família nem nas prateleiras Esportes, Notícias, Filmes e Séries e Infantil, e
+ganha card próprio (chave `RADIO…`, marca `RADIO`): a rádio ESPN americana, a
+Latina francesa e a KiKA alemã caíam dentro do card de TV homônimo.
+
+Na repescagem, as edições brasileiras disputam o teto primeiro. Fora do
+registro, a marca sai sem emoji, carimbo nem pontuação solta ("SPORTV 3 🇧🇷"
+virou "SPORTV"), e o carimbo "Canais |" sai do nome.
+
+Motivo, medido no snapshot `f8495fdb` (75.807 cards): a prateleira Esportes
+enchia o teto de 600 cards com canais FAST estrangeiros (255 do grupo
+"Sports") e deixava de fora SporTV, SporTV 2, SporTV 4, Premiere 2 a 8 e ESPN
+Extra. A substring `premiere` punha Golden Premiere, Universal Premiere O,
+Film1 Premiere e Paris Premiere em Esportes. O canal russo de filmes
+"Premiere" (Viju) ganhava a tag Futebol.
+
+Para auditar um snapshot:
+
+```bash
+.venv/bin/python tools/audit_channel_classification.py \
+  --playlist /mnt/devcache/streamworks/playlists/current/functional.m3u \
+  --profiles /mnt/devcache/streamworks/config/profiles.json \
+  --json /tmp/auditoria.json
+```
+
+A auditoria lista famílias fora da prateleira, cards em Esportes sem sinal de
+esporte, marcas sujas, cards de esporte que só aparecem em "Todos" e rádios
+em prateleiras que as recusam. `--fail-on <achado>` sai com 1 se o achado
+não estiver vazio.
+
+Família nova ou grafia nova: edite `src/channel_families.json`, copie para
+`apps/android/app/src/main/resources/channel_families.json` e rode
+`.venv/bin/python tools/gen_grouping_parity_fixture.py`.
+
+## Índice único de canais
+
+`streamworks channel-index` (`src/channel_index_build.py`) monta
+`data/channel_index.db` com TODAS as URLs do run, não só as do
+`functional.m3u`: no run `2057cb55`, 246.257 URLs em 132.578 canais, contra
+133.937 URLs que o Hub mostrava. Os jobs `daily` e `full` o montam depois do
+pipeline e a publicação o leva ao host. Cada URL guarda:
+
+| Filtro | Valores |
+|---|---|
+| Categoria (`genre`) | TV Aberta, Esportes, Notícias, Filmes, Séries, Infantil, Documentários, Ciência, Música, Religiosos, Entretenimento, Educação, Compras, Rádios, Outros |
+| País (`country`) | edição da fonte (ISO) |
+| Qualidade (`quality`) | 4K, FHD, HD, SD (título; sem ele, a resolução do catálogo) |
+| Formato (`format`) | HLS, TS, DASH, MP4, RTMP, RTSP, Outro |
+| Saúde (`health`) | funcionando, instável, não testado, descansando no cofre, falhou (com o motivo) |
+| Classificação (`adult`) | livre ou +18 |
+| Modalidade, emissora, fonte | as de sempre; a fonte do cofre é a lista de origem |
+
+A categoria segue a evidência mais forte: rádio, família do registro, rede
+aberta brasileira, jogo com horário, catálogo de referência, grupo da fonte,
+palavra-chave dos perfis, modalidade no nome e, por último, o gênero do
+pipeline.
+
+- **Grupo da fonte** (`iptv-group-raw`, sem o prefixo "Canais | "): "Filmes
+  - Ação" é filme, "Séries" é série, "ANIMAÇÕES … INFANTIL", "Kids" e
+  "Desenhos" são infantil, "TV NOTICIAS" é notícia. Vale mais que a palavra
+  do título: "Alita Anjo de Combate" e "American Thunder: Da NASCAR a Le Mans"
+  são filmes, não Lutas nem Automobilismo.
+- **A palavra-chave não olha o `group-title` publicado.** Ele já é o gênero
+  do pipeline ("Esportes"), e casar "esporte" nele só confirmava o rótulo
+  ruidoso: telejornal e rádio esportiva entravam na aba Esportes.
+- **Rádio** também pelo bitrate no título ("128 kbit/s") e pelo grupo de
+  diretório colado com sublinhado (`AFRICA_Radio`, `*TÜRK_RADYOLAR`).
+- **Outdoor** da base de referência (agro, pesca, cães: AgroBrasil, AKC TV) é
+  Entretenimento, não Esportes.
+- **Gênero específico do pipeline vence palavra-chave genérica.** Quando o
+  pipeline diz documentário, infantil, música, religioso, notícia, série,
+  educação ou compras e a palavra-chave de um perfil aponta outra prateleira,
+  vale o gênero: "cultura" (perfil de notícias e documentários), "bbc" e
+  "vida" (que casava com o grupo "VIDAA") levavam Animal Planet e BBC History
+  para Notícias. Os gêneros ruidosos ("movies", "science", "sports",
+  "entertainment") continuam por último.
+- **Estadual só com contexto:** "Catarinense", "Paranaense" e "Paraibano"
+  só marcam Futebol com "Campeonato"/"Estadual" antes ou ano, série ou dois
+  pontos depois; "TV Aliança Catarinense" é canal aberto.
+- **`tvg-id` só vale se o nome bate.** Listas copiam o id de outro canal (um
+  Cartoonito vinha com o id de um telejornal); sem prefixo comum entre o
+  título e o nome da referência, vale a busca pelo nome. Título em outro
+  alfabeto não dá para conferir e mantém o id.
+
+Dentro do card, as fontes vêm por saúde, depois edição (Brasil, sem país,
+América Latina, o resto) e só então qualidade: o player abre na edição
+brasileira e o card entra na seção do Brasil mesmo quando uma fonte 4K sem
+país existe. Cópias do mesmo stream que só diferem em parâmetro de anúncio ou
+sessão (`ads.did`, `ads.sid`, `cb`, `device_id`) viram uma fonte só, com a
+contagem em `copies`: o Goal TV tinha 494 URLs do mesmo stream no seletor. A
+ordem por país (`sort=country`) põe o Brasil primeiro, os outros países por
+código e "sem país" no fim, e o Hub segue essa ordem ao paginar.
+
+O nome do card sai sem enfeite nas pontas ("☆ Drive Channel 🇧🇷" vira "Drive
+Channel"), sem a plataforma FAST ou o link depois de uma barra ("XFC TV |
+Distro TV | link 2" vira "XFC TV", e as duas grafias são um card só) e sem o
+número FAST de Stingray e FIFA; "Fifa Plus" e "FIFA+" são o mesmo card. O
+player mostra o nome do card, não o título de cada fonte.
+
+Quando o índice existe para o run publicado, ele responde por
+`/api/categories`, `/api/channel-groups` e `/api/category-brands`. As abas
+viram filtros pré-aplicados (`category=esportes` é `genre=esportes`), e a
+resposta traz `facets` com a contagem de cards por valor de cada filtro. Sem
+parâmetro, a tela mostra só o que funciona e é livre; `health=all` e
+`adult=all` mostram tudo. Um card entra quando ao menos uma fonte passa nos
+filtros, e só essas fontes vão para o player; o rótulo da fonte que não
+passou no teste diz isso ("FHD · lista · Falhou"). O proxy de stream libera
+as URLs do índice, e o proxy de logo, os logos dos cards. `GET
+/api/catalog.m3u?<filtros>` exporta qualquer combinação como playlist.
+
+Sem índice (ou com índice de outro run), vale o `ChannelStore` de antes. O
+Android segue no catálogo móvel; consumir esta API é o passo seguinte.
+
+## Catálogo de referência de canais
+
+O pipeline baixa todo dia, na etapa de logos, a base pública de canais do
+iptv-org (`channels.json` e `blocklist.json`) para
+`data/cache/iptv_org_channels.json`; o Hub só lê esse cache
+(`src/channel_reference.py`). Cada entrada é ligada a um canal da base pelo
+`tvg-id` e, sem ele, pelo nome e pelos nomes alternativos. Daí saem:
+
+- **país**: o `tvg-id` da base vence o país inferido do catálogo; o nome só
+  preenche país vazio e vale como pista fraca. Quando o nome existe em vários
+  países (HBO, AXN, Cinemax), desempatam o país do título, o do catálogo e as
+  pistas de lista brasileira ("Dublado", "Legendado", "(Opção N)");
+- **prateleira**: a categoria da base (filmes, infantil, notícias...) decide
+  quando nenhuma palavra-chave dos perfis casou;
+- **logo**: a oficial da base entra logo depois da que a playlist trouxe;
+- **adulto**: canal com `is_nsfw` e categoria `xxx`, ou bloqueado com motivo
+  `nsfw`, fica fora de toda prateleira e da playlist por país. `is_nsfw`
+  sozinho não basta (o Canal Brasil vem marcado pela madrugada), e bloqueio
+  por direito autoral (`dmca`, caso da CazéTV) não conta. O registro de
+  famílias soma marcadores locais (`adult` em `src/channel_families.json`)
+  para o que a base não conhece.
+
+Motivo, medido no snapshot `2057cb55` (2026-12-09): dos 800 canais
+brasileiros ativos da base, 562 apareciam nas listas e 341 passavam na
+validação; 220 entradas de canais só brasileiros (Telecine, HBO Family,
+Multishow, Gloob, Megapix, GloboNews) chegavam sem país e ficavam fora da
+playlist brasileira e do filtro de país.
+
+O Android não baixa a base: lá vale só o registro de famílias.
+
+## Playlist por país
+
+`streamworks playlist-pais --pais XX` grava a playlist completa de um país;
+`streamworks playlist-brasil` é o atalho para o Brasil e grava
+`playlists/current/brasil-completa.m3u` (os demais países gravam
+`pais-xx.m3u`). Os jobs `daily` e `full` da máquina de cálculo geram a do
+Brasil depois do pipeline (`tools/ci/laptop_job.sh`, com
+`--refresh-reference`), e a publicação a leva ao host com o resto de
+`playlists/current/`.
+
+Entra:
+
+- canal com país XX, com o mesmo país do Hub (catálogo SQLite, curadoria,
+  título, catálogo de referência, `tvg-id`);
+- canal de família do registro que só existe em XX, de qualquer lista;
+- canal sem país de lista do país: prefixo `xx-` ou lista em que ao menos
+  60% dos canais com país são de XX. País vindo só do nome na base não conta
+  para essa proporção nem tira o canal da lista do país. No cofre, vale a
+  lista de origem (`iptv-vault-origin`);
+- canal estrangeiro de lista do país, na seção "Internacional" e com a
+  edição no nome ("ESPN 2 (AR)").
+
+Conteúdo adulto não entra.
+
+As seções (`group-title`) seguem esta ordem: Abertos (só Brasil), Esportes,
+Eventos ao Vivo, Notícias, Filmes e Séries, 24 Horas, Infantil,
+Documentários, Variedades, Música, Religiosos, Rádios e Internacional. Cada
+card do Hub vira um bloco com o mesmo nome, logo e `tvg-id`, da melhor
+qualidade para a pior ("Premiere 4 [FHD]", "Premiere 4 [HD] #2"). Na seção,
+as famílias do registro vêm primeiro, depois a ordem alfabética natural. O
+cabeçalho traz os guias `country/xx` de `epgs.txt` que não têm credencial na
+URL.
+
+### Funil do país
+
+Junto da playlist sai `data/reports/<data>/country-funnel-xx.json`: canais da
+base de referência do país, quantos aparecem nas listas (`normalized.m3u`),
+quantos passam na validação, quantos entram na playlist, e para cada canal
+perdido na validação o motivo por URL (cofre, HTTP, URL inválida, host fora
+do ar, autenticação, timeout, DRM), lido de `validation_results` do catálogo.
+
+No snapshot `2057cb55`, com o catálogo de referência: 9.112 entradas em
+5.177 cards, de 82 fontes (antes: 9.011 em 5.272, de 73). Funil do Brasil:
+801 canais na base, 559 nas listas, 340 validados, 329 na playlist; das 610
+URLs dos 219 canais perdidos na validação, 588 estavam descansando no cofre.
+
+## Liberação parcial do cofre
+
+A cada run, uma fatia dos streams em descanso no cofre volta a ser testada:
+`IPTV_STREAM_VAULT_PROBATION_PCT` (padrão 5%) dos demais e
+`IPTV_STREAM_VAULT_PROBATION_KNOWN_PCT` (padrão 25%) dos canais de família do
+registro. O sorteio é por dia e URL, reprodutível no mesmo dia. Um ok devolve
+o stream a `ouro`; o relatório da validação conta os liberados em
+`stream_vault.probation`.
+
+Motivo: em 2026-12-09, 81% das 6.514 entradas brasileiras fora do
+`functional` estavam descansando (6 a 12 falhas, volta só em 7 a 56 dias), e
+61 de uma amostra de 200 delas responderam na hora. A conta é de primeiros
+bytes, não de reprodução; o ganho real aparece em `stream_vault.transitions`
+(`recuperado`) e no funil.
+
 ## Rollback da geração servida aos clientes
 
 `catalog-rollback` desfaz a troca de modo do catálogo. Ele **não** muda o que

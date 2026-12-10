@@ -125,7 +125,8 @@ def test_channel_store_refresh_dedupes_absorbs_and_filters(
     ]
     profiles = [
         {"slug": "brasil-esportes", "include": ["sportv"], "max_entries": 10},
-        # SporTV A também é notícia: aparece duas vezes, mas um destaque só.
+        # O perfil de notícias também casa SporTV A, mas a família do registro
+        # (src/channel_families.json) o tira de outra prateleira temática.
         {"slug": "brasil-noticias", "include": ["sportv a"]},
     ]
     store = crs.ChannelStore()
@@ -147,8 +148,9 @@ def test_channel_store_refresh_dedupes_absorbs_and_filters(
     assert [ch["title"] for ch in films["channels"]] == ["Universal Premiere"]
     assert films["channels"][0]["group"] == "Filmes"
 
+    assert store.get_channels("noticias", limit=50)["channels"] == []
     featured = store.get_channels("destaque", limit=50)["channels"]
-    assert [ch["title"] for ch in featured].count("SporTV A") == 1
+    assert [ch["title"] for ch in featured].count("SporTV B") == 1
 
     everything = store.get_channels("todos", limit=50)["channels"]
     assert [ch["title"] for ch in everything].count("BR: Canal Z") == 1

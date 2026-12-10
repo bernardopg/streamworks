@@ -1,0 +1,270 @@
+{
+  "_comment": [
+    "Registro canônico de famílias de canais, lido por src/channel_families.py",
+    "(Hub, auditoria e playlist brasileira) e, como recurso Java, pelo Android",
+    "(ChannelFamilies.kt). tests/test_channel_families.py reprova a cópia divergente.",
+    "Fica em src/ e não em config/: o config/ do contêiner é bind mount mutável",
+    "e não teria este arquivo.",
+    "",
+    "keys: regex casada inteira contra a chave do card (_channel_group_key, sem",
+    "país, sem espaço: PREMIERE4, ESPNPREMIUM, SPORTV2).",
+    "SporTV e ESPN casam qualquer sufixo: nenhum outro canal começa assim",
+    "(Sport TV português é SPORTTV). Premiere não: \"Premiere\" sozinho é também",
+    "um canal russo de filmes.",
+    "brand: filtro Emissora; toda a família cai num item só.",
+    "country: BR quando a família só existe no Brasil; a playlist brasileira a aceita",
+    "mesmo vinda de lista sem país, e a variante sem país vira edição BR no card.",
+    "shelf: prateleira temática que o card ocupa sempre, fora do teto de cards.",
+    "sports: modalidades que a família carrega mesmo sem a palavra no título.",
+    "keywords: palavras-chave dos profiles que só valem para a própria família.",
+    "\"premiere\" no include de Esportes não pode puxar Golden Premiere, Universal",
+    "Premiere, Paris Premiere nem a rádio Ici Première; \"espn\" não pode puxar as",
+    "rádios ESPN americanas.",
+    "",
+    "A ordem importa só na playlist brasileira: famílias vêm antes dos demais",
+    "canais da seção, na ordem deste arquivo."
+  ],
+  "families": [
+    {
+      "id": "premiere",
+      "brand": "PREMIERE",
+      "country": "BR",
+      "shelf": "esportes",
+      "sports": [
+        "Futebol"
+      ],
+      "keys": [
+        "PREMIERE(?:\\d{1,2}|CLUBES\\+?|B|MOSAICO)"
+      ],
+      "keywords": [
+        "premiere",
+        "pfc",
+        "premeire",
+        "primiere"
+      ]
+    },
+    {
+      "id": "sportv",
+      "brand": "SPORTV",
+      "country": "BR",
+      "shelf": "esportes",
+      "sports": [],
+      "keys": [
+        "SPORTV[A-Z0-9+]*"
+      ],
+      "keywords": [
+        "sportv"
+      ]
+    },
+    {
+      "id": "espn",
+      "brand": "ESPN",
+      "country": "",
+      "shelf": "esportes",
+      "sports": [],
+      "keys": [
+        "ESPN[A-Z0-9+]*"
+      ],
+      "keywords": [
+        "espn"
+      ]
+    },
+    {
+      "id": "bandsports",
+      "brand": "BAND SPORTS",
+      "country": "BR",
+      "shelf": "esportes",
+      "sports": [],
+      "keys": [
+        "BANDSPORTS\\d{0,2}"
+      ],
+      "keywords": []
+    },
+    {
+      "id": "combate",
+      "brand": "COMBATE",
+      "country": "BR",
+      "shelf": "esportes",
+      "sports": [
+        "Lutas"
+      ],
+      "keys": [
+        "COMBATE\\d{0,2}"
+      ],
+      "keywords": []
+    },
+    {
+      "id": "cazetv",
+      "brand": "CAZE TV",
+      "country": "BR",
+      "shelf": "esportes",
+      "sports": [
+        "Futebol"
+      ],
+      "keys": [
+        "CAZETV\\d{0,2}"
+      ],
+      "keywords": []
+    },
+    {
+      "id": "getv",
+      "brand": "GE",
+      "country": "BR",
+      "shelf": "esportes",
+      "sports": [
+        "Futebol"
+      ],
+      "keys": [
+        "GE(?:TV|FAST)\\d{0,2}"
+      ],
+      "keywords": []
+    },
+    {
+      "id": "canaloff",
+      "brand": "CANAL OFF",
+      "country": "BR",
+      "shelf": "esportes",
+      "sports": [],
+      "keys": [
+        "CANALOFF\\d{0,2}"
+      ],
+      "keywords": []
+    },
+    {
+      "id": "dazn",
+      "brand": "DAZN",
+      "country": "BR",
+      "shelf": "esportes",
+      "sports": [],
+      "keys": [
+        "DAZN\\d{0,2}"
+      ],
+      "keywords": []
+    },
+    {
+      "id": "xsports",
+      "brand": "XSPORTS",
+      "country": "BR",
+      "shelf": "esportes",
+      "sports": [],
+      "keys": [
+        "XSPORTS\\d{0,2}"
+      ],
+      "keywords": []
+    },
+    {
+      "id": "sportynet",
+      "brand": "SPORTYNET",
+      "country": "BR",
+      "shelf": "esportes",
+      "sports": [],
+      "keys": [
+        "SPORTYNET\\d{0,2}"
+      ],
+      "keywords": []
+    },
+    {
+      "id": "canalgoat",
+      "brand": "CANAL GOAT",
+      "country": "BR",
+      "shelf": "esportes",
+      "sports": [
+        "Futebol"
+      ],
+      "keys": [
+        "CANALGOAT\\d{0,2}"
+      ],
+      "keywords": []
+    },
+    {
+      "id": "nsports",
+      "brand": "NSPORTS",
+      "country": "BR",
+      "shelf": "esportes",
+      "sports": [],
+      "keys": [
+        "NSPORTS(?:\\d{0,2}|2SC)"
+      ],
+      "keywords": []
+    },
+    {
+      "id": "desimpedidos",
+      "brand": "DESIMPEDIDOS",
+      "country": "BR",
+      "shelf": "esportes",
+      "sports": [
+        "Futebol"
+      ],
+      "keys": [
+        "DESIMPEDIDOS\\d{0,2}"
+      ],
+      "keywords": []
+    },
+    {
+      "id": "foxsports",
+      "brand": "FOX SPORTS",
+      "country": "",
+      "shelf": "esportes",
+      "sports": [],
+      "keys": [
+        "FOXSPORTS\\d{0,2}\\+?"
+      ],
+      "keywords": []
+    },
+    {
+      "id": "tntsports",
+      "brand": "TNT SPORTS",
+      "country": "",
+      "shelf": "esportes",
+      "sports": [],
+      "keys": [
+        "TNTSPORTS(?:\\d{0,2}|PREMIU[MN]\\d{0,2})"
+      ],
+      "keywords": []
+    },
+    {
+      "id": "sporttv-pt",
+      "brand": "SPORT TV",
+      "country": "",
+      "shelf": "esportes",
+      "sports": [],
+      "keys": [
+        "SPORTTV\\d{0,2}\\+?"
+      ],
+      "keywords": []
+    }
+  ],
+  "radio": {
+    "_comment": "Rádio nunca entra em família nem na repescagem de Esportes, Notícias, Filmes e Séries ou Infantil: o grupo 'Esportes' das rádios ESPN americanas e da Ici Première vinha do gênero, não de ser canal de TV. Grupo de diretório de rádio vem colado com sublinhado (AFRICA_Radio, *TÜRK_RADYOLAR) e o título traz o bitrate (128 kbit/s).",
+    "groups": [
+      "(?:^|[\\s_*|\\-])(?:r[aá]dios?|radyo(?:lar)?)(?:$|[\\s_|\\-])",
+      "\\br[aá]dio\\s*[·|:\\-]"
+    ],
+    "titles": [
+      "^\\s*r[aá]dio\\b",
+      "\\b\\d{2,3}[.,]\\d\\s*(?:fm|mhz)\\b",
+      "\\bfm\\s*\\d{2,3}(?:[.,]\\d)?\\b",
+      "\\b\\d{3,4}\\s*am\\b",
+      "\\bespn\\s+radio\\b",
+      "\\b\\d{2,3}\\s*(?:kbit/?s|kbps)\\b"
+    ],
+    "blocked_shelves": [
+      "esportes",
+      "noticias",
+      "filmes-series",
+      "infantil"
+    ]
+  },
+  "adult": {
+    "_comment": "Conteúdo adulto que a base do iptv-org não marca: grupos e títulos de listas abertas. Fica fora de toda prateleira e da playlist por país. Em 2026-12-09 dois filmes adultos chineses (grupo '中文无码') entravam em Esportes.",
+    "groups": [
+      "\\b(?:adult[oa]?s?|xxx|porn\\w*|hentai|er[oó]tic[oa]s?)\\b",
+      "(?:^|\\W)(?:\\+18|18\\+)(?:\\W|$)",
+      "无码|有码|自拍|成人|偷拍|三级|伦理"
+    ],
+    "titles": [
+      "\\b(?:xxx|porn\\w*|hentai|caribbeancom|1pondo)\\b",
+      "无码|成人|偷拍"
+    ]
+  }
+}

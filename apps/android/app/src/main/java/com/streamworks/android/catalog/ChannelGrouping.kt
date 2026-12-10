@@ -22,9 +22,13 @@ object ChannelGrouping {
         RegexOption.IGNORE_CASE,
     )
     private val MULTISPACE_RE = Regex("""\s{2,}""")
+    // Pontuação solta na marca ("ESPN 3 *", "ESPN."). Espelha o \w do Python:
+    // letras, números e sublinhado, sem marcas combinantes.
+    private val BRAND_PUNCT_RE = Regex("""[^\p{L}\p{N}_\s\p{Z}+&'/.:!?-]""")
+    private val BRAND_EDGE_RE = Regex("""^[\s.:!?/'-]+|[\s.:!?/'-]+$""")
     // Numeração FAST apenas nos nomes confirmados; "360 TuneBox" permanece intacto.
     private val FAST_CHANNEL_NUMBER_RE = Regex(
-        """^\d{3,5}\s+(?=(?:DESIMPEDIDOS|CANAL\s*GOAT|GLORY\s+KICK\s*BOXING|TENNIS\s+TV\s+CLASSICS)\b)""",
+        """^\d{3,5}\s+(?=(?:DESIMPEDIDOS|CANAL\s*GOAT|GLORY\s+KICK\s*BOXING|TENNIS\s+TV\s+CLASSICS|STINGRAY|FIFA)\b)""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -32,7 +36,13 @@ object ChannelGrouping {
     // também numera a posição na lista no começo, que só sai junto com o código.
     private val PROVIDER_CODE_RE = Regex("""[.\s]*_[a-z0-9]{2,4}(?:\s\d)?$""")
     private val POSITION_PREFIX_RE = Regex("""^\d{1,2}\s+(?=\D)""")
-    private val PROVIDER_TAG_RE = Regex("""[\s\-]+IXP$""", RegexOption.IGNORE_CASE)
+    // "ESPN 3-IXP" e a plataforma FAST ou o link depois de uma barra
+    // ("XFC TV | Distro TV | link 2"), como no servidor.
+    private val PROVIDER_TAG_RE = Regex(
+        """[\s\-]+IXP$|\s*\|\s*(?:distro\s*tv|pluto\s*tv|samsung\s*tv\s*plus|xumo(?:\s*play)?""" +
+            """|plex|rakuten\s*tv|lg\s*channels|tcl\s*channel|link\s*\d+)\b.*$""",
+        RegexOption.IGNORE_CASE,
+    )
     private val GLUED_QUALITY_RE = Regex("""(?<=\d)(UHD|FHD|HD|SD)\b""", RegexOption.IGNORE_CASE)
 
     /** Tira código, posição e carimbo que o provedor pendura no nome. */
@@ -88,7 +98,9 @@ object ChannelGrouping {
         RegexOption.IGNORE_CASE,
     )
     // Carimbo técnico antes do nome real: "EN | Play TV", "MIXER | ESPN".
-    private val PIPE_PREFIX_RE = Regex("""^\s*[A-Za-z0-9]{1,5}\s*\|\s*(?=[^\s|]*[A-Za-z])""")
+    // "Canais | PREMIERE 6 ALT": o nome do grupo da lista como carimbo.
+    private val PIPE_PREFIX_RE =
+        Regex("""^\s*(?:[A-Za-z0-9]{1,5}|(?i:canais|canal))\s*\|\s*(?=[^\s|]*[A-Za-z])""")
 
     // Emoji e símbolos decorativos que as fontes penduram no nome.
     private val NON_BMP_RE = Regex("""[\x{10000}-\x{10FFFF}]""")
@@ -99,8 +111,8 @@ object ChannelGrouping {
     // o flag (?U) do Java lança PatternSyntaxException no aparelho.
     private val KEY_PUNCT_RE = Regex("""[^\p{L}\p{N}\p{M}\p{Pc}\s+&]""")
     private val WHITESPACE_RE = Regex("""\s+""")
-    private val BAND_SPORTS_RE = Regex("""BAND(?:SPORTS?|ESPORTES?)(\d{0,3})""")
-    private val BAND_BRAND_RE = Regex("""BAND(?:SPORTS?|ESPORTES?)""")
+    private val BAND_SPORTS_RE = Regex("""BAND(?:TV)?(?:SPORTS?|ESPORTES?)(\d{0,3})""")
+    private val BAND_BRAND_RE = Regex("""BAND(?:TV)?(?:SPORTS?|ESPORTES?)""")
     // Número antes ou depois do sufixo ("Premiere Clubes 2"), nome antigo PFC
     // numerado e erros de digitação recorrentes (PREMEIRE, PRIMIERE).
     private val PREMIERE_RE =
@@ -131,9 +143,12 @@ object ChannelGrouping {
         Regex("""TNAWRESTLING\w*""") to "TNAWRESTLING",
         Regex("""PFL(?:MMA|PROFESSIONALFIGHTERSLEAGUE)""") to "PFLMMA",
         Regex("""\d{3,4}NSPORTS""") to "NSPORTS",
+        Regex("""\d{3,4}CAZETV(\d{0,2})""") to "CAZETV$1",
+        Regex("""OFF""") to "CANALOFF",
         Regex("""FLOGRAPP?LI+NG(?:EVENTOS)?""") to "FLOGRAPPLING",
         Regex("""NFLNETWORK\w*""") to "NFLNETWORK",
         Regex("""NHLNETWORK\w*""") to "NHLNETWORK",
+        Regex("""(?:\d{3,5})?FIFAPLUS""") to "FIFA+",
     )
 
     private val KEY_ALIASES = mapOf(
@@ -443,7 +458,15 @@ object ChannelGrouping {
      * Agrupa famílias: ESPN / "BR: ESPN" / "ESPN 2" → 'ESPN'. Usado na sidebar.
      */
     fun channelBrand(cleanTitle: String): String {
-        val base = channelBaseName(cleanTitle)
+        // A família do registro vence: ESPN Premium, Extra e U caem em "ESPN".
+        ChannelFamilies.familyForKey(channelGroupKey(cleanTitle))?.let { return it.brand }
+        // Fora do registro, emoji e símbolos saem antes do nome-base, como na
+        // chave: "SporTV 3 🇧🇷" rendia a marca "SPORTV 3 🇧🇷".
+        val withoutCountry = splitCountryPrefix(cleanTitle).second
+        val stripped = DECOR_SYMBOL_RE.replace(NON_BMP_RE.replace(withoutCountry, " "), " ")
+        var base = if (stripped.isNotBlank()) channelBaseName(stripped) else ""
+        base = MULTISPACE_RE.replace(BRAND_PUNCT_RE.replace(base, " "), " ")
+        base = BRAND_EDGE_RE.replace(base, "").ifEmpty { channelBaseName(cleanTitle) }
         val brand = TRAILING_NUM_RE.replace(base, "").trim()
         // "Premiere Clubes" é programação da mesma emissora: um filtro só.
         if (brand == "PREMIERE" || brand.startsWith("PREMIERE ")) return "PREMIERE"
@@ -535,6 +558,10 @@ object ChannelGrouping {
      *
      * `aliases` vem de [firstChannelAliases] e reúne as duas grafias do canal 1.
      */
+    private const val RADIO_KEY_PREFIX = "RADIO"
+    private const val RADIO_BRAND = "RADIO"
+    private val RADIO_NAME_RE = Regex("(?iu)^r[aá]dio\\b")
+
     fun buildChannelGroups(
         channels: List<Channel>,
         aliases: Map<String, String> = emptyMap(),
@@ -552,12 +579,21 @@ object ChannelGrouping {
         val groups = LinkedHashMap<String, Acc>()
         for (ch in channels) {
             val rawKey = channelGroupKey(ch.title)
-            val key = aliases[rawKey] ?: rawKey
+            var key = aliases[rawKey] ?: rawKey
+            var displayName = channelDisplayName(ch.title)
+            var brand = channelBrand(ch.title)
+            // Rádio tem card próprio: a rádio ESPN americana caía no card de TV
+            // homônimo e a variante tocava só áudio.
+            if (ChannelFamilies.isRadio(ch.title, ch.group)) {
+                if (!key.startsWith(RADIO_KEY_PREFIX)) key = RADIO_KEY_PREFIX + key
+                if (!RADIO_NAME_RE.containsMatchIn(displayName)) displayName = "Rádio $displayName"
+                brand = RADIO_BRAND
+            }
             val acc = groups.getOrPut(key) {
                 Acc(
                     key = key,
-                    displayName = channelDisplayName(ch.title),
-                    brand = channelBrand(ch.title),
+                    displayName = displayName,
+                    brand = brand,
                     logo = ch.logo,
                     group = ch.group,
                 )
@@ -575,7 +611,11 @@ object ChannelGrouping {
                     source = ch.source,
                     quality = ch.quality,
                     // Edição que o título declara; o catálogo local não traz país.
-                    country = channelEdition(ch.title),
+                    // Família só brasileira (Premiere, SporTV...): sem país, a
+                    // variante é a edição BR, como no backend.
+                    country = channelEdition(ch.title).ifEmpty {
+                        if (key.startsWith(RADIO_KEY_PREFIX)) "" else ChannelFamilies.familyForKey(key)?.country.orEmpty()
+                    },
                     tvg_id = ch.tvg_id,
                     label = variantLabel(ch),
                     headers = ch.headers,

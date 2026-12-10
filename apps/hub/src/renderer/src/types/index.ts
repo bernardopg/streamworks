@@ -47,6 +47,12 @@ export interface Channel {
    * mesmo (`addon:tipo:id`) qualquer que seja o addon ou o stream que tocou.
    */
   progress_key?: string;
+  /**
+   * Nome do card de onde o canal foi aberto ("ESPN"). O título da fonte
+   * ("ESPN 4K", "BAND SPORTS [FHD]") muda a cada troca de fonte; o player
+   * mostra este nome enquanto existir.
+   */
+  card_name?: string;
 }
 
 export interface VodItem {
@@ -172,6 +178,8 @@ export interface ChannelGroupsResponse {
   offset: number;
   limit: number;
   countries?: { country: string; count: number }[];
+  /** Contagens por filtro do índice único (servidor novo). */
+  facets?: Partial<Record<string, { value: string; label: string; count: number }[]>>;
   groups: ChannelGroup[];
 }
 

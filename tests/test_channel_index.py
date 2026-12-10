@@ -1,0 +1,501 @@
+"""Índice único de canais: consulta, armazenamento, construção e rotas."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+import channel_index as ci
+import channel_index_build as builder
+import channel_reference
+import control_room_server as crs
+
+
+def _variant(vid, *, country="BR", quality="HD", fmt="HLS", health="ok", source="br-a"):
+    return {
+        "id": vid,
+        "title": vid,
+        "url": f"https://tv.test/{vid}",
+        "headers": {"User-Agent": "UA"},
+        "logo": "",
+        "source": source,
+        "tvg_id": f"{vid}.br",
+        "label": f"{quality} · {source}",
+        "country": country,
+        "quality": quality,
+        "format": fmt,
+        "health": health,
+        "reason": "",
+    }
+
+
+def _cards() -> list[dict]:
+    return [
+        {
+            "key": "ESPN2",
+            "name": "ESPN 2",
+            "brand": "ESPN",
+            "genre": "esportes",
+            "sports": [],
+            "adult": False,
+            "logo": "https://l.test/espn2.png",
+            "logo_candidates": ["https://l.test/espn2.png"],
+            "variants": [
+                _variant("e2-br", quality="FHD"),
+                _variant("e2-ar", country="AR", health="falhou", fmt="TS"),
+            ],
+        },
+        {
+            "key": "ESPN10",
+            "name": "ESPN 10",
+            "brand": "ESPN",
+            "genre": "esportes",
+            "sports": ["Futebol"],
+            "adult": False,
+            "logo": "",
+            "logo_candidates": [],
+            "variants": [_variant("e10", health="descansando")],
+        },
+        {
+            "key": "TELECINE",
+            "name": "Telecine",
+            "brand": "TELECINE",
+            "genre": "filmes",
+            "sports": [],
+            "adult": False,
+            "logo": "",
+            "logo_candidates": [],
+            "variants": [_variant("tc", quality="4K", health="instavel")],
+        },
+        {
+            "key": "XXX",
+            "name": "Canal Quente",
+            "brand": "XXX",
+            "genre": "entretenimento",
+            "sports": [],
+            "adult": True,
+            "logo": "",
+            "logo_candidates": [],
+            "variants": [_variant("x")],
+        },
+        {
+            "key": "CCTV",
+            "name": "大象资讯台",
+            "brand": "CCTV",
+            "genre": "noticias",
+            "sports": [],
+            "adult": False,
+            "logo": "",
+            "logo_candidates": [],
+            "variants": [_variant("c", country="CN")],
+        },
+    ]
+
+
+@pytest.fixture
+def index(tmp_path: Path) -> ci.ChannelIndex:
+    path = tmp_path / "index.db"
+    ci.write(path, _cards(), {"run_id": "run-1"})
+    loaded = ci.load(path)
+    assert loaded is not None
+    return loaded
+
+
+def _names(result: ci.QueryResult) -> list[str]:
+    return [card.name for card, _ in result.cards]
+
+
+def test_default_shows_working_free_channels_by_name(index) -> None:
+    result = index.query(ci.Filters.from_query({}))
+    # Funcionando e livre; ESPN 10 descansa e o adulto fica de fora; o nome
+    # chinês vai depois do Z.
+    assert _names(result) == ["ESPN 2", "Telecine", "大象资讯台"]
+    espn = result.cards[0][1]
+    assert [v["id"] for v in espn] == ["e2-br"]
+    assert index.run_id == "run-1"
+    assert index.has_url("https://tv.test/e10")
+
+
+def test_filters_by_every_dimension(index) -> None:
+    def names(**params: str) -> list[str]:
+        return _names(index.query(ci.Filters.from_query(params)))
+
+    assert names(health="all", category="esportes") == ["ESPN 2", "ESPN 10"]
+    assert names(health="descansando") == ["ESPN 10"]
+    assert names(quality="4k") == ["Telecine"]
+    assert names(format="TS", health="all") == ["ESPN 2"]
+    assert names(adult="1") == ["Canal Quente"]
+    assert names(adult="all") == ["Canal Quente", "ESPN 2", "Telecine", "大象资讯台"]
+    assert names(sport="Futebol", health="all") == ["ESPN 10"]
+    assert names(brand="Futebol", health="all") == ["ESPN 10"]
+    assert names(q="telecine") == ["Telecine"]
+    assert names(category="filmes-series") == ["Telecine"]
+    assert names(category="portugues") == ["ESPN 2", "Telecine"]
+    assert names(source="br-a", genre="noticias") == ["大象资讯台"]
+    # País acha o card por qualquer edição e põe a pedida na frente.
+    found = index.query(ci.Filters.from_query({"country": "ar", "health": "all"}))
+    assert _names(found) == ["ESPN 2"]
+    assert found.cards[0][1][0]["country"] == "AR"
+    by_country = index.query(
+        ci.Filters.from_query({"country": "BR", "health": "all"}), sort="country"
+    )
+    # Só canais com edição brasileira; a ordem por nome se mantém.
+    assert _names(by_country) == ["ESPN 2", "ESPN 10", "Telecine"]
+
+
+def test_country_sort_groups_home_country_first_and_unknown_last(index) -> None:
+    """O Hub monta seções contíguas por país: a página tem de vir agrupada."""
+    result = index.query(
+        ci.Filters.from_query({"health": "all", "adult": "all"}), sort="country"
+    )
+    countries = [variants[0]["country"] for _, variants in result.cards]
+    assert countries[0] == "BR"
+    assert countries == sorted(countries, key=lambda c: (c != "BR", not c, c))
+    by_name = index.query(ci.Filters.from_query({"health": "all", "adult": "all"}))
+    assert {c.key for c, _ in by_name.cards} == {c.key for c, _ in result.cards}
+
+
+def test_facets_count_cards_ignoring_their_own_filter(index) -> None:
+    facets = index.facets(ci.Filters.from_query({"category": "esportes"}))
+    health = {item["value"]: item["count"] for item in facets["health"]}
+    assert health == {"ok": 1, "descansando": 1, "falhou": 1}
+    assert facets["health"][0]["label"] == "Funcionando"
+    genre = {item["value"]: item["count"] for item in facets["genre"]}
+    assert genre == {"esportes": 1, "filmes": 1, "noticias": 1}
+    adult = index.facets(ci.Filters.from_query({}))["adult"]
+    assert adult == [
+        {"value": "0", "label": "Livre", "count": 3},
+        {"value": "1", "label": "+18", "count": 1},
+    ]
+    assert {item["value"] for item in facets["brand"]} == {"ESPN"}
+    # Segunda chamada sai do cache.
+    assert index.facets(ci.Filters.from_query({"category": "esportes"})) is facets
+
+
+def test_load_rejects_missing_and_old_schema(tmp_path: Path) -> None:
+    assert ci.load(tmp_path / "nada.db") is None
+    path = tmp_path / "old.db"
+    ci.write(path, [], {})
+    import sqlite3
+
+    with sqlite3.connect(path) as connection:
+        connection.execute("UPDATE meta SET value='0' WHERE key='schema'")
+    assert ci.load(path) is None
+    broken = tmp_path / "broken.db"
+    broken.write_text("não é sqlite", encoding="utf-8")
+    assert ci.load(broken) is None
+
+
+def test_holder_reloads_when_the_file_changes(tmp_path: Path) -> None:
+    path = tmp_path / "index.db"
+    holder = ci.IndexHolder(lambda: path)
+    assert holder.get() is None
+    ci.write(path, _cards(), {"run_id": "a"})
+    first = holder.get()
+    assert first is not None and first.run_id == "a"
+    assert holder.get() is first
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://x.test/live.m3u8?token=1", "HLS"),
+        ("https://x.test/a.ts", "TS"),
+        ("http://painel.test:8080/live/u/p/123", "TS"),
+        ("https://x.test/manifest.mpd", "DASH"),
+        ("https://x.test/filme.mp4", "MP4"),
+        ("rtmp://x.test/app", "RTMP"),
+        ("rtsp://x.test/cam", "RTSP"),
+        ("https://x.test/stream", "Outro"),
+    ],
+)
+def test_stream_format(url: str, expected: str) -> None:
+    assert builder.stream_format(url) == expected
+
+
+def test_stream_quality_and_health() -> None:
+    assert builder.stream_quality("ESPN FHD", "720p") == "FHD"
+    assert builder.stream_quality("ESPN", "2160p") == "4K"
+    assert builder.stream_quality("ESPN", "1080p") == "FHD"
+    assert builder.stream_quality("ESPN", "720p") == "HD"
+    assert builder.stream_quality("ESPN", "480p") == "SD"
+    assert builder.stream_quality("ESPN", "") == "SD"
+    functional, at_risk = {"u1", "u2"}, {"u2"}
+    assert builder.stream_health("u1", functional, at_risk, None) == ("ok", "")
+    assert builder.stream_health("u2", functional, at_risk, None) == ("instavel", "")
+    assert builder.stream_health("u3", functional, at_risk, None) == ("nao_testado", "")
+    rest = ("skipped", "[vault] rejeito ate 2026-12-18 falhas=6")
+    assert builder.stream_health("u3", functional, at_risk, rest) == (
+        "descansando",
+        "cofre",
+    )
+    failed = ("failed", "[http] failure=http_4xx")
+    assert builder.stream_health("u3", functional, at_risk, failed) == (
+        "falhou",
+        "http",
+    )
+    assert builder.stream_health("u3", functional, at_risk, ("ok", "ok")) == (
+        "instavel",
+        "",
+    )
+    assert builder.stream_health("u3", functional, at_risk, ("skipped", "x"))[0] == (
+        "nao_testado"
+    )
+
+
+def _m3u(path: Path, rows: list[tuple[str, str, str]]) -> Path:
+    lines = ["#EXTM3U"]
+    for title, url, group in rows:
+        lines.append(
+            f'#EXTINF:-1 group-title="{group}" iptv-source="br-a" tvg-id="",{title}'
+        )
+        lines.append(url)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def test_build_keeps_every_url_with_its_classifiers(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        crs.ChannelStore, "_catalog_metadata", staticmethod(lambda *_: {})
+    )
+    normalized = _m3u(
+        tmp_path / "normalized.m3u",
+        [
+            ("PREMIERE 4 FHD", "https://tv.test/p4.m3u8", "Esportes"),
+            ("PREMIERE 4 HD", "https://tv.test/p4b.ts", "Esportes"),
+            ("Globo SP", "https://tv.test/globo.m3u8", "Geral"),
+            ("Rádio Gaúcha", "https://tv.test/radio.mp3", "Rádio"),
+            ("15:45 - Cuiabá x Coritiba", "https://tv.test/jogo.m3u8", "Geral"),
+            ("Canal Sem Nada", "https://tv.test/nada", "Geral"),
+        ],
+    )
+    functional = _m3u(
+        tmp_path / "functional.m3u",
+        [("PREMIERE 4 FHD", "https://tv.test/p4.m3u8", "Esportes")],
+    )
+    output = tmp_path / "index.db"
+    stats = builder.build(
+        normalized, functional, None, tmp_path / "sem-perfis.json", output, "run-x"
+    )
+    assert stats["urls"] == 6
+    assert stats["health"] == {"ok": 1, "nao_testado": 5}
+    loaded = ci.load(output)
+    assert loaded is not None and loaded.run_id == "run-x"
+    by_key = {card.key: card for card in loaded.cards}
+    premiere = by_key["PREMIERE4"]
+    assert premiere.genre == "esportes"
+    assert [(v["health"], v["format"], v["quality"]) for v in premiere.variants] == [
+        ("ok", "HLS", "FHD"),
+        ("nao_testado", "TS", "HD"),
+    ]
+    assert by_key["GLOBOSP"].genre == "abertos"
+    assert any(card.genre == "radio" for card in loaded.cards)
+    assert by_key["CANALSEMNADA"].genre == "outros"
+    assert any(
+        card.genre == "esportes" and "Cuiab" in card.name for card in loaded.cards
+    )
+
+
+def test_source_group_beats_title_keyword_and_pipeline_label(
+    tmp_path, monkeypatch
+) -> None:
+    """O ``group-title`` publicado é o gênero do pipeline; o grupo da fonte manda.
+
+    Filme com "combate" no nome, telejornal e rádio esportiva vinham todos com
+    ``group-title="Esportes"`` e caíam na aba Esportes.
+    """
+    monkeypatch.setattr(
+        crs.ChannelStore, "_catalog_metadata", staticmethod(lambda *_: {})
+    )
+    profiles = tmp_path / "profiles.json"
+    profiles.write_text(
+        json.dumps([{"slug": "brasil-esportes", "include": ["esporte"]}]),
+        encoding="utf-8",
+    )
+    rows = [
+        ("Alita Anjo de Combate (Dublado)", "Filmes - Ação", "alita"),
+        ("Actualidad RT", "TV NOTICIAS", "rt"),
+        ("Adler Mannheim - 128 kbit/s", "WR SPORT Radio", "adler"),
+        ("Arena Esporte Clube", "Canais", "arena"),
+        ("Canal Neutro", "Canais", "neutro"),
+        ("Bob Esponja - 24h", "ANIMAÇÕES CLASSICAS E INFANTIL", "bob"),
+        ("Cartoonito", "Canais ⫸ Infantil", "cartoonito"),
+        ("Shrek (Dublado)", "Filmes - Animação", "shrek"),
+    ]
+    lines = ["#EXTM3U"]
+    for title, group_raw, slug in rows:
+        lines.append(
+            f'#EXTINF:-1 group-title="Esportes" iptv-group-raw="{group_raw}" '
+            f'iptv-source="br-a",{title}'
+        )
+        lines.append(f"https://tv.test/{slug}.m3u8")
+    normalized = tmp_path / "normalized.m3u"
+    normalized.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    output = tmp_path / "index.db"
+    builder.build(normalized, normalized, None, profiles, output, "run-g")
+    loaded = ci.load(output)
+    assert loaded is not None
+    genres = {card.name: card.genre for card in loaded.cards}
+    assert any("Alita" in name and genre == "filmes" for name, genre in genres.items())
+    assert any("RT" in name and genre == "noticias" for name, genre in genres.items())
+    assert any(genre == "radio" for genre in genres.values())
+    # Grupo infantil em qualquer posição (depois de "Canais ⫸"); filme
+    # animado continua filme.
+    assert any("Bob Esponja" in n and g == "infantil" for n, g in genres.items())
+    assert genres["Cartoonito"] == "infantil"
+    assert any("Shrek" in n and g == "filmes" for n, g in genres.items())
+    # O rótulo "Esportes" do pipeline sozinho não põe o canal na aba.
+    assert genres["Canal Neutro"] == "outros"
+    # A palavra-chave segue valendo quando está no nome, não só no rótulo.
+    assert any(
+        "Arena" in name and genre == "esportes" for name, genre in genres.items()
+    )
+    # Outdoor (agro, cães) é estilo de vida.
+    outdoor = channel_reference.Resolution(categories=("outdoor",))
+    channel = crs._channel_from_entry(
+        next(iter(builder.parse_playlist_file(normalized))), {}
+    )
+    assert channel is not None
+    channel = {**channel, "title": "AgroBrasil TV", "group_raw": "Outdoor"}
+    assert builder.channel_genre(channel, outdoor, [], "") == "entretenimento"
+
+
+def test_build_main_errors_without_playlist(tmp_path, capsys) -> None:
+    assert builder.main(["--functional", str(tmp_path / "x.m3u")]) == 1
+    assert "playlist não encontrada" in capsys.readouterr().err
+
+
+def test_routes_serve_from_the_index(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    ci.write(tmp_path / "channel_index.db", _cards(), {"run_id": "run-1"})
+    monkeypatch.setattr(
+        crs.ChannelStore, "_published_run_id", staticmethod(lambda: "run-1")
+    )
+    monkeypatch.setattr(
+        crs, "_CHANNEL_INDEX", ci.IndexHolder(lambda: crs.DATA_DIR / "channel_index.db")
+    )
+    index = crs._active_channel_index()
+    assert index is not None
+    tabs = {tab["slug"]: tab["count"] for tab in crs._index_categories(index)}
+    assert tabs == {
+        "destaque": 24,
+        "esportes": 1,
+        "filmes": 1,
+        "noticias": 1,
+        "todos": 3,
+    }
+    response = crs._index_channel_groups(
+        index, {"category": "esportes", "health": "all", "limit": "10"}
+    )
+    assert response["total"] == 2
+    group = response["groups"][0]
+    assert group["display_name"] == "ESPN 2"
+    assert group["countries"] == ["BR", "AR"]
+    assert group["health"] == "ok"
+    assert group["variants"][1]["label"].endswith("· Falhou")
+    assert response["countries"][0]["country"] == "BR"
+    unknown = crs._index_channel_groups(index, {"country": "__unknown__"})
+    assert unknown["total"] == 0
+    featured = crs._index_channel_groups(index, {"category": "destaque"})
+    assert [g["key"] for g in featured["groups"]] == ["ESPN2"]
+    brands = crs._index_category_brands(index, {"category": "esportes"})
+    assert {"brand": "ESPN", "count": 1, "kind": "brand"} in brands["brands"]
+    playlist = crs._index_m3u(index, {"country": "BR", "genre": "esportes"})
+    assert playlist.startswith("#EXTM3U\n")
+    assert "#EXTVLCOPT:http-user-agent=UA" in playlist
+    assert "https://tv.test/e2-br" in playlist
+    # O proxy de logo aceita os logos dos cards do índice.
+    assert crs._index_logo_allowed("https://l.test/espn2.png")
+    assert not crs._index_logo_allowed("https://l.test/outro.png")
+    # Índice de outro run não responde.
+    monkeypatch.setattr(
+        crs.ChannelStore, "_published_run_id", staticmethod(lambda: "run-2")
+    )
+    assert crs._active_channel_index() is None
+    assert not crs._index_logo_allowed("https://l.test/espn2.png")
+
+
+def test_index_json_roundtrip_keeps_headers(index) -> None:
+    card, variants = index.query(ci.Filters.from_query({}), limit=1).cards[0]
+    assert variants[0]["headers"] == {"User-Agent": "UA"}
+    assert json.loads(json.dumps(variants[0]))["format"] == "HLS"
+
+
+def test_ad_session_copies_collapse_into_one_variant() -> None:
+    """FAST com ``ads.did``/``ads.sid`` novos por captura é o mesmo stream."""
+    base = "https://fast.test/goal/master.m3u8?ads.tag_id=1&token=abc"
+    copies = [
+        {"url": f"{base}&ads.did={n}&ads.sid={n}", "health": "ok"} for n in range(3)
+    ]
+    other_token = {
+        "url": "https://fast.test/goal/master.m3u8?token=xyz",
+        "health": "ok",
+    }
+    plain = {"url": "https://fast.test/goal/master.m3u8", "health": "falhou"}
+    kept = builder.collapse_copies([*copies, other_token, plain])
+    assert [v["url"] for v in kept] == [
+        copies[0]["url"],
+        other_token["url"],
+        plain["url"],
+    ]
+    assert kept[0]["copies"] == 3
+    assert "copies" not in kept[1]
+    assert builder.stream_identity(plain["url"]) == plain["url"]
+    assert builder.stream_identity(f"{base}&cb=9#t") == (
+        "https://fast.test/goal/master.m3u8?token=abc"
+    )
+
+
+def test_home_edition_opens_before_better_quality(tmp_path, monkeypatch) -> None:
+    """ESPN 2 4K sem país não pode tirar o card da seção Brasil."""
+    monkeypatch.setattr(
+        crs.ChannelStore,
+        "_catalog_metadata",
+        staticmethod(lambda *_: {"https://tv.test/e2-br.m3u8": {"country": "br"}}),
+    )
+    rows = [
+        ("ESPN 2 4K", "https://tv.test/e2-4k.m3u8", "Esportes"),
+        ("ESPN 2 FHD", "https://tv.test/e2-br.m3u8", "Esportes"),
+    ]
+    playlist = _m3u(tmp_path / "normalized.m3u", rows)
+    output = tmp_path / "index.db"
+    builder.build(playlist, playlist, None, tmp_path / "x.json", output, "run-e")
+    loaded = ci.load(output)
+    assert loaded is not None
+    (card,) = [c for c in loaded.cards if c.key == "ESPN2"]
+    assert [(v["country"], v["quality"]) for v in card.variants] == [
+        ("BR", "FHD"),
+        ("", "4K"),
+    ]
+
+
+def test_specific_pipeline_genre_beats_generic_profile_keyword(
+    tmp_path, monkeypatch
+) -> None:
+    """ "cultura" num perfil de notícias não tira o Animal Planet de Documentários."""
+    url = "https://tv.test/animal.m3u8"
+    monkeypatch.setattr(
+        crs.ChannelStore,
+        "_catalog_metadata",
+        staticmethod(lambda *_: {url: {"genre": "documentary"}}),
+    )
+    profiles = tmp_path / "profiles.json"
+    profiles.write_text(
+        json.dumps([{"slug": "brasil-noticias", "include": ["cultura"]}]),
+        encoding="utf-8",
+    )
+    playlist = tmp_path / "normalized.m3u"
+    playlist.write_text(
+        "#EXTM3U\n"
+        '#EXTINF:-1 group-title="Documentários" iptv-group-raw="Artes&Cultura" '
+        'iptv-source="br-a",Animal Planet\n'
+        f"{url}\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "index.db"
+    builder.build(playlist, playlist, None, profiles, output, "run-d")
+    loaded = ci.load(output)
+    assert loaded is not None
+    assert [card.genre for card in loaded.cards] == ["documentarios"]

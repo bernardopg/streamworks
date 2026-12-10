@@ -30,6 +30,58 @@ class CategorizerTest {
         assertNotNull(result.groupsByCategory["esportes"])
     }
 
+    private fun shelfKeys(result: Categorizer.CatalogResult, shelf: String) =
+        result.groupsByCategory[shelf].orEmpty().map { it.key }.toSet()
+
+    @Test
+    fun `familia entra na prateleira mesmo com o teto cheio`() {
+        val channels = listOf(
+            ch("1", "Cornhole Sports", group = "Sports"),
+            ch("2", "PREMIERE 4 FHD", group = "Esportes"),
+            ch("3", "SporTV 2 HD", group = "Esportes"),
+        )
+        val profiles = listOf(Profile(slug = "brasil-esportes", include = listOf("sport"), max_entries = 1))
+        val keys = shelfKeys(Categorizer.build(channels, profiles), "esportes")
+        assertTrue(keys.containsAll(setOf("PREMIERE4", "SPORTV2")))
+    }
+
+    @Test
+    fun `homonimos e radios ficam fora de esportes`() {
+        val channels = listOf(
+            ch("1", "Golden Premiere HD", group = "Filmes"),
+            ch("2", "Universal Premiere HD", group = "Filmes"),
+            ch("3", "ESPN 690 Jacksonville", group = "Radio · United States"),
+            ch("4", "PREMIERE 2 FHD", group = "Esportes"),
+        )
+        val profiles = listOf(
+            Profile(slug = "brasil-esportes", include = listOf("esporte", "premiere", "espn")),
+        )
+        assertEquals(setOf("PREMIERE2"), shelfKeys(Categorizer.build(channels, profiles), "esportes"))
+    }
+
+    @Test
+    fun `conteudo adulto fica fora das prateleiras`() {
+        val channels = listOf(
+            ch("1", "Filme Esportivo", group = "国产自拍"),
+            ch("2", "Canal Esporte", group = "Esportes"),
+        )
+        val profiles = listOf(Profile(slug = "brasil-esportes", include = listOf("esporte")))
+        val keys = shelfKeys(Categorizer.build(channels, profiles), "esportes")
+        assertEquals(setOf("CANALESPORTE"), keys)
+    }
+
+    @Test
+    fun `familia sai de prateleira tematica errada`() {
+        val channels = listOf(
+            ch("1", "Premiere 3 HD", source = "cine", group = "Filmes"),
+            ch("2", "Telecine Action", source = "cine", group = "Filmes"),
+        )
+        val profiles = listOf(Profile(slug = "brasil-filmes-series", sources = listOf("cine")))
+        val result = Categorizer.build(channels, profiles)
+        assertEquals(setOf("TELECINEACTION"), shelfKeys(result, "filmes-series"))
+        assertEquals(setOf("PREMIERE3"), shelfKeys(result, "esportes"))
+    }
+
     @Test
     fun `build cria catch-all todos para canais naoPerfilados`() {
         val channels = listOf(ch("1", "Canal Desconhecido"))
@@ -127,9 +179,10 @@ class CategorizerTest {
 
     @Test
     fun `build filtragem por source`() {
+        // Fora do registro de famílias: família entra na prateleira por qualquer fonte.
         val channels = listOf(
-            ch("1", "ESPN", source = "src-a"),
-            ch("2", "ESPN", source = "src-b"),
+            ch("1", "Canal Rural", source = "src-a"),
+            ch("2", "Canal Rural", source = "src-b"),
         )
         val profiles = listOf(
             Profile(slug = "brasil-esportes", sources = listOf("src-a")),
@@ -142,15 +195,15 @@ class CategorizerTest {
     @Test
     fun `build exclude remove canais do perfil`() {
         val channels = listOf(
-            ch("1", "ESPN Futebol"),
-            ch("2", "ESPN Filmes"),
+            ch("1", "Canal Futebol"),
+            ch("2", "Canal Futebol Filmes"),
         )
         val profiles = listOf(
-            Profile(slug = "brasil-esportes", include = listOf("espn"), exclude = listOf("filmes")),
+            Profile(slug = "brasil-esportes", include = listOf("futebol"), exclude = listOf("filmes")),
         )
         val result = Categorizer.build(channels, profiles)
         val groups = result.groupsByCategory["esportes"] ?: emptyList()
-        // "ESPN Filmes" excluído
+        // "Canal Futebol Filmes" excluído
         assertEquals(1, groups.sumOf { it.variant_count })
     }
 

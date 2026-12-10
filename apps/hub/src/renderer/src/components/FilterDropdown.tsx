@@ -17,13 +17,19 @@ interface Props {
   allLabel?: string
   /** Busca dentro da lista; ligada por padrão quando há muitas opções. */
   searchable?: boolean
+  /**
+   * Contagem de "todos". Só quem chama sabe se ela existe: um canal tem várias
+   * edições, qualidades e formatos, e a soma das opções contaria o mesmo canal
+   * várias vezes (872 em "Todos" numa aba de 677). Sem ela, nada é exibido.
+   */
+  allCount?: number
 }
 
 // Dropdown genérico de filtro. A lista de países e de modalidades não cabia em
 // uma fileira de chips: o que passava da largura sumia sem rolagem visível.
 // Qualquer filtro novo da grade reaproveita este componente.
 export default function FilterDropdown({
-  label, options, value, onChange, allLabel = 'Todos', searchable,
+  label, options, value, onChange, allLabel = 'Todos', searchable, allCount,
 }: Props) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -32,7 +38,6 @@ export default function FilterDropdown({
   const listId = useId()
   const withSearch = searchable ?? options.length > 8
   const selected = options.find(option => option.value === value)
-  const total = options.reduce((sum, option) => sum + (option.count ?? 0), 0)
 
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase('pt-BR')
@@ -68,7 +73,7 @@ export default function FilterDropdown({
   }
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className="relative shrink-0">
       <div
         className={`flex min-h-9 items-center rounded-xl border text-xs font-bold transition sm:min-h-10 ${
           value
@@ -122,7 +127,7 @@ export default function FilterDropdown({
             </div>
           )}
           <ul id={listId} role="listbox" aria-label={label} className="max-h-80 overflow-y-auto py-1">
-            <DropdownItem label={allLabel} count={total || undefined} active={!value} onClick={() => choose('')} />
+            <DropdownItem label={allLabel} count={allCount || undefined} active={!value} onClick={() => choose('')} />
             {visible.map(option => (
               <DropdownItem
                 key={option.value}

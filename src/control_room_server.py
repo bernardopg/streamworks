@@ -424,6 +424,9 @@ if str(ROOT / "src") not in sys.path:
 # este servidor com `python3 -I`, que implica `-P` e não coloca o diretório do
 # script em `sys.path`. Importar no topo funciona no terminal e quebra apenas
 # no app empacotado.
+import channel_families  # noqa: E402
+import channel_index  # noqa: E402
+import channel_reference  # noqa: E402
 import iptv_events  # noqa: E402
 from iptv_ops import (
     install_kodi_inputstreams,
@@ -457,7 +460,12 @@ from iptv_catalog import (
     title_country,
 )  # noqa: E402
 from iptv_playback_headers import playback_headers
-from iptv_logo import TvLogoIndex, load_tv_logo_index  # noqa: E402
+from iptv_logo import (  # noqa: E402
+    ChannelLogoIndex,
+    TvLogoIndex,
+    _read_channel_logo_cache,
+    load_tv_logo_index,
+)
 from iptv_vod_catalog import VodCatalog  # noqa: E402
 import hub_guide  # noqa: E402
 import addon_export  # noqa: E402
@@ -593,7 +601,8 @@ def _fix_mojibake(s: str) -> str:
 _SMALL_CAPS = str.maketrans("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡʏᴢ", "ABCDEFGHIJKLMNOPQRSTUVWYZ")
 # Numeração FAST, apenas nos nomes confirmados para não apagar "360 TuneBox".
 _FAST_CHANNEL_NUMBER_RE = re.compile(
-    r"^\d{3,5}\s+(?=(?:DESIMPEDIDOS|CANAL\s*GOAT|GLORY\s+KICK\s*BOXING|TENNIS\s+TV\s+CLASSICS)\b)",
+    r"^\d{3,5}\s+(?=(?:DESIMPEDIDOS|CANAL\s*GOAT|GLORY\s+KICK\s*BOXING|TENNIS\s+TV\s+CLASSICS"
+    r"|STINGRAY|FIFA)\b)",
     re.IGNORECASE,
 )
 
@@ -663,8 +672,14 @@ _GLUED_NUM_RE = re.compile(r"([A-Za-z])(\d{1,2})$")
 # um número inicial pode ser nome ("5 Kids").
 _PROVIDER_CODE_RE = re.compile(r"[.\s]*_[a-z0-9]{2,4}(?:\s\d)?$")
 _POSITION_PREFIX_RE = re.compile(r"^\d{1,2}\s+(?=\D)")
-# Carimbo do provedor no fim do nome: "ESPN 3-IXP".
-_PROVIDER_TAG_RE = re.compile(r"[\s\-]+IXP$", re.IGNORECASE)
+# Carimbo do provedor no fim do nome: "ESPN 3-IXP", e a plataforma FAST ou o
+# número do link depois de uma barra ("XFC TV | Distro TV | link 2"), que
+# abriam um card por plataforma.
+_PROVIDER_TAG_RE = re.compile(
+    r"[\s\-]+IXP$|\s*\|\s*(?:distro\s*tv|pluto\s*tv|samsung\s*tv\s*plus|xumo(?:\s*play)?"
+    r"|plex|rakuten\s*tv|lg\s*channels|tcl\s*channel|link\s*\d+)\b.*$",
+    re.IGNORECASE,
+)
 # Qualidade colada no número: "ESPN 5HD" é o ESPN 5 em HD.
 _GLUED_QUALITY_RE = re.compile(r"(?<=\d)(UHD|FHD|HD|SD)\b", re.IGNORECASE)
 
@@ -701,7 +716,11 @@ _COUNTRY_SUFFIX_RE = re.compile(
 # Carimbo técnico antes do nome real: "EN | Play TV", "ENT | COLORS HD",
 # "MIXER | ESPN". A barra separa idioma/gênero/provedor do canal; mantendo o
 # carimbo, o ESPN dessa fonte virava um card órfão chamado "MIXER | ESPN".
-_PIPE_PREFIX_RE = re.compile(r"^\s*[A-Za-z0-9]{1,5}\s*\|\s*(?=[^\s|]*[A-Za-z])")
+# "Canais | PREMIERE 6 ALT" usa o nome do grupo da lista como carimbo; com seis
+# letras ele escapava do limite de cinco e rendia o card "CANAISPREMIERE6".
+_PIPE_PREFIX_RE = re.compile(
+    r"^\s*(?:[A-Za-z0-9]{1,5}|(?i:canais|canal))\s*\|\s*(?=[^\s|]*[A-Za-z])"
+)
 _COUNTRY_CODES = {
     "BR": "BR",
     "BRA": "BR",
@@ -964,7 +983,7 @@ def _group_key_parts(clean_title: str) -> tuple[str, str]:
     key = _KEY_PUNCT_RE.sub("", key)
     key = re.sub(r"\s+", "", key).strip()
     # Grafias Band Sports/BandSports/Band Esporte apontam para a mesma grade.
-    band_match = re.fullmatch(r"BAND(?:SPORTS?|ESPORTES?)(\d{0,3})", key)
+    band_match = re.fullmatch(r"BAND(?:TV)?(?:SPORTS?|ESPORTES?)(\d{0,3})", key)
     if band_match:
         key = f"BANDSPORTS{band_match.group(1)}"
     # "Premiere Clubes" é o Premiere 1. As fontes o escrevem de três formas
@@ -1115,9 +1134,15 @@ _KEY_REWRITES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"PFL(?:MMA|PROFESSIONALFIGHTERSLEAGUE)"), "PFLMMA"),
     # Número de canal de lista FAST colado na frente ("801 NSports").
     (re.compile(r"\d{3,4}NSPORTS"), "NSPORTS"),
+    # O mesmo número FAST na CazéTV ("119 Caze TV") e o Canal OFF grafado só
+    # "OFF" nas listas brasileiras (revisão de 2026-12-09).
+    (re.compile(r"\d{3,4}CAZETV(\d{0,2})"), r"CAZETV\1"),
+    (re.compile(r"OFF"), "CANALOFF"),
     (re.compile(r"FLOGRAPP?LI+NG(?:EVENTOS)?"), "FLOGRAPPLING"),
     (re.compile(r"NFLNETWORK\w*"), "NFLNETWORK"),
     (re.compile(r"NHLNETWORK\w*"), "NHLNETWORK"),
+    # "Fifa Plus" e "FIFA+" são o mesmo canal (com ou sem número FAST na frente).
+    (re.compile(r"(?:\d{3,5})?FIFAPLUS"), "FIFA+"),
 )
 
 
@@ -1163,10 +1188,15 @@ _SPORT_TAG_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "Futebol",
         re.compile(
-            r"futebol(?! americano)|f[uú]tbol(?! americano)|soccer|^premiere\b|\bpfc\b"
+            # Premiere e PFC saem do registro de famílias: "Premiere" sozinho é
+            # também um canal russo de filmes (Viju), e ganhava a tag Futebol.
+            r"futebol(?! americano)|f[uú]tbol(?! americano)|soccer"
             r"|brasileir[aã]o|libertadores|champions|premier league|la ?liga"
             r"|bundesliga|canal goat|caz[eé] ?tv|desimpedidos|футбол|paulist[aã]o"
-            r"|copinha|copa do (?:brasil|nordeste)|catarinense|paranaense|paraibano"
+            # Estadual só com contexto: "TV Aliança Catarinense" é canal aberto.
+            r"|copinha|copa do (?:brasil|nordeste)"
+            r"|(?:campeonato|camp\.?|estadual)\s+(?:catarinense|paranaense|paraibano)"
+            r"|(?:catarinense|paranaense|paraibano)\s*(?:\d{4}|s[ée]rie|:)"
             r"|onefootball|\bmls\b|futsal|\blnf\b|furac[aã]o",
             re.I,
         ),
@@ -1197,9 +1227,18 @@ _SPORT_TAG_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 
 @lru_cache(maxsize=65536)
-def _sport_tags(display_name: str, group_raw: str = "") -> tuple[str, ...]:
+def _sport_tags(
+    display_name: str, group_raw: str = "", key: str = ""
+) -> tuple[str, ...]:
+    """Modalidades do card: as da família do registro mais as do nome/grupo."""
     text = f"{display_name} {group_raw}"
-    return tuple(label for label, pattern in _SPORT_TAG_RULES if pattern.search(text))
+    family = channel_families.family_for_key(key) if key else None
+    declared = set(family.sports) if family else set()
+    return tuple(
+        label
+        for label, pattern in _SPORT_TAG_RULES
+        if label in declared or pattern.search(text)
+    )
 
 
 def _brand_facets(groups: list[dict]) -> list[dict[str, object]]:
@@ -1221,6 +1260,12 @@ def _brand_facets(groups: list[dict]) -> list[dict[str, object]]:
     ]
 
 
+# Pontuação que sobra na marca depois do nome-base: "ESPN 3 FHD*" e
+# "3 ESPN. 4K" rendiam as marcas "ESPN 3 *" e "ESPN.".
+_BRAND_PUNCT_RE = re.compile(r"[^\w\s+&'/.:!?-]", re.UNICODE)
+_BRAND_EDGE_RE = re.compile(r"^[\s.:!?/'-]+|[\s.:!?/'-]+$")
+
+
 @lru_cache(maxsize=65536)
 def _channel_brand(clean_title: str) -> str:
     """Marca/emissora do canal: nome-base SEM país/número final.
@@ -1228,8 +1273,21 @@ def _channel_brand(clean_title: str) -> str:
     Agrupa famílias: ESPN/BR: ESPN/ESPN 2 -> 'ESPN'; SPORTV/SPORTV 2 ->
     'SPORTV'. País e número continuam disponíveis no grupo para não misturar
     programações distintas. Usado para filtros na sidebar.
+
+    Desde 2026-12-09 a família do registro (``channel_families.json``) vence:
+    ESPN Premium, ESPN Extra e ESPNU caem no filtro "ESPN". Fora do registro,
+    emoji e símbolos saem antes do nome-base, como na chave do card: "SporTV 3
+    🇧🇷 (Op. 3)" rendia a marca "SPORTV 3 🇧🇷", e a repescagem de Esportes não
+    reconhecia o SporTV como marca já presente na prateleira.
     """
-    base = _channel_base_name(clean_title)
+    family = channel_families.family_for_key(_channel_group_key(clean_title))
+    if family is not None:
+        return family.brand
+    _, without_country = _strip_country_prefix(clean_title)
+    stripped = _DECOR_SYMBOL_RE.sub(" ", _NON_BMP_RE.sub(" ", without_country))
+    base = _channel_base_name(stripped) if stripped.strip() else ""
+    base = re.sub(r"\s{2,}", " ", _BRAND_PUNCT_RE.sub(" ", base))
+    base = _BRAND_EDGE_RE.sub("", base) or _channel_base_name(clean_title)
     # Remove um número de canal no final ("ESPN 2" -> "ESPN").
     brand = re.sub(r"\s+\d{1,3}$", "", base).strip()
     # "Premiere Clubes" é uma programação da mesma emissora Premiere.
@@ -1237,7 +1295,7 @@ def _channel_brand(clean_title: str) -> str:
     if brand == "PREMIERE" or brand.startswith("PREMIERE "):
         return "PREMIERE"
     compact_brand = re.sub(r"\s+", "", brand)
-    if re.fullmatch(r"BAND(?:SPORTS?|ESPORTES?)", compact_brand):
+    if re.fullmatch(r"BAND(?:TV)?(?:SPORTS?|ESPORTES?)", compact_brand):
         return "BAND SPORTS"
     edition = _EDITION_RE.fullmatch(compact_brand) or _EDITION_AFTER_RE.fullmatch(
         re.sub(r"\s+", "", base)
@@ -1539,6 +1597,8 @@ _SPORT_FAMILIES: tuple[tuple[str, str, str], ...] = (
         "https://canalgoat.com.br/static/img/canal-goat-logo-yellow.png",
     ),
     ("COMBATE", "Combate", _DRACO_LOGO.format("combate")),
+    # As listas grafam "Canal OFF" e só "OFF"; o card fica com o nome oficial.
+    ("CANALOFF", "Canal OFF", ""),
     ("GETV", "ge TV", _DRACO_LOGO.format("ge-tv")),
     ("PAULISTAOPLAY", "Paulistão Play", f"{_WIKI_PT}/1/1c/Paulist%C3%A3o_2026.png"),
     ("PAULISTAOYT", "Paulistão YouTube", f"{_WIKI_PT}/1/1c/Paulist%C3%A3o_2026.png"),
@@ -1835,9 +1895,24 @@ def _pick_display_name(candidates: list[str]) -> str:
         for name in candidates
         if re.sub(r"[^A-Z]", "", _strip_accents(name).upper()) not in _KEY_ALIASES
     ]
-    return min(
+    best = min(
         official or candidates, key=lambda name: (_decor_noise_score(name), len(name))
     )
+    return _tidy_display_name(best)
+
+
+# Enfeite nas pontas do nome: estrela, bandeira, emoji ("☆ Drive Channel 🇧🇷").
+# Só as pontas: "Canal+" e "Yes!" seguem como estão, e o "#0" do Movistar
+# também, porque "#" não conta como enfeite.
+_DISPLAY_EDGE_DECOR_RE = re.compile(
+    r"^(?:[\s\U00010000-\U0010FFFF\u2190-\u2BFF\u2600-\u27BF\uFE0F]+)"
+    r"|(?:[\s\U00010000-\U0010FFFF\u2190-\u2BFF\u2600-\u27BF\uFE0F]+)$"
+)
+
+
+def _tidy_display_name(name: str) -> str:
+    """Nome do card sem enfeite nas pontas; vazio volta o original."""
+    return _DISPLAY_EDGE_DECOR_RE.sub("", name).strip() or name
 
 
 def _pick_group_label(votes: "collections.Counter[str]") -> str:
@@ -1905,6 +1980,34 @@ def _first_channel_aliases(channels: list[dict]) -> dict[str, str]:
         target = key[:-1]
         if stem in padded_stems and target and target in keys:
             aliases[key] = target
+    aliases.update(_fast_number_aliases(keys))
+    return aliases
+
+
+_FAST_NUMBER_KEY_RE = re.compile(r"(?P<number>\d{3,5})(?P<rest>[A-Z].*)")
+_FAST_NUMBER_TITLE_RE = re.compile(r"^\d{3,5}\s+(?=\D)")
+
+
+def _fast_number_aliases(keys: set[str]) -> dict[str, str]:
+    """Funde "822 SFT Combat" e "2338 Racer Brasil" no card sem o número.
+
+    Listas FAST põem a posição do canal na frente do nome, e cada lista usa um
+    número: no run ``2057cb55`` havia "822 SFT Combat", "2330 SFT Combat" e
+    "3060 SFT Combat" em cards separados, ordenados antes do "A". A fusão só
+    acontece com evidência: o nome sem número existe como outro card, ou
+    aparece com dois números diferentes. "360 TuneBox" e "1001 Noites" seguem
+    intactos.
+    """
+    numbered: dict[str, set[str]] = {}
+    for key in keys:
+        match = _FAST_NUMBER_KEY_RE.fullmatch(key)
+        if match:
+            numbered.setdefault(match.group("rest"), set()).add(key)
+    aliases: dict[str, str] = {}
+    for rest, variants in numbered.items():
+        if rest in keys or len(variants) >= 2:
+            for key in variants:
+                aliases[key] = rest
     return aliases
 
 
@@ -1921,6 +2024,11 @@ def _edition_rank(country: str) -> int:
     return {"BR": 0, "": 1, LATAM: 2}.get(country, 3)
 
 
+#: Prefixo da chave do card de rádio e marca que reúne as rádios no filtro.
+_RADIO_KEY_PREFIX = "RADIO"
+_RADIO_BRAND = "RADIO"
+
+
 def _build_channel_groups(
     channels: list[dict], aliases: dict[str, str] | None = None
 ) -> list[dict]:
@@ -1935,21 +2043,42 @@ def _build_channel_groups(
     groups: dict[str, dict] = {}
     order: list[str] = []
     for ch in channels:
-        key = _channel_group_key(ch["title"])
-        key = aliases.get(key, key)
+        raw_key = _channel_group_key(ch["title"])
+        key = aliases.get(raw_key, raw_key)
+        display_name = _channel_display_name(ch["title"])
+        if key != raw_key and raw_key.endswith(key):
+            # Card fundido sem o número FAST: o nome também perde o número.
+            display_name = _FAST_NUMBER_TITLE_RE.sub("", display_name) or display_name
+        brand = _channel_brand(ch["title"])
+        # Rádio tem card próprio: a rádio ESPN americana, a Latina francesa e a
+        # KiKA alemã caíam dentro do card de TV homônimo, e escolher a variante
+        # tocava só áudio. "Rádio ESPN" e a rádio "ESPN" viram o mesmo card.
+        if _channel_is_radio(ch):
+            if not key.startswith(_RADIO_KEY_PREFIX):
+                key = f"{_RADIO_KEY_PREFIX}{key}"
+            if not re.match(r"r[aá]dio\b", display_name, re.I):
+                display_name = f"Rádio {display_name}"
+            brand = _RADIO_BRAND
         # O país é da fonte (edição), não do card: o que o título declara vale
         # mais que o do catálogo, que costuma ser o da lista que a publicou.
         edition = _title_group_country(ch["title"]) or _catalog_country(
             (ch.get("catalog") or {}).get("country")
         )
+        if not edition and not key.startswith(_RADIO_KEY_PREFIX):
+            # Família que só existe no Brasil: a variante sem país é a edição
+            # brasileira. Sem isso Premiere 5 a 8 não tinham país nenhum e o
+            # filtro Brasil não os achava.
+            family = channel_families.family_for_key(key)
+            if family is not None and family.country:
+                edition = family.country
         logo_candidates = ch.get("logo_candidates") or []
         grp = groups.get(key)
         if grp is None:
             grp = {
                 "key": key,
-                "display_name": _channel_display_name(ch["title"]),
+                "display_name": display_name,
                 "_display_candidates": [],
-                "brand": _channel_brand(ch["title"]),
+                "brand": brand,
                 "logo": ch.get("logo", ""),
                 "logo_candidates": [],
                 "_has_explicit_logo": bool(ch.get("logo", "")),
@@ -1964,7 +2093,7 @@ def _build_channel_groups(
             order.append(key)
         if ch.get("group"):
             grp["_group_votes"][ch["group"]] += 1
-        grp["_display_candidates"].append(_channel_display_name(ch["title"]))
+        grp["_display_candidates"].append(display_name)
         for logo in logo_candidates:
             _append_unique(grp["logo_candidates"], logo)
         if ch.get("logo") and not grp["_has_explicit_logo"]:
@@ -2056,7 +2185,7 @@ def _build_channel_groups(
                 "key": key,
                 "display_name": grp["display_name"],
                 "brand": grp["brand"],
-                "sports": list(_sport_tags(grp["display_name"], grp["group_raw"])),
+                "sports": list(_sport_tags(grp["display_name"], grp["group_raw"], key)),
                 "logo": grp["logo"],
                 "logo_candidates": grp["logo_candidates"],
                 "group": grp["group"],
@@ -2143,9 +2272,29 @@ def _harmonize_family_logos(groups: list[dict]) -> None:
                 variant["logo"] = logo
 
 
+def _channel_family(channel: dict) -> channel_families.Family | None:
+    """Família do registro, nunca para rádio (ESPN Radio não é o canal ESPN)."""
+    if _channel_is_radio(channel):
+        return None
+    return channel_families.family_for_key(_channel_group_key(channel["title"]))
+
+
+def _channel_is_radio(channel: dict) -> bool:
+    return channel_families.is_radio(
+        str(channel.get("raw_title") or channel["title"]),
+        str(channel.get("group", "")),
+        str(channel.get("group_raw", "")),
+    )
+
+
 def _profile_matches_channel(channel: dict, profile: dict) -> bool:
+    # Conteúdo adulto (base de referência ou marcação local) não entra em
+    # prateleira nenhuma: fica só em "Todos".
+    if channel.get("nsfw"):
+        return False
+    shelf = _CATEGORY_MAP.get(str(profile.get("slug", "")))
     override = _genre_override(channel["title"])
-    if override and _CATEGORY_MAP.get(str(profile.get("slug", ""))) != override[0]:
+    if override and shelf != override[0]:
         return False
     title_lower = channel["title"].lower()
     group_lower = channel["group"].lower()
@@ -2156,9 +2305,25 @@ def _profile_matches_channel(channel: dict, profile: dict) -> bool:
         return False
 
     include = [kw.lower() for kw in profile.get("include", [])]
-    if include and not any(kw in title_lower or kw in group_lower for kw in include):
-        return False
+    if include:
+        # Palavra inteira, e palavra de família só para a família: ver
+        # `channel_families.keyword_matches`.
+        family = _channel_family(channel)
+        family_id = family.id if family else ""
+        if not any(
+            channel_families.keyword_matches(kw, title_lower, family_id)
+            or channel_families.keyword_matches(kw, group_lower, family_id)
+            for kw in include
+        ):
+            return False
+        if (
+            shelf
+            and channel_families.radio_blocked(shelf)
+            and _channel_is_radio(channel)
+        ):
+            return False
 
+    # O exclude continua por substring: errar para fora é o lado seguro.
     exclude = [kw.lower() for kw in profile.get("exclude", [])]
     if exclude and any(kw in title_lower or kw in group_lower for kw in exclude):
         return False
@@ -2219,6 +2384,16 @@ def _fallback_category(channel: dict, keyword_profiles: list[tuple[str, dict]]) 
     for category, profile in keyword_profiles:
         if _profile_matches_channel(channel, profile):
             return category
+    # Sem palavra-chave, vale a categoria da base de referência (Telecine é
+    # filme, Gloob é infantil) quando a prateleira existe nos profiles.
+    shelf = str(channel.get("ref_shelf", ""))
+    if (
+        shelf
+        and not channel.get("nsfw")
+        and any(category == shelf for category, _ in keyword_profiles)
+        and not (channel_families.radio_blocked(shelf) and _channel_is_radio(channel))
+    ):
+        return shelf
     return ""
 
 
@@ -2240,6 +2415,64 @@ def _category_entry_caps(keyword_profiles: list[tuple[str, dict]]) -> dict[str, 
         else:
             caps[category] = 0
     return caps
+
+
+def _pin_family_shelves(
+    channels: list[dict],
+    by_category: dict[str, list[dict]],
+    by_category_raw: dict[str, list[dict]],
+    seen_ids: dict[str, set[str]],
+    seen_raw_ids: dict[str, set[str]],
+    seen_titles: dict[str, set[str]],
+) -> None:
+    """Põe cada canal de família na prateleira da família, fora do teto.
+
+    O registro (``channel_families.json``) é a palavra final: Premiere 4 vai
+    para Esportes mesmo com a prateleira cheia e mesmo vindo de fonte que
+    profile nenhum lista, e sai de outra prateleira temática em que a
+    curadoria por fonte o tenha posto. Prateleiras de país, língua e curadoria
+    ("oficiais", "latam", "todos") não são tocadas.
+    """
+    pinned: dict[str, list[dict]] = collections.defaultdict(list)
+    for channel in channels:
+        family = _channel_family(channel)
+        if family is not None and family.shelf:
+            pinned[family.shelf].append(channel)
+    if not pinned:
+        return
+    misplaced = {
+        channel["id"]: shelf for shelf, items in pinned.items() for channel in items
+    }
+    for cat in _THEMATIC_CATEGORIES:
+        for lists in (by_category, by_category_raw):
+            items = lists.get(cat)
+            if items:
+                lists[cat] = [ch for ch in items if misplaced.get(ch["id"], cat) == cat]
+        for seen in (seen_ids, seen_raw_ids):
+            if cat in seen:
+                seen[cat] = {
+                    channel_id
+                    for channel_id in seen[cat]
+                    if misplaced.get(channel_id, cat) == cat
+                }
+        if cat in seen_titles:
+            seen_titles[cat] = {ch["title"].lower() for ch in by_category.get(cat, [])}
+    for shelf, items in pinned.items():
+        by_category.setdefault(shelf, [])
+        by_category_raw.setdefault(shelf, [])
+        ids = seen_ids.setdefault(shelf, set())
+        raw_ids = seen_raw_ids.setdefault(shelf, set())
+        titles = seen_titles.setdefault(shelf, set())
+        for channel in items:
+            if channel["id"] not in raw_ids:
+                by_category_raw[shelf].append(channel)
+                raw_ids.add(channel["id"])
+            title_key = channel["title"].lower()
+            if channel["id"] in ids or title_key in titles:
+                continue
+            by_category[shelf].append(channel)
+            ids.add(channel["id"])
+            titles.add(title_key)
 
 
 def _snapshot_playlist_path(name: str) -> Path | None:
@@ -2286,6 +2519,156 @@ def _active_playlist_path() -> Path:
     if functional.exists():
         return functional
     return CURRENT_DIR / "normalized.m3u"
+
+
+_REFERENCE_RECHECK_SECONDS = 60.0
+_REFERENCE_LOCK = threading.Lock()
+#: (relógio da última conferência, assinatura dos caches, índice, logos por id)
+_REFERENCE_STATE: tuple[
+    float, tuple[int, int], channel_reference.ReferenceIndex, ChannelLogoIndex
+] = (0.0, (-1, -1), channel_reference.ReferenceIndex(), ChannelLogoIndex.empty())
+
+
+def _reference_key(name: str) -> str:
+    return _channel_group_key(_clean_title(name))
+
+
+def _reference() -> tuple[channel_reference.ReferenceIndex, ChannelLogoIndex]:
+    """Catálogo de referência e logos do iptv-org, lidos do cache do pipeline.
+
+    O Hub nunca baixa a base: o job diário a renova (``refresh_cache``) e aqui
+    só se relê o arquivo quando ele muda, conferido no máximo a cada minuto.
+    """
+    global _REFERENCE_STATE
+    now = time.monotonic()
+    with _REFERENCE_LOCK:
+        checked, signature, index, logos = _REFERENCE_STATE
+        if checked and now - checked < _REFERENCE_RECHECK_SECONDS:
+            return index, logos
+        paths = (
+            DATA_DIR / "cache" / channel_reference.CACHE_NAME,
+            DATA_DIR / "cache" / "iptv_org_logos.json",
+        )
+        current = (
+            paths[0].stat().st_mtime_ns if paths[0].is_file() else 0,
+            paths[1].stat().st_mtime_ns if paths[1].is_file() else 0,
+        )
+        if current != signature:
+            index = channel_reference.load_index(paths[0], _reference_key)
+            cached = _read_channel_logo_cache(paths[1])
+            records = cached.get("records") if cached else None
+            logos = (
+                ChannelLogoIndex.from_records(records, source="cache")
+                if isinstance(records, list)
+                else ChannelLogoIndex.empty()
+            )
+        _REFERENCE_STATE = (now, current, index, logos)
+        return index, logos
+
+
+def _channel_from_entry(entry, metadata: Mapping[str, dict]) -> dict | None:
+    """Canal do catálogo a partir de uma entrada da playlist, ou ``None``.
+
+    Usado pelo ``ChannelStore`` e pela playlist brasileira
+    (``country_playlist``): os dois precisam do mesmo título limpo, país e
+    logos para que o card e a linha da playlist concordem.
+    """
+    url = (entry.url or "").strip()
+    if not url or not url.startswith(("http://", "https://", "rtmp://", "rtsp://")):
+        return None
+    attrs = entry.attrs or {}
+    raw_title = (entry.title or attrs.get("tvg-name") or "Canal").strip()
+    if _is_garbage_title(raw_title):
+        return None
+    clean = _clean_title(raw_title)
+    channel: dict = {
+        "id": _channel_id(url),
+        "title": clean,
+        "raw_title": raw_title,
+        "url": url,
+        "headers": playback_headers(getattr(entry, "extra", ())),
+        "logo": attrs.get("tvg-logo", ""),
+        "group": attrs.get("group-title", ""),
+        "group_raw": attrs.get("iptv-group-raw", ""),
+        # Sempre vazio na prática: o pipeline decidiu não gravar
+        # `iptv-genre` (o rótulo canônico de group-title já o
+        # codifica, e o atributo custaria ~20 B × 35 mil entradas).
+        # Mantido no payload só por compatibilidade de contrato.
+        "genre": attrs.get("iptv-genre", ""),
+        "source": entry.source or "",
+        "quality": _detect_quality(raw_title),
+        "tvg_id": attrs.get("tvg-id", ""),
+    }
+    catalog = dict(metadata.get(url, {}))
+    inferred_country = _infer_channel_country(
+        raw_title,
+        attrs.get("tvg-country", ""),
+        attrs.get("tvg-id", ""),
+        attrs.get("iptv-group-raw", ""),
+        entry.source or "",
+    )
+    # Ordem: curadoria humana (última palavra do mantenedor),
+    # depois bandeira/sigla no título, depois o resto. O registro
+    # em SQLite pode ter sido escrito antes da correção e ainda
+    # dizer "br" para canal que a lista republica sob prefixo
+    # brasileiro, então a curadoria precisa vencê-lo de fato.
+    declared_country = _catalog_country(title_country(raw_title))
+    curated_country = channel_country(
+        raw_title, attrs.get("tvg-id", ""), entry.source or ""
+    )
+    if curated_country:
+        catalog["country"] = curated_country
+    elif declared_country:
+        catalog["country"] = declared_country
+    elif inferred_country:
+        catalog["country"] = inferred_country
+    # Catálogo de referência (``channel_reference``): o ``tvg-id`` da base
+    # identifica o canal e vence o país inferido; o nome só preenche país
+    # vazio, porque um nome único na base pode ser outro canal fora dela.
+    reference_index, reference_logos = _reference()
+    tvg_id = attrs.get("tvg-id", "")
+    reference = reference_index.resolve(
+        tvg_id,
+        _channel_group_key(clean),
+        (
+            declared_country,
+            _catalog_country(catalog.get("country")),
+            channel_reference.language_country_hint(raw_title, channel["group_raw"]),
+        ),
+    )
+    if reference.country and not curated_country and not declared_country:
+        by_id = channel_reference._id_key(tvg_id) in reference_index.by_id
+        if by_id or not _catalog_country(catalog.get("country")):
+            catalog["country"] = reference.country.casefold()
+            if not by_id:
+                # Só o nome casou: pista fraca. A playlist por país deixa a
+                # lista do país vencer (Conmebol TV de lista brasileira).
+                channel["country_by_name"] = True
+    if reference.shelf:
+        channel["ref_shelf"] = reference.shelf
+    if reference.nsfw or channel_families.is_adult(
+        raw_title, channel["group"], channel["group_raw"]
+    ):
+        channel["nsfw"] = True
+    edition = _foreign_edition_country(clean, _catalog_country(catalog.get("country")))
+    if edition and edition != _catalog_country(catalog.get("country")):
+        catalog["country"] = edition.casefold()
+    if _borrowed_logo(clean, channel["logo"]):
+        channel["logo"] = ""
+    override = _genre_override(clean)
+    if override:
+        channel["group"] = override[1]
+    channel["catalog"] = catalog
+    channel["logo_candidates"] = _logo_candidates_for_channel(channel)
+    if reference.channel is not None:
+        # Logo oficial do canal na base, logo depois da que a playlist trouxe.
+        official = reference_logos.by_channel.get(reference.channel.id, "")
+        if official and official not in channel["logo_candidates"]:
+            position = 1 if channel["logo"] else 0
+            channel["logo_candidates"].insert(position, official)
+            if not channel["logo"]:
+                channel["logo"] = official
+    return channel
 
 
 class ChannelStore:
@@ -2414,70 +2797,9 @@ class ChannelStore:
 
             channels: list[dict] = []
             for entry in entries:
-                url = (entry.url or "").strip()
-                if not url or not url.startswith(
-                    ("http://", "https://", "rtmp://", "rtsp://")
-                ):
-                    continue
-                attrs = entry.attrs or {}
-                raw_title = (entry.title or attrs.get("tvg-name") or "Canal").strip()
-                if _is_garbage_title(raw_title):
-                    continue
-                clean = _clean_title(raw_title)
-                channel: dict = {
-                    "id": _channel_id(url),
-                    "title": clean,
-                    "raw_title": raw_title,
-                    "url": url,
-                    "headers": playback_headers(getattr(entry, "extra", ())),
-                    "logo": attrs.get("tvg-logo", ""),
-                    "group": attrs.get("group-title", ""),
-                    "group_raw": attrs.get("iptv-group-raw", ""),
-                    # Sempre vazio na prática: o pipeline decidiu não gravar
-                    # `iptv-genre` (o rótulo canônico de group-title já o
-                    # codifica, e o atributo custaria ~20 B × 35 mil entradas).
-                    # Mantido no payload só por compatibilidade de contrato.
-                    "genre": attrs.get("iptv-genre", ""),
-                    "source": entry.source or "",
-                    "quality": _detect_quality(raw_title),
-                    "tvg_id": attrs.get("tvg-id", ""),
-                }
-                catalog = dict(metadata.get(url, {}))
-                inferred_country = _infer_channel_country(
-                    raw_title,
-                    attrs.get("tvg-country", ""),
-                    attrs.get("tvg-id", ""),
-                    attrs.get("iptv-group-raw", ""),
-                    entry.source or "",
-                )
-                # Ordem: curadoria humana (última palavra do mantenedor),
-                # depois bandeira/sigla no título, depois o resto. O registro
-                # em SQLite pode ter sido escrito antes da correção e ainda
-                # dizer "br" para canal que a lista republica sob prefixo
-                # brasileiro, então a curadoria precisa vencê-lo de fato.
-                declared_country = _catalog_country(title_country(raw_title))
-                curated_country = channel_country(
-                    raw_title, attrs.get("tvg-id", ""), entry.source or ""
-                )
-                if curated_country:
-                    catalog["country"] = curated_country
-                elif declared_country:
-                    catalog["country"] = declared_country
-                elif inferred_country:
-                    catalog["country"] = inferred_country
-                edition = _foreign_edition_country(
-                    clean, _catalog_country(catalog.get("country"))
-                )
-                if edition and edition != _catalog_country(catalog.get("country")):
-                    catalog["country"] = edition.casefold()
-                if _borrowed_logo(clean, channel["logo"]):
-                    channel["logo"] = ""
-                override = _genre_override(clean)
-                if override:
-                    channel["group"] = override[1]
-                channel["catalog"] = catalog
-                channel["logo_candidates"] = _logo_candidates_for_channel(channel)
-                channels.append(channel)
+                channel = _channel_from_entry(entry, metadata)
+                if channel is not None:
+                    channels.append(channel)
 
             by_category: dict[str, list[dict]] = {}
             # Variante completa por categoria (só dedup por id, mantém fontes/qualidades).
@@ -2630,6 +2952,14 @@ class ChannelStore:
                 # teto conta CARDS e não entradas: a prateleira mostra grupos, e
                 # medir por entrada faria as variantes de um canal consumirem o
                 # orçamento de outros canais.
+                # Edição brasileira primeiro (o app é em português): na ordem da
+                # playlist, 255 canais FAST do grupo "Sports" (Cornhole,
+                # Strongman) chegavam antes e esgotavam o teto de 600 cards.
+                remaining.sort(
+                    key=lambda item: _edition_rank(
+                        _catalog_country((item[1].get("catalog") or {}).get("country"))
+                    )
+                )
                 for cat, ch, brand, key in remaining:
                     cap = caps.get(cat, 0)
                     known_keys = keys_per_cat.setdefault(cat, set())
@@ -2638,6 +2968,15 @@ class ChannelStore:
                     known_keys.add(key)
                     brands_per_cat.setdefault(cat, set()).add(brand)
                     _absorb(cat, ch)
+
+            _pin_family_shelves(
+                channels,
+                by_category,
+                by_category_raw,
+                seen_ids_per_cat,
+                seen_raw_ids_per_cat,
+                seen_titles_per_cat,
+            )
 
             # Build featured "destaque" — prefer channels with logos
             featured: list[dict] = []
@@ -3279,6 +3618,218 @@ def ensure_dashboard() -> Path:
         if DASHBOARD_FILE.is_file():
             return DASHBOARD_FILE
         return render_dashboard(build_stats())
+
+
+# ---------------------------------------------------------------------------
+# Índice único de canais (``channel_index``): todas as URLs com todos os
+# classificadores. Quando existe para o run publicado, ele responde pelas rotas
+# do catálogo da UI; sem ele, vale o ``ChannelStore`` (functional + perfis).
+# ---------------------------------------------------------------------------
+
+_CHANNEL_INDEX = channel_index.IndexHolder(lambda: DATA_DIR / "channel_index.db")
+_DESTAQUE_GENRES = ("esportes", "noticias", "filmes", "infantil", "musica", "series")
+
+
+def _active_channel_index() -> channel_index.ChannelIndex | None:
+    """Índice do run publicado; um índice de outro run não responde."""
+    index = _CHANNEL_INDEX.get()
+    if index is None:
+        return None
+    published = ChannelStore._published_run_id()
+    if published and index.run_id and index.run_id != published:
+        return None
+    return index
+
+
+_INDEX_LOGOS: tuple[int, frozenset[str]] = (0, frozenset())
+_INDEX_LOGOS_LOCK = threading.Lock()
+
+
+def _index_logo_allowed(url: str) -> bool:
+    """Logo de algum card do índice ativo (inclui variantes fora da funcional).
+
+    O ``ChannelStore`` só conhece os logos da playlist funcional; os cards do
+    índice também mostram canais descansando ou com logo da base de
+    referência, e o proxy respondia 403 para eles (Canal OFF, GE FAST).
+    """
+    global _INDEX_LOGOS
+    index = _active_channel_index()
+    if index is None:
+        return False
+    with _INDEX_LOGOS_LOCK:
+        key, logos = _INDEX_LOGOS
+        if key != id(index):
+            logos = frozenset(
+                normalized
+                for card in index.cards
+                for logo in (card.logo, *card.logo_candidates)
+                if (normalized := normalize_logo_url(logo))
+            )
+            _INDEX_LOGOS = (id(index), logos)
+    return url in logos
+
+
+def _flat_query(query: Mapping[str, list[str]]) -> dict[str, str]:
+    return {key: values[0].strip() for key, values in query.items() if values}
+
+
+def _index_group(card: channel_index.Card, variants: list[dict]) -> dict:
+    """Card do índice no formato de ``/api/channel-groups``."""
+    label = channel_index.GENRE_LABELS.get(card.genre, card.genre)
+    health_labels = dict(channel_index.HEALTH)
+    rows = [
+        {
+            **variant,
+            # O seletor de fonte do player mostra o rótulo: a fonte que não
+            # passou no teste diz isso ali mesmo.
+            "label": variant.get("label", "")
+            if variant.get("health") in channel_index.WORKING
+            else f"{variant.get('label', '')} · {health_labels.get(variant['health'], '')}",
+            "group": label,
+            "genre": card.genre,
+            "logo_candidates": card.logo_candidates if i == 0 else [],
+            "catalog": {"country": variant.get("country", "").lower()},
+        }
+        for i, variant in enumerate(variants)
+    ]
+    qualities = [
+        quality
+        for quality in channel_index.QUALITY_ORDER
+        if any(v["quality"] == quality for v in rows)
+    ]
+    countries = sorted(
+        {v.get("country", "") for v in rows},
+        key=lambda code: (_edition_rank(code), code),
+    )
+    return {
+        "key": card.key,
+        "display_name": card.name,
+        "brand": card.brand,
+        "sports": list(card.sports),
+        "logo": card.logo or rows[0].get("logo", ""),
+        "logo_candidates": card.logo_candidates,
+        "group": label,
+        "genre": card.genre,
+        "adult": card.adult,
+        "country": rows[0].get("country", ""),
+        "countries": countries,
+        "quality": qualities[0] if qualities else "SD",
+        "qualities": qualities or ["SD"],
+        "formats": sorted({v["format"] for v in rows}),
+        "health": min(
+            (v["health"] for v in rows),
+            key=lambda h: channel_index.HEALTH_RANK.get(h, 9),
+        ),
+        "variant_count": len(rows),
+        "catalog": {},
+        "categories": [card.genre],
+        "primary": rows[0],
+        "variants": rows,
+    }
+
+
+def _index_categories(index: channel_index.ChannelIndex) -> list[dict]:
+    """Abas = categorias com canais funcionando, mais destaque e "todos"."""
+    filters = channel_index.Filters()
+    counts = {item["value"]: item["count"] for item in index.facets(filters)["genre"]}
+    tabs = [{"slug": "destaque", "title": "Em Destaque", "count": 24}]
+    tabs += [
+        {"slug": slug, "title": label, "count": counts[slug]}
+        for slug, label in channel_index.GENRES
+        if counts.get(slug)
+    ]
+    tabs.append(
+        {
+            "slug": "todos",
+            "title": "Todos os Canais",
+            "count": index.query(filters, limit=0).total,
+        }
+    )
+    return tabs
+
+
+def _index_channel_groups(
+    index: channel_index.ChannelIndex, params: dict[str, str]
+) -> dict:
+    try:
+        limit = min(int(params.get("limit", "40") or 40), 500)
+        offset = max(int(params.get("offset", "0") or 0), 0)
+    except ValueError:
+        limit, offset = 40, 0
+    filters = channel_index.Filters.from_query(params)
+    if "__UNKNOWN__" in filters.country:
+        # Mesmo marcador do filtro antigo ("sem país") na UI.
+        filters.country = (filters.country - {"__UNKNOWN__"}) | {""}
+    if params.get("category") == "destaque":
+        picked: list[tuple[channel_index.Card, list[dict]]] = []
+        for genre in _DESTAQUE_GENRES:
+            filters.genre = frozenset({genre})
+            found = index.query(filters, limit=200).cards
+            picked += [item for item in found if item[0].logo][:4]
+        groups = [_index_group(card, variants) for card, variants in picked[:24]]
+        return {"total": len(groups), "offset": 0, "limit": 24, "groups": groups}
+    result = index.query(
+        filters,
+        offset=offset,
+        limit=limit,
+        with_facets=offset == 0,
+        sort=params.get("sort", "name"),
+    )
+    response: dict[str, object] = {
+        "total": result.total,
+        "offset": offset,
+        "limit": limit,
+        "groups": [_index_group(card, variants) for card, variants in result.cards],
+        "source": "channel_index",
+    }
+    if result.facets:
+        response["facets"] = result.facets
+        response["countries"] = [
+            {"country": item["value"], "count": item["count"]}
+            for item in result.facets["country"]
+        ]
+    return response
+
+
+def _index_category_brands(
+    index: channel_index.ChannelIndex, params: dict[str, str]
+) -> dict:
+    filters = channel_index.Filters.from_query({**params, "brand": "", "sport": ""})
+    facets = index.facets(filters)
+    brands = [
+        {"brand": item["value"], "count": item["count"], "kind": "sport"}
+        for item in facets["sport"]
+    ] + [
+        {"brand": item["value"], "count": item["count"], "kind": "brand"}
+        for item in facets["brand"]
+    ]
+    return {"category": params.get("category", ""), "brands": brands, "facets": facets}
+
+
+def _index_m3u(index: channel_index.ChannelIndex, params: dict[str, str]) -> str:
+    """Playlist M3U de qualquer combinação de filtros (``/api/catalog.m3u``)."""
+    filters = channel_index.Filters.from_query(params)
+    result = index.query(filters, limit=10**7)
+    lines = ["#EXTM3U"]
+    for card, variants in result.cards:
+        label = channel_index.GENRE_LABELS.get(card.genre, card.genre)
+        for variant in variants:
+            name = f"{card.name} [{variant['quality']}]"
+            attrs = (
+                f'tvg-id="{variant.get("tvg_id", "")}" tvg-name="{card.name}" '
+                f'tvg-logo="{card.logo}" tvg-country="{variant.get("country", "")}" '
+                f'group-title="{label}"'
+            )
+            lines.append(f"#EXTINF:-1 {attrs},{name}")
+            for header, value in (variant.get("headers") or {}).items():
+                option = {
+                    "User-Agent": "http-user-agent",
+                    "Referer": "http-referrer",
+                }.get(header)
+                if option:
+                    lines.append(f"#EXTVLCOPT:{option}={value}")
+            lines.append(variant["url"])
+    return "\n".join(lines) + "\n"
 
 
 class ControlRoomHTTPServer(ThreadingHTTPServer):
@@ -4104,10 +4655,15 @@ def _logo_proxy_response(
         _log_http_event(handler, "logo_proxy", status=400, reason="invalid_url")
         _safe_send_error(handler, HTTPStatus.BAD_REQUEST, "invalid url")
         return
+    # Checagens baratas primeiro: ``store.logo_allowed`` pode recarregar o
+    # ChannelStore inteiro (133 mil entradas, minutos no primeiro acesso), e com
+    # ele na frente o primeiro lote de logos do iPhone esperou 150 s, até os
+    # que já estavam no cache.
     if not (
-        store.logo_allowed(url)
+        _index_logo_allowed(url)
         or _is_trusted_artwork_url(url)
         or url in _preference_logo_urls()
+        or store.logo_allowed(url)
     ):
         _log_http_event(
             handler,
@@ -6242,6 +6798,21 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 )
                 return
 
+            if (
+                parsed.path == "/api/categories"
+                and (index := _active_channel_index()) is not None
+            ):
+                json_response(
+                    self,
+                    {
+                        "ok": True,
+                        "run_id": index.run_id,
+                        "categories": _index_categories(index),
+                        "source": "channel_index",
+                    },
+                )
+                return
+
             if parsed.path == "/api/categories":
                 categories = store.get_categories()
                 json_response(
@@ -6285,6 +6856,28 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                         },
                     },
                 )
+                return
+
+            if (
+                parsed.path == "/api/channel-groups"
+                and (index := _active_channel_index()) is not None
+            ):
+                result = _index_channel_groups(
+                    index, _flat_query(parse_qs(parsed.query))
+                )
+                json_response(self, {"ok": True, "run_id": index.run_id, **result})
+                return
+
+            if (
+                parsed.path == "/api/catalog.m3u"
+                and (index := _active_channel_index()) is not None
+            ):
+                body = _index_m3u(index, _flat_query(parse_qs(parsed.query))).encode()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "audio/x-mpegurl; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
                 return
 
             if parsed.path == "/api/channel-groups":
@@ -6394,6 +6987,16 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 else:
                     digest = hashlib.sha256(raw).hexdigest()
                     json_bytes_response(self, raw, etag=f'"{digest}"')
+                return
+
+            if (
+                parsed.path == "/api/category-brands"
+                and (index := _active_channel_index()) is not None
+            ):
+                params = _flat_query(parse_qs(parsed.query))
+                json_response(
+                    self, {"ok": True, **_index_category_brands(index, params)}
+                )
                 return
 
             if parsed.path == "/api/category-brands":
@@ -7703,7 +8306,15 @@ def main() -> int:
     # geração anterior até o próximo pipeline local.
     print(f"[snapshot] {_ensure_active_snapshot()}", flush=True)
     relay = HlsRelay()
-    relay.catalog_lookup = _vod_catalog().has_url
+    vod_lookup = _vod_catalog().has_url
+
+    def catalog_lookup(url: str) -> bool:
+        # URLs do índice único também tocam, mesmo fora do functional: a tela
+        # "mostrar todas" oferece fontes que a validação reprovou.
+        index = _active_channel_index()
+        return vod_lookup(url) or (index is not None and index.has_url(url))
+
+    relay.catalog_lookup = catalog_lookup
     relay.refresh()
     store = ChannelStore()
     threading.Thread(target=store.refresh, daemon=True).start()

@@ -78,6 +78,10 @@ beforeEach(() => {
   resetGuideCache()
 })
 
+// O card entrega ao player as fontes com o nome do card (``card_name``).
+const named = (group: ChannelGroup, variant: ChannelVariant) => ({ ...variant, card_name: group.display_name })
+const namedAll = (group: ChannelGroup) => group.variants.map(variant => named(group, variant))
+
 describe('ChannelCard', () => {
   it('grupo com 1 variante reproduz direto por clique e teclado', async () => {
     const user = userEvent.setup()
@@ -85,7 +89,7 @@ describe('ChannelCard', () => {
     const card = screen.getByRole('button', { name: /assistir espn hd/i })
 
     await user.click(card)
-    expect(onPlay).toHaveBeenLastCalledWith(singleGroup.primary, 'inline', undefined)
+    expect(onPlay).toHaveBeenLastCalledWith(named(singleGroup, singleGroup.primary), 'inline', undefined)
 
     card.focus()
     await user.keyboard('{Enter}')
@@ -106,11 +110,11 @@ describe('ChannelCard', () => {
 
     // Um clique toca a primária com a lista de variantes para o player.
     await user.click(card)
-    expect(onPlay).toHaveBeenLastCalledWith(multiGroup.primary, 'inline', multiGroup.variants)
+    expect(onPlay).toHaveBeenLastCalledWith(named(multiGroup, multiGroup.primary), 'inline', namedAll(multiGroup))
 
     await user.click(screen.getByRole('button', { name: /escolher fonte de espn/i }))
     await user.click(screen.getByRole('menuitem', { name: /fonte-b/i }))
-    expect(onPlay).toHaveBeenLastCalledWith(multiGroup.variants[1], 'inline', multiGroup.variants)
+    expect(onPlay).toHaveBeenLastCalledWith(named(multiGroup, multiGroup.variants[1]), 'inline', namedAll(multiGroup))
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /escolher fonte de espn/i }))
@@ -121,7 +125,7 @@ describe('ChannelCard', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /escolher fonte de espn/i }))
     await user.click(screen.getByRole('button', { name: /abrir melhor fonte no mpv/i }))
-    expect(onPlay).toHaveBeenLastCalledWith(multiGroup.primary, 'mpv', multiGroup.variants)
+    expect(onPlay).toHaveBeenLastCalledWith(named(multiGroup, multiGroup.primary), 'mpv', namedAll(multiGroup))
     await user.click(screen.getByRole('button', { name: /escolher fonte de espn/i }))
     await user.click(document.body)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
@@ -185,7 +189,9 @@ describe('ChannelCard', () => {
     expect(onPlay).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: /abrir espn hd no mpv/i }))
-    expect(onPlay).toHaveBeenCalledWith(singleGroup.primary, 'mpv', undefined)
+    expect(onPlay).toHaveBeenCalledWith(
+      { ...singleGroup.primary, card_name: singleGroup.display_name }, 'mpv', undefined,
+    )
 
     await user.click(screen.getByRole('button', { name: /copiar url de espn hd/i }))
     expect(writeText).toHaveBeenCalledWith(channel.url)
