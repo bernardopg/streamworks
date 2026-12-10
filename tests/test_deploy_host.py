@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -509,3 +511,99 @@ def test_publish_ships_post_publish_derivatives_of_an_already_published_run(
     again = _run("publish_to_host.sh", env=env)
     assert again.returncode == 0, again.stderr
     assert not shipped.exists()
+
+
+def _publish_env(tmp_path: Path) -> tuple[dict[str, str], Path, Path]:
+    """Ambiente de publish com host local: o ssh roda o comando aqui mesmo."""
+    local = tmp_path / "local"
+    data, playlists = local / "data", local / "playlists"
+    (data / "cache").mkdir(parents=True)
+    (playlists / "current").mkdir(parents=True)
+    pointer = json.dumps({"run_id": "run-a"})
+    (playlists / "current.json").write_text(pointer, encoding="utf-8")
+    remote = tmp_path / "remote"
+    (remote / "playlists").mkdir(parents=True)
+    (remote / "playlists" / "current.json").write_text(pointer, encoding="utf-8")
+    (remote / "data" / "pipeline-queue" / "pending").mkdir(parents=True)
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        f"STREAMWORKS_PUBLISH_HOST=host\nSTREAMWORKS_PUBLISH_ROOT={remote}\n"
+        f"STREAMWORKS_DATA_DIR={data}\nSTREAMWORKS_PLAYLISTS_DIR={playlists}\n",
+        encoding="utf-8",
+    )
+    bindir = _bin(tmp_path)
+    (bindir / "ssh").write_text(
+        '#!/usr/bin/env bash\nwhile [ "${1:-}" = -o ]; do shift 2; done\n'
+        'shift\nexec bash -c "$*"\n',
+        encoding="utf-8",
+    )
+    env = {
+        "PATH": f"{bindir}:{os.environ['PATH']}",
+        "STREAMWORKS_ENV_FILE": str(env_file),
+        "STREAMWORKS_HOST_DEPLOY": "0",
+        "XDG_RUNTIME_DIR": str(tmp_path),
+    }
+    return env, data, remote
+
+
+def _fichas(path: Path) -> int:
+    with sqlite3.connect(path) as conn:
+        return int(conn.execute("SELECT COUNT(*) FROM fichas").fetchone()[0])
+
+
+def test_publish_ships_vod_metadata_cache_when_it_changes(tmp_path: Path) -> None:
+    """AUD-07: as fichas do Cinema chegam ao host e trocam por rename.
+
+    Até 2026-12-10 o ``vod_metadata.db`` nunca ia ao host, que servia fichas
+    de 2026-11-29 (17.430 filmes contra 19.620 na máquina de cálculo).
+    """
+    env, data, remote = _publish_env(tmp_path)
+    meta = data / "cache" / "vod_metadata.db"
+    with sqlite3.connect(meta) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE fichas (k TEXT)")
+        conn.executemany("INSERT INTO fichas VALUES (?)", [("a",), ("b",)])
+    stale = remote / "data" / "cache"
+    stale.mkdir(parents=True)
+    (stale / "vod_metadata.db-wal").write_bytes(b"wal-do-banco-antigo")
+    (stale / "vod_metadata.db-shm").write_bytes(b"shm")
+
+    first = _run("publish_to_host.sh", env=env)
+    assert first.returncode == 0, first.stderr
+    assert "fichas do Cinema publicadas" in first.stdout
+    shipped = stale / "vod_metadata.db"
+    assert _fichas(shipped) == 2
+    # Sem WAL no host e sem -wal/-shm do banco anterior.
+    with sqlite3.connect(shipped) as conn:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
+    assert not (stale / "vod_metadata.db-wal").exists()
+    assert not (stale / "vod_metadata.db-shm").exists()
+    assert not (stale / ".incoming-meta").exists()
+
+    # Sem mudança, não copia de novo.
+    again = _run("publish_to_host.sh", env=env)
+    assert again.returncode == 0, again.stderr
+    assert "fichas do Cinema publicadas" not in again.stdout
+
+    # Ficha nova: vai no ciclo seguinte.
+    time.sleep(1.1)
+    with sqlite3.connect(meta) as conn:
+        conn.execute("INSERT INTO fichas VALUES ('c')")
+    third = _run("publish_to_host.sh", env=env)
+    assert "fichas do Cinema publicadas" in third.stdout
+    assert _fichas(shipped) == 3
+
+
+def test_publish_keeps_host_cache_when_copy_fails(tmp_path: Path) -> None:
+    env, data, remote = _publish_env(tmp_path)
+    (data / "cache" / "vod_metadata.db").write_bytes(b"isto nao e sqlite")
+    old = remote / "data" / "cache"
+    old.mkdir(parents=True)
+    (old / "vod_metadata.db").write_bytes(b"antigo")
+
+    result = _run("publish_to_host.sh", env=env)
+
+    assert result.returncode == 0, result.stderr
+    assert "fichas não publicadas" in result.stderr
+    assert (old / "vod_metadata.db").read_bytes() == b"antigo"
+    assert not (data / "cache" / ".vod_metadata.published").exists()
