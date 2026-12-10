@@ -327,3 +327,34 @@ documentado.
 - Limites que continuam: a leitura do arquivo em `laptop_job.sh` não tem
   teste automatizado; foi conferida à mão.
 
+## Player do Hub podia ficar para sempre em "Validando origem"
+
+- Onde: `apps/hub/src/renderer/src/lib/streamProbe.ts`, em `runProbe`, e
+  `apps/hub/src/main/liveRelay.ts`, em `createOriginHlsNegotiator`
+  ([HUB-03](../hub/HUB-03-live-validating-origin.md)).
+- Ambiente: Hub desktop (Electron) e PWA; reprodução em Vitest (jsdom e
+  Node) e conferência no Electron real sob `xvfb`, com backend local e
+  origem sintética, em 2026-12-10.
+- Esperado x observado: a sonda da origem tem prazo e, vencido, o player
+  tenta a próxima fonte ou mostra o erro. O renderer esperava a sonda sem
+  prazo e guardava a promessa pendente no cache por 3 minutos: uma IPC
+  `stream:probe` (ou `/api/probe`) que não respondesse prendia o player em
+  "Validando origem", e também a próxima abertura do mesmo canal. A
+  negociação de HLS da origem no main também esperava o `fetchHead` sem
+  prazo próprio.
+- Causa: falta de prazo no renderer e na negociação. O sintoma de SITE-01
+  (Hub parado em "Validando origem" com a IPC respondendo) **não foi
+  reproduzido**: no Electron real, uma origem Xtream cujo `.m3u8` manda os
+  headers e para responde à IPC em 3,0 s, porque o abort encerra a leitura;
+  o canal sintético toca em 4 s com e sem a correção. O `App` passa
+  callbacks estáveis ao player, então também não há laço de recarga.
+- Correção (2026-12-10, PR da HUB-03): `PROBE_RENDERER_TIMEOUT_MS` (15 s)
+  no renderer, sem guardar a falha no cache, e `HLS_NEGOTIATION_TIMEOUT_MS`
+  (4 s) na negociação. Testes que falham sem ela:
+  `sonda que nunca responde vira timeout e não fica no cache (HUB-03)`,
+  `desiste da origem que para depois dos headers (HUB-03)` e
+  `sonda pendurada não prende o player em "Validando origem" (HUB-03)`.
+- Limites: se o sintoma voltar com a sonda respondendo, a causa está depois
+  da sonda; capture o log do renderer (`getServerLogs`) e o estado do
+  player nesse momento.
+

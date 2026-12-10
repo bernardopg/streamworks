@@ -8,6 +8,12 @@ import type { Channel, StreamProbeResult } from '@/types'
 // tentativa precisa testar a origem de novo.
 export const PROBE_CACHE_TTL_MS = 3 * 60 * 1000
 const PROBE_CACHE_LIMIT = 64
+// HUB-03: prazo do lado do renderer. O main tem 8 s para a sonda e 3 s para
+// negociar o HLS da origem, mas uma origem que manda os headers e para
+// segurava a IPC sem resposta e o player ficava em "Validando origem" (e, pelo
+// cache, a próxima abertura também). Passado o prazo, vale como falha: o
+// player tenta a próxima fonte ou mostra o erro.
+export const PROBE_RENDERER_TIMEOUT_MS = 15_000
 
 interface CacheEntry {
   at: number
@@ -24,12 +30,21 @@ function cacheKey(url: string, headers?: Record<string, string>): string {
 function runProbe(url: string, headers?: Record<string, string>): Promise<StreamProbeResult> {
   // Promise.resolve + then: exceção síncrona da bridge também vira falha do
   // probe, em vez de escapar do timer de prefetch do card.
-  return Promise.resolve().then(() => (window.electron?.streamProbe
+  const probe = Promise.resolve().then(() => (window.electron?.streamProbe
     ? window.electron.streamProbe(url, ...(headers ? [headers] : []))
     : apiProbe(url))).catch((err): StreamProbeResult => ({
     ok: false,
     error: err instanceof Error ? err.message : String(err),
   }))
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<StreamProbeResult>(resolve => {
+    timer = setTimeout(() => resolve({
+      ok: false,
+      error: 'Timeout — a sonda da origem não respondeu',
+      errorCode: 'timeout',
+    }), PROBE_RENDERER_TIMEOUT_MS)
+  })
+  return Promise.race([probe, timeout]).finally(() => clearTimeout(timer))
 }
 
 /** Probe com cache e deduplicação de pedidos simultâneos. `fresh` ignora o cache. */

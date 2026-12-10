@@ -123,8 +123,8 @@ proposta; o planning de cada sprint confirma.
 
 | Sprint | Datas | Meta | Produto | Qualidade |
 | --- | --- | --- | --- | --- |
-| S01 | 2026-12-03 a 12-16 | Cobertura medida e publicada; Android 7+ no `main` | ATV-01 e UX-01 (fora do compromisso); OPS-01, OPS-02, OPS-03, OPS-05, CAT-03, CAT-08 e HUB-09 (adiantadas) | COV-01, COV-02, COV-03 |
-| S02 | 2026-12-17 a 12-30 | Catálogo único no `main` e em produção; canal tocando com o controle | CAT-01, ATV-04, ATV-02, HUB-03, HUB-08 | — |
+| S01 | 2026-12-03 a 12-16 | Cobertura medida e publicada; Android 7+ no `main` | ATV-01 e UX-01 (fora do compromisso); OPS-01, OPS-02, OPS-03, OPS-05, CAT-03, CAT-08, HUB-03 e HUB-09 (adiantadas) | COV-01, COV-02, COV-03 |
+| S02 | 2026-12-17 a 12-30 | Catálogo único no `main` e em produção; canal tocando com o controle | CAT-01, ATV-04, ATV-02, HUB-08 | — |
 | S03 | 2026-12-31 a 2027-01-13 | Android no índice único; design system v2 | CAT-02, UX-01, ATV-11, UX-02, UX-03 | COV-09 |
 | S04 | 2027-01-14 a 01-27 | Tela inicial nova | ATV-05, ADD-09, UX-04, UX-05, CAT-04 | COV-04, COV-17 |
 | S05 | 2027-01-28 a 02-10 | Detalhes, player e busca no padrão novo | ATV-06, ADD-05, UX-06, UX-07, UX-08, CAT-05 | COV-05 |
