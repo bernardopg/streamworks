@@ -12,8 +12,8 @@ boot_timeout="${STREAMWORKS_EMULATOR_BOOT_TIMEOUT:-600}"
 # shellcheck disable=SC2329,SC2317
 framework_ready() {
   [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] &&
-    adb shell service check package 2>/dev/null | grep -q "found" &&
-    adb shell service check activity 2>/dev/null | grep -q "found" &&
+    grep -q "found" <<<"$(adb shell service check package 2>/dev/null)" &&
+    grep -q "found" <<<"$(adb shell service check activity 2>/dev/null)" &&
     adb shell pm path android >/dev/null 2>&1
 }
 export -f framework_ready

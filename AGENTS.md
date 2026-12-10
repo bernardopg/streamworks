@@ -94,7 +94,7 @@ a suíte na **3.14**. Vale o piso: não use sintaxe ou tipagem indisponível em 
    "a suíte passou": `1841 passed` convive com `Coverage failure`.
 3. **Sempre olhe o exit code.** `pytest` retorna 1 só por cobertura; o resumo
    verde no fim da saída não significa que o gate passou.
-4. **ShellCheck local precisa ser 0.11.x (mesma major do CI).** A 0.10 do apt do
+4. **ShellCheck local precisa ser 0.12.x (mesma versão do CI).** A 0.10 do apt do
    Debian deixa passar SC2015 que o runner reprova (queimou a tag `v1.1.15`).
 5. **`-W error` transforma warning em falha** (`DeprecationWarning`,
    `ResourceWarning`, ...). Não silencie; corrija.
@@ -127,7 +127,7 @@ a suíte na **3.14**. Vale o piso: não use sintaxe ou tipagem indisponível em 
 | Mudança                                  | Gates obrigatórios                                                      |
 | ---------------------------------------- | ----------------------------------------------------------------------- |
 | `src/`, `tests/`, `tools/*.py`           | `ruff check`, `ruff format --check`, `mypy src`, `pytest` com cobertura |
-| `tools/**/*.sh`                          | `shellcheck` (0.11.x)                                                   |
+| `tools/**/*.sh`                          | `shellcheck` (0.12.x)                                                   |
 | `apps/hub/**`                            | `npm run lint`, `typecheck`, `test:coverage`, `build`                   |
 | `.github/**`, `*.yml`                    | `yamllint`, `actionlint`, `zizmor`, `pytest tests/test_ci_workflows.py` |
 | `requirements-*.txt`, `deploy/docker/`   | hashes regenerados, `pip install --require-hashes` (job `docker-deps`)  |

@@ -163,7 +163,7 @@ elif [ "$DAILY_STATE_STATUS" = "skipped" ] && [ "$DAILY_STATE_DATE" = "$DATE" ];
 elif [ "$DAILY_STATE_STATUS" = "failed" ] && [ "$DAILY_STATE_DATE" = "$DATE" ]; then
   add_critical "Pipeline de hoje terminou com falha (estado terminal registrado)."
 elif [ -f "$LOG_FILE" ] \
-  && grep 'fim: .*status:' "$LOG_FILE" | tail -1 | grep -q "status: ok"; then
+  && grep -q "status: ok" <<<"$(grep 'fim: .*status:' "$LOG_FILE" | tail -1)"; then
   : # fallback legado: daily normal terminou com publicação saudável
 elif [ "$FULL_COMPLETES_TODAY" -eq 1 ]; then
   add_recovery "Full-validation saudável publicou depois do último pipeline diário."
@@ -402,7 +402,7 @@ ${CONTEXT}}
   STREAMWORKS_TELEGRAM_EVENT_KEY="watchdog:$(date '+%Y-%m-%dT%H'):$(printf '%s' "$ACTIONABLE" | sha256sum | cut -c1-16)" \
     "$NOTIFY" "$SEVERITY_FLAG" "StreamWorks Watchdog" "$BODY" || true
   # Anexa o log de hoje se existir e o problema for do pipeline
-  if [ -f "$LOG_FILE" ] && ! grep 'fim: .*status:' "$LOG_FILE" | tail -1 | grep -q "status: ok"; then
+  if [ -f "$LOG_FILE" ] && ! grep -q "status: ok" <<<"$(grep 'fim: .*status:' "$LOG_FILE" | tail -1)"; then
     "$NOTIFY" --file "$LOG_FILE" || true
   fi
   echo "$(date '+%F %T') alertas acionáveis enviados: ${ALERT_COUNT}"

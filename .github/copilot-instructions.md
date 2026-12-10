@@ -11,7 +11,7 @@ Resumo do que ele fixa (o detalhe está lá):
 - Código novo em `src/` exige teste no mesmo commit: a cobertura de 93% é gate
   bloqueante do pipeline.
 - `ruff format` roda no CI; formatação descuidada reprova mesmo com o lint limpo.
-- `shellcheck` local deve ser 0.11.x, igual ao do runner.
+- `shellcheck` local deve ser 0.12.x, igual ao do runner.
 - Não versione artefatos gerados.
 
 A tabela de gates por tipo de mudança, as armadilhas que já quebraram o pipeline

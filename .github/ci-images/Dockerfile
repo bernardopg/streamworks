@@ -9,19 +9,19 @@
 # mudança de CI, nunca por auto-merge.
 
 # C8: shellcheck da imagem oficial pinada, nunca do apt. O Debian 13 entrega
-# 0.10, o ambiente local usa 0.11, e a divergência já reprovou a tag v1.1.15
-# por um SC2015 que passava localmente.
-FROM koalaman/shellcheck-alpine:v0.11.0@sha256:9955be09ea7f0dbf7ae942ac1f2094355bb30d96fffba0ec09f5432207544002 AS shellcheck
+# 0.10, e a divergência de versão já reprovou a tag v1.1.15 por um SC2015 que
+# passava localmente. A 0.12 (2026-12-09) acrescentou o SC2337.
+FROM koalaman/shellcheck-alpine:v0.12.0@sha256:6c27438a73fe4eefccc8ec6043f212f3fa13c29d7588abc24338ecd11c4245dd AS shellcheck
 
 FROM rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 AS actionlint
 
-FROM aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb AS trivy
+FROM aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 AS trivy
 
 # Toolchain do electron-builder (rpm, pacman/bsdtar, fpm) dos pacotes Linux.
 FROM electronuserland/builder:24@sha256:22c93521ff6ea682e7ef153bb4846d90b769aa3b3f3f3be9ec9090aabc3e877c AS electron-builder
 
 # makepkg, namcap e vercmp do pacote AUR.
-FROM archlinux:base-devel@sha256:fa2d4ce3310ddd90a4208e5168be8ad367da5129af1245f38fd2d803bcbe3239 AS archlinux
+FROM archlinux:base-devel@sha256:4ae23828f35c51930f5c86bb48832100e371907cd9762bd1a1ff5dcee6dae062 AS archlinux
 
 # Segredos: TruffleHog verifica a credencial no provedor (só achado
 # confirmado reprova); Gitleaks cobre por padrão o que não tem verificação.

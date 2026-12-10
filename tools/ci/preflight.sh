@@ -100,12 +100,12 @@ step "shellcheck (tools/**/*.sh)"
 if [ "$RUN_LIST" -eq 1 ]; then
   printf '  find tools -name "*.sh" | xargs shellcheck\n'
 elif command -v shellcheck >/dev/null 2>&1; then
-  # O CI usa 0.11.x pinado. A 0.10 do apt deixa passar SC2015 que o runner
+  # O CI usa 0.12.x pinado. A 0.10 do apt deixa passar SC2015 que o runner
   # reprova — já queimou a tag v1.1.15.
   local_version="$(shellcheck --version | awk '/^version:/ {print $2}')"
   case "$local_version" in
-    0.11.*) ;;
-    *) printf '  ATENCAO: shellcheck %s local != 0.11.x do CI\n' "$local_version" >&2 ;;
+    0.12.*) ;;
+    *) printf '  ATENCAO: shellcheck %s local != 0.12.x do CI\n' "$local_version" >&2 ;;
   esac
   find tools -type f -name '*.sh' -print0 | xargs -0 -r shellcheck
 else

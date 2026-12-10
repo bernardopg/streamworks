@@ -221,12 +221,12 @@ def test_instrumentation_guard_matches_am_instrument_format() -> None:
 
 
 def test_shellcheck_is_pinned_and_never_installed_from_apt() -> None:
-    """C8: o apt do Debian 13 entrega 0.10 e o ambiente local usa 0.11.
+    """C8: o apt do Debian 13 entrega 0.10; CI e ambiente local usam 0.12.
 
     A divergência já reprovou a tag `v1.1.15` num SC2015 que passava local.
     """
     assert _ci_image_stages()["shellcheck"].startswith(
-        "koalaman/shellcheck-alpine:v0.11"
+        "koalaman/shellcheck-alpine:v0.12"
     )
     for path in [*_workflow_files(), *_action_files()]:
         for line in _code_lines(path):
