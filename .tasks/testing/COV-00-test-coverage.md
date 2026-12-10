@@ -35,7 +35,7 @@ antes do usuário. Divisão, metas e critérios de medição em [README.md](READ
 - [ ] [COV-12](COV-12-e2e-real-backend.md): E2E do app completo contra o backend real (web e Electron)
 - [ ] [COV-13](COV-13-pipeline-container-scale.md): Pipeline completo em container com fixtures de escala e limite de memória
 - [ ] [COV-14](COV-14-devices-simulators.md): Dispositivos e simuladores: PWA no iOS, Android e Electron empacotado
-- [ ] [COV-15](COV-15-fuzzing.md): Ampliar fuzzing para EPG, HLS, URLs do proxy e configuração
+- [x] [COV-15](COV-15-fuzzing.md): Ampliar fuzzing para EPG, HLS, URLs do proxy e configuração
 - [ ] [COV-16](COV-16-final-validation.md): Validação final do épico de cobertura
 - [ ] [COV-17](COV-17-catalog-e2e.md): E2E do catálogo indexado no navegador e no Electron
 - [x] [COV-18](COV-18-site-coverage.md): Site público: cobertura do Vitest e do conferidor do build

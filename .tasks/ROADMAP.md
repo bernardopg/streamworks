@@ -48,7 +48,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 |---|---|---|---|---|
 | M1 — Cobertura medida e publicada | 3 | 1 | 0 | 75% |
 | M2 — Lacunas de unidade fechadas | 1 | 0 | 8 | 11% |
-| M3 — App completo testado de verdade | 0 | 0 | 6 | 0% |
+| M3 — App completo testado de verdade | 1 | 0 | 5 | 17% |
 | M4 — App Android premium: Android 7+, TV e celular | 4 | 8 | 13 | 16% |
 | M5 — Pipeline em memória limitada | 1 | 0 | 8 | 11% |
 | M6 — Configuração ao vivo | 0 | 1 | 7 | 0% |
@@ -70,7 +70,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | [S09](sprints/S09.md) | 2027-03-25 a 2027-04-07 | 1/7 | 1 | 14% |
 | [S10](sprints/S10.md) | 2027-04-08 a 2027-04-21 | 0/6 | 0 | 0% |
 | [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | 0/6 | 0 | 0% |
-| [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 0/9 | 0 | 0% |
+| [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 1/9 | 0 | 11% |
 <!-- board:end progress -->
 
 ## M9 — Catálogo único classificado e em produção

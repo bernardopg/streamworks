@@ -16,7 +16,7 @@ removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
     dependency-graph.yml     envia o grafo resolvido do Gradle (alertas transitivos)
     scorecard.yml            OpenSSF Scorecard na aba Security
     automerge.yml            auto-merge dos PRs do mantenedor e do Dependabot
-    fuzz.yml                 fuzzing dos parsers M3U com Atheris; em PR e semanal
+    fuzz.yml                 fuzzing com Atheris (M3U, EPG, HLS, config); em PR e semanal
     coverage.yml             cobertura de todos os componentes; noturno, relatório e Pages
   actions/                   setup compartilhado (Python, Hub, Android)
   ci-images/Dockerfile       pins por digest das imagens de ferramenta
@@ -139,11 +139,20 @@ Todo PR, push no `main` e tag passam por estas verificações, além dos testes:
 | `docker-deps` | pip `--require-hashes` | fechamento incompleto ou hash divergente nas dependências da imagem Docker |
 
 Fora do gate, `fuzz.yml` roda o Atheris (libFuzzer) sobre os parsers que
-recebem texto de terceiros: `parse_extinf`, `parse_source_line`, os headers de
-playback embutidos na URL e os slugs. O harness está em
-`tools/fuzz/fuzz_m3u.py`, com as sementes em `tools/fuzz/corpus/m3u/`. Ele roda
-2 minutos em PR que toca esses módulos e 20 minutos toda segunda; um crash
-reprova o job e publica o input no artifact `fuzz-crashes`.
+recebem entrada de terceiros, um job por alvo, cada um com as sementes em
+`tools/fuzz/corpus/<alvo>/`:
+
+| Alvo | Harness | O que confere |
+|---|---|---|
+| `m3u` | `tools/fuzz/fuzz_m3u.py` | `parse_extinf`, `parse_source_line`, headers de playback embutidos na URL e slugs |
+| `epg` | `tools/fuzz/fuzz_epg.py` | guia XMLTV (`hub_guide.parse_xmltv`): só `ParseError`, programa dentro da janela, título no limite |
+| `hls` | `tools/fuzz/fuzz_hls.py` | reescrita de manifesto do relay HLS, allowlist do proxy e `validate_playable_url` do mpv |
+| `config` | `tools/fuzz/fuzz_config.py` | `sources.txt`, `blocked_hosts.txt`, `filters.txt` (item validado volta igual depois de gravado e relido) e `runtime_settings.json` |
+
+Cada alvo roda 2 minutos em PR que toca esses módulos e 20 minutos toda
+segunda; um crash reprova o job e publica o input no artifact
+`fuzz-crashes-<alvo>`. Crash novo vira teste em
+`tests/test_fuzz_regressions.py`, que roda no `pytest` sem o Atheris.
 
 O TruffleHog só reprova o que confirma no provedor porque o histórico legado
 traz URLs de playlists públicas de terceiros (tokens de CDN expirados) que

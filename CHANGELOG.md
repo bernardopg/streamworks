@@ -9,6 +9,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Fuzzing de EPG, relay HLS e configuração (COV-15): `tools/fuzz/fuzz_epg.py`,
+  `fuzz_hls.py` e `fuzz_config.py` rodam no workflow `Fuzzing`, um job por
+  alvo, com sementes sintéticas e testes de regressão no `pytest`.
+
 - Lock global dos jobs pesados e cadência por tipo (PIPE-04): daily,
   full-validation e VOD nunca rodam juntos (o VOD tinha só o lock dele). Quem
   espera o lock avisa no Telegram e aparece como "aguardando lock" no
@@ -143,6 +147,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   ("Filmes · Minha lista", e não "Filmes · Filmes · Minha lista").
 
 ### Corrigido
+
+- Defeitos achados pelo fuzzing novo (COV-15): filtro ou fonte com `\r` (ou
+  outro separador que o `splitlines` reconhece) gravado pela aba de
+  configuração virava várias linhas, e um pedaço `.*` descartava o catálogo;
+  host com `\n` antes da porta passava na validação; URL com IPv6
+  malformado derrubava a validação (erro 500) e a reescrita do manifesto no
+  relay HLS; ajuste numérico infinito derrubava `runtime_settings` e NaN era
+  salvo.
 
 - Gênero do pipeline com menos ruído (CAT-04): rádio vem antes de qualquer
   palavra, o grupo da fonte que declara filme ou série vence a palavra do

@@ -4023,7 +4023,10 @@ class HlsRelay:
             if stripped.startswith("#"):
                 output.append(self._rewrite_uri_attributes(line, base_url))
                 continue
-            output.append(self.proxy_path(urljoin(base_url, stripped)))
+            target = _join_manifest_url(base_url, stripped)
+            # URL inválida no manifesto de terceiro ("http://[x") vira linha em
+            # branco: o player pula o segmento e o resto do manifesto segue.
+            output.append(self.proxy_path(target) if target is not None else "")
         return ("\n".join(output) + "\n").encode("utf-8")
 
     def _rewrite_uri_attributes(self, line: str, base_url: str) -> str:
@@ -4031,9 +4034,24 @@ class HlsRelay:
             uri = match.group(1)
             if uri.startswith("data:"):
                 return match.group(0)
-            return f'URI="{self.proxy_path(urljoin(base_url, uri))}"'
+            target = _join_manifest_url(base_url, uri)
+            return (
+                f'URI="{self.proxy_path(target)}"' if target is not None else 'URI=""'
+            )
 
         return URI_ATTR_RE.sub(replace, line)
+
+
+def _join_manifest_url(base_url: str, reference: str) -> str | None:
+    """``urljoin`` que devolve ``None`` em vez de levantar (COV-15).
+
+    Um ``ValueError: Invalid IPv6 URL`` numa linha derrubava a reescrita do
+    manifesto inteiro, e o canal parava por causa de um segmento.
+    """
+    try:
+        return urljoin(base_url, reference)
+    except ValueError:
+        return None
 
 
 STATIC_ALIASES = (

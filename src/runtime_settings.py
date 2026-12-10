@@ -10,6 +10,7 @@ Só chaves do catálogo abaixo são aceitas: segredos e caminhos continuam no
 from __future__ import annotations
 
 import json
+import math
 import os
 import shlex
 import sys
@@ -374,6 +375,10 @@ def _normalize(setting: Setting, value: object) -> str:
     if isinstance(value, bool):
         raise ValueError("esperado número")
     number = float(value)  # type: ignore[arg-type]
+    # "1e999", "Infinity" e "NaN" viram float válido; infinito derrubava o
+    # int() com OverflowError e NaN passava por todos os limites (COV-15).
+    if not math.isfinite(number):
+        raise ValueError("esperado número finito")
     if setting.kind == "int":
         if number != int(number):
             raise ValueError("esperado inteiro")
