@@ -36,9 +36,14 @@ conferência dele com o primeiro run do CI estão em
 | Hub React | `apps/hub/src/renderer/` | **93,5%** (3.870/4.137) | 85,0% (4.098/4.823) | 0/65 | 93,0% | 95% |
 | Hub Electron | `apps/hub/src/main/`, `src/preload/` | **25,2%** (308/1.223) | 32,2% (256/795) | 2/11 | 24,6% | 80% |
 | Android (JVM) | `apps/android/app/src/main/` | **33,8%** (2.939/8.686) | 35,9% (2.281/6.352) | 22/71 | 33,3% | 60% |
-| Relatório estático | `src/reporting/dashboard/` | **0%** estimado (0/1.186) | sem medição | 1/1 | sem piso | 80% |
+| Relatório estático | `src/reporting/dashboard/` | **90,9%** (1.078/1.186), no Chromium | sem medição | 0/1 | 90,4% | 95% |
 | Site público | `site/src/`, `site/scripts/` | **24,3%** (154/633), `.astro` estimado | 46,9% (122/260) | 11/21 | 23,8% | 80% |
 | **Total medido** | | **77,4%** (31.634/40.858) | | | | |
+
+A linha do relatório estático vem do run 48595617501 do `Coverage` no
+branch da COV-11 (commit `e05b7d15e33f`); com ela e o site o total do run
+foi 79,5% (33.411/42.050). O `app.js` antes aparecia como 0% estimado: só o
+Playwright o exercitava, sem coleta.
 
 A linha do site vem do run 48577371046 do `Coverage` no branch da COV-18
 (commit `9c12bc122679`); com ele o total do run foi 76,8% (32.096/41.805). O
@@ -65,6 +70,7 @@ mais linhas descobertas no baseline está em
 |---|---|---|---|
 | Pipeline, Control Room, ferramentas | `tools/coverage/coverage_python.sh` | `pytest-cov` com `--cov=src --cov=tools --cov-branch` | LCOV e JSON |
 | Hub React e Electron | `tools/coverage/coverage_hub.sh` | Vitest com provider v8, incluindo renderer, `main` e `preload` | LCOV e `json-summary` |
+| Relatório estático | `tools/coverage/coverage_dashboard.sh` | cobertura V8 do Chromium no `apps/hub/e2e/dashboard.spec.ts`, convertida por `tools/coverage/v8_to_lcov.py` (linhas executáveis estimadas do arquivo, contagem do bloco mais interno) | LCOV por linha |
 | Android | `tools/coverage/coverage_android.sh` | JaCoCo do AGP (`createDebugUnitTestCoverageReport`) | XML JaCoCo |
 | Site público | `tools/coverage/coverage_site.sh` | Vitest com provider v8 em `site/src/` e `site/scripts/`; `.astro` estimado | LCOV e `json-summary` em `coverage/site-src` |
 | Todos | `tools/coverage/coverage_report.py` | junta os relatórios por componente | `summary.json`, `summary.md`, `files.json`, `merged.lcov`, HTML, badges |
@@ -90,8 +96,8 @@ Pisos e catraca:
   pontos faltam.
 - Linhas de produção alteradas precisam de pelo menos 80% de cobertura nos
   componentes de `changed_production_lines.components` (pipeline, Control
-  Room, ferramentas e Hub React). Android e Electron ficam fora até
-  COV-08/09/10 e o dashboard até COV-11, com o motivo em
+  Room, ferramentas, Hub React, site e relatório estático). Android e
+  Electron ficam fora até COV-08/09/10, com o motivo em
   `changed_production_lines.excluded`; os pisos deles continuam valendo.
   Arquivo sem instrumentação no run (estimado) não entra na conta.
 - No PR, o job "Cobertura das linhas alteradas" do `ci.yml` confere as linhas
@@ -135,7 +141,7 @@ Lista completa, com a tarefa dona de cada item, em
 | Empacotamento e aparelhos (`tools/*.sh`) | só ShellCheck | COV-14 |
 | Lançador `streamworks` | chamado por subprocesso, que o `pytest-cov` não segue | COV-06 |
 | Testes instrumentados do Android (`androidTest/`) | rodam no emulador do CI sem coleta | COV-10 |
-| Relatório estático (`app.js`) | exercitado só pelo Playwright, sem instrumentação | COV-11 |
+| Branches do relatório estático (`app.js`) | o V8 do Chromium dá blocos, e o conversor só traduz linhas | COV-11 |
 | Service worker e fluxos E2E (Playwright web e Electron) | usam `mockBackend.ts`; sem coleta | COV-12 |
 | Pipeline completo em container | sem teste de integração em escala | COV-13 |
 | iOS (PWA no Safari), Android em aparelho, Electron empacotado | sem teste automatizado | COV-14 |
@@ -151,9 +157,11 @@ tools/coverage/coverage_python.sh coverage/python
 tools/coverage/coverage_hub.sh coverage/hub
 JAVA_HOME=/usr/lib/jvm/java-27-openjdk tools/coverage/coverage_android.sh coverage/android
 tools/coverage/coverage_site.sh coverage/site-src
+tools/coverage/coverage_dashboard.sh coverage/dashboard   # Chromium do Playwright
 python3 tools/coverage/coverage_report.py coverage/site \
   coverage/python/python.lcov coverage/hub/lcov.info@apps/hub \
-  coverage/android/android-unit.xml coverage/site-src/lcov.info@site
+  coverage/android/android-unit.xml coverage/site-src/lcov.info@site \
+  coverage/dashboard/lcov.info
 python3 tools/coverage/coverage_ratchet.py check \
   --floors tools/coverage/floors.json --summary coverage/site/summary.json \
   --lcov coverage/site/merged.lcov --diff-base origin/main

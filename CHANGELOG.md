@@ -9,6 +9,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Cobertura do relatório estático (COV-11): o `app.js` é medido no Chromium
+  pela cobertura V8 do `dashboard.spec.ts` (`tools/coverage/coverage_dashboard.sh`
+  e `v8_to_lcov.py`), com job no workflow `Coverage`, piso e badge; deixa de
+  aparecer como 0% estimado.
+
 - Fuzzing de EPG, relay HLS e configuração (COV-15): `tools/fuzz/fuzz_epg.py`,
   `fuzz_hls.py` e `fuzz_config.py` rodam no workflow `Fuzzing`, um job por
   alvo, com sementes sintéticas e testes de regressão no `pytest`.
