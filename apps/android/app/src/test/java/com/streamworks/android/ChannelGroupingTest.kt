@@ -1,6 +1,7 @@
 package com.streamworks.android
 
 import com.streamworks.android.catalog.Channel
+import com.streamworks.android.catalog.ChannelFamilies
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelGrouping
 import kotlinx.serialization.json.Json
@@ -366,6 +367,11 @@ class ChannelGroupingTest {
                     ChannelGrouping.channelDisplayName(clean),
                     field("display_name"),
                 ),
+                Triple(
+                    "family",
+                    ChannelFamilies.familyForKey(field("group_key"))?.id.orEmpty(),
+                    field("family"),
+                ),
             )
             for ((field, actual, expected) in checks) {
                 if (actual != expected) {
@@ -379,6 +385,33 @@ class ChannelGroupingTest {
             emptyList<String>(),
             divergences,
         )
+    }
+
+    @Test
+    fun `familia brasileira sem pais vira edicao BR`() {
+        fun ch(title: String, url: String) =
+            Channel(id = url, title = ChannelGrouping.cleanTitle(title), url = url)
+        val groups = ChannelGrouping.buildChannelGroups(
+            listOf(ch("PREMIERE 5 FHD", "http://p5"), ch("ESPN 2", "http://e2")),
+        ).associateBy { it.key }
+        assertEquals(listOf("BR"), groups.getValue("PREMIERE5").countries)
+        assertEquals(listOf(""), groups.getValue("ESPN2").countries)
+    }
+
+    @Test
+    fun `radio homonima ganha card proprio e marca RADIO`() {
+        fun ch(title: String, url: String, group: String = "") =
+            Channel(id = url, title = ChannelGrouping.cleanTitle(title), url = url, group = group)
+        val groups = ChannelGrouping.buildChannelGroups(
+            listOf(
+                ch("ESPN HD", "http://tv"),
+                ch("ESPN", "http://radio", group = "Radio · United States"),
+            ),
+        ).associateBy { it.key }
+        assertEquals(setOf("ESPN", "RADIOESPN"), groups.keys)
+        assertEquals("Rádio ESPN", groups.getValue("RADIOESPN").display_name)
+        assertEquals("RADIO", groups.getValue("RADIOESPN").brand)
+        assertEquals("ESPN", groups.getValue("ESPN").brand)
     }
 
     @Test

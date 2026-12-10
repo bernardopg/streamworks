@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: HUB-00
 priority: Low
 milestone: M7
+sprint: S11
 tags: [hub, electron, distribution, linux]
 related_tasks: [HUB-04]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

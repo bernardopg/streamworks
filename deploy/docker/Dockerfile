@@ -52,5 +52,12 @@ RUN python -m venv /opt/streamworks/.venv \
 # datadir) fixam `user: root` no compose.yml.
 USER streamworks
 
+# Commit do código, no fim para não invalidar o cache das camadas acima.
+# STREAMWORKS_REVISION também fica no ambiente: o Control Room mostra em
+# /api/state a revisão que roda (OPS-03), sem .git dentro da imagem.
+ARG STREAMWORKS_REVISION=unknown
+LABEL org.opencontainers.image.revision="${STREAMWORKS_REVISION}"
+ENV STREAMWORKS_REVISION="${STREAMWORKS_REVISION}"
+
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["/opt/streamworks/.venv/bin/python", "/opt/streamworks/streamworks", "version"]

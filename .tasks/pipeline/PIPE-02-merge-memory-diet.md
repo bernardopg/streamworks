@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: PIPE-00
 priority: Medium
 milestone: M5
+sprint: S07
 tags: [pipeline, memory]
 related_tasks: [PIPE-01, PIPE-07]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

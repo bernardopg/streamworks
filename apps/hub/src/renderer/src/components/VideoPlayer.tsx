@@ -303,7 +303,7 @@ export default function VideoPlayer({
   const [videoHeight, setVideoHeight] = useState(0)
   const [pictureInPicture, setPictureInPicture] = useState(false)
   const guide = useGuide(isVod ? undefined : channel.tvg_id || undefined)
-  const title = displayTitle(channel.title)
+  const title = channel.card_name || displayTitle(channel.title)
   const resolution = resolutionLabel(videoHeight)
   // Linha do cabeçalho para quem assiste: programa atual ou "Ao vivo · 720p".
   // Content-Type, HTTP e transporte ficam na gaveta (bloco "Conexão").
@@ -1279,7 +1279,7 @@ export default function VideoPlayer({
             <div className="mb-2 text-[10px] font-black uppercase tracking-[0.18em] text-ink-500">
               Fontes & qualidade
             </div>
-            <div className="grid max-h-56 gap-1.5 overflow-y-auto pr-1">
+            <div className="grid max-h-56 grid-cols-[minmax(0,1fr)] gap-1.5 overflow-y-auto pr-1">
               {variants.map((v, index) => {
                 const current = v.id === channel.id
                 return (
@@ -1288,7 +1288,8 @@ export default function VideoPlayer({
                     onClick={() => { if (!current) onPlay(v, 'inline', variants) }}
                     aria-current={current ? 'true' : undefined}
                     tabIndex={drawerOpen ? 0 : -1}
-                    className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition focus:outline-none focus:ring-2 focus:ring-violet-500/40 ${
+                    title={variantLabels[index]}
+                    className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition focus:outline-none focus:ring-2 focus:ring-violet-500/40 ${
                       current
                         ? 'border-emerald-400/40 bg-emerald-500/10'
                         : 'border-white/[0.06] bg-white/[0.02] hover:border-violet-400/40 hover:bg-violet-500/10'

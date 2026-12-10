@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: HUB-00
 priority: Medium
 milestone: M7
+sprint: S10
 tags: [hub, pwa, ios, transcode]
 related_tasks: [HUB-02]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

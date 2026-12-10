@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: ADD-00
 priority: Medium
 milestone: M8
+sprint: S11
 tags: [addons, servers]
 related_tasks: [ADD-03, ADD-06]
-last_updated: 2026-12-06
+last_updated: 2026-12-09
 ---
 ## Descrição
 

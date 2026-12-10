@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: ATV-00
 priority: Medium
 milestone: M4
+sprint: S03
 tags: [android, tv, ui]
 related_tasks: [ATV-03, ATV-10]
-last_updated: 2026-12-06
+last_updated: 2026-12-09
 ---
 ## Descrição
 

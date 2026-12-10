@@ -468,3 +468,143 @@ def operations_overview(
         "runs": latest_runs(root),
         "queue": queue_overview(root),
     }
+
+
+# ---------------------------------------------------------------------------
+# OPS-03: versões do host, do cálculo, do índice e dos derivados
+# ---------------------------------------------------------------------------
+
+_REVISION_RE = re.compile(r"^[0-9a-f]{7,40}$")
+
+
+def _read_small(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def code_revision(root: Path, env: Mapping[str, str] | None = None) -> str | None:
+    """Commit do código que este processo roda.
+
+    No contêiner vem de ``STREAMWORKS_REVISION`` (ENV do Dockerfile, gravado
+    no build); fora dele, do ``.git`` do checkout. ``unknown`` vira ``None``.
+    """
+    value = (os.environ if env is None else env).get("STREAMWORKS_REVISION", "")
+    value = value.strip()
+    if _REVISION_RE.match(value):
+        return value
+    git = root / ".git"
+    head = _read_small(git / "HEAD").strip()
+    if head.startswith("ref: "):
+        ref = head[5:].strip()
+        value = _read_small(git / ref).strip()
+        if not value:
+            for line in _read_small(git / "packed-refs").splitlines():
+                parts = line.split()
+                if len(parts) == 2 and parts[1] == ref:
+                    value = parts[0]
+                    break
+    else:
+        value = head
+    return value if _REVISION_RE.match(value) else None
+
+
+def _short(value: object, size: int = 12) -> str:
+    text = str(value or "")
+    return text[:size] if text else "?"
+
+
+def _int_or_none(value: object) -> int | None:
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def versions_overview(
+    *,
+    code_revision: str | None,
+    index_meta: Mapping[str, str] | None,
+    published_run_id: str | None,
+    pipeline_status: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Revisões e run_id que precisam bater para o catálogo valer.
+
+    O host recebe o snapshot do cálculo, mas o código de cada lado é
+    atualizado em momentos diferentes, e um índice de outro run some do Hub
+    sem erro visível. Os avisos dizem o que diverge e o efeito na tela.
+    """
+    status = pipeline_status or {}
+    compute = status.get("compute")
+    compute = dict(compute) if isinstance(compute, Mapping) else None
+    derivatives = status.get("derivatives")
+    derivatives = dict(derivatives) if isinstance(derivatives, Mapping) else None
+    index: dict[str, Any] | None = None
+    if index_meta is not None:
+        run_id = index_meta.get("run_id") or None
+        index = {
+            "run_id": run_id,
+            "built_at": index_meta.get("built_at") or None,
+            "cards": _int_or_none(index_meta.get("cards")),
+            "urls": _int_or_none(index_meta.get("urls")),
+            "matches_published": bool(published_run_id and run_id == published_run_id),
+        }
+
+    warnings: list[str] = []
+    if index is None:
+        warnings.append(
+            "Índice de canais ausente: o Hub mostra o catálogo funcional, "
+            "sem os filtros do índice."
+        )
+    elif published_run_id and not index["matches_published"]:
+        warnings.append(
+            f"Índice de canais do run {_short(index['run_id'], 8)}, mas o "
+            f"snapshot publicado é {_short(published_run_id, 8)}: o Hub mostra "
+            "o catálogo funcional."
+        )
+    if derivatives and derivatives.get("status") == "failed":
+        steps = ", ".join(str(step) for step in derivatives.get("failed_steps") or [])
+        warnings.append(
+            f"Derivados do run {_short(derivatives.get('run_id'), 8)} "
+            f"falharam: {steps or 'passo desconhecido'}."
+        )
+    if code_revision is None:
+        warnings.append(
+            "Revisão do código do host desconhecida: a imagem foi construída "
+            "sem STREAMWORKS_REVISION."
+        )
+    if compute:
+        image_revision = compute.get("image_revision")
+        checkout = compute.get("checkout")
+        if not image_revision:
+            warnings.append(
+                "Imagem do cálculo sem revisão gravada: reconstrua com "
+                "tools/ci/laptop_job.sh ou STREAMWORKS_REVISION no build."
+            )
+        elif checkout and image_revision != checkout:
+            warnings.append(
+                f"Imagem do cálculo em {_short(image_revision)}, checkout em "
+                f"{_short(checkout)}: os jobs rodam o código da imagem."
+            )
+        if compute.get("dirty") or (
+            compute.get("branch") and compute.get("branch") != "main"
+        ):
+            warnings.append(
+                "Checkout do cálculo fora do main ou com alterações locais: a "
+                "imagem não é reconstruída sozinha."
+            )
+        if code_revision and image_revision and code_revision != image_revision:
+            warnings.append(
+                f"Host roda {_short(code_revision)}, cálculo roda "
+                f"{_short(image_revision)}."
+            )
+    return {
+        "status": "warn" if warnings else "ok",
+        "code_revision": code_revision,
+        "compute": compute,
+        "index": index,
+        "published_run_id": published_run_id,
+        "derivatives": derivatives,
+        "warnings": warnings,
+    }

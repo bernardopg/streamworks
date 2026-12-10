@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: ADD-00
 priority: Medium
 milestone: M8
+sprint: S11
 tags: [addons, torrent, secrets]
 related_tasks: [ADD-03, CFG-03]
-last_updated: 2026-12-06
+last_updated: 2026-12-09
 ---
 ## Descrição
 

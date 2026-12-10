@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: COV-00
 priority: High
 milestone: M2
+sprint: S03
 tags: [coverage, testing, android]
 related_tasks: [COV-05, COV-10]
-last_updated: 2026-12-03
+last_updated: 2026-12-09
 ---
 ## Descrição
 

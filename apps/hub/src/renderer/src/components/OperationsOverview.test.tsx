@@ -101,6 +101,93 @@ describe('OperationsOverview', () => {
     expect(within(integrations).getByText('TELEGRAM_CHAT_ID no .env')).toBeInTheDocument()
   })
 
+  it('mostra versões alinhadas sem avisos', async () => {
+    vi.mocked(fetchOperationsOverview).mockResolvedValue({
+      ...overview,
+      versions: {
+        status: 'ok',
+        code_revision: 'abcdef1234567890',
+        compute: { checkout: 'abcdef1234567890', branch: 'main', dirty: false, image_revision: 'abcdef1234567890' },
+        index: { run_id: 'run-aaaa1111', built_at: '2026-09-22T16:00:00Z', cards: 12345, urls: 40000, matches_published: true },
+        published_run_id: 'run-aaaa1111',
+        derivatives: {
+          run_id: 'run-aaaa1111',
+          status: 'ok',
+          failed_steps: [],
+          steps: { 'channel-index': { status: 'ok', seconds: 40 } },
+        },
+        warnings: [],
+      },
+    })
+    render(<OperationsOverview backendReady />)
+
+    const versions = await screen.findByRole('region', { name: 'Versões' })
+    expect(within(versions).getByText('alinhado')).toBeInTheDocument()
+    expect(within(versions).getAllByText('abcdef123456')).toHaveLength(2)
+    expect(within(versions).getByText('abcdef123456 · main')).toBeInTheDocument()
+    expect(within(versions).getByText(/12\.345 cards · há 2h/)).toBeInTheDocument()
+    const steps = within(versions).getByRole('list', { name: 'Passos dos derivados' })
+    expect(within(steps).getByText('Índice de canais')).toBeInTheDocument()
+    expect(within(versions).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('avisa quando host, cálculo, índice e derivados divergem', async () => {
+    vi.mocked(fetchOperationsOverview).mockResolvedValue({
+      ...overview,
+      versions: {
+        status: 'warn',
+        code_revision: null,
+        compute: { checkout: '1111111aaaaaaa', branch: 'feat/x', dirty: true, image_revision: null },
+        index: null,
+        published_run_id: 'run-bbbb2222',
+        derivatives: {
+          run_id: 'run-bbbb2222',
+          status: 'failed',
+          failed_steps: ['channel-index'],
+          steps: { 'channel-index': { status: 'failed', detail: 'rc=1' }, custom: { status: 'ok' } },
+        },
+        warnings: ['Índice de canais ausente.', 'Derivados do run run-bbbb falharam: channel-index.'],
+      },
+    })
+    render(<OperationsOverview backendReady />)
+
+    const versions = await screen.findByRole('region', { name: 'Versões' })
+    expect(within(versions).getByText('2 divergências')).toBeInTheDocument()
+    expect(within(versions).getByText('ausente')).toBeInTheDocument()
+    expect(within(versions).getByText('falharam')).toBeInTheDocument()
+    expect(within(versions).getByText('1111111aaaaa · feat/x · alterado')).toBeInTheDocument()
+    expect(within(versions).getByText('rc=1')).toBeInTheDocument()
+    expect(within(versions).getByText('custom')).toBeInTheDocument()
+    const alert = within(versions).getByRole('alert')
+    expect(alert).toHaveTextContent('Índice de canais ausente.')
+    expect(alert).toHaveTextContent('falharam: channel-index')
+  })
+
+  it('mostra uma divergência no singular e esconde o card sem versões', async () => {
+    vi.mocked(fetchOperationsOverview).mockResolvedValue({
+      ...overview,
+      versions: {
+        status: 'warn',
+        code_revision: 'abc1234',
+        compute: null,
+        index: { run_id: null, built_at: null, cards: null, urls: null, matches_published: false },
+        published_run_id: null,
+        derivatives: null,
+        warnings: ['Revisão desconhecida.'],
+      },
+    })
+    const { unmount } = render(<OperationsOverview backendReady />)
+    const versions = await screen.findByRole('region', { name: 'Versões' })
+    expect(within(versions).getByText('1 divergência')).toBeInTheDocument()
+    expect(within(versions).getAllByText('—').length).toBeGreaterThanOrEqual(3)
+    unmount()
+
+    vi.mocked(fetchOperationsOverview).mockResolvedValue(overview)
+    render(<OperationsOverview backendReady />)
+    await screen.findByRole('region', { name: 'Rede e VPN' })
+    expect(screen.queryByRole('region', { name: 'Versões' })).not.toBeInTheDocument()
+  })
+
   it('trata backend parado, falha, recarga e ausência de dados', async () => {
     vi.useRealTimers()
     const user = userEvent.setup()

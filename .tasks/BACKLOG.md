@@ -47,6 +47,20 @@ instrumentada (D4), a porta do servidor no Tailscale e o backlog da caixa de
 referência. Quando uma dessas medições pedir mudança de código, a mudança
 vira tarefa aqui, sem os dados de produção.
 
+## Revisão de 2026-12-09
+
+A conferência crítica do catálogo (navegador, iPhone, Safari no simulador e
+Electron) abriu duas áreas e dois milestones: `catalog/` (M9, catálogo único
+classificado e em produção) e `ops/` (M10, operação contínua e observável).
+O que a branch `feat/classificacao-familias` já entrega está no checklist de
+[CAT-01](catalog/CAT-01-merge-and-deploy.md); o que ficou de fora virou
+CAT-02 a CAT-08, OPS-01 a OPS-05, HUB-08, HUB-09 e COV-17. Toda tarefa aberta
+ganhou sprint (S02 a S12) e milestone.
+
+Prioridade nova: **M9 antes de M4** enquanto a classificação não estiver em
+produção, porque catálogo errado é catálogo perdido para quem assiste. O
+item 1 abaixo continua valendo para bug de playback.
+
 ## Prioridade
 
 A regra do [PLANNING.md](PLANNING.md) vale: risco de quebrar o playback ou
@@ -109,14 +123,18 @@ proposta; o planning de cada sprint confirma.
 
 | Sprint | Datas | Meta | Produto | Qualidade |
 | --- | --- | --- | --- | --- |
-| S01 | 2026-12-03 a 12-16 | Cobertura medida e publicada; Android 7+ no `main` | ATV-01 e UX-01 (fora do compromisso) | COV-01, COV-02, COV-03 |
-| S02 | 2026-12-17 a 12-30 | Um canal tocando só com o controle, no Android 7 e na TV | ATV-02, ATV-03, ATV-04, HUB-03 | COV-10 (testes Compose como regressão de ATV-04) |
-| S03 | 2026-12-31 a 2027-01-13 | Design system v2 e TV conectada ao servidor | UX-02, UX-03, ATV-07, ATV-10 | COV-09 |
-| S04 | 2027-01-14 a 01-27 | Tela inicial nova no celular e na TV | UX-04, ATV-05, UX-05 | COV-04 |
-| S05 | 2027-01-28 a 02-10 | Detalhes, player e busca no padrão novo | UX-06, UX-08, ATV-06, UX-07, ATV-11 | COV-05 |
-| S06 | 2027-02-11 a 02-24 | App rápido em aparelho modesto e release Android 7+ | UX-10, ATV-08, ATV-09, UX-09, UX-11, ATV-12 | COV-06 |
-| S07 | 2027-02-25 a 03-10 | Pipeline em memória limitada | PIPE-01, PIPE-02, PIPE-03 | COV-07, COV-08 |
-| S08+ | — | Tempo de validação, configuração ao vivo, Hub/PWA | PIPE-04..08, CFG-01..07, HUB-* | COV-11..16 |
+| S01 | 2026-12-03 a 12-16 | Cobertura medida e publicada; Android 7+ no `main` | ATV-01 e UX-01 (fora do compromisso); OPS-02 e OPS-03 (adiantadas) | COV-01, COV-02, COV-03 |
+| S02 | 2026-12-17 a 12-30 | Catálogo único no `main` e em produção; canal tocando com o controle | CAT-01, OPS-01, ATV-04, ATV-02, HUB-03, HUB-08 | — |
+| S03 | 2026-12-31 a 2027-01-13 | Android no índice único; auditoria por run; design system v2 | CAT-02, CAT-03, CAT-08, UX-01, ATV-11, UX-02, UX-03 | COV-09 |
+| S04 | 2027-01-14 a 01-27 | Tela inicial nova | ATV-05, ADD-09, UX-04, UX-05, CAT-04 | COV-04, COV-17 |
+| S05 | 2027-01-28 a 02-10 | Detalhes, player e busca no padrão novo | ATV-06, ADD-05, UX-06, UX-07, UX-08, CAT-05, HUB-09, OPS-05 | COV-05 |
+| S06 | 2027-02-11 a 02-24 | App rápido em aparelho modesto e release Android 7+ | ATV-09, SITE-01, UX-09, UX-10, UX-11, ATV-08, ATV-12 | COV-06 |
+| S07 | 2027-02-25 a 03-10 | Pipeline em memória limitada; índice leve no host | PIPE-01, PIPE-02, PIPE-03, CAT-06 | COV-07, COV-08 |
+| S08 | 2027-03-11 a 03-24 | Cadência, preflight e custo de catálogo | PIPE-04, PIPE-05, PIPE-07, CAT-07 | COV-10, COV-11 |
+| S09 | 2027-03-25 a 04-07 | Configuração ao vivo, primeira metade | CFG-01, CFG-02, CFG-03, PIPE-06, PIPE-08, OPS-04 | — |
+| S10 | 2027-04-08 a 04-21 | Configuração ao vivo, segunda metade; Safari e iPad | CFG-04..07, HUB-01, HUB-02 | — |
+| S11 | 2027-04-22 a 05-05 | Debrid, torrent e servidores remotos; distribuição do Hub | ADD-07, ADD-08, ADD-10, ADD-14, HUB-04, HUB-05 | — |
+| S12 | 2027-05-06 a 05-19 | App completo testado de verdade | ADD-11, ADD-13, HUB-06, HUB-07 | COV-12..16 |
 
 Se uma run de produção morrer por falta de memória, PIPE-01 entra no sprint
 corrente no lugar da tarefa de produto.

@@ -32,6 +32,9 @@ x-streamworks: &streamworks
     args:
       STREAMWORKS_UID: ${STREAMWORKS_UID:-1000}
       STREAMWORKS_GID: ${STREAMWORKS_GID:-1000}
+      # Commit do código na imagem; tools/ci/laptop_job.sh compara com o
+      # checkout e reconstrói a imagem quando o main andou.
+      STREAMWORKS_REVISION: ${STREAMWORKS_REVISION:-unknown}
   image: streamworks-local:${STREAMWORKS_IMAGE_TAG:-dev}
   # Sem core dump: o probe de streams roda ffmpeg contra fontes hostis e o
   # SIGSEGV de um stream quebrado é resultado esperado, não bug. Com core

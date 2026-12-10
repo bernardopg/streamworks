@@ -5,9 +5,10 @@ status: In Progress
 assignee: bernardopg
 priority: High
 milestone: M4
+sprint: S03
 tags: [epic, android, design, performance]
 related_tasks: [UX-01, ATV-00]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

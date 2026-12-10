@@ -52,6 +52,24 @@ def _control_room_state_is_disposable(tmp_path_factory, monkeypatch):
     from iptv_logo import TvLogoIndex
 
     monkeypatch.setattr(crs, "_TV_LOGO_INDEX", (0.0, None))
+    # O catálogo de referência sai do cache do pipeline em DATA_DIR/cache; o
+    # teste parte sem ele e injeta o seu quando precisa.
+    monkeypatch.setattr(crs, "DATA_DIR", root / "data")
+    # O bloco "versions" de /api/state lê o pipeline-status.json publicado no
+    # dashboard; o teste não pode ver o de produção (OPS-03).
+    monkeypatch.setattr(
+        crs, "DASHBOARD_FILE", root / "data" / "dashboard" / "index.html"
+    )
+    monkeypatch.setattr(
+        crs,
+        "_REFERENCE_STATE",
+        (
+            0.0,
+            (-1, -1),
+            crs.channel_reference.ReferenceIndex(),
+            crs.ChannelLogoIndex.empty(),
+        ),
+    )
     monkeypatch.setattr(
         crs,
         "load_tv_logo_index",
@@ -161,6 +179,14 @@ def project_env(tmp_path, monkeypatch):
         pip,
         "load_channel_logo_index",
         lambda *_args, **_kwargs: ChannelLogoIndex.empty(source="test"),
+    )
+    # A liberação parcial do cofre sorteia por data: sem zerá-la, um teste de
+    # descanso passaria num dia e falharia no outro. Quem a testa liga a fatia.
+    monkeypatch.setattr(pip, "DEFAULT_VAULT_PROBATION_PCT", 0.0)
+    monkeypatch.setattr(pip, "DEFAULT_VAULT_PROBATION_KNOWN_PCT", 0.0)
+    # A etapa de logos renova o catálogo de referência; teste não faz rede.
+    monkeypatch.setattr(
+        pip.channel_reference, "refresh_cache", lambda *_args, **_kwargs: "test"
     )
     monkeypatch.setattr(
         pip, "PERFORMANCE_HISTORY_PATH", data_dir / "performance_history.json"

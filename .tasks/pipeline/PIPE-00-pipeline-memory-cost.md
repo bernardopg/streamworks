@@ -5,9 +5,10 @@ status: To Do
 assignee: bernardopg
 priority: High
 milestone: M5
+sprint: S07
 tags: [epic, pipeline, memory, performance]
 related_tasks: [PIPE-01, COV-13]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

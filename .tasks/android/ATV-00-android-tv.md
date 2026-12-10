@@ -5,9 +5,10 @@ status: In Progress
 assignee: bernardopg
 priority: High
 milestone: M4
+sprint: S02
 tags: [epic, android, tv]
 related_tasks: [ATV-01, ATV-12]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

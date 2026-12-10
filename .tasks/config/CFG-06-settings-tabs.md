@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: CFG-00
 priority: Medium
 milestone: M6
+sprint: S10
 tags: [config, hub, ui]
 related_tasks: [CFG-01]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

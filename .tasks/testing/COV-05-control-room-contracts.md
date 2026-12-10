@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: COV-00
 priority: Medium
 milestone: M2
+sprint: S05
 tags: [coverage, testing, contracts, control-room]
 related_tasks: [COV-07, COV-09, COV-12]
-last_updated: 2026-12-03
+last_updated: 2026-12-09
 ---
 ## Descrição
 

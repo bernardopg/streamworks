@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: ADD-00
 priority: High
 milestone: M8
+sprint: S04
 tags: [addons, iptv, android]
 related_tasks: [ADD-01]
-last_updated: 2026-12-08
+last_updated: 2026-12-09
 ---
 ## Descrição
 

@@ -34,6 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+import channel_families  # noqa: E402
 import control_room_server as crs  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "fixtures" / "channel_grouping_parity.json"
@@ -45,6 +46,13 @@ SAMPLE_SIZE = 400
 
 #: Casos-limite que a amostra aleatória pode não sortear, um por regra.
 EDGE_CASES = (
+    # Plataforma FAST e link depois da barra; Stingray numerado; FIFA+.
+    "XFC TV | Distro TV | link 2",
+    "XFC TV | Distro TV",
+    "Goal TV | Pluto TV",
+    "852 Stingray Hinos de futebol",
+    "10025 Fifa Plus (BR)",
+    "FIFA+",
     # Numeração técnica FAST, sem apagar números que fazem parte do nome.
     "802 Desimpedidos",
     "2312 Desimpedidos (BR) alt H265",
@@ -109,6 +117,29 @@ EDGE_CASES = (
     "ESPN Centro",
     "ESPN COL",
     "ESPN Premium",
+    # Registro de famílias (2026-12-09): marca da família, carimbo "Canais |",
+    # emoji e pontuação fora da marca, homônimos fora da família.
+    "Canais | PREMIERE 6 ALT",
+    "ESPN 3 FHD*",
+    "3 ESPN. 4K_a0u1",
+    "SporTV 3 🇧🇷 (Op. 3)",
+    "ESPN 1 🇦🇷 (Op. 9)",
+    "ESPN Premium 🇦🇷 (Op. 8)",
+    "ESPN Extra [FHD]",
+    "ESPNU (720p)",
+    "Premiere FC 🇧🇷 (Op. 1)",
+    "Golden Premiere 2 HD",
+    "Paris Premiere (720p)",
+    "Film1 Premiere",
+    "Premiere",
+    "Sport TV 2",
+    "SPORT TV Türkmenistan",
+    "Fox Sports 2 🇦🇷",
+    "119 Caze TV",
+    "OFF",
+    "BAND TV SPORTS",
+    "GE Fast",
+    "TNT Sports Premiun HD",
 )
 
 
@@ -152,6 +183,12 @@ def main() -> int:
                 "edition": crs._title_group_country(clean),
                 "base_name": crs._channel_base_name(clean),
                 "brand": crs._channel_brand(clean),
+                # Família do registro (src/channel_families.json), ou vazio.
+                "family": getattr(
+                    channel_families.family_for_key(crs._channel_group_key(clean)),
+                    "id",
+                    "",
+                ),
                 "display_name": crs._channel_display_name(clean),
             }
         )

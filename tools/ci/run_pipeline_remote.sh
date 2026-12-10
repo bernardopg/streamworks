@@ -421,6 +421,16 @@ if [ "${#HEALTH_METRICS[@]}" -eq 14 ]; then
   SLOWEST_SECONDS="${HEALTH_METRICS[13]}"
 fi
 
+# Derivados do snapshot (playlist do Brasil e índice único de canais) em todo
+# run publicado, qualquer que seja o gatilho: ver tools/ci/post_publish.sh.
+# Com --no-notify o aviso de derivados que falharam também fica fora do Telegram.
+if [ "$PIPELINE_STATUS" = "ok" ]; then
+  POST_PUBLISH_NOTIFY=0
+  [ "$NOTIFY" = "yes" ] && POST_PUBLISH_NOTIFY=1
+  STREAMWORKS_POST_PUBLISH_NOTIFY="$POST_PUBLISH_NOTIFY" \
+    "${ROOT}/tools/ci/post_publish.sh" "$LOG_FILE" || true
+fi
+
 # O rodapé precisa existir antes da notificação e do anexo: watchdog e usuário
 # recebem um log autocontido, inclusive quando o envio ao Telegram falhar.
 echo "" | tee -a "$LOG_FILE"

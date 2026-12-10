@@ -1393,6 +1393,59 @@ def run_update(**kwargs: Any) -> None:
     )
 
 
+def _country_playlist_arguments(parser: argparse.ArgumentParser) -> None:
+    # Espelha country_playlist.add_arguments sem importá-lo: ele carrega o
+    # control_room_server, e montar o parser não pode pagar isso em todo comando.
+    parser.add_argument("--pais", default="BR", help="código ISO do país (padrão: BR)")
+    parser.add_argument(
+        "--playlist", type=Path, default=None, help="padrão: snapshot ativo"
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="padrão: playlists/current/brasil-completa.m3u (BR) ou pais-xx.m3u",
+    )
+    parser.add_argument(
+        "--profiles", type=Path, default=None, help="padrão: config/profiles.json"
+    )
+    parser.add_argument(
+        "--normalized",
+        type=Path,
+        default=None,
+        help="playlist antes da validação, para o funil (padrão: current/)",
+    )
+    parser.add_argument(
+        "--refresh-reference",
+        action="store_true",
+        help="renova antes o cache do catálogo de referência (faz rede)",
+    )
+
+
+def _cmd_channel_index(args: argparse.Namespace) -> dict[str, object]:
+    # Import tardio pelo mesmo motivo de _cmd_country_playlist.
+    import channel_index_build
+
+    argv = ["--refresh-reference"] if args.refresh_reference else []
+    code = channel_index_build.main(argv)
+    if code:
+        raise RuntimeError("índice de canais não foi montado")
+    return {"ok": True}
+
+
+def _cmd_country_playlist(args: argparse.Namespace) -> dict[str, object]:
+    # Import tardio: country_playlist carrega o control_room_server, que importa
+    # este módulo.
+    import country_playlist
+
+    stats = country_playlist.run(args)
+    funnel = stats.get("funnel")
+    if isinstance(funnel, dict):
+        # O funil completo fica no relatório; o terminal mostra só os números.
+        stats["funnel"] = {k: v for k, v in funnel.items() if not isinstance(v, list)}
+    return stats
+
+
 def _cmd_report_html(args: argparse.Namespace) -> dict[str, str]:
     date = args.date.strip() or today_str()
     report_dir = REPORTS_DIR / date
@@ -2482,6 +2535,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("profiles", help="gera playlists personalizadas")
     p.set_defaults(func=lambda args: build_profiles())
+
+    p = sub.add_parser(
+        "channel-index",
+        help="monta o índice único de canais (todas as URLs, com filtros)",
+    )
+    p.add_argument("--refresh-reference", action="store_true")
+    p.set_defaults(func=_cmd_channel_index)
+
+    for name, help_text in (
+        ("playlist-pais", "gera a playlist completa de um país, organizada por seção"),
+        ("playlist-brasil", "atalho de playlist-pais --pais BR"),
+    ):
+        p = sub.add_parser(name, help=help_text)
+        _country_playlist_arguments(p)
+        p.set_defaults(func=_cmd_country_playlist)
 
     p = sub.add_parser("stats", help="mostra estatísticas em JSON")
     p.set_defaults(func=lambda args: build_stats())

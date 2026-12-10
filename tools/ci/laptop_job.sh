@@ -74,6 +74,65 @@ case "$job" in
     ;;
 esac
 
+# A imagem leva o código (COPY no Dockerfile): sem rebuild, um merge no main só
+# valeria quando alguém lembrasse de rodar "docker compose build". Aqui a
+# imagem é reconstruída quando o commit gravado nela difere do checkout, mas
+# só com o checkout no main e sem alteração local, para nunca levar trabalho
+# em andamento aos runs. Fora disso o job segue na imagem atual, com aviso.
+refresh_image() {
+  local head branch image current
+  head="$(git -C "$REPO" rev-parse HEAD 2>/dev/null)" || return 0
+  branch="$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null)"
+  image="$(grep -m 1 '^streamworks-local:' < <("${COMPOSE[@]}" config --images 2>/dev/null))" || return 0
+  current="$(docker image inspect "$image" \
+    --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' 2>/dev/null || true)"
+  if [ "$current" = "$head" ]; then
+    return 0
+  fi
+  if [ "$branch" != main ] || [ -n "$(git -C "$REPO" status --porcelain 2>/dev/null)" ]; then
+    echo "aviso: imagem ${image} (${current:-sem revisão}) difere do checkout ${head:0:12} (${branch}, com alterações locais ou fora do main); o job segue na imagem atual" >&2
+    return 0
+  fi
+  echo "imagem ${image} em ${current:-sem revisão}; reconstruindo em ${head:0:12}" >&2
+  # Um build por vez: dois timers no mesmo minuto não constroem duas vezes.
+  (
+    flock 9
+    STREAMWORKS_REVISION="$head" "${COMPOSE[@]}" build scheduler >&2 ||
+      echo "rebuild da imagem falhou; o job segue na imagem atual" >&2
+  ) 9>"${XDG_RUNTIME_DIR:-/tmp}/streamworks-image-build.lock"
+}
+
+# OPS-03: checkout e imagem que rodam os jobs, para a aba Operações do Hub. O
+# publish_status.py leva o arquivo ao host dentro do pipeline-status.json.
+write_versions() {
+  local data_dir head branch dirty image revision
+  data_dir="$(grep -E '^STREAMWORKS_DATA_DIR=' "${REPO}/deploy/docker/.env" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '"')"
+  if [ -z "$data_dir" ] || [ ! -d "${data_dir}/run-state" ]; then
+    return 0
+  fi
+  head="$(git -C "$REPO" rev-parse HEAD 2>/dev/null || true)"
+  branch="$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+  dirty=()
+  if [ -n "$(git -C "$REPO" status --porcelain 2>/dev/null)" ]; then
+    dirty=(--dirty)
+  fi
+  image="$(grep -m 1 '^streamworks-local:' < <("${COMPOSE[@]}" config --images 2>/dev/null))" || image=""
+  revision=""
+  if [ -n "$image" ]; then
+    revision="$(docker image inspect "$image" \
+      --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' 2>/dev/null || true)"
+  fi
+  python3 "${REPO}/tools/ci/run_state.py" --root "$(dirname "$data_dir")" compute-versions \
+    --checkout "$head" --branch "$branch" "${dirty[@]}" \
+    --image "$image" --image-revision "$revision" >/dev/null ||
+    echo "versões do cálculo não gravadas" >&2
+}
+
+if [ "${job:-}" != publish ]; then
+  refresh_image
+  write_versions
+fi
+
 # O DNS dos jobs é o unbound da stack (172.28.0.53); sobe se não estiver.
 "${COMPOSE[@]}" up -d --no-build unbound >/dev/null
 

@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: ADD-00
 priority: High
 milestone: M8
+sprint: S11
 tags: [addons, testing, docs]
 related_tasks: [ADD-05, COV-12, COV-15]
-last_updated: 2026-12-06
+last_updated: 2026-12-09
 ---
 ## Descrição
 

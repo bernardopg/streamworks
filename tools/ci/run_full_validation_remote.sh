@@ -343,6 +343,12 @@ if [ "$published" -eq 1 ] && [ "$rc" -ne 0 ]; then
 fi
 set -e
 
+# Derivados do snapshot (playlist do Brasil e índice único de canais) em todo
+# run publicado, qualquer que seja o gatilho: ver tools/ci/post_publish.sh.
+if [ "$rc" -eq 0 ]; then
+  "${ROOT}/tools/ci/post_publish.sh" "$RUNNER_LOG" || true
+fi
+
 elapsed=$(( $(date +%s) - started ))
 duration="$(printf '%dh%02dm' $((elapsed / 3600)) $(((elapsed % 3600) / 60)))"
 if [ "$rc" -eq 0 ]; then

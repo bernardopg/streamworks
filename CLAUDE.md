@@ -46,7 +46,7 @@ cd apps/android && ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daem
 shellcheck tools/ci/*.sh tools/docker/*.sh tools/*.sh
 ```
 
-Use ShellCheck **0.11.x** local. O CI roda `koalaman/shellcheck-alpine:v0.11.0`
+Use ShellCheck **0.12.x** local. O CI roda `koalaman/shellcheck-alpine:v0.12.0`
 pinado por digest; com a 0.10 do apt do Debian um SC2015 passava local e
 reprovava no pipeline (queimou a tag `v1.1.15`).
 

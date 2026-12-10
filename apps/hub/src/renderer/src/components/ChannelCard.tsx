@@ -79,9 +79,11 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
     prefetchTimer.current = null
   }
 
+  // O player mostra o nome do card, não o título de cada fonte.
+  const named = (variant: ChannelVariant): ChannelVariant => ({ ...variant, card_name: group.display_name })
   const playVariant = (variant: ChannelVariant, mode: 'inline' | 'mpv' = 'inline') => {
     setPicker(false)
-    onPlay(variant, mode, multi ? group.variants : undefined)
+    onPlay(named(variant), mode, multi ? group.variants.map(named) : undefined)
   }
 
   // Um clique toca a melhor fonte (a primária); trocar de fonte fica no botão

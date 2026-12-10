@@ -84,6 +84,12 @@ object Categorizer {
         val titleLower: String,
         val groupLower: String,
         val titleKey: String,
+        /** Rádio nunca é família nem entra nas prateleiras que a recusam. */
+        val radio: Boolean,
+        /** Família do registro (`ChannelFamilies`), vazia para rádio. */
+        val family: ChannelFamilies.Family?,
+        /** Conteúdo adulto: fica fora de toda prateleira, só em "Todos". */
+        val adult: Boolean = false,
     )
 
     /** Profile com include/exclude já em minúsculas e sources como Set para lookup O(1). */
@@ -96,10 +102,19 @@ object Categorizer {
     )
 
     private fun matches(c: Cached, p: CompiledProfile): Boolean {
+        if (c.adult) return false
         if (p.sources.isNotEmpty() && c.ch.source !in p.sources) return false
-        if (p.include.isNotEmpty() &&
-            p.include.none { it in c.titleLower || it in c.groupLower }
-        ) return false
+        if (p.include.isNotEmpty()) {
+            // Começo de palavra, e palavra de família só para a família: espelha
+            // `channel_families.keyword_matches` do backend.
+            val familyId = c.family?.id.orEmpty()
+            if (p.include.none {
+                    ChannelFamilies.keywordMatches(it, c.titleLower, familyId) ||
+                        ChannelFamilies.keywordMatches(it, c.groupLower, familyId)
+                }
+            ) return false
+            if (c.radio && ChannelFamilies.radioBlocked(p.cat)) return false
+        }
         if (p.exclude.isNotEmpty() &&
             p.exclude.any { it in c.titleLower || it in c.groupLower }
         ) return false
@@ -115,7 +130,12 @@ object Categorizer {
         // Pré-computa campos derivados uma única vez (em vez de profiles× por canal).
         val cached = channels.map {
             val tl = it.title.lowercase(Locale.ROOT)
-            Cached(it, tl, it.group.lowercase(Locale.ROOT), tl)
+            val radio = ChannelFamilies.isRadio(it.title, it.group)
+            val family = if (radio) null else ChannelFamilies.familyForKey(ChannelGrouping.channelGroupKey(it.title))
+            Cached(
+                it, tl, it.group.lowercase(Locale.ROOT), tl, radio, family,
+                ChannelFamilies.isAdult(it.title, it.group),
+            )
         }
 
         val byCategory = LinkedHashMap<String, MutableList<Channel>>()
@@ -284,6 +304,9 @@ object Categorizer {
             // 2ª passada: marcas novas, até o teto. O teto conta CARDS e não
             // entradas: a prateleira mostra grupos, e medir por entrada faria as
             // variantes de um canal consumirem o orçamento de outros canais.
+            // Edição brasileira primeiro: canais FAST estrangeiros esgotavam o
+            // teto antes do SporTV. O catálogo local não tem país; vale o do título.
+            remaining.sortBy { ChannelGrouping.editionRank(ChannelGrouping.channelEdition(it.ch.title)) }
             for (p in remaining) {
                 val cap = caps[p.cat] ?: 0
                 val knownKeys = keysPerCat.getOrPut(p.cat) { HashSet() }
@@ -296,6 +319,8 @@ object Categorizer {
             // repescagem roda DEPOIS do catch-all, então um canal repescado
             // continua aparecendo em "Todos".
         }
+
+        pinFamilyShelves(cached, byCategory, byCategoryRaw, seenIds, seenRawIds, titleIndex)
 
         // Catch-all "todos".
         val uncategorized = cached.filter { it.ch.id !in matchedByProfiles }
@@ -397,6 +422,56 @@ object Categorizer {
             groupsByCategory = groupsByCategory,
             brandsByCategory = brandsByCategory,
         )
+    }
+
+    /**
+     * Põe cada canal de família na prateleira da família, fora do teto, e o
+     * tira de outra prateleira temática. Espelha `_pin_family_shelves`.
+     */
+    private fun pinFamilyShelves(
+        cached: List<Cached>,
+        byCategory: LinkedHashMap<String, MutableList<Channel>>,
+        byCategoryRaw: LinkedHashMap<String, MutableList<Channel>>,
+        seenIds: HashMap<String, HashSet<String>>,
+        seenRawIds: HashMap<String, HashSet<String>>,
+        titleIndex: HashMap<String, HashMap<String, Int>>,
+    ) {
+        val pinned = LinkedHashMap<String, MutableList<Channel>>()
+        val shelfOf = HashMap<String, String>()
+        for (c in cached) {
+            val shelf = c.family?.shelf.orEmpty()
+            if (shelf.isEmpty()) continue
+            pinned.getOrPut(shelf) { ArrayList() }.add(c.ch)
+            shelfOf[c.ch.id] = shelf
+        }
+        if (pinned.isEmpty()) return
+        fun keep(cat: String, id: String) = (shelfOf[id] ?: cat) == cat
+        for (cat in THEMATIC_CATEGORIES) {
+            byCategory[cat]?.let { list ->
+                list.retainAll { keep(cat, it.id) }
+                val index = HashMap<String, Int>()
+                list.forEachIndexed { i, ch -> index[ch.title.lowercase(Locale.ROOT)] = i }
+                titleIndex[cat] = index
+            }
+            byCategoryRaw[cat]?.retainAll { keep(cat, it.id) }
+            seenIds[cat]?.retainAll { keep(cat, it) }
+            seenRawIds[cat]?.retainAll { keep(cat, it) }
+        }
+        for ((shelf, items) in pinned) {
+            val list = byCategory.getOrPut(shelf) { ArrayList() }
+            val rawList = byCategoryRaw.getOrPut(shelf) { ArrayList() }
+            val ids = seenIds.getOrPut(shelf) { HashSet() }
+            val rawIds = seenRawIds.getOrPut(shelf) { HashSet() }
+            val tIndex = titleIndex.getOrPut(shelf) { HashMap() }
+            for (ch in items) {
+                if (rawIds.add(ch.id)) rawList.add(ch)
+                val titleKey = ch.title.lowercase(Locale.ROOT)
+                if (ch.id in ids || titleKey in tIndex) continue
+                list.add(ch)
+                ids.add(ch.id)
+                tIndex[titleKey] = list.size - 1
+            }
+        }
     }
 
     data class CatalogResult(

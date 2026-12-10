@@ -306,6 +306,39 @@ Saída: `playlists/current/profiles/*.m3u`
 
 ---
 
+### `channel-index`
+
+Monta o índice único de canais do run publicado (`data/channel_index.db`):
+todas as URLs com categoria, país, qualidade, formato, saúde e
+classificação. O Hub passa a responder o catálogo a partir dele. Detalhes em
+`docs/operations/catalog.md`, "Índice único de canais".
+
+```bash
+streamworks channel-index
+streamworks channel-index --refresh-reference
+```
+
+---
+
+### `playlist-pais` / `playlist-brasil`
+
+Gera a playlist completa de um país a partir do snapshot ativo, organizada
+por seção (Abertos, Esportes, Notícias...), e o funil do país em
+`data/reports/<data>/country-funnel-xx.json`. `playlist-brasil` é o atalho
+para `--pais BR`. Critérios e ordem em `docs/operations/catalog.md`,
+"Playlist por país".
+
+```bash
+streamworks playlist-brasil
+streamworks playlist-pais --pais AR
+streamworks playlist-pais --playlist functional.m3u --output brasil.m3u --refresh-reference
+```
+
+Saída: `playlists/current/brasil-completa.m3u` (Brasil) ou `pais-xx.m3u`, e
+as contagens por seção e o resumo do funil em JSON.
+
+---
+
 ### `stats`
 
 Mostra métricas consolidadas em JSON (fontes, entradas, validados, perfis, etc.).

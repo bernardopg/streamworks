@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: CFG-00
 priority: High
 milestone: M6
+sprint: S09
 tags: [config, backend, telegram]
 related_tasks: [CFG-01]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

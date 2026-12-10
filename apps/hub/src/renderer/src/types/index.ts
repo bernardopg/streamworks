@@ -47,6 +47,12 @@ export interface Channel {
    * mesmo (`addon:tipo:id`) qualquer que seja o addon ou o stream que tocou.
    */
   progress_key?: string;
+  /**
+   * Nome do card de onde o canal foi aberto ("ESPN"). O título da fonte
+   * ("ESPN 4K", "BAND SPORTS [FHD]") muda a cada troca de fonte; o player
+   * mostra este nome enquanto existir.
+   */
+  card_name?: string;
 }
 
 export interface VodItem {
@@ -172,6 +178,8 @@ export interface ChannelGroupsResponse {
   offset: number;
   limit: number;
   countries?: { country: string; count: number }[];
+  /** Contagens por filtro do índice único (servidor novo). */
+  facets?: Partial<Record<string, { value: string; label: string; count: number }[]>>;
   groups: ChannelGroup[];
 }
 
@@ -209,6 +217,7 @@ export interface BackendStateResponse {
   hls_proxy: boolean;
   web_app?: boolean;
   backend_mode?: 'docker-local' | 'local-process' | string;
+  versions?: VersionsOverview;
 }
 
 export interface KodiStatus {
@@ -298,6 +307,37 @@ export interface NetworkOverview {
   http_proxy?: boolean;
 }
 
+/** OPS-03: revisões do host e do cálculo, run do índice e dos derivados. */
+export interface VersionsOverview {
+  status: 'ok' | 'warn' | string;
+  code_revision: string | null;
+  compute: {
+    checkout?: string | null;
+    branch?: string | null;
+    dirty?: boolean;
+    image?: string | null;
+    image_revision?: string | null;
+    recorded_at?: string | null;
+  } | null;
+  index: {
+    run_id: string | null;
+    built_at: string | null;
+    cards: number | null;
+    urls: number | null;
+    matches_published: boolean;
+  } | null;
+  published_run_id: string | null;
+  derivatives: {
+    run_id?: string | null;
+    kind?: string | null;
+    status?: string | null;
+    failed_steps?: string[];
+    steps?: Record<string, { status?: string; seconds?: number; detail?: string; at?: string }>;
+    updated_at?: string | null;
+  } | null;
+  warnings: string[];
+}
+
 /** GET /api/operations/overview — nunca traz valores de segredos. */
 export interface OperationsOverviewResponse {
   ok: boolean;
@@ -307,6 +347,8 @@ export interface OperationsOverviewResponse {
   integrations: IntegrationStatus[];
   runs: Record<string, OperationsRun>;
   queue: { id?: string; kind?: string; preset?: string; status?: string; requested_by?: string; created_at?: string } | null;
+  /** Ausente em backends anteriores ao OPS-03. */
+  versions?: VersionsOverview;
 }
 
 export interface PresetsResponse {

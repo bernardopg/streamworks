@@ -16,6 +16,15 @@ describe('display', () => {
     ])
   })
 
+  it('marca a edição e a saúde da fonte', () => {
+    expect(sourceLabels([
+      { source: 'a', country: 'BR' },
+      { source: 'b', country: 'AR', health: 'instavel' },
+      { source: 'c', health: 'falhou' },
+    ])).toEqual(['🇧🇷 a', '🇦🇷 b · instável', '🌐 c · falhou'])
+    expect(sourceLabels([{ source: 'a', country: 'BR', health: 'ok' }])).toEqual(['a'])
+  })
+
   it('formata resolução', () => {
     expect(resolutionLabel(720)).toBe('720p')
     expect(resolutionLabel(2160)).toBe('4K')

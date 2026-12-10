@@ -322,7 +322,10 @@ antigos (`sources`, `include`...), então a curadoria por fonte continua valendo
 só ganha o que a classificação acrescenta. `exclude` vale para os dois caminhos.
 Toda entrada de um perfil classificado sai com `tvg-country` preenchido quando o
 país é conhecido. O Hub lê os mesmos perfis para montar as prateleiras e ignora
-`classified`.
+`classified`. No Hub, cada palavra de `include` casa no começo de palavra, e
+`premiere`, `pfc`, `espn` e `sportv` só valem para a própria família de canais
+(`src/channel_families.json`, ver `docs/operations/catalog.md`). O recorte dos
+perfis do pipeline continua por substring.
 
 Os slugs são a URL das playlists em players externos e a chave das prateleiras
 do Hub: renomeie o `title`, nunca o `slug`.
@@ -648,6 +651,8 @@ verificação de reprodução.
 | `IPTV_STREAM_VAULT_SOFT_DAYS` | `3` | Descanso inicial de um rejeito por falha branda. |
 | `IPTV_STREAM_VAULT_MAX_DAYS` | `56` | Teto do descanso. Um único ok devolve o stream a `ouro` e zera o histórico. |
 | `IPTV_STREAM_VAULT_OK_MEMORY_DAYS` | `30` | Stream que funcionou nesse período nunca vira `rejeito`, só `suspeito`. No replay de 14 runs, reduziu os streams atrasados de 945 para 438 com quase a mesma economia. |
+| `IPTV_STREAM_VAULT_PROBATION_PCT` | `5` | Porcentagem dos streams em descanso que voltam à validação a cada run, sorteada por dia e URL. `0` desliga. |
+| `IPTV_STREAM_VAULT_PROBATION_KNOWN_PCT` | `25` | A mesma fatia para canais de família do registro (`src/channel_families.json`): Premiere, SporTV, ESPN... |
 | `IPTV_FULL_GATE_MODE` | `enforcing` | `enforcing` grava `quality-*.json` e bloqueia promoção quando o gate falha; `audit` apenas avisa. |
 | `IPTV_FULL_MAX_TRANSIENT_PCT` | `20.0` | Teto de `transient_unresolved` do full gate; valores acima bloqueiam a promoção do snapshot. |
 | `IPTV_AUTO_QUARANTINE_TRANSIENT_HOSTS` | `0` | Com `1`, anexa hosts com circuito aberto a `blocked_hosts.txt` com TTL 14d. `0` só expõe `transient_host_suggestions` no relatório. |

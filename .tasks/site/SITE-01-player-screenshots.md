@@ -4,8 +4,10 @@ title: "Site: capturas novas com o player do StreamWorks em destaque"
 status: In Progress
 assignee: bernardopg
 priority: Medium
+milestone: M7
+sprint: S06
 tags: [site, docs, screenshots, player]
-last_updated: 2026-12-03
+last_updated: 2026-12-09
 ---
 ## Descrição
 

@@ -1,6 +1,6 @@
 # Roadmap do StreamWorks
 
-Atualizado em 2026-12-06. Método e regras em [PLANNING.md](PLANNING.md); o
+Atualizado em 2026-12-09. Método e regras em [PLANNING.md](PLANNING.md); o
 backlog inteiro, priorizado e com o plano de ação por sprint, está em
 [BACKLOG.md](BACKLOG.md).
 
@@ -10,21 +10,34 @@ por vez:
 - **Qualidade:** provar com testes reais que o app completo (pipeline,
   Control Room, Hub desktop/PWA e Android) funciona e achar bugs antes do
   usuário (M1–M3). A cobertura é o instrumento de medida, não a meta em si.
-- **Produto:** app Android premium no celular e na TV, do Android 7 em
-  diante e operável pelo controle remoto (M4), pipeline que
+- **Produto:** catálogo único de canais classificado e em produção (M9,
+  prioridade desde 2026-12-09), app Android premium no celular e na TV, do
+  Android 7 em diante e operável pelo controle remoto (M4), pipeline que
   cabe em memória limitada (M5), configuração ao vivo (M6), pendências do
-  Hub e do PWA (M7) e addons e provedores do usuário (M8).
+  Hub e do PWA (M7), addons e provedores do usuário (M8) e operação contínua
+  e observável (M10).
 
 O backlog operacional (deploy no homelab, fontes, medições de produção) fica
 no `TODO.md` local, fora do repositório público.
 
 ## Calendário de sprints
 
+Desde 2026-12-09 toda tarefa aberta tem sprint e milestone. Os sprints
+futuros são um plano de backlog: no planning de cada um, revise a lista contra
+o que sobrou.
+
 | Sprint | Datas | Milestone | Foco |
 |---|---|---|---|
 | [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | M1 | Baseline publicado, workflow de cobertura e pisos ativos |
-
-Sprints futuros são abertos no planning, puxando do backlog do milestone atual.
+| [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | M9, M4 | Catálogo único no `main` e em produção; canal tocando com o controle |
+| [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | M9, M4 | Android no índice único, auditoria por run, design system v2 |
+| [S04](sprints/S04.md) | 2027-01-14 a 2027-01-27 | M4 | Tela inicial nova, E2E do catálogo |
+| [S05](sprints/S05.md) | 2027-01-28 a 2027-02-10 | M4 | Detalhes, player e busca no padrão novo |
+| [S06](sprints/S06.md) | 2027-02-11 a 2027-02-24 | M4 | Desempenho em aparelho modesto e release Android 7+ |
+| [S07](sprints/S07.md) a [S08](sprints/S08.md) | 2027-02-25 a 2027-03-24 | M5 | Pipeline em memória limitada e índice leve no host |
+| [S09](sprints/S09.md) a [S10](sprints/S10.md) | 2027-03-25 a 2027-04-21 | M6 | Configuração ao vivo; Safari e iPad |
+| [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | M8 | Debrid, torrent e servidores remotos |
+| [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | M3 | App completo testado de verdade |
 
 <!-- board:begin progress -->
 ## Progresso
@@ -35,17 +48,49 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 |---|---|---|---|---|
 | M1 — Cobertura medida e publicada | 0 | 3 | 1 | 0% |
 | M2 — Lacunas de unidade fechadas | 0 | 0 | 8 | 0% |
-| M3 — App completo testado de verdade | 0 | 0 | 5 | 0% |
+| M3 — App completo testado de verdade | 0 | 0 | 6 | 0% |
 | M4 — App Android premium: Android 7+, TV e celular | 4 | 8 | 13 | 16% |
 | M5 — Pipeline em memória limitada | 0 | 0 | 9 | 0% |
 | M6 — Configuração ao vivo | 0 | 1 | 7 | 0% |
-| M7 — Hub e PWA: plataforma e distribuição | 0 | 0 | 8 | 0% |
+| M7 — Hub e PWA: plataforma e distribuição | 0 | 1 | 10 | 0% |
 | M8 — Addons, provedores do usuário e servidores remotos | 6 | 3 | 6 | 40% |
+| M9 — Catálogo único classificado e em produção | 0 | 2 | 8 | 0% |
+| M10 — Operação contínua e observável | 2 | 2 | 1 | 40% |
 
 | Sprint | Datas | Done | In Progress | Progresso |
 |---|---|---|---|---|
-| [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | 0/4 | 3 | 0% |
+| [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | 2/6 | 3 | 33% |
+| [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | 0/10 | 5 | 0% |
+| [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | 0/9 | 3 | 0% |
+| [S04](sprints/S04.md) | 2027-01-14 a 2027-01-27 | 0/8 | 3 | 0% |
+| [S05](sprints/S05.md) | 2027-01-28 a 2027-02-10 | 0/9 | 2 | 0% |
+| [S06](sprints/S06.md) | 2027-02-11 a 2027-02-24 | 0/8 | 2 | 0% |
+| [S07](sprints/S07.md) | 2027-02-25 a 2027-03-10 | 0/7 | 0 | 0% |
+| [S08](sprints/S08.md) | 2027-03-11 a 2027-03-24 | 0/6 | 0 | 0% |
+| [S09](sprints/S09.md) | 2027-03-25 a 2027-04-07 | 0/7 | 2 | 0% |
+| [S10](sprints/S10.md) | 2027-04-08 a 2027-04-21 | 0/6 | 0 | 0% |
+| [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | 0/6 | 0 | 0% |
+| [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 0/9 | 0 | 0% |
 <!-- board:end progress -->
+
+## M9 — Catálogo único classificado e em produção
+
+**Agora.** Todas as URLs de cada run num índice único com categoria, país,
+qualidade, formato, saúde e classificação, servido igual ao Hub, ao PWA e ao
+Android, com um card por canal e a fonte e a qualidade escolhidas dentro
+dele. Primeiro mesclar e implantar o que já está pronto
+([CAT-01](catalog/CAT-01-merge-and-deploy.md)) com o host de publicação
+acompanhando o `main` ([OPS-01](ops/OPS-01-host-continuous-deploy.md)); depois o
+Android no índice ([CAT-02](catalog/CAT-02-android-index.md)) e a qualidade da
+classificação na origem (CAT-03, CAT-04). Épico
+[CAT-00](catalog/CAT-00-single-channel-catalog.md); desenho em
+[catalog.md](../docs/operations/catalog.md).
+
+## M10 — Operação contínua e observável
+
+**Depois.** Um merge no `main` chega aos runs e ao host sem passo manual,
+falhas dos derivados do snapshot avisam no mesmo run e as versões em uso
+aparecem no Control Room. Épico [OPS-00](ops/OPS-00-continuous-operations.md).
 
 ## M1 — Cobertura medida e publicada
 

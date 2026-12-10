@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: PIPE-00
 priority: Low
 milestone: M5
+sprint: S09
 tags: [pipeline, sources, performance]
 related_tasks: [PIPE-05]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

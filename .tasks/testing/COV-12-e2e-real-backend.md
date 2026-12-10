@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: COV-00
 priority: High
 milestone: M3
+sprint: S12
 tags: [testing, e2e, playwright, hub, control-room]
 related_tasks: [COV-05, COV-07, COV-08]
-last_updated: 2026-12-03
+last_updated: 2026-12-09
 ---
 ## Descrição
 

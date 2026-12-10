@@ -31,6 +31,13 @@ AUX_JOBS: dict[str, dict[str, Any]] = {
 }
 AUX_STATUSES = {"started", "completed", "failed", "deferred_lock"}
 AUX_HISTORY_LIMIT = 30
+# OPS-02: derivados do snapshot gravados por tools/ci/post_publish.sh no run
+# que os gerou. "failed" em qualquer passo vira aviso no Telegram e no Hub.
+POST_PUBLISH_STEPS = {"country-playlist", "channel-index", "index-check"}
+POST_PUBLISH_STATUSES = {"ok", "failed"}
+# OPS-03: versões da máquina de cálculo, gravadas por tools/ci/laptop_job.sh e
+# levadas ao host pelo pipeline-status.json.
+COMPUTE_VERSIONS_FILE = "compute-versions.json"
 # Um job auxiliar dura minutos; "started" sem conclusão depois disso é um
 # processo morto (SIGKILL do recreate) e não deve ficar invisível.
 AUX_STALE_STARTED_SECONDS = 6 * 3600
@@ -360,6 +367,77 @@ def record_aux(
     return payload
 
 
+def record_post_publish(
+    root: Path,
+    *,
+    run_id: str,
+    step: str,
+    status: str,
+    seconds: int | None = None,
+    detail: str = "",
+    at: str | None = None,
+) -> dict[str, Any]:
+    """Anexa o resultado de um passo do post_publish ao estado do run.
+
+    O run já foi publicado quando os derivados rodam; falha aqui não muda o
+    status terminal, só marca ``post_publish.status = failed``.
+    """
+    if step not in POST_PUBLISH_STEPS:
+        raise ValueError(f"passo de post_publish inválido: {step}")
+    if status not in POST_PUBLISH_STATUSES:
+        raise ValueError(f"status de post_publish inválido: {status}")
+    path = state_path(root, run_id)
+    payload = _read(path)
+    if not payload:
+        raise FileNotFoundError(f"run sem estado inicial: {run_id}")
+    stamp = at or now_iso()
+    block = payload.get("post_publish")
+    steps = dict(block.get("steps") or {}) if isinstance(block, dict) else {}
+    entry: dict[str, Any] = {"status": status, "at": stamp}
+    if seconds is not None:
+        entry["seconds"] = int(seconds)
+    if detail:
+        entry["detail"] = detail[:200]
+    steps[step] = entry
+    failed = sorted(name for name, row in steps.items() if row["status"] == "failed")
+    payload["post_publish"] = {
+        "status": "failed" if failed else "ok",
+        "failed_steps": failed,
+        "steps": steps,
+        "updated_at": stamp,
+    }
+    payload["updated_at"] = now_iso()
+    _atomic_write(path, payload)
+    _write_latest_if_matching(root, payload)
+    return payload
+
+
+def record_compute_versions(
+    root: Path,
+    *,
+    checkout: str,
+    branch: str,
+    dirty: bool,
+    image: str,
+    image_revision: str,
+    at: str | None = None,
+) -> dict[str, Any]:
+    """Revisão do checkout e da imagem que rodam os jobs na máquina de cálculo."""
+    payload: dict[str, Any] = {
+        "schema": "streamworks-compute-versions/v1",
+        "checkout": checkout or None,
+        "branch": branch or None,
+        "dirty": bool(dirty),
+        "image": image or None,
+        "image_revision": (
+            image_revision if image_revision and image_revision != "unknown" else None
+        ),
+        "recorded_at": at or now_iso(),
+    }
+    _atomic_write(_state_dir(root) / COMPUTE_VERSIONS_FILE, payload)
+    return payload
+
+
 def _parse_iso(value: Any) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value))
@@ -496,6 +574,24 @@ def _parser() -> argparse.ArgumentParser:
         "reagendar, script, mensagem)",
     )
 
+    post = sub.add_parser(
+        "post-publish", help="registra um passo dos derivados do snapshot (OPS-02)"
+    )
+    post.add_argument("--run-id", required=True)
+    post.add_argument("--step", choices=sorted(POST_PUBLISH_STEPS), required=True)
+    post.add_argument("--status", choices=sorted(POST_PUBLISH_STATUSES), required=True)
+    post.add_argument("--seconds", type=int)
+    post.add_argument("--detail", default="")
+
+    versions = sub.add_parser(
+        "compute-versions", help="grava as versões da máquina de cálculo (OPS-03)"
+    )
+    versions.add_argument("--checkout", default="")
+    versions.add_argument("--branch", default="")
+    versions.add_argument("--dirty", action="store_true")
+    versions.add_argument("--image", default="")
+    versions.add_argument("--image-revision", default="")
+
     show = sub.add_parser("latest")
     show.add_argument("--kind", choices=sorted(RUN_KINDS), required=True)
     show.add_argument("--terminal-only", action="store_true")
@@ -552,6 +648,24 @@ def main() -> int:
             lock_waited_s=args.lock_waited,
             exit_code=args.exit_code,
             detail=args.detail,
+        )
+    elif args.command == "post-publish":
+        payload = record_post_publish(
+            args.root,
+            run_id=args.run_id,
+            step=args.step,
+            status=args.status,
+            seconds=args.seconds,
+            detail=args.detail,
+        )
+    elif args.command == "compute-versions":
+        payload = record_compute_versions(
+            args.root,
+            checkout=args.checkout,
+            branch=args.branch,
+            dirty=args.dirty,
+            image=args.image,
+            image_revision=args.image_revision,
         )
     elif args.command == "aux-health":
         for issue in aux_health(args.root):

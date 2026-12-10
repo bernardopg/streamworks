@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: PIPE-00
 priority: High
 milestone: M5
+sprint: S07
 tags: [pipeline, memory, vod]
 related_tasks: [PIPE-02, PIPE-03]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

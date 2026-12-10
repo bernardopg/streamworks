@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: COV-00
 priority: Low
 milestone: M3
+sprint: S12
 tags: [testing, fuzzing, security]
 related_tasks: [COV-04]
-last_updated: 2026-12-03
+last_updated: 2026-12-09
 ---
 ## Descrição
 

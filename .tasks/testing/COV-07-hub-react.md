@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: COV-00
 priority: Medium
 milestone: M2
+sprint: S07
 tags: [coverage, testing, hub, react]
 related_tasks: [COV-05, COV-12]
-last_updated: 2026-12-03
+last_updated: 2026-12-09
 ---
 ## Descrição
 

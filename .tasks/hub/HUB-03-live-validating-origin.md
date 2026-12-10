@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: HUB-00
 priority: High
 milestone: M7
+sprint: S02
 tags: [hub, player, bug]
 related_tasks: [SITE-01]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

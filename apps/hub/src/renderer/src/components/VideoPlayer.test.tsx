@@ -593,6 +593,13 @@ describe('VideoPlayer - probe e estados de erro', () => {
     expect(screen.getByText(/boom de rede/)).toBeInTheDocument()
   })
 
+  it('mostra o nome do card, não o título da fonte', async () => {
+    renderPlayer({ channel: channel({ url: '   ', title: 'BAND SPORTS [FHD]', card_name: 'BandSports' }) })
+    await waitErrorPanel()
+    // O cabeçalho usa o nome do card; o título da fonte segue no painel.
+    expect(screen.getByRole('dialog', { name: /BandSports/ })).toBeInTheDocument()
+  })
+
   it('canal sem URL mostra erro imediato', async () => {
     renderPlayer({ channel: channel({ url: '   ' }) })
     await waitErrorPanel()

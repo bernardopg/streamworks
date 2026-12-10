@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: COV-00
 priority: Low
 milestone: M2
+sprint: S08
 tags: [coverage, testing, dashboard]
 related_tasks: [COV-12]
-last_updated: 2026-12-03
+last_updated: 2026-12-09
 ---
 ## Descrição
 
