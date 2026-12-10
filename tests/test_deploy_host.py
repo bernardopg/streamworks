@@ -509,3 +509,112 @@ def test_publish_ships_post_publish_derivatives_of_an_already_published_run(
     again = _run("publish_to_host.sh", env=env)
     assert again.returncode == 0, again.stderr
     assert not shipped.exists()
+
+
+# ── run_from_main.sh (AUD-13) ──────────────────────────────────────────────
+
+FAKE_JOB = '#!/usr/bin/env bash\necho "{tag} ${{STREAMWORKS_FROM_MAIN}} ${{STREAMWORKS_REPO}} $*"\n'
+
+
+def _launcher_checkout(tmp_path: Path, bare: Path) -> tuple[Path, Path, dict]:
+    """Checkout de trabalho num branch, com o lançador e o .env de verdade."""
+    checkout = tmp_path / "dev"
+    _git(tmp_path, "clone", "-q", str(bare), str(checkout))
+    _git(checkout, "switch", "-q", "-c", "trabalho")
+    ci = checkout / "tools" / "ci"
+    ci.mkdir(parents=True, exist_ok=True)
+    for name in ("run_from_main.sh", "export_main.sh"):
+        (ci / name).write_text((CI / name).read_text(encoding="utf-8"), "utf-8")
+        (ci / name).chmod(0o755)
+    # O laptop_job do branch nunca pode rodar.
+    (ci / "laptop_job.sh").write_text(FAKE_JOB.format(tag="branch"), "utf-8")
+    (ci / "laptop_job.sh").chmod(0o755)
+    data = tmp_path / "prod" / "data"
+    env_file = checkout / "deploy" / "docker" / ".env"
+    env_file.parent.mkdir(parents=True, exist_ok=True)
+    env_file.write_text(f"STREAMWORKS_DATA_DIR={data}\n", encoding="utf-8")
+    env = {"XDG_RUNTIME_DIR": str(tmp_path), "PATH": os.environ["PATH"]}
+    return checkout, tmp_path / "prod" / "deploy" / "main", env
+
+
+def _publish_main_job(work: Path, tag: str) -> str:
+    path = work / "tools" / "ci" / "laptop_job.sh"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(FAKE_JOB.format(tag=tag), encoding="utf-8")
+    path.chmod(0o755)
+    _git(work, "add", "-A")
+    _git(work, "update-index", "--chmod=+x", "tools/ci/laptop_job.sh")
+    _git(work, "commit", "-qm", tag)
+    _git(work, "push", "-q", "origin", "HEAD:main")
+    return _git(work, "rev-parse", "HEAD")
+
+
+def _launch(checkout: Path, env: dict, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", str(checkout / "tools" / "ci" / "run_from_main.sh"), *args],
+        env={**os.environ, **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_jobs_run_the_main_export_not_the_working_branch(tmp_path, origin) -> None:
+    """AUD-13: trocar de branch no checkout não muda o que a produção roda."""
+    bare, work, _ = origin
+    rev = _publish_main_job(work, "main")
+    checkout, export, env = _launcher_checkout(tmp_path, bare)
+
+    result = _launch(checkout, env, "daily")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["main", rev, str(checkout), "daily"]
+    link = export / "deploy" / "docker" / ".env"
+    assert link.is_symlink() and link.resolve() == (
+        checkout / "deploy" / "docker" / ".env"
+    )
+
+    # Uma revisão nova do main chega no job seguinte e o .env sobrevive.
+    newer = _publish_main_job(work, "novo")
+    again = _launch(checkout, env, "publish")
+    assert again.stdout.split() == ["novo", newer, str(checkout), "publish"]
+    assert link.is_symlink()
+
+
+def test_unreachable_origin_keeps_the_previous_export(tmp_path, origin) -> None:
+    bare, work, _ = origin
+    rev = _publish_main_job(work, "main")
+    checkout, _export, env = _launcher_checkout(tmp_path, bare)
+    assert _launch(checkout, env, "guide").returncode == 0
+    _git(checkout, "remote", "set-url", "origin", str(tmp_path / "sumiu.git"))
+
+    result = _launch(checkout, env, "guide")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split()[:2] == ["main", rev]
+    assert "usa a exportação anterior" in result.stderr
+
+
+def test_without_any_export_the_checkout_runs_and_warns(tmp_path, origin) -> None:
+    bare, _work, _ = origin
+    checkout, _export, env = _launcher_checkout(tmp_path, bare)
+    _git(checkout, "remote", "set-url", "origin", str(tmp_path / "sumiu.git"))
+
+    result = _launch(checkout, env, "daily")
+
+    assert result.stdout.split() == ["branch", "checkout", str(checkout), "daily"]
+    assert "o job roda do checkout" in result.stderr
+
+
+def test_laptop_job_delegates_to_the_launcher_and_recreates_idle_services() -> None:
+    laptop = (CI / "laptop_job.sh").read_text(encoding="utf-8")
+    head = laptop.split("COMPOSE=(")[0]
+    assert 'exec "${REPO}/tools/ci/run_from_main.sh" "$@"' in head
+    assert "STREAMWORKS_JOB_FROM_CHECKOUT" in head
+    recreate = laptop.split("recreate_services() {")[1].split("\n}\n")[0]
+    assert "pipeline-queue/running" in recreate
+    assert "pipeline-runner telegram-bot" in recreate
+    # Da exportação, o rebuild não reexporta por cima do script que roda.
+    refresh = laptop.split("refresh_image() {")[1].split("\n}\n")[0]
+    assert '[ -f "${REPO}/.revision" ]' in refresh
+    assert 'git -C "$REPO"' not in laptop
