@@ -957,3 +957,73 @@ def test_catalog_prune_keeps_resolutions_only_for_recent_and_published_runs(
     assert result["deleted"]["channel_resolutions"] == 2
     assert result["resolution_runs"] == 2
     assert validations == 5
+
+
+def _mark_vod_runs(data_dir, *offsets: int) -> None:
+    """Relatório de run VOD, como o job semanal grava em ``vod-reports``."""
+    for offset in offsets:
+        day = data_dir / "vod-reports" / f"2026-07-{10 + offset:02d}"
+        day.mkdir(parents=True, exist_ok=True)
+        (day / f"run-run-{offset}.json").write_text("{}", encoding="utf-8")
+
+
+def test_collapse_ignores_peak_from_vod_runs(project_env):
+    """AUD-08: o pico do host num run VOD não vira colapso nos canais.
+
+    Em 2026-12-09 um host com 18 canais estáveis foi bloqueado como
+    "colapso 2652->18": os 2.652 eram títulos do run VOD.
+    """
+    _seed_collapse_catalog(
+        project_env["data"],
+        {"misto.example": {1: 30, 2: 30, 3: 2, 4: 2}},
+    )
+    kwargs = {"runs": 2, "floor": 5, "drop_pct": 90.0, "baseline_runs": 10}
+    hosts = iptv_pipeline.suggest_collapsed_hosts(min_peak=20, **kwargs)
+    assert [s["host"] for s in hosts] == ["misto.example"]
+
+    # Os runs do pico eram VOD: os runs de canais têm 2 ok, estáveis.
+    _mark_vod_runs(project_env["data"], 1, 2)
+    assert iptv_pipeline.suggest_collapsed_hosts(min_peak=20, **kwargs) == []
+
+
+def test_dead_host_ignores_vod_runs(project_env):
+    results = []
+    # Canais (runs 1 e 2): o host responde. VOD mais recente (3 e 4): 0 ok.
+    for offset in (1, 2):
+        results.append((offset, "https://so-vod.example/canal.ts", True))
+    for offset in (3, 4):
+        results += [(offset, f"https://so-vod.example/{i}.ts", False) for i in range(3)]
+    _seed_catalog(project_env["data"], results)
+    sugestoes = iptv_pipeline.suggest_blocked_hosts(runs=2, min_streams=1)
+    assert [s["host"] for s in sugestoes] == ["so-vod.example"]
+
+    _mark_vod_runs(project_env["data"], 3, 4)
+    assert iptv_pipeline.suggest_blocked_hosts(runs=2, min_streams=1) == []
+
+
+def test_auto_block_is_live_scope_and_vod_normalize_ignores_it(project_env):
+    blocked_file = iptv_pipeline.CONFIG_DIR / "blocked_hosts.txt"
+    blocked_file.write_text("manual.example  # bloqueio manual\n", encoding="utf-8")
+
+    applied = iptv_pipeline.apply_blocked_hosts(
+        [{"host": "auto.example", "streams": 2, "peak": 30}], ttl_days=14
+    )
+
+    assert applied == 1
+    assert "escopo canais" in blocked_file.read_text(encoding="utf-8")
+    assert iptv_pipeline.load_blocked_hosts() == {"manual.example", "auto.example"}
+    assert iptv_pipeline.load_blocked_hosts(scope="vod") == {"manual.example"}
+
+    current = project_env["current"]
+    current.mkdir(parents=True, exist_ok=True)
+    (current / iptv_pipeline.VOD_MERGED_NAME).write_text(
+        "#EXTM3U\n"
+        '#EXTINF:-1 group-title="Filmes",Filme\n'
+        "https://auto.example/movie/u/p/1.mp4\n"
+        '#EXTINF:-1 group-title="Filmes",Outro\n'
+        "https://manual.example/movie/u/p/2.mp4\n",
+        encoding="utf-8",
+    )
+    report = iptv_pipeline.normalize_playlist(scope="vod")
+    assert report["vod_entries"] == 1
+    assert report["dropped_blocked_host"] == 1

@@ -600,7 +600,9 @@ def test_normalize_drops_blocked_hosts_and_logs_reopened(
     )
     logs: list[str] = []
     monkeypatch.setattr(pipeline, "expire_blocked_hosts", lambda: ["velho.example"])
-    monkeypatch.setattr(pipeline, "load_blocked_hosts", lambda: {"blocked.example"})
+    monkeypatch.setattr(
+        pipeline, "load_blocked_hosts", lambda **_kw: {"blocked.example"}
+    )
     monkeypatch.setattr(
         pipeline, "feedback", lambda message, **_kw: logs.append(message)
     )
@@ -812,7 +814,9 @@ def test_host_concentration_alerts_attribute_multiple_drops(
     )
     monkeypatch.setattr(pipeline, "CURRENT_DIR", current)
     monkeypatch.setattr(pipeline, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(pipeline, "load_blocked_hosts", lambda: {"bloqueado.example"})
+    monkeypatch.setattr(
+        pipeline, "load_blocked_hosts", lambda **_kw: {"bloqueado.example"}
+    )
     alerts = pipeline.host_concentration_alerts()
     assert alerts[0].startswith("Degradação: -")
     assert len(alerts) == 4

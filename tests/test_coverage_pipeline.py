@@ -292,7 +292,9 @@ def test_collapsed_hosts_skip_blocked_small_and_blank_hosts(project_env, monkeyp
             ".": {1: 30, 2: 30, 3: 2, 4: 2},
         },
     )
-    monkeypatch.setattr(pipeline, "load_blocked_hosts", lambda: {"bloqueado.example"})
+    monkeypatch.setattr(
+        pipeline, "load_blocked_hosts", lambda **_kw: {"bloqueado.example"}
+    )
     assert (
         pipeline.suggest_collapsed_hosts(
             runs=2, floor=5, drop_pct=90.0, baseline_runs=10, min_peak=20
