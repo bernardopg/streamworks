@@ -35,12 +35,32 @@ Um `funnel.json` por run, em canais (chave do índice) e títulos (`match_key` +
 
 ## Passos de implementação
 
-- [ ] `funnel.json` por run: para cada estágio, URLs, canais e títulos que entram, saem e o motivo.
-- [ ] Tempo de parede por fase do validate (preflight, probe, 2ª passagem, cofre, catálogo).
-- [ ] Descarte por host no normalize.
+- [x] `funnel-<run_id>.json` por run (`src/run_funnel.py`), ao lado do `run-<run_id>.json`, e
+      `data/run-state/latest-funnel-<tipo>.json`: fontes, merge, normalize, validação e
+      publicação com entrada, saída e perdas por motivo; canais (cards do índice com e
+      sem variante ok, e o motivo da maioria); títulos distintos do VOD por (título, ano).
+- [x] Tempo de parede por fase: o pipeline já gravava as fases em
+      `data/run-progress/<run_id>.json` (a auditoria não as tinha visto); o funil as soma
+      por nome (`validate.probes`, `validate.preflight.batch`, `merge.catalog_persist`...).
+- [x] Descarte por host no normalize: movido para a AUD-23, que já pede a contagem por
+      host e por canal no relatório do normalize.
 - [ ] Sucesso de playback de VOD no diagnóstico dos clientes.
-- [ ] CLI `streamworks cli funnel <run_id>` e card na aba Operações.
-- [ ] Gerar o funil do daily `48dc5477`, da full `2057cb55` e do VOD `38c9ec76` como linha de base registrada.
+- [x] CLI `streamworks cli funnel <run_id> [--vod-db] [--stdout]`. O card na aba Operações
+      vai com a AUD-33, que reescreve o que a aba lê do host.
+- [x] Gerado em todo run: passo `funnel` no `post_publish.sh` (daily e full) e no fim do
+      `run_vod_remote.sh` (com o `vod.db`).
+- [x] Linha de base gravada na produção em 2026-12-10 (`funnel-<run>.json` dos três runs):
+      - daily `48dc5477`: 1.751 fontes → 1.714; 693.064 entradas → 270.895 após dedup →
+        230.884 após normalize (39.973 por host bloqueado) → 135.783 válidas (80.384 no
+        cofre, 5.534 `dead_http`, 4.299 transitórias, 1.779 no circuito) → 136.603
+        publicadas; 118.257 canais, 75.035 com variante ok (36.036 só com variantes em
+        descanso); validate 6.802 s, probes 3.296 s, preflight 1.509 s, 2ª passagem
+        1.082 s; merge 1.384 s, dos quais 1.135 s em `merge.catalog_persist`.
+      - full `2057cb55`: 247.137 → 131.832 válidas (84.466 no cofre, 21.774
+        transitórias); validate 23.921 s, probes 14.888 s.
+      - VOD `38c9ec76`: 2.472.189 → 626.480 válidas (1.526.844 no prefilter, 208.520 no
+        circuito, 75.560 transitórias); 36.277 filmes e 10.077 séries distintos;
+        validate 23.883 s.
 
 ## Critérios de aceite
 
@@ -48,8 +68,12 @@ Um `funnel.json` por run, em canais (chave do índice) e títulos (`match_key` +
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste com pipeline sintético de ponta a ponta: o `funnel.json` fecha (entrada = saída + perdas) em URLs, canais e títulos.
-- [ ] Teste: cada motivo de perda conhecido aparece no funil.
+- [x] Fechamento entrada = saída + perdas por degrau:
+      `test_funnel_closes_entrada_equals_saida_plus_perdas` (`tests/test_run_funnel.py`).
+      Ele achou contagem dupla do DRM (em `not_tested_reasons` e em `failure_classes`),
+      corrigida; no daily real a validação fechava com 284 a mais.
+- [x] Cada motivo aparece: `test_build_funnel_accounts_every_stage`, mais testes de
+      canais, títulos, fases, CLI, VOD e entradas ruins (12 testes).
 
 ### Benchmark
 
@@ -64,4 +88,7 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-10: implementada no branch `feat/aud-19-run-funnel`, empilhado sobre a AUD-41.
+  Fica `To Do` até a AUD-03 ou a AUD-41 sair do WIP (limite de 2). O sucesso de
+  playback de VOD nos clientes é o único passo aberto.
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
