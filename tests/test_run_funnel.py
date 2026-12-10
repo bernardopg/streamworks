@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 from pathlib import Path
@@ -178,7 +179,7 @@ def test_phase_seconds_sums_by_phase_and_skips_broken_rows() -> None:
 
 
 def _index(path: Path, run_id: str) -> None:
-    with sqlite3.connect(path) as conn:
+    with contextlib.closing(sqlite3.connect(path)) as conn, conn:
         conn.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
         conn.execute("CREATE TABLE cards (key TEXT, variants TEXT)")
         conn.execute("INSERT INTO meta VALUES ('run_id', ?)", (run_id,))
@@ -189,7 +190,7 @@ def _index(path: Path, run_id: str) -> None:
 
 
 def _vod(path: Path) -> None:
-    with sqlite3.connect(path) as conn:
+    with contextlib.closing(sqlite3.connect(path)) as conn, conn:
         conn.execute("CREATE TABLE items (kind TEXT, title TEXT, series_title TEXT)")
         conn.executemany(
             "INSERT INTO items VALUES (?, ?, ?)",

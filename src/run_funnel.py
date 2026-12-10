@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import contextlib
 import json
 import sqlite3
 import sys
@@ -275,7 +276,7 @@ def load_cards(index_path: Path, run_id: str) -> list[dict[str, Any]] | None:
     if not index_path.is_file():
         return None
     uri = f"file:{index_path}?mode=ro"
-    with sqlite3.connect(uri, uri=True) as conn:
+    with contextlib.closing(sqlite3.connect(uri, uri=True)) as conn, conn:
         meta = dict(conn.execute("SELECT key, value FROM meta"))
         if meta.get("run_id") != run_id:
             return None
@@ -288,7 +289,10 @@ def load_cards(index_path: Path, run_id: str) -> list[dict[str, Any]] | None:
 def load_titles(vod_db: Path) -> list[tuple[str, str, str]] | None:
     if not vod_db.is_file():
         return None
-    with sqlite3.connect(f"file:{vod_db}?mode=ro", uri=True) as conn:
+    with (
+        contextlib.closing(sqlite3.connect(f"file:{vod_db}?mode=ro", uri=True)) as conn,
+        conn,
+    ):
         return [
             (str(kind), str(title), str(series_title))
             for kind, title, series_title in conn.execute(
