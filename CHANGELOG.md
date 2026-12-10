@@ -138,6 +138,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   aparecer como fonte de um título de addon. Ano conhecido dos dois lados e
   mais de um de diferença deixa o título de fora.
 
+### Segurança
+
+- Site: `css-what` 8.1.0 por override no `site/package.json`, contra
+  GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4 e GHSA-9j36-46c5-8qff. O `svgo`
+  4.1.0 do Astro ainda pede `^7.0.0`; a 8 manteve a API que ele usa (build e
+  `inlineStyles` conferidos).
+
 ## [1.23.0] - 2026-12-08
 
 ### Adicionado

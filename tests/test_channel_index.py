@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
 
@@ -180,7 +181,9 @@ def test_load_rejects_missing_and_old_schema(tmp_path: Path) -> None:
     ci.write(path, [], {})
     import sqlite3
 
-    with sqlite3.connect(path) as connection:
+    # ``with sqlite3.connect`` só faz commit: sem close() o Python 3.14 acusa a
+    # conexão no GC, no setup de outro teste (-W error na matriz).
+    with contextlib.closing(sqlite3.connect(path)) as connection, connection:
         connection.execute("UPDATE meta SET value='0' WHERE key='schema'")
     assert ci.load(path) is None
     broken = tmp_path / "broken.db"
