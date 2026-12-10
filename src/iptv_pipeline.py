@@ -12725,6 +12725,9 @@ def full_run_history(limit: int = 30) -> list[dict[str, object]]:
         connection = (
             data.get("connection") if isinstance(data.get("connection"), dict) else None
         )
+        # PIPE-04: run à espera do lock dos jobs pesados e o motivo do pulo.
+        lock_wait = data.get("lock_wait") if status == "running" else None
+        waited = data.get("lock_waited_s")
         rows.append(
             {
                 "run_id": run_id,
@@ -12740,6 +12743,9 @@ def full_run_history(limit: int = 30) -> list[dict[str, object]]:
                 "connection": connection,
                 "has_snapshot": has_snapshot,
                 "is_active": is_active,
+                "reason": str(data.get("reason") or "") or None,
+                "lock_wait": lock_wait if isinstance(lock_wait, dict) else None,
+                "lock_waited_s": waited if isinstance(waited, int) else None,
             }
         )
 

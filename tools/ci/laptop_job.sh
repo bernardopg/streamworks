@@ -25,6 +25,15 @@ COMPOSE=(
   -f "${REPO}/deploy/docker/compose.laptop.yml"
 )
 
+# Cadência por tipo de run (PIPE-04): o ajuste STREAMWORKS_CADENCE_* do .env ou
+# da UI vira drop-in dos timers. Roda antes da agenda para ela já sair com o
+# horário novo; falha aqui nunca impede o job.
+sync_cadence() {
+  python3 "${REPO}/tools/ci/job_cadence.py" --env "${REPO}/deploy/docker/.env" ||
+    echo "cadência dos timers não aplicada" >&2
+}
+sync_cadence
+
 # Agenda dos timers para o /agenda do bot: ele roda em contêiner e não enxerga
 # o systemd do usuário. Falha aqui nunca impede o job.
 write_schedule() {

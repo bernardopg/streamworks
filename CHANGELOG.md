@@ -9,6 +9,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Lock global dos jobs pesados e cadência por tipo (PIPE-04): daily,
+  full-validation e VOD nunca rodam juntos (o VOD tinha só o lock dele). Quem
+  espera o lock avisa no Telegram e aparece como "aguardando lock" no
+  histórico de runs do Hub; quem desiste registra o motivo. A cadência do
+  daily (24h a 6h), da full e do VOD vira ajuste do catálogo e chega aos
+  timers do systemd em até 5 minutos.
+
 - Filtro de emissoras só com emissoras de verdade (CAT-05): a lista
   "Emissoras" deixa de trazer campeonatos, eventos e pacotes (Campeonato
   Paranaense, NBA League Pass, NHRA Championship); entram família do

@@ -34,12 +34,32 @@ function formatDateTime(value: string | null | undefined): string {
 function kindLabel(entry: RunHistoryEntry): string {
   if (entry.kind === 'full') return 'Full-validation'
   if (entry.kind === 'daily') return 'Pipeline diário'
+  if (entry.kind === 'vod') return 'Pipeline VOD'
   return entry.kind
+}
+
+/** PIPE-04: daily, full e VOD dividem um lock; o pulo diz por quê. */
+const REASON_LABELS: Record<string, string> = {
+  lock_busy: 'outro job pesado em execução',
+  lock_timeout: 'esperou o lock e desistiu',
+}
+
+function reasonLabel(reason: string | null | undefined): string {
+  if (!reason) return '—'
+  return REASON_LABELS[reason] ?? reason
+}
+
+function waitedLabel(seconds: number | null | undefined): string {
+  if (seconds == null) return '—'
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.round(seconds / 60)
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}`
 }
 
 type Tone = 'emerald' | 'red' | 'sky' | 'amber' | 'ink'
 
 function statusTone(entry: RunHistoryEntry): Tone {
+  if (entry.status === 'running' && entry.lock_wait) return 'amber'
   if (entry.status === 'running') return 'sky'
   if (entry.status === 'completed' || entry.status === 'ok') return 'emerald'
   if (entry.status === 'failed') return 'red'
@@ -61,6 +81,8 @@ function StatusPill({ entry }: { entry: RunHistoryEntry }) {
     ? 'concluído'
     : entry.status === 'failed'
     ? 'falhou'
+    : entry.status === 'running' && entry.lock_wait
+    ? 'aguardando lock'
     : entry.status === 'running'
     ? 'em execução'
     : entry.status === 'skipped'
@@ -211,6 +233,20 @@ export default function RunHistoryPanel({ backendReady, onPlaylistUpdated }: Pro
                         <span>{entry.duration}</span>
                       </>
                     )}
+                    {entry.status === 'running' && entry.lock_wait && (
+                      <>
+                        <span>·</span>
+                        <span className="text-amber-300/90">
+                          lock com {entry.lock_wait.holder ?? 'outro job'}
+                        </span>
+                      </>
+                    )}
+                    {entry.status === 'skipped' && entry.reason && (
+                      <>
+                        <span>·</span>
+                        <span className="text-amber-300/90">{reasonLabel(entry.reason)}</span>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -244,6 +280,8 @@ export default function RunHistoryPanel({ backendReady, onPlaylistUpdated }: Pro
                     />
                     <Detail label="Modo do gate" value={entry.quality?.gate_mode ?? '—'} />
                     <Detail label="Snapshot em disco" value={entry.has_snapshot ? 'sim' : 'não'} />
+                    <Detail label="Espera do lock" value={waitedLabel(entry.lock_waited_s)} />
+                    <Detail label="Motivo" value={reasonLabel(entry.reason)} />
                   </div>
 
                   {qualityErrors.length > 0 && (
