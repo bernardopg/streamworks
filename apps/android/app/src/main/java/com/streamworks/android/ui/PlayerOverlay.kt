@@ -77,6 +77,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -491,20 +492,35 @@ private fun PlayerTextButton(
 /** Folha de ajustes da engrenagem: fonte, áudio e denúncia, como no YouTube. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlayerSettingsSheet(
-    player: androidx.media3.common.Player,
+internal fun PlayerSettingsSheet(
+    player: androidx.media3.common.Player?,
     group: ChannelGroup,
     currentUrl: String,
     onPickVariant: (String) -> Unit,
     onReport: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val audioGroups = player.currentTracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSupported }
+    val audioGroups = player?.currentTracks?.groups.orEmpty()
+        .filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSupported }
+    val tv = LocalFormFactor.current == FormFactor.TV
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = SW.Surface,
+        // Na TV o puxador só roubava o foco da primeira linha (ATV-04).
+        dragHandle = if (tv) null else ({ androidx.compose.material3.BottomSheetDefaults.DragHandle() }),
         contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal) },
     ) {
+        // Controle remoto (ATV-04): a folha abre com o foco na qualidade que
+        // está tocando; antes o foco ficava atrás dela, no player.
+        val initial = remember { FocusRequester() }
+        val keyboard = wantsInitialFocus()
+        LaunchedEffect(Unit) {
+            if (!keyboard) return@LaunchedEffect
+            repeat(FOCUS_TRAP_FRAMES) {
+                withFrameNanos { }
+                if (runCatching { initial.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            }
+        }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
             val current = group.variants.firstOrNull { it.url == currentUrl } ?: group.primary
             val editions = SourceChoice.editions(group)
@@ -518,7 +534,11 @@ private fun PlayerSettingsSheet(
             }
             SheetHeading("Qualidade")
             SourceChoice.qualities(group, current.country).forEach { quality ->
-                SheetRow(quality, selected = quality == current.quality) {
+                SheetRow(
+                    quality,
+                    selected = quality == current.quality,
+                    modifier = if (quality == current.quality) Modifier.focusRequester(initial) else Modifier,
+                ) {
                     SourceChoice.pick(group, current.country, quality)?.let { onPickVariant(it.url) }
                 }
             }
@@ -527,6 +547,7 @@ private fun PlayerSettingsSheet(
                 audioGroups.forEach { g ->
                     val format = g.getTrackFormat(0)
                     SheetRow(format.label ?: format.language ?: "Faixa de áudio", selected = g.isSelected) {
+                        val player = player ?: return@SheetRow
                         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                             .setOverrideForType(androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, 0))
                             .build()
@@ -558,9 +579,9 @@ private fun SheetHeading(text: String) {
 }
 
 @Composable
-private fun SheetRow(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun SheetRow(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().focusHalo(0).clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
+        modifier.fillMaxWidth().focusHalo(0).clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {

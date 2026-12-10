@@ -158,6 +158,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Android TV (ATV-04): a gaveta de navegação fechada não recebe mais o foco
+  do controle remoto; aberta, toma o foco em "Início", prende as setas e, no
+  voltar, devolve o foco ao botão de menu. A folha de ajustes do player
+  (tecla MENU) abre com o foco na qualidade que está tocando.
+
 - Defeitos achados pelo fuzzing novo (COV-15): filtro ou fonte com `\r` (ou
   outro separador que o `splitlines` reconhece) gravado pela aba de
   configuração virava várias linhas, e um pedaço `.*` descartava o catálogo;

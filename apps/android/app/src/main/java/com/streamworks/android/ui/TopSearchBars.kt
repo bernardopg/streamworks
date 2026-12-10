@@ -57,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -92,6 +93,8 @@ fun TopBar(
     onSettings: () -> Unit,
     onExportDiagnostics: () -> Unit,
     onMenu: () -> Unit = onSettings,
+    /** Recebe o foco de volta quando a gaveta fecha pelo voltar (ATV-04). */
+    menuFocus: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
@@ -99,7 +102,11 @@ fun TopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconPill(Icons.Filled.Menu, "Abrir navegação", onClick = onMenu)
+            IconPill(
+                Icons.Filled.Menu, "Abrir navegação",
+                modifier = menuFocus?.let { androidx.compose.ui.Modifier.focusRequester(it) } ?: androidx.compose.ui.Modifier,
+                onClick = onMenu,
+            )
             BrandMark(32.dp)
             Column(Modifier.weight(1f)) {
                 Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -119,6 +126,7 @@ private fun IconPill(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     desc: String,
     spinning: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     // Nenhum relógio de animação fica ativo para ícones estáticos.
@@ -133,7 +141,7 @@ private fun IconPill(
         spin
     } else 0f
     Box(
-        Modifier
+        modifier
             .size(40.dp)
             .clip(CircleShape)
             .glassSurface(20)
