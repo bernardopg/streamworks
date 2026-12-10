@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -170,8 +171,11 @@ class TvOverlayFocusTest {
                         )
                     },
                 ) {
-                    Box(Modifier.fillMaxSize()) {
-                        Column(Modifier.padding(start = 400.dp)) {
+                    // À direita, fora da gaveta aberta, no celular (~412 dp) e na
+                    // TV (1280 dp). Com um recuo fixo de 400 dp o menu ficava
+                    // fora da tela do celular e não recebia foco.
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
+                        Column {
                             FocusButton("Menu", Modifier.focusRequester(menu)) {
                                 opened = true
                                 scope.launch { drawer.open() }

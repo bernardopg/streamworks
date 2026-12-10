@@ -449,8 +449,10 @@ documentado.
 - Causa confirmada: a gaveta do Material 3 fica composta mesmo fechada, sem
   `focusProperties` que recusem a entrada, e nenhuma das duas pedia o foco ao
   abrir.
-- Correção (2026-12-10, PR da ATV-04): `onEnter`/`onExit` condicionados a
-  `open` e foco inicial em "Início"; voltar devolve o foco ao menu. A folha
+- Correção (2026-12-10, PR da ATV-04): fechada, cada item da gaveta recusa o
+  foco (`canFocus = open`); aberta, `onExit` prende as setas e o foco inicial
+  vai para "Início"; voltar devolve o foco ao menu. Um `onEnter` cancelado na
+  gaveta inteira deixava a primeira tecla sem foco nenhum. A folha
   pede o foco na qualidade atual e não tem puxador na TV. Teste que falha sem
   ela: `TvOverlayFocusTest` (`drawerTakesFocusTrapsDpadAndBackReturnsToMenu`,
   `playerSettingsOpenOnCurrentQualityAndBackReturnsToGear`).

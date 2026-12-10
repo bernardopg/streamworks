@@ -95,7 +95,7 @@ internal fun compactCount(count: Int): String = when {
  * Navegação no modelo do Sidebar do Hub: marca, seções e contadores.
  *
  * Controle remoto (ATV-04): aberta, a gaveta toma o foco em "Início" e o
- * prende; fechada, fica fora da tela e recusa o foco (a seta para a esquerda
+ * prende; fechada, fica fora da tela e os itens recusam o foco (a seta para a esquerda
  * levava o foco para a gaveta invisível). Voltar fecha e devolve o foco a
  * [returnFocus], o botão que a abriu. [backEnabled] deixa o voltar com o
  * player ou a ficha quando eles estão por cima.
@@ -142,10 +142,10 @@ internal fun CatalogDrawer(
     ) {
         Column(
             Modifier
-                .focusProperties {
-                    onEnter = { if (!open) cancelFocusChange() }
-                    onExit = { if (open) cancelFocusChange() }
-                }
+                // Fechada, cada item recusa o foco (canFocus no DrawerItem) e a
+                // busca segue para o conteúdo; cancelar a entrada aqui deixava
+                // a primeira tecla sem foco nenhum (emulador API 34 do CI).
+                .focusProperties { onExit = { if (open) cancelFocusChange() } }
                 .focusGroup()
                 .verticalScroll(rememberScrollState())
                 .then(
@@ -173,17 +173,18 @@ internal fun CatalogDrawer(
             Spacer(Modifier.height(14.dp))
             DrawerItem(
                 Icons.Filled.Home, "Início",
+                focusable = open,
                 active = selectedCategory == null && homeFocus == null,
                 modifier = Modifier.focusRequester(first),
                 onClick = onHome,
             )
-            DrawerItem(Icons.Filled.Theaters, "Cinema", onClick = onCinema)
-            DrawerItem(Icons.Filled.Insights, "Estatísticas", onClick = onStats)
-            DrawerItem(Icons.Filled.Extension, "Addons", onClick = onAddons)
+            DrawerItem(Icons.Filled.Theaters, "Cinema", focusable = open, onClick = onCinema)
+            DrawerItem(Icons.Filled.Insights, "Estatísticas", focusable = open, onClick = onStats)
+            DrawerItem(Icons.Filled.Extension, "Addons", focusable = open, onClick = onAddons)
 
             SectionTitle("Pessoal")
-            DrawerItem(Icons.Filled.Favorite, "Favoritos", active = homeFocus == HomeFocus.FAVORITES, onClick = onFavorites)
-            DrawerItem(Icons.Filled.History, "Recentes", active = homeFocus == HomeFocus.RECENTS, onClick = onRecents)
+            DrawerItem(Icons.Filled.Favorite, "Favoritos", focusable = open, active = homeFocus == HomeFocus.FAVORITES, onClick = onFavorites)
+            DrawerItem(Icons.Filled.History, "Recentes", focusable = open, active = homeFocus == HomeFocus.RECENTS, onClick = onRecents)
 
             if (categories.isNotEmpty()) {
                 SectionTitle("Categorias")
@@ -191,6 +192,7 @@ internal fun CatalogDrawer(
                     DrawerItem(
                         CATEGORY_ICONS[category.slug] ?: Icons.Filled.Layers,
                         category.title,
+                        focusable = open,
                         count = category.count,
                         active = selectedCategory == category.slug,
                     ) { onCategory(category.slug) }
@@ -198,9 +200,9 @@ internal fun CatalogDrawer(
             }
 
             SectionTitle("Sistema")
-            DrawerItem(Icons.Filled.Dns, "Dispositivo e servidor", onClick = onConnection)
-            DrawerItem(Icons.Filled.Sync, "Atualizar fontes", onClick = onSync)
-            DrawerItem(Icons.Filled.BugReport, "Compartilhar diagnóstico", onClick = onDiagnostics)
+            DrawerItem(Icons.Filled.Dns, "Dispositivo e servidor", focusable = open, onClick = onConnection)
+            DrawerItem(Icons.Filled.Sync, "Atualizar fontes", focusable = open, onClick = onSync)
+            DrawerItem(Icons.Filled.BugReport, "Compartilhar diagnóstico", focusable = open, onClick = onDiagnostics)
         }
     }
 }
@@ -221,6 +223,7 @@ private fun DrawerItem(
     label: String,
     count: Int = 0,
     active: Boolean = false,
+    focusable: Boolean = true,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -228,6 +231,7 @@ private fun DrawerItem(
     val shape = RoundedCornerShape(12.dp)
     Row(
         modifier
+            .focusProperties { canFocus = focusable }
             .fillMaxWidth()
             .heightIn(min = 44.dp)
             .padding(vertical = 1.dp)

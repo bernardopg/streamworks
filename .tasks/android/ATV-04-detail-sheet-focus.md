@@ -49,3 +49,8 @@ Reproduzido na caixa de referência (2026-12-03) e no emulador API 24
   volta a "Abrir navegação". A folha de ajustes não foi aberta no app real:
   o emulador não toca stream e os controles do player não aparecem com erro;
   o teste instrumentado cobre a folha.
+- 2026-12-10: no CI (emulador de celular API 34) o teste da gaveta reprovou
+  porque o harness empurrava o botão de menu 400 dp para a direita, fora da
+  tela do celular. Menu alinhado à direita; `TvOverlayFocusTest` 3× seguidas
+  verde no emulador de celular API 37 e a suíte inteira verde no celular e na
+  TV API 24 (`OK (28 tests)` em cada).
