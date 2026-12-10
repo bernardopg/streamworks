@@ -9,6 +9,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Implantação contínua do host de publicação (OPS-01): a cada publicação,
+  `tools/ci/deploy_host.sh` leva o `origin/main` ao host quando a revisão do
+  control-room de lá ficou para trás. O renderer do Hub é montado na máquina
+  de cálculo; no host, o control-room só é trocado depois do healthcheck, e
+  falha volta imagem, renderer e checkout à versão anterior.
+
 - Aviso de derivados do snapshot (OPS-02): `post_publish.sh` grava cada passo
   (playlist do Brasil, índice de canais e a nova conferência
   `channel_index_build.py --verify`) no run-state e avisa no Telegram, no
@@ -76,6 +82,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   o botão de legenda passa pelas línguas e lembra a última.
 
 ### Alterado
+
+- A imagem de cálculo é reconstruída a partir do `origin/main` exportado, não
+  do checkout que os timers usam: com o checkout num branch de trabalho ela
+  antes ficava parada. O `Dockerfile` instala as dependências antes de copiar
+  o código, e um rebuild só de código caiu de 87 s para 21 s.
 
 - CI: o job "Cobertura das linhas alteradas" confere 80% das linhas do diff
   do PR em `src/` e no renderer do Hub, com o LCOV do próprio pytest e do

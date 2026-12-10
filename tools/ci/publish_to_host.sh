@@ -16,7 +16,9 @@
 # 5c. em toda chamada, publica o snapshot do VOD quando ele mudou: manifesto e
 #    vod.db para vod-snapshots/<run_id> e só então o ponteiro vod-current.json;
 # 6. em toda chamada, envia o dashboard (status, stats), o estado da fila e o
-#    índice do guia de programação (data/guide/index.json.gz).
+#    índice do guia de programação (data/guide/index.json.gz);
+# 7. em toda chamada, implanta o origin/main no host quando a revisão do
+#    control-room de lá ficou para trás (tools/ci/deploy_host.sh, OPS-01).
 #
 # Fila de runs: o Hub e o control-room do host enfileiram pedidos em
 # data/pipeline-queue/pending/. A cada chamada eles vêm para cá (e saem de lá),
@@ -208,3 +210,9 @@ if [ -d "${DATA_DIR}/pipeline-queue" ]; then
   "${RSYNC[@]}" --exclude 'pending/' --exclude 'running/' \
     "${DATA_DIR}/pipeline-queue/" "${HOST}:${REMOTE_ROOT}/data/pipeline-queue/"
 fi
+
+# 7. Código do host acompanha o main: um merge chega ao host em até um ciclo
+# deste timer. Falha aqui não desfaz a publicação; o host segue na versão
+# anterior e o deploy_host.sh espera antes de tentar a mesma revisão de novo.
+"${REPO}/tools/ci/deploy_host.sh" ||
+  echo "$(stamp) implantação do host falhou; a publicação segue" >&2

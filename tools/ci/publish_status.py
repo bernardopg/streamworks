@@ -622,6 +622,7 @@ def _derivatives(root: Path) -> dict[str, object] | None:
 
 
 _COMPUTE_FIELDS = (
+    "main",
     "checkout",
     "branch",
     "dirty",

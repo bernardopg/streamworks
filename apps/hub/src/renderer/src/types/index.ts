@@ -312,6 +312,7 @@ export interface VersionsOverview {
   status: 'ok' | 'warn' | string;
   code_revision: string | null;
   compute: {
+    main?: string | null;
     checkout?: string | null;
     branch?: string | null;
     dirty?: boolean;

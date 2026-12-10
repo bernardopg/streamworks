@@ -1,0 +1,444 @@
+"""OPS-01: exportação do main e implantação contínua do host de publicação.
+
+Os scripts rodam de verdade (bash), com repositórios git locais no lugar do
+GitHub e do checkout do host, e com ``docker``, ``ssh`` e ``rsync`` falsos que
+gravam o que receberam. Nada sai da máquina.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+CI = REPO / "tools" / "ci"
+
+# ``docker`` falso: "built" é o conteúdo da tag da imagem, "running" é o da
+# imagem do contêiner e "rollback" é a tag de reserva.
+FAKE_DOCKER = r"""#!/usr/bin/env bash
+state="$DOCKER_STATE"
+echo "$*" >> "$state/calls"
+case "$1" in
+  compose)
+    case "$2" in
+      ps) echo cid ;;
+      config) printf 'caddy:2\nstreamworks-local:1.20.0\n' ;;
+      build)
+        [ "${FAIL_BUILD:-0}" = 1 ] && exit 1
+        printf '%s' "$STREAMWORKS_REVISION" > "$state/built" ;;
+      up) cp "$state/built" "$state/running" ;;
+    esac ;;
+  inspect)
+    case "$3" in
+      '{{.Image}}') echo img ;;
+      '{{.State.Health.Status}}') echo "${HEALTH:-healthy}" ;;
+    esac ;;
+  image)
+    case "$2" in
+      inspect)
+        case "$3" in
+          img) cat "$state/running" ;;
+          streamworks-local:rollback) [ -f "$state/rollback" ] ;;
+          *) [ -f "$state/built" ] ;;
+        esac ;;
+      rm) rm -f "$state/rollback" ;;
+    esac ;;
+  tag)
+    if [ "$3" = streamworks-local:rollback ]; then
+      cp "$state/built" "$state/rollback"
+    else
+      cp "$state/rollback" "$state/built"
+    fi ;;
+esac
+"""
+
+# ``ssh`` falso: ignora opções e o host e roda o comando aqui, com o stdin.
+FAKE_SSH = r"""#!/usr/bin/env bash
+while [ "${1:-}" = -o ]; do shift 2; done
+shift
+exec "$@"
+"""
+
+# ``rsync`` falso: tira o prefixo "host:" e copia localmente.
+FAKE_RSYNC = r"""#!/usr/bin/env bash
+args=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -e) shift 2; continue ;;
+    *:/*) args+=("/${1#*:/}") ;;
+    *) args+=("$1") ;;
+  esac
+  shift
+done
+mkdir -p "${args[-1]}"
+exec /usr/bin/rsync "${args[@]}"
+"""
+
+
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def _commit(work: Path, files: dict[str, str], message: str) -> str:
+    for rel, text in files.items():
+        path = work / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-qm", message)
+    _git(work, "push", "-q", "origin", "HEAD:main")
+    return _git(work, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def origin(tmp_path: Path) -> tuple[Path, Path, str]:
+    """Remoto ``main`` (bare) e um clone de trabalho que publica nele."""
+    bare = tmp_path / "origin.git"
+    _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(bare))
+    work = tmp_path / "author"
+    _git(tmp_path, "clone", "-q", str(bare), str(work))
+    first = _commit(
+        work, {"README": "v1\n", "apps/hub/package.json": "{}\n"}, "primeiro"
+    )
+    return bare, work, first
+
+
+def _bin(tmp_path: Path) -> Path:
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    for name, body in (
+        ("docker", FAKE_DOCKER),
+        ("ssh", FAKE_SSH),
+        ("rsync", FAKE_RSYNC),
+    ):
+        path = bindir / name
+        path.write_text(body, encoding="utf-8")
+        path.chmod(0o755)
+    return bindir
+
+
+def _run(script: str, *args: str, env: dict[str, str]) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", str(CI / script), *args],
+        env={**os.environ, **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+# ── export_main.sh ─────────────────────────────────────────────────────────
+
+
+def test_export_main_copies_only_the_published_tree(tmp_path, origin) -> None:
+    bare, work, first = origin
+    clone = tmp_path / "dev"
+    _git(tmp_path, "clone", "-q", str(bare), str(clone))
+    # Trabalho em andamento no checkout de desenvolvimento não vai junto.
+    (clone / "rascunho.txt").write_text("wip\n", encoding="utf-8")
+    dest = tmp_path / "export"
+    env = {"STREAMWORKS_REPO": str(clone)}
+
+    result = _run("export_main.sh", str(dest), env=env)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == first
+    assert (dest / "README").read_text(encoding="utf-8") == "v1\n"
+    assert not (dest / "rascunho.txt").exists()
+    assert (dest / ".revision").read_text(encoding="utf-8").strip() == first
+
+    # node_modules sobrevive; arquivo removido do main some da exportação.
+    (dest / "apps/hub/node_modules").mkdir(parents=True)
+    (dest / "apps/hub/node_modules/cache").write_text("x", encoding="utf-8")
+    (dest / "apps/hub/out").mkdir(parents=True)
+    _git(work, "rm", "-q", "README")
+    second = _commit(work, {"NOVO": "v2\n"}, "segundo")
+    result = _run("export_main.sh", str(dest), env=env)
+    assert result.stdout.strip() == second
+    assert not (dest / "README").exists()
+    assert (dest / "NOVO").exists()
+    assert (dest / "apps/hub/node_modules/cache").exists()
+    assert not (dest / "apps/hub/out").exists()
+    assert not list(tmp_path.glob("export.tmp.*"))
+
+    # Sem revisão nova, nada é copiado.
+    (dest / "local").write_text("fica", encoding="utf-8")
+    result = _run("export_main.sh", str(dest), env=env)
+    assert result.stdout.strip() == second
+    assert (dest / "local").exists()
+
+
+# ── deploy_host_remote.sh ──────────────────────────────────────────────────
+
+
+def _host(tmp_path: Path, bare: Path, running: str) -> tuple[Path, Path, dict]:
+    """Checkout do host (clone do remoto) e estado do docker falso."""
+    root = tmp_path / "host"
+    _git(tmp_path, "clone", "-q", str(bare), str(root))
+    (root / "deploy" / "docker").mkdir(parents=True, exist_ok=True)
+    renderer = root / "apps/hub/out/renderer"
+    renderer.mkdir(parents=True)
+    (renderer / "index.html").write_text("antigo", encoding="utf-8")
+    state = tmp_path / "docker-state"
+    state.mkdir()
+    (state / "built").write_text(running, encoding="utf-8")
+    (state / "running").write_text(running, encoding="utf-8")
+    env = {
+        "PATH": f"{_bin(tmp_path)}:{os.environ['PATH']}",
+        "DOCKER_STATE": str(state),
+        "STREAMWORKS_DEPLOY_HEALTH_TIMEOUT": "2",
+        "STREAMWORKS_DEPLOY_HEALTH_INTERVAL": "1",
+    }
+    return root, state, env
+
+
+def _stage_renderer(root: Path, text: str = "novo") -> None:
+    staged = root / "apps/hub/out/renderer.next"
+    staged.mkdir(parents=True, exist_ok=True)
+    (staged / "index.html").write_text(text, encoding="utf-8")
+
+
+def test_remote_deploy_builds_swaps_and_waits_for_health(tmp_path, origin) -> None:
+    bare, work, first = origin
+    root, state, env = _host(tmp_path, bare, first)
+    target = _commit(work, {"src.py": "x = 2\n"}, "novo")
+    _stage_renderer(root)
+
+    revision = _run("deploy_host_remote.sh", "revision", str(root), env=env)
+    assert revision.stdout.strip() == first
+
+    result = _run("deploy_host_remote.sh", "deploy", str(root), target, env=env)
+    assert result.returncode == 0, result.stderr
+    assert (state / "running").read_text(encoding="utf-8") == target
+    assert _git(root, "rev-parse", "HEAD") == target
+    renderer = root / "apps/hub/out/renderer"
+    assert (renderer / "index.html").read_text(encoding="utf-8") == "novo"
+    assert not (root / "apps/hub/out/renderer.prev").exists()
+    assert not (state / "rollback").exists()
+    calls = (state / "calls").read_text(encoding="utf-8")
+    assert "compose build control-room" in calls
+    assert "compose up -d --no-deps control-room" in calls
+    assert "saudável" in result.stderr
+
+
+def test_remote_build_failure_keeps_the_old_version(tmp_path, origin) -> None:
+    bare, work, first = origin
+    root, state, env = _host(tmp_path, bare, first)
+    target = _commit(work, {"src.py": "x = 3\n"}, "quebrado")
+    _stage_renderer(root)
+
+    result = _run(
+        "deploy_host_remote.sh",
+        "deploy",
+        str(root),
+        target,
+        env={**env, "FAIL_BUILD": "1"},
+    )
+    assert result.returncode == 1
+    assert "build falhou" in result.stderr
+    assert (state / "running").read_text(encoding="utf-8") == first
+    assert _git(root, "rev-parse", "HEAD") == first
+    renderer = root / "apps/hub/out/renderer"
+    assert (renderer / "index.html").read_text(encoding="utf-8") == "antigo"
+    assert not (root / "apps/hub/out/renderer.next").exists()
+    assert "compose up" not in (state / "calls").read_text(encoding="utf-8")
+
+
+def test_remote_unhealthy_container_rolls_back(tmp_path, origin) -> None:
+    bare, work, first = origin
+    root, state, env = _host(tmp_path, bare, first)
+    target = _commit(work, {"src.py": "x = 4\n"}, "sem saúde")
+    _stage_renderer(root)
+
+    result = _run(
+        "deploy_host_remote.sh",
+        "deploy",
+        str(root),
+        target,
+        env={**env, "HEALTH": "unhealthy"},
+    )
+    assert result.returncode == 1
+    assert "voltando à versão anterior" in result.stderr
+    # Imagem, renderer e checkout voltam ao que serviam antes.
+    assert (state / "built").read_text(encoding="utf-8") == first
+    assert (state / "running").read_text(encoding="utf-8") == first
+    assert _git(root, "rev-parse", "HEAD") == first
+    renderer = root / "apps/hub/out/renderer"
+    assert (renderer / "index.html").read_text(encoding="utf-8") == "antigo"
+    assert not (state / "rollback").exists()
+
+
+def test_remote_refuses_diverged_checkout_and_missing_renderer(
+    tmp_path, origin
+) -> None:
+    bare, work, first = origin
+    root, state, env = _host(tmp_path, bare, first)
+    target = _commit(work, {"src.py": "x = 5\n"}, "remoto")
+
+    missing = _run("deploy_host_remote.sh", "deploy", str(root), target, env=env)
+    assert missing.returncode == 1
+    assert "renderer novo ausente" in missing.stderr
+
+    # Commit local no host: o main não avança por fast-forward.
+    (root / "local.txt").write_text("host\n", encoding="utf-8")
+    _git(root, "add", "local.txt")
+    _git(root, "commit", "-qm", "mudança no host")
+    local_head = _git(root, "rev-parse", "HEAD")
+    _stage_renderer(root)
+    result = _run("deploy_host_remote.sh", "deploy", str(root), target, env=env)
+    assert result.returncode == 1
+    assert "fast-forward" in result.stderr
+    assert _git(root, "rev-parse", "HEAD") == local_head
+    assert not (root / "apps/hub/out/renderer.next").exists()
+    assert not (state / "calls").exists() or "build" not in (state / "calls").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_remote_rejects_bad_arguments(tmp_path) -> None:
+    env = {"PATH": f"{_bin(tmp_path)}:{os.environ['PATH']}"}
+    assert _run("deploy_host_remote.sh", "deploy", env=env).returncode == 2
+    bad = _run("deploy_host_remote.sh", "apagar", str(tmp_path), env=env)
+    assert bad.returncode == 2 and "comando inválido" in bad.stderr
+
+
+# ── deploy_host.sh ─────────────────────────────────────────────────────────
+
+
+def _laptop(tmp_path: Path, bare: Path, root: Path, env: dict) -> dict:
+    data = tmp_path / "laptop" / "data"
+    (data / "run-state").mkdir(parents=True)
+    dev = tmp_path / "dev"
+    _git(tmp_path, "clone", "-q", str(bare), str(dev))
+    env_file = tmp_path / "compose.env"
+    env_file.write_text(
+        "STREAMWORKS_PUBLISH_HOST=host-falso\n"
+        f"STREAMWORKS_PUBLISH_ROOT={root}\n"
+        f'STREAMWORKS_DATA_DIR="{data}"\n',
+        encoding="utf-8",
+    )
+    return {
+        **env,
+        "STREAMWORKS_ENV_FILE": str(env_file),
+        "STREAMWORKS_REPO": str(dev),
+        "STREAMWORKS_DEPLOY_REMOTE": str(bare),
+        "STREAMWORKS_DEPLOY_HUB_BUILD": (
+            "mkdir -p out/renderer && echo montado > out/renderer/index.html"
+        ),
+    }
+
+
+def _state(env: dict) -> dict:
+    data = Path(env["STREAMWORKS_ENV_FILE"]).read_text(encoding="utf-8")
+    data_dir = data.split("STREAMWORKS_DATA_DIR=")[1].strip().strip('"')
+    return json.loads(
+        (Path(data_dir) / "run-state" / "host-deploy.json").read_text("utf-8")
+    )
+
+
+def test_deploy_host_brings_the_host_to_main(tmp_path, origin) -> None:
+    bare, work, first = origin
+    root, state, env = _host(tmp_path, bare, first)
+    env = _laptop(tmp_path, bare, root, env)
+
+    up_to_date = _run("deploy_host.sh", env=env)
+    assert up_to_date.returncode == 0, up_to_date.stderr
+    assert "host em dia" in up_to_date.stdout
+
+    target = _commit(work, {"src.py": "x = 6\n"}, "merge")
+    check = _run("deploy_host.sh", "--check", env=env)
+    assert check.returncode == 3
+    assert f"main em {target[:12]}" in check.stdout
+
+    result = _run("deploy_host.sh", env=env)
+    assert result.returncode == 0, result.stderr
+    assert f"host em {target[:12]}" in result.stdout
+    assert (state / "running").read_text(encoding="utf-8") == target
+    assert _git(root, "rev-parse", "HEAD") == target
+    renderer = root / "apps/hub/out/renderer/index.html"
+    assert renderer.read_text(encoding="utf-8").strip() == "montado"
+    recorded = _state(env)
+    assert recorded["status"] == "ok" and recorded["revision"] == target
+
+
+def test_failed_revision_waits_before_retrying(tmp_path, origin) -> None:
+    bare, work, first = origin
+    root, state, env = _host(tmp_path, bare, first)
+    env = _laptop(tmp_path, bare, root, env)
+    target = _commit(work, {"src.py": "x = 7\n"}, "quebra o build")
+
+    failed = _run("deploy_host.sh", env={**env, "FAIL_BUILD": "1"})
+    assert failed.returncode == 1
+    assert "falhou" in failed.stderr
+    recorded = _state(env)
+    assert recorded["status"] == "failed" and recorded["revision"] == target
+    assert (state / "running").read_text(encoding="utf-8") == first
+
+    builds = (state / "calls").read_text(encoding="utf-8").count("compose build")
+    waiting = _run("deploy_host.sh", env=env)
+    assert waiting.returncode == 0
+    assert "falhou há menos de" in waiting.stdout
+    calls = (state / "calls").read_text(encoding="utf-8")
+    assert calls.count("compose build") == builds
+
+    # Passada a espera, tenta de novo e sobe.
+    retry = _run(
+        "deploy_host.sh", env={**env, "STREAMWORKS_HOST_DEPLOY_RETRY_SECONDS": "0"}
+    )
+    assert retry.returncode == 0, retry.stderr
+    assert (state / "running").read_text(encoding="utf-8") == target
+
+
+def test_hub_build_failure_never_touches_the_host(tmp_path, origin) -> None:
+    bare, work, first = origin
+    root, state, env = _host(tmp_path, bare, first)
+    env = _laptop(tmp_path, bare, root, env)
+    _commit(work, {"src.py": "x = 8\n"}, "hub quebrado")
+    result = _run(
+        "deploy_host.sh", env={**env, "STREAMWORKS_DEPLOY_HUB_BUILD": "exit 1"}
+    )
+    assert result.returncode == 1
+    assert "build do Hub falhou" in result.stderr
+    assert _state(env)["detail"] == "build do Hub falhou na máquina de cálculo"
+    assert not (root / "apps/hub/out/renderer.next").exists()
+    assert "compose build" not in (state / "calls").read_text(encoding="utf-8")
+
+
+def test_deploy_host_can_be_disabled_and_needs_configuration(tmp_path) -> None:
+    env_file = tmp_path / "compose.env"
+    env_file.write_text("STREAMWORKS_HOST_DEPLOY=0\n", encoding="utf-8")
+    base = {"STREAMWORKS_ENV_FILE": str(env_file)}
+    missing = _run("deploy_host.sh", env=base)
+    assert missing.returncode == 2
+    env_file.write_text(
+        "STREAMWORKS_HOST_DEPLOY=0\nSTREAMWORKS_PUBLISH_HOST=h\n"
+        "STREAMWORKS_PUBLISH_ROOT=/r\nSTREAMWORKS_DATA_DIR=/d/data\n",
+        encoding="utf-8",
+    )
+    off = _run("deploy_host.sh", env=base)
+    assert off.returncode == 0 and "desligado" in off.stdout
+
+
+def test_publish_and_laptop_job_use_the_main_export() -> None:
+    """O timer de publicação implanta; a imagem de cálculo sai do main."""
+    publish = (CI / "publish_to_host.sh").read_text(encoding="utf-8")
+    assert '"${REPO}/tools/ci/deploy_host.sh" ||' in publish
+    laptop = (CI / "laptop_job.sh").read_text(encoding="utf-8")
+    assert "export_main.sh" in laptop
+    assert (
+        "rev-parse --abbrev-ref HEAD"
+        not in laptop.split("refresh_image()")[1].split("\n}\n")[0]
+    )
+    # Mesmo lock de exportação nos dois lados.
+    lock = "streamworks-main-export.lock"
+    assert lock in laptop
+    assert lock in (CI / "deploy_host.sh").read_text(encoding="utf-8")

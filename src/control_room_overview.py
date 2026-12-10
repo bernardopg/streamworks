@@ -576,23 +576,28 @@ def versions_overview(
         )
     if compute:
         image_revision = compute.get("image_revision")
-        checkout = compute.get("checkout")
+        # Desde a OPS-01 a imagem sai do origin/main, não do checkout; quem
+        # ainda não grava ``main`` compara com o checkout, como antes.
+        source = compute.get("main") or compute.get("checkout")
+        source_name = "o main" if compute.get("main") else "o checkout"
         if not image_revision:
             warnings.append(
                 "Imagem do cálculo sem revisão gravada: reconstrua com "
                 "tools/ci/laptop_job.sh ou STREAMWORKS_REVISION no build."
             )
-        elif checkout and image_revision != checkout:
+        elif source and image_revision != source:
             warnings.append(
-                f"Imagem do cálculo em {_short(image_revision)}, checkout em "
-                f"{_short(checkout)}: os jobs rodam o código da imagem."
+                f"Imagem do cálculo em {_short(image_revision)}, {source_name} em "
+                f"{_short(source)}: os jobs rodam o código da imagem até o "
+                "próximo job reconstruí-la."
             )
         if compute.get("dirty") or (
             compute.get("branch") and compute.get("branch") != "main"
         ):
             warnings.append(
-                "Checkout do cálculo fora do main ou com alterações locais: a "
-                "imagem não é reconstruída sozinha."
+                "Checkout do cálculo fora do main ou com alterações locais: os "
+                "scripts dos timers (laptop_job.sh, publish_to_host.sh) rodam "
+                "dele; a imagem segue o main."
             )
         if code_revision and image_revision and code_revision != image_revision:
             warnings.append(

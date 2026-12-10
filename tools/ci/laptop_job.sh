@@ -76,30 +76,38 @@ esac
 
 # A imagem leva o código (COPY no Dockerfile): sem rebuild, um merge no main só
 # valeria quando alguém lembrasse de rodar "docker compose build". Aqui a
-# imagem é reconstruída quando o commit gravado nela difere do checkout, mas
-# só com o checkout no main e sem alteração local, para nunca levar trabalho
-# em andamento aos runs. Fora disso o job segue na imagem atual, com aviso.
+# imagem é reconstruída quando o commit gravado nela difere do origin/main, a
+# partir de uma exportação do origin/main (tools/ci/export_main.sh) e não deste
+# checkout: os timers rodam os scripts daqui, e com o checkout num branch de
+# trabalho a imagem antes ficava parada. O que vai para os runs é só o que está
+# no main. Um build por vez, e a exportação é a mesma do deploy_host.sh.
+DATA_DIR_ENV="$(grep -E '^STREAMWORKS_DATA_DIR=' "${REPO}/deploy/docker/.env" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '"')"
+DEPLOY_WORK="${STREAMWORKS_DEPLOY_WORKDIR:-$(dirname "${DATA_DIR_ENV:-/tmp/streamworks/data}")/deploy/main}"
+MAIN_REVISION=""
 refresh_image() {
-  local head branch image current
-  head="$(git -C "$REPO" rev-parse HEAD 2>/dev/null)" || return 0
-  branch="$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null)"
+  local image current
+  MAIN_REVISION="$(git -C "$REPO" ls-remote origin refs/heads/main 2>/dev/null | cut -f1)" || true
+  if [ -z "$MAIN_REVISION" ]; then
+    echo "aviso: origin/main inacessível; o job segue na imagem atual" >&2
+    return 0
+  fi
   image="$(grep -m 1 '^streamworks-local:' < <("${COMPOSE[@]}" config --images 2>/dev/null))" || return 0
   current="$(docker image inspect "$image" \
     --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' 2>/dev/null || true)"
-  if [ "$current" = "$head" ]; then
+  if [ "$current" = "$MAIN_REVISION" ]; then
     return 0
   fi
-  if [ "$branch" != main ] || [ -n "$(git -C "$REPO" status --porcelain 2>/dev/null)" ]; then
-    echo "aviso: imagem ${image} (${current:-sem revisão}) difere do checkout ${head:0:12} (${branch}, com alterações locais ou fora do main); o job segue na imagem atual" >&2
-    return 0
-  fi
-  echo "imagem ${image} em ${current:-sem revisão}; reconstruindo em ${head:0:12}" >&2
-  # Um build por vez: dois timers no mesmo minuto não constroem duas vezes.
+  echo "imagem ${image} em ${current:-sem revisão}; reconstruindo no main ${MAIN_REVISION:0:12}" >&2
   (
     flock 9
-    STREAMWORKS_REVISION="$head" "${COMPOSE[@]}" build scheduler >&2 ||
-      echo "rebuild da imagem falhou; o job segue na imagem atual" >&2
-  ) 9>"${XDG_RUNTIME_DIR:-/tmp}/streamworks-image-build.lock"
+    rev="$("${REPO}/tools/ci/export_main.sh" "$DEPLOY_WORK")" || exit 1
+    STREAMWORKS_REVISION="$rev" docker compose --project-name streamworks \
+      --env-file "${REPO}/deploy/docker/.env" \
+      -f "${DEPLOY_WORK}/deploy/docker/compose.yml" \
+      -f "${DEPLOY_WORK}/deploy/docker/compose.laptop.yml" \
+      build scheduler >&2
+  ) 9>"${XDG_RUNTIME_DIR:-/tmp}/streamworks-main-export.lock" ||
+    echo "rebuild da imagem falhou; o job segue na imagem atual" >&2
 }
 
 # OPS-03: checkout e imagem que rodam os jobs, para a aba Operações do Hub. O
@@ -123,7 +131,7 @@ write_versions() {
       --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' 2>/dev/null || true)"
   fi
   python3 "${REPO}/tools/ci/run_state.py" --root "$(dirname "$data_dir")" compute-versions \
-    --checkout "$head" --branch "$branch" "${dirty[@]}" \
+    --checkout "$head" --branch "$branch" "${dirty[@]}" --main "$MAIN_REVISION" \
     --image "$image" --image-revision "$revision" >/dev/null ||
     echo "versões do cálculo não gravadas" >&2
 }

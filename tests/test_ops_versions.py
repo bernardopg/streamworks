@@ -155,10 +155,13 @@ def test_cli_post_publish_and_compute_versions(tmp_path: Path) -> None:
         "streamworks-local:1",
         "--image-revision",
         OTHER,
+        "--main",
+        HEAD,
     )
     assert result.returncode == 0, result.stderr
     stored = json.loads(result.stdout)
     assert stored["dirty"] is True and stored["image_revision"] == OTHER
+    assert stored["main"] == HEAD
 
 
 # ── publish_status ─────────────────────────────────────────────────────────
@@ -347,9 +350,39 @@ def test_versions_explain_every_divergence() -> None:
         warnings
     )
     assert "Derivados do run run-new falharam: channel-index." in warnings
-    assert f"Imagem do cálculo em {'c' * 12}, checkout em {HEAD[:12]}" in warnings
+    assert f"Imagem do cálculo em {'c' * 12}, o checkout em {HEAD[:12]}" in warnings
     assert "fora do main ou com alterações locais" in warnings
     assert f"Host roda {OTHER[:12]}, cálculo roda {'c' * 12}." in warnings
+
+
+def test_image_is_compared_with_main_when_recorded() -> None:
+    """OPS-01: a imagem segue o origin/main; o branch do checkout não conta."""
+    aligned = overview.versions_overview(
+        code_revision=HEAD,
+        index_meta={"run_id": "run-1"},
+        published_run_id="run-1",
+        pipeline_status={
+            "compute": {
+                "main": HEAD,
+                "checkout": OTHER,
+                "branch": "main",
+                "image_revision": HEAD,
+            }
+        },
+    )
+    assert aligned["warnings"] == []
+    behind = overview.versions_overview(
+        code_revision=OTHER,
+        index_meta={"run_id": "run-1"},
+        published_run_id="run-1",
+        pipeline_status={
+            "compute": {"main": HEAD, "checkout": HEAD, "image_revision": OTHER}
+        },
+    )
+    assert any(
+        f"Imagem do cálculo em {OTHER[:12]}, o main em {HEAD[:12]}" in w
+        for w in behind["warnings"]
+    )
 
 
 def test_versions_missing_pieces() -> None:
