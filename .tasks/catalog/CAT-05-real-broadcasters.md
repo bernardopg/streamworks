@@ -39,7 +39,12 @@ com mais de um card entra.
       Premiere, Motorvision, Fox Sports, Sportynet, beIN Sports, CazéTV, DAZN,
       Digi Sport, Max Sport, Prima Sport e Setanta Sports. Antes, NBA League
       Pass, NHRA Championship, Campeonato Paranaense, Conmebol TV e Nordeste
-      FC estavam entre as 15 primeiras.
+      FC estavam entre as 15 primeiras. No host, com a base de referência
+      carregada (run `48dc5477`, `/api/category-brands?category=esportes`), as
+      12 primeiras são ESPN, Premiere, Motorvision, Fox Sports, beIN Sports,
+      CazéTV, Conmebol TV, DAZN, Digi Sport, Max Sport, Prima Sport e Setanta
+      Sports: a Conmebol TV, canal de TV da confederação, entrou pela
+      referência.
 
 ## Notas
 

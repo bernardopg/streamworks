@@ -1,7 +1,7 @@
 ---
 id: CAT-01
 title: "Mesclar e implantar classificação, referência, índice único, playlist por país e cofre parcial"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: CAT-00
 priority: High
@@ -9,7 +9,7 @@ milestone: M9
 sprint: S02
 tags: [catalog, classification, hub, android, release]
 related_tasks: [OPS-01]
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 ---
 ## Descrição
 
@@ -47,18 +47,31 @@ do host de publicação ([OPS-01](../ops/OPS-01-host-continuous-deploy.md)).
 - [x] Liberação parcial do cofre (5% e 25% para famílias).
 - [x] `tools/ci/post_publish.sh` em todo run publicado (timer, cron ou bot) e
       rebuild automático da imagem quando o `main` anda.
-- [ ] PR com Conventional Commits; `CI ok` verde; merge no `main`.
-- [ ] Primeiro daily depois do merge: imagem reconstruída sozinha, índice e
-      playlist do Brasil no log do run, índice publicado no host.
-- [ ] Host de publicação com o código novo ([OPS-01](../ops/OPS-01-host-continuous-deploy.md)).
+- [x] PR com Conventional Commits; `CI ok` verde; merge no `main` (PR #82).
+- [x] Primeiro daily depois do merge: imagem reconstruída sozinha, índice e
+      playlist do Brasil no log do run, índice publicado no host. Daily de
+      2026-12-10 01:18 (run `48dc5477`, 2h47m): a imagem se reconstruiu no
+      `main` `57c63c5`; post-publish com playlist do Brasil (330 canais),
+      índice (118.257 cards, 230.004 URLs) e conferência ok; índice no host
+      às 04:10. A playlist do Brasil só chegou ao host com a correção do PR
+      #89 (derivados do post-publish em toda publicação).
+- [x] Host de publicação com o código novo ([OPS-01](../ops/OPS-01-host-continuous-deploy.md)).
 
 ## Critérios de aceite
 
-- [ ] Em produção, a aba Esportes filtrada por Brasil mostra SporTV, ESPN,
+- [x] Em produção, a aba Esportes filtrada por Brasil mostra SporTV, ESPN,
       Premiere, CazéTV, Canal OFF e GE, e nenhum filme, rádio ou canal de agro.
-- [ ] `/api/channel-groups` responde do índice (`source: channel_index`) com o
+      Host em 2026-12-10, `/api/channel-groups?category=esportes&country=BR`:
+      67 cards, todos com gênero `esportes`, com os seis presentes (GE como
+      "ge TV" e "GE FAST"). Fora do critério, sobra um reality FAST ("The
+      Great Christmas Light Fight") puxado por "Fight".
+- [x] `/api/channel-groups` responde do índice (`source: channel_index`) com o
       `run_id` do snapshot publicado, depois de um run disparado pelo bot.
-- [ ] Gates de `AGENTS.md` verdes no PR, com exit code 0.
+      `source: channel_index`, `run_id` `48dc5477`, e a aba Operações sem
+      aviso de índice ausente (`matches_published: true`). O run foi
+      disparado à mão pelo systemd, não pelo bot; a fila do bot executa o
+      mesmo `run_pipeline_remote.sh`, que chama o `post_publish.sh`.
+- [x] Gates de `AGENTS.md` verdes no PR, com exit code 0 (`CI ok` do #82).
 
 ## Notas
 
