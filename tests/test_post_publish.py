@@ -55,11 +55,15 @@ def test_builds_country_playlist_then_index(tmp_path: Path) -> None:
         "/opt/x/src/country_playlist.py --pais BR --refresh-reference",
         "/opt/x/src/channel_index_build.py",
         "/opt/x/src/channel_index_build.py --verify",
+        "/opt/x/tools/audit_channel_classification.py --index "
+        "/opt/x/data/channel_index.db --profiles /opt/x/config/profiles.json "
+        "--limit 10 --json /opt/x/data/reports/classification-audit.json",
     ]
     log = (tmp_path / "run.log").read_text(encoding="utf-8")
     assert "playlist do Brasil ok" in log
     assert "índice de canais ok" in log
     assert "conferência do índice ok" in log
+    assert "auditoria da classificação ok" in log
 
 
 def test_failure_is_logged_and_never_fails_the_run(tmp_path: Path) -> None:

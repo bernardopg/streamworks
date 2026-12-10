@@ -17,6 +17,18 @@ Achados:
   "Todos";
 - ``radios_on_blocked_shelves``: rádio numa prateleira que recusa rádio.
 
+Com ``--index`` a auditoria olha o índice único (``data/channel_index.db``),
+que é o que o Hub mostra desde 2026-12-09, e roda em segundos. É o modo que o
+``tools/ci/post_publish.sh`` usa em todo run publicado (CAT-03):
+
+- ``index_family_outside_genre``: card de família com gênero diferente da
+  prateleira da família;
+- ``keyword_cross_category``: palavra-chave de um perfil temático que casa
+  mais de ``--keyword-threshold`` cards de outra categoria. O índice já dá
+  precedência ao gênero do pipeline e ao grupo da fonte, então o card não
+  muda de prateleira; o achado aponta a palavra que precisa sair do perfil
+  ("cultura" em notícias pegava a TV Cultura, "vida" pegava o grupo VIDAA).
+
 Uso::
 
     .venv/bin/python tools/audit_channel_classification.py \\
@@ -24,9 +36,12 @@ Uso::
         --profiles /mnt/devcache/streamworks/config/profiles.json \\
         --json /tmp/auditoria.json
 
-Leva alguns minutos num catálogo de 130 mil entradas (o mesmo custo do
-``refresh`` do Control Room). Sai com 1 quando ``--fail-on`` lista um achado
-não vazio, para servir de gate.
+    .venv/bin/python tools/audit_channel_classification.py \\
+        --index data/channel_index.db --json data/reports/classification-audit.json
+
+O modo da playlist leva alguns minutos num catálogo de 130 mil entradas (o
+mesmo custo do ``refresh`` do Control Room). Sai com 1 quando ``--fail-on``
+lista um achado não vazio, para servir de gate.
 """
 
 from __future__ import annotations
@@ -35,6 +50,7 @@ import argparse
 import json
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +58,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 import channel_families  # noqa: E402
+import channel_index  # noqa: E402
+import channel_index_build  # noqa: E402
 import control_room_server as crs  # noqa: E402
 
 #: Palavra de esporte no nome ou no grupo do card (pt, es, en).
@@ -60,6 +78,129 @@ FINDINGS = (
     "sports_only_in_todos",
     "radios_on_blocked_shelves",
 )
+
+
+INDEX_FINDINGS = ("index_family_outside_genre", "keyword_cross_category")
+#: Uma palavra que pega até este número de cards de outra categoria é ruído
+#: aceitável; acima disso ela descreve outra coisa e deve sair do perfil.
+KEYWORD_THRESHOLD = 5
+REPORT_SCHEMA = "streamworks-classification-audit/v1"
+
+
+def _index_card(card: channel_index.Card) -> dict[str, Any]:
+    return {
+        "key": card.key,
+        "display_name": card.name,
+        "brand": card.brand,
+        "genre": card.genre,
+        "variants": len(card.variants),
+        "titles": sorted({str(v.get("title", "")) for v in card.variants})[:5],
+    }
+
+
+def audit_index(
+    cards: list[channel_index.Card],
+    keyword_profiles: list[tuple[str, dict]],
+    threshold: int = KEYWORD_THRESHOLD,
+) -> dict[str, list[dict[str, Any]]]:
+    """Achados sobre os cards do índice único (o que o Hub mostra)."""
+    report: dict[str, list[dict[str, Any]]] = {name: [] for name in INDEX_FINDINGS}
+    texts: list[tuple[channel_index.Card, str, list[str]]] = []
+    for card in cards:
+        if card.genre == "radio":
+            continue
+        family = channel_families.family_for_key(card.key)
+        expected = (
+            channel_index_build._SHELF_GENRES.get(family.shelf)
+            if family and family.shelf
+            else None
+        )
+        if family and expected and card.genre != expected:
+            report["index_family_outside_genre"].append(
+                _index_card(card) | {"family": family.id, "expected": expected}
+            )
+        lowered = [card.name.lower()] + [
+            str(v.get("title", "")).lower() for v in card.variants[:3]
+        ]
+        texts.append((card, family.id if family else "", lowered))
+    for category, profile in keyword_profiles:
+        genre = channel_index_build._SHELF_GENRES.get(category)
+        if not genre:
+            continue
+        for keyword in profile.get("include", []):
+            word = str(keyword).lower()
+            hits = [
+                card
+                for card, family_id, lowered in texts
+                if card.genre not in (genre, "outros")
+                and any(
+                    channel_families.keyword_matches(word, text, family_id)
+                    for text in lowered
+                )
+            ]
+            if len(hits) > threshold:
+                hits.sort(key=lambda card: (-len(card.variants), card.key))
+                genres: dict[str, int] = {}
+                for card in hits:
+                    genres[card.genre] = genres.get(card.genre, 0) + 1
+                report["keyword_cross_category"].append(
+                    {
+                        "keyword": word,
+                        "profile": str(profile.get("slug", "")),
+                        "category": category,
+                        "cards": len(hits),
+                        "genres": dict(sorted(genres.items(), key=lambda kv: -kv[1])),
+                        "examples": [card.name for card in hits[:5]],
+                    }
+                )
+    report["index_family_outside_genre"].sort(
+        key=lambda card: (-int(card["variants"]), card["key"])
+    )
+    report["keyword_cross_category"].sort(key=lambda item: -int(item["cards"]))
+    return report
+
+
+def index_report(
+    index: channel_index.ChannelIndex,
+    keyword_profiles: list[tuple[str, dict]],
+    threshold: int = KEYWORD_THRESHOLD,
+) -> dict[str, Any]:
+    """Relatório gravado em ``data/reports/`` e lido pelo Control Room."""
+    findings = audit_index(index.cards, keyword_profiles, threshold)
+    totals = {name: len(items) for name, items in findings.items()}
+    return {
+        "schema": REPORT_SCHEMA,
+        "source": "index",
+        "run_id": index.run_id,
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "cards": len(index.cards),
+        "keyword_threshold": threshold,
+        "totals": totals,
+        "total": sum(totals.values()),
+        "findings": findings,
+    }
+
+
+def format_index_report(report: dict[str, Any], limit: int) -> str:
+    lines = [f"índice do run {report['run_id']}: {report['cards']} cards"]
+    findings = report["findings"]
+    lines.append(
+        f"== index_family_outside_genre: {len(findings['index_family_outside_genre'])}"
+    )
+    for card in findings["index_family_outside_genre"][:limit]:
+        lines.append(
+            f"  {card['variants']:4d} {card['key'][:30]:30s} {card['family']}: "
+            f"{card['genre']} (esperado {card['expected']})"
+        )
+    lines.append(
+        f"== keyword_cross_category: {len(findings['keyword_cross_category'])}"
+    )
+    for item in findings["keyword_cross_category"][:limit]:
+        lines.append(
+            f"  {item['cards']:4d} '{item['keyword']}' em {item['profile']} "
+            f"({item['category']}): {item['genres']} | {'; '.join(item['examples'][:3])}"
+        )
+    return "\n".join(lines)
 
 
 def _card(group: dict) -> dict[str, Any]:
@@ -175,8 +316,15 @@ def format_report(report: dict[str, list[dict[str, Any]]], limit: int) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
     parser.add_argument("--playlist", type=Path, default=None)
+    parser.add_argument(
+        "--index",
+        type=Path,
+        default=None,
+        help="audita o índice único (channel_index.db) em vez da playlist",
+    )
+    parser.add_argument("--keyword-threshold", type=int, default=KEYWORD_THRESHOLD)
     parser.add_argument("--profiles", type=Path, default=crs.PROFILES_PATH)
     parser.add_argument("--json", type=Path, default=None, help="grava o relatório")
     parser.add_argument("--limit", type=int, default=25, help="cards por achado")
@@ -188,6 +336,25 @@ def main(argv: list[str] | None = None) -> int:
         help="sai com 1 se este achado não estiver vazio (repetível)",
     )
     args = parser.parse_args(argv)
+    if args.index is not None:
+        index = channel_index.load(args.index)
+        if index is None:
+            print(f"[erro] índice ausente ou ilegível: {args.index}", file=sys.stderr)
+            return 2
+        profiles = channel_index_build._load_profiles(args.profiles)
+        result = index_report(
+            index, crs._thematic_keyword_profiles(profiles), args.keyword_threshold
+        )
+        print(format_index_report(result, args.limit))
+        if args.json:
+            args.json.parent.mkdir(parents=True, exist_ok=True)
+            tmp = args.json.with_name(f".{args.json.name}.tmp")
+            tmp.write_text(
+                json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            tmp.replace(args.json)
+        return 0
     playlist = args.playlist or crs._active_playlist_path()
     store = load_store(playlist, args.profiles)
     report = audit(store._all_channel_groups, store._by_category_groups)

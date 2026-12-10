@@ -276,6 +276,26 @@ As palavras-chave dos perfis passaram a casar no começo de palavra, não como
 substring: `sport` não casa no meio de "Esportes", e palavras de até duas letras
 (`rt`, `dw`) exigem palavra inteira. O `exclude` continua por substring.
 
+Começo de palavra aceita sufixo: `vida` casa "VIDAA" e `cultura` casa "TV
+Cultura". Por isso palavra de perfil tem de descrever só a prateleira dela.
+Use o nome inteiro do canal quando a palavra sozinha é genérica (`rede vida`,
+`bbc news`, `bbc world`), e deixe palavra de marca para a família dona dela
+(`premiere`, `espn`, `sportv`). Em 2026-12-10 os perfis de exemplo perderam
+`cultura` e `culture` (notícias e documentários), `bbc` (notícias da América
+Latina) e `vida` (religiosos).
+
+A auditoria de classificação roda em todo run publicado
+(`tools/audit_channel_classification.py --index`, passo do `post_publish.sh`) e
+grava `data/reports/classification-audit.json`, que a aba Operações resume no
+card "Classificação":
+
+- `index_family_outside_genre`: card de família com gênero diferente da
+  prateleira da família;
+- `keyword_cross_category`: palavra-chave que casa mais de 5 cards de outra
+  categoria (`--keyword-threshold`). O índice já não muda o card de prateleira
+  por ela, porque o gênero do pipeline e o grupo da fonte vencem; o achado diz
+  qual palavra tirar do perfil de produção.
+
 Rádio é reconhecida pelo grupo da fonte ("Radio · United States"), pela
 frequência AM/FM ou por "Rádio" no começo do título. Ela nunca entra em
 família nem nas prateleiras Esportes, Notícias, Filmes e Séries e Infantil, e

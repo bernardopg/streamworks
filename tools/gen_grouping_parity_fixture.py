@@ -140,6 +140,15 @@ EDGE_CASES = (
     "BAND TV SPORTS",
     "GE Fast",
     "TNT Sports Premiun HD",
+    # Nome do card (CAT-08, 2026-12-10): enfeite nas pontas e grafia mais limpa
+    # entre as variantes do mesmo grupo.
+    "☆ Drive Channel 🇧🇷",
+    "Drive Channel",
+    "Cazetv 🇧🇷⚽️🎾🏐",
+    "CazeTV",
+    "Pfc",
+    "⭐ Canal+ ⭐",
+    "Yes! 🎬",
 )
 
 
@@ -190,8 +199,26 @@ def main() -> int:
                     "",
                 ),
                 "display_name": crs._channel_display_name(clean),
+                # Nome que o card mostra quando o grupo tem só esta variante.
+                "card_name": crs._pick_display_name([crs._channel_display_name(clean)]),
             }
         )
+    # Grupo com mais de uma variante: o card mostra a grafia mais limpa delas,
+    # na ordem em que chegam (aqui, a ordem da amostra).
+    by_key: dict[str, list[str]] = {}
+    for case in cases:
+        by_key.setdefault(case["group_key"], []).append(case["title"])
+    groups = [
+        {
+            "group_key": key,
+            "titles": titles,
+            "card_name": crs._pick_display_name(
+                [crs._channel_display_name(crs._clean_title(t)) for t in titles]
+            ),
+        }
+        for key, titles in sorted(by_key.items())
+        if len(titles) > 1
+    ]
     doc = {
         "_comment": (
             "Paridade do agrupamento entre control_room_server.py e "
@@ -200,11 +227,12 @@ def main() -> int:
             "faria o mesmo canal render cards diferentes em cada plataforma."
         ),
         "cases": cases,
+        "groups": groups,
     }
     FIXTURE.write_text(
         json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    print(f"{FIXTURE.relative_to(ROOT)}: {len(cases)} casos")
+    print(f"{FIXTURE.relative_to(ROOT)}: {len(cases)} casos, {len(groups)} grupos")
     return 0
 
 

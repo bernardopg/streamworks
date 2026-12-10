@@ -9,6 +9,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Auditoria de classificação em todo run publicado (CAT-03): o
+  `post_publish.sh` roda `tools/audit_channel_classification.py --index` sobre
+  o índice único e grava `data/reports/classification-audit.json`; a aba
+  Operações mostra o card "Classificação" com o total de achados e as
+  palavras-chave que puxam canais de outra categoria.
+
 - Implantação contínua do host de publicação (OPS-01): a cada publicação,
   `tools/ci/deploy_host.sh` leva o `origin/main` ao host quando a revisão do
   control-room de lá ficou para trás. O renderer do Hub é montado na máquina
@@ -113,6 +119,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   ("Filmes · Minha lista", e não "Filmes · Filmes · Minha lista").
 
 ### Corrigido
+
+- Android: o nome do card de um grupo com várias grafias é o mais limpo
+  delas, sem enfeite nas pontas, como no Hub (CAT-08). Mostrava a primeira
+  variante: "119 Caze TV", "BAND TV SPORTS", "ESPN." e "ESPN 3 *".
+- Perfis de exemplo sem palavra genérica: `cultura` e `culture` saem de
+  notícias e documentários, `bbc` vira `bbc news` e `bbc world`, e `vida` vira
+  `rede vida`. Elas puxavam TV Cultura, Animal Planet, BBC History e o grupo
+  "VIDAA" para a prateleira errada.
 
 - Workflow `Coverage` vermelho todo dia desde 2026-12-05: a base das linhas
   alteradas era o último run verde, e um run reprovado congelava a janela

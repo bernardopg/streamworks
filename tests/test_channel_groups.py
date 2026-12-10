@@ -155,8 +155,26 @@ def test_grouping_parity_fixture_matches_the_producer(case):
     assert crs._channel_base_name(clean) == case["base_name"]
     assert crs._channel_brand(clean) == case["brand"]
     assert crs._channel_display_name(clean) == case["display_name"]
+    assert crs._pick_display_name([case["display_name"]]) == case["card_name"]
     family = channel_families.family_for_key(case["group_key"])
     assert (family.id if family else "") == case["family"]
+
+
+def test_grouping_parity_fixture_card_names_match_the_producer():
+    """CAT-08: nome do card de grupos com várias grafias, lido pelo Android."""
+    doc = json.loads(_PARITY_FIXTURE.read_text(encoding="utf-8"))
+    groups = doc["groups"]
+    assert len(groups) >= 10
+    by_key = {group["group_key"]: group for group in groups}
+    # Casos de 2026-12-09: enfeite nas pontas e a grafia mais limpa vence.
+    assert by_key["DRIVECHANNEL"]["card_name"] == "Drive Channel"
+    assert by_key["CAZETV"]["card_name"] == "CazeTV"
+    for group in groups:
+        names = [
+            crs._channel_display_name(crs._clean_title(title))
+            for title in group["titles"]
+        ]
+        assert crs._pick_display_name(names) == group["card_name"], group
 
 
 def test_espn_and_espn2_are_different_groups():
