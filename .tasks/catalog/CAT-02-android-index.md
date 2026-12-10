@@ -6,10 +6,10 @@ assignee: bernardopg
 parent: CAT-00
 priority: High
 milestone: M9
-sprint: S03
+sprint: S02
 tags: [catalog, android, api]
 related_tasks: [ATV-11, UX-05]
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 ---
 ## Descrição
 

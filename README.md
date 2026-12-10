@@ -5,6 +5,7 @@
 <p>
   <a href="https://github.com/bernardopg/streamworks/releases/latest"><img src="https://img.shields.io/github/v/release/bernardopg/streamworks?sort=semver&label=release&color=7c3aed" alt="Última release" /></a>
   <a href="https://github.com/bernardopg/streamworks/actions/workflows/ci.yml"><img src="https://github.com/bernardopg/streamworks/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+  <a href="COVERAGE.md"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fbernardopg.github.io%2Fstreamworks%2Fbadges%2Fcoverage.json" alt="Cobertura de testes" /></a>
   <a href="https://github.com/bernardopg/streamworks/actions/workflows/codeql.yml"><img src="https://github.com/bernardopg/streamworks/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL" /></a>
   <a href="https://securityscorecards.dev/viewer/?uri=github.com/bernardopg/streamworks"><img src="https://api.securityscorecards.dev/projects/github.com/bernardopg/streamworks/badge" alt="OpenSSF Scorecard" /></a>
   <a href="https://www.bestpractices.dev/projects/17369"><img src="https://www.bestpractices.dev/projects/17369/badge" alt="OpenSSF Best Practices" /></a>
