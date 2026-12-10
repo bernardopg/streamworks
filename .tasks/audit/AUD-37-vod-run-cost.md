@@ -1,0 +1,62 @@
+---
+id: AUD-37
+title: "Custo do run VOD e artefatos redundantes"
+status: To Do
+assignee: bernardopg
+parent: AUD-00
+priority: Low
+milestone: M13
+sprint: S00
+tags: [audit, baixo, vod, fase-3]
+related_tasks: [PIPE-01, AUD-01]
+last_updated: 2026-12-10
+---
+## Descrição
+
+**Nível: Baixo.** Custo alto sem efeito visível no resultado, mas que limita a cadência do VOD.
+
+O VOD leva 6h46 e soma 48,3 h de preflight HTTP. Toda semana vão 469 MB de `vod.db` e 312 MB de `vod.m3u` redundante para o host, que guarda 3 snapshots.
+
+### Evidência
+
+Auditoria de 2026-12-10 no SHA `7490c22`. [M] é medido e [I] é inferido.
+
+- Run `38c9ec76`: 6h46, RSS de 8,7 GB, 48,3 h somadas de preflight [M].
+- 469 MB de `vod.db` mais 312 MB de `vod.m3u` por publicação [M].
+
+### Impacto
+
+Cerca de 2,3 GB no host só com VOD; janela de domingo ocupada por quase 7 h [M].
+
+### Abordagem correta
+
+Publicar só o banco (o M3U sai sob demanda) e reduzir o preflight com cache por título, depois das correções de volume.
+
+## Passos de implementação
+
+- [ ] `vod.m3u` gerado sob demanda pela API ou fora do snapshot.
+- [ ] Cache de válido por título com TTL adaptativo (como AUD-22).
+- [ ] Medir de novo depois de AUD-01 e AUD-04, que mudam o volume testado.
+
+## Critérios de aceite
+
+### Testes
+
+Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
+
+- [ ] Teste: a exportação M3U sob demanda é idêntica ao arquivo atual para um `vod.db` sintético.
+
+### Benchmark
+
+| Métrica | Linha de base | Meta | Como medir |
+|---|---|---|---|
+| Duração do VOD | 6h46 | ≤ 5h com o volume corrigido | run-state do VOD |
+| Bytes publicados por VOD | 781 MB | < 500 MB | `du` do snapshot |
+
+- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [ ] Merge no `main` com o `CI ok` verde.
+
+## Notas
+
+- Fase 3 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

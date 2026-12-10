@@ -1,0 +1,63 @@
+---
+id: AUD-06
+title: "Dois catálogos com taxonomias diferentes nos clientes"
+status: To Do
+assignee: bernardopg
+parent: AUD-00
+priority: High
+milestone: M13
+sprint: S00
+tags: [audit, critico, delivery, fase-2]
+related_tasks: [AUD-39, CAT-02, AUD-16]
+last_updated: 2026-12-10
+---
+## Descrição
+
+**Nível: Crítico.** O mesmo canal aparece em abas e contagens diferentes conforme o aparelho, contra a decisão de 2026-12-09 de abas como filtros da API.
+
+O Hub lê o `channel_index`, com gêneros (`abertos`, `filmes`, `series`...), 118 mil cards e todas as URLs. O Android lê o ChannelStore, com 12 slugs antigos (`destaque`, `filmes-series`, `todos`...) e 46 mil canais cortados por orçamento. O host mantém os dois em RAM.
+
+### Evidência
+
+Auditoria de 2026-12-10 no SHA `7490c22`. [M] é medido e [I] é inferido.
+
+- `control_room_server.py:6928` serve categorias do índice para o Hub [M].
+- Android: 46.006 canais em 41 MiB, orçamento `MOBILE_CATALOG_BUDGET_BYTES` [M].
+- Host: 613 MiB só do índice, mais o ChannelStore e até 2 gerações do v2 (`:3280`) [M].
+
+### Impacto
+
+29 mil canais funcionando a menos no Android que no Hub [M]; RAM dobrada no host [M].
+
+### Abordagem correta
+
+Um contrato só (v3, AUD-39), gerado do índice. As abas vêm do manifesto como objetos de filtro, e nenhum cliente embute taxonomia.
+
+## Passos de implementação
+
+- [ ] Hub lê as abas do manifesto ou de `/api/categories` no mesmo formato `tabs`.
+- [ ] Android lê as abas do manifesto v3 (com CAT-02).
+- [ ] Remover o ChannelStore das rotas de cliente; ele fica só para `/api/play` e legado.
+
+## Critérios de aceite
+
+### Testes
+
+Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
+
+- [ ] Teste de contrato: Hub e Android produzem as mesmas abas e contagens a partir dos mesmos vetores.
+
+### Benchmark
+
+| Métrica | Linha de base | Meta | Como medir |
+|---|---|---|---|
+| Canais funcionando no Android | 46.006 | igual ao Hub (~75 mil) | diagnóstico do app |
+| Catálogos em RAM no host | 2 (+ gerações v2) | 1 | RSS do control-room |
+
+- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [ ] Merge no `main` com o `CI ok` verde.
+
+## Notas
+
+- Fase 2 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

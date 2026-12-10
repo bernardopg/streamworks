@@ -30,6 +30,7 @@ o que sobrou.
 
 | Sprint | Datas | Milestone | Foco |
 |---|---|---|---|
+| [S00](sprints/S00.md) | 2026-12-11 a 2026-12-24 | M13 | Saneamento dos pipelines: 40 defeitos da auditoria de 2026-12-10, com teste e benchmark |
 | [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | M1 | Baseline publicado, workflow de cobertura e pisos ativos |
 | [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | M9, M4 | Catálogo único no `main` e em produção; canal tocando com o controle |
 | [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | M9, M4 | Android no índice único, auditoria por run, design system v2 |
@@ -62,9 +63,11 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M10 — Operação contínua e observável | 4 | 1 | 0 | 80% |
 | M11 — App nativo para iOS por sideload | 0 | 0 | 6 | 0% |
 | M12 — StreamWorks na TV Samsung (Tizen) | 0 | 0 | 7 | 0% |
+| M13 — Saneamento dos pipelines | 0 | 0 | 41 | 0% |
 
 | Sprint | Datas | Done | In Progress | Progresso |
 |---|---|---|---|---|
+| [S00](sprints/S00.md) | 2026-12-11 a 2026-12-24 | 0/41 | 0 | 0% |
 | [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | 12/13 | 1 | 92% |
 | [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | 2/10 | 3 | 20% |
 | [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | 0/6 | 3 | 0% |
@@ -80,6 +83,18 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | [S13](sprints/S13.md) | 2027-05-20 a 2027-06-02 | 0/5 | 0 | 0% |
 | [S14](sprints/S14.md) | 2027-06-03 a 2027-06-16 | 0/8 | 0 | 0% |
 <!-- board:end progress -->
+
+## M13 — Saneamento dos pipelines
+
+**Agora, na frente do M9 desde 2026-12-10.** A auditoria crítica de
+2026-12-10 mostrou que o pipeline encontra muito conteúdo e entrega pouco:
+27% dos filmes distintos chegam ao Cinema, um terço do pool linear nunca é
+testado e os clientes veem dois catálogos. Corrigir os 40 defeitos ponto a
+ponto, cada um com teste de regressão e benchmark antes e depois, e trocar a
+entrega pelo contrato v3 (snapshot compacto no aparelho, API com ETag e
+play direto). Épico [AUD-00](audit/AUD-00-pipeline-remediation.md), sprint
+[S00](sprints/S00.md), raciocínio em
+[pipeline-audit-2026-12-10.md](../docs/architecture/pipeline-audit-2026-12-10.md).
 
 ## M9 — Catálogo único classificado e em produção
 

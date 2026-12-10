@@ -1,0 +1,62 @@
+---
+id: AUD-16
+title: "Lógica de negócio triplicada em Python, TypeScript e Kotlin"
+status: To Do
+assignee: bernardopg
+parent: AUD-00
+priority: High
+milestone: M13
+sprint: S00
+tags: [audit, alto, delivery, fase-3]
+related_tasks: [AUD-06, AUD-39]
+last_updated: 2026-12-10
+---
+## Descrição
+
+**Nível: Alto.** Cada regra de categorização exige três PRs, e os clientes divergem em silêncio.
+
+`Categorizer.kt` (483 linhas, "porte de `_CATEGORY_MAP`"), `ChannelGrouping.kt` (734 linhas, regexes copiadas), `ChannelFamilies.kt`, `M3uParser` e `SourcesLoader` reimplementam o Python. O Hub refaz parte em `lib/groups.ts`, `country.ts` e `brandList.ts`.
+
+### Evidência
+
+Auditoria de 2026-12-10 no SHA `7490c22`. [M] é medido e [I] é inferido.
+
+- Arquivos citados em `apps/android` e `apps/hub/src/lib` [M].
+- Só o contrato de addons tem vetores compartilhados (`tests/fixtures/addons/`) [M].
+
+### Impacto
+
+Divergência entre clientes a cada mudança de regra [M].
+
+### Abordagem correta
+
+O servidor entrega taxonomia, grupos e nomes prontos no contrato v3. A lógica no cliente fica só para o modo standalone, coberta por vetores compartilhados.
+
+## Passos de implementação
+
+- [ ] Inventário de cada regra duplicada e de quem a usa.
+- [ ] Mover para o contrato v3 o que o cliente hoje calcula.
+- [ ] Vetores de teste compartilhados para o que continuar no cliente.
+- [ ] Remover o código duplicado quando o v3 estiver em uso.
+
+## Critérios de aceite
+
+### Testes
+
+Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
+
+- [ ] Teste de contrato com vetores compartilhados nos três lados.
+
+### Benchmark
+
+| Métrica | Linha de base | Meta | Como medir |
+|---|---|---|---|
+| Linhas de regra duplicada nos clientes | > 1.200 só no Kotlin | só o standalone, coberto por vetores | `wc -l` + inventário |
+
+- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [ ] Merge no `main` com o `CI ok` verde.
+
+## Notas
+
+- Fase 3 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

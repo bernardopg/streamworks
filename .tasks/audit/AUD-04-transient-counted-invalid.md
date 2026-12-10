@@ -1,0 +1,68 @@
+---
+id: AUD-04
+title: "Transitório conta como inválido e o breaker derruba host saudável"
+status: To Do
+assignee: bernardopg
+parent: AUD-00
+priority: High
+milestone: M13
+sprint: S00
+tags: [audit, critico, pipeline, fase-1]
+related_tasks: [AUD-01, AUD-03, AUD-21]
+last_updated: 2026-12-10
+---
+## Descrição
+
+**Nível: Crítico.** Dezenas de milhares de streams bons saem do catálogo por uma falha de rede passageira.
+
+No VOD e no linear, uma falha transitória (timeout, reset, 5xx) é contada como inválida no run. O circuit breaker abre num host depois de 12 falhas, mesmo quando a amostra do host passou com folga. A 2ª passagem não cobre todas as transitórias.
+
+### Evidência
+
+Auditoria de 2026-12-10 no SHA `7490c22`. [M] é medido e [I] é inferido.
+
+- VOD `38c9ec76`: 75.560 transitórias, 69,5% dos 108.651 inválidos [M].
+- 17.901 dessas vêm do breaker de um host cuja amostra teve 96% de sucesso [M].
+- A 2ª passagem do VOD recuperou 16.390 de 44.822 (36,6%) [M].
+- Full `2057cb55`: 21.774 transitórias entre 30.555 inválidas [M].
+
+### Impacto
+
+Até 75 mil URLs VOD e 21 mil lineares rebaixadas por run [M], parte delas vivas [I].
+
+### Abordagem correta
+
+Transitório significa "não sei", não "morto". Ele vira não testado com histerese, e o breaker considera a taxa de sucesso já observada no host antes de abrir.
+
+## Passos de implementação
+
+- [ ] Nova classe de resultado `inconclusive` para transitórios, tratada como não testada na publicação e no cofre.
+- [ ] Breaker não abre em host com taxa de sucesso observada acima de 50% no run; abre meia-aberto com cota menor.
+- [ ] 2ª passagem obrigatória para todas as transitórias, espaçada no tempo.
+- [ ] Histerese: URL publicada no run anterior e `inconclusive` agora continua publicada.
+
+## Critérios de aceite
+
+### Testes
+
+Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
+
+- [ ] Teste: host sintético com 96% de sucesso e uma rajada de 12 timeouts não abre o breaker.
+- [ ] Teste: URL transitória publicada ontem segue publicada; URL transitória nova não entra.
+- [ ] Teste: toda transitória da 1ª passagem chega à 2ª.
+
+### Benchmark
+
+| Métrica | Linha de base | Meta | Como medir |
+|---|---|---|---|
+| Transitórias contadas como inválidas no VOD | 75.560 | 0 (viram `inconclusive`) | `failure_classes` do VOD |
+| URLs VOD válidas | 626.480 | > 650 mil | relatório do VOD |
+| Transitórias na full | 21.774 | < 5 mil após a 2ª passagem | `failure_classes` da full |
+
+- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [ ] Merge no `main` com o `CI ok` verde.
+
+## Notas
+
+- Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
