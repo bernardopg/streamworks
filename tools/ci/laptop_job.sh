@@ -18,6 +18,14 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# AUD-13: o checkout de trabalho não roda job; o lançador reexecuta este script
+# a partir da exportação do main. STREAMWORKS_JOB_FROM_CHECKOUT=1 força o
+# checkout (depuração local).
+if [ -z "${STREAMWORKS_FROM_MAIN:-}" ] && [ "${STREAMWORKS_JOB_FROM_CHECKOUT:-0}" != "1" ]; then
+  exec "${REPO}/tools/ci/run_from_main.sh" "$@"
+fi
+# Operações git vêm do checkout: a exportação não tem .git.
+GIT_REPO="${STREAMWORKS_REPO:-$REPO}"
 COMPOSE=(
   docker compose
   --project-name streamworks
@@ -95,7 +103,13 @@ DEPLOY_WORK="${STREAMWORKS_DEPLOY_WORKDIR:-$(dirname "${DATA_DIR_ENV:-/tmp/strea
 MAIN_REVISION=""
 refresh_image() {
   local image current
-  MAIN_REVISION="$(git -C "$REPO" ls-remote origin refs/heads/main 2>/dev/null | cut -f1)" || true
+  # Rodando da exportação, a revisão dela é o main que vale (mesmo com o GitHub
+  # fora do ar); do checkout, pergunta ao remoto.
+  if [ -f "${REPO}/.revision" ]; then
+    MAIN_REVISION="$(cat "${REPO}/.revision")"
+  else
+    MAIN_REVISION="$(git -C "$GIT_REPO" ls-remote origin refs/heads/main 2>/dev/null | cut -f1)" || true
+  fi
   if [ -z "$MAIN_REVISION" ]; then
     echo "aviso: origin/main inacessível; o job segue na imagem atual" >&2
     return 0
@@ -109,14 +123,38 @@ refresh_image() {
   echo "imagem ${image} em ${current:-sem revisão}; reconstruindo no main ${MAIN_REVISION:0:12}" >&2
   (
     flock 9
-    rev="$("${REPO}/tools/ci/export_main.sh" "$DEPLOY_WORK")" || exit 1
+    if [ -f "${REPO}/.revision" ]; then
+      # Já é a exportação: reexportar trocaria este script enquanto ele roda.
+      rev="$MAIN_REVISION"
+    else
+      rev="$(STREAMWORKS_REPO="$GIT_REPO" "${REPO}/tools/ci/export_main.sh" "$DEPLOY_WORK")" || exit 1
+    fi
     STREAMWORKS_REVISION="$rev" docker compose --project-name streamworks \
       --env-file "${REPO}/deploy/docker/.env" \
       -f "${DEPLOY_WORK}/deploy/docker/compose.yml" \
       -f "${DEPLOY_WORK}/deploy/docker/compose.laptop.yml" \
       build scheduler >&2
-  ) 9>"${XDG_RUNTIME_DIR:-/tmp}/streamworks-main-export.lock" ||
+  ) 9>"${XDG_RUNTIME_DIR:-/tmp}/streamworks-main-export.lock" || {
     echo "rebuild da imagem falhou; o job segue na imagem atual" >&2
+    return 0
+  }
+  recreate_services
+}
+
+# Runner da fila e bot são contêineres permanentes: sem recriá-los, runs pedidos
+# pelo bot ou pela UI seguiam na imagem antiga depois de todo rebuild (AUD-13).
+# Só com a fila ociosa, para não matar um run em andamento.
+recreate_services() {
+  local data_dir running
+  data_dir="$(grep -E '^STREAMWORKS_DATA_DIR=' "${REPO}/deploy/docker/.env" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '"')"
+  running="${data_dir:-/nonexistent}/pipeline-queue/running"
+  if [ -d "$running" ] && [ -n "$(ls -A "$running" 2>/dev/null)" ]; then
+    echo "fila com run em andamento; runner e bot ficam para o próximo job" >&2
+    return 0
+  fi
+  "${COMPOSE[@]}" --profile telegram up -d --no-deps --no-build \
+    pipeline-runner telegram-bot >&2 ||
+    echo "runner e bot não foram recriados" >&2
 }
 
 # OPS-03: checkout e imagem que rodam os jobs, para a aba Operações do Hub. O
@@ -127,11 +165,17 @@ write_versions() {
   if [ -z "$data_dir" ] || [ ! -d "${data_dir}/run-state" ]; then
     return 0
   fi
-  head="$(git -C "$REPO" rev-parse HEAD 2>/dev/null || true)"
-  branch="$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
   dirty=()
-  if [ -n "$(git -C "$REPO" status --porcelain 2>/dev/null)" ]; then
-    dirty=(--dirty)
+  if [ -f "${REPO}/.revision" ]; then
+    # O código que roda é a exportação do main, sem checkout nem sujeira.
+    head="$(cat "${REPO}/.revision")"
+    branch="main"
+  else
+    head="$(git -C "$GIT_REPO" rev-parse HEAD 2>/dev/null || true)"
+    branch="$(git -C "$GIT_REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+    if [ -n "$(git -C "$GIT_REPO" status --porcelain 2>/dev/null)" ]; then
+      dirty=(--dirty)
+    fi
   fi
   image="$(grep -m 1 '^streamworks-local:' < <("${COMPOSE[@]}" config --images 2>/dev/null))" || image=""
   revision=""
