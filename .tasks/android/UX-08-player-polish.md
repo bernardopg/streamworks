@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: UX-00
 priority: Medium
 milestone: M4
+sprint: S05
 tags: [android, design, player]
 related_tasks: [ATV-06]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: COV-00
 priority: High
 milestone: M3
+sprint: S12
 tags: [testing, integration, docker, pipeline, memory]
 related_tasks: [COV-12]
-last_updated: 2026-12-03
+last_updated: 2026-12-09
 ---
 ## Descrição
 

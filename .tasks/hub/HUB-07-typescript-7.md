@@ -6,8 +6,9 @@ assignee: bernardopg
 parent: HUB-00
 priority: Low
 milestone: M7
+sprint: S12
 tags: [hub, deps, toolchain]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

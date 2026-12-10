@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: UX-00
 priority: High
 milestone: M4
+sprint: S03
 tags: [android, design, performance]
 related_tasks: [UX-02, UX-10]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

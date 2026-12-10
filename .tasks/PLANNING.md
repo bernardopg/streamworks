@@ -19,7 +19,11 @@ com fluxo de Kanban (limite de WIP, puxar a próxima tarefa do topo do backlog).
 
 - Sprints de **duas semanas**, cada um com uma **meta** de uma frase.
 - **Limite de WIP: 2 tarefas** `In Progress` por sprint. Termine antes de começar outra.
-- Roadmap em **Agora / Depois / Mais tarde** por milestone, sem datas fixas além do sprint atual.
+- Roadmap em **Agora / Depois / Mais tarde** por milestone.
+- **Toda tarefa aberta tem `milestone` e `sprint`** (desde 2026-12-09). Os
+  sprints futuros são um plano de backlog, como no WingDrive: o planning de
+  cada sprint revisa a lista e move para o seguinte o que não couber. Tarefa
+  `In Progress` entra no sprint em que deve terminar, respeitando o WIP.
 - Prioridade do backlog: risco de quebrar o playback ou perder o catálogo vem
   primeiro; depois, o que mais acha bug real por hora de trabalho.
 
@@ -66,6 +70,9 @@ seções `## Descrição`, `## Passos de implementação` (checklist),
 | `pipeline/` | `PIPE` | Pipeline: memória, tempo de validação, fontes e qualidade publicada |
 | `config/` | `CFG` | Configuração ao vivo: catálogo, recarga, segredos e UI de Configurações |
 | `hub/` | `HUB` | Hub desktop e PWA: player, iOS e distribuição |
+| `addons/` | `ADD` | Addons, listas e contas do usuário, torrents e servidores remotos |
+| `catalog/` | `CAT` | Catálogo único: classificação, famílias, referência, índice, playlists por país |
+| `ops/` | `OPS` | Implantação contínua, imagens, host de publicação, alertas e versões |
 
 Área nova ganha pasta e prefixo próprios (`hub/`, `HUB`; `android/`, `AND`;
 `pipeline/`, `PIPE`) quando a primeira tarefa dela entrar.

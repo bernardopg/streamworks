@@ -5,9 +5,10 @@ status: In Progress
 assignee: bernardopg
 priority: Medium
 milestone: M6
+sprint: S09
 tags: [epic, config, hub, backend]
 related_tasks: [CFG-01, CFG-07]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

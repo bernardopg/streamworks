@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: COV-00
 priority: Medium
 milestone: M3
+sprint: S12
 tags: [coverage, testing, audit]
 related_tasks: [COV-01, COV-03]
-last_updated: 2026-12-03
+last_updated: 2026-12-09
 ---
 ## Descrição
 

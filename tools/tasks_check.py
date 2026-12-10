@@ -242,9 +242,11 @@ def render_progress(tasks: list[Task], from_dir: Path) -> str:
         m.group("id"): m.group("name").strip()
         for m in _MILESTONE_HEAD.finditer(roadmap)
     }
+    # Ordem numérica: M10 depois de M9, não entre M1 e M2.
     milestones = sorted(
         {str(t.meta["milestone"]) for t in tasks if t.meta.get("milestone")}
-        | set(names)
+        | set(names),
+        key=lambda mid: (len(mid), mid),
     )
     lines = [
         "## Progresso",

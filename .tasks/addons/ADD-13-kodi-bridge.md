@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: ADD-00
 priority: Low
 milestone: M8
+sprint: S12
 tags: [addons, kodi]
 related_tasks: [ADD-12]
-last_updated: 2026-12-06
+last_updated: 2026-12-09
 ---
 ## Descrição
 

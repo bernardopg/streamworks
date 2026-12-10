@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: COV-00
 priority: Medium
 milestone: M2
+sprint: S06
 tags: [coverage, testing, tools, python]
 related_tasks: [COV-03]
-last_updated: 2026-12-03
+last_updated: 2026-12-09
 ---
 ## Descrição
 

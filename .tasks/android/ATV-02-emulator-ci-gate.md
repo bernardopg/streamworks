@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: ATV-00
 priority: High
 milestone: M4
+sprint: S02
 tags: [android, tv, ci, emulator]
 related_tasks: [ATV-01, COV-10]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

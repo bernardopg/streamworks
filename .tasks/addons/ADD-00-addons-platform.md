@@ -5,9 +5,10 @@ status: In Progress
 assignee: bernardopg
 priority: High
 milestone: M8
+sprint: S04
 tags: [epic, addons]
 related_tasks: [ADD-01, ADD-14]
-last_updated: 2026-12-07
+last_updated: 2026-12-09
 ---
 ## Descrição
 

@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: ADD-00
 priority: High
 milestone: M8
+sprint: S05
 tags: [addons, android, tv]
 related_tasks: [ADD-01, ADD-03, ATV-11]
-last_updated: 2026-12-08
+last_updated: 2026-12-09
 ---
 ## Descrição
 

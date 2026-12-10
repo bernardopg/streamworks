@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: ATV-00
 priority: High
 milestone: M4
+sprint: S02
 tags: [android, tv, ui, focus, bug]
 related_tasks: [ATV-03, ATV-06]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 

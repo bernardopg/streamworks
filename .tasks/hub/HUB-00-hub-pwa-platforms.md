@@ -5,9 +5,10 @@ status: To Do
 assignee: bernardopg
 priority: Medium
 milestone: M7
+sprint: S02
 tags: [epic, hub, pwa, distribution]
 related_tasks: [HUB-03]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 
@@ -25,6 +26,8 @@ TypeScript 7).
 - [ ] [HUB-05](HUB-05-flatpak.md): Publicar o Hub em Flatpak/Flathub
 - [ ] [HUB-06](HUB-06-windows-macos.md): Avaliar Hub para Windows e macOS
 - [ ] [HUB-07](HUB-07-typescript-7.md): TypeScript 7 e remedição da toolchain do Hub
+- [ ] [HUB-08](HUB-08-ios-autoplay-tap.md): Toque extra para tocar no Safari do iPhone
+- [ ] [HUB-09](HUB-09-friendly-source-labels.md): Rótulo de fonte amigável no seletor de fontes
 
 ## Critérios de aceite
 

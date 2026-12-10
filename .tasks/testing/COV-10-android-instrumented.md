@@ -6,9 +6,10 @@ assignee: bernardopg
 parent: COV-00
 priority: Medium
 milestone: M2
+sprint: S08
 tags: [coverage, testing, android, emulator]
 related_tasks: [COV-09, COV-14]
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 ---
 ## Descrição
 
