@@ -327,6 +327,49 @@ DEFAULT_VALIDATION_INFLIGHT_FACTOR = int(
 # porque o grupo original fica preservado em ``iptv-group-raw``.
 DEFAULT_CANONICAL_GROUPS = _env_flag("IPTV_CANONICAL_GROUPS", True)
 
+
+def country_scope() -> frozenset[str]:
+    """Países aceitos para canais lineares (``IPTV_COUNTRY_SCOPE``).
+
+    Lista separada por vírgula com os códigos de ``classify_category``
+    (``br``, ``pt``...) e, se quiser manter entradas sem sinal de país,
+    ``unknown``. Vazio desliga o filtro. Lido a cada run para que o ajuste do
+    ``.env`` valha sem reconstruir a imagem (AUD-41).
+    """
+    raw = os.environ.get("IPTV_COUNTRY_SCOPE", "")
+    return frozenset(
+        token.strip().casefold() for token in raw.split(",") if token.strip()
+    )
+
+
+def _dominant_source_countries(
+    entries: Iterable[Entry], countries: Mapping[int, str]
+) -> dict[str, str]:
+    """País dominante de cada fonte entre as entradas com país conhecido.
+
+    Só conta quando um país tem pelo menos ``IPTV_COUNTRY_SCOPE_SOURCE_SHARE``
+    (padrão 0,5) das entradas com país da fonte. É o sinal mais fraco: vale
+    apenas para entrada sem nenhum outro sinal de país.
+    """
+    try:
+        share = float(os.environ.get("IPTV_COUNTRY_SCOPE_SOURCE_SHARE", "0.5"))
+    except ValueError:
+        share = 0.5
+    per_source: dict[str, dict[str, int]] = {}
+    for entry in entries:
+        country = countries.get(id(entry), "unknown")
+        if country == "unknown":
+            continue
+        counts = per_source.setdefault(entry.source, {})
+        counts[country] = counts.get(country, 0) + 1
+    dominant: dict[str, str] = {}
+    for source, counts in per_source.items():
+        country, top = max(counts.items(), key=lambda kv: (kv[1], kv[0]))
+        if top / sum(counts.values()) >= share:
+            dominant[source] = country
+    return dominant
+
+
 DEFAULT_FETCH_TIMEOUT = int(os.environ.get("IPTV_FETCH_TIMEOUT", "45"))
 DEFAULT_FETCH_WORKERS = int(os.environ.get("IPTV_FETCH_WORKERS", "32"))
 DEFAULT_FETCH_RETRIES = int(os.environ.get("IPTV_FETCH_RETRIES", "1"))
@@ -6294,6 +6337,10 @@ def normalize_playlist(
     invalid_logos_removed = 0
     canonical_groups_applied = 0
     canonical_group_counts: dict[str, int] = {}
+    scope_countries = country_scope()
+    # País de cada entrada, calculado uma vez no mesmo passo do grupo canônico
+    # e usado pelo filtro de país depois da partição linear/VOD.
+    entry_countries: dict[int, str] = {}
     _norm_milestone = _NORMALIZE_PROGRESS_EVERY
 
     for i, entry in enumerate(entry_iter, 1):
@@ -6329,7 +6376,7 @@ def normalize_playlist(
         seen.add(identity_key)
         entry.attrs.setdefault("group-title", entry.source_group or "sem-grupo")
         entry.attrs.setdefault("tvg-name", entry.title)
-        if DEFAULT_CANONICAL_GROUPS:
+        if DEFAULT_CANONICAL_GROUPS or scope_countries:
             raw_group = str(entry.attrs.get("group-title", ""))
             category = classify_category(
                 entry.title,
@@ -6338,6 +6385,9 @@ def normalize_playlist(
                 source=entry.source,
                 url=entry.url,
             )
+            if scope_countries:
+                entry_countries[id(entry)] = category.country.casefold()
+        if DEFAULT_CANONICAL_GROUPS:
             label = canonical_group_label(category.genre, category.country)
             # O gênero em si não vai para o M3U: o rótulo já o codifica e o
             # catálogo o persiste. Cada atributo extra custa ~20 B × 35 mil
@@ -6407,6 +6457,36 @@ def normalize_playlist(
     elif scope == "vod":
         # Lineares perdidos no arquivo de VOD já estão no master do daily.
         normalized = []
+    # AUD-41: com ``IPTV_COUNTRY_SCOPE`` (ex.: ``br``), só canais lineares dos
+    # países aceitos seguem para a validação. O VOD não tem país confiável e
+    # fica intacto. Depois da partição, para nunca tirar filme do VOD.
+    dropped_country_scope = 0
+    dropped_country_counts: dict[str, int] = {}
+    country_from_source = 0
+    if scope_countries and normalized:
+        # Entrada sem sinal de país herda o país dominante da própria fonte: o
+        # canal "ESPN" de uma lista de provedor brasileiro é o feed brasileiro.
+        # No daily 48dc5477, 53.845 das 101.117 entradas ``unknown`` vinham de
+        # fontes com maioria BR; sem a herança, elas sairiam do escopo.
+        source_dominant = _dominant_source_countries(normalized, entry_countries)
+        kept_linear: list[Entry] = []
+        for entry in normalized:
+            country = entry_countries.get(id(entry), "unknown")
+            if country == "unknown" and entry.source in source_dominant:
+                country = source_dominant[entry.source]
+                country_from_source += 1
+            if country in scope_countries:
+                kept_linear.append(entry)
+                continue
+            dropped_country_scope += 1
+            dropped_country_counts[country] = dropped_country_counts.get(country, 0) + 1
+        normalized = kept_linear
+        feedback(
+            f"normalize: escopo de país {','.join(sorted(scope_countries))} "
+            f"manteve {len(normalized):,} canais lineares e descartou "
+            f"{dropped_country_scope:,} ({country_from_source:,} com país herdado "
+            "da fonte)"
+        )
     feedback(
         f"normalize: streams={len(normalized):,} vod={len(vod_normalized):,} "
         f"(filmes={vod_partition['by_kind'].get('movie', 0):,} "
@@ -6508,6 +6588,12 @@ def normalize_playlist(
         "dropped": dropped,
         "dropped_blocked_host": dropped_blocked_host,
         "dropped_non_stream": dropped_non_stream,
+        "country_scope": sorted(scope_countries),
+        "country_from_source": country_from_source,
+        "dropped_country_scope": dropped_country_scope,
+        "dropped_country_counts": dict(
+            sorted(dropped_country_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ),
         "invalid_logos_removed": invalid_logos_removed,
         "blocked_hosts_count": len(blocked_hosts),
         "unique_urls": len(seen),

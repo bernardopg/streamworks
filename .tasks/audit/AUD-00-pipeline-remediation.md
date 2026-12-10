@@ -61,6 +61,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [ ] [AUD-38](AUD-38-publish-polling-waste.md): Publicação por polling a cada 5 minutos
 - [ ] [AUD-39](AUD-39-delivery-contract-v3.md): Contrato de entrega v3: snapshot compacto, API com ETag e play direto
 - [ ] [AUD-40](AUD-40-minimal-topology.md): Topologia mínima: runner único, bot no host e pacote por run
+- [ ] [AUD-41](AUD-41-country-scope-entry-filter.md): Runs só com canais brasileiros: filtro de país por entrada no normalize
 
 ## Critérios de aceite
 

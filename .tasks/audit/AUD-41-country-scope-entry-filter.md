@@ -1,0 +1,101 @@
+---
+id: AUD-41
+title: "Runs só com canais brasileiros: filtro de país por entrada no normalize"
+status: In Progress
+assignee: bernardopg
+parent: AUD-00
+priority: High
+milestone: M13
+sprint: S00
+tags: [audit, alto, pipeline, fase-0]
+related_tasks: [AUD-19, AUD-23, AUD-24]
+last_updated: 2026-12-10
+---
+## Descrição
+
+**Nível: Alto.** Decisão do dono em 2026-12-10: os runs passam a cuidar só
+de canais brasileiros, para cortar o tempo do daily e da full. O filtro por
+fonte sozinho não corta o tempo.
+
+Em 2026-12-10 a produção ficou com 177 das 1.786 fontes ativas: as do grupo
+`country/br/*`, as com ao menos 10% de entradas lineares BR e as que têm canal
+ou URL BR que nenhuma outra fonte tem. Esse conjunto mantém 100% das 9.166
+variantes BR do índice do daily `48dc5477`, mas ainda carrega 90,4% do pool de
+validação (176.391 de 195.126 variantes). Os canais BR exclusivos estão dentro
+de listas globais grandes. Cortar essas listas perderia 2.961 variantes BR
+(32%).
+
+### Evidência
+
+Classificação com `iptv_catalog.classify_category` sobre o raw mais recente
+de cada fonte (2026-12-05 a 2026-12-10) e as variantes do `channel_index.db`
+do daily `48dc5477`. [M] é medido e [I] é inferido.
+
+- Pool do índice: 195.126 variantes; 9.166 com país BR [M].
+- Fontes mantidas: 176.391 variantes, 90,4% do pool [M].
+- Só fontes focadas em BR: 14.082 variantes (7,2%), com 6.205 das 9.166 BR [M].
+- Daily `48dc5477`: validate de 6.803 s sobre 148.437 URLs testadas [M].
+
+### Impacto
+
+Sem o filtro por entrada, o daily continua com ~2h47 e a full com ~7h16 [M].
+Com ele, o pool linear cai para a ordem de 5% do atual [I], e o tempo do
+validate cai junto.
+
+### Abordagem correta
+
+Filtrar no normalize, depois da partição linear/VOD, pelo país que o próprio
+pipeline já calcula (`classify_category`, com a curadoria de
+`config/channel_countries.txt` na frente). O filtro é opcional e desligado por
+padrão: `IPTV_COUNTRY_SCOPE` com a lista de países aceitos (`br`, ou
+`br,unknown` para manter entradas sem sinal de país). O VOD não passa pelo
+filtro. O relatório do normalize conta o descarte por país.
+
+Entrada sem sinal de país herda o país dominante da própria fonte, quando ele
+tem ao menos `IPTV_COUNTRY_SCOPE_SOURCE_SHARE` (padrão 0,5) das entradas com
+país dessa fonte. Medido no `normalized.m3u` do daily `48dc5477`: 10.331
+entradas são BR por sinal próprio e 101.117 (44%) não têm sinal; 53.845
+destas vêm de fontes com maioria BR. Sem a herança, o escopo descartaria os
+canais das listas de provedores brasileiros, que não marcam país no título.
+
+## Passos de implementação
+
+- [x] `IPTV_COUNTRY_SCOPE` lido no normalize a cada run (`country_scope()`); vazio desliga o filtro.
+- [x] País de cada entrada guardado no mesmo passo que classifica o grupo canônico; com o grupo canônico desligado, a classificação roda só para o escopo.
+- [x] Entradas lineares fora do escopo saem depois da partição; o VOD fica intacto.
+- [x] Herança do país dominante da fonte para entrada `unknown` (`_dominant_source_countries`).
+- [x] `normalize.json` com `country_scope`, `country_from_source`, `dropped_country_scope` e `dropped_country_counts`.
+- [ ] Produção: `IPTV_COUNTRY_SCOPE=br` no `deploy/docker/.env` depois do merge e do rebuild da imagem.
+
+## Critérios de aceite
+
+### Testes
+
+Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de
+regressão falha sem a correção.
+
+- [x] Teste: com `IPTV_COUNTRY_SCOPE=br`, um canal BR fica e um canal de outro país sai do `normalized.m3u` (`tests/test_country_scope.py`; os 6 testes iniciais falham sem a correção).
+- [x] Teste: o VOD não é filtrado.
+- [x] Teste: `br,unknown` mantém a entrada sem sinal de país; `br` a descarta.
+- [x] Teste: sem a variável, nada muda; e o filtro funciona com o grupo canônico desligado.
+- [x] Teste: a curadoria de país vence os sinais automáticos.
+- [x] Teste: entrada sem país herda o país dominante da fonte; o limiar barra maioria fraca; valor inválido cai no padrão.
+
+### Benchmark
+
+| Métrica | Linha de base | Meta | Como medir |
+|---|---|---|---|
+| URLs lineares no `normalized.m3u` | 230.884 (daily `48dc5477`) | ~64 mil (projeção: 10.331 BR + 53.845 herdadas) | `normalize.json` |
+| Duração do validate no daily | 6.803 s | < 2.500 s | relatório do daily |
+| Duração do daily | 2h47 | < 1h30 | run-state |
+| Variantes BR no índice | 9.166 | ≥ 9.166 | `channel_index.db` |
+
+- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [ ] Merge no `main` com o `CI ok` verde.
+
+## Notas
+
+- Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
+- O filtro por fonte de 2026-12-10 está na produção, e a lista completa de fontes, com a classificação de cada uma, foi arquivada fora do repositório.
+- Canais de outros países deixam de aparecer no Hub e no Android enquanto o escopo estiver ligado. Para desfazer, basta tirar a variável.

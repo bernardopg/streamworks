@@ -182,6 +182,7 @@ tocam, frescor do catálogo e desempenho do app. Ela não mede o risco técnico.
 | [AUD-38](../../.tasks/audit/AUD-38-publish-polling-waste.md) | Baixo | Operação | 3 | Publicação por polling a cada 5 min |
 | [AUD-39](../../.tasks/audit/AUD-39-delivery-contract-v3.md) | Crítico | Entrega | 2 | Contrato de entrega v3 (decisão abaixo) |
 | [AUD-40](../../.tasks/audit/AUD-40-minimal-topology.md) | Médio | Operação | 3 | Topologia mínima: runner único e pacote por run |
+| [AUD-41](../../.tasks/audit/AUD-41-country-scope-entry-filter.md) | Alto | Linear | 0 | Runs só com canais brasileiros: filtro de país por entrada (decisão do dono, 2026-12-10) |
 
 ## Decisão: como o backend se conecta ao app
 
@@ -249,7 +250,7 @@ Os detalhes estão em [AUD-39](../../.tasks/audit/AUD-39-delivery-contract-v3.md
 
 | Fase | Objetivo | Tarefas |
 |---|---|---|
-| 0, dias | Correções baratas que devolvem resultado e visibilidade já | AUD-03, AUD-07, AUD-08, AUD-10, AUD-11, AUD-12, AUD-13, AUD-19, AUD-20, AUD-33, AUD-34, AUD-35 |
+| 0, dias | Correções baratas que devolvem resultado e visibilidade já | AUD-41, AUD-03, AUD-07, AUD-08, AUD-10, AUD-11, AUD-12, AUD-13, AUD-19, AUD-20, AUD-33, AUD-34, AUD-35 |
 | 1, volume | Recuperar canais e títulos que o validador descarta | AUD-01, AUD-02, AUD-04, AUD-05, AUD-21, AUD-22, AUD-23, AUD-25, AUD-26, AUD-27 |
 | 2, entrega | Contrato v3, cache HTTP, Android em SQLite, play direto | AUD-39, AUD-06, AUD-09, AUD-14, AUD-15, AUD-17, AUD-18, AUD-28, AUD-30, AUD-31, AUD-32 |
 | 3, menos peças | Simplificar a operação e tirar a lógica duplicada | AUD-16, AUD-24, AUD-29, AUD-36, AUD-37, AUD-38, AUD-40 |
