@@ -29,6 +29,10 @@ que é o que o Hub mostra desde 2026-12-09, e roda em segundos. É o modo que o
   muda de prateleira; o achado aponta a palavra que precisa sair do perfil
   ("cultura" em notícias pegava a TV Cultura, "vida" pegava o grupo VIDAA).
 
+O relatório do índice também traz ``pipeline_agreement`` (CAT-04): a matriz
+de confusão entre o gênero que o pipeline grava no ``group-title`` e a
+categoria do índice, por categoria e por prateleira temática do Hub.
+
 Uso::
 
     .venv/bin/python tools/audit_channel_classification.py \\
@@ -160,10 +164,27 @@ def audit_index(
     return report
 
 
+def pipeline_agreement(meta: dict[str, str] | None) -> dict[str, Any] | None:
+    """Concordância do gênero do pipeline gravada pelo builder do índice (CAT-04).
+
+    Índice de antes da CAT-04 não tem a matriz: o relatório sai sem a seção.
+    """
+    try:
+        matrix = json.loads((meta or {}).get("genre_agreement") or "null")
+    except ValueError:
+        return None
+    if not isinstance(matrix, dict) or not all(
+        isinstance(row, dict) for row in matrix.values()
+    ):
+        return None
+    return channel_index_build.genre_agreement(matrix)
+
+
 def index_report(
     index: channel_index.ChannelIndex,
     keyword_profiles: list[tuple[str, dict]],
     threshold: int = KEYWORD_THRESHOLD,
+    agreement: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Relatório gravado em ``data/reports/`` e lido pelo Control Room."""
     findings = audit_index(index.cards, keyword_profiles, threshold)
@@ -178,6 +199,7 @@ def index_report(
         "totals": totals,
         "total": sum(totals.values()),
         "findings": findings,
+        "pipeline_agreement": agreement,
     }
 
 
@@ -200,6 +222,13 @@ def format_index_report(report: dict[str, Any], limit: int) -> str:
             f"  {item['cards']:4d} '{item['keyword']}' em {item['profile']} "
             f"({item['category']}): {item['genres']} | {'; '.join(item['examples'][:3])}"
         )
+    agreement = report.get("pipeline_agreement")
+    if agreement:
+        ratio = agreement.get("thematic_ratio")
+        shown = "?" if ratio is None else f"{ratio:.1%}"
+        lines.append(f"== gênero do pipeline × índice (temáticas): {shown}")
+        for shelf, row in agreement["thematic"].items():
+            lines.append(f"  {shelf:14s} {row['ratio']:6.1%} de {row['urls']} URLs")
     return "\n".join(lines)
 
 
@@ -343,7 +372,10 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         profiles = channel_index_build._load_profiles(args.profiles)
         result = index_report(
-            index, crs._thematic_keyword_profiles(profiles), args.keyword_threshold
+            index,
+            crs._thematic_keyword_profiles(profiles),
+            args.keyword_threshold,
+            pipeline_agreement(channel_index.read_meta(args.index)),
         )
         print(format_index_report(result, args.limit))
         if args.json:

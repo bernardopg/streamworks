@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+
+import pytest
 from pathlib import Path
 
 from tools import audit_channel_classification as audit
@@ -242,3 +244,34 @@ def test_example_profiles_keep_known_channels_on_the_right_shelf() -> None:
     assert "noticias" in {
         c for c, p in keyword_profiles if crs._profile_matches_channel(bbc_news, p)
     }
+
+
+def test_index_report_carries_pipeline_genre_agreement(tmp_path: Path, capsys) -> None:
+    # CAT-04: o relatório de cada run traz a concordância do gênero do pipeline.
+    index_path = tmp_path / "channel_index.db"
+    matrix = {"esportes": {"esportes": 19, "filmes": 1}, "ciencia": {"radio": 4}}
+    channel_index.write(
+        index_path,
+        [_index_card("SPORTV", "SporTV", "esportes", ["SporTV"])],
+        {"run_id": "run-g", "genre_agreement": json.dumps(matrix)},
+    )
+    profiles = tmp_path / "profiles.json"
+    profiles.write_text("[]", encoding="utf-8")
+    out = tmp_path / "audit.json"
+    args = ["--index", str(index_path), "--profiles", str(profiles), "--json", str(out)]
+    assert audit.main(args) == 0
+    printed = capsys.readouterr().out
+    assert "gênero do pipeline × índice (temáticas): 95.0%" in printed
+    assert "esportes" in printed and "de 20 URLs" in printed
+    agreement = json.loads(out.read_text(encoding="utf-8"))["pipeline_agreement"]
+    assert agreement["thematic_ratio"] == 0.95
+    assert agreement["categories"]["ciencia"]["mismatches"] == {"radio": 4}
+
+
+@pytest.mark.parametrize(
+    "meta",
+    [None, {}, {"genre_agreement": "{"}, {"genre_agreement": '{"x": 1}'}],
+)
+def test_pipeline_agreement_tolerates_old_or_bad_meta(meta) -> None:
+    # Índice de antes da CAT-04 (sem a matriz) ou corrompido: sem a seção.
+    assert audit.pipeline_agreement(meta) is None

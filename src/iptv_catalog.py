@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Iterator, Mapping
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+import channel_families
 from iptv_slug import lookup_slugs as channel_lookup_slugs
 
 
@@ -563,7 +564,8 @@ _GENRE_RULES = (
             r"|canal goat|caz[eé] ?tv|(?<!golden )(?<!universal )(?<!viju\+ )"
             r"premiere(?: ?\d{1,2}| clubes| fc)\b"
             r"|mma|boxe|boxing|wrestling|wwe|pfl|nascar|moto ?gp|rugby|cricket"
-            r"|golf|basquete|v[oô]lei)|体育|竞技|спорт|матч|футбол|رياضة",
+            r"|golf|basquete|v[oô]lei|brasileir[aã]o|libertadores)"
+            r"|体育|竞技|спорт|матч|футбол|رياضة",
             re.I,
         ),
     ),
@@ -604,7 +606,11 @@ _GENRE_RULES = (
     (
         "music",
         re.compile(
-            r"\b(?:music|m[uú]sica|musik|mtv|vevo|sertanejo|pagode|rock|jazz"
+            # "MTV Jersey Shore" e "MTV Teen Mom" são canais de um programa só, não
+            # de música: ``mtv`` só conta sozinho ou com sufixo de música/edição.
+            r"\b(?:music|m[uú]sica|musik|vevo|sertanejo|pagode|rock|jazz"
+            r"|mtv(?:[ ._-]*(?:hits|live|music|classic|dance|rocks?|base|brasil|br|uk"
+            r"|us|hd|fhd|sd|\d+s?)\b)*(?![\s:-]*[a-z])"
             r"|clip(?:es)?|karaok)|音乐|музык|موسيقى",
             re.I,
         ),
@@ -612,7 +618,7 @@ _GENRE_RULES = (
     (
         "documentary",
         re.compile(
-            r"\b(?:document[aá]r|documentar(?:y|ies)|discovery(?! kids)|history"
+            r"\b(?:document[aá]r|documentar(?:y|ies)|discovery(?! kids| ?turbo)|history"
             r"|hist[oó]ria|nat ?geo|national geographic|animal planet|investiga"
             r"|curiosity)|纪录|документ|وثائقي",
             re.I,
@@ -648,7 +654,7 @@ _GENRE_RULES = (
         re.compile(
             r"\b(?:lifestyle|estilo de vida|culin[aá]ri|cook|food|gourmet|receita"
             r"|casa|decora|fashion|moda|sa[uú]de|health|fitness|life ?time|hgtv"
-            r"|discovery ?home)|生活|美食",
+            r"|discovery ?home|discovery ?turbo)|生活|美食",
             re.I,
         ),
     ),
@@ -699,6 +705,78 @@ _GENRE_RULES = (
         ),
     ),
 )
+
+#: Grupo da fonte que declara o tipo de conteúdo, testado antes da palavra do
+#: título (CAT-04): "Alita Anjo de Combate" no grupo "Filmes - Ação" é filme,
+#: não luta. O prefixo "Canais | " das listas brasileiras sai antes do teste.
+_GROUP_PREFIX_RE = re.compile(r"^\W*(?:canais|canal|channels?)\s*[^\w\s]+\s*", re.I)
+_GROUP_CONTENT_RULES = (
+    ("series", re.compile(r"^\W*(?:s[ée]ries?|novelas?|doramas?)\b", re.I)),
+    ("movies", re.compile(r"^\W*(?:filmes?|movies?|pel[ií]culas?|vod)\b", re.I)),
+)
+_MIXED_SERIES_GROUP_RE = re.compile(r"\b(?:s[ée]ries?|novelas?)\b", re.I)
+#: Palavra de esporte que também é tema de filme: luta e automobilismo. Em VOD
+#: ela sozinha não faz "sports" ("American Thunder: Da NASCAR a Le Mans").
+_FILM_PRONE_SPORT_RE = re.compile(
+    r"\b(?:combate|mma|boxe|boxing|wrestling|wwe|ufc|pfl|nascar|moto ?gp|f1"
+    r"|formula ?1|le mans|rally)\b",
+    re.I,
+)
+#: Arquivo de vídeo inteiro na URL: é VOD mesmo sem grupo nem atributo.
+_VOD_EXTENSION_RE = re.compile(
+    r"\.(?:mp4|mkv|avi|mov|m4v|wmv|mpe?g|webm)(?:$|[?#])", re.I
+)
+_SPORTS_RULE = _GENRE_RULES[0][1]
+
+
+def _rule_genre(text: str, vod: bool) -> str:
+    """Primeiro gênero de ``_GENRE_RULES`` que casa ``text`` (já em casefold)."""
+    for candidate, pattern in _GENRE_RULES:
+        if not pattern.search(text):
+            continue
+        if (
+            candidate == "sports"
+            and vod
+            and not _SPORTS_RULE.search(_FILM_PRONE_SPORT_RE.sub(" ", text))
+        ):
+            continue
+        return candidate
+    return "unknown"
+
+
+def classify_genre(
+    title: str, group: str = "", source: str = "", *, vod: bool = False
+) -> str:
+    """Gênero do pipeline, da evidência mais forte para a mais fraca (CAT-04).
+
+    1. rádio (mesmo critério do índice: grupo de rádio, AM/FM, "Rádio ...");
+    2. grupo da fonte que declara filme ou série;
+    3. palavra do título (e do ``tvg-name``);
+    4. palavra do grupo da fonte;
+    5. nome da fonte.
+
+    Antes, as regras corriam sobre título, grupo e fonte concatenados, e a
+    primeira regra da lista vencia em qualquer parte do texto: o grupo
+    "BrightWall Technology (FM Radio)" punha 27 mil rádios em "science", e
+    "combate" no título de um filme do grupo "Filmes" o punha em "sports".
+    """
+    if channel_families.is_radio(title, group):
+        return "radio"
+    group_kind = _GROUP_PREFIX_RE.sub("", group)
+    for candidate, pattern in _GROUP_CONTENT_RULES:
+        if not pattern.search(group_kind):
+            continue
+        # "Filmes e Séries" junta os dois: o título decide entre eles.
+        if candidate == "movies" and _MIXED_SERIES_GROUP_RE.search(group_kind):
+            if _rule_genre(title.casefold(), vod) == "series":
+                return "series"
+        return candidate
+    for text in (title, group, source):
+        genre = _rule_genre(text.casefold(), vod)
+        if genre != "unknown":
+            return genre
+    return "unknown"
+
 
 # Rótulo publicado em ``group-title``. Só existe rótulo para gênero conhecido;
 # o resto cai para país ou "Geral" em ``canonical_group_label``.
@@ -1063,7 +1141,11 @@ def _structured_country(group: str, tvg_id: str, source: str) -> str:
 
 
 def classify_category(
-    title: str, attrs: Mapping[str, str], source_group_raw: str = "", source: str = ""
+    title: str,
+    attrs: Mapping[str, str],
+    source_group_raw: str = "",
+    source: str = "",
+    url: str = "",
 ) -> Category:
     """Classifica sem apagar metadados crus; toda dimensão recebe um valor."""
     corrected, correction_reason = repair_mojibake(title)
@@ -1072,7 +1154,6 @@ def classify_category(
     lowered = text.casefold()
     country = _attr(attrs, "tvg-country", "country").casefold() or "unknown"
     language = _attr(attrs, "tvg-language", "language").casefold() or "unknown"
-    genre = "unknown"
     # Ordem de confiança: curadoria humana (config/channel_countries.txt),
     # atributo explícito, marca no título, sufixo do tvg-id, nome do
     # país/emissora no título ou grupo e, por último, a convenção de nome do
@@ -1097,10 +1178,6 @@ def classify_category(
     for candidate, pattern in _LANGUAGE_RULES:
         if language == "unknown" and pattern.search(lowered):
             language = candidate
-    for candidate, pattern in _GENRE_RULES:
-        if pattern.search(lowered):
-            genre = candidate
-            break
     declared_kind = _attr(attrs, "iptv-content-kind", "content-kind").casefold()
     if declared_kind in {"linear", "vod"}:
         kind = declared_kind
@@ -1112,6 +1189,12 @@ def classify_category(
             if re.search(r"\b(?:vod|filme|movie|s[eé]rie|epis[oó]dio)\b", lowered)
             else "linear"
         )
+    genre = classify_genre(
+        " ".join((corrected, _attr(attrs, "tvg-name", "tvg-id"))),
+        group,
+        source,
+        vod=kind == "vod" or bool(_VOD_EXTENSION_RE.search(url)),
+    )
     quality_match = _QUALITY_RE.search(text)
     quality = (
         quality_match.group(0).lower().replace(".", "") if quality_match else "unknown"
@@ -1974,7 +2057,11 @@ class CatalogStore:
             ),
         )
         category = classify_category(
-            str(getattr(entry, "title", "")), attrs, group, source
+            str(getattr(entry, "title", "")),
+            attrs,
+            group,
+            source,
+            url=str(getattr(entry, "url", "")),
         )
         channel = resolve_channel_identity(
             str(getattr(entry, "title", "")),
