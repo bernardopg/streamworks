@@ -117,6 +117,29 @@ jobs:
           path: coverage/android
           retention-days: 14
 
+  dashboard:
+    name: Relatório estático (Chromium)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-hub
+      # Mesma instalação do job "Hub E2E": o app.js roda no Chromium real.
+      - run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          npx playwright install --with-deps chromium
+        working-directory: apps/hub
+      - run: tools/coverage/coverage_dashboard.sh coverage/dashboard
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-dashboard
+          path: coverage/dashboard/lcov.info
+          retention-days: 14
+
   site:
     name: Site público (Astro)
     needs: changes
@@ -138,10 +161,11 @@ jobs:
 
   report:
     name: Relatório
-    needs: [changes, python, hub, android, site]
+    needs: [changes, python, hub, android, site, dashboard]
     if: >-
       !cancelled() && (needs.python.result == 'success' || needs.hub.result == 'success'
-      || needs.android.result == 'success' || needs.site.result == 'success')
+      || needs.android.result == 'success' || needs.site.result == 'success'
+      || needs.dashboard.result == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -167,16 +191,19 @@ jobs:
           HUB_RESULT: ${{ needs.hub.result }}
           ANDROID_RESULT: ${{ needs.android.result }}
           SITE_RESULT: ${{ needs.site.result }}
+          DASHBOARD_RESULT: ${{ needs.dashboard.result }}
         run: |
           reports=()
           [ -f coverage/coverage-python/python.lcov ] && reports+=(coverage/coverage-python/python.lcov)
           [ -f coverage/coverage-hub/lcov.info ] && reports+=(coverage/coverage-hub/lcov.info@apps/hub)
           [ -f coverage/coverage-android/android-unit.xml ] && reports+=(coverage/coverage-android/android-unit.xml)
           [ -f coverage/coverage-site-src/lcov.info ] && reports+=(coverage/coverage-site-src/lcov.info@site)
+          [ -f coverage/coverage-dashboard/lcov.info ] && reports+=(coverage/coverage-dashboard/lcov.info)
           python3 tools/coverage/coverage_report.py coverage/site "${reports[@]}"
           complete=false
           if [ "$PYTHON_RESULT" = success ] && [ "$HUB_RESULT" = success ] \
-            && [ "$ANDROID_RESULT" = success ] && [ "$SITE_RESULT" = success ]; then
+            && [ "$ANDROID_RESULT" = success ] && [ "$SITE_RESULT" = success ] \
+            && [ "$DASHBOARD_RESULT" = success ]; then
             complete=true
           fi
           echo "complete=$complete" >> "$GITHUB_OUTPUT"
@@ -187,6 +214,7 @@ jobs:
             [ "$HUB_RESULT" = success ] || echo "> Hub: $HUB_RESULT; números ausentes."
             [ "$ANDROID_RESULT" = success ] || echo "> Android: $ANDROID_RESULT; números ausentes."
             [ "$SITE_RESULT" = success ] || echo "> Site: $SITE_RESULT; números ausentes."
+            [ "$DASHBOARD_RESULT" = success ] || echo "> Relatório estático: $DASHBOARD_RESULT; números ausentes."
             cat coverage/site/summary.md
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Conferir pisos

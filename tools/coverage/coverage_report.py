@@ -47,11 +47,12 @@ ROOT = Path(__file__).resolve().parents[2]
 # componente cujo prefixo casar; a ordem importa (`src/reporting/` antes de
 # `src/`). O coletor diz qual relatório mede o componente.
 COMPONENTS: list[tuple[str, str, tuple[str, ...], str, tuple[str, ...]]] = [
+    # Medido no Chromium pelo dashboard.spec.ts (COV-11, coverage_dashboard.sh).
     (
         "dashboard",
         "Relatório estático (JS)",
         ("src/reporting/dashboard/",),
-        "none",
+        "dashboard",
         (".js",),
     ),
     (

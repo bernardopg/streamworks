@@ -144,6 +144,58 @@ def test_site_component_and_astro_estimate(tmp_path: Path) -> None:
     assert report.estimate_lines(page) == [3, 10]
 
 
+def test_v8_coverage_converts_to_line_lcov(tmp_path: Path) -> None:
+    # COV-11: o intervalo mais interno decide a contagem da linha.
+    v8 = _load("v8_to_lcov")
+    rel = "src/reporting/dashboard/app.js"
+    source = (ROOT / rel).read_text(encoding="utf-8")
+    lines = report.estimate_lines(ROOT / rel)
+    first, second = lines[0], lines[1]
+    offsets = [0]
+    for text in source.splitlines(keepends=True):
+        offsets.append(offsets[-1] + len(text))
+    # Script inteiro executado uma vez; um bloco cobrindo a 2ª linha nunca rodou.
+    entry = {
+        "url": "http://dashboard.test/app.js",
+        "source": source,
+        "functions": [
+            {"ranges": [{"startOffset": 0, "endOffset": len(source), "count": 1}]},
+            {
+                "ranges": [
+                    {
+                        "startOffset": offsets[second - 1],
+                        "endOffset": offsets[second],
+                        "count": 0,
+                    }
+                ]
+            },
+        ],
+    }
+    dumps = tmp_path / "v8"
+    dumps.mkdir()
+    (dumps / "a.json").write_text(json.dumps([entry]), encoding="utf-8")
+    (dumps / "b.json").write_text(
+        json.dumps([{"url": "http://x/outro.js", "functions": []}]), encoding="utf-8"
+    )
+    out = tmp_path / "lcov.info"
+    assert v8.main([str(dumps), str(out), rel]) == 0
+    text = out.read_text(encoding="utf-8")
+    assert f"DA:{first},1" in text and f"DA:{second},0" in text
+    assert f"LF:{len(lines)}" in text and f"LH:{len(lines) - 1}" in text
+    # Um segundo teste que executou o bloco vence: soma por máximo.
+    entry["functions"][1]["ranges"][0]["count"] = 3
+    (dumps / "c.json").write_text(json.dumps([entry]), encoding="utf-8")
+    assert v8.main([str(dumps), str(out), rel]) == 0
+    assert f"DA:{second},3" in out.read_text(encoding="utf-8")
+    # Fonte divergente do repositório: falha em vez de contar a linha errada.
+    entry["source"] = source + "\n// outro"
+    (dumps / "d.json").write_text(json.dumps([entry]), encoding="utf-8")
+    with pytest.raises(SystemExit, match="difere"):
+        v8.main([str(dumps), str(out), rel])
+    assert v8.main([str(dumps)]) == 2
+    assert v8.main([str(tmp_path / "vazio"), str(out), rel]) == 1
+
+
 def test_badge_colors_by_threshold() -> None:
     assert report.badge("x", None)["message"] == "sem medição"
     colors = [report.badge("x", v)["color"] for v in (95, 85, 65, 45, 10)]
@@ -182,10 +234,14 @@ def test_main_builds_summary_badges_and_flags_unmeasured_collectors(
     assert comps["tools"]["estimated_files"] == 1
     assert comps["hub-ui"]["measured"] is False
     assert comps["hub-ui"]["files"] == 0
-    assert comps["dashboard"]["measured"] is True
-    assert comps["dashboard"]["lines_total"] > 0
+    # Desde a COV-11 o dashboard tem coletor próprio: sem ele, "sem medição".
+    assert comps["dashboard"]["measured"] is False
+    assert comps["dashboard"]["lines_percent"] is None
     md = (out / "summary.md").read_text(encoding="utf-8")
-    assert "> Sem medição nesta execução: hub-ui, hub-electron, android, site." in md
+    assert (
+        "> Sem medição nesta execução: dashboard, hub-ui, hub-electron, android, site."
+        in md
+    )
     hub_badge = json.loads((out / "badges/component-hub-ui.json").read_text())
     assert hub_badge["message"] == "sem medição"
     files = json.loads((out / "files.json").read_text(encoding="utf-8"))

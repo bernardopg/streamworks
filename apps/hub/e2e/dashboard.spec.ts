@@ -1,6 +1,23 @@
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
+
+// COV-11: com DASHBOARD_COVERAGE_DIR, cada teste grava a cobertura V8 do
+// app.js; tools/coverage/coverage_dashboard.sh a converte em LCOV.
+const coverageDir = process.env.DASHBOARD_COVERAGE_DIR
+test.beforeEach(async ({ page, browserName }) => {
+  if (coverageDir && browserName === 'chromium') {
+    await page.coverage.startJSCoverage({ resetOnNavigation: false })
+  }
+})
+test.afterEach(async ({ page, browserName }, testInfo) => {
+  if (!coverageDir || browserName !== 'chromium') return
+  const entries = (await page.coverage.stopJSCoverage()).filter(entry =>
+    entry.url.endsWith('/app.js'))
+  mkdirSync(coverageDir, { recursive: true })
+  const name = testInfo.titlePath.join(' ').replace(/[^\w-]+/g, '_').slice(0, 120)
+  writeFileSync(resolve(coverageDir, `${name}-${testInfo.retry}.json`), JSON.stringify(entries))
+})
 
 // Executa os assets reais do dashboard (raiz da control-room) com um payload
 // determinístico e uma API dublada, sem acessar streams, o backend de
@@ -68,7 +85,18 @@ const payload = {
   stage_durations_seconds: { fetch: 51.5, merge: 2666.7, validate: 16759.8 },
 }
 
-async function openDashboard(page: Page, hash = '', { online = true } = {}) {
+type ApiOverride = unknown | ((url: URL) => unknown)
+
+async function openDashboard(
+  page: Page,
+  hash = '',
+  {
+    online = true,
+    data = payload as unknown,
+    api = {} as Record<string, ApiOverride>,
+    chart = true,
+  } = {},
+) {
   const template = readFileSync(resolve(dashboardDir, 'index.html'), 'utf8')
   // O template publicado carrega cada script de CDN com versão fixa e SRI.
   const cdnScripts = template.match(/<script\s[^>]*src="https:\/\/[^"]+"[^>]*>/g) ?? []
@@ -79,7 +107,7 @@ async function openDashboard(page: Page, hash = '', { online = true } = {}) {
   }
   const replacements: Record<string, string> = {
     STYLES_HREF: '/styles.css', APP_HREF: '/app.js', GENERATED_AT: payload.generated_at,
-    PAYLOAD_B64: Buffer.from(JSON.stringify(payload)).toString('base64'),
+    PAYLOAD_B64: Buffer.from(JSON.stringify(data)).toString('base64'),
   }
   // Os dublês abaixo não têm o mesmo hash do arquivo real; sem tirar o
   // `integrity` só aqui, o navegador recusaria o script de teste.
@@ -107,6 +135,11 @@ async function openDashboard(page: Page, hash = '', { online = true } = {}) {
         })
       }
       if (!online) return json({ ok: false, error: 'offline' }, 503)
+      if (url.pathname in api) {
+        const value = api[url.pathname]
+        const body = (typeof value === 'function' ? value(url) : value) as { ok?: boolean }
+        return json(body, body.ok === false ? 500 : 200)
+      }
       if (url.pathname === '/api/state') {
         return json({ ok: true, hls_proxy: true, mpv_available: false, backend_mode: 'docker-local' })
       }
@@ -136,7 +169,7 @@ async function openDashboard(page: Page, hash = '', { online = true } = {}) {
     }
     // Dublê do contrato de Chart.js: registra o resize feito após revelar os
     // canvases. O desenho real é conferido também na validação visual local.
-    if (url.hostname === 'cdn.jsdelivr.net' && url.pathname.includes('chart.js')) {
+    if (chart && url.hostname === 'cdn.jsdelivr.net' && url.pathname.includes('chart.js')) {
       return route.fulfill({ contentType: 'text/javascript', body: `
         window.Chart = class {
           constructor(canvas) { this.canvas = canvas; }
@@ -317,4 +350,56 @@ test('Larguras intermediárias não comprimem o cabeçalho nem estouram', async 
     expect(heading!.width).toBeGreaterThan(260)
     await expect(page.getByRole('button', { name: 'Histórico', exact: true })).toBeAttached()
   }
+})
+
+test('Desktop: mpv, Kodi e cópia de link pelo servidor', async ({ page }) => {
+  const calls: string[] = []
+  await openDashboard(page, '#canais', {
+    api: {
+      '/api/state': { ok: true, hls_proxy: false, mpv_available: true, backend_mode: 'local' },
+      '/api/kodi/status': {
+        ok: true,
+        kodi: { kodi_binary: '/usr/bin/kodi', pvr_iptvsimple: 'installed', missing_inputstreams: ['inputstream.adaptive'] },
+      },
+      '/api/kodi/install-inputstreams': () => { calls.push('inputstreams'); return { ok: true, kodi: { status: { pvr_iptvsimple: 'installed' } } } },
+      '/api/play': (url: URL) => { calls.push(`play ${url.pathname}`); return { ok: true, mpv: { title: 'Canal 0000' } } },
+      '/api/stop': { ok: false, error: 'mpv não responde' },
+    },
+  })
+  await expect(page.locator('#backendPillText')).toHaveText('online · local')
+  await page.locator('#entryList .entry').first().click()
+  await page.locator('#mpvBtn').click()
+  await expect(page.locator('#playerStatus')).toHaveText('Tocando no mpv: Canal 0000.')
+  await page.locator('#stopMpvBtn').click()
+  await expect(page.locator('#playerStatus')).toHaveText('Falha ao parar o mpv: mpv não responde')
+
+  await expect(page.locator('#kodiPanel')).toBeVisible()
+  await expect(page.locator('#kodiBadge')).toHaveText('dependências pendentes')
+  await expect(page.locator('#kodiHint')).toHaveText('Falta instalar: inputstream.adaptive.')
+  await page.locator('#kodiPanel summary').click()
+  await page.locator('#kodiInputstreamsBtn').click()
+  await expect(page.locator('#toast')).toHaveText('Kodi acionado.')
+  expect(calls).toEqual(['play /api/play', 'inputstreams'])
+
+  // O toast cobre o botão até sumir.
+  await expect(page.locator('#toast')).toBeHidden()
+  await page.locator('#copyBtn').click()
+  await expect(page.locator('#toast')).toHaveText(/URL copiada\.|Não foi possível copiar\./)
+})
+
+test('Run sem dados mostra estados vazios em todas as seções', async ({ page }) => {
+  await openDashboard(page, '', { online: false, data: { run_id: '' }, chart: false })
+  await expect(page.locator('#backendPillText')).toHaveText('servidor offline')
+  await expect(page.locator('#healthBadge')).toHaveText('Em formação')
+  await expect(page.locator('#stagesTotal')).toHaveText('Sem tempos registrados neste run.')
+  await expect(page.locator('#failureList .empty')).toHaveText('Nenhuma falha registrada neste run.')
+
+  await page.locator('[data-section="playlists"]').first().click()
+  await expect(page.locator('#playlistNotice')).toContainText('Sem acesso à API de playlists')
+
+  await page.locator('[data-section="fontes"]').first().click()
+  await expect(page.locator('[data-section-panel="fontes"] td.muted').first()).toHaveText(/Sem dados|Nenhum/)
+
+  await page.locator('[data-section="historico"]').first().click()
+  await expect(page.locator('#historyEmpty')).toContainText('precisam do Chart.js')
 })
