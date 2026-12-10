@@ -1,0 +1,167 @@
+"""AUD-41: ``IPTV_COUNTRY_SCOPE`` deixa só canais lineares dos países aceitos.
+
+Decisão do dono em 2026-12-10: os runs cuidam só de canais brasileiros. O
+filtro por fonte manteria 90% do pool, porque canais BR exclusivos vêm de
+listas globais; o corte real é por entrada, no normalize.
+"""
+
+from __future__ import annotations
+
+import iptv_catalog
+import iptv_pipeline as pipeline
+
+BR = '#EXTINF:-1 iptv-source="fonte-br" tvg-country="BR" group-title="Abertos",Canal Brasil {n}\nhttps://br{n}.example/live.m3u8\n'
+AR = '#EXTINF:-1 iptv-source="fonte-ar" tvg-country="AR" group-title="Deportes",Canal Argentina {n}\nhttps://ar{n}.example/live.m3u8\n'
+SEM_PAIS = '#EXTINF:-1 iptv-source="fonte-neutra" group-title="Geral",Canal Neutro {n}\nhttps://neutro{n}.example/live.m3u8\n'
+FILME_AR = (
+    '#EXTINF:-1 tvg-country="AR" group-title="Filmes",Pelicula {n}\n'
+    "https://vod.example/movie/u/p/{n}.mp4\n"
+)
+
+
+def _master(*blocks: str) -> None:
+    pipeline.CURRENT_DIR.mkdir(parents=True, exist_ok=True)
+    (pipeline.CURRENT_DIR / "master.m3u").write_text(
+        "#EXTM3U\n" + "".join(blocks), encoding="utf-8"
+    )
+
+
+def _linear_urls() -> list[str]:
+    text = (pipeline.CURRENT_DIR / "normalized.m3u").read_text(encoding="utf-8")
+    return sorted(line for line in text.splitlines() if line.startswith("https://"))
+
+
+def test_scope_br_keeps_only_brazilian_linear(project_env, monkeypatch) -> None:
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br")
+    _master(BR.format(n=1), AR.format(n=1), SEM_PAIS.format(n=1))
+
+    report = pipeline.normalize_playlist(scope="linear")
+
+    assert _linear_urls() == ["https://br1.example/live.m3u8"]
+    assert report["country_scope"] == ["br"]
+    assert report["dropped_country_scope"] == 2
+    assert report["dropped_country_counts"] == {"ar": 1, "unknown": 1}
+    assert report["entries_out"] == 1
+
+
+def test_scope_does_not_touch_vod(project_env, monkeypatch) -> None:
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br")
+    monkeypatch.setattr(pipeline, "DEFAULT_CATALOG_PERSIST_VOD", False)
+    _master(BR.format(n=1), FILME_AR.format(n=1))
+
+    report = pipeline.normalize_playlist(scope="all")
+
+    assert report["vod_entries"] == 1
+    assert report["dropped_country_scope"] == 0
+    assert _linear_urls() == ["https://br1.example/live.m3u8"]
+
+
+def test_scope_can_keep_entries_without_country(project_env, monkeypatch) -> None:
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", " BR , unknown ")
+    _master(BR.format(n=1), AR.format(n=1), SEM_PAIS.format(n=1))
+
+    report = pipeline.normalize_playlist(scope="linear")
+
+    assert _linear_urls() == [
+        "https://br1.example/live.m3u8",
+        "https://neutro1.example/live.m3u8",
+    ]
+    assert report["country_scope"] == ["br", "unknown"]
+    assert report["dropped_country_counts"] == {"ar": 1}
+
+
+def test_without_scope_nothing_changes(project_env, monkeypatch) -> None:
+    monkeypatch.delenv("IPTV_COUNTRY_SCOPE", raising=False)
+    _master(BR.format(n=1), AR.format(n=1), SEM_PAIS.format(n=1))
+
+    report = pipeline.normalize_playlist(scope="linear")
+
+    assert len(_linear_urls()) == 3
+    assert report["country_scope"] == []
+    assert report["dropped_country_scope"] == 0
+
+
+def test_scope_works_without_canonical_groups(project_env, monkeypatch) -> None:
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br")
+    monkeypatch.setattr(pipeline, "DEFAULT_CANONICAL_GROUPS", False)
+    _master(BR.format(n=1), AR.format(n=1))
+
+    report = pipeline.normalize_playlist(scope="linear")
+
+    assert _linear_urls() == ["https://br1.example/live.m3u8"]
+    assert report["canonical_groups_applied"] == 0
+
+
+def test_country_curation_wins_over_automatic_signals(
+    project_env, monkeypatch, tmp_path
+) -> None:
+    curation = tmp_path / "channel_countries.txt"
+    curation.write_text("br|argentina\n", encoding="utf-8")
+    monkeypatch.setattr(iptv_catalog, "COUNTRY_CURATION_PATH", curation)
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br")
+    _master(
+        '#EXTINF:-1 tvg-country="AR" group-title="Abertos",Argentina\n'
+        "https://curado.example/live.m3u8\n",
+        AR.format(n=2),
+    )
+
+    pipeline.normalize_playlist(scope="linear")
+
+    assert _linear_urls() == ["https://curado.example/live.m3u8"]
+
+
+def test_unknown_entry_inherits_dominant_country_of_its_source(
+    project_env, monkeypatch
+) -> None:
+    """Canal sem sinal de país numa lista de provedor BR é o feed brasileiro."""
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br")
+
+    def entry(source: str, title: str, url: str, country: str = "") -> str:
+        attr = f' tvg-country="{country}"' if country else ""
+        return (
+            f'#EXTINF:-1 iptv-source="{source}"{attr} group-title="Geral",{title}\n'
+            f"https://{url}.example/live.m3u8\n"
+        )
+
+    _master(
+        entry("lista-br", "Globo", "globo", "BR"),
+        entry("lista-br", "SBT", "sbt", "BR"),
+        entry("lista-br", "Telefe", "telefe", "AR"),
+        entry("lista-br", "Canal Sem Sinal", "herdado"),
+        entry("lista-ar", "TyC", "tyc", "AR"),
+        entry("lista-ar", "Otro Sin Senal", "descartado"),
+    )
+
+    report = pipeline.normalize_playlist(scope="linear")
+
+    assert _linear_urls() == [
+        "https://globo.example/live.m3u8",
+        "https://herdado.example/live.m3u8",
+        "https://sbt.example/live.m3u8",
+    ]
+    assert report["country_from_source"] == 2
+    assert report["dropped_country_counts"] == {"ar": 3}
+
+
+def test_source_share_threshold_blocks_weak_majority(project_env, monkeypatch) -> None:
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br")
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE_SOURCE_SHARE", "0.9")
+    _master(
+        '#EXTINF:-1 iptv-source="mista" tvg-country="BR",Globo\n'
+        "https://globo.example/live.m3u8\n",
+        '#EXTINF:-1 iptv-source="mista" tvg-country="AR",TyC\n'
+        "https://tyc.example/live.m3u8\n",
+        '#EXTINF:-1 iptv-source="mista",Canal Sem Sinal\n'
+        "https://neutro.example/live.m3u8\n",
+    )
+
+    report = pipeline.normalize_playlist(scope="linear")
+
+    assert _linear_urls() == ["https://globo.example/live.m3u8"]
+    assert report["country_from_source"] == 0
+
+    # Valor inválido cai no padrão de 0,5: o empate BR/AR favorece a ordem
+    # estável e o canal sem sinal herda o país da fonte.
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE_SOURCE_SHARE", "metade")
+    report = pipeline.normalize_playlist(scope="linear")
+    assert report["country_from_source"] == 1
