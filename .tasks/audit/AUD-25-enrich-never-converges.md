@@ -1,0 +1,68 @@
+---
+id: AUD-25
+title: "Enrich não converge e deixa as séries de fora"
+status: To Do
+assignee: bernardopg
+parent: AUD-00
+priority: Medium
+milestone: M13
+sprint: S00
+tags: [audit, medio, vod, fase-1]
+related_tasks: [AUD-07, AUD-27]
+last_updated: 2026-12-10
+---
+## Descrição
+
+**Nível: Médio.** As séries não ganham ficha nova desde 15/11, e milhares de filmes nunca são consultados.
+
+O orçamento de 3.000 consultas é compartilhado entre filmes e séries, e os filmes consomem tudo. A fila é ordenada por (sem ano, ordem alfabética), então títulos sem ano ficam sempre por último. Uma ficha com OMDb pendente vence em 1 dia e refaz a busca TMDB inteira só para tentar o OMDb, cuja cota é de 1.000 por dia, num job semanal.
+
+### Evidência
+
+Auditoria de 2026-12-10 no SHA `7490c22`. [M] é medido e [I] é inferido.
+
+- `src/iptv_vod_metadata.py:469-472`: orçamento compartilhado; run de 2026-12-07 fez 3.000 consultas de filme e 0 de série [M].
+- Cache de séries sem mudança desde 2026-11-15 [M].
+- `:464-466`: fila por (sem ano, alfabética); 42.084 títulos sem ano [M].
+- `:48` e `:355`: OMDb pendente vence em 1 dia; 14.653 fichas pendentes, `omdb_exhausted: true` [M].
+- O enrich levou 8 min: o orçamento não protege nada [M].
+
+### Impacto
+
+9.815 chaves de filme e 1.916 de série nunca consultadas [M].
+
+### Abordagem correta
+
+Orçamento por tipo, fila pelo valor para o usuário (número de itens do título no catálogo) e retry do OMDb separado do TMDB, num job diário curto.
+
+## Passos de implementação
+
+- [ ] Orçamento separado por tipo, configurável, com padrão que esvazia a fila em poucas semanas.
+- [ ] Fila ordenada pelo número de itens do título no `vod.db`, decrescente.
+- [ ] Retry só do OMDb para fichas pendentes, num job diário dentro da cota.
+
+## Critérios de aceite
+
+### Testes
+
+Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
+
+- [ ] Teste: com 5.000 filmes e 500 séries pendentes, as séries recebem consultas.
+- [ ] Teste: a fila prioriza o título com mais itens.
+- [ ] Teste: retry do OMDb não chama o TMDB (mock contando chamadas).
+
+### Benchmark
+
+| Métrica | Linha de base | Meta | Como medir |
+|---|---|---|---|
+| Chaves de filme com ficha | 18.974 de 30.924 (61,4%) | ≥ 90% | consulta cruzando `vod.db` e `vod_metadata.db` |
+| Chaves de série com ficha | 7.825 de 10.074 | ≥ 90% | idem |
+| Fichas com OMDb pendente | 14.653 | < 2.000 | idem |
+
+- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [ ] Merge no `main` com o `CI ok` verde.
+
+## Notas
+
+- Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

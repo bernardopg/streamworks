@@ -1,0 +1,63 @@
+---
+id: AUD-29
+title: "Cadência semanal do VOD e acoplamento ao daily"
+status: To Do
+assignee: bernardopg
+parent: AUD-00
+priority: Medium
+milestone: M13
+sprint: S00
+tags: [audit, medio, vod, fase-3]
+related_tasks: [PIPE-03, AUD-01]
+last_updated: 2026-12-10
+---
+## Descrição
+
+**Nível: Médio.** Um título morto fica até duas semanas no Cinema, e o volume do VOD depende do que o daily trouxe.
+
+O VOD é semanal, o TTL de válido é de 7 dias e o gate pode reter um run. O VOD normaliza a entrada do último daily, cujo volume oscila, e o gate compara URLs, não títulos.
+
+### Evidência
+
+Auditoria de 2026-12-10 no SHA `7490c22`. [M] é medido e [I] é inferido.
+
+- Entrada VOD do daily: 3,53 M em 2026-12-03, 2,47 M em 2026-12-06, 0,97 M em 2026-12-10 [M].
+- O gate retém o run com queda acima de 50% em URLs [M].
+
+### Impacto
+
+O VOD de 2026-12-13 pode ser retido por queda de entrada, não de conteúdo [I].
+
+### Abordagem correta
+
+O job VOD busca as próprias fontes VOD (PIPE-03), e o gate compara títulos distintos.
+
+## Passos de implementação
+
+- [ ] Gate do VOD por títulos distintos (do `funnel.json`).
+- [ ] Fetch próprio das fontes VOD, desacoplado do daily (PIPE-03).
+- [ ] Revalidação incremental diária dos títulos publicados mais vistos.
+
+## Critérios de aceite
+
+### Testes
+
+Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
+
+- [ ] Teste: entrada com metade das URLs e os mesmos títulos não retém o run.
+- [ ] Teste: queda real de títulos acima do limiar retém.
+
+### Benchmark
+
+| Métrica | Linha de base | Meta | Como medir |
+|---|---|---|---|
+| Runs VOD retidos por queda de URLs | risco em 2026-12-13 | 0 sem queda de títulos | run-state do VOD |
+| Idade máxima de título morto no Cinema | ~14 dias [I] | ≤ 2 dias | `funnel.json` + revalidação |
+
+- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [ ] Merge no `main` com o `CI ok` verde.
+
+## Notas
+
+- Fase 3 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

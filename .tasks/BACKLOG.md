@@ -69,6 +69,22 @@ para TV Samsung com Tizen (área `tizen/`, M12, épico
 [TZN-00](tizen/TZN-00-samsung-tv-tizen.md)). Entram depois do M3, nos
 sprints S13 e S14, sem mexer na prioridade de catálogo e Android.
 
+## Revisão de 2026-12-10
+
+Uma auditoria crítica dos pipelines (canais, VOD, metadados, addons,
+operação e entrega) mediu onde o resultado se perde. Só 27% dos filmes
+distintos chegam ao Cinema, 34% do pool linear nunca é testado e o Hub e o
+Android veem catálogos diferentes. Os 40 defeitos viraram a área `audit/`,
+o milestone M13, o épico [AUD-00](audit/AUD-00-pipeline-remediation.md) e o
+sprint [S00](sprints/S00.md). Por decisão do dono, o S00 passa na frente do
+S02. O raciocínio está em
+[pipeline-audit-2026-12-10.md](../docs/architecture/pipeline-audit-2026-12-10.md).
+
+Tarefas antigas que a auditoria toca seguem abertas e são ligadas por
+`related_tasks`: PIPE-05 (AUD-01, AUD-05), PIPE-02 e PIPE-07 (AUD-24),
+PIPE-03 (AUD-29), PIPE-01 (AUD-37), CAT-02 (AUD-06, AUD-15, AUD-39), CAT-06
+(AUD-18, AUD-39), ADD-07 e ADD-08 (AUD-32) e CFG-02 (AUD-36).
+
 ## Prioridade
 
 A regra do [PLANNING.md](PLANNING.md) vale: risco de quebrar o playback ou

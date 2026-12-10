@@ -1,0 +1,72 @@
+---
+id: AUD-39
+title: "Contrato de entrega v3: snapshot compacto, API com ETag e play direto"
+status: To Do
+assignee: bernardopg
+parent: AUD-00
+priority: High
+milestone: M13
+sprint: S00
+tags: [audit, critico, delivery, fase-2]
+related_tasks: [AUD-06, AUD-14, AUD-15, AUD-17, AUD-18, CAT-02, CAT-06]
+last_updated: 2026-12-10
+---
+## Descrição
+
+**Nível: Crítico.** É a decisão de arquitetura que resolve os defeitos de entrega de uma vez; sem ela cada cliente continua com seu catálogo.
+
+Hoje há dois contratos (índice para o Hub, ChannelStore e v2 para o Android), payloads de ~40 MiB por sync, montagem e gzip em Python no host a cada pedido e vídeo da PWA passando pelo host. A decisão de 2026-12-10 escolheu o modelo híbrido, descrito no documento da auditoria.
+
+### Evidência
+
+Auditoria de 2026-12-10 no SHA `7490c22`. [M] é medido e [I] é inferido.
+
+- Card enxuto sem URL e logos em dicionário: 13,9 MiB, 3,2 MiB gz, mais 1,2 MiB gz de 61.851 logos [M].
+- Só cards funcionando com top-3 variantes: 75.790 cards, 31,6 MiB, 5,1 MiB gz [M].
+- Todos os cards com todas as variantes: 127 MiB, 16,2 MiB gz [M].
+- `ChannelIndex.load` 4,45 s e 613 MiB de RSS; `query({})` 0,65 s nesta máquina, ~2–2,5 s estimados no host [M]/[I].
+
+### Impacto
+
+Sync de ~40 MiB para ~5 MiB, abertura instantânea, app funcionando com o host fora do ar e host servindo arquivo estático [I].
+
+### Abordagem correta
+
+Snapshot gerado no cálculo, dentro do pacote do run, servido pelo Caddy como arquivo pré-comprimido. O manifesto lista abas como filtros e as partes por hash. Cards e variantes em 64 buckets por `hash(key) % 64`, arquivos `<sha256>.json.gz` imutáveis. Índice de títulos VOD (sem episódios) no snapshot. A API serve o resto com ETag. O playback e os addons vão direto.
+
+## Passos de implementação
+
+- [ ] ADR em `docs/architecture/` com o schema `streamworks_catalog_v3` (manifesto, cards, variants, logos, vod_titles).
+- [ ] Gerador no cálculo (`channel_index_build` emite `catalog-v3/`) com testes de schema.
+- [ ] Publicação no pacote do run e `file_server { precompressed gzip }` no Caddy em `/catalog/v3/*`, protegido por token.
+- [ ] Vetores de contrato compartilhados (fixtures) lidos pelos testes de Python, TS e Kotlin.
+- [ ] Clientes migram por AUD-06 (abas), AUD-15 (Android em SQLite) e AUD-17 (play direto).
+- [ ] Desligar `/api/catalog-snapshot` e o v2 quando o Android mínimo suportar o v3.
+
+## Critérios de aceite
+
+### Testes
+
+Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
+
+- [ ] Teste de schema do manifesto e das partes com o índice sintético.
+- [ ] Teste: mudar um canal muda exatamente um bucket de cards e um de variants.
+- [ ] Teste: hash do arquivo confere com o manifesto; arquivo imutável não é reescrito.
+- [ ] Teste de contrato nos três clientes com os mesmos vetores.
+
+### Benchmark
+
+| Métrica | Linha de base | Meta | Como medir |
+|---|---|---|---|
+| Bytes por sync completo (Android) | ~40 MiB para 46 mil canais | ≤ 6 MiB para 75 mil canais | diagnóstico de sync no app |
+| Bytes por sync sem mudança | ~40 MiB [I] | ~300 bytes (304) | idem |
+| CPU do host por sync | gzip em Python por chunk | 0 (arquivo estático) | `route_latency` |
+| Tempo até a home no Android | não medido | < 1 s com snapshot local | diagnóstico do app |
+
+- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [ ] Merge no `main` com o `CI ok` verde.
+
+## Notas
+
+- Fase 2 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

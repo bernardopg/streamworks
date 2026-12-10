@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Raio-x dos pipelines</title>
+<meta name="claude:search" content="Auditoria técnica dos pipelines de canais ao vivo, filmes e séries, publicação e entrega de um sistema de IPTV. Mostra o mapa do fluxo da fonte ao aparelho, os funis com as perdas medidas em cada etapa, a lista dos defeitos ordenada por impacto e a escolha da arquitetura de conexão entre servidor e aplicativo. Parece uma sala de controle com alarmes vermelhos.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE trabalho: relatório técnico duro, denso, para decidir
+IDEA sala de controle: painel de aço, cada estação do pipeline com seu medidor e alarme vermelho onde há perda
+PICTURE mapa em quatro faixas (cálculo linear, cálculo VOD, publicação, clientes) com estações e perdas marcadas
+COLOUR painel de aço, tinta preta, branco, vermelho de alarme; noite grafite
+TYPE Inter Tight 600 para títulos e números, Inter para texto
+LAYOUT título com os três números-chave à direita, mapa em largura total, funis lado a lado, defeitos em tabela, decisão em matriz */
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#1f2327);--ink:light-dark(#0b0d0f,#eef1f3);--mute:light-dark(#4a5560,#9aa6b0);--line:light-dark(#b4bec6,#323a41);--red:light-dark(#d01f14,#ff4a3d);--redbg:light-dark(#fde4e1,#3a1714);--ok:light-dark(#1d6b3a,#5fd08a);--okbg:light-dark(#e0f2e7,#14301f);--amb:light-dark(#8a5a00,#f0b545);--ambbg:light-dark(#fbefd3,#33280f);--strip:light-dark(#0b0d0f,#0b0d0f)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;margin:0}
+h1,h2,h3,.num{font-family:"Inter Tight",Inter,sans-serif;letter-spacing:-.02em}
+h1{font-size:clamp(30px,4.4vw,50px);line-height:1.05;margin:0 0 14px;font-weight:700}
+h2{font-size:clamp(24px,2.8vw,32px);line-height:1.1;margin:0 0 8px;font-weight:600}
+h3{font-size:18px;margin:0 0 6px;font-weight:600}
+p{margin:0 0 12px;max-width:72ch}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--strip);color:#fff;margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 2.5rem)}
+.top .wrap{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:end}
+.top p{color:#c7ced4}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;background:#2c3238}
+.kpi{background:#111417;padding:14px 14px 12px}
+.kpi .num{font-size:clamp(30px,3.6vw,44px);line-height:1;color:#ff4a3d;font-weight:700;white-space:nowrap}
+.kpi span{display:block;font-size:13px;color:#c7ced4;margin-top:8px;line-height:1.35}
+.lede{font-size:17px}
+.sub{color:var(--mute);font-size:14px}
+.panel{background:var(--panel);border:1px solid var(--line);padding:16px}
+/* mapa */
+.lane{display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;padding:14px 0;border-top:1px solid var(--line)}
+.lane:first-child{border-top:0}
+.lname h3{font-size:16px}
+.lname p{font-size:13px;color:var(--mute);margin:0}
+.st{display:flex;flex-wrap:wrap;gap:8px 0;align-items:stretch}
+.sta{display:flex;align-items:stretch}
+.sta+.sta::before{content:"";width:18px;align-self:center;height:2px;background:var(--ink);margin:0 2px;box-shadow:none;position:relative}
+.box{background:var(--panel);border:1px solid var(--line);padding:8px 10px;width:150px;display:flex;flex-direction:column;gap:2px}
+.box b{font-size:13px;font-weight:600;line-height:1.25}
+.box .num{font-size:20px;font-weight:600;line-height:1.1}
+.box i{font-style:normal;font-size:13px;color:var(--mute);line-height:1.3}
+.box .loss{margin-top:4px;background:var(--redbg);color:var(--red);font-size:13px;font-weight:600;padding:2px 6px;line-height:1.3}
+.box.bad{border-color:var(--red);border-width:2px}
+.box.warn .loss{background:var(--ambbg);color:var(--amb)}
+.box.ok .loss{background:var(--okbg);color:var(--ok)}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--mute);margin-top:10px}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-2px}
+.legend .l1::before{background:var(--redbg);border:2px solid var(--red)}
+.legend .l2::before{background:var(--ambbg)}
+.legend .l3::before{background:var(--okbg)}
+/* funis */
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.fun{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr) auto;gap:6px 10px;align-items:center;font-size:14px}
+.fun .bar{height:22px;background:color-mix(in srgb,var(--ink) 16%,transparent);position:relative}
+.fun .bar>div{height:100%;background:var(--ink)}
+.fun .bar>div.r{background:var(--red)}
+.fun .v{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+.fun .why{grid-column:2/4;font-size:13px;color:var(--red);margin:-4px 0 4px}
+/* defeitos */
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:8px 8px}
+td{border-bottom:1px solid var(--line);padding:9px 8px;vertical-align:top}
+td.n{font-family:"Inter Tight";font-weight:700;font-size:18px;white-space:nowrap}
+.sev{display:inline-block;font-size:12px;font-weight:600;padding:1px 6px;white-space:nowrap}
+.s1{background:var(--red);color:#fff}
+.s2{background:var(--ambbg);color:var(--amb)}
+.s3{background:color-mix(in srgb,var(--ink) 12%,transparent)}
+.area{font-size:13px;color:var(--mute);white-space:nowrap}
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.filters button{font:500 14px Inter;padding:8px 12px;min-height:40px;border:1px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+.filters button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+code{font-size:13px;overflow-wrap:anywhere}
+/* decisão */
+.opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.opt{background:var(--panel);border:1px solid var(--line);padding:14px;display:flex;flex-direction:column;gap:8px}
+.opt.win{border:3px solid var(--ok)}
+.opt h3{font-size:17px}
+.opt .tag{font-size:13px;font-weight:600}
+.opt.win .tag{color:var(--ok)}
+.opt:not(.win) .tag{color:var(--red)}
+.opt ul{margin:0;padding-left:18px;font-size:14px}
+.arch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:18px}
+.arch .panel h3{font-size:16px}
+.arch ul{margin:0;padding-left:18px;font-size:14px}
+.phase{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.phase .panel{border-top:4px solid var(--ink)}
+.phase .panel.p0{border-top-color:var(--red)}
+.phase ol{margin:0;padding-left:18px;font-size:14px}
+.phase .gain{font-size:13px;color:var(--ok);font-weight:600;margin-top:8px}
+.note{font-size:13px;color:var(--mute)}
+.mine{border-left:4px solid var(--red);padding-left:14px}
+@media(max-width:1000px){.opts,.phase{grid-template-columns:repeat(2,minmax(0,1fr))}.arch{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.top .wrap,.two{grid-template-columns:minmax(0,1fr)}.lane{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.opts,.phase{grid-template-columns:minmax(0,1fr)}.box{width:132px}.sta+.sta::before{width:12px}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mute);font-size:12px;flex:none}.fun{grid-template-columns:minmax(0,7em) minmax(0,1fr) auto}}
+</style>
+
+<header class="band top">
+  <div class="wrap">
+    <div>
+      <h1>O pipeline acha muito conteúdo e entrega pouco</h1>
+      <p class="lede">Hoje entram 693 mil URLs de canais e 3,1 milhões de VOD. Saem 75 mil canais com uma variante funcionando e 30,9 mil filmes. A maior parte da perda não vem de stream morto. Vem de decisões do validador: amostragem, cofre e circuit breaker.</p>
+      <p class="sub" style="color:#9aa6b0">Daily <code>48dc5477</code> (10/12), full <code>2057cb55</code> (09/12), VOD <code>38c9ec76</code> (06/12). Tudo foi lido de <code>/mnt/devcache/streamworks</code> e do homelab, só leitura.</p>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="num">27%</div><span>dos filmes distintos da entrada chegam ao Cinema</span></div>
+      <div class="kpi"><div class="num">34%</div><span>do pool linear nunca é testado: fica no cofre, inclusive na full</span></div>
+      <div class="kpi"><div class="num">2×</div><span>catálogos diferentes: o Hub vê 118 mil cards, o Android 46 mil</span></div>
+    </div>
+  </div>
+</header>
+
+<section class="band">
+  <div class="wrap">
+    <h2>Mapa: da fonte ao aparelho</h2>
+    <p class="sub">Cada caixa é uma estação real do código. A borda vermelha marca onde o resultado se perde por defeito de projeto. Âmbar é custo ou atraso, e verde é o que funciona bem.</p>
+    <div class="panel" id="map" style="margin-top:12px"></div>
+    <div class="legend"><span class="l1">perda por defeito</span><span class="l2">custo ou atraso</span><span class="l3">funciona bem</span></div>
+  </div>
+</section>
+
+<section class="band" style="padding-top:0">
+  <div class="wrap two">
+    <div class="panel">
+      <h3>Canais ao vivo: de 693 mil URLs a 75 mil canais</h3>
+      <p class="sub">Daily <code>48dc5477</code>. Dedup não é perda: tira cópia da mesma URL. O vermelho é perda que dá para recuperar.</p>
+      <div class="fun" id="funL"></div>
+    </div>
+    <div class="panel">
+      <h3>Filmes: de 113 mil títulos a 31 mil</h3>
+      <p class="sub">VOD <code>38c9ec76</code>, contado em títulos distintos (<code>match_key</code>). O pipeline não mede essa contagem: ela veio de um script.</p>
+      <div class="fun" id="funV"></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="padding-top:0">
+  <div class="wrap">
+    <h2>Defeitos, por impacto no que chega ao usuário</h2>
+    <p class="sub">O critério é o que custa canal, filme, frescor ou desempenho na mão do usuário. Cada linha cita a evidência medida.</p>
+    <div class="filters" role="group" aria-label="Filtrar por área">
+      <button data-f="all" aria-pressed="true">Todos</button>
+      <button data-f="Linear" aria-pressed="false">Linear</button>
+      <button data-f="VOD" aria-pressed="false">VOD e addons</button>
+      <button data-f="Operação" aria-pressed="false">Operação</button>
+      <button data-f="Entrega" aria-pressed="false">Entrega</button>
+    </div>
+    <div class="scroll panel" style="padding:0 8px">
+      <table class="stack"><thead><tr><th>Tarefa</th><th>Defeito</th><th>Evidência</th><th>Impacto</th><th>Correção</th></tr></thead><tbody id="def"></tbody></table>
+    </div>
+    <p class="note" style="margin-top:10px">Esta tabela mostra os 22 defeitos de maior efeito. A lista completa, com 40 tarefas, está em <code>pipeline-audit-2026-12-10.md</code>. O pipeline também não mede quatro coisas: preflight aprovado por URL, canais ganhos ou perdidos por estágio (o funil conta URLs), títulos distintos no VOD e sucesso de playback de VOD. Sem esses números, cada correção acima vira aposta.</p>
+  </div>
+</section>
+
+<section class="band" style="padding-top:0">
+  <div class="wrap">
+    <h2>Conexão backend → app: híbrido, com snapshot estático</h2>
+    <p>O catálogo muda uma vez por dia e o servidor é um Phenom II X2. Por isso o aparelho guarda um índice compacto e baixa só o que mudou, a API responde só o que não cabe nele, e o vídeo vai direto da origem ao aparelho. Conexão permanente não ganha nada aqui.</p>
+    <div class="opts" id="opts"></div>
+    <div class="arch">
+      <div class="panel"><h3>No aparelho: snapshot v3</h3><ul>
+        <li>75,8 mil cards funcionando, top-3 variantes com URL: <b>5,1 MiB gz</b> (hoje são ~40 MiB para 46 mil canais)</li>
+        <li>Logos num dicionário à parte: 1,2 MiB gz</li>
+        <li>Índice de títulos VOD (filmes e séries, sem episódios), ~41 mil linhas</li>
+        <li>64 buckets por <code>hash(key)</code>, arquivo <code>&lt;sha256&gt;.json.gz</code> imutável. Um canal novo muda 1 bucket, não a categoria inteira</li>
+        <li>Abas vêm no manifesto como filtros. Nenhum cliente embute taxonomia</li>
+        <li>Android grava em SQLite com FTS4, nunca no heap</li>
+      </ul></div>
+      <div class="panel"><h3>No servidor: API com ETag</h3><ul>
+        <li>Manifesto <code>no-cache</code> + ETag: um 304 custa ~300 bytes</li>
+        <li><code>/api/channel-groups</code> para o catálogo integral (canais descansando e variantes 4+)</li>
+        <li><code>/api/channel/&lt;key&gt;</code>, facetas sob pedido, <code>/api/vod/*</code> com FTS5, guia</li>
+        <li><code>ETag = run_id + hash da query</code> e cache LRU por <code>(run_id, filtros)</code></li>
+        <li>Caddy serve o v3 como arquivo pré-comprimido, sem Python no caminho</li>
+      </ul></div>
+      <div class="panel"><h3>Fora do servidor</h3><ul>
+        <li>Playback direto na origem em todos os clientes. Na PWA, o <code>/hls-proxy</code> fica só para página HTTPS com origem HTTP ou sem CORS</li>
+        <li>Addons: o cliente chama o addon direto (o protocolo exige CORS). O servidor guarda só a lista instalada e converte legenda</li>
+        <li>Logos direto. O proxy fica de fallback no <code>onerror</code></li>
+        <li>Snapshot, índice e derivados gerados no cálculo, num pacote por <code>run_id</code></li>
+      </ul></div>
+    </div>
+    <p class="note mine" style="margin-top:16px">Ajuste meu à proposta da auditoria de entrega: o índice de títulos VOD também entra no snapshot. São ~41 mil linhas compactas, e assim busca e navegação do Cinema funcionam offline. Episódios, ficha e fontes continuam na API.</p>
+  </div>
+</section>
+
+<section class="band" style="padding-top:0">
+  <div class="wrap">
+    <h2>Ordem de ataque</h2>
+    <p class="sub">A fase 0 é barata e devolve resultado já. A fase 1 recupera volume. A 2 troca a entrega, e a 3 tira peças.</p>
+    <div class="phase" id="phase"></div>
+  </div>
+</section>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const lanes=[
+ {n:"Cálculo · canais",d:"laptop, Docker, daily 04:00 e full qua 12:00",s:[
+  ["Fontes","1.751","227 fixas + 1.524 descobertas","44 sem resposta (2,5%)","ok"],
+  ["Fetch","1.714","ok + 7 do raw antigo, 48 s","","ok"],
+  ["Merge + dedup","270.895","de 693.064 entradas, 1.384 s","contenção no catalog.db de 15,8 GB","warn"],
+  ["Normalize","230.884","blocklist sem TTL nos manuais","−39.973 hosts bloqueados","bad"],
+  ["Cofre","148.437","seguem para teste","−80.384 nunca testadas (34,8%)","bad"],
+  ["Preflight HLS","3.740","reprovadas por segment 4xx","URL base errada após redirect","bad"],
+  ["Probe + 2ª passada","135.783","válidas, 84% vindas do cache","1 em 3 transitórios perdido","bad"],
+  ["Índice","75.035","canais com variante ok, de 118.257","30.407 URLs sem card","warn"],
+  ["Snapshot","current.json","ponteiro atômico","","ok"]]},
+ {n:"Cálculo · VOD",d:"semanal, dom 12:00, 6h46",s:[
+  ["Merge VOD","2,47 M","URLs únicas de 3,12 M","","ok"],
+  ["Host-prefilter","735.131","testadas: primeiras 25–100 URLs do host","−1,53 M puladas (62%)","bad"],
+  ["Validação HTTP","626.480","válidas, sem ffmpeg","75.560 transitórias = inválidas","bad"],
+  ["vod.db","30.929","filmes distintos, 118 mil linhas","3,8 linhas por título","warn"],
+  ["Enrich TMDB","61%","fichas de filme; séries: 0 consultas","budget compartilhado","bad"],
+  ["Cache de fichas","local","vod_metadata.db","não vai para o homelab","bad"]]},
+ {n:"Publicação",d:"publish_to_host a cada 5 min",s:[
+  ["rsync snapshot","40–60 s","mv atômico","","ok"],
+  ["Ponteiro","04:05","troca primeiro","índice e derivados 22 min depois","bad"],
+  ["Aquecer v2","3–9 min","530 s após deploy","deploy não aquece","warn"],
+  ["Deploy contínuo","12/dia","build no Phenom, até doc","derruba o v2 a cada merge","bad"],
+  ["Alertas","nenhum","44 publishes falharam em 06/12","silêncio total","bad"]]},
+ {n:"Homelab e clientes",d:"Phenom II X2, 11 GB",s:[
+  ["Control Room","613 MiB","channel_index + ChannelStore + v2","dois catálogos em RAM","warn"],
+  ["Hub Electron","API por aba","play direto via iptv://","sem ETag, varredura por página","warn"],
+  ["PWA","/hls-proxy","todo byte de vídeo no Phenom","GIL em 2 núcleos","bad"],
+  ["Android","46 mil","chunks v2 de ~40 MiB, heap","taxonomia própria em Kotlin","bad"],
+  ["Playback Android","direto","Media3 na origem","","ok"]]}
+];
+document.getElementById("map").innerHTML=lanes.map(l=>`<div class="lane"><div class="lname"><h3>${esc(l.n)}</h3><p>${esc(l.d)}</p></div><div class="st">${l.s.map(([t,n,i,loss,k])=>`<div class="sta"><div class="box ${k}"><b>${esc(t)}</b><span class="num">${esc(n)}</span><i>${esc(i)}</i>${loss?`<span class="loss">${esc(loss)}</span>`:""}</div></div>`).join("")}</div></div>`).join("");
+
+const fun=(id,rows,max)=>{document.getElementById(id).innerHTML=rows.map(([l,v,r,why])=>`<span>${esc(l)}</span><div class="bar"><div class="${r?"r":""}" style="width:${Math.max(.6,v/max*100).toFixed(2)}%"></div></div><span class="v">${v.toLocaleString("pt-BR")}</span>${why?`<span class="why">${esc(why)}</span>`:""}`).join("");};
+fun("funL",[
+ ["Entradas brutas",693064],
+ ["Após dedup",270895],
+ ["Após normalize",230884,1,"−39.973 por blocklist, sem TTL e sem custo medido"],
+ ["Testadas",148437,1,"−80.384 no cofre; a probation recupera só 6,9%"],
+ ["Válidas",135783,1,"3.740 reprovadas no preflight HLS; 2.938 transitórias sem retry"],
+ ["Canais com variante ok",75035,1,"o funil conta URLs; ninguém mede o canal perdido"]
+],693064);
+fun("funV",[
+ ["Filmes na entrada",113129],
+ ["Publicados",30929,1,"−79.814 só em hosts pulados pelo prefilter"],
+ ["Com ficha TMDB",18974,1,"9.815 nunca consultados; 2.135 sem correspondência"],
+ ["Ficha vista no app",17430,1,"cache do homelab parado em 29/11"]
+],113129);
+
+const D=[
+ ["VOD","s1","Host-prefilter decide 62% do pool VOD por amostra fixa","Testa <code>host_entries[:sample_size]</code> (<code>iptv_pipeline.py:8826</code>): as primeiras 25–100 URLs, mesma fonte e conta, com timeout de 5 s","−79.814 filmes e −3.277 séries por semana","Amostra aleatória estratificada por fonte e credencial, timeout normal, nova a cada run"],
+ ["Linear","s1","O cofre esconde um terço do pool, até na full","80.384 puladas no daily e 84.466 na full; a probation recupera 6,9%; 30% de uma amostra de URLs do cofre respondia","~5,5 mil a 24 mil URLs vivas escondidas por run","A full ignora o cofre e recalibra o cofre; classe soft sem descanso longo"],
+ ["Linear","s1","Pulo do breaker gravado como falha testada","Prefixo <code>[transient]</code> antes de <code>[circuit-breaker]</code> (<code>:9520</code>) vira <code>failed</code> no catálogo: 2.503 falhas falsas em um host","Envenena cofre, blocklist (evidência 40× maior) e gate da full","Marcar como não testado; gate lê <code>failure_classes</code>"],
+ ["VOD","s1","Transitório conta como inválido; o breaker derruba host saudável","75.560 transitórias = 69,5% dos inválidos; 17.901 de um host com 96% de sucesso na amostra","Dezenas de milhares de streams bons rebaixados","Não abrir circuito com amostra acima de 50%; transitório vira não testado"],
+ ["Linear","s1","Preflight HLS resolve a URL filha contra a URL errada","<code>get_limited</code> descarta a URL final do redirect (<code>iptv_http.py:530</code>); <code>urljoin</code> usa a original (<code>:706</code>). Segment 404/400/414: 3.740","29,6% das inválidas do daily, sem nunca chegar ao ffmpeg","Base = URL final, token do master propagado, segment 4xx vai ao probe"],
+ ["Entrega","s1","Dois catálogos com taxonomias diferentes","O Hub lê <code>channel_index</code> (118 mil cards); o Android lê o ChannelStore (46 mil, cortado por orçamento de 40 MiB)","Mesmo canal em abas e contagens diferentes; fere a decisão de 09/12","Um contrato só (v3) gerado do índice, com as abas como filtros"],
+ ["VOD","s1","Fichas TMDB não chegam ao homelab","<code>publish_to_host.sh</code> não copia <code>vod_metadata.db</code>: 17.430 fichas lá (29/11) contra 19.620 aqui","Todo enrich desde 05/12 é invisível no app","Publicar o cache atomicamente após o enrich"],
+ ["Linear","s2","Colapso de host mistura runs VOD e linear","<code>suggest_collapsed_hosts</code> lê todos os runs: archive.org bloqueado como 2652→18","−18 canais hoje; ~2,6 mil títulos no próximo VOD","Filtrar por <code>run_kind</code>, blocklist por escopo"],
+ ["Operação","s2","O conjunto publicado não troca de uma vez","No host, <code>current.json</code> às 04:05 e <code>channel_index.db</code> às 04:27","22 min servindo índice de outro run","Índice e derivados dentro do snapshot, ponteiro por último"],
+ ["Operação","s2","Laptop e um disco são ponto único, sem alarme","I/O error no devcache em 06/12: 44 publishes falharam e ninguém soube; o bot também mora no devcache","Catálogo velho sem aviso","Uptime-kuma no host alarma pela idade de <code>current.json</code> e do guia; bot no host"],
+ ["Operação","s2","Daily descartado se o lock estiver ocupado","<code>DAILY_LOCK_WAIT:-0</code> (<code>run_pipeline_remote.sh:108</code>); run 3194aa95 terminou <code>skipped</code>","+24 h de atraso no catálogo","Esperar ou reenfileirar ao receber o código 75"],
+ ["Operação","s2","Deploy contínuo derruba o serviço a cada merge","12 deploys em 10/12, inclusive de documentação; build no Phenom; v2 refeito em 530 s sem aquecimento","Apps sincronizando em vão; publish do daily bloqueado","Deploy só por caminho; imagem do laptop via <code>docker load</code>; aquecer depois"],
+ ["Operação","s2","Três versões de código ao mesmo tempo","Timers rodam do checkout de trabalho (<code>dirty: true</code>); pipeline-runner e bot ficam na imagem de 2 dias","Runs pedidos pelo bot usam código velho","Unidades vindas do export do main; <code>up -d</code> dos serviços após o rebuild"],
+ ["Entrega","s2","O delta por chunk do v2 é ilusório","Chunks são páginas de 250 grupos por categoria; um canal novo desloca todas as páginas seguintes","~40 MiB por sync, quase todo dia","Buckets por hash da chave"],
+ ["Entrega","s2","Android põe o catálogo inteiro no heap","PSS de 157 MB na MXQ com 46 mil canais; o fallback v1 lê 64 MiB em ByteArray e depois em String","OOM certo na TV de 1 GB","SQLite + FTS4 por stream; remover o v1 e o <code>catalog.json</code>"],
+ ["Entrega","s2","Lógica de negócio triplicada","<code>Categorizer.kt</code> 483 linhas e <code>ChannelGrouping.kt</code> 734 copiam o Python; o Hub refaz parte em TS","3 PRs por regra; os clientes divergem calados","O servidor manda taxonomia e grupos prontos"],
+ ["Entrega","s2","PWA passa todo vídeo pelo Phenom","<code>/hls-proxy</code> em todo play; <code>/stream-transcode</code> com ffmpeg de fallback","Disputa CPU com a API em 2 núcleos","Direto na origem; proxy só sem CORS ou HTTP em HTTPS"],
+ ["Linear","s3","Cache de válido por 7 dias publica URL morta","84% do publicado vem do cache; a amostra de 5% achou 3,2% mortas; o limiar de host degradado nunca dispara","~3,7 mil URLs mortas publicadas","TTL pela taxa de decaimento de cada host"],
+ ["VOD","s3","Enrich não converge e deixa séries de fora","Budget de 3.000 compartilhado: 3.000 filmes e 0 séries; OMDb pendente refaz a busca TMDB inteira","Cache de séries parado desde 15/11","Budget por tipo; fila pelo nº de itens; retry só do OMDb, diário"],
+ ["VOD","s3","Catálogo VOD sem dedup de título; chave sem ano","Id = sha256(url): 118 mil linhas para 30,9 mil filmes; 1.165 séries fragmentadas; 197 homônimos com ficha errada","Duplicatas na tela, sem troca automática de fonte","Agrupar por <code>tmdb_id</code> ou (chave, ano), fontes ordenadas por saúde"],
+ ["Operação","s3","Host serve estado velho na aba Operações","<code>latest-daily.json</code> do host é de 05/12; agenda lida do cron antigo; <code>catalog.db</code> de 15 GB parado","Painel mente sobre agenda e último run","Publicar <code>run-summary</code> e <code>schedule.json</code>; apagar 38 GB mortos do host"],
+ ["VOD","s3","Addons acrescentam ~0 título tocável","3 addons: Cinemeta (sem stream), OpenSubtitles, WatchHub (só links externos); 0 listas","Só descoberta e legenda; prazo de 8–12 s por pedido","Cliente chama direto; ponte IMDb com ano; resolvedores (ADD-07/08) antes de prometer volume"]
+];
+const AUD=["AUD-01","AUD-02","AUD-03","AUD-04","AUD-05","AUD-06","AUD-07","AUD-08","AUD-09","AUD-10","AUD-11","AUD-12","AUD-13","AUD-14","AUD-15","AUD-16","AUD-17","AUD-22","AUD-25","AUD-28","AUD-33","AUD-32"];
+const sev={s1:"crítico",s2:"alto",s3:"médio"};
+const tb=document.getElementById("def");
+const render=f=>{tb.innerHTML=D.map((d,i)=>[AUD[i],...d]).filter(d=>f==="all"||d[1]===f).map(([i,a,s,t,e,im,fx])=>`<tr><td class="n" data-l="#">${i}</td><td data-l="Defeito"><span class="sev ${s}">${sev[s]}</span> <span class="area">${a}</span><br><b>${t}</b></td><td data-l="Evidência">${e}</td><td data-l="Impacto">${im}</td><td data-l="Correção">${fx}</td></tr>`).join("");};
+render("all");
+document.querySelectorAll(".filters button").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll(".filters button").forEach(x=>x.setAttribute("aria-pressed",x===b));render(b.dataset.f);}));
+
+const O=[
+ ["a","Snapshot completo baixado","Rejeitado",["118 mil cards e 230 mil URLs: 16 MiB gz, 127 MiB descomprimido","Abre instantâneo e funciona offline","VOD com 518 mil episódios não cabe","Na MXQ só funciona gravando direto em SQLite"]],
+ ["b","Só API REST online","Rejeitado",["Volume ilimitado, pouca RAM no aparelho","Homelab fora do ar = app vazio","1–3 s por aba no Phenom: varre 118 mil cards por página","Carga cresce com cada usuário"]],
+ ["c","Híbrido: snapshot compacto + API + play direto","Escolhido",["5,1 MiB gz no aparelho, ou um 304 quando nada muda","Abre instantâneo, navega e toca offline","O Phenom serve arquivo estático; a API fica para o que é raro","Serve MXQ, iPhone por sideload e Tizen"]],
+ ["d","Conexão constante (WebSocket/SSE)","Rejeitado",["O catálogo muda 1 vez por dia: nada para empurrar","Sockets ociosos no Phenom","O Tizen suspende sockets; a MXQ gasta bateria e RAM","Offline = nada"]]
+];
+document.getElementById("opts").innerHTML=O.map(([k,t,v,li])=>`<div class="opt ${v==="Escolhido"?"win":""}"><span class="tag">(${k}) ${v}</span><h3>${esc(t)}</h3><ul>${li.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`).join("");
+
+const P=[
+ ["p0","Fase 0 · dias",["Publicar <code>vod_metadata.db</code> no host","Pulo do breaker = não testado","Colapso filtrado por <code>run_kind</code>","Daily reenfileira quando o lock está ocupado","Alarme de frescor no uptime-kuma do host","Deploy filtrado por caminho + aquecer"],"Fichas visíveis, blocklist limpa, catálogo nunca velho em silêncio"],
+ ["","Fase 1 · volume",["Prefilter VOD aleatório e estratificado","Full sem cofre; recalibra o cofre","Preflight HLS com URL final; 4xx de segmento vai ao probe","Transitório = não testado; 3ª tentativa espaçada","Budget de enrich por tipo","Funil em canais e títulos, não em URLs"],"Dezenas de milhares de filmes e milhares de canais"],
+ ["","Fase 2 · entrega",["ETag/304 e LRU nas rotas do Hub","Índice e derivados dentro do snapshot","Contrato v3 gerado no cálculo, Caddy pré-comprimido","Android v3 em SQLite + FTS4, abas do manifesto","PWA e logos direto na origem","VOD com FTS5 e dedup por <code>tmdb_id</code>"],"Sync de ~40 para ~5 MiB, abertura instantânea, PSS < 100 MB na MXQ"],
+ ["","Fase 3 · menos peças",["Um runner com agenda e fila; timers só enfileiram","Bot no host","Um pacote imutável por <code>run_id</code>","Remover ChannelStore, v1, v2 e o taxonomista Kotlin","iOS e Tizen já nascem no v3"],"De 30+ peças móveis para ~5"]
+];
+document.getElementById("phase").innerHTML=P.map(([c,t,li,g])=>`<div class="panel ${c}"><h3>${t}</h3><ol>${li.map(x=>`<li>${x}</li>`).join("")}</ol><div class="gain">${esc(g)}</div></div>`).join("");
+}
+</script>
+</html>
