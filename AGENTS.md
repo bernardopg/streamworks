@@ -157,11 +157,13 @@ skill [`.agents/skills/streamworks-test-coverage/SKILL.md`](.agents/skills/strea
   você cita. Relatório focado diagnostica; só o completo prova meta.
 - Teste afirma efeito observável (retorno, arquivo, SQLite, HTTP, evento,
   texto visível, exit code). Executar a linha sem conferir nada não conta.
-- Pisos de `tools/coverage/floors.json` só sobem (0,5 ponto abaixo do medido).
-  Nunca desça um piso, nunca exclua arquivo de produção e nunca reduza o
-  denominador para atingir meta sem motivo escrito no PR.
+- Pisos de `tools/coverage/floors.json` sobem no PR que aumenta a cobertura
+  (0,5 ponto abaixo do medido no CI). Descer piso, excluir arquivo de
+  produção ou reduzir denominador exige `lowered_reason` no `floors.json`; o
+  job "Cobertura das linhas alteradas" do PR reprova sem ele.
 - Linha de produção nova ou alterada precisa de pelo menos 80% de cobertura
-  (`coverage_ratchet.py --diff-base`).
+  nos componentes de `changed_production_lines.components`; o mesmo job
+  confere o diff do PR (`coverage_ratchet.py check --diff-base`).
 - Defeito achado por teste vai para [`.tasks/testing/BUGS.md`](.tasks/testing/BUGS.md),
   para a tarefa dona e para a memória Headroom, com teste de regressão que
   falha sem a correção.

@@ -52,8 +52,13 @@ qualquer coisa pronta.
 5. **PR por lote concluído**, quando autorizado. Inclua contagens brutas
    antes/depois, escopo da medição, destino dos diagnósticos e a tarefa
    `COV-*` ligada. Suba o piso do componente em
-   `tools/coverage/floors.json` para 0,5 ponto abaixo da nova medição
-   (nunca desça sem motivo escrito). Atualize checklist e `status` da
+   `tools/coverage/floors.json` para 0,5 ponto abaixo da nova medição do CI
+   (workflow `Coverage` por `workflow_dispatch` no branch) e `min_lines`
+   para as linhas medidas. Descer piso, ou tirar componente da regra das
+   linhas alteradas, só com `lowered_reason` no `floors.json`: o job
+   "Cobertura das linhas alteradas" do PR roda `coverage_ratchet.py guard`
+   e reprova sem ele (receita em `COVERAGE.md`, "Quando e como mexer num
+   piso"). Atualize checklist e `status` da
    tarefa e rode `python tools/tasks_check.py sync` e `check`. Siga os gates
    do `AGENTS.md` e a preferência do usuário sobre acompanhar o CI. Enquanto
    o PR anda, puxe a próxima lacuna independente.

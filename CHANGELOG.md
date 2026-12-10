@@ -77,6 +77,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- CI: o job "Cobertura das linhas alteradas" confere 80% das linhas do diff
+  do PR em `src/` e no renderer do Hub, com o LCOV do próprio pytest e do
+  Vitest, e reprova piso de `tools/coverage/floors.json` que desce sem
+  `lowered_reason` (COV-03). O job "Pisos de cobertura" do workflow noturno
+  diz o componente e quantos pontos faltam.
+
 - CI: ShellCheck 0.12.0 (a 0.12 acrescentou o SC2337, corrigido em
   `android_emulator_boot.sh` e `watchdog.sh`), Trivy 0.77.0, imagem do
   `archlinux:base-devel` atualizada, `github/codeql-action` v4.39.6,
@@ -96,6 +102,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   ("Filmes · Minha lista", e não "Filmes · Filmes · Minha lista").
 
 ### Corrigido
+
+- Workflow `Coverage` vermelho todo dia desde 2026-12-05: a base das linhas
+  alteradas era o último run verde, e um run reprovado congelava a janela
+  (5456/7453, 73,21%). A base passa a ser o último run que chegou ao fim; a
+  regra dos 80% vale para pipeline, Control Room, ferramentas e Hub React, e
+  arquivo sem instrumentação fica fora da conta. Android e Electron saem da
+  regra até COV-08/09/10, com o motivo no `floors.json`.
 
 - Índice de canais: filme com "combate" ou "NASCAR" no nome, telejornal,
   rádio esportiva e canal de agro ou de cães saíram da aba Esportes; o grupo

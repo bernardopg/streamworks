@@ -12,8 +12,8 @@
 Estado real da cobertura de **todos** os componentes do StreamWorks, não só do
 backend que o gate do PR mede. Os badges e o [relatório completo](https://bernardopg.github.io/streamworks/)
 vêm do workflow [`Coverage`](.github/workflows/coverage.yml), que roda toda
-noite no `main`. Enquanto o GitHub Pages não estiver habilitado, os badges não
-resolvem e o relatório fica no artifact `coverage-site` de cada run.
+noite no `main` e publica o site no GitHub Pages. O relatório de cada run
+também fica no artifact `coverage-site`.
 
 O plano para fechar as lacunas e testar o app completo de verdade está em
 [`.tasks/testing/README.md`](.tasks/testing/README.md) (épico `COV-00`). Todo
@@ -69,28 +69,61 @@ Pisos e catraca:
 
 - `floors.json` guarda, por componente, `min_percent` (0,5 ponto abaixo da
   última medição), `target_percent` (a meta) e `min_lines` (denominador
-  mínimo, para que arquivo que some do relatório não suba a média).
-- Linhas de produção alteradas desde o último relatório completo precisam de
-  pelo menos 80% de cobertura.
-- Piso só sobe, no PR que aumenta a cobertura. Descer piso exige motivo
-  escrito no PR.
+  mínimo, para que arquivo que some do relatório não suba a média). Abaixo do
+  piso, o job "Pisos de cobertura" reprova e diz o componente e quantos
+  pontos faltam.
+- Linhas de produção alteradas precisam de pelo menos 80% de cobertura nos
+  componentes de `changed_production_lines.components` (pipeline, Control
+  Room, ferramentas e Hub React). Android e Electron ficam fora até
+  COV-08/09/10 e o dashboard até COV-11, com o motivo em
+  `changed_production_lines.excluded`; os pisos deles continuam valendo.
+  Arquivo sem instrumentação no run (estimado) não entra na conta.
+- No PR, o job "Cobertura das linhas alteradas" do `ci.yml` confere as linhas
+  do diff com o LCOV que o pytest e o Vitest do próprio run gravam: mede
+  `src/` e o renderer do Hub, sem rodar a suíte de novo. `tools/` fica com o
+  workflow noturno, que confere as linhas alteradas desde o último run que
+  chegou ao fim (verde ou vermelho), para que um dia reprovado não congele a
+  janela.
+
+Quando e como mexer num piso:
+
+1. **Subir:** no PR que aumenta a cobertura, depois de um relatório
+   completo no commit final (workflow `Coverage` por `workflow_dispatch` no
+   branch, ou os coletores locais). Novo `min_percent` = medido no CI menos
+   0,5 ponto, arredondado para baixo; `min_lines` = linhas instrumentadas
+   medidas. Use o número do CI (Python 3.11), não o local.
+2. **Descer:** só com `lowered_reason` (pelo menos 20 caracteres) no
+   componente, ou em `changed_production_lines` quando a mudança é na regra
+   das linhas alteradas, dizendo por que e qual tarefa sobe de novo. O job
+   "Cobertura das linhas alteradas" roda `coverage_ratchet.py guard` contra
+   a base do PR e reprova a descida sem motivo. Remova o `lowered_reason` no
+   PR que voltar a subir o piso.
 
 Gate do PR (`ci.yml`), que este relatório não substitui:
 
 - `pytest` com `--cov=src --cov-branch --cov-fail-under=93`, no Python 3.11.
 - `npm run test:coverage` no Hub, com os limites de `apps/hub/vitest.config.ts`
   sobre o renderer.
+- "Cobertura das linhas alteradas": 80% das linhas do diff em `src/` e no
+  renderer, e a guarda dos pisos.
 
 ## O que ainda não é medido
 
+Lista completa, com a tarefa dona de cada item, em
+[`.tasks/testing/INVENTORY.md`](.tasks/testing/INVENTORY.md#fora-de-qualquer-medição).
+
 | Código | Por quê | Tarefa |
 |---|---|---|
-| Scripts shell (`tools/**/*.sh`, `deploy/docker/`) | só ShellCheck; sem cobertura de linha | COV-13 |
+| Scripts de operação (`tools/ci/*.sh`, `tools/docker/*.sh`) | só ShellCheck; sem cobertura de linha | COV-13 |
+| Empacotamento e aparelhos (`tools/*.sh`) | só ShellCheck | COV-14 |
+| Lançador `streamworks` | chamado por subprocesso, que o `pytest-cov` não segue | COV-06 |
 | Testes instrumentados do Android (`androidTest/`) | rodam no emulador do CI sem coleta | COV-10 |
 | Relatório estático (`app.js`) | exercitado só pelo Playwright, sem instrumentação | COV-11 |
-| Fluxos E2E (Playwright web e Electron) | usam `mockBackend.ts`; sem coleta | COV-12 |
+| Service worker e fluxos E2E (Playwright web e Electron) | usam `mockBackend.ts`; sem coleta | COV-12 |
 | Pipeline completo em container | sem teste de integração em escala | COV-13 |
 | iOS (PWA no Safari), Android em aparelho, Electron empacotado | sem teste automatizado | COV-14 |
+| Fuzzing (`tools/fuzz/`) | harness fora do denominador | COV-15 |
+| Site público (`site/`) | Vitest sem coleta | COV-18 |
 
 Cobertura medida no Linux não comprova macOS, Windows nem iOS.
 
