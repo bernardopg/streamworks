@@ -428,6 +428,7 @@ import channel_families  # noqa: E402
 import channel_index  # noqa: E402
 import channel_reference  # noqa: E402
 import iptv_events  # noqa: E402
+import route_latency  # noqa: E402
 from iptv_ops import (
     install_kodi_inputstreams,
     install_kodi_iptv_simple,
@@ -1554,10 +1555,55 @@ def _logo_candidates_for_channel(
     return candidates[:limit]
 
 
+# HUB-09: nome legível da fonte no seletor, derivado do nome do registro
+# ("rsrch40-alice-tv-m3u" vira "Alice TV"). As mesmas regras estão em
+# `friendlySourceName` (Hub, lib/display.ts) e em `ChannelGrouping.kt`; a
+# fixture tests/fixtures/source_names.json confere os três.
+_SOURCE_PREFIX_RE = re.compile(r"^(?:rsrch|disc|tg|seed|crawl|gh|ext)\d*$")
+_SOURCE_TRAILING = frozenset(
+    {"m3u", "m3u8", "list", "lista", "playlist", "index", "raw", "main", "master"}
+)
+_SOURCE_TRAILING_RE = re.compile(r"^(?:m3u8?|lista|list)\d+$|^\d+$")
+_SOURCE_ACRONYMS = frozenset(
+    {"tv", "fm", "am", "hd", "tcl", "uk", "us", "iptv", "fast", "hls", "epg", "vod"}
+)
+_SOURCE_ACRONYM_RE = re.compile(r"^(?:tv|fm)\d+$")
+
+
+def _friendly_source_name(slug: str) -> str:
+    """Nome legível da fonte; ``Fonte`` quando nada sobra do nome técnico."""
+    tokens = [t for t in re.split(r"[-_.\s]+", slug.strip().lower()) if t]
+    start = 0
+    country = False
+    while start < len(tokens):
+        token = tokens[start]
+        if _SOURCE_PREFIX_RE.match(token) or token == "global":
+            start += 1
+        elif not country and re.fullmatch(r"[a-z]{2}", token):
+            # Só um código de país: "br-rc" é a fonte "Rc".
+            country = True
+            start += 1
+        else:
+            break
+    end = len(tokens)
+    while end > start and (
+        tokens[end - 1] in _SOURCE_TRAILING
+        or _SOURCE_TRAILING_RE.match(tokens[end - 1])
+    ):
+        end -= 1
+    words = [
+        token.upper()
+        if token in _SOURCE_ACRONYMS or _SOURCE_ACRONYM_RE.match(token)
+        else token[0].upper() + token[1:]
+        for token in tokens[start:end]
+    ]
+    return " ".join(words) or "Fonte"
+
+
 def _variant_label(channel: dict) -> str:
-    """Rótulo curto da variante para o popup: 'FHD · br-rcrodrigues [ALTER]'."""
+    """Rótulo curto da variante para o popup: 'FHD · Alice TV [ALTER]'."""
     quality = channel.get("quality", "SD")
-    source = channel.get("source", "") or "fonte"
+    source = _friendly_source_name(channel.get("source", "") or "")
     title = channel.get("title", "")
     tag_match = _VARIANT_TAG_RE.search(title)
     tag = tag_match.group(0).strip() if tag_match else ""
@@ -3644,6 +3690,20 @@ def _active_channel_index() -> channel_index.ChannelIndex | None:
     if published and index.run_id and index.run_id != published:
         return None
     return index
+
+
+#: OPS-05: latência das rotas ``/api/`` deste processo.
+_ROUTE_LATENCY = route_latency.RouteLatency()
+
+
+def _latency_payload() -> dict[str, object]:
+    """p50/p95 por rota e alertas; ``STREAMWORKS_LATENCY_LIMITS`` troca os
+    limites (``/api/logo-proxy=2000,/api/channel-groups=1500``)."""
+    limits = dict(route_latency.DEFAULT_LIMITS)
+    limits.update(
+        route_latency.parse_limits(os.environ.get("STREAMWORKS_LATENCY_LIMITS", ""))
+    )
+    return _ROUTE_LATENCY.snapshot(limits)
 
 
 def _versions_payload() -> dict[str, object]:
@@ -6640,6 +6700,8 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 # ainda é o do pedido anterior e não pode virar outro evento.
                 if self._parsed and path.startswith("/api/"):
                     status = self._status or 0
+                    elapsed_ms = (time.monotonic() - started) * 1000
+                    _ROUTE_LATENCY.record(path, elapsed_ms)
                     iptv_events.emit(
                         "api",
                         "request",
@@ -6648,7 +6710,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                         )
                         if getattr(self, "headers", None)
                         else "",
-                        duration_ms=(time.monotonic() - started) * 1000,
+                        duration_ms=elapsed_ms,
                         ok=bool(status) and status < 500,
                         path=path,
                         method=getattr(self, "command", ""),
@@ -6727,7 +6789,11 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
             if parsed.path == "/api/operations/overview":
                 json_response(
                     self,
-                    {**operations_overview(ROOT), "versions": _versions_payload()},
+                    {
+                        **operations_overview(ROOT),
+                        "versions": _versions_payload(),
+                        "latency": _latency_payload(),
+                    },
                     cache_control="no-cache",
                 )
                 return

@@ -6,7 +6,7 @@ import { useAppContext } from '@/context/AppContext'
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
 import { countryFlag, countryName } from '@/lib/country'
-import { sourceLabels, stripFlags } from '@/lib/display'
+import { friendlySourceName, sourceLabels, stripFlags } from '@/lib/display'
 import { prefetchProbe } from '@/lib/streamProbe'
 import { useGuide } from '@/lib/guide'
 import { PHONE_QUERY, useMediaQuery } from '@/lib/media'
@@ -261,7 +261,7 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
             active.source && (
               <span
                 className="ml-auto hidden rounded-md border border-white/[0.08] bg-white/[0.035] px-1.5 py-0.5 font-mono text-[10px] text-ink-400 roomy:inline"
-                title={`Fonte: ${active.source}`}
+                title={`Fonte: ${friendlySourceName(active.source)}`}
               >
                 1 fonte
               </span>

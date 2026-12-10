@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { displayTitle, resolutionLabel, sourceLabels, stripFlags } from './display'
+import { readFileSync } from 'fs'
+import path from 'path'
+import { displayTitle, friendlySourceName, resolutionLabel, sourceLabels, stripFlags } from './display'
+
+const SOURCE_NAMES = JSON.parse(
+  readFileSync(path.resolve(__dirname, '../../../../../../tests/fixtures/source_names.json'), 'utf-8'),
+) as { cases: { slug: string; name: string }[] }
 
 describe('display', () => {
   it('remove bandeiras e sufixo de opção', () => {
@@ -12,7 +18,11 @@ describe('display', () => {
 
   it('numera fontes com nome repetido', () => {
     expect(sourceLabels([{ source: 'a' }, { source: 'a' }, { source: 'b' }, {}])).toEqual([
-      'Fonte 1 · a', 'Fonte 2 · a', 'b', 'fonte',
+      'Fonte 1 · A', 'Fonte 2 · A', 'B', 'Fonte',
+    ])
+    // Nomes técnicos diferentes que viram o mesmo nome legível também numeram.
+    expect(sourceLabels([{ source: 'br-exemplo-lista1' }, { source: 'br-exemplo-lista2' }])).toEqual([
+      'Fonte 1 · Exemplo', 'Fonte 2 · Exemplo',
     ])
   })
 
@@ -21,8 +31,16 @@ describe('display', () => {
       { source: 'a', country: 'BR' },
       { source: 'b', country: 'AR', health: 'instavel' },
       { source: 'c', health: 'falhou' },
-    ])).toEqual(['🇧🇷 a', '🇦🇷 b · instável', '🌐 c · falhou'])
-    expect(sourceLabels([{ source: 'a', country: 'BR', health: 'ok' }])).toEqual(['a'])
+    ])).toEqual(['🇧🇷 A', '🇦🇷 B · instável', '🌐 C · falhou'])
+    expect(sourceLabels([{ source: 'a', country: 'BR', health: 'ok' }])).toEqual(['A'])
+  })
+
+  it('deriva o nome legível da fonte como o servidor e o Android (HUB-09)', () => {
+    expect(SOURCE_NAMES.cases.length).toBeGreaterThan(10)
+    for (const { slug, name } of SOURCE_NAMES.cases) {
+      expect(friendlySourceName(slug), slug).toBe(name)
+    }
+    expect(sourceLabels([{ source: 'rsrch40-alice-tv-m3u' }])).toEqual(['Alice TV'])
   })
 
   it('formata resolução', () => {

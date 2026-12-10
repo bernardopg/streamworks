@@ -23,6 +23,45 @@ const HEALTH_NOTES: Record<string, string> = {
   nao_testado: 'não testado',
 }
 
+// HUB-09: nome legível da fonte, derivado do nome do registro
+// ("rsrch40-alice-tv-m3u" vira "Alice TV"). As mesmas regras estão em
+// `_friendly_source_name` (servidor) e em `ChannelGrouping.kt`; a fixture
+// tests/fixtures/source_names.json confere os três.
+const SOURCE_PREFIX = /^(?:rsrch|disc|tg|seed|crawl|gh|ext)\d*$/
+const SOURCE_TRAILING = new Set(['m3u', 'm3u8', 'list', 'lista', 'playlist', 'index', 'raw', 'main', 'master'])
+const SOURCE_TRAILING_RE = /^(?:m3u8?|lista|list)\d+$|^\d+$/
+const SOURCE_ACRONYMS = new Set(['tv', 'fm', 'am', 'hd', 'tcl', 'uk', 'us', 'iptv', 'fast', 'hls', 'epg', 'vod'])
+const SOURCE_ACRONYM_RE = /^(?:tv|fm)\d+$/
+
+/** Nome legível da fonte; "Fonte" quando nada sobra do nome técnico. */
+export function friendlySourceName(slug: string): string {
+  const tokens = slug.trim().toLowerCase().split(/[-_.\s]+/).filter(Boolean)
+  let start = 0
+  let country = false
+  while (start < tokens.length) {
+    const token = tokens[start]
+    if (SOURCE_PREFIX.test(token) || token === 'global') {
+      start += 1
+    } else if (!country && /^[a-z]{2}$/.test(token)) {
+      // Só um código de país: "br-rc" é a fonte "Rc".
+      country = true
+      start += 1
+    } else {
+      break
+    }
+  }
+  let end = tokens.length
+  while (end > start && (SOURCE_TRAILING.has(tokens[end - 1]) || SOURCE_TRAILING_RE.test(tokens[end - 1]))) {
+    end -= 1
+  }
+  const words = tokens.slice(start, end).map(token =>
+    SOURCE_ACRONYMS.has(token) || SOURCE_ACRONYM_RE.test(token)
+      ? token.toUpperCase()
+      : token.charAt(0).toUpperCase() + token.slice(1),
+  )
+  return words.join(' ') || 'Fonte'
+}
+
 interface SourceLike {
   source?: string
   country?: string
@@ -37,15 +76,15 @@ interface SourceLike {
  * diz por quê, para ninguém escolher às cegas.
  */
 export function sourceLabels(sources: SourceLike[]): string[] {
+  const names = sources.map(item => friendlySourceName(item.source ?? ''))
   const counts = new Map<string, number>()
-  for (const item of sources) {
-    const name = item.source || 'fonte'
+  for (const name of names) {
     counts.set(name, (counts.get(name) ?? 0) + 1)
   }
   const countries = new Set(sources.map(item => item.country ?? ''))
   const showCountry = countries.size > 1
   return sources.map((item, index) => {
-    const name = item.source || 'fonte'
+    const name = names[index]
     let label = (counts.get(name) ?? 0) > 1 ? `Fonte ${index + 1} · ${name}` : name
     if (showCountry) label = `${countryFlag(item.country) ?? '🌐'} ${label}`
     const note = HEALTH_NOTES[item.health ?? '']

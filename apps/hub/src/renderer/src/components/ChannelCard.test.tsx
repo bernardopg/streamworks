@@ -113,7 +113,7 @@ describe('ChannelCard', () => {
     expect(onPlay).toHaveBeenLastCalledWith(named(multiGroup, multiGroup.primary), 'inline', namedAll(multiGroup))
 
     await user.click(screen.getByRole('button', { name: /escolher fonte de espn/i }))
-    await user.click(screen.getByRole('menuitem', { name: /fonte-b/i }))
+    await user.click(screen.getByRole('menuitem', { name: /Fonte B/ }))
     expect(onPlay).toHaveBeenLastCalledWith(named(multiGroup, multiGroup.variants[1]), 'inline', namedAll(multiGroup))
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
 

@@ -351,6 +351,14 @@ export interface ClassificationOverview {
   families?: { key: string; family: string; genre: string; expected: string }[];
 }
 
+/** OPS-05: latência das rotas /api/ do processo do Control Room. */
+export interface LatencyOverview {
+  window: number;
+  min_samples: number;
+  routes: { route: string; count: number; p50_ms: number; p95_ms: number; max_ms: number; limit_ms: number | null }[];
+  alerts: { route: string; p95_ms: number; limit_ms: number; count: number }[];
+}
+
 /** GET /api/operations/overview — nunca traz valores de segredos. */
 export interface OperationsOverviewResponse {
   ok: boolean;
@@ -364,6 +372,8 @@ export interface OperationsOverviewResponse {
   versions?: VersionsOverview;
   /** Ausente em backends anteriores à CAT-03. */
   classification?: ClassificationOverview;
+  /** Ausente em backends anteriores à OPS-05. */
+  latency?: LatencyOverview;
 }
 
 export interface PresetsResponse {

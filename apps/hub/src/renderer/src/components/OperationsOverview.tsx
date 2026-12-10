@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchOperationsOverview } from '@/api/client'
 import { formatDuration, relativeTime } from '@/lib/format'
-import type { ClassificationOverview, OperationsOverviewResponse, OperationsRun, VersionsOverview } from '@/types'
+import type { ClassificationOverview, LatencyOverview, OperationsOverviewResponse, OperationsRun, VersionsOverview } from '@/types'
 import { deferEffect } from '@/lib/deferEffect'
 
 const RUN_LABELS: Record<string, string> = {
@@ -189,6 +189,61 @@ function ClassificationCard({ audit }: { audit: ClassificationOverview }) {
   )
 }
 
+function formatMs(value: number): string {
+  return value >= 1000 ? `${(value / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s` : `${Math.round(value)} ms`
+}
+
+function LatencyCard({ latency }: { latency: LatencyOverview }) {
+  const alerting = new Set(latency.alerts.map(alert => alert.route))
+  return (
+    <Card
+      title="Latência das rotas"
+      aside={latency.alerts.length
+        ? <Badge tone="bad">{latency.alerts.length === 1 ? '1 rota lenta' : `${latency.alerts.length} rotas lentas`}</Badge>
+        : <Badge tone={latency.routes.length ? 'ok' : 'off'}>{latency.routes.length ? 'dentro do limite' : 'sem dados'}</Badge>}
+    >
+      {latency.alerts.length > 0 && (
+        <ul role="alert" className="mb-3 space-y-1 rounded-lg border border-red-400/20 bg-red-400/[0.05] p-3 text-xs text-red-200">
+          {latency.alerts.map(alert => (
+            <li key={alert.route}>
+              <span className="font-mono">{alert.route}</span>: p95 {formatMs(alert.p95_ms)}, limite {formatMs(alert.limit_ms)} ({alert.count} pedidos)
+            </li>
+          ))}
+        </ul>
+      )}
+      {latency.routes.length ? (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[420px] text-left text-xs">
+            <thead className="text-[10px] uppercase tracking-[0.14em] text-ink-500">
+              <tr>
+                <th className="py-1.5 pr-3 font-bold">Rota</th>
+                <th className="py-1.5 pr-3 text-right font-bold">p50</th>
+                <th className="py-1.5 pr-3 text-right font-bold">p95</th>
+                <th className="py-1.5 text-right font-bold">Pedidos</th>
+              </tr>
+            </thead>
+            <tbody>
+              {latency.routes.slice(0, 12).map(row => (
+                <tr key={row.route} className={`border-t border-white/5 ${alerting.has(row.route) ? 'text-red-200' : 'text-ink-300'}`}>
+                  <td className="py-1.5 pr-3 font-mono">{row.route}</td>
+                  <td className="py-1.5 pr-3 text-right">{formatMs(row.p50_ms)}</td>
+                  <td className="py-1.5 pr-3 text-right">{formatMs(row.p95_ms)}{row.limit_ms != null ? ` / ${formatMs(row.limit_ms)}` : ''}</td>
+                  <td className="py-1.5 text-right">{row.count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="text-xs text-ink-500">Nenhum pedido /api/ desde que o backend subiu.</p>
+      )}
+      <p className="mt-2 text-[11px] text-ink-500">
+        Últimos {latency.window} pedidos por rota, desde que o backend subiu; alerta a partir de {latency.min_samples} pedidos.
+      </p>
+    </Card>
+  )
+}
+
 export default function OperationsOverview({ backendReady }: { backendReady: boolean }) {
   const [data, setData] = useState<OperationsOverviewResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -228,7 +283,7 @@ export default function OperationsOverview({ backendReady }: { backendReady: boo
   }
   if (!data) return <p className="text-sm text-ink-500">Carregando…</p>
 
-  const { network, schedule, integrations, runs, queue, versions, classification } = data
+  const { network, schedule, integrations, runs, queue, versions, classification, latency } = data
   const jobs = schedule.jobs
   const missingJobs = jobs.filter(job => !job.scheduled).length
   const missingIntegrations = integrations.filter(item => !item.configured).length
@@ -249,6 +304,7 @@ export default function OperationsOverview({ backendReady }: { backendReady: boo
 
       {versions && <VersionsCard versions={versions} />}
       {classification && <ClassificationCard audit={classification} />}
+      {latency && <LatencyCard latency={latency} />}
 
       <div className="grid gap-4 desktop:grid-cols-2">
         <Card

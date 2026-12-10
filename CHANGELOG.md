@@ -9,6 +9,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Latência por rota no Control Room (OPS-05): p50 e p95 das rotas `/api/` no
+  card "Latência das rotas" da aba Operações, com alerta quando o p95 do proxy
+  de logo ou de `/api/channel-groups` passa do limite
+  (`STREAMWORKS_LATENCY_LIMITS`).
+- Nome legível da fonte (HUB-09): o seletor de fontes do Hub, o player, a
+  busca, o destaque e o Android mostram "Alice TV" em vez de
+  `rsrch40-alice-tv-m3u`; a fonte que toca mostra a resolução real do vídeo.
+
 - Auditoria de classificação em todo run publicado (CAT-03): o
   `post_publish.sh` roda `tools/audit_channel_classification.py --index` sobre
   o índice único e grava `data/reports/classification-audit.json`; a aba

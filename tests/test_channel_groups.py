@@ -454,7 +454,8 @@ def test_group_exposes_detected_country_for_card_badge():
 def test_variant_label_includes_quality_and_source():
     ch = _ch("ESPN HD [ALTER]", "http://1", "br-rcrodrigues")
     label = crs._variant_label(ch)
-    assert "HD" in label and "br-rcrodrigues" in label and "[ALTER]" in label
+    # HUB-09: o nome técnico da fonte vira nome legível.
+    assert label == "HD · Rcrodrigues [ALTER]"
 
 
 # ── get_category_brands ─────────────────────────────────────────────────────

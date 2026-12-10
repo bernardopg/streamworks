@@ -547,7 +547,7 @@ def test_variant_label_uses_superscript_when_no_tag() -> None:
 
 def test_variant_label_basic_format() -> None:
     label = crs._variant_label({"quality": "FHD", "source": "br-rc", "title": "Globo"})
-    assert label == "FHD · br-rc"
+    assert label == "FHD · Rc"
 
 
 def test_snapshot_variant_passes_non_dict_through() -> None:
