@@ -4224,7 +4224,11 @@ def profile_category(entry: Entry) -> Category:
         if value
     )
     return classify_category(
-        entry.title, entry.attrs, source_group_raw=group, source=entry.source
+        entry.title,
+        entry.attrs,
+        source_group_raw=group,
+        source=entry.source,
+        url=entry.url,
     )
 
 
@@ -6332,6 +6336,7 @@ def normalize_playlist(
                 entry.attrs,
                 source_group_raw=raw_group,
                 source=entry.source,
+                url=entry.url,
             )
             label = canonical_group_label(category.genre, category.country)
             # O gênero em si não vai para o M3U: o rótulo já o codifica e o
@@ -7522,6 +7527,7 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             entry.attrs,
             source_group_raw=str(entry.attrs.get("iptv-group-raw", entry.source_group)),
             source=entry.source,
+            url=entry.url,
         )
         for bucket, key in (
             (by_source, entry.source or "unknown"),
@@ -7585,6 +7591,7 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
                     entry.attrs.get("iptv-group-raw", entry.source_group)
                 ),
                 source=entry.source,
+                url=entry.url,
             )
             for bucket, key in (
                 (by_source, entry.source or "unknown"),

@@ -802,3 +802,66 @@ def test_build_records_brands_that_matched_the_reference(tmp_path, monkeypatch) 
     assert json.loads(loaded.meta["reference_brands"]) == ["BEIN SPORTS"]
     assert "BEIN SPORTS" in loaded.networks
     assert "NORDESTE FC" not in loaded.networks
+
+
+def test_build_records_pipeline_genre_agreement(tmp_path, monkeypatch) -> None:
+    # CAT-04: o índice grava a matriz gênero do pipeline × categoria do índice.
+    playlist = _m3u(
+        tmp_path / "functional.m3u",
+        [
+            ("Rádio Alfa 98.1 FM", "https://tv.test/alfa.m3u8", "Ciência"),
+            ("Canal Notícia 24h", "https://tv.test/n24.m3u8", "Canais | Notícias"),
+            ("Canal Livre", "https://tv.test/livre.m3u8", "Variedades"),
+        ],
+    )
+    genres = {
+        "https://tv.test/alfa.m3u8": "science",
+        "https://tv.test/n24.m3u8": "news",
+    }
+    monkeypatch.setattr(
+        crs.ChannelStore,
+        "_catalog_metadata",
+        staticmethod(lambda _run, urls: {u: {"genre": genres[u]} for u in genres}),
+    )
+    output = tmp_path / "index.db"
+    result = builder.build(
+        playlist, playlist, None, tmp_path / "sem.json", output, "run-g"
+    )
+    matrix = json.loads(ci.read_meta(output)["genre_agreement"])
+    assert matrix == {
+        "ciencia": {"radio": 1},
+        "noticias": {"noticias": 1},
+        "outros": {"outros": 1},
+    }
+    # Só Notícias é prateleira temática: concorda em 1 de 1.
+    assert result["thematic_agreement"] == 1.0
+
+
+def test_genre_agreement_per_category_and_thematic_shelf() -> None:
+    summary = builder.genre_agreement(
+        {
+            "esportes": {"esportes": 9, "entretenimento": 1},
+            "filmes": {"filmes": 6, "series": 2, "infantil": 2},
+            "series": {"filmes": 1},
+            "ciencia": {"radio": 5},
+        }
+    )
+    assert summary["categories"]["esportes"] == {
+        "urls": 10,
+        "agree": 9,
+        "ratio": 0.9,
+        "mismatches": {"entretenimento": 1},
+    }
+    assert summary["categories"]["filmes"]["mismatches"] == {"series": 2, "infantil": 2}
+    assert summary["categories"]["ciencia"]["ratio"] == 0.0
+    # Filmes e séries são uma prateleira só; Ciência não é temática.
+    assert summary["thematic"] == {
+        "esportes": {"urls": 10, "agree": 9, "ratio": 0.9},
+        "filmes-series": {"urls": 11, "agree": 9, "ratio": 0.8182},
+    }
+    assert summary["thematic_ratio"] == 0.8571
+    assert builder.genre_agreement({}) == {
+        "categories": {},
+        "thematic": {},
+        "thematic_ratio": None,
+    }

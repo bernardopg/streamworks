@@ -317,6 +317,43 @@ card "Classificação":
   por ela, porque o gênero do pipeline e o grupo da fonte vencem; o achado diz
   qual palavra tirar do perfil de produção.
 
+O relatório também traz `pipeline_agreement` (CAT-04): a matriz de confusão
+entre o gênero que o pipeline grava no `group-title` da playlist (e que o
+Android offline herda) e a categoria do índice, por categoria e por
+prateleira temática do Hub. O builder grava a matriz no metadado
+`genre_agreement` do `channel_index.db`, e a saída da auditoria mostra a
+concordância por prateleira.
+
+### Gênero do pipeline (CAT-04)
+
+`classify_genre` (`src/iptv_catalog.py`) decide o gênero da evidência mais
+forte para a mais fraca:
+
+1. rádio, pelo mesmo critério do índice (`channel_families.is_radio`: grupo
+   de rádio, frequência AM/FM, bitrate em kbit/s, "Rádio" no começo do
+   título);
+2. grupo da fonte que declara filme ou série ("Filmes - Ação", "Canais |
+   Séries"); num grupo "Filmes e Séries" o título decide entre os dois;
+3. palavra do título e do `tvg-name`;
+4. palavra do grupo da fonte;
+5. nome da fonte.
+
+Em VOD (atributo de VOD ou URL de arquivo de vídeo: `.mp4`, `.mkv`, `.avi`
+e afins), palavra de luta ou automobilismo sozinha não faz esporte: "American
+Thunder: Da NASCAR a Le Mans" não é esporte, um jogo gravado de futebol é.
+`mtv` só conta como música sozinho ou com sufixo de edição ("MTV Hits", "MTV
+80s"): "MTV Jersey Shore" é canal de um programa só.
+
+Antes, as regras corriam sobre título, grupo e fonte concatenados, e a
+primeira regra da lista vencia em qualquer parte do texto. Medido no run
+publicado `48dc5477` (199.597 URLs do índice, 2026-12-10), a concordância
+com o índice subiu de 49% para 92% em Música, de 51% para 95% em Infantil,
+de 88% para 95% em Notícias, de 88% para 94% em Esportes e de 86% para 97% em
+Religiosos; Filmes e Séries ficou em 99%. As 27 mil rádios do grupo
+"BrightWall Technology (FM Radio)" saíam como Ciência, e 150 entradas de
+grupo "Filmes" saíam como Esportes ("Barbie e os Golfinhos Mágicos" casava
+`golf`); agora são 0.
+
 Rádio é reconhecida pelo grupo da fonte ("Radio · United States"), pela
 frequência AM/FM ou por "Rádio" no começo do título. Ela nunca entra em
 família nem nas prateleiras Esportes, Notícias, Filmes e Séries e Infantil, e

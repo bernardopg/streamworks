@@ -358,3 +358,26 @@ documentado.
   da sonda; capture o log do renderer (`getServerLogs`) e o estado do
   player nesse momento.
 
+
+## Rádios e filmes publicados no gênero errado na playlist
+
+- Onde: `src/iptv_catalog.py`, em `classify_category` (hoje `classify_genre`).
+- Ambiente: daily de produção em Docker, run `48dc5477` de 2026-12-10,
+  medido com Python 3.14 sobre as 199.597 URLs do índice.
+- Esperado x observado: o `group-title` da playlist (e o Android offline)
+  diz o gênero do canal. As regras corriam sobre título, grupo e fonte
+  concatenados, e a primeira regra da lista vencia em qualquer parte do
+  texto: 27 mil rádios do grupo "BrightWall Technology (FM Radio)" saíam como
+  Ciência (`tech` vem antes de `radio`), 150 filmes do grupo "Filmes - Animação"
+  saíam como Esportes ("Barbie e os Golfinhos Mágicos" casava `golf`,
+  "Combatentes da Liberdade" casava `combate`) e "MTV Jersey Shore" saía como
+  Música. A concordância com o índice era de 49% em Música e 51% em Infantil.
+- Causa confirmada: ordem das evidências, não a lista de palavras.
+- Correção (2026-12-10, PR da CAT-04): rádio primeiro, grupo de filme ou
+  série antes do título, título antes do grupo e da fonte, e palavra de luta
+  ou automobilismo sem força em VOD. Testes que falham sem ela (15 de 26):
+  `tests/test_pipeline_genre.py`, entre eles
+  `test_vod_movie_group_is_never_published_as_sports`.
+- Limites: o índice ainda discorda em canais que a base de referência põe em
+  outra categoria (AXN e Sony Channel em Filmes, MTV de programa em
+  Entretenimento); a auditoria de cada run mede essa diferença.

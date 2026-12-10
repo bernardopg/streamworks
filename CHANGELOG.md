@@ -133,6 +133,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Gênero do pipeline com menos ruído (CAT-04): rádio vem antes de qualquer
+  palavra, o grupo da fonte que declara filme ou série vence a palavra do
+  título, e luta ou automobilismo em título de VOD não faz esporte. As 27 mil
+  rádios do grupo "BrightWall Technology (FM Radio)" deixam de sair como
+  Ciência e nenhum filme do grupo "Filmes" sai como Esportes; a auditoria de
+  cada run mede a concordância com o índice.
+
 - Publicação no host: a playlist por país (`brasil-completa.m3u`) e os
   relatórios da raiz (`classification-audit.json`) do `post_publish.sh`
   passam a ir ao host em toda publicação. Eles ficam prontos depois do

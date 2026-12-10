@@ -35,6 +35,7 @@ import re
 import sqlite3
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -102,6 +103,69 @@ _TRUSTED_PIPELINE_GENRES = frozenset(
         "shopping",
     }
 )
+#: Categoria do índice → prateleira temática do Hub, para medir o gênero do
+#: pipeline (CAT-04). Filmes e séries dividem a prateleira "Filmes e Séries".
+THEMATIC_SHELVES = {
+    "esportes": "esportes",
+    "noticias": "noticias",
+    "filmes": "filmes-series",
+    "series": "filmes-series",
+    "infantil": "infantil",
+    "musica": "musica",
+    "religiosos": "religiosos",
+}
+
+
+def genre_agreement(matrix: Mapping[str, Mapping[str, int]]) -> dict[str, Any]:
+    """Quanto o gênero do pipeline concorda com a categoria do índice (CAT-04).
+
+    ``matrix[categoria do pipeline][categoria do índice]`` conta URLs. O gênero
+    do pipeline vai para o ``group-title`` da playlist e para o Android
+    offline; o índice decide com mais evidência (rádio, família, referência,
+    grupo da fonte). Por categoria do pipeline: URLs, concordantes e as três
+    categorias do índice que mais discordam; por prateleira temática do Hub, a
+    mesma conta com filmes e séries juntos.
+    """
+    categories: dict[str, dict[str, Any]] = {}
+    shelf_totals: collections.Counter[str] = collections.Counter()
+    shelf_agree: collections.Counter[str] = collections.Counter()
+    for pipeline, row in sorted(matrix.items()):
+        total = sum(int(n) for n in row.values())
+        agree = int(row.get(pipeline, 0))
+        mismatches = sorted(
+            ((g, int(n)) for g, n in row.items() if g != pipeline), key=lambda i: -i[1]
+        )
+        categories[pipeline] = {
+            "urls": total,
+            "agree": agree,
+            "ratio": round(agree / total, 4) if total else 0.0,
+            "mismatches": dict(mismatches[:3]),
+        }
+        shelf = THEMATIC_SHELVES.get(pipeline)
+        if shelf is None:
+            continue
+        shelf_totals[shelf] += total
+        shelf_agree[shelf] += sum(
+            int(n) for g, n in row.items() if THEMATIC_SHELVES.get(g) == shelf
+        )
+    thematic = {
+        shelf: {
+            "urls": total,
+            "agree": shelf_agree[shelf],
+            "ratio": round(shelf_agree[shelf] / total, 4),
+        }
+        for shelf, total in sorted(shelf_totals.items())
+    }
+    total = sum(shelf_totals.values())
+    return {
+        "categories": categories,
+        "thematic": thematic,
+        "thematic_ratio": round(sum(shelf_agree.values()) / total, 4)
+        if total
+        else None,
+    }
+
+
 #: Prateleira temática do Hub (palavra-chave dos perfis) → categoria.
 _SHELF_GENRES = {
     "esportes": "esportes",
@@ -351,6 +415,9 @@ def build(
 
     channels: list[dict] = []
     facets: dict[str, dict[str, Any]] = {}
+    agreement: collections.defaultdict[str, collections.Counter[str]] = (
+        collections.defaultdict(collections.Counter)
+    )
     for entry in entries:
         channel = crs._channel_from_entry(entry, metadata)
         if channel is None or channel["id"] in facets:
@@ -365,10 +432,11 @@ def build(
         health, reason = stream_health(
             url, functional_urls, at_risk_urls, validation.get(url)
         )
+        pipeline_genre = str(meta.get("genre") or "")
+        genre = channel_genre(channel, reference, keyword_profiles, pipeline_genre)
+        agreement[_CATEGORY_GENRES.get(pipeline_genre, "outros")][genre] += 1
         facets[channel["id"]] = {
-            "genre": channel_genre(
-                channel, reference, keyword_profiles, str(meta.get("genre") or "")
-            ),
+            "genre": genre,
             "quality": stream_quality(
                 channel["raw_title"], str(meta.get("quality") or "")
             ),
@@ -453,6 +521,12 @@ def build(
         "urls": str(sum(totals.values())),
         "cards": str(len(cards)),
         "reference_brands": json.dumps(sorted(reference_brands), ensure_ascii=False),
+        # Matriz de confusão gênero do pipeline × categoria do índice (CAT-04),
+        # lida pela auditoria de classificação de cada run.
+        "genre_agreement": json.dumps(
+            {pipeline: dict(row) for pipeline, row in agreement.items()},
+            sort_keys=True,
+        ),
     }
     channel_index.write(output, cards, meta_rows)
     return {
@@ -465,6 +539,7 @@ def build(
             collections.Counter(card["genre"] for card in cards).most_common()
         ),
         "reference": reference_index.source,
+        "thematic_agreement": genre_agreement(agreement)["thematic_ratio"],
         "seconds": round(time.monotonic() - started, 1),
     }
 
