@@ -8,6 +8,7 @@
 [![Hub Electron](https://img.shields.io/endpoint?url=https%3A%2F%2Fbernardopg.github.io%2Fstreamworks%2Fbadges%2Fcomponent-hub-electron.json)](https://bernardopg.github.io/streamworks/)
 [![Android](https://img.shields.io/endpoint?url=https%3A%2F%2Fbernardopg.github.io%2Fstreamworks%2Fbadges%2Fcomponent-android.json)](https://bernardopg.github.io/streamworks/)
 [![Relatório estático](https://img.shields.io/endpoint?url=https%3A%2F%2Fbernardopg.github.io%2Fstreamworks%2Fbadges%2Fcomponent-dashboard.json)](https://bernardopg.github.io/streamworks/)
+[![Site público](https://img.shields.io/endpoint?url=https%3A%2F%2Fbernardopg.github.io%2Fstreamworks%2Fbadges%2Fcomponent-site.json)](https://bernardopg.github.io/streamworks/)
 
 Estado real da cobertura de **todos** os componentes do StreamWorks, não só do
 backend que o gate do PR mede. Os badges e o [relatório completo](https://bernardopg.github.io/streamworks/)
@@ -36,7 +37,16 @@ conferência dele com o primeiro run do CI estão em
 | Hub Electron | `apps/hub/src/main/`, `src/preload/` | **25,2%** (308/1.223) | 32,2% (256/795) | 2/11 | 24,6% | 80% |
 | Android (JVM) | `apps/android/app/src/main/` | **33,8%** (2.939/8.686) | 35,9% (2.281/6.352) | 22/71 | 33,3% | 60% |
 | Relatório estático | `src/reporting/dashboard/` | **0%** estimado (0/1.186) | sem medição | 1/1 | sem piso | 80% |
+| Site público | `site/src/`, `site/scripts/` | **24,3%** (154/633), `.astro` estimado | 46,9% (122/260) | 11/21 | 23,8% | 80% |
 | **Total medido** | | **77,4%** (31.634/40.858) | | | | |
+
+A linha do site vem do run 48577371046 do `Coverage` no branch da COV-18
+(commit `9c12bc122679`); com ele o total do run foi 76,8% (32.096/41.805). O
+Vitest do site não carrega `.astro`: o relatório estima só o frontmatter e o
+`<script>` inline de cada componente, e a marcação HTML fica fora. O
+conferidor do build (`site/scripts/check-dist.ts`) tem 43 de 44 linhas
+cobertas; o que falta é o script do navegador (`src/scripts/site.ts`, 0%) e
+os componentes.
 
 Pipeline e Control Room tinham piso de 99,5% e ficaram em 0,5 ponto abaixo
 da medição, como os demais (decisão do dono em 2026-12-10, motivo no
@@ -56,6 +66,7 @@ mais linhas descobertas no baseline está em
 | Pipeline, Control Room, ferramentas | `tools/coverage/coverage_python.sh` | `pytest-cov` com `--cov=src --cov=tools --cov-branch` | LCOV e JSON |
 | Hub React e Electron | `tools/coverage/coverage_hub.sh` | Vitest com provider v8, incluindo renderer, `main` e `preload` | LCOV e `json-summary` |
 | Android | `tools/coverage/coverage_android.sh` | JaCoCo do AGP (`createDebugUnitTestCoverageReport`) | XML JaCoCo |
+| Site público | `tools/coverage/coverage_site.sh` | Vitest com provider v8 em `site/src/` e `site/scripts/`; `.astro` estimado | LCOV e `json-summary` em `coverage/site-src` |
 | Todos | `tools/coverage/coverage_report.py` | junta os relatórios por componente | `summary.json`, `summary.md`, `files.json`, `merged.lcov`, HTML, badges |
 | Pisos | `tools/coverage/coverage_ratchet.py` | compara com `tools/coverage/floors.json` | `ratchet.json`, exit 1 abaixo do piso |
 
@@ -129,7 +140,7 @@ Lista completa, com a tarefa dona de cada item, em
 | Pipeline completo em container | sem teste de integração em escala | COV-13 |
 | iOS (PWA no Safari), Android em aparelho, Electron empacotado | sem teste automatizado | COV-14 |
 | Fuzzing (`tools/fuzz/`) | harness fora do denominador | COV-15 |
-| Site público (`site/`) | Vitest sem coleta | COV-18 |
+| Componentes do site (`site/src/**/*.astro`) | o Vitest não renderiza Astro; linhas estimadas do frontmatter e do `<script>` | COV-18 |
 
 Cobertura medida no Linux não comprova macOS, Windows nem iOS.
 
@@ -139,9 +150,10 @@ Cobertura medida no Linux não comprova macOS, Windows nem iOS.
 tools/coverage/coverage_python.sh coverage/python
 tools/coverage/coverage_hub.sh coverage/hub
 JAVA_HOME=/usr/lib/jvm/java-27-openjdk tools/coverage/coverage_android.sh coverage/android
+tools/coverage/coverage_site.sh coverage/site-src
 python3 tools/coverage/coverage_report.py coverage/site \
   coverage/python/python.lcov coverage/hub/lcov.info@apps/hub \
-  coverage/android/android-unit.xml
+  coverage/android/android-unit.xml coverage/site-src/lcov.info@site
 python3 tools/coverage/coverage_ratchet.py check \
   --floors tools/coverage/floors.json --summary coverage/site/summary.json \
   --lcov coverage/site/merged.lcov --diff-base origin/main

@@ -96,6 +96,14 @@ COMPONENTS: list[tuple[str, str, tuple[str, ...], str, tuple[str, ...]]] = [
         "android",
         (".kt",),
     ),
+    # O Vitest não carrega `.astro`: esses arquivos entram estimados (COV-18).
+    (
+        "site",
+        "Site público (Astro)",
+        ("site/src/", "site/scripts/"),
+        "site",
+        (".ts", ".astro"),
+    ),
 ]
 
 SKIP_PARTS = (
@@ -217,13 +225,41 @@ _DECL = re.compile(
 )
 
 
+def astro_code_lines(text: str) -> set[int]:
+    """Linhas de código de um componente Astro: frontmatter e ``<script>``.
+
+    O resto é marcação HTML, que não executa; contá-la pesaria a página
+    inicial (500 linhas de HTML) como código sem teste.
+    """
+    code: set[int] = set()
+    fence = 0
+    in_script = False
+    for number, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if fence < 2 and line == "---":
+            fence += 1
+            continue
+        if fence == 1:
+            code.add(number)
+        elif re.match(r"<script\b", line, re.I):
+            in_script = "</script>" not in line
+        elif in_script:
+            if line.startswith("</script>"):
+                in_script = False
+            else:
+                code.add(number)
+    return code
+
+
 def estimate_lines(path: Path) -> list[int]:
     """Linhas executáveis prováveis de um arquivo que nenhum teste carregou."""
     numbers: list[int] = []
     in_doc = False
-    for number, raw in enumerate(
-        path.read_text(encoding="utf-8", errors="replace").splitlines(), 1
-    ):
+    text = path.read_text(encoding="utf-8", errors="replace")
+    astro = astro_code_lines(text) if path.suffix == ".astro" else None
+    for number, raw in enumerate(text.splitlines(), 1):
+        if astro is not None and number not in astro:
+            continue
         line = raw.strip()
         if path.suffix == ".py" and line.startswith(('"""', "'''")):
             quote = line[:3]

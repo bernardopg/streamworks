@@ -38,6 +38,11 @@
       "min_percent": 33.3,
       "target_percent": 60.0,
       "min_lines": 5396
+    },
+    "site": {
+      "min_percent": 23.8,
+      "target_percent": 80.0,
+      "min_lines": 500
     }
   },
   "changed_production_lines": {
@@ -46,7 +51,8 @@
       "pipeline",
       "control-room",
       "tools",
-      "hub-ui"
+      "hub-ui",
+      "site"
     ],
     "excluded": {
       "android": "UI Compose sem teste JVM até COV-09 (unitário) e COV-10 (instrumentado medido); na janela de 2026-12-04 a 12-09 as linhas alteradas ficaram em 45,4% (1567/3455).",

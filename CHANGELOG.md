@@ -15,6 +15,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   histórico de runs do Hub; quem desiste registra o motivo. A cadência do
   daily (24h a 6h), da full e do VOD vira ajuste do catálogo e chega aos
   timers do systemd em até 5 minutos.
+- Cobertura do site público (COV-18): `tools/coverage/coverage_site.sh` mede
+  `site/src/` e `site/scripts/` com o Vitest v8, o workflow `Coverage` publica
+  o componente `site` com piso e badge, e o conferidor do build
+  (`check-dist.ts`) ganhou testes.
 
 - Filtro de emissoras só com emissoras de verdade (CAT-05): a lista
   "Emissoras" deixa de trazer campeonatos, eventos e pacotes (Campeonato
