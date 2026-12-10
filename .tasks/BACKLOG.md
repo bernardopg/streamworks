@@ -61,6 +61,14 @@ Prioridade nova: **M9 antes de M4** enquanto a classificação não estiver em
 produção, porque catálogo errado é catálogo perdido para quem assiste. O
 item 1 abaixo continua valendo para bug de playback.
 
+## Revisão de 2026-12-10
+
+O dono abriu duas frentes de distribuição: app nativo para iOS por sideload
+(área `ios/`, M11, épico [IOS-00](ios/IOS-00-native-ios-sideload.md)) e app
+para TV Samsung com Tizen (área `tizen/`, M12, épico
+[TZN-00](tizen/TZN-00-samsung-tv-tizen.md)). Entram depois do M3, nos
+sprints S13 e S14, sem mexer na prioridade de catálogo e Android.
+
 ## Prioridade
 
 A regra do [PLANNING.md](PLANNING.md) vale: risco de quebrar o playback ou
@@ -113,6 +121,10 @@ CFG-01 ─┬─ CFG-02 ─┬─ CFG-03
         └─ CFG-06   CFG-04 ── CFG-05
 
 COV-01 ── COV-02 ── COV-03 ── COV-04..COV-11 ── COV-12..COV-16
+
+CAT-02 ── IOS-01 ── IOS-02 ── IOS-03 ── IOS-04 ── IOS-05
+TZN-01 ── TZN-02 ─┬─ TZN-03 ─┐
+                  └─ TZN-04 ─┴─ TZN-05 ── TZN-06
 ```
 
 ## Plano por sprint
@@ -135,6 +147,8 @@ proposta; o planning de cada sprint confirma.
 | S10 | 2027-04-08 a 04-21 | Configuração ao vivo, segunda metade; Safari e iPad | CFG-04..07, HUB-01, HUB-02 | — |
 | S11 | 2027-04-22 a 05-05 | Debrid, torrent e servidores remotos; distribuição do Hub | ADD-07, ADD-08, ADD-10, ADD-14, HUB-04, HUB-05 | — |
 | S12 | 2027-05-06 a 05-19 | App completo testado de verdade | ADD-11, ADD-13, HUB-06, HUB-07 | COV-12..16 |
+| S13 | 2027-05-20 a 06-02 | App iOS por sideload | IOS-01, IOS-02, IOS-03, IOS-04 | — |
+| S14 | 2027-06-03 a 06-16 | App na TV Samsung; validação do iOS | TZN-01..06, IOS-05 | — |
 
 Se uma run de produção morrer por falta de memória, PIPE-01 entra no sprint
 corrente no lugar da tarefa de produto.

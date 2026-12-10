@@ -73,6 +73,8 @@ seções `## Descrição`, `## Passos de implementação` (checklist),
 | `addons/` | `ADD` | Addons, listas e contas do usuário, torrents e servidores remotos |
 | `catalog/` | `CAT` | Catálogo único: classificação, famílias, referência, índice, playlists por país |
 | `ops/` | `OPS` | Implantação contínua, imagens, host de publicação, alertas e versões |
+| `ios/` | `IOS` | App nativo para iOS por sideload: build sem assinatura, SideStore, reassinatura |
+| `tizen/` | `TZN` | App para TV Samsung (Tizen): `.wgt`, modo desenvolvedor, certificados, controle remoto |
 
 Área nova ganha pasta e prefixo próprios (`hub/`, `HUB`; `android/`, `AND`;
 `pipeline/`, `PIPE`) quando a primeira tarefa dela entrar.
