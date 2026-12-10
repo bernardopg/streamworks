@@ -187,18 +187,36 @@ export function isHlsManifest(text: string): boolean {
  * Prefere o HLS da própria origem. O resultado vale por host durante 30 min:
  * só o primeiro canal de um painel sem HLS paga o timeout da tentativa.
  */
+/**
+ * Prazo da negociação inteira (HUB-03). O `fetchManifestHead` aborta a
+ * requisição em 3 s, mas a leitura do corpo de uma origem que manda os headers
+ * e para nem sempre termina com o abort; sem este prazo, a IPC `stream:probe`
+ * ficava sem resposta e o player parado em "Validando origem".
+ */
+export const HLS_NEGOTIATION_TIMEOUT_MS = 4000;
+
 export function createOriginHlsNegotiator(
   fetchHead: (url: string) => Promise<string | null>,
   now: () => number = Date.now,
+  timeoutMs: number = HLS_NEGOTIATION_TIMEOUT_MS,
 ): (url: string) => Promise<string | null> {
   const hosts = new Map<string, { hls: boolean; expires: number }>();
+  const bounded = (candidate: string): Promise<string | null> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), timeoutMs);
+    });
+    return Promise.race([fetchHead(candidate).catch(() => null), timeout]).finally(() =>
+      clearTimeout(timer),
+    );
+  };
   return async (url) => {
     const candidate = xtreamHlsCandidate(url);
     if (!candidate) return null;
     const host = new URL(url).host;
     const known = hosts.get(host);
     if (known && known.expires > now() && !known.hls) return null;
-    const head = await fetchHead(candidate).catch(() => null);
+    const head = await bounded(candidate);
     const hls = head != null && isHlsManifest(head);
     hosts.set(host, { hls, expires: now() + HLS_HOST_TTL_MS });
     return hls ? candidate : null;

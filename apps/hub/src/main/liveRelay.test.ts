@@ -125,6 +125,23 @@ describe('createOriginHlsNegotiator', () => {
     expect(fetchHead).toHaveBeenCalledTimes(3)
   })
 
+  it('desiste da origem que para depois dos headers (HUB-03)', async () => {
+    vi.useFakeTimers()
+    try {
+      // fetchHead pendurado (corpo que nunca chega) prendia a IPC stream:probe.
+      const fetchHead = vi.fn().mockReturnValue(new Promise(() => {}))
+      const negotiate = createOriginHlsNegotiator(fetchHead, Date.now, 3000)
+      const pending = negotiate('http://c.test/u/p/9.ts')
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(await pending).toBeNull()
+      // O host fica marcado sem HLS: a próxima abertura não espera de novo.
+      expect(await negotiate('http://c.test/u/p/10.ts')).toBeNull()
+      expect(fetchHead).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('ignora o que não é live Xtream', async () => {
     const fetchHead = vi.fn()
     const negotiate = createOriginHlsNegotiator(fetchHead)

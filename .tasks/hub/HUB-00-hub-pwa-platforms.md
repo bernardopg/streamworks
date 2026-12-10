@@ -21,7 +21,7 @@ TypeScript 7).
 
 - [ ] [HUB-01](HUB-01-safari-live-cold-start.md): Partida a frio do ao vivo no Safari: probe, primeiro segmento e retry
 - [ ] [HUB-02](HUB-02-ios-manual-validation.md): Validação manual do PWA no iPhone e iPad
-- [ ] [HUB-03](HUB-03-live-validating-origin.md): Player ao vivo do Hub parado em "Validando origem"
+- [x] [HUB-03](HUB-03-live-validating-origin.md): Player ao vivo do Hub parado em "Validando origem"
 - [ ] [HUB-04](HUB-04-auto-update.md): Atualização automática do Hub desktop (electron-updater)
 - [ ] [HUB-05](HUB-05-flatpak.md): Publicar o Hub em Flatpak/Flathub
 - [ ] [HUB-06](HUB-06-windows-macos.md): Avaliar Hub para Windows e macOS

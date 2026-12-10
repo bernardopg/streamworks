@@ -128,6 +128,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Hub: a sonda da origem tem prazo no renderer (15 s) e na negociação de HLS
+  da origem (4 s). Uma sonda sem resposta prendia o player em "Validando
+  origem", e a promessa pendente no cache prendia também a próxima abertura;
+  vencido o prazo, o player tenta a próxima fonte (HUB-03).
+
 - Android: o nome do card de um grupo com várias grafias é o mais limpo
   delas, sem enfeite nas pontas, como no Hub (CAT-08). Mostrava a primeira
   variante: "119 Caze TV", "BAND TV SPORTS", "ESPN." e "ESPN 3 *".

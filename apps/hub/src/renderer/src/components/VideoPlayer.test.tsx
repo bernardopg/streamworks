@@ -6,7 +6,7 @@ import { fetchGuide } from '@/api/client'
 import { resetGuideCache } from '@/lib/guide'
 import { makeAppContext } from '../../test/appContext'
 import { fetchChannels } from '@/api/client'
-import { clearProbeCache } from '@/lib/streamProbe'
+import { clearProbeCache, PROBE_RENDERER_TIMEOUT_MS } from '@/lib/streamProbe'
 import type { Channel, ChannelVariant, StreamProbeResult } from '@/types'
 import VideoPlayer, {
   detectKind,
@@ -1262,6 +1262,21 @@ describe('VideoPlayer - failover automático entre fontes', () => {
 
     await waitFor(() => expect(onPlay).toHaveBeenCalledWith(vars[1], 'inline', vars))
     expect(screen.queryByText('Fonte indisponível')).not.toBeInTheDocument()
+  })
+
+  it('sonda pendurada não prende o player em "Validando origem" (HUB-03)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      // Reprodução do SITE-01: a IPC stream:probe nunca respondia.
+      installElectron({ streamProbe: vi.fn().mockReturnValue(new Promise(() => {})) })
+      const vars = variantes()
+      const { onPlay } = renderPlayer({ channel: vars[0] as Channel, variants: vars })
+      expect(await screen.findByText('Validando origem')).toBeInTheDocument()
+      await act(async () => { await vi.advanceTimersByTimeAsync(PROBE_RENDERER_TIMEOUT_MS) })
+      await waitFor(() => expect(onPlay).toHaveBeenCalledWith(vars[1], 'inline', vars))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('esgotadas as fontes, mostra erro citando quantas foram tentadas', async () => {
