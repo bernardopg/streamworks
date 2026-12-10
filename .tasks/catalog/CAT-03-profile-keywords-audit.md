@@ -1,7 +1,7 @@
 ---
 id: CAT-03
 title: "Palavras-chave dos perfis e auditoria de classificação a cada run"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: CAT-00
 priority: Medium
@@ -40,8 +40,14 @@ específico do pipeline, mas o perfil continua errado, e
 
 ## Critérios de aceite
 
-- [ ] Um run publicado grava o relatório de auditoria, e o Control Room mostra
-      o total de achados.
+- [x] Um run publicado grava o relatório de auditoria, e o Control Room mostra
+      o total de achados. Run `48dc5477` (2026-12-10): o daily rodou na imagem
+      `57c63c5`, anterior ao passo; o `post_publish.sh` do mesmo run rodou de
+      novo na imagem `7085184` e gravou `classification-audit.json` (118.257
+      cards, 46 achados `keyword_cross_category`, nenhuma família fora do
+      gênero). A publicação o levou ao host, e
+      `/api/operations/overview` mostra `classification.total = 46` para o
+      run publicado.
 - [x] Nenhum perfil de exemplo casa Animal Planet, BBC History ou um grupo
       "VIDAA" fora da prateleira certa:
       `test_example_profiles_keep_known_channels_on_the_right_shelf`, que
