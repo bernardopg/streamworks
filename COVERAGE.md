@@ -21,28 +21,33 @@ agente segue a skill [`streamworks-test-coverage`](.agents/skills/streamworks-te
 
 ## Componentes
 
-Baseline: `main` em `2a033d51b9cb` (mesma árvore de `65827c4`), 2026-12-03,
-Linux, Python 3.14, Vitest v8 e JaCoCo do AGP.
+Medição do CI: workflow `Coverage`, run 48465302626, commit `282333eac76d`
+(o `main` depois do #82 mais os testes da COV-03), 2026-12-10, `ubuntu-24.04`,
+Python 3.11, Vitest v8 e JaCoCo do AGP. O baseline de 2026-12-03 e a
+conferência dele com o primeiro run do CI estão em
+[`.tasks/testing/INVENTORY.md`](.tasks/testing/INVENTORY.md).
 
 | Componente | Caminho | Linhas | Branches | Arquivos sem teste | Piso | Meta |
 |---|---|---:|---:|---:|---:|---:|
-| Pipeline, CLI e catálogo | `src/` | **100%** (12.721/12.721) | 100% (4.172/4.172) | 0/27 | 99,5% | 100% |
-| Control Room | `src/control_room_*` | **100%** (3.420/3.420) | 100% (1.178/1.178) | 0/2 | 99,5% | 100% |
-| Ferramentas | `tools/` | **73,5%** (2.942/4.003) | 66,7% (876/1.314) | 8/30 | 77,3% | 90% |
-| Hub React | `apps/hub/src/renderer/` | **93,4%** (3.328/3.564) | 84,0% (3.451/4.109) | 0/57 | 92,8% | 95% |
-| Hub Electron | `apps/hub/src/main/`, `src/preload/` | **24,3%** (287/1.183) | 30,3% (230/759) | 2/10 | 23,8% | 80% |
-| Android (JVM) | `apps/android/app/src/main/` | **22,9%** (1.236/5.396) | 24,2% (767/3.167) | 31/52 | 22,4% | 60% |
+| Pipeline, CLI e catálogo | `src/` | **99,6%** (16.213/16.275) | 99,2% (5.361/5.402) | 0/39 | 99,1% | 100% |
+| Control Room | `src/control_room_*` | **99,6%** (4.106/4.124) | 98,6% (1.452/1.472) | 0/2 | 99,0% | 100% |
+| Ferramentas | `tools/` | **80,3%** (4.198/5.227) | 75,9% (1.340/1.766) | 7/36 | 79,8% | 90% |
+| Hub React | `apps/hub/src/renderer/` | **93,5%** (3.870/4.137) | 85,0% (4.098/4.823) | 0/65 | 93,0% | 95% |
+| Hub Electron | `apps/hub/src/main/`, `src/preload/` | **25,2%** (308/1.223) | 32,2% (256/795) | 2/11 | 24,6% | 80% |
+| Android (JVM) | `apps/android/app/src/main/` | **33,8%** (2.939/8.686) | 35,9% (2.280/6.352) | 22/71 | 33,3% | 60% |
 | Relatório estático | `src/reporting/dashboard/` | **0%** estimado (0/1.186) | sem medição | 1/1 | sem piso | 80% |
-| **Total medido** | | **76,0%** (23.934/31.473) | | | | |
+| **Total medido** | | **77,4%** (31.634/40.858) | | | | |
 
-Ferramentas: o PR que criou este relatório adicionou os coletores e o
-validador de tarefas com testes; medido no branch, `tools/` foi a 77,8%
-(3.584/4.606), e o piso já parte desse número.
+Pipeline e Control Room tinham piso de 99,5% e ficaram em 0,5 ponto abaixo
+da medição, como os demais (decisão do dono em 2026-12-10, motivo no
+`floors.json`); sobem de novo com a COV-04 e a COV-05.
 
 O Control Room também conta dentro do pipeline (`src/`); o total soma cada
-arquivo uma vez. No Android, por pacote: `catalog` 73,6%, `data` 38%,
-`player` 7,9%, `ui` 0,5%, raiz 0%. A lista de arquivos com mais linhas
-descobertas está em [`.tasks/testing/INVENTORY.md`](.tasks/testing/INVENTORY.md).
+arquivo uma vez. No Android, por pacote: `addons` 94,0%, `catalog` 75,5%,
+`data` 62,9%, `player` 9,9%, `ui` 4,6%, raiz 0%. A lista de arquivos com
+mais linhas descobertas no baseline está em
+[`.tasks/testing/INVENTORY.md`](.tasks/testing/INVENTORY.md); a atual, no
+`files.json` do [relatório publicado](https://bernardopg.github.io/streamworks/).
 
 ## Como é medido
 
@@ -90,8 +95,9 @@ Quando e como mexer num piso:
 1. **Subir:** no PR que aumenta a cobertura, depois de um relatório
    completo no commit final (workflow `Coverage` por `workflow_dispatch` no
    branch, ou os coletores locais). Novo `min_percent` = medido no CI menos
-   0,5 ponto, arredondado para baixo; `min_lines` = linhas instrumentadas
-   medidas. Use o número do CI (Python 3.11), não o local.
+   0,5 ponto, arredondado para baixo. Use o número do CI (Python 3.11), não
+   o local. `min_lines` não acompanha cada PR: ele só impede que o
+   denominador encolha abaixo do baseline.
 2. **Descer:** só com `lowered_reason` (pelo menos 20 caracteres) no
    componente, ou em `changed_production_lines` quando a mudança é na regra
    das linhas alteradas, dizendo por que e qual tarefa sobe de novo. O job
