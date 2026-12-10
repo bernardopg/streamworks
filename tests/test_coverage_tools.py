@@ -114,6 +114,36 @@ def test_estimate_lines_skips_docstrings_comments_and_declarations(
     assert report.estimate_lines(source) == [7, 8, 9]
 
 
+def test_site_component_and_astro_estimate(tmp_path: Path) -> None:
+    # COV-18: o site entra como componente; `.astro` conta só o código.
+    assert report.component_of("site/src/lib/text.ts") == "site"
+    assert report.component_of("site/scripts/check-dist.ts") == "site"
+    assert report.component_of("site/src/pages/index.astro") == "site"
+    assert report.component_of("site/src/styles/global.css") is None
+    assert not report.is_production("site/tests/text.test.ts")
+    page = tmp_path / "Page.astro"
+    page.write_text(
+        "---\n"
+        "import Base from '../layouts/Base.astro';\n"
+        "const title = 'StreamWorks';\n"
+        "// comentário\n"
+        "---\n"
+        "<Base title={title}>\n"
+        "  <h1>{title}</h1>\n"
+        '  <script src="../scripts/site.ts"></script>\n'
+        "  <script>\n"
+        "    const n = 1;\n"
+        "  </script>\n"
+        "  <p>---</p>\n"
+        "</Base>\n",
+        encoding="utf-8",
+    )
+    # Frontmatter (sem import nem comentário) e o corpo do <script> inline;
+    # a marcação, o <script src> e um "---" no HTML ficam fora.
+    assert report.astro_code_lines(page.read_text(encoding="utf-8")) == {2, 3, 4, 10}
+    assert report.estimate_lines(page) == [3, 10]
+
+
 def test_badge_colors_by_threshold() -> None:
     assert report.badge("x", None)["message"] == "sem medição"
     colors = [report.badge("x", v)["color"] for v in (95, 85, 65, 45, 10)]
@@ -155,7 +185,7 @@ def test_main_builds_summary_badges_and_flags_unmeasured_collectors(
     assert comps["dashboard"]["measured"] is True
     assert comps["dashboard"]["lines_total"] > 0
     md = (out / "summary.md").read_text(encoding="utf-8")
-    assert "> Sem medição nesta execução: hub-ui, hub-electron, android." in md
+    assert "> Sem medição nesta execução: hub-ui, hub-electron, android, site." in md
     hub_badge = json.loads((out / "badges/component-hub-ui.json").read_text())
     assert hub_badge["message"] == "sem medição"
     files = json.loads((out / "files.json").read_text(encoding="utf-8"))
