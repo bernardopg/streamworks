@@ -184,12 +184,27 @@ No laptop:
   `tools/ci/post_publish.sh` quando publicam, qualquer que seja o gatilho
   (timer, cron do host ou fila do bot). Ele gera a playlist completa do Brasil
   com o funil do país e monta o índice único de canais
-  (`data/channel_index.db`), que a publicação leva ao host. Falha num passo
-  vai para o log do run e não reprova o run: o Hub segue no `functional`.
-  `STREAMWORKS_SKIP_POST_PUBLISH=1` pula os dois.
+  (`data/channel_index.db`), que a publicação leva ao host. Por fim confere
+  que o índice gravado é do run publicado (`channel_index_build.py
+  --verify`). Falha num passo não reprova o run (o Hub segue no
+  `functional`), mas fica no log, no run-state (`post_publish.steps`) e gera o
+  aviso "Derivados do snapshot falharam" no Telegram no mesmo run, salvo com
+  `--no-notify` ou `STREAMWORKS_POST_PUBLISH_NOTIFY=0`.
+  `STREAMWORKS_SKIP_POST_PUBLISH=1` pula tudo.
+- **Versões visíveis:** antes de cada job, `laptop_job.sh` grava checkout,
+  branch, alterações locais e revisão da imagem em
+  `data/run-state/compute-versions.json`; `publish_status.py` leva esse
+  arquivo e o resultado dos derivados ao host dentro do `pipeline-status.json`
+  (`compute` e `derivatives`). O control-room expõe o bloco `versions` em
+  `/api/state` e `/api/operations/overview`, e a aba Operações do Hub mostra o
+  card "Versões" com um aviso para cada divergência: host e cálculo em
+  commits diferentes, imagem atrás do checkout, índice de outro run ou
+  derivados que falharam.
 - **Host de publicação:** o control-room de lá ainda é atualizado à mão
-  (`git pull`, build do Hub e `docker compose build control-room`); a
-  implantação contínua é a tarefa OPS-01.
+  (`git pull`, build do Hub e
+  `STREAMWORKS_REVISION="$(git rev-parse HEAD)" docker compose build
+  control-room`); sem `STREAMWORKS_REVISION` o card "Versões" avisa que a
+  revisão do host é desconhecida. A implantação contínua é a tarefa OPS-01.
 
 Instalação dos timers:
 

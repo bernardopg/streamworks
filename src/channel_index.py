@@ -438,6 +438,24 @@ def write(
     tmp.replace(path)
 
 
+def read_meta(path: Path) -> dict[str, str] | None:
+    """Só os metadados do índice (run, data, contagens), sem carregar os cards."""
+    if not path.is_file():
+        return None
+    try:
+        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+    try:
+        return {
+            str(k): str(v) for k, v in connection.execute("SELECT key, value FROM meta")
+        }
+    except sqlite3.Error:
+        return None
+    finally:
+        connection.close()
+
+
 def load(path: Path) -> ChannelIndex | None:
     """Índice do arquivo, ou ``None`` se ausente ou de outro esquema."""
     if not path.is_file():

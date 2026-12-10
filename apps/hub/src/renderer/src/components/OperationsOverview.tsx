@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchOperationsOverview } from '@/api/client'
 import { formatDuration, relativeTime } from '@/lib/format'
-import type { OperationsOverviewResponse, OperationsRun } from '@/types'
+import type { OperationsOverviewResponse, OperationsRun, VersionsOverview } from '@/types'
 import { deferEffect } from '@/lib/deferEffect'
 
 const RUN_LABELS: Record<string, string> = {
@@ -71,6 +71,72 @@ function RunLine({ kind, run }: { kind: string; run: OperationsRun }) {
   )
 }
 
+const DERIVATIVE_LABELS: Record<string, string> = {
+  'country-playlist': 'Playlist do Brasil',
+  'channel-index': 'Índice de canais',
+  'index-check': 'Conferência do índice',
+}
+
+function shortRev(value: string | null | undefined, size = 12): string {
+  return value ? value.slice(0, size) : '—'
+}
+
+function VersionsCard({ versions }: { versions: VersionsOverview }) {
+  const { compute, index, derivatives, warnings } = versions
+  const steps = Object.entries(derivatives?.steps ?? {})
+  return (
+    <Card
+      title="Versões"
+      aside={warnings.length
+        ? <Badge tone="warn">{warnings.length === 1 ? '1 divergência' : `${warnings.length} divergências`}</Badge>
+        : <Badge tone="ok">alinhado</Badge>}
+    >
+      <div className="grid gap-x-6 desktop:grid-cols-2">
+        <div>
+          <Row label="Código do host" value={<span className="font-mono">{shortRev(versions.code_revision)}</span>} />
+          <Row label="Imagem do cálculo" value={<span className="font-mono">{shortRev(compute?.image_revision)}</span>} />
+          <Row
+            label="Checkout do cálculo"
+            value={compute
+              ? <span className="font-mono">{shortRev(compute.checkout)}{compute.branch ? ` · ${compute.branch}` : ''}{compute.dirty ? ' · alterado' : ''}</span>
+              : '—'}
+          />
+        </div>
+        <div>
+          <Row label="Snapshot publicado" value={<span className="font-mono">{shortRev(versions.published_run_id, 8)}</span>} />
+          <Row
+            label="Índice de canais"
+            value={index
+              ? <span><span className="font-mono">{shortRev(index.run_id, 8)}</span>{index.cards != null ? ` · ${index.cards.toLocaleString('pt-BR')} cards` : ''}{index.built_at ? ` · ${relativeTime(index.built_at)}` : ''}</span>
+              : 'ausente'}
+          />
+          <Row
+            label="Derivados"
+            value={derivatives
+              ? <Badge tone={derivatives.status === 'failed' ? 'bad' : 'ok'}>{derivatives.status === 'failed' ? 'falharam' : 'ok'}</Badge>
+              : '—'}
+          />
+        </div>
+      </div>
+      {steps.length > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-2" aria-label="Passos dos derivados">
+          {steps.map(([name, step]) => (
+            <li key={name} className="text-[11px] text-ink-400">
+              <Badge tone={step.status === 'failed' ? 'bad' : 'ok'}>{DERIVATIVE_LABELS[name] ?? name}</Badge>
+              {step.detail ? <span className="ml-1 font-mono text-ink-500">{step.detail}</span> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {warnings.length > 0 && (
+        <ul role="alert" className="mt-3 space-y-1 rounded-lg border border-amber-400/20 bg-amber-400/[0.05] p-3 text-xs text-amber-200">
+          {warnings.map(warning => <li key={warning}>{warning}</li>)}
+        </ul>
+      )}
+    </Card>
+  )
+}
+
 export default function OperationsOverview({ backendReady }: { backendReady: boolean }) {
   const [data, setData] = useState<OperationsOverviewResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -110,7 +176,7 @@ export default function OperationsOverview({ backendReady }: { backendReady: boo
   }
   if (!data) return <p className="text-sm text-ink-500">Carregando…</p>
 
-  const { network, schedule, integrations, runs, queue } = data
+  const { network, schedule, integrations, runs, queue, versions } = data
   const jobs = schedule.jobs
   const missingJobs = jobs.filter(job => !job.scheduled).length
   const missingIntegrations = integrations.filter(item => !item.configured).length
@@ -128,6 +194,8 @@ export default function OperationsOverview({ backendReady }: { backendReady: boo
           {loading ? 'Atualizando…' : 'Atualizar'}
         </button>
       </div>
+
+      {versions && <VersionsCard versions={versions} />}
 
       <div className="grid gap-4 desktop:grid-cols-2">
         <Card

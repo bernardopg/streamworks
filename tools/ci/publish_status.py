@@ -549,6 +549,8 @@ def build_status(
         },
         "cache": _cache_counts(root / "data" / "validation_cache.db"),
         "telegram": _telegram_health(root),
+        "derivatives": _derivatives(root),
+        "compute": _compute_versions(root),
         "system": {
             "disk_percent": round((usage.used / usage.total) * 100, 1),
             "disk_free_bytes": usage.free,
@@ -577,6 +579,64 @@ def _telegram_health(root: Path) -> dict[str, object] | None:
     if not health:
         return None
     return {key: health.get(key) for key in _TELEGRAM_HEALTH_FIELDS}
+
+
+_DERIVATIVE_STEP_FIELDS = ("status", "seconds", "detail", "at")
+
+
+def _derivatives(root: Path) -> dict[str, object] | None:
+    """OPS-02: resultado do post_publish do run mais recente que o rodou.
+
+    O host não recebe ``data/run-state``; o Hub lê os derivados por aqui. Só
+    campos do contrato saem do run-state.
+    """
+    best: dict[str, object] | None = None
+    best_at = ""
+    for path in (root / "data" / "run-state").glob("run-*.json"):
+        payload = _read_json_dict(path)
+        block = payload.get("post_publish")
+        if not isinstance(block, dict):
+            continue
+        updated = str(block.get("updated_at") or "")
+        if best is not None and updated <= best_at:
+            continue
+        steps = block.get("steps")
+        best_at = updated
+        best = {
+            "run_id": payload.get("run_id"),
+            "kind": payload.get("kind"),
+            "status": block.get("status"),
+            "failed_steps": [
+                str(step) for step in block.get("failed_steps") or [] if step
+            ],
+            "steps": {
+                str(name): {
+                    key: row.get(key) for key in _DERIVATIVE_STEP_FIELDS if key in row
+                }
+                for name, row in (steps.items() if isinstance(steps, dict) else [])
+                if isinstance(row, dict)
+            },
+            "updated_at": updated or None,
+        }
+    return best
+
+
+_COMPUTE_FIELDS = (
+    "checkout",
+    "branch",
+    "dirty",
+    "image",
+    "image_revision",
+    "recorded_at",
+)
+
+
+def _compute_versions(root: Path) -> dict[str, object] | None:
+    """OPS-03: checkout e imagem da máquina de cálculo (tools/ci/laptop_job.sh)."""
+    payload = _read_json_dict(root / "data" / "run-state" / "compute-versions.json")
+    if not payload:
+        return None
+    return {key: payload.get(key) for key in _COMPUTE_FIELDS}
 
 
 def _atomic_write_json(output: Path, payload: dict[str, object]) -> None:

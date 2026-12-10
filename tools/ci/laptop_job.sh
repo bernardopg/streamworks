@@ -101,8 +101,36 @@ refresh_image() {
       echo "rebuild da imagem falhou; o job segue na imagem atual" >&2
   ) 9>"${XDG_RUNTIME_DIR:-/tmp}/streamworks-image-build.lock"
 }
+
+# OPS-03: checkout e imagem que rodam os jobs, para a aba Operações do Hub. O
+# publish_status.py leva o arquivo ao host dentro do pipeline-status.json.
+write_versions() {
+  local data_dir head branch dirty image revision
+  data_dir="$(grep -E '^STREAMWORKS_DATA_DIR=' "${REPO}/deploy/docker/.env" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '"')"
+  if [ -z "$data_dir" ] || [ ! -d "${data_dir}/run-state" ]; then
+    return 0
+  fi
+  head="$(git -C "$REPO" rev-parse HEAD 2>/dev/null || true)"
+  branch="$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+  dirty=()
+  if [ -n "$(git -C "$REPO" status --porcelain 2>/dev/null)" ]; then
+    dirty=(--dirty)
+  fi
+  image="$(grep -m 1 '^streamworks-local:' < <("${COMPOSE[@]}" config --images 2>/dev/null))" || image=""
+  revision=""
+  if [ -n "$image" ]; then
+    revision="$(docker image inspect "$image" \
+      --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' 2>/dev/null || true)"
+  fi
+  python3 "${REPO}/tools/ci/run_state.py" --root "$(dirname "$data_dir")" compute-versions \
+    --checkout "$head" --branch "$branch" "${dirty[@]}" \
+    --image "$image" --image-revision "$revision" >/dev/null ||
+    echo "versões do cálculo não gravadas" >&2
+}
+
 if [ "${job:-}" != publish ]; then
   refresh_image
+  write_versions
 fi
 
 # O DNS dos jobs é o unbound da stack (172.28.0.53); sobe se não estiver.

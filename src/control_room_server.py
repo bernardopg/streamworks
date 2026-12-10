@@ -477,7 +477,12 @@ import device_tokens  # noqa: E402
 import config_entities  # noqa: E402
 import hub_preferences  # noqa: E402
 import runtime_settings  # noqa: E402
-from control_room_overview import operations_overview, preset_catalog  # noqa: E402
+from control_room_overview import (  # noqa: E402
+    code_revision,
+    operations_overview,
+    preset_catalog,
+    versions_overview,
+)
 from iptv_vod_metadata import DEFAULT_CACHE_PATH as VOD_METADATA_CACHE  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -3641,6 +3646,29 @@ def _active_channel_index() -> channel_index.ChannelIndex | None:
     return index
 
 
+def _versions_payload() -> dict[str, object]:
+    """OPS-03: revisão do host e do cálculo, run do índice e dos derivados.
+
+    Lê só os metadados do índice (sem carregar os cards) e o
+    ``pipeline-status.json`` que o cálculo publica no dashboard.
+    """
+    meta = channel_index.read_meta(DATA_DIR / "channel_index.db")
+    if meta is not None and meta.get("schema") != str(channel_index.SCHEMA_VERSION):
+        meta = None
+    try:
+        status = json.loads(
+            (DASHBOARD_FILE.parent / "pipeline-status.json").read_text(encoding="utf-8")
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        status = {}
+    return versions_overview(
+        code_revision=code_revision(ROOT),
+        index_meta=meta,
+        published_run_id=ChannelStore._published_run_id(),
+        pipeline_status=status if isinstance(status, dict) else {},
+    )
+
+
 _INDEX_LOGOS: tuple[int, frozenset[str]] = (0, frozenset())
 _INDEX_LOGOS_LOCK = threading.Lock()
 
@@ -6686,6 +6714,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     "hls_proxy": True,
                     "web_app": (WEB_APP_DIR / "index.html").is_file(),
                     "backend_mode": BACKEND_MODE,
+                    "versions": _versions_payload(),
                 }
                 json_response(
                     self,
@@ -6696,7 +6725,11 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 return
 
             if parsed.path == "/api/operations/overview":
-                json_response(self, operations_overview(ROOT), cache_control="no-cache")
+                json_response(
+                    self,
+                    {**operations_overview(ROOT), "versions": _versions_payload()},
+                    cache_control="no-cache",
+                )
                 return
 
             if parsed.path == "/api/run-insights":

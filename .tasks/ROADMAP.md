@@ -31,7 +31,7 @@ o que sobrou.
 | [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | M1 | Baseline publicado, workflow de cobertura e pisos ativos |
 | [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | M9, M4 | Catálogo único no `main` e em produção; canal tocando com o controle |
 | [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | M9, M4 | Android no índice único, auditoria por run, design system v2 |
-| [S04](sprints/S04.md) | 2027-01-14 a 2027-01-27 | M4 | Tela inicial nova, versões visíveis, E2E do catálogo |
+| [S04](sprints/S04.md) | 2027-01-14 a 2027-01-27 | M4 | Tela inicial nova, E2E do catálogo |
 | [S05](sprints/S05.md) | 2027-01-28 a 2027-02-10 | M4 | Detalhes, player e busca no padrão novo |
 | [S06](sprints/S06.md) | 2027-02-11 a 2027-02-24 | M4 | Desempenho em aparelho modesto e release Android 7+ |
 | [S07](sprints/S07.md) a [S08](sprints/S08.md) | 2027-02-25 a 2027-03-24 | M5 | Pipeline em memória limitada e índice leve no host |
@@ -55,14 +55,14 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M7 — Hub e PWA: plataforma e distribuição | 0 | 1 | 10 | 0% |
 | M8 — Addons, provedores do usuário e servidores remotos | 6 | 3 | 6 | 40% |
 | M9 — Catálogo único classificado e em produção | 0 | 2 | 8 | 0% |
-| M10 — Operação contínua e observável | 0 | 2 | 3 | 0% |
+| M10 — Operação contínua e observável | 2 | 2 | 1 | 40% |
 
 | Sprint | Datas | Done | In Progress | Progresso |
 |---|---|---|---|---|
-| [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | 0/4 | 3 | 0% |
+| [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | 2/6 | 3 | 33% |
 | [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | 0/10 | 5 | 0% |
-| [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | 0/10 | 3 | 0% |
-| [S04](sprints/S04.md) | 2027-01-14 a 2027-01-27 | 0/9 | 3 | 0% |
+| [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | 0/9 | 3 | 0% |
+| [S04](sprints/S04.md) | 2027-01-14 a 2027-01-27 | 0/8 | 3 | 0% |
 | [S05](sprints/S05.md) | 2027-01-28 a 2027-02-10 | 0/9 | 2 | 0% |
 | [S06](sprints/S06.md) | 2027-02-11 a 2027-02-24 | 0/8 | 2 | 0% |
 | [S07](sprints/S07.md) | 2027-02-25 a 2027-03-10 | 0/7 | 0 | 0% |

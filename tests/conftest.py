@@ -55,6 +55,11 @@ def _control_room_state_is_disposable(tmp_path_factory, monkeypatch):
     # O catálogo de referência sai do cache do pipeline em DATA_DIR/cache; o
     # teste parte sem ele e injeta o seu quando precisa.
     monkeypatch.setattr(crs, "DATA_DIR", root / "data")
+    # O bloco "versions" de /api/state lê o pipeline-status.json publicado no
+    # dashboard; o teste não pode ver o de produção (OPS-03).
+    monkeypatch.setattr(
+        crs, "DASHBOARD_FILE", root / "data" / "dashboard" / "index.html"
+    )
     monkeypatch.setattr(
         crs,
         "_REFERENCE_STATE",

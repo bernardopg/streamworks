@@ -9,6 +9,16 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Aviso de derivados do snapshot (OPS-02): `post_publish.sh` grava cada passo
+  (playlist do Brasil, índice de canais e a nova conferência
+  `channel_index_build.py --verify`) no run-state e avisa no Telegram, no
+  mesmo run, quando algum falha ou quando o índice gravado é de outro run.
+- Versões visíveis (OPS-03): `/api/state` e `/api/operations/overview` trazem
+  o bloco `versions` com a revisão do código do host, checkout e imagem da
+  máquina de cálculo, `run_id` do índice e do snapshot publicado e o
+  resultado dos derivados. A aba Operações do Hub mostra o card "Versões" e
+  explica cada divergência. A imagem grava `STREAMWORKS_REVISION` também no
+  ambiente.
 - Índice único de canais (`streamworks channel-index`): todas as URLs do run,
   não só as validadas, com categoria, país, qualidade, formato, saúde e
   classificação (+18). O Hub filtra por todos eles; as abas viram filtros

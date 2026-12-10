@@ -465,6 +465,32 @@ def build(
 DEFAULT_OUTPUT_NAME = "channel_index.db"
 
 
+def verify(output: Path, published_run_id: str | None) -> tuple[bool, str]:
+    """O índice gravado responde pelo run publicado?
+
+    O servidor ignora um índice de outro run (``_active_channel_index``) e o
+    Hub cai no catálogo funcional; sem esta conferência isso só aparecia na
+    tela. O post_publish roda a conferência e avisa no Telegram (OPS-02).
+    """
+    meta = channel_index.read_meta(output)
+    if meta is None:
+        return False, f"índice ausente ou ilegível: {output}"
+    if meta.get("schema") != str(channel_index.SCHEMA_VERSION):
+        return (
+            False,
+            f"índice com esquema {meta.get('schema') or '?'}; esperado {channel_index.SCHEMA_VERSION}",
+        )
+    if not published_run_id:
+        return False, "nenhum snapshot publicado (current.json sem run_id)"
+    run_id = meta.get("run_id", "")
+    if run_id != published_run_id:
+        return False, (
+            f"índice do run {run_id or '?'}, mas o snapshot publicado é "
+            f"{published_run_id}"
+        )
+    return True, f"índice do run publicado {run_id} com {meta.get('cards', '?')} cards"
+
+
 def default_output() -> Path:
     return crs.DATA_DIR / DEFAULT_OUTPUT_NAME
 
@@ -485,7 +511,19 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="renova antes o cache do catálogo de referência (faz rede)",
     )
+    parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="só confere se o índice gravado é do run publicado (exit 2 se não)",
+    )
     args = parser.parse_args(argv)
+    if args.verify:
+        ok, message = verify(
+            args.output or default_output(),
+            args.run_id or crs.ChannelStore._published_run_id(),
+        )
+        print(message, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 2
     if args.refresh_reference:
         channel_reference.refresh_cache(
             crs.DATA_DIR / "cache" / channel_reference.CACHE_NAME
