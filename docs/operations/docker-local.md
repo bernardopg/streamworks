@@ -179,12 +179,21 @@ No laptop:
   e, quando o `main` andou, reconstrói a imagem a partir de uma exportação do
   `origin/main` (`tools/ci/export_main.sh`, em
   `$(dirname STREAMWORKS_DATA_DIR)/deploy/main`, ou
-  `STREAMWORKS_DEPLOY_WORKDIR`), não do checkout. Os timers chamam os scripts
-  deste checkout, que pode estar num branch de trabalho: a imagem não depende
-  mais disso, e trabalho em andamento nunca chega aos runs. O `Dockerfile`
+  `STREAMWORKS_DEPLOY_WORKDIR`), não do checkout. O `Dockerfile`
   instala as dependências antes de copiar o código, então um commit sem
   mudança de dependência reconstrói em segundos. Um `flock`
   (`streamworks-main-export.lock`) serializa o rebuild e a implantação do host.
+- **Scripts dos jobs também saem do `main` (AUD-13):** os timers apontam para
+  o `laptop_job.sh` do checkout, mas ele só chama `tools/ci/run_from_main.sh`.
+  Esse lançador exporta o `origin/main` para o mesmo diretório da imagem, liga
+  o `.env` do checkout dentro da exportação e executa o `laptop_job.sh` de lá,
+  com `STREAMWORKS_REPO` apontando para o checkout para as operações git. Até
+  2026-12-10 era o checkout que rodava, e trocar de branch para trabalhar
+  mudava os scripts da produção. Sem acesso ao GitHub, o job segue na
+  exportação anterior. A imagem é reconstruída na revisão da exportação, e
+  depois do rebuild o `pipeline-runner` e o `telegram-bot` são recriados, só
+  com a fila ociosa (`data/pipeline-queue/running/` vazio).
+  `STREAMWORKS_JOB_FROM_CHECKOUT=1` roda o checkout, só para depuração.
 - **Derivados do snapshot em todo run:** daily e full-validation chamam
   `tools/ci/post_publish.sh` quando publicam, qualquer que seja o gatilho
   (timer, cron do host ou fila do bot). Ele gera a playlist completa do Brasil

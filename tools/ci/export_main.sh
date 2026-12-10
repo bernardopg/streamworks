@@ -29,7 +29,11 @@ if [ "$(cat "${dest}/.revision" 2>/dev/null || true)" != "$rev" ]; then
   tmp="$(mktemp -d "${dest%/}.tmp.XXXXXX")"
   trap 'rm -rf "$tmp"' EXIT
   git -C "$REPO" archive --format=tar "$rev" | tar -x -C "$tmp"
-  rsync -a --delete --exclude 'node_modules/' --exclude '/.revision' "${tmp}/" "${dest%/}/"
+  # O .env do checkout entra como link (run_from_main.sh) e não pode sumir.
+  # --checksum: o git archive grava o mtime do commit, e dois commits no mesmo
+  # segundo com arquivo de mesmo tamanho passavam batido pelo rsync -a.
+  rsync -a --checksum --delete --exclude 'node_modules/' --exclude '/.revision' \
+    --exclude '/deploy/docker/.env' "${tmp}/" "${dest%/}/"
   printf '%s\n' "$rev" >"${dest}/.revision"
 fi
 printf '%s\n' "$rev"

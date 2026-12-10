@@ -98,7 +98,7 @@ sys.exit(0 if failed and time.time() - int(state.get("epoch", 0)) < retry else 1
 PY
 }
 
-target="$(git -C "$REPO" ls-remote "${STREAMWORKS_DEPLOY_REMOTE:-origin}" \
+target="$(git -C "${STREAMWORKS_REPO:-$REPO}" ls-remote "${STREAMWORKS_DEPLOY_REMOTE:-origin}" \
   "refs/heads/${STREAMWORKS_DEPLOY_BRANCH:-main}" | cut -f1)"
 if [ -z "$target" ]; then
   echo "deploy_host: não foi possível ler o main remoto" >&2

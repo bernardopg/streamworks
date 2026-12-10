@@ -457,6 +457,34 @@ documentado.
   ela: `TvOverlayFocusTest` (`drawerTakesFocusTrapsDpadAndBackReturnsToMenu`,
   `playerSettingsOpenOnCurrentQualityAndBackReturnsToGear`).
 
+## Exportação do `main` deixava arquivo velho quando dois commits saíam no mesmo segundo
+
+- Onde: `tools/ci/export_main.sh`, no `rsync` da árvore exportada.
+- Ambiente: Linux, bash, rsync 3.x; teste
+  `test_jobs_run_the_main_export_not_the_working_branch` da AUD-13.
+- Esperado: a exportação refletir a revisão nova do `main`. Observado: em
+  cerca de uma rodada a cada três, o arquivo continuava com o conteúdo da
+  revisão anterior. Na produção, o job ou o host rodariam um script velho com
+  o `.revision` dizendo que estava atualizado.
+- Causa confirmada: o `git archive` grava o mtime do commit nos arquivos, e o
+  `rsync -a` compara tamanho e mtime. Dois commits no mesmo segundo com o
+  arquivo do mesmo tamanho passavam como iguais.
+- Correção (2026-12-10, AUD-13): `rsync --checksum`, que só roda quando a
+  revisão muda. O teste falhava de forma intermitente sem a correção e passou
+  em seis rodadas seguidas com ela.
+
+## Funil da validação contava o DRM duas vezes
+
+- Onde: `src/run_funnel.py`, nas perdas da validação.
+- Ambiente: Python 3.11; teste
+  `test_funnel_closes_entrada_equals_saida_plus_perdas` da AUD-19.
+- Esperado: entrada = saída + perdas. Observado: no daily `48dc5477`, 284
+  URLs a mais nas perdas, as mesmas 284 com DRM sem suporte.
+- Causa confirmada: o relatório do validate lista o DRM em
+  `not_tested_reasons` e em `failure_classes`; o funil somava os dois.
+- Correção (2026-12-10, AUD-19, PR #103): `unsupported_drm` fora das classes
+  de falha somadas. O teste de fechamento falha sem a correção.
+
 ## Publicação recopiava as fichas do Cinema a cada ciclo sem mudança
 
 - Onde: `tools/ci/publish_to_host.sh`, bloco 5d (AUD-07).
