@@ -13,6 +13,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   pela cobertura V8 do `dashboard.spec.ts` (`tools/coverage/coverage_dashboard.sh`
   e `v8_to_lcov.py`), com job no workflow `Coverage`, piso e badge; deixa de
   aparecer como 0% estimado.
+- Política de custo por fonte em modo sombra (PIPE-06): `streamworks cli
+  source-policy` (e o source-health de sexta) propõe ordem, frequência e
+  quarentena por custo por válido sem tirar canal que só uma fonte entrega, e
+  grava o antes e o depois por fonte e por host em `source_policy.json`. Nada
+  é aplicado.
 
 - Fuzzing de EPG, relay HLS e configuração (COV-15): `tools/fuzz/fuzz_epg.py`,
   `fuzz_hls.py` e `fuzz_config.py` rodam no workflow `Fuzzing`, um job por

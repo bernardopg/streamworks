@@ -657,6 +657,47 @@ chaveada pelo SHA-256 da URL, com prazo de 14 dias que dobra a cada
 reincidência (máximo 112). Na expiração a fonte volta ao fetch e é medida de
 novo. O source-health de sexta roda esta triagem com `--apply`.
 
+### `source-policy`
+
+PIPE-06: ordem, frequência e quarentena por custo por válido, em **modo
+sombra**: só relata, nada muda no fetch nem na validação. Lê o `source_ranking`
+do `validation.json` do dia e os válidos do run no `catalog.db` (fonte, canal
+e host) e grava `data/reports/<data>/source_policy.json`, sem URL, query nem
+token. O source-health de sexta roda o relatório e manda o resumo no Telegram.
+
+| Flag | Padrão | Descrição |
+| --- | --- | --- |
+| `--date` | hoje | Data do relatório lido |
+| `--limit` | `10` | Quantas fontes listar no resumo |
+| `--no-write` | desligado | Não grava `source_policy.json` |
+| `--summary` | desligado | Imprime o resumo de texto em vez do JSON |
+
+Regras (constantes em `src/iptv_source_policy.py`, repetidas em
+`thresholds` no relatório). Canal exclusivo é canal com válido no run que só
+chega por aquela fonte:
+
+- `daily`: toda fonte com canal exclusivo, e o resto que não cai abaixo;
+- `quarantine`: sem canal exclusivo e, com ao menos 20 testes frescos, menos
+  de 10% válidos ou mais de 120 s de probe por válido;
+- `weekly`: sem canal exclusivo e mais de 30 s por válido ou estabilidade de
+  30 dias abaixo de 50%;
+- ordem proposta: do menor custo por válido ao maior.
+
+O relatório traz o antes e o depois por fonte (`after`: testes e segundos de
+probe por dia) e por host (`hosts`: válidos antes e por dia depois), a
+cobertura de canais (`coverage.preserved` só é falso se algum canal deixasse
+de ter fonte), as mudanças em relação ao último relatório
+(`changes_since_previous`) e a lista `review`: fontes protegidas por canal
+exclusivo que gastam mais de 600 s de probe por canal exclusivo, para decisão
+humana.
+
+No run publicado `48dc5477` (2026-12-10): 1.228 fontes diárias, 22 semanais e
+1 em quarentena; o probe diário cairia de 244.200 s para 243.114 s e os
+110.540 canais seriam preservados. O custo se concentra em fontes com canal
+exclusivo (uma só gasta 46% do probe e entrega 1.438 canais exclusivos), por
+isso a economia sem perder canal é pequena; `review` aponta duas fontes caras
+por canal exclusivo.
+
 ### `hosts-block`
 
 Sugere (ou aplica) bloqueio de hosts que pararam de responder. No modo padrão
