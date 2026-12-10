@@ -442,3 +442,70 @@ def test_publish_and_laptop_job_use_the_main_export() -> None:
     lock = "streamworks-main-export.lock"
     assert lock in laptop
     assert lock in (CI / "deploy_host.sh").read_text(encoding="utf-8")
+
+
+def test_publish_ships_post_publish_derivatives_of_an_already_published_run(
+    tmp_path: Path,
+) -> None:
+    """A playlist do país e a auditoria chegam depois do ponteiro.
+
+    Em 2026-12-10 o publish viu o snapshot novo antes do ``post_publish.sh``
+    terminar; como o bloco dos arquivos legados só roda quando o run muda, a
+    ``brasil-completa.m3u`` e o ``classification-audit.json`` não chegavam ao
+    host até o run seguinte.
+    """
+    local = tmp_path / "local"
+    data, playlists = local / "data", local / "playlists"
+    (data / "reports" / "2026-12-10").mkdir(parents=True)
+    (playlists / "current").mkdir(parents=True)
+    pointer = json.dumps({"run_id": "run-a"})
+    (playlists / "current.json").write_text(pointer, encoding="utf-8")
+    (playlists / "current" / "brasil-completa.m3u").write_text(
+        "#EXTM3U\nnova\n", encoding="utf-8"
+    )
+    (playlists / "current" / "functional.m3u").write_text("#EXTM3U\n", "utf-8")
+    (data / "reports" / "classification-audit.json").write_text(
+        '{"findings": 3}', encoding="utf-8"
+    )
+    (data / "reports" / "2026-12-10" / "dia.json").write_text("{}", "utf-8")
+    remote = tmp_path / "remote"
+    (remote / "playlists").mkdir(parents=True)
+    (remote / "playlists" / "current.json").write_text(pointer, encoding="utf-8")
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        f"STREAMWORKS_PUBLISH_HOST=host\nSTREAMWORKS_PUBLISH_ROOT={remote}\n"
+        f"STREAMWORKS_DATA_DIR={data}\nSTREAMWORKS_PLAYLISTS_DIR={playlists}\n",
+        encoding="utf-8",
+    )
+    (remote / "data" / "pipeline-queue" / "pending").mkdir(parents=True)
+    bindir = _bin(tmp_path)
+    # O publish manda ao ssh um comando só, em texto, como o ssh de verdade.
+    (bindir / "ssh").write_text(
+        '#!/usr/bin/env bash\nwhile [ "${1:-}" = -o ]; do shift 2; done\n'
+        'shift\nexec bash -c "$*"\n',
+        encoding="utf-8",
+    )
+    env = {
+        "PATH": f"{bindir}:{os.environ['PATH']}",
+        "STREAMWORKS_ENV_FILE": str(env_file),
+        "STREAMWORKS_HOST_DEPLOY": "0",
+        "XDG_RUNTIME_DIR": str(tmp_path),
+    }
+    result = _run("publish_to_host.sh", env=env)
+    assert result.returncode == 0, result.stderr
+    assert "publicando snapshot" not in result.stdout
+    shipped = remote / "playlists" / "current" / "brasil-completa.m3u"
+    assert shipped.read_text(encoding="utf-8") == "#EXTM3U\nnova\n"
+    audit = remote / "data" / "reports" / "classification-audit.json"
+    assert json.loads(audit.read_text(encoding="utf-8")) == {"findings": 3}
+    # Só os derivados: o resto de current/ e os dias de relatório seguem
+    # presos à troca de run.
+    assert not (remote / "playlists" / "current" / "functional.m3u").exists()
+    assert not (remote / "data" / "reports" / "2026-12-10").exists()
+
+    # Ponteiro local sem run, nada de derivado vai.
+    (playlists / "current.json").write_text('{"run_id": ""}', encoding="utf-8")
+    shipped.unlink()
+    again = _run("publish_to_host.sh", env=env)
+    assert again.returncode == 0, again.stderr
+    assert not shipped.exists()

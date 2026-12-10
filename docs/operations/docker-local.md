@@ -189,7 +189,10 @@ No laptop:
   `tools/ci/post_publish.sh` quando publicam, qualquer que seja o gatilho
   (timer, cron do host ou fila do bot). Ele gera a playlist completa do Brasil
   com o funil do país e monta o índice único de canais
-  (`data/channel_index.db`), que a publicação leva ao host. Por fim confere
+  (`data/channel_index.db`), que a publicação leva ao host. A playlist do
+  país, o índice e os relatórios da raiz (`classification-audit.json`) ficam
+  prontos minutos depois do ponteiro; o `publish_to_host.sh` os envia em toda
+  chamada, e não só quando o run muda. Por fim confere
   que o índice gravado é do run publicado (`channel_index_build.py
   --verify`). Falha num passo não reprova o run (o Hub segue no
   `functional`), mas fica no log, no run-state (`post_publish.steps`) e gera o

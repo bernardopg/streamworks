@@ -1,7 +1,7 @@
 ---
 id: OPS-01
 title: "Implantação contínua do host de publicação (Control Room e Hub)"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: OPS-00
 priority: High
@@ -45,8 +45,22 @@ build do Hub deve sair da máquina de cálculo.
       contêiner sem saúde, checkout divergente, build do Hub quebrado, espera
       entre tentativas e exportação que ignora trabalho em andamento.
 
+- [x] Derivados do `post_publish.sh` (playlist por país, relatórios da raiz
+      como `classification-audit.json`) vão ao host em toda publicação. Em
+      2026-12-10 o publish das 04:05 viu o snapshot novo antes do
+      post-publish terminar (04:10), e a `brasil-completa.m3u` nova ficou só na
+      máquina de cálculo; teste
+      `test_publish_ships_post_publish_derivatives_of_an_already_published_run`.
+
 ## Critérios de aceite
 
-- [ ] Um merge no `main` aparece no host em até um ciclo de publicação, sem
-      comando manual.
-- [ ] Falha de build no host deixa a versão anterior servindo.
+- [x] Um merge no `main` aparece no host em até um ciclo de publicação, sem
+      comando manual. Em 2026-12-10, sem nenhum comando: `7c81584` (merge às
+      01:45, saudável às 01:48), `8f14466` (02:10–02:11), `2f6530b`
+      (02:25–02:28) e `7085184` (02:45–02:46), registrados em
+      `data/run-state/host-deploy.json` e no journal do
+      `streamworks-job@publish`.
+- [x] Falha de build no host deixa a versão anterior servindo. Coberto por
+      `tests/test_deploy_host.py` (build quebrado, contêiner sem saúde e
+      build do Hub quebrado voltam imagem, renderer e checkout); nenhum build
+      falhou em produção até o fechamento.

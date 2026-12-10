@@ -54,12 +54,12 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M6 — Configuração ao vivo | 0 | 1 | 7 | 0% |
 | M7 — Hub e PWA: plataforma e distribuição | 2 | 1 | 8 | 18% |
 | M8 — Addons, provedores do usuário e servidores remotos | 6 | 3 | 6 | 40% |
-| M9 — Catálogo único classificado e em produção | 2 | 4 | 4 | 20% |
+| M9 — Catálogo único classificado e em produção | 3 | 3 | 4 | 30% |
 | M10 — Operação contínua e observável | 3 | 2 | 0 | 60% |
 
 | Sprint | Datas | Done | In Progress | Progresso |
 |---|---|---|---|---|
-| [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | 10/13 | 3 | 77% |
+| [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | 11/13 | 2 | 85% |
 | [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | 0/8 | 5 | 0% |
 | [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | 0/7 | 3 | 0% |
 | [S04](sprints/S04.md) | 2027-01-14 a 2027-01-27 | 0/8 | 3 | 0% |

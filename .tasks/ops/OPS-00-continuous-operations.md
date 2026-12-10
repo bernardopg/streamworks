@@ -20,7 +20,7 @@ publicação, avisos quando algo falha e versões visíveis.
 
 ## Passos de implementação
 
-- [ ] [OPS-01](OPS-01-host-continuous-deploy.md): Implantação contínua do host de publicação (Control Room e Hub)
+- [x] [OPS-01](OPS-01-host-continuous-deploy.md): Implantação contínua do host de publicação (Control Room e Hub)
 - [x] [OPS-02](OPS-02-post-publish-alerts.md): Aviso no Telegram quando os derivados do snapshot falham
 - [x] [OPS-03](OPS-03-versions-visible.md): Versões visíveis: código, imagem, índice e run no Control Room
 - [ ] [OPS-04](OPS-04-shellcheck-012.md): ShellCheck 0.12 no CI (SC2337)
