@@ -135,7 +135,8 @@ No laptop:
   baixo (`cpu_shares: 256`), então o uso interativo vence quando há disputa.
 - **Dados:** em `/mnt/devcache/streamworks/{data,playlists,logs,config}`
   (`STREAMWORKS_*_DIR` no `.env`). O devcache é recriável e fica fora dos
-  snapshots do Timeshift; o backup semanal (`backup_state.sh`) continua valendo.
+  snapshots do Timeshift; o backup semanal (`backup_state.sh`, domingo 10:00, antes
+  do VOD das 12:00 desde 2026-12-10, AUD-35) continua valendo.
 - **Agenda:** timers do systemd do usuário em `deploy/systemd/laptop/`, com
   `Persistent=true`: o job perdido com o laptop desligado roda ao religar. Cada
   timer chama `tools/ci/laptop_job.sh <job>`, que faz `docker compose run` do
@@ -265,7 +266,7 @@ rodar junto com um daily ou uma full disparados pelo bot.
 
 | Job | Lock ocupado | Ajuste |
 |---|---|---|
-| daily | pula na hora (`skipped`, `reason=lock_busy`); o próximo horário cobre | `STREAMWORKS_DAILY_LOCK_WAIT` (s, padrão 0) |
+| daily | espera até 6 h e só então pula (`skipped`, `reason=lock_timeout`); desde 2026-12-10 (AUD-11), antes pulava na hora e perdia um dia | `STREAMWORKS_DAILY_LOCK_WAIT` (s, padrão 21600; 0 pula na hora) |
 | full | espera até 4 h; esgotado, `skipped` com `reason=lock_timeout` | `STREAMWORKS_FULL_LOCK_WAIT` (s, padrão 14400) |
 | VOD | espera até 4 h; esgotado, `skipped` com `reason=lock_timeout` | `STREAMWORKS_VOD_LOCK_WAIT` (s, padrão 14400) |
 
@@ -297,7 +298,7 @@ vale o `.timer` versionado. Valor inválido vale o padrão.
 
 | Serviço | Função |
 | --- | --- |
-| `scheduler` | daily 00:00, full sábado 06:30, watchdog, backup, retenção, source-health, host-block e status por minuto |
+| `scheduler` | imagem dos jobs, rodada por `docker compose run`. O cron do contêiner (daily 00:00, full sábado 06:30 e auxiliares) só sobe com `--profile container-cron` desde 2026-12-10 (AUD-34); a agenda real são os timers do laptop |
 | `control-room` | API do Hub publicada apenas em `127.0.0.1:8472`; internamente também atende o gateway |
 | `gateway` | playlists/dashboard protegidos por token e três rotas read-only do catálogo em `127.0.0.1:8080` |
 | `tor` | SOCKS5 interno para o preset Tor; o daily normal continua com saída direta |

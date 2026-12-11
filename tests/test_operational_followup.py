@@ -72,6 +72,9 @@ def test_pipeline_lock_skip_is_a_terminal_state_and_warns(tmp_path: Path) -> Non
                 "STREAMWORKS_ROOT": str(tmp_path),
                 "STREAMWORKS_PIPELINE_TZ": "UTC",
                 "STREAMWORKS_PIPELINE_LOCK": str(lock_path),
+                # O padrão espera 6 h pelo lock (AUD-11); 0 mantém o pulo
+                # imediato que este teste confere.
+                "STREAMWORKS_DAILY_LOCK_WAIT": "0",
             },
             text=True,
             capture_output=True,

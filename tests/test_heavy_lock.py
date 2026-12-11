@@ -386,3 +386,41 @@ def test_job_cadence_cli_reloads_only_on_change(
 def test_laptop_job_syncs_cadence_before_the_schedule() -> None:
     text = (ROOT / "tools" / "ci" / "laptop_job.sh").read_text(encoding="utf-8")
     assert text.index("\nsync_cadence\n") < text.index("\nwrite_schedule\n")
+
+
+def test_daily_waits_for_the_heavy_lock_by_default() -> None:
+    """AUD-11: o daily espera o lock; antes saía na hora e perdia um dia."""
+    text = (ROOT / "tools" / "ci" / "run_pipeline_remote.sh").read_text(
+        encoding="utf-8"
+    )
+    assert 'STREAMWORKS_DAILY_LOCK_WAIT="${STREAMWORKS_DAILY_LOCK_WAIT:-21600}"' in text
+    assert "DAILY_LOCK_WAIT:-0" not in text
+    # A espera é definida antes de o lock ser pedido.
+    assert text.index(":-21600}") < text.index('heavy_lock_acquire 9 "$PIPELINE_LOCK"')
+
+
+def test_sunday_backup_runs_before_the_weekly_vod() -> None:
+    """AUD-35: backup das 14:00 estourava a espera de 4 h atrás do VOD."""
+    timers = ROOT / "deploy" / "systemd" / "laptop"
+
+    def calendar(name: str) -> str:
+        text = (timers / f"streamworks-job@{name}.timer").read_text(encoding="utf-8")
+        return next(
+            line.split("=", 1)[1]
+            for line in text.splitlines()
+            if line.startswith("OnCalendar=")
+        )
+
+    backup, vod = calendar("backup"), calendar("vod")
+    assert backup.startswith("Sun ") and vod.startswith("Sun ")
+    assert backup.split()[-1] < vod.split()[-1]
+
+
+def test_container_cron_is_opt_in() -> None:
+    """AUD-34: ``docker compose up -d`` sem override não sobe o cron."""
+    import yaml
+
+    compose = yaml.safe_load(
+        (ROOT / "deploy" / "docker" / "compose.yml").read_text(encoding="utf-8")
+    )
+    assert compose["services"]["scheduler"]["profiles"] == ["container-cron"]

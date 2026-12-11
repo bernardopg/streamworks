@@ -84,9 +84,9 @@ mkdir -p "$LOG_DIR"
 
 # O mesmo lock é usado pela validação exaustiva e pelo VOD (lock global dos
 # jobs pesados, PIPE-04). Execuções de cron, bot e manuais nunca podem
-# disputar o cache SQLite nem publicar playlists ao mesmo tempo. O daily não
-# espera por padrão (o próximo horário cobre); STREAMWORKS_DAILY_LOCK_WAIT
-# (segundos) o faz esperar, com aviso no Telegram e na aba Operações.
+# disputar o cache SQLite nem publicar playlists ao mesmo tempo. O daily espera
+# até STREAMWORKS_DAILY_LOCK_WAIT segundos (padrão 6 h, abaixo), com aviso no
+# Telegram e na aba Operações.
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/heavy_lock.sh"
 # Chamada por heavy_lock_acquire antes de esperar.
@@ -104,8 +104,14 @@ Lock registrado por: $1
 Espera máxima: ${STREAMWORKS_DAILY_LOCK_WAIT}s" || true
   fi
 }
+# AUD-11: o daily espera o lock em vez de sair na hora. Com espera 0, uma full
+# ou um VOD que passasse das 04:00 custava um dia de frescor (run 3194aa95 de
+# 2026-12-04 terminou skipped/lock_busy). 6 h cobrem a full e o VOD mais
+# longos medidos (7h16 e 6h46 começam ao meio-dia; o que segura o lock às
+# 04:00 é um run pedido à mão). 0 volta ao comportamento antigo.
+STREAMWORKS_DAILY_LOCK_WAIT="${STREAMWORKS_DAILY_LOCK_WAIT:-21600}"
 exec 9>"$PIPELINE_LOCK"
-if ! heavy_lock_acquire 9 "$PIPELINE_LOCK" "${STREAMWORKS_DAILY_LOCK_WAIT:-0}" \
+if ! heavy_lock_acquire 9 "$PIPELINE_LOCK" "${STREAMWORKS_DAILY_LOCK_WAIT}" \
   daily "$RUN_UUID" daily_waiting_lock; then
   SKIP_MESSAGE="pipeline ignorado: outra execução está ativa ($PIPELINE_LOCK; registrado por ${HEAVY_LOCK_HOLDER})"
   {
@@ -118,7 +124,7 @@ if ! heavy_lock_acquire 9 "$PIPELINE_LOCK" "${STREAMWORKS_DAILY_LOCK_WAIT:-0}" \
   run_state start --run-id "$RUN_UUID" --kind daily --preset "$PRESET" \
     --slot "$RUN_SLOT" --log "$LOG_FILE" --requested-by "$REQUESTED_BY"
   SKIP_REASON="lock_busy"
-  if [ "${STREAMWORKS_DAILY_LOCK_WAIT:-0}" -gt 0 ]; then
+  if [ "${STREAMWORKS_DAILY_LOCK_WAIT}" -gt 0 ]; then
     SKIP_REASON="lock_timeout"
   fi
   run_state finish --run-id "$RUN_UUID" --status skipped --exit-code 75 \

@@ -34,8 +34,11 @@ O daily espera o lock até um teto, ou é reenfileirado ao receber o código 75,
 
 ## Passos de implementação
 
-- [ ] Espera padrão do daily maior que 0 (até o fim previsto do job que segura o lock).
-- [ ] Código 75 reenfileira o daily na fila durável com aviso.
+- [x] `STREAMWORKS_DAILY_LOCK_WAIT` passa a ter padrão de 21.600 s (6 h) em
+      `tools/ci/run_pipeline_remote.sh`; a espera já avisava no Telegram e na aba Operações.
+- [x] Reenfileirar descartado: com 6 h de espera, só pula se outro job pesado segurar o lock
+      além disso, e aí o aviso "Pipeline diário ignorado por lock" já sai; reenfileirar
+      empilharia um daily atrás do job longo e sobreporia o daily seguinte.
 
 ## Critérios de aceite
 
@@ -43,7 +46,8 @@ O daily espera o lock até um teto, ou é reenfileirado ao receber o código 75,
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste de script: com o lock ocupado e liberado depois, o daily roda; com o teto estourado, reenfileira e avisa.
+- [x] `test_daily_waits_for_the_heavy_lock_by_default` (`tests/test_heavy_lock.py`); a espera e o
+      timeout em si já são cobertos pelos testes do `heavy_lock.sh`.
 
 ### Benchmark
 
@@ -57,4 +61,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-10: implementada no branch `fix/aud-11-34-35-agenda`.
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
