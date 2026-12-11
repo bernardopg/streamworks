@@ -24,17 +24,17 @@ Meta: 95% das linhas e 90% dos branches.
 
 - [ ] Cobrir em `VideoPlayer.tsx` cada fallback de `docs/architecture/playback.md` (HLS nativo, hls.js, proxy, transcode, erro final) com `<video>` falso.
 - [ ] Cobrir os estados de carregamento, vazio e erro de `App.tsx`, `CategoryGrid`, `SearchOverlay` e `PipelinePanel`. Feito em `SearchOverlay`, `PipelinePanel` e `CategoryGrid`; falta `App.tsx`.
-- [ ] Cobrir os ramos de `StatsPanel`, `StatusOverview` e `CinemaPanel` com dados de borda (zero, nulo, muito grande). Feito em `StatsPanel` (132/134 branches), `StatusOverview` e `CinemaPanel`.
-- [x] Subir os limites de `apps/hub/vitest.config.ts` junto com o piso de `floors.json`. Limites do vitest subidos para 93/91/88/86 (linhas, statements, funções, ramos).
+- [x] Cobrir os ramos de `StatsPanel`, `StatusOverview` e `CinemaPanel` com dados de borda (zero, nulo, muito grande). Feito em `StatsPanel` (132/134 branches), `StatusOverview` e `CinemaPanel`.
+- [x] Subir os limites de `apps/hub/vitest.config.ts` junto com o piso de `floors.json`. Limites do vitest em 95/92/90/88 (linhas, statements, funções, ramos) desde o lote 3.
 - [x] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz. Dois em 2026-12-11: faixa vazia de 48 px na busca do desktop e decimais com ponto em Estatísticas e presets.
 - [x] Subir o piso do componente em `tools/coverage/floors.json` para 0,5 ponto abaixo da nova medição. 94,8% sobre os 95,36% do `Coverage` em `d828d92`.
 
 ## Critérios de aceite
 
-- [ ] Renderer com 95% das linhas e 90% dos branches no `Coverage` do `main`.
+- [x] Renderer com 95% das linhas e 90% dos branches no `Coverage` do `main`. `76e750d`, run 48877657769 (`workflow_dispatch`, relatório completo): 4060/4185 linhas (97,01%) e 4457/4932 branches (90,37%).
 - [ ] Cada fallback de playback documentado tem teste que confere a troca de estratégia visível ao usuário.
-- [ ] O denominador medido não encolhe, salvo arquivo que deixa de ser código de produção (com motivo no PR).
-- [ ] Cada defeito achado tem teste de regressão que falha sem a correção.
+- [x] O denominador medido não encolhe, salvo arquivo que deixa de ser código de produção (com motivo no PR). Caiu 1 linha e 2 branches com a remoção do espaçador da busca, explicada no PR #133.
+- [x] Cada defeito achado tem teste de regressão que falha sem a correção.
 
 ## Medições
 
@@ -48,6 +48,7 @@ Coletor oficial `tools/coverage/coverage_hub.sh`, Node 24, Vitest 4, provider v8
 | lote 2 de 2026-12-11 | 4023/4185 (96,13%) | 4396/4932 (89,13%) | 606 |
 | lote 3 de 2026-12-11 | 4060/4185 (97,01%) | 4458/4932 (90,39%) | 641 |
 | lote 3 no workflow `Coverage` (`4761133`, run 48870971413) | 4060/4185 (97,01%) | 4457/4932 (90,37%) | 641 |
+| `main` no workflow `Coverage` (`76e750d`, run 48877657769) | 4060/4185 (97,01%) | 4457/4932 (90,37%) | 641 |
 
 O denominador caiu uma linha e dois branches porque o espaçador da busca saiu do código (BUGS.md).
 
