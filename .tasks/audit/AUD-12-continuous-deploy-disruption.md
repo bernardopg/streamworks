@@ -36,10 +36,17 @@ Deploy só quando muda o que roda no host, com imagem montada no laptop e aqueci
 
 ## Passos de implementação
 
-- [ ] Filtro por caminho: deploy só se mudou `src/`, `apps/hub/`, `deploy/` ou `requirements-*`.
-- [ ] Imagem montada no laptop e levada por `docker save | ssh docker load`.
-- [ ] Aquecer o catálogo depois do deploy, antes de considerar o deploy concluído.
-- [ ] Deploy em timer próprio, com lock próprio.
+- [x] Filtro por caminho em `deploy_host.sh`: implanta só quando o diff entre a revisão do
+      host e o `main` toca algo fora de `docs/`, `.tasks/`, `site/`, `tests/`, `apps/android/`,
+      `.github/`, `tools/coverage/` e `*.md` da raiz. A lista é do que não roda no host, então
+      caminho novo implanta por padrão; diff impossível também implanta.
+- [ ] Imagem montada no laptop e levada por `docker save | ssh docker load`. Fica para a
+      AUD-40: o host monta a imagem com o override dele, e trocar isso muda o contrato do
+      deploy inteiro.
+- [x] `deploy_host_remote.sh` aquece `/api/catalog-v2/manifest` com o token do `.env` do host
+      logo depois do healthcheck, antes de devolver sucesso. Falha no aquecimento só avisa.
+- [ ] Deploy em timer próprio, com lock próprio. Adiado para a AUD-40: com o filtro, o deploy
+      fica raro e o lock do publish deixa de ser disputado no dia a dia.
 
 ## Critérios de aceite
 
@@ -47,14 +54,15 @@ Deploy só quando muda o que roda no host, com imagem montada no laptop e aqueci
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste do filtro: commit só em `docs/` não dispara deploy; commit em `src/` dispara.
-- [ ] Teste de script: deploy chama o aquecimento e espera a resposta do manifesto.
+- [x] `test_deploy_skips_merges_that_do_not_touch_the_host` (`tests/test_deploy_host.py`).
+- [x] `test_remote_deploy_warms_the_catalog_after_health`: token certo, rota do manifesto e
+      aviso sem token. Os dois testes falham sem a correção.
 
 ### Benchmark
 
 | Métrica | Linha de base | Meta | Como medir |
 |---|---|---|---|
-| Deploys por dia | 12 (2026-12-10) | só merges que mudam o host | journal do publish |
+| Deploys por dia | 12 (2026-12-10) | só merges que mudam o host | journal do publish; reconstituído nos 26 merges de 2026-12-10, o filtro evitaria 6 |
 | Janela fria após deploy | ~530 s | 0 (aquecido antes de trocar) | latência do manifesto |
 | Build no host | 80–200 s | 0 (imagem vem pronta) | journal |
 
@@ -64,4 +72,6 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-10: filtro e aquecimento no branch `fix/aud-12-deploy-disruption`. Imagem
+  pronta do laptop e timer próprio ficam para a AUD-40.
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

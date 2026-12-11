@@ -240,6 +240,13 @@ No laptop:
   só é tentada de novo depois de `STREAMWORKS_HOST_DEPLOY_RETRY_SECONDS`
   (padrão 3600). `tools/ci/deploy_host.sh --check` mostra as revisões sem
   implantar; `STREAMWORKS_HOST_DEPLOY=0` no `.env` desliga.
+  Desde 2026-12-10 (AUD-12), o deploy só acontece quando o diff entre a
+  revisão do host e o `main` toca algo que roda lá: mudanças só em `docs/`,
+  `.tasks/`, `site/`, `tests/`, `apps/android/`, `.github/`, `tools/coverage/`
+  ou `*.md` da raiz não recriam o control-room. Depois do healthcheck, o
+  `deploy_host_remote.sh` aquece o catálogo v2 (`/api/catalog-v2/manifest`,
+  com o primeiro token de `IPTV_CATALOG_READ_TOKENS` do `.env` do host) antes
+  de dar o deploy por concluído; `STREAMWORKS_DEPLOY_WARM=0` pula.
 
 Instalação dos timers:
 

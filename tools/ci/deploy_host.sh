@@ -109,6 +109,23 @@ if [ "$current" = "$target" ]; then
   echo "$(stamp) deploy_host: host em dia (${target:0:12})"
   exit 0
 fi
+# AUD-12: só implanta quando o main mudou algo que roda no host. Cada deploy
+# reconstrói a imagem no host de 2 núcleos e recria o control-room, que perde o
+# catálogo v2 da memória; em 2026-12-10 foram 12 deploys, vários só de
+# documentação. Caminho desconhecido implanta; diff impossível também.
+HOST_IRRELEVANT='^(docs/|\.tasks/|site/|tests/|apps/android/|\.github/|tools/coverage/|[^/]+\.md$)'
+needs_deploy() {
+  local from="$1" to="$2" repo="${STREAMWORKS_REPO:-$REPO}" paths
+  [ -n "$from" ] || return 0
+  git -C "$repo" fetch --quiet "${STREAMWORKS_DEPLOY_REMOTE:-origin}" \
+    "${STREAMWORKS_DEPLOY_BRANCH:-main}" 2>/dev/null || true
+  paths="$(git -C "$repo" diff --name-only "$from" "$to" 2>/dev/null)" || return 0
+  grep -qvE "$HOST_IRRELEVANT" <<<"$paths"
+}
+if ! needs_deploy "$current" "$target"; then
+  echo "$(stamp) deploy_host: ${current:0:12}..${target:0:12} não muda o host; sem implantação"
+  exit 0
+fi
 if [ "${1:-}" = "--check" ]; then
   echo "$(stamp) deploy_host: host em ${current:-sem revisão}, main em ${target:0:12}"
   exit 3

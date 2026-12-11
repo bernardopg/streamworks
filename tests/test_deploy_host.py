@@ -373,6 +373,66 @@ def test_deploy_host_brings_the_host_to_main(tmp_path, origin) -> None:
     assert recorded["status"] == "ok" and recorded["revision"] == target
 
 
+def test_deploy_skips_merges_that_do_not_touch_the_host(tmp_path, origin) -> None:
+    """AUD-12: documentação, tarefas e testes não recriam o control-room."""
+    bare, work, first = origin
+    root, state, env = _host(tmp_path, bare, first)
+    env = _laptop(tmp_path, bare, root, env)
+
+    docs = _commit(
+        work,
+        {"docs/x.md": "a\n", ".tasks/t.md": "b\n", "tests/t.py": "c\n", "NOTA.md": "d"},
+        "só docs",
+    )
+    skipped = _run("deploy_host.sh", env=env)
+    assert skipped.returncode == 0, skipped.stderr
+    assert "não muda o host" in skipped.stdout
+    assert (state / "running").read_text(encoding="utf-8") == first
+    assert "compose build" not in (state / "calls").read_text(encoding="utf-8")
+    assert _git(root, "rev-parse", "HEAD") == first
+
+    # Código depois dos docs: o diff desde a revisão do host inclui os dois.
+    code = _commit(work, {"src/novo.py": "x = 1\n"}, "código")
+    deployed = _run("deploy_host.sh", env=env)
+    assert deployed.returncode == 0, deployed.stderr
+    assert f"host em {code[:12]}" in deployed.stdout
+    assert (state / "running").read_text(encoding="utf-8") == code
+    assert docs != code
+
+
+def test_remote_deploy_warms_the_catalog_after_health(tmp_path, origin) -> None:
+    bare, work, first = origin
+    root, state, env = _host(tmp_path, bare, first)
+    target = _commit(work, {"src.py": "x = 3\n"}, "novo")
+    _stage_renderer(root)
+    (root / "deploy" / "docker" / ".env").write_text(
+        'IPTV_CATALOG_READ_TOKENS="tok-a,tok-b"\n', encoding="utf-8"
+    )
+    bindir = Path(env["PATH"].split(":")[0])
+    (bindir / "curl").write_text(
+        '#!/usr/bin/env bash\necho "$*" >> "$DOCKER_STATE/curl"\n'
+        'echo "deploy_host: catálogo v2 aquecido: HTTP 200 em 1s" >&2\n',
+        encoding="utf-8",
+    )
+    (bindir / "curl").chmod(0o755)
+
+    result = _run("deploy_host_remote.sh", "deploy", str(root), target, env=env)
+
+    assert result.returncode == 0, result.stderr
+    curl = (state / "curl").read_text(encoding="utf-8")
+    assert "Authorization: Bearer tok-a" in curl
+    assert "/api/catalog-v2/manifest" in curl
+    assert "aquecido" in result.stderr
+
+    # Sem token no .env do host, só avisa.
+    (root / "deploy" / "docker" / ".env").write_text("", encoding="utf-8")
+    again = _commit(work, {"src.py": "x = 4\n"}, "outro")
+    _stage_renderer(root)
+    second = _run("deploy_host_remote.sh", "deploy", str(root), again, env=env)
+    assert second.returncode == 0, second.stderr
+    assert "catálogo v2 não aquecido" in second.stderr
+
+
 def test_failed_revision_waits_before_retrying(tmp_path, origin) -> None:
     bare, work, first = origin
     root, state, env = _host(tmp_path, bare, first)
