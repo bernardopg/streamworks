@@ -258,8 +258,105 @@ def latest_runs(root: Path) -> dict[str, dict[str, Any]]:
     return runs
 
 
+# AUD-33: desde 2026-12-05 a agenda real são os timers do systemd da máquina de
+# cálculo. O laptop grava os próximos disparos em ``schedule.json`` e a
+# publicação o leva ao host; o cron do contêiner só vale sem esse arquivo. Antes,
+# a aba Operações do host mostrava o cron antigo (daily 00:00, full sábado).
+SYSTEMD_SCHEDULE_RELATIVE = Path("data/run-state/schedule.json")
+TIMERS_RELATIVE = Path("deploy/systemd/laptop")
+# Jobs do catálogo que, nos timers, têm outro nome ou vão dentro de outro job.
+_TIMER_ALIASES = {"status": "publish", "vod-enrich": "vod"}
+_SYSTEMD_WEEKDAYS = {
+    "Mon": "seg",
+    "Tue": "ter",
+    "Wed": "qua",
+    "Thu": "qui",
+    "Fri": "sex",
+    "Sat": "sáb",
+    "Sun": "dom",
+}
+
+
+def describe_calendar(spec: str) -> str:
+    """``Sun *-*-* 10:00`` vira ``dom 10:00``; o que não reconhece volta igual."""
+    parts = spec.split()
+    weekday = _SYSTEMD_WEEKDAYS.get(parts[0]) if parts else None
+    if weekday:
+        parts = parts[1:]
+    if len(parts) != 2 or parts[0] != "*-*-*":
+        return spec
+    hours, _, minutes = parts[1].partition(":")
+    try:
+        times = ", ".join(
+            f"{int(hour):02d}:{int(minutes[:2]):02d}" for hour in hours.split(",")
+        )
+    except ValueError:
+        return spec
+    return f"{weekday} {times}" if weekday else f"todo dia, {times}"
+
+
+def _timer_calendars(root: Path, job: str) -> list[str]:
+    path = root / TIMERS_RELATIVE / f"streamworks-job@{job}.timer"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    return [
+        line.split("=", 1)[1].strip()
+        for line in lines
+        if line.startswith("OnCalendar=")
+    ]
+
+
+def systemd_schedule(root: Path) -> dict[str, Any] | None:
+    """Agenda dos timers do cálculo, quando o ``schedule.json`` chegou ao host."""
+    data = _read_json(root / SYSTEMD_SCHEDULE_RELATIVE)
+    rows = data.get("jobs")
+    if data.get("source") != "systemd" or not isinstance(rows, list):
+        return None
+    upcoming = {
+        str(row["job"]): str(row["next"])
+        for row in rows
+        if isinstance(row, dict) and row.get("job") and row.get("next")
+    }
+    runs = latest_runs(root)
+    jobs: list[dict[str, Any]] = []
+    for job_id, _marker, label, description in JOB_CATALOG:
+        timer = _TIMER_ALIASES.get(job_id, job_id)
+        job: dict[str, Any] = {
+            "id": job_id,
+            "label": label,
+            "description": description,
+            "scheduled": timer in upcoming,
+        }
+        if timer in upcoming:
+            job["next_run"] = upcoming[timer]
+            calendars = _timer_calendars(root, timer)
+            if timer != job_id:
+                job["when"] = f"junto com o job {timer}"
+            elif calendars:
+                job["when"] = "; ".join(describe_calendar(c) for c in calendars)
+        if job_id in runs:
+            job["last_run"] = runs[job_id]
+        jobs.append(job)
+    return {
+        "available": True,
+        "source": "systemd",
+        "generated_at": data.get("generated_at"),
+        "timezone": os.environ.get("STREAMWORKS_PIPELINE_TZ", "America/Sao_Paulo"),
+        "jobs": jobs,
+    }
+
+
 def schedule_overview(root: Path, now: datetime | None = None) -> dict[str, Any]:
-    """Jobs do cron com próximo disparo e último sinal de vida (log)."""
+    """Jobs agendados com próximo disparo e último run.
+
+    Usa os timers da máquina de cálculo (``schedule.json``) quando existem; o
+    cron do contêiner fica como fallback para quem roda o pipeline no host.
+    """
+    timers = systemd_schedule(root)
+    if timers is not None:
+        return timers
     cron_path = root / CRON_RELATIVE
     try:
         text = cron_path.read_text(encoding="utf-8")

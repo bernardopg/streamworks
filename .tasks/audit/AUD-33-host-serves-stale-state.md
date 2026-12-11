@@ -36,10 +36,19 @@ O host lê só o que o cálculo publica: `run-summary.json` e `schedule.json` do
 
 ## Passos de implementação
 
-- [ ] Publicar `latest-*.json` (ou um `run-summary.json`) e `schedule.json` gerado dos timers.
-- [ ] Aba Operações lê esses arquivos; enriquecimento por catálogo desligado ou alimentado por metadados do pacote.
-- [ ] Log de erro em vez de exceção engolida em `_catalog_metadata`.
-- [ ] Apagar os dados do pipeline antigo no host (com backup antes).
+- [x] `publish_to_host.sh` envia a cada ciclo `latest-*.json`, `aux-*.json`, `schedule.json`,
+      `compute-versions.json` e `host-deploy.json` de `data/run-state/` (filtros do rsync,
+      sem os `run-<id>.json`).
+- [x] A agenda sai de `schedule.json` dos timers (`systemd_schedule`), com o horário lido do
+      `OnCalendar` de `deploy/systemd/laptop/` e os aliases `status`→`publish` e
+      `vod-enrich`→`vod`; o cron do contêiner fica como fallback. O último run vem dos
+      `latest-*.json` que agora chegam. O enriquecimento por `catalog.db` no host segue
+      vazio por desenho (o banco do host está parado); o índice de canais já é montado no
+      cálculo com o catálogo vivo.
+- [x] `_catalog_metadata` registra no stderr o erro que engole, com o run.
+- [ ] Apagar os dados do pipeline antigo no host. Medido em 2026-12-10: `catalog.db` 15 GB,
+      `reports` 6,8 GB, `raw` 5,5 GB, `normalized` 4 GB, `validated` 1,7 GB, `merged` 424 MB.
+      Irreversível: aguarda confirmação do dono.
 
 ## Critérios de aceite
 
@@ -47,8 +56,12 @@ O host lê só o que o cálculo publica: `run-summary.json` e `schedule.json` do
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: a aba Operações mostra a agenda do `schedule.json` sintético.
-- [ ] Teste: falha em `_catalog_metadata` gera log de erro.
+- [x] `test_schedule_prefers_the_systemd_timers_of_the_compute_machine`,
+      `test_schedule_falls_back_to_cron_without_systemd_snapshot`,
+      `test_describe_calendar_handles_lists_and_unknown_specs` e
+      `test_publish_ships_the_run_state_the_host_shows`; falham sem a correção. O mypy achou
+      no caminho uma constante `_WEEKDAYS` repetida, renomeada antes do merge.
+- [x] `test_catalog_metadata_logs_the_error_it_swallows`.
 
 ### Benchmark
 
@@ -63,4 +76,6 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-10: implementada no branch `fix/aud-33-host-operations-state`, menos a limpeza dos
+  ~33 GB no host, que espera o dono.
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
