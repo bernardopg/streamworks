@@ -1,7 +1,7 @@
 ---
 id: AUD-34
 title: "Agendamento em dobro latente no compose"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, ops, fase-0]
 related_tasks: [PIPE-04]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -52,11 +52,13 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 |---|---|---|---|
 | Runs `daily-00` do cron do container | 3 em 2026-12 | 0 | run-state |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui (ver Notas).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
+- Medição de 2026-12-11 no run-state do cálculo: o último run `daily-00` do cron do container foi em 2026-12-07; nenhum depois do merge. Todos os dailies desde 2026-12-08 são `daily-laptop`.
+- PR #107 (`268f271`), `CI ok` verde.
 - 2026-12-10: implementada no branch `fix/aud-11-34-35-agenda`.
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

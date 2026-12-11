@@ -1,7 +1,7 @@
 ---
 id: AUD-23
 title: "Bloqueios manuais permanentes e sem custo medido"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -55,11 +55,14 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Descartes pela blocklist | 39.973 | medidos por host e por canal | `normalize.json` |
 | Hosts bloqueados sem TTL | ≥ 6 serviços | 0 | `config/blocked_hosts.txt` |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui (ver Notas).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
+- Medição de 2026-12-11: `normalize.json` do daily `d58fad7c` traz `dropped_blocked_by_host` (50 maiores, com URLs e canais) e `dropped_blocked_hosts_total`; 27.905 URLs descartadas pela blocklist.
+- Hosts sem prazo: 35 → 0. Em 2026-12-11, 31 bloqueios manuais com motivo receberam prazo de 30 dias e os 4 sem motivo foram desbloqueados a pedido do dono (backup do arquivo no host de cálculo).
+- PR #120 (`985f1e2`), `CI ok` verde.
 - 2026-12-11: código e testes no branch `fix/aud-23-blocklist-ttl`. Depois do merge, aplicar `hosts-block-ttl --days 30 --apply` na produção para zerar os bloqueios sem prazo.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

@@ -25,13 +25,13 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [ ] [AUD-02](AUD-02-vault-hides-pool.md): Cofre esconde um terço do pool linear, até na full
 - [ ] [AUD-03](AUD-03-breaker-skip-recorded-as-failure.md): Pulo do circuit breaker gravado como falha testada
 - [x] [AUD-04](AUD-04-transient-counted-invalid.md): Transitório conta como inválido e o breaker derruba host saudável
-- [ ] [AUD-05](AUD-05-hls-preflight-wrong-base-url.md): Preflight HLS resolve a URL filha contra a base errada
+- [x] [AUD-05](AUD-05-hls-preflight-wrong-base-url.md): Preflight HLS resolve a URL filha contra a base errada
 - [ ] [AUD-06](AUD-06-two-client-catalogs.md): Dois catálogos com taxonomias diferentes nos clientes
 - [ ] [AUD-07](AUD-07-tmdb-cache-not-published.md): Fichas TMDB não chegam ao host de publicação
-- [ ] [AUD-08](AUD-08-collapse-mixes-run-kinds.md): Colapso de host mistura runs VOD e linear
+- [x] [AUD-08](AUD-08-collapse-mixes-run-kinds.md): Colapso de host mistura runs VOD e linear
 - [ ] [AUD-09](AUD-09-non-atomic-publish-set.md): Conjunto publicado não troca de uma vez
 - [ ] [AUD-10](AUD-10-silent-single-point-of-failure.md): Laptop e um disco são ponto único de falha, sem alarme
-- [ ] [AUD-11](AUD-11-daily-dropped-on-busy-lock.md): Daily descartado quando o lock dos jobs pesados está ocupado
+- [x] [AUD-11](AUD-11-daily-dropped-on-busy-lock.md): Daily descartado quando o lock dos jobs pesados está ocupado
 - [ ] [AUD-12](AUD-12-continuous-deploy-disruption.md): Deploy contínuo derruba o serviço a cada merge
 - [ ] [AUD-13](AUD-13-three-code-versions.md): Três versões de código rodando ao mesmo tempo
 - [ ] [AUD-14](AUD-14-chunk-delta-illusory.md): Delta por chunk do catálogo v2 é ilusório
@@ -43,7 +43,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [ ] [AUD-20](AUD-20-reports-overwritten-divergent-counts.md): Relatórios sobrescritos e contagens divergentes entre estágios
 - [x] [AUD-21](AUD-21-first-pass-loses-transients.md): 1ª passagem perde 1 em cada 3 transitórios e o timeout corta a cauda
 - [x] [AUD-22](AUD-22-valid-cache-publishes-dead.md): Cache de válido por 7 dias publica URL morta
-- [ ] [AUD-23](AUD-23-manual-blocks-without-ttl.md): Bloqueios manuais permanentes e sem custo medido
+- [x] [AUD-23](AUD-23-manual-blocks-without-ttl.md): Bloqueios manuais permanentes e sem custo medido
 - [ ] [AUD-24](AUD-24-wasted-stage-time.md): Tempo gasto à toa em merge, normalize e perfis
 - [x] [AUD-25](AUD-25-enrich-never-converges.md): Enrich não converge e deixa as séries de fora
 - [ ] [AUD-26](AUD-26-metadata-key-without-year.md): Chave da ficha VOD ignora o ano
@@ -53,8 +53,8 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [ ] [AUD-30](AUD-30-vod-genres-fragmented.md): Gêneros de VOD fragmentados
 - [ ] [AUD-31](AUD-31-vod-search-like-scan.md): Busca VOD com LIKE varre 469 MB a cada tecla
 - [ ] [AUD-32](AUD-32-addons-no-playable-gain.md): Addons não acrescentam título tocável e são agregados no host
-- [ ] [AUD-33](AUD-33-host-serves-stale-state.md): Host serve estado velho na aba Operações
-- [ ] [AUD-34](AUD-34-latent-double-scheduling.md): Agendamento em dobro latente no compose
+- [x] [AUD-33](AUD-33-host-serves-stale-state.md): Host serve estado velho na aba Operações
+- [x] [AUD-34](AUD-34-latent-double-scheduling.md): Agendamento em dobro latente no compose
 - [ ] [AUD-35](AUD-35-sunday-backup-collision.md): Backup de domingo colide com o VOD
 - [ ] [AUD-36](AUD-36-config-three-layers-two-hosts.md): Configuração em três camadas e duas máquinas
 - [ ] [AUD-37](AUD-37-vod-run-cost.md): Custo do run VOD e artefatos redundantes

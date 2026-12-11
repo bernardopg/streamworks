@@ -1,7 +1,7 @@
 ---
 id: AUD-33
 title: "Host serve estado velho na aba Operações"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, ops, fase-0]
 related_tasks: [OPS-03, AUD-40]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -46,7 +46,7 @@ O host lê só o que o cálculo publica: `run-summary.json` e `schedule.json` do
       vazio por desenho (o banco do host está parado); o índice de canais já é montado no
       cálculo com o catálogo vivo.
 - [x] `_catalog_metadata` registra no stderr o erro que engole, com o run.
-- [ ] Apagar os dados do pipeline antigo no host. Medido em 2026-12-10: `catalog.db` 15 GB,
+- [x] Apagar os dados do pipeline antigo no host. Medido em 2026-12-10: `catalog.db` 15 GB,
       `reports` 6,8 GB, `raw` 5,5 GB, `normalized` 4 GB, `validated` 1,7 GB, `merged` 424 MB.
       Irreversível: aguarda confirmação do dono.
 
@@ -70,12 +70,15 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Idade do último run mostrado no host | 5 dias | ≤ 30 min após o run | aba Operações |
 | Dados mortos no host | 38 GB | 0 | `du` no host |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui (ver Notas).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
+- Medição de 2026-12-11: o host mostra o daily `d58fad7c` e o VOD `ef729713` com o mesmo `run-state` do cálculo (mesmo mtime; a publicação roda a cada poucos minutos), e `/api/freshness` dá a publicação com 0,03 h.
+- Dados mortos no host: 38 GB → 0. Em 2026-12-10 foram para o NAS e saíram do host 33 GB (`catalog.db`, `raw`, `normalized`, `validated`, `merged`, relatórios antigos); em 2026-12-11, mais 4,3 GB de estado parado desde 2026-12-05 (caches de validação, cofre, `cache/ingest`, `vod-*`). O `data/` do host ficou com 5,8 GB, só relatórios publicados, fichas e cache de logos.
+- PR #111 (`52b605e`), `CI ok` verde.
 - 2026-12-10: implementada no branch `fix/aud-33-host-operations-state`, menos a limpeza dos
   ~33 GB no host, que espera o dono.
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
