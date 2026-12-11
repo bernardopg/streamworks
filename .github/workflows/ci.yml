@@ -392,6 +392,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-hub
+      # COV-12: os specs realBackend* sobem o control_room_server.py de
+      # verdade numa raiz temporária; precisam do Python com as dependências.
+      - uses: ./.github/actions/setup-python-env
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \

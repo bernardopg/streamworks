@@ -405,3 +405,36 @@ def test_global_channel_groups_are_cached_by_refresh(
 
     assert store.get_channel_groups(limit=1)["total"] == 2
     assert store.get_channel_groups(query="dois")["total"] == 1
+
+
+def test_search_ignores_accents_and_case_in_channels_and_groups(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """COV-12: "noticias" não achava "Notícias do Dia" na busca global."""
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text("#EXTM3U\n", encoding="utf-8")
+    entries = [
+        _entry(
+            "Notícias do Dia", "https://news.test/dia", source="br", group="Notícias"
+        ),
+        _entry("São Paulo TV", "https://sp.test/live", source="br", group="Variedades"),
+        _entry("ESPN", "https://espn.test/live", source="br", group="Esportes"),
+    ]
+    store = crs.ChannelStore()
+    monkeypatch.setattr(store, "_playlist_path", lambda: playlist)
+    monkeypatch.setattr(store, "_get_profiles_mtime", lambda: 1.0)
+    monkeypatch.setattr(store, "_load_profiles", lambda: [])
+    monkeypatch.setattr(store, "_published_run_id", lambda: None)
+    monkeypatch.setattr(store, "_catalog_metadata", lambda *_args: {})
+    monkeypatch.setattr(crs, "parse_playlist_file", lambda _path: iter(entries))
+
+    def titles(query: str) -> list[str]:
+        return [c["title"] for c in store.get_channels(query=query)["channels"]]
+
+    assert titles("noticias") == ["Notícias do Dia"]
+    assert titles("NOTÍCIAS") == ["Notícias do Dia"]
+    assert titles("sao paulo") == ["São Paulo TV"]
+    assert titles("variedades") == ["São Paulo TV"]
+    groups = store.get_channel_groups(query="sao paulo")["groups"]
+    assert [group["display_name"] for group in groups] == ["São Paulo TV"]
+    assert store.get_channel_groups(query="noticias")["total"] == 1
