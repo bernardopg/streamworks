@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, vod, fase-1]
 related_tasks: [AUD-07, AUD-27]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -37,9 +37,9 @@ Orçamento por tipo, fila pelo valor para o usuário (número de itens do títul
 
 ## Passos de implementação
 
-- [ ] Orçamento separado por tipo, configurável, com padrão que esvazia a fila em poucas semanas.
-- [ ] Fila ordenada pelo número de itens do título no `vod.db`, decrescente.
-- [ ] Retry só do OMDb para fichas pendentes, num job diário dentro da cota.
+- [x] Orçamento separado por tipo, configurável, com padrão que esvazia a fila em poucas semanas (`budget` vale por tipo; `IPTV_VOD_ENRICH_BUDGET_MOVIE`/`_SERIES`).
+- [x] Fila ordenada pelo número de itens do título no `vod.db`, decrescente (`_catalog_weights`).
+- [x] Retry só do OMDb para fichas pendentes, num job diário dentro da cota (`refresh_omdb`, comando `vod-omdb-refresh`, no fim do daily com 900). A pendência do OMDb deixou de vencer a ficha do TMDB.
 
 ## Critérios de aceite
 
@@ -47,9 +47,9 @@ Orçamento por tipo, fila pelo valor para o usuário (número de itens do títul
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: com 5.000 filmes e 500 séries pendentes, as séries recebem consultas.
-- [ ] Teste: a fila prioriza o título com mais itens.
-- [ ] Teste: retry do OMDb não chama o TMDB (mock contando chamadas).
+- [x] Teste: com 5.000 filmes e 500 séries pendentes, as séries recebem consultas (`tests/test_vod_enrich_budget.py`).
+- [x] Teste: a fila prioriza o título com mais itens.
+- [x] Teste: retry do OMDb não chama o TMDB (mock contando chamadas).
 
 ### Benchmark
 
@@ -65,4 +65,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-11: código e testes no branch `fix/aud-25-enrich-budget`.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

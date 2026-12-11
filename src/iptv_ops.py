@@ -74,7 +74,7 @@ from iptv_vod_metadata import (  # noqa: E402
 from iptv_vod_metadata import (  # noqa: E402
     DEFAULT_STATE_PATH as VOD_ENRICH_STATE,
 )
-from iptv_vod_metadata import enrich_from_env  # noqa: E402
+from iptv_vod_metadata import enrich_from_env, omdb_refresh_from_env  # noqa: E402
 from iptv_source_triage import format_summary, run_source_triage  # noqa: E402
 import iptv_source_policy  # noqa: E402
 from iptv_report_archive import report_series  # noqa: E402
@@ -1817,6 +1817,11 @@ def _cmd_cloud_sync_push(args: argparse.Namespace) -> dict[str, Any]:
     return push_cloud_sync_bundle(args.remote, bundle, dry_run=args.dry_run)
 
 
+def _run_omdb_refresh(args: argparse.Namespace) -> object:
+    summary = omdb_refresh_from_env(VOD_METADATA_CACHE, limit=args.limit, log=feedback)
+    return summary if summary is not None else {"skipped": "sem OMDB_API_KEY"}
+
+
 def _run_vod_enrich(args: argparse.Namespace) -> object:
     playlists = ROOT / "playlists"
     database, _ = _verified_snapshot(playlists / "vod-current.json")
@@ -2559,6 +2564,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--refresh", action="store_true", help="ignora o cache fresco")
     p.set_defaults(func=_run_vod_enrich)
+
+    p = sub.add_parser(
+        "vod-omdb-refresh",
+        help="AUD-25: busca só a nota do OMDb das fichas pendentes, sem o TMDB",
+    )
+    p.add_argument(
+        "--limit",
+        type=int,
+        default=900,
+        help="fichas por execução, abaixo da cota grátis de 1.000/dia",
+    )
+    p.set_defaults(func=_run_omdb_refresh)
 
     p = sub.add_parser("epgs", help="valida todas as fontes XMLTV/EPG")
     p.add_argument("--timeout", type=int, default=DEFAULT_EPG_TIMEOUT)
