@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, pipeline, fase-1]
 related_tasks: [AUD-08, AUD-03]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -35,9 +35,9 @@ Todo bloqueio tem TTL e motivo, e o custo de cada bloqueio é medido. Um canári
 
 ## Passos de implementação
 
-- [ ] Formato da blocklist com `expires` e `reason` também nos manuais.
-- [ ] Contagem de descartes por host e por canal no relatório do normalize.
-- [ ] Canário mensal: amostra de cada host bloqueado passa pelo validador completo.
+- [x] Formato da blocklist com `expires` e `reason` também nos manuais (`stamp_blocked_hosts_ttl`, comando `hosts-block-ttl`; a expiração já era aplicada por `expire_blocked_hosts`, mas só existia nos auto-bloqueios).
+- [x] Contagem de descartes por host e por canal no relatório do normalize (`dropped_blocked_by_host`, `dropped_blocked_hosts_total`).
+- [x] Canário mensal: amostra de cada host bloqueado passa pelo validador completo (`blocked_host_canary`, comando `hosts-block-canary`, dia 1 no job `host-block`).
 
 ## Critérios de aceite
 
@@ -45,8 +45,8 @@ Todo bloqueio tem TTL e motivo, e o custo de cada bloqueio é medido. Um canári
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: bloqueio manual expirado deixa de filtrar.
-- [ ] Teste: o relatório do normalize traz a contagem por host.
+- [x] Teste: bloqueio manual expirado deixa de filtrar (`tests/test_blocklist_ttl.py`).
+- [x] Teste: o relatório do normalize traz a contagem por host.
 
 ### Benchmark
 
@@ -61,4 +61,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-11: código e testes no branch `fix/aud-23-blocklist-ttl`. Depois do merge, aplicar `hosts-block-ttl --days 30 --apply` na produção para zerar os bloqueios sem prazo.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

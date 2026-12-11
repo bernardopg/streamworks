@@ -146,6 +146,8 @@ from iptv_pipeline import (  # noqa: E402
     suggest_blocked_hosts,
     suggest_collapsed_hosts,
     apply_blocked_hosts,
+    blocked_host_canary,
+    stamp_blocked_hosts_ttl,
     host_concentration_alerts,
     stream_vault_report,
     stream_vault_seed,
@@ -2840,6 +2842,38 @@ def build_parser() -> argparse.ArgumentParser:
         help="anexa ao blocked_hosts.txt; sem esta flag é dry-run",
     )
     p.set_defaults(func=_cmd_hosts_block)
+
+    p = sub.add_parser(
+        "hosts-block-ttl",
+        help="AUD-23: dá prazo (expira) e motivo aos bloqueios que não têm",
+    )
+    p.add_argument(
+        "--days", type=int, default=30, help="dias até reavaliar (padrão: 30)"
+    )
+    p.add_argument(
+        "--apply",
+        action="store_true",
+        help="regrava o blocked_hosts.txt; sem esta flag é dry-run",
+    )
+    p.set_defaults(
+        func=lambda args: {
+            "mode": "apply" if args.apply else "dry-run",
+            "hosts": stamp_blocked_hosts_ttl(args.days, apply=args.apply),
+        }
+    )
+
+    p = sub.add_parser(
+        "hosts-block-canary",
+        help="AUD-23: testa uma amostra de cada host bloqueado (validador completo)",
+    )
+    p.add_argument("--sample", type=int, default=5, help="URLs por host (padrão: 5)")
+    p.add_argument("--timeout", type=int, default=12)
+    p.add_argument("--workers", type=int, default=8)
+    p.set_defaults(
+        func=lambda args: blocked_host_canary(
+            sample=args.sample, timeout=args.timeout, workers=args.workers
+        )
+    )
 
     p = sub.add_parser(
         "vault",
