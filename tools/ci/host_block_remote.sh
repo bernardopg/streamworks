@@ -126,5 +126,36 @@ if [ -x "$NOTIFY" ] && [ "$summary_rc" -ne 3 ]; then
   "$NOTIFY" --info "Auto-block de hosts" "$SUMMARY" || true
 fi
 
+# AUD-23: canário mensal dos hosts bloqueados. Uma amostra de cada host passa
+# pelo validador completo; host que respondeu vira candidato a desbloqueio, e
+# a decisão fica com o operador. Dia 1 de cada mês, ou à mão com
+# STREAMWORKS_BLOCK_CANARY=1.
+if [ "$(date +%d)" = "01" ] || [ "${STREAMWORKS_BLOCK_CANARY:-0}" = "1" ]; then
+  # Só o stdout (o JSON) é capturado; o progresso no stderr fica no log do job.
+  if CANARY="$("$PYTHON" "${ROOT}/streamworks" cli hosts-block-canary)"; then
+    CANARY_SUMMARY="$("$PYTHON" - "$CANARY" <<'PY' 2>/dev/null || echo "canário: resumo indisponível"
+import json
+import sys
+
+data = json.loads(sys.argv[1])
+names = ", ".join(data["unblock_candidates"][:5]) or "nenhum"
+seen = data["hosts_seen"]
+probed = data["probed"]
+print(
+    f"🐤 Canário: {seen} hosts bloqueados, {probed} URLs testadas; "
+    f"candidatos a desbloqueio: {names}"
+)
+PY
+)"
+    echo "$CANARY_SUMMARY"
+    if [ -x "$NOTIFY" ]; then
+      "$NOTIFY" --info "Canário dos hosts bloqueados" "$CANARY_SUMMARY" || true
+    fi
+  else
+    echo "$CANARY"
+    echo "canário dos hosts bloqueados falhou; o auto-block já terminou"
+  fi
+fi
+
 aux_state --status completed --exit-code 0
 echo "fim: $(date '+%F %T %Z')"
