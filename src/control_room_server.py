@@ -6,6 +6,7 @@ import collections
 import csv
 import gzip
 import errno
+import gc
 import hashlib
 import ipaddress
 import json
@@ -3688,7 +3689,24 @@ def ensure_dashboard() -> Path:
 # do catálogo da UI; sem ele, vale o ``ChannelStore`` (functional + perfis).
 # ---------------------------------------------------------------------------
 
-_CHANNEL_INDEX = channel_index.IndexHolder(lambda: DATA_DIR / "channel_index.db")
+
+def _freeze_heap(_index: channel_index.ChannelIndex) -> None:
+    """Tira o índice recém-carregado das coletas do GC (AUD-18).
+
+    Os ~30 mil cards somam centenas de milhares de objetos que vivem o run
+    inteiro. Cada coleta da geração mais velha os percorria: picos de ~1 s em
+    1 de cada 6 pedidos das rotas que alocam muito, no host. ``gc.freeze`` os
+    move para a geração permanente; ``unfreeze`` e ``collect`` antes liberam o
+    índice anterior e o lixo cíclico, que congelado nunca mais seria coletado.
+    """
+    gc.unfreeze()
+    gc.collect()
+    gc.freeze()
+
+
+_CHANNEL_INDEX = channel_index.IndexHolder(
+    lambda: DATA_DIR / "channel_index.db", on_load=_freeze_heap
+)
 _DESTAQUE_GENRES = ("esportes", "noticias", "filmes", "infantil", "musica", "series")
 
 
@@ -3741,12 +3759,32 @@ def _versions_payload() -> dict[str, object]:
     )
 
 
+_METADATA_SUMMARY: tuple[tuple[str, int, int], dict[str, object]] | None = None
+_METADATA_SUMMARY_LOCK = threading.Lock()
+
+
 def _vod_metadata_summary(path: Path) -> dict[str, object]:
-    """AUD-07: fichas do Cinema no host, por tipo, e quando o cache chegou."""
+    """AUD-07: fichas do Cinema no host, por tipo, e quando o cache chegou.
+
+    Contar as fichas custa ~400 ms no host e ``/api/state`` é consultado em
+    polling: o resumo fica guardado até o arquivo mudar (AUD-18).
+    """
+    global _METADATA_SUMMARY
     try:
-        updated = path.stat().st_mtime
+        stat = path.stat()
     except OSError:
         return {"available": False}
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    with _METADATA_SUMMARY_LOCK:
+        if _METADATA_SUMMARY is not None and _METADATA_SUMMARY[0] == key:
+            return _METADATA_SUMMARY[1]
+    summary = _count_vod_metadata(path, stat.st_mtime)
+    with _METADATA_SUMMARY_LOCK:
+        _METADATA_SUMMARY = (key, summary)
+    return summary
+
+
+def _count_vod_metadata(path: Path, updated: float) -> dict[str, object]:
     coverage = metadata_coverage(path)
     return {
         "available": bool(coverage),
@@ -3789,6 +3827,36 @@ def _index_logo_allowed(url: str) -> bool:
 
 def _flat_query(query: Mapping[str, list[str]]) -> dict[str, str]:
     return {key: values[0].strip() for key, values in query.items() if values}
+
+
+#: Rotas do índice: o navegador guarda e revalida; o 304 sai sem montar nada.
+_INDEX_CACHE_CONTROL = "no-cache"
+
+
+def _index_etag(
+    index: channel_index.ChannelIndex, route: str, params: Mapping[str, str]
+) -> str:
+    """ETag das leituras do índice: geração do índice, rota e filtros (AUD-18)."""
+    canonical = json.dumps(
+        [index.run_id, index.generation, route, sorted(params.items())],
+        ensure_ascii=False,
+    ).encode("utf-8")
+    return f'"{hashlib.sha256(canonical).hexdigest()[:32]}"'
+
+
+def _index_route(
+    handler: BaseHTTPRequestHandler,
+    index: channel_index.ChannelIndex,
+    route: str,
+    params: Mapping[str, str],
+    build: Callable[[], dict[str, object]],
+) -> None:
+    """304 sem calcular; senão a resposta guardada por geração do índice."""
+    etag = _index_etag(index, route, params)
+    if not_modified_response(handler, etag, _INDEX_CACHE_CONTROL):
+        return
+    payload = index.memo((route, tuple(sorted(params.items()))), build)
+    json_response(handler, payload, etag=etag, cache_control=_INDEX_CACHE_CONTROL)
 
 
 def _index_group(card: channel_index.Card, variants: list[dict]) -> dict:
@@ -4998,6 +5066,29 @@ def _guide_payload(store: ChannelStore, raw_ids: str) -> dict[str, object]:
     return {"ok": True, **index.status(), "guide": guide}
 
 
+def not_modified_response(
+    handler: BaseHTTPRequestHandler, etag: str, cache_control: str | None = None
+) -> bool:
+    """Responde 304 se o cliente já tem ``etag``; ``True`` quando respondeu.
+
+    Chamado antes de montar o payload, poupa o trabalho inteiro (AUD-18).
+    """
+    request_headers = getattr(handler, "headers", {})
+    if not _if_none_match_matches(request_headers.get("If-None-Match", ""), etag):
+        return False
+    handler.send_response(HTTPStatus.NOT_MODIFIED)
+    handler.send_header("ETag", etag)
+    if cache_control:
+        handler.send_header("Cache-Control", cache_control)
+    _send_cors_headers(handler)
+    _set_control_cookie(handler)
+    try:
+        handler.end_headers()
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+    return True
+
+
 def json_response(
     handler: BaseHTTPRequestHandler,
     payload: dict[str, object],
@@ -5007,22 +5098,11 @@ def json_response(
     cache_control: str | None = None,
 ) -> None:
     raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    request_headers = getattr(handler, "headers", {})
     if (
         status == HTTPStatus.OK
         and etag
-        and _if_none_match_matches(request_headers.get("If-None-Match", ""), etag)
+        and not_modified_response(handler, etag, cache_control)
     ):
-        handler.send_response(HTTPStatus.NOT_MODIFIED)
-        handler.send_header("ETag", etag)
-        if cache_control:
-            handler.send_header("Cache-Control", cache_control)
-        _send_cors_headers(handler)
-        _set_control_cookie(handler)
-        try:
-            handler.end_headers()
-        except (BrokenPipeError, ConnectionResetError):
-            return
         return
     # Grupos de canais passam de 400 KB em JSON; na PWA pela LAN isso pesa.
     compressed = len(raw) >= _GZIP_MIN_BYTES and _accepts_gzip(handler)
@@ -6954,12 +7034,16 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 parsed.path == "/api/categories"
                 and (index := _active_channel_index()) is not None
             ):
-                json_response(
+                categories_index = index
+                _index_route(
                     self,
-                    {
+                    index,
+                    parsed.path,
+                    {},
+                    lambda: {
                         "ok": True,
-                        "run_id": index.run_id,
-                        "categories": _index_categories(index),
+                        "run_id": categories_index.run_id,
+                        "categories": _index_categories(categories_index),
                         "source": "channel_index",
                     },
                 )
@@ -7014,10 +7098,19 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 parsed.path == "/api/channel-groups"
                 and (index := _active_channel_index()) is not None
             ):
-                result = _index_channel_groups(
-                    index, _flat_query(parse_qs(parsed.query))
+                groups_index = index
+                params = _flat_query(parse_qs(parsed.query))
+                _index_route(
+                    self,
+                    index,
+                    parsed.path,
+                    params,
+                    lambda: {
+                        "ok": True,
+                        "run_id": groups_index.run_id,
+                        **_index_channel_groups(groups_index, params),
+                    },
                 )
-                json_response(self, {"ok": True, "run_id": index.run_id, **result})
                 return
 
             if (
@@ -7145,9 +7238,17 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 parsed.path == "/api/category-brands"
                 and (index := _active_channel_index()) is not None
             ):
+                brands_index = index
                 params = _flat_query(parse_qs(parsed.query))
-                json_response(
-                    self, {"ok": True, **_index_category_brands(index, params)}
+                _index_route(
+                    self,
+                    index,
+                    parsed.path,
+                    params,
+                    lambda: {
+                        "ok": True,
+                        **_index_category_brands(brands_index, params),
+                    },
                 )
                 return
 

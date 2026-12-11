@@ -59,6 +59,10 @@ def _control_room_state_is_disposable(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(
         crs, "VOD_METADATA_CACHE", root / "data" / "cache" / "vod_metadata.db"
     )
+    monkeypatch.setattr(crs, "_METADATA_SUMMARY", None)
+    # AUD-18: o holder real congela o heap do GC a cada índice carregado; no
+    # processo do pytest isso prenderia o lixo cíclico de todos os testes.
+    monkeypatch.setattr(crs._CHANNEL_INDEX, "_on_load", None)
     # O bloco "versions" de /api/state lê o pipeline-status.json publicado no
     # dashboard; o teste não pode ver o de produção (OPS-03).
     monkeypatch.setattr(

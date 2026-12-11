@@ -865,3 +865,101 @@ def test_genre_agreement_per_category_and_thematic_shelf() -> None:
         "thematic": {},
         "thematic_ratio": None,
     }
+
+
+def _get(port: int, path: str, etag: str = "") -> tuple[int, dict[str, str], bytes]:
+    import http.client
+
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    headers = {"Host": f"127.0.0.1:{port}"}
+    if etag:
+        headers["If-None-Match"] = etag
+    connection.request("GET", path, headers=headers)
+    response = connection.getresponse()
+    result = (response.status, dict(response.getheaders()), response.read())
+    connection.close()
+    return result
+
+
+def test_index_routes_answer_304_without_rebuilding(tmp_path, monkeypatch) -> None:
+    """AUD-18: o 304 sai antes de montar a resposta; a repetida vem do memo."""
+    from test_control_room_http_contracts import server_for
+
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    ci.write(tmp_path / "channel_index.db", _cards(), {"run_id": "run-1"})
+    published = {"run": "run-1"}
+    monkeypatch.setattr(
+        crs.ChannelStore, "_published_run_id", staticmethod(lambda: published["run"])
+    )
+    monkeypatch.setattr(
+        crs, "_CHANNEL_INDEX", ci.IndexHolder(lambda: crs.DATA_DIR / "channel_index.db")
+    )
+    calls: list[str] = []
+    original_groups = crs._index_channel_groups
+    original_categories = crs._index_categories
+
+    def counted_groups(index, params):
+        calls.append("groups")
+        return original_groups(index, params)
+
+    def counted_categories(index):
+        calls.append("categories")
+        return original_categories(index)
+
+    monkeypatch.setattr(crs, "_index_channel_groups", counted_groups)
+    monkeypatch.setattr(crs, "_index_categories", counted_categories)
+    path = "/api/channel-groups?category=esportes&health=all"
+    with server_for() as (port, _store):
+        status, headers, body = _get(port, path)
+        etag = headers["ETag"]
+        assert status == 200 and headers["Cache-Control"] == "no-cache"
+        assert _get(port, path, etag)[0] == 304
+        assert _get(port, path)[2] == body
+        # Outra query, outro ETag; categorias também respondem 304.
+        assert _get(port, path + "&limit=1")[1]["ETag"] != etag
+        cat_etag = _get(port, "/api/categories")[1]["ETag"]
+        assert _get(port, "/api/categories", cat_etag)[0] == 304
+        brands = _get(port, "/api/category-brands?category=esportes")[1]["ETag"]
+        assert _get(port, "/api/category-brands?category=esportes", brands)[0] == 304
+        assert calls == ["groups", "groups", "categories"]
+
+        # Run novo: o ETag antigo não vale mais e a resposta é recalculada.
+        ci.write(tmp_path / "channel_index.db", _cards(), {"run_id": "run-2"})
+        published["run"] = "run-2"
+        status, headers, _body = _get(port, path, etag)
+        assert status == 200 and headers["ETag"] != etag
+        assert calls[-1] == "groups"
+
+
+def test_index_holder_tags_generation_and_calls_on_load(tmp_path) -> None:
+    loaded: list[ci.ChannelIndex] = []
+    ci.write(tmp_path / "channel_index.db", _cards(), {"run_id": "run-1"})
+    holder = ci.IndexHolder(
+        lambda: tmp_path / "channel_index.db", on_load=loaded.append
+    )
+    first = holder.get()
+    assert first is not None and holder.get() is first
+    assert loaded == [first]
+    assert first.generation == str((tmp_path / "channel_index.db").stat().st_mtime_ns)
+    assert first.memo("k", lambda: 1) == 1
+    assert first.memo("k", lambda: 2) == 1
+
+
+def test_index_memo_is_bounded(tmp_path) -> None:
+    ci.write(tmp_path / "channel_index.db", _cards(), {"run_id": "run-1"})
+    index = ci.load(tmp_path / "channel_index.db")
+    assert index is not None
+    for number in range(ci._MEMO_LIMIT + 1):
+        index.memo(number, lambda number=number: number)
+    # Passou do limite: zera e guarda só o novo.
+    assert index.memo(0, lambda: "novo") == "novo"
+
+
+def test_freeze_heap_moves_live_objects_to_the_permanent_generation() -> None:
+    import gc
+
+    try:
+        crs._freeze_heap(None)  # type: ignore[arg-type]
+        assert gc.get_freeze_count() > 0
+    finally:
+        gc.unfreeze()

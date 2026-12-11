@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -503,3 +504,29 @@ def test_versions_warn_when_vod_metadata_missing_on_host() -> None:
     assert result["metadata"] == {"available": False}
     assert any("Fichas do Cinema ausentes" in w for w in result["warnings"])
     assert crs._vod_metadata_summary(Path("/nao/existe.db")) == {"available": False}
+
+
+def test_vod_metadata_summary_is_counted_once_per_file_version(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """AUD-18: contar as fichas custava ~400 ms em cada /api/state no host."""
+    cache = MetadataCache(crs.VOD_METADATA_CACHE)
+    cache.store("movie", "ben hur|1959", {"title": "Ben-Hur"})
+    calls: list[Path] = []
+    original = crs.metadata_coverage
+
+    def counted(path: Path) -> dict:
+        calls.append(path)
+        return original(path)
+
+    monkeypatch.setattr(crs, "metadata_coverage", counted)
+    first = crs._vod_metadata_summary(crs.VOD_METADATA_CACHE)
+    assert crs._vod_metadata_summary(crs.VOD_METADATA_CACHE) == first
+    assert len(calls) == 1 and first["movies"] == 1
+
+    # Cache atualizado pelo cálculo: conta de novo.
+    cache.store("movie", "lost|2004", {"title": "Lost"})
+    stat = crs.VOD_METADATA_CACHE.stat()
+    os.utime(crs.VOD_METADATA_CACHE, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1))
+    assert crs._vod_metadata_summary(crs.VOD_METADATA_CACHE)["movies"] == 2
+    assert len(calls) == 2
