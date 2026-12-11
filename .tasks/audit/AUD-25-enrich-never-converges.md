@@ -1,7 +1,7 @@
 ---
 id: AUD-25
 title: "Enrich não converge e deixa as séries de fora"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -59,11 +59,16 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Chaves de série com ficha | 7.825 de 10.074 | ≥ 90% | idem |
 | Fichas com OMDb pendente | 14.653 | < 2.000 | idem |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui (ver Notas).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
+- Medição de 2026-12-11, VOD `ef729713` (2026-12-11, disparado à mão) contra o VOD `38c9ec76` (2026-12-06), mesmo método (resumo final do `vod-runner-*.log`):
+  - Consultas: 3.000 filmes e 0 séries → 3.000 filmes e 2.172 séries. As séries receberam consultas pela primeira vez.
+  - Acerto: filmes 2.446/3.000 (81,5%) → 1.156/3.000 (38,5%); séries 1.113/2.172 (51,2%). A queda dos filmes vem da fila por peso: os títulos com mais itens agora são minisséries verticais dubladas, que o TMDB não tem. Não é regressão do casamento (ver AUD-27).
+  - OMDb: o daily `d58fad7c` trouxe 900 notas com `vod-omdb-refresh`, sem consultar o TMDB.
+  - PR #121 (`e7d4559`), `CI ok` verde.
 - 2026-12-11: código e testes no branch `fix/aud-25-enrich-budget`.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

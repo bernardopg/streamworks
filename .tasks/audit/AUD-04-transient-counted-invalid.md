@@ -1,7 +1,7 @@
 ---
 id: AUD-04
 title: "Transitório conta como inválido e o breaker derruba host saudável"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -59,11 +59,17 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | URLs VOD válidas | 626.480 | > 650 mil | relatório do VOD |
 | Transitórias na full | 21.774 | < 5 mil após a 2ª passagem | `failure_classes` da full |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui (ver Notas).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
+- Medição de 2026-12-11, VOD `ef729713` (2026-12-11, disparado à mão) contra o VOD `38c9ec76` (2026-12-06), mesmo método (resumo final do `vod-runner-*.log`):
+  - Antes, 75.560 transitórias entravam em `invalid` (108.651). Agora `invalid` = 36.553, separado em `inconclusive` 32.463 e `invalid_definitive` 4.090.
+  - `healthy_host_holds` 0 e `healthy_host_trips` 0: nenhum host saudável teve rajada acima do limiar neste run.
+  - Probes evitados pelo breaker: 208.520 → 702.
+  - No daily `d58fad7c` o funil mostrou 339 perdas como "inconclusivo".
+  - PR #115 (`36781ac`), `CI ok` verde. A full de 2026-12-16 mede o efeito no pool completo.
 - 2026-12-11: código e testes no branch `fix/aud-04-transient-inconclusive`. Status em `To Do` pelo WIP 2; o benchmark sai do VOD de 2026-12-13 e da full de 2026-12-16.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

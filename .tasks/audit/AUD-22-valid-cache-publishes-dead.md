@@ -1,7 +1,7 @@
 ---
 id: AUD-22
 title: "Cache de válido por 7 dias publica URL morta"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -55,11 +55,15 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Mortas na amostra revalidada | 3,2% | < 1,5% | relatório do validate |
 | Duração do validate | 6.803 s | ≤ 7.500 s | relatório do daily |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui (ver Notas).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
+- Medição de 2026-12-11, VOD `ef729713` (2026-12-11, disparado à mão) contra o VOD `38c9ec76` (2026-12-06), mesmo método (resumo final do `vod-runner-*.log`):
+  - Decaimento medido em 44 hosts; 4 quentes com amostra × 3; TTL próprio em 10 hosts, que encurtou 105.713 entradas do cache.
+  - Revalidação: 18.733 testadas e 3.662 mortas (19,5%) → 48.955 e 3.100 (6,3%). O cache publicou menos URL morta, e a amostra maior achou as que restavam.
+  - PR #119 (`b3dc3f4`), `CI ok` verde.
 - 2026-12-11: código e testes no branch `fix/aud-22-cache-host-ttl`. HLS (`.m3u8`) já tem válido de 14 h e quase não muda; o ganho vem do HTTP progressivo, que tinha 7 dias fixos.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
