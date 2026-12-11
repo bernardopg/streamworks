@@ -329,7 +329,7 @@ if AUX_ISSUES="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" \
     [ -n "${aux_job:-}" ] || continue
     if [ "$aux_reschedule" = "1" ] && [ "$RESCHEDULE_AUX" = "1" ] \
       && [ -x "${ROOT}/tools/ci/${aux_script}" ] \
-      && ! pgrep -f "tools/ci/${aux_script}" >/dev/null; then
+      && ! pgrep -f "${ROOT}/tools/ci/${aux_script}" >/dev/null; then
       if [ "${STREAMWORKS_JOB_EPHEMERAL:-0}" = "1" ]; then
         # Contêiner de um job só (laptop_job.sh): um processo em segundo plano
         # morre quando este watchdog termina e o "reagendado" nunca rodava (o

@@ -1027,3 +1027,81 @@ def test_auto_block_is_live_scope_and_vod_normalize_ignores_it(project_env):
     report = iptv_pipeline.normalize_playlist(scope="vod")
     assert report["vod_entries"] == 1
     assert report["dropped_blocked_host"] == 1
+
+
+def _catalog_entry(url: str) -> SimpleNamespace:
+    return SimpleNamespace(
+        url=url,
+        source="fonte",
+        source_url="https://fonte.example/list.m3u",
+        source_group="test",
+        source_notes="",
+        title="canal",
+        attrs={},
+        extra=[],
+    )
+
+
+def test_catalog_prune_removes_streams_without_facts_in_the_window(project_env):
+    """AUD-24: streams e variantes sem fato em run algum nunca saíam do banco."""
+    path = project_env["data"] / "catalog.db"
+    old = PipelineRun("old", "2026-12-01T00:00:00", "cfg")
+    new = PipelineRun("new", "2026-12-10T00:00:00", "cfg")
+    with CatalogStore(path) as catalog:
+        with catalog.transaction():
+            for run, urls in (
+                (old, ["https://gone.example/a.ts", "https://both.example/b.ts"]),
+                (new, ["https://both.example/b.ts", "https://new.example/c.ts"]),
+            ):
+                catalog.upsert_run(run, status="completed", finished_at=run.started_at)
+                for ordinal, url in enumerate(urls, start=1):
+                    entry = _catalog_entry(url)
+                    catalog.record_entry(run, entry, ordinal)
+                    catalog.record_validation(run, entry, True, "ok", None, False)
+
+    def hosts() -> set[str]:
+        with CatalogStore(path) as catalog:
+            return {
+                str(row[0])
+                for row in catalog.connection.execute(
+                    "SELECT s.host FROM stream_variants v JOIN streams s USING(stream_id)"
+                )
+            }
+
+    dry = iptv_pipeline.catalog_prune(keep_runs=1, history_runs=1, dry_run=True)
+    assert dry["deleted"]["stream_variants"] == 1
+    assert dry["deleted"]["streams"] == 1
+    assert hosts() == {"gone.example", "both.example", "new.example"}
+
+    applied = iptv_pipeline.catalog_prune(keep_runs=1, history_runs=1, dry_run=False)
+    assert applied["deleted"]["stream_variants"] == 1
+    assert applied["deleted"]["streams"] == 1
+    assert hosts() == {"both.example", "new.example"}
+    with CatalogStore(path) as catalog:
+        assert (
+            catalog.connection.execute("SELECT COUNT(*) FROM streams").fetchone()[0]
+            == 2
+        )
+
+
+def test_catalog_prune_keeps_variant_alive_only_in_validation_history(project_env):
+    """Variante sem origem recente, mas na série de validação, continua."""
+    path = project_env["data"] / "catalog.db"
+    runs = [PipelineRun(f"r{i}", f"2026-12-0{i}T00:00:00", "cfg") for i in (1, 2)]
+    with CatalogStore(path) as catalog:
+        with catalog.transaction():
+            for index, run in enumerate(runs):
+                catalog.upsert_run(run, status="completed", finished_at=run.started_at)
+                url = (
+                    "https://old.example/a.ts"
+                    if index == 0
+                    else "https://new.example/b.ts"
+                )
+                entry = _catalog_entry(url)
+                catalog.record_entry(run, entry, 1)
+                catalog.record_validation(run, entry, True, "ok", None, False)
+
+    applied = iptv_pipeline.catalog_prune(keep_runs=1, history_runs=2, dry_run=False)
+
+    assert applied["deleted"]["stream_variants"] == 0
+    assert applied["deleted"]["streams"] == 0
