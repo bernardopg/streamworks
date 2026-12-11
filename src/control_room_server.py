@@ -881,6 +881,17 @@ def _strip_accents(text: str) -> str:
     )
 
 
+@lru_cache(maxsize=131072)
+def _search_fold(text: str) -> str:
+    """Texto comparável na busca: sem acento e sem caixa.
+
+    Quem digita "noticias" ou "sao paulo" precisa achar "Notícias" e "São
+    Paulo"; a busca do Cinema e a do índice já dobravam o acento (E2E da
+    COV-12). Memorizado porque o mesmo título é comparado a cada tecla.
+    """
+    return _strip_accents(text).casefold()
+
+
 # O catálogo tem ~20 mil títulos e cada canal passa por estas funções várias
 # vezes (categoria, marca, chave de grupo, nome do card). São puras: memorizar
 # corta segundos do refresh sem mudar resultado.
@@ -3309,13 +3320,13 @@ class ChannelStore:
                 pool = self._channels
 
             if query:
-                q = query.lower()
+                q = _search_fold(query)
                 pool = [
                     ch
                     for ch in pool
-                    if q in ch["title"].lower()
-                    or q in ch["group"].lower()
-                    or q in ch.get("source", "").lower()
+                    if q in _search_fold(ch["title"])
+                    or q in _search_fold(ch["group"])
+                    or q in _search_fold(ch.get("source", ""))
                 ]
 
             total = len(pool)
@@ -3370,16 +3381,16 @@ class ChannelStore:
                 ]
 
             if query:
-                wanted_query = query.casefold()
+                wanted_query = _search_fold(query)
                 pool = [
                     group
                     for group in pool
-                    if wanted_query in group["display_name"].casefold()
-                    or wanted_query in group.get("brand", "").casefold()
-                    or wanted_query in group.get("group", "").casefold()
+                    if wanted_query in _search_fold(group["display_name"])
+                    or wanted_query in _search_fold(group.get("brand", ""))
+                    or wanted_query in _search_fold(group.get("group", ""))
                     or any(
-                        wanted_query in variant.get("title", "").casefold()
-                        or wanted_query in variant.get("source", "").casefold()
+                        wanted_query in _search_fold(variant.get("title", ""))
+                        or wanted_query in _search_fold(variant.get("source", ""))
                         for variant in group["variants"]
                     )
                 ]

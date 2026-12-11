@@ -541,3 +541,23 @@ documentado.
   testes `etapas sem denominador e sem duração mostram o que falta` e
   `mostra métricas, presets do backend...` conferem o texto com vírgula.
 - Limites: o texto dos alertas vem do backend, corrigido no PR #129.
+
+## Busca global não achava canal quando a busca vinha sem acento
+
+- Onde: `src/control_room_server.py`, em `ChannelStore.get_channels` e
+  `ChannelStore.get_channel_groups` (rotas `/api/channels` e o caminho sem
+  índice de `/api/channel-groups`).
+- Ambiente: `control_room_server.py` real numa raiz temporária, playlist
+  sintética, Hub web no Chromium do Playwright (E2E da COV-12, 2026-12-11).
+- Esperado: "noticias" achar "Notícias do Dia" e "sao paulo" achar "São
+  Paulo TV", como já fazem a busca do Cinema e a do índice de canais.
+  Observado: zero resultados; só a grafia com acento achava.
+- Causa confirmada: as duas funções comparavam com `lower()`/`casefold()`,
+  sem tirar o acento.
+- Correção (2026-12-11, COV-12): `_search_fold` (sem acento e sem caixa,
+  memorizado) nos dois filtros. Os testes
+  `test_search_ignores_accents_and_case_in_channels_and_groups` (pytest, falha
+  sem a correção) e `busca global consulta o servidor e acha pelo nome sem
+  acento` (E2E) cobrem o caso.
+- Limites: a busca do índice de canais (`channel_index`) não foi alterada; ela
+  já dobrava acento.

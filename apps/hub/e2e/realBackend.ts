@@ -1,0 +1,221 @@
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { dirname, extname, join, resolve } from 'node:path'
+
+/**
+ * COV-12: o `control_room_server.py` de verdade, isolado numa raiz temporária.
+ *
+ * O servidor deriva todos os caminhos da pasta acima de `src/` (`ROOT`), então
+ * a fixture monta uma raiz própria com uma cópia dos arquivos versionados de
+ * `src/` e `config/`, playlists sintéticas e o renderer compilado. Nada lê nem
+ * grava o `data/` do checkout (que em produção é bind mount do Docker), e o
+ * `config/gui_settings.json` local, que pode apontar para uma playlist remota
+ * privada, fica de fora por não ser versionado.
+ *
+ * A mídia vem de uma origem HTTP local: HLS e MP4 gerados com `ffmpeg` na hora.
+ * Sem `ffmpeg`, `mediaAvailable` é falso e os testes de reprodução pulam.
+ */
+
+const repoRoot = resolve(import.meta.dirname, '../../..')
+
+export interface SyntheticChannel {
+  id: string
+  name: string
+  group: string
+  country?: string
+  /** Caminho na origem local (`/live/index.m3u8`) ou URL absoluta. */
+  path: string
+}
+
+export interface RealBackend {
+  baseUrl: string
+  originUrl: string
+  root: string
+  mediaAvailable: boolean
+  /** Pedidos que a origem de mídia recebeu, na ordem (`GET /live/index.m3u8`). */
+  originRequests: () => string[]
+  serverLog: () => string
+  readRootFile: (relative: string) => string | null
+  close: () => Promise<void>
+}
+
+export const DEFAULT_CHANNELS: SyntheticChannel[] = [
+  { id: 'esporte-um.br', name: 'Esporte Um', group: 'Esportes', path: '/live/index.m3u8' },
+  { id: 'noticias-dia.br', name: 'Notícias do Dia', group: 'Notícias', path: '/news/index.m3u8' },
+  { id: 'filme-classico.br', name: 'Filme Clássico', group: 'Filmes', path: '/movie/clip.mp4' },
+]
+
+function trackedFiles(directory: string): string[] {
+  const listed = spawnSync('git', ['ls-files', '-z', directory], { cwd: repoRoot, encoding: 'utf8' })
+  if (listed.status !== 0) throw new Error(`git ls-files ${directory} falhou: ${listed.stderr}`)
+  return listed.stdout.split('\0').filter(Boolean)
+}
+
+function makeMedia(mediaDir: string): boolean {
+  if (spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0) return false
+  const common = ['-hide_banner', '-loglevel', 'error', '-y',
+    '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=25',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100',
+    '-t', '6', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+    '-profile:v', 'baseline', '-g', '25', '-c:a', 'aac', '-b:a', '64k']
+  for (const name of ['live', 'news']) {
+    mkdirSync(join(mediaDir, name), { recursive: true })
+    const hls = spawnSync('ffmpeg', [...common, '-f', 'hls', '-hls_time', '1', '-hls_list_size', '0',
+      '-hls_segment_filename', join(mediaDir, name, 'seg%02d.ts'), join(mediaDir, name, 'index.m3u8')])
+    if (hls.status !== 0) return false
+  }
+  mkdirSync(join(mediaDir, 'movie'), { recursive: true })
+  const mp4 = spawnSync('ffmpeg', [...common, '-movflags', '+faststart', join(mediaDir, 'movie', 'clip.mp4')])
+  return mp4.status === 0
+}
+
+const CONTENT_TYPES: Record<string, string> = {
+  '.m3u8': 'application/vnd.apple.mpegurl',
+  '.ts': 'video/mp2t',
+  '.mp4': 'video/mp4',
+}
+
+async function startOrigin(mediaDir: string, requests: string[]): Promise<{ server: Server; url: string }> {
+  const server = createServer((req, res) => {
+    const path = new URL(req.url ?? '/', 'http://origin').pathname
+    requests.push(`${req.method} ${path}`)
+    const file = resolve(mediaDir, `.${path}`)
+    if (!file.startsWith(mediaDir) || !existsSync(file)) {
+      res.writeHead(404).end()
+      return
+    }
+    const body = readFileSync(file)
+    const range = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '')
+    const type = CONTENT_TYPES[extname(file)] ?? 'application/octet-stream'
+    if (range) {
+      const start = Number(range[1])
+      const end = range[2] ? Number(range[2]) : body.length - 1
+      res.writeHead(206, {
+        'Content-Type': type,
+        'Content-Range': `bytes ${start}-${end}/${body.length}`,
+        'Content-Length': end - start + 1,
+        'Accept-Ranges': 'bytes',
+      }).end(body.subarray(start, end + 1))
+      return
+    }
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': body.length, 'Accept-Ranges': 'bytes' }).end(body)
+  })
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('origem sem porta')
+  return { server, url: `http://127.0.0.1:${address.port}` }
+}
+
+function pythonBin(): string {
+  if (process.env.STREAMWORKS_E2E_PYTHON) return process.env.STREAMWORKS_E2E_PYTHON
+  const venv = join(repoRoot, '.venv', 'bin', 'python')
+  return existsSync(venv) ? venv : 'python3'
+}
+
+async function freePort(): Promise<number> {
+  const probe = createServer()
+  await new Promise<void>(done => probe.listen(0, '127.0.0.1', done))
+  const address = probe.address()
+  await new Promise<void>(done => probe.close(() => done()))
+  if (!address || typeof address === 'string') throw new Error('sem porta livre')
+  return address.port
+}
+
+export interface RealBackendOptions {
+  channels?: SyntheticChannel[]
+  /** O Electron só reaproveita backend na 8472; o navegador usa porta livre. */
+  port?: number
+}
+
+export async function startRealBackend(options: RealBackendOptions = {}): Promise<RealBackend> {
+  const channels = options.channels ?? DEFAULT_CHANNELS
+  const root = mkdtempSync(join(tmpdir(), 'streamworks-e2e-'))
+  for (const file of [...trackedFiles('src'), ...trackedFiles('config')]) {
+    const target = join(root, file)
+    mkdirSync(dirname(target), { recursive: true })
+    cpSync(join(repoRoot, file), target)
+  }
+  const renderer = join(repoRoot, 'apps', 'hub', 'out', 'renderer')
+  if (!existsSync(join(renderer, 'index.html'))) throw new Error('renderer não compilado: rode `npm run build` antes')
+  // Cópia, não symlink: o servidor resolve o caminho real e recusa arquivo
+  // fora da pasta servida (proteção contra escape por link).
+  cpSync(renderer, join(root, 'apps', 'hub', 'out', 'renderer'), { recursive: true })
+
+  const mediaDir = join(root, 'media')
+  mkdirSync(mediaDir)
+  const mediaAvailable = makeMedia(mediaDir)
+  const requests: string[] = []
+  const origin = await startOrigin(mediaDir, requests)
+
+  const current = join(root, 'playlists', 'current')
+  mkdirSync(current, { recursive: true })
+  mkdirSync(join(root, 'data'), { recursive: true })
+  const playlist = ['#EXTM3U']
+  for (const channel of channels) {
+    const url = channel.path.startsWith('http') ? channel.path : `${origin.url}${channel.path}`
+    playlist.push(
+      `#EXTINF:-1 tvg-id="${channel.id}" tvg-name="${channel.name}" tvg-country="${channel.country ?? 'BR'}" group-title="${channel.group}",${channel.name}`,
+      url,
+    )
+  }
+  writeFileSync(join(current, 'functional.m3u'), `${playlist.join('\n')}\n`)
+
+  const port = options.port ?? await freePort()
+  const log: string[] = []
+  // Ambiente mínimo: nada de token do Telegram, proxy ou credencial do shell.
+  const env = {
+    PATH: process.env.PATH ?? '/usr/bin:/bin',
+    HOME: join(root, 'home'),
+    LANG: 'C.UTF-8',
+    PYTHONDONTWRITEBYTECODE: '1',
+    PYTHONUNBUFFERED: '1',
+  }
+  mkdirSync(env.HOME)
+  const child: ChildProcess = spawn(pythonBin(), [join(root, 'src', 'control_room_server.py'), '--port', String(port)], {
+    cwd: root,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  child.stdout?.on('data', chunk => log.push(String(chunk)))
+  child.stderr?.on('data', chunk => log.push(String(chunk)))
+
+  const baseUrl = `http://127.0.0.1:${port}`
+  const deadline = Date.now() + 30_000
+  for (;;) {
+    if (child.exitCode !== null) throw new Error(`servidor saiu com ${child.exitCode}:\n${log.join('')}`)
+    try {
+      const response = await fetch(`${baseUrl}/api/state`)
+      if (response.ok) break
+    } catch {
+      // Ainda subindo.
+    }
+    if (Date.now() > deadline) throw new Error(`servidor não respondeu em 30 s:\n${log.join('')}`)
+    await new Promise(done => setTimeout(done, 200))
+  }
+
+  return {
+    baseUrl,
+    originUrl: origin.url,
+    root,
+    mediaAvailable,
+    originRequests: () => [...requests],
+    serverLog: () => log.join(''),
+    readRootFile: relative => {
+      const file = join(root, relative)
+      return existsSync(file) ? readFileSync(file, 'utf8') : null
+    },
+    close: async () => {
+      if (child.exitCode === null) {
+        child.kill('SIGTERM')
+        await new Promise<void>(done => {
+          const timer = setTimeout(() => { child.kill('SIGKILL'); done() }, 5_000)
+          child.once('exit', () => { clearTimeout(timer); done() })
+        })
+      }
+      await new Promise<void>(done => origin.server.close(() => done()))
+      rmSync(root, { recursive: true, force: true })
+    },
+  }
+}
