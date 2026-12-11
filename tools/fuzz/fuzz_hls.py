@@ -9,7 +9,9 @@ invariantes:
   ``URI="…"`` também (``data:`` fica como está); o número de linhas não muda;
 - a allowlist dinâmica só guarda URL http(s) com host;
 - ``validate_playable_url`` devolve só URL sem caractere de controle e com um
-  dos esquemas do mpv; o resto é ``ValueError``.
+  dos esquemas do mpv; o resto é ``ValueError``;
+- ``resolve_hls_reference`` (preflight, AUD-05) nunca monta URL acima de 8 KB
+  além do que o próprio ``urljoin`` já daria, e só levanta ``ValueError``.
 
 Uso local (Python 3.12 ou mais novo):
 
@@ -20,7 +22,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 
 import atheris
 
@@ -28,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 with atheris.instrument_imports():
     import control_room_server as crs
+    import iptv_http
 
 PROXY_PREFIX = "/hls-proxy?url="
 
@@ -65,9 +68,25 @@ def _check_rewrite(relay: crs.HlsRelay, raw: bytes, base: str) -> None:
     assert all(_http(url) for url in relay.dynamic_urls), relay.dynamic_urls
 
 
+def _check_reference(provider: atheris.FuzzedDataProvider) -> None:
+    base = provider.ConsumeUnicodeNoSurrogates(256)
+    if provider.ConsumeBool():
+        # Query longa: o token do master não pode inflar a URL do segmento.
+        base = "https://cdn.test/live/m.m3u8?" + base * provider.ConsumeIntInRange(
+            1, 64
+        )
+    ref = provider.ConsumeUnicodeNoSurrogates(512)
+    try:
+        resolved = iptv_http.resolve_hls_reference(base, ref)
+    except ValueError:
+        return
+    plain = urljoin(base, ref)
+    assert resolved == plain or len(resolved) <= 8192, len(resolved)
+
+
 def fuzz_one(data: bytes) -> None:
     provider = atheris.FuzzedDataProvider(data)
-    choice = provider.ConsumeIntInRange(0, 2)
+    choice = provider.ConsumeIntInRange(0, 3)
     if choice == 0:
         base = provider.ConsumeUnicodeNoSurrogates(128)
         if provider.ConsumeBool():
@@ -81,6 +100,8 @@ def fuzz_one(data: bytes) -> None:
             relay.remember(url)
         if relay.is_allowed(url):
             assert _http(url.strip()), url
+    elif choice == 3:
+        _check_reference(provider)
     else:
         url = provider.ConsumeUnicodeNoSurrogates(512)
         try:
