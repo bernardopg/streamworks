@@ -82,7 +82,20 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | `/api/channel-groups` no host, 6 pedidos com curl | 21 a 150 ms, picos de ~1,1 s | sem picos | curl no host, contêiner aquecido |
 | `/api/state` no host | ~400 ms | < 50 ms | curl no host |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui. Linha de base feita; falta o resultado depois do deploy.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+
+Resultado de 2026-12-11 no host, com o `main` em `a80ebf5`, o índice do daily `d58fad7c` e a carga em 0,74. São 12 pedidos com curl por rota:
+
+| Rota | Antes | Depois |
+|---|---|---|
+| `/api/state` | ~400 ms | 3 a 8 ms |
+| `/api/categories` | ~100 ms | 2 a 4 ms |
+| `/api/channel-groups?category=destaque` | ~145 ms | 4 a 9 ms |
+| Página repetida de `channel-groups` | 21 a 150 ms, picos de ~1,1 s | ~7 ms |
+| Consulta nova, sem memo | — | 78 a 90 ms em 8 consultas, sem pico |
+| Pedido com `If-None-Match` | 200 | 304 |
+
+A taxa de 304 do Hub ainda não foi medida: `route_latency` não separa o status.
 - [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
 - [ ] Merge no `main` com o `CI ok` verde.
 
