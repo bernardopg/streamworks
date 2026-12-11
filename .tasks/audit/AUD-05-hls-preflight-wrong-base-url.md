@@ -1,7 +1,7 @@
 ---
 id: AUD-05
 title: "Preflight HLS resolve a URL filha contra a base errada"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -62,11 +62,14 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | `segment_http=414` | 456 | 0 | idem |
 | URLs válidas frescas no daily | 20.993 de 33.647 (62,4%) | > 66% | relatório do validate |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui (ver Notas).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
+- Medição de 2026-12-11, `validation_results` do `catalog.db` por run, mesma consulta (`detail_sanitized` com `segment_http=4xx` e `=414`): daily `48dc5477` (antes) 3.831 e 456; `22af809b` (imagem sem a correção) 271 e 107; `d58fad7c` (com a correção) 1 e 0. O relatório de `d58fad7c` mostra 74 segmentos 4xx mandados ao probe ativo, 62 recuperados, e 11 na classe nova `segment_4xx`.
+- URLs válidas frescas: 62,4% (20.993 de 33.647) → 77,9% (3.461 de 4.443). O daily `d58fad7c` reaproveitou o cache do run anterior, então o denominador é menor.
+- PR #117 (`a02998a`), `CI ok` verde.
 - 2026-12-11: código e testes no branch `fix/aud-05-hls-base-url`. O benchmark sai do primeiro daily depois do merge.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

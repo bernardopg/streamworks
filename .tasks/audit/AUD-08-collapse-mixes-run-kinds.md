@@ -1,7 +1,7 @@
 ---
 id: AUD-08
 title: "Colapso de host mistura runs VOD e linear"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, pipeline, fase-0]
 related_tasks: [AUD-03, AUD-23]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -65,12 +65,15 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Hosts bloqueados por colapso entre tipos de run | 2 (archive.org e outro, 643->2) | 0 | relatório do host-block |
 | Títulos VOD do archive.org | ~2,6 mil no run anterior | mantidos no VOD seguinte | `funnel.json` do VOD |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui (ver Notas).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
+- Medição de 2026-12-11: o host-block não bloqueia mais host por colapso desde o merge (relatórios de 2026-12-09 e 2026-12-10: "nenhum host em colapso hoje"), e o archive.org não está na blocklist.
+- Títulos do archive.org no VOD: 2.553 em `38c9ec76` (2026-12-06) e 2.540 em `ef729713` (2026-12-11), contados no `vod.db` de cada snapshot. Mantidos.
+- PR #106 (`51bc301`), `CI ok` verde.
 - 2026-12-10: implementada no branch `fix/aud-08-collapse-run-kind`. O benchmark do VOD
   sai no run de domingo, 2026-12-13.
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
