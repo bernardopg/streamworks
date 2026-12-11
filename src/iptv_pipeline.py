@@ -344,6 +344,23 @@ def country_scope() -> frozenset[str]:
     )
 
 
+def _index_country(entry: Entry) -> str:
+    """País que o índice de canais do Hub dará à entrada, em minúsculas.
+
+    O filtro de país (AUD-41) usava só ``classify_category``; o índice também
+    consulta a curadoria, o catálogo de referência e a edição estrangeira.
+    Sem esta segunda opinião, canal brasileiro sem sinal de país na entrada
+    saía do escopo e sumia do índice. Import tardio: ``control_room_server``
+    importa este módulo.
+    """
+    import control_room_server  # noqa: PLC0415
+
+    channel = control_room_server._channel_from_entry(entry, {})
+    if not channel:
+        return ""
+    return str((channel.get("catalog") or {}).get("country") or "").casefold()
+
+
 def _dominant_source_countries(
     entries: Iterable[Entry], countries: Mapping[int, str]
 ) -> dict[str, str]:
@@ -6596,6 +6613,7 @@ def normalize_playlist(
     dropped_country_scope = 0
     dropped_country_counts: dict[str, int] = {}
     country_from_source = 0
+    country_from_index = 0
     if scope_countries and normalized:
         # Entrada sem sinal de país herda o país dominante da própria fonte: o
         # canal "ESPN" de uma lista de provedor brasileiro é o feed brasileiro.
@@ -6611,6 +6629,14 @@ def normalize_playlist(
             if country in scope_countries:
                 kept_linear.append(entry)
                 continue
+            # Segunda chance com o país que o índice do Hub vai dar ao canal
+            # (curadoria, catálogo de referência, edição). No daily 22af809b,
+            # 173 variantes que o índice chamava de BR saíram aqui: "TV
+            # Cultura" sem sinal de país, "band.rs" lido como Sérvia.
+            if _index_country(entry) in scope_countries:
+                kept_linear.append(entry)
+                country_from_index += 1
+                continue
             dropped_country_scope += 1
             dropped_country_counts[country] = dropped_country_counts.get(country, 0) + 1
         normalized = kept_linear
@@ -6618,7 +6644,7 @@ def normalize_playlist(
             f"normalize: escopo de país {','.join(sorted(scope_countries))} "
             f"manteve {len(normalized):,} canais lineares e descartou "
             f"{dropped_country_scope:,} ({country_from_source:,} com país herdado "
-            "da fonte)"
+            f"da fonte, {country_from_index:,} resgatados pelo país do índice)"
         )
     feedback(
         f"normalize: streams={len(normalized):,} vod={len(vod_normalized):,} "
@@ -6723,6 +6749,7 @@ def normalize_playlist(
         "dropped_non_stream": dropped_non_stream,
         "country_scope": sorted(scope_countries),
         "country_from_source": country_from_source,
+        "country_from_index": country_from_index,
         "dropped_country_scope": dropped_country_scope,
         "dropped_country_counts": dict(
             sorted(dropped_country_counts.items(), key=lambda kv: (-kv[1], kv[0]))

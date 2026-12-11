@@ -105,6 +105,7 @@ def _normalize_stage(normalize: Mapping[str, Any]) -> dict[str, Any]:
         vod_separado=vod if entries_out_total else 0,
         escopo_de_pais=list(normalize.get("country_scope") or []),
         pais_herdado_da_fonte=_int(normalize.get("country_from_source")),
+        pais_do_indice=_int(normalize.get("country_from_index")),
     )
 
 
