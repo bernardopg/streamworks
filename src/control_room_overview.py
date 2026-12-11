@@ -680,6 +680,7 @@ def versions_overview(
     index_meta: Mapping[str, str] | None,
     published_run_id: str | None,
     pipeline_status: Mapping[str, Any] | None,
+    metadata: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Revisões e run_id que precisam bater para o catálogo valer.
 
@@ -720,6 +721,13 @@ def versions_overview(
         warnings.append(
             f"Derivados do run {_short(derivatives.get('run_id'), 8)} "
             f"falharam: {steps or 'passo desconhecido'}."
+        )
+    if metadata is not None and not metadata.get("available"):
+        # AUD-07: até 2026-12-10 o cache de fichas nunca chegava ao host, e o
+        # Cinema ficava sem pôster e sinopse sem aviso nenhum.
+        warnings.append(
+            "Fichas do Cinema ausentes no host: filmes e séries aparecem sem "
+            "pôster, sinopse e nota."
         )
     if code_revision is None:
         warnings.append(
@@ -763,5 +771,6 @@ def versions_overview(
         "index": index,
         "published_run_id": published_run_id,
         "derivatives": derivatives,
+        "metadata": dict(metadata) if metadata is not None else None,
         "warnings": warnings,
     }

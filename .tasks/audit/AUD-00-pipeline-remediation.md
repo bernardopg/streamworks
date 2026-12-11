@@ -27,7 +27,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [x] [AUD-04](AUD-04-transient-counted-invalid.md): Transitório conta como inválido e o breaker derruba host saudável
 - [x] [AUD-05](AUD-05-hls-preflight-wrong-base-url.md): Preflight HLS resolve a URL filha contra a base errada
 - [ ] [AUD-06](AUD-06-two-client-catalogs.md): Dois catálogos com taxonomias diferentes nos clientes
-- [ ] [AUD-07](AUD-07-tmdb-cache-not-published.md): Fichas TMDB não chegam ao host de publicação
+- [x] [AUD-07](AUD-07-tmdb-cache-not-published.md): Fichas TMDB não chegam ao host de publicação
 - [x] [AUD-08](AUD-08-collapse-mixes-run-kinds.md): Colapso de host mistura runs VOD e linear
 - [ ] [AUD-09](AUD-09-non-atomic-publish-set.md): Conjunto publicado não troca de uma vez
 - [ ] [AUD-10](AUD-10-silent-single-point-of-failure.md): Laptop e um disco são ponto único de falha, sem alarme

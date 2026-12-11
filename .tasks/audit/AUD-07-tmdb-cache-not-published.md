@@ -1,7 +1,7 @@
 ---
 id: AUD-07
 title: "Fichas TMDB não chegam ao host de publicação"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, critico, vod, fase-0]
 related_tasks: [AUD-25, AUD-09]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -41,7 +41,7 @@ Publicar o cache de fichas de forma atômica logo depois do enrich, como os outr
 - [x] Cópia pela API de backup online do SQLite (`sqlite3.Connection.backup`), em modo
       `DELETE`; no host o rename apaga o `-wal` e o `-shm` do banco anterior, para o banco
       novo nunca herdar WAL alheio.
-- [ ] Expor a contagem de fichas e a data do cache no card "Versões" da aba Operações.
+- [x] Expor a contagem de fichas e a data do cache no card "Versões" da aba Operações (`_vod_metadata_summary`; linha "Fichas do Cinema" e aviso quando o cache falta no host).
 
 ## Critérios de aceite
 
@@ -68,11 +68,13 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
       publish com o bloco 5d (18:26:49), host e cálculo têm o mesmo banco (63,9 MB, 23.870
       entradas de filme e 9.120 de série na tabela `meta`), em modo `delete`. O publish roda
       a cada 5 min, então o atraso entre enrich e host fica abaixo de 10 min.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
+- Nova medição em 2026-12-11, depois do VOD `ef729713`, mesmo método: 20.776 fichas de filme e 9.748 de série no cálculo e no host, iguais. O cache chegou ao host 7 s depois do fim do enrich (mtime 09:28:47 no cálculo, 09:28:55 no host).
+- Card "Versões": linha "Fichas do Cinema" com filmes, séries e idade do cache, e aviso de divergência quando o host não tem o cache.
 - 2026-12-10: implementada no branch `fix/aud-07-vod-metadata-publish`. O timer de publicação
   roda o script do checkout de trabalho (defeito da AUD-13), então o bloco novo rodou na
   produção antes do merge; o checkout voltou ao `main` logo depois. A contagem de fichas

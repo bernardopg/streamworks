@@ -26,6 +26,7 @@ import unicodedata
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -486,6 +487,7 @@ from control_room_overview import (  # noqa: E402
     versions_overview,
 )
 from iptv_vod_metadata import DEFAULT_CACHE_PATH as VOD_METADATA_CACHE  # noqa: E402
+from iptv_vod_metadata import metadata_coverage  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Channel catalog — organized by category for the Netflix-style UI
@@ -3745,7 +3747,26 @@ def _versions_payload() -> dict[str, object]:
         index_meta=meta,
         published_run_id=ChannelStore._published_run_id(),
         pipeline_status=status if isinstance(status, dict) else {},
+        metadata=_vod_metadata_summary(VOD_METADATA_CACHE),
     )
+
+
+def _vod_metadata_summary(path: Path) -> dict[str, object]:
+    """AUD-07: fichas do Cinema no host, por tipo, e quando o cache chegou."""
+    try:
+        updated = path.stat().st_mtime
+    except OSError:
+        return {"available": False}
+    coverage = metadata_coverage(path)
+    return {
+        "available": bool(coverage),
+        "movies": coverage.get("movie", {}).get("found", 0),
+        "series": coverage.get("series", {}).get("found", 0),
+        "omdb_pending": sum(kind.get("omdb_pending", 0) for kind in coverage.values()),
+        "updated_at": datetime.fromtimestamp(updated, timezone.utc).isoformat(
+            timespec="seconds"
+        ),
+    }
 
 
 _INDEX_LOGOS: tuple[int, frozenset[str]] = (0, frozenset())
