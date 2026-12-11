@@ -206,7 +206,11 @@ temporadas) e grava em `data/cache/vod_metadata.db`, fora do snapshot. Com
   episódios da série), do maior para o menor.
 - `--kind` (padrão `all`): restringe a filmes ou séries.
 - `--workers` (padrão `8`): requisições paralelas ao TMDB.
-- `--refresh`: ignora o cache fresco (found vale 180 dias, miss 30 dias).
+- `--refresh`: ignora o cache fresco (found vale 180 dias, miss 7 dias desde
+  2026-12-11; eram 30).
+- A busca olha os 10 primeiros resultados do TMDB, compara sem acento,
+  pontuação e conectivo ("Lei e Ordem" casa com "Lei & Ordem") e, se a
+  busca pt-BR falhar, tenta a grafia com "&" e depois a busca en-US (AUD-27).
 
 Sem `TMDB_API_TOKEN`, sai com código 2. O `streamworks vod` roda o mesmo
 enriquecimento com budget depois de publicar, e no Telegram `/enrich` o

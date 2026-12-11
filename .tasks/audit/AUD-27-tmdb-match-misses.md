@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, vod, fase-1]
 related_tasks: [AUD-25, AUD-26]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -34,10 +34,10 @@ Segunda busca em en-US e pelo título original, normalização de conectivos e a
 
 ## Passos de implementação
 
-- [ ] Normalizar "&"/"e", acentos e pontuação antes de comparar.
-- [ ] Segunda busca em en-US e com o título original quando a primeira falha.
+- [x] Normalizar "&"/"e", acentos e pontuação antes de comparar (`_canon` no `_name_score`).
+- [x] Segunda busca em en-US e com o título original quando a primeira falha (variante com "&" em pt-BR, depois en-US; a busca olha 10 resultados em vez de 5).
 - [ ] Usar id externo da fonte quando existir.
-- [ ] Retry de falha em 7 dias, não 30.
+- [x] Retry de falha em 7 dias, não 30 (`MISS_TTL_DAYS`).
 
 ## Critérios de aceite
 
@@ -45,8 +45,8 @@ Segunda busca em en-US e pelo título original, normalização de conectivos e a
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste com respostas TMDB gravadas (fixtures sintéticas): "Bob Esponja Calca Quadrada" casa com a série certa.
-- [ ] Teste: busca en-US é chamada só quando a pt-BR falha.
+- [x] Teste com respostas TMDB gravadas (fixtures sintéticas): "Bob Esponja Calca Quadrada" casa com a série certa (`tests/test_vod_tmdb_matching.py`; falha com a janela de 5).
+- [x] Teste: busca en-US é chamada só quando a pt-BR falha.
 
 ### Benchmark
 
@@ -61,4 +61,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-11: código e testes no branch `fix/aud-27-tmdb-matching`. O passo do id externo fica aberto: o `vod.db` não guarda `tvg-id` nem id IMDb da fonte, então não há o que usar sem mudar o esquema (AUD-26/AUD-28).
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

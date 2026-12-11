@@ -43,8 +43,11 @@ DEFAULT_STATE_PATH = (
 TMDB_API = "https://api.themoviedb.org/3"
 OMDB_API = "https://www.omdbapi.com/"
 MIN_SCORE = 0.88
-MISS_TTL_DAYS = 30
+# AUD-27: falha retentada em 7 dias, não 30. A busca melhora (en-US, variante
+# com "&") e o catálogo do TMDB cresce; 30 dias deixava a série sem ficha um mês.
+MISS_TTL_DAYS = 7
 FOUND_TTL_DAYS = 180
+SEARCH_RESULTS = 10
 # AUD-25: ficha com nota do OMDb pendente vencia em 1 dia e refazia a busca
 # TMDB inteira só para tentar o OMDb (14.653 fichas assim em 2026-12-10). A
 # nota agora é buscada à parte por ``refresh_omdb``, que não toca no TMDB.
@@ -112,15 +115,41 @@ def _http_json(url: str, headers: dict[str, str], *, retries: int = 3) -> Any:
     return None  # pragma: no cover - o laço sempre retorna ou levanta
 
 
+_CONNECTIVES = frozenset({"e", "and", "y", "et", "und"})
+
+
+def _canon(text: str) -> str:
+    """Forma de comparação: sem acento, pontuação e conectivos (AUD-27).
+
+    "Lei e Ordem" e "Lei & Ordem: ..." diferiam só no conectivo, e a fonte
+    perde acento ("Calca" por "Calça"). ``_fold`` já tira o acento; aqui o
+    "&" vira espaço e o conectivo some dos dois lados.
+    """
+    folded = _fold(_NOISE_RE.sub(" ", text.replace("&", " ")))
+    return " ".join(word for word in folded.split() if word not in _CONNECTIVES)
+
+
 def _name_score(query: str, names: list[str]) -> float:
+    canon_query = _canon(query)
     return max(
         (
-            SequenceMatcher(None, query, candidate).ratio()
+            max(
+                SequenceMatcher(None, query, candidate).ratio(),
+                SequenceMatcher(None, canon_query, _canon(candidate)).ratio(),
+            )
             for name in names
             for candidate in (match_key(name)[0], _fold(_NOISE_RE.sub(" ", name)))
         ),
         default=0.0,
     )
+
+
+def _query_variants(key: str) -> list[str]:
+    """Consultas extras: o conectivo " e " vira "&", como o TMDB costuma grafar."""
+    variants: list[str] = []
+    if " e " in f" {key} ":
+        variants.append(" ".join("&" if w == "e" else w for w in key.split()))
+    return variants
 
 
 def _year(value: object) -> int | None:
@@ -171,6 +200,18 @@ class TmdbClient:
             )
             if best is not None:
                 return self._details(kind, int(best["id"]))
+        # AUD-27: só quando a busca pt-BR falhou, a variante com "&" e depois a
+        # busca em en-US, que acha pelo título original ("Law & Order...").
+        # Séries com mais de mil episódios ficavam sem ficha.
+        if not key:
+            return None
+        tolerance = 3 if year else 0
+        fallbacks = [(variant, "pt-BR") for variant in _query_variants(key)]
+        fallbacks += [(query, "en-US") for query in [key, *_query_variants(key)]]
+        for query, language in fallbacks:
+            best = self._search(kind, query, None, year, tolerance, language=language)
+            if best is not None:
+                return self._details(kind, int(best["id"]))
         return None
 
     def _search(
@@ -182,18 +223,21 @@ class TmdbClient:
         tolerance: int,
         *,
         alternatives: bool = False,
+        language: str = "pt-BR",
     ) -> dict[str, Any] | None:
         tv = kind == "series"
         search = self._get(
             "/search/tv" if tv else "/search/movie",
             query=query,
-            language="pt-BR",
+            language=language,
             include_adult="false",
             **({"first_air_date_year": year_param} if tv else {"year": year_param}),
         )
         best: tuple[float, float, dict[str, Any]] | None = None
         rejected: list[dict[str, Any]] = []
-        for result in (search or {}).get("results", [])[:5]:
+        # 10, não 5 (AUD-27): título curto ou comum ("Bob Esponja...") tinha a
+        # série certa abaixo de cinco homônimos mais populares.
+        for result in (search or {}).get("results", [])[:SEARCH_RESULTS]:
             found_year = _year(result.get("first_air_date" if tv else "release_date"))
             if check_year and found_year and abs(found_year - check_year) > tolerance:
                 continue
