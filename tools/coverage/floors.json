@@ -25,7 +25,7 @@
       "min_lines": 4606
     },
     "hub-ui": {
-      "min_percent": 94.8,
+      "min_percent": 96.5,
       "target_percent": 95.0,
       "min_lines": 4185
     },
