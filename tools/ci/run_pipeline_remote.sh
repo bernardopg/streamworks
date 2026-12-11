@@ -472,6 +472,14 @@ if [ "$PIPELINE_STATUS" = "ok" ]; then
     "${ROOT}/tools/ci/post_publish.sh" "$LOG_FILE" || true
 fi
 
+# AUD-25: nota do OMDb das fichas do Cinema que ficaram pendentes, dentro da
+# cota grátis (1.000/dia). Só OMDb, sem refazer a busca no TMDB; nunca reprova
+# o daily. Sem OMDB_API_KEY o comando não faz nada.
+if [ "${STREAMWORKS_RUN_KIND:-}" = "daily" ] && [ -n "${OMDB_API_KEY:-}" ]; then
+  "$PYTHON" "$ROOT/streamworks" cli vod-omdb-refresh \
+    --limit "${STREAMWORKS_OMDB_DAILY_LIMIT:-900}" >>"$LOG_FILE" 2>&1 || true
+fi
+
 # O rodapé precisa existir antes da notificação e do anexo: watchdog e usuário
 # recebem um log autocontido, inclusive quando o envio ao Telegram falhar.
 echo "" | tee -a "$LOG_FILE"

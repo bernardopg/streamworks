@@ -197,7 +197,13 @@ backdrop HD, sinopse, elenco, duração, classificação indicativa, notas e
 temporadas) e grava em `data/cache/vod_metadata.db`, fora do snapshot. Com
 `OMDB_API_KEY`, anexa as notas IMDb, Rotten Tomatoes e Metacritic.
 
-- `--budget` (padrão `3000`): títulos novos por execução; `0` processa todos.
+- `--budget` (padrão `3000`): títulos novos por execução e por tipo; `0`
+  processa todos. Desde 2026-12-11 (AUD-25) filmes e séries têm orçamentos
+  separados: antes os filmes consumiam o orçamento inteiro. Para valores
+  diferentes por tipo, `IPTV_VOD_ENRICH_BUDGET_MOVIE` e
+  `IPTV_VOD_ENRICH_BUDGET_SERIES`.
+- A fila segue o número de itens do título no catálogo (cópias do filme,
+  episódios da série), do maior para o menor.
 - `--kind` (padrão `all`): restringe a filmes ou séries.
 - `--workers` (padrão `8`): requisições paralelas ao TMDB.
 - `--refresh`: ignora o cache fresco (found vale 180 dias, miss 30 dias).
@@ -205,6 +211,18 @@ temporadas) e grava em `data/cache/vod_metadata.db`, fora do snapshot. Com
 Sem `TMDB_API_TOKEN`, sai com código 2. O `streamworks vod` roda o mesmo
 enriquecimento com budget depois de publicar, e no Telegram `/enrich` o
 enfileira na fila do `pipeline-runner`.
+
+### `vod-omdb-refresh`
+
+```bash
+streamworks vod-omdb-refresh [--limit N]
+```
+
+Busca só a nota do OMDb das fichas que ficaram com `omdb_pending` quando a
+cota grátis (1.000/dia) acabou, sem refazer a busca no TMDB. O daily o roda no
+fim, com `--limit 900` (`STREAMWORKS_OMDB_DAILY_LIMIT`). Até 2026-12-11 a
+ficha pendente vencia em 1 dia e repetia a busca TMDB inteira. Sem
+`OMDB_API_KEY`, não faz nada.
 
 ---
 

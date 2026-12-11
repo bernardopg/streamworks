@@ -316,7 +316,10 @@ def test_cache_ttl_and_readonly_lookup(tmp_path: Path) -> None:
     assert cache.fresh_keys("movie", now=10**12) == set()
     cache.store("movie", "c", {"title": "C", "omdb_pending": True})
     day = 86400
-    assert cache.fresh_keys("movie", now=time.time() + 2 * day) == {"a", "b"}
+    # AUD-25: nota do OMDb pendente não vence a ficha do TMDB; o retry é só do
+    # OMDb (``refresh_omdb``). Antes, depois de 1 dia, "c" saía do fresco e a
+    # busca TMDB inteira era refeita.
+    assert cache.fresh_keys("movie", now=time.time() + 2 * day) == {"a", "b", "c"}
     assert lookup_cached(path, "movie", ["a", "b", ""]) == {"a": {"title": "A"}}
     assert lookup_cached(path, "movie", []) == {}
     assert lookup_cached(tmp_path / "cache", "movie", ["a"]) == {}

@@ -19,7 +19,7 @@ import os
 import re
 import sqlite3
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
@@ -45,7 +45,10 @@ OMDB_API = "https://www.omdbapi.com/"
 MIN_SCORE = 0.88
 MISS_TTL_DAYS = 30
 FOUND_TTL_DAYS = 180
-OMDB_PENDING_TTL_DAYS = 1
+# AUD-25: ficha com nota do OMDb pendente vencia em 1 dia e refazia a busca
+# TMDB inteira só para tentar o OMDb (14.653 fichas assim em 2026-12-10). A
+# nota agora é buscada à parte por ``refresh_omdb``, que não toca no TMDB.
+OMDB_DAILY_LIMIT = 900
 
 _AUDIO_RE = re.compile(
     r"[\[(]\s*(?P<tag>l|leg|d|dub|dual)\s*[\])]"
@@ -289,6 +292,8 @@ class TmdbClient:
         try:
             data = self.fetch(f"{OMDB_API}?{query}", {}) or {}
         except HTTPError as exc:
+            # Sem close() o corpo da resposta vaza (ResourceWarning no 3.14).
+            exc.close()
             self.omdb_exhausted = exc.code == 401
             return {"omdb_pending": True}
         except (URLError, TimeoutError, ValueError):
@@ -352,12 +357,10 @@ class MetadataCache:
         with contextlib.closing(self._connect()) as connection, connection:
             rows = connection.execute(
                 "SELECT key FROM meta WHERE kind=? AND fetched_at >= "
-                "CASE WHEN status<>'found' THEN ? "
-                "WHEN instr(payload, '\"omdb_pending\"') THEN ? ELSE ? END",
+                "CASE WHEN status<>'found' THEN ? ELSE ? END",
                 (
                     kind,
                     now - MISS_TTL_DAYS * 86400,
-                    now - OMDB_PENDING_TTL_DAYS * 86400,
                     now - FOUND_TTL_DAYS * 86400,
                 ),
             ).fetchall()
@@ -376,6 +379,58 @@ class MetadataCache:
                     time.time(),
                 ),
             )
+
+    def omdb_pending(self, limit: int) -> list[tuple[str, str, dict[str, Any]]]:
+        """Fichas com IMDb e nota do OMDb pendente: ``(kind, key, payload)``."""
+        with contextlib.closing(self._connect()) as connection, connection:
+            rows = connection.execute(
+                "SELECT kind, key, payload FROM meta WHERE status='found' "
+                "AND instr(payload, '\"omdb_pending\"') ORDER BY fetched_at"
+            ).fetchall()
+        pending: list[tuple[str, str, dict[str, Any]]] = []
+        for kind, key, raw in rows:
+            payload = json.loads(raw)
+            if payload.get("omdb_pending") and payload.get("imdb_id"):
+                pending.append((str(kind), str(key), payload))
+            if len(pending) >= limit:
+                break
+        return pending
+
+
+def refresh_omdb(
+    cache: MetadataCache,
+    client: TmdbClient,
+    *,
+    limit: int = OMDB_DAILY_LIMIT,
+    log: Callable[[str], None] = print,
+) -> dict[str, int]:
+    """Busca só a nota do OMDb das fichas pendentes, dentro da cota diária.
+
+    Não chama o TMDB (AUD-25): a ficha já existe, falta a nota. Para quando a
+    cota acaba (401); o resto fica para o dia seguinte.
+    """
+    summary = {"pending": 0, "updated": 0, "still_pending": 0}
+    if not client.omdb_key or limit <= 0:
+        return summary
+    pending = cache.omdb_pending(limit)
+    summary["pending"] = len(pending)
+    for kind, key, payload in pending:
+        if client.omdb_exhausted:
+            summary["still_pending"] += 1
+            continue
+        rating = client._omdb(str(payload["imdb_id"]))
+        if rating.get("omdb_pending"):
+            summary["still_pending"] += 1
+            continue
+        payload.pop("omdb_pending", None)
+        payload.update(rating)
+        cache.store(kind, key, payload)
+        summary["updated"] += 1
+    log(
+        "vod-omdb: {updated} notas novas, {still_pending} ainda pendentes "
+        "de {pending}".format(**summary)
+    )
+    return summary
 
 
 def lookup_cached(path: Path, kind: str, keys: Iterable[str]) -> dict[str, Any]:
@@ -445,6 +500,32 @@ def _catalog_titles(vod_db: Path, kind: str) -> dict[str, int | None]:
     return keys
 
 
+def _catalog_weights(vod_db: Path, kind: str) -> dict[str, int]:
+    """Itens de cada chave no catálogo: filmes por título, episódios por série.
+
+    A fila do enrich segue esse peso (AUD-25): até 2026-12-10 ela era (sem
+    ano, ordem alfabética), e 42.084 títulos sem ano ficavam sempre por
+    último, mesmo os que têm centenas de itens.
+    """
+    sql = (
+        "SELECT s.title, COUNT(i.id) FROM series s "
+        "LEFT JOIN items i ON i.series_id = s.id GROUP BY s.id"
+        if kind == "series"
+        else "SELECT title, COUNT(*) FROM items WHERE kind='movie' GROUP BY title"
+    )
+    connection = sqlite3.connect(f"file:{vod_db}?mode=ro", uri=True)
+    try:
+        rows = connection.execute(sql).fetchall()
+    finally:
+        connection.close()
+    weights: dict[str, int] = {}
+    for title, count in rows:
+        key = match_key(title)[0]
+        if len(key) >= 2:
+            weights[key] = weights.get(key, 0) + int(count)
+    return weights
+
+
 def enrich_catalog(
     vod_db: Path,
     cache: MetadataCache,
@@ -452,24 +533,30 @@ def enrich_catalog(
     *,
     kinds: Iterable[str] = ("movie", "series"),
     budget: int = 3000,
+    budgets: Mapping[str, int] | None = None,
     workers: int = 8,
     refresh: bool = False,
     log: Callable[[str], None] = print,
 ) -> dict[str, int]:
-    """Consulta o TMDB para chaves sem cache fresco, até ``budget`` (0 = todas)."""
+    """Consulta o TMDB para chaves sem cache fresco, até o orçamento do tipo.
+
+    Cada tipo tem orçamento próprio (``budgets``, ou ``budget`` para todos;
+    0 = todas). Até 2026-12-10 o orçamento era um só, e os filmes o consumiam
+    inteiro: o run de 2026-12-07 fez 3.000 consultas de filme e 0 de série.
+    """
     summary = {"found": 0, "miss": 0, "skipped": 0, "errors": 0}
     for kind in kinds:
         keys = _catalog_titles(vod_db, kind)
+        weights = _catalog_weights(vod_db, kind)
         fresh = set() if refresh else cache.fresh_keys(kind)
         pending = sorted(
             (key for key in keys if key not in fresh),
-            key=lambda key: (keys[key] is None, key),
+            key=lambda key: (-weights.get(key, 0), keys[key] is None, key),
         )
         summary["skipped"] += len(keys) - len(pending)
-        # ponytail: budget por execução limita cota e tempo; o cache converge
-        # em poucas execuções. Controle de taxa fino só se o TMDB reclamar.
-        if budget:
-            pending = pending[: max(0, budget - summary["found"] - summary["miss"])]
+        kind_budget = (budgets or {}).get(kind, budget)
+        if kind_budget:
+            pending = pending[: max(0, kind_budget)]
 
         def resolve(
             key: str, kind: str = kind, keys: dict[str, int | None] = keys
@@ -535,6 +622,33 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _env_budgets() -> dict[str, int]:
+    """Orçamento por tipo do ambiente (``IPTV_VOD_ENRICH_BUDGET_MOVIE``/``_SERIES``)."""
+    budgets: dict[str, int] = {}
+    for kind, name in (
+        ("movie", "IPTV_VOD_ENRICH_BUDGET_MOVIE"),
+        ("series", "IPTV_VOD_ENRICH_BUDGET_SERIES"),
+    ):
+        raw = os.environ.get(name, "").strip()
+        if raw.isdigit():
+            budgets[kind] = int(raw)
+    return budgets
+
+
+def omdb_refresh_from_env(
+    cache_path: Path,
+    *,
+    limit: int = OMDB_DAILY_LIMIT,
+    log: Callable[[str], None] = print,
+) -> dict[str, int] | None:
+    """Retry diário só do OMDb; sem ``OMDB_API_KEY`` não faz nada."""
+    omdb_key = os.environ.get("OMDB_API_KEY", "").strip()
+    if not omdb_key:
+        return None
+    client = TmdbClient("", omdb_key=omdb_key)
+    return refresh_omdb(MetadataCache(cache_path), client, limit=limit, log=log)
+
+
 def enrich_from_env(
     vod_db: Path,
     cache_path: Path,
@@ -565,6 +679,10 @@ def enrich_from_env(
         state["last_log"] = message
         _write_state(state_path, state)
 
+    budgets = _env_budgets()
+    if budgets and "budgets" not in kwargs:
+        kwargs["budgets"] = budgets
+        state["budgets"] = budgets
     try:
         summary = enrich_catalog(
             vod_db, MetadataCache(cache_path), client, log=progress, **kwargs
