@@ -82,7 +82,7 @@ function shortRev(value: string | null | undefined, size = 12): string {
 }
 
 function VersionsCard({ versions }: { versions: VersionsOverview }) {
-  const { compute, index, derivatives, warnings } = versions
+  const { compute, index, derivatives, metadata, warnings } = versions
   const steps = Object.entries(derivatives?.steps ?? {})
   return (
     <Card
@@ -111,6 +111,16 @@ function VersionsCard({ versions }: { versions: VersionsOverview }) {
               ? <span><span className="font-mono">{shortRev(index.run_id, 8)}</span>{index.cards != null ? ` · ${index.cards.toLocaleString('pt-BR')} cards` : ''}{index.built_at ? ` · ${relativeTime(index.built_at)}` : ''}</span>
               : 'ausente'}
           />
+          {metadata
+            ? (
+                <Row
+                  label="Fichas do Cinema"
+                  value={metadata.available
+                    ? <span>{(metadata.movies ?? 0).toLocaleString('pt-BR')} filmes · {(metadata.series ?? 0).toLocaleString('pt-BR')} séries{metadata.updated_at ? ` · ${relativeTime(metadata.updated_at)}` : ''}</span>
+                    : 'ausentes'}
+                />
+              )
+            : null}
           <Row
             label="Derivados"
             value={derivatives

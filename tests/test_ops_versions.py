@@ -14,6 +14,7 @@ import channel_index
 import channel_index_build
 import control_room_overview as overview
 import control_room_server as crs
+from iptv_vod_metadata import MetadataCache
 
 REPO = Path(__file__).resolve().parents[1]
 CI_TOOLS = REPO / "tools" / "ci"
@@ -434,10 +435,22 @@ def test_versions_payload_reads_index_meta_status_and_pointer(
         ),
         encoding="utf-8",
     )
+    cache = MetadataCache(crs.VOD_METADATA_CACHE)
+    cache.store("movie", "ben hur|1959", {"title": "Ben-Hur", "omdb_pending": True})
+    cache.store("movie", "nada", None)
+    cache.store("series", "lost", {"title": "Lost"})
     versions = crs._versions_payload()
     assert versions["code_revision"] == HEAD
     assert versions["index"]["matches_published"] is True
     assert versions["warnings"] == []
+    metadata = versions["metadata"]
+    assert metadata["available"] is True
+    assert (metadata["movies"], metadata["series"], metadata["omdb_pending"]) == (
+        1,
+        1,
+        1,
+    )
+    assert str(metadata["updated_at"]).endswith("+00:00")
 
     # Índice de outro esquema conta como ausente; status ilegível não quebra.
     _write_index(data_dir / "channel_index.db", "run-1", schema="0")
@@ -463,6 +476,7 @@ def test_state_and_operations_routes_expose_versions(
         "index",
         "published_run_id",
         "derivatives",
+        "metadata",
         "warnings",
     }
     with server_for() as (port, _store):
@@ -475,3 +489,17 @@ def test_state_and_operations_routes_expose_versions(
         assert any(
             "Índice de canais ausente" in w for w in body["versions"]["warnings"]
         )
+
+
+def test_versions_warn_when_vod_metadata_missing_on_host() -> None:
+    """AUD-07: o cache de fichas nunca chegava ao host, sem aviso nenhum."""
+    result = overview.versions_overview(
+        code_revision=HEAD,
+        index_meta={"run_id": "run-1"},
+        published_run_id="run-1",
+        pipeline_status={},
+        metadata={"available": False},
+    )
+    assert result["metadata"] == {"available": False}
+    assert any("Fichas do Cinema ausentes" in w for w in result["warnings"])
+    assert crs._vod_metadata_summary(Path("/nao/existe.db")) == {"available": False}

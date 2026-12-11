@@ -116,6 +116,7 @@ describe('OperationsOverview', () => {
           failed_steps: [],
           steps: { 'channel-index': { status: 'ok', seconds: 40 } },
         },
+        metadata: { available: true, movies: 26061, series: 10962, omdb_pending: 0, updated_at: '2026-09-22T17:00:00Z' },
         warnings: [],
       },
     })
@@ -127,6 +128,7 @@ describe('OperationsOverview', () => {
     expect(within(versions).getByText('Main publicado')).toBeInTheDocument()
     expect(within(versions).getByText('abcdef123456 · main')).toBeInTheDocument()
     expect(within(versions).getByText(/12\.345 cards · há 2h/)).toBeInTheDocument()
+    expect(within(versions).getByText(/26\.061 filmes · 10\.962 séries · há 1h/)).toBeInTheDocument()
     const steps = within(versions).getByRole('list', { name: 'Passos dos derivados' })
     expect(within(steps).getByText('Índice de canais')).toBeInTheDocument()
     expect(within(versions).queryByRole('alert')).not.toBeInTheDocument()
@@ -147,6 +149,7 @@ describe('OperationsOverview', () => {
           failed_steps: ['channel-index'],
           steps: { 'channel-index': { status: 'failed', detail: 'rc=1' }, custom: { status: 'ok' } },
         },
+        metadata: { available: false },
         warnings: ['Índice de canais ausente.', 'Derivados do run run-bbbb falharam: channel-index.'],
       },
     })
@@ -156,6 +159,7 @@ describe('OperationsOverview', () => {
     expect(within(versions).getByText('2 divergências')).toBeInTheDocument()
     expect(within(versions).getByText('ausente')).toBeInTheDocument()
     expect(within(versions).getByText('falharam')).toBeInTheDocument()
+    expect(within(versions).getByText('ausentes')).toBeInTheDocument()
     expect(within(versions).getByText('1111111aaaaa · feat/x · alterado')).toBeInTheDocument()
     expect(within(versions).getByText('rc=1')).toBeInTheDocument()
     expect(within(versions).getByText('custom')).toBeInTheDocument()

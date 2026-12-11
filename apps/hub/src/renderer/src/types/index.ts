@@ -336,6 +336,14 @@ export interface VersionsOverview {
     steps?: Record<string, { status?: string; seconds?: number; detail?: string; at?: string }>;
     updated_at?: string | null;
   } | null;
+  /** AUD-07: fichas do Cinema no host; ausente em backends antigos. */
+  metadata?: {
+    available: boolean;
+    movies?: number;
+    series?: number;
+    omdb_pending?: number;
+    updated_at?: string | null;
+  } | null;
   warnings: string[];
 }
 
