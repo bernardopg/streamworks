@@ -327,3 +327,100 @@ describe('OperationsOverview', () => {
     expect(fetchOperationsOverview).toHaveBeenCalledTimes(3)
   })
 })
+
+describe('OperationsOverview - COV-07: bordas', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    vi.mocked(fetchOperationsOverview).mockReset()
+  })
+
+  afterEach(() => vi.useRealTimers())
+
+  it('rede sem VPN, sem DNS próprio e sem proxy; dados ausentes viram travessão', async () => {
+    vi.mocked(fetchOperationsOverview).mockResolvedValue({
+      ...overview,
+      network: {
+        ...overview.network,
+        vpn_on: false,
+        vpn_label: 'Mullvad OFF',
+        egress: {},
+        dns: { unbound: false, resolvers: [] },
+        tor_socks: false,
+        http_proxy: true,
+      },
+    } as never)
+    render(<OperationsOverview backendReady />)
+    const network = await screen.findByRole('region', { name: 'Rede e VPN' })
+    expect(within(network).getByText('VPN desligada')).toBeInTheDocument()
+    expect(within(network).getByText('sistema · —')).toBeInTheDocument()
+    expect(within(network).getByText('HTTP')).toBeInTheDocument()
+    expect(within(network).getAllByText('—').length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('rede nunca observada mostra "sem dados"', async () => {
+    vi.mocked(fetchOperationsOverview).mockResolvedValue({ ...overview, network: { observed: false } } as never)
+    render(<OperationsOverview backendReady />)
+    const network = await screen.findByRole('region', { name: 'Rede e VPN' })
+    expect(within(network).getByText('sem dados')).toBeInTheDocument()
+  })
+
+  it('versões com cálculo ausente, índice ausente e fichas ausentes', async () => {
+    vi.mocked(fetchOperationsOverview).mockResolvedValue({
+      ...overview,
+      versions: {
+        status: 'warn',
+        code_revision: 'abcdef1234567890',
+        compute: null,
+        index: null,
+        published_run_id: null,
+        derivatives: null,
+        metadata: { available: false },
+        warnings: ['Fichas do Cinema ausentes no host.'],
+      },
+    } as never)
+    render(<OperationsOverview backendReady />)
+    const versions = await screen.findByRole('region', { name: 'Versões' })
+    expect(within(versions).getByText('ausente')).toBeInTheDocument()
+    expect(within(versions).getByText('ausentes')).toBeInTheDocument()
+    expect(within(versions).queryByText('Main publicado')).not.toBeInTheDocument()
+    expect(within(versions).getAllByText('—').length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('cálculo alterado sem branch, índice sem contagem e fichas sem data', async () => {
+    vi.mocked(fetchOperationsOverview).mockResolvedValue({
+      ...overview,
+      versions: {
+        status: 'ok',
+        code_revision: 'abcdef1234567890',
+        compute: { checkout: 'abcdef1234567890', dirty: true, image_revision: 'abcdef1234567890' },
+        index: { run_id: 'run-bbbb2222', matches_published: true },
+        published_run_id: 'run-bbbb2222',
+        derivatives: null,
+        metadata: { available: true },
+        warnings: [],
+      },
+    } as never)
+    render(<OperationsOverview backendReady />)
+    const versions = await screen.findByRole('region', { name: 'Versões' })
+    expect(within(versions).getByText('abcdef123456 · alterado')).toBeInTheDocument()
+    expect(within(versions).getByText('0 filmes · 0 séries')).toBeInTheDocument()
+    expect(within(versions).getAllByText('run-bbbb').length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('auditoria sem total nem contagens mostra "sem achados"', async () => {
+    vi.mocked(fetchOperationsOverview).mockResolvedValue({
+      ...overview,
+      classification: { available: true },
+    } as never)
+    render(<OperationsOverview backendReady />)
+    const card = await screen.findByRole('region', { name: 'Classificação' })
+    expect(within(card).getByText('sem achados')).toBeInTheDocument()
+  })
+
+  it('falha com valor cru aparece como texto', async () => {
+    vi.mocked(fetchOperationsOverview).mockRejectedValue('backend reiniciando')
+    render(<OperationsOverview backendReady />)
+    expect(await screen.findByText(/backend reiniciando/)).toBeInTheDocument()
+  })
+})

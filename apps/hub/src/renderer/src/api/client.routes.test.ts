@@ -86,3 +86,86 @@ describe('rotas do cliente HTTP', () => {
     await expect(client.listDevices()).rejects.toThrow('Resposta JSON inválida')
   })
 })
+
+describe('rotas do cliente HTTP - COV-07: filtros, configuração e addons', () => {
+  const fetchMock = vi.fn()
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    fetchMock.mockResolvedValue(okJson({ ok: true, groups: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    window.electron = undefined
+  })
+
+  const path = (call = 0) => String(fetchMock.mock.calls[call][0]).replace(/^https?:\/\/[^/]+/, '')
+  const init = (call = 0) => fetchMock.mock.calls[call][1] as RequestInit
+  const body = (call = 0) => JSON.parse(String(init(call).body))
+
+  it('fetchChannelGroups leva todos os filtros, inclusive país vazio, e pede o formato compacto', async () => {
+    await client.fetchChannelGroups({
+      category: 'esportes', q: 'globo', brand: 'SporTV', sport: 'Futebol', country: '',
+      genre: 'esportes', quality: 'FHD', format: 'HLS', health: 'all', adult: '1',
+      sort: 'country', limit: 60, offset: 120,
+    })
+    const params = new URL(path(), 'http://x').searchParams
+    expect(Object.fromEntries(params)).toEqual({
+      category: 'esportes', q: 'globo', brand: 'SporTV', sport: 'Futebol', country: '',
+      genre: 'esportes', quality: 'FHD', format: 'HLS', health: 'all', adult: '1',
+      sort: 'country', limit: '60', offset: '120', compact: '1',
+    })
+  })
+
+  it('fetchChannelGroups sem filtros manda só o compacto e aceita resposta sem grupos', async () => {
+    fetchMock.mockResolvedValueOnce(okJson({ ok: false }))
+    const response = await client.fetchChannelGroups()
+    expect(path()).toBe('/api/channel-groups?compact=1')
+    expect(response.groups).toBeUndefined()
+  })
+
+  it.each([
+    ['fetchPlaylists', () => client.fetchPlaylists(), '/api/playlists'],
+    ['getConfigItems', () => client.getConfigItems('filters'), '/api/config-items?kind=filters'],
+    ['fetchAddons', () => client.fetchAddons(), '/api/addons'],
+    ['fetchAddonCatalogs', () => client.fetchAddonCatalogs(), '/api/addons/catalogs'],
+    ['fetchAddonCatalog', () => client.fetchAddonCatalog({ addon: 'a/b', type: 'movie', id: 'top' }), '/api/addons/catalog/a%2Fb/movie/top'],
+    ['fetchAddonCatalog página', () => client.fetchAddonCatalog({ addon: 'a', type: 'movie', id: 'top' }, { skip: 100, genre: 'Drama' }), '/api/addons/catalog/a/movie/top?skip=100&genre=Drama'],
+    ['searchAddons', () => client.searchAddons('o senhor'), '/api/addons/search?q=o%20senhor'],
+    ['fetchAddonMeta', () => client.fetchAddonMeta('series', 'tt1:1'), '/api/addons/meta/series/tt1%3A1'],
+    ['fetchAddonStreams', () => client.fetchAddonStreams('movie', 'tt1'), '/api/addons/streams/movie/tt1'],
+    ['fetchAddonStreams alternativas', () => client.fetchAddonStreams('movie', 'tt1', undefined, ['tmdb:603'], { audio: 'dublado', binge: 'g1' }), '/api/addons/streams/movie/tt1?alt=tmdb%3A603&audio=dublado&binge=g1'],
+    ['fetchAddonSubtitles', () => client.fetchAddonSubtitles('movie', 'tt1'), '/api/addons/subtitles/movie/tt1'],
+    ['fetchAddonSubtitles alternativas', () => client.fetchAddonSubtitles('movie', 'tt1', undefined, ['tmdb:1', 'kitsu:2']), '/api/addons/subtitles/movie/tt1?alt=tmdb%3A1&alt=kitsu%3A2'],
+  ])('%s faz GET na rota certa', async (_name, call, expected) => {
+    await call()
+    expect(path()).toBe(expected)
+    expect(init().method ?? 'GET').toBe('GET')
+  })
+
+  it.each([
+    ['applyConfigItem', () => client.applyConfigItem('filters', { action: 'add', fields: { pattern: 'x' } } as never), '/api/config-items', { kind: 'filters', action: 'add', fields: { pattern: 'x' } }],
+    ['createAddonList por URL', () => client.createAddonList({ kind: 'url', name: 'L', url: 'https://l.test/x.m3u' } as never), '/api/addons/lists', { kind: 'url', name: 'L', url: 'https://l.test/x.m3u' }],
+    ['installAddon', () => client.installAddon('https://addon.test/manifest.json'), '/api/addons', { url: 'https://addon.test/manifest.json' }],
+    ['updateAddon', () => client.updateAddon('a', { enabled: false, position: 2 }), '/api/addons/update', { id: 'a', enabled: false, position: 2 }],
+    ['removeAddon', () => client.removeAddon('a'), '/api/addons/remove', { id: 'a' }],
+    ['refreshAddon', () => client.refreshAddon('a'), '/api/addons/refresh', { id: 'a' }],
+    ['configureAddon', () => client.configureAddon('a'), '/api/addons/configure', { id: 'a' }],
+  ])('%s faz POST com o corpo certo', async (_name, call, expected, payload) => {
+    await call()
+    expect(path()).toBe(expected)
+    expect(init().method).toBe('POST')
+    expect(body()).toEqual(payload)
+  })
+
+  it('lista em arquivo vai como corpo M3U cru, com o guia na query', async () => {
+    const file = new Blob(['#EXTM3U\n'], { type: 'audio/x-mpegurl' })
+    await client.createAddonList({ kind: 'file', name: 'Minha lista', file, guide: 'https://epg.test/g.xml' } as never)
+    expect(path()).toBe('/api/addons/lists/upload?name=Minha+lista&guide=https%3A%2F%2Fepg.test%2Fg.xml')
+    expect(init().method).toBe('POST')
+    expect(init().body).toBe(file)
+    expect((init().headers as Record<string, string>)['Content-Type']).toBe('audio/x-mpegurl')
+
+    fetchMock.mockClear()
+    await client.uploadAddonList({ name: 'Sem guia', file })
+    expect(path()).toBe('/api/addons/lists/upload?name=Sem+guia')
+  })
+})

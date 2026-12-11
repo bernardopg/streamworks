@@ -530,11 +530,12 @@ documentado.
 ## Estatísticas e presets mostravam decimal com ponto
 
 - Onde: `apps/hub/src/renderer/src/components/StatsPanel.tsx` (duração e
-  throughput por etapa) e `StatusOverview.tsx` (taxa do benchmark no card de
-  preset).
+  throughput por etapa), `StatusOverview.tsx` (taxa do benchmark no card de
+  preset) e `RemoteStatusPanel.tsx` (progresso da validação remota, achado no
+  lote 3).
 - Ambiente: Hub 1.23.0, renderer em Vitest 4 e Electron.
 - Esperado: decimal com vírgula, como no resto da UI em pt-BR. Observado:
-  "12.3s", "100789.5/s" e "(18.1%)".
+  "12.3s", "100789.5/s", "(18.1%)" e "1.84%".
 - Causa confirmada: `toFixed(1)` no lugar da formatação `pt-BR`. O PR #129
   corrigiu os cards de métricas e o histórico, mas não esses dois pontos.
 - Correção (2026-12-11, COV-07): `toLocaleString('pt-BR')` com uma casa. Os
