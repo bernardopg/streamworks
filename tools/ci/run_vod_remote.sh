@@ -132,6 +132,11 @@ export IPTV_RUN_TYPE="vod"
 # AUD-04: a 2ª passagem do VOD não tem teto (padrão do código) e começa um
 # minuto depois da última falha transitória da 1ª.
 export IPTV_ACTIVE_DEFERRED_RETRY_MIN_GAP="${IPTV_ACTIVE_DEFERRED_RETRY_MIN_GAP:-60}"
+# AUD-21: 3ª tentativa para o que seguiu transitório, 2 min depois da 2ª e
+# com 15 min de orçamento; o timeout das retentativas segue o p95 do host.
+export IPTV_ACTIVE_THIRD_PASS="${IPTV_ACTIVE_THIRD_PASS:-1}"
+export IPTV_ACTIVE_THIRD_PASS_MIN_GAP="${IPTV_ACTIVE_THIRD_PASS_MIN_GAP:-120}"
+export IPTV_ACTIVE_THIRD_PASS_BUDGET="${IPTV_ACTIVE_THIRD_PASS_BUDGET:-900}"
 export STREAMWORKS_RUN_ID="$RUN_UUID"
 export STREAMWORKS_RUN_KIND="vod"
 export STREAMWORKS_RUN_PRESET="vod"
