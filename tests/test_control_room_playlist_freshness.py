@@ -200,3 +200,10 @@ def test_content_range_da_origem_xtream_e_alinhado_ao_corpo() -> None:
     assert fix("bytes 0-9/10", "0") == "bytes 0-9/10"
     assert fix("bytes */10", "3") == "bytes */10"
     assert fix(None, "3") is None
+
+
+def test_relay_rejects_malformed_ipv6_url_without_raising(workspace):
+    """Achado do fuzzing (Atheris hls, 2026-12-11): ValueError do urlparse."""
+    relay = crs.HlsRelay()
+    for url in ("http://[::1", "https://[zz]/x.m3u8", "http://]/"):
+        assert relay.is_allowed(url) is False

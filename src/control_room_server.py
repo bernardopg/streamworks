@@ -3985,7 +3985,12 @@ class HlsRelay:
         }
 
     def _is_http_url(self, url: str) -> bool:
-        parsed = urlparse(url)
+        # urlparse levanta ValueError com colchete de IPv6 malformado
+        # ("http://[::1"); achado pelo fuzzing (Atheris hls) em 2026-12-11.
+        try:
+            parsed = urlparse(url)
+        except ValueError:
+            return False
         return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
 
     def is_allowed(self, url: str) -> bool:
