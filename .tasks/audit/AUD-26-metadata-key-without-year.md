@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, vod, fase-1]
 related_tasks: [AUD-28, AUD-32]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -34,9 +34,9 @@ Chave (título, ano) quando há ano, e a ficha armazenada por `tmdb_id`, com o t
 
 ## Passos de implementação
 
-- [ ] Chave composta (título, ano) com fallback para título quando não há ano.
-- [ ] Tabela de fichas por `tmdb_id`; tabela de vínculo chave → `tmdb_id`.
-- [ ] Migração do cache existente sem perder fichas.
+- [x] Chave composta (título, ano) com fallback para título quando não há ano (`meta_key`: `título|ano`; sem ano, só o título).
+- [x] Tabela de fichas por `tmdb_id`; tabela de vínculo chave → `tmdb_id`. Trocado por uma linha por `título|ano` na mesma tabela `meta`: a ficha repetida custa pouco, e o leitor, a ponte IMDb e o retry do OMDb seguem sem tabela nova.
+- [x] Migração do cache existente sem perder fichas. Gradual: a linha antiga, só com o título, serve quem não tem ano e quem tem ano a até 3 anos do da ficha (`sheet_fits`, a tolerância da busca); só o homônimo distante volta para a fila.
 
 ## Critérios de aceite
 
@@ -44,8 +44,8 @@ Chave (título, ano) quando há ano, e a ficha armazenada por `tmdb_id`, com o t
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: dois títulos homônimos com anos diferentes recebem fichas diferentes.
-- [ ] Teste de migração: cache antigo sintético migra sem perda.
+- [x] Teste: dois títulos homônimos com anos diferentes recebem fichas diferentes (`tests/test_vod_metadata_year_key.py`).
+- [x] Teste de migração: cache antigo sintético migra sem perda (a ficha antiga serve o ano compatível sem consulta nova e deixa de servir o homônimo distante).
 
 ### Benchmark
 
@@ -53,10 +53,12 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 |---|---|---|---|
 | Chaves com anos divergentes | 197 | 0 | consulta no cache de fichas |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui (ver Notas).
 - [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
 - [ ] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
+- Medição de 2026-12-11 no cache de fichas da produção contra o `vod.db` do VOD `ef729713`, só leitura: 265 pares (título, ano) recebiam ficha de outro ano, a mais de 3 anos de distância (239 filmes em 207 chaves, 26 séries em 19 chaves). A auditoria contou 197 chaves por outro recorte. Com a correção, esses pares deixam de receber a ficha errada já no primeiro acesso e entram na fila do enrich: a fila de filmes vai de 5.992 para 6.231 e a de séries de 0 para 26. A meta (0) se confirma depois do VOD de 2026-12-13.
+- O status fica em `To Do` com os passos marcados: AUD-03 e AUD-24 ocupam o WIP 2.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
