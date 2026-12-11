@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, critico, pipeline, fase-1]
 related_tasks: [PIPE-05, AUD-21]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -37,11 +37,11 @@ Resolver referências como um player faz: contra a URL final do redirect, levand
 
 ## Passos de implementação
 
-- [ ] `get_limited` devolve a URL final; o parser HLS usa essa URL como base.
-- [ ] Propagar a query do master para a filha e para os segmentos quando a referência é relativa e não traz query.
-- [ ] Falha só de segmento (4xx) vai para o probe ativo em vez de reprovar direto.
-- [ ] Classe `segment_4xx` como soft no cofre.
-- [ ] Contar no relatório: reprovadas por segmento antes e depois do probe.
+- [x] `get_limited` devolve a URL final; o parser HLS usa essa URL como base (ContextVar `_RESPONSE_URL`, sem mudar a assinatura usada pelos retries).
+- [x] Propagar a query do master para a filha e para os segmentos quando a referência é relativa e não traz query (`resolve_hls_reference`, teto de 8 KB).
+- [x] Falha só de segmento (4xx) vai para o probe ativo em vez de reprovar direto (`HttpValidationResult.segment_only_failure`).
+- [x] Classe `segment_4xx` como soft no cofre. Antes, `segment_http=404` caía em `dead_http`, porque contém `http=404`.
+- [x] Contar no relatório: reprovadas por segmento antes e depois do probe (`segment_deferred_to_probe`, `segment_deferred_recovered`).
 
 ## Critérios de aceite
 
@@ -49,10 +49,10 @@ Resolver referências como um player faz: contra a URL final do redirect, levand
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Servidor HTTP local sintético: master em `/a` redireciona para `/b/master.m3u8` com filha relativa; a versão atual pede `/a/...` e falha, a corrigida pede `/b/...`.
-- [ ] Teste de token: master com `?token=x` e segmentos relativos sem query recebem o token.
-- [ ] Teste: falha de segmento chama o probe ativo (mock do ffmpeg) em vez de devolver `[http]`.
-- [ ] Fuzz do resolvedor de URL no harness da COV-15 sem gerar URL acima de 8 KB.
+- [x] Servidor HTTP local sintético: master em `/a` redireciona para `/b/master.m3u8` com filha relativa; a versão atual pede `/a/...` e falha, a corrigida pede `/b/...` (`tests/test_hls_reference_resolution.py`; falha com a resolução antiga).
+- [x] Teste de token: master com `?token=x` e segmentos relativos sem query recebem o token (falha com a resolução antiga).
+- [x] Teste: falha de segmento chama o probe ativo (mock do ffmpeg) em vez de devolver `[http]`.
+- [x] Fuzz do resolvedor de URL no harness da COV-15 sem gerar URL acima de 8 KB (ramo novo em `tools/fuzz/fuzz_hls.py`; o mesmo invariante roda sem Atheris em 3.000 casos aleatórios no pytest).
 
 ### Benchmark
 
@@ -68,4 +68,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-11: código e testes no branch `fix/aud-05-hls-base-url`. O benchmark sai do primeiro daily depois do merge.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

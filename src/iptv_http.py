@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Iterable
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import aiohttp
 
@@ -124,6 +124,23 @@ class HttpValidationResult:
     @property
     def latency_ms(self) -> float:
         return round(sum(stage.duration_ms for stage in self.stages), 2)
+
+    @property
+    def segment_only_failure(self) -> bool:
+        """O manifesto respondeu e só o segmento sondado devolveu 4xx (AUD-05).
+
+        É sinal fraco: a URL do segmento pode ter sido montada errada ou o
+        token expirado entre os dois GETs. O probe ativo decide.
+        """
+        if self.ok or not self.stages:
+            return False
+        last = self.stages[-1]
+        return (
+            last.stage == "manifest_or_range"
+            and not last.ok
+            and last.status is not None
+            and 400 <= last.status < 500
+        )
 
     def compact_detail(self) -> str:
         stages = ",".join(
@@ -408,6 +425,34 @@ def _is_hls(url: str, content_type: str, body: bytes) -> bool:
     )
 
 
+# URL final de cada GET da tarefa atual (depois dos redirects). ContextVar e
+# não retorno: a assinatura de ``get_limited`` é usada por retries e testes, e
+# cada validação roda na própria tarefa asyncio.
+_RESPONSE_URL: ContextVar[str] = ContextVar("streamworks_http_response_url", default="")
+_MAX_REFERENCE_URL = 8192
+
+
+def resolve_hls_reference(base_url: str, ref: str) -> str:
+    """Resolve a playlist filha ou o segmento como um player (AUD-05).
+
+    ``base_url`` é a URL final do manifesto, depois dos redirects: até
+    2026-12-11 a base era a URL pedida, e a filha relativa saía no caminho
+    errado (``segment_http=404`` em 2.599 URLs do daily 48dc5477). Uma
+    referência relativa sem query herda a query do manifesto, onde ficam os
+    tokens. O resultado nunca passa de 8 KB: sem a query, se precisar.
+    """
+    target = urljoin(base_url, ref)
+    parsed_ref = urlsplit(ref)
+    base_query = urlsplit(base_url).query
+    if parsed_ref.scheme or parsed_ref.netloc or parsed_ref.query or not base_query:
+        return target
+    parts = urlsplit(target)
+    with_token = urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, base_query, parts.fragment)
+    )
+    return with_token if len(with_token) <= _MAX_REFERENCE_URL else target
+
+
 def _manifest_probe_reference(body: bytes, *, truncated: bool = False) -> str | None:
     """Escolhe uma referência representativa sem sondar segmento live expirado.
 
@@ -532,6 +577,7 @@ class AsyncHttpClient:
             url, headers=request_headers, allow_redirects=True
         ) as response:
             body = await response.content.read(self.max_bytes)
+            _RESPONSE_URL.set(str(response.url))
             return (
                 response.status,
                 response.headers.get("Content-Type", ""),
@@ -602,9 +648,11 @@ class AsyncHttpClient:
             if authorization:
                 headers["Authorization"] = authorization
             try:
+                _RESPONSE_URL.set("")
                 status, content_type, body, elapsed = await self.get_with_retries(
                     url, controller, state, headers=headers
                 )
+                manifest_url = _RESPONSE_URL.get() or url
             except BaseException as exc:
                 failure = _failure_from_exception(exc)
                 stages.append(
@@ -703,7 +751,10 @@ class AsyncHttpClient:
                             segment_body,
                             segment_elapsed,
                         ) = await self.get_with_retries(
-                            urljoin(url, ref), controller, state, headers=headers
+                            resolve_hls_reference(manifest_url, ref),
+                            controller,
+                            state,
+                            headers=headers,
                         )
                     except BaseException as exc:
                         failure = _failure_from_exception(exc)

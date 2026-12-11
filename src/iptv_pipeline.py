@@ -8360,6 +8360,11 @@ def classify_validation_outcome(entry: Entry, ok: bool, detail: str) -> str:
         or "html response" in lowered
     ):
         return "content_invalid"
+    if "segment_http=4" in lowered:
+        # AUD-05: o manifesto respondeu; 4xx só no segmento não prova morte.
+        # Vem antes de ``dead_http`` porque ``segment_http=404`` contém
+        # ``http=404`` e levava a URL ao descanso definitivo do cofre.
+        return "segment_4xx"
     if any(marker in lowered for marker in ("http=404", "http=410", "http_4xx")):
         return "dead_http"
     if any(
@@ -9206,6 +9211,8 @@ def validate_playlist(
 
     host_prefilter_skipped = 0
     host_prefilter_hosts: list[dict[str, Any]] = []
+    # AUD-05: URLs cujo preflight só falhou no segmento e foram ao probe ativo.
+    segment_deferred_urls: set[str] = set()
     if to_test and DEFAULT_HOST_PREFILTER:
         by_host: dict[str, list[Entry]] = {}
         for entry in to_test:
@@ -9626,6 +9633,16 @@ def validate_playlist(
                             # Bypass the short HTTP check, NOT the decoder.
                             preflighted_urls.add(entry.url)
                             preflight_details[entry.url] = "transient_recovery"
+                        continue
+                    if DEFAULT_ACTIVE_PROBE and outcome.segment_only_failure:
+                        # AUD-05: manifesto ok e só o segmento sondado em 4xx é
+                        # sinal fraco (URL montada errada, token expirado entre
+                        # os GETs). O ffmpeg, que segue a playlist como um
+                        # player, decide. Eram 3.740 vereditos diretos no daily.
+                        http_remaining.append(entry)
+                        preflighted_urls.add(entry.url)
+                        preflight_details[entry.url] = outcome.detail
+                        segment_deferred_urls.add(entry.url)
                         continue
                     detail = f"[http] {outcome.compact_detail()}"
                     results.append((entry, False, detail))
@@ -10685,6 +10702,10 @@ def validate_playlist(
         # fechando o contrato (testadas = válidas + inválidas); estes dois
         # separam o que é veredito do que ficou inconclusivo.
         "inconclusive": failure_classes.get("transient", 0),
+        "segment_deferred_to_probe": len(segment_deferred_urls),
+        "segment_deferred_recovered": sum(
+            1 for entry, ok, _ in results if ok and entry.url in segment_deferred_urls
+        ),
         "invalid_definitive": invalid_count - failure_classes.get("transient", 0),
         "not_tested": not_tested_count,
         "not_tested_reasons": not_tested_reasons,

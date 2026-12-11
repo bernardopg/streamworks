@@ -37,7 +37,15 @@ REJECTED = "rejeito"
 # a emitir tokens Pluto válidos horas depois de uma rodada inteira de 403).
 # Precisam de mais evidência e voltam à bateia mais cedo que um 404 ou TLS.
 SOFT_FAILURE_CLASSES = frozenset(
-    {"transient", "headers_or_geo_blocked", "auth_required", "geo_blocked"}
+    {
+        "transient",
+        "headers_or_geo_blocked",
+        "auth_required",
+        "geo_blocked",
+        # AUD-05: manifesto vivo, segmento em 4xx. Pode ser token ou URL de
+        # segmento montada errada; não merece o descanso de um 404 de verdade.
+        "segment_4xx",
+    }
 )
 
 _DAY = 86_400.0
