@@ -34,6 +34,30 @@ lista.
   `DASHBOARD_EMBED_ENTRIES` (300) canais embutida no payload. Playlists usa a
   lista do relatório, sem links.
 
+## Frescor do host de publicação
+
+Desde 2026-12-10 (AUD-10), o control-room mede a idade de quatro artefatos pelo
+`mtime`, que a publicação preserva. O padrão de cada limite pode ser trocado
+pela variável indicada.
+
+| Artefato | Arquivo | Limite | Variável |
+| --- | --- | --- | --- |
+| publicação | `data/dashboard/pipeline-status.json` | 1 h | `STREAMWORKS_FRESHNESS_PUBLISH_HOURS` |
+| canais | `playlists/current.json` | 30 h | `STREAMWORKS_FRESHNESS_LIVE_HOURS` |
+| guia | `data/guide/index.json.gz` | 12 h | `STREAMWORKS_FRESHNESS_GUIDE_HOURS` |
+| filmes e séries | `playlists/vod-current.json` | 8 dias | `STREAMWORKS_FRESHNESS_VOD_HOURS` |
+
+- `GET /api/freshness` devolve a idade de cada um, com HTTP 200 quando tudo
+  está em dia e 503 quando algo passou do limite. O uptime-kuma do host monitora
+  essa rota.
+- No contêiner `docker-local` com Telegram configurado, uma thread confere a
+  cada 10 min e avisa pelo `notify_telegram.sh`. A chave de evento muda só
+  quando o arquivo volta a ser atualizado, então a outbox entrega um aviso por
+  incidente. `STREAMWORKS_FRESHNESS_ALERTS=0` desliga.
+- O aviso sai do host porque a máquina de cálculo é quem falha: com ela
+  desligada ou com o disco em erro, nada do lado dela consegue avisar. Em
+  2026-12-06, 44 publicações falharam sem nenhum alerta.
+
 ## Payload
 
 `render_dashboard` (`src/iptv_pipeline.py`) embute em base64 só o que a página
