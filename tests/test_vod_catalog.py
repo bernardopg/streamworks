@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 import sqlite3
 from pathlib import Path
 
@@ -269,6 +270,9 @@ def test_movies_filter_by_query_country_and_genre(tmp_path: Path) -> None:
     assert catalog.movies()["total"] == 2
     # A busca dobra o acento: "comedia" encontra "Comédia Nacional (2024)".
     assert catalog.movies(query="comedia")["total"] == 1
+    # Caixa e acento da busca também não importam, no meio do título.
+    assert catalog.movies(query="NACIONAL")["total"] == 1
+    assert catalog.movies(query="médi")["total"] == 1
     assert catalog.movies(country="pt")["total"] == 1
     # Gênero de série não vaza para o filtro de filmes.
     assert catalog.movies(genre="Drama")["total"] == 0
@@ -447,6 +451,20 @@ def test_built_database_indexes_urls(tmp_path: Path) -> None:
     assert "idx_items_url" in names
 
 
+def test_search_count_reads_only_the_covering_index(tmp_path: Path) -> None:
+    """AUD-31: a contagem da busca lia cada linha só para pegar o título."""
+    database = _build_database(tmp_path)
+    where, params = VodCatalog._where(query="filme", kind="movie", hidden=["XXX"])
+    with contextlib.closing(sqlite3.connect(database)) as connection:
+        plan = " ".join(
+            str(row[3])
+            for row in connection.execute(
+                f"EXPLAIN QUERY PLAN SELECT COUNT(*) FROM items WHERE {where}", params
+            )
+        )
+    assert "COVERING INDEX idx_items_kind_genre_title" in plan
+
+
 def test_adult_genres_only_show_when_chosen_on_purpose(tmp_path: Path) -> None:
     database = tmp_path / "vod.db"
     build_vod_database(
@@ -499,3 +517,38 @@ def test_adult_genres_only_show_when_chosen_on_purpose(tmp_path: Path) -> None:
 )
 def test_adult_genre_pattern(genre: str, adult: bool) -> None:
     assert bool(ADULT_GENRE.search(genre)) is adult
+
+
+def test_adult_genres_are_computed_once_per_database_generation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AUD-31: o ``SELECT DISTINCT genre`` era 60% do tempo de cada busca."""
+    database = tmp_path / "vod.db"
+    entries = [
+        _entry(
+            "https://vod.example/movie/a.mp4", title="Noite", attrs={"genre": "XXX"}
+        ),
+        _entry("https://vod.example/movie/b.mp4", title="Dia", attrs={"genre": "Ação"}),
+    ]
+    build_vod_database(entries, database, run_id="gen-1")
+    calls: list[str] = []
+    original = VodCatalog._adult_genres
+
+    def counted(connection: sqlite3.Connection, table: str) -> list[str]:
+        calls.append(table)
+        return original(connection, table)
+
+    monkeypatch.setattr(VodCatalog, "_adult_genres", staticmethod(counted))
+    catalog = VodCatalog(tmp_path / "ausente.json", database)
+    for _ in range(3):
+        assert [item["title"] for item in catalog.movies()["items"]] == ["Dia"]
+    catalog.recordings()
+    catalog.series()
+    assert calls == ["items", "series"]
+
+    # Banco novo no mesmo caminho: o filtro é recalculado, sem servir o antigo.
+    build_vod_database(entries[1:], database, run_id="gen-2")
+    stat = database.stat()
+    os.utime(database, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+    assert catalog.movies()["total"] == 1
+    assert calls == ["items", "series", "items"]
