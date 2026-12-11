@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-# Pulos por decisão, não por falta de cobertura: DRM que o player não toca e
-# rejeitos do cofre, que falharam em runs seguidos e têm reteste agendado.
-_INTENTIONAL_NOT_TESTED = ("unsupported_drm", "vault_rejected")
+# Pulos por decisão, não por falta de cobertura: DRM que o player não toca.
+# Rejeito do cofre deixou de contar em 2026-12-11 (AUD-02): a full testa o
+# cofre inteiro, e um pulo dele é cobertura que faltou.
+_INTENTIONAL_NOT_TESTED = ("unsupported_drm",)
 # Pulados pelo breaker da 2ª passagem depois de um teste fresco inconclusivo:
 # a cobertura existiu, o veredito não. Entram como transitórios não resolvidos
 # (AUD-03), nunca como falha testada.

@@ -57,8 +57,10 @@ def test_soft_failures_need_more_evidence_and_rest_less(tmp_path) -> None:
         assert _state(tmp_path / "vault.db", "k")[0] == SUSPECT
         vault.record([("k", False, "transient")], now=1)
         assert _state(tmp_path / "vault.db", "k")[3] == 1 + 3 * DAY
-    # Teto do intervalo.
-    assert policy.rest_seconds("transient", 5) == 4 * DAY
+    # Teto do intervalo: classe soft para em 3 dias (AUD-02), definitiva no
+    # ``max_days``.
+    assert policy.rest_seconds("transient", 5) == 3 * DAY
+    assert policy.rest_seconds("dead_http", 5) == 4 * DAY
 
 
 def test_recently_good_stream_never_rests(tmp_path) -> None:
@@ -273,7 +275,8 @@ def test_quarantine_counts_resting_streams_as_failures(project_env) -> None:
     assert [(s["source"], s["success_rate"]) for s in suggestions] == [("fraca", 5.0)]
 
 
-def test_quality_gates_accept_resting_vault_streams() -> None:
+def test_quality_gates_reject_vault_skips_in_the_full() -> None:
+    """AUD-02: a full testa o cofre; um pulo dele é cobertura que faltou."""
     validation = {
         "run_id": "r",
         "status": "completed",
@@ -296,8 +299,7 @@ def test_quality_gates_accept_resting_vault_streams() -> None:
         "ffmpeg_memory_limit_mib": 640,
     }
     assert (
-        "full sem cobertura fresca integral"
-        not in full_quality_gate(validation)["errors"]
+        "full sem cobertura fresca integral" in full_quality_gate(validation)["errors"]
     )
     stage = {"run_id": "r", "status": "completed"}
     report = {
@@ -316,8 +318,14 @@ def test_quality_gates_accept_resting_vault_streams() -> None:
         },
     }
     result = full_candidate_gate(report)
-    assert not any("não testados" in failure for failure in result["failures"])
+    assert any("não testados" in failure for failure in result["failures"])
     assert json.dumps(result)
+    # Só o DRM segue como pulo intencional.
+    validation["not_tested_reasons"] = {"unsupported_drm": 2}
+    assert (
+        "full sem cobertura fresca integral"
+        not in full_quality_gate(validation)["errors"]
+    )
 
 
 def _catalog_history(project_env, outcomes):

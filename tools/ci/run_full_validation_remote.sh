@@ -241,6 +241,9 @@ export IPTV_DISCOVER_FETCH_BACKOFF=0
 # deixa de fora por custarem centenas de milhares de entradas sem publicar nada.
 export IPTV_FETCH_EXHAUSTIVE_SOURCES=1
 export IPTV_HOST_PREFILTER=0
+# AUD-02: a full testa o cofre inteiro e mede a recuperação por classe, que
+# recalibra o descanso do cofre para os dailies seguintes.
+export IPTV_STREAM_VAULT_IGNORE=1
 # Full é exaustivo: nenhum stream testável pode ser pulado por circuito.
 # O daily mantém o circuit-breaker para proteger latência e recursos.
 export IPTV_HOST_CIRCUIT_BREAKER=0

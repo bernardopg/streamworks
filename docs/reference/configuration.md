@@ -657,7 +657,7 @@ verificação de reprodução.
 | `IPTV_HOST_CIRCUIT_HEALTHY_MIN_SEEN` | `20` | Testes no host antes de a taxa contar como prova de saúde. |
 | `IPTV_HOST_CIRCUIT_HEALTHY_FACTOR` | `4` | Multiplicador do limiar para host saudável (12 vira 48). |
 | `IPTV_HOST_CIRCUIT_HEALTHY_PROBE_EVERY` | `5` | Sonda de meia-abertura a cada N pulos quando o host aberto era saudável. |
-| `IPTV_STREAM_VAULT` | `1` | Cofre de streams (`src/iptv_vault.py`). Stream com falhas frescas seguidas vira `rejeito` e descansa fora da validação até o reteste agendado; o pulo conta como `not_tested` com motivo `vault_rejected`, aceito pelos gates do full. `0` testa tudo a cada run. |
+| `IPTV_STREAM_VAULT` | `1` | Cofre de streams (`src/iptv_vault.py`). Stream com falhas frescas seguidas vira `rejeito` e descansa fora da validação até o reteste agendado; o pulo conta como `not_tested` com motivo `vault_rejected`. Desde 2026-12-11 (AUD-02) a full não pula o cofre e o gate dela reprova esse pulo. `0` testa tudo a cada run. |
 | `IPTV_STREAM_VAULT_PATH` | `data/stream_vault.db` | Estado por stream (chave HMAC, sem URL). Compartilhado por daily, full e disparos manuais. |
 | `IPTV_STREAM_VAULT_PLAYLIST` | `data/vault/vault.m3u` | Jazida própria: streams funcionais resgatados de fontes em quarentena. Entra no merge como fonte `streamworks-vault`. |
 | `IPTV_STREAM_VAULT_DEFINITIVE_STREAK` | `3` | Falhas seguidas (404/410, TLS, DNS, conteúdo inválido, decoder) para virar `rejeito`. |
@@ -665,6 +665,9 @@ verificação de reprodução.
 | `IPTV_STREAM_VAULT_DEFINITIVE_DAYS` | `7` | Descanso inicial de um rejeito definitivo; dobra a cada reteste que falha. |
 | `IPTV_STREAM_VAULT_SOFT_DAYS` | `3` | Descanso inicial de um rejeito por falha branda. |
 | `IPTV_STREAM_VAULT_MAX_DAYS` | `56` | Teto do descanso. Um único ok devolve o stream a `ouro` e zera o histórico. |
+| `IPTV_STREAM_VAULT_SOFT_MAX_DAYS` | `3` | Teto do descanso das classes soft (timeout, 401, 403, geo). Até 2026-12-11 elas dobravam até 56 dias como um 404. |
+| `IPTV_STREAM_VAULT_IGNORE` | `0` | Testa o cofre inteiro, sem descanso. Ligado pelo `run_full_validation_remote.sh`: a full mede quanto de cada classe voltou e grava em `vault_recovery`. |
+| `IPTV_STREAM_VAULT_RECOVERY_FULL_PCT` | `50` | Recuperação medida na full em que o teto da classe cai para o descanso inicial. Com 0% o teto é `IPTV_STREAM_VAULT_MAX_DAYS`; entre um e outro, linear. |
 | `IPTV_STREAM_VAULT_OK_MEMORY_DAYS` | `30` | Stream que funcionou nesse período nunca vira `rejeito`, só `suspeito`. No replay de 14 runs, reduziu os streams atrasados de 945 para 438 com quase a mesma economia. |
 | `IPTV_STREAM_VAULT_PROBATION_PCT` | `5` | Porcentagem dos streams em descanso que voltam à validação a cada run, sorteada por dia e URL. `0` desliga. |
 | `IPTV_STREAM_VAULT_PROBATION_KNOWN_PCT` | `25` | A mesma fatia para canais de família do registro (`src/channel_families.json`): Premiere, SporTV, ESPN... |
