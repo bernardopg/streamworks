@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, pipeline, fase-1]
 related_tasks: [AUD-02]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -35,9 +35,9 @@ TTL por host proporcional à taxa de decaimento medida na revalidação, com pis
 
 ## Passos de implementação
 
-- [ ] Registrar por host a taxa de decaimento da amostra revalidada.
-- [ ] TTL do cache por host derivado dessa taxa (piso 1 dia, teto 7).
-- [ ] Ampliar a amostra de revalidação nos hosts com decaimento acima da média.
+- [x] Registrar por host a taxa de decaimento da amostra revalidada (`data/cache_host_decay.json`, `update_cache_host_decay`).
+- [x] TTL do cache por host derivado dessa taxa (piso 1 dia, teto 7) (`host_valid_ttl`, aplicado com `shorten_valid_hosts`).
+- [x] Ampliar a amostra de revalidação nos hosts com decaimento acima da média (amostra × 3).
 
 ## Critérios de aceite
 
@@ -45,8 +45,8 @@ TTL por host proporcional à taxa de decaimento medida na revalidação, com pis
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: host com 20% de decaimento recebe TTL menor que host com 1%.
-- [ ] Teste: TTL respeita piso e teto.
+- [x] Teste: host com 20% de decaimento recebe TTL menor que host com 1% (`tests/test_cache_host_decay.py`).
+- [x] Teste: TTL respeita piso e teto.
 
 ### Benchmark
 
@@ -61,4 +61,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-11: código e testes no branch `fix/aud-22-cache-host-ttl`. HLS (`.m3u8`) já tem válido de 14 h e quase não muda; o ganho vem do HTTP progressivo, que tinha 7 dias fixos.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
