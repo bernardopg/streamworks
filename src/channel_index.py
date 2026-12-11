@@ -33,7 +33,7 @@ import sqlite3
 import threading
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Hashable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -41,6 +41,8 @@ from typing import Any
 import channel_families
 
 SCHEMA_VERSION = 1
+#: Respostas guardadas por índice (``ChannelIndex.memo``); passou disso, zera.
+_MEMO_LIMIT = 128
 
 #: Categorias (slug, rótulo), na ordem das abas.
 GENRES: tuple[tuple[str, str], ...] = (
@@ -338,6 +340,10 @@ class ChannelIndex:
         }
         self._facet_cache: dict[tuple[Any, ...], dict[str, list[dict[str, Any]]]] = {}
         self._facet_lock = threading.Lock()
+        #: Assinatura do arquivo de onde veio (``IndexHolder``); entra no ETag.
+        self.generation = ""
+        self._memo: dict[Hashable, Any] = {}
+        self._memo_lock = threading.Lock()
         try:
             reference = json.loads(self.meta.get("reference_brands") or "[]")
         except ValueError:
@@ -360,6 +366,22 @@ class ChannelIndex:
 
     def has_url(self, url: str) -> bool:
         return url in self.urls
+
+    def memo(self, key: Hashable, compute: Callable[[], Any]) -> Any:
+        """Resultado guardado enquanto este índice estiver em uso (AUD-18).
+
+        O índice só muda com o run: a lista de categorias e as páginas mais
+        pedidas não precisam varrer os cards de novo a cada troca de aba.
+        """
+        with self._memo_lock:
+            if key in self._memo:
+                return self._memo[key]
+        value = compute()
+        with self._memo_lock:
+            if len(self._memo) >= _MEMO_LIMIT:
+                self._memo.clear()
+            self._memo[key] = value
+        return value
 
     def query(
         self,
@@ -585,8 +607,13 @@ def load(path: Path) -> ChannelIndex | None:
 class IndexHolder:
     """Índice em memória, recarregado quando o arquivo muda."""
 
-    def __init__(self, path_fn: Any) -> None:
+    def __init__(
+        self,
+        path_fn: Any,
+        on_load: Callable[[ChannelIndex], None] | None = None,
+    ) -> None:
         self._path_fn = path_fn
+        self._on_load = on_load
         self._lock = threading.Lock()
         self._signature: tuple[str, int] = ("", -1)
         self._index: ChannelIndex | None = None
@@ -602,4 +629,8 @@ class IndexHolder:
             if signature != self._signature:
                 self._index = load(path) if mtime >= 0 else None
                 self._signature = signature
+                if self._index is not None:
+                    self._index.generation = str(mtime)
+                    if self._on_load is not None:
+                        self._on_load(self._index)
             return self._index

@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, delivery, fase-2]
 related_tasks: [CAT-06, AUD-39, AUD-31]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -32,15 +32,34 @@ Segundos por página no host e API travada durante montagens [I].
 
 ### Abordagem correta
 
-ETag pelo `run_id` com 304, facetas sob pedido, cache LRU por (run_id, filtros), listas pré-computadas e índice invertido para busca, gzip calculado uma vez.
+A auditoria propôs ETag com 304, facetas sob pedido, LRU por filtros, listas pré-computadas, índice invertido, cursor e gzip calculado uma vez.
+
+A medição de 2026-12-11 no host, com o contêiner aquecido e o índice do daily `d58fad7c` (29.498 cards), mudou as prioridades:
+
+| Rota | Medido | Inferido na auditoria |
+|---|---|---|
+| `/api/channel-groups`, página de 60 | 21 a 150 ms; `destaque` 145 ms | 2 a 2,5 s |
+| `/api/categories` | ~100 ms | — |
+| `/api/state` | ~400 ms em todo pedido | — |
+
+Os problemas reais:
+
+- Picos de exatamente +1 s em ~1 de cada 6 pedidos das rotas que alocam muito; rota barata não tinha pico. Causa: a coleta da geração mais velha do GC percorria o índice inteiro. No laptop, `gc.freeze()` levou o máximo de 60 consultas de 175 para 34 ms [M].
+- `/api/state` gastava 391 dos 407 ms contando o `vod_metadata.db`. É regressão da AUD-07 (PR #127), e o Hub consulta essa rota em polling [M].
+
+Feito: ETag com 304 antes de montar, memo por geração do índice, `gc.freeze()` ao carregar o índice e resumo das fichas guardado até o arquivo mudar.
+
+Fora, porque as páginas já cabem na meta: índice invertido, cursor, facetas sob pedido e gzip pré-calculado.
 
 ## Passos de implementação
 
-- [ ] ETag = `run_id` + hash da query, com 304 nas rotas de leitura.
-- [ ] Facetas só com `facets=1`.
-- [ ] LRU por (run_id, filtros, sort).
-- [ ] Listas pré-computadas por gênero e saúde, índice invertido de tokens dobrados, paginação por cursor.
-- [ ] Gzip dos chunks v2 calculado uma vez e guardado (até o v2 sair).
+- [x] ETag = `run_id` + geração do arquivo + rota + filtros, com 304 antes de montar, em `/api/categories`, `/api/channel-groups` e `/api/category-brands`; `Cache-Control: no-cache`.
+- [ ] Facetas só com `facets=1`. Fora: elas já têm cache por filtro no índice.
+- [x] Resposta guardada por (geração do índice, rota, filtros), até 128 por índice (`ChannelIndex.memo`).
+- [ ] Listas pré-computadas, índice invertido, paginação por cursor. Fora: páginas de 21 a 150 ms.
+- [ ] Gzip dos chunks v2 calculado uma vez. Fora: não medido como gargalo.
+- [x] `gc.freeze()` depois de carregar o índice (`IndexHolder(on_load=...)`).
+- [x] Resumo das fichas do Cinema guardado até o `vod_metadata.db` mudar (regressão da AUD-07).
 
 ## Critérios de aceite
 
@@ -48,9 +67,11 @@ ETag pelo `run_id` com 304, facetas sob pedido, cache LRU por (run_id, filtros),
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: segundo pedido com `If-None-Match` recebe 304 sem recalcular (mock contando chamadas).
-- [ ] Teste: página com cursor devolve os mesmos itens que o offset atual.
-- [ ] Teste de desempenho com índice sintético de 118 mil cards: página < 50 ms nesta máquina.
+- [x] Teste: segundo pedido com `If-None-Match` recebe 304 sem recalcular, o terceiro vem do memo, e o run novo troca o ETag (`test_index_routes_answer_304_without_rebuilding`, falha sem a correção).
+- [x] Teste: o holder marca a geração e chama `on_load` uma vez por carga (`test_index_holder_tags_generation_and_calls_on_load`).
+- [x] Teste: o resumo das fichas é contado uma vez por versão do arquivo (`test_vod_metadata_summary_is_counted_once_per_file_version`, falha sem a correção).
+- [ ] Teste: página com cursor. Fora, junto com o cursor.
+- [ ] Teste de desempenho com 118 mil cards. Fora: o índice real tem 29.498 cards, e a página medida no host já cabe na meta.
 
 ### Benchmark
 
@@ -58,8 +79,10 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 |---|---|---|---|
 | Latência de `/api/channel-groups` página 1 no host | ~2–2,5 s [I] | p95 < 150 ms | `route_latency` da OPS-05 |
 | Taxa de 304 em leituras repetidas | 0% | > 80% | `route_latency` |
+| `/api/channel-groups` no host, 6 pedidos com curl | 21 a 150 ms, picos de ~1,1 s | sem picos | curl no host, contêiner aquecido |
+| `/api/state` no host | ~400 ms | < 50 ms | curl no host |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui. Linha de base feita; falta o resultado depois do deploy.
 - [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
 - [ ] Merge no `main` com o `CI ok` verde.
 
