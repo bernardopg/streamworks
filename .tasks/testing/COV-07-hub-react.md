@@ -58,7 +58,7 @@ Lote 1:
 
 Lote 2: `CinemaPanel` (lista indisponível, carregar mais, painel sem ficha, ficha de série, erros de episódios) e `CategoryGrid` (rótulos de país, carregar mais, busca vazia, favoritos filtrados).
 
-Piso `hub-ui` em `tools/coverage/floors.json`: 93,0% → 94,8% (lote 2) → 96,5% (lote 3), e `min_lines` 3564 → 4185, pelo número do workflow `Coverage`.
+Piso `hub-ui` em `tools/coverage/floors.json`: 93,0% → 94,8% (lote 2) → 95,0% (lote 3; o piso não pode passar da meta `target_percent`, e subir a meta fica para outra decisão), e `min_lines` 3564 → 4185, pelo número do workflow `Coverage`.
 
 Lote 3: rotas do cliente HTTP (filtros completos, configuração, addons e envio de lista em arquivo), `RemoteStatusPanel` (tempos relativos, job desconhecido, Telegram, polling parado sem remoto) e `OperationsOverview` (rede sem VPN, versões ausentes, auditoria vazia). Achou mais um decimal com ponto, no progresso da validação remota (BUGS.md).
 
