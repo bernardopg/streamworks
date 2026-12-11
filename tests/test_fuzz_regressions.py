@@ -93,6 +93,21 @@ def test_bad_manifest_line_does_not_break_the_rewrite() -> None:
     assert relay.dynamic_urls == {"https://cdn.test/live/seg2.ts"}
 
 
+def test_quote_in_base_url_stays_encoded_inside_uri_attribute() -> None:
+    """Atheris (hls), PR #137: aspa na URL base não fecha o ``URI="…"``."""
+    relay = crs.HlsRelay()
+    relay.refresh = lambda: None  # type: ignore[method-assign]
+    manifest = b'#EXT-X-KEY:METHOD=AES-128,URI="chave.bin"\nseg.ts\n'
+    out = relay.rewrite_manifest(manifest, 'https://cdn.test/a"b/index.m3u8')
+    key, segment = out.decode("utf-8").splitlines()
+    assert key == (
+        "#EXT-X-KEY:METHOD=AES-128,"
+        'URI="/hls-proxy?url=https%3A%2F%2Fcdn.test%2Fa%22b%2Fchave.bin"'
+    )
+    assert key.count('"') == 2
+    assert segment == "/hls-proxy?url=https%3A%2F%2Fcdn.test%2Fa%22b%2Fseg.ts"
+
+
 def test_every_external_parser_has_a_harness_in_the_fuzz_workflow() -> None:
     workflow = (ROOT / ".github" / "workflows" / "fuzz.yml").read_text(encoding="utf-8")
     targets = re.search(r"target: \[([^\]]+)\]", workflow).group(1)
