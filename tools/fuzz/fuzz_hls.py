@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from urllib.parse import unquote, urljoin, urlparse
+from urllib.parse import quote, unquote, urljoin, urlparse
 
 import atheris
 
@@ -64,7 +64,11 @@ def _check_rewrite(relay: crs.HlsRelay, raw: bytes, base: str) -> None:
             uri = match.group(1)
             assert uri.startswith((PROXY_PREFIX, "data:")), uri
             if uri.startswith(PROXY_PREFIX):
-                assert '"' not in unquote(uri[len(PROXY_PREFIX) :]), uri
+                # O alvo vai inteiro codificado: uma aspa da URL base (o fuzzer
+                # gera base com aspas) vira %22 e não fecha o atributo.
+                param = uri[len(PROXY_PREFIX) :]
+                assert '"' not in param, uri
+                assert quote(unquote(param), safe="") == param, uri
     assert all(_http(url) for url in relay.dynamic_urls), relay.dynamic_urls
 
 
