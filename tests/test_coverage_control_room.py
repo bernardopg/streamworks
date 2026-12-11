@@ -461,9 +461,16 @@ def test_main_without_open_returns_after_serve_and_wires_signals(monkeypatch) ->
     monkeypatch.setattr(
         crs.signal, "signal", lambda signum, handler: handlers.update({signum: handler})
     )
+    # AUD-10: no host de publicação o alarme de frescor sobe junto.
+    monkeypatch.setattr(crs.freshness, "alerts_enabled", lambda: True)
+    monkeypatch.setattr(
+        crs.freshness,
+        "start_alert_loop",
+        lambda root, stop: events.append("freshness"),
+    )
 
     assert crs.main() == 0
-    assert events == ["serve", "term", "close"]
+    assert events == ["freshness", "serve", "term", "close"]
     assert set(handlers) == {crs.signal.SIGINT, crs.signal.SIGTERM}
 
     # O handler instalado marca o desligamento antes de interromper o serve.

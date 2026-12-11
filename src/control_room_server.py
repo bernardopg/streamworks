@@ -427,6 +427,7 @@ if str(ROOT / "src") not in sys.path:
 import channel_families  # noqa: E402
 import channel_index  # noqa: E402
 import channel_reference  # noqa: E402
+import freshness  # noqa: E402
 import iptv_events  # noqa: E402
 import route_latency  # noqa: E402
 from iptv_ops import (
@@ -7210,6 +7211,17 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 json_response(self, {"ok": True, **snap})
                 return
 
+            if parsed.path == "/api/freshness":
+                # AUD-10: idade do que o host serve; 503 deixa o uptime-kuma
+                # do host alarmar sem ler o corpo.
+                report = freshness.evaluate(ROOT)
+                json_response(
+                    self,
+                    report,
+                    HTTPStatus.OK if report["ok"] else HTTPStatus.SERVICE_UNAVAILABLE,
+                )
+                return
+
             if parsed.path == "/api/status":
                 with _update_lock:
                     snap = dict(_update_state)
@@ -8451,6 +8463,8 @@ def main() -> int:
     threading.Thread(
         target=_transcode_gc_loop, daemon=True, name="transcode-gc"
     ).start()
+    if freshness.alerts_enabled():
+        freshness.start_alert_loop(ROOT, _server_shutting_down)
     try:
         server = ControlRoomHTTPServer(
             (args.host, args.port), make_handler(mpv, relay, store)

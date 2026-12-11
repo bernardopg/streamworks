@@ -35,9 +35,16 @@ O frescor é vigiado de fora do laptop: o uptime-kuma do host alarma pela idade 
 
 ## Passos de implementação
 
-- [ ] Endpoint de frescor no Control Room: idade de `current.json`, do guia e do VOD.
-- [ ] Monitor no uptime-kuma do host com limiar (ponteiro > 30 h, guia > 12 h).
-- [ ] `publish_to_host.sh` e `deploy_host.sh` notificam falha pelo outbox do bot, com deduplicação.
+- [x] `GET /api/freshness` (`src/freshness.py`): idade do `pipeline-status.json` (publicação,
+      1 h), do `current.json` (30 h), do guia (12 h) e do `vod-current.json` (8 dias), com 200 ou
+      503. Limites por variável de ambiente.
+- [x] Alarme no próprio host: thread do control-room (só `docker-local` com Telegram) confere a
+      cada 10 min e avisa pelo `notify_telegram.sh` com chave por incidente, deduplicada na
+      outbox. O monitor HTTP no uptime-kuma do host fica como passo manual (a ferramenta não
+      tem API de criação): URL `/api/freshness`, alerta em status diferente de 200.
+- [x] Aviso do lado do laptop descartado: a falha que importa é justamente o laptop ou o disco
+      fora do ar, quando ele não consegue avisar. O limite de 1 h do status de publicação cobre
+      publish e deploy parados.
 
 ## Critérios de aceite
 
@@ -45,8 +52,11 @@ O frescor é vigiado de fora do laptop: o uptime-kuma do host alarma pela idade 
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste do endpoint de frescor com snapshot sintético antigo e novo.
-- [ ] Teste: falha simulada no publish grava uma notificação no outbox e não duplica no ciclo seguinte.
+- [x] `tests/test_freshness.py` (12 testes, `src/freshness.py` com 100% de linhas e ramos):
+      rota 200/503, limites e valores inválidos, um aviso por incidente, falha do notificador,
+      chave passada ao script, ativação só no host e o laço.
+- [x] `test_alert_once_per_incident`: a mesma chave se repete enquanto o arquivo não muda e
+      muda quando ele volta a ser atualizado.
 
 ### Benchmark
 
@@ -60,4 +70,6 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-10: implementada no branch `feat/aud-10-freshness-alarm`. O alarme passa a valer
+  no primeiro deploy do host depois do merge.
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
