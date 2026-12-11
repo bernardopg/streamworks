@@ -758,7 +758,9 @@ streamworks hosts-concentration [--min-streams N] [--drop-pct N]
 ### `catalog-prune`
 
 Remove do catálogo runs antigos e o histórico de validações/fetches associado,
-mantendo o banco em tamanho operável.
+mantendo o banco em tamanho operável. Depois remove as variantes e os streams
+que ficaram sem origem, validação, resolução ou logo em qualquer run mantido;
+uma URL que volta depois da janela é registrada de novo, com ids novos.
 
 ```bash
 streamworks catalog-prune                 # dry-run: apenas conta o que sairia

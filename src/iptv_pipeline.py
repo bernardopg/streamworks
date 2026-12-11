@@ -12008,6 +12008,12 @@ def build_profiles() -> dict:
     categories: dict[str, Category] = {}
     aliases_path = MERGED_DIR / today / SOURCE_ALIASES_NAME
     aliases_cache: dict[Path, dict[str, set[str]]] = {}
+    # Parse único por arquivo de entrada (AUD-24): os 41 perfis leem quase
+    # sempre o mesmo `functional.m3u`, e reparsear para cada um era 75% do
+    # tempo da etapa. As entradas são compartilhadas; quem entra no perfil
+    # vira cópia antes de qualquer mutação, para um perfil não vazar
+    # `group-title`, `tvg-country` ou `extra` para o próximo.
+    parsed_cache: dict[Path, tuple[list[Entry], list[bool]]] = {}
     for profile in profiles:
         slug = slugify(str(profile["slug"]))
         input_file = resolve_profile_input(profile)
@@ -12023,10 +12029,21 @@ def build_profiles() -> dict:
             )
             continue
 
-        entries = parse_playlist_file(
-            input_file,
-            SourceSpec(input_file.stem, str(input_file), "profile", slug, "profile"),
-        )
+        if input_file not in parsed_cache:
+            parsed = parse_playlist_file(
+                input_file,
+                SourceSpec(input_file.stem, str(input_file), "profile", "", "profile"),
+            )
+            # Sem `iptv-notes`, a nota da entrada é o slug do perfil, como
+            # no parse por perfil; o filtro `exclude` lê essa nota.
+            parsed_cache[input_file] = (
+                parsed,
+                [not entry.attrs.get("iptv-notes") for entry in parsed],
+            )
+        entries, notes_from_profile = parsed_cache[input_file]
+        for entry, from_profile in zip(entries, notes_from_profile):
+            if from_profile:
+                entry.source_notes = slug
         input_entries = len(entries)
         aliases: dict[str, set[str]] = {}
         if profile.get("sources") and aliases_path.exists():
@@ -12047,6 +12064,7 @@ def build_profiles() -> dict:
                     category = categories[entry.url] = profile_category(entry)
             if not profile_accepts(entry, profile, aliases, category):
                 continue
+            entry = replace(entry, attrs=dict(entry.attrs))
             if category is not None and category.country != "unknown":
                 # Players externos agrupam e filtram por país com este
                 # atributo; o M3U grande não o grava para poupar bytes.
@@ -15000,6 +15018,56 @@ _RESOLUTION_RUN_TABLES = ("channel_resolutions",)
 _HISTORY_RUN_TABLES = ("validation_results", "source_fetches")
 
 
+def _prune_orphan_streams(
+    connection: sqlite3.Connection,
+    windows: Sequence[tuple[str, Sequence[str]]],
+    *,
+    apply: bool,
+) -> dict[str, int]:
+    """AUD-24: variantes e streams sem nenhum fato por run na janela.
+
+    A poda por run nunca tocava ``streams`` nem ``stream_variants``: em
+    2026-12-11 eram 7,19 M variantes, 2,49 M delas sem origem, validação,
+    resolução ou logo em run algum. O merge carrega as duas tabelas inteiras
+    na memória (``catalog_identity``) a cada run. Uma URL que volta depois
+    da janela ganha ids novos, como uma URL nunca vista.
+    """
+    connection.execute("DROP TABLE IF EXISTS temp.live_variants")
+    connection.execute(
+        "CREATE TEMP TABLE live_variants(variant_id INTEGER PRIMARY KEY)"
+    )
+    try:
+        for table, run_ids in windows:
+            placeholders = ",".join("?" for _ in run_ids) or "''"
+            connection.execute(
+                "INSERT OR IGNORE INTO temp.live_variants "  # noqa: S608 - nome fixo
+                f"SELECT variant_id FROM {table} WHERE run_id IN ({placeholders})",
+                list(run_ids),
+            )
+        if apply:
+            variants = connection.execute(
+                "DELETE FROM stream_variants WHERE variant_id NOT IN "
+                "(SELECT variant_id FROM temp.live_variants)"
+            ).rowcount
+            streams = connection.execute(
+                "DELETE FROM streams WHERE NOT EXISTS (SELECT 1 FROM stream_variants v "
+                "WHERE v.stream_id=streams.stream_id)"
+            ).rowcount
+        else:
+            variants = connection.execute(
+                "SELECT COUNT(*) FROM stream_variants WHERE variant_id NOT IN "
+                "(SELECT variant_id FROM temp.live_variants)"
+            ).fetchone()[0]
+            streams = connection.execute(
+                "SELECT COUNT(*) FROM streams s WHERE NOT EXISTS ("
+                "SELECT 1 FROM stream_variants v JOIN temp.live_variants l "
+                "USING(variant_id) WHERE v.stream_id=s.stream_id)"
+            ).fetchone()[0]
+    finally:
+        connection.execute("DROP TABLE IF EXISTS temp.live_variants")
+    return {"stream_variants": max(0, int(variants)), "streams": max(0, int(streams))}
+
+
 def catalog_prune(
     *,
     keep_runs: int = 10,
@@ -15103,7 +15171,15 @@ def catalog_prune(
                 ).fetchone()[0]
             )
             deleted[table] = count
+        variant_windows = [
+            *((table, keep) for table in _PRUNABLE_RUN_TABLES),
+            *((table, keep_resolutions) for table in _RESOLUTION_RUN_TABLES),
+            ("validation_results", keep_history),
+        ]
         if dry_run:
+            deleted.update(
+                _prune_orphan_streams(catalog.connection, variant_windows, apply=False)
+            )
             return {
                 "path": str(path),
                 "dry_run": True,
@@ -15146,6 +15222,9 @@ def catalog_prune(
                     )"""
             )
             deleted["origin_payloads"] = max(0, orphan_payloads.rowcount)
+            deleted.update(
+                _prune_orphan_streams(catalog.connection, variant_windows, apply=True)
+            )
         catalog.connection.execute("VACUUM")
     after = path.stat().st_size
     return {

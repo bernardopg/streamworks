@@ -1,7 +1,7 @@
 ---
 id: AUD-24
 title: "Tempo gasto à toa em merge, normalize e perfis"
-status: To Do
+status: In Progress
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, pipeline, fase-3]
 related_tasks: [PIPE-02, PIPE-07]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -35,9 +35,9 @@ Medir antes de mexer: perfil de I/O do merge, retenção e compactação do cat�
 
 ## Passos de implementação
 
-- [ ] Perfilar o merge do daily com o catálogo real (I/O e locks do SQLite).
-- [ ] Retenção e `VACUUM` incremental do `catalog.db` (ligado à PIPE-07).
-- [ ] `build_profiles` com um parse único e filtros em memória.
+- [x] Perfilar o merge do daily com o catálogo real (I/O e locks do SQLite). Com o escopo BR o merge caiu para 505 s, dos quais 382 s são `merge.catalog_persist`.
+- [ ] Retenção e `VACUUM` incremental do `catalog.db` (ligado à PIPE-07). Parte feita: `catalog-prune` agora remove variantes e streams sem fato na janela (`_prune_orphan_streams`); a retenção diária já roda a poda com `VACUUM`.
+- [x] `build_profiles` com um parse único e filtros em memória (`parsed_cache`; a entrada que entra no perfil vira cópia antes de qualquer mutação).
 
 ## Critérios de aceite
 
@@ -45,8 +45,8 @@ Medir antes de mexer: perfil de I/O do merge, retenção e compactação do cat�
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: `build_profiles` chama o parser uma vez para N perfis (mock contando chamadas).
-- [ ] Teste: a saída dos perfis é idêntica antes e depois (fixture sintética).
+- [x] Teste: `build_profiles` chama o parser uma vez para N perfis (`tests/test_profiles_single_parse.py`; falha sem a correção).
+- [x] Teste: a saída dos perfis é idêntica antes e depois (fixture sintética: `group_by` e a nota por slug não vazam para o perfil seguinte; os 41 perfis reais deram saída idêntica, fora o carimbo de data e run).
 
 ### Benchmark
 
@@ -63,4 +63,7 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- Medição de 2026-12-11. Daily `48dc5477` (sem escopo BR) contra `d58fad7c` (com escopo BR), relatório do daily: merge 1.384 s → 505 s e normalize 796 s → 209 s, já dentro da meta; profiles 449 s → 157 s; `catalog.db` 17 GB.
+- `build_profiles` nos 41 perfis reais, `functional.m3u` e `normalized.m3u` de `d58fad7c`, nesta máquina: 314 s → 83 s, com saída idêntica. O parse repetido era 75% do tempo.
+- `catalog.db`: 7.188.931 variantes, 2.488.267 sem fato em run mantido. A poda nova tira essas linhas; o resto do tamanho vem da janela de 10 runs (`stream_origins`) e de 60 runs (`validation_results`) com o VOD de 2,47 M entradas antes do escopo BR, que sai da janela sozinho.
 - Fase 3 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
