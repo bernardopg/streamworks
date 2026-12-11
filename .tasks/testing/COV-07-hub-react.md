@@ -23,11 +23,11 @@ Meta: 95% das linhas e 90% dos branches.
 ## Passos de implementação
 
 - [ ] Cobrir em `VideoPlayer.tsx` cada fallback de `docs/architecture/playback.md` (HLS nativo, hls.js, proxy, transcode, erro final) com `<video>` falso.
-- [ ] Cobrir os estados de carregamento, vazio e erro de `App.tsx`, `CategoryGrid`, `SearchOverlay` e `PipelinePanel`. Feito em `SearchOverlay` e `PipelinePanel`; faltam `App.tsx` e `CategoryGrid`.
-- [ ] Cobrir os ramos de `StatsPanel`, `StatusOverview` e `CinemaPanel` com dados de borda (zero, nulo, muito grande). Feito em `StatsPanel` (132/134 branches) e `StatusOverview`; falta `CinemaPanel`.
-- [ ] Subir os limites de `apps/hub/vitest.config.ts` junto com o piso de `floors.json`. Limites do vitest subidos para 93/91/88/86 (linhas, statements, funções, ramos).
+- [ ] Cobrir os estados de carregamento, vazio e erro de `App.tsx`, `CategoryGrid`, `SearchOverlay` e `PipelinePanel`. Feito em `SearchOverlay`, `PipelinePanel` e `CategoryGrid`; falta `App.tsx`.
+- [ ] Cobrir os ramos de `StatsPanel`, `StatusOverview` e `CinemaPanel` com dados de borda (zero, nulo, muito grande). Feito em `StatsPanel` (132/134 branches), `StatusOverview` e `CinemaPanel`.
+- [x] Subir os limites de `apps/hub/vitest.config.ts` junto com o piso de `floors.json`. Limites do vitest subidos para 93/91/88/86 (linhas, statements, funções, ramos).
 - [x] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz. Dois em 2026-12-11: faixa vazia de 48 px na busca do desktop e decimais com ponto em Estatísticas e presets.
-- [ ] Subir o piso do componente em `tools/coverage/floors.json` para 0,5 ponto abaixo da nova medição.
+- [x] Subir o piso do componente em `tools/coverage/floors.json` para 0,5 ponto abaixo da nova medição. 94,8% sobre os 95,36% do `Coverage` em `d828d92`.
 
 ## Critérios de aceite
 
@@ -44,6 +44,8 @@ Coletor oficial `tools/coverage/coverage_hub.sh`, Node 24, Vitest 4, provider v8
 |---|---|---|---|
 | `f2b84a0` (linha de base) | 3919/4186 (93,62%) | 4202/4934 (85,16%) | 549 |
 | lote 1 de 2026-12-11 | 3991/4185 (95,36%) | 4340/4932 (88,00%) | 594 |
+| lote 1 no workflow `Coverage` (`d828d92`, run 48856198555) | 3991/4185 (95,36%) | 4339/4932 (87,98%) | 594 |
+| lote 2 de 2026-12-11 | 4023/4185 (96,13%) | 4396/4932 (89,13%) | 606 |
 
 O denominador caiu uma linha e dois branches porque o espaçador da busca saiu do código (BUGS.md).
 
@@ -52,5 +54,9 @@ Lote 1:
 - `VideoPlayer`: segunda tentativa do transcode, autoplay recusado, volume externo, trava de foco, saída da tela cheia e fundo do painel.
 - `StatsPanel`, `StatusOverview`, `PipelinePanel` e `SearchOverlay`: bordas e caminhos de erro.
 
-Faltam 99 branches para 90%; as maiores lacunas estão em `App.tsx` (77), `VideoPlayer.tsx` (77), `CinemaPanel` (54) e `CategoryGrid` (46).
+Lote 2: `CinemaPanel` (lista indisponível, carregar mais, painel sem ficha, ficha de série, erros de episódios) e `CategoryGrid` (rótulos de país, carregar mais, busca vazia, favoritos filtrados).
+
+Piso `hub-ui` em `tools/coverage/floors.json`: 93,0% → 94,8% e `min_lines` 3564 → 4185, pelo número do workflow `Coverage`.
+
+Faltam 43 branches para 90%; as maiores lacunas restantes estão em `App.tsx` (77) e `VideoPlayer.tsx` (77).
 
