@@ -498,3 +498,15 @@ documentado.
 - Correção (2026-12-10, PR #104): só um `-wal` com conteúdo conta como
   mudança. `test_publish_ships_vod_metadata_cache_when_it_changes` falha sem
   ela no 3.14.
+
+## Relay HLS levantava exceção com URL de IPv6 malformado
+
+- Onde: `src/control_room_server.py`, em `HlsRelay._is_http_url`.
+- Ambiente: job `Atheris (hls)` do workflow `Fuzzing`, Python 3.14, no PR #110.
+- Esperado: URL inválida pedida ao `/hls-proxy` é recusada. Observado: com um
+  colchete de IPv6 malformado (`http://[::1`), o `urlparse` levanta
+  `ValueError: Invalid IPv6 URL` e a exceção escapa de `is_allowed`, derrubando
+  o tratamento do pedido em vez de responder que a URL não é permitida.
+- Causa confirmada: `urlparse` sem tratamento de `ValueError`.
+- Correção (2026-12-11, PR #110): URL que o `urlparse` rejeita não é HTTP.
+  `test_relay_rejects_malformed_ipv6_url_without_raising` falha sem ela.
