@@ -39,13 +39,13 @@ export default defineConfig({
       // T2 (2026-11-14): medido 90,0% statements, 82,9% ramos, 88,3% funções e
       // 93,0% linhas. Pisos ~2 pontos abaixo para absorver variação do v8 sem
       // deixar a cobertura voltar aos 84% anteriores.
-      // COV-07 (2026-12-11): medido 95,36% linhas, 92,97% statements,
-      // 90,47% funções e 87,97% ramos. Pisos ~2 pontos abaixo, como antes.
+      // COV-07 (2026-12-11): medido 97,01% linhas, 94,90% statements,
+      // 92,72% funções e 90,38% ramos. Pisos ~2 pontos abaixo, como antes.
       thresholds: {
-        lines: 93,
-        functions: 88,
-        branches: 86,
-        statements: 91,
+        lines: 95,
+        functions: 90,
+        branches: 88,
+        statements: 92,
       },
     },
   },

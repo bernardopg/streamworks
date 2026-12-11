@@ -178,7 +178,7 @@ export default function RemoteStatusPanel({ backendReady, backendState }: {
         <div className="mt-5">
           <div className="mb-2 flex items-end justify-between gap-3">
             <div>
-              <span className="text-2xl font-black tabular-nums text-white">{progress.percent.toFixed(2)}%</span>
+              <span className="text-2xl font-black tabular-nums text-white">{progress.percent.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</span>
               <span className="ml-2 text-xs text-ink-500">{number(progress.completed)} / {number(progress.total)}</span>
             </div>
             <div className="text-right text-xs tabular-nums text-ink-400">

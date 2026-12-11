@@ -46,6 +46,8 @@ Coletor oficial `tools/coverage/coverage_hub.sh`, Node 24, Vitest 4, provider v8
 | lote 1 de 2026-12-11 | 3991/4185 (95,36%) | 4340/4932 (88,00%) | 594 |
 | lote 1 no workflow `Coverage` (`d828d92`, run 48856198555) | 3991/4185 (95,36%) | 4339/4932 (87,98%) | 594 |
 | lote 2 de 2026-12-11 | 4023/4185 (96,13%) | 4396/4932 (89,13%) | 606 |
+| lote 3 de 2026-12-11 | 4060/4185 (97,01%) | 4458/4932 (90,39%) | 641 |
+| lote 3 no workflow `Coverage` (`4761133`, run 48870971413) | 4060/4185 (97,01%) | 4457/4932 (90,37%) | 641 |
 
 O denominador caiu uma linha e dois branches porque o espaçador da busca saiu do código (BUGS.md).
 
@@ -56,7 +58,9 @@ Lote 1:
 
 Lote 2: `CinemaPanel` (lista indisponível, carregar mais, painel sem ficha, ficha de série, erros de episódios) e `CategoryGrid` (rótulos de país, carregar mais, busca vazia, favoritos filtrados).
 
-Piso `hub-ui` em `tools/coverage/floors.json`: 93,0% → 94,8% e `min_lines` 3564 → 4185, pelo número do workflow `Coverage`.
+Piso `hub-ui` em `tools/coverage/floors.json`: 93,0% → 94,8% (lote 2) → 95,0% (lote 3; o piso não pode passar da meta `target_percent`, e subir a meta fica para outra decisão), e `min_lines` 3564 → 4185, pelo número do workflow `Coverage`.
 
-Faltam 43 branches para 90%; as maiores lacunas restantes estão em `App.tsx` (77) e `VideoPlayer.tsx` (77).
+Lote 3: rotas do cliente HTTP (filtros completos, configuração, addons e envio de lista em arquivo), `RemoteStatusPanel` (tempos relativos, job desconhecido, Telegram, polling parado sem remoto) e `OperationsOverview` (rede sem VPN, versões ausentes, auditoria vazia). Achou mais um decimal com ponto, no progresso da validação remota (BUGS.md).
+
+A meta local foi batida no lote 3. As maiores lacunas restantes estão em `App.tsx` (77 branches) e `VideoPlayer.tsx` (77); o critério de aceite pede a medição do `Coverage` no `main`.
 
