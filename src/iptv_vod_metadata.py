@@ -48,6 +48,8 @@ MIN_SCORE = 0.88
 MISS_TTL_DAYS = 7
 FOUND_TTL_DAYS = 180
 SEARCH_RESULTS = 10
+#: Distância máxima entre o ano do título e o da ficha, a mesma da busca.
+YEAR_TOLERANCE = 3
 # AUD-25: ficha com nota do OMDb pendente vencia em 1 dia e refazia a busca
 # TMDB inteira só para tentar o OMDb (14.653 fichas assim em 2026-12-10). A
 # nota agora é buscada à parte por ``refresh_omdb``, que não toca no TMDB.
@@ -97,6 +99,24 @@ def match_key(title: str) -> tuple[str, int | None]:
         # "1917": o ano é o título inteiro, não um sufixo.
         return str(year), None
     return key, year
+
+
+def meta_key(key: str, year: int | None) -> str:
+    """Chave da ficha no cache: ``título|ano`` quando o título tem ano (AUD-26).
+
+    Até 2026-12-11 a chave era só o título, e "Ben-Hur" de 1959 e de 2016
+    dividiam uma ficha. ``|`` não aparece em ``match_key``, que tira toda
+    pontuação. Linhas antigas, só com o título, continuam valendo para quem
+    não tem ano e, com ano compatível, para quem tem (``sheet_fits``).
+    """
+    return f"{key}|{year}" if year else key
+
+
+def sheet_fits(year: int | None, sheet_year: int | None) -> bool:
+    """A ficha antiga (sem ano na chave) serve para o título deste ano?"""
+    return (
+        year is None or sheet_year is None or abs(sheet_year - year) <= YEAR_TOLERANCE
+    )
 
 
 def _http_json(url: str, headers: dict[str, str], *, retries: int = 3) -> Any:
@@ -410,6 +430,25 @@ class MetadataCache:
             ).fetchall()
         return {row[0] for row in rows}
 
+    def fresh_status(
+        self, kind: str, *, now: float | None = None
+    ) -> dict[str, tuple[str, int | None]]:
+        """Chaves frescas com o status e o ano da ficha (só para ``found``)."""
+        now = time.time() if now is None else now
+        with contextlib.closing(self._connect()) as connection, connection:
+            rows = connection.execute(
+                "SELECT key, status, CASE WHEN status='found' "
+                "THEN json_extract(payload, '$.year') END FROM meta "
+                "WHERE kind=? AND fetched_at >= "
+                "CASE WHEN status<>'found' THEN ? ELSE ? END",
+                (
+                    kind,
+                    now - MISS_TTL_DAYS * 86400,
+                    now - FOUND_TTL_DAYS * 86400,
+                ),
+            ).fetchall()
+        return {str(key): (str(status), _year(year)) for key, status, year in rows}
+
     def store(self, kind: str, key: str, payload: dict[str, Any] | None) -> None:
         with contextlib.closing(self._connect()) as connection, connection:
             connection.execute(
@@ -477,9 +516,27 @@ def refresh_omdb(
     return summary
 
 
-def lookup_cached(path: Path, kind: str, keys: Iterable[str]) -> dict[str, Any]:
-    """Leitura somente leitura para o servidor; cache ausente devolve vazio."""
-    wanted = sorted({key for key in keys if key})
+TitleRef = str | tuple[str, int | None]
+
+
+def lookup_cached(
+    path: Path, kind: str, keys: Iterable[TitleRef]
+) -> dict[TitleRef, Any]:
+    """Leitura somente leitura para o servidor; cache ausente devolve vazio.
+
+    Cada pedido é a chave do título ou o par ``(chave, ano)`` de
+    ``match_key``; a resposta usa o mesmo pedido como chave. Com ano, vale a
+    ficha ``título|ano`` e, sem ela, a ficha só do título se o ano couber.
+    """
+    refs = {
+        ref: (ref, None) if isinstance(ref, str) else ref
+        for ref in keys
+        if (ref if isinstance(ref, str) else ref[0])
+    }
+    wanted = sorted(
+        {meta_key(*pair) for pair in refs.values()}
+        | {pair[0] for pair in refs.values()}
+    )
     if not wanted or not path.is_file():
         return {}
     try:
@@ -493,7 +550,17 @@ def lookup_cached(path: Path, kind: str, keys: Iterable[str]) -> dict[str, Any]:
             ).fetchall()
     except sqlite3.Error:
         return {}
-    return {key: json.loads(payload) for key, payload in rows}
+    sheets = {str(key): json.loads(payload) for key, payload in rows}
+    found: dict[TitleRef, Any] = {}
+    for ref, (key, year) in refs.items():
+        sheet = sheets.get(meta_key(key, year))
+        if sheet is None and year is not None:
+            plain = sheets.get(key)
+            if plain is not None and sheet_fits(year, _year(plain.get("year"))):
+                sheet = plain
+        if sheet is not None:
+            found[ref] = sheet
+    return found
 
 
 def keys_for_imdb(path: Path, kind: str, imdb_id: str) -> dict[str, int | None]:
@@ -521,13 +588,16 @@ def keys_for_imdb(path: Path, kind: str, imdb_id: str) -> dict[str, int | None]:
     for key, payload in rows:
         sheet = json.loads(payload)
         if sheet.get("imdb_id") == imdb_id:
-            found[key] = _year(sheet.get("year"))
+            # ``título|ano`` (AUD-26): a ponte procura pelo título; o ano da
+            # ficha filtra os homônimos depois.
+            found[str(key).split("|", 1)[0]] = _year(sheet.get("year"))
     return found
 
 
-def _catalog_titles(vod_db: Path, kind: str) -> dict[str, int | None]:
+def _catalog_pairs(vod_db: Path, kind: str) -> set[tuple[str, int | None]]:
+    """Pares ``(chave, ano)`` distintos do catálogo; homônimos ficam separados."""
     sql = (
-        "SELECT title FROM series"
+        "SELECT DISTINCT title FROM series"
         if kind == "series"
         else "SELECT DISTINCT title FROM items WHERE kind='movie'"
     )
@@ -536,12 +606,24 @@ def _catalog_titles(vod_db: Path, kind: str) -> dict[str, int | None]:
         titles = [row[0] for row in connection.execute(sql)]
     finally:
         connection.close()
-    keys: dict[str, int | None] = {}
+    pairs: set[tuple[str, int | None]] = set()
     for title in titles:
         key, year = match_key(title)
         if len(key) >= 2:
-            keys[key] = keys.get(key) or year
-    return keys
+            pairs.add((key, year))
+    return pairs
+
+
+def _pair_satisfied(
+    key: str, year: int | None, fresh: Mapping[str, tuple[str, int | None]]
+) -> bool:
+    """O par já tem resposta fresca: a própria ou a do título com ano compatível."""
+    if meta_key(key, year) in fresh:
+        return True
+    if year is None or key not in fresh:
+        return False
+    status, sheet_year = fresh[key]
+    return status != "found" or sheet_fits(year, sheet_year)
 
 
 def _catalog_weights(vod_db: Path, kind: str) -> dict[str, int]:
@@ -590,29 +672,38 @@ def enrich_catalog(
     """
     summary = {"found": 0, "miss": 0, "skipped": 0, "errors": 0}
     for kind in kinds:
-        keys = _catalog_titles(vod_db, kind)
+        # Pares (chave, ano), não só a chave (AUD-26): antes, o primeiro ano
+        # achado valia para todos os homônimos e a ficha ia para o errado.
+        pairs = _catalog_pairs(vod_db, kind)
         weights = _catalog_weights(vod_db, kind)
-        fresh = set() if refresh else cache.fresh_keys(kind)
+        fresh = {} if refresh else cache.fresh_status(kind)
         pending = sorted(
-            (key for key in keys if key not in fresh),
-            key=lambda key: (-weights.get(key, 0), keys[key] is None, key),
+            (pair for pair in pairs if not _pair_satisfied(*pair, fresh)),
+            key=lambda pair: (
+                -weights.get(pair[0], 0),
+                pair[1] is None,
+                pair[0],
+                pair[1] or 0,
+            ),
         )
-        summary["skipped"] += len(keys) - len(pending)
+        summary["skipped"] += len(pairs) - len(pending)
         kind_budget = (budgets or {}).get(kind, budget)
         if kind_budget:
             pending = pending[: max(0, kind_budget)]
 
         def resolve(
-            key: str, kind: str = kind, keys: dict[str, int | None] = keys
+            pair: tuple[str, int | None], kind: str = kind
         ) -> tuple[str, dict[str, Any] | None, bool]:
+            key, year = pair
+            stored = meta_key(key, year)
             try:
-                return key, client.lookup(kind, key, keys[key]), True
+                return stored, client.lookup(kind, key, year), True
             except HTTPError as exc:
                 if exc.code in (401, 403):
                     raise
-                return key, None, False
+                return stored, None, False
             except (URLError, TimeoutError, ValueError):
-                return key, None, False
+                return stored, None, False
 
         with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
             for done, (key, payload, ok) in enumerate(

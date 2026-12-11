@@ -106,7 +106,8 @@ class VodCatalog:
     def _with_meta(self, rows: list[Any], kind: str) -> list[dict[str, Any]]:
         """Anexa ``audio`` e a ficha do cache TMDB (``meta``) a uma página."""
         items = [self._with_headers(row) for row in rows]
-        keys = [match_key(str(item["title"]))[0] for item in items]
+        # Chave com ano (AUD-26): homônimos de anos distantes não dividem ficha.
+        keys = [match_key(str(item["title"])) for item in items]
         cached = (
             lookup_cached(self.metadata_db, kind, keys)
             if self.metadata_db and kind in {"movie", "series"}
