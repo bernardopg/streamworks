@@ -277,13 +277,20 @@ fi
 # via os runs de quando o pipeline rodava lá (um daily "em execução" desde
 # 2026-12-05) e nenhum run daqui; os resultados da validação vão dentro deles
 # (run_state.py finish), porque os logs ficam aqui.
+# Sem dono, grupo e modo: o host guarda run-*.json de root, de quando o
+# pipeline rodava lá. Com o mesmo conteúdo, o rsync -a tentava só o chgrp
+# desses arquivos, levava "Operation not permitted" e saía com 23, e o
+# set -e derrubava o resto do publish (marcador, fila e deploy do host).
+# Falha aqui também não para o publish: a aba Execuções fica um ciclo atrás.
 if [ -d "${DATA_DIR}/run-state" ]; then
   "${SSH[@]}" "$HOST" "mkdir -p '${REMOTE_ROOT}/data/run-state'"
-  "${RSYNC[@]}" --include='latest-*.json' --include='aux-*.json' \
+  "${RSYNC[@]}" --no-owner --no-group --no-perms \
+    --include='latest-*.json' --include='aux-*.json' \
     --include='run-*.json' \
     --include='schedule.json' --include='compute-versions.json' \
     --include='host-deploy.json' --exclude='*' \
-    "${DATA_DIR}/run-state/" "${HOST}:${REMOTE_ROOT}/data/run-state/"
+    "${DATA_DIR}/run-state/" "${HOST}:${REMOTE_ROOT}/data/run-state/" ||
+    echo "$(stamp) run-state não publicado por inteiro; a publicação segue" >&2
 fi
 # AUD-42: marca o host como destino da publicação. Lá o control-room não
 # oferece "Ativar run": trocar o current.json do host dura só até o próximo

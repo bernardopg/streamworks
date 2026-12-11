@@ -1,7 +1,7 @@
 ---
 id: AUD-42
 title: "Execuções do host paradas desde a migração do cálculo"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -58,11 +58,13 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ### Verificação em produção
 
-- [ ] Depois do deploy, a aba Execuções do host mostra o daily mais recente do laptop até 1 h depois do publish.
-- [ ] Nenhum run aparece "em execução" sem processo.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Depois do deploy, a aba Execuções do host mostra o daily mais recente do laptop até 1 h depois do publish. Em 2026-12-11, às 19h30 (-03), o host em `63d7324` listava `ef729713` (VOD), `d58fad7c` e `22af809b` (daily) e `2057cb55` (full), todos da máquina de cálculo. O publish das 19h18 caiu antes por arquivo de root no host (ver `.tasks/testing/BUGS.md`), corrigido no PR seguinte.
+- [x] Nenhum run aparece "em execução" sem processo: `d7841063` chegou do laptop como `interrupted` (`orphaned_after_restart`), e `/api/run-history` devolve `can_activate: false` com a dica.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto (lista no PR #137).
+- [x] Merge no `main` com o `CI ok` verde: PR #137 (`63d7324`).
 
 ## Notas
 
 - Achado na revisão visual do Hub de 2026-12-11 (PR #129).
+- Os runs encerrados antes do PR #137 chegam ao host sem `results` e aparecem sem números; não houve preenchimento retroativo, porque o log do dia mistura mais de um run.
+- O Atheris (hls) do PR #137 reprovou por um invariante do harness, não do relay; corrigido no PR #138.
