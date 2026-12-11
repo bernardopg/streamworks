@@ -777,3 +777,32 @@ def test_publish_keeps_host_cache_when_copy_fails(tmp_path: Path) -> None:
     assert "fichas não publicadas" in result.stderr
     assert (old / "vod_metadata.db").read_bytes() == b"antigo"
     assert not (data / "cache" / ".vod_metadata.published").exists()
+
+
+def test_publish_ships_the_run_state_the_host_shows(tmp_path: Path) -> None:
+    """AUD-33: a aba Operações do host lia run-state de 2026-12-05."""
+    env, data, remote = _publish_env(tmp_path)
+    state = data / "run-state"
+    state.mkdir(parents=True)
+    for name in (
+        "latest-daily.json",
+        "aux-backup.json",
+        "schedule.json",
+        "compute-versions.json",
+        "host-deploy.json",
+        "run-abc.json",
+        "vod-bootstrap.pid",
+    ):
+        (state / name).write_text("{}", encoding="utf-8")
+
+    result = _run("publish_to_host.sh", env=env)
+
+    assert result.returncode == 0, result.stderr
+    shipped = sorted(p.name for p in (remote / "data" / "run-state").iterdir())
+    assert shipped == [
+        "aux-backup.json",
+        "compute-versions.json",
+        "host-deploy.json",
+        "latest-daily.json",
+        "schedule.json",
+    ]

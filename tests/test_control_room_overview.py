@@ -234,3 +234,68 @@ def test_operations_overview_bundles_sections(tmp_path: Path, monkeypatch) -> No
     assert payload["runs"] == {"full": {"status": "running"}}
     assert {item["id"]: item["configured"] for item in payload["integrations"]}["tmdb"]
     assert payload["queue"] is None
+
+
+def test_schedule_prefers_the_systemd_timers_of_the_compute_machine(
+    tmp_path: Path,
+) -> None:
+    """AUD-33: o host mostrava o cron antigo do contêiner, não os timers."""
+    (tmp_path / "deploy/docker").mkdir(parents=True)
+    (tmp_path / "deploy/docker/streamworks.cron").write_text(
+        "CRON_TZ=America/Sao_Paulo\n"
+        "0 0 * * * streamworks /opt/streamworks/tools/ci/run_pipeline_remote.sh\n",
+        encoding="utf-8",
+    )
+    timers = tmp_path / "deploy/systemd/laptop"
+    timers.mkdir(parents=True)
+    (timers / "streamworks-job@daily.timer").write_text(
+        "[Timer]\nOnCalendar=*-*-* 04:00\n", encoding="utf-8"
+    )
+    (timers / "streamworks-job@backup.timer").write_text(
+        "[Timer]\nOnCalendar=Sun *-*-* 10:00\n", encoding="utf-8"
+    )
+    _write(
+        tmp_path / "data/run-state/schedule.json",
+        {
+            "source": "systemd",
+            "generated_at": "2026-12-11T01:00:00+00:00",
+            "jobs": [
+                {"job": "daily", "next": "2026-12-11T07:00:00+00:00"},
+                {"job": "backup", "next": "2026-12-13T13:00:00+00:00"},
+                {"job": "vod", "next": "2026-12-13T15:00:00+00:00"},
+                {"job": "publish", "next": "2026-12-11T01:05:00+00:00"},
+                "lixo",
+            ],
+        },
+    )
+    _write(tmp_path / "data/run-state/latest-daily.json", {"status": "completed"})
+
+    result = overview.schedule_overview(tmp_path, NOW)
+
+    jobs = {job["id"]: job for job in result["jobs"]}
+    assert result["source"] == "systemd"
+    assert jobs["daily"]["when"] == "todo dia, 04:00"
+    assert jobs["daily"]["next_run"] == "2026-12-11T07:00:00+00:00"
+    assert jobs["daily"]["last_run"] == {"status": "completed"}
+    assert jobs["backup"]["when"] == "dom 10:00"
+    assert jobs["vod-enrich"]["when"] == "junto com o job vod"
+    assert jobs["status"]["next_run"] == "2026-12-11T01:05:00+00:00"
+    # VOD sem arquivo de timer: tem próximo disparo, sem descrição.
+    assert "when" not in jobs["vod"]
+    assert jobs["full"]["scheduled"] is False
+
+
+def test_schedule_falls_back_to_cron_without_systemd_snapshot(tmp_path: Path) -> None:
+    _write(tmp_path / "data/run-state/schedule.json", {"source": "outra", "jobs": []})
+    assert overview.systemd_schedule(tmp_path) is None
+    assert overview.schedule_overview(tmp_path, NOW)["available"] is False
+
+
+def test_describe_calendar_handles_lists_and_unknown_specs() -> None:
+    assert overview.describe_calendar("*-*-* 01,07,13,19:30") == (
+        "todo dia, 01:30, 07:30, 13:30, 19:30"
+    )
+    assert overview.describe_calendar("Wed *-*-* 12:00") == "qua 12:00"
+    assert overview.describe_calendar("hourly") == "hourly"
+    assert overview.describe_calendar("*-*-* xx:00") == "*-*-* xx:00"
+    assert overview.describe_calendar("") == ""

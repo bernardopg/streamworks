@@ -353,6 +353,24 @@ def test_catalog_metadata_returns_empty_when_no_db(tmp_path: Path, monkeypatch) 
     assert crs.ChannelStore._catalog_metadata("run-1", ["http://x/live"]) == {}
 
 
+def test_catalog_metadata_logs_the_error_it_swallows(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """AUD-33: o catálogo quebrado volta {} mas aparece no log."""
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    (tmp_path / "catalog.db").write_bytes(b"isto nao e sqlite")
+
+    def broken(_path):
+        raise RuntimeError("banco corrompido")
+
+    monkeypatch.setattr(crs, "CatalogStore", broken)
+
+    assert crs.ChannelStore._catalog_metadata("run-12345678", ["http://x/l"]) == {}
+    err = capsys.readouterr().err
+    assert "metadados do run run-1234 indisponíveis" in err
+    assert "RuntimeError: banco corrompido" in err
+
+
 # ---------------------------------------------------------------------------
 # Helper interno para ligar um ChannelStore sem depender do estado de publicação.
 # ---------------------------------------------------------------------------

@@ -2801,8 +2801,16 @@ class ChannelStore:
                 url: by_fingerprint.get(catalog_variant_fingerprint(url), {})
                 for url in urls
             }
-        except Exception:
+        except Exception as exc:
             # Enriquecimento opcional: o catálogo não pode impedir o fallback M3U.
+            # Mas o erro aparece no log: engolido em silêncio, o enriquecimento
+            # ficou morto no host desde 2026-12-05 sem ninguém ver (AUD-33).
+            print(
+                f"[catalog] metadados do run {run_id[:8]} indisponíveis: "
+                f"{type(exc).__name__}: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
             return {}
 
     def _load_profiles(self) -> list[dict]:

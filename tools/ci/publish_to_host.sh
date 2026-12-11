@@ -270,6 +270,16 @@ if [ -n "$LOCAL_RUN" ]; then
       xargs -0 -r -I{} "${RSYNC[@]}" {} "${HOST}:${REMOTE_ROOT}/data/reports/"
   fi
 fi
+# AUD-33: estado dos runs para a aba Operações do host (último run de cada tipo,
+# agenda dos timers, versões, deploy e jobs auxiliares). Pequeno, vai sempre;
+# sem isto o host mostrava o run-state de quando o pipeline rodava lá.
+if [ -d "${DATA_DIR}/run-state" ]; then
+  "${SSH[@]}" "$HOST" "mkdir -p '${REMOTE_ROOT}/data/run-state'"
+  "${RSYNC[@]}" --include='latest-*.json' --include='aux-*.json' \
+    --include='schedule.json' --include='compute-versions.json' \
+    --include='host-deploy.json' --exclude='*' \
+    "${DATA_DIR}/run-state/" "${HOST}:${REMOTE_ROOT}/data/run-state/"
+fi
 if [ -d "${DATA_DIR}/pipeline-queue" ]; then
   "${RSYNC[@]}" --exclude 'pending/' --exclude 'running/' \
     "${DATA_DIR}/pipeline-queue/" "${HOST}:${REMOTE_ROOT}/data/pipeline-queue/"
