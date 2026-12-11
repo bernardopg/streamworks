@@ -63,7 +63,10 @@ def _check_rewrite(relay: crs.HlsRelay, raw: bytes, base: str) -> None:
         for match in crs.URI_ATTR_RE.finditer(line):
             uri = match.group(1)
             assert uri.startswith((PROXY_PREFIX, "data:")), uri
-            if uri.startswith(PROXY_PREFIX):
+            if uri.startswith(PROXY_PREFIX) and '"' not in base:
+                # O valor do atributo termina na aspa; uma aspa no alvo só
+                # pode vir da base, que o fuzzer também inventa (a saída segue
+                # percent-encoded e não quebra o atributo).
                 assert '"' not in unquote(uri[len(PROXY_PREFIX) :]), uri
     assert all(_http(url) for url in relay.dynamic_urls), relay.dynamic_urls
 
