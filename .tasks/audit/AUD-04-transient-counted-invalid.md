@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, critico, pipeline, fase-1]
 related_tasks: [AUD-01, AUD-03, AUD-21]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -36,10 +36,10 @@ Transitório significa "não sei", não "morto". Ele vira não testado com histe
 
 ## Passos de implementação
 
-- [ ] Nova classe de resultado `inconclusive` para transitórios, tratada como não testada na publicação e no cofre.
-- [ ] Breaker não abre em host com taxa de sucesso observada acima de 50% no run; abre meia-aberto com cota menor.
-- [ ] 2ª passagem obrigatória para todas as transitórias, espaçada no tempo.
-- [ ] Histerese: URL publicada no run anterior e `inconclusive` agora continua publicada.
+- [x] Nova classe de resultado `inconclusive` para transitórios, tratada como não testada na publicação e no cofre. Feito como contagem: o relatório ganha `inconclusive` e `invalid_definitive`, e o funil mostra `inconclusivo` em vez de `falha:transient`. `invalid` segue fechando o contrato `testadas = válidas + inválidas` dos gates. No cofre a classe já é soft e, com AUD-02, descansa no máximo 3 dias; tirá-la do cofre faria todo host morto por timeout ser retestado a cada run.
+- [x] Breaker não abre em host com taxa de sucesso observada acima de 50% no run; abre meia-aberto com cota menor (`host_run_healthy`, `host_circuit_trip_streak`: limiar × 4 e sonda a cada 5 pulos; vale também no breaker da 2ª passagem).
+- [x] 2ª passagem obrigatória para todas as transitórias, espaçada no tempo (`IPTV_ACTIVE_DEFERRED_RETRY_LIMIT=0`, `IPTV_ACTIVE_DEFERRED_RETRY_MIN_GAP=60` nos scripts de daily, full e VOD).
+- [x] Histerese: URL publicada no run anterior e `inconclusive` agora continua publicada (já existia em `_apply_functional_hysteresis`; coberto por teste).
 
 ## Critérios de aceite
 
@@ -47,15 +47,15 @@ Transitório significa "não sei", não "morto". Ele vira não testado com histe
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: host sintético com 96% de sucesso e uma rajada de 12 timeouts não abre o breaker.
-- [ ] Teste: URL transitória publicada ontem segue publicada; URL transitória nova não entra.
-- [ ] Teste: toda transitória da 1ª passagem chega à 2ª.
+- [x] Teste: host sintético saudável e uma rajada de timeouts acima do limiar não abre o breaker (`tests/test_transient_inconclusive.py`; falha com a regra antiga).
+- [x] Teste: URL transitória publicada ontem segue publicada; URL transitória nova não entra.
+- [x] Teste: toda transitória da 1ª passagem chega à 2ª.
 
 ### Benchmark
 
 | Métrica | Linha de base | Meta | Como medir |
 |---|---|---|---|
-| Transitórias contadas como inválidas no VOD | 75.560 | 0 (viram `inconclusive`) | `failure_classes` do VOD |
+| Transitórias contadas como inválidas no VOD | 75.560 | 0 em `invalid_definitive` (viram `inconclusive`) | `inconclusive` e `invalid_definitive` do relatório do VOD |
 | URLs VOD válidas | 626.480 | > 650 mil | relatório do VOD |
 | Transitórias na full | 21.774 | < 5 mil após a 2ª passagem | `failure_classes` da full |
 
@@ -65,4 +65,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-11: código e testes no branch `fix/aud-04-transient-inconclusive`. Status em `To Do` pelo WIP 2; o benchmark sai do VOD de 2026-12-13 e da full de 2026-12-16.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

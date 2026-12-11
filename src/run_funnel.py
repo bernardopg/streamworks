@@ -115,7 +115,10 @@ def _validate_stage(validate: Mapping[str, Any]) -> dict[str, Any]:
     for reason, count in (validate.get("not_tested_reasons") or {}).items():
         losses[f"nao_testado:{reason}"] = count
     for cls, count in (validate.get("failure_classes") or {}).items():
-        if cls not in _NOT_A_LOSS:
+        if cls == "transient":
+            # AUD-04: sai do funil sem veredito; não é falha do stream.
+            losses["inconclusivo"] = count
+        elif cls not in _NOT_A_LOSS:
             losses[f"falha:{cls}"] = count
     tested = total - _int(validate.get("not_tested"))
     return _stage(

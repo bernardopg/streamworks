@@ -259,7 +259,12 @@ export IPTV_ACTIVE_DEFERRED_RETRY_TIMEOUT="${IPTV_ACTIVE_DEFERRED_RETRY_TIMEOUT:
 # O full de 2026-09-16/17 encontrou 11.241 candidatos transitórios; 10.000 não
 # cobriam o volume e deixaram 8.005 sem veredito (20,2% > teto de 15%). O teto
 # continua explícito para impedir crescimento ilimitado.
-export IPTV_ACTIVE_DEFERRED_RETRY_LIMIT="${STREAMWORKS_FULL_DEFERRED_RETRY_LIMIT:-15000}"
+# AUD-04 (2026-12-11): com o escopo só Brasil o pool caiu de ~230 mil para
+# ~64 mil entradas, e o teto deixava transitórias sem 2ª chance (21.774 na full
+# 2057cb55). O padrão passa a 0 (sem teto); STREAMWORKS_FULL_DEFERRED_RETRY_LIMIT
+# volta a limitar se o volume crescer de novo.
+export IPTV_ACTIVE_DEFERRED_RETRY_LIMIT="${STREAMWORKS_FULL_DEFERRED_RETRY_LIMIT:-0}"
+export IPTV_ACTIVE_DEFERRED_RETRY_MIN_GAP="${IPTV_ACTIVE_DEFERRED_RETRY_MIN_GAP:-60}"
 export IPTV_FFMPEG_MEMORY_LIMIT_MIB="${IPTV_FFMPEG_MEMORY_LIMIT_MIB:-640}"
 export IPTV_FFMPEG_MAX_ALLOC_BYTES="${IPTV_FFMPEG_MAX_ALLOC_BYTES:-134217728}"
 export IPTV_FFMPEG_THREADS="${IPTV_FFMPEG_THREADS:-1}"

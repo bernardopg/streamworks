@@ -129,6 +129,9 @@ fi
 export STREAMWORKS_ROOT="$ROOT"
 export PYTHONPATH="${ROOT}/src:${PYTHONPATH:-}"
 export IPTV_RUN_TYPE="vod"
+# AUD-04: a 2ª passagem do VOD não tem teto (padrão do código) e começa um
+# minuto depois da última falha transitória da 1ª.
+export IPTV_ACTIVE_DEFERRED_RETRY_MIN_GAP="${IPTV_ACTIVE_DEFERRED_RETRY_MIN_GAP:-60}"
 export STREAMWORKS_RUN_ID="$RUN_UUID"
 export STREAMWORKS_RUN_KIND="vod"
 export STREAMWORKS_RUN_PRESET="vod"

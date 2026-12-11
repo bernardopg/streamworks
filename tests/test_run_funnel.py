@@ -97,7 +97,7 @@ def test_build_funnel_accounts_every_stage() -> None:
     assert stages["validacao"]["perdas"] == {
         "nao_testado:vault_rejected": 9,
         "falha:dead_http": 6,
-        "falha:transient": 3,
+        "inconclusivo": 3,
         "nao_testado:host_circuit": 1,
         "nao_testado:unsupported_drm": 1,
     }
