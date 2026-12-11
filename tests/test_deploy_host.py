@@ -826,6 +826,57 @@ def test_publish_ships_the_run_state_the_host_shows(tmp_path: Path) -> None:
     assert not (state / "publish-source.json").exists()
 
 
+def test_publish_run_state_leaves_host_owner_and_mode_alone(tmp_path: Path) -> None:
+    """Run-state idêntico com outro modo ou grupo no host não é retocado.
+
+    O host tinha ``run-*.json`` de root; o rsync -a tentava o chgrp deles e o
+    publish caía com 23 (2026-12-11, logo depois do merge do AUD-42).
+    """
+    env, data, remote = _publish_env(tmp_path)
+    state = data / "run-state"
+    state.mkdir(parents=True)
+    local = state / "run-old.json"
+    local.write_text('{"run_id": "old"}', encoding="utf-8")
+    local.chmod(0o600)
+    host_state = remote / "data" / "run-state"
+    host_state.mkdir(parents=True)
+    hosted = host_state / "run-old.json"
+    hosted.write_text('{"run_id": "old"}', encoding="utf-8")
+    hosted.chmod(0o644)
+    other_groups = [g for g in os.getgroups() if g != os.getgid()]
+    if other_groups:
+        os.chown(hosted, -1, other_groups[0])
+    stamp = local.stat().st_mtime
+    os.utime(hosted, (stamp, stamp))
+    before = hosted.stat()
+
+    result = _run("publish_to_host.sh", env=env)
+
+    assert result.returncode == 0, result.stderr
+    after = hosted.stat()
+    assert after.st_mode == before.st_mode
+    assert after.st_gid == before.st_gid
+
+
+def test_publish_continues_when_run_state_copy_fails(tmp_path: Path) -> None:
+    """Falha no rsync do run-state não impede o marcador nem o resto."""
+    env, data, remote = _publish_env(tmp_path)
+    state = data / "run-state"
+    state.mkdir(parents=True)
+    (state / "run-abc.json").write_text("{}", encoding="utf-8")
+    # No host, um diretório não vazio no lugar do arquivo: o rsync sai com 23.
+    blocker = remote / "data" / "run-state" / "run-abc.json"
+    blocker.mkdir(parents=True)
+    (blocker / "x").write_text("x", encoding="utf-8")
+
+    result = _run("publish_to_host.sh", env=env)
+
+    assert result.returncode == 0, result.stderr
+    assert "run-state não publicado por inteiro" in result.stderr
+    marker = remote / "data" / "run-state" / "publish-source.json"
+    assert json.loads(marker.read_text("utf-8"))["role"] == "publish-target"
+
+
 def test_publish_marks_host_even_without_local_run_state(tmp_path: Path) -> None:
     """AUD-42: o marcador vai em toda chamada, com ou sem run-state local."""
     env, _data, remote = _publish_env(tmp_path)

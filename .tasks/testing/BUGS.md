@@ -562,3 +562,24 @@ documentado.
   acento` (E2E) cobrem o caso.
 - Limites: a busca do índice de canais (`channel_index`) não foi alterada; ela
   já dobrava acento.
+
+## Publish parava no run-state por arquivo de root no host
+
+- Onde: `tools/ci/publish_to_host.sh`, no rsync do `data/run-state/`.
+- Ambiente: timer `streamworks-job@publish` da máquina de cálculo, em
+  2026-12-11, logo depois do merge do AUD-42 (PR #137).
+- Esperado: o publish levar os `run-*.json` e seguir até o deploy do host.
+  Observado: `rsync: [generator] chgrp ".../run-79c04a2b-….json" failed:
+  Operation not permitted (1)`, saída 23, e o `set -e` parou o script antes
+  do marcador `publish-source.json`, da fila e do `deploy_host.sh`. O host
+  ficou em `76e750d`.
+- Causa confirmada: dois `run-*.json` do host eram de root, de quando o
+  pipeline rodava lá. Com o conteúdo igual, o `rsync -a` só tenta ajustar o
+  grupo do arquivo existente, e o usuário do SSH não pode.
+- Correção (2026-12-11): o rsync do run-state vai sem dono, grupo e modo, e
+  uma falha nele vira aviso. Os dois arquivos, idênticos aos da máquina de
+  cálculo, foram apagados no host para destravar o timer antes do merge.
+  `test_publish_run_state_leaves_host_owner_and_mode_alone` e
+  `test_publish_continues_when_run_state_copy_fails` falham sem a correção.
+- Limites: o teste não cria arquivo de root; confere que modo e grupo do
+  arquivo do host não mudam.
