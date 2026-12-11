@@ -629,6 +629,28 @@ tailscale ping -c 3 <peer> && tailscale status
 sudo systemctl stop mullvad-rollback.timer   # só se tudo respondeu
 ```
 
+### Bloqueio de hosts: prazo, custo e canário (AUD-23)
+
+Todo bloqueio em `blocked_hosts.txt` tem prazo (`expira AAAA-MM-DD`) e motivo.
+O auto-block já carimbava 14 dias; os bloqueios manuais ficavam para sempre,
+com o critério "0 ok em 3 runs" que podia ser defeito do validador. Para dar
+prazo aos que não têm (30 dias por padrão):
+
+```bash
+streamworks cli hosts-block-ttl --days 30          # só relata
+streamworks cli hosts-block-ttl --days 30 --apply  # regrava o arquivo
+```
+
+Na data, `expire_blocked_hosts` reabre o host no normalize; se ele seguir
+morto, o auto-block o bloqueia de novo. O `normalize.json` traz o custo de
+cada bloqueio em `dropped_blocked_by_host` (URLs e canais, os 50 maiores).
+
+No dia 1 de cada mês o job `host-block` roda o canário: uma amostra de cada
+host bloqueado passa pelo validador completo, e o resultado fica em
+`data/reports/<dia>/blocked-canary.json`. Host que respondeu vira candidato a
+desbloqueio no Telegram; nada é desbloqueado sozinho. Fora do dia 1:
+`STREAMWORKS_BLOCK_CANARY=1` no job, ou `streamworks cli hosts-block-canary`.
+
 ## CI fora do host
 
 Desde 2026-11-30 nenhum job de CI roda nesta máquina: o CI é o GitHub Actions

@@ -3207,6 +3207,110 @@ def expire_blocked_hosts(today: str | None = None) -> list[str]:
     return reopened
 
 
+def _write_blocklist(blocked_file: Path, lines: list[str]) -> None:
+    """Regrava ``blocked_hosts.txt`` de forma atômica, preservando a permissão."""
+    with tempfile.NamedTemporaryFile(
+        "w",
+        encoding="utf-8",
+        dir=blocked_file.parent,
+        prefix=f".{blocked_file.name}.",
+        suffix=".tmp",
+        delete=False,
+    ) as fh:
+        temporary = Path(fh.name)
+        fh.write("\n".join(lines) + ("\n" if lines else ""))
+        fh.flush()
+        os.fsync(fh.fileno())
+    try:
+        temporary.chmod(blocked_file.stat().st_mode & 0o777)
+        os.replace(temporary, blocked_file)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def stamp_blocked_hosts_ttl(
+    days: int, *, apply: bool = False, today: str | None = None
+) -> list[dict[str, str]]:
+    """AUD-23: dá prazo (``expira``) e motivo a todo bloqueio que não tem.
+
+    Bloqueios manuais (Pluto, Plex, Jio, YouTube...) ficavam para sempre: o
+    critério "0 ok em 3 runs" podia ser defeito do validador, e ninguém
+    reavaliava. Com o carimbo, ``expire_blocked_hosts`` reabre o host na data,
+    e o auto-block o devolve se ele seguir morto. Sem *apply* só relata.
+    """
+    blocked_file = CONFIG_DIR / "blocked_hosts.txt"
+    if days <= 0 or not blocked_file.exists():
+        return []
+    base = date.fromisoformat(today) if today else datetime.now().date()
+    expiry = (base + timedelta(days=days)).isoformat()
+    lines = blocked_file.read_text(encoding="utf-8").splitlines()
+    stamped: list[dict[str, str]] = []
+    out: list[str] = []
+    for line in lines:
+        raw, sep, comment = line.partition("#")
+        host = raw.strip().lower().strip(".")
+        if not host or _BLOCKED_EXPIRY_RE.search(line):
+            out.append(line)
+            continue
+        reason = comment.strip() or "manual sem motivo registrado"
+        stamped.append({"host": host, "reason": reason, "expira": expiry})
+        out.append(f"{raw.rstrip()}  # manual: {reason} (expira {expiry})")
+    if apply and stamped:
+        _write_blocklist(blocked_file, out)
+    return stamped
+
+
+def blocked_host_canary(
+    sample: int = 5, timeout: int = DEFAULT_TIMEOUT, workers: int = 8
+) -> dict[str, Any]:
+    """AUD-23: canário dos hosts bloqueados, pelo validador completo.
+
+    Pega o ``master.m3u`` do merge mais recente, separa as entradas de cada
+    host bloqueado e testa uma amostra estratificada (a mesma do prefiltro).
+    Host com alguma resposta vira candidato a desbloqueio; nada é desbloqueado
+    sozinho. Grava ``reports/<dia>/blocked-canary.json``.
+    """
+    blocked = load_blocked_hosts()
+    merged_days = sorted(
+        path for path in (DATA_DIR / "merged").glob("*/master.m3u") if path.is_file()
+    )
+    by_host: dict[str, list[Entry]] = {}
+    if blocked and merged_days:
+        for entry in iter_playlist_file(merged_days[-1]):
+            host = (urlparse(entry.url).hostname or "").lower().strip(".")
+            if host and is_host_blocked(host, blocked):
+                by_host.setdefault(host, []).append(entry)
+    day = today_str()
+    probes: list[tuple[str, Entry]] = []
+    for host, entries in sorted(by_host.items()):
+        for entry in prefilter_sample(entries, sample, f"canario:{day}:{host}"):
+            probes.append((host, entry))
+    hosts: dict[str, dict[str, int]] = {
+        host: {"entries": len(entries), "sample": 0, "ok": 0}
+        for host, entries in by_host.items()
+    }
+    with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        outcomes = pool.map(
+            lambda item: validate_stream(item[1].url, timeout, USER_AGENT)[0], probes
+        )
+        for (host, _entry), ok in zip(probes, outcomes, strict=True):
+            hosts[host]["sample"] += 1
+            hosts[host]["ok"] += int(ok)
+    report = {
+        "date": day,
+        "merged": merged_days[-1].parent.name if merged_days else None,
+        "blocked_hosts": len(blocked),
+        "hosts_seen": len(by_host),
+        "probed": len(probes),
+        "unblock_candidates": sorted(h for h, row in hosts.items() if row["ok"]),
+        "hosts": dict(sorted(hosts.items())),
+    }
+    target = REPORTS_DIR / day / "blocked-canary.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_json(target, report)
+    return report
+
+
 def host_concentration_alerts(
     min_streams: int = 500, drop_pct: float = 30.0
 ) -> list[str]:
@@ -6515,6 +6619,8 @@ def normalize_playlist(
     total_in = 0
     dropped = 0
     dropped_blocked_host = 0
+    blocked_by_host: dict[str, int] = {}
+    blocked_titles_by_host: dict[str, set[str]] = {}
     dropped_non_stream = 0
     invalid_logos_removed = 0
     canonical_groups_applied = 0
@@ -6542,6 +6648,11 @@ def normalize_playlist(
         if host and blocked_hosts and is_host_blocked(host, blocked_hosts):
             dropped += 1
             dropped_blocked_host += 1
+            # AUD-23: o custo de cada bloqueio, em URLs e em canais (títulos).
+            blocked_by_host[host] = blocked_by_host.get(host, 0) + 1
+            blocked_titles_by_host.setdefault(host, set()).add(
+                entry.title.casefold().strip()
+            )
             continue
         text = "\n".join(
             [entry.url, entry.title, entry.raw_extinf, entry.source, entry.source_group]
@@ -6778,6 +6889,17 @@ def normalize_playlist(
         "vod_partition": vod_partition,
         "dropped": dropped,
         "dropped_blocked_host": dropped_blocked_host,
+        "dropped_blocked_by_host": [
+            {
+                "host": host,
+                "urls": count,
+                "canais": len(blocked_titles_by_host.get(host, ())),
+            }
+            for host, count in sorted(
+                blocked_by_host.items(), key=lambda item: (-item[1], item[0])
+            )[:50]
+        ],
+        "dropped_blocked_hosts_total": len(blocked_by_host),
         "dropped_non_stream": dropped_non_stream,
         "country_scope": sorted(scope_countries),
         "country_from_source": country_from_source,
