@@ -6516,6 +6516,48 @@ _NON_STREAM_SUFFIXES = (
 )
 
 
+#: Marcas de título que não é nome de canal: user-agent colado no lugar do
+#: título ou a linha ``#EXTINF`` da fonte repetida dentro dele.
+TITLE_GARBAGE_MARKERS = (
+    "chrome/",
+    "mozilla/",
+    "gecko)",
+    "tvg-id=",
+    "iptv-group=",
+    "tvg-logo=",
+    "tvg-name=",
+)
+# Aspas e vírgula coladas no texto seguinte só aparecem quando o ``#EXTINF``
+# vazou para o título. Com espaço depois é título de verdade: 'de "1Q84", l…'.
+_LEAKED_EXTINF_RE = re.compile(r'",(?=\S)')
+
+
+def is_garbage_title(title: str) -> bool:
+    """Título que não é nome de canal; o índice do Hub não faz card dele."""
+    if len(title) > 250:
+        return True
+    lowered = title.casefold()
+    return any(marker in lowered for marker in TITLE_GARBAGE_MARKERS) or bool(
+        _LEAKED_EXTINF_RE.search(title)
+    )
+
+
+def repair_garbage_title(title: str) -> str | None:
+    """O nome de verdade quando a fonte colou atributos ou repetições no título.
+
+    A fonte quebrada repete o ``#EXTINF`` ou o user-agent antes do nome
+    (``-1 tvg-id="",Real Crime Uncovered (720p)``) ou repete o nome inteiro
+    separado por ``",``. Vale o trecho que mais se repete; sem repetição, o
+    último. Devolve ``None`` quando nenhum trecho é nome de canal.
+    """
+    parts = [part.strip() for part in _LEAKED_EXTINF_RE.split(title) if part.strip()]
+    if not parts or not _LEAKED_EXTINF_RE.search(title):
+        return None
+    name, count = collections.Counter(parts).most_common(1)[0]
+    candidate = name if count > 1 else parts[-1]
+    return None if is_garbage_title(candidate) else candidate
+
+
 def is_non_stream_url(url: str) -> bool:
     """D7: imagem, documento e asset de site nunca são stream de vídeo."""
     return urlsplit(url).path.lower().endswith(_NON_STREAM_SUFFIXES)
@@ -6622,6 +6664,8 @@ def normalize_playlist(
     blocked_by_host: dict[str, int] = {}
     blocked_titles_by_host: dict[str, set[str]] = {}
     dropped_non_stream = 0
+    dropped_garbage_title = 0
+    repaired_titles = 0
     invalid_logos_removed = 0
     canonical_groups_applied = 0
     canonical_group_counts: dict[str, int] = {}
@@ -6644,6 +6688,18 @@ def normalize_playlist(
             dropped += 1
             dropped_non_stream += 1
             continue
+        if is_garbage_title(entry.title):
+            # AUD-20: o índice do Hub não faz card de título lixo, mas a URL
+            # seguia para a validação e para a playlist publicada.
+            repaired = repair_garbage_title(entry.title)
+            if repaired is None:
+                dropped += 1
+                dropped_garbage_title += 1
+                continue
+            entry.title = repaired
+            if is_garbage_title(str(entry.attrs.get("tvg-name", ""))):
+                entry.attrs["tvg-name"] = repaired
+            repaired_titles += 1
         host = (urlparse(entry.url).hostname or "").lower().strip(".")
         if host and blocked_hosts and is_host_blocked(host, blocked_hosts):
             dropped += 1
@@ -6717,7 +6773,7 @@ def normalize_playlist(
     feedback(
         f"normalize: {len(normalized):,} entradas mantidas, {dropped:,} descartadas "
         f"(blocked_hosts={dropped_blocked_host:,} "
-        f"nao_stream={dropped_non_stream:,})"
+        f"nao_stream={dropped_non_stream:,} titulo_invalido={dropped_garbage_title:,})"
     )
     with operation_phase("normalize.sort"):
         normalized.sort(
@@ -6901,6 +6957,8 @@ def normalize_playlist(
         ],
         "dropped_blocked_hosts_total": len(blocked_by_host),
         "dropped_non_stream": dropped_non_stream,
+        "dropped_garbage_title": dropped_garbage_title,
+        "repaired_titles": repaired_titles,
         "country_scope": sorted(scope_countries),
         "country_from_source": country_from_source,
         "country_from_index": country_from_index,

@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, pipeline, fase-0]
 related_tasks: [AUD-19]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -43,8 +43,8 @@ Um diretório por `run_id` e uma definição única de "ok" e de "transitório" 
       o que se perdia eram os arquivos soltos (`ranking.csv`, `qos.json`, `predictions.json`,
       `validation.json` integral, `fetch.tsv`, `report.html`).
 - [ ] Módulo único de classificação de resultado usado por validate, `channel_index` e relatórios.
-- [ ] Investigar e corrigir as 30.407 URLs sem card.
-- [ ] Preencher `connection.run_id` e `preset` no `latest-full.json`.
+- [x] Investigar e corrigir as 30.407 URLs sem card. Com o escopo BR sobraram 7 no daily `d58fad7c`, todas com título lixo (`#EXTINF` da fonte vazado para o título, user-agent no lugar do nome, nome repetido) ou `rtp://`; 3 estavam publicadas. O normalize agora repara o título (`repair_garbage_title`) ou descarta a entrada (`titulo_invalido` no funil), com a mesma regra do índice (`is_garbage_title`, usada pelo Control Room). Os 80 "a mais" do `meta.urls` são cópias do mesmo stream (`copies`), não URLs sem card.
+- [x] Preencher `connection.run_id` e `preset` no `latest-full.json`: o contexto da full era coletado antes do `export STREAMWORKS_RUN_ID`; agora recebe run_id, tipo e preset na chamada.
 
 ## Critérios de aceite
 
@@ -57,7 +57,7 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
       mesmo run, VOD e job sem tipo não movem nada; dono lido do primeiro relatório com
       `run_id`.
 - [ ] Teste: validate e índice dão o mesmo número de ok para a mesma entrada sintética.
-- [ ] Teste: toda URL publicada pertence a um card.
+- [x] Teste: toda URL publicada pertence a um card (`test_normalize_repairs_or_drops_garbage_titles` e `test_garbage_title_rule_is_shared_with_the_hub_index`: nada que o índice recusa passa do normalize).
 
 ### Benchmark
 
@@ -73,6 +73,8 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- Medição de 2026-12-11 no daily `d58fad7c` (índice montado às 04:40): o índice tem 54.857 variantes `ok` e 161 `instavel`, somando as 55.018 publicadas, sem diferença. Contra o `valid` do validate (54.871) sobram 14: o índice conta o publicado (histerese incluída), o validate conta o testado ok no run. A linha de base de 17.371 vinha das URLs sem card. URLs do `normalized.m3u` sem card: 30.407 → 7 com o escopo BR → 0 com o reparo (os 9 títulos lixo do `normalized.m3u` real são reparados, nenhum descartado; o VOD não tem nenhum).
+- Segue aberto o módulo único de classificação: a soma fecha, mas validate e índice ainda calculam "ok" em lugares diferentes.
 - 2026-12-10: preservação por run no branch `fix/aud-20-preserve-run-reports`. Seguem
   abertos o módulo único de "ok", as 30.407 URLs sem card e os campos nulos do
   `latest-full.json`: são correções de contagem, não de perda, e vão num PR próprio.

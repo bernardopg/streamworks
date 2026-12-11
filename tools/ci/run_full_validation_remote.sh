@@ -119,7 +119,11 @@ echo "started_at=$(date -Is)" | tee -a "$RUNNER_LOG"
 # VPN, egress IP/país/cidade, interface, DNS e proxy. Vai para o run-state
 # (aba Operações + benchmarks) e para a notificação de início.
 CONTEXT_FILE="$LOG_DIR/connection-${RUN_UUID}.json"
-"$STATE_PY" "$ROOT/tools/ci/connection_context.py" --out "$CONTEXT_FILE" >/dev/null 2>&1 || true
+# AUD-20: o export de STREAMWORKS_RUN_ID vem depois; sem estas variáveis o
+# latest-full.json saía com connection.run_id e preset nulos.
+STREAMWORKS_RUN_ID="$RUN_UUID" STREAMWORKS_RUN_KIND=full \
+  STREAMWORKS_RUN_PRESET="$FULL_PRESET" \
+  "$STATE_PY" "$ROOT/tools/ci/connection_context.py" --out "$CONTEXT_FILE" >/dev/null 2>&1 || true
 if [ -f "$CONTEXT_FILE" ]; then
   run_state context --run-id "$RUN_UUID" --context-file "$CONTEXT_FILE" || true
   CONTEXT_LINE="$("$STATE_PY" -c 'import json,sys; print(json.load(sys.stdin).get("summary") or "")' <"$CONTEXT_FILE" 2>/dev/null || true)"
