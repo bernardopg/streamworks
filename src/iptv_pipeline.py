@@ -1570,6 +1570,7 @@ def pipeline_run(run: PipelineRun | None = None) -> Iterator[PipelineRun]:
     _recover_orphaned_catalog_runs(active.run_id)
     token = _PIPELINE_RUN.set(active)
     date_token = _REPORT_DATE.set(today_str())
+    _preserve_previous_run_reports(active.run_id)
     try:
         yield active
     except BaseException:
@@ -1580,6 +1581,60 @@ def pipeline_run(run: PipelineRun | None = None) -> Iterator[PipelineRun]:
     finally:
         _PIPELINE_RUN.reset(token)
         _REPORT_DATE.reset(date_token)
+
+
+# Relatórios que já levam o run no nome e não colidem entre runs do mesmo dia.
+_RUN_SCOPED_REPORT_RE = re.compile(
+    r"^(?:run|funnel|quality|full-candidate-audit)-.+\.json$|-vod\.json$"
+)
+# Onde procurar o dono dos relatórios soltos do dia, do mais ao menos completo.
+_REPORT_OWNER_FILES = (
+    "run.json",
+    "daily.json",
+    "validation.json",
+    "normalize.json",
+    "merge.json",
+    "fetch.json",
+)
+
+
+def _preserve_previous_run_reports(current_run_id: str) -> int:
+    """Move os relatórios soltos de outro run do dia para ``runs/<run_id>/``.
+
+    O diretório de relatórios é por data: uma full e um daily no mesmo dia
+    gravam ``fetch.json``, ``validation.json``, ``ranking.csv``, ``qos.json``
+    e o resto por cima um do outro, e o ``run-<id>.json`` só guarda a versão
+    compacta de cada estágio (AUD-20). Antes do primeiro estágio de um daily
+    ou de uma full, o que é de outro run sai do caminho por rename, sem cópia.
+    """
+    if os.environ.get("STREAMWORKS_RUN_KIND", "") not in {"daily", "full"}:
+        return 0
+    day = REPORTS_DIR / today_str()
+    if not day.is_dir():
+        return 0
+    owner = ""
+    for name in _REPORT_OWNER_FILES:
+        data = read_json_file(day / name, {})
+        if isinstance(data, dict) and data.get("run_id"):
+            owner = str(data["run_id"])
+            break
+    if not owner or owner == current_run_id:
+        return 0
+    safe_owner = re.sub(r"[^A-Za-z0-9._-]", "_", owner)
+    destination = day / "runs" / safe_owner
+    destination.mkdir(parents=True, exist_ok=True)
+    moved = 0
+    for path in sorted(day.iterdir()):
+        if not path.is_file() or _RUN_SCOPED_REPORT_RE.search(path.name):
+            continue
+        path.replace(destination / path.name)
+        moved += 1
+    if moved:
+        feedback(
+            f"relatórios: {moved} arquivo(s) do run {owner[:8]} preservados em "
+            f"{destination.relative_to(REPORTS_DIR)}"
+        )
+    return moved
 
 
 def _recover_orphaned_catalog_runs(current_run_id: str) -> None:

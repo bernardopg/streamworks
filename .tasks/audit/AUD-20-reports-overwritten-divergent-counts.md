@@ -36,7 +36,12 @@ Um diretório por `run_id` e uma definição única de "ok" e de "transitório" 
 
 ## Passos de implementação
 
-- [ ] `data/reports/<run_id>/` com link por data para compatibilidade.
+- [x] Em vez de mudar o layout (dezenas de leitores usam `reports/<dia>/`), o primeiro
+      estágio de um daily ou de uma full move os relatórios soltos de outro run do dia para
+      `reports/<dia>/runs/<run_id>/` (`_preserve_previous_run_reports`), por rename. Medido em
+      2026-12-10: o `run-<id>.json` já guardava todos os estágios de cada run, compactados;
+      o que se perdia eram os arquivos soltos (`ranking.csv`, `qos.json`, `predictions.json`,
+      `validation.json` integral, `fetch.tsv`, `report.html`).
 - [ ] Módulo único de classificação de resultado usado por validate, `channel_index` e relatórios.
 - [ ] Investigar e corrigir as 30.407 URLs sem card.
 - [ ] Preencher `connection.run_id` e `preset` no `latest-full.json`.
@@ -47,7 +52,10 @@ Um diretório por `run_id` e uma definição única de "ok" e de "transitório" 
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: daily e full no mesmo dia gravam relatórios separados.
+- [x] `tests/test_run_reports_preserved.py` (4 testes, falham sem a correção): os arquivos do
+      run anterior vão para `runs/<id>/`; os que já levam o run no nome e os do VOD ficam;
+      mesmo run, VOD e job sem tipo não movem nada; dono lido do primeiro relatório com
+      `run_id`.
 - [ ] Teste: validate e índice dão o mesmo número de ok para a mesma entrada sintética.
 - [ ] Teste: toda URL publicada pertence a um card.
 
@@ -65,4 +73,7 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-10: preservação por run no branch `fix/aud-20-preserve-run-reports`. Seguem
+  abertos o módulo único de "ok", as 30.407 URLs sem card e os campos nulos do
+  `latest-full.json`: são correções de contagem, não de perda, e vão num PR próprio.
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
