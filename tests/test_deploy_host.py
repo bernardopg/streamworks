@@ -13,6 +13,7 @@ import os
 import sqlite3
 import subprocess
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -780,7 +781,12 @@ def test_publish_keeps_host_cache_when_copy_fails(tmp_path: Path) -> None:
 
 
 def test_publish_ships_the_run_state_the_host_shows(tmp_path: Path) -> None:
-    """AUD-33: a aba Operações do host lia run-state de 2026-12-05."""
+    """AUD-33: a aba Operações do host lia run-state de 2026-12-05.
+
+    AUD-42: os ``run-<id>.json`` também vão (a aba Execuções do host não via
+    nenhum run da máquina de cálculo), e o host recebe o marcador
+    ``publish-source.json`` que desliga a ativação manual lá.
+    """
     env, data, remote = _publish_env(tmp_path)
     state = data / "run-state"
     state.mkdir(parents=True)
@@ -804,5 +810,31 @@ def test_publish_ships_the_run_state_the_host_shows(tmp_path: Path) -> None:
         "compute-versions.json",
         "host-deploy.json",
         "latest-daily.json",
+        "publish-source.json",
+        "run-abc.json",
         "schedule.json",
     ]
+    marker = json.loads(
+        (remote / "data" / "run-state" / "publish-source.json").read_text("utf-8")
+    )
+    assert marker["schema"] == "streamworks-publish-source/v1"
+    assert marker["role"] == "publish-target"
+    recorded = datetime.fromisoformat(marker["recorded_at"])
+    assert recorded.tzinfo is not None
+    assert abs((datetime.now(timezone.utc) - recorded).total_seconds()) < 300
+    # O marcador nunca volta para a máquina de cálculo.
+    assert not (state / "publish-source.json").exists()
+
+
+def test_publish_marks_host_even_without_local_run_state(tmp_path: Path) -> None:
+    """AUD-42: o marcador vai em toda chamada, com ou sem run-state local."""
+    env, _data, remote = _publish_env(tmp_path)
+
+    result = _run("publish_to_host.sh", env=env)
+
+    assert result.returncode == 0, result.stderr
+    marker = remote / "data" / "run-state" / "publish-source.json"
+    assert json.loads(marker.read_text("utf-8"))["role"] == "publish-target"
+    assert not (
+        remote / "data" / "run-state" / ".publish-source.json.incoming"
+    ).exists()

@@ -32,7 +32,12 @@ def test_run_history_clamps_limit_and_tolerates_garbage(monkeypatch) -> None:
         _get(port, "/api/run-history?limit=abc")
         _get(port, "/api/run-history?limit=0")
     assert status == HTTPStatus.OK
-    assert json.loads(body) == {"ok": True, "runs": [{"id": "r"}]}
+    assert json.loads(body) == {
+        "ok": True,
+        "runs": [{"id": "r"}],
+        "can_activate": True,
+        "activate_hint": None,
+    }
     assert seen == [100, 30, 1]
 
 

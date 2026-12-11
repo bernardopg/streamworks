@@ -13643,6 +13643,57 @@ def _full_run_quality(run_id: str) -> dict[str, object] | None:
     return None
 
 
+_RUN_RESULT_KEYS = ("total", "valid", "published", "invalid", "cache_hits")
+
+
+def _state_run_results(value: object) -> dict[str, int] | None:
+    """``results`` gravado pelo ``run_state.py finish`` (AUD-42), se completo.
+
+    O host de publicação não tem os logs dos runs; o resumo da validação chega
+    a ele dentro do próprio run-state. Valor parcial ou de outro tipo é
+    ignorado e o histórico volta ao log, como antes.
+    """
+    if not isinstance(value, dict):
+        return None
+    results: dict[str, int] = {}
+    for key in _RUN_RESULT_KEYS:
+        item = value.get(key)
+        if not isinstance(item, int) or isinstance(item, bool):
+            return None
+        results[key] = item
+    return results
+
+
+def _run_stale_hours() -> float:
+    """Prazo de ``IPTV_RUN_STALE_HOURS`` (padrão 24 h) para um run sem fim."""
+    try:
+        hours = float(os.environ.get("IPTV_RUN_STALE_HOURS", "24"))
+    except ValueError:
+        return 24.0
+    return hours if hours > 0 else 24.0
+
+
+def _stale_running_hours(started_at: str, now: datetime) -> int | None:
+    """Horas desde o início de um run "running" além do prazo, ou ``None``.
+
+    AUD-42: o daily interrompido na migração de 2026-12-05 nunca recebeu
+    estado terminal e ficou "em execução" para sempre na aba Execuções.
+    Início ausente ou ilegível não decide nada: o run fica como está.
+    """
+    if not started_at:
+        return None
+    try:
+        started = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    elapsed = (now - started).total_seconds() / 3600
+    if elapsed < _run_stale_hours():
+        return None
+    return int(elapsed)
+
+
 def full_run_history(limit: int = 30) -> list[dict[str, object]]:
     """Histórico de runs full/daily/VOD para a aba Operações do app.
 
@@ -13651,6 +13702,10 @@ def full_run_history(limit: int = 30) -> list[dict[str, object]]:
     linha final `validate: concluido ...` do log correspondente. Marca qual run
     está atualmente publicado em `playlists/current/` via o ponteiro
     `current.json`. Somente leitura — não altera nenhum arquivo.
+
+    AUD-42: `results` gravado no run-state vale mais que o log (o host não tem
+    os logs), e um run "running" há mais de `IPTV_RUN_STALE_HOURS` aparece como
+    `interrupted`, com o motivo, sem tocar no arquivo do run.
     """
     queue_dir = DATA_DIR / "pipeline-queue" / "history"
     entries: dict[str, dict[str, object]] = {}
@@ -13694,6 +13749,7 @@ def full_run_history(limit: int = 30) -> list[dict[str, object]]:
     )
     log_dir = ROOT / "logs"
 
+    now = datetime.now(timezone.utc)
     rows: list[dict[str, object]] = []
     for run_id, data in entries.items():
         kind = str(data.get("kind", "full"))
@@ -13703,9 +13759,16 @@ def full_run_history(limit: int = 30) -> list[dict[str, object]]:
         started_at = str(data.get("started_at") or "")
         finished_at = str(data.get("finished_at") or "") or None
         duration = str(data.get("duration") or "") or None
+        reason = str(data.get("reason") or "") or None
+        stale_hours = (
+            _stale_running_hours(started_at, now) if status == "running" else None
+        )
+        if stale_hours is not None:
+            status = "interrupted"
+            reason = f"sem conclusão há {stale_hours}h"
         log_name = str(data.get("log", "")).rsplit("/", 1)[-1]
-        results: dict[str, int] | None = None
-        if log_name:
+        results = _state_run_results(data.get("results"))
+        if results is None and log_name:
             log_path = log_dir / log_name
             text = _read_log_tail(log_path)
             match = None
@@ -13750,7 +13813,7 @@ def full_run_history(limit: int = 30) -> list[dict[str, object]]:
                 "connection": connection,
                 "has_snapshot": has_snapshot,
                 "is_active": is_active,
-                "reason": str(data.get("reason") or "") or None,
+                "reason": reason,
                 "lock_wait": lock_wait if isinstance(lock_wait, dict) else None,
                 "lock_waited_s": waited if isinstance(waited, int) else None,
             }
@@ -13758,6 +13821,28 @@ def full_run_history(limit: int = 30) -> list[dict[str, object]]:
 
     rows.sort(key=lambda row: str(row.get("started_at") or ""), reverse=True)
     return rows[: max(1, limit)]
+
+
+# AUD-42: texto único do bloqueio da ativação no host de publicação, usado no
+# GET /api/run-history (dica do Hub) e no 409 do POST de ativação.
+PUBLISH_ONLY_ACTIVATE_HINT = (
+    "Este host só recebe a publicação da máquina de cálculo; a troca seria "
+    "desfeita no próximo ciclo. Ative o run na máquina de cálculo, com "
+    "snapshot-rollback --run-id <id> --apply no contêiner scheduler (comando "
+    "completo em docs/operations/docker-local.md)."
+)
+
+
+def publish_only_host() -> bool:
+    """True quando este host só recebe a publicação de outra máquina.
+
+    AUD-42: o `tools/ci/publish_to_host.sh` grava
+    `data/run-state/publish-source.json` (`role: publish-target`) no host a
+    cada ciclo. Lá, trocar o `current.json` à mão dura só até o publish
+    seguinte, que volta ao run da máquina de cálculo.
+    """
+    marker = read_json_file(DATA_DIR / "run-state" / "publish-source.json", {})
+    return isinstance(marker, dict) and marker.get("role") == "publish-target"
 
 
 def activate_full_run(run_id: str) -> dict[str, object]:

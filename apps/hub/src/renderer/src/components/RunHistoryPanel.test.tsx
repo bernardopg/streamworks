@@ -229,7 +229,141 @@ describe('RunHistoryPanel', () => {
     expect(confirm).toHaveBeenCalledTimes(6)
     expect(onPlaylistUpdated).toHaveBeenCalledTimes(1)
   })
+
+  it('mantém a ativação quando o backend antigo não manda can_activate (AUD-42)', async () => {
+    vi.mocked(fetchRunHistory).mockResolvedValue({ ok: true, runs: [run('run-legacy-0001')] })
+    render(<RunHistoryPanel backendReady={true} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /Full-validation/ }))
+    expect(screen.getByRole('button', { name: 'Usar esta playlist no frontend' })).toBeInTheDocument()
+    expect(screen.queryByText(DEFAULT_HINT)).not.toBeInTheDocument()
+  })
+
+  it('esconde a ativação e mostra a nota uma vez quando can_activate é false (AUD-42)', async () => {
+    vi.mocked(fetchRunHistory).mockResolvedValue({
+      ok: true,
+      can_activate: false,
+      activate_hint: 'Este host só recebe snapshots publicados.',
+      runs: [
+        run('run-host-a00001'),
+        run('run-host-b00002', { kind: 'daily' }),
+        run('run-host-c00003', { kind: 'vod', has_snapshot: false }),
+        run('run-host-d00004', { kind: 'custom', is_active: true }),
+      ],
+    })
+    render(<RunHistoryPanel backendReady={true} />)
+
+    expect(await screen.findAllByText('Este host só recebe snapshots publicados.')).toHaveLength(1)
+    for (const name of [/Full-validation/, /Pipeline diário/, /Pipeline VOD/, /custom/]) {
+      fireEvent.click(screen.getByRole('button', { name }))
+      expect(screen.queryByRole('button', { name: 'Usar esta playlist no frontend' })).not.toBeInTheDocument()
+    }
+    // O run sem snapshot não sugere revalidar, porque aqui nada é publicado.
+    fireEvent.click(screen.getByRole('button', { name: /Pipeline VOD/ }))
+    expect(screen.queryByText(/Sem snapshot em disco/)).not.toBeInTheDocument()
+    // O run no ar continua identificado.
+    fireEvent.click(screen.getByRole('button', { name: /custom/ }))
+    expect(screen.getByText(/publicada atualmente/)).toBeInTheDocument()
+    expect(screen.getAllByText('Este host só recebe snapshots publicados.')).toHaveLength(1)
+    expect(activateRun).not.toHaveBeenCalled()
+  })
+
+  it('usa o texto padrão quando activate_hint vem nulo (AUD-42)', async () => {
+    vi.mocked(fetchRunHistory).mockResolvedValue({
+      ok: true,
+      can_activate: false,
+      activate_hint: null,
+      runs: [run('run-host-null001'), run('run-host-null002', { kind: 'daily' })],
+    })
+    render(<RunHistoryPanel backendReady={true} />)
+
+    expect(await screen.findAllByText(DEFAULT_HINT)).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: /Full-validation/ }))
+    expect(screen.queryByRole('button', { name: 'Usar esta playlist no frontend' })).not.toBeInTheDocument()
+  })
+
+  it('mostra run interrompido em âmbar com o motivo (AUD-42)', async () => {
+    vi.mocked(fetchRunHistory).mockResolvedValue({
+      ok: true,
+      runs: [run('run-stale-000001', {
+        kind: 'daily',
+        status: 'interrupted',
+        finished_at: null,
+        duration: null,
+        exit_code: null,
+        reason: 'sem conclusão há 30h',
+      })],
+    })
+    render(<RunHistoryPanel backendReady={true} />)
+
+    const pill = await screen.findByText('interrompido')
+    expect(pill.className).toContain('text-amber-300')
+    expect(screen.queryByText('interrupted')).not.toBeInTheDocument()
+    // No cabeçalho, como o motivo de um run ignorado.
+    expect(screen.getByText('sem conclusão há 30h')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Pipeline diário/ }))
+    // Cabeçalho e detalhe "Motivo".
+    expect(screen.getAllByText('sem conclusão há 30h')).toHaveLength(2)
+  })
+
+  it('mostra a nota mesmo sem nenhum run no host de publicação (AUD-42)', async () => {
+    vi.mocked(fetchRunHistory).mockResolvedValue({
+      ok: true,
+      can_activate: false,
+      activate_hint: 'Este host só recebe snapshots publicados.',
+      runs: [],
+    })
+    render(<RunHistoryPanel backendReady={true} />)
+
+    expect(await screen.findByText('Este host só recebe snapshots publicados.')).toBeInTheDocument()
+    expect(screen.getByText(/Nenhuma execução registrada ainda/)).toBeInTheDocument()
+  })
+
+  it('traduz os motivos de interrupção gravados pelo reconcile (AUD-42)', async () => {
+    vi.mocked(fetchRunHistory).mockResolvedValue({
+      ok: true,
+      runs: [
+        run('run-orphan-0001', { kind: 'daily', status: 'interrupted', reason: 'orphaned_after_restart' }),
+        run('run-signal-0002', { kind: 'vod', status: 'interrupted', reason: 'signal_TERM' }),
+      ],
+    })
+    render(<RunHistoryPanel backendReady={true} />)
+
+    expect(await screen.findByText('sem conclusão após reinício dos contêineres')).toBeInTheDocument()
+    expect(screen.getByText('encerrado por sinal (TERM)')).toBeInTheDocument()
+    expect(screen.queryByText('orphaned_after_restart')).not.toBeInTheDocument()
+  })
+
+  it('mostra a mensagem do servidor quando a ativação responde 409 (AUD-42)', async () => {
+    const actual = await vi.importActual<typeof import('@/api/client')>('@/api/client')
+    vi.mocked(activateRun).mockImplementationOnce(actual.activateRun)
+    const fetchMock = vi.fn().mockResolvedValue(new Response(
+      JSON.stringify({ ok: false, error: 'outro run já está sendo publicado' }),
+      { status: 409, headers: { 'Content-Type': 'application/json' } },
+    ))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
+    vi.mocked(fetchRunHistory).mockResolvedValue({ ok: true, runs: [run('run-conflict001')] })
+    try {
+      render(<RunHistoryPanel backendReady={true} />)
+      fireEvent.click(await screen.findByRole('button', { name: /Full-validation/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'Usar esta playlist no frontend' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'outro run já está sendo publicado (HTTP 409)',
+      )
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/run-history/activate',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ run_id: 'run-conflict001' }) }),
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
+
+const DEFAULT_HINT = 'A ativação de runs é feita na máquina de cálculo.'
 
 const quality = {
   ok: true,

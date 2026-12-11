@@ -273,13 +273,27 @@ fi
 # AUD-33: estado dos runs para a aba Operações do host (último run de cada tipo,
 # agenda dos timers, versões, deploy e jobs auxiliares). Pequeno, vai sempre;
 # sem isto o host mostrava o run-state de quando o pipeline rodava lá.
+# AUD-42: os run-<id>.json também vão. Sem eles a aba Execuções do host só
+# via os runs de quando o pipeline rodava lá (um daily "em execução" desde
+# 2026-12-05) e nenhum run daqui; os resultados da validação vão dentro deles
+# (run_state.py finish), porque os logs ficam aqui.
 if [ -d "${DATA_DIR}/run-state" ]; then
   "${SSH[@]}" "$HOST" "mkdir -p '${REMOTE_ROOT}/data/run-state'"
   "${RSYNC[@]}" --include='latest-*.json' --include='aux-*.json' \
+    --include='run-*.json' \
     --include='schedule.json' --include='compute-versions.json' \
     --include='host-deploy.json' --exclude='*' \
     "${DATA_DIR}/run-state/" "${HOST}:${REMOTE_ROOT}/data/run-state/"
 fi
+# AUD-42: marca o host como destino da publicação. Lá o control-room não
+# oferece "Ativar run": trocar o current.json do host dura só até o próximo
+# ciclo deste script, que volta ao run daqui. Vai em toda chamada, gravado em
+# .incoming e renomeado, para o control-room nunca ler meio arquivo.
+PUBLISH_SOURCE="$(printf '{"schema": "streamworks-publish-source/v1", "role": "publish-target", "recorded_at": "%s"}\n' \
+  "$(date -u '+%Y-%m-%dT%H:%M:%S+00:00')")"
+printf '%s' "$PUBLISH_SOURCE" | "${SSH[@]}" "$HOST" \
+  "mkdir -p '${REMOTE_ROOT}/data/run-state' && cat > '${REMOTE_ROOT}/data/run-state/.publish-source.json.incoming' && mv '${REMOTE_ROOT}/data/run-state/.publish-source.json.incoming' '${REMOTE_ROOT}/data/run-state/publish-source.json'" ||
+  echo "$(stamp) não foi possível gravar o publish-source.json no host" >&2
 if [ -d "${DATA_DIR}/pipeline-queue" ]; then
   "${RSYNC[@]}" --exclude 'pending/' --exclude 'running/' \
     "${DATA_DIR}/pipeline-queue/" "${HOST}:${REMOTE_ROOT}/data/pipeline-queue/"

@@ -1,4 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -127,6 +128,22 @@ export interface RealBackendOptions {
   channels?: SyntheticChannel[]
   /** O Electron só reaproveita backend na 8472; o navegador usa porta livre. */
   port?: number
+  /** AUD-42: cada item vira `data/run-state/run-<run_id>.json`. */
+  runState?: Record<string, unknown>[]
+  /** AUD-42: grava `data/run-state/publish-source.json` (host só de publicação). */
+  publishTarget?: boolean
+  /**
+   * Runs com snapshot íntegro em `playlists/snapshots/<run_id>/`: a playlist
+   * sintética e um `manifest.json` com o sha256 dela, como o pipeline grava.
+   */
+  snapshots?: string[]
+  /** Run apontado por `playlists/current.json` (precisa estar em `snapshots`). */
+  currentRunId?: string
+}
+
+function writeJson(file: string, value: unknown): void {
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`)
 }
 
 export async function startRealBackend(options: RealBackendOptions = {}): Promise<RealBackend> {
@@ -160,7 +177,35 @@ export async function startRealBackend(options: RealBackendOptions = {}): Promis
       url,
     )
   }
-  writeFileSync(join(current, 'functional.m3u'), `${playlist.join('\n')}\n`)
+  const playlistText = `${playlist.join('\n')}\n`
+  writeFileSync(join(current, 'functional.m3u'), playlistText)
+
+  const manifests: Record<string, Record<string, unknown>> = {}
+  for (const runId of options.snapshots ?? []) {
+    const snapshot = join(root, 'playlists', 'snapshots', runId)
+    mkdirSync(snapshot, { recursive: true })
+    writeFileSync(join(snapshot, 'functional.m3u'), playlistText)
+    manifests[runId] = {
+      run_id: runId,
+      artifacts: ['functional.m3u'],
+      sha256: { 'functional.m3u': createHash('sha256').update(playlistText).digest('hex') },
+    }
+    writeJson(join(snapshot, 'manifest.json'), manifests[runId])
+  }
+  if (options.currentRunId) {
+    const manifest = manifests[options.currentRunId]
+    if (!manifest) throw new Error(`currentRunId sem snapshot: ${options.currentRunId}`)
+    writeJson(join(root, 'playlists', 'current.json'), {
+      ...manifest,
+      snapshot: join(root, 'playlists', 'snapshots', options.currentRunId),
+    })
+  }
+  for (const state of options.runState ?? []) {
+    writeJson(join(root, 'data', 'run-state', `run-${String(state.run_id)}.json`), state)
+  }
+  if (options.publishTarget) {
+    writeJson(join(root, 'data', 'run-state', 'publish-source.json'), { role: 'publish-target' })
+  }
 
   const port = options.port ?? await freePort()
   const log: string[] = []

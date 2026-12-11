@@ -42,6 +42,9 @@ function kindLabel(entry: RunHistoryEntry): string {
 const REASON_LABELS: Record<string, string> = {
   lock_busy: 'outro job pesado em execução',
   lock_timeout: 'esperou o lock e desistiu',
+  // AUD-42: motivos que o reconcile e os traps gravam no run-state.
+  orphaned_after_restart: 'sem conclusão após reinício dos contêineres',
+  signal_TERM: 'encerrado por sinal (TERM)',
 }
 
 function reasonLabel(reason: string | null | undefined): string {
@@ -56,6 +59,12 @@ function waitedLabel(seconds: number | null | undefined): string {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}`
 }
 
+/** AUD-42: texto da nota quando o backend recusa ativação sem explicar. */
+const DEFAULT_ACTIVATE_HINT = 'A ativação de runs é feita na máquina de cálculo.'
+
+/** Status cujo `reason` aparece no cabeçalho do run, não só no detalhe. */
+const HEADER_REASON_STATUSES = new Set(['skipped', 'interrupted'])
+
 type Tone = 'emerald' | 'red' | 'sky' | 'amber' | 'ink'
 
 function statusTone(entry: RunHistoryEntry): Tone {
@@ -63,7 +72,7 @@ function statusTone(entry: RunHistoryEntry): Tone {
   if (entry.status === 'running') return 'sky'
   if (entry.status === 'completed' || entry.status === 'ok') return 'emerald'
   if (entry.status === 'failed') return 'red'
-  if (entry.status === 'skipped') return 'amber'
+  if (entry.status === 'skipped' || entry.status === 'interrupted') return 'amber'
   return 'ink'
 }
 
@@ -87,6 +96,8 @@ function StatusPill({ entry }: { entry: RunHistoryEntry }) {
     ? 'em execução'
     : entry.status === 'skipped'
     ? 'ignorado'
+    : entry.status === 'interrupted'
+    ? 'interrompido'
     : entry.status
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${TONE_CLASS[tone]}`}>
@@ -115,12 +126,22 @@ export default function RunHistoryPanel({ backendReady, onPlaylistUpdated }: Pro
   const [expanded, setExpanded] = useState<string | null>(null)
   const [activating, setActivating] = useState<string | null>(null)
   const [activateError, setActivateError] = useState<string | null>(null)
+  // AUD-42: no host de publicação o backend responde `can_activate: false`;
+  // backend antigo não manda o campo e continua permitindo ativar.
+  const [activation, setActivation] = useState<{ enabled: boolean; hint: string }>({
+    enabled: true,
+    hint: DEFAULT_ACTIVATE_HINT,
+  })
 
   const refresh = useCallback(async () => {
     if (!backendReady) return
     try {
       const response = await fetchRunHistory(30)
       setRuns(response.runs)
+      setActivation({
+        enabled: response.can_activate !== false,
+        hint: response.activate_hint || DEFAULT_ACTIVATE_HINT,
+      })
       setError(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao consultar o histórico')
@@ -170,11 +191,20 @@ export default function RunHistoryPanel({ backendReady, onPlaylistUpdated }: Pro
     )
   }
 
+  const activationNote = activation.enabled ? null : (
+    <p className="rounded-xl border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-[11px] text-ink-400">
+      {activation.hint}
+    </p>
+  )
+
   if (runs.length === 0) {
     return (
-      <p className="text-sm text-ink-500">
-        Nenhuma execução registrada ainda. Rode um pipeline ou uma full-validation na aba Pipeline.
-      </p>
+      <div className="flex flex-col gap-3">
+        {activationNote}
+        <p className="text-sm text-ink-500">
+          Nenhuma execução registrada ainda. Rode um pipeline ou uma full-validation na aba Pipeline.
+        </p>
+      </div>
     )
   }
 
@@ -185,12 +215,13 @@ export default function RunHistoryPanel({ backendReady, onPlaylistUpdated }: Pro
           {activateError}
         </div>
       )}
+      {activationNote}
       <ul className="flex flex-col gap-2">
         {runs.map(entry => {
           const isOpen = expanded === entry.run_id
           const gateFailed = entry.quality?.ok === false
           const qualityErrors = entry.quality?.errors ?? []
-          const canActivate = entry.has_snapshot && !entry.is_active && !gateFailed
+          const canActivate = activation.enabled && entry.has_snapshot && !entry.is_active && !gateFailed
           return (
             <li
               key={entry.run_id}
@@ -241,7 +272,7 @@ export default function RunHistoryPanel({ backendReady, onPlaylistUpdated }: Pro
                         </span>
                       </>
                     )}
-                    {entry.status === 'skipped' && entry.reason && (
+                    {HEADER_REASON_STATUSES.has(entry.status) && entry.reason && (
                       <>
                         <span>·</span>
                         <span className="text-amber-300/90">{reasonLabel(entry.reason)}</span>
@@ -299,37 +330,39 @@ export default function RunHistoryPanel({ backendReady, onPlaylistUpdated }: Pro
 
                   {entry.connection && <ConnectionBlock connection={entry.connection} />}
 
-                  <div className="mt-3 flex items-center gap-2">
-                    {entry.is_active ? (
-                      <span className="text-[11px] font-bold text-emerald-300">
-                        Esta é a playlist publicada atualmente para o frontend.
-                      </span>
-                    ) : canActivate ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleActivate(entry.run_id)}
-                        disabled={activating !== null}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-violet-400/25 bg-violet-400/10 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-violet-200 transition hover:bg-violet-400/20 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {activating === entry.run_id ? (
-                          <>
-                            <span className="h-2 w-2 animate-spin rounded-full border border-violet-300 border-t-transparent" />
-                            Publicando…
-                          </>
-                        ) : (
-                          'Usar esta playlist no frontend'
-                        )}
-                      </button>
-                    ) : gateFailed ? (
-                      <span className="text-[11px] text-amber-300">
-                        Quality gate reprovado — publicação bloqueada.
-                      </span>
-                    ) : (
-                      <span className="text-[11px] text-ink-500">
-                        Sem snapshot em disco — não pode ser publicada sem revalidar.
-                      </span>
-                    )}
-                  </div>
+                  {(entry.is_active || activation.enabled) && (
+                    <div className="mt-3 flex items-center gap-2">
+                      {entry.is_active ? (
+                        <span className="text-[11px] font-bold text-emerald-300">
+                          Esta é a playlist publicada atualmente para o frontend.
+                        </span>
+                      ) : canActivate ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleActivate(entry.run_id)}
+                          disabled={activating !== null}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-violet-400/25 bg-violet-400/10 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-violet-200 transition hover:bg-violet-400/20 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {activating === entry.run_id ? (
+                            <>
+                              <span className="h-2 w-2 animate-spin rounded-full border border-violet-300 border-t-transparent" />
+                              Publicando…
+                            </>
+                          ) : (
+                            'Usar esta playlist no frontend'
+                          )}
+                        </button>
+                      ) : gateFailed ? (
+                        <span className="text-[11px] text-amber-300">
+                          Quality gate reprovado — publicação bloqueada.
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-ink-500">
+                          Sem snapshot em disco — não pode ser publicada sem revalidar.
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </li>

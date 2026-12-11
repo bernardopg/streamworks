@@ -354,6 +354,47 @@ esse reconcile é o bot: a cada 5 min ele confere os ponteiros `latest-daily`,
 `interrupted:<run_id>`). Foi o caso do VOD semanal de 2026-12-06, que morreu
 com o disco de dados e ficou "running" sem ninguém avisar.
 
+### Histórico de runs no host de publicação (AUD-42)
+
+O host só recebe a publicação e não tem os logs dos runs. Por isso:
+
+- `run_state.py finish` lê o fim do log do run (até 256 KB, a partir de onde o
+  run começou no log do dia) e grava a última linha `validate: concluido ...`
+  como `results` no próprio `run-<run_id>.json`. O log do daily é um por dia e
+  recebe mais de um run: o início vale do `start` e é medido de novo quando o
+  run obtém o lock, porque durante a espera quem segurava o lock escreveu no
+  mesmo arquivo. Run `skipped` nunca recebe `results`.
+- O `publish_to_host.sh` leva os `run-*.json` ao host junto com os
+  `latest-*.json`, e o `full_run_history` usa esse `results` antes de procurar
+  o log. Runs encerrados antes desta mudança chegam sem `results` e aparecem
+  sem números.
+- O histórico mostra como `interrupted`, com o motivo `sem conclusão há <N>h`,
+  o run que está `running` há mais de `IPTV_RUN_STALE_HOURS` (padrão 24). É só
+  leitura: o arquivo do run não muda. Cobre o run que nenhum reconcile fecha,
+  como o daily `d7841063`, interrompido na migração de 2026-12-05 e "em
+  execução" no host desde então. A cópia da máquina de cálculo já estava
+  fechada como `orphaned_after_restart`, e o primeiro publish a leva ao host.
+- A cada chamada, o publish grava no host `data/run-state/publish-source.json`
+  (`role: publish-target`). Com esse marcador, `/api/run-history` responde
+  `can_activate: false` com a dica, e `POST /api/run-history/activate`
+  responde 409: a troca do `current.json` do host seria desfeita no ciclo
+  seguinte do publish. Para publicar outro run linear, rode na máquina de
+  cálculo, a partir do checkout:
+
+  ```bash
+  docker compose --project-name streamworks \
+    -f deploy/docker/compose.yml -f deploy/docker/compose.laptop.yml \
+    run --rm --no-deps -T --user streamworks scheduler \
+    /opt/streamworks/.venv/bin/streamworks snapshot-rollback --run-id <id> --apply
+  ```
+
+  Sem `--apply` o comando só mostra o alvo. O próximo publish leva o novo
+  `current.json` ao host. O `streamworks` do PATH da máquina de cálculo é o Hub
+  instalado e não enxerga os dados do contêiner.
+- Se a máquina de cálculo parar e for preciso ativar um run no próprio host,
+  apague o marcador no host (`rm data/run-state/publish-source.json` no
+  checkout de lá). O publish seguinte o grava de novo.
+
 Estados terminais são `completed`, `failed`, `skipped` e `interrupted`. O Hub e
 o watchdog preferem esse estado estruturado. O fallback legado da full considera
 somente logs com marcador explícito de sucesso/falha; um log de cooldown ou

@@ -471,7 +471,8 @@ export interface RunHistoryEntry {
   run_id: string;
   kind: 'full' | 'daily' | string;
   preset: string;
-  status: 'completed' | 'ok' | 'failed' | 'running' | 'skipped' | 'unknown' | string;
+  /** `interrupted`: ficou "running" além do prazo sem registrar conclusão (AUD-42). */
+  status: 'completed' | 'ok' | 'failed' | 'running' | 'skipped' | 'interrupted' | 'unknown' | string;
   exit_code: number | null;
   started_at: string;
   finished_at: string | null;
@@ -492,6 +493,12 @@ export interface RunHistoryEntry {
 export interface RunHistoryResponse {
   ok: boolean;
   runs: RunHistoryEntry[];
+  /** AUD-42: `false` quando este backend não publica runs (o host de
+   * publicação recebe snapshots prontos). Backends antigos não mandam o
+   * campo; a ausência vale como `true`. */
+  can_activate?: boolean;
+  /** Explicação exibida quando `can_activate` é `false`. */
+  activate_hint?: string | null;
 }
 
 export interface ActivateRunResponse {
