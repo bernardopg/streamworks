@@ -448,6 +448,7 @@ from iptv_pipeline import (
     build_stats,
     catalog_variant_fingerprint,
     full_run_history,
+    is_garbage_title,
     parse_playlist_file,
     render_dashboard,
 )  # noqa: E402
@@ -574,15 +575,6 @@ _TITLE_PIPE_CC_RE = re.compile(r"\s+\|\s+[A-Z]{2,3}\s*$")
 _CODEC_SUFFIX_RE = re.compile(
     r"\s*\(H\.?26[45]\)\s*$|\s*\(HEVC\)\s*$|\s*HEVC\s*$", re.IGNORECASE
 )
-_GARBAGE_MARKERS = (
-    "chrome/",
-    "mozilla/",
-    "gecko)",
-    "tvg-id=",
-    "iptv-group=",
-    "tvg-logo=",
-    "tvg-name=",
-)
 
 
 def _channel_id(url: str) -> str:
@@ -590,10 +582,8 @@ def _channel_id(url: str) -> str:
 
 
 def _is_garbage_title(title: str) -> bool:
-    if len(title) > 250:
-        return True
-    tl = title.lower()
-    return any(m in tl for m in _GARBAGE_MARKERS)
+    # Mesma regra do normalize (AUD-20): o que o índice recusa não é publicado.
+    return is_garbage_title(title)
 
 
 def _fix_mojibake(s: str) -> str:

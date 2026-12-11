@@ -88,6 +88,7 @@ def _normalize_stage(normalize: Mapping[str, Any]) -> dict[str, Any]:
     dropped = _int(normalize.get("dropped"))
     blocked = _int(normalize.get("dropped_blocked_host"))
     non_stream = _int(normalize.get("dropped_non_stream"))
+    garbage = _int(normalize.get("dropped_garbage_title"))
     entries_out_total = _int(normalize.get("entries_out_total"))
     vod = _int(normalize.get("vod_entries"))
     country = _int(normalize.get("dropped_country_scope"))
@@ -98,8 +99,9 @@ def _normalize_stage(normalize: Mapping[str, Any]) -> dict[str, Any]:
         {
             "host_bloqueado": blocked,
             "nao_stream": non_stream,
+            "titulo_invalido": garbage,
             # Filtros de ``filters.txt``, esquema inválido e repetição tardia.
-            "filtro_ou_repeticao": max(0, dropped - blocked - non_stream),
+            "filtro_ou_repeticao": max(0, dropped - blocked - non_stream - garbage),
             "fora_do_escopo_de_pais": country,
         },
         vod_separado=vod if entries_out_total else 0,

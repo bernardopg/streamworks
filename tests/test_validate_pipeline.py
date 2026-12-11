@@ -1136,3 +1136,65 @@ def test_recover_failed_fetch_uses_mirror_and_gives_up_cleanly(project_env):
         )
         is None
     )
+
+
+def test_normalize_repairs_or_drops_garbage_titles(project_env):
+    """AUD-20: título lixo não ganhava card no índice, mas seguia publicado."""
+    current = project_env["current"]
+    entries = [
+        ("id1", '-1 tvg-id="",Real Crime Uncovered (720p)', "https://a.test/1.m3u8"),
+        (
+            "id2",
+            'Show Ao Vivo 2023",Show Ao Vivo 2023",Show Ao',
+            "https://a.test/2.m3u8",
+        ),
+        (
+            "id3",
+            "Mozilla/5.0 (X11; Linux) like Gecko) Chrome/1",
+            "https://a.test/3.m3u8",
+        ),
+        ("id4", "Globo HD", "https://a.test/4.m3u8"),
+    ]
+    (current / "master.m3u").write_text(make_m3u(*entries), encoding="utf-8")
+
+    result = iptv_pipeline.normalize_playlist()
+
+    # O título publicado ganha o sufixo editorial; o nome fica em ``tvg-name``.
+    titles = {
+        entry.attrs["tvg-name"]
+        for entry in iptv_pipeline.parse_playlist_file(current / "normalized.m3u")
+    }
+    assert titles == {"Real Crime Uncovered (720p)", "Show Ao Vivo 2023", "Globo HD"}
+    assert result["dropped_garbage_title"] == 1
+    assert result["repaired_titles"] == 2
+    assert all(not iptv_pipeline.is_garbage_title(title) for title in titles)
+
+
+def test_garbage_title_rule_is_shared_with_the_hub_index():
+    import control_room_server as crs
+
+    for title in ("Globo HD", 'x tvg-logo="y"', "a" * 300, "Chrome/129 Safari"):
+        assert crs._is_garbage_title(title) is iptv_pipeline.is_garbage_title(title)
+    assert iptv_pipeline.repair_garbage_title("Globo HD") is None
+    assert iptv_pipeline.repair_garbage_title('a",tvg-id="b') is None
+    # Aspas e vírgula com espaço depois são título de verdade.
+    legit = 'Haruki Murakami, de "Underground" à "1Q84", o atentado'
+    assert not iptv_pipeline.is_garbage_title(legit)
+    assert (
+        iptv_pipeline.repair_garbage_title('",The Walking Dead') == "The Walking Dead"
+    )
+
+
+def test_full_run_connection_context_carries_run_id_and_preset():
+    """AUD-20: o contexto da full era coletado antes do export do run_id."""
+    script = (
+        Path(__file__).resolve().parents[1]
+        / "tools"
+        / "ci"
+        / "run_full_validation_remote.sh"
+    ).read_text(encoding="utf-8")
+    call = script.index('tools/ci/connection_context.py" --out "$CONTEXT_FILE"')
+    prefix = script[script.rindex("CONTEXT_FILE=", 0, call) : call]
+    assert 'STREAMWORKS_RUN_ID="$RUN_UUID"' in prefix
+    assert "STREAMWORKS_RUN_KIND=full" in prefix
+    assert 'STREAMWORKS_RUN_PRESET="$FULL_PRESET"' in prefix

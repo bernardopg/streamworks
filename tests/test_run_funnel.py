@@ -38,6 +38,7 @@ NORMALIZE = {
     "dropped": 12,
     "dropped_blocked_host": 8,
     "dropped_non_stream": 1,
+    "dropped_garbage_title": 1,
     "dropped_country_scope": 3,
     "country_scope": ["br"],
     "country_from_source": 2,
@@ -90,8 +91,9 @@ def test_build_funnel_accounts_every_stage() -> None:
     assert stages["normalize"]["perdas"] == {
         "host_bloqueado": 8,
         "fora_do_escopo_de_pais": 3,
-        "filtro_ou_repeticao": 3,
+        "filtro_ou_repeticao": 2,
         "nao_stream": 1,
+        "titulo_invalido": 1,
     }
     assert stages["normalize"]["pais_herdado_da_fonte"] == 2
     assert stages["validacao"]["perdas"] == {
