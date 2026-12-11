@@ -712,6 +712,11 @@ DEFAULT_HOST_CIRCUIT_BREAKER = _env_flag("IPTV_HOST_CIRCUIT_BREAKER", True)
 # bateia com reteste espaçado (7, 14, 28, 56 dias). Vale para daily, full e
 # disparos manuais; 0 volta a testar tudo a cada run.
 DEFAULT_STREAM_VAULT = _env_flag("IPTV_STREAM_VAULT", True)
+# AUD-02: a full é o único run sem cache e deve testar o cofre inteiro. Com o
+# pulo do cofre aceito no gate, a full 2057cb55 deixou 84.466 URLs (34,2%) sem
+# teste. Ligada no run_full_validation_remote.sh; o resultado recalibra o
+# descanso de cada classe (``vault_recovery``).
+DEFAULT_STREAM_VAULT_IGNORE = _env_flag("IPTV_STREAM_VAULT_IGNORE", False)
 # Liberação parcial do cofre: a cada run, uma fatia dos streams em descanso é
 # testada mesmo assim. Em 2026-12-09, 81% das 6.514 entradas brasileiras fora
 # do functional estavam descansando (6 a 12 falhas, volta só em 7 a 56 dias),
@@ -8916,8 +8921,11 @@ def validate_playlist(
     use_cache: bool = True,
     *,
     include_auxiliary: bool = True,
+    ignore_vault: bool | None = None,
 ) -> dict:
     """Valida streams em paralelo com cache SQLite e rate limiter; gera `functional.m3u` e `report.html`."""
+    if ignore_vault is None:
+        ignore_vault = DEFAULT_STREAM_VAULT_IGNORE
     today = report_date_str()
     requested_input = input_file
     input_file = input_file or (CURRENT_DIR / "normalized.m3u")
@@ -9017,6 +9025,9 @@ def validate_playlist(
     drm_unsupported = 0
     vault_keys: dict[str, str] = {}
     vault_resting: dict[str, tuple[float, int]] = {}
+    # Classe da última falha de quem estava em descanso, para medir na full o
+    # quanto cada classe volta (AUD-02).
+    vault_review: dict[str, str] = {}
     vault_enabled = DEFAULT_STREAM_VAULT
     if vault_enabled:
         try:
@@ -9025,6 +9036,9 @@ def validate_playlist(
             }
             with StreamVault(stream_vault_path()) as vault:
                 vault_resting = vault.resting(vault_keys.values())
+                if ignore_vault:
+                    vault_review = vault.resting_classes(vault_resting)
+                    vault_resting = {}
         except (sqlite3.Error, OSError) as exc:
             feedback(f"validate: cofre desativado; {exc}", level="error")
             vault_enabled = False
@@ -10168,14 +10182,36 @@ def validate_playlist(
                 )
     vault_report: dict[str, object] = {
         "enabled": vault_enabled,
+        "ignored": bool(ignore_vault and vault_enabled),
         "skipped": vault_skipped,
         "probation": vault_probation,
+        "reviewed": len(vault_review),
         "transitions": {},
         "states": {},
+        "by_class": {},
+        "recovery": {},
     }
     if vault_enabled:
         try:
             with StreamVault(stream_vault_path(), VaultPolicy.from_env()) as vault:
+                if vault_review:
+                    review_tested: collections.Counter[str] = collections.Counter()
+                    review_recovered: collections.Counter[str] = collections.Counter()
+                    for entry, ok, detail in results:
+                        failure_class = vault_review.get(vault_keys.get(entry.url, ""))
+                        if failure_class is None or _is_untested_skip(detail):
+                            continue
+                        review_tested[failure_class] += 1
+                        if ok:
+                            review_recovered[failure_class] += 1
+                    vault.record_recovery(review_tested, review_recovered)
+                    vault_report["recovery"] = {
+                        failure_class: {
+                            "tested": total,
+                            "recovered": review_recovered[failure_class],
+                        }
+                        for failure_class, total in sorted(review_tested.items())
+                    }
                 transitions = vault.record(
                     (
                         vault_keys.get(entry.url) or catalog_url_key(entry.url),
@@ -10188,6 +10224,16 @@ def validate_playlist(
                 )
                 vault_report["transitions"] = dict(sorted(transitions.items()))
                 vault_report["states"] = dict(sorted(vault.stats().items()))
+                by_class: dict[str, dict[str, int]] = {}
+                for (transition, failure_class), count in sorted(
+                    vault.last_by_class.items()
+                ):
+                    side = "saidas" if transition == "recuperado" else "entradas"
+                    class_counts = by_class.setdefault(
+                        failure_class or "?", {"entradas": 0, "saidas": 0}
+                    )
+                    class_counts[side] += count
+                vault_report["by_class"] = by_class
             feedback(
                 f"validate: cofre descansando={vault_skipped} "
                 f"transicoes={vault_report['transitions']} "

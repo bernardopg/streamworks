@@ -60,6 +60,13 @@ class VaultPolicy:
     soft_base_days: float = 3.0
     max_days: float = 56.0
     ok_memory_days: float = 30.0
+    # AUD-02: classe soft (transitório, 403, geo) nunca descansa além disto. Até
+    # 2026-12-11 dobrava até 56 dias como um 404, e o daily 48dc5477 deixou
+    # 80.384 URLs (34,8%) sem teste, 30% delas vivas numa amostra.
+    soft_max_days: float = 3.0
+    # Taxa de recuperação medida na full em que o descanso volta à base. Com
+    # 0% a classe usa o teto (``max_days``); entre um e outro, linear.
+    recovery_full_pct: float = 50.0
 
     @classmethod
     def from_env(cls) -> VaultPolicy:
@@ -76,16 +83,46 @@ class VaultPolicy:
             ok_memory_days=max(
                 0.0, _env_number("IPTV_STREAM_VAULT_OK_MEMORY_DAYS", 30.0)
             ),
+            soft_max_days=max(0.0, _env_number("IPTV_STREAM_VAULT_SOFT_MAX_DAYS", 3.0)),
+            recovery_full_pct=max(
+                0.1, _env_number("IPTV_STREAM_VAULT_RECOVERY_FULL_PCT", 50.0)
+            ),
         )
 
-    def rest_seconds(self, failure_class: str, rejections: int) -> float:
-        """Intervalo até o próximo teste: base, 2x, 4x... limitado a ``max_days``."""
+    def class_max_days(
+        self, failure_class: str, recovery_rate: float | None = None
+    ) -> float:
+        """Teto de descanso da classe, derivado da recuperação medida na full.
+
+        Sem medição vale ``max_days``. Uma classe que volta muito na full
+        (``recovery_rate`` em fração) descansa menos: com
+        ``recovery_full_pct`` ou mais, o teto cai para a base da classe.
+        Classe soft nunca passa de ``soft_max_days``.
+        """
+        soft = failure_class in SOFT_FAILURE_CLASSES
+        base = self.soft_base_days if soft else self.definitive_base_days
+        ceiling = self.max_days
+        if recovery_rate is not None:
+            share = min(1.0, max(0.0, recovery_rate * 100 / self.recovery_full_pct))
+            ceiling = base + (self.max_days - base) * (1.0 - share)
+        if soft:
+            ceiling = min(ceiling, self.soft_max_days)
+        return max(0.0, min(self.max_days, ceiling))
+
+    def rest_seconds(
+        self,
+        failure_class: str,
+        rejections: int,
+        recovery_rate: float | None = None,
+    ) -> float:
+        """Intervalo até o próximo teste: base, 2x, 4x... até o teto da classe."""
         base = (
             self.soft_base_days
             if failure_class in SOFT_FAILURE_CLASSES
             else self.definitive_base_days
         )
-        days = min(self.max_days, base * (2 ** max(0, rejections - 1)))
+        ceiling = self.class_max_days(failure_class, recovery_rate)
+        days = min(ceiling, base * (2 ** max(0, rejections - 1)))
         return days * _DAY
 
 
@@ -120,7 +157,19 @@ class StreamVault:
             "CREATE INDEX IF NOT EXISTS idx_stream_state_next "
             "ON stream_state(state, next_check_at)"
         )
+        # AUD-02: recuperação por classe medida na última full, que testa o
+        # cofre inteiro. Alimenta o teto de descanso de cada classe.
+        self.connection.execute(
+            """CREATE TABLE IF NOT EXISTS vault_recovery (
+                failure_class TEXT PRIMARY KEY,
+                tested INTEGER NOT NULL,
+                recovered INTEGER NOT NULL,
+                measured_at REAL NOT NULL
+            )"""
+        )
         self.connection.commit()
+        # Entradas e saídas do último ``record`` por classe: (transição, classe).
+        self.last_by_class: Counter[tuple[str, str]] = Counter()
 
     def __enter__(self) -> StreamVault:
         return self
@@ -149,6 +198,62 @@ class StreamVault:
                 found[str(key)] = (float(next_check), int(streak))
         return found
 
+    def resting_classes(
+        self, keys: Iterable[str], now: float | None = None
+    ) -> dict[str, str]:
+        """Classe da última falha de cada chave em descanso: ``{key: classe}``."""
+        moment = time.time() if now is None else now
+        wanted = list(dict.fromkeys(keys))
+        found: dict[str, str] = {}
+        for offset in range(0, len(wanted), 500):
+            chunk = wanted[offset : offset + 500]
+            marks = ",".join("?" for _ in chunk)
+            for key, failure_class in self.connection.execute(
+                f"SELECT key, last_class FROM stream_state "
+                f"WHERE state=? AND next_check_at>? AND key IN ({marks})",
+                (REJECTED, moment, *chunk),
+            ):
+                found[str(key)] = str(failure_class)
+        return found
+
+    def record_recovery(
+        self,
+        tested: Mapping[str, int],
+        recovered: Mapping[str, int],
+        now: float | None = None,
+    ) -> None:
+        """Grava a recuperação por classe medida numa full (substitui a anterior)."""
+        moment = time.time() if now is None else now
+        rows = [
+            (
+                str(failure_class),
+                int(total),
+                int(recovered.get(failure_class, 0)),
+                moment,
+            )
+            for failure_class, total in tested.items()
+            if total > 0
+        ]
+        with self.connection:
+            self.connection.executemany(
+                """INSERT INTO vault_recovery(failure_class,tested,recovered,measured_at)
+                   VALUES(?,?,?,?)
+                   ON CONFLICT(failure_class) DO UPDATE SET tested=excluded.tested,
+                       recovered=excluded.recovered,
+                       measured_at=excluded.measured_at""",
+                rows,
+            )
+
+    def recovery_rates(self) -> dict[str, float]:
+        """Fração recuperada por classe na última full medida."""
+        return {
+            str(failure_class): int(recovered) / int(tested)
+            for failure_class, tested, recovered in self.connection.execute(
+                "SELECT failure_class, tested, recovered FROM vault_recovery"
+            )
+            if int(tested) > 0
+        }
+
     def record(
         self,
         observations: Iterable[tuple[str, bool, str]],
@@ -162,7 +267,9 @@ class StreamVault:
         """
         moment = time.time() if now is None else now
         rows = {key: (ok, failure_class) for key, ok, failure_class in observations}
-        previous: dict[str, tuple[str, int, int, float, float | None]] = {}
+        rates = self.recovery_rates()
+        by_class: Counter[tuple[str, str]] = Counter()
+        previous: dict[str, tuple[str, int, int, float, float | None, str]] = {}
         keys = list(rows)
         for offset in range(0, len(keys), 500):
             chunk = keys[offset : offset + 500]
@@ -174,9 +281,10 @@ class StreamVault:
                 rejections,
                 first_seen,
                 last_ok,
+                last_class,
             ) in self.connection.execute(
                 f"SELECT key, state, fail_streak, rejections, first_seen_at, "
-                f"last_ok_at FROM stream_state WHERE key IN ({marks})",
+                f"last_ok_at, last_class FROM stream_state WHERE key IN ({marks})",
                 chunk,
             ):
                 previous[str(key)] = (
@@ -185,18 +293,20 @@ class StreamVault:
                     int(rejections),
                     float(first_seen),
                     None if last_ok is None else float(last_ok),
+                    str(last_class),
                 )
         transitions: Counter[str] = Counter()
         updates: list[
             tuple[str, str, int, int, str, float, float, float | None, float]
         ] = []
         for key, (ok, failure_class) in rows.items():
-            state, streak, rejections, first_seen, last_ok = previous.get(
-                key, ("", 0, 0, moment, None)
+            state, streak, rejections, first_seen, last_ok, last_class = previous.get(
+                key, ("", 0, 0, moment, None, "")
             )
             if ok:
                 if state == REJECTED:
                     transitions["recuperado"] += 1
+                    by_class[("recuperado", last_class)] += 1
                 updates.append((key, GOLD, 0, 0, "", first_seen, moment, moment, 0.0))
                 continue
             streak += 1
@@ -215,6 +325,7 @@ class StreamVault:
             elif streak >= threshold and not protected:
                 rejections = 1
                 transitions["novo_rejeito"] += 1
+                by_class[("novo_rejeito", failure_class)] += 1
             else:
                 updates.append(
                     (
@@ -240,7 +351,10 @@ class StreamVault:
                     first_seen,
                     moment,
                     last_ok,
-                    moment + self.policy.rest_seconds(failure_class, rejections),
+                    moment
+                    + self.policy.rest_seconds(
+                        failure_class, rejections, rates.get(failure_class)
+                    ),
                 )
             )
         with self.connection:
@@ -257,6 +371,7 @@ class StreamVault:
                        next_check_at=excluded.next_check_at""",
                 updates,
             )
+        self.last_by_class = by_class
         return transitions
 
     def wake(self, keys: Iterable[str] | None = None) -> int:

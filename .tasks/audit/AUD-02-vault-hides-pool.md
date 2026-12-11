@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, critico, pipeline, fase-1]
 related_tasks: [AUD-21, AUD-22]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -37,11 +37,11 @@ A full é o único run sem cache e deve testar tudo, inclusive o cofre. Ela pass
 
 ## Passos de implementação
 
-- [ ] Flag `ignore_vault` ligada na full; o gate da full deixa de aceitar o pulo do cofre como intencional.
-- [ ] Ao fim da full, liberar do cofre toda URL que respondeu e gravar a taxa de recuperação por classe.
-- [ ] Limitar o descanso das classes soft (transitório, 403, geo) a no máximo 3 dias.
-- [ ] Descanso por classe passa a ser derivado da taxa medida na full anterior, com teto configurável.
-- [ ] Relatório do cofre por classe: entradas, saídas, recuperadas na full.
+- [x] Flag `ignore_vault` ligada na full; o gate da full deixa de aceitar o pulo do cofre como intencional (`IPTV_STREAM_VAULT_IGNORE=1` no `run_full_validation_remote.sh`; `_INTENTIONAL_NOT_TESTED` só com DRM).
+- [x] Ao fim da full, liberar do cofre toda URL que respondeu e gravar a taxa de recuperação por classe (tabela `vault_recovery`).
+- [x] Limitar o descanso das classes soft (transitório, 403, geo) a no máximo 3 dias (`IPTV_STREAM_VAULT_SOFT_MAX_DAYS`).
+- [x] Descanso por classe passa a ser derivado da taxa medida na full anterior, com teto configurável (`VaultPolicy.class_max_days`, `IPTV_STREAM_VAULT_RECOVERY_FULL_PCT`).
+- [x] Relatório do cofre por classe: entradas, saídas, recuperadas na full (`stream_vault.by_class` e `stream_vault.recovery`).
 
 ## Critérios de aceite
 
@@ -49,10 +49,10 @@ A full é o único run sem cache e deve testar tudo, inclusive o cofre. Ela pass
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: com `ignore_vault`, uma URL em descanso é testada; sem a flag, é pulada.
-- [ ] Teste: URL do cofre aprovada na full sai do cofre e o descanso da classe é recalculado.
-- [ ] Teste: classe soft nunca recebe descanso acima do teto.
-- [ ] Teste do gate da full: pulo do cofre deixa de contar como cobertura.
+- [x] Teste: com `ignore_vault`, uma URL em descanso é testada; sem a flag, é pulada (`tests/test_vault_full_recalibration.py`).
+- [x] Teste: URL do cofre aprovada na full sai do cofre e o descanso da classe é recalculado.
+- [x] Teste: classe soft nunca recebe descanso acima do teto.
+- [x] Teste do gate da full: pulo do cofre deixa de contar como cobertura (`tests/test_stream_vault.py::test_quality_gates_reject_vault_skips_in_the_full`).
 
 ### Benchmark
 
@@ -69,4 +69,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-11: código e testes no branch `fix/aud-02-vault-full`. O benchmark sai da full de quarta, 2026-12-16; o status fica em `To Do` pelo WIP 2 enquanto AUD-03 e AUD-41 esperam medição.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
