@@ -97,7 +97,7 @@ function PresetCard({ preset, selected, onSelect }: { preset: ValidationPreset; 
           <span className="text-ink-500">
             {bench.runs} {bench.runs === 1 ? 'run' : 'runs'}
             {bench.valid != null && ` · ${Math.round(bench.valid).toLocaleString('pt-BR')} válidos`}
-            {bench.success_rate != null && ` (${bench.success_rate.toFixed(1)}%)`}
+            {bench.success_rate != null && ` (${bench.success_rate.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%)`}
             {bench.total_seconds != null && ` · pipeline ${formatDuration(bench.total_seconds)}`}
           </span>
         ) : (

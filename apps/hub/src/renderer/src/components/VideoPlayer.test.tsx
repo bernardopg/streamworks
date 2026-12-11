@@ -1568,3 +1568,139 @@ describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
   })
 })
 
+
+describe('VideoPlayer - COV-07: fallbacks e controles sem teste', () => {
+  beforeEach(() => {
+    // Outros testes restauram o spy de play() e apagam a implementação do setup.
+    Object.defineProperty(window.HTMLMediaElement.prototype, 'play', {
+      configurable: true,
+      value: vi.fn().mockResolvedValue(undefined),
+    })
+  })
+
+  async function renderPlaying(opts: Parameters<typeof renderPlayer>[0] = {}) {
+    const utils = renderPlayer(opts)
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    h.hlsInstances[0].emit('hlsManifestParsed', null, { levels: [] })
+    fireEvent(getVideo(), new Event('loadeddata'))
+    await waitPlaying()
+    return utils
+  }
+
+  it('transcode que estoura o prazo tenta mais uma vez antes do erro final', async () => {
+    removeElectron()
+    const support = vi.fn((type: string) => !type.includes('hvc1'))
+    vi.stubGlobal('MediaSource', { isTypeSupported: support })
+    try {
+      renderPlayer({ channel: channel({ url: 'http://example.test/live.m3u8' }) })
+      await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+      h.hlsInstances[0].emit('hlsBufferCodecs', 'event', { video: { container: 'video/mp4', codec: 'hvc1.1.6.L120.90' } })
+      await waitFor(() => expect(h.hlsInstances).toHaveLength(2))
+      vi.useFakeTimers()
+      // hls.js também recusa o HLS normalizado: sobra o player nativo, que no
+      // cold start do transcode pode passar do prazo de 25 s.
+      h.hlsInstances[1].emit('hlsError', 'event', { fatal: true })
+      expect(getVideo().getAttribute('src')).toContain('/stream-transcode')
+      act(() => { vi.advanceTimersByTime(25_000) })
+      expect(screen.getAllByText(/aguardando a normalização/).length).toBeGreaterThan(0)
+      expect(screen.queryByText('Fonte indisponível')).not.toBeInTheDocument()
+      act(() => { vi.advanceTimersByTime(25_000) })
+      expect(screen.getByText('Fonte indisponível')).toBeInTheDocument()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('autoplay recusado no MPEG-TS avisa para clicar no vídeo; AbortError não avisa', async () => {
+    const play = vi.spyOn(window.HTMLMediaElement.prototype, 'play')
+    play.mockRejectedValueOnce(new Error('NotAllowedError: play() failed'))
+    try {
+      const first = renderPlayer({ channel: channel({ url: 'http://example.test/canal.ts' }) })
+      await waitFor(() => expect(h.mpegtsPlayers.length).toBe(1))
+      await waitFor(() => expect(screen.getAllByText(/autoplay bloqueado, clique no vídeo para iniciar/).length).toBeGreaterThan(0))
+      first.unmount()
+
+      // Troca de fonte interrompe o play() anterior: isso não é bloqueio.
+      play.mockRejectedValueOnce('AbortError: interrompido pelo próximo load')
+      renderPlayer({ channel: channel({ id: 'b', url: 'http://example.test/outro.ts' }) })
+      await waitFor(() => expect(h.mpegtsPlayers.length).toBe(2))
+      await act(async () => {})
+      expect(screen.queryAllByText(/autoplay bloqueado/)).toHaveLength(0)
+    } finally {
+      play.mockReset()
+      play.mockResolvedValue(undefined)
+    }
+  })
+
+  it('mudo e volume alterados fora do player (tecla do sistema) chegam ao estado', async () => {
+    await renderPlaying()
+    const video = getVideo()
+    video.muted = true
+    video.volume = 0.25
+    fireEvent(video, new Event('volumechange'))
+    // O slider espelha o volume novo e a preferência persiste no próximo canal.
+    expect((screen.getByLabelText('Volume') as HTMLInputElement).value).toBe('0')
+    video.muted = false
+    fireEvent(video, new Event('volumechange'))
+    expect((screen.getByLabelText('Volume') as HTMLInputElement).value).toBe('0.25')
+  })
+
+  it('Tab e Shift+Tab circulam entre o primeiro e o último controle', async () => {
+    // jsdom não tem layout: getClientRects é sempre vazio e o player tomaria
+    // tudo por invisível. Aqui "visível" é estar fora de painel escondido.
+    const rects = vi.spyOn(window.HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+      return (this.closest('[aria-hidden="true"], [hidden]') ? [] : [{}]) as unknown as DOMRectList
+    })
+    try {
+      await renderPlaying()
+      const container = document.getElementById('player-container') as HTMLElement
+      const focusables = Array.from(container.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+        .filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0)
+      const first = focusables[0]
+      const last = focusables[focusables.length - 1]
+      expect(focusables.length).toBeGreaterThan(2)
+
+      // Foco fora do player: Tab entra pelo primeiro, Shift+Tab pelo último.
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      fireEvent.keyDown(container, { key: 'Tab' })
+      expect(document.activeElement).toBe(first)
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      fireEvent.keyDown(container, { key: 'Tab', shiftKey: true })
+      expect(document.activeElement).toBe(last)
+
+      // Nas pontas, o foco dá a volta.
+      fireEvent.keyDown(container, { key: 'Tab' })
+      expect(document.activeElement).toBe(first)
+      fireEvent.keyDown(container, { key: 'Tab', shiftKey: true })
+      expect(document.activeElement).toBe(last)
+
+      // Sem nada focável, o foco fica no próprio diálogo.
+      rects.mockImplementation(() => [] as unknown as DOMRectList)
+      fireEvent.keyDown(container, { key: 'Tab' })
+      expect(document.activeElement).toBe(container)
+    } finally {
+      rects.mockRestore()
+    }
+  })
+
+  it('fechar em tela cheia sai da tela cheia antes de fechar', async () => {
+    const { onClose } = await renderPlaying()
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => document.getElementById('player-container'),
+    })
+    fireEvent.click(screen.getByLabelText('Fechar player'))
+    expect(document.exitFullscreen).toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('clicar fora do painel lateral o fecha', async () => {
+    await renderPlaying()
+    fireEvent.click(screen.getByLabelText('Abrir/fechar painel do canal'))
+    const aside = document.querySelector('aside')
+    expect(aside?.getAttribute('aria-hidden')).toBe('false')
+    // O fundo e o X do painel têm o mesmo rótulo; o fundo é o primeiro.
+    fireEvent.click(screen.getAllByLabelText('Fechar painel')[0])
+    expect(aside?.getAttribute('aria-hidden')).toBe('true')
+  })
+})

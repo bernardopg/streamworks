@@ -78,11 +78,14 @@ describe('SearchOverlay', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('reserva uma faixa acima da busca para os controles nativos do desktop', () => {
+  it('abre abaixo da TitleBar, sem faixa vazia duplicada no desktop', () => {
+    // A busca cobria a TitleBar e reservava 48 px para os controles da janela.
+    // Desde que passou a abrir abaixo dela, a faixa ficou sobrando (BUGS.md).
     window.electron = { platform: 'linux' } as Window['electron']
     renderSearch()
 
-    expect(screen.getByTestId('native-titlebar-spacer')).toHaveClass('h-12')
+    expect(screen.getByRole('dialog')).toHaveClass('top-[calc(3rem+var(--safe-top))]')
+    expect(screen.queryByTestId('native-titlebar-spacer')).not.toBeInTheDocument()
   })
 
   it('aciona favorito e mpv sem fechar por clique no item', async () => {
@@ -158,5 +161,129 @@ describe('SearchOverlay', () => {
     fireEvent.keyDown(dialog, { key: 'a' })
     fireEvent.click(dialog)
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('SearchOverlay - COV-07: bordas', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    window.electron = undefined
+    vi.mocked(fetchChannels).mockResolvedValue({
+      ok: true,
+      total: 2,
+      offset: 0,
+      limit: 60,
+      channels: [channel('espn', 'ESPN HD'), channel('sportv', 'SporTV 2')],
+    })
+  })
+
+  async function typeAndWait(text: string) {
+    fireEvent.change(screen.getByLabelText(/buscar por canal/i), { target: { value: text } })
+    return screen.findByText('2 resultados.')
+  }
+
+  it('apagar a busca limpa os resultados sem pedir nada ao backend', async () => {
+    renderSearch()
+    await typeAndWait('sport')
+    expect(fetchChannels).toHaveBeenCalledTimes(1)
+    fireEvent.change(screen.getByLabelText(/buscar por canal/i), { target: { value: '   ' } })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 320)) })
+    expect(fetchChannels).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('ESPN HD')).not.toBeInTheDocument()
+  })
+
+  it('erro do backend esvazia a lista; resposta ok:false mantém a anterior', async () => {
+    renderSearch()
+    await typeAndWait('sport')
+    vi.mocked(fetchChannels).mockResolvedValueOnce({ ok: false } as never)
+    fireEvent.change(screen.getByLabelText(/buscar por canal/i), { target: { value: 'sportv' } })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 320)) })
+    expect(screen.getAllByText(/SporTV/).length).toBeGreaterThan(0)
+
+    vi.mocked(fetchChannels).mockRejectedValueOnce(new Error('rede'))
+    fireEvent.change(screen.getByLabelText(/buscar por canal/i), { target: { value: 'esp' } })
+    expect(await screen.findByText('Nenhum resultado.')).toBeInTheDocument()
+  })
+
+  it('setas dão a volta na lista; Enter sem resultado não faz nada', async () => {
+    const { onPlay } = renderSearch()
+    fireEvent.keyDown(window, { key: 'ArrowDown' })
+    fireEvent.keyDown(window, { key: 'Enter' })
+    expect(onPlay).not.toHaveBeenCalled()
+
+    await typeAndWait('sport')
+    const input = screen.getByLabelText(/buscar por canal/i)
+    // Do primeiro, a seta para cima vai ao último.
+    fireEvent.keyDown(input, { key: 'ArrowUp' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'sportv' }), 'inline')
+  })
+
+  it('durante composição de IME as teclas ficam com o IME', async () => {
+    const { onClose } = renderSearch()
+    const input = screen.getByLabelText(/buscar por canal/i)
+    fireEvent.compositionStart(input)
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.compositionEnd(input)
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('digitar letras no campo não aciona atalhos', async () => {
+    const { onClose, onPlay } = renderSearch()
+    fireEvent.keyDown(screen.getByLabelText(/buscar por canal/i), { key: 'a' })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(onPlay).not.toHaveBeenCalled()
+  })
+
+  it('clique no fundo fecha; clique dentro não', async () => {
+    const { onClose } = renderSearch()
+    fireEvent.click(screen.getByLabelText(/buscar por canal/i))
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('dialog'))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('espaço no resultado focado reproduz no player interno', async () => {
+    const { onPlay } = renderSearch()
+    await typeAndWait('sport')
+    const item = document.getElementById('search-result-1') as HTMLElement
+    fireEvent.keyDown(item, { key: ' ' })
+    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'sportv' }), 'inline')
+  })
+
+  it('Tab e Shift+Tab circulam dentro da busca', async () => {
+    const rects = vi.spyOn(window.HTMLElement.prototype, 'getClientRects').mockImplementation(
+      () => [{}] as unknown as DOMRectList,
+    )
+    try {
+      renderSearch()
+      await typeAndWait('sport')
+      const dialog = screen.getByRole('dialog')
+      const focusables = Array.from(dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+        .filter(el => el.tabIndex >= 0)
+      const first = focusables[0]
+      const last = focusables[focusables.length - 1]
+      expect(focusables.length).toBeGreaterThan(1)
+
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })
+      expect(document.activeElement).toBe(last)
+      fireEvent.keyDown(dialog, { key: 'Tab' })
+      expect(document.activeElement).toBe(first)
+      fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })
+      expect(document.activeElement).toBe(last)
+      // Tab fora das pontas segue o navegador.
+      first.focus()
+      fireEvent.keyDown(dialog, { key: 'Tab' })
+      expect(document.activeElement).toBe(first)
+
+      rects.mockImplementation(() => [] as unknown as DOMRectList)
+      fireEvent.keyDown(dialog, { key: 'Tab' })
+      expect(document.activeElement).toBe(dialog)
+    } finally {
+      rects.mockRestore()
+    }
   })
 })
