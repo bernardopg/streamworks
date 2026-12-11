@@ -65,7 +65,8 @@ canais das listas de provedores brasileiros, que não marcam país no título.
 - [x] Entradas lineares fora do escopo saem depois da partição; o VOD fica intacto.
 - [x] Herança do país dominante da fonte para entrada `unknown` (`_dominant_source_countries`).
 - [x] `normalize.json` com `country_scope`, `country_from_source`, `dropped_country_scope` e `dropped_country_counts`.
-- [ ] Produção: `IPTV_COUNTRY_SCOPE=br` no `deploy/docker/.env` depois do merge e do rebuild da imagem.
+- [x] Produção: `IPTV_COUNTRY_SCOPE=br` no `deploy/docker/.env` depois do merge e do rebuild da imagem (primeiro daily com o filtro: `22af809b`, 2026-12-11).
+- [x] Segunda chance com o país do índice do Hub (`_index_country`): o daily `22af809b` perdeu 173 variantes que o índice chamava de BR, porque o normalize não consultava a curadoria, o catálogo de referência nem a edição estrangeira. `normalize.json` ganha `country_from_index`; custo medido de 65 s por daily.
 
 ## Critérios de aceite
 
@@ -80,6 +81,7 @@ regressão falha sem a correção.
 - [x] Teste: sem a variável, nada muda; e o filtro funciona com o grupo canônico desligado.
 - [x] Teste: a curadoria de país vence os sinais automáticos.
 - [x] Teste: entrada sem país herda o país dominante da fonte; o limiar barra maioria fraca; valor inválido cai no padrão.
+- [x] Teste: canal que o índice resolve como BR, sem sinal de país na entrada, fica no escopo (`test_index_country_rescues_brazilian_channel_without_entry_signal`, falha sem a correção).
 
 ### Benchmark
 
@@ -96,6 +98,11 @@ regressão falha sem a correção.
 
 ## Notas
 
+- Medição de 2026-12-11, daily `22af809b` contra `48dc5477`, mesmo método (`funnel-*.json` e contagem de variantes com `country=BR` no `channel_index.db` do host):
+  - URLs no `normalized.m3u`: 230.884 → 64.220 (meta ~64 mil).
+  - Validate: 6.802 s → 1.596 s (meta < 2.500 s).
+  - Daily: 2h47 → 1h20 (meta < 1h30).
+  - Variantes BR no índice: 11.502 → 11.327. A meta (≥ linha de base) falhou por 175; 173 delas eram a divergência entre o país do normalize e o do índice, corrigida pela segunda chance. O 9.166 da linha de base original veio de outro recorte; a comparação vale com 11.502, contada do mesmo jeito.
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
 - O filtro por fonte de 2026-12-10 está na produção, e a lista completa de fontes, com a classificação de cada uma, foi arquivada fora do repositório.
 - Canais de outros países deixam de aparecer no Hub e no Android enquanto o escopo estiver ligado. Para desfazer, basta tirar a variável.

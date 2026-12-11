@@ -165,3 +165,52 @@ def test_source_share_threshold_blocks_weak_majority(project_env, monkeypatch) -
     monkeypatch.setenv("IPTV_COUNTRY_SCOPE_SOURCE_SHARE", "metade")
     report = pipeline.normalize_playlist(scope="linear")
     assert report["country_from_source"] == 1
+
+
+def test_index_country_rescues_brazilian_channel_without_entry_signal(
+    project_env, monkeypatch
+) -> None:
+    """Regressão do daily 22af809b: 173 variantes BR saíram do índice.
+
+    "TV Cultura" de uma lista sem sinal de país ficava ``unknown`` no
+    normalize, mas o índice do Hub a resolve como BR pelo catálogo de
+    referência. O filtro agora pergunta o país ao mesmo código do índice.
+    """
+    import control_room_server
+
+    real = control_room_server._channel_from_entry
+
+    def channel(entry, metadata):
+        found = real(entry, metadata)
+        if found is not None and entry.title == "TV Cultura":
+            found["catalog"]["country"] = "br"
+        return found
+
+    monkeypatch.setattr(control_room_server, "_channel_from_entry", channel)
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br")
+    _master(
+        '#EXTINF:-1 iptv-source="lista-mista" group-title="Abertos",TV Cultura\n'
+        "https://cultura.example/live.m3u8\n",
+        SEM_PAIS.format(n=1),
+        AR.format(n=1),
+    )
+
+    report = pipeline.normalize_playlist(scope="linear")
+
+    assert _linear_urls() == ["https://cultura.example/live.m3u8"]
+    assert report["country_from_index"] == 1
+    assert report["dropped_country_scope"] == 2
+
+
+def test_index_country_reads_the_hub_inference() -> None:
+    def entry(url: str, title: str, attrs: dict[str, str]) -> pipeline.Entry:
+        return pipeline.Entry("s", "", "g", "", url, title, attrs)
+
+    assert (
+        pipeline._index_country(
+            entry("https://x.example/a.m3u8", "Canal", {"tvg-country": "BR"})
+        )
+        == "br"
+    )
+    # Entrada que o índice nem aceita (esquema sem player) não tem país.
+    assert pipeline._index_country(entry("udp://239.0.0.1:1234", "Canal", {})) == ""
