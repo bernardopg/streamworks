@@ -109,6 +109,12 @@ services:
 
   scheduler:
     <<: *streamworks
+    # AUD-34: o cron do contêiner é opt-in. Com ele na base, um
+    # "docker compose up -d" sem o override do laptop ou do host ressuscitava o
+    # cron e rodava o daily junto com os timers (runs daily-00 de 2026-12-04,
+    # 05 e 07). Os jobs rodam por "docker compose run scheduler", que ignora o
+    # profile; o cron sobe só com --profile container-cron.
+    profiles: ["container-cron"]
     # O daemon cron do sistema precisa de root para ler /etc/cron.d; os jobs
     # em si rodam como `streamworks` (campo usuário do streamworks.cron).
     user: root

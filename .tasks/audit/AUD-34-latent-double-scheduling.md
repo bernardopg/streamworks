@@ -33,8 +33,10 @@ O cron sai da base e vai para um profile opcional; os timers são a única agend
 
 ## Passos de implementação
 
-- [ ] Mover o cron do `scheduler` para um profile `container-cron`.
-- [ ] Teste do compose que reprova cron ativo sem profile.
+- [x] `scheduler` no profile `container-cron` em `deploy/docker/compose.yml`. Conferido:
+      `docker compose -f compose.yml config --services` não lista mais o `scheduler`, e
+      `docker compose run scheduler` (o que os timers usam) continua funcionando.
+- [x] Teste do compose: `test_container_cron_is_opt_in` (`tests/test_heavy_lock.py`).
 
 ## Critérios de aceite
 
@@ -42,7 +44,7 @@ O cron sai da base e vai para um profile opcional; os timers são a única agend
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste em `tests/`: `docker compose config` da base não tem serviço com cron fora de profile.
+- [x] Mesmo teste, lendo o `compose.yml` com `yaml.safe_load`.
 
 ### Benchmark
 
@@ -56,4 +58,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-10: implementada no branch `fix/aud-11-34-35-agenda`.
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

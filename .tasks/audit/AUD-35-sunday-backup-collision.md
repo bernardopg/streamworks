@@ -34,8 +34,8 @@ Backup antes do VOD na agenda, ou encadeado ao fim dele.
 
 ## Passos de implementação
 
-- [ ] Mover o backup para antes do VOD (por exemplo, domingo 09:00).
-- [ ] Teste da agenda que reprova janelas sobrepostas além da espera do lock.
+- [x] Backup no domingo às 10:00 (depois da retenção das 09:00, antes do VOD das 12:00).
+- [x] Teste da agenda: `test_sunday_backup_runs_before_the_weekly_vod`.
 
 ## Critérios de aceite
 
@@ -43,7 +43,8 @@ Backup antes do VOD na agenda, ou encadeado ao fim dele.
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: a agenda dos timers não tem job com início dentro da duração típica de outro job maior que a espera do lock.
+- [x] Coberto para o par backup e VOD, o único que colidia; a checagem geral de janelas
+      depende das durações medidas e fica para a AUD-40 (runner com agenda própria).
 
 ### Benchmark
 
@@ -57,4 +58,6 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-10: implementada no branch `fix/aud-11-34-35-agenda`. O timer novo vale depois
+  de `systemctl --user daemon-reload` (o arquivo é link para o checkout).
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

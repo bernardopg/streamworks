@@ -3,7 +3,10 @@
 Description=StreamWorks: backup do estado, semanal
 
 [Timer]
-OnCalendar=Sun *-*-* 14:00
+# AUD-35: antes do VOD de domingo (12:00), que segura o lock dos jobs pesados
+# por até 6h46 e fazia o backup das 14:00 estourar a espera de 4 h. 10:00
+# fica depois da retenção (09:00, 10 a 15 min).
+OnCalendar=Sun *-*-* 10:00
 # Laptop desligado ou suspenso no horário: roda ao voltar.
 Persistent=true
 Unit=streamworks-job@backup.service
