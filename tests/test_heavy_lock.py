@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -253,11 +254,14 @@ def test_run_history_shows_the_lock_wait_and_the_skip_reason(
     data = tmp_path / "data"
     state = data / "run-state"
     state.mkdir(parents=True)
+    # AUD-42: "running" há mais de IPTV_RUN_STALE_HOURS vira "interrupted";
+    # o run à espera do lock começou há pouco.
+    waiting_since = datetime.now(timezone.utc) - timedelta(hours=1)
     rows = {
         "w": {
             "status": "running",
             "kind": "vod",
-            "started_at": "2026-12-10T12:00:00+00:00",
+            "started_at": waiting_since.isoformat(timespec="seconds"),
             "lock_wait": {"since": "2026-12-10T12:00:01+00:00", "holder": "full f1"},
         },
         "s": {

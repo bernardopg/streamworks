@@ -12,6 +12,7 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -43,6 +44,15 @@ POST_PUBLISH_STATUSES = {"ok", "failed"}
 # OPS-03: versões da máquina de cálculo, gravadas por tools/ci/laptop_job.sh e
 # levadas ao host pelo pipeline-status.json.
 COMPUTE_VERSIONS_FILE = "compute-versions.json"
+# AUD-42: o host de publicação não recebe os logs, só o run-state. O resumo da
+# validação sai do log aqui, na máquina que roda o job, e vai no próprio estado.
+# O resumo é das últimas linhas do run; 256 KB do fim bastam e não leem um log
+# de vários GB inteiro.
+RESULTS_RE = re.compile(
+    r"validate: concluido total=(\d+) valid=(\d+) publicados=(\d+) "
+    r"invalid=(\d+) cache_hits=(\d+)"
+)
+RESULTS_TAIL_BYTES = 256 * 1024
 # Um job auxiliar dura minutos; "started" sem conclusão depois disso é um
 # processo morto (SIGKILL do recreate) e não deve ficar invisível.
 AUX_STALE_STARTED_SECONDS = 6 * 3600
@@ -90,6 +100,75 @@ def _write_latest_if_matching(root: Path, payload: dict[str, Any]) -> None:
         _atomic_write(path, payload)
 
 
+def _log_path(root: Path, log: Any) -> Path | None:
+    """Arquivo do log de um run, ou ``None`` se não existe nesta máquina.
+
+    Os runners gravam o caminho absoluto de dentro do contêiner; um caminho
+    relativo vale a partir da raiz, e o nome em ``logs/`` é o último recurso
+    (mesma regra de ``full_run_history``).
+    """
+    text = str(log or "").strip()
+    if not text:
+        return None
+    given = Path(text)
+    candidates = [given if given.is_absolute() else root / given]
+    candidates.append(root / "logs" / given.name)
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _log_size(root: Path, log: Any) -> int | None:
+    path = _log_path(root, log)
+    if path is None:
+        return None
+    try:
+        return path.stat().st_size
+    except OSError:
+        return None
+
+
+def parse_log_results(
+    root: Path, log: Any, offset: Any = None
+) -> dict[str, int] | None:
+    """Último ``validate: concluido ...`` do log, a partir de ``offset``.
+
+    O log do daily é um por dia (``pipeline-<data>.log``) e recebe mais de um
+    run. ``offset`` é o tamanho do log no início do run: sem ele, um run pulado
+    pelo lock herdaria o resumo do run anterior do mesmo dia.
+    """
+    path = _log_path(root, log)
+    if path is None:
+        return None
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            start = max(0, size - RESULTS_TAIL_BYTES)
+            # Offset maior que o arquivo: o log foi truncado ou trocado, e
+            # então só o fim é confiável.
+            if isinstance(offset, int) and start < offset <= size:
+                start = offset
+            handle.seek(start)
+            text = handle.read(size - start).decode("utf-8", errors="ignore")
+    except OSError:
+        return None
+    match = None
+    for match in RESULTS_RE.finditer(text):
+        pass
+    if match is None:
+        return None
+    total, valid, published, invalid, cache_hits = (int(v) for v in match.groups())
+    return {
+        "total": total,
+        "valid": valid,
+        "published": published,
+        "invalid": invalid,
+        "cache_hits": cache_hits,
+    }
+
+
 def state_path(root: Path, run_id: str) -> Path:
     safe = "".join(ch for ch in run_id if ch.isalnum() or ch in {"-", "_"})
     if not safe or safe != run_id:
@@ -135,6 +214,15 @@ def record_start(
     for key in ("attempt", "previous_started_at", "lock_waited_s"):
         if existing.get(key) is not None:
             payload[key] = existing[key]
+    # AUD-42: onde o run começa no log compartilhado do dia. O start se repete
+    # (espera do lock, retry); vale o primeiro, do mesmo log.
+    if isinstance(existing.get("log_offset"), int) and existing.get("log") == (
+        log or None
+    ):
+        payload["log_offset"] = existing["log_offset"]
+    elif log:
+        # Log que ainda não existe nasce com este run: tudo nele é dele.
+        payload["log_offset"] = _log_size(root, log) or 0
     _atomic_write(path, payload)
     _atomic_write(_state_dir(root) / f"latest-{kind}.json", payload)
     return payload
@@ -228,6 +316,10 @@ def record_lock_wait(
     else:
         payload["lock_wait"] = None
         payload["lock_waited_s"] = max(0, int(waited_s))
+        # AUD-42: durante a espera, quem segurava o lock escreveu no mesmo log
+        # do dia. O run só começa de fato agora, então o offset é medido de novo.
+        if payload.get("log"):
+            payload["log_offset"] = _log_size(root, payload["log"]) or 0
     payload["updated_at"] = now_iso()
     _atomic_write(path, payload)
     _write_latest_if_matching(root, payload)
@@ -269,6 +361,16 @@ def record_finish(
     # publicá-lo junto ao terminal evita uma janela artificial de pending.
     if attempt is not None:
         payload["attempt"] = attempt
+    # AUD-42: o resumo da validação vai no estado, que o publish leva ao host.
+    # Um run pulado (lock ocupado ou espera esgotada) não validou nada: o
+    # resumo que estiver no log depois do offset é de quem segurava o lock.
+    results = (
+        None
+        if status == "skipped"
+        else parse_log_results(root, payload.get("log"), payload.get("log_offset"))
+    )
+    if results is not None:
+        payload["results"] = results
     _atomic_write(path, payload)
     _write_latest_if_matching(root, payload)
     reconcile_queue_state(root, payload)

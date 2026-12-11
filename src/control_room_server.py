@@ -442,6 +442,7 @@ from iptv_pipeline import (
     CURRENT_DIR,
     CURRENT_SNAPSHOT_POINTER,
     DATA_DIR,
+    PUBLISH_ONLY_ACTIVATE_HINT,
     SNAPSHOTS_DIR,
     USER_AGENT,
     VALIDATION_PRESETS,
@@ -451,6 +452,7 @@ from iptv_pipeline import (
     full_run_history,
     is_garbage_title,
     parse_playlist_file,
+    publish_only_host,
     render_dashboard,
 )  # noqa: E402
 from iptv_catalog import (
@@ -6953,9 +6955,20 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 except (TypeError, ValueError):
                     limit = 30
                 limit = max(1, min(100, limit))
+                # AUD-42: no host alimentado pelo publish, a ativação seria
+                # desfeita no ciclo seguinte; o Hub esconde o botão e mostra
+                # onde ativar.
+                can_activate = not publish_only_host()
                 json_response(
                     self,
-                    {"ok": True, "runs": full_run_history(limit=limit)},
+                    {
+                        "ok": True,
+                        "runs": full_run_history(limit=limit),
+                        "can_activate": can_activate,
+                        "activate_hint": (
+                            None if can_activate else PUBLISH_ONLY_ACTIVATE_HINT
+                        ),
+                    },
                     cache_control="no-cache",
                 )
                 return
@@ -7607,6 +7620,13 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     return
 
                 if parsed.path == "/api/run-history/activate":
+                    if publish_only_host():
+                        json_response(
+                            self,
+                            {"ok": False, "error": PUBLISH_ONLY_ACTIVATE_HINT},
+                            status=409,
+                        )
+                        return
                     run_id = str(payload.get("run_id", "")).strip()
                     if not run_id:
                         json_response(

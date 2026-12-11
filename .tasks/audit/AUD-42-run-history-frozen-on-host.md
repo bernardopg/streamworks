@@ -38,11 +38,11 @@ Publicar o estado por run, gravar os resultados no próprio estado ao terminar, 
 
 ## Passos de implementação
 
-- [ ] `publish_to_host.sh` leva `run-*.json` e grava `data/run-state/publish-source.json` no host.
-- [ ] `run_state.py finish` grava `results` lidos do log do run.
-- [ ] `full_run_history` usa `results` do estado quando houver e mostra como `interrupted` o run "running" além do prazo.
-- [ ] `/api/run-history` diz se o host pode ativar run; a ativação num host alimentado pela publicação responde 409 com a explicação.
-- [ ] Hub: sem botão "Ativar" quando não pode, com o motivo; status "interrompido" legível.
+- [x] `publish_to_host.sh` leva `run-*.json` e grava `data/run-state/publish-source.json` no host. O teste usa `rsync` de verdade e confere a lista exata de arquivos; temporários `.run-*` e `vod-bootstrap.pid` ficam no laptop.
+- [x] `run_state.py finish` grava `results` lidos do log do run, a partir de `log_offset`. O offset é medido no `start` e de novo quando o lock vem; run `skipped` nunca recebe `results` (achado da revisão: o daily que esperava o lock herdava o resumo de quem o segurava).
+- [x] `full_run_history` usa `results` do estado quando houver e mostra como `interrupted` o run "running" além de `IPTV_RUN_STALE_HOURS` (padrão 24), sem mudar o arquivo.
+- [x] `/api/run-history` diz se o host pode ativar run (`can_activate`, `activate_hint`); a ativação num host alimentado pela publicação responde 409 com a explicação, depois da autenticação. A dica aponta o comando do contêiner `scheduler`, conferido em dry-run no laptop.
+- [x] Hub: sem botão "Ativar" quando não pode, com o motivo uma vez (também com histórico vazio); status "interrompido" em âmbar; motivos `orphaned_after_restart` e `signal_TERM` traduzidos.
 
 ## Critérios de aceite
 
@@ -50,11 +50,11 @@ Publicar o estado por run, gravar os resultados no próprio estado ao terminar, 
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: run "running" além do prazo aparece como `interrupted`, com motivo.
-- [ ] Teste: `results` do estado aparecem sem o log.
-- [ ] Teste: `finish` grava `results` a partir do log.
-- [ ] Teste: ativação em host alimentado pela publicação responde 409 e o Hub esconde o botão.
-- [ ] E2E da aba Execuções contra o servidor real (COV-12).
+- [x] Teste: run "running" além do prazo aparece como `interrupted`, com motivo (`tests/test_run_history_publish_target.py`).
+- [x] Teste: `results` do estado aparecem sem o log.
+- [x] Teste: `finish` grava `results` a partir do log, inclusive com outro run escrevendo no mesmo log durante a espera do lock.
+- [x] Teste: ativação em host alimentado pela publicação responde 409 e o Hub esconde o botão (`RunHistoryPanel.test.tsx`). Sem a correção: 17 testes Python e 3 do Hub falham.
+- [x] E2E da aba Execuções contra o servidor real (COV-12): `apps/hub/e2e/runHistory.spec.ts`, host de publicação e backend local, com o 409 sem mudar `current.json`.
 
 ### Verificação em produção
 
