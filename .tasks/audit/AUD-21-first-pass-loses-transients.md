@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, pipeline, fase-1]
 related_tasks: [AUD-04, AUD-05]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -35,9 +35,9 @@ Timeout adaptativo por host (p95 observado do host mais folga, com teto) e uma 3
 
 ## Passos de implementação
 
-- [ ] Medir latência por host no run e derivar timeout por host com teto configurável.
-- [ ] 3ª tentativa para o que segue transitório, depois de um intervalo mínimo.
-- [ ] Relatório: recuperadas em cada passagem.
+- [x] Medir latência por host no run e derivar timeout por host com teto configurável (`adaptive_host_timeout`: p95 × 1,5 + 2 s, entre o timeout da retentativa e `IPTV_ACTIVE_ADAPTIVE_HOST_TIMEOUT_MAX`).
+- [x] 3ª tentativa para o que segue transitório, depois de um intervalo mínimo (`IPTV_ACTIVE_THIRD_PASS*`, ligada nos scripts com 120 s de intervalo e 900 s de orçamento).
+- [x] Relatório: recuperadas em cada passagem (`deferred_retries_recovered`, `third_pass_attempted`, `third_pass_recovered`).
 
 ## Critérios de aceite
 
@@ -45,8 +45,8 @@ Timeout adaptativo por host (p95 observado do host mais folga, com teto) e uma 3
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: host sintético com resposta em 15 s passa com timeout adaptativo e falha com o fixo de 14 s.
-- [ ] Teste: a 3ª tentativa respeita o intervalo mínimo e o orçamento de tempo do run.
+- [x] Teste: host sintético com resposta em 15 s passa com timeout adaptativo e falha com o fixo de 14 s (`tests/test_adaptive_retry.py`).
+- [x] Teste: a 3ª tentativa respeita o intervalo mínimo e o orçamento de tempo do run.
 
 ### Benchmark
 
@@ -62,4 +62,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-11: código e testes no branch `fix/aud-21-adaptive-retry`. A 3ª passagem fica desligada no código para não mudar execuções manuais e testes; os scripts de produção a ligam.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
