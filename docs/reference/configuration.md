@@ -589,12 +589,22 @@ sigla ISO em maiúsculas para os demais) e, na falta dos dois, para `Geral`.
 | `IPTV_HOST_PREFILTER_SAMPLE`          | `25`     | Quantidade de URLs usadas na amostra por host                 |
 | `IPTV_HOST_PREFILTER_SAMPLE_LARGE`    | `100`    | Tamanho de amostra para hosts muito grandes                   |
 | `IPTV_HOST_PREFILTER_LARGE_HOST_URLS` | `100000` | A partir desse volume, usa a amostra grande                   |
-| `IPTV_HOST_PREFILTER_MIN_SUCCESS_PCT` | `2`      | Se a amostra ficar abaixo desse % de sucesso, host é pulado   |
-| `IPTV_HOST_PREFILTER_TIMEOUT`         | `5`      | Timeout por URL durante a amostragem do host-prefilter        |
+| `IPTV_HOST_PREFILTER_MIN_SUCCESS_PCT` | `2`      | Host só é pulado se nenhum estrato responder e a amostra ficar abaixo desse % |
+| `IPTV_HOST_PREFILTER_TIMEOUT`         | `0`      | Timeout por URL na amostra; `0` usa o timeout da validação    |
+| `IPTV_HOST_PREFILTER_STRATUM_MIN_SAMPLE` | `3`   | Amostras sem sucesso para cortar um estrato com o resto do host vivo |
+| `IPTV_HOST_PREFILTER_RESCUE_UPTIME_PCT` | `50`   | Fonte acima desse uptime ganha uma segunda amostra antes do corte |
+| `IPTV_HOST_PREFILTER_SEED`            | run_id   | Semente da amostra; o padrão é o `run_id`, o que deixa o corte reproduzível |
 
 O limiar de `IPTV_HOST_PREFILTER_MIN_URLS` precisa caber no catálogo real: com
 5000 o prefiltro nunca disparava, porque em 2026-08-03 o maior host tinha 442
 URLs e só 8 passavam de 150.
+
+A amostra é aleatória e estratificada por fonte e conta Xtream (AUD-01). Até
+2026-12-11 ela era o começo da lista do host, quase sempre de uma fonte só, com
+timeout de 5 s: se esse começo estava morto, o host inteiro saía sem teste, toda
+semana. Agora o host só é cortado quando nenhum estrato responde. Um estrato
+morto ao lado de outros vivos cai sozinho. O relatório do run traz, por host,
+estratos, amostra, aprovadas, resgate e decisão, sem a credencial.
 
 ### Histerese do funcional
 
