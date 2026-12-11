@@ -649,9 +649,14 @@ verificação de reprodução.
 | `IPTV_ACTIVE_TRANSIENT_RETRIES` | `1` | Número de retries transitórios. Com `IPTV_ACTIVE_DEFERRED_RETRIES=1`, são executados numa segunda passagem após a fila principal. |
 | `IPTV_ACTIVE_DEFERRED_RETRIES` | `1` | Adia retries de timeout/conexão/5xx/429 para não bloquear candidatos rápidos. |
 | `IPTV_ACTIVE_FIRST_PASS_TIMEOUT` | `8` | Timeout curto da primeira passagem ativa quando retries tardios estão ligados. |
-| `IPTV_ACTIVE_DEFERRED_RETRY_LIMIT` | `2000` | Teto de candidatos da segunda passagem, priorizando URLs anteriormente válidas e aprovadas no preflight. O runner full sobrescreve com `STREAMWORKS_FULL_DEFERRED_RETRY_LIMIT` (padrão `15000` desde 2026-09-17, quando o run real mediu 11.241 candidatos e 10.000 deixaram 8.005 sem veredito). |
+| `IPTV_ACTIVE_DEFERRED_RETRY_LIMIT` | `0` | Teto de candidatos da segunda passagem, priorizando URLs anteriormente válidas e aprovadas no preflight. `0` = sem teto: desde 2026-12-11 (AUD-04) toda transitória da 1ª passagem chega à 2ª. Daily e full aceitam `STREAMWORKS_DAILY_DEFERRED_RETRY_LIMIT` e `STREAMWORKS_FULL_DEFERRED_RETRY_LIMIT` (eram `15000` desde 2026-09-17, quando o run real mediu 11.241 candidatos e 10.000 deixaram 8.005 sem veredito). |
+| `IPTV_ACTIVE_DEFERRED_RETRY_MIN_GAP` | `0` | Segundos mínimos entre a última falha transitória da 1ª passagem e o início da 2ª. Daily, full e VOD usam `60`. |
 | `IPTV_HOST_CIRCUIT_BREAKER` | `1` | Abre budget por host após falhas consecutivas; itens pulados são `not_tested`, nunca inválidos. |
 | `IPTV_HOST_CIRCUIT_PROBE_EVERY` | `50` | Intervalo de itens pulados entre sondas de meia-abertura. |
+| `IPTV_HOST_CIRCUIT_HEALTHY_PCT` | `50` | Host acima dessa taxa de sucesso no run é saudável: o breaker exige `IPTV_HOST_CIRCUIT_HEALTHY_FACTOR` vezes o limiar de falhas seguidas (AUD-04). |
+| `IPTV_HOST_CIRCUIT_HEALTHY_MIN_SEEN` | `20` | Testes no host antes de a taxa contar como prova de saúde. |
+| `IPTV_HOST_CIRCUIT_HEALTHY_FACTOR` | `4` | Multiplicador do limiar para host saudável (12 vira 48). |
+| `IPTV_HOST_CIRCUIT_HEALTHY_PROBE_EVERY` | `5` | Sonda de meia-abertura a cada N pulos quando o host aberto era saudável. |
 | `IPTV_STREAM_VAULT` | `1` | Cofre de streams (`src/iptv_vault.py`). Stream com falhas frescas seguidas vira `rejeito` e descansa fora da validação até o reteste agendado; o pulo conta como `not_tested` com motivo `vault_rejected`, aceito pelos gates do full. `0` testa tudo a cada run. |
 | `IPTV_STREAM_VAULT_PATH` | `data/stream_vault.db` | Estado por stream (chave HMAC, sem URL). Compartilhado por daily, full e disparos manuais. |
 | `IPTV_STREAM_VAULT_PLAYLIST` | `data/vault/vault.m3u` | Jazida própria: streams funcionais resgatados de fontes em quarentena. Entra no merge como fonte `streamworks-vault`. |

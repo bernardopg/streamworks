@@ -767,6 +767,22 @@ DEFAULT_DEFERRED_RETRY_HOST_BREAKER = _env_flag(
 DEFAULT_HOST_CIRCUIT_PROBE_EVERY = int(
     os.environ.get("IPTV_HOST_CIRCUIT_PROBE_EVERY", "50")
 )
+# AUD-04: o breaker abria depois de 12 falhas seguidas mesmo em host que vinha
+# respondendo. No VOD 38c9ec76, 17.901 transitórias saíram do breaker de um
+# host com 96% de sucesso na amostra. Host saudável no run (acima de
+# ``_HEALTHY_PCT`` com ao menos ``_HEALTHY_MIN_SEEN`` testes) só abre depois
+# de ``_HEALTHY_FACTOR`` vezes o limiar, e aberto manda uma sonda a cada
+# ``_HEALTHY_PROBE_EVERY`` pulos em vez de 50.
+DEFAULT_HOST_CIRCUIT_HEALTHY_PCT = _env_float("IPTV_HOST_CIRCUIT_HEALTHY_PCT", 50.0)
+DEFAULT_HOST_CIRCUIT_HEALTHY_MIN_SEEN = max(
+    1, int(os.environ.get("IPTV_HOST_CIRCUIT_HEALTHY_MIN_SEEN", "20"))
+)
+DEFAULT_HOST_CIRCUIT_HEALTHY_FACTOR = max(
+    1, int(os.environ.get("IPTV_HOST_CIRCUIT_HEALTHY_FACTOR", "4"))
+)
+DEFAULT_HOST_CIRCUIT_HEALTHY_PROBE_EVERY = max(
+    1, int(os.environ.get("IPTV_HOST_CIRCUIT_HEALTHY_PROBE_EVERY", "5"))
+)
 # Timeout ativo adaptativo por latência de preflight. O preflight mede o TTFB
 # de cada URL (latency_ms); host que respondeu perto do teto de 4s raramente
 # sustenta o probe ffmpeg até o timeout cheio — cada um desses ocupa um worker
@@ -797,8 +813,16 @@ DEFAULT_ACTIVE_DEFERRED_RETRIES = _env_flag("IPTV_ACTIVE_DEFERRED_RETRIES", True
 DEFAULT_ACTIVE_FIRST_PASS_TIMEOUT = max(
     1, int(os.environ.get("IPTV_ACTIVE_FIRST_PASS_TIMEOUT", "8"))
 )
+# AUD-04: toda transitória da 1ª passagem chega à 2ª. Com o teto antigo
+# (2000, ou 15000 nos scripts) o resto ficava como inválido sem nova chance.
+# 0 = sem teto; um valor positivo volta a limitar.
 DEFAULT_ACTIVE_DEFERRED_RETRY_LIMIT = max(
-    0, int(os.environ.get("IPTV_ACTIVE_DEFERRED_RETRY_LIMIT", "2000"))
+    0, int(os.environ.get("IPTV_ACTIVE_DEFERRED_RETRY_LIMIT", "0"))
+)
+# Intervalo mínimo, em segundos, entre a última falha transitória da 1ª
+# passagem e o início da 2ª: a retentativa imediata repete a mesma rajada.
+DEFAULT_ACTIVE_DEFERRED_RETRY_MIN_GAP = max(
+    0.0, _env_float("IPTV_ACTIVE_DEFERRED_RETRY_MIN_GAP", 0.0)
 )
 # Diagnóstico de 2026-09-16/17: a 2ª passagem reusava o timeout da 1ª passagem
 # (ex.: 18s), mas hosts que só respondem sob rede congestionada precisam de
@@ -8093,6 +8117,22 @@ _HOST_DOWN_MARKERS = (
 )
 
 
+def host_run_healthy(seen: int, ok: int) -> bool:
+    """Host que vinha respondendo no run: o breaker exige mais prova (AUD-04)."""
+    return (
+        seen >= DEFAULT_HOST_CIRCUIT_HEALTHY_MIN_SEEN
+        and ok * 100 > DEFAULT_HOST_CIRCUIT_HEALTHY_PCT * seen
+    )
+
+
+def host_circuit_trip_streak(seen: int, ok: int) -> int:
+    """Falhas de conexão seguidas que abrem o breaker de um host."""
+    base = max(1, DEFAULT_HOST_CIRCUIT_THRESHOLD)
+    if host_run_healthy(seen, ok):
+        return base * DEFAULT_HOST_CIRCUIT_HEALTHY_FACTOR
+    return base
+
+
 def _is_host_down_failure(detail: str) -> bool:
     """True quando *detail* indica falha de conexão (host inacessível), não uma
     resposta HTTP válida. Alimenta o circuit-breaker por host do validate: um
@@ -9574,6 +9614,13 @@ def validate_playlist(
     # F1: streak de falhas de conexão por host e circuitos abertos no run.
     host_down_streak: dict[str, int] = {}
     tripped_hosts: set[str] = set()
+    # AUD-04: sucesso por host no run, para o breaker poupar host saudável.
+    host_seen: dict[str, int] = {}
+    host_ok: dict[str, int] = {}
+    soft_tripped_hosts: set[str] = set()
+    healthy_holds = 0
+    healthy_trips = 0
+    last_transient_at: float | None = None
     # D3: meia-abertura. Conta os pulos por host aberto e libera uma sonda a
     # cada janela, para que um host que voltou não fique fora do run inteiro.
     host_skips_since_probe: dict[str, int] = {}
@@ -9620,10 +9667,12 @@ def validate_playlist(
                 skip_host = urlparse(next_entry.url).hostname or ""
                 if DEFAULT_HOST_CIRCUIT_BREAKER and skip_host in tripped_hosts:
                     skipped = host_skips_since_probe.get(skip_host, 0) + 1
-                    if (
-                        DEFAULT_HOST_CIRCUIT_PROBE_EVERY > 0
-                        and skipped >= DEFAULT_HOST_CIRCUIT_PROBE_EVERY
-                    ):
+                    probe_every = (
+                        DEFAULT_HOST_CIRCUIT_HEALTHY_PROBE_EVERY
+                        if skip_host in soft_tripped_hosts
+                        else DEFAULT_HOST_CIRCUIT_PROBE_EVERY
+                    )
+                    if probe_every > 0 and skipped >= probe_every:
                         # D3: janela cumprida — esta entrada vira sonda. Se
                         # passar, o host reabre e o restante volta a ser testado.
                         host_skips_since_probe[skip_host] = 0
@@ -9725,8 +9774,15 @@ def validate_playlist(
                     flush_cache_updates()
                 if ok:
                     valid_seen += 1
+                elif _is_transient_for_retry(detail):
+                    last_transient_at = time.monotonic()
+                result_host = urlparse(entry.url).hostname or ""
+                if result_host:
+                    # Também sem o breaker principal (full): a 2ª passagem usa.
+                    host_seen[result_host] = host_seen.get(result_host, 0) + 1
+                    if ok:
+                        host_ok[result_host] = host_ok.get(result_host, 0) + 1
                 if DEFAULT_HOST_CIRCUIT_BREAKER:
-                    result_host = urlparse(entry.url).hostname or ""
                     if result_host and (
                         ok
                         or not _is_host_down_failure(detail)
@@ -9737,6 +9793,7 @@ def validate_playlist(
                             if result_host in tripped_hosts:
                                 # D3: a sonda respondeu — o host volta ao ciclo.
                                 tripped_hosts.discard(result_host)
+                                soft_tripped_hosts.discard(result_host)
                                 host_skips_since_probe[result_host] = 0
                                 half_open_recoveries += 1
                                 feedback(
@@ -9748,15 +9805,34 @@ def validate_playlist(
                         else:
                             streak = host_down_streak.get(result_host, 0) + 1
                             host_down_streak[result_host] = streak
+                            # Taxa de antes da rajada: a própria rajada não
+                            # pode diluir a prova de que o host respondia.
+                            seen_ok = (
+                                host_seen.get(result_host, 0) - streak,
+                                host_ok.get(result_host, 0),
+                            )
+                            needed = host_circuit_trip_streak(*seen_ok)
                             if (
                                 result_host not in tripped_hosts
-                                and streak >= DEFAULT_HOST_CIRCUIT_THRESHOLD
+                                and streak == DEFAULT_HOST_CIRCUIT_THRESHOLD
+                                and needed > streak
                             ):
+                                healthy_holds += 1
+                            if result_host not in tripped_hosts and streak >= needed:
                                 tripped_hosts.add(result_host)
+                                healthy = host_run_healthy(*seen_ok)
+                                if healthy:
+                                    soft_tripped_hosts.add(result_host)
+                                    healthy_trips += 1
                                 feedback(
                                     f"validate: circuit-breaker abriu host={result_host} "
                                     f"apos {streak} falhas de conexao consecutivas; "
-                                    "pulando streams restantes deste host",
+                                    + (
+                                        "host saudavel no run, sonda a cada "
+                                        f"{DEFAULT_HOST_CIRCUIT_HEALTHY_PROBE_EVERY} pulos"
+                                        if healthy
+                                        else "pulando streams restantes deste host"
+                                    ),
                                     level="warn",
                                 )
                 results.append((entry, ok, detail))
@@ -9806,10 +9882,21 @@ def validate_playlist(
                 item[1].url,
             )
         )
-        candidates = candidates[:DEFAULT_ACTIVE_DEFERRED_RETRY_LIMIT]
+        if DEFAULT_ACTIVE_DEFERRED_RETRY_LIMIT > 0:
+            candidates = candidates[:DEFAULT_ACTIVE_DEFERRED_RETRY_LIMIT]
         candidates = _host_fair_order(candidates, lambda item: item[1].url)
         deferred_retries_attempted = len(candidates)
         deferred_retries_done = 0
+        if candidates and last_transient_at is not None:
+            wait = DEFAULT_ACTIVE_DEFERRED_RETRY_MIN_GAP - (
+                time.monotonic() - last_transient_at
+            )
+            if wait > 0:
+                feedback(
+                    f"validate: segunda passagem espera {wait:.0f}s depois da "
+                    "ultima falha transitoria"
+                )
+                time.sleep(wait)
         if candidates:
             retry_timeout = max(timeout, DEFAULT_ACTIVE_DEFERRED_RETRY_TIMEOUT)
             # A retentativa também pode executar FFmpeg. Conserva o cap 32 e
@@ -9867,9 +9954,10 @@ def validate_playlist(
                         else:
                             streak = retry_host_streak.get(host, 0) + 1
                             retry_host_streak[host] = streak
-                            if (
-                                host not in retry_dead_hosts
-                                and streak >= DEFAULT_HOST_CIRCUIT_THRESHOLD
+                            if host not in retry_dead_hosts and streak >= (
+                                host_circuit_trip_streak(
+                                    host_seen.get(host, 0), host_ok.get(host, 0)
+                                )
                             ):
                                 retry_dead_hosts.add(host)
                                 feedback(
@@ -10421,6 +10509,11 @@ def validate_playlist(
         ),
         "hysteresis": grace_stats,
         "invalid": invalid_count,
+        # AUD-04: transitório é "não sei", não "morto". ``invalid`` segue
+        # fechando o contrato (testadas = válidas + inválidas); estes dois
+        # separam o que é veredito do que ficou inconclusivo.
+        "inconclusive": failure_classes.get("transient", 0),
+        "invalid_definitive": invalid_count - failure_classes.get("transient", 0),
         "not_tested": not_tested_count,
         "not_tested_reasons": not_tested_reasons,
         **validation_identity,
@@ -10567,6 +10660,9 @@ def validate_playlist(
             "half_open_canary_probes": half_open_probes,
             "half_open_recoveries": half_open_recoveries,
             "canary_every_skipped": DEFAULT_HOST_CIRCUIT_PROBE_EVERY,
+            "healthy_canary_every_skipped": DEFAULT_HOST_CIRCUIT_HEALTHY_PROBE_EVERY,
+            "healthy_host_holds": healthy_holds,
+            "healthy_host_trips": healthy_trips,
         },
         "invalid_samples": invalid_samples,
         "top_failures": [
