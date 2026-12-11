@@ -32,6 +32,14 @@ vi.mock('./StatsPanel', () => ({
   default: ({ embedded }: { embedded?: boolean }) => <div>Stats mock {String(embedded)}</div>,
 }))
 
+vi.mock('./RunInsightsPanel', () => ({
+  default: () => <div>Insights mock</div>,
+}))
+
+vi.mock('./RunHistoryPanel', () => ({
+  default: () => <div>Execuções mock</div>,
+}))
+
 vi.mock('./KodiPanel', () => ({
   default: ({ backendReady }: { backendReady: boolean }) => (
     <div>Kodi mock {backendReady ? 'ready' : 'waiting'}</div>
@@ -150,7 +158,7 @@ describe('StatusOverview', () => {
     const deep = await screen.findByRole('button', { name: /^profundo/i })
     expect(deep).toHaveTextContent('Validação cuidadosa.')
     expect(deep).toHaveTextContent('2h 00min validando')
-    expect(deep).toHaveTextContent('3 runs · 16.046 válidos (31.3%) · pipeline 2h 30min')
+    expect(deep).toHaveTextContent('3 runs · 16.046 válidos (31,3%) · pipeline 2h 30min')
     const fast = screen.getByRole('button', { name: /^rápido/i })
     expect(fast).toHaveTextContent('≈ 10min validando')
     expect(fast).toHaveTextContent('1 run')
@@ -214,5 +222,117 @@ describe('StatusOverview', () => {
     await user.click(screen.getByRole('link', { name: 'Estatísticas' }))
     expect(screen.getByText('Stats mock true')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Estatísticas' })).toHaveAttribute('aria-current', 'page')
+  })
+})
+
+describe('StatusOverview - COV-07: bordas', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.mocked(fetchValidationPresets).mockResolvedValue({ ok: false, default: '', presets: [] })
+    mockRefreshState()
+  })
+
+  function renderOverview(props: Partial<HarnessProps> = {}) {
+    return render(
+      <Harness
+        categories={categories}
+        backendState={backendState}
+        backendReady={true}
+        mpvAvailable={true}
+        activeCategory="esportes"
+        {...props}
+      />,
+    )
+  }
+
+  it.each([
+    [-1, 'Lista: —', 'text-emerald-300'],
+    [600, 'Lista: 10min atrás', 'text-emerald-300'],
+    [7_200, 'Lista: 2h atrás', 'text-emerald-300'],
+    [50_000, 'Lista: 13h atrás', 'text-amber-300'],
+    [300_000, 'Lista: 3d atrás', 'text-red-300'],
+  ])('idade da lista %is vira "%s" com a cor certa', (age, label, tone) => {
+    mockRefreshState({ status: { ok: true, functional_exists: true, normalized_exists: true, mtime: 1, age_seconds: age } })
+    renderOverview()
+    expect(screen.getByText(label)).toHaveClass(tone)
+  })
+
+  it('sem status ainda mostra reticências; sem "todos" soma as categorias sem destaque', () => {
+    mockRefreshState({ status: null })
+    renderOverview({
+      categories: [
+        { slug: 'destaque', title: 'Destaque', count: 24 },
+        { slug: 'esportes', title: 'Esportes', count: 100 },
+        { slug: 'noticias', title: 'Notícias', count: 50 },
+      ],
+      backendState: { ...backendState, dashboard: undefined } as never,
+    })
+    expect(screen.getByText('Lista: …')).toBeInTheDocument()
+    expect(screen.getByText('150')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /dashboard/i })).toHaveAttribute('title', 'Abrir dashboard Python')
+  })
+
+  it('presets: falha ou lista vazia mantém os de reserva; default ausente cai no primeiro', async () => {
+    vi.mocked(fetchValidationPresets).mockRejectedValueOnce(new Error('aquecendo'))
+    const first = renderOverview({ initialTab: 'validate' })
+    expect(await screen.findByRole('button', { name: /^rápido/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /validar com rápido/i })).toBeInTheDocument()
+    first.unmount()
+
+    vi.mocked(fetchValidationPresets).mockResolvedValueOnce({
+      ok: true,
+      default: 'inexistente',
+      presets: [
+        { id: 'turbo', label: 'Turbo', hint: '', workers: 96, timeout: 4 },
+        { id: 'max', label: 'Máximo', hint: '', workers: 128, timeout: 4 },
+      ],
+    })
+    renderOverview({ initialTab: 'validate' })
+    expect(await screen.findByRole('button', { name: /validar com turbo/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^rápido/i })).not.toBeInTheDocument()
+  })
+
+  it('validação que falhou abre o log com as últimas linhas; cancelada fica âmbar', () => {
+    const log = ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8']
+    mockRefreshState({ validateStatus: { ok: true, running: true, log } })
+    const { unmount, rerender } = renderOverview({ initialTab: 'validate' })
+    expect(screen.queryByText('l8')).not.toBeInTheDocument()
+    // O job termina com erro: o log abre sozinho.
+    mockRefreshState({ validateStatus: { ok: true, running: false, log, exitcode: 2 } })
+    rerender(
+      <Harness categories={categories} backendState={backendState} backendReady mpvAvailable activeCategory="esportes" initialTab="validate" />,
+    )
+    expect(screen.getByText('✗ falhou')).toHaveClass('text-red-400')
+    // Só as seis últimas linhas.
+    expect(screen.queryByText('l2')).not.toBeInTheDocument()
+    expect(screen.getByText('l3')).toBeInTheDocument()
+    expect(screen.getByText('l8')).toBeInTheDocument()
+    unmount()
+
+    mockRefreshState({ validateStatus: { ok: true, running: false, log, exitcode: -15, cancelled: true } })
+    renderOverview({ initialTab: 'validate' })
+    expect(screen.getByText('⊘ cancelado')).toHaveClass('text-amber-400')
+  })
+
+  it('Ctrl+clique numa aba deixa o navegador abrir em outra guia', async () => {
+    const user = userEvent.setup()
+    renderOverview()
+    await user.keyboard('{Control>}')
+    await user.click(screen.getByRole('link', { name: 'Insights' }))
+    await user.keyboard('{/Control}')
+    expect(screen.queryByText('Insights mock')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'Insights' }))
+    expect(screen.getByText('Insights mock')).toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'Execuções' }))
+    expect(screen.getByText('Execuções mock')).toBeInTheDocument()
+  })
+
+  it('cancelar a validação em andamento com o backend pronto chama o hook', async () => {
+    const user = userEvent.setup()
+    const cancelRefresh = vi.fn()
+    mockRefreshState({ isRefreshing: true, cancelRefresh, validateStatus: { ok: true, running: true, log: [] } })
+    renderOverview({ initialTab: 'validate' })
+    await user.click(screen.getByRole('button', { name: /cancelar/i }))
+    expect(cancelRefresh).toHaveBeenCalledTimes(1)
   })
 })

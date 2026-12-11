@@ -292,3 +292,92 @@ describe('CategoryGrid', () => {
   })
 })
 
+
+describe('CategoryGrid - COV-07: bordas', () => {
+  const make = (id: string, title: string, country: string) => ({
+    ...channelToGroup({ ...sportv, id, title, categories: ['esportes'] }),
+    country,
+  })
+
+  function renderGrid(props: Partial<React.ComponentProps<typeof CategoryGrid>> = {}, context = {}) {
+    const onClearBrand = vi.fn()
+    const utils = render(
+      <AppContext.Provider value={makeAppContext(context)}>
+        <CategoryGrid
+          category={{ slug: 'esportes', title: 'Esportes', count: 3 }}
+          groups={[]}
+          brandFilter={null}
+          onPlay={vi.fn()}
+          onClearBrand={onClearBrand}
+          {...props}
+        />
+      </AppContext.Provider>,
+    )
+    return { ...utils, onClearBrand }
+  }
+
+  it('rotula país vazio, América Latina e código sem nome conhecido', () => {
+    vi.mocked(fetchCategoryBrands).mockResolvedValue({ ok: true, category: '', brands: [] })
+    renderGrid({
+      groups: [make('a', 'Canal A', ''), make('b', 'Canal B', 'LATAM'), make('c', 'Canal C', 'XYZ')],
+      category: { slug: 'esportes', title: 'Esportes', count: 3 },
+    })
+    const headings = screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent ?? '')
+    expect(headings.some(text => text.includes('América Latina'))).toBe(true)
+    expect(headings.some(text => text.includes('Sem país'))).toBe(true)
+    expect(headings.some(text => text.includes('XYZ'))).toBe(true)
+  })
+
+  it('carregar mais anexa a página seguinte e some no fim ou no erro', async () => {
+    vi.mocked(fetchCategoryBrands).mockRejectedValue(new Error('offline'))
+    vi.mocked(fetchChannelGroups)
+      .mockResolvedValueOnce({ ok: true, total: 3, offset: 1, limit: 60, countries: [{ country: 'BR', count: 3 }], groups: [make('b', 'Canal B', 'BR')] })
+      .mockResolvedValueOnce({ ok: true, total: 3, offset: 2, limit: 60, groups: [] })
+    renderGrid({ groups: [make('a', 'Canal A', 'BR')] })
+    fireEvent.click(screen.getByRole('button', { name: 'Carregar mais canais de Esportes' }))
+    expect(await screen.findByRole('button', { name: /assistir canal b/i })).toBeInTheDocument()
+    expect(fetchChannelGroups).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 1, sort: 'country' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Carregar mais canais de Esportes' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /carregar mais/i })).not.toBeInTheDocument())
+  })
+
+  it('erro ao carregar mais esconde o botão sem perder o que já está na tela', async () => {
+    vi.mocked(fetchCategoryBrands).mockResolvedValue({ ok: false } as never)
+    vi.mocked(fetchChannelGroups).mockRejectedValueOnce(new Error('502'))
+    renderGrid({ groups: [make('a', 'Canal A', 'BR')] })
+    fireEvent.click(screen.getByRole('button', { name: 'Carregar mais canais de Esportes' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /carregar mais/i })).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: /assistir canal a/i })).toBeInTheDocument()
+  })
+
+  it('busca sem resultado oferece limpar filtros; favorito fora da busca some', async () => {
+    vi.mocked(fetchCategoryBrands).mockResolvedValue({ ok: true, category: '', brands: [] })
+    vi.mocked(fetchChannelGroups).mockResolvedValue({ ok: true, total: 0, offset: 0, limit: 60, groups: [], countries: [] })
+    const favorite = make('fav', 'Favorito Esporte', 'BR')
+    const { onClearBrand } = renderGrid(
+      { groups: [make('a', 'Canal A', 'BR')] },
+      {
+        favorites: [favorite.primary],
+        favoriteEntries: [{ key: favorite.key, channel: favorite.primary, addedAt: 1 }],
+        isFavorite: () => false,
+      },
+    )
+    expect(screen.getByRole('heading', { name: 'Favoritos' })).toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText('Buscar em Esportes'), { target: { value: 'nada disso' } })
+    expect(await screen.findByText('Nenhum canal encontrado')).toBeInTheDocument()
+    expect(fetchChannelGroups).toHaveBeenCalledWith(expect.objectContaining({ q: 'nada disso' }))
+    expect(screen.queryByRole('heading', { name: 'Favoritos' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }))
+    expect(onClearBrand).toHaveBeenCalled()
+    expect(screen.getByPlaceholderText('Buscar em Esportes')).toHaveValue('')
+  })
+
+  it('o X da busca limpa o campo', () => {
+    vi.mocked(fetchCategoryBrands).mockResolvedValue({ ok: true, category: '', brands: [] })
+    renderGrid({ groups: [make('a', 'Canal A', 'BR')] })
+    fireEvent.change(screen.getByPlaceholderText('Buscar em Esportes'), { target: { value: 'abc' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar busca' }))
+    expect(screen.getByPlaceholderText('Buscar em Esportes')).toHaveValue('')
+  })
+})

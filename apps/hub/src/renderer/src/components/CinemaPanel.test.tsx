@@ -384,3 +384,131 @@ describe('CinemaPanel', () => {
     expect(second.map(entry => entry.id)).toEqual(['1', '3', '5', '6'])
   })
 })
+
+describe('CinemaPanel - COV-07: bordas', () => {
+  it('lista indisponível mostra o erro e tenta de novo; rejeição crua também aparece', async () => {
+    vi.mocked(api.fetchVodMovies)
+      .mockResolvedValueOnce({ ok: true, available: false, total: 0, offset: 0, limit: 60, items: [] })
+      .mockRejectedValueOnce('tempo esgotado')
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('O catálogo VOD ainda não está disponível.')
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }))
+    expect(await screen.findByText('tempo esgotado')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }))
+    expect(await screen.findByRole('button', { name: /filme teste/i })).toBeInTheDocument()
+  })
+
+  it('carregar mais pede a partir do que o servidor já entregou', async () => {
+    vi.mocked(api.fetchVodMovies)
+      .mockResolvedValueOnce({ ok: true, available: true, total: 2, offset: 0, limit: 60, items: [movie] })
+      .mockResolvedValueOnce({ ok: true, available: true, total: 2, offset: 1, limit: 60, items: [{ ...movie, id: 'vod_2', title: 'Outro Filme', url: 'https://vod.example/2.mp4' }] })
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Carregar mais' }))
+    expect(await screen.findByRole('button', { name: /outro filme/i })).toBeInTheDocument()
+    expect(vi.mocked(api.fetchVodMovies)).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 1 }))
+    expect(screen.queryByRole('button', { name: 'Carregar mais' })).not.toBeInTheDocument()
+  })
+
+  it('busca sem resultado avisa e o X limpa a busca', async () => {
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    await screen.findByRole('button', { name: /filme teste/i })
+    vi.mocked(api.fetchVodMovies).mockResolvedValue({ ok: true, available: true, total: 0, offset: 0, limit: 60, items: [] })
+    fireEvent.change(screen.getByPlaceholderText('Buscar em filmes'), { target: { value: 'zzz' } })
+    expect(await screen.findByText('Nenhum título encontrado com estes filtros.')).toBeInTheDocument()
+    expect(vi.mocked(api.fetchVodMovies)).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'zzz' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar busca' }))
+    expect(screen.getByPlaceholderText('Buscar em filmes')).toHaveValue('')
+  })
+
+  it('filme sem ficha nem ano: texto de reserva, qualidade desconhecida vira HD e o fundo fecha', async () => {
+    vi.mocked(api.fetchVodMovies).mockResolvedValue({
+      ok: true, available: true, total: 1, offset: 0, limit: 60,
+      items: [{ ...movie, year: undefined, genre: '', quality: 'UHD' }],
+    })
+    const onPlay = vi.fn()
+    render(<CinemaPanel onPlay={onPlay} />)
+    fireEvent.click(await screen.findByRole('button', { name: /filme teste/i }))
+    const dialog = await screen.findByRole('dialog', { name: /detalhes de filme teste/i })
+    expect(dialog).toHaveTextContent('Sem ficha técnica para este título.')
+    fireEvent.mouseDown(dialog)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    fireEvent.mouseDown(dialog.parentElement as HTMLElement)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /filme teste/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /assistir/i }))
+    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ quality: 'HD', group: 'Cinema' }))
+  })
+
+  it('ficha de série: criação, elenco sem foto, duração curta e nota TMDB com poucos votos', async () => {
+    const meta = {
+      ...tmdbMeta,
+      seasons: 3,
+      runtime: 45,
+      certification: 'XX',
+      imdb_rating: null,
+      metascore: null,
+      rt: '',
+      vote: 6.1,
+      vote_count: 5,
+      status: 'Encerrada',
+      cast: [{ name: 'Zé Ninguém', character: '', profile_path: '' }],
+    }
+    vi.mocked(api.fetchVodSummary).mockResolvedValue({
+      ok: true, available: true, movies: 0, series: 1, recordings: 0, episodes: 1, countries: [], genres: [],
+    })
+    vi.mocked(api.fetchVodSeries).mockResolvedValue({
+      ok: true, available: true, total: 1, offset: 0, limit: 60, items: [{ ...series, meta, audio: 'dublado' }],
+    })
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: /série teste|título oficial/i }))
+    const dialog = await screen.findByRole('dialog', { name: /episódios de série teste/i })
+    expect(dialog).toHaveTextContent('1 temporadas · 1 episódios · Encerrada')
+    expect(dialog).toHaveTextContent('45min')
+    expect(dialog).toHaveTextContent('3 temporadas')
+    expect(dialog).toHaveTextContent('Dublado')
+    expect(dialog).toHaveTextContent('Criação')
+    expect(dialog).toHaveTextContent('TMDB6.1')
+    expect(dialog).not.toHaveTextContent('IMDb')
+    expect(screen.getByText('Z')).toBeInTheDocument()
+    expect(screen.getByText('XX')).toHaveClass('border-white/20')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('episódios: erro com nova tentativa, temporada vazia e troca de temporada', async () => {
+    vi.mocked(api.fetchVodSummary).mockResolvedValue({
+      ok: true, available: true, movies: 0, series: 1, recordings: 0, episodes: 2, countries: [], genres: [],
+    })
+    vi.mocked(api.fetchVodSeries).mockResolvedValue({
+      ok: true, available: true, total: 1, offset: 0, limit: 60, items: [series],
+    })
+    const seasons = [{ season: 1, episode_count: 1 }, { season: 2, episode_count: 0 }]
+    vi.mocked(api.fetchVodEpisodes)
+      .mockResolvedValueOnce({ ok: true, available: false, series, season: 1, seasons: [], total: 0, items: [] })
+      .mockResolvedValueOnce({ ok: true, available: true, series, season: 1, seasons, total: 1, items: [{ ...episode, episode: null, quality: '' }] })
+      .mockResolvedValueOnce({ ok: true, available: true, series, season: 2, seasons, total: 0, items: [] })
+      .mockRejectedValueOnce('sem rede')
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: /série teste/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Os episódios desta série ainda não estão disponíveis.')
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }))
+    expect(await screen.findByText('Episódio —')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /temporada 2/i }))
+    expect(await screen.findByText('Nenhum episódio encontrado nesta temporada.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /temporada 2/i })).toHaveAttribute('aria-pressed', 'true')
+    expect(vi.mocked(api.fetchVodEpisodes)).toHaveBeenLastCalledWith('series_1', 2)
+    fireEvent.click(screen.getByRole('button', { name: /temporada 1/i }))
+    expect(await screen.findByText('sem rede')).toBeInTheDocument()
+    const dialog = screen.getByRole('dialog')
+    fireEvent.mouseDown(dialog.parentElement as HTMLElement)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('falha do resumo com valor cru também vira mensagem', async () => {
+    vi.mocked(api.fetchVodSummary).mockRejectedValueOnce('502')
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    expect(await screen.findByText(/cinema indisponível/i)).toBeInTheDocument()
+    expect(screen.getByText(/502/)).toBeInTheDocument()
+  })
+})

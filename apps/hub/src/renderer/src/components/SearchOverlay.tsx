@@ -31,7 +31,6 @@ interface Props {
 
 export default function SearchOverlay({ onClose, onPlay }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null)
-  const hasNativeTitleBar = Boolean(window.electron)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Channel[]>([])
   const [loading, setLoading] = useState(false)
@@ -219,15 +218,6 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
       }}
     >
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{srStatus}</div>
-      {hasNativeTitleBar && (
-        // O modal cobre a TitleBar. Reserva sua própria faixa para os controles
-        // nativos, para o botão ESC nunca ficar por baixo de minimizar/fechar.
-        <div
-          data-testid="native-titlebar-spacer"
-          aria-hidden="true"
-          className="drag-region h-12 flex-shrink-0 border-b border-white/[0.08] bg-[#0B0B12]"
-        />
-      )}
       {/* Search bar */}
       <div className="flex flex-shrink-0 items-center gap-3 border-b border-violet-600/15 px-[var(--page-pad)] py-4 sm:gap-4 sm:py-5">
         <h2 id="search-title" className="sr-only">Buscar canais</h2>

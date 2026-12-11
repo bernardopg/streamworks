@@ -510,3 +510,34 @@ documentado.
 - Causa confirmada: `urlparse` sem tratamento de `ValueError`.
 - Correção (2026-12-11, PR #110): URL que o `urlparse` rejeita não é HTTP.
   `test_relay_rejects_malformed_ipv6_url_without_raising` falha sem ela.
+
+## Busca do desktop abria com uma faixa vazia de 48 px no topo
+
+- Onde: `apps/hub/src/renderer/src/components/SearchOverlay.tsx`, no
+  espaçador `native-titlebar-spacer`.
+- Ambiente: Hub no Electron 1.23.0 (Linux, X11), revisão visual de
+  2026-12-11.
+- Esperado: a busca começar logo abaixo da barra de título. Observado: uma
+  faixa escura e vazia de 48 px entre a barra de título e o campo de busca.
+- Causa confirmada: o PR #129 passou a abrir a busca abaixo da TitleBar, para
+  não esconder os botões da janela. O espaçador que reservava a altura da
+  TitleBar quando a busca a cobria ficou sobrando.
+- Correção (2026-12-11, COV-07): espaçador removido. O teste
+  `abre abaixo da TitleBar, sem faixa vazia duplicada no desktop` confere a
+  posição e falha com o espaçador.
+- Limites: a posição foi conferida só no Electron do Linux.
+
+## Estatísticas e presets mostravam decimal com ponto
+
+- Onde: `apps/hub/src/renderer/src/components/StatsPanel.tsx` (duração e
+  throughput por etapa) e `StatusOverview.tsx` (taxa do benchmark no card de
+  preset).
+- Ambiente: Hub 1.23.0, renderer em Vitest 4 e Electron.
+- Esperado: decimal com vírgula, como no resto da UI em pt-BR. Observado:
+  "12.3s", "100789.5/s" e "(18.1%)".
+- Causa confirmada: `toFixed(1)` no lugar da formatação `pt-BR`. O PR #129
+  corrigiu os cards de métricas e o histórico, mas não esses dois pontos.
+- Correção (2026-12-11, COV-07): `toLocaleString('pt-BR')` com uma casa. Os
+  testes `etapas sem denominador e sem duração mostram o que falta` e
+  `mostra métricas, presets do backend...` conferem o texto com vírgula.
+- Limites: o texto dos alertas vem do backend, corrigido no PR #129.

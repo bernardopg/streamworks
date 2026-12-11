@@ -243,8 +243,8 @@ export default function StatsPanel({ backendReady, embedded = false }: Props) {
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {stageTimings.map(([stage, timing]) => (
               <div key={stage} className="rounded-lg bg-white/[0.03] px-3 py-2 text-xs">
-                <div className="flex justify-between gap-2"><span className="font-bold text-ink-200">{stage}</span><span className="tabular-nums text-ink-400">{timing.duration_seconds?.toFixed(1) ?? '—'}s</span></div>
-                <div className="mt-1 text-ink-500">{timing.items != null ? `${timing.items.toLocaleString('pt-BR')} itens` : 'sem denominador'}{timing.items_per_second != null ? ` · ${timing.items_per_second.toFixed(1)}/s` : ''}</div>
+                <div className="flex justify-between gap-2"><span className="font-bold text-ink-200">{stage}</span><span className="tabular-nums text-ink-400">{timing.duration_seconds != null ? decimal(timing.duration_seconds) : '—'}s</span></div>
+                <div className="mt-1 text-ink-500">{timing.items != null ? `${timing.items.toLocaleString('pt-BR')} itens` : 'sem denominador'}{timing.items_per_second != null ? ` · ${decimal(timing.items_per_second)}/s` : ''}</div>
               </div>
             ))}
           </div>

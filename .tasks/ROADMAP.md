@@ -52,7 +52,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | Milestone | Done | In Progress | To Do | Progresso |
 |---|---|---|---|---|
 | M1 — Cobertura medida e publicada | 3 | 1 | 0 | 75% |
-| M2 — Lacunas de unidade fechadas | 2 | 0 | 7 | 22% |
+| M2 — Lacunas de unidade fechadas | 2 | 1 | 6 | 22% |
 | M3 — App completo testado de verdade | 1 | 0 | 5 | 17% |
 | M4 — App Android premium: Android 7+, TV e celular | 5 | 7 | 13 | 20% |
 | M5 — Pipeline em memória limitada | 2 | 0 | 7 | 22% |
@@ -74,7 +74,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | [S04](sprints/S04.md) | 2027-01-14 a 2027-01-27 | 1/8 | 3 | 12% |
 | [S05](sprints/S05.md) | 2027-01-28 a 2027-02-10 | 0/6 | 2 | 0% |
 | [S06](sprints/S06.md) | 2027-02-11 a 2027-02-24 | 0/8 | 2 | 0% |
-| [S07](sprints/S07.md) | 2027-02-25 a 2027-03-10 | 0/6 | 0 | 0% |
+| [S07](sprints/S07.md) | 2027-02-25 a 2027-03-10 | 0/6 | 1 | 0% |
 | [S08](sprints/S08.md) | 2027-03-11 a 2027-03-24 | 3/7 | 0 | 43% |
 | [S09](sprints/S09.md) | 2027-03-25 a 2027-04-07 | 2/7 | 1 | 29% |
 | [S10](sprints/S10.md) | 2027-04-08 a 2027-04-21 | 0/6 | 0 | 0% |
