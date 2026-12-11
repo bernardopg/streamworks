@@ -1198,8 +1198,10 @@ export default function VideoPlayer({
           className="absolute inset-0 z-30 bg-black/40 backdrop-blur-[2px] animate-fade-in"
         />
       )}
+      {/* `*:shrink-0`: numa coluna flex com rolagem, o título (line-clamp) e a
+          capa quadrada encolhiam para caber na altura e apareciam cortados. */}
       <aside
-        className={`absolute bottom-[var(--safe-bottom)] left-[var(--safe-left)] top-[var(--safe-top)] z-40 flex w-[min(88vw,360px)] flex-col overflow-y-auto border-r border-white/10 bg-bg-surface/95 p-4 shadow-card backdrop-blur-2xl transition-transform duration-200 sm:p-5 ${
+        className={`absolute bottom-[var(--safe-bottom)] left-[var(--safe-left)] top-[var(--safe-top)] z-40 flex w-[min(88vw,360px)] flex-col overflow-y-auto *:shrink-0 border-r border-white/10 bg-bg-surface/95 p-4 shadow-card backdrop-blur-2xl transition-transform duration-200 sm:p-5 ${
           drawerOpen ? 'translate-x-0' : '-translate-x-[calc(100%+var(--safe-left))]'
         }`}
         aria-hidden={!drawerOpen}

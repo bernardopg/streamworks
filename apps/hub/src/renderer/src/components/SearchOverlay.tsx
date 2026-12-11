@@ -171,6 +171,8 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
     el?.scrollIntoView({ block: 'nearest' })
   }, [activeIndex])
 
+  // Começa abaixo da TitleBar: cobrindo-a, a busca escondia os botões e a área
+  // de arrastar da janela no Electron.
   return (
     <div
       ref={dialogRef}
@@ -179,7 +181,7 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
       aria-labelledby="search-title"
       tabIndex={-1}
       aria-busy={loading}
-      className="fixed inset-0 z-50 flex flex-col bg-bg-base/95 pb-safe pt-safe px-safe backdrop-blur-md animate-fade-in"
+      className="fixed inset-x-0 bottom-0 top-[calc(3rem+var(--safe-top))] z-50 flex flex-col bg-bg-base/95 pb-safe px-safe backdrop-blur-md animate-fade-in"
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
       onKeyDown={(e) => {
         if (e.key !== 'Tab') return

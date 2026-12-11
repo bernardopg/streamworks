@@ -565,7 +565,7 @@ export default function App() {
             />
           </div>
 
-          <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden scroll-smooth bg-black/[0.10] pb-[var(--tabbar-height)]" aria-label="Biblioteca IPTV" data-route={activeCategory === CINEMA_SLUG ? 'cinema' : 'live'} aria-busy={!backendReady || showFocusedSkeleton}>
+          <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden scroll-smooth [scrollbar-gutter:stable] bg-black/[0.10] pb-[var(--tabbar-height)]" aria-label="Biblioteca IPTV" data-route={activeCategory === CINEMA_SLUG ? 'cinema' : 'live'} aria-busy={!backendReady || showFocusedSkeleton}>
             {activeCategory === '__hub__' ? (
               <HubPanel
                 backendReady={backendReady}

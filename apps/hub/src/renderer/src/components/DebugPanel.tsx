@@ -176,7 +176,7 @@ export default function DebugPanel(): React.JSX.Element {
               <span className={`shrink-0 rounded border px-1 text-[9px] uppercase ${SOURCE_BADGE[l.source] ?? SOURCE_BADGE.main}`}>
                 {l.source}
               </span>
-              <span className={`whitespace-pre-wrap break-all ${LEVEL_STYLE[l.level]}`}>{l.text}</span>
+              <span className={`whitespace-pre-wrap wrap-anywhere ${LEVEL_STYLE[l.level]}`}>{l.text}</span>
             </div>
           ))
         )}

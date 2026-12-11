@@ -234,7 +234,9 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
         <div className="line-clamp-2 min-h-[30px] text-xs font-black leading-tight tracking-[-0.01em] text-ink-100 transition-colors group-hover:text-white roomy:min-h-[38px] roomy:text-sm">
           {title}
         </div>
-        <div className="flex items-center justify-between gap-2 text-[10px] roomy:text-[11px]">
+        {/* Com mouse, a barra de ações cobre esta linha no hover/foco; o gradiente
+            translúcido deixava o chip "N fontes" aparecendo atrás dos botões. */}
+        <div className="flex items-center justify-between gap-2 text-[10px] transition-opacity duration-200 group-hover:opacity-0 roomy:text-[11px] [@media(hover:hover)]:group-focus-within:opacity-0">
           {guide?.now ? (
             <span className="min-w-0 truncate text-emerald-200/90" title={`Agora: ${guide.now.title}`}>
               <span className="font-bold text-emerald-300">Agora</span> {guide.now.title}
@@ -271,10 +273,10 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
       </div>
 
       {/* Barra de ações no hover */}
-      <div className="touch-card-actions absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-gradient-to-t from-black/95 via-black/65 to-transparent px-3 py-2 opacity-0 translate-y-2 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
+      <div className="touch-card-actions absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-gradient-to-t from-black/95 via-black/65 to-transparent px-2 py-2 opacity-0 translate-y-2 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
         <button
           onClick={(e) => { e.stopPropagation(); handleActivate('inline') }}
-          className="min-h-11 min-w-0 rounded-lg bg-violet-500 px-3 py-2 text-xs font-black text-white transition hover:bg-violet-400 focus:outline-none focus:ring-2 focus:ring-violet-300/60"
+          className="min-h-11 shrink-0 whitespace-nowrap rounded-lg bg-violet-500 px-2.5 py-2 text-xs font-black text-white transition hover:bg-violet-400 focus:outline-none focus:ring-2 focus:ring-violet-300/60"
         >
           Assistir
         </button>
@@ -286,7 +288,7 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
               aria-expanded={picker}
               title="Escolher fonte"
               aria-label={`Escolher fonte de ${title}`}
-              className="flex h-11 w-9 items-center justify-center rounded-lg border border-white/15 text-ink-200 transition hover:border-violet-400/40 hover:text-violet-200 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+              className="flex h-11 w-8 items-center justify-center rounded-lg border border-white/15 text-ink-200 transition hover:border-violet-400/40 hover:text-violet-200 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
             >
               <Layers3 size={15} aria-hidden="true" />
             </button>
@@ -296,7 +298,7 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
               onClick={(e) => { e.stopPropagation(); handleActivate('mpv') }}
               title="Abrir no mpv"
               aria-label={`Abrir ${title} no mpv`}
-              className="min-h-11 rounded-lg border border-white/15 px-2.5 py-2 text-xs font-bold text-ink-300 transition hover:border-emerald-400/40 hover:text-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-400/30"
+              className="min-h-11 rounded-lg border border-white/15 px-2 py-2 text-xs font-bold text-ink-300 transition hover:border-emerald-400/40 hover:text-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-400/30"
             >
               mpv
             </button>
@@ -308,7 +310,7 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
             }}
             title="Copiar URL do stream"
             aria-label={`Copiar URL de ${title}`}
-            className="flex h-11 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-400 transition hover:border-violet-400/30 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+            className="flex h-11 w-8 items-center justify-center rounded-lg border border-white/10 text-ink-400 transition hover:border-violet-400/30 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
           >
             <Copy size={14} aria-hidden="true" />
           </button>
