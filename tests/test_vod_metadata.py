@@ -178,9 +178,11 @@ def test_lookup_rejects_low_score_and_distant_year() -> None:
     )
     assert TmdbClient("t", fetch=fetch).lookup("movie", "filme de acao", 2025) is None
     # Estrito, ano dentro da busca e janela de ±3 anos recusam 1990; a última
-    # passada ainda consulta os títulos alternativos de "Nada a Ver".
-    assert len(fetch.calls) == 4
-    assert "/movie/1/alternative_titles" in fetch.calls[-1]
+    # passada ainda consulta os títulos alternativos de "Nada a Ver". Depois
+    # vem a busca en-US (AUD-27), que também recusa.
+    assert len(fetch.calls) == 5
+    assert "/movie/1/alternative_titles" in fetch.calls[-2]
+    assert "language=en-US" in fetch.calls[-1]
 
 
 def test_lookup_accepts_alternative_title() -> None:
