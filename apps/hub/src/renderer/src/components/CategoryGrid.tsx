@@ -400,7 +400,7 @@ export default function CategoryGrid({
           {/* No celular os filtros ficam numa faixa com rolagem lateral: em
               três linhas eles empurravam os canais para fora da primeira tela.
               A folha de opções é fixa no rodapé e não é cortada pela rolagem. */}
-          <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 [&::-webkit-scrollbar]:hidden" role="group" aria-label="Filtros">
+          <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1 [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] sm:mx-0 sm:[mask-image:none] sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 [&::-webkit-scrollbar]:hidden" role="group" aria-label="Filtros">
             <FilterDropdown label="País" options={countryOptions} value={country} onChange={setCountry} />
             {sportOptions.length > 0 && (
               <FilterDropdown label="Modalidade" options={sportOptions} value={sportValue} onChange={selectSport} allLabel="Todas" />

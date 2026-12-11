@@ -178,7 +178,9 @@ export default function StatusOverview({ categories, backendState, backendReady,
           </span>
         </div>
 
-        <div className="flex items-center gap-4 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {/* Quebra linha em vez de rolar: com a barra de rolagem escondida, o botão
+            Dashboard ficava cortado na borda em telas de celular. */}
+        <div className="flex flex-wrap items-center gap-4">
           <Metric value={formatCount(totalChannels)} label="canais" />
           <Metric value={formatCount(categories.length)} label="categorias" />
           {active && <Metric value={formatCount(active.count)} label="na seção" />}

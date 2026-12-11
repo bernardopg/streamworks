@@ -298,7 +298,7 @@ export default function SettingsPanel({ backendReady }: Props) {
       </header>
 
       <div className="rounded-2xl border border-white/10 bg-[#0A0A14]/88 shadow-card backdrop-blur-2xl">
-        <div className="flex items-center gap-0.5 overflow-x-auto border-b border-white/8 px-3 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="flex items-center gap-0.5 overflow-x-auto border-b border-white/8 px-3 pt-2 [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] desktop:[mask-image:none] [&::-webkit-scrollbar]:hidden">
           {TABS.map(t => (
             <button
               key={t.id}

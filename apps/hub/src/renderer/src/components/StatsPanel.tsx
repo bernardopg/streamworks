@@ -26,15 +26,22 @@ function MetricCard({ label, value, hint, tone = 'violet' }: {
   return (
     <div className={`rounded-2xl border p-4 ${tones[tone]}`}>
       <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">{label}</div>
-      <div className="mt-1.5 text-2xl font-black tabular-nums text-ink-50">{value}</div>
+      <div className="mt-1.5 text-2xl font-black tabular-nums text-ink-50">
+        {typeof value === 'number' ? value.toLocaleString('pt-BR') : value}
+      </div>
       {hint && <div className="mt-0.5 text-[11px] text-ink-500">{hint}</div>}
     </div>
   )
 }
 
+/** Uma casa decimal com vírgula, como o resto da UI em pt-BR. */
+function decimal(value: number): string {
+  return value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+}
+
 function signed(value: number | null | undefined, suffix = ''): string {
   if (typeof value !== 'number') return '—'
-  return `${value >= 0 ? '+' : ''}${value.toFixed(1)}${suffix}`
+  return `${value >= 0 ? '+' : ''}${decimal(value)}${suffix}`
 }
 
 /** Gráfico de barras SVG leve para a série histórica de taxa de sucesso (sem deps). */
@@ -65,14 +72,14 @@ function SuccessTrend({ history }: { history: StatsHistoryPoint[] }) {
               fill={color}
               opacity={0.85}
             >
-              <title>{`${p.generated_at ?? p.date}: ${p.success_rate.toFixed(1)}% (${p.valid}/${p.total})`}</title>
+              <title>{`${p.generated_at ?? p.date}: ${decimal(p.success_rate)}% (${p.valid}/${p.total})`}</title>
             </rect>
           )
         })}
       </svg>
       <div className="mt-1.5 flex justify-between text-[10px] text-ink-500">
         <span>{points[0]?.date}</span>
-        <span>último: {points[points.length - 1]?.success_rate.toFixed(1)}%</span>
+        <span>último: {decimal(points[points.length - 1].success_rate)}%</span>
         <span>{points[points.length - 1]?.date}</span>
       </div>
     </div>
@@ -188,7 +195,7 @@ export default function StatsPanel({ backendReady, embedded = false }: Props) {
           <MetricCard
             label="Logos acessíveis"
             value={(metrics.logos_accessible ?? 0).toLocaleString('pt-BR')}
-            hint={`${logoCoverage.toFixed(1)}% dos streams normalizados`}
+            hint={`${decimal(logoCoverage)}% dos streams normalizados`}
             tone="emerald"
           />
           <MetricCard
@@ -224,7 +231,7 @@ export default function StatsPanel({ backendReady, embedded = false }: Props) {
           <MetricCard
             label="Etapa mais lenta"
             value={slowestStage?.[0] ?? '—'}
-            hint={slowestStage ? `${slowestStage[1].toFixed(1)} segundos` : 'duração indisponível'}
+            hint={slowestStage ? `${decimal(slowestStage[1])} segundos` : 'duração indisponível'}
             tone="ink"
           />
         </div>

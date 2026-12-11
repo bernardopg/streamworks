@@ -12480,6 +12480,10 @@ def _performance_summary(
     def add_alert(level: str, code: str, message: str) -> None:
         alerts.append({"level": level, "code": code, "message": message})
 
+    def dec(value: float) -> str:
+        # As mensagens aparecem no Hub e no Telegram, em pt-BR: vírgula decimal.
+        return f"{value:.1f}".replace(".", ",")
+
     # Piso absoluto: detector de colapso do validador, não meta de catálogo. O
     # piso anterior (45%) disparava critical em 12/12 runs de 2026-09-03/08
     # (série 21-40%, mediana ~29%): fadiga de alarme que enterrava regressões
@@ -12490,7 +12494,7 @@ def _performance_summary(
         add_alert(
             "critical",
             "below_success_slo",
-            f"taxa de sucesso {current_rate:.1f}% abaixo do SLO {success_floor:.1f}%",
+            f"taxa de sucesso {dec(current_rate)}% abaixo do SLO {dec(success_floor)}%",
         )
 
     if len(prior) >= 2 and valid_delta_pct is not None:
@@ -12498,25 +12502,25 @@ def _performance_summary(
             add_alert(
                 "critical",
                 "functional_drop",
-                f"streams funcionais {abs(valid_delta_pct):.1f}% abaixo da mediana",
+                f"streams funcionais {dec(abs(valid_delta_pct))}% abaixo da mediana",
             )
         elif valid_delta_pct <= -valid_warn:
             add_alert(
                 "warning",
                 "functional_drop",
-                f"streams funcionais {abs(valid_delta_pct):.1f}% abaixo da mediana",
+                f"streams funcionais {dec(abs(valid_delta_pct))}% abaixo da mediana",
             )
         if rate_delta_pp is not None and rate_delta_pp <= -rate_critical:
             add_alert(
                 "critical",
                 "success_rate_drop",
-                f"taxa de sucesso {abs(rate_delta_pp):.1f}pp abaixo da mediana",
+                f"taxa de sucesso {dec(abs(rate_delta_pp))}pp abaixo da mediana",
             )
         elif rate_delta_pp is not None and rate_delta_pp <= -rate_warn:
             add_alert(
                 "warning",
                 "success_rate_drop",
-                f"taxa de sucesso {abs(rate_delta_pp):.1f}pp abaixo da mediana",
+                f"taxa de sucesso {dec(abs(rate_delta_pp))}pp abaixo da mediana",
             )
 
     fetch_total = _coerce_int(source_health.get("fetch_total"))

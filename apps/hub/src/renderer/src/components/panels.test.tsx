@@ -14,7 +14,7 @@ vi.mock('@/api/client', () => ({
       metrics: {
         sources_total: 587, raw_files: 0, merged_entries: 1000,
         normalized_entries: 900, validated_entries: 400, checked_entries: 900,
-        profiles_total: 5, qos_recommendations: 0, qos_excellent: 3,
+        profiles_total: 5, qos_recommendations: 0, qos_excellent: 30815,
         predicted_high_risk: 2, predicted_at_risk: 1,
         live_streams: 0, live_channels: 10, live_programs_now: 0,
         vault_resting: 20759, vault_rescued: 76,
@@ -105,6 +105,14 @@ describe('StatsPanel', () => {
     expect(screen.getByText(/Ranking de fontes/i)).toBeInTheDocument()
     expect(screen.getByText('20.759')).toBeInTheDocument()
     expect(screen.getByText(/76 resgatados de fontes aposentadas/)).toBeInTheDocument()
+  })
+
+  it('formata números e decimais em pt-BR', async () => {
+    render(<StatsPanel backendReady={true} />)
+    // Valor numérico cru no card ganha separador de milhar (antes: "30815").
+    await waitFor(() => expect(screen.getByText('30.815')).toBeInTheDocument())
+    expect(screen.getByText('último: 50,0%')).toBeInTheDocument()
+    expect(screen.getByText('120,5 segundos')).toBeInTheDocument()
   })
 })
 

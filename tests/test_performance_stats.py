@@ -30,6 +30,9 @@ def test_performance_uses_robust_median_and_marks_large_drop_critical() -> None:
     assert performance["baseline"]["valid_median"] == 19896
     assert performance["vs_baseline"]["valid_delta_pct"] < -24
     assert any(alert["code"] == "functional_drop" for alert in performance["alerts"])
+    drop = next(a for a in performance["alerts"] if a["code"] == "functional_drop")
+    # pt-BR no Hub e no Telegram: vírgula decimal, nunca "24.8%".
+    assert drop["message"] == "streams funcionais 24,8% abaixo da mediana"
 
 
 def test_performance_stays_healthy_inside_normal_variation() -> None:

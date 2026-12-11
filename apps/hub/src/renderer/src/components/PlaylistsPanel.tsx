@@ -181,7 +181,7 @@ export default function PlaylistsPanel({ backendReady }: Props) {
         </div>
 
         {sections.length > 1 && (
-          <div role="tablist" aria-label="Seções" className="mb-6 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div role="tablist" aria-label="Seções" className="mb-6 flex gap-2 overflow-x-auto pb-1 [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] desktop:[mask-image:none] [&::-webkit-scrollbar]:hidden">
             {['Todas', ...sections].map(name => (
               <button
                 key={name}
