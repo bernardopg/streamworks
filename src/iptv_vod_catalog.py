@@ -72,6 +72,10 @@ class VodCatalog:
         self._pointer_mtime = -1.0
         self._database: Path | None = None
         self._manifest: dict[str, Any] = {}
+        # Gêneros adultos por (banco, mtime, tabela). Recalcular a cada pedido
+        # era um ``SELECT DISTINCT genre`` sobre o catálogo inteiro: 60% do
+        # tempo de ``/api/vod/movies`` (AUD-31).
+        self._hidden_genres_cache: dict[tuple[str, int, str], list[str]] = {}
 
     def _refresh(self) -> None:
         try:
@@ -218,16 +222,36 @@ class VodCatalog:
         ).fetchall()
         return sorted(row[0] for row in rows if ADULT_GENRE.search(str(row[0])))
 
-    @classmethod
+    def _hidden_genres(self, connection: sqlite3.Connection, table: str) -> list[str]:
+        """``_adult_genres`` memorizado enquanto o arquivo do banco não muda."""
+        with self._lock:
+            database = self._database
+        try:
+            stamp = database.stat().st_mtime_ns if database else 0
+        except OSError:
+            stamp = 0
+        key = (str(database), stamp, table)
+        with self._lock:
+            cached = self._hidden_genres_cache.get(key)
+        if cached is not None:
+            return cached
+        hidden = self._adult_genres(connection, table)
+        with self._lock:
+            # Só a geração atual interessa: a troca de snapshot descarta o resto.
+            self._hidden_genres_cache = {
+                k: v for k, v in self._hidden_genres_cache.items() if k[:2] == key[:2]
+            }
+            self._hidden_genres_cache[key] = hidden
+        return hidden
+
+    @staticmethod
     def _where(
-        cls,
         *,
         query: str = "",
         country: str = "",
         genre: str = "",
         kind: str | None = None,
-        connection: sqlite3.Connection | None = None,
-        table: str = "items",
+        hidden: list[str] | None = None,
     ) -> tuple[str, list[object]]:
         clauses: list[str] = []
         params: list[object] = []
@@ -237,11 +261,9 @@ class VodCatalog:
         # Conteúdo adulto só aparece quando o gênero é escolhido de propósito:
         # a lista é alfabética e os títulos adultos abriam a primeira tela do
         # Cinema, no Hub e na TV.
-        if connection is not None and not genre:
-            hidden = cls._adult_genres(connection, table)
-            if hidden:
-                clauses.append(f"genre NOT IN ({','.join('?' * len(hidden))})")
-                params.extend(hidden)
+        if hidden and not genre:
+            clauses.append(f"genre NOT IN ({','.join('?' * len(hidden))})")
+            params.extend(hidden)
         if query:
             clauses.append("title_search LIKE ?")
             params.append(f"%{_fold(query)}%")
@@ -271,7 +293,7 @@ class VodCatalog:
                 country=country,
                 genre=genre,
                 kind="movie",
-                connection=connection,
+                hidden=self._hidden_genres(connection, "items"),
             )
             total = int(
                 connection.execute(
@@ -312,7 +334,7 @@ class VodCatalog:
                 country=country,
                 genre=genre,
                 kind="recording",
-                connection=connection,
+                hidden=self._hidden_genres(connection, "items"),
             )
             total = int(
                 connection.execute(
@@ -352,8 +374,7 @@ class VodCatalog:
                 query=query,
                 country=country,
                 genre=genre,
-                connection=connection,
-                table="series",
+                hidden=self._hidden_genres(connection, "series"),
             )
             total = int(
                 connection.execute(
@@ -425,37 +446,40 @@ class VodCatalog:
         finally:
             connection.close()
 
-    def titles_matching(
-        self, kind: str, key: str, *, limit: int = 400
-    ) -> list[dict[str, Any]]:
+    def titles_matching(self, kind: str, key: str) -> list[dict[str, Any]]:
         """Filmes (ou séries) cujo título casa com a chave ``key`` da ficha.
 
         A chave é a de ``match_key`` (título dobrado, sem ano, qualidade e
-        pontuação), a mesma do cache de fichas. O banco não a guarda, então a
-        maior palavra da chave filtra por ``LIKE`` e a comparação exata é feita
-        aqui. Serve à ponte de id externo (IMDb) para título do catálogo.
+        pontuação), a mesma do cache de fichas. O banco não a guarda, mas cada
+        palavra da chave é substring do ``title_search`` (mesmo ``_fold``):
+        todas filtram por ``LIKE`` e a comparação exata é feita aqui. Antes só a
+        maior palavra filtrava, com ``LIMIT 400``, e títulos de palavra comum
+        ("amor") perdiam o item certo depois do teto (AUD-31). Serve à ponte de
+        id externo (IMDb) para título do catálogo.
         """
-        words = sorted(key.split(), key=len, reverse=True)
+        words = sorted(set(key.split()), key=len, reverse=True)
         if not words:
             return []
         connection = self._connect()
         if connection is None:
             return []
+        likes = " AND ".join("title_search LIKE ?" for _ in words)
+        params = [f"%{word}%" for word in words]
         try:
             if kind == "series":
                 rows = connection.execute(
                     "SELECT id,title,year,country,language,genre,logo,"
-                    "episode_count,season_count FROM series "
-                    "WHERE title_search LIKE ? ORDER BY title_search,id LIMIT ?",
-                    (f"%{words[0]}%", limit),
+                    f"episode_count,season_count FROM series WHERE {likes} "
+                    "ORDER BY title_search,id",
+                    params,
                 ).fetchall()
             else:
                 rows = connection.execute(
                     self._ITEM_COLUMNS
                     + self._header_column(connection)
-                    + "FROM items WHERE kind='movie' AND title_search LIKE ? "
-                    "ORDER BY title_search,id LIMIT ?",
-                    (f"%{words[0]}%", limit),
+                    + f"FROM items WHERE kind='movie' AND {likes} "
+                    "ORDER BY title_search,id",
+                    params,
                 ).fetchall()
             return [
                 self._with_headers(row)

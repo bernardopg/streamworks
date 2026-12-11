@@ -1075,3 +1075,36 @@ def test_gateway_forwards_the_addon_and_strips_cookies() -> None:
     # Nenhuma rota do gateway devolve cookie.
     proxies = caddyfile.count("reverse_proxy control-room:8472 {")
     assert proxies == caddyfile.count("\t\t\theader_down -Set-Cookie\n") == 6
+
+
+def test_vod_titles_matching_has_no_cap_for_common_words(tmp_path: Path) -> None:
+    """AUD-31: só a maior palavra filtrava, com LIMIT 400; "Zz Amor" vinha
+    depois de 450 títulos com "amor" e a ponte IMDb não o achava."""
+    database = tmp_path / "vod.db"
+    entries = [
+        Entry(
+            source="fixture",
+            source_url="https://source.example/list.m3u",
+            source_group="country/br/test",
+            source_notes="",
+            url=f"https://vod.example/movie/amor-{number:03d}.mp4",
+            title=f"Amor {number:03d}",
+            attrs={"group-title": "Filmes"},
+        )
+        for number in range(450)
+    ]
+    entries.append(
+        Entry(
+            source="fixture",
+            source_url="https://source.example/list.m3u",
+            source_group="country/br/test",
+            source_notes="",
+            url="https://vod.example/movie/zz-amor.mp4",
+            title="Zz Amor",
+            attrs={"group-title": "Filmes"},
+        )
+    )
+    build_vod_database(entries, database, run_id="cap")
+    catalog = VodCatalog(tmp_path / "ausente.json", database)
+    found = catalog.titles_matching("movie", match_key("Zz Amor")[0])
+    assert [item["url"] for item in found] == ["https://vod.example/movie/zz-amor.mp4"]
