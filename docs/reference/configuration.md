@@ -496,6 +496,13 @@ Todas sobrescrevem os padrões do código sem alterar arquivos de config.
 | `IPTV_CACHE_TTL_TOKENIZED_VALID` | `3600` | TTL de sucesso para URL com parâmetro sensível (token/sig/session etc.)  |
 | `IPTV_CACHE_TTL_TRANSIENT_INVALID` | `3600` | TTL para timeout, DNS, conexão, 429 e 5xx                                |
 | `IPTV_CACHE_TTL_DEFINITIVE_INVALID` | `IPTV_CACHE_TTL_INVALID` | TTL para falhas não transitórias                              |
+| `IPTV_CACHE_DECAY_MIN_SAMPLES` | `5` | Amostras revalidadas de um host para medir o decaimento dele (AUD-22). |
+| `IPTV_CACHE_DECAY_FLOOR_PCT` | `20` | Decaimento (% de mortas na revalidação) que leva o válido do host ao piso. Entre 0% e este valor, o TTL cai linearmente do teto ao piso. |
+| `IPTV_CACHE_HOST_TTL_MIN` | `86400` | Piso do TTL do válido por host. |
+| `IPTV_CACHE_HOST_TTL_MAX` | `604800` | Teto do TTL do válido por host, limitado por `IPTV_CACHE_TTL_VALID`. |
+
+O decaimento por host fica em `data/cache_host_decay.json` (média entre o run e a medição anterior). Hosts com decaimento acima da média têm a amostra de revalidação triplicada. Até 2026-12-11 o único ajuste era o host degradado (menos de 30% de confirmação), que nunca disparava, e 3,2% do válido em cache estava morto.
+
 | `IPTV_CACHE_INCREMENTAL_VACUUM_PAGES` | `0` | Páginas de compactação incremental após expurgo; `0` evita compactar no caminho diário |
 | `IPTV_CACHE_BATCHED` | `1` | Usa leitura/escrita SQLite em lote; `0` restaura temporariamente o caminho unitário para diagnóstico/rollback |
 | `IPTV_CACHE_FLUSH_BATCH_SIZE` | `500` | Resultados acumulados antes de cada checkpoint SQLite durante a validação |

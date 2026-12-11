@@ -492,6 +492,21 @@ DEFAULT_CACHE_ADAPTIVE_CONFIRM_PCT = min(
 DEFAULT_CACHE_ADAPTIVE_VALID_TTL = max(
     0, int(os.environ.get("IPTV_CACHE_ADAPTIVE_VALID_TTL", "3600"))
 )
+# AUD-22: 84% do publicado vinha do cache de válido com TTL fixo de 7 dias, a
+# revalidação achava 3,2% de mortas e o limiar acima (30% de confirmação)
+# nunca disparava. O TTL do válido passa a seguir o decaimento medido por host
+# na revalidação: com ``_DECAY_FLOOR_PCT`` de mortas ou mais o host cai ao
+# piso; sem decaimento fica no teto.
+DEFAULT_CACHE_DECAY_MIN_SAMPLES = max(
+    1, int(os.environ.get("IPTV_CACHE_DECAY_MIN_SAMPLES", "5"))
+)
+DEFAULT_CACHE_DECAY_FLOOR_PCT = max(0.1, _env_float("IPTV_CACHE_DECAY_FLOOR_PCT", 20.0))
+DEFAULT_CACHE_HOST_TTL_MIN = max(
+    0, int(os.environ.get("IPTV_CACHE_HOST_TTL_MIN", str(86400)))
+)
+DEFAULT_CACHE_HOST_TTL_MAX = max(
+    0, int(os.environ.get("IPTV_CACHE_HOST_TTL_MAX", str(7 * 86400)))
+)
 # Backoff para mortos crônicos: falhas definitivas consecutivas escalonam o
 # TTL de reteste (1×, 3×, 7×, 14× o invalid_definitive). Com a base de 1 dia,
 # um stream morto há 4+ runs só volta à fila a cada 2 semanas.
@@ -8183,6 +8198,60 @@ def adaptive_host_timeout(
     return max(floor, min(max(floor, ceiling), wanted))
 
 
+def host_valid_ttl(decay_pct: float, ceiling: int, floor: int) -> int:
+    """TTL do válido em cache para um host com *decay_pct* de mortas (AUD-22).
+
+    Linear entre o teto (0% de decaimento) e o piso
+    (``DEFAULT_CACHE_DECAY_FLOOR_PCT`` ou mais). O teto nunca passa do TTL
+    geral do válido.
+    """
+    top = max(floor, ceiling)
+    share = min(1.0, max(0.0, decay_pct / DEFAULT_CACHE_DECAY_FLOOR_PCT))
+    return int(round(top - (top - floor) * share))
+
+
+def _cache_decay_path() -> Path:
+    """Decaimento por host medido na revalidação; segue ``DATA_DIR``."""
+    return DATA_DIR / "cache_host_decay.json"
+
+
+def load_cache_host_decay() -> dict[str, float]:
+    """Decaimento (% de mortas) por host da última medição, ``{host: pct}``."""
+    try:
+        raw = json.loads(_cache_decay_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    hosts = raw.get("hosts") if isinstance(raw, dict) else None
+    if not isinstance(hosts, dict):
+        return {}
+    decay: dict[str, float] = {}
+    for host, value in hosts.items():
+        try:
+            decay[str(host)] = float(value)
+        except (TypeError, ValueError):
+            continue
+    return decay
+
+
+def update_cache_host_decay(
+    by_host: Mapping[str, Sequence[bool]], previous: Mapping[str, float]
+) -> dict[str, float]:
+    """Funde a amostra do run com a medição anterior (média 50/50) e grava.
+
+    Só hosts com ``DEFAULT_CACHE_DECAY_MIN_SAMPLES`` ou mais entram; os outros
+    mantêm o valor anterior.
+    """
+    merged = dict(previous)
+    for host, outcomes in by_host.items():
+        if len(outcomes) < DEFAULT_CACHE_DECAY_MIN_SAMPLES:
+            continue
+        dead_pct = (1 - sum(outcomes) / len(outcomes)) * 100
+        old = previous.get(host)
+        merged[host] = round(dead_pct if old is None else (dead_pct + old) / 2, 2)
+    atomic_write_json(_cache_decay_path(), {"hosts": dict(sorted(merged.items()))})
+    return merged
+
+
 def host_run_healthy(seen: int, ok: int) -> bool:
     """Host que vinha respondendo no run: o breaker exige mais prova (AUD-04)."""
     return (
@@ -9088,6 +9157,14 @@ def validate_playlist(
             cache = None
     revalidate_threshold = int(DEFAULT_CACHE_REVALIDATE_SAMPLE_PCT * 100)
     revalidation_priority_urls: set[str] = set()
+    # AUD-22: hosts que decaem acima da média ganham amostra triplicada.
+    previous_decay = load_cache_host_decay()
+    mean_decay = (
+        sum(previous_decay.values()) / len(previous_decay) if previous_decay else 0.0
+    )
+    hot_decay_hosts = {
+        host for host, value in previous_decay.items() if value > mean_decay
+    }
     drm_unsupported = 0
     vault_keys: dict[str, str] = {}
     vault_resting: dict[str, tuple[float, int]] = {}
@@ -9150,7 +9227,10 @@ def validate_playlist(
             key in parsed.query.lower() for key in ("token", "auth", "sig", "expires")
         )
         priority = parsed.path.lower().endswith(".m3u8") or sensitive_query
-        threshold = min(10_000, revalidate_threshold * (3 if priority else 1))
+        hot = (parsed.hostname or "") in hot_decay_hosts
+        threshold = min(
+            10_000, revalidate_threshold * (3 if priority else 1) * (3 if hot else 1)
+        )
         if bucket < threshold:
             cache_revalidation_selected.add(entry.url)
             if priority:
@@ -10447,12 +10527,37 @@ def validate_playlist(
         shortened_cache_entries = cache.shorten_valid_hosts(
             degraded_hosts, DEFAULT_CACHE_ADAPTIVE_VALID_TTL
         )
+    host_decay: dict[str, float] = previous_decay
+    host_ttl_seconds: dict[str, int] = {}
+    decay_shortened_entries = 0
+    if revalidation_by_host:
+        try:
+            host_decay = update_cache_host_decay(revalidation_by_host, previous_decay)
+        except OSError as exc:
+            feedback(f"validate: decaimento do cache nao gravado: {exc}", level="warn")
+    ceiling = min(DEFAULT_CACHE_TTL_VALID, DEFAULT_CACHE_HOST_TTL_MAX)
+    for host, value in host_decay.items():
+        if host in degraded_hosts:
+            continue
+        host_ttl = host_valid_ttl(value, ceiling, DEFAULT_CACHE_HOST_TTL_MIN)
+        if host_ttl < ceiling:
+            host_ttl_seconds[host] = host_ttl
+    if cache is not None and host_ttl_seconds:
+        by_ttl: dict[int, set[str]] = {}
+        for host, host_ttl in host_ttl_seconds.items():
+            by_ttl.setdefault(host_ttl, set()).add(host)
+        for host_ttl, hosts in by_ttl.items():
+            decay_shortened_entries += cache.shorten_valid_hosts(hosts, host_ttl)
     cache_adaptation = {
         "min_samples": DEFAULT_CACHE_ADAPTIVE_MIN_SAMPLES,
         "confirm_pct_threshold": DEFAULT_CACHE_ADAPTIVE_CONFIRM_PCT,
         "reduced_valid_ttl_seconds": DEFAULT_CACHE_ADAPTIVE_VALID_TTL,
         "degraded_hosts": sorted(degraded_hosts),
         "stale_cache_invalidations": shortened_cache_entries,
+        "decay_hosts_measured": len(host_decay),
+        "decay_hot_hosts": len(hot_decay_hosts),
+        "decay_ttl_hosts": len(host_ttl_seconds),
+        "decay_shortened_entries": decay_shortened_entries,
         "host_confirmation": {
             host: round(sum(outcomes) / len(outcomes) * 100, 2)
             for host, outcomes in sorted(revalidation_by_host.items())
