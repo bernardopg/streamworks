@@ -1,7 +1,7 @@
 ---
 id: AUD-01
 title: "Host-prefilter do VOD decide 62% do pool por amostra fixa"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -61,12 +61,18 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | URLs puladas pelo prefilter | 1.526.844 | < 500 mil, com cada corte justificado por estrato | `stages.validate.not_tested_reasons` |
 | Duração do VOD | 6h46 | ≤ 8h | run-state do VOD |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui (ver Notas).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
+- Medição de 2026-12-11, VOD `ef729713` (2026-12-11, disparado à mão) contra o VOD `38c9ec76` (2026-12-06), mesmo método (resumo final do `vod-runner-*.log`). A entrada caiu de 2.472.189 para 921.095 URLs porque as fontes estrangeiras foram arquivadas em 2026-12-10, então os números absolutos não se comparam um a um:
+  - Hosts cortados: 22 (1.526.844 URLs) → 13 (330.158 URLs), de 19 avaliados; os 6 mantidos tinham ao menos um estrato aprovado.
+  - Todo host cortado teve 0% em todos os estratos; nenhum corte parcial (`partial`) e nenhum resgate (`rescue_success` 0) neste run.
+  - Um host com 8 estratos teve 5 aprovados e ficou inteiro na validação normal; com a amostra antiga (primeiras URLs da lista) ele dependia da primeira fonte.
+  - Amostra com o timeout da validação (12 s), cerca de 105 s somados nos 19 hosts.
+  - PR #113 (`1f8f1f4`), `CI ok` verde.
 - 2026-12-11: código e testes no branch `fix/aud-01-prefilter-sample`. O status fica em `To Do` até AUD-41 sair de `In Progress` (WIP 2); o benchmark sai do VOD de domingo, 2026-12-13.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
 - Os nomes dos dois hosts grandes ficam no `TODO.md` local, fora do repositório público.

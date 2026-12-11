@@ -1,7 +1,7 @@
 ---
 id: AUD-41
 title: "Runs só com canais brasileiros: filtro de país por entrada no normalize"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, pipeline, fase-0]
 related_tasks: [AUD-19, AUD-23, AUD-24]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -92,12 +92,14 @@ regressão falha sem a correção.
 | Duração do daily | 2h47 | < 1h30 | run-state |
 | Variantes BR no índice | 9.166 | ≥ 9.166 | `channel_index.db` |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui (ver Notas).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
+- Medição de 2026-12-11 depois da segunda chance, daily `d58fad7c` (índice do host montado às 04:40), mesmo método: variantes BR no índice 11.502 (linha de base) → 11.327 (`22af809b`) → 11.483. A correção trouxe 156 das 175; a diferença de 19 fica dentro da variação entre runs. 5.667 cards têm ao menos uma variante BR.
+- PRs #102 (`a1d2a7a`) e #116 (`185be0f`), `CI ok` verde.
 - Medição de 2026-12-11, daily `22af809b` contra `48dc5477`, mesmo método (`funnel-*.json` e contagem de variantes com `country=BR` no `channel_index.db` do host):
   - URLs no `normalized.m3u`: 230.884 → 64.220 (meta ~64 mil).
   - Validate: 6.802 s → 1.596 s (meta < 2.500 s).

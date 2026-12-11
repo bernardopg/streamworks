@@ -1,7 +1,7 @@
 ---
 id: AUD-21
 title: "1ª passagem perde 1 em cada 3 transitórios e o timeout corta a cauda"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -56,11 +56,16 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | p95 do probe ativo | 14.024 ms (no teto) | abaixo do teto do host | `validation_stages` |
 | Duração do validate | 6.803 s | ≤ 7.500 s | relatório do daily |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui (ver Notas).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
+- Medição de 2026-12-11, VOD `ef729713` (2026-12-11, disparado à mão) contra o VOD `38c9ec76` (2026-12-06), mesmo método (resumo final do `vod-runner-*.log`):
+  - 2ª passagem: 44.822 tentadas e 16.390 recuperadas (36,6%) → 18.870 e 12.081 (64,0%).
+  - 3ª passagem: 6.789 tentadas, 3.197 recuperadas (47,1%); não existia antes.
+  - Daily `d58fad7c`: 2ª passagem recuperou 103 de 475, 3ª recuperou 9 de 348.
+  - PR #118 (`83de10c`), `CI ok` verde.
 - 2026-12-11: código e testes no branch `fix/aud-21-adaptive-retry`. A 3ª passagem fica desligada no código para não mudar execuções manuais e testes; os scripts de produção a ligam.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

@@ -21,10 +21,10 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 
 ## Passos de implementação
 
-- [ ] [AUD-01](AUD-01-vod-host-prefilter-sampling.md): Host-prefilter do VOD decide 62% do pool por amostra fixa
+- [x] [AUD-01](AUD-01-vod-host-prefilter-sampling.md): Host-prefilter do VOD decide 62% do pool por amostra fixa
 - [ ] [AUD-02](AUD-02-vault-hides-pool.md): Cofre esconde um terço do pool linear, até na full
 - [ ] [AUD-03](AUD-03-breaker-skip-recorded-as-failure.md): Pulo do circuit breaker gravado como falha testada
-- [ ] [AUD-04](AUD-04-transient-counted-invalid.md): Transitório conta como inválido e o breaker derruba host saudável
+- [x] [AUD-04](AUD-04-transient-counted-invalid.md): Transitório conta como inválido e o breaker derruba host saudável
 - [ ] [AUD-05](AUD-05-hls-preflight-wrong-base-url.md): Preflight HLS resolve a URL filha contra a base errada
 - [ ] [AUD-06](AUD-06-two-client-catalogs.md): Dois catálogos com taxonomias diferentes nos clientes
 - [ ] [AUD-07](AUD-07-tmdb-cache-not-published.md): Fichas TMDB não chegam ao host de publicação
@@ -41,11 +41,11 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [ ] [AUD-18](AUD-18-read-routes-without-http-cache.md): Rotas de leitura sem cache HTTP, com gzip por pedido e varredura linear
 - [ ] [AUD-19](AUD-19-funnel-not-measured.md): Funil não mede canais, títulos nem fases do validate
 - [ ] [AUD-20](AUD-20-reports-overwritten-divergent-counts.md): Relatórios sobrescritos e contagens divergentes entre estágios
-- [ ] [AUD-21](AUD-21-first-pass-loses-transients.md): 1ª passagem perde 1 em cada 3 transitórios e o timeout corta a cauda
-- [ ] [AUD-22](AUD-22-valid-cache-publishes-dead.md): Cache de válido por 7 dias publica URL morta
+- [x] [AUD-21](AUD-21-first-pass-loses-transients.md): 1ª passagem perde 1 em cada 3 transitórios e o timeout corta a cauda
+- [x] [AUD-22](AUD-22-valid-cache-publishes-dead.md): Cache de válido por 7 dias publica URL morta
 - [ ] [AUD-23](AUD-23-manual-blocks-without-ttl.md): Bloqueios manuais permanentes e sem custo medido
 - [ ] [AUD-24](AUD-24-wasted-stage-time.md): Tempo gasto à toa em merge, normalize e perfis
-- [ ] [AUD-25](AUD-25-enrich-never-converges.md): Enrich não converge e deixa as séries de fora
+- [x] [AUD-25](AUD-25-enrich-never-converges.md): Enrich não converge e deixa as séries de fora
 - [ ] [AUD-26](AUD-26-metadata-key-without-year.md): Chave da ficha VOD ignora o ano
 - [ ] [AUD-27](AUD-27-tmdb-match-misses.md): Casamento com o TMDB falha em títulos grandes
 - [ ] [AUD-28](AUD-28-vod-title-dedup.md): Catálogo VOD sem dedup de título e com séries fragmentadas
@@ -61,7 +61,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [ ] [AUD-38](AUD-38-publish-polling-waste.md): Publicação por polling a cada 5 minutos
 - [ ] [AUD-39](AUD-39-delivery-contract-v3.md): Contrato de entrega v3: snapshot compacto, API com ETag e play direto
 - [ ] [AUD-40](AUD-40-minimal-topology.md): Topologia mínima: runner único, bot no host e pacote por run
-- [ ] [AUD-41](AUD-41-country-scope-entry-filter.md): Runs só com canais brasileiros: filtro de país por entrada no normalize
+- [x] [AUD-41](AUD-41-country-scope-entry-filter.md): Runs só com canais brasileiros: filtro de país por entrada no normalize
 
 ## Critérios de aceite
 

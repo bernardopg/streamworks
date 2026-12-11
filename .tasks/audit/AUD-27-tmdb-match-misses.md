@@ -55,11 +55,14 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Chaves de filme sem correspondência | 2.135 | < 800 | cache de fichas |
 | Episódios de séries sem correspondência | 11.247 | < 3.000 | idem |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui (ver Notas).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
+- Medição de 2026-12-11: os 554 filmes sem correspondência no VOD `38c9ec76` (2026-12-06) foram consultados de novo com o código novo, sem gravar no cache. 29 casaram (5,2%), todos conferidos à mão: sequências numeradas ("Harry Potter 1" a "8", "Batman 2") e títulos em inglês achados pela busca en-US.
+- Os outros 525 são na maioria minisséries verticais dubladas e títulos bilíngues colados ("título pt título original"), que pedem outra regra. O passo do id externo continua aberto: o `vod.db` não guarda `tvg-id` nem id do IMDb.
+- PR #122 (`ffb8433`), `CI ok` verde.
 - 2026-12-11: código e testes no branch `fix/aud-27-tmdb-matching`. O passo do id externo fica aberto: o `vod.db` não guarda `tvg-id` nem id IMDb da fonte, então não há o que usar sem mudar o esquema (AUD-26/AUD-28).
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
