@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, critico, vod, fase-1]
 related_tasks: [PIPE-05, AUD-04]
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 ## Descrição
 
@@ -36,11 +36,11 @@ A amostra precisa representar o host. Ela deve ser aleatória com semente por ru
 
 ## Passos de implementação
 
-- [ ] Extrair a escolha da amostra para uma função pura `prefilter_sample(entries, size, seed)` que agrupa por (fonte, credencial) e sorteia de cada estrato.
-- [ ] Usar o timeout da validação normal no prefilter e registrar a duração da amostra no relatório.
-- [ ] Cortar o host só quando nenhum estrato aprova; um estrato que aprova libera as URLs dele para a validação normal.
-- [ ] Re-amostra de resgate para fontes com uptime acima de 50% em `source_reliability`.
-- [ ] Gravar no relatório do run, por host: estratos, amostra, aprovadas e decisão.
+- [x] Extrair a escolha da amostra para uma função pura `prefilter_sample(entries, size, seed)` que agrupa por (fonte, credencial) e sorteia de cada estrato. Feito com `prefilter_strata` e `prefilter_credential`; a semente é o `run_id` mais o host.
+- [x] Usar o timeout da validação normal no prefilter e registrar a duração da amostra no relatório (`IPTV_HOST_PREFILTER_TIMEOUT=0`; `sample_seconds` e `probe_timeout` por host).
+- [x] Cortar o host só quando nenhum estrato aprova; um estrato que aprova libera as URLs dele para a validação normal. `prefilter_verdict` devolve `cut`, `partial` ou `keep`; um estrato só cai sozinho com 3 amostras ou mais sem sucesso.
+- [x] Re-amostra de resgate para fontes com uptime acima de 50% em `source_reliability`, só com URLs ainda não sondadas.
+- [x] Gravar no relatório do run, por host: estratos, amostra, aprovadas e decisão (`host_prefilter_hosts`: `strata`, `strata_sampled`, `strata_approved`, `strata_cut`, `rescue_success`, `decision`), sem a credencial.
 
 ## Critérios de aceite
 
@@ -48,10 +48,10 @@ A amostra precisa representar o host. Ela deve ser aleatória com semente por ru
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste unitário: host sintético com 3 fontes em que só a primeira está morta; a versão atual corta o host inteiro, a corrigida aprova as outras duas.
-- [ ] Teste de estratificação: a amostra contém ao menos uma URL de cada (fonte, credencial) quando o tamanho permite.
-- [ ] Teste de determinismo: mesma semente gera a mesma amostra; sementes diferentes geram amostras diferentes.
-- [ ] Teste de timeout: o prefilter usa o mesmo timeout da validação (fixture com servidor HTTP local lento).
+- [x] Teste unitário: host sintético com 3 fontes em que só a primeira está morta; a versão atual corta o host inteiro, a corrigida aprova as outras duas (`tests/test_host_prefilter_sample.py::test_host_with_dead_first_source_keeps_the_live_ones`).
+- [x] Teste de estratificação: a amostra contém ao menos uma URL de cada (fonte, credencial) quando o tamanho permite.
+- [x] Teste de determinismo: mesma semente gera a mesma amostra; sementes diferentes geram amostras diferentes.
+- [x] Teste de timeout: o prefilter usa o mesmo timeout da validação. O teste grava o timeout que cada sondagem recebe, em vez de um servidor lento, para não somar 12 s à suíte.
 
 ### Benchmark
 
@@ -67,5 +67,6 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ## Notas
 
+- 2026-12-11: código e testes no branch `fix/aud-01-prefilter-sample`. O status fica em `To Do` até AUD-41 sair de `In Progress` (WIP 2); o benchmark sai do VOD de domingo, 2026-12-13.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
 - Os nomes dos dois hosts grandes ficam no `TODO.md` local, fora do repositório público.

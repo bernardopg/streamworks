@@ -15,6 +15,7 @@ import ipaddress
 import itertools
 import json
 import os
+import random
 import re
 import shutil
 import signal
@@ -29,6 +30,7 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 import zlib
+from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -680,7 +682,21 @@ DEFAULT_HOST_PREFILTER_LARGE_HOST_URLS = int(
 DEFAULT_HOST_PREFILTER_MIN_SUCCESS_PCT = float(
     os.environ.get("IPTV_HOST_PREFILTER_MIN_SUCCESS_PCT", "2")
 )
-DEFAULT_HOST_PREFILTER_TIMEOUT = int(os.environ.get("IPTV_HOST_PREFILTER_TIMEOUT", "5"))
+# AUD-01: a amostra do prefiltro usa o mesmo timeout da validação. Com 5 s
+# (até 2026-12-11) um painel lento reprovava a amostra e o host inteiro saía
+# sem teste, embora passasse nos 12 s da validação normal. 0 = timeout da
+# validação; um valor positivo volta a limitar a amostra a ele.
+DEFAULT_HOST_PREFILTER_TIMEOUT = int(os.environ.get("IPTV_HOST_PREFILTER_TIMEOUT", "0"))
+# Fonte com uptime acima deste percentual em ``source_reliability`` ganha uma
+# segunda amostra (resgate) antes de o host ser cortado.
+DEFAULT_HOST_PREFILTER_RESCUE_UPTIME_PCT = float(
+    os.environ.get("IPTV_HOST_PREFILTER_RESCUE_UPTIME_PCT", "50")
+)
+# Um estrato (fonte, credencial) só é cortado sozinho, com o resto do host
+# vivo, depois de pelo menos esta quantidade de amostras sem nenhum sucesso.
+DEFAULT_HOST_PREFILTER_STRATUM_MIN_SAMPLE = max(
+    1, int(os.environ.get("IPTV_HOST_PREFILTER_STRATUM_MIN_SAMPLE", "3"))
+)
 DEFAULT_HOST_PREFILTER_SAMPLE_WORKERS = max(
     1, int(os.environ.get("IPTV_HOST_PREFILTER_SAMPLE_WORKERS", "16"))
 )
@@ -8735,6 +8751,119 @@ def _validate_stream_timed_compat(
         return validate_stream_timed(url, timeout, user_agent, **legacy_kwargs)
 
 
+_XTREAM_PATH_KINDS = frozenset({"live", "movie", "series", "timeshift"})
+_XTREAM_SHORT_ID_RE = re.compile(r"^\d+(\.[A-Za-z0-9]{1,5})?$")
+
+
+def prefilter_credential(url: str) -> str:
+    """Conta Xtream da URL, para a amostra do prefiltro cobrir cada credencial.
+
+    Fica só em memória: a credencial nunca vai para relatório nem log.
+    """
+    parsed = urlparse(url)
+    parts = [part for part in parsed.path.split("/") if part]
+    if len(parts) >= 4 and parts[0].casefold() in _XTREAM_PATH_KINDS:
+        return f"{parts[1]}:{parts[2]}"
+    # Forma curta do live Xtream: /usuario/senha/123(.ts)
+    if len(parts) == 3 and _XTREAM_SHORT_ID_RE.match(parts[2]):
+        return f"{parts[0]}:{parts[1]}"
+    query = dict(parse_qsl(parsed.query))
+    if query.get("username"):
+        return f"{query['username']}:{query.get('password', '')}"
+    return ""
+
+
+def prefilter_strata(entries: Sequence[Entry]) -> dict[tuple[str, str], list[Entry]]:
+    """Agrupa as entradas de um host por (fonte, credencial), na ordem de chegada."""
+    strata: dict[tuple[str, str], list[Entry]] = {}
+    for entry in entries:
+        key = (entry.source, prefilter_credential(entry.url))
+        strata.setdefault(key, []).append(entry)
+    return strata
+
+
+def prefilter_sample(entries: Sequence[Entry], size: int, seed: str) -> list[Entry]:
+    """Amostra do host aleatória com semente e estratificada por (fonte, credencial).
+
+    Até 2026-12-11 a amostra era ``host_entries[:size]``: as primeiras URLs da
+    playlist, quase sempre da mesma fonte, conta e categoria. Se o começo da
+    lista estava morto, o host inteiro saía sem teste, toda semana com o mesmo
+    veredito (AUD-01: 1,5 milhão de URLs VOD puladas no run ``38c9ec76``).
+    Agora cada estrato entra em rodízio, então com ``size`` maior ou igual ao
+    número de estratos todos aparecem na amostra.
+    """
+    if size <= 0 or not entries:
+        return []
+    rng = random.Random(seed)
+    groups = [list(group) for group in prefilter_strata(entries).values()]
+    for group in groups:
+        rng.shuffle(group)
+    rng.shuffle(groups)
+    sample: list[Entry] = []
+    depth = 0
+    while len(sample) < size:
+        added = False
+        for group in groups:
+            if depth < len(group):
+                sample.append(group[depth])
+                added = True
+                if len(sample) >= size:
+                    break
+        if not added:
+            break
+        depth += 1
+    return sample
+
+
+def prefilter_verdict(
+    sample_results: Sequence[tuple[Entry, bool]],
+    *,
+    min_success_pct: float,
+    stratum_min_sample: int,
+) -> tuple[str, set[tuple[str, str]]]:
+    """Decide o corte a partir da amostra: ``cut``, ``partial`` ou ``keep``.
+
+    O host só é cortado inteiro quando nenhum estrato responde. Com algum
+    estrato vivo, só caem os estratos que tiveram ``stratum_min_sample``
+    amostras ou mais sem nenhum sucesso; os outros seguem para a validação.
+    Devolve a decisão e os estratos cortados.
+    """
+    sampled: dict[tuple[str, str], list[bool]] = {}
+    for entry, ok in sample_results:
+        key = (entry.source, prefilter_credential(entry.url))
+        sampled.setdefault(key, []).append(ok)
+    if not sampled:
+        return "keep", set()
+    total = sum(len(oks) for oks in sampled.values())
+    success_pct = 100.0 * sum(sum(oks) for oks in sampled.values()) / total
+    approved = {key for key, oks in sampled.items() if any(oks)}
+    if not approved:
+        if success_pct < min_success_pct:
+            return "cut", set(sampled)
+        return "keep", set()
+    dead = {
+        key
+        for key, oks in sampled.items()
+        if key not in approved and len(oks) >= stratum_min_sample
+    }
+    return ("partial", dead) if dead else ("keep", set())
+
+
+def _prefilter_reliable_sources(min_uptime_pct: float) -> set[str]:
+    """Fontes com histórico bom, que ganham re-amostra antes do corte do host."""
+    try:
+        return {
+            str(item["name"])
+            for item in source_reliability()
+            if float(str(item.get("uptime_pct", 0))) > min_uptime_pct
+        }
+    except (sqlite3.Error, OSError) as exc:
+        feedback(
+            f"validate: host-prefilter sem histórico de fontes: {exc}", level="warn"
+        )
+        return set()
+
+
 @pipeline_stage
 @observed_operation("validate")
 @http_batch_scope()
@@ -8970,12 +9099,48 @@ def validate_playlist(
                 continue
             by_host.setdefault(prefilter_host, []).append(entry)
 
-        blocked_hosts: dict[str, float] = {}
-        probe_timeout = max(1, min(timeout, DEFAULT_HOST_PREFILTER_TIMEOUT))
+        # Host cortado -> (taxa da amostra, estratos cortados; None = host inteiro).
+        blocked_hosts: dict[str, tuple[float, set[tuple[str, str]] | None]] = {}
+        probe_timeout = (
+            max(1, min(timeout, DEFAULT_HOST_PREFILTER_TIMEOUT))
+            if DEFAULT_HOST_PREFILTER_TIMEOUT > 0
+            else max(1, timeout)
+        )
         sample_size_default = max(1, DEFAULT_HOST_PREFILTER_SAMPLE)
         sample_size_large = max(
             sample_size_default, DEFAULT_HOST_PREFILTER_SAMPLE_LARGE
         )
+        # Semente por run: a amostra muda a cada run e se repete ao refazer o
+        # mesmo run, o que deixa um corte reproduzível.
+        prefilter_run = current_pipeline_run()
+        prefilter_seed = os.environ.get("IPTV_HOST_PREFILTER_SEED") or (
+            prefilter_run.run_id if prefilter_run else today
+        )
+        reliable_sources: set[str] | None = None
+
+        def probe_sample(sample: list[Entry]) -> list[tuple[Entry, bool]]:
+            if not sample:
+                return []
+            # Amostras em paralelo (o limiter segue impondo o teto por host):
+            # em série, 100 amostras de 1,5 s num painel VOD custavam 2,5 min.
+            with cf.ThreadPoolExecutor(
+                max_workers=min(len(sample), DEFAULT_HOST_PREFILTER_SAMPLE_WORKERS)
+            ) as sample_pool:
+                outcomes = list(
+                    sample_pool.map(
+                        lambda sample_entry: validate_stream(
+                            sample_entry.url,
+                            probe_timeout,
+                            USER_AGENT,
+                            limiter=limiter,
+                        ),
+                        sample,
+                    )
+                )
+            return [
+                (entry, ok) for entry, (ok, _) in zip(sample, outcomes, strict=True)
+            ]
+
         for host, host_entries in sorted(
             by_host.items(), key=lambda item: len(item[1]), reverse=True
         ):
@@ -8987,40 +9152,88 @@ def validate_playlist(
                 else sample_size_default
             )
             sample_size = min(desired_sample, len(host_entries))
-            # Amostras em paralelo (o limiter segue impondo o teto por host):
-            # em série, 100 amostras de 1,5 s num painel VOD custavam 2,5 min.
-            with cf.ThreadPoolExecutor(
-                max_workers=min(sample_size, DEFAULT_HOST_PREFILTER_SAMPLE_WORKERS)
-            ) as sample_pool:
-                sample_ok = sum(
-                    1
-                    for ok, _ in sample_pool.map(
-                        lambda sample_entry: validate_stream(
-                            sample_entry.url,
-                            probe_timeout,
-                            USER_AGENT,
-                            limiter=limiter,
-                        ),
-                        host_entries[:sample_size],
+            sample_started = time.monotonic()
+            sample_results = probe_sample(
+                prefilter_sample(host_entries, sample_size, f"{prefilter_seed}:{host}")
+            )
+            verdict, cut_strata = prefilter_verdict(
+                sample_results,
+                min_success_pct=DEFAULT_HOST_PREFILTER_MIN_SUCCESS_PCT,
+                stratum_min_sample=DEFAULT_HOST_PREFILTER_STRATUM_MIN_SAMPLE,
+            )
+            rescued = 0
+            if verdict == "cut":
+                # Resgate: fonte com histórico bom ganha uma segunda amostra,
+                # só com URLs que ainda não foram sondadas, antes do corte.
+                if reliable_sources is None:
+                    reliable_sources = _prefilter_reliable_sources(
+                        DEFAULT_HOST_PREFILTER_RESCUE_UPTIME_PCT
                     )
-                    if ok
-                )
-            success_pct = (sample_ok / sample_size) * 100
+                probed = {entry.url for entry, _ in sample_results}
+                rescue_pool = [
+                    entry
+                    for entry in host_entries
+                    if entry.source in reliable_sources and entry.url not in probed
+                ]
+                if rescue_pool:
+                    rescue_results = probe_sample(
+                        prefilter_sample(
+                            rescue_pool, sample_size, f"{prefilter_seed}:{host}:resgate"
+                        )
+                    )
+                    rescued = sum(1 for _, ok in rescue_results if ok)
+                    sample_results += rescue_results
+                    verdict, cut_strata = prefilter_verdict(
+                        sample_results,
+                        min_success_pct=DEFAULT_HOST_PREFILTER_MIN_SUCCESS_PCT,
+                        stratum_min_sample=DEFAULT_HOST_PREFILTER_STRATUM_MIN_SAMPLE,
+                    )
+            sample_ok = sum(1 for _, ok in sample_results if ok)
+            probed_total = len(sample_results)
+            success_pct = (sample_ok / probed_total) * 100 if probed_total else 100.0
+            strata = prefilter_strata(host_entries)
+            sampled_strata = {
+                (entry.source, prefilter_credential(entry.url))
+                for entry, _ in sample_results
+            }
+            approved_strata = {
+                (entry.source, prefilter_credential(entry.url))
+                for entry, ok in sample_results
+                if ok
+            }
+            # Sem credencial no relatório: estratos só por contagem.
             host_prefilter_hosts.append(
                 {
                     "host": host,
-                    "sample_size": sample_size,
+                    "sample_size": probed_total,
                     "sample_success": sample_ok,
                     "sample_success_pct": round(success_pct, 2),
                     "entries": len(host_entries),
+                    "strata": len(strata),
+                    "strata_sampled": len(sampled_strata),
+                    "strata_approved": len(approved_strata),
+                    "strata_cut": len(cut_strata),
+                    "rescue_success": rescued,
+                    "decision": verdict,
+                    "sample_seconds": round(time.monotonic() - sample_started, 2),
+                    "probe_timeout": probe_timeout,
                 }
             )
-            if success_pct < DEFAULT_HOST_PREFILTER_MIN_SUCCESS_PCT:
-                blocked_hosts[host] = success_pct
+            if verdict == "cut":
+                blocked_hosts[host] = (success_pct, None)
                 feedback(
                     f"validate: host-prefilter host={host} "
                     f"sample_success={success_pct:.2f}% "
-                    f"(sample={sample_size} total={len(host_entries)}) -> pulando host",
+                    f"(sample={probed_total} estratos={len(strata)} "
+                    f"total={len(host_entries)}) -> pulando host",
+                    level="warn",
+                )
+            elif verdict == "partial":
+                blocked_hosts[host] = (success_pct, cut_strata)
+                feedback(
+                    f"validate: host-prefilter host={host} cortou "
+                    f"{len(cut_strata)} de {len(strata)} estratos sem resposta "
+                    f"(sample={probed_total} total={len(host_entries)})",
                     level="warn",
                 )
 
@@ -9028,13 +9241,19 @@ def validate_playlist(
             prefilter_remaining: list[Entry] = []
             for entry in to_test:
                 host = urlparse(entry.url).hostname or ""
-                if host in blocked_hosts:
+                blocked = blocked_hosts.get(host)
+                if blocked is not None and (
+                    blocked[1] is None
+                    or (entry.source, prefilter_credential(entry.url)) in blocked[1]
+                ):
                     host_prefilter_skipped += 1
+                    scope = "host" if blocked[1] is None else "estrato"
                     results.append(
                         (
                             entry,
                             False,
-                            f"[host-prefilter] host={host} sample_success={blocked_hosts[host]:.2f}%",
+                            f"[host-prefilter] host={host} "
+                            f"sample_success={blocked[0]:.2f}% corte={scope}",
                         )
                     )
                 else:
