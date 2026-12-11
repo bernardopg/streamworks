@@ -651,6 +651,10 @@ verificação de reprodução.
 | `IPTV_ACTIVE_FIRST_PASS_TIMEOUT` | `8` | Timeout curto da primeira passagem ativa quando retries tardios estão ligados. |
 | `IPTV_ACTIVE_DEFERRED_RETRY_LIMIT` | `0` | Teto de candidatos da segunda passagem, priorizando URLs anteriormente válidas e aprovadas no preflight. `0` = sem teto: desde 2026-12-11 (AUD-04) toda transitória da 1ª passagem chega à 2ª. Daily e full aceitam `STREAMWORKS_DAILY_DEFERRED_RETRY_LIMIT` e `STREAMWORKS_FULL_DEFERRED_RETRY_LIMIT` (eram `15000` desde 2026-09-17, quando o run real mediu 11.241 candidatos e 10.000 deixaram 8.005 sem veredito). |
 | `IPTV_ACTIVE_DEFERRED_RETRY_MIN_GAP` | `0` | Segundos mínimos entre a última falha transitória da 1ª passagem e o início da 2ª. Daily, full e VOD usam `60`. |
+| `IPTV_ACTIVE_ADAPTIVE_HOST_TIMEOUT_MAX` | `45` | Teto do timeout das retentativas por host: p95 de sucesso do host no run × 1,5 + 2 s, nunca abaixo do timeout da retentativa (AUD-21). |
+| `IPTV_ACTIVE_THIRD_PASS` | `0` | 3ª tentativa para o que seguiu transitório depois da 2ª. Daily, full e VOD ligam (`1`). |
+| `IPTV_ACTIVE_THIRD_PASS_MIN_GAP` | `0` | Segundos entre o fim da 2ª passagem e a 3ª. Daily, full e VOD usam `120`. |
+| `IPTV_ACTIVE_THIRD_PASS_BUDGET` | `900` | Orçamento de segundos da 3ª passagem; o que não couber fica com o veredito da 2ª. `0` = sem orçamento. |
 | `IPTV_HOST_CIRCUIT_BREAKER` | `1` | Abre budget por host após falhas consecutivas; itens pulados são `not_tested`, nunca inválidos. |
 | `IPTV_HOST_CIRCUIT_PROBE_EVERY` | `50` | Intervalo de itens pulados entre sondas de meia-abertura. |
 | `IPTV_HOST_CIRCUIT_HEALTHY_PCT` | `50` | Host acima dessa taxa de sucesso no run é saudável: o breaker exige `IPTV_HOST_CIRCUIT_HEALTHY_FACTOR` vezes o limiar de falhas seguidas (AUD-04). |

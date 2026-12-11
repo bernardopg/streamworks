@@ -167,6 +167,11 @@ if [ "$PRESET" = "sweet-full" ]; then
   # depois da última falha da 1ª, para não repetir a mesma rajada.
   export IPTV_ACTIVE_DEFERRED_RETRY_LIMIT="${STREAMWORKS_DAILY_DEFERRED_RETRY_LIMIT:-0}"
   export IPTV_ACTIVE_DEFERRED_RETRY_MIN_GAP="${IPTV_ACTIVE_DEFERRED_RETRY_MIN_GAP:-60}"
+  # AUD-21: 3ª tentativa para o que seguiu transitório, 2 min depois da 2ª e
+  # com 15 min de orçamento; o timeout das retentativas segue o p95 do host.
+  export IPTV_ACTIVE_THIRD_PASS="${IPTV_ACTIVE_THIRD_PASS:-1}"
+  export IPTV_ACTIVE_THIRD_PASS_MIN_GAP="${IPTV_ACTIVE_THIRD_PASS_MIN_GAP:-120}"
+  export IPTV_ACTIVE_THIRD_PASS_BUDGET="${IPTV_ACTIVE_THIRD_PASS_BUDGET:-900}"
 fi
 PYTHON="${VENV}/bin/python"
 notificar() {

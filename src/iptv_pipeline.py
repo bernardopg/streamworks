@@ -846,6 +846,23 @@ DEFAULT_ACTIVE_DEFERRED_RETRY_LIMIT = max(
 DEFAULT_ACTIVE_DEFERRED_RETRY_MIN_GAP = max(
     0.0, _env_float("IPTV_ACTIVE_DEFERRED_RETRY_MIN_GAP", 0.0)
 )
+# AUD-21: a 2ª passagem recuperava 32,5% das transitórias no daily e o p95 do
+# probe ativo batia no teto de 14 s: o timeout fixo cortava host lento e bom.
+# Nas retentativas o timeout passa a seguir o p95 de sucesso do host no run
+# (com folga), entre o timeout da retentativa e este teto.
+DEFAULT_ACTIVE_ADAPTIVE_HOST_TIMEOUT_MAX = max(
+    1, int(os.environ.get("IPTV_ACTIVE_ADAPTIVE_HOST_TIMEOUT_MAX", "45"))
+)
+# 3ª passagem para o que seguiu transitório, depois de um intervalo e dentro de
+# um orçamento de segundos (0 = sem orçamento). Desligada por padrão no código;
+# os scripts de daily, full e VOD a ligam.
+DEFAULT_ACTIVE_THIRD_PASS = _env_flag("IPTV_ACTIVE_THIRD_PASS", False)
+DEFAULT_ACTIVE_THIRD_PASS_MIN_GAP = max(
+    0.0, _env_float("IPTV_ACTIVE_THIRD_PASS_MIN_GAP", 0.0)
+)
+DEFAULT_ACTIVE_THIRD_PASS_BUDGET = max(
+    0.0, _env_float("IPTV_ACTIVE_THIRD_PASS_BUDGET", 900.0)
+)
 # Diagnóstico de 2026-09-16/17: a 2ª passagem reusava o timeout da 1ª passagem
 # (ex.: 18s), mas hosts que só respondem sob rede congestionada precisam de
 # mais tempo, não de uma segunda tentativa igual à primeira. 0 preserva o
@@ -8149,6 +8166,23 @@ _HOST_DOWN_MARKERS = (
 )
 
 
+def adaptive_host_timeout(
+    latencies_ms: Sequence[float], floor: int, ceiling: int
+) -> int:
+    """Timeout das retentativas para um host, a partir do que já respondeu.
+
+    p95 das latências de sucesso do host no run, vezes 1,5, mais 2 s; nunca
+    abaixo de *floor* (o timeout da retentativa) nem acima de *ceiling*. Com
+    menos de 3 amostras não há base: fica o *floor* (AUD-21).
+    """
+    if len(latencies_ms) < 3:
+        return floor
+    ordered = sorted(latencies_ms)
+    p95 = ordered[min(len(ordered) - 1, int(round(0.95 * (len(ordered) - 1))))]
+    wanted = int(p95 * 1.5 / 1000 + 2 + 0.999)
+    return max(floor, min(max(floor, ceiling), wanted))
+
+
 def host_run_healthy(seen: int, ok: int) -> bool:
     """Host que vinha respondendo no run: o breaker exige mais prova (AUD-04)."""
     return (
@@ -9676,6 +9710,9 @@ def validate_playlist(
     host_seen: dict[str, int] = {}
     host_ok: dict[str, int] = {}
     soft_tripped_hosts: set[str] = set()
+    # AUD-21: latências de sucesso por host na 1ª passagem, para o timeout
+    # adaptativo das retentativas.
+    host_ok_latencies: dict[str, list[float]] = {}
     healthy_holds = 0
     healthy_trips = 0
     last_transient_at: float | None = None
@@ -9840,6 +9877,10 @@ def validate_playlist(
                     host_seen[result_host] = host_seen.get(result_host, 0) + 1
                     if ok:
                         host_ok[result_host] = host_ok.get(result_host, 0) + 1
+                        if latency_ms:
+                            host_ok_latencies.setdefault(result_host, []).append(
+                                latency_ms
+                            )
                 if DEFAULT_HOST_CIRCUIT_BREAKER:
                     if result_host and (
                         ok
@@ -9914,6 +9955,8 @@ def validate_playlist(
                     )
     deferred_retries_attempted = 0
     deferred_retries_recovered = 0
+    third_pass_attempted = 0
+    third_pass_recovered = 0
     if DEFAULT_ACTIVE_DEFERRED_RETRIES and DEFAULT_ACTIVE_TRANSIENT_RETRIES > 0:
         active_urls = {entry.url for entry in to_test}
         candidates = [
@@ -9944,7 +9987,6 @@ def validate_playlist(
             candidates = candidates[:DEFAULT_ACTIVE_DEFERRED_RETRY_LIMIT]
         candidates = _host_fair_order(candidates, lambda item: item[1].url)
         deferred_retries_attempted = len(candidates)
-        deferred_retries_done = 0
         if candidates and last_transient_at is not None:
             wait = DEFAULT_ACTIVE_DEFERRED_RETRY_MIN_GAP - (
                 time.monotonic() - last_transient_at
@@ -9955,29 +9997,42 @@ def validate_playlist(
                     "ultima falha transitoria"
                 )
                 time.sleep(wait)
-        if candidates:
-            retry_timeout = max(timeout, DEFAULT_ACTIVE_DEFERRED_RETRY_TIMEOUT)
-            # A retentativa também pode executar FFmpeg. Conserva o cap 32 e
-            # o limite por host: a fila justa evita ocupar threads esperando
-            # o mesmo host sem aumentar probes, timeout ou pressão de memória.
-            try:
-                retry_workers_cap = max(
-                    1,
-                    int(
-                        os.environ.get(
-                            "IPTV_ACTIVE_DEFERRED_RETRY_WORKERS",
-                            str(DEFAULT_WORKERS),
-                        )
-                    ),
-                )
-            except ValueError:
-                retry_workers_cap = DEFAULT_WORKERS
-            retry_workers = max(1, min(workers * 2, retry_workers_cap))
+        retry_timeout = max(timeout, DEFAULT_ACTIVE_DEFERRED_RETRY_TIMEOUT)
+        # A retentativa também pode executar FFmpeg. Conserva o cap 32 e
+        # o limite por host: a fila justa evita ocupar threads esperando
+        # o mesmo host sem aumentar probes, timeout ou pressão de memória.
+        try:
+            retry_workers_cap = max(
+                1,
+                int(
+                    os.environ.get(
+                        "IPTV_ACTIVE_DEFERRED_RETRY_WORKERS",
+                        str(DEFAULT_WORKERS),
+                    )
+                ),
+            )
+        except ValueError:
+            retry_workers_cap = DEFAULT_WORKERS
+        retry_workers = max(1, min(workers * 2, retry_workers_cap))
+
+        def run_retry_pass(
+            pass_no: int,
+            pass_candidates: list[tuple[int, Entry, str]],
+            deadline: float | None,
+        ) -> tuple[int, int]:
+            """Retesta *pass_candidates*; devolve (tentadas, recuperadas).
+
+            A 2ª passagem usa o breaker próprio; a 3ª (AUD-21) é pequena e
+            respeita ``deadline``: o que não couber fica com o veredito da 2ª.
+            """
+            name = "segunda" if pass_no == 2 else "terceira"
+            attempted = 0
+            recovered = 0
             feedback(
-                "validate: iniciando segunda passagem tardia "
-                f"candidatos={len(candidates)} timeout={retry_timeout}s "
+                f"validate: iniciando {name} passagem tardia "
+                f"candidatos={len(pass_candidates)} timeout={retry_timeout}s "
                 f"workers={retry_workers} "
-                f"eta_max_s={len(candidates) * retry_timeout // retry_workers}"
+                f"eta_max_s={len(pass_candidates) * retry_timeout // retry_workers}"
             )
             with (
                 operation_phase("validate.retests"),
@@ -9994,13 +10049,26 @@ def validate_playlist(
                     url: str, retry_kwargs: dict[str, Any]
                 ) -> tuple[bool, str, float]:
                     host = urlparse(url).hostname or ""
-                    breaker = DEFAULT_DEFERRED_RETRY_HOST_BREAKER and bool(host)
+                    if deadline is not None and time.monotonic() >= deadline:
+                        return False, "[retry-budget] orcamento esgotado", 0.0
+                    breaker = (
+                        pass_no == 2
+                        and DEFAULT_DEFERRED_RETRY_HOST_BREAKER
+                        and bool(host)
+                    )
                     if breaker:
                         with retry_breaker_lock:
                             if host in retry_dead_hosts:
                                 return False, f"[circuit-breaker] host={host} down", 0.0
                     ok, detail, latency = _validate_stream_timed_compat(
-                        url, retry_timeout, USER_AGENT, retry_kwargs
+                        url,
+                        adaptive_host_timeout(
+                            host_ok_latencies.get(host, ()),
+                            retry_timeout,
+                            DEFAULT_ACTIVE_ADAPTIVE_HOST_TIMEOUT_MAX,
+                        ),
+                        USER_AGENT,
+                        retry_kwargs,
                     )
                     if not breaker:
                         return ok, detail, latency
@@ -10026,7 +10094,7 @@ def validate_playlist(
                                 )
                     return ok, detail, latency
 
-                for index, entry, first_detail in candidates:
+                for index, entry, first_detail in pass_candidates:
                     kwargs: dict[str, Any] = {
                         "limiter": limiter,
                         "max_retries": 0,
@@ -10038,44 +10106,48 @@ def validate_playlist(
                         kwargs["headers"] = playback_headers
                     future = retry_pool.submit(retry_probe, entry.url, kwargs)
                     retry_futures[future] = (index, entry, first_detail)
+                done = 0
                 for future in cf.as_completed(retry_futures):
                     index, entry, first_detail = retry_futures[future]
                     try:
                         ok, detail, retry_latency = future.result()
                     except Exception as exc:
                         ok, detail, retry_latency = False, f"exception: {exc}", None
-                    deferred_retries_done += 1
-                    advance_run_progress(
-                        deferred_retries_done, deferred_retries_attempted
-                    )
-                    if deferred_retries_done % 250 == 0:
+                    done += 1
+                    advance_run_progress(done, len(pass_candidates))
+                    if done % 250 == 0:
                         feedback(
-                            "validate: segunda passagem "
-                            f"{deferred_retries_done}/{deferred_retries_attempted} "
-                            f"({deferred_retries_done / max(1, deferred_retries_attempted) * 100:.1f}%) "
-                            f"recuperados={deferred_retries_recovered}"
+                            f"validate: {name} passagem "
+                            f"{done}/{len(pass_candidates)} "
+                            f"({done / max(1, len(pass_candidates)) * 100:.1f}%) "
+                            f"recuperados={recovered}"
                         )
+                    if detail.startswith("[retry-budget]"):
+                        # Fora do orçamento: o veredito anterior continua.
+                        continue
+                    attempted += 1
                     total_latency = (latency_map.get(entry.url) or 0.0) + (
                         retry_latency or 0.0
                     )
                     latency_map[entry.url] = total_latency
                     if ok:
-                        deferred_retries_recovered += 1
+                        recovered += 1
                     retry_skipped = detail.startswith("[circuit-breaker]")
+                    marker = f"deferred_retry={pass_no - 1}"
                     # O marcador do pulo precisa abrir o detalhe: é por ele que
                     # ``_is_untested_skip`` reconhece o stream não testado. Com
                     # o prefixo ``[transient]`` na frente, o catálogo gravava
                     # ``failed`` e cofre, auto-block e gate contavam falhas que
                     # ninguém testou (AUD-03).
                     if ok:
-                        final_detail = f"{detail} | deferred_retry=1"
+                        final_detail = f"{detail} | {marker}"
                     elif retry_skipped:
                         final_detail = (
-                            f"{detail} | deferred_retry=1; first={first_detail[:160]}"
+                            f"{detail} | {marker}; first={first_detail[:160]}"
                         )
                     else:
                         final_detail = (
-                            f"[transient] {detail} | deferred_retry=1; "
+                            f"[transient] {detail} | {marker}; "
                             f"first={first_detail[:160]}"
                         )
                     results[index] = (entry, ok, final_detail)
@@ -10092,8 +10164,35 @@ def validate_playlist(
                         )
             flush_cache_updates(force=True)
             feedback(
-                "validate: segunda passagem concluida "
-                f"recuperados={deferred_retries_recovered}/{deferred_retries_attempted}"
+                f"validate: {name} passagem concluida "
+                f"recuperados={recovered}/{attempted}"
+            )
+            return attempted, recovered
+
+        if candidates:
+            _, deferred_retries_recovered = run_retry_pass(2, candidates, None)
+        # AUD-21: a 2ª passagem recuperava um terço das transitórias, sinal de
+        # que um único retry é pouco. O que segue transitório (e foi testado)
+        # ganha uma 3ª tentativa, minutos depois e dentro de um orçamento.
+        third = [
+            (index, entry, first_detail)
+            for index, entry, first_detail in candidates
+            if not results[index][1] and results[index][2].startswith("[transient]")
+        ]
+        if DEFAULT_ACTIVE_THIRD_PASS and third:
+            if DEFAULT_ACTIVE_THIRD_PASS_MIN_GAP > 0:
+                feedback(
+                    "validate: terceira passagem espera "
+                    f"{DEFAULT_ACTIVE_THIRD_PASS_MIN_GAP:.0f}s depois da segunda"
+                )
+                time.sleep(DEFAULT_ACTIVE_THIRD_PASS_MIN_GAP)
+            third_deadline = (
+                time.monotonic() + DEFAULT_ACTIVE_THIRD_PASS_BUDGET
+                if DEFAULT_ACTIVE_THIRD_PASS_BUDGET > 0
+                else None
+            )
+            third_pass_attempted, third_pass_recovered = run_retry_pass(
+                3, third, third_deadline
             )
 
     slow_lane_recovered = 0
@@ -10703,6 +10802,8 @@ def validate_playlist(
         "active_deferred_retries": DEFAULT_ACTIVE_DEFERRED_RETRIES,
         "active_first_pass_timeout": DEFAULT_ACTIVE_FIRST_PASS_TIMEOUT,
         "deferred_retries_attempted": deferred_retries_attempted,
+        "third_pass_attempted": third_pass_attempted,
+        "third_pass_recovered": third_pass_recovered,
         "deferred_retries_recovered": deferred_retries_recovered,
         "slow_lane": {
             "enabled": DEFAULT_SLOW_LANE,
