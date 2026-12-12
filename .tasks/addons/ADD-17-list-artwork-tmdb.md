@@ -34,3 +34,10 @@ Filmes e séries de lista M3U e do acervo do Saimo (ADD-15) chegam sem capa: o c
 ## Notas
 
 - A AUD-26 (chave da ficha sem o ano) e a AUD-27 (casamento com o TMDB falha em títulos grandes) tratam do mesmo casamento no pipeline; reusar o que sair delas.
+- Medição de 2026-12-12 numa conta Xtream real, pela API do painel, a partir da máquina de cálculo:
+  - canais: 2.281 no total, 206 sem imagem, 1.919 com imagem `http://`; amostra de 60 das `http`, 59 respondem imagem;
+  - filmes: 33.738 no total, 80 sem imagem, 8.696 com `http://`; amostra 50/60;
+  - séries: 10.024 no total, 6 sem imagem, 2.423 com `http://`; amostra 60/60.
+  - Trocar `http` por `https` no mesmo host não serve: dos 7 hosts de imagem `http`, só 2 (18 itens) respondem em `https`.
+  - Conclusão: nessa conta o proxy de imagem recupera perto de 13 mil imagens; a consulta ao TMDB só faria diferença para menos de 300 títulos. O proxy vem primeiro.
+- Desenho do proxy, a decidir na implementação: a tela carrega o pôster direto (`<img src>`), e o contrato (`addon_contract._https_url`) descarta imagem que não é `https`. O caminho é (1) a lista guardar a imagem `http`, (2) o contrato deixar passar `http` em pôster, fundo e miniatura, (3) o Hub e o Android pedirem imagem `http` por `/api/logo-proxy`, e (4) o proxy autorizar a URL que está em `items.logo` ou em `details` do banco das listas, com índice próprio.

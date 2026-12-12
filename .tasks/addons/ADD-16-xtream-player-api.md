@@ -41,6 +41,6 @@ O `player_api.php` entrega isso pronto: `get_live_categories`/`get_live_streams`
 - Nada de painel, conta ou credencial de verdade em teste ou registro versionado.
 - Ficou de fora, com o motivo:
   - Itens de `/series/` sem "S01E02" no nome (181 na conta conferida) seguem como filme: a API não diz a que série o arquivo pertence sem um pedido por série.
-  - Capa `http://` continua descartada (a tela só carrega imagem `https`). Na conta conferida isso deixa 2.125 de 2.281 canais e perto de 100 mil títulos sem imagem; a saída é um proxy de imagem, que entra na ADD-17.
+  - Capa `http://` continua descartada (a tela só carrega imagem `https`). Na conta conferida são 1.919 canais, 8.696 filmes e 2.423 séries com imagem `http` que responde; a saída é um proxy de imagem, que entra na ADD-17 (medição lá).
   - `cast` e `director` saem na ficha da lista, mas o agregador ainda não os repassa ao Hub.
   - Android sem servidor (`LocalListStore`): fica na ADD-22.
