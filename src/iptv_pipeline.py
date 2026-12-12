@@ -2338,8 +2338,32 @@ def parse_source_line(line: str) -> SourceSpec | None:
     )
 
 
+# AUD-43: o operador arquiva uma fonte comentando a linha com uma etiqueta de
+# decisão, ``# [motivo AAAA-MM-DD] <linha original>``. A etiqueta separa a
+# decisão humana da quarentena automática: o revive não a toca e só
+# ``vault unretire`` (decisão manual) devolve a linha, já sem a etiqueta.
+OPERATOR_ARCHIVE_TAG_RE = re.compile(r"^\[[^\]]+\]\s*")
+
+
 def load_specs(path: Path) -> list[SourceSpec]:
-    return [spec for line in read_lines(path) if (spec := parse_source_line(line))]
+    specs: list[SourceSpec] = []
+    for line in read_lines(path):
+        spec = parse_source_line(line)
+        if spec is None:
+            continue
+        # ``parse_source_line`` segue genérico; quem carrega fontes recusa a
+        # linha ativa com etiqueta. Em 2026-12-11 o revive tirou só o ``#`` e a
+        # fonte voltou ao fetch com nome ``[br-only 2026-12-10] <nome>``.
+        if spec.name.startswith("["):
+            feedback(
+                f"fonte ignorada em {path.name}: '{spec.name}' começa com "
+                "etiqueta de arquivamento sem '#'; comente a linha ou reative "
+                "com 'vault unretire'",
+                level="warn",
+            )
+            continue
+        specs.append(spec)
+    return specs
 
 
 def suggest_quarantine(
@@ -3463,12 +3487,19 @@ def _coerce_int(value: object, default: int = 0) -> int:
     return default
 
 
-def _iter_quarantined_lines(lines: list[str]):
+def _iter_quarantined_lines(
+    lines: list[str], *, include_operator_archived: bool = False
+):
     """Gera (índice, linha, spec) para cada linha comentada que é uma spec de fonte.
 
     Reconhece o padrão de quarentena: linha começando com `#` cujo conteúdo, após
     remover o `#` e uma eventual nota `(quarentena: ...)`/`(reativado ...)` no fim,
     parseia como SourceSpec válida com URL http.
+
+    Linha arquivada pelo operador (``# [motivo data] <linha>``, AUD-43) não é
+    quarentena automática e fica de fora, salvo com *include_operator_archived*
+    (``vault unretire``). Nesse caso a spec sai sem a etiqueta, para o nome
+    casar com o nome real da fonte.
     """
     for idx, line in enumerate(lines):
         stripped = line.strip()
@@ -3478,6 +3509,11 @@ def _iter_quarantined_lines(lines: list[str]):
         # ignora comentários puros (cabeçalhos, separadores)
         if "|" not in body or "http" not in body.lower():
             continue
+        tag = OPERATOR_ARCHIVE_TAG_RE.match(body)
+        if tag:
+            if not include_operator_archived:
+                continue
+            body = body[tag.end() :]
         spec = parse_source_line(body)
         if spec is None or not spec.url.lower().startswith(("http://", "https://")):
             continue
@@ -3549,13 +3585,17 @@ def suggest_revival(
 def stream_vault_unretire(source: str, date: str | None = None) -> dict[str, int]:
     """Desfaz a aposentadoria de *source*: descomenta a linha e tira do cofre.
 
-    Decisão manual; não exige amostra como ``suggest_revival``.
+    Decisão manual; não exige amostra como ``suggest_revival``. É o único
+    caminho que reativa linha arquivada pelo operador (``# [motivo data]``),
+    e grava a linha sem a etiqueta.
     """
     lines = (CONFIG_DIR / "sources.txt").read_text(encoding="utf-8").splitlines()
     target = slugify(source)
     matches = [
         {"line": line, "config_name": spec.name, "source": spec.name}
-        for _idx, line, spec in _iter_quarantined_lines(lines)
+        for _idx, line, spec in _iter_quarantined_lines(
+            lines, include_operator_archived=True
+        )
         if slugify(spec.name) == target
     ]
     before = stream_vault_report()["rescued_by_source"]
@@ -3564,14 +3604,25 @@ def stream_vault_unretire(source: str, date: str | None = None) -> dict[str, int
         for name, count in cast(dict[str, int], before).items()
         if slugify(name) == target
     )
-    revived = apply_revival(matches, date=date)
+    revived = apply_revival(matches, date=date, allow_operator_archived=True)
     if not revived:
         released = release_sources_from_vault([source])
     return {"revived": revived, "released": released}
 
 
-def apply_revival(candidates: list[dict[str, object]], date: str | None = None) -> int:
-    """Descomenta em config/sources.txt as fontes de *candidates*; retorna quantas foram reativadas."""
+def apply_revival(
+    candidates: list[dict[str, object]],
+    date: str | None = None,
+    *,
+    allow_operator_archived: bool = False,
+) -> int:
+    """Descomenta em config/sources.txt as fontes de *candidates*; retorna quantas foram reativadas.
+
+    Linha arquivada pelo operador (``# [motivo data] <linha>``) é recusada e
+    fica intacta, venha a candidata de onde vier (AUD-43). Só
+    ``stream_vault_unretire`` passa *allow_operator_archived*; aí a linha volta
+    sem a etiqueta.
+    """
     if not candidates:
         return 0
     today = date or today_str()
@@ -3579,11 +3630,23 @@ def apply_revival(candidates: list[dict[str, object]], date: str | None = None) 
     lines = sources_path.read_text(encoding="utf-8").splitlines()
     by_line = {c["line"]: c for c in candidates}
     applied = 0
+    revived: list[dict[str, object]] = []
     new_lines: list[str] = []
     for line in lines:
         info = by_line.get(line)
         if info is not None:
             body = line.strip().lstrip("#").strip()
+            tag = OPERATOR_ARCHIVE_TAG_RE.match(body)
+            if tag and not allow_operator_archived:
+                feedback(
+                    f"revive recusado: '{info.get('config_name', '?')}' foi "
+                    "arquivada pelo operador; use 'vault unretire'",
+                    level="warn",
+                )
+                new_lines.append(line)
+                continue
+            if tag:
+                body = body[tag.end() :]
             # remove nota final de quarentena/reativação anterior
             body = re.sub(r"\s*\((?:quarentena|reativado)[^)]*\)\s*$", "", body)
             evidence = (
@@ -3593,14 +3656,16 @@ def apply_revival(candidates: list[dict[str, object]], date: str | None = None) 
             )
             new_lines.append(f"{body} (reativado {today}: {evidence})")
             applied += 1
+            revived.append(info)
         else:
             new_lines.append(line)
     if applied:
         sources_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
-        # A fonte volta a entregar os streams; a cópia do cofre sai.
+        # A fonte volta a entregar os streams; a cópia do cofre sai. Só das
+        # reativadas: a recusada segue fora do fetch e o cofre a cobre.
         release_sources_from_vault(
             str(item.get(key) or "")
-            for item in candidates
+            for item in revived
             for key in ("source", "config_name")
         )
     return applied

@@ -124,6 +124,45 @@ def test_main_prints_only_transitions(tmp_path: Path, monkeypatch, capsys) -> No
     assert state["sources"]["quarentena"]["ok"] is True
 
 
+def test_archived_active_lines_flags_only_active_tagged_names() -> None:
+    text = "\n".join(
+        [
+            "# [so-br 2026-12-10] arquivada|https://example.test/a.m3u|g|n",
+            "[so-br 2026-12-10] solta|https://example.test/s.m3u|g|n",
+            "ativa|https://example.test/b.m3u|g|[nota entre colchetes]",
+            "",
+        ]
+    )
+    assert check_sources.archived_active_lines(text) == [
+        "linha 2 ([so-br 2026-12-10] solta)"
+    ]
+
+
+def test_main_fails_before_probing_when_active_line_has_archive_tag(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    root = tmp_path / "streamworks"
+    (root / "config").mkdir(parents=True)
+    (root / "config" / "sources.txt").write_text(
+        "[so-br 2026-12-10] solta|https://example.test/s.m3u|g|n\n"
+        "# quarentena|https://example.test/q.m3u|g|n\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(check_sources, "ROOT", root)
+
+    def _no_probe(_url: str) -> tuple[bool, str]:
+        raise AssertionError("o vigia não pode sondar com sources.txt inválido")
+
+    monkeypatch.setattr(check_sources, "probe_quarantined", _no_probe)
+
+    assert check_sources.main() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "1 linha(s) ativa(s) com etiqueta de arquivamento" in captured.err
+    assert "linha 1 ([so-br 2026-12-10] solta)" in captured.err
+    assert not (root / "data" / "source_watch.json").exists()
+
+
 def test_main_preserves_active_state_when_fetch_report_is_missing(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:

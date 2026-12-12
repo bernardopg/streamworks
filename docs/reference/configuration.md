@@ -77,6 +77,29 @@ No droplet, `tools/ci/droplet.sh deploy` acrescenta defaults ainda ausentes por
 nome ou URL. Uma linha já existente, mesmo comentada, é preservada para que uma
 implantação não reative quarentenas nem apague fontes adicionadas pela operação.
 
+### Quarentena, revive e arquivamento pelo operador
+
+Uma linha comentada com URL tem dois significados, e o pipeline os separa pela
+etiqueta no começo do corpo comentado:
+
+| Estado | Como fica no arquivo | Quem reativa |
+| --- | --- | --- |
+| Quarentena automática | `# linha (quarentena: motivo data)` | revive automático (`streamworks cli quarantine-check --revive` e `source_health_remote.sh`) quando a amostra volta a passar |
+| Arquivada pelo operador | `# [motivo AAAA-MM-DD] <linha original>` | só a decisão manual `streamworks cli vault unretire --source <nome>` |
+
+A etiqueta `[motivo AAAA-MM-DD]` registra uma decisão humana (por exemplo,
+`# [br-only 2026-12-10] nome|url|...`). O revive automático nunca sonda nem
+reativa essa linha, mesmo com streams vivos. Antes dessa regra (AUD-43), o
+source-health de 2026-12-11 reativou 92 fontes arquivadas no dia anterior
+tirando só o `#`. A etiqueta ficou dentro do nome da fonte, e a decisão do
+operador foi desfeita sem aviso.
+
+O `vault unretire` acha a fonte pelo nome real, sem a etiqueta, e grava a
+linha sem ela, com a nota `(reativado AAAA-MM-DD: manual)`. Uma linha ativa
+cujo nome começa com `[` é tratada como etiqueta de arquivamento sem o `#`:
+o carregamento das fontes a ignora com `[warn]`, e o vigia
+`tools/ci/check_sources.py` reprova com exit 1 antes de sondar qualquer fonte.
+
 ### Autenticação
 
 Credenciais embutidas na URL (a senha **não** aparece em logs):

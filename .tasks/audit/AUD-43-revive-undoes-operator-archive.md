@@ -36,11 +36,11 @@ Revive só considera linhas em quarentena automática. Linha com etiqueta de dec
 
 ## Passos de implementação
 
-- [ ] `_iter_quarantined_lines` pula corpo comentado que começa com etiqueta `[...]`; `suggest_revival` nunca a sonda.
-- [ ] `apply_revival` recusa linha com etiqueta, mesmo vinda de outro chamador.
-- [ ] `stream_vault_unretire` (decisão manual) reativa a linha e tira a etiqueta do nome.
-- [ ] Linha ativa cujo nome começa com `[` é recusada com `[warn]` no carregamento das fontes e reprovada por `tools/ci/check_sources.py`.
-- [ ] Convenção da etiqueta de arquivamento documentada em `docs/reference/configuration.md`.
+- [x] `_iter_quarantined_lines` pula corpo comentado que começa com etiqueta `[...]`; `suggest_revival` nunca a sonda. Evidência: `OPERATOR_ARCHIVE_TAG_RE` e `include_operator_archived` em `src/iptv_pipeline.py`.
+- [x] `apply_revival` recusa linha com etiqueta, mesmo vinda de outro chamador. Evidência: `[warn] revive recusado` e `allow_operator_archived` em `src/iptv_pipeline.py`; o cofre só libera as fontes reativadas.
+- [x] `stream_vault_unretire` (decisão manual) reativa a linha e tira a etiqueta do nome. Evidência: casa pelo nome sem etiqueta e grava `(reativado <data>: manual)`.
+- [x] Linha ativa cujo nome começa com `[` é recusada com `[warn]` no carregamento das fontes e reprovada por `tools/ci/check_sources.py`. Evidência: `load_specs` em `src/iptv_pipeline.py`; `archived_active_lines` e exit 1 antes de sondar em `tools/ci/check_sources.py`.
+- [x] Convenção da etiqueta de arquivamento documentada em `docs/reference/configuration.md`. Evidência: seção "Quarentena, revive e arquivamento pelo operador".
 
 ## Critérios de aceite
 
@@ -48,10 +48,10 @@ Revive só considera linhas em quarentena automática. Linha com etiqueta de dec
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: revive com amostra viável não reativa linha `# [motivo data] ...` e reativa a quarentena comum ao lado.
-- [ ] Teste: `apply_revival` com candidata etiquetada não muda o arquivo.
-- [ ] Teste: `stream_vault_unretire` de fonte etiquetada grava a linha sem a etiqueta.
-- [ ] Teste: linha ativa com etiqueta fica fora das fontes carregadas e reprova o `check_sources.py`.
+- [x] Teste: revive com amostra viável não reativa linha `# [motivo data] ...` e reativa a quarentena comum ao lado. Evidência: `test_revive_skips_operator_archive_and_revives_plain_quarantine` em `tests/test_source_management.py`.
+- [x] Teste: `apply_revival` com candidata etiquetada não muda o arquivo. Evidência: `test_apply_revival_refuses_operator_archived_candidate`.
+- [x] Teste: `stream_vault_unretire` de fonte etiquetada grava a linha sem a etiqueta. Evidência: `test_unretire_operator_archive_writes_line_without_tag`.
+- [x] Teste: linha ativa com etiqueta fica fora das fontes carregadas e reprova o `check_sources.py`. Evidência: `test_active_line_with_archive_tag_is_not_loaded`; `test_archived_active_lines_flags_only_active_tagged_names` e `test_main_fails_before_probing_when_active_line_has_archive_tag` em `tests/test_check_sources.py`. Os seis falham no código anterior.
 
 ### Verificação em produção
 

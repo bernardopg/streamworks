@@ -18,7 +18,9 @@ import csv
 import concurrent.futures as cf
 import json
 import os
+import re
 import socket
+import sys
 import urllib.request
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -57,6 +59,29 @@ def parse_sources(text: str) -> tuple[dict[str, str], dict[str, str]]:
             continue
         (quarantined if commented else active)[parts[0]] = parts[1]
     return active, quarantined
+
+
+# Mesma regra de ``OPERATOR_ARCHIVE_TAG_RE`` em ``src/iptv_pipeline.py``; o
+# vigia roda sem importar o pipeline, por isso a cópia.
+ARCHIVE_TAG_RE = re.compile(r"^\[[^\]]+\]\s*")
+
+
+def archived_active_lines(text: str) -> list[str]:
+    """Linhas ativas cujo nome traz etiqueta de arquivamento (AUD-43).
+
+    ``# [motivo data] <linha>`` é arquivamento do operador. Sem o ``#`` a
+    etiqueta vira parte do nome e a fonte volta ao fetch com nome inválido;
+    o pipeline a recusa e o vigia reprova para o erro não passar calado.
+    """
+    found: list[str] = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        name = stripped.split("|", 1)[0].strip()
+        if ARCHIVE_TAG_RE.match(name):
+            found.append(f"linha {number} ({name})")
+    return found
 
 
 def _latest_report_dir(root: Path) -> Path | None:
@@ -283,8 +308,23 @@ def _advance_observation(
     )
 
 
-def main() -> None:
+def main() -> int:
     state_file = ROOT / "data" / "source_watch.json"
+    # Reprova antes de sondar ou gravar estado: o watchdog só repassa a última
+    # linha quando o vigia falha, e transições calculadas aqui se perderiam.
+    tagged = archived_active_lines(
+        (ROOT / "config" / "sources.txt").read_text(encoding="utf-8")
+    )
+    if tagged:
+        print(
+            f"sources.txt tem {len(tagged)} linha(s) ativa(s) com etiqueta de "
+            "arquivamento sem '#': "
+            + ", ".join(tagged[:5])
+            + (" ..." if len(tagged) > 5 else "")
+            + ". Comente a linha ou reative com 'vault unretire'.",
+            file=sys.stderr,
+        )
+        return 1
     active, quarantined = active_and_quarantined_sources(ROOT)
 
     results: dict[str, tuple[bool, str]] = {}
@@ -352,7 +392,8 @@ def main() -> None:
         json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
