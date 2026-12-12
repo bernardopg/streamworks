@@ -21,6 +21,7 @@ A ADD-15 pôs a lista do Saimo e as fontes alternativas por título no servidor 
 - [ ] `AddonTitles`: rótulo "Lista do Saimo" para o tipo `saimo`.
 - [ ] Modo sem servidor: porte do conversor (`addon_saimo.py`) para Kotlin, com os mesmos vetores de teste, e `alts`/`label` no `LocalListStore`.
 - [ ] Formatos da ADD-19 (gzip, XSPF, PLS e JSON) no `LocalListStore`, com os mesmos limites.
+- [ ] Dados da API Xtream da ADD-16 (id de guia, fichas de série e de filme) no modo sem servidor.
 - [ ] Seletor de streams do aparelho mostra o rótulo da fonte (qualidade, dublado, legendado).
 - [ ] Medir a carga do acervo (perto de 495 mil linhas) na caixa de 1 GB; se não couber, o acervo fica só no modo com servidor e a tela diz isso.
 

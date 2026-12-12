@@ -202,10 +202,19 @@ def _json_entry(row: object) -> dict[str, Any] | None:
 
 
 def parse_json(raw: BinaryIO) -> Iterator[dict[str, Any]]:
-    """Objetos de uma lista JSON (``[{…}, {…}]``), decodificados um a um.
+    """Entradas de uma lista JSON (``[{…}, {…}]``) com nome e URL."""
+    for row in iter_json_rows(raw):
+        entry = _json_entry(row)
+        if entry is not None:
+            yield entry
 
-    O arquivo inteiro não passa pela memória: o buffer guarda só o objeto em
-    leitura, com teto de tamanho por objeto.
+
+def iter_json_rows(raw: BinaryIO) -> Iterator[Any]:
+    """Elementos de uma lista JSON, decodificados um a um.
+
+    O arquivo inteiro não passa pela memória: o buffer guarda só o elemento
+    em leitura, com teto de tamanho por elemento. Serve também às respostas
+    grandes da API Xtream (``get_vod_streams`` passa de 10 MB).
     """
     decoder = json.JSONDecoder()
     # Decodificador incremental: um caractere UTF-8 partido entre dois blocos
@@ -237,9 +246,7 @@ def parse_json(raw: BinaryIO) -> Iterator[dict[str, Any]]:
                     break  # objeto ainda incompleto: lê mais
                 raise AddonContractError("lista JSON inválida") from exc
             buffer = buffer[end:]
-            entry = _json_entry(row)
-            if entry is not None:
-                yield entry
+            yield row
         if finished or not chunk:
             break
     if started and not finished:

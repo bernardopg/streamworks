@@ -17,6 +17,7 @@ Filmes e séries de lista M3U e do acervo do Saimo (ADD-15) chegam sem capa: o c
 
 ## Passos de implementação
 
+- [ ] Proxy de imagem para capas e logos `http://` das listas: na conta Xtream conferida em 2026-12-12, 2.125 de 2.281 canais e perto de 100 mil títulos ficam sem imagem só porque a URL não é `https`. Mesmas defesas do proxy de logos (host público, tamanho, tipo de conteúdo).
 - [ ] Levantar o que o enriquecimento do VOD expõe (chave por título e ano, orçamento por execução, cache) e definir uma consulta só de leitura para as listas.
 - [ ] Na prévia e na ficha dos itens de lista sem `logo`: capa, sinopse, ano e gêneros do cache, casando por título normalizado e ano ("Nome (2015)").
 - [ ] Título fora do cache entra numa fila com orçamento próprio, sem travar a resposta da página; a capa aparece na próxima abertura.
