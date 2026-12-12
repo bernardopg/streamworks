@@ -50,6 +50,8 @@ oom_before="$(oom_kills)"
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/load_env.sh"
 streamworks_load_env "$ROOT"
+# AUD-47: formatador pt-BR único das mensagens (src/iptv_number_format.py).
+NUMBER_FORMAT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/src"
 # Ajustes salvos pela UI (config/runtime_settings.json) vencem o .env e
 # valem a partir deste run, sem recriar o contêiner.
 if RUNTIME_EXPORTS="$("${ROOT}/.venv/bin/python" "${ROOT}/src/runtime_settings.py" --export "${ROOT}/config" 2>/dev/null)"; then
@@ -395,9 +397,13 @@ run_state finish \
 if [ "$rc" -eq 0 ]; then
   count="$(grep -c '^#EXTINF' "${ROOT}/playlists/current/functional.m3u" 2>/dev/null || echo 0)"
   mapfile -t gate_metrics < <(
-    "${VENV}/bin/python" - "$GATE_REPORT" <<'PY'
+    "${VENV}/bin/python" - "$GATE_REPORT" "$NUMBER_FORMAT_DIR" <<'PY'
 import json
 import sys
+
+sys.path.insert(0, sys.argv[2])
+from iptv_number_format import fmt_int
+
 try:
     metrics = json.load(open(sys.argv[1], encoding="utf-8"))["metrics"]
 except (OSError, KeyError, TypeError, json.JSONDecodeError):
@@ -407,7 +413,8 @@ for key in (
     "profiles_total", "logos_accessible", "snapshot_files_verified",
     "streams_valid", "streams_held",
 ):
-    print(metrics.get(key, "?"))
+    # AUD-47: contagem do Telegram com ponto de milhar; ausente segue "?".
+    print(fmt_int(metrics.get(key)))
 PY
   )
   notificar completed --success "Full-validation concluída" \

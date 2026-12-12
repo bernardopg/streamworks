@@ -31,18 +31,18 @@ Um formatador pt-BR único para inteiros e percentuais de toda mensagem do Teleg
 
 ## Passos de implementação
 
-- [ ] Formatador pt-BR compartilhado pelos geradores de mensagens (`telegram_bot.py`, `run_pipeline_remote.sh`, `run_vod_remote.sh`, `check_performance.py`, `source_health_remote.sh`).
-- [ ] Conclusão do daily, conclusão do VOD, andamento, fichas do Cinema, saúde das fontes e watchdog usam o formatador.
-- [ ] Linha "Programas" só aparece com valor acima de zero.
-- [ ] `docs/operations/observability.md` registra o padrão.
+- [x] Formatador pt-BR compartilhado pelos geradores de mensagens (`telegram_bot.py`, `run_pipeline_remote.sh`, `run_vod_remote.sh`, `check_performance.py`, `source_health_remote.sh`). Evidência: `src/iptv_number_format.py` (`fmt_int`, `fmt_pct`, `fmt_decimal`, `fmt_num` e CLI para o shell); fica em `src` porque a triagem e a política de fontes também chegam ao Telegram.
+- [x] Conclusão do daily, conclusão do VOD, andamento, fichas do Cinema, saúde das fontes e watchdog usam o formatador. Evidência: também full-validation, auto-block de hosts, `/status`, `/count`, `/sources`, `/report`, `/vault`, `/vodstatus`, alertas de saúde e de host do `iptv_pipeline.py`, `evidence_guard.py` e `check_sources.py`.
+- [x] Linha "Programas" só aparece com valor acima de zero. Evidência: `run_vod_remote.sh`.
+- [x] `docs/operations/observability.md` registra o padrão. Evidência: seção "Formato dos números".
 
 ## Critérios de aceite
 
 ### Testes
 
-- [ ] Teste: cada mensagem acima com número de quatro ou mais dígitos sai com ponto de milhar, e percentual com vírgula (falha sem a correção).
-- [ ] Teste: VOD sem programas não tem a linha "Programas".
-- [ ] Teste: as linhas de log que os parsers leem não mudaram.
+- [x] Teste: cada mensagem acima com número de quatro ou mais dígitos sai com ponto de milhar, e percentual com vírgula (falha sem a correção). Evidência: `tests/test_telegram_number_format.py` e `test_daily_notification_numbers_use_ptbr_format`; 38 testes falham com o código de produção anterior (`git stash`).
+- [x] Teste: VOD sem programas não tem a linha "Programas". Evidência: `test_vod_summary_uses_ptbr_numbers_and_hides_empty_programs` e `test_vod_summary_shows_programs_when_there_are_recordings`.
+- [x] Teste: as linhas de log que os parsers leem não mudaram. Evidência: `test_parsed_log_lines_keep_their_format` (`RESULTS_RE`, `VALIDATE_PROGRESS_RE`, `PREFLIGHT_PROGRESS_RE`) e as entradas de log antigas dos testes do bot.
 
 ### Verificação em produção
 
@@ -53,3 +53,5 @@ Um formatador pt-BR único para inteiros e percentuais de toda mensagem do Teleg
 ## Notas
 
 - Achado na revisão das mensagens do Telegram de 2026-12-11.
+- O motivo "fix" da triagem só tem uma forma no código ("corrigir a URL ou o espelho", agora `FIX_FETCH_ACTION`); a variante "corrigir URL ou o espelho" não aparece no código, no histórico do Git nem nos logs de 2026-12, e um teste fixa a forma única.
+- `run_state.py aux-health` passou a dizer "há 11 dias" (dias inteiros) em vez de "11.0 dias": o módulo é copiado sozinho para raízes de teste e não depende de `src/`.

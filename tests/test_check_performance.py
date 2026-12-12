@@ -125,3 +125,4 @@ def test_config_change_context_is_not_listed_as_a_problem(
     assert "configuração de fontes mudou" not in output
     # A variação contra a mediana da configuração antiga não é o motivo.
     assert "-59.0%" not in output
+    assert "-59,0%" not in output

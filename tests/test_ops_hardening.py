@@ -343,10 +343,12 @@ def test_host_concentration_alerts_aggregates_multiple_drops(project_env):
         json.dumps({"jmp2.uk": 1000, "dnsul.top": 600}), encoding="utf-8"
     )
     alerts = iptv_pipeline.host_concentration_alerts(min_streams=500, drop_pct=30.0)
-    assert alerts[0].startswith("Degradação: -1553 streams")
+    # AUD-47: o total vai ao Telegram com ponto de milhar.
+    assert alerts[0].startswith("Degradação: -1.553 streams")
     assert "jmp2.uk (-960)" in alerts[0]
     assert "dnsul.top (-593)" in alerts[0]
     assert any(a.startswith("Host jmp2.uk") for a in alerts[1:])
+    assert "Host jmp2.uk: streams funcionais caíram de 1.000 para 40 (-96%)." in alerts
 
 
 def test_host_concentration_alerts_single_drop_has_no_aggregate(project_env):

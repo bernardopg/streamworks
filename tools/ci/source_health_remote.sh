@@ -64,6 +64,8 @@ if [ "$STREAMWORKS_SOURCE_HEALTH_APPLY" = "1" ]; then
 fi
 
 SUMMARY="$(PYTHONPATH="${ROOT}/src" "$PYTHON" - <<'PY'
+# AUD-47: números do resumo no formato pt-BR (1.234, 5%) pelo formatador único.
+from iptv_number_format import fmt_int, fmt_num, fmt_pct
 from iptv_pipeline import (
     CONFIG_DIR,
     apply_quarantine,
@@ -107,17 +109,17 @@ try:
         retired = suggestions
         names = ", ".join(str(s.get("source", "?")) for s in retired[:5])
         lines.append(
-            f"🚧 Quarentena sugerida, não aplicada: {len(retired)}"
+            f"🚧 Quarentena sugerida, não aplicada: {fmt_int(len(retired))}"
             + (f" ({names})" if names else "")
         )
     else:
         lines.append(
-            f"🚧 Quarentena com resgate ao cofre: {applied} {noun}"
+            f"🚧 Quarentena com resgate ao cofre: {fmt_int(applied)} {noun}"
             + (f" ({names})" if names else "")
         )
     if kept:
         names = ", ".join(
-            f"{s.get('source', '?')} ({s.get('success_rate', 0):.0f}%)"
+            f"{s.get('source', '?')} ({fmt_pct(s.get('success_rate', 0), 0)})"
             for s in kept[:5]
         )
         lines.append(f"🔑 Mantidas por streams tokenizados válidos: {names}")
@@ -132,7 +134,9 @@ try:
         str(c.get("config_name", c.get("source", "?"))) for c in candidates[:5]
     )
     noun = "fonte" if revived == 1 else "fontes"
-    lines.append(f"♻️ Revive: {revived} {noun}" + (f" ({names})" if names else ""))
+    lines.append(
+        f"♻️ Revive: {fmt_int(revived)} {noun}" + (f" ({names})" if names else "")
+    )
 except Exception as exc:  # noqa: BLE001
     errors += 1
     lines.append(f"♻️ Revive falhou: {type(exc).__name__}: {exc}")
@@ -141,9 +145,11 @@ try:
     hosts = suggest_blocked_hosts()
     if hosts:
         names = ", ".join(
-            f"{h.get('host', '?')} ({h.get('streams', 0)})" for h in hosts[:5]
+            f"{h.get('host', '?')} ({fmt_int(h.get('streams', 0))})" for h in hosts[:5]
         )
-        lines.append(f"🚫 Hosts 100% mortos ({len(hosts)}): {names} — /blockhosts aplica")
+        lines.append(
+            f"🚫 Hosts 100% mortos ({fmt_int(len(hosts))}): {names} — /blockhosts aplica"
+        )
 except Exception as exc:  # noqa: BLE001
     errors += 1
     lines.append(f"🚫 Análise de hosts falhou: {type(exc).__name__}: {exc}")
@@ -160,9 +166,11 @@ try:
         names = ", ".join(str(t.get("source", "?")) for t in dead[:5])
         if APPLY:
             retired = apply_quarantine(dead)
-            lines.append(f"⚰️ Fontes mortas aposentadas: {retired} ({names})")
+            lines.append(f"⚰️ Fontes mortas aposentadas: {fmt_int(retired)} ({names})")
         else:
-            lines.append(f"⚰️ Fontes mortas, não aposentadas: {len(dead)} ({names})")
+            lines.append(
+                f"⚰️ Fontes mortas, não aposentadas: {fmt_int(len(dead))} ({names})"
+            )
     # "Caindo" só para tendência negativa; uptime baixo e estável (ou subindo)
     # é outra decisão de revisão e antes aparecia como queda com "+1pp".
     declining = [t for t in bleeding if t.get("reason") == "declining"]
@@ -173,11 +181,11 @@ try:
     ):
         if group:
             names = ", ".join(
-                f"{t.get('source', '?')} ({t.get('uptime_pct', 0):.0f}%, "
-                f"{t.get('trend_pp', 0):+.0f}pp)"
+                f"{t.get('source', '?')} ({fmt_pct(t.get('uptime_pct', 0), 0)}, "
+                f"{fmt_num(round(t.get('trend_pp') or 0), signed=True)}pp)"
                 for t in group[:5]
             )
-            lines.append(f"{label} ({len(group)}, revisar): {names}")
+            lines.append(f"{label} ({fmt_int(len(group))}, revisar): {names}")
 except Exception as exc:  # noqa: BLE001
     errors += 1
     lines.append(f"📉 Análise de tendência falhou: {type(exc).__name__}: {exc}")

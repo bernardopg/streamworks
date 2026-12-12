@@ -77,10 +77,10 @@ def test_pipeline_notification_uses_validation_stream_totals(tmp_path: Path) -> 
     assert "📚 Publicadas após histerese: 1 streams" in result.stdout
     # A taxa exclui os não testados: 200/300, não 200/400. O delta em pp vem
     # do histórico da taxa com cache; por isso a linha fresca não o carrega.
-    assert "📊 Taxa de sucesso em testes atuais: 66.7%" in result.stdout
-    assert "📈 Taxa incluindo cache: 66.7%" in result.stdout
-    assert "50.0%" not in result.stdout
-    assert "20000.0%" not in result.stdout
+    assert "📊 Taxa de sucesso em testes atuais: 66,7%" in result.stdout
+    assert "📈 Taxa incluindo cache: 66,7%" in result.stdout
+    assert "50,0%" not in result.stdout
+    assert "20.000,0%" not in result.stdout
 
 
 def _run_with_latest(tmp_path: Path, performance: dict) -> str:
@@ -139,7 +139,7 @@ def test_config_change_explains_the_new_baseline(tmp_path: Path) -> None:
 
     assert "Pipeline publicado; baseline em aquecimento" in output
     assert (
-        "🧭 Fontes mudaram: pool -74.0% vs mediana; baseline nova em formação "
+        "🧭 Fontes mudaram: pool -74,0% vs mediana; baseline nova em formação "
         "(2/3 runs)." in output
     )
     assert "📉 Vs. anterior" not in output
@@ -157,5 +157,108 @@ def test_without_config_change_the_comparison_line_stays(tmp_path: Path) -> None
     )
 
     assert "Pipeline publicado com degradação crítica" in output
-    assert "📉 Vs. anterior da coorte: -59.8% | vs. mediana: -59.0%" in output
+    assert "📉 Vs. anterior da coorte: -59,8% | vs. mediana: -59,0%" in output
     assert "Fontes mudaram" not in output
+
+
+def test_daily_notification_numbers_use_ptbr_format(tmp_path: Path) -> None:
+    """AUD-47: milhar com ponto e decimal com vírgula; antes saía 33647 e 98.24%."""
+    date = datetime.now(ZoneInfo("UTC")).date().isoformat()
+    (tmp_path / ".venv/bin").mkdir(parents=True)
+    (tmp_path / ".venv/bin/python").symlink_to(sys.executable)
+    make_executable(tmp_path / "streamworks", "#!/usr/bin/env python3\n")
+    report_dir = tmp_path / "data/reports" / date
+    report_dir.mkdir(parents=True)
+    (report_dir / "validation.json").write_text(
+        json.dumps(
+            {
+                "total_checked": 230884,
+                "valid": 120450,
+                "not_tested": 1500,
+                "tested_success_rate": 52.514,
+                "cache_hits": 195737,
+                "cached_valid": 98000,
+                "fresh_tested": 33647,
+                "fresh_valid": 22450,
+                "fresh_success_rate": 66.72,
+                "cache_revalidation": {"tested": 1200, "selected": 2000},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (report_dir / "daily.json").write_text(
+        json.dumps({"stage_durations_seconds": {"validate": 5234.4, "fetch": 30}}),
+        encoding="utf-8",
+    )
+    dashboard = tmp_path / "data/dashboard"
+    dashboard.mkdir(parents=True)
+    (dashboard / "latest.json").write_text(
+        json.dumps(
+            {
+                "performance": {
+                    "status": "healthy",
+                    "quality_score": 87.46,
+                    "baseline": {"runs": 7},
+                    "vs_baseline": {
+                        "valid_delta_pct": 2.5,
+                        "success_rate_delta_pp": -1.25,
+                    },
+                    "vs_previous": {"valid_delta_pct": -0.84},
+                    "logos": {"coverage_pct": 45.27},
+                },
+                "source_health": {
+                    "fetch_ok": 1520,
+                    "fetch_total": 1622,
+                    "fetch_failed": 90,
+                    "fetch_recovered": 12,
+                    "fetch_backoff_skipped": 0,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    playlist = tmp_path / "playlists/current/functional.m3u"
+    playlist.parent.mkdir(parents=True)
+    playlist.write_text(
+        "#EXTM3U\n" + "#EXTINF:-1,x\nhttps://example.test/x\n" * 1234,
+        encoding="utf-8",
+    )
+    notifier = tmp_path / "tools/ci/notify_telegram.sh"
+    notifier.parent.mkdir(parents=True)
+    make_executable(notifier, '#!/usr/bin/env bash\nprintf "%s\\n" "$*"\n')
+
+    result = subprocess.run(
+        ["bash", str(RUNNER)],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "STREAMWORKS_ROOT": str(tmp_path),
+            "STREAMWORKS_PIPELINE_TZ": "UTC",
+            "STREAMWORKS_PIPELINE_LOCK": str(tmp_path / "pipeline.lock"),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    out = result.stdout
+    assert "🔎 Testadas agora: 33.647 de 230.884 streams do pool" in out
+    assert "⏭️ Não testadas: 1.500" in out
+    assert "✅ Válidas em teste atual: 22.450 streams" in out
+    assert (
+        "💾 Cache: 195.737 resultados; 98.000 válidos em cache "
+        "(120.450 válidas no total)" in out
+    )
+    assert "🧪 Amostra do cache revalidada: 1.200/2.000" in out
+    assert "📚 Publicadas após histerese: 1.234 streams" in out
+    assert "📊 Taxa de sucesso em testes atuais: 66,7%" in out
+    assert "📈 Taxa incluindo cache: 52,5% (-1,2pp vs mediana da coorte)" in out
+    assert "📉 Vs. anterior da coorte: -0,8% | vs. mediana: +2,5%" in out
+    assert "🎯 Score de qualidade: 87,5/100" in out
+    assert "📡 Fontes avaliadas: 1.520/1.622; 12 recuperadas" in out
+    assert "🖼️ Logos acessíveis: 45,3%" in out
+    assert "🐢 Etapa mais lenta: validate (5.234s)" in out
+    # O rodapé do log (lido pelo watchdog) não muda de formato.
+    log = (tmp_path / "logs" / f"pipeline-{date}.log").read_text(encoding="utf-8")
+    assert "| status: ok |" in log

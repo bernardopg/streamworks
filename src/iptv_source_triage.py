@@ -24,6 +24,8 @@ from datetime import date, timedelta
 from hashlib import sha256
 from typing import Any, Iterable, Mapping
 
+from iptv_number_format import fmt_decimal, fmt_int, fmt_pct
+
 TRIAGE_SCHEMA = "streamworks-source-triage/v1"
 # Abaixo de 20 testes frescos a taxa é ruído (mesmo piso de suggest_quarantine).
 MIN_TESTED = 20
@@ -31,6 +33,9 @@ MIN_TESTED = 20
 LOW_RATE_PCT = 10.0
 # Queda de estabilidade recente que merece revisão mesmo acima do limiar.
 DECLINE_PP = 15.0
+# AUD-47: forma única do motivo "fix"; o resumo do Telegram e o relatório
+# usam o mesmo texto.
+FIX_FETCH_ACTION = "corrigir a URL ou o espelho"
 FETCH_FAILURE_KINDS = {
     "dns",
     "timeout",
@@ -160,16 +165,18 @@ def decide(row: Mapping[str, Any]) -> tuple[str, str]:
                 f"fonte descoberta com fetch falho ({fetch}); o backoff de "
                 "discovery (D14) já adia novas tentativas",
             )
-        return "fix", f"fetch falhou ({fetch}); corrigir a URL ou o espelho"
+        return "fix", f"fetch falhou ({fetch}); {FIX_FETCH_ACTION}"
     if tested >= MIN_TESTED and rate < LOW_RATE_PCT:
         if unique == 0:
             return (
                 "quarantine",
-                f"{rate:.1f}% válido em {tested} testes e nenhum válido exclusivo",
+                f"{fmt_pct(rate)} válido em {fmt_int(tested)} testes e nenhum "
+                "válido exclusivo",
             )
         return (
             "review",
-            f"{rate:.1f}% válido, mas {unique} válidos só existem nesta fonte",
+            f"{fmt_pct(rate)} válido, mas {fmt_int(unique)} válidos só existem "
+            "nesta fonte",
         )
     if (
         uptime_7d is not None
@@ -178,7 +185,7 @@ def decide(row: Mapping[str, Any]) -> tuple[str, str]:
     ):
         return (
             "review",
-            f"estabilidade caiu {uptime_30d - uptime_7d:.1f}pp (30d -> 7d)",
+            f"estabilidade caiu {fmt_decimal(uptime_30d - uptime_7d)}pp (30d -> 7d)",
         )
     return "keep", "contribuição e estabilidade dentro do esperado"
 
@@ -421,14 +428,17 @@ def run_source_triage(
 
 
 def format_summary(report: Mapping[str, Any], limit: int = 10) -> str:
-    """Resumo curto para Telegram/log com as piores fontes e a decisão."""
+    """Resumo curto para Telegram/log com as piores fontes e a decisão.
+
+    Números em pt-BR (AUD-47): ``1.234 testes/run poupados``.
+    """
     totals = report.get("decisions") or {}
     safe = report.get("projected_safe_quarantine") or {}
     lines = [
         "🧭 Triagem de fontes: "
-        + ", ".join(f"{key} {totals.get(key, 0)}" for key in DECISIONS),
-        f"   quarentena segura pendente: {safe.get('sources', 0)} fontes, "
-        f"{safe.get('tests_saved', 0)} testes/run poupados, 0 válidos exclusivos "
+        + ", ".join(f"{key} {fmt_int(totals.get(key, 0))}" for key in DECISIONS),
+        f"   quarentena segura pendente: {fmt_int(safe.get('sources', 0))} fontes, "
+        f"{fmt_int(safe.get('tests_saved', 0))} testes/run poupados, 0 válidos exclusivos "
         "perdidos",
     ]
     for row in list(report.get("worst") or [])[:limit]:

@@ -174,6 +174,10 @@ if [ "$PRESET" = "sweet-full" ]; then
   export IPTV_ACTIVE_THIRD_PASS_BUDGET="${IPTV_ACTIVE_THIRD_PASS_BUDGET:-900}"
 fi
 PYTHON="${VENV}/bin/python"
+# AUD-47: números das mensagens do Telegram no formato pt-BR (73.475, 98,2%)
+# pelo formatador único de src/iptv_number_format.py. O caminho segue o do
+# script, não o ROOT, como o sys.path do telegram_bot.py.
+NUMBER_FORMAT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/src"
 notificar() {
   local event_type="$1"
   shift
@@ -316,9 +320,12 @@ fi
 VALIDATION_REPORT="${REPORT_TODAY}/validation.json"
 if [ -f "$VALIDATION_REPORT" ]; then
   mapfile -t VALIDATION_METRICS < <(
-    "$PYTHON" - "$VALIDATION_REPORT" <<'PY'
+    "$PYTHON" - "$VALIDATION_REPORT" "$NUMBER_FORMAT_DIR" <<'PY'
 import json
 import sys
+
+sys.path.insert(0, sys.argv[2])
+from iptv_number_format import fmt_int, fmt_pct
 
 try:
     report = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -350,18 +357,19 @@ if not isinstance(fresh_success_rate, (int, float)):
 revalidation = report.get("cache_revalidation") or {}
 if not isinstance(revalidation, dict):
     revalidation = {}
-print(tested)
-print(valid)
-print(f"{float(rate):.1f}%")
-print(not_tested)
-print(pool)
-print(fresh_tested)
-print(fresh_valid)
-print(cached_valid)
-print(cache_hits)
-print(int(revalidation.get("tested") or 0))
-print(int(revalidation.get("selected") or 0))
-print(f"{float(fresh_success_rate):.1f}%")
+# Só texto para o Telegram: os valores já saem no formato pt-BR.
+print(fmt_int(tested))
+print(fmt_int(valid))
+print(fmt_pct(rate))
+print(fmt_int(not_tested))
+print(fmt_int(pool))
+print(fmt_int(fresh_tested))
+print(fmt_int(fresh_valid))
+print(fmt_int(cached_valid))
+print(fmt_int(cache_hits))
+print(fmt_int(revalidation.get("tested") or 0))
+print(fmt_int(revalidation.get("selected") or 0))
+print(fmt_pct(fresh_success_rate))
 PY
   ) || true
 
@@ -406,11 +414,16 @@ SLOWEST_SECONDS="?"
 BASELINE_REASON="?"
 POOL_DELTA="?"
 CONFIG_RUNS="?"
+FUNCTIONAL_LABEL="${FUNCTIONAL_COUNT:-?}"
 mapfile -t HEALTH_METRICS < <(
   "$PYTHON" - "${ROOT}/data/dashboard/latest.json" \
-    "${REPORT_TODAY}/daily.json" <<'PY' 2>/dev/null || true
+    "${REPORT_TODAY}/daily.json" "$NUMBER_FORMAT_DIR" "${FUNCTIONAL_COUNT:-?}" \
+    <<'PY' 2>/dev/null || true
 import json
 import sys
+
+sys.path.insert(0, sys.argv[3])
+from iptv_number_format import fmt_int, fmt_num
 
 def read(path):
     try:
@@ -430,30 +443,36 @@ slowest = max(durations, key=durations.get) if durations else "?"
 def display(value):
     return "?" if value is None else value
 
+def delta(value):
+    # Variação com sinal e vírgula decimal: "+2,5", "-59,0"; ausente vira "?".
+    return fmt_num(value, signed=True)
+
+vs_baseline = performance.get("vs_baseline") or {}
 values = [
     performance.get("status", "unknown"),
-    performance.get("quality_score", "?"),
-    (performance.get("vs_baseline") or {}).get("valid_delta_pct", "?"),
-    (performance.get("vs_previous") or {}).get("valid_delta_pct", "?"),
-    (performance.get("vs_baseline") or {}).get("success_rate_delta_pp", "?"),
+    fmt_num(performance.get("quality_score")),
+    delta(vs_baseline.get("valid_delta_pct")),
+    delta((performance.get("vs_previous") or {}).get("valid_delta_pct")),
+    delta(vs_baseline.get("success_rate_delta_pp")),
     (performance.get("baseline") or {}).get("runs", 0),
-    source.get("fetch_ok", "?"),
-    source.get("fetch_total", "?"),
-    source.get("fetch_failed", "?"),
-    source.get("fetch_recovered", "?"),
-    source.get("fetch_backoff_skipped", "?"),
-    (performance.get("logos") or {}).get("coverage_pct", "?"),
+    fmt_int(source.get("fetch_ok")),
+    fmt_int(source.get("fetch_total")),
+    fmt_int(source.get("fetch_failed")),
+    fmt_int(source.get("fetch_recovered")),
+    fmt_int(source.get("fetch_backoff_skipped")),
+    fmt_num((performance.get("logos") or {}).get("coverage_pct")),
     slowest,
-    durations.get(slowest, "?"),
+    fmt_int(durations.get(slowest)),
     (performance.get("baseline") or {}).get("reason") or "?",
-    (performance.get("vs_baseline") or {}).get("checked_delta_pct", "?"),
+    delta(vs_baseline.get("checked_delta_pct")),
     (performance.get("baseline") or {}).get("current_config_runs", "?"),
+    fmt_int(sys.argv[4]),
 ]
 for value in values:
     print(display(value))
 PY
 )
-if [ "${#HEALTH_METRICS[@]}" -eq 17 ]; then
+if [ "${#HEALTH_METRICS[@]}" -eq 18 ]; then
   HEALTH_STATUS="${HEALTH_METRICS[0]}"
   QUALITY_SCORE="${HEALTH_METRICS[1]}"
   DELTA_BASELINE="${HEALTH_METRICS[2]}"
@@ -471,6 +490,7 @@ if [ "${#HEALTH_METRICS[@]}" -eq 17 ]; then
   BASELINE_REASON="${HEALTH_METRICS[14]}"
   POOL_DELTA="${HEALTH_METRICS[15]}"
   CONFIG_RUNS="${HEALTH_METRICS[16]}"
+  FUNCTIONAL_LABEL="${HEALTH_METRICS[17]}"
 fi
 
 # Derivados do snapshot (playlist do Brasil e índice único de canais) em todo
@@ -521,7 +541,7 @@ if [ "$PIPELINE_STATUS" = "ok" ]; then
   [ -n "$CACHE_REVALIDATED_COUNT" ] && BODY="${BODY}
 🧪 Amostra do cache revalidada: ${CACHE_REVALIDATED_COUNT}/${CACHE_REVALIDATION_SELECTED}"
   BODY="${BODY}
-📚 Publicadas após histerese: ${FUNCTIONAL_COUNT:-?} streams"
+📚 Publicadas após histerese: ${FUNCTIONAL_LABEL} streams"
   [ -n "$SUCCESS_RATE" ] && BODY="${BODY}
 📊 Taxa de sucesso em testes atuais: ${FRESH_SUCCESS_RATE:-?}"
   if [ -n "$SUCCESS_RATE" ] && [ "$RATE_DELTA" != "?" ]; then

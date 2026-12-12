@@ -5,9 +5,12 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
 ROOT = Path(os.environ.get("STREAMWORKS_ROOT", "/opt/streamworks"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+from iptv_number_format import fmt_int, fmt_pct  # noqa: E402
 
 
 def _read(path: Path) -> dict:
@@ -52,18 +55,20 @@ def main() -> None:
                 # A variação contra a mediana de outra configuração de fontes
                 # não mede degradação; o motivo real está em ``details``.
                 delta = None
-            rate = current.get("success_rate", "?")
+            # AUD-47: a linha vai ao Telegram pelo watchdog; números em pt-BR
+            # (9.327 funcionais, taxa 98,2%), não "98.24%".
+            rate = fmt_pct(current.get("success_rate"))
             label = "CRÍTICA" if status == "critical" else "DEGRADADA"
             print(
-                f"Saúde do catálogo {label}: {current.get('valid', '?')} funcionais "
-                f"({delta:+.1f}% vs mediana), taxa {rate}%. {details}"
+                f"Saúde do catálogo {label}: {fmt_int(current.get('valid'))} funcionais "
+                f"({fmt_pct(delta, signed=True)} vs mediana), taxa {rate}. {details}"
                 if isinstance(delta, (int, float))
                 else f"Saúde do catálogo {label}: {details}"
             )
         elif previous_status in {"degraded", "critical"} and status == "healthy":
             print(
                 f"Saúde do catálogo voltou ao normal: "
-                f"{current.get('valid', '?')} streams funcionais."
+                f"{fmt_int(current.get('valid'))} streams funcionais."
             )
 
     state_path.parent.mkdir(parents=True, exist_ok=True)

@@ -62,6 +62,32 @@ ela publica o mesmo snapshot atômico do `daily`, porém registra o sucesso em
 mais recente que `pipeline-<data>.log`, portanto não mascara uma falha de daily
 ocorrida depois da full.
 
+### Formato dos números
+
+As mensagens usam o formato pt-BR: milhar com ponto (`73.475`) e decimal com
+vírgula (`98,2%`, `+2,5pp`). Até 2026-12 o canal misturava três formatos
+(`33647 de 230884` no daily, `73,475` no VOD e no andamento, `98.24%` no
+watchdog), o que dificultava a leitura (AUD-47). Todo gerador de mensagem usa
+o formatador único `src/iptv_number_format.py` (`fmt_int`, `fmt_pct`,
+`fmt_decimal`, `fmt_num`; valor ausente vira `?`):
+
+- em Python: `telegram_bot.py`, `check_performance.py`, `evidence_guard.py`,
+  `check_sources.py` e os resumos de `iptv_source_triage.py`,
+  `iptv_source_policy.py` e dos alertas de saúde e de host do
+  `iptv_pipeline.py`;
+- em shell: os blocos Python de `run_pipeline_remote.sh`,
+  `run_full_validation_remote.sh`, `run_vod_remote.sh`,
+  `source_health_remote.sh` e `host_block_remote.sh` importam o mesmo módulo,
+  e o `watchdog.sh` chama `python src/iptv_number_format.py int N`. Nada usa
+  `printf "%'d"`, que depende do locale do cron.
+
+Os logs não mudam de formato. `validate: 880573/921095 (95.6%) valid=...`,
+`validate: concluido total=...` e o rodapé `fim: ... | status: ok` seguem com
+dígitos crus e ponto decimal, porque `run_state.py`, o bot e
+`publish_status.py` fazem parse deles. Só o texto para pessoas muda.
+
+O VOD omite a linha `🎙️ Programas` quando não há gravações.
+
 ### Indisponibilidade do próprio Telegram
 
 O bot grava `data/run-state/telegram-health.json` com o estado agregado do

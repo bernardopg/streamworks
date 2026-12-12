@@ -27,6 +27,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(os.environ.get("STREAMWORKS_ROOT", "/opt/streamworks"))
+# AUD-47: formatador pt-BR único das mensagens (as linhas vão ao Telegram).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+from iptv_number_format import fmt_int  # noqa: E402
+
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) StreamWorks/1.0"
 PLAYLIST_MAX_BYTES = 5 * 1024 * 1024
 MAX_HOSTS = 10
@@ -147,7 +151,10 @@ def active_status(
                 tested = int(float(row.get("tested") or total))
                 valid = int(float(row.get("valid") or 0))
                 if ok and tested >= 10 and valid == 0:
-                    status[name] = (False, f"0/{tested} streams testados válidos")
+                    status[name] = (
+                        False,
+                        f"0/{fmt_int(tested)} streams testados válidos",
+                    )
     except (OSError, ValueError, csv.Error):
         warnings.append("ranking.csv ausente ou inválido; checagem de 0 válidos pulada")
     return status, warnings, True

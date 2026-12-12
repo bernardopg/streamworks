@@ -37,6 +37,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from iptv_number_format import fmt_decimal, fmt_int
 from iptv_presets import VALIDATION_PRESETS
 from iptv_run_progress import advance as advance_run_progress
 from iptv_run_progress import observe_phase
@@ -3378,19 +3379,23 @@ def host_concentration_alerts(
     if not drops:
         return []
     drops.sort(key=lambda d: d[3], reverse=True)
+    # AUD-47: as linhas vão ao Telegram pelo watchdog; milhar com ponto.
     alerts = [
-        f"Host {host}: streams funcionais caíram de {before} "
-        f"para {now} (-{lost * 100 // before}%)."
+        f"Host {host}: streams funcionais caíram de {fmt_int(before)} "
+        f"para {fmt_int(now)} (-{lost * 100 // before}%)."
         for host, before, now, lost in drops
     ]
     # F5: quando vários hosts caem no mesmo run, atribui a degradação total num
     # único cabeçalho — root-cause no bolso em vez de N alertas soltos.
     if len(drops) >= 2:
         total_lost = sum(lost for _, _, _, lost in drops)
-        contributors = ", ".join(f"{host} (-{lost})" for host, _, _, lost in drops[:4])
+        contributors = ", ".join(
+            f"{host} (-{fmt_int(lost)})" for host, _, _, lost in drops[:4]
+        )
         alerts.insert(
             0,
-            f"Degradação: -{total_lost} streams funcionais atribuída a {contributors}.",
+            f"Degradação: -{fmt_int(total_lost)} streams funcionais atribuída a "
+            f"{contributors}.",
         )
     return alerts
 
@@ -12556,11 +12561,12 @@ def _performance_summary(
         alerts.append({"level": level, "code": code, "message": message})
 
     def dec(value: float) -> str:
-        # As mensagens aparecem no Hub e no Telegram, em pt-BR: vírgula decimal.
-        return f"{value:.1f}".replace(".", ",")
+        # As mensagens aparecem no Hub e no Telegram, em pt-BR: vírgula decimal
+        # (formatador único de AUD-47).
+        return fmt_decimal(value)
 
     def signed_dec(value: float) -> str:
-        return f"{value:+.1f}".replace(".", ",")
+        return fmt_decimal(value, signed=True)
 
     # Piso absoluto: detector de colapso do validador, não meta de catálogo. O
     # piso anterior (45%) disparava critical em 12/12 runs de 2026-09-03/08
@@ -12650,7 +12656,7 @@ def _performance_summary(
         add_alert(
             "critical",
             "source_fetch_failures",
-            f"{fetch_failed}/{fetch_total} fontes falharam no fetch",
+            f"{fmt_int(fetch_failed)}/{fmt_int(fetch_total)} fontes falharam no fetch",
         )
     elif fetch_fail_pct >= 3:
         # Só a proporção conta: com ~1,8 mil fontes (a maioria descoberta
@@ -12659,7 +12665,7 @@ def _performance_summary(
         add_alert(
             "warning",
             "source_fetch_failures",
-            f"{fetch_failed}/{fetch_total} fontes falharam no fetch",
+            f"{fmt_int(fetch_failed)}/{fmt_int(fetch_total)} fontes falharam no fetch",
         )
 
     # Alertas ``info`` são contexto: não mudam status nem descontam score.

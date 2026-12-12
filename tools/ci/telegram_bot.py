@@ -44,6 +44,7 @@ from iptv_presets import (  # noqa: E402
     PRESET_DESCRIPTIONS,
     VALIDATION_PRESETS,
 )
+from iptv_number_format import fmt_decimal, fmt_int, fmt_num, fmt_pct  # noqa: E402
 from iptv_vault import StreamVault  # noqa: E402
 from iptv_vod_metadata import metadata_coverage  # noqa: E402
 
@@ -388,9 +389,10 @@ def _mtime_label(path: Path) -> str:
 
 
 def _signed(value: object, suffix: str = "") -> str:
-    if not isinstance(value, (int, float)):
+    # AUD-47: vírgula decimal pt-BR ("+2,5%"), como o resto da mensagem.
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
         return "—"
-    return f"{value:+.1f}{suffix}"
+    return f"{fmt_decimal(value, signed=True)}{suffix}"
 
 
 def _performance_line(stats: dict) -> str:
@@ -548,7 +550,7 @@ def _local_phase_progress(queued: dict, log_text: str = "") -> tuple[str, str] |
                     )
                 lines.append(f"Lotes concluídos no último registro: {batch}/{count}")
                 lines.append(
-                    f"Acumulado processado no preflight: {processed:,}/{population:,} entradas"
+                    f"Acumulado processado no preflight: {fmt_int(processed)}/{fmt_int(population)} entradas"
                 )
                 lines.append(
                     "Skips/reenfileiradas não são aprovações; os resultados do lote atual chegam ao seu término."
@@ -558,18 +560,20 @@ def _local_phase_progress(queued: dict, log_text: str = "") -> tuple[str, str] |
             "Espera deliberada; processo ativo sem avanço confirmado nesta subetapa."
         )
     elif type(completed) is int and completed > 0:
-        denominator = f"/{total:,}" if type(total) is int and total > 0 else ""
+        denominator = f"/{fmt_int(total)}" if type(total) is int and total > 0 else ""
         prefix = (
             "Resultados retornados neste lote" if batch_stage else "Avanço confirmado"
         )
-        lines.append(f"{prefix}: {completed:,}{denominator} itens")
+        lines.append(f"{prefix}: {fmt_int(completed)}{denominator} itens")
     elif batch_stage:
         if type(completed) is not int or completed < 0:
             lines.append(
                 "Aguardando primeiro checkpoint de resultados deste lote; sem avanço confirmado."
             )
         else:
-            denominator = f"/{total:,}" if type(total) is int and total > 0 else ""
+            denominator = (
+                f"/{fmt_int(total)}" if type(total) is int and total > 0 else ""
+            )
             lines.append(
                 f"Resultados deste lote: 0{denominator}; nenhum resultado concluído confirmado neste checkpoint."
             )
@@ -752,18 +756,18 @@ def _run_progress() -> tuple[str, str]:
             remaining = max(0, int(active_total) - int(active_done))
             active_pct = 100 * int(active_done) / max(1, int(active_total))
             lines.append(
-                f"Etapa atual: probe ativo — {int(active_done):,}/{int(active_total):,} "
-                f"({active_pct:.1f}%) · faltam {remaining:,}"
+                f"Etapa atual: probe ativo — {fmt_int(active_done)}/{fmt_int(active_total)} "
+                f"({fmt_pct(active_pct)}) · faltam {fmt_int(remaining)}"
             )
             lines.append(
-                f"Pool: {int(completed):,}/{int(total):,} decididos (inclui cofre e preflight)"
+                f"Pool: {fmt_int(completed)}/{fmt_int(total)} decididos (inclui cofre e preflight)"
             )
         else:
             lines.append(
-                f"Etapa atual: validação — {int(completed):,}/{int(total):,} ({float(pct):.1f}%)"
+                f"Etapa atual: validação — {fmt_int(completed)}/{fmt_int(total)} ({fmt_pct(pct)})"
             )
         lines.append(
-            f"Resultados: ✅ {int(valid):,} válidos · ❌ {int(invalid):,} inválidos"
+            f"Resultados: ✅ {fmt_int(valid)} válidos · ❌ {fmt_int(invalid)} inválidos"
         )
         signature = (
             f"validate:{completed}:{valid}:{invalid}:{active_done}:{active_total}"
@@ -772,15 +776,17 @@ def _run_progress() -> tuple[str, str]:
         batch, batches, completed, total = values
         lines.append(
             f"Etapa atual: preflight HTTP — lote {batch}/{batches}, "
-            f"{int(completed):,}/{int(total):,} ({100 * int(completed) / max(1, int(total)):.1f}%)"
+            f"{fmt_int(completed)}/{fmt_int(total)} "
+            f"({fmt_pct(100 * int(completed) / max(1, int(total)))})"
         )
         signature = f"preflight:{batch}:{completed}:{total}"
     elif stage == "2ª passagem":
         completed, total, pct, recovered = values
         lines.append(
-            f"Etapa atual: 2ª passagem tardia — {int(completed):,}/{int(total):,} ({float(pct):.1f}%)"
+            f"Etapa atual: 2ª passagem tardia — {fmt_int(completed)}/{fmt_int(total)} "
+            f"({fmt_pct(pct)})"
         )
-        lines.append(f"Recuperados até agora: ✅ {int(recovered):,}")
+        lines.append(f"Recuperados até agora: ✅ {fmt_int(recovered)}")
         eta_max = RETRY_START_RE.search(text)
         # O pior caso só informa no começo; depois a taxa medida é melhor.
         if eta_max and int(completed) * 10 < int(total):
@@ -791,7 +797,7 @@ def _run_progress() -> tuple[str, str]:
     else:
         completed, total, pct = values
         lines.append(
-            f"Etapa atual: {stage} — {int(completed):,}/{int(total):,} ({float(pct):.1f}%)"
+            f"Etapa atual: {stage} — {fmt_int(completed)}/{fmt_int(total)} ({fmt_pct(pct)})"
         )
         signature = f"{stage}:{completed}:{total}"
 
@@ -852,10 +858,10 @@ def cmd_vodstatus() -> str:
     if isinstance(counts, dict):
         lines.append(
             "Catálogo ativo: "
-            f"{int(counts.get('movies', 0)):,} filmes · "
-            f"{int(counts.get('series', 0)):,} séries · "
-            f"{int(counts.get('recordings', 0)):,} programas · "
-            f"{int(counts.get('episodes', 0)):,} episódios"
+            f"{fmt_int(counts.get('movies', 0))} filmes · "
+            f"{fmt_int(counts.get('series', 0))} séries · "
+            f"{fmt_int(counts.get('recordings', 0))} programas · "
+            f"{fmt_int(counts.get('episodes', 0))} episódios"
         )
     elif pointer.get("run_id"):
         lines.append(f"Snapshot ativo: {pointer['run_id']}")
@@ -868,15 +874,15 @@ def cmd_vodstatus() -> str:
 
 
 def _budget_label(budget: object) -> str:
-    return "todos" if budget in (0, "0") else f"{int(budget or 0):,} títulos"
+    return "todos" if budget in (0, "0") else f"{fmt_int(budget or 0)} títulos"
 
 
 def _enrich_summary(summary: dict) -> str:
     return (
-        f"{int(summary.get('found', 0)):,} encontrados · "
-        f"{int(summary.get('miss', 0)):,} sem correspondência · "
-        f"{int(summary.get('skipped', 0)):,} em cache · "
-        f"{int(summary.get('errors', 0)):,} erros"
+        f"{fmt_int(summary.get('found', 0))} encontrados · "
+        f"{fmt_int(summary.get('miss', 0))} sem correspondência · "
+        f"{fmt_int(summary.get('skipped', 0))} em cache · "
+        f"{fmt_int(summary.get('errors', 0))} erros"
     )
 
 
@@ -886,8 +892,8 @@ def _enrich_lines() -> list[str]:
     coverage = metadata_coverage(VOD_METADATA_DB)
     labels = {"movie": "filmes", "series": "séries"}
     parts = [
-        f"{labels[kind]} {coverage[kind]['found']:,} ✓ / "
-        f"{coverage[kind]['miss']:,} sem match"
+        f"{labels[kind]} {fmt_int(coverage[kind]['found'])} ✓ / "
+        f"{fmt_int(coverage[kind]['miss'])} sem match"
         for kind in labels
         if kind in coverage
     ]
@@ -895,7 +901,7 @@ def _enrich_lines() -> list[str]:
         lines.append("🖼️ Fichas TMDB: " + " · ".join(parts))
     pending = sum(row["omdb_pending"] for row in coverage.values())
     if pending:
-        lines.append(f"Notas IMDb pendentes (cota OMDb): {pending:,}")
+        lines.append(f"Notas IMDb pendentes (cota OMDb): {fmt_int(pending)}")
     state = _read_json(VOD_ENRICH_STATE)
     if state.get("status") == "running":
         lines.append(f"🔄 vod-enrich: {state.get('last_log') or 'iniciando…'}")
@@ -1002,7 +1008,7 @@ def cmd_status() -> str:
         )
     return (
         f"📊 StreamWorks — status\n\n{run_info}\n\n"
-        f"📺 Streams funcionais: {functional_count():,}\n{_performance_line(stats)}\n"
+        f"📺 Streams funcionais: {fmt_int(functional_count())}\n{_performance_line(stats)}\n"
         f"💽 Host: {up.strip() or 'indisponível'}"
     )
 
@@ -1431,7 +1437,7 @@ def cmd_logs(arg: str) -> str:
 
 def cmd_count() -> str:
     mtime = _mtime_label(FUNCTIONAL) if FUNCTIONAL.exists() else "—"
-    return f"📺 {functional_count():,} streams funcionais (playlist de {mtime})"
+    return f"📺 {fmt_int(functional_count())} streams funcionais (playlist de {mtime})"
 
 
 def cmd_disk() -> str:
@@ -1486,17 +1492,18 @@ def cmd_sources() -> str:
     failed = source_health.get("fetch_failed", "?")
     contributing = source_health.get("sources_with_normalized_entries", "?")
     zero_valid = source_health.get("zero_valid", "?")
+    # AUD-47: com o discovery a contagem passa de mil (1.622 fontes).
     return (
         f"📡 Fontes configuradas\n\n"
-        f"✅ Ativas explícitas: {active}\n"
-        f"🔎 Descobertas: {discovered}\n"
-        f"📥 Fetch OK: {fetch_ok}/{fetch_total}\n"
-        f"♻️ Recuperadas: {recovered}\n"
-        f"⏸️ Puladas por backoff: {backoff}\n"
-        f"❌ Fetch com falha: {failed}\n"
-        f"📺 Com contribuição normalizada: {contributing}\n"
-        f"⛔ Zero streams válidos (≥10): {zero_valid}\n"
-        f"🚧 Quarentena: {quarantined}\n\n"
+        f"✅ Ativas explícitas: {fmt_int(active)}\n"
+        f"🔎 Descobertas: {fmt_int(discovered)}\n"
+        f"📥 Fetch OK: {fmt_int(fetch_ok)}/{fmt_int(fetch_total)}\n"
+        f"♻️ Recuperadas: {fmt_int(recovered)}\n"
+        f"⏸️ Puladas por backoff: {fmt_int(backoff)}\n"
+        f"❌ Fetch com falha: {fmt_int(failed)}\n"
+        f"📺 Com contribuição normalizada: {fmt_int(contributing)}\n"
+        f"⛔ Zero streams válidos (≥10): {fmt_int(zero_valid)}\n"
+        f"🚧 Quarentena: {fmt_int(quarantined)}\n\n"
         f"/quarantine mostra sugestões do dia (dry-run)."
     )
 
@@ -1614,19 +1621,19 @@ def cmd_vault(arg: str = "") -> str:
         if not result.ok:
             return f"❌ Reteste não agendado:\n\n{_command_output(result)}"
         woken = int((_parse_json(result) or {}).get("woken", 0))
-        return f"⏰ {woken:,} rejeitos voltam à validação no próximo run."
+        return f"⏰ {fmt_int(woken)} rejeitos voltam à validação no próximo run."
     lines = ["🗄️ Cofre de streams"]
     path = ROOT / "data" / "stream_vault.db"
     if path.is_file():
         with StreamVault(path) as vault:
             states = vault.stats()
         lines.append(
-            f"🟡 Ouro: {states.get('ouro', 0):,} · "
-            f"Suspeitos: {states.get('suspeito', 0):,} · "
-            f"Rejeitos: {states.get('rejeito', 0):,}"
+            f"🟡 Ouro: {fmt_int(states.get('ouro', 0))} · "
+            f"Suspeitos: {fmt_int(states.get('suspeito', 0))} · "
+            f"Rejeitos: {fmt_int(states.get('rejeito', 0))}"
         )
         lines.append(
-            f"😴 Descansando fora da validação: {states.get('rejeito_em_descanso', 0):,}"
+            f"😴 Descansando fora da validação: {fmt_int(states.get('rejeito_em_descanso', 0))}"
         )
     else:
         lines.append("Cofre ainda não criado.")
@@ -1636,7 +1643,9 @@ def cmd_vault(arg: str = "") -> str:
         if playlist.is_file()
         else []
     )
-    lines.append(f"💎 Resgatados de fontes aposentadas: {sum(origins.values()):,}")
+    lines.append(
+        f"💎 Resgatados de fontes aposentadas: {fmt_int(sum(origins.values()))}"
+    )
     lines.extend(f"  • {name}: {count}" for name, count in origins.most_common(5))
     lines.append("Reteste antecipado: /vault retest <host> | all")
     return "\n".join(lines)
@@ -1735,31 +1744,35 @@ def cmd_report() -> str:
     vs_previous = performance.get("vs_previous") or {}
     source_health = compact.get("source_health") or {}
     logo = performance.get("logos") or {}
+    # AUD-47: contagens com ponto de milhar e percentuais com vírgula.
+    current = performance.get("current") or {}
     return (
         f"📈 Último relatório ({generated})\n\n"
         f"{_performance_line(stats)}\n"
-        f"Score de qualidade: {performance.get('quality_score', '?')}/100\n"
-        f"Válidas agora: {metrics.get('validated_entries', '?')} "
+        f"Score de qualidade: {fmt_num(performance.get('quality_score'))}/100\n"
+        f"Válidas agora: {fmt_int(metrics.get('validated_entries'))} "
         f"({_signed(vs_previous.get('valid_delta_pct'), '%')} vs anterior; "
         f"{_signed(vs_baseline.get('valid_delta_pct'), '%')} vs mediana)\n"
-        f"Taxa: {performance.get('current', {}).get('success_rate', '?')}% "
+        f"Taxa: {fmt_pct(current.get('success_rate'), default='?%')} "
         f"({_signed(vs_baseline.get('success_rate_delta_pp'), 'pp')})\n"
         f"Baseline: {baseline.get('runs', 0)} runs\n\n"
         f"Publicadas após histerese: "
-        f"{metrics.get('published_entries', metrics.get('validated_entries', '?'))}\n"
-        f"Fontes: {source_health.get('fetch_ok', '?')}/"
-        f"{source_health.get('fetch_total', metrics.get('sources_total', '?'))} diretas; "
-        f"{source_health.get('fetch_recovered', '?')} recuperadas; "
-        f"{source_health.get('fetch_backoff_skipped', '?')} em backoff; "
-        f"{source_health.get('fetch_failed', '?')} falhas reais\n"
-        f"Entradas normalizadas: {metrics.get('normalized_entries', '?')}\n"
-        f"Validadas: {metrics.get('validated_entries', '?')}\n"
-        f"QoS excellent: {metrics.get('qos_excellent', '?')}\n"
-        f"Live: {metrics.get('live_streams', '?')} streams / "
-        f"{metrics.get('live_channels', '?')} canais\n"
-        f"Logos acessíveis: {logo.get('accessible', metrics.get('logos_accessible', '?'))}/"
-        f"{logo.get('total', metrics.get('normalized_entries', '?'))} "
-        f"({logo.get('coverage_pct', '?')}%)"
+        f"{fmt_int(metrics.get('published_entries', metrics.get('validated_entries')))}\n"
+        f"Fontes: {fmt_int(source_health.get('fetch_ok'))}/"
+        f"{fmt_int(source_health.get('fetch_total', metrics.get('sources_total')))} "
+        "diretas; "
+        f"{fmt_int(source_health.get('fetch_recovered'))} recuperadas; "
+        f"{fmt_int(source_health.get('fetch_backoff_skipped'))} em backoff; "
+        f"{fmt_int(source_health.get('fetch_failed'))} falhas reais\n"
+        f"Entradas normalizadas: {fmt_int(metrics.get('normalized_entries'))}\n"
+        f"Validadas: {fmt_int(metrics.get('validated_entries'))}\n"
+        f"QoS excellent: {fmt_int(metrics.get('qos_excellent'))}\n"
+        f"Live: {fmt_int(metrics.get('live_streams'))} streams / "
+        f"{fmt_int(metrics.get('live_channels'))} canais\n"
+        "Logos acessíveis: "
+        f"{fmt_int(logo.get('accessible', metrics.get('logos_accessible')))}/"
+        f"{fmt_int(logo.get('total', metrics.get('normalized_entries')))} "
+        f"({fmt_pct(logo.get('coverage_pct'), default='?%')})"
     )
 
 

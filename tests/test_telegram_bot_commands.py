@@ -161,7 +161,7 @@ def test_counts_logs_and_small_formatters(bot, monkeypatch) -> None:
     )
     assert bot.functional_count() == 2
     assert bot._signed(None) == "—"
-    assert bot._signed(-2, "%") == "-2.0%"
+    assert bot._signed(-2, "%") == "-2,0%"
     assert "saudável" in bot._performance_line(
         {
             "stats": {
@@ -189,10 +189,11 @@ preset=overpowered
 
     message, signature = bot._run_progress()
 
-    assert "Etapa atual: probe ativo — 13,200/20,863 (63.3%)" in message
-    assert "Pool: 13,200/43,761" in message
-    assert "8,575 válidos" in message
-    assert "faltam 7,663" in message
+    # AUD-47: a linha do log segue "13200/43761 (30.2%)"; a mensagem é pt-BR.
+    assert "Etapa atual: probe ativo — 13.200/20.863 (63,3%)" in message
+    assert "Pool: 13.200/43.761" in message
+    assert "8.575 válidos" in message
+    assert "faltam 7.663" in message
     assert signature.startswith("validate:13200:8575:4625")
 
 
@@ -622,7 +623,7 @@ def test_progress_uses_queue_start_when_locked_cron_appends_to_log(
 
     assert "Run: run-active" in message
     assert "Tempo total: 2h08m" in message
-    assert "32,000/39,830" in message
+    assert "32.000/39.830" in message
 
 
 def test_direct_bot_send_is_audited(bot, monkeypatch, tmp_path: Path) -> None:
@@ -723,7 +724,7 @@ def test_vodstatus_shows_metadata_coverage_and_last_enrich(bot, monkeypatch) -> 
         summary={"found": 5, "miss": 1, "skipped": 10, "errors": 0},
     )
     text = bot.cmd_vodstatus()
-    assert "Fichas TMDB: filmes 1,200 ✓ / 30 sem match · séries 80 ✓" in text
+    assert "Fichas TMDB: filmes 1.200 ✓ / 30 sem match · séries 80 ✓" in text
     assert "Notas IMDb pendentes (cota OMDb): 4" in text
     assert "Último enrich: 5 encontrados · 1 sem correspondência" in text
 
@@ -892,7 +893,7 @@ def test_progress_follows_logos_after_second_pass(bot) -> None:
     with log.open("a", encoding="utf-8") as handle:
         handle.write("[info] logos: 1500/10301 (14.6%)\n")
     message, signature = bot._run_progress()
-    assert "Etapa atual: logos — 1,500/10,301 (14.6%)" in message
+    assert "Etapa atual: logos — 1.500/10.301 (14,6%)" in message
     assert bot._progress_position(signature) == ("logos", 1500, 10301)
 
 
@@ -973,7 +974,7 @@ def test_degraded_performance_line_names_the_cause(bot):
             }
         }
     )
-    assert "+15.5%" in line
+    assert "+15,5%" in line
     assert "Motivo: 3/1763 fontes falharam no fetch" in line
 
 
@@ -1470,7 +1471,7 @@ def test_catalog_without_active_pointer_and_count_format(bot, monkeypatch) -> No
     catalog = bot.cmd_catalog()
     assert "Ponteiro ativo: ausente" in catalog and "Modo:" not in catalog
     monkeypatch.setattr(bot, "functional_count", lambda: 135324)
-    assert "135,324 streams funcionais (playlist de —)" in bot.cmd_count()
+    assert "135.324 streams funcionais (playlist de —)" in bot.cmd_count()
 
 
 def test_stale_callback_toast_does_not_drop_the_reply(bot, monkeypatch) -> None:

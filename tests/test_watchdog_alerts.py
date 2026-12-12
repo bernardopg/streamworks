@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -65,12 +66,17 @@ def _fake_root(
 ) -> Path:
     root = tmp_path / "root"
     (root / ".venv" / "bin").mkdir(parents=True)
+    # O formatador pt-BR (AUD-47) roda de verdade; os vigias são simulados.
+    (root / "src").symlink_to(ROOT / "src")
     python = root / ".venv" / "bin" / "python"
+    real = f'case "$1" in *iptv_number_format.py) exec "{sys.executable}" "$@";; esac\n'
     if performance == "falha":
-        python.write_text("#!/bin/sh\necho 'sem dados' >&2\nexit 1\n", encoding="utf-8")
+        python.write_text(
+            f"#!/bin/sh\n{real}echo 'sem dados' >&2\nexit 1\n", encoding="utf-8"
+        )
     else:
         python.write_text(
-            f"#!/bin/sh\nprintf '%s\\n' '{performance}'\n", encoding="utf-8"
+            f"#!/bin/sh\n{real}printf '%s\\n' '{performance}'\n", encoding="utf-8"
         )
     python.chmod(0o755)
     (root / "functional.m3u").write_text(
@@ -105,7 +111,8 @@ def test_critical_drop_of_the_published_playlist_alerts_even_with_health_check(
 
     critical, warning = _drop_section(root)
 
-    assert "caíram de 37803 para 11100 (-70%)" in critical
+    # AUD-47: contagem do Telegram com ponto de milhar.
+    assert "caíram de 37.803 para 11.100 (-70%)" in critical
     assert "CRÍTICA" in critical
     assert warning == ""
 
@@ -128,7 +135,7 @@ def test_moderate_drop_alerts_when_the_health_check_is_unavailable(
     critical, warning = _drop_section(root)
 
     assert critical == ""
-    assert "caíram de 1000 para 800 (-20%)" in warning
+    assert "caíram de 1.000 para 800 (-20%)" in warning
     assert "Vigia comparativo falhou" in warning
 
 
@@ -323,7 +330,7 @@ def test_drop_after_deliberate_source_change_is_context(tmp_path: Path) -> None:
 
     assert critical == ""
     assert warning == ""
-    assert "caíram de 136603 para 55018 (-59%)" in info
+    assert "caíram de 136.603 para 55.018 (-59%)" in info
     assert "acompanhando a mudança de fontes" in info
     assert "baseline nova em formação (2/3 runs)." in info
 
@@ -333,6 +340,6 @@ def test_same_drop_without_config_change_stays_critical(tmp_path: Path) -> None:
 
     critical, warning, info = _drop_section_with_info(root)
 
-    assert "caíram de 136603 para 55018 (-59%)" in critical
+    assert "caíram de 136.603 para 55.018 (-59%)" in critical
     assert warning == ""
     assert info == ""

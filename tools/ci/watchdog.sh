@@ -66,6 +66,14 @@ add_alert() {
   add_warning "$1"
 }
 
+# AUD-47: números da mensagem no formato pt-BR (37.803) pelo formatador único
+# de src/iptv_number_format.py. Sem Python ou sem o módulo, sai o número cru:
+# o alerta nunca se perde por causa da formatação.
+fmt_int() {
+  "${ROOT}/.venv/bin/python" "${ROOT}/src/iptv_number_format.py" int "$1" 2>/dev/null \
+    || printf '%s\n' "$1"
+}
+
 # Linha de progresso das bibliotecas do pipeline ("[info] parse: ... 100,000
 # entradas lidas...") chega pelo stderr dos vigias e não é alerta: com a
 # playlist acima de 100 mil entradas ela virava um aviso em todo watchdog. O
@@ -230,8 +238,10 @@ if [ -f "$FUNCTIONAL" ]; then
   KEEP_PCT=$((100 - DROP_THRESHOLD))
   if [ -n "${LAST:-}" ] && [ "$LAST" -gt 0 ] && [ "$COUNT" -lt $((LAST * KEEP_PCT / 100)) ]; then
     DROP_PCT=$(( (LAST - COUNT) * 100 / LAST ))
-    DROP_ALERT="Streams funcionais caíram de ${LAST} para ${COUNT} (-${DROP_PCT}%). Fonte pode ter quebrado."
-    DROP_CONTEXT="Streams funcionais caíram de ${LAST} para ${COUNT} (-${DROP_PCT}%), acompanhando a mudança de fontes; baseline nova em formação"
+    LAST_LABEL="$(fmt_int "$LAST")"
+    COUNT_LABEL="$(fmt_int "$COUNT")"
+    DROP_ALERT="Streams funcionais caíram de ${LAST_LABEL} para ${COUNT_LABEL} (-${DROP_PCT}%). Fonte pode ter quebrado."
+    DROP_CONTEXT="Streams funcionais caíram de ${LAST_LABEL} para ${COUNT_LABEL} (-${DROP_PCT}%), acompanhando a mudança de fontes; baseline nova em formação"
     DROP_SEVERITY="warning"
     [ "$DROP_PCT" -ge 30 ] && DROP_SEVERITY="critical"
   fi
@@ -374,7 +384,7 @@ CATALOG_WARN_BYTES="${IPTV_CATALOG_WARN_BYTES:-12884901888}"
 if [ -f "$CATALOG_DB" ]; then
   CATALOG_BYTES="$(stat -c %s "$CATALOG_DB")"
   if [ "$CATALOG_BYTES" -ge "$CATALOG_WARN_BYTES" ]; then
-    add_alert "catalog.db excedeu o orçamento: $((CATALOG_BYTES / 1024 / 1024)) MiB (limite $((CATALOG_WARN_BYTES / 1024 / 1024)) MiB)."
+    add_alert "catalog.db excedeu o orçamento: $(fmt_int $((CATALOG_BYTES / 1024 / 1024))) MiB (limite $(fmt_int $((CATALOG_WARN_BYTES / 1024 / 1024))) MiB)."
   fi
 fi
 
@@ -452,7 +462,7 @@ ${ACTIONABLE}${CONTEXT:+
 ℹ️ Contexto (não acionável)
 ${CONTEXT}}
 📍 Situação atual
-• Streams funcionais: ${COUNT:-?}
+• Streams funcionais: $(fmt_int "${COUNT:-?}")
 • Disco: ${DISK_PCT}% usado
 • Full-validation: SLO de ${FULL_MAX_AGE_DAYS} dias
 

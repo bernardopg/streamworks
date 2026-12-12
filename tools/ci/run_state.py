@@ -652,7 +652,10 @@ def aux_health(root: Path, now: datetime | None = None) -> list[dict[str, Any]]:
                     "job": job,
                     "severity": "warning",
                     "reschedule": False,
-                    "message": f"{job} sem conclusão há {days:.1f} dias"
+                    # AUD-47: vai ao Telegram pelo watchdog. Dias inteiros não
+                    # têm separador a escolher ("11.0 dias" era o ponto decimal
+                    # inglês), e este módulo não depende de src/.
+                    "message": f"{job} sem conclusão há {round(days)} dias"
                     f" (cadência {spec['cadence_days']}d).",
                 }
             )

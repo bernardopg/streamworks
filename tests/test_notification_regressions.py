@@ -71,7 +71,7 @@ def test_full_heading_and_log_survive_newer_daily_skip(bot, tmp_path, monkeypatc
     assert "full-validation em execução" in text
     assert "pipeline diário em execução" not in text
     assert "lote 12/19" in text
-    assert "40,246/73,181" in text
+    assert "40.246/73.181" in text
     assert "Último avanço funcional" not in text
     assert "Avanço confirmado: 0" not in text
     assert "reenfileiradas" in text and "aprovações" in text
@@ -104,7 +104,7 @@ def test_uncorrelated_log_never_falls_back_to_daily(bot, tmp_path, monkeypatch, 
     text, _ = bot._run_progress()
     assert "full-validation em execução" in text
     assert "Run: active" in text
-    assert "40,246" not in text and "999" not in text
+    assert "40.246" not in text and "999" not in text
     assert "Tempo total: 2h00m" in text
 
 
