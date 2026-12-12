@@ -1,7 +1,7 @@
 ---
 id: ADD-16
 title: "Conta Xtream pela API do painel: categorias, capas, sinopse e temporadas"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: ADD-00
 priority: High
@@ -33,7 +33,7 @@ O `player_api.php` entrega isso pronto: `get_live_categories`/`get_live_streams`
 - [x] Conta real conferida em 2026-12-12 (banco temporário, apagado em seguida): carga em 28 s com pico de 53 MB; 954 de 2.281 canais com id de guia (antes 0); 9.889 de 9.907 séries e 33.458 de 33.854 filmes com ficha; ficha de filme em 0,3 s.
 - [x] Testes de regressão para resposta não-JSON, resposta que não é lista, série sem nome (virava uma linha de detalhe; achado pelo teste), nota inválida e ficha vazia.
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `ruff check`, `ruff format --check`, `mypy src`, pytest 3.11 com cobertura (3.751 passed, TOTAL 99%; `addon_lists.py` em 99%), site `npm test`/`build`, `tasks_check`.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde. PR #148 (`4d8fd97`), `CI ok` verde. Em produção em 2026-12-12: 954 canais com id de guia e 43.574 fichas na conta de teste do dono.
 
 ## Notas
 

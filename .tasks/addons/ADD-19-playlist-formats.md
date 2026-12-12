@@ -1,7 +1,7 @@
 ---
 id: ADD-19
 title: "Listas compactadas e outros formatos de playlist"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: ADD-00
 priority: Medium
@@ -29,7 +29,7 @@ last_updated: 2026-12-12
 - [x] Gzip que abre acima do limite é recusado sem encher o disco nem a memória. `test_gzip_bomb_truncated_and_nested_are_refused`: 4 MB de bomba em menos de 16 KB, recusada em 64 KB.
 - [x] XML com entidade externa ou expansão exponencial é recusado. `test_xspf_with_doctype_or_entity_is_refused` e `test_xspf_doctype_split_between_chunks_is_still_refused`.
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `ruff check`, `ruff format --check`, `mypy src`, pytest 3.11 com cobertura (3.748 passed, TOTAL 99%; `addon_list_formats.py` em 99%), Hub `lint`/`typecheck`/`test:coverage` (654 passed)/`build`, site `npm test`/`build`, `tasks_check`.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde. PR #147 (`1e4b1cf`), `CI ok` verde. Conferido pelo formulário do Hub em 2026-12-12: M3U, `.gz`, PLS, XSPF e JSON entram; arquivo inválido é recusado.
 
 ## Notas
 
