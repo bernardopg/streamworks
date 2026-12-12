@@ -149,3 +149,123 @@ def test_cron_jobs_run_with_an_utf8_locale() -> None:
         if line[:1].isdigit() or line[:1] == "*"
     )
     assert CRON.splitlines().index("LANG=C.UTF-8") < first_job
+
+
+# AUD-46: progresso do parse que os vigias mandam pelo stderr. Sintético.
+PROGRESS = "[info] parse: functional.m3u — 100,000 entradas lidas..."
+JOURNAL_PROGRESS = "<6>[info] parse: functional.m3u — 200,000 entradas lidas..."
+
+
+def _section(start: str, end: str) -> str:
+    return WATCHDOG[WATCHDOG.index(start) : WATCHDOG.index(end)]
+
+
+def _vigia_root(tmp_path: Path, *, stdout: str, stderr: str, code: int) -> Path:
+    """Raiz com um "python" que imprime nas duas saídas e sai com ``code``."""
+    root = tmp_path / "root"
+    (root / ".venv" / "bin").mkdir(parents=True)
+    python = root / ".venv" / "bin" / "python"
+    python.write_text(
+        "#!/bin/sh\n"
+        f"printf '%s\\n' '{stderr}' >&2\n"
+        f"printf '%s\\n' '{stdout}'\n"
+        f"exit {code}\n",
+        encoding="utf-8",
+    )
+    python.chmod(0o755)
+    return root
+
+
+def _bullets(text: str) -> list[str]:
+    return [line for line in text.splitlines() if line.startswith("• ")]
+
+
+def test_snapshot_budget_warning_sends_only_the_verdict(tmp_path: Path) -> None:
+    """2026-12-10: o único ponto do watchdog foi a linha de progresso do parse."""
+    verdict = "snapshot em zona de aviso: 50.0 MiB (aviso 48 MiB, bloqueio 56 MiB)"
+    root = _vigia_root(tmp_path, stdout=verdict, stderr=PROGRESS, code=0)
+    script = (
+        'ROOT="$1"\nCHECK_TIMEOUT=30\n'
+        + HELPERS
+        + _section("# ── 4b. Orçamento", "# ── 4c. Frescor")
+        + REPORT
+    )
+
+    critical, warning = _split(_run(script, str(root)))
+
+    assert critical == ""
+    assert _bullets(warning) == [f"• ⚠️ {verdict}"]
+
+
+def test_snapshot_budget_inside_the_budget_is_silent(tmp_path: Path) -> None:
+    root = _vigia_root(
+        tmp_path,
+        stdout="snapshot dentro do orçamento: 10.0 MiB (aviso 48 MiB)",
+        stderr=PROGRESS,
+        code=0,
+    )
+    script = (
+        'ROOT="$1"\nCHECK_TIMEOUT=30\n'
+        + HELPERS
+        + _section("# ── 4b. Orçamento", "# ── 4c. Frescor")
+        + REPORT
+    )
+
+    assert _split(_run(script, str(root))) == ("", "")
+
+
+VIGIAS = {
+    "comparativo": (
+        'DROP_ALERT=""\nDROP_SEVERITY=""\n',
+        ("# ── 3c. Saúde", "# ── 3b. Concentração"),
+        "Vigia comparativo falhou: ",
+    ),
+    "hosts": (
+        "",
+        ("# ── 3b. Concentração", "# ── 4. Fontes"),
+        "Vigia de concentração por host falhou: ",
+    ),
+    "fontes": (
+        "SOURCE_CHECK_TIMEOUT=30\n",
+        ("# ── 4. Fontes", "# ── 4b. Orçamento"),
+        "Vigia de fontes falhou: ",
+    ),
+    "orçamento": (
+        "",
+        ("# ── 4b. Orçamento", "# ── 4c. Frescor"),
+        "",
+    ),
+    "auxiliares": (
+        "",
+        ("# ── 4d. Jobs auxiliares", "# ── 5. Catálogo"),
+        "Vigia de jobs auxiliares falhou: ",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "progress", [PROGRESS, JOURNAL_PROGRESS], ids=["info", "journal"]
+)
+@pytest.mark.parametrize("vigia", sorted(VIGIAS))
+def test_failed_vigia_shows_the_last_useful_line(
+    tmp_path: Path, vigia: str, progress: str
+) -> None:
+    """O erro vem antes do progresso; o `tail -n 1` pegava o progresso."""
+    prelude, (start, end), prefix = VIGIAS[vigia]
+    root = _vigia_root(
+        tmp_path, stdout=progress, stderr="erro sintético do vigia", code=1
+    )
+    script = (
+        'ROOT="$1"\nCHECK_TIMEOUT=30\n'
+        + prelude
+        + HELPERS
+        + _section(start, end)
+        + REPORT
+    )
+
+    critical, warning = _split(_run(script, str(root)))
+
+    assert critical == ""
+    bullets = _bullets(warning)
+    assert any(f"{prefix}erro sintético do vigia" in b for b in bullets), bullets
+    assert "entradas lidas" not in warning

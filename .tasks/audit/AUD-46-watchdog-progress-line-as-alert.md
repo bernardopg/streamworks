@@ -32,15 +32,15 @@ Uma função filtra progresso (`[info]`, `[debug]` e prefixo de prioridade do jo
 
 ## Passos de implementação
 
-- [ ] Função de filtro no `watchdog.sh` usada pelo orçamento e por todos os caminhos `tail -n 1`.
-- [ ] O orçamento manda só a linha "zona de aviso", como um ponto.
+- [x] Função de filtro no `watchdog.sh` usada pelo orçamento e por todos os caminhos `tail -n 1`. `is_progress_line` (o mesmo `case` que o `add_classified` já usava, agora compartilhado), `useful_lines` e `last_useful_line`; trocados os `tail -n 1` de comparativo, hosts, fontes, orçamento e auxiliares. A saída de sucesso do vigia de fontes também passa por `useful_lines`, para a contagem de transições omitidas não contar progresso.
+- [x] O orçamento manda só a linha "zona de aviso", como um ponto.
 
 ## Critérios de aceite
 
 ### Testes
 
-- [ ] Teste: orçamento na zona de aviso com progresso antes da linha gera um ponto com o texto do veredito (falha sem a correção).
-- [ ] Teste: vigia que falha com progresso no fim mostra a última linha útil.
+- [x] Teste: orçamento na zona de aviso com progresso antes da linha gera um ponto com o texto do veredito (falha sem a correção). `test_snapshot_budget_warning_sends_only_the_verdict` em `tests/test_watchdog_alerts.py`.
+- [x] Teste: vigia que falha com progresso no fim mostra a última linha útil. `test_failed_vigia_shows_the_last_useful_line`, para os cinco vigias e com progresso `[info]` e com prefixo do journal; os dez casos falham sem a correção.
 
 ### Verificação em produção
 

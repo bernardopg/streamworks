@@ -66,14 +66,37 @@ add_alert() {
   add_warning "$1"
 }
 
-add_classified() {
-  local line="$1"
-  # Linha de progresso das bibliotecas do pipeline ("[info] parse: ... 100,000
-  # entradas lidas...") chega pelo stderr dos vigias e não é alerta: com a
-  # playlist acima de 100 mil entradas ela virava um aviso em todo watchdog.
-  case "$line" in
+# Linha de progresso das bibliotecas do pipeline ("[info] parse: ... 100,000
+# entradas lidas...") chega pelo stderr dos vigias e não é alerta: com a
+# playlist acima de 100 mil entradas ela virava um aviso em todo watchdog. O
+# prefixo "<N>[" é a prioridade do journal na mesma linha.
+is_progress_line() {
+  case "$1" in
     "[info] "*|"[debug] "*|"<"[0-9]">["*) return 0 ;;
   esac
+  return 1
+}
+
+# Filtra a saída de um vigia (stdin): só linhas não vazias e que não sejam
+# progresso. AUD-46: o orçamento do snapshot e os "Vigia ... falhou" usavam a
+# saída crua (ou o `tail -n 1` dela), e em 2026-12-10 o único ponto do
+# watchdog foi a linha de progresso no lugar do veredito.
+useful_lines() {
+  local line
+  while IFS= read -r line || [ -n "$line" ]; do
+    [ -n "$line" ] || continue
+    is_progress_line "$line" || printf '%s\n' "$line"
+  done
+}
+
+# Última linha útil da saída de um vigia que falhou (o erro costuma vir no fim).
+last_useful_line() {
+  printf '%s\n' "$1" | useful_lines | tail -n 1
+}
+
+add_classified() {
+  local line="$1"
+  is_progress_line "$line" && return 0
   # Fora de locale UTF-8, `${line,,}` só converte ASCII: "CRÍTICA" vira
   # "crÍtica". Até 2026-12 o cron rodava sem LANG e o alerta "Saúde do catálogo
   # CRÍTICA" saía como aviso; o padrão cobre as duas formas.
@@ -228,7 +251,7 @@ if PERFORMANCE_ALERTS="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" \
 $PERFORMANCE_ALERTS
 EOF_PERFORMANCE
 else
-  add_alert "Vigia comparativo falhou: $(printf '%s' "$PERFORMANCE_ALERTS" | tail -n 1)."
+  add_alert "Vigia comparativo falhou: $(last_useful_line "$PERFORMANCE_ALERTS")."
   PERFORMANCE_ALERTS="indisponível"
 fi
 if [ -n "$DROP_ALERT" ] \
@@ -252,16 +275,17 @@ for alert in host_concentration_alerts():
 $HOST_ALERTS
 EOF_HOSTS
 else
-  add_alert "Vigia de concentração por host falhou: $(printf '%s' "$HOST_ALERTS" | tail -n 1)."
+  add_alert "Vigia de concentração por host falhou: $(last_useful_line "$HOST_ALERTS")."
 fi
 
 # ── 4. Fontes (transições; silencioso quando nada mudou) ───────────────────
 # Não esconda erros do próprio vigia: sem isso uma falha de script parecia um
 # watchdog saudável e nenhuma fonte era efetivamente observada.
 if SOURCE_ALERTS="$(timeout "$SOURCE_CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" "${ROOT}/tools/ci/check_sources.py" 2>&1)"; then
-  :
+  # Sem o progresso, a contagem de transições omitidas também fica certa.
+  SOURCE_ALERTS="$(printf '%s\n' "$SOURCE_ALERTS" | useful_lines)"
 else
-  SOURCE_ALERTS="$(printf '%s' "$SOURCE_ALERTS" | tail -n 1)"
+  SOURCE_ALERTS="$(last_useful_line "$SOURCE_ALERTS")"
   add_alert "Vigia de fontes falhou: ${SOURCE_ALERTS:-sem detalhe}."
   SOURCE_ALERTS=""
 fi
@@ -287,11 +311,15 @@ fi
 # vez — e o run que estourou já foi publicado.
 if SNAPSHOT_BUDGET="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" \
   "${ROOT}/tools/check_snapshot_budget.py" 2>&1)"; then
-  case "$SNAPSHOT_BUDGET" in
-    *"zona de aviso"*) add_alert "$SNAPSHOT_BUDGET" ;;
-  esac
+  # Só a linha do veredito vira ponto; o progresso do parse vem antes dela.
+  while IFS= read -r line; do
+    case "$line" in
+      *"zona de aviso"*) add_alert "$line"; break ;;
+    esac
+  done < <(useful_lines <<<"$SNAPSHOT_BUDGET")
 else
-  add_alert "$(printf '%s' "$SNAPSHOT_BUDGET" | tail -n 1)"
+  SNAPSHOT_VERDICT="$(last_useful_line "$SNAPSHOT_BUDGET")"
+  add_alert "${SNAPSHOT_VERDICT:-Orçamento do snapshot falhou sem detalhe.}"
 fi
 
 # ── 4c. Frescor da full-validation e orçamento do catálogo ─────────────────
@@ -352,7 +380,7 @@ if AUX_ISSUES="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" \
 $AUX_ISSUES
 EOF_AUX
 else
-  add_alert "Vigia de jobs auxiliares falhou: $(printf '%s' "$AUX_ISSUES" | tail -n 1)."
+  add_alert "Vigia de jobs auxiliares falhou: $(last_useful_line "$AUX_ISSUES")."
 fi
 
 # ── 5. Catálogo active com evidência quebrada (pipeline degrada p/ shadow) ──
