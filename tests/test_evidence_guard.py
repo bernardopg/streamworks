@@ -241,6 +241,20 @@ def apply_revival(rows):
     return len(rows)
 
 
+def suggest_dead_fetch():
+    return [
+        {"source": "br-gone", "line": "br-gone|http://x", "reason": "http 404",
+         "days": 6, "versioned": True},
+        {"source": "br-empty", "line": "br-empty|http://y",
+         "reason": "resposta sem playlist", "days": 5, "versioned": False},
+    ]
+
+
+def apply_dead_fetch_archive(rows):
+    _log("apply_dead_fetch_archive", [r["source"] for r in rows])
+    return len(rows)
+
+
 def suggest_blocked_hosts():
     return []
 
@@ -342,6 +356,27 @@ def test_source_health_report_only_keeps_every_source(tmp_path: Path) -> None:
     assert "só no relatório: evidência degradada" in output
     assert "Quarentena sugerida, não aplicada: 1 (us-stirr)" in output
     assert "Fontes mortas, não aposentadas: 1 (cl-m3u-cl)" in output
+
+
+def test_source_health_proposes_dead_fetch_and_archives_only_when_asked(
+    tmp_path: Path,
+) -> None:
+    """AUD-51: fetch morto é proposto por padrão e arquivado só com a flag."""
+    output, calls = _run_source_health(tmp_path)
+
+    assert not [call for call in calls if call[0] == "apply_dead_fetch_archive"]
+    assert (
+        "🪦 Fetch morto, arquivar: 2 (br-gone (http 404, 6 dias; conferir a versão "
+        "seguinte do arquivo), br-empty (resposta sem playlist, 5 dias))" in output
+    )
+
+    archive_dir = tmp_path / "archive"
+    archive_dir.mkdir()
+    output, calls = _run_source_health(
+        archive_dir, STREAMWORKS_SOURCE_FETCH_ARCHIVE="1"
+    )
+    assert ["apply_dead_fetch_archive", ["br-gone", "br-empty"]] in calls
+    assert "🪦 Fetch morto, arquivadas: 2 (br-gone" in output
 
 
 def test_source_health_wrapper_consults_the_guard_before_the_analysis() -> None:

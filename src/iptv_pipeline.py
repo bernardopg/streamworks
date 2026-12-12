@@ -37,6 +37,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import iptv_fetch_health
 from iptv_number_format import fmt_decimal, fmt_int
 from iptv_presets import VALIDATION_PRESETS
 from iptv_run_progress import advance as advance_run_progress
@@ -2722,6 +2723,66 @@ def stream_vault_seed(runs: int = 14, *, force: bool = False) -> dict[str, objec
                 )
             states = dict(sorted(vault.stats().items()))
     return {"runs": replayed, "states": states}
+
+
+def suggest_dead_fetch(
+    min_days: int = iptv_fetch_health.MIN_DAYS,
+) -> list[dict[str, object]]:
+    """AUD-51: fontes ativas do ``sources.txt`` com fetch morto há dias.
+
+    Só fontes configuradas: as descobertas saem pelo backoff e pela
+    redescoberta. Nome de arquivo com versão (``…_v17.m3u``) ganha a dica de
+    conferir a versão seguinte antes de arquivar.
+    """
+    dead = iptv_fetch_health.dead(load_fetch_failures(), min_days)
+    if not dead:
+        return []
+    suggestions: list[dict[str, object]] = []
+    sources_path = CONFIG_DIR / "sources.txt"
+    for line in sources_path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        fields = stripped.split("|")
+        row = dead.get(fields[0].strip())
+        if row is None or len(fields) < 2:
+            continue
+        suggestions.append(
+            {
+                "source": fields[0].strip(),
+                "line": line,
+                "reason": row["reason"],
+                "days": row["days"],
+                "versioned": iptv_fetch_health.versioned_name(fields[1]),
+            }
+        )
+    return suggestions
+
+
+def apply_dead_fetch_archive(
+    suggestions: list[dict[str, object]], date: str | None = None
+) -> int:
+    """Comenta as fontes de *suggestions* com a etiqueta de operador.
+
+    A etiqueta ``# [fetch <motivo> <data>]`` é a da AUD-43: o revive
+    automático não desfaz, e a volta é só por ``vault unretire``.
+    """
+    if not suggestions:
+        return 0
+    today = date or today_str()
+    reasons = {str(item["line"]): str(item["reason"]) for item in suggestions}
+    sources_path = CONFIG_DIR / "sources.txt"
+    lines = sources_path.read_text(encoding="utf-8").splitlines()
+    archived = 0
+    for index, line in enumerate(lines):
+        reason = reasons.get(line)
+        if reason is None:
+            continue
+        lines[index] = f"# [fetch {reason} {today}] {line}"
+        archived += 1
+    if archived:
+        sources_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return archived
 
 
 def apply_quarantine(
@@ -5478,6 +5539,15 @@ def _discover_fetch_backoff_path() -> Path:
     return DATA_DIR / "source_fetch_backoff.json"
 
 
+def _fetch_failures_path() -> Path:
+    return DATA_DIR / "source_fetch_failures.json"
+
+
+def load_fetch_failures() -> dict[str, dict[str, Any]]:
+    """AUD-51: histórico de falha de fetch por fonte (``iptv_fetch_health``)."""
+    return iptv_fetch_health.clean_state(read_json_file(_fetch_failures_path(), {}))
+
+
 def _discover_fetch_backoff_key(spec: SourceSpec) -> str:
     """Identificador opaco: o estado persistido nunca contém URL ou credencial."""
     material = f"{spec.name}\0{spec.url}".encode()
@@ -5723,6 +5793,31 @@ def fetch_sources(
                         f"fetch: {checked}/{len(fetch_specs)} ({pct}%) "
                         f"ok={ok_seen} fail={fail_seen} last={entry['name']}"
                     )
+
+    # AUD-51: a classe da falha é registrada antes do F4, que troca a linha
+    # por "recuperada do cache" e esconde o erro de origem. Fonte pulada por
+    # backoff não foi pedida, então não é observação.
+    observed = [
+        (
+            spec.name,
+            slot["status"] == "ok",
+            slot.get("detail"),
+            slot.get("http_status"),
+        )
+        for spec, slot in zip(specs, manifest)
+        if slot is not None and not bool(slot.get("backoff_skipped"))
+    ]
+    atomic_write_json(
+        _fetch_failures_path(),
+        iptv_fetch_health.payload(
+            iptv_fetch_health.update(
+                load_fetch_failures(),
+                observed,
+                today,
+                known=None if limit > 0 else [spec.name for spec in all_specs],
+            )
+        ),
+    )
 
     # F4: mirror/cache para fontes que falharam — não perde a fonte inteira no run.
     for idx, spec in enumerate(specs):
@@ -12351,6 +12446,7 @@ def _source_health_summary(
         if str(row.get("status", "")) not in {"ok", "recovered", "backoff"}
         and not bool(row.get("backoff_skipped"))
     ]
+    dead_fetch = iptv_fetch_health.dead(load_fetch_failures())
     fetch_usable = [
         row for row in fetch_rows if str(row.get("status", "")) in {"ok", "recovered"}
     ]
@@ -12463,6 +12559,11 @@ def _source_health_summary(
         "fetch_recovered": len(fetch_recovered),
         "fetch_backoff_skipped": len(fetch_backoff_skipped),
         "fetch_failed": len(fetch_failed),
+        # AUD-51: falhas que não voltam sozinhas (404, 410, 451, arquivo
+        # vazio) há dias seguidos; o source-health propõe arquivar.
+        "fetch_failed_permanent": sum(
+            1 for row in fetch_failed if str(row.get("name", "")) in dead_fetch
+        ),
         "failure_reasons": dict(sorted(failure_reasons.items())),
         "fetch_success_pct": (
             round(len(fetch_usable) / len(fetch_rows) * 100, 2) if fetch_rows else 0.0
@@ -12673,7 +12774,18 @@ def _performance_summary(
             )
 
     fetch_total = _coerce_int(source_health.get("fetch_total"))
-    fetch_failed = _coerce_int(source_health.get("fetch_failed"))
+    # AUD-51: fonte com erro permanente há dias é causa conhecida, já proposta
+    # para arquivo; contar de novo deixava todo daily "degradado" por ela.
+    fetch_dead = _coerce_int(source_health.get("fetch_failed_permanent"))
+    fetch_failed = max(0, _coerce_int(source_health.get("fetch_failed")) - fetch_dead)
+    if fetch_dead:
+        add_alert(
+            "info",
+            "source_fetch_dead",
+            f"{fmt_int(fetch_dead)} fontes com fetch morto há "
+            f"{fmt_int(iptv_fetch_health.MIN_DAYS)} dias ou mais; o source-health "
+            "propõe arquivar",
+        )
     fetch_fail_pct = fetch_failed / fetch_total * 100 if fetch_total else 0.0
     if fetch_failed >= 3 and fetch_fail_pct >= 10:
         add_alert(
