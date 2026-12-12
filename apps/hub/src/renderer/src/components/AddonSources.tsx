@@ -99,6 +99,7 @@ export function streamChannel(stream: AddonStream, title: SourceTitle, subtitles
     title: title.name,
     url: stream.url ?? '',
     headers: Object.keys(stream.headers).length ? stream.headers : undefined,
+    clear_keys: stream.clear_keys && Object.keys(stream.clear_keys).length ? stream.clear_keys : undefined,
     logo: title.poster,
     group: 'Addons',
     source: stream.addon_name,

@@ -843,6 +843,8 @@ export interface AddonStream {
   reason: string
   /** `behaviorHints.bingeGroup`: streams do mesmo release entre episódios. */
   binge_group?: string
+  /** ADD-18: chaves ClearKey do fluxo DASH (`KID -> chave`, hexadecimal). */
+  clear_keys?: Record<string, string>
 }
 
 export interface AddonReport {

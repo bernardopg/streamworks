@@ -19,6 +19,8 @@ from addon_fetch import AddonFetchError
 from addon_lists import ListStore
 
 BASE = "https://lista.exemplo.invalid/"
+KID = "00112233445566778899aabbccddeeff"
+KEY = "ffeeddccbbaa99887766554433221100"
 
 CHANNELS = """﻿# LISTA DE CANAIS
 # linhas com # e em branco são ignoradas
@@ -161,8 +163,9 @@ def test_channels_become_one_item_with_alternatives() -> None:
     assert one["url"] == "https://live.exemplo.net/um/index.m3u8"
     assert one["label"] == "Full HD"
     assert one["headers"] == {}
-    # A fonte repetida e a DASH com chave ficam de fora; a reserva leva o
-    # nome dela (não a qualidade) e os cabeçalhos que vieram logo abaixo.
+    # A fonte repetida fica de fora; a reserva leva o nome dela (não a
+    # qualidade) e os cabeçalhos que vieram logo abaixo; a DASH leva a chave
+    # ClearKey (ADD-18).
     assert one["alts"] == [
         {
             "url": "https://reserva.exemplo.net/um.m3u8",
@@ -171,13 +174,44 @@ def test_channels_become_one_item_with_alternatives() -> None:
                 "Referer": "https://site.exemplo.net/",
                 "User-Agent": "Player/2",
             },
-        }
+        },
+        {
+            "url": "https://dash.exemplo.net/um.mpd",
+            "label": "",
+            "headers": {},
+            "clear_keys": {
+                "00112233445566778899aabbccddeeff": "ffeeddccbbaa99887766554433221100"
+            },
+        },
     ]
+    assert one["clear_keys"] == {}
     two = items[1]
     # Logo ``http`` fica: a tela pede pelo proxy de imagens (ADD-17).
     assert two["logo"] == "http://img.exemplo.net/sem-https.png"
     assert (two["grp"], two["label"], two["alts"]) == ("", "", [])
     assert two["id"] != one["id"]
+
+
+def test_a_channel_whose_first_source_is_clearkey_keeps_the_key(tmp_path: Path) -> None:
+    """ADD-18: a chave da primeira fonte vai na linha do item, não nas alternativas."""
+    text = (
+        "canal: Só DASH\n"
+        "fonte: https://dash.exemplo.net/a.mpd\n"
+        "chave: %s:%s\n"
+        "canal: Chave ruim\n"
+        "fonte: https://dash.exemplo.net/b.mpd\n"
+        "chave: %s:curta\n"
+    )
+    (item,) = addon_saimo.parse_channels((text % (KID.upper(), KEY, KID)).splitlines())
+    assert item["name"] == "Só DASH"
+    assert item["clear_keys"] == {KID: KEY}
+    lists = ListStore(
+        tmp_path, download=SaimoDownload({"canais.txt": text % (KID, KEY, KID)})
+    )
+    key = lists.add("saimo", "Saimo", BASE)
+    channel = get(lists, key, "catalog/tv/canais.json")["metas"][0]
+    (stream,) = get(lists, key, f"stream/tv/{channel['id']}.json")["streams"]
+    assert stream["behaviorHints"]["clearKeys"] == {KID: KEY}
 
 
 def test_radios_are_channels_in_their_own_group() -> None:
@@ -343,7 +377,14 @@ def test_a_saimo_address_becomes_a_list(tmp_path: Path) -> None:
     assert [(s["title"], s["url"]) for s in streams] == [
         ("Canal Um · Full HD", "https://live.exemplo.net/um/index.m3u8"),
         ("Canal Um · Reserva", "https://reserva.exemplo.net/um.m3u8"),
+        ("Canal Um", "https://dash.exemplo.net/um.mpd"),
     ]
+    assert streams[2]["behaviorHints"] == {
+        "notWebReady": True,
+        "clearKeys": {
+            "00112233445566778899aabbccddeeff": "ffeeddccbbaa99887766554433221100"
+        },
+    }
     assert "proxyHeaders" not in streams[0]["behaviorHints"]
     assert streams[1]["behaviorHints"] == {
         "notWebReady": True,

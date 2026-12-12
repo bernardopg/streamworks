@@ -195,6 +195,11 @@ describe('helpers de fonte', () => {
     expect(channel.url).toBe('')
     expect(channel.headers).toBeUndefined()
     expect(channel.subtitles).toBeUndefined()
+    expect(channel.clear_keys).toBeUndefined()
+    // ADD-18: as chaves ClearKey do stream chegam ao canal do player.
+    const keys = { '00112233445566778899aabbccddeeff': 'ffeeddccbbaa99887766554433221100' }
+    expect(streamChannel({ ...stream, clear_keys: keys }, title).clear_keys).toEqual(keys)
+    expect(streamChannel({ ...stream, clear_keys: {} }, title).clear_keys).toBeUndefined()
     expect(channel.quality).toBe('HD')
     expect(channel.catalog).toEqual(expect.objectContaining({ kind: 'episode', genre: '' }))
   })

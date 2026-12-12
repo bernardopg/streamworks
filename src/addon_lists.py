@@ -146,6 +146,7 @@ CREATE TABLE IF NOT EXISTS items (
     archive_days INTEGER NOT NULL DEFAULT 0,
     label TEXT NOT NULL DEFAULT '',
     alts TEXT NOT NULL DEFAULT '[]',
+    clear_keys TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (list_key, id)
 );
 CREATE TABLE IF NOT EXISTS details (
@@ -174,6 +175,7 @@ _MIGRATIONS = (
     ("items", "archive_days", "INTEGER NOT NULL DEFAULT 0"),
     ("items", "label", "TEXT NOT NULL DEFAULT ''"),
     ("items", "alts", "TEXT NOT NULL DEFAULT '[]'"),
+    ("items", "clear_keys", "TEXT NOT NULL DEFAULT ''"),
 )
 
 #: Falha ao baixar a lista, em pt-BR. As mensagens dos addons não servem:
@@ -430,11 +432,35 @@ def parse_m3u(
             group=attrs.get("group-title"),
             logo=attrs.get("tvg-logo", ""),
             headers=playback_headers([*extra, *annotated]),
+            clear_keys=_kodi_clear_keys(extra),
             tvg_id=attrs.get("tvg-id"),
             archive=attrs.get("catchup-days") or attrs.get("tvg-rec") or "",
         )
         if item is not None:
             yield item
+
+
+_KODI_LICENSE = "#KODIPROP:inputstream.adaptive.license_"
+
+
+def _kodi_clear_keys(extra: Iterable[str]) -> dict[str, str]:
+    """ClearKey de uma entrada M3U no formato do Kodi (ADD-18).
+
+    ``license_type=clearkey`` (ou ``org.w3.clearkey``) com
+    ``license_key=KID:CHAVE``. Licença por URL (Widevine) não é ClearKey.
+    """
+    kind = key = ""
+    for line in extra:
+        if not line.startswith(_KODI_LICENSE):
+            continue
+        name, _, value = line[len(_KODI_LICENSE) :].partition("=")
+        if name == "type":
+            kind = value.strip().lower()
+        elif name == "key":
+            key = value.strip()
+    if kind not in {"clearkey", "org.w3.clearkey"}:
+        return {}
+    return addon_contract.parse_clear_key(key)
 
 
 def _build_item(
@@ -446,6 +472,7 @@ def _build_item(
     headers: dict[str, str] | None = None,
     tvg_id: object = "",
     archive: str = "",
+    clear_keys: dict[str, str] | None = None,
 ) -> dict[str, Any] | None:
     """Um item da lista: decide canal, filme ou episódio pela URL e pelo nome."""
     if not name or len(url) > _MAX_URL:
@@ -466,6 +493,7 @@ def _build_item(
         "logo": _image(logo),
         "url": url,
         "headers": headers or {},
+        "clear_keys": clear_keys or {},
         "series_id": "",
         "series": "",
         "season": None,
@@ -1035,8 +1063,8 @@ class ListStore:
                     "INSERT OR IGNORE INTO items (list_key, id, kind, name, "
                     "name_search, grp, logo, url, headers, series_id, series, "
                     "season, episode, position, tvg_id, stream_ref, archive_days, "
-                    "label, alts) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "label, alts, clear_keys) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     batch,
                 )
                 batch.clear()
@@ -1070,6 +1098,9 @@ class ListStore:
                         item["archive_days"],
                         item.get("label", ""),
                         json.dumps(item.get("alts", []), ensure_ascii=False),
+                        json.dumps(item["clear_keys"])
+                        if item.get("clear_keys")
+                        else "",
                     )
                 )
                 if len(batch) >= _BATCH:
@@ -1543,14 +1574,14 @@ class ListStore:
         with self._connect() as connection:
             if kind != "episode":
                 rows = connection.execute(
-                    "SELECT name, url, headers, label, alts FROM items "
+                    "SELECT name, url, headers, label, alts, clear_keys FROM items "
                     "WHERE list_key = ? AND kind = ? AND id = ?",
                     (key, kind, own),
                 ).fetchall()
             else:
                 rows = connection.execute(
                     "SELECT other.name, other.url, other.headers, other.label, "
-                    "other.alts FROM items picked "
+                    "other.alts, other.clear_keys FROM items picked "
                     "JOIN items other ON other.list_key = picked.list_key "
                     "AND other.series_id = picked.series_id "
                     "AND other.season = picked.season "
@@ -1570,6 +1601,7 @@ class ListStore:
                     "url": row["url"],
                     "label": row["label"],
                     "headers": json.loads(row["headers"]),
+                    "clear_keys": json.loads(row["clear_keys"] or "{}"),
                 },
                 *json.loads(row["alts"]),
             ]
@@ -1583,6 +1615,8 @@ class ListStore:
                     hints["notWebReady"] = True
                 if headers:
                     hints["proxyHeaders"] = {"request": headers}
+                if source.get("clear_keys"):
+                    hints["clearKeys"] = source["clear_keys"]
                 label = source.get("label") or ""
                 streams.append(
                     {

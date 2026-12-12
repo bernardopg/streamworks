@@ -168,7 +168,26 @@ lista e a instala. Aceita o token
 de controle ou o bearer de aparelho com o escopo `addons`, como as outras
 escritas. Remover o addon apaga os itens e a credencial.
 
-### Imagens `http` das listas
+### Streams DASH com ClearKey
+
+ClearKey é a chave publicada junto do fluxo, não um DRM com servidor de
+licença. Duas origens a trazem: a `chave: KID:CHAVE` do Saimo e, nas listas
+M3U, o par do Kodi (`#KODIPROP:inputstream.adaptive.license_type=clearkey`
+ou `org.w3.clearkey`, com `license_key=KID:CHAVE`). Licença por URL
+(Widevine, PlayReady) não é ClearKey e continua sem tocar.
+
+- **Contrato:** `behaviorHints.clearKeys` no stream, um mapa `KID -> chave`
+  com 32 hexadecimais cada e até 8 pares (`addon_contract.clear_keys`). Um
+  par malformado invalida o conjunto; no Saimo, a fonte sai da lista.
+- **Banco:** `items.clear_keys` para a fonte principal e `clear_keys` dentro
+  de cada alternativa em `items.alts`.
+- **Hub:** o stream chega ao player como `clear_keys`, e o `VideoPlayer`
+  entrega as chaves ao dash.js (`setProtectionData`, sistema
+  `org.w3.clearkey`) antes de iniciar o fluxo.
+- **Android:** ainda não lê o campo; a fonte aparece e falha ao tocar
+  (ADD-18).
+
+
 
 Painel de IPTV publica capa e logo em `http`. A tela não carrega isso direto
 (a CSP do Hub só aceita `https`, e o navegador barra conteúdo misto), então a
@@ -248,10 +267,9 @@ temporário, uma linha JSON cada, e a transação do banco só abre com a rede
 terminada. Arquivo ausente (404) é pulado; qualquer outra falha desfaz a
 releitura e mantém o conteúdo anterior.
 
-**Fica de fora:** fonte DASH com `chave:` (ClearKey, que o contrato de
-streams não descreve), base desligada pelo próprio Saimo (host `.invalid`),
-o guia `epg.json` (não é XMLTV) e as capas do acervo (o Saimo busca no TMDB
-pelo título).
+**Fica de fora:** base desligada pelo próprio Saimo (host `.invalid`), fonte
+com chave malformada, o guia `epg.json` (não é XMLTV) e as capas do acervo
+(o Saimo busca no TMDB pelo título).
 
 O teto de itens por lista é de 600 mil (`MAX_ITEMS`): o acervo do Saimo tem
 perto de 495 mil e uma conta Xtream real passou de 320 mil.

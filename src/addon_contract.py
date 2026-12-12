@@ -610,6 +610,43 @@ def parse_subtitles(raw: bytes | str | Mapping[str, Any]) -> list[dict[str, str]
     return _subtitle_list(_load_object(raw, RESPONSE_MAX_BYTES).get("subtitles"))
 
 
+_HEX_KEY_RE = re.compile(r"^[0-9a-f]{32}$")
+MAX_CLEAR_KEYS = 8
+
+
+def clear_keys(value: object) -> dict[str, str]:
+    """Chaves ClearKey de um stream DASH: ``{KID: chave}``, 32 hexadecimais cada.
+
+    ClearKey é a chave publicada junto do fluxo (``chave:`` do Saimo,
+    ``license_key`` do Kodi), não um DRM com servidor de licença. Par
+    malformado invalida o conjunto: tocar com meia chave só dá tela preta.
+    """
+    if not isinstance(value, dict) or not 0 < len(value) <= MAX_CLEAR_KEYS:
+        return {}
+    keys: dict[str, str] = {}
+    for kid, key in value.items():
+        if not isinstance(kid, str) or not isinstance(key, str):
+            return {}
+        kid, key = kid.strip().lower(), key.strip().lower()
+        if not _HEX_KEY_RE.fullmatch(kid) or not _HEX_KEY_RE.fullmatch(key):
+            return {}
+        keys[kid] = key
+    return keys
+
+
+def parse_clear_key(text: object) -> dict[str, str]:
+    """``KID:CHAVE`` (uma ou várias, separadas por vírgula) em ``{KID: chave}``."""
+    if not isinstance(text, str):
+        return {}
+    pairs: dict[str, str] = {}
+    for part in text.split(","):
+        kid, separator, key = part.strip().partition(":")
+        if not separator:
+            return {}
+        pairs[kid] = key
+    return clear_keys(pairs)
+
+
 def classify_stream(item: object) -> str:
     """``url``, ``infoHash``, ``externalUrl``, ``ytId`` ou vazio (inválido)."""
     if not isinstance(item, dict):
@@ -649,6 +686,8 @@ def parse_stream(item: object) -> dict[str, Any] | None:
         "filename": clean_text(hints.get("filename"), 255),
         "size": _small_int(hints.get("videoSize"), maximum=2**50),
         "subtitles": _subtitle_list(item.get("subtitles")),
+        # ADD-18: chaves ClearKey do fluxo DASH, se o stream as publica.
+        "clear_keys": clear_keys(hints.get("clearKeys")),
     }
     described = f"{stream['name']} {stream['title']} {stream['filename']}"
     stream["quality"] = stream_quality(described)
