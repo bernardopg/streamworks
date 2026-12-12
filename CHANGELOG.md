@@ -214,6 +214,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Android sem servidor: uma lista removida podia voltar sozinha. A releitura em
+  segundo plano gravava o registro de addons por cima da remoção feita no meio
+  dela. As escritas do registro agora são uma de cada vez.
+
 - Android 17: com a permissão de rede local do sistema negada, adicionar lista,
   conta ou addon da rede de casa falhava com "o addon não respondeu a tempo".
   Agora a mensagem diz que o Android bloqueou a rede local e onde liberar, e o
