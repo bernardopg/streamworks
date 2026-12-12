@@ -51,10 +51,15 @@ from urllib.parse import parse_qsl, quote, unquote, urlsplit
 import addon_contract
 import addon_fetch
 import addon_hub
+import addon_list_formats
 import addon_saimo
 import hub_guide
 from addon_contract import AddonContractError
-from iptv_playback_headers import playback_headers, split_playback_url
+from iptv_playback_headers import (
+    playback_headers,
+    sanitize_playback_headers,
+    split_playback_url,
+)
 
 DB_NAME = "addon_lists.db"
 BASE = "internal://lista"
@@ -335,47 +340,82 @@ def parse_m3u(
             continue
         url, annotated = split_playback_url(line)
         attrs, title = current
-        name = addon_contract.clean_text(title, 200) or addon_contract.clean_text(
-            attrs.get("tvg-name"), 200
+        item = _build_item(
+            name=addon_contract.clean_text(title, 200)
+            or addon_contract.clean_text(attrs.get("tvg-name"), 200),
+            url=url,
+            group=attrs.get("group-title"),
+            logo=attrs.get("tvg-logo", ""),
+            headers=playback_headers([*extra, *annotated]),
+            tvg_id=attrs.get("tvg-id"),
+            archive=attrs.get("catchup-days") or attrs.get("tvg-rec") or "",
         )
-        if not name:
+        if item is not None:
+            yield item
+
+
+def _build_item(
+    *,
+    name: str,
+    url: str,
+    group: object = "",
+    logo: str = "",
+    headers: dict[str, str] | None = None,
+    tvg_id: object = "",
+    archive: str = "",
+) -> dict[str, Any] | None:
+    """Um item da lista: decide canal, filme ou episódio pela URL e pelo nome."""
+    if not name or len(url) > _MAX_URL:
+        return None
+    path = urlsplit(url).path.lower()
+    episode = None
+    kind = "tv"
+    if "/series/" in path or "/movie/" in path or path.endswith(_VIDEO_SUFFIXES):
+        episode = _EPISODE_RE.match(name)
+        kind = "episode" if episode else "movie"
+    ref = _STREAM_REF_RE.search(urlsplit(url).path) if kind == "tv" else None
+    item: dict[str, Any] = {
+        "id": _digest(url),
+        "kind": kind,
+        "name": name,
+        "grp": addon_contract.clean_text(group, 80),
+        "logo": logo if logo.startswith("https://") and len(logo) < 1000 else "",
+        "url": url,
+        "headers": headers or {},
+        "series_id": "",
+        "series": "",
+        "season": None,
+        "episode": None,
+        "tvg_id": addon_contract.clean_text(tvg_id, _TVG_ID_LIMIT),
+        "stream_ref": ref.group(1) if ref else "",
+        "archive_days": min(int(archive), MAX_ARCHIVE_DAYS) if archive.isdigit() else 0,
+    }
+    if episode:
+        series = addon_contract.clean_text(episode.group("name"), 200)
+        item.update(
+            series=series,
+            series_id=_digest(_fold(series)),
+            season=int(episode.group("season")),
+            episode=int(episode.group("episode")),
+        )
+    return item
+
+
+def _format_items(entries: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+    """Itens das entradas de ``addon_list_formats`` (XSPF, PLS, JSON)."""
+    for entry in entries:
+        if re.search(r"[\x00-\x20\x7f]", entry["url"]):
             continue
-        path = urlsplit(url).path.lower()
-        episode = None
-        kind = "tv"
-        if "/series/" in path or "/movie/" in path or path.endswith(_VIDEO_SUFFIXES):
-            episode = _EPISODE_RE.match(name)
-            kind = "episode" if episode else "movie"
-        logo = attrs.get("tvg-logo", "")
-        ref = _STREAM_REF_RE.search(urlsplit(url).path) if kind == "tv" else None
-        archive = attrs.get("catchup-days") or attrs.get("tvg-rec") or ""
-        item: dict[str, Any] = {
-            "id": _digest(url),
-            "kind": kind,
-            "name": name,
-            "grp": addon_contract.clean_text(attrs.get("group-title"), 80),
-            "logo": logo if logo.startswith("https://") and len(logo) < 1000 else "",
-            "url": url,
-            "headers": playback_headers([*extra, *annotated]),
-            "series_id": "",
-            "series": "",
-            "season": None,
-            "episode": None,
-            "tvg_id": addon_contract.clean_text(attrs.get("tvg-id"), _TVG_ID_LIMIT),
-            "stream_ref": ref.group(1) if ref else "",
-            "archive_days": min(int(archive), MAX_ARCHIVE_DAYS)
-            if archive.isdigit()
-            else 0,
-        }
-        if episode:
-            series = addon_contract.clean_text(episode.group("name"), 200)
-            item.update(
-                series=series,
-                series_id=_digest(_fold(series)),
-                season=int(episode.group("season")),
-                episode=int(episode.group("episode")),
-            )
-        yield item
+        item = _build_item(
+            name=addon_contract.clean_text(entry["name"], 200),
+            url=entry["url"],
+            group=entry["group"],
+            logo=entry["logo"],
+            headers=sanitize_playback_headers(entry["headers"]),
+            tvg_id=entry["tvg_id"],
+        )
+        if item is not None:
+            yield item
 
 
 class ListStore:
@@ -676,14 +716,42 @@ class ListStore:
             self._save(key, (json.loads(line) for line in spool), {})
 
     def _store(self, key: str, raw: BinaryIO) -> None:
+        """Guarda a lista de ``raw`` (arquivo posicionável), no formato que for.
+
+        O formato sai do começo do arquivo: gzip é aberto antes para um
+        temporário e reconhecido de novo; XSPF, PLS e JSON têm leitor próprio
+        (``addon_list_formats``); o ``canais.txt`` do Saimo é reconhecido pela
+        primeira linha útil; o resto segue como M3U.
+        """
+        start = raw.tell()
+        kind = addon_list_formats.sniff(raw.read(512))
+        raw.seek(start)
+        if kind == addon_list_formats.GZIP:
+            with tempfile.TemporaryFile() as opened:
+                addon_list_formats.gunzip(raw, opened, LIST_MAX_BYTES)
+                opened.seek(0)
+                if addon_list_formats.sniff(opened.read(2)) == addon_list_formats.GZIP:
+                    raise AddonContractError("lista compactada duas vezes: recusada")
+                opened.seek(0)
+                self._store(key, opened)
+            return
+        if kind == addon_list_formats.XSPF:
+            self._save(key, _format_items(addon_list_formats.parse_xspf(raw)), {}, kind)
+            return
+        if kind == addon_list_formats.JSON:
+            self._save(key, _format_items(addon_list_formats.parse_json(raw)), {}, kind)
+            return
         # ``readline`` com teto: um arquivo sem quebra de linha não vira uma
         # linha de 256 MB na memória.
         lines: Iterator[str] = (
             chunk.decode("utf-8", "replace")
             for chunk in iter(lambda: raw.readline(_MAX_LINE), b"")
         )
-        # O ``canais.txt`` do Saimo colado como lista ou enviado como arquivo
-        # é reconhecido pelo começo; o resto segue como M3U.
+        if kind == addon_list_formats.PLS:
+            self._save(
+                key, _format_items(addon_list_formats.parse_pls(lines)), {}, kind
+            )
+            return
         head = list(itertools.islice(lines, _SNIFF_LINES))
         lines = itertools.chain(head, lines)
         header: dict[str, str] = {}
@@ -693,7 +761,11 @@ class ListStore:
             self._save(key, parse_m3u(lines, header), header)
 
     def _save(
-        self, key: str, items: Iterable[dict[str, Any]], header: dict[str, str]
+        self,
+        key: str,
+        items: Iterable[dict[str, Any]],
+        header: dict[str, str],
+        fmt: str = "",
     ) -> None:
         """Troca os itens da lista numa transação; lista vazia desfaz tudo."""
         counts = {"tv": 0, "movie": 0}
@@ -751,7 +823,12 @@ class ListStore:
             if position == 0:
                 # A exceção desfaz o DELETE: lista vazia (painel fora do ar
                 # devolvendo HTML) não apaga o que já tocava.
-                raise AddonContractError("a lista não tem canais reconhecidos")
+                label = addon_list_formats.LABELS.get(fmt)
+                raise AddonContractError(
+                    f"a lista {label} não tem entradas com nome e URL http(s)"
+                    if label
+                    else "a lista não tem canais reconhecidos"
+                )
             connection.execute(
                 "UPDATE lists SET refreshed_at = ?, live = ?, movies = ?, "
                 "series = ?, last_error = '' WHERE key = ?",

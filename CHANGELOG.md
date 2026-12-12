@@ -9,6 +9,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Listas do usuário em mais formatos (ADD-19): M3U compactado (`.m3u.gz`),
+  XSPF, PLS e JSON de canais, por URL ou por arquivo, reconhecidos pelo
+  começo do arquivo. Gzip que abre acima do limite e XSPF com `DOCTYPE` são
+  recusados.
+
 - Lista do Saimo como provedor embutido (ADD-15). Em Configurações → Addons,
   "Sua lista ou conta" ganhou a opção "Saimo": o endereço de canais ou o de
   filmes entra como lista, com as fontes alternativas de cada canal, filme e
