@@ -183,6 +183,30 @@ https://dash.exemplo.invalid/c.mpd
     assert items["Com chave"]["clear_keys"] == {kid: key}
     assert items["Widevine"]["clear_keys"] == {}
     assert items["Chave sem tipo"]["clear_keys"] == {}
+    # DRM com servidor de licença fica marcado: o agregador não o escolhe.
+    assert [items[name]["drm"] for name in items] == ["", "Widevine", ""]
+
+
+def test_a_drm_stream_stays_listed_but_is_not_playable(
+    lists: ListStore, hub: addon_hub.AddonHub, download: FakeDownload
+) -> None:
+    """ADD-18: Widevine aparece com o motivo e fica fora da escolha automática."""
+    download.body = """#EXTM3U
+#EXTINF:-1,Canal Protegido
+#KODIPROP:inputstream.adaptive.license_type=com.widevine.alpha
+#KODIPROP:inputstream.adaptive.license_key=https://licenca.exemplo.invalid/
+https://dash.exemplo.invalid/protegido.mpd
+"""
+    key = lists.add("m3u", "DRM", LIST_URL)
+    hub.registry.install(lists.base_url(key), internal=True)
+    channel = get(lists, key, "catalog/tv/canais.json")["metas"][0]
+    (stream,) = get(lists, key, f"stream/tv/{channel['id']}.json")["streams"]
+    assert stream["behaviorHints"]["drm"] == "Widevine"
+    (listed,) = hub.streams("tv", channel["id"])["streams"]
+    assert listed["playable"] is False
+    assert (
+        listed["reason"] == "protegido por DRM (Widevine): não há servidor de licença"
+    )
 
 
 def test_parse_m3u_skips_what_is_not_an_entry() -> None:

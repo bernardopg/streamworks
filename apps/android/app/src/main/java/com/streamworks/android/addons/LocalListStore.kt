@@ -32,6 +32,16 @@ data class ListInfo(
     val groups: Map<String, List<String>> = emptyMap(),
 )
 
+/** Fonte alternativa do mesmo canal, filme ou episódio (lista do Saimo). */
+@Serializable
+data class ListSource(
+    val url: String,
+    val label: String = "",
+    val headers: Map<String, String> = emptyMap(),
+    /** Chaves ClearKey do fluxo DASH (`KID -> chave`, hexadecimal). */
+    val clearKeys: Map<String, String> = emptyMap(),
+)
+
 data class ListItem(
     val id: String,
     val kind: String,
@@ -44,12 +54,26 @@ data class ListItem(
     val series: String = "",
     val season: Int? = null,
     val episode: Int? = null,
+    /** O que diferencia a fonte principal (qualidade, "Dublado", nome da fonte). */
+    val label: String = "",
+    val alts: List<ListSource> = emptyList(),
+    val clearKeys: Map<String, String> = emptyMap(),
 ) {
+    /** A fonte principal e as alternativas, na ordem da lista. */
+    val sources: List<ListSource> get() = listOf(ListSource(url, label, headers, clearKeys)) + alts
+
     internal val folded: String get() = foldText(name)
 }
 
 class LocalListStore(private val root: File, private val clock: () -> Long = System::currentTimeMillis) {
     private val json = Json { ignoreUnknownKeys = true }
+
+    /**
+     * Gravar e apagar uma lista não se cruzam: a releitura em segundo plano
+     * ainda escrevia os arquivos quando a lista era removida, e a remoção
+     * tropeçava num diretório que mudava debaixo dela.
+     */
+    private val writing = Any()
 
     private fun dir(key: String): File {
         require(KEY_RE.matches(key)) { "chave de lista inválida" }
@@ -65,6 +89,27 @@ class LocalListStore(private val root: File, private val clock: () -> Long = Sys
      * meio (ou lista sem nada reconhecível) mantém o conteúdo anterior.
      */
     fun store(key: String, input: InputStream): ListInfo {
+        var stream = java.io.BufferedInputStream(input)
+        var format = ListFormats.sniff(ListFormats.peek(stream))
+        if (format == ListFormats.GZIP) {
+            // O teto vale para o conteúdo aberto; gzip dentro de gzip é recusado.
+            stream = java.io.BufferedInputStream(ListFormats.gunzip(stream, MAX_OPENED_BYTES))
+            format = ListFormats.sniff(ListFormats.peek(stream))
+            if (format == ListFormats.GZIP) throw AddonContractException("lista compactada duas vezes: recusada")
+        }
+        val opened = stream
+        val items = when (format) {
+            ListFormats.XSPF -> ListFormats.parseXspf(opened)
+            ListFormats.JSON -> ListFormats.parseJson(opened)
+            ListFormats.PLS -> ListFormats.parsePls(opened.bufferedReader(Charsets.UTF_8).limitedLines())
+            ListFormats.SAIMO -> ListFormats.parseSaimoChannels(opened.bufferedReader(Charsets.UTF_8).limitedLines())
+            else -> parseM3u(opened.bufferedReader(Charsets.UTF_8).limitedLines())
+        }
+        return storeItems(key, items, format)
+    }
+
+    /** Troca o conteúdo da lista pelos [items]; lista sem nada mantém o anterior. */
+    fun storeItems(key: String, items: Sequence<ListItem>, format: String = ""): ListInfo = synchronized(writing) {
         val target = dir(key)
         val staging = File(root, "$key.tmp").apply { deleteRecursively(); mkdirs() }
         val counts = mutableMapOf("tv" to 0, "movie" to 0)
@@ -73,21 +118,26 @@ class LocalListStore(private val root: File, private val clock: () -> Long = Sys
         var total = 0
         val writers = KINDS.associateWith { File(staging, "$it.tsv").bufferedWriter() }
         try {
-            input.bufferedReader(Charsets.UTF_8).limitedLines().let { lines ->
-                for (item in parseM3u(lines)) {
-                    if (total >= MAX_ITEMS) break
-                    total++
-                    if (item.kind == "episode") series += item.seriesId else counts.merge(item.kind, 1, Int::plus)
-                    if (item.group.isNotEmpty()) groups.getValue(item.kind).merge(item.group, 1, Int::plus)
-                    writers.getValue(item.kind).apply { write(encode(item)); write("\n") }
-                }
+            for (item in items) {
+                if (total >= MAX_ITEMS) break
+                total++
+                if (item.kind == "episode") series += item.seriesId else counts.merge(item.kind, 1, Int::plus)
+                if (item.group.isNotEmpty()) groups.getValue(item.kind).merge(item.group, 1, Int::plus)
+                writers.getValue(item.kind).apply { write(encode(item)); write("\n") }
             }
+        } catch (error: Throwable) {
+            writers.values.forEach { runCatching { it.close() } }
+            staging.deleteRecursively()
+            throw error
         } finally {
             writers.values.forEach { it.close() }
         }
         if (total == 0) {
             staging.deleteRecursively()
-            throw AddonContractException("a lista não tem canais reconhecidos")
+            val label = ListFormats.LABELS[format]
+            throw AddonContractException(
+                if (label != null) "a lista $label não tem entradas com nome e URL http(s)" else "a lista não tem canais reconhecidos",
+            )
         }
         val info = ListInfo(
             live = counts.getValue("tv"),
@@ -102,11 +152,12 @@ class LocalListStore(private val root: File, private val clock: () -> Long = Sys
         File(staging, INFO).writeText(json.encodeToString(info))
         target.deleteRecursively()
         if (!staging.renameTo(target)) throw AddonContractException("não foi possível gravar a lista")
-        return info
+        info
     }
 
-    fun forget(key: String) {
+    fun forget(key: String): Unit = synchronized(writing) {
         dir(key).deleteRecursively()
+        File(root, "$key.tmp").deleteRecursively()
     }
 
     private fun items(key: String, kind: String): Sequence<ListItem> = sequence {
@@ -154,6 +205,8 @@ class LocalListStore(private val root: File, private val clock: () -> Long = Sys
         const val MAX_EPISODES = 2000
         const val PAGE_SIZE = 100
         const val MAX_LINE = 64 * 1024
+        /** Teto do conteúdo aberto de uma lista compactada (o mesmo da lista em texto). */
+        const val MAX_OPENED_BYTES = 256L * 1024 * 1024
         private const val INFO = "info.json"
         private val KINDS = listOf("tv", "movie", "episode")
         private val KEY_RE = Regex("^[a-f0-9]{10}$")
@@ -189,37 +242,65 @@ class LocalListStore(private val root: File, private val clock: () -> Long = Sys
                 if (current == null || !(line.startsWith("http://") || line.startsWith("https://")) || line.length > 2000) continue
                 val (url, annotated) = StreamHeaders.splitUrl(line)
                 val (attrs, title) = current
-                val name = AddonContract.cleanText(kotlinx.serialization.json.JsonPrimitive(title), 200)
-                    .ifEmpty { AddonContract.cleanText(kotlinx.serialization.json.JsonPrimitive(attrs["tvg-name"].orEmpty()), 200) }
-                if (name.isEmpty()) continue
-                val path = url.substringBefore('?').substringBefore('#').lowercase()
-                val episode = if ("/series/" in path || "/movie/" in path || VIDEO_SUFFIXES.any(path::endsWith)) EPISODE_RE.find(name) else null
-                val kind = when {
-                    episode != null -> "episode"
-                    "/series/" in path || "/movie/" in path || VIDEO_SUFFIXES.any(path::endsWith) -> "movie"
-                    else -> "tv"
-                }
                 val headers = annotated + extra.mapNotNull { option ->
                     option.removePrefix("#EXTVLCOPT:").takeIf { it != option && '=' in it }?.let { it.substringBefore('=') to it.substringAfter('=') }
                 }
-                val logo = attrs["tvg-logo"].orEmpty()
-                val seriesName = episode?.groupValues?.get(1)?.let { AddonContract.cleanText(kotlinx.serialization.json.JsonPrimitive(it), 200) }.orEmpty()
-                yield(
-                    ListItem(
-                        id = digest(url),
-                        kind = kind,
-                        name = name,
-                        group = AddonContract.cleanText(kotlinx.serialization.json.JsonPrimitive(attrs["group-title"].orEmpty()), 80),
-                        logo = if (logo.startsWith("https://") && logo.length < 1000) logo else "",
-                        url = url,
-                        headers = StreamHeaders.sanitize(headers.toMap()),
-                        seriesId = if (episode != null) digest(foldText(seriesName)) else "",
-                        series = seriesName,
-                        season = episode?.groupValues?.get(2)?.toInt(),
-                        episode = episode?.groupValues?.get(3)?.toInt(),
-                    ),
-                )
+                val item = buildItem(
+                    name = AddonContract.cleanText(kotlinx.serialization.json.JsonPrimitive(title), 200)
+                        .ifEmpty { AddonContract.cleanText(kotlinx.serialization.json.JsonPrimitive(attrs["tvg-name"].orEmpty()), 200) },
+                    url = url,
+                    group = attrs["group-title"].orEmpty(),
+                    logo = attrs["tvg-logo"].orEmpty(),
+                    headers = StreamHeaders.sanitize(headers.toMap()),
+                ) ?: continue
+                yield(item.copy(clearKeys = kodiClearKeys(extra)))
             }
+        }
+
+        private const val KODI_LICENSE = "#KODIPROP:inputstream.adaptive.license_"
+
+        /** ClearKey no formato do Kodi: `license_type=clearkey` com `license_key=KID:CHAVE`. */
+        private fun kodiClearKeys(extra: List<String>): Map<String, String> {
+            var type = ""
+            var key = ""
+            for (line in extra) {
+                if (!line.startsWith(KODI_LICENSE)) continue
+                val name = line.removePrefix(KODI_LICENSE).substringBefore('=')
+                val value = line.substringAfter('=', "").trim()
+                if (name == "type") type = value.lowercase() else if (name == "key") key = value
+            }
+            return if (type == "clearkey" || type == "org.w3.clearkey") AddonContract.parseClearKey(key) else emptyMap()
+        }
+
+        /**
+         * Um item da lista: canal, filme ou episódio pela URL e pelo nome, como
+         * o `_build_item` do servidor. [forceKind] fixa o tipo (canal do Saimo).
+         */
+        fun buildItem(
+            name: String, url: String, group: String = "", logo: String = "",
+            headers: Map<String, String> = emptyMap(), forceKind: String = "",
+        ): ListItem? {
+            if (name.isEmpty() || url.length > 2000) return null
+            val path = url.substringBefore('?').substringBefore('#').lowercase()
+            val video = "/series/" in path || "/movie/" in path || VIDEO_SUFFIXES.any(path::endsWith)
+            val episode = if (video && forceKind.isEmpty()) EPISODE_RE.find(name) else null
+            val kind = forceKind.ifEmpty { if (episode != null) "episode" else if (video) "movie" else "tv" }
+            val seriesName = episode?.groupValues?.get(1)?.let { AddonContract.cleanText(kotlinx.serialization.json.JsonPrimitive(it), 200) }.orEmpty()
+            val image = logo.trim()
+            return ListItem(
+                id = digest(url),
+                kind = kind,
+                name = name,
+                group = AddonContract.cleanText(kotlinx.serialization.json.JsonPrimitive(group), 80),
+                // ADD-17: logo `http` também; o tráfego em claro é permitido no aparelho.
+                logo = if ((image.startsWith("https://") || image.startsWith("http://")) && image.length < 1000 && image.none { it <= ' ' }) image else "",
+                url = url,
+                headers = headers,
+                seriesId = if (episode != null) digest(foldText(seriesName)) else "",
+                series = seriesName,
+                season = episode?.groupValues?.get(2)?.toInt(),
+                episode = episode?.groupValues?.get(3)?.toInt(),
+            )
         }
 
         private fun extinf(line: String): Pair<Map<String, String>, String> {
@@ -240,15 +321,20 @@ class LocalListStore(private val root: File, private val clock: () -> Long = Sys
             item.id, item.kind, item.name, item.group, item.logo, item.url,
             Json.encodeToString(item.headers), item.seriesId, item.series,
             item.season?.toString().orEmpty(), item.episode?.toString().orEmpty(),
+            item.label, Json.encodeToString(item.alts), Json.encodeToString(item.clearKeys),
         ).joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }
 
         private fun decode(line: String): ListItem? {
             val parts = line.split('\t')
-            if (parts.size != 11) return null
+            // 11 campos: lista gravada antes das fontes alternativas (ADD-22).
+            if (parts.size != 11 && parts.size != 14) return null
             return ListItem(
                 id = parts[0], kind = parts[1], name = parts[2], group = parts[3], logo = parts[4], url = parts[5],
                 headers = runCatching { Json.decodeFromString<Map<String, String>>(parts[6]) }.getOrDefault(emptyMap()),
                 seriesId = parts[7], series = parts[8], season = parts[9].toIntOrNull(), episode = parts[10].toIntOrNull(),
+                label = parts.getOrElse(11) { "" },
+                alts = parts.getOrNull(12)?.let { runCatching { Json.decodeFromString<List<ListSource>>(it) }.getOrNull() }.orEmpty(),
+                clearKeys = parts.getOrNull(13)?.let { runCatching { Json.decodeFromString<Map<String, String>>(it) }.getOrNull() }.orEmpty(),
             )
         }
     }
@@ -259,7 +345,7 @@ internal fun foldText(value: String): String =
     Normalizer.normalize(value, Normalizer.Form.NFKD).replace(Regex("\\p{M}+"), "").lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
 
 /** Linhas com teto de tamanho: arquivo sem quebra de linha não vira uma linha de 256 MB. */
-private fun BufferedReader.limitedLines(): Sequence<String> = sequence {
+internal fun BufferedReader.limitedLines(): Sequence<String> = sequence {
     val buffer = StringBuilder()
     use { reader ->
         while (true) {

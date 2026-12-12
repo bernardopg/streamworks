@@ -54,10 +54,61 @@ data class AddonStream(
     val playable: Boolean = false, val reason: String = "", val subtitles: List<AddonSubtitle> = emptyList(),
     /** `behaviorHints.bingeGroup`: streams do mesmo release entre episódios. */
     val binge_group: String = "",
+    /** ADD-18: chaves ClearKey do fluxo DASH (`KID -> chave`, hexadecimal). */
+    val clear_keys: Map<String, String> = emptyMap(),
 )
 
 /** Legenda externa pronta para o player: URL do proxy do servidor, que entrega WebVTT. */
 data class ExternalSubtitle(val url: String, val lang: String, val label: String)
+
+/**
+ * ADD-18: chaves ClearKey das fontes DASH que estão para tocar, pela URL. O
+ * modelo de canal não carrega a chave; o player a busca aqui ao abrir a fonte.
+ * ClearKey é chave publicada junto do fluxo, não DRM com servidor de licença.
+ */
+object AddonClearKeyStore {
+    private const val MAX_ENTRIES = 64
+    private val entries = LinkedHashMap<String, Map<String, String>>()
+
+    @Synchronized
+    fun put(url: String, keys: Map<String, String>) {
+        entries.remove(url)
+        if (keys.isEmpty()) return
+        entries[url] = keys
+        while (entries.size > MAX_ENTRIES) entries.remove(entries.keys.first())
+    }
+
+    @Synchronized
+    fun get(url: String): Map<String, String> = entries[url].orEmpty()
+
+    /**
+     * O conjunto de chaves no formato que o ClearKey do Android espera (JWK
+     * Set, com KID e chave em base64url sem preenchimento); vazio se alguma
+     * chave não tem 32 hexadecimais.
+     */
+    fun license(keys: Map<String, String>): String {
+        if (keys.isEmpty()) return ""
+        val hex = Regex("^[0-9a-fA-F]{32}$")
+        if (keys.any { (kid, key) -> !hex.matches(kid) || !hex.matches(key) }) return ""
+        // Base64url sem preenchimento, à mão: `java.util.Base64` exige API 26
+        // (o app roda na 24) e `android.util.Base64` não existe no teste da JVM.
+        fun encode(value: String): String {
+            val bytes = value.chunked(2).map { it.toInt(16) }
+            val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+            return buildString {
+                for (index in bytes.indices step 3) {
+                    val chunk = bytes.subList(index, minOf(index + 3, bytes.size))
+                    val bits = chunk.fold(0) { total, byte -> (total shl 8) or byte } shl (8 * (3 - chunk.size))
+                    for (position in 0..chunk.size) append(alphabet[(bits shr (18 - 6 * position)) and 0x3f])
+                }
+            }
+        }
+        val entries = keys.entries.joinToString(",") { (kid, key) ->
+            """{"kty":"oct","k":"${encode(key)}","kid":"${encode(kid)}"}"""
+        }
+        return """{"keys":[$entries],"type":"temporary"}"""
+    }
+}
 
 /**
  * Legendas das fontes que estão para tocar, por id de variante. O modelo de
@@ -218,7 +269,7 @@ fun List<AddonStream>.toPlaybackGroup(title: VodTitle, name: String): ChannelGro
                 quality = quality,
                 label = listOf(stream.addon_name, stream.name).filter { it.isNotBlank() }.joinToString(" · "),
                 headers = stream.headers,
-            )
+            ).also { AddonClearKeyStore.put(stream.url, stream.clear_keys) }
         }
     val primary = variants.firstOrNull() ?: return null
     return ChannelGroup(

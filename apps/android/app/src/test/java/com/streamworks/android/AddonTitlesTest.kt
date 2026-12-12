@@ -108,6 +108,13 @@ class AddonTitlesTest {
         assertEquals("https://cdn.exemplo.invalid/", group.primary.headers["Referer"])
         assertEquals("https://img.exemplo.invalid/um.jpg", group.primary.logo)
 
+        // ADD-18: a chave ClearKey da fonte fica à mão do player, pela URL.
+        val keys = mapOf("0a".repeat(16) to "f5".repeat(16))
+        val dash = AddonStream("url", "DASH", url = "https://cdn.exemplo.invalid/protegido.mpd", playable = true, clear_keys = keys)
+        listOf(dash).toPlaybackGroup(title, "Filme Um")
+        assertEquals(keys, com.streamworks.android.data.AddonClearKeyStore.get("https://cdn.exemplo.invalid/protegido.mpd"))
+        assertTrue(com.streamworks.android.data.AddonClearKeyStore.get("https://cdn.exemplo.invalid/a.m3u8").isEmpty())
+
         assertNull(streams.filterNot { it.playable }.toPlaybackGroup(title, "Filme Um"))
         assertEquals("torrent precisa de um resolvedor", streams.unplayableReason())
         assertEquals("Nenhum addon tem stream para este título.", emptyList<AddonStream>().unplayableReason())
@@ -315,6 +322,7 @@ class AddonTitlesTest {
             assertEquals("Conta Xtream · 1 canal · 2 filmes · 3 séries", AddonListInfo("xtream", 1, 2, 3).summary())
             assertEquals("Lista M3U", AddonListInfo().summary())
             assertEquals("Lista do Saimo · 2 canais", AddonListInfo("saimo", 2, 0, 0).summary())
+
             // Servidor anterior à ADD-09 não manda `lists`.
             assertTrue(com.streamworks.android.data.AddonsInstalled().lists.isEmpty())
 

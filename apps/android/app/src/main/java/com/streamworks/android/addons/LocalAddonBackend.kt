@@ -32,6 +32,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.streamworks.android.data.AddonStream as PlayerStream
 import com.streamworks.android.data.AddonSubtitle as PlayerSubtitle
@@ -150,7 +153,12 @@ class LocalAddonBackend(
                 )
             }
             val item = lists.item(key, LIST_KIND[type] ?: return@withContext null, own) ?: return@withContext null
-            return@withContext AddonMeta(id = id, type = type, name = item.name, poster = item.logo, genres = listOfNotNull(item.group.ifBlank { null }))
+            // ADD-22: filme de conta Xtream ganha a sinopse e a capa do painel ao abrir a ficha.
+            val sheet = if (type == "movie") xtreamMovieSheet(registry.get(LIST_PREFIX + key), item.url) else null
+            return@withContext AddonMeta(
+                id = id, type = type, name = item.name, poster = item.logo.ifEmpty { sheet?.second.orEmpty() },
+                description = sheet?.first.orEmpty(), genres = listOfNotNull(item.group.ifBlank { null }),
+            )
         }
         for ((addon, manifest) in active()) {
             if (manifest == null || !AddonContract.supports(manifest, "meta", type, id)) continue
@@ -165,6 +173,29 @@ class LocalAddonBackend(
             )
         }
         null
+    }
+
+    /**
+     * Sinopse e capa de um filme da conta Xtream (`get_vod_info`), pedidas ao
+     * painel na hora de abrir a ficha. Falha ou painel sem a API: ficha sem
+     * sinopse. As fichas de série ficam com o servidor: precisam da lista
+     * inteira de séries do painel (10 MB numa conta real).
+     */
+    private suspend fun xtreamMovieSheet(addon: LocalAddon?, streamUrl: String): Pair<String, String>? {
+        if (addon?.kind != "xtream") return null
+        val account = xtreamAccount(addon.base) ?: return null
+        val id = Regex("/(\\d{1,12})(?:\\.[A-Za-z0-9]{1,5})?$").find(streamUrl.substringBefore('?'))?.groupValues?.get(1) ?: return null
+        val url = "${account.first}/player_api.php?username=${account.second}&password=${account.third}&action=get_vod_info&vod_id=$id"
+        return try {
+            var body = ByteArray(0)
+            net.download(url, VOD_INFO_MAX_BYTES, VOD_INFO_TIMEOUT_SECONDS, allowHttp = true) { input -> body = input.readBytes() }
+            val info = (Json.parseToJsonElement(body.decodeToString()) as? JsonObject)?.get("info") as? JsonObject ?: return null
+            fun text(vararg names: String) = names.firstNotNullOfOrNull { name ->
+                (info[name] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
+            }.orEmpty()
+            val poster = text("movie_image", "cover").takeIf { (it.startsWith("https://") || it.startsWith("http://")) && it.length < 1000 }.orEmpty()
+            text("plot", "description").take(2000) to poster
+        } catch (error: CancellationException) { throw error } catch (_: Exception) { null }
     }
 
     // -- streams e legendas ----------------------------------------------------
@@ -198,12 +229,18 @@ class LocalAddonBackend(
             "tv", "movie" -> listOfNotNull(lists.item(key, kind, own))
             else -> emptyList()
         }
-        return items.map { item ->
-            PlayerStream(
-                kind = "url", name = name, title = item.name, url = item.url, headers = item.headers,
-                quality = AddonContract.streamQuality(item.name), audio = AddonContract.streamAudio(item.name),
-                addon_name = name, playable = reachable(item.url), reason = if (reachable(item.url)) "" else PRIVATE_REASON,
-            )
+        // A fonte principal e as alternativas (lista do Saimo), com o rótulo.
+        return items.flatMap { item ->
+            item.sources.map { source ->
+                val title = if (source.label.isEmpty()) item.name else "${item.name} · ${source.label}"
+                PlayerStream(
+                    // O seletor de fontes mostra "lista · nome": o rótulo da fonte entra ali.
+                    kind = "url", name = source.label.ifEmpty { name }, title = title, url = source.url, headers = source.headers,
+                    quality = AddonContract.streamQuality(title), audio = AddonContract.streamAudio(title),
+                    addon_name = name, playable = reachable(source.url), reason = if (reachable(source.url)) "" else PRIVATE_REASON,
+                    clear_keys = source.clearKeys,
+                )
+            }
         }
     }
 
@@ -220,6 +257,7 @@ class LocalAddonBackend(
             },
             subtitles = subtitles.map { PlayerSubtitle(it.url, it.lang, languageLabel(it.lang)) }.sortedBy { languageRank(it.lang) },
             binge_group = bingeGroup,
+            clear_keys = clearKeys,
         )
     }
 
@@ -336,16 +374,53 @@ class LocalAddonBackend(
         if (registry.all().count { it.kind != "addon" } >= MAX_LISTS) throw AddonContractException("limite de $MAX_LISTS listas")
         val key = newKey()
         try {
-            download(key, url)
-            registry.put(LocalAddon(key = LIST_PREFIX + key, base = url, manifest = "", kind = kind, name = label, installedAt = clock()))
+            // Pasta do Saimo colada como lista: o card diz o que ela é.
+            val stored = if (download(key, url)) "saimo" else kind
+            registry.put(LocalAddon(key = LIST_PREFIX + key, base = url, manifest = "", kind = stored, name = label, installedAt = clock()))
         } catch (error: Throwable) {
             lists.forget(key)
             throw error
         }
     }
 
-    private suspend fun download(key: String, url: String) {
-        net.download(url, LIST_MAX_BYTES, LIST_TIMEOUT_SECONDS, allowHttp = true) { input -> lists.store(key, input) }
+    /** Baixa e guarda a lista; `true` quando ela entrou como endereço do Saimo. */
+    private suspend fun download(key: String, url: String): Boolean {
+        try {
+            net.download(url, LIST_MAX_BYTES, LIST_TIMEOUT_SECONDS, allowHttp = true) { input -> lists.store(key, input) }
+            return false
+        } catch (error: CancellationException) { throw error } catch (error: Exception) {
+            // ADD-22: o endereço do Saimo é uma pasta, não um arquivo. Quando a
+            // lista falha e a URL não aponta para um arquivo, lê `canais.txt` e
+            // `radios.txt` dali. O acervo de filmes e séries (perto de 500 mil
+            // linhas em 185 arquivos) só entra pelo servidor.
+            if (!isFolderUrl(url) || !downloadSaimo(key, url)) throw error
+            return true
+        }
+    }
+
+    private suspend fun downloadSaimo(key: String, folder: String): Boolean {
+        val base = if (folder.endsWith("/")) folder else "$folder/"
+        suspend fun file(name: String): List<ListItem>? = try {
+            var items: List<ListItem> = emptyList()
+            net.download(base + name, SAIMO_FILE_MAX_BYTES, LIST_TIMEOUT_SECONDS, allowHttp = true) { input ->
+                val lines = input.bufferedReader(Charsets.UTF_8).limitedLines()
+                items = (if (name == "radios.txt") ListFormats.parseSaimoRadios(lines) else ListFormats.parseSaimoChannels(lines)).toList()
+            }
+            items
+        } catch (error: AddonNetException) {
+            if (error.category == "http_404") null else throw error
+        }
+        val channels = file("canais.txt") ?: run {
+            // Só o acervo (filmes e séries): perto de 500 mil linhas em 185
+            // arquivos, acima do teto de itens do aparelho. Diz por que não entra.
+            if (file("indice.txt") != null) {
+                throw AddonContractException("o acervo de filmes e séries do Saimo só entra pelo servidor do StreamWorks")
+            }
+            return false
+        }
+        val radios = file("radios.txt").orEmpty()
+        lists.storeItems(key, (channels + radios).asSequence(), ListFormats.SAIMO)
+        return true
     }
 
     /** Releitura a cada 12 horas, em segundo plano; falha mantém o conteúdo anterior. */
@@ -354,6 +429,8 @@ class LocalAddonBackend(
         scope.launch {
             try {
                 download(listKey(addon), addon.base)
+                // Lista removida enquanto era relida: o que a releitura gravou sai.
+                if (registry.get(addon.key) == null) lists.forget(listKey(addon))
                 runCatching { registry.update(addon.key) { it.copy(failures = 0, lastError = "") } }
             } catch (error: CancellationException) { throw error } catch (error: Exception) {
                 runCatching { registry.update(addon.key) { it.copy(failures = it.failures + 1, lastError = errorMessage(error)) } }
@@ -386,6 +463,8 @@ class LocalAddonBackend(
         private const val LIST_ID = "lista:"
         const val MAX_LISTS = 8
         const val LIST_MAX_BYTES = 256L * 1024 * 1024
+        /** Cada arquivo do endereço do Saimo (o `canais.txt` publicado tem perto de 170 KB). */
+        const val SAIMO_FILE_MAX_BYTES = 16L * 1024 * 1024
         const val LIST_TIMEOUT_SECONDS = 180L
         const val MANIFEST_MAX_BYTES = 256 * 1024
         const val SUBTITLE_MAX_BYTES = 2 * 1024 * 1024
@@ -433,6 +512,26 @@ class LocalAddonBackend(
             val parts = id.removePrefix(LIST_ID).split(':')
             if (parts.size != 3 || !KEY_PART.matches(parts[0]) || !OWN_PART.matches(parts[2])) return null
             return Triple(parts[0], parts[1], parts[2]).takeIf { it.second in setOf("tv", "movie", "series", "ep") }
+        }
+
+        const val VOD_INFO_MAX_BYTES = 1024L * 1024
+        const val VOD_INFO_TIMEOUT_SECONDS = 8L
+
+        /** `(raiz, usuário, senha)` da lista de uma conta Xtream, já codificados; nulo se não for conta. */
+        fun xtreamAccount(url: String): Triple<String, String, String>? {
+            val parsed = url.toHttpUrlOrNull() ?: return null
+            if (!parsed.encodedPath.endsWith("/get.php")) return null
+            val user = parsed.queryParameter("username").orEmpty()
+            val secret = parsed.queryParameter("password").orEmpty()
+            if (user.isEmpty() || secret.isEmpty()) return null
+            fun encode(value: String) = java.net.URLEncoder.encode(value, "UTF-8")
+            return Triple("${parsed.scheme}://${parsed.host}:${parsed.port}", encode(user), encode(secret))
+        }
+
+        /** A URL aponta para uma pasta (sem arquivo nem consulta)? */
+        fun isFolderUrl(url: String): Boolean {
+            val path = url.substringAfter("://").substringAfter('/', "")
+            return '?' !in url && (path.isEmpty() || path.endsWith("/"))
         }
 
         fun listUrl(raw: String): String {

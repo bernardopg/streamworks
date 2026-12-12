@@ -90,6 +90,16 @@ class LocalAddonBackendTest {
                     path == "/lista.m3u" -> json(list)
                     path == "/get.php" -> json(list)
                     path == "/vazia.m3u" -> json("#EXTM3U\n")
+                    path == "/player_api.php" -> if (request.url.queryParameter("vod_id") == "1") {
+                        json("""{"info":{"plot":"  Sinopse sintética.  ","movie_image":"http://img.exemplo.invalid/filme.jpg"}}""")
+                    } else json("não é json")
+                    path == "/so-acervo/indice.txt" -> json("base: 0 http://vod.exemplo.net/movie/u/p/\nA\t1\t0\t0\n")
+                    path == "/saimo/canais.txt" -> json(
+                        "canal: Canal Saimo\ncategoria: Abertos\nfonte: https://live.exemplo.net/a.m3u8\nqualidade: FHD\n" +
+                            "fonte: https://live.exemplo.net/b.mpd\nchave: ${"0a".repeat(16)}:${"f5".repeat(16)}\n",
+                    )
+                    path == "/saimo/radios.txt" -> json("Rádio Saimo|https://radio.exemplo.net/um\n")
+                    path == "/so-canais/canais.txt" -> json("canal: Sozinho\nfonte: https://live.exemplo.net/c.m3u8\n")
                     path == "/volta" -> MockResponse.Builder().code(302).addHeader("Location", "http://10.0.0.1/x").build()
                     path == "/grande" -> json("x".repeat(300_000))
                     else -> MockResponse.Builder().code(404).build()
@@ -239,6 +249,68 @@ class LocalAddonBackendTest {
         try { backend.addonListCreate("", url("/lista.m3u")); fail() } catch (_: IllegalArgumentException) {}
         try { backend.addonAccountCreate("C", "$base/caminho", "u", "p"); fail() } catch (_: IllegalArgumentException) {}
         try { backend.addonAccountCreate("C", base, "", "p"); fail() } catch (_: IllegalArgumentException) {}
+    }
+
+    @Test
+    fun xtreamMovieSheetComesFromThePanelOnlyForAccounts() = runBlocking {
+        val base = server.url("/").toString().trimEnd('/')
+        backend.addonAccountCreate("Conta", base, "u", "s&nha")
+        backend.addonListCreate("Lista", url("/lista.m3u"))
+        val rows = backend.addonCatalogs().catalogs
+        val account = backend.addonCatalog(rows.single { it.addon_name == "Conta" && it.id == "filmes" }).items.single()
+        val before = server.requestCount
+        val meta = backend.addonMeta("movie", account.id)!!
+        // ADD-22: sinopse e capa do painel (`get_vod_info`), com a senha codificada.
+        assertEquals("Sinopse sintética.", meta.description)
+        assertEquals("http://img.exemplo.invalid/filme.jpg", meta.poster)
+        assertEquals(before + 1, server.requestCount)
+        // Lista M3U comum não chama painel nenhum.
+        val plain = backend.addonCatalog(rows.single { it.addon_name == "Lista" && it.id == "filmes" }).items.single()
+        val calls = server.requestCount
+        assertEquals("", backend.addonMeta("movie", plain.id)!!.description)
+        assertEquals(calls, server.requestCount)
+
+        assertEquals(Triple("http://p.exemplo.net:8080", "u", "s%26nha"), LocalAddonBackend.xtreamAccount("http://p.exemplo.net:8080/get.php?username=u&password=s%26nha&type=m3u_plus"))
+        assertNull(LocalAddonBackend.xtreamAccount("http://p.exemplo.net/lista.m3u?username=u&password=p"))
+        assertNull(LocalAddonBackend.xtreamAccount("http://p.exemplo.net/get.php?username=u"))
+        assertNull(LocalAddonBackend.xtreamAccount("nada"))
+    }
+
+    @Test
+    fun aSaimoFolderPastedAsAListBringsChannelsRadiosAndSources() = runBlocking {
+        // ADD-22: o formulário só tem lista e conta; a pasta é lida como Saimo.
+        backend.addonListCreate("Saimo", url("/saimo/"))
+        val installed = backend.addonsInstalled()
+        assertEquals(listOf("saimo"), installed.lists.values.map { it.kind })
+        assertEquals(2, installed.lists.values.single().live)
+        val row = backend.addonCatalogs().catalogs.single { it.addon_name == "Saimo" }
+        val items = backend.addonCatalog(row).items
+        assertEquals(listOf("Canal Saimo", "Rádio Saimo"), items.map { it.name })
+        val streams = backend.addonStreams("tv", items[0].id, "", "")
+        assertEquals(listOf("Canal Saimo · Full HD", "Canal Saimo"), streams.map { it.title })
+        // O seletor de fontes mostra o rótulo da fonte; sem rótulo, o nome da lista.
+        assertEquals(listOf("Full HD", "Saimo"), streams.map { it.name })
+        assertEquals(listOf("https://live.exemplo.net/a.m3u8", "https://live.exemplo.net/b.mpd"), streams.map { it.url })
+        assertEquals(mapOf("0a".repeat(16) to "f5".repeat(16)), streams[1].clear_keys)
+        assertTrue(streams[0].clear_keys.isEmpty())
+
+        // Pasta só com canais (sem rádios) também entra.
+        backend.addonListCreate("Só canais", url("/so-canais/"))
+        assertEquals(1, backend.addonsInstalled().lists.values.single { it.live == 1 }.live)
+        // Pasta sem nada do Saimo: fica o erro da lista, e nada é criado.
+        try { backend.addonListCreate("Nada", url("/pasta-vazia/")); fail() } catch (error: AddonNetException) {
+            assertEquals("http_404", error.category)
+        }
+        assertEquals(2, backend.addonsInstalled().lists.size)
+        // Pasta só com o acervo: o aparelho diz por que não entra.
+        try { backend.addonListCreate("Acervo", url("/so-acervo/")); fail() } catch (error: AddonContractException) {
+            assertTrue("só entra pelo servidor" in error.message.orEmpty())
+        }
+        assertEquals(2, backend.addonsInstalled().lists.size)
+        assertTrue(LocalAddonBackend.isFolderUrl("https://x.exemplo.net"))
+        assertTrue(LocalAddonBackend.isFolderUrl("https://x.exemplo.net/a/"))
+        assertFalse(LocalAddonBackend.isFolderUrl("https://x.exemplo.net/a/lista.m3u"))
+        assertFalse(LocalAddonBackend.isFolderUrl("https://x.exemplo.net/a/?x=1"))
     }
 
     @Test

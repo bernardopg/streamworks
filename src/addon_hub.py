@@ -57,6 +57,7 @@ _TORRENT_REASON = (
     "torrent precisa de um resolvedor (debrid ou motor), ainda indisponível"
 )
 _PRIVATE_REASON = "endereço de rede interna; libere o host no servidor para tocar"
+_DRM_REASON = "protegido por DRM ({drm}): não há servidor de licença"
 #: Como as fontes do próprio catálogo aparecem na lista de streams.
 LOCAL_KEY = "streamworks"
 LOCAL_NAME = "StreamWorks"
@@ -502,6 +503,11 @@ class AddonHub:
                 playable = stream["kind"] == "url"
                 if playable and not reachable(stream["url"]):
                     playable, reason = False, _PRIVATE_REASON
+                elif playable and stream.get("drm"):
+                    # ADD-18: fica na lista, com o motivo, e fora da escolha
+                    # automática; só ClearKey (chave junto do fluxo) toca.
+                    playable = False
+                    reason = _DRM_REASON.format(drm=stream["drm"])
                 streams.append(
                     {
                         **stream,

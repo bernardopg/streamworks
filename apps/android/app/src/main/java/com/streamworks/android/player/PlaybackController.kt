@@ -16,6 +16,9 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
+import androidx.media3.exoplayer.drm.FrameworkMediaDrm
+import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.common.Format
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -25,6 +28,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleExtractor
+import com.streamworks.android.data.AddonClearKeyStore
 import com.streamworks.android.data.CatalogCredentialStore
 import com.streamworks.android.data.ControlRoomEndpoint
 import com.streamworks.android.data.ExternalSubtitle
@@ -309,7 +313,20 @@ class PlaybackController(context: Context) {
             Kind.HLS -> HlsMediaSource.Factory(OriginalUriDataSource.Factory(dataSourceFactory))
                 .setAllowChunklessPreparation(true)
                 .createMediaSource(item)
-            Kind.DASH -> DashMediaSource.Factory(dataSourceFactory).createMediaSource(item)
+            Kind.DASH -> {
+                val factory = DashMediaSource.Factory(dataSourceFactory)
+                // ADD-18: fluxo DASH com ClearKey. A chave veio com o stream
+                // (lista do Saimo, `license_key` do Kodi); não há servidor de
+                // licença, então o pedido de chave é respondido localmente.
+                val license = AddonClearKeyStore.license(AddonClearKeyStore.get(url))
+                if (license.isNotEmpty()) {
+                    val sessions = DefaultDrmSessionManager.Builder()
+                        .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
+                        .build(LocalMediaDrmCallback(license.toByteArray()))
+                    factory.setDrmSessionManagerProvider { sessions }
+                }
+                factory.createMediaSource(item)
+            }
             Kind.PROGRESSIVE -> ProgressiveMediaSource.Factory(dataSourceFactory).createMediaSource(item)
             Kind.MPEGTS -> ProgressiveMediaSource.Factory(dataSourceFactory).createMediaSource(
                 MediaItem.Builder().setUri(url).setMimeType(MimeTypes.VIDEO_MP2T)
