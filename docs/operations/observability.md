@@ -227,6 +227,21 @@ histórico ou `fetch_total` no run, a regra não dispara:
 Pool estável, número de fontes estável ou taxa pior continuam alarmando: a
 queda não é explicada pela mudança, como no egress do Mullvad de 2026-10 (taxa de 47% para 37%).
 
+## Vigia de fontes em quarentena
+
+O watchdog sonda cada fonte em quarentena (`tools/ci/check_sources.py`,
+`probe_quarantined`) para avisar quando ela revive ou perde estabilidade. A
+sonda baixa a playlist, junta os hosts de stream (até 400) e sorteia 8 deles,
+com semente estável pela URL da fonte e pela data: dois vigias do mesmo dia
+olham os mesmos hosts, e o do dia seguinte olha outros. A fonte conta como
+viva quando ao menos 25% da amostra responde HTTP 2xx, e a mensagem traz o
+placar ("4/8 hosts da amostra respondem").
+
+Até 2026-12-12 a sonda testava só os três primeiros hosts do arquivo: uma
+fonte com metade dos streams respondendo saía como "perdeu estabilidade"
+porque os três do topo estavam mortos, e um único host vivo no topo bastava
+para sugerir a reativação (AUD-49).
+
 ## Backoff de discovery
 
 O estágio de fetch publica `backoff_enabled`, `backoff_skipped` e

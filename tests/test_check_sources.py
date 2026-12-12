@@ -411,9 +411,9 @@ def test_probe_quarantined_classifies_playlist_and_hosts(monkeypatch) -> None:
         check_sources.urllib.request, "urlopen", lambda *_a, **_k: _Response(playlist)
     )
     monkeypatch.setattr(check_sources, "_resolves", lambda _host: False)
-    assert (
-        "nenhum dos 2 hosts"
-        in check_sources.probe_quarantined("https://x.test/list.m3u")[1]
+    assert check_sources.probe_quarantined("https://x.test/list.m3u") == (
+        False,
+        "nenhum dos 2 hosts da amostra resolve DNS",
     )
 
 
@@ -431,7 +431,7 @@ def test_probe_quarantined_samples_live_host(monkeypatch) -> None:
     monkeypatch.setattr(check_sources, "_resolves", lambda _host: True)
     ok, detail = check_sources.probe_quarantined("https://x.test/list.m3u")
     assert ok is True
-    assert detail == "host live.test respondendo"
+    assert detail == "1/1 hosts da amostra respondem"
 
 
 def test_probe_quarantined_limits_hosts_and_handles_failed_samples(monkeypatch) -> None:
@@ -449,8 +449,75 @@ def test_probe_quarantined_limits_hosts_and_handles_failed_samples(monkeypatch) 
     monkeypatch.setattr(check_sources, "_resolves", lambda _host: True)
     ok, detail = check_sources.probe_quarantined("https://x.test/list.m3u")
     assert ok is False
-    assert detail.startswith("10 hosts resolvem")
+    assert detail == "0/8 hosts da amostra respondem"
     assert calls == 1 + check_sources.MAX_SAMPLES
+
+
+def _playlist_probe(monkeypatch, hosts: list[str], alive: set[str]) -> list[str]:
+    """Playlist com ``hosts``; só os de ``alive`` respondem. Devolve os sondados."""
+    body = "\n".join(f"https://{host}/live.m3u8" for host in hosts).encode()
+    probed: list[str] = []
+
+    def urlopen(request, **_kwargs):
+        host = check_sources.urlsplit(request.full_url).hostname
+        if host == "x.test":
+            return _Response(body)
+        probed.append(host)
+        if host in alive:
+            return _Response(status=206)
+        raise OSError("offline")
+
+    monkeypatch.setattr(check_sources.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(check_sources, "_resolves", lambda _host: True)
+    monkeypatch.setattr(check_sources, "_today", lambda: "2026-12-12")
+    return probed
+
+
+def test_probe_does_not_judge_the_source_by_its_first_hosts(monkeypatch) -> None:
+    """AUD-49: os três primeiros hosts mortos não condenam a fonte."""
+    hosts = [f"host-{index}.test" for index in range(40)]
+    alive = set(hosts[3:])
+    probed = _playlist_probe(monkeypatch, hosts, alive)
+    ok, detail = check_sources.probe_quarantined("https://x.test/list.m3u")
+    assert ok is True
+    assert len(probed) == check_sources.MAX_SAMPLES
+    answered = len(set(probed) & alive)
+    assert detail == f"{answered}/8 hosts da amostra respondem"
+    assert set(probed) != set(hosts[: check_sources.MAX_SAMPLES])
+
+
+def test_probe_needs_more_than_one_live_host_at_the_top(monkeypatch) -> None:
+    """Um host vivo no topo da lista não basta para a fonte contar como viva."""
+    hosts = [f"host-{index}.test" for index in range(40)]
+    _playlist_probe(monkeypatch, hosts, {hosts[0]})
+    ok, detail = check_sources.probe_quarantined("https://x.test/list.m3u")
+    assert ok is False
+    assert detail in {
+        "0/8 hosts da amostra respondem",
+        "1/8 hosts da amostra respondem",
+    }
+
+
+def test_probe_sample_is_stable_within_a_day_and_changes_after(monkeypatch) -> None:
+    hosts = [f"host-{index}.test" for index in range(40)]
+    first = _playlist_probe(monkeypatch, hosts, set())
+    check_sources.probe_quarantined("https://x.test/list.m3u")
+    again = _playlist_probe(monkeypatch, hosts, set())
+    check_sources.probe_quarantined("https://x.test/list.m3u")
+    assert first == again
+    other_day = _playlist_probe(monkeypatch, hosts, set())
+    monkeypatch.setattr(check_sources, "_today", lambda: "2026-12-13")
+    check_sources.probe_quarantined("https://x.test/list.m3u")
+    assert other_day != first
+
+
+def test_probe_counts_only_hosts_that_resolve(monkeypatch) -> None:
+    hosts = [f"host-{index}.test" for index in range(4)]
+    probed = _playlist_probe(monkeypatch, hosts, set(hosts))
+    monkeypatch.setattr(check_sources, "_resolves", lambda host: host != hosts[0])
+    ok, detail = check_sources.probe_quarantined("https://x.test/list.m3u")
+    assert (ok, detail) == (True, "3/4 hosts da amostra respondem")
+    assert hosts[0] not in probed
 
 
 def test_resolves_reports_dns_result(monkeypatch) -> None:
