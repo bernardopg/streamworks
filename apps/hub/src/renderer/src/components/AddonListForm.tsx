@@ -66,7 +66,7 @@ export default function AddonListForm({ disabled, busy, onSubmit }: Props) {
       <p className="text-xs leading-relaxed text-ink-500">
         Canais, filmes e séries da sua lista aparecem no Cinema, em Addons, e na busca.
         {kind === 'file'
-          ? ' O arquivo fica no servidor; para atualizar, envie de novo.'
+          ? ' O arquivo fica no servidor; para atualizar, envie de novo. Aceita M3U (também compactado em .gz), XSPF, PLS e JSON.'
           : ' O servidor baixa a lista agora e a relê a cada 12 horas.'}
         {kind === 'xtream' && ' O guia e os programas anteriores (catch-up) vêm do painel da conta.'}
         {kind === 'saimo' && ' Cole o endereço de canais ou o de filmes do Saimo; cada um entra como uma lista, com as fontes alternativas de cada título.'}
@@ -91,7 +91,7 @@ export default function AddonListForm({ disabled, busy, onSubmit }: Props) {
         {kind === 'file' && (
           <label className={`${LABEL} min-w-[16rem]`}>
             Arquivo da lista
-            <input key={fileKey} type="file" accept=".m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl,text/plain" onChange={event => setFile(event.target.files?.[0] ?? null)} className={`${FIELD} py-2 file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-2 file:py-1 file:text-ink-100`} />
+            <input key={fileKey} type="file" accept=".m3u,.m3u8,.gz,.xspf,.pls,.json,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl,application/gzip,application/xspf+xml,audio/x-scpls,application/json,text/plain" onChange={event => setFile(event.target.files?.[0] ?? null)} className={`${FIELD} py-2 file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-2 file:py-1 file:text-ink-100`} />
           </label>
         )}
         {kind !== 'xtream' && kind !== 'saimo' && (

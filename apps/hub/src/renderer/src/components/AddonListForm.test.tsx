@@ -84,6 +84,14 @@ describe('AddonListForm', () => {
     expect(onSubmit).toHaveBeenCalledWith({ kind: 'saimo', name: 'Saimo canais', url: 'https://lista.exemplo.invalid/' })
   })
 
+  it('o envio de arquivo aceita os formatos que o servidor lê', () => {
+    render(<AddonListForm disabled={false} busy={false} onSubmit={vi.fn()} />)
+    fireEvent.click(screen.getByRole('radio', { name: 'Arquivo' }))
+    const accept = screen.getByLabelText('Arquivo da lista').getAttribute('accept') ?? ''
+    for (const extension of ['.m3u', '.gz', '.xspf', '.pls', '.json']) expect(accept.split(',')).toContain(extension)
+    expect(screen.getByText(/XSPF, PLS e JSON/)).toBeInTheDocument()
+  })
+
   it('conta Xtream não pede guia: vem do painel', () => {
     render(<AddonListForm disabled={false} busy={true} onSubmit={vi.fn()} />)
     fireEvent.click(screen.getByRole('radio', { name: 'Conta Xtream' }))

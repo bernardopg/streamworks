@@ -159,6 +159,29 @@ lista e a instala. Aceita o token
 de controle ou o bearer de aparelho com o escopo `addons`, como as outras
 escritas. Remover o addon apaga os itens e a credencial.
 
+### Outros formatos de playlist
+
+Além do M3U em texto, a lista (por URL ou por arquivo) pode vir em
+(`src/addon_list_formats.py`, ADD-19):
+
+| Formato | Como é reconhecido | O que é lido |
+| --- | --- | --- |
+| gzip (`.m3u.gz`) | bytes `1f 8b` no começo | aberto para um temporário e reconhecido de novo |
+| XSPF | `<?xml`/`<playlist` | `<track>`: `location`, `title` (ou `creator`), `album` (grupo), `image` |
+| PLS | `[playlist]` | `FileN`, `TitleN` |
+| JSON | `[` seguido de `{` | lista de objetos com `name`/`title`/`channel`, `url`/`stream_url`, `logo`, `group`, `tvg_id`, `referrer`, `user_agent` |
+
+O formato sai do começo do arquivo, nunca da extensão nem do `Content-Type`.
+Canal, filme ou episódio é decidido como no M3U (caminho da URL e
+"S01E02" no nome).
+
+Limites que valem como defesa: o gzip é aberto em streaming e recusado se o
+conteúdo aberto passa do teto da lista (256 MB) ou se vem compactado duas
+vezes; o XSPF com `DOCTYPE` ou entidade é recusado antes de chegar ao leitor
+XML; o JSON é decodificado objeto a objeto, com 256 KB por objeto. Lista de
+um formato reconhecido e sem nada aproveitável diz qual foi: "a lista XSPF
+não tem entradas com nome e URL http(s)".
+
 ### Lista do Saimo
 
 O Saimo TV publica dois endereços estáticos que não são M3U, e
