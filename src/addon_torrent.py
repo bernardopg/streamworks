@@ -172,8 +172,13 @@ class TorrentEngine:
             data=None if payload is None else json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"},
         )
-        with self._opener(request, timeout=REQUEST_SECONDS) as response:
-            body: bytes = response.read(1 << 20)
+        try:
+            with self._opener(request, timeout=REQUEST_SECONDS) as response:
+                body: bytes = response.read(1 << 20)
+        except urllib.error.HTTPError as exc:
+            # O erro HTTP carrega o corpo aberto: sem fechar, vira ResourceWarning.
+            exc.close()
+            raise
         return body
 
     def available(self) -> bool:
