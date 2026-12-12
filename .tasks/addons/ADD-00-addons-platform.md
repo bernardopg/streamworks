@@ -34,6 +34,7 @@ nem distribui addons. Desenho em [addons.md](../../docs/architecture/addons.md).
 - [x] [ADD-12](ADD-12-sdk-example.md): SDK e addon de exemplo: o catálogo do StreamWorks como addon
 - [ ] [ADD-13](ADD-13-kodi-bridge.md): Ponte com o Kodi: addon de vídeo que consome o StreamWorks
 - [ ] [ADD-14](ADD-14-tests-docs.md): Addons: testes de contrato, fuzzing, E2E e documentação de uso
+- [ ] [ADD-15](ADD-15-saimo-lists.md): Lista do Saimo como provedor embutido: conversor do formato próprio
 
 ## Critérios de aceite
 

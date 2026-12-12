@@ -153,10 +153,51 @@ diferença: a lista habilita, ordena, busca e remove como qualquer addon.
 - **Página conhecida:** addon interno serve 100 itens por página, então o
   agregador sabe que página incompleta é a última.
 
-`POST /api/addons/lists` (`{kind: "m3u", name, url}` ou `{kind: "xtream",
-name, server, username, password}`) cria a lista e a instala. Aceita o token
+`POST /api/addons/lists` (`{kind: "m3u", name, url}`, `{kind: "xtream",
+name, server, username, password}` ou `{kind: "saimo", name, url}`) cria a
+lista e a instala. Aceita o token
 de controle ou o bearer de aparelho com o escopo `addons`, como as outras
 escritas. Remover o addon apaga os itens e a credencial.
+
+### Lista do Saimo
+
+O Saimo TV publica dois endereços estáticos que não são M3U, e
+`src/addon_saimo.py` converte os dois para os mesmos itens (tipo `saimo`):
+
+- **Canais** (`canais.txt`): blocos `chave: valor`. `canal:` abre o canal e
+  cada `fonte:` acrescenta uma fonte; `qualidade`, `nome`, `referer` e
+  `agente` valem para a fonte logo acima. `radios.txt` (`nome|endereço|logo`)
+  entra no grupo "Rádios".
+- **Acervo** (`indice.txt`): filmes e séries fatiados por letra. O índice
+  lista as bases (`base: N endereço`); cada fonte é `N:resto` ou um endereço
+  inteiro. `filmes-<letra>.txt`, `series-<letra>.txt` e
+  `series-<letra>-<n>.txt` trazem os títulos; `categorias.txt` vira o grupo
+  (Anime, Dorama, Novela, Infantil).
+
+O endereço informado é a pasta (a raiz ou um arquivo dela); o que não existe
+ali é pulado, então o mesmo tipo serve aos dois endereços. Um `canais.txt`
+colado como lista M3U ou enviado como arquivo é reconhecido pela primeira
+linha útil.
+
+**Várias fontes por título.** O canal, o filme e cada versão de episódio são
+um item só: a primeira fonte fica nas colunas de sempre e até 7 alternativas
+em `items.alts` (JSON com `url`, `label` e `headers`); `items.label` guarda o
+que diferencia a principal (qualidade, "Dublado", "Legendado" ou o nome dado
+pela lista). `stream` devolve todas, na ordem da lista, e o seletor de
+streams mostra o rótulo. Listas M3U seguem com `alts` vazio.
+
+**Carga.** São perto de 190 arquivos. Os itens vão antes para um arquivo
+temporário, uma linha JSON cada, e a transação do banco só abre com a rede
+terminada. Arquivo ausente (404) é pulado; qualquer outra falha desfaz a
+releitura e mantém o conteúdo anterior.
+
+**Fica de fora:** fonte DASH com `chave:` (ClearKey, que o contrato de
+streams não descreve), base desligada pelo próprio Saimo (host `.invalid`),
+o guia `epg.json` (não é XMLTV) e as capas do acervo (o Saimo busca no TMDB
+pelo título).
+
+O teto de itens por lista é de 600 mil (`MAX_ITEMS`): o acervo do Saimo tem
+perto de 495 mil e uma conta Xtream real passou de 320 mil.
 
 ## O catálogo como addon (exportador)
 

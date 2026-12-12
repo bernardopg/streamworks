@@ -32,6 +32,7 @@ import calendar
 import contextlib
 import hashlib
 import io
+import itertools
 import json
 import os
 import re
@@ -50,6 +51,7 @@ from urllib.parse import parse_qsl, quote, unquote, urlsplit
 import addon_contract
 import addon_fetch
 import addon_hub
+import addon_saimo
 import hub_guide
 from addon_contract import AddonContractError
 from iptv_playback_headers import playback_headers, split_playback_url
@@ -57,9 +59,15 @@ from iptv_playback_headers import playback_headers, split_playback_url
 DB_NAME = "addon_lists.db"
 BASE = "internal://lista"
 ADDON_PREFIX = "lista."
-KINDS = ("m3u", "xtream", "file")
+KINDS = ("m3u", "xtream", "file", "saimo")
 MAX_LISTS = 8
-MAX_ITEMS = 300_000
+#: Uma conta Xtream real passou de 320 mil entradas e o acervo do Saimo de
+#: 490 mil (2026-12-12); com 300 mil o fim da lista ficava de fora.
+MAX_ITEMS = 600_000
+#: Cada arquivo do endereço do Saimo (o maior tem perto de 1 MB).
+SAIMO_FILE_MAX_BYTES = 16 * 1024 * 1024
+#: Linhas guardadas para reconhecer o formato antes de ler o resto.
+_SNIFF_LINES = 400
 LIST_MAX_BYTES = 256 * 1024 * 1024
 DOWNLOAD_TIMEOUT_SECONDS = 180.0
 #: Idade a partir da qual a lista é relida em segundo plano ao ser usada.
@@ -129,6 +137,8 @@ CREATE TABLE IF NOT EXISTS items (
     tvg_id TEXT NOT NULL DEFAULT '',
     stream_ref TEXT NOT NULL DEFAULT '',
     archive_days INTEGER NOT NULL DEFAULT 0,
+    label TEXT NOT NULL DEFAULT '',
+    alts TEXT NOT NULL DEFAULT '[]',
     PRIMARY KEY (list_key, id)
 );
 CREATE INDEX IF NOT EXISTS items_kind ON items(list_key, kind, position);
@@ -142,10 +152,14 @@ _MIGRATIONS = (
     ("items", "tvg_id", "TEXT NOT NULL DEFAULT ''"),
     ("items", "stream_ref", "TEXT NOT NULL DEFAULT ''"),
     ("items", "archive_days", "INTEGER NOT NULL DEFAULT 0"),
+    ("items", "label", "TEXT NOT NULL DEFAULT ''"),
+    ("items", "alts", "TEXT NOT NULL DEFAULT '[]'"),
 )
 
 #: Falha ao baixar a lista, em pt-BR. As mensagens dos addons não servem:
 #: falam em "addon" e em ``http`` sem permissão, que para lista é aceito.
+#: Como a origem aparece na descrição do addon.
+_SOURCE_NAMES = {"xtream": "Conta Xtream", "saimo": "Lista do Saimo"}
 _ERRORS = {
     "blocked": "endereço da lista bloqueado (rede privada)",
     "timeout": "a lista demorou demais para baixar",
@@ -214,6 +228,22 @@ def xtream_url(server: object, username: object, password: object) -> str:
     return list_url(
         f"{root}/get.php?username={user}&password={secret}&type=m3u_plus&output=ts"
     )
+
+
+def saimo_url(value: object) -> str:
+    """O endereço-base de uma lista do Saimo, terminado em ``/``.
+
+    Aceita a raiz (``https://lista.exemplo/``) ou um arquivo dela
+    (``…/canais.txt``, ``…/indice.txt``): os arquivos são lidos pelo nome a
+    partir da pasta.
+    """
+    parsed = urlsplit(list_url(value))
+    if parsed.query or parsed.fragment or parsed.username:
+        raise AddonContractError("informe só o endereço da lista do Saimo")
+    folder = parsed.path if parsed.path.endswith("/") else parsed.path + "/"
+    if folder.lower().endswith(".txt/"):
+        folder = folder[: folder.rstrip("/").rfind("/") + 1]
+    return list_url(f"{parsed.scheme}://{parsed.netloc}{folder}")
 
 
 def xtream_account(url: str) -> tuple[str, str, str] | None:
@@ -535,6 +565,11 @@ class ListStore:
             )
 
     def _load(self, key: str, url: str) -> None:
+        row = self._row(key)
+        if row is not None and row["kind"] == "saimo":
+            self._load_saimo(key, url)
+            self._guide_dirty()
+            return
         with tempfile.TemporaryFile() as raw:
             self._download(
                 url, raw, limit=LIST_MAX_BYTES, timeout=DOWNLOAD_TIMEOUT_SECONDS
@@ -609,14 +644,58 @@ class ListStore:
                     "UPDATE lists SET time_offset = ? WHERE key = ?", (rounded, key)
                 )
 
+    def _saimo_file(self, base: str, name: str) -> list[str] | None:
+        """Linhas de um arquivo do endereço do Saimo; ``None`` se ele não existe."""
+        with tempfile.TemporaryFile() as raw:
+            try:
+                self._download(
+                    f"{base}{name}",
+                    raw,
+                    limit=SAIMO_FILE_MAX_BYTES,
+                    timeout=DOWNLOAD_TIMEOUT_SECONDS,
+                )
+            except addon_fetch.AddonFetchError as exc:
+                if exc.category == "http_404":
+                    return None
+                raise
+            raw.seek(0)
+            return raw.read().decode("utf-8", "replace").splitlines()
+
+    def _load_saimo(self, key: str, base: str) -> None:
+        """Baixa e converte o endereço do Saimo (``addon_saimo``).
+
+        São perto de 190 arquivos. Os itens vão antes para um arquivo
+        temporário, uma linha JSON cada: a transação do banco só abre com a
+        rede terminada, e quem lê não espera o download.
+        """
+        with tempfile.TemporaryFile() as spool:
+            for item in addon_saimo.items(lambda name: self._saimo_file(base, name)):
+                spool.write(json.dumps(item, ensure_ascii=False).encode("utf-8"))
+                spool.write(b"\n")
+            spool.seek(0)
+            self._save(key, (json.loads(line) for line in spool), {})
+
     def _store(self, key: str, raw: BinaryIO) -> None:
         # ``readline`` com teto: um arquivo sem quebra de linha não vira uma
         # linha de 256 MB na memória.
-        lines = (
+        lines: Iterator[str] = (
             chunk.decode("utf-8", "replace")
             for chunk in iter(lambda: raw.readline(_MAX_LINE), b"")
         )
+        # O ``canais.txt`` do Saimo colado como lista ou enviado como arquivo
+        # é reconhecido pelo começo; o resto segue como M3U.
+        head = list(itertools.islice(lines, _SNIFF_LINES))
+        lines = itertools.chain(head, lines)
         header: dict[str, str] = {}
+        if addon_saimo.looks_like_channels(head):
+            self._save(key, addon_saimo.parse_channels(lines), header)
+        else:
+            self._save(key, parse_m3u(lines, header), header)
+
+    def _save(
+        self, key: str, items: Iterable[dict[str, Any]], header: dict[str, str]
+    ) -> None:
+        """Troca os itens da lista numa transação; lista vazia desfaz tudo."""
         counts = {"tv": 0, "movie": 0}
         series: set[str] = set()
         position = 0
@@ -628,13 +707,14 @@ class ListStore:
                 connection.executemany(
                     "INSERT OR IGNORE INTO items (list_key, id, kind, name, "
                     "name_search, grp, logo, url, headers, series_id, series, "
-                    "season, episode, position, tvg_id, stream_ref, archive_days) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "season, episode, position, tvg_id, stream_ref, archive_days, "
+                    "label, alts) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     batch,
                 )
                 batch.clear()
 
-            for item in parse_m3u(lines, header):
+            for item in items:
                 if position >= MAX_ITEMS:
                     break
                 position += 1
@@ -661,6 +741,8 @@ class ListStore:
                         item["tvg_id"],
                         item["stream_ref"],
                         item["archive_days"],
+                        item.get("label", ""),
+                        json.dumps(item.get("alts", []), ensure_ascii=False),
                     )
                 )
                 if len(batch) >= _BATCH:
@@ -956,7 +1038,7 @@ class ListStore:
             catalogs.append(
                 {"type": content_type, "id": catalog_id, "name": label, "extra": extra}
             )
-        source = "Conta Xtream" if row["kind"] == "xtream" else "Lista M3U"
+        source = _SOURCE_NAMES.get(row["kind"], "Lista M3U")
         prefix = [f"lista:{key}:"]
         return {
             "id": self.addon_id(key),
@@ -1117,13 +1199,14 @@ class ListStore:
         with self._connect() as connection:
             if kind != "episode":
                 rows = connection.execute(
-                    "SELECT name, url, headers FROM items "
+                    "SELECT name, url, headers, label, alts FROM items "
                     "WHERE list_key = ? AND kind = ? AND id = ?",
                     (key, kind, own),
                 ).fetchall()
             else:
                 rows = connection.execute(
-                    "SELECT other.name, other.url, other.headers FROM items picked "
+                    "SELECT other.name, other.url, other.headers, other.label, "
+                    "other.alts FROM items picked "
                     "JOIN items other ON other.list_key = picked.list_key "
                     "AND other.series_id = picked.series_id "
                     "AND other.season = picked.season "
@@ -1136,23 +1219,35 @@ class ListStore:
             return None
         streams = []
         for row in rows:
-            headers = json.loads(row["headers"])
-            hints: dict[str, Any] = {}
-            path = urlsplit(row["url"]).path.lower()
-            if headers or not (
-                row["url"].startswith("https://") and path.endswith(".mp4")
-            ):
-                hints["notWebReady"] = True
-            if headers:
-                hints["proxyHeaders"] = {"request": headers}
-            streams.append(
+            # A fonte principal e, nas listas com várias fontes por título
+            # (Saimo), as alternativas, na ordem da lista.
+            sources = [
                 {
                     "url": row["url"],
-                    "name": listing["name"],
-                    "title": row["name"],
-                    "behaviorHints": hints,
-                }
-            )
+                    "label": row["label"],
+                    "headers": json.loads(row["headers"]),
+                },
+                *json.loads(row["alts"]),
+            ]
+            for source in sources:
+                headers = source.get("headers") or {}
+                hints: dict[str, Any] = {}
+                path = urlsplit(source["url"]).path.lower()
+                if headers or not (
+                    source["url"].startswith("https://") and path.endswith(".mp4")
+                ):
+                    hints["notWebReady"] = True
+                if headers:
+                    hints["proxyHeaders"] = {"request": headers}
+                label = source.get("label") or ""
+                streams.append(
+                    {
+                        "url": source["url"],
+                        "name": listing["name"],
+                        "title": f"{row['name']} · {label}" if label else row["name"],
+                        "behaviorHints": hints,
+                    }
+                )
         return {"streams": streams}
 
 
@@ -1171,6 +1266,8 @@ def create(lists: ListStore, payload: object) -> str:
         url = xtream_url(
             payload.get("server"), payload.get("username"), payload.get("password")
         )
+    elif kind == "saimo":
+        url = saimo_url(payload.get("url"))
     else:
         url = list_url(payload.get("url"))
     return lists.add(kind, payload.get("name"), url, guide)
