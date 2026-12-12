@@ -6,6 +6,7 @@ falso; nenhum endereço, base ou credencial de verdade.
 
 from __future__ import annotations
 
+import contextlib
 import sqlite3
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -402,7 +403,9 @@ def test_lists_without_alternatives_keep_a_single_stream(tmp_path: Path) -> None
     m3u = "#EXTM3U\n#EXTINF:-1,Canal\nhttp://live.exemplo.net/um.ts\n"
     lists = ListStore(tmp_path, download=SaimoDownload({"lista.m3u": m3u}))
     key = lists.add("m3u", "Lista", BASE + "lista.m3u")
-    with sqlite3.connect(lists.db_path) as connection:
+    # ``closing``: o ``with`` da conexão só encerra a transação, e o 3.14
+    # reprova conexão aberta (ResourceWarning com ``-W error``).
+    with contextlib.closing(sqlite3.connect(lists.db_path)) as connection:
         assert connection.execute("SELECT label, alts FROM items").fetchall() == [
             ("", "[]")
         ]
