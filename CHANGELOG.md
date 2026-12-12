@@ -212,6 +212,20 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Android 17: com a permissão de rede local do sistema negada, adicionar lista,
+  conta ou addon da rede de casa falhava com "o addon não respondeu a tempo".
+  Agora a mensagem diz que o Android bloqueou a rede local e onde liberar, e o
+  botão da tela de Addons mostra "Rede local bloqueada pelo Android" e pede a
+  permissão de novo.
+- Android: o resultado de adicionar lista, conta ou addon aparece junto do
+  botão tocado. Antes ficava no fim do formulário, fora da tela na conta
+  Xtream.
+- Erros de lista falam da lista, não de "addon", e usuário ou senha recusados
+  (HTTP 401 ou 403) dizem o que conferir, no Hub e no Android.
+- Hub: mensagens de erro deixaram de terminar com o código técnico, como
+  "(HTTP 400)", quando o servidor já explica a falha; lista enviada como PLS,
+  XSPF ou JSON deixou de aparecer como "Arquivo M3U".
+
 - Capas e logos `http` das listas do usuário voltam a aparecer no Hub
   (ADD-17): a lista guarda a imagem, o contrato a deixa passar e o Hub pede
   pelo proxy de imagens do servidor, que só atende o que está nas listas.

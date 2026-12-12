@@ -53,6 +53,8 @@ data class RemoteHubState(
     val canManageAddons: Boolean = false,
     val addonBusy: Boolean = false,
     val addonNotice: String? = null,
+    /** Onde o aviso aparece: junto do formulário que o causou ("install", "list") ou da lista ("items"). */
+    val addonNoticeAt: String = "items",
     /** Página de configuração a abrir no navegador; `addonConfigureNeeded`: a instalação esperou por ela. */
     val addonConfigureUrl: String? = null,
     val addonConfigureNeeded: Boolean = false,
@@ -121,10 +123,10 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Uma escrita de gestão, seguida da lista atualizada; a falha vira aviso na tela. */
-    private fun manageAddons(done: String, action: suspend (AddonBackend) -> Unit) {
+    private fun manageAddons(done: String, at: String = "items", action: suspend (AddonBackend) -> Unit) {
         val api = addonApi ?: return
         if (state.value.addonBusy) return
-        mutable.value = state.value.copy(addonBusy = true, addonNotice = null, addonConfigureUrl = null)
+        mutable.value = state.value.copy(addonBusy = true, addonNotice = null, addonNoticeAt = at, addonConfigureUrl = null)
         viewModelScope.launch {
             var configure: AddonNeedsConfiguration? = null
             val notice = try { action(api); done } catch (error: CancellationException) { throw error }
@@ -140,7 +142,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
     }
-    fun installAddon(url: String) = manageAddons("Addon instalado.") { it.addonInstall(url) }
+    fun installAddon(url: String) = manageAddons("Addon instalado.", at = "install") { it.addonInstall(url) }
     /** Busca a página de configuração de um addon instalado para abrir no navegador. */
     fun configureAddon(id: String) {
         val api = addonApi ?: return
@@ -158,9 +160,9 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     fun addonLinkReceived() {
         mutable.value = state.value.copy(addonNotice = "Link de addon recebido. Confira o endereço e toque em Instalar.", addonConfigureUrl = null)
     }
-    fun addList(name: String, url: String) = manageAddons("Lista adicionada.") { it.addonListCreate(name, url) }
+    fun addList(name: String, url: String) = manageAddons("Lista adicionada.", at = "list") { it.addonListCreate(name, url) }
     fun addAccount(name: String, server: String, username: String, password: String) =
-        manageAddons("Conta adicionada.") { it.addonAccountCreate(name, server, username, password) }
+        manageAddons("Conta adicionada.", at = "list") { it.addonAccountCreate(name, server, username, password) }
     fun setAddonEnabled(id: String, enabled: Boolean) =
         manageAddons(if (enabled) "Addon habilitado." else "Addon desabilitado.") { it.addonSetEnabled(id, enabled) }
     fun removeAddon(id: String) =
@@ -262,6 +264,11 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     fun clearNotice() { resolveJob?.cancel(); mutable.value = state.value.copy(resolving = false, notice = null) }
 
     /** Standalone: liberar addons, listas e streams na rede da casa e no tailnet. */
+    /** Aviso que não vem de um pedido (ex.: o Android negou a rede local). */
+    fun showAddonNotice(text: String) {
+        mutable.value = state.value.copy(addonNotice = text, addonNoticeAt = "items")
+    }
+
     fun setAllowLocal(value: Boolean) {
         addonPrefs.allowLocal = value
         mutable.value = state.value.copy(allowLocal = addonPrefs.allowLocal)

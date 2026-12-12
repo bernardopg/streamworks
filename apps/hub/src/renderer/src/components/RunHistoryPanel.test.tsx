@@ -351,7 +351,7 @@ describe('RunHistoryPanel', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Usar esta playlist no frontend' }))
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'outro run já está sendo publicado (HTTP 409)',
+        'outro run já está sendo publicado',
       )
       expect(fetchMock).toHaveBeenCalledWith(
         '/api/run-history/activate',

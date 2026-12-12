@@ -334,6 +334,27 @@ class LocalAddonBackendTest {
         try { net.get(url("/grande"), 1000); fail() } catch (error: AddonNetException) { assertEquals("too_large", error.category) }
         try { net.get(url("/nada"), 1000); fail() } catch (error: AddonNetException) { assertEquals("http_404", error.category) }
         try { net.check("ftp://x"); fail() } catch (error: AddonNetException) { assertEquals("invalid", error.category) }
+        // Android 17 com a permissão de rede local negada: a falha diz o motivo, não "não respondeu".
+        val denied = AddonNet({ true }, localPermitted = { false })
+        try { denied.get("http://127.0.0.1:1/lista.m3u", 1000, timeoutSeconds = 3, allowHttp = true, who = NetTarget.LIST); fail() } catch (error: AddonNetException) {
+            assertEquals("local_permission", error.category)
+            assertEquals(AddonNet.LOCAL_PERMISSION_MESSAGE, error.message)
+        }
+        // Com a permissão, a mesma falha fala de quem não respondeu: a lista ou o addon.
+        try { net.get("http://127.0.0.1:1/lista.m3u", 1000, timeoutSeconds = 3, allowHttp = true, who = NetTarget.LIST); fail() } catch (error: AddonNetException) {
+            assertEquals("não foi possível conectar ao servidor da lista", error.message)
+        }
+        try { net.get("http://127.0.0.1:1/manifest.json", 1000, timeoutSeconds = 3); fail() } catch (error: AddonNetException) {
+            assertEquals("não foi possível conectar ao addon", error.message)
+        }
+        assertEquals("o servidor recusou o acesso: confira usuário e senha (HTTP 401)", AddonNet.httpMessage(NetTarget.LIST, 401))
+        assertEquals("o servidor da lista respondeu HTTP 500", AddonNet.httpMessage(NetTarget.LIST, 500))
+        assertEquals("o addon respondeu HTTP 401", AddonNet.httpMessage(NetTarget.ADDON, 401))
+        assertFalse(LocalNetworkPermission.needed(36))
+        assertTrue(LocalNetworkPermission.needed(37))
+        assertEquals("Liberar rede local", com.streamworks.android.ui.localNetworkLabel(allowed = false, permitted = false))
+        assertEquals("Rede local bloqueada pelo Android", com.streamworks.android.ui.localNetworkLabel(allowed = true, permitted = false))
+        assertEquals("Rede local liberada", com.streamworks.android.ui.localNetworkLabel(allowed = true, permitted = true))
         try { net.check("https://u:p@x.invalid/"); fail() } catch (error: AddonNetException) { assertEquals("invalid", error.category) }
         for (address in listOf("127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "100.64.0.1", "169.254.1.1", "0.0.0.0", "fd00::1", "::1", "::ffff:192.168.1.1")) {
             assertTrue(address, AddonNet.isPrivate(InetAddress.getByName(address)))

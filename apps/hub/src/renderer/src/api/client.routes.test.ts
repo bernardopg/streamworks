@@ -79,7 +79,7 @@ describe('rotas do cliente HTTP', () => {
 
   it('propaga erro HTTP com detalhe e JSON inválido', async () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 401, json: vi.fn().mockResolvedValue({ error: 'token ausente' }) })
-    await expect(client.listDevices()).rejects.toThrow('token ausente (HTTP 401)')
+    await expect(client.listDevices()).rejects.toThrow('token ausente')
     fetchMock.mockResolvedValueOnce({ ok: false, status: 502, json: vi.fn().mockRejectedValue(new Error('x')) })
     await expect(client.listDevices()).rejects.toThrow('HTTP 502')
     fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: vi.fn().mockRejectedValue(new Error('x')) })

@@ -56,9 +56,8 @@ async function decodeResponse<T>(res: Response): Promise<T> {
   const payload = await Promise.resolve(res.json()).catch(() => null) as Record<string, unknown> | null
   if (!res.ok) {
     const detail = payload && (payload.error || payload.message)
-    throw new Error(typeof detail === 'string' && detail
-      ? `${detail} (HTTP ${res.status})`
-      : `HTTP ${res.status}`)
+    // A explicação do servidor basta; o código só aparece quando não há outra.
+    throw new Error(typeof detail === 'string' && detail ? detail : `HTTP ${res.status}`)
   }
   if (payload === null) throw new Error('Resposta JSON inválida do backend')
   return payload as T

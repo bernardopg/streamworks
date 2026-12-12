@@ -24,9 +24,21 @@ import okhttp3.Request
  */
 class AddonNetException(val category: String, message: String) : IOException(message)
 
+/** De quem a mensagem de erro fala: o pedido é a um addon ou ao servidor de uma lista. */
+enum class NetTarget(val subject: String, val to: String) {
+    ADDON("o addon", "ao addon"),
+    LIST("o servidor da lista", "ao servidor da lista"),
+}
+
 class AddonNet(
     /** Liberação do usuário para addons e listas na rede local (http e IP privado). */
     private val allowLocal: () -> Boolean,
+    /**
+     * O Android deixa o app falar com a rede local? No Android 17 a permissão
+     * negada não dá erro: a conexão só expira. Sem esta conferência o usuário
+     * lia "não respondeu a tempo" e culpava a lista.
+     */
+    private val localPermitted: () -> Boolean = { true },
     private val resolver: (String) -> List<InetAddress> = { host -> InetAddress.getAllByName(host).toList() },
     base: OkHttpClient = OkHttpClient(),
 ) {
@@ -49,9 +61,11 @@ class AddonNet(
         .build()
 
     /** Corpo da URL, até [limit] bytes. Erro vira [AddonNetException] com a categoria. */
-    suspend fun get(url: String, limit: Int, timeoutSeconds: Long = 20, allowHttp: Boolean = false): ByteArray {
+    suspend fun get(
+        url: String, limit: Int, timeoutSeconds: Long = 20, allowHttp: Boolean = false, who: NetTarget = NetTarget.ADDON,
+    ): ByteArray {
         var result = ByteArray(0)
-        download(url, limit.toLong(), timeoutSeconds, allowHttp) { input -> result = input.readBytes() }
+        download(url, limit.toLong(), timeoutSeconds, allowHttp, who) { input -> result = input.readBytes() }
         return result
     }
 
@@ -60,7 +74,8 @@ class AddonNet(
      * passa pela memória). Passar de [limit] bytes interrompe a leitura.
      */
     suspend fun download(
-        url: String, limit: Long, timeoutSeconds: Long = 20, allowHttp: Boolean = false, sink: (java.io.InputStream) -> Unit,
+        url: String, limit: Long, timeoutSeconds: Long = 20, allowHttp: Boolean = false,
+        who: NetTarget = NetTarget.ADDON, sink: (java.io.InputStream) -> Unit,
     ) = withContext(Dispatchers.IO) {
         var target = url
         repeat(MAX_REDIRECTS + 1) {
@@ -68,8 +83,8 @@ class AddonNet(
             val request = Request.Builder().url(target).header("Accept", "application/json, */*").build()
             val call = client.newBuilder().callTimeout(timeoutSeconds, TimeUnit.SECONDS).build().newCall(request)
             val response = try { call.execute() } catch (error: AddonNetException) { throw error }
-            catch (error: java.io.InterruptedIOException) { throw AddonNetException("timeout", "o addon não respondeu a tempo") }
-            catch (error: IOException) { throw AddonNetException("network", "não foi possível conectar ao addon") }
+            catch (error: java.io.InterruptedIOException) { throw localDenied(target) ?: AddonNetException("timeout", "${who.subject} não respondeu a tempo") }
+            catch (error: IOException) { throw localDenied(target) ?: AddonNetException("network", "não foi possível conectar ${who.to}") }
             response.use {
                 if (it.isRedirect) {
                     val next = it.header("Location")?.let { location -> it.request.url.resolve(location) }
@@ -77,7 +92,7 @@ class AddonNet(
                     target = next.toString()
                     return@repeat
                 }
-                if (!it.isSuccessful) throw AddonNetException("http_${it.code}", "o addon respondeu HTTP ${it.code}")
+                if (!it.isSuccessful) throw AddonNetException("http_${it.code}", httpMessage(who, it.code))
                 val body = it.body
                 if (body.contentLength() > limit) throw AddonNetException("too_large", "resposta maior que o limite")
                 body.byteStream().use { input -> sink(LimitedInput(input, limit)) }
@@ -85,6 +100,13 @@ class AddonNet(
             }
         }
         throw AddonNetException("redirect", "o addon redirecionou vezes demais")
+    }
+
+    /** Endereço da rede local com a permissão do Android negada: o motivo real da falha. */
+    private fun localDenied(url: String): AddonNetException? {
+        val host = url.toHttpUrlOrNull()?.host ?: return null
+        if (localPermitted() || !isLocalHost(host)) return null
+        return AddonNetException("local_permission", LOCAL_PERMISSION_MESSAGE)
     }
 
     /** Esquema e host antes de abrir a conexão; o DNS é conferido em [Dns]. */
@@ -101,6 +123,13 @@ class AddonNet(
 
     companion object {
         const val MAX_REDIRECTS = 3
+        const val LOCAL_PERMISSION_MESSAGE =
+            "o Android bloqueou a rede local para o StreamWorks: libere em Configurações do aparelho → Apps → StreamWorks → Permissões"
+
+        /** 401 e 403 de lista quase sempre são usuário ou senha da conta. */
+        fun httpMessage(target: NetTarget, code: Int): String =
+            if (target == NetTarget.LIST && (code == 401 || code == 403)) "o servidor recusou o acesso: confira usuário e senha (HTTP $code)"
+            else "${target.subject} respondeu HTTP $code"
         private val IPV4_LITERAL = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
 
         /** `localhost`, `.local` ou IP literal privado (sem consultar DNS). */

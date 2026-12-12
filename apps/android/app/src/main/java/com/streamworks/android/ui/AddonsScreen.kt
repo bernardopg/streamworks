@@ -39,6 +39,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.FlowRow
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.streamworks.android.addons.AddonNet
+import com.streamworks.android.addons.LocalNetworkPermission
 import com.streamworks.android.data.AddonLink
 import com.streamworks.android.data.AddonPreferences
 import com.streamworks.android.data.audioPreferenceLabel
@@ -139,6 +145,9 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                                 enabled = !state.addonBusy && looksLikeAddonUrl(url),
                                 primary = true,
                             ) { vm.installAddon(url); url = "" }
+                            // O aviso fica junto do botão que o causou: no fim da tela ele
+                            // saía da área visível e o toque parecia não ter feito nada.
+                            if (state.addonNoticeAt == "install") AddonNotice(state.addonNotice)
                             ListForm(state, vm)
                             if (state.standalone) {
                                 // Sem servidor no meio, o aparelho fala direto com o addon e a lista.
@@ -146,14 +155,33 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                                     "Sem servidor: addons, listas e senhas ficam neste aparelho, cifrados. Rede da casa e tailnet ficam bloqueadas até você liberar.",
                                     color = SW.TextMuted, style = MaterialTheme.typography.bodySmall,
                                 )
+                                // Android 17: além da liberação do app, o sistema tem a
+                                // permissão dele. Negada, a conexão só expira.
+                                val context = LocalContext.current
+                                var localGranted by remember { mutableStateOf(LocalNetworkPermission.granted(context)) }
+                                val askLocal = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                                    localGranted = granted
+                                    if (!granted) vm.showAddonNotice(AddonNet.LOCAL_PERMISSION_MESSAGE)
+                                }
+                                LifecycleResumeEffect(Unit) {
+                                    // Volta das Configurações do aparelho com a permissão já concedida.
+                                    localGranted = LocalNetworkPermission.granted(context)
+                                    onPauseOrDispose { }
+                                }
                                 AddonAction(
-                                    if (state.allowLocal) "Rede local liberada" else "Liberar rede local",
-                                    enabled = true, primary = state.allowLocal,
-                                ) { vm.setAllowLocal(!state.allowLocal) }
+                                    localNetworkLabel(state.allowLocal, localGranted),
+                                    enabled = true, primary = state.allowLocal && localGranted,
+                                ) {
+                                    if (state.allowLocal && !localGranted) askLocal.launch(LocalNetworkPermission.NAME)
+                                    else {
+                                        if (!state.allowLocal && !localGranted) askLocal.launch(LocalNetworkPermission.NAME)
+                                        vm.setAllowLocal(!state.allowLocal)
+                                    }
+                                }
                             }
                         }
                     }
-                    state.addonNotice?.let { Text(it, color = SW.VioletSoft, style = MaterialTheme.typography.bodyMedium) }
+                    if (state.addonNoticeAt !in setOf("install", "list")) AddonNotice(state.addonNotice)
                     state.addonConfigureUrl?.takeIf { !tv }?.let { page ->
                         // A página é HTML do addon: abre no navegador, nunca dentro do app.
                         Text(
@@ -231,7 +259,8 @@ private fun ListForm(state: RemoteHubState, vm: RemoteHubViewModel) {
     ) {
         Text("Sua lista ou conta", color = SW.TextPrimary, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Text(
-            "Canais, filmes e séries da sua lista aparecem no Cinema, em Addons. O servidor baixa a lista agora e a relê a cada 12 horas.",
+            "Canais, filmes e séries da sua lista aparecem no Cinema, em Addons. " +
+                (if (state.standalone) "O aparelho" else "O servidor") + " baixa a lista agora e a relê a cada 12 horas.",
             color = SW.TextMuted, style = MaterialTheme.typography.bodySmall,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -259,7 +288,20 @@ private fun ListForm(state: RemoteHubState, vm: RemoteHubViewModel) {
         AddonAction(if (state.addonBusy) "Baixando…" else "Adicionar", enabled = !state.addonBusy && ready, primary = true) {
             if (account) vm.addAccount(name, server, username, password) else vm.addList(name, url)
         }
+        if (state.addonNoticeAt == "list") AddonNotice(state.addonNotice)
     }
+}
+
+@Composable
+private fun AddonNotice(text: String?) {
+    if (text != null) Text(text, color = SW.VioletSoft, style = MaterialTheme.typography.bodyMedium)
+}
+
+/** Rótulo do botão de rede local: a liberação do app e a permissão do Android são coisas diferentes. */
+internal fun localNetworkLabel(allowed: Boolean, permitted: Boolean): String = when {
+    !allowed -> "Liberar rede local"
+    !permitted -> "Rede local bloqueada pelo Android"
+    else -> "Rede local liberada"
 }
 
 @Composable

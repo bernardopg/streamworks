@@ -188,7 +188,7 @@ class LocalAddonBackend(
         val url = "${account.first}/player_api.php?username=${account.second}&password=${account.third}&action=get_vod_info&vod_id=$id"
         return try {
             var body = ByteArray(0)
-            net.download(url, VOD_INFO_MAX_BYTES, VOD_INFO_TIMEOUT_SECONDS, allowHttp = true) { input -> body = input.readBytes() }
+            net.download(url, VOD_INFO_MAX_BYTES, VOD_INFO_TIMEOUT_SECONDS, allowHttp = true, who = NetTarget.LIST) { input -> body = input.readBytes() }
             val info = (Json.parseToJsonElement(body.decodeToString()) as? JsonObject)?.get("info") as? JsonObject ?: return null
             fun text(vararg names: String) = names.firstNotNullOfOrNull { name ->
                 (info[name] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
@@ -386,7 +386,7 @@ class LocalAddonBackend(
     /** Baixa e guarda a lista; `true` quando ela entrou como endereço do Saimo. */
     private suspend fun download(key: String, url: String): Boolean {
         try {
-            net.download(url, LIST_MAX_BYTES, LIST_TIMEOUT_SECONDS, allowHttp = true) { input -> lists.store(key, input) }
+            net.download(url, LIST_MAX_BYTES, LIST_TIMEOUT_SECONDS, allowHttp = true, who = NetTarget.LIST) { input -> lists.store(key, input) }
             return false
         } catch (error: CancellationException) { throw error } catch (error: Exception) {
             // ADD-22: o endereço do Saimo é uma pasta, não um arquivo. Quando a
@@ -402,7 +402,7 @@ class LocalAddonBackend(
         val base = if (folder.endsWith("/")) folder else "$folder/"
         suspend fun file(name: String): List<ListItem>? = try {
             var items: List<ListItem> = emptyList()
-            net.download(base + name, SAIMO_FILE_MAX_BYTES, LIST_TIMEOUT_SECONDS, allowHttp = true) { input ->
+            net.download(base + name, SAIMO_FILE_MAX_BYTES, LIST_TIMEOUT_SECONDS, allowHttp = true, who = NetTarget.LIST) { input ->
                 val lines = input.bufferedReader(Charsets.UTF_8).limitedLines()
                 items = (if (name == "radios.txt") ListFormats.parseSaimoRadios(lines) else ListFormats.parseSaimoChannels(lines)).toList()
             }
@@ -584,7 +584,7 @@ class LocalAddonBackend(
             return LocalAddonBackend(
                 registry = LocalAddonRegistry(context),
                 lists = LocalListStore(File(context.filesDir, "addon-lists")),
-                net = AddonNet(allow),
+                net = AddonNet(allow, localPermitted = { LocalNetworkPermission.granted(context) }),
                 allowLocal = allow,
                 subtitleDir = File(context.cacheDir, SUBTITLE_DIR),
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
