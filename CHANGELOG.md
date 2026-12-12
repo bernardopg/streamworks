@@ -171,6 +171,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Vigia de fontes em quarentena não julga mais a fonte pelos três primeiros
+  hosts da playlist (AUD-49): a amostra é sorteada entre todos os hosts, com
+  semente estável por dia, e o veredito é por proporção ("4/8 hosts da
+  amostra respondem").
+
 - Listas do usuário com mais de 300 mil entradas perdiam o fim: o teto por
   lista passou para 600 mil (uma conta Xtream real tem 323 mil).
 

@@ -17,7 +17,9 @@ from __future__ import annotations
 import csv
 import concurrent.futures as cf
 import json
+import math
 import os
+import random
 import re
 import socket
 import sys
@@ -33,8 +35,15 @@ from iptv_number_format import fmt_int  # noqa: E402
 
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) StreamWorks/1.0"
 PLAYLIST_MAX_BYTES = 5 * 1024 * 1024
-MAX_HOSTS = 10
-MAX_SAMPLES = 3
+# AUD-49: o vigia testava os 3 primeiros hosts da playlist e julgava a fonte
+# inteira por eles. Em 2026-12-12 uma fonte com metade da amostra aleatória
+# respondendo foi dada como instável porque os três do topo estavam mortos.
+# Agora a amostra é sorteada entre os hosts da playlist toda e o veredito é
+# por proporção.
+MAX_HOSTS = 400
+MAX_SAMPLES = 8
+#: Parte da amostra que precisa responder para a fonte contar como viva.
+MIN_ALIVE_RATIO = 0.25
 MAX_QUARANTINE_WORKERS = 6
 ACTIVE_FAILURE_THRESHOLD = int(os.environ.get("IPTV_SOURCE_FAILURE_STREAK", "2"))
 ACTIVE_RECOVERY_THRESHOLD = int(os.environ.get("IPTV_SOURCE_RECOVERY_STREAK", "2"))
@@ -188,8 +197,19 @@ def _resolves(host: str) -> bool:
         return False
 
 
+def _sample_hosts(hosts: list[str], seed: str) -> list[str]:
+    """Até ``MAX_SAMPLES`` hosts sorteados; mesma semente, mesma amostra."""
+    if len(hosts) <= MAX_SAMPLES:
+        return list(hosts)
+    return random.Random(seed).sample(hosts, MAX_SAMPLES)
+
+
 def probe_quarantined(url: str) -> tuple[bool, str]:
-    """True quando a playlist tem host de stream vivo respondendo HTTP 2xx."""
+    """True quando parte suficiente de uma amostra de hosts responde HTTP 2xx.
+
+    A amostra é sorteada com semente estável (URL da fonte e data): dois
+    vigias do mesmo dia olham os mesmos hosts, e o seguinte olha outros.
+    """
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
@@ -208,10 +228,12 @@ def probe_quarantined(url: str) -> tuple[bool, str]:
             break
     if not hosts:
         return False, "playlist sem URLs de stream"
-    alive_hosts = [host for host in hosts if _resolves(host)]
-    if not alive_hosts:
-        return False, f"nenhum dos {len(hosts)} hosts resolve DNS"
-    for host in alive_hosts[:MAX_SAMPLES]:
+    sample = _sample_hosts(list(hosts), f"{url}|{_today()}")
+    resolved = [host for host in sample if _resolves(host)]
+    if not resolved:
+        return False, f"nenhum dos {fmt_int(len(sample))} hosts da amostra resolve DNS"
+    alive = 0
+    for host in resolved:
         request = urllib.request.Request(
             hosts[host],
             headers={"User-Agent": USER_AGENT, "Range": "bytes=0-1023"},
@@ -219,10 +241,12 @@ def probe_quarantined(url: str) -> tuple[bool, str]:
         try:
             with urllib.request.urlopen(request, timeout=10) as response:
                 if 200 <= response.status < 300:
-                    return True, f"host {host} respondendo"
+                    alive += 1
         except (OSError, ValueError):
             continue
-    return False, f"{len(alive_hosts)} hosts resolvem mas amostra não responde"
+    needed = max(1, math.ceil(len(sample) * MIN_ALIVE_RATIO))
+    detail = f"{fmt_int(alive)}/{fmt_int(len(sample))} hosts da amostra respondem"
+    return alive >= needed, detail
 
 
 def probe_all_quarantined(quarantined: dict[str, str]) -> dict[str, tuple[bool, str]]:
