@@ -9,6 +9,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Registro completo das mensagens do Telegram em
+  `logs/telegram-messages.jsonl`, com rotação por tamanho
+  (`STREAMWORKS_TELEGRAM_MESSAGES_MAX_BYTES`) e permissão 0600; o
+  `telegram-sent.log` guardava só 240 caracteres (AUD-48).
+
 - Cobertura do relatório estático (COV-11): o `app.js` é medido no Chromium
   pela cobertura V8 do `dashboard.spec.ts` (`tools/coverage/coverage_dashboard.sh`
   e `v8_to_lcov.py`), com job no workflow `Coverage`, piso e badge; deixa de
@@ -157,6 +162,23 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   ("Filmes · Minha lista", e não "Filmes · Filmes · Minha lista").
 
 ### Corrigido
+
+- Revive automático não desfaz mais fonte arquivada pelo operador (AUD-43):
+  linha `# [motivo AAAA-MM-DD] ...` só volta com `streamworks cli vault
+  unretire`, que tira a etiqueta; linha ativa com etiqueta é recusada no
+  carregamento e reprova o `check_sources.py`.
+- Mudança deliberada de fontes não vira mais "degradação crítica" (AUD-44):
+  com a configuração nova ainda sem baseline própria, pool e válidos mudando
+  juntos, número de fontes mudando e taxa sem piora, o run fica em
+  `warming_up` com o motivo `config_changed`, e o watchdog trata a queda como
+  contexto (`IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT`,
+  `IPTV_HEALTH_CONFIG_SOURCES_SHIFT_PCT`).
+- Passo `funnel` do pós-publicação gravado no run-state e rotulado no Hub
+  (AUD-45).
+- Watchdog não manda mais linha de progresso (`[info] parse: ...`) como alerta;
+  o orçamento do snapshot manda só o veredito (AUD-46).
+- Números das mensagens do Telegram no formato pt-BR (`73.475`, `98,2%`) e
+  linha "Programas" do VOD só com valor acima de zero (AUD-47).
 
 - Android TV (ATV-04): a gaveta de navegação fechada não recebe mais o foco
   do controle remoto; aberta, toma o foco em "Início", prende as setas e, no

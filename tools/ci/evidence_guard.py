@@ -28,6 +28,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from iptv_number_format import fmt_pct  # noqa: E402
 from iptv_report_archive import available_report_days, read_report_json  # noqa: E402
 
 DEGRADED = 3
@@ -68,15 +69,19 @@ def recent_runs(reports_dir: Path, runs: int) -> list[tuple[str, float]]:
 def evaluate(found: list[tuple[str, float]], max_pct: float) -> tuple[bool, str]:
     if not found:
         return True, "evidência: nenhum relatório de validação recente"
-    detail = ", ".join(f"{day} {pct:.1f}%" for day, pct in found)
+    # AUD-47: o veredito chega ao Telegram (auto-block, source-health): 12,3%.
+    detail = ", ".join(f"{day} {fmt_pct(pct)}" for day, pct in found)
     degraded = [day for day, pct in found if pct > max_pct]
     if degraded:
         return False, (
-            f"evidência degradada: transitórios acima de {max_pct:.0f}% em "
+            f"evidência degradada: transitórios acima de {fmt_pct(max_pct, 0)} em "
             f"{', '.join(degraded)} ({detail}); validador sobrecarregado ou rede "
             "instável, nada é aplicado"
         )
-    return True, f"evidência saudável: transitórios {detail} (teto {max_pct:.0f}%)"
+    return (
+        True,
+        f"evidência saudável: transitórios {detail} (teto {fmt_pct(max_pct, 0)})",
+    )
 
 
 def _env_float(name: str, default: float) -> float:

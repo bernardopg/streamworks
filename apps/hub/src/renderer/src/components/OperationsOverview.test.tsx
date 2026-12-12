@@ -114,7 +114,11 @@ describe('OperationsOverview', () => {
           run_id: 'run-aaaa1111',
           status: 'ok',
           failed_steps: [],
-          steps: { 'channel-index': { status: 'ok', seconds: 40 } },
+          steps: {
+            'channel-index': { status: 'ok', seconds: 40 },
+            funnel: { status: 'ok', seconds: 3 },
+            'classification-audit': { status: 'ok', seconds: 5 },
+          },
         },
         metadata: { available: true, movies: 26061, series: 10962, omdb_pending: 0, updated_at: '2026-09-22T17:00:00Z' },
         warnings: [],
@@ -131,6 +135,10 @@ describe('OperationsOverview', () => {
     expect(within(versions).getByText(/26\.061 filmes · 10\.962 séries · há 1h/)).toBeInTheDocument()
     const steps = within(versions).getByRole('list', { name: 'Passos dos derivados' })
     expect(within(steps).getByText('Índice de canais')).toBeInTheDocument()
+    // AUD-45: o funil do run e a auditoria aparecem com rótulo, não com o nome cru.
+    expect(within(steps).getByText('Funil do run')).toBeInTheDocument()
+    expect(within(steps).queryByText('funnel')).not.toBeInTheDocument()
+    expect(within(steps).getByText('Auditoria da classificação')).toBeInTheDocument()
     expect(within(versions).queryByRole('alert')).not.toBeInTheDocument()
   })
 

@@ -1,0 +1,66 @@
+---
+id: AUD-43
+title: "Revive automático desfaz fontes arquivadas pelo operador"
+status: To Do
+assignee: bernardopg
+parent: AUD-00
+priority: High
+milestone: M13
+sprint: S00
+tags: [audit, crítico, pipeline, fontes]
+related_tasks: [AUD-41, AUD-44]
+last_updated: 2026-12-12
+---
+## Descrição
+
+**Nível: Crítico.** O `source_health_remote.sh` de 2026-12-11 (11h47, -03) reativou 92 das 123 fontes estrangeiras que o operador arquivou em 2026-12-10, e a mensagem do Telegram disse "♻️ Revive: 93 fontes".
+
+O arquivamento comentou cada linha com uma etiqueta de decisão: `# [br-only 2026-12-10] <linha original>`. O revive (`suggest_revival` e `apply_revival` em `src/iptv_pipeline.py`) trata toda linha comentada com URL como fonte em quarentena. Ele sondou a amostra, achou streams vivos e tirou só o `#`.
+
+### Evidência
+
+Medição de 2026-12-11 no `config/sources.txt` da máquina de cálculo. [M] é medido e [I] é inferido.
+
+- 92 linhas ativas começavam com `[br-only 2026-12-10] ` e terminavam em `(reativado 2026-12-11: amostra N/M ok)`. As outras 31 seguiam comentadas [M].
+- `parse_source_line` aceita a linha e o nome da fonte vira `[br-only 2026-12-10] <nome>`, com a etiqueta dentro [M].
+- O daily de 2026-12-12 buscaria essas 92 fontes de novo e desfaria a decisão do AUD-41 [I].
+- Contorno aplicado em 2026-12-11 (~23h): as 92 linhas voltaram ao arquivamento a partir do backup anterior ao arquivamento, com cópia de segurança do estado reativado. O pipeline lê 172 fontes ativas, nenhuma com etiqueta no nome [M].
+
+### Impacto
+
+Uma decisão do operador é desfeita sem aviso, e os nomes das fontes reativadas ficam inválidos em relatórios, ranking e cofre.
+
+### Abordagem correta
+
+Revive só considera linhas em quarentena automática. Linha com etiqueta de decisão (`[motivo data]` no começo do corpo comentado) é do operador e só volta com `stream-vault-unretire`, que tira a etiqueta. Linha ativa com etiqueta é erro de configuração e é recusada com aviso.
+
+## Passos de implementação
+
+- [x] `_iter_quarantined_lines` pula corpo comentado que começa com etiqueta `[...]`; `suggest_revival` nunca a sonda. Evidência: `OPERATOR_ARCHIVE_TAG_RE` e `include_operator_archived` em `src/iptv_pipeline.py`.
+- [x] `apply_revival` recusa linha com etiqueta, mesmo vinda de outro chamador. Evidência: `[warn] revive recusado` e `allow_operator_archived` em `src/iptv_pipeline.py`; o cofre só libera as fontes reativadas.
+- [x] `stream_vault_unretire` (decisão manual) reativa a linha e tira a etiqueta do nome. Evidência: casa pelo nome sem etiqueta e grava `(reativado <data>: manual)`.
+- [x] Linha ativa cujo nome começa com `[` é recusada com `[warn]` no carregamento das fontes e reprovada por `tools/ci/check_sources.py`. Evidência: `load_specs` em `src/iptv_pipeline.py`; `archived_active_lines` e exit 1 antes de sondar em `tools/ci/check_sources.py`.
+- [x] Convenção da etiqueta de arquivamento documentada em `docs/reference/configuration.md`. Evidência: seção "Quarentena, revive e arquivamento pelo operador".
+- [x] `tools/ci/check_sources.py` trata linha comentada com etiqueta como arquivada: não sonda nem sugere reativar. Evidência: `parse_sources` pula a etiqueta; `test_main_ignores_operator_archived_line` em `tests/test_check_sources.py`.
+
+## Critérios de aceite
+
+### Testes
+
+Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
+
+- [x] Teste: revive com amostra viável não reativa linha `# [motivo data] ...` e reativa a quarentena comum ao lado. Evidência: `test_revive_skips_operator_archive_and_revives_plain_quarantine` em `tests/test_source_management.py`.
+- [x] Teste: `apply_revival` com candidata etiquetada não muda o arquivo. Evidência: `test_apply_revival_refuses_operator_archived_candidate`.
+- [x] Teste: `stream_vault_unretire` de fonte etiquetada grava a linha sem a etiqueta. Evidência: `test_unretire_operator_archive_writes_line_without_tag`.
+- [x] Teste: linha ativa com etiqueta fica fora das fontes carregadas e reprova o `check_sources.py`. Evidência: `test_active_line_with_archive_tag_is_not_loaded`; `test_archived_active_lines_flags_only_active_tagged_names` e `test_main_fails_before_probing_when_active_line_has_archive_tag` em `tests/test_check_sources.py`. Os seis falham no código anterior.
+
+### Verificação em produção
+
+- [ ] O source-health seguinte ao deploy não reativa nenhuma linha etiquetada (mensagem do Telegram e `config/sources.txt`).
+- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [ ] Merge no `main` com o `CI ok` verde.
+
+## Notas
+
+- Achado na revisão dos runs e das mensagens do Telegram de 2026-12-11.
+- Nomes e URLs das fontes afetadas ficam fora do repositório.

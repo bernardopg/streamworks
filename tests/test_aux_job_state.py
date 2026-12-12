@@ -97,7 +97,7 @@ def test_aux_health_reports_each_problem_class(tmp_path: Path) -> None:
     assert issues["backup"]["reschedule"] is False
     assert "falha" in issues["backup"]["message"]
     assert issues["source-health"]["reschedule"] is False
-    assert "11.0 dias" in issues["source-health"]["message"]
+    assert "há 11 dias" in issues["source-health"]["message"]
 
 
 def test_aux_health_is_silent_for_healthy_or_unknown_jobs(tmp_path: Path) -> None:

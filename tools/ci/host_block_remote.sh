@@ -17,6 +17,9 @@ fi
 
 PYTHON="${ROOT}/.venv/bin/python"
 NOTIFY="${ROOT}/tools/ci/notify_telegram.sh"
+# AUD-47: formatador pt-BR único (src/iptv_number_format.py), achado pelo
+# caminho do script como no telegram_bot.py.
+NUMBER_FORMAT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/src"
 PIPELINE_LOCK="${STREAMWORKS_PIPELINE_LOCK:-/run/lock/streamworks-pipeline.lock}"
 # Sem --apply o script só reporta; útil para o dry-run que precede a primeira
 # aplicação e para depurar o critério de colapso sem tocar na blocklist.
@@ -85,9 +88,12 @@ OUTPUT="$("$PYTHON" "${ROOT}/streamworks" "${args[@]}" 2>&1)" || {
 echo "$OUTPUT"
 
 summary_rc=0
-SUMMARY="$(PYTHONPATH="${ROOT}/src" "$PYTHON" - "$OUTPUT" <<'PY'
+SUMMARY="$(PYTHONPATH="${NUMBER_FORMAT_DIR}" "$PYTHON" - "$OUTPUT" <<'PY'
 import json
 import sys
+
+# AUD-47: contagens do Telegram no formato pt-BR (1.234).
+from iptv_number_format import fmt_int
 
 raw = sys.argv[1]
 try:
@@ -104,15 +110,17 @@ if not isinstance(rows, list) or not rows:
     print("🚫 Auto-block: nenhum host em colapso hoje")
     raise SystemExit(3)
 names = ", ".join(
-    f"{row.get('host', '?')} ({row.get('streams', row.get('ok', 0))})"
+    f"{row.get('host', '?')} ({fmt_int(row.get('streams', row.get('ok', 0)))})"
     for row in rows[:5]
     if isinstance(row, dict)
 )
 if isinstance(data, dict) and data.get("mode") == "dry-run":
     # Sem --apply (à mão ou por evidência degradada) nada foi bloqueado.
-    print(f"🚫 Auto-block só relatório, não aplicado: {len(rows)} hosts — {names}")
+    print(
+        f"🚫 Auto-block só relatório, não aplicado: {fmt_int(len(rows))} hosts — {names}"
+    )
 else:
-    print(f"🚫 Auto-block de colapso/mortos: {len(rows)} hosts — {names}")
+    print(f"🚫 Auto-block de colapso/mortos: {fmt_int(len(rows))} hosts — {names}")
 PY
 )" || summary_rc=$?
 if [ "$summary_rc" -ne 0 ] && [ "$summary_rc" -ne 3 ]; then
@@ -133,14 +141,16 @@ fi
 if [ "$(date +%d)" = "01" ] || [ "${STREAMWORKS_BLOCK_CANARY:-0}" = "1" ]; then
   # Só o stdout (o JSON) é capturado; o progresso no stderr fica no log do job.
   if CANARY="$("$PYTHON" "${ROOT}/streamworks" cli hosts-block-canary)"; then
-    CANARY_SUMMARY="$("$PYTHON" - "$CANARY" <<'PY' 2>/dev/null || echo "canário: resumo indisponível"
+    CANARY_SUMMARY="$(PYTHONPATH="${NUMBER_FORMAT_DIR}" "$PYTHON" - "$CANARY" <<'PY' 2>/dev/null || echo "canário: resumo indisponível"
 import json
 import sys
 
+from iptv_number_format import fmt_int
+
 data = json.loads(sys.argv[1])
 names = ", ".join(data["unblock_candidates"][:5]) or "nenhum"
-seen = data["hosts_seen"]
-probed = data["probed"]
+seen = fmt_int(data["hosts_seen"])
+probed = fmt_int(data["probed"])
 print(
     f"🐤 Canário: {seen} hosts bloqueados, {probed} URLs testadas; "
     f"candidatos a desbloqueio: {names}"

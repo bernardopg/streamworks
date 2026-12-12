@@ -161,7 +161,7 @@ def test_counts_logs_and_small_formatters(bot, monkeypatch) -> None:
     )
     assert bot.functional_count() == 2
     assert bot._signed(None) == "—"
-    assert bot._signed(-2, "%") == "-2.0%"
+    assert bot._signed(-2, "%") == "-2,0%"
     assert "saudável" in bot._performance_line(
         {
             "stats": {
@@ -189,10 +189,11 @@ preset=overpowered
 
     message, signature = bot._run_progress()
 
-    assert "Etapa atual: probe ativo — 13,200/20,863 (63.3%)" in message
-    assert "Pool: 13,200/43,761" in message
-    assert "8,575 válidos" in message
-    assert "faltam 7,663" in message
+    # AUD-47: a linha do log segue "13200/43761 (30.2%)"; a mensagem é pt-BR.
+    assert "Etapa atual: probe ativo — 13.200/20.863 (63,3%)" in message
+    assert "Pool: 13.200/43.761" in message
+    assert "8.575 válidos" in message
+    assert "faltam 7.663" in message
     assert signature.startswith("validate:13200:8575:4625")
 
 
@@ -622,7 +623,7 @@ def test_progress_uses_queue_start_when_locked_cron_appends_to_log(
 
     assert "Run: run-active" in message
     assert "Tempo total: 2h08m" in message
-    assert "32,000/39,830" in message
+    assert "32.000/39.830" in message
 
 
 def test_direct_bot_send_is_audited(bot, monkeypatch, tmp_path: Path) -> None:
@@ -634,6 +635,28 @@ def test_direct_bot_send_is_audited(bot, monkeypatch, tmp_path: Path) -> None:
 
     text = audit.read_text(encoding="utf-8")
     assert "aceito bot: linha 1 linha 2" in text
+
+
+def test_direct_bot_send_and_edit_keep_the_full_text(bot, monkeypatch) -> None:
+    """AUD-48: o envio direto do bot também grava o texto completo."""
+    monkeypatch.setattr(
+        bot,
+        "api_call",
+        lambda *_args, **_kwargs: {"ok": True, "result": {"message_id": 42}},
+    )
+    body = "linha 1\n" + "y" * 1500
+
+    assert bot.send(body) == 42
+    assert bot.edit(42, body + "\nfim") is True
+
+    lines = bot.TELEGRAM_MESSAGES_LOG.read_text(encoding="utf-8").splitlines()
+    sent, edited = (json.loads(line) for line in lines)
+    assert sent["text"] == body
+    assert sent["id"] == 42
+    assert "edited" not in sent
+    assert edited["text"] == body + "\nfim"
+    assert edited["edited"] is True
+    assert bot.TELEGRAM_MESSAGES_LOG.stat().st_mode & 0o777 == 0o600
 
 
 def test_handle_callback_routes_block_and_quarantine(bot, monkeypatch) -> None:
@@ -701,7 +724,7 @@ def test_vodstatus_shows_metadata_coverage_and_last_enrich(bot, monkeypatch) -> 
         summary={"found": 5, "miss": 1, "skipped": 10, "errors": 0},
     )
     text = bot.cmd_vodstatus()
-    assert "Fichas TMDB: filmes 1,200 ✓ / 30 sem match · séries 80 ✓" in text
+    assert "Fichas TMDB: filmes 1.200 ✓ / 30 sem match · séries 80 ✓" in text
     assert "Notas IMDb pendentes (cota OMDb): 4" in text
     assert "Último enrich: 5 encontrados · 1 sem correspondência" in text
 
@@ -870,7 +893,7 @@ def test_progress_follows_logos_after_second_pass(bot) -> None:
     with log.open("a", encoding="utf-8") as handle:
         handle.write("[info] logos: 1500/10301 (14.6%)\n")
     message, signature = bot._run_progress()
-    assert "Etapa atual: logos — 1,500/10,301 (14.6%)" in message
+    assert "Etapa atual: logos — 1.500/10.301 (14,6%)" in message
     assert bot._progress_position(signature) == ("logos", 1500, 10301)
 
 
@@ -951,8 +974,34 @@ def test_degraded_performance_line_names_the_cause(bot):
             }
         }
     )
-    assert "+15.5%" in line
+    assert "+15,5%" in line
     assert "Motivo: 3/1763 fontes falharam no fetch" in line
+
+
+def test_performance_line_keeps_config_change_out_of_the_causes(bot):
+    """AUD-44: fontes que mudaram de propósito são contexto, não motivo."""
+    # O pipeline grava a contagem com o run atual: 2º daily da config nova.
+    context = (
+        "configuração de fontes mudou: pool -74,0% e válidos -59,1% vs mediana; "
+        "baseline nova em formação (2/3 runs)"
+    )
+    alerts = [
+        {"level": "info", "code": "config_changed", "message": context},
+        {"level": "warning", "message": "12/175 fontes falharam no fetch"},
+    ]
+    degraded = bot._performance_line(
+        {"stats": {"performance": {"status": "degraded", "alerts": alerts}}}
+    )
+    warming = bot._performance_line(
+        {"stats": {"performance": {"status": "warming_up", "alerts": alerts[:1]}}}
+    )
+
+    assert "Motivo: 12/175 fontes falharam no fetch" in degraded
+    assert context not in degraded.split("Contexto:")[0]
+    assert f"Contexto: {context}" in degraded
+    assert "baseline em formação" in warming
+    assert "Motivo" not in warming
+    assert f"Contexto: {context}" in warming
 
 
 _OPEN_HTTP_ERRORS: list = []
@@ -1422,7 +1471,7 @@ def test_catalog_without_active_pointer_and_count_format(bot, monkeypatch) -> No
     catalog = bot.cmd_catalog()
     assert "Ponteiro ativo: ausente" in catalog and "Modo:" not in catalog
     monkeypatch.setattr(bot, "functional_count", lambda: 135324)
-    assert "135,324 streams funcionais (playlist de —)" in bot.cmd_count()
+    assert "135.324 streams funcionais (playlist de —)" in bot.cmd_count()
 
 
 def test_stale_callback_toast_does_not_drop_the_reply(bot, monkeypatch) -> None:

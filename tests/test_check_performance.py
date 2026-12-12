@@ -81,3 +81,48 @@ def test_performance_watch_handles_missing_and_non_numeric_delta(
     output = capsys.readouterr().out
     assert "DEGRADADA" in output
     assert "queda detectada" in output
+
+
+def test_config_change_context_is_not_listed_as_a_problem(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """AUD-44: degradado pelo fetch; a mudança de fontes é só contexto."""
+    monkeypatch.setattr(check_performance, "ROOT", tmp_path)
+    dashboard = tmp_path / "data" / "dashboard"
+    dashboard.mkdir(parents=True)
+    (dashboard / "latest.json").write_text(
+        json.dumps(
+            {
+                "run_id": "run-config",
+                "performance": {
+                    "status": "degraded",
+                    "current": {"valid": 41000, "success_rate": 78.8},
+                    "vs_baseline": {"valid_delta_pct": -59.0},
+                    "baseline": {"reason": "config_changed"},
+                    "alerts": [
+                        {
+                            "level": "info",
+                            "code": "config_changed",
+                            "message": "configuração de fontes mudou",
+                        },
+                        {
+                            "level": "warning",
+                            "code": "source_fetch_failures",
+                            "message": "12/175 fontes falharam no fetch",
+                        },
+                    ],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    check_performance.main()
+    output = capsys.readouterr().out
+
+    assert "DEGRADADA" in output
+    assert "12/175 fontes falharam no fetch" in output
+    assert "configuração de fontes mudou" not in output
+    # A variação contra a mediana da configuração antiga não é o motivo.
+    assert "-59.0%" not in output
+    assert "-59,0%" not in output

@@ -93,7 +93,11 @@ def test_cross_source_unique_valid_counts_only_single_source_hits(request) -> No
 @pytest.mark.parametrize(
     ("row", "decision", "fragment"),
     [
-        ({"fetch": "http_5xx", "config": "active"}, "fix", "corrigir"),
+        (
+            {"fetch": "http_5xx", "config": "active"},
+            "fix",
+            "corrigir a URL ou o espelho",
+        ),
         ({"fetch": "dns", "config": "discovered"}, "quarantine", "D14"),
         (
             {"fresh_tested": 40, "fresh_success_rate": 2.0, "unique_valid": 0},
@@ -113,7 +117,7 @@ def test_cross_source_unique_valid_counts_only_single_source_hits(request) -> No
                 "fresh_uptime_30d": 70.0,
             },
             "review",
-            "30.0pp",
+            "30,0pp",
         ),
         ({"fresh_tested": 5, "fresh_success_rate": 0.0}, "keep", "esperado"),
     ],

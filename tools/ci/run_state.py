@@ -34,10 +34,14 @@ AUX_STATUSES = {"started", "completed", "failed", "deferred_lock"}
 AUX_HISTORY_LIMIT = 30
 # OPS-02: derivados do snapshot gravados por tools/ci/post_publish.sh no run
 # que os gerou. "failed" em qualquer passo vira aviso no Telegram e no Hub.
+# Todo passo chamado por ``step <nome>`` em tools/ci/post_publish.sh precisa
+# estar aqui: o argparse recusa nome fora do conjunto e o passo some do
+# run-state (AUD-45: o ``funnel`` do AUD-19 ficou de fora e falhava a cada run).
 POST_PUBLISH_STEPS = {
     "country-playlist",
     "channel-index",
     "index-check",
+    "funnel",
     "classification-audit",
 }
 POST_PUBLISH_STATUSES = {"ok", "failed"}
@@ -648,7 +652,10 @@ def aux_health(root: Path, now: datetime | None = None) -> list[dict[str, Any]]:
                     "job": job,
                     "severity": "warning",
                     "reschedule": False,
-                    "message": f"{job} sem conclusão há {days:.1f} dias"
+                    # AUD-47: vai ao Telegram pelo watchdog. Dias inteiros não
+                    # têm separador a escolher ("11.0 dias" era o ponto decimal
+                    # inglês), e este módulo não depende de src/.
+                    "message": f"{job} sem conclusão há {round(days)} dias"
                     f" (cadência {spec['cadence_days']}d).",
                 }
             )

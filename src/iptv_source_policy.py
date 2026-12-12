@@ -45,6 +45,8 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from iptv_number_format import fmt_int, fmt_pct
+
 POLICY_SCHEMA = "streamworks-source-policy/v1"
 MIN_TESTED = 20
 LOW_RATE_PCT = 10.0
@@ -105,21 +107,23 @@ def decide(row: Mapping[str, Any]) -> tuple[str, str]:
     cost = _float(row.get("cost_per_valid_s"))
     stability = _float(row.get("stability_30d_pct"))
     if exclusive:
-        return "daily", f"{exclusive} canais só existem nesta fonte"
+        return "daily", f"{fmt_int(exclusive)} canais só existem nesta fonte"
     if tested >= MIN_TESTED and rate < LOW_RATE_PCT:
         return (
             "quarantine",
-            f"{rate:.1f}% válido em {tested} testes e nenhum canal exclusivo",
+            f"{fmt_pct(rate)} válido em {fmt_int(tested)} testes e nenhum canal "
+            "exclusivo",
         )
     # Sem válido fresco a taxa é 0% e a regra acima já decidiu: aqui há custo.
     if tested >= MIN_TESTED and cost is not None and cost > QUARANTINE_COST_S:
-        return "quarantine", f"{cost:.0f} s por válido e nenhum canal exclusivo"
+        return "quarantine", f"{fmt_int(cost)} s por válido e nenhum canal exclusivo"
     if cost is not None and cost > WEEKLY_COST_S:
-        return "weekly", f"{cost:.0f} s por válido e nenhum canal exclusivo"
+        return "weekly", f"{fmt_int(cost)} s por válido e nenhum canal exclusivo"
     if stability is not None and stability < UNSTABLE_PCT:
         return (
             "weekly",
-            f"estabilidade de {stability:.0f}% em 30 dias e nenhum canal exclusivo",
+            f"estabilidade de {fmt_pct(stability, 0)} em 30 dias e nenhum canal "
+            "exclusivo",
         )
     return "daily", "custo e estabilidade dentro do esperado"
 
@@ -347,7 +351,7 @@ def run_source_policy(
 
 
 def format_summary(report: Mapping[str, Any], limit: int = 10) -> str:
-    """Resumo curto para log e terminal."""
+    """Resumo curto para log, terminal e Telegram (números em pt-BR, AUD-47)."""
     freq = report.get("frequencies") or {}
     before = report.get("before") or {}
     after = report.get("after") or {}
@@ -355,11 +359,13 @@ def format_summary(report: Mapping[str, Any], limit: int = 10) -> str:
     lines = [
         "Política de custo por fonte (modo sombra, nada aplicado)",
         "  fontes: "
-        + ", ".join(f"{name} {freq.get(name, 0)}" for name in FREQUENCY_SHARE),
-        f"  probe por dia: {before.get('probe_seconds', 0):.0f} s -> "
-        f"{after.get('probe_seconds_per_day', 0):.0f} s; testes: "
-        f"{before.get('tests', 0)} -> {after.get('tests_per_day', 0):.0f}",
-        f"  canais: {coverage.get('channels_before', 0)} -> {coverage.get('channels_after', 0)}"
+        + ", ".join(f"{name} {fmt_int(freq.get(name, 0))}" for name in FREQUENCY_SHARE),
+        f"  probe por dia: {fmt_int(before.get('probe_seconds', 0))} s -> "
+        f"{fmt_int(after.get('probe_seconds_per_day', 0))} s; testes: "
+        f"{fmt_int(before.get('tests', 0))} -> "
+        f"{fmt_int(after.get('tests_per_day', 0))}",
+        f"  canais: {fmt_int(coverage.get('channels_before', 0))} -> "
+        f"{fmt_int(coverage.get('channels_after', 0))}"
         + (" (preservados)" if coverage.get("preserved") else " (PERDA)"),
     ]
     for row in [
@@ -373,7 +379,7 @@ def format_summary(report: Mapping[str, Any], limit: int = 10) -> str:
         lines.append(f"  revisar ({len(review)}): caras por canal exclusivo")
         for row in review[:limit]:
             lines.append(
-                f"    {row['source'][:48]:<48} {row['probe_seconds']:.0f} s para "
-                f"{row['exclusive_channels']} canais exclusivos"
+                f"    {row['source'][:48]:<48} {fmt_int(row['probe_seconds'])} s para "
+                f"{fmt_int(row['exclusive_channels'])} canais exclusivos"
             )
     return "\n".join(lines)

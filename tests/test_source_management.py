@@ -239,6 +239,95 @@ def test_apply_revival_noop_when_empty(project_env) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# AUD-43 — linha arquivada pelo operador (``# [motivo data] <linha>``)
+# --------------------------------------------------------------------------- #
+
+_ARCHIVED = "# [so-br 2026-12-10] arquivada|https://boa.example/arq.m3u|g|EX"
+_QUARANTINED = "# comum|https://boa.example/q.m3u|g|EX (quarentena: 0% 2026-01-01)"
+
+
+def test_revive_skips_operator_archive_and_revives_plain_quarantine(
+    project_env,
+) -> None:
+    src = iptv_pipeline.CONFIG_DIR / "sources.txt"
+    src.write_text(f"{_ARCHIVED}\n{_QUARANTINED}\n", encoding="utf-8")
+
+    with patch.object(
+        iptv_pipeline, "probe_playlist_health", side_effect=_fake_probe
+    ) as probe:
+        cands = iptv_pipeline.suggest_revival(min_success_pct=25.0, sample_size=4)
+        applied = iptv_pipeline.apply_revival(cands, date="2026-12-11")
+
+    # A linha arquivada nem é sondada; só a quarentena comum volta.
+    assert [call.args[0] for call in probe.call_args_list] == [
+        "https://boa.example/q.m3u"
+    ]
+    assert [c["config_name"] for c in cands] == ["comum"]
+    assert applied == 1
+    lines = src.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == _ARCHIVED
+    assert lines[1] == (
+        "comum|https://boa.example/q.m3u|g|EX (reativado 2026-12-11: amostra 3/4 ok)"
+    )
+
+
+def test_apply_revival_refuses_operator_archived_candidate(project_env, capsys) -> None:
+    src = iptv_pipeline.CONFIG_DIR / "sources.txt"
+    original = f"{_ARCHIVED}\nativa|https://y.example/a.m3u|g|ativa\n"
+    src.write_text(original, encoding="utf-8")
+
+    applied = iptv_pipeline.apply_revival(
+        [
+            {
+                "line": _ARCHIVED,
+                "config_name": "arquivada",
+                "sample_ok": 4,
+                "sample_total": 4,
+            }
+        ],
+        date="2026-12-11",
+    )
+
+    assert applied == 0
+    assert src.read_text(encoding="utf-8") == original
+    assert "revive recusado: 'arquivada'" in capsys.readouterr().err
+
+
+def test_unretire_operator_archive_writes_line_without_tag(project_env) -> None:
+    src = iptv_pipeline.CONFIG_DIR / "sources.txt"
+    src.write_text(f"{_ARCHIVED}\n{_QUARANTINED}\n", encoding="utf-8")
+
+    result = iptv_pipeline.stream_vault_unretire("arquivada", date="2026-12-12")
+
+    assert result["revived"] == 1
+    lines = src.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == (
+        "arquivada|https://boa.example/arq.m3u|g|EX (reativado 2026-12-12: manual)"
+    )
+    assert lines[1] == _QUARANTINED
+    spec = iptv_pipeline.parse_source_line(lines[0])
+    assert spec is not None and spec.name == "arquivada"
+
+
+def test_active_line_with_archive_tag_is_not_loaded(
+    project_env, monkeypatch, capsys
+) -> None:
+    src = iptv_pipeline.CONFIG_DIR / "sources.txt"
+    src.write_text(
+        "[so-br 2026-12-10] arquivada|https://boa.example/arq.m3u|g|EX\n"
+        "ativa|https://boa.example/a.m3u|g|EX\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(iptv_pipeline, "load_discovered_specs", lambda: [])
+
+    specs = iptv_pipeline.load_all_fetch_specs()
+
+    assert [spec.name for spec in specs] == ["ativa"]
+    err = capsys.readouterr().err
+    assert "[warn] fonte ignorada em sources.txt: '[so-br 2026-12-10] arquivada'" in err
+
+
+# --------------------------------------------------------------------------- #
 # Passo 5 — fetch_fast_pluto (HTTP mockado)
 # --------------------------------------------------------------------------- #
 

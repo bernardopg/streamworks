@@ -537,7 +537,19 @@ export interface StatsPerformance {
   status?: 'healthy' | 'degraded' | 'critical' | 'warming_up';
   quality_score?: number;
   alerts?: Array<{ level: string; code: string; message: string }>;
-  baseline?: { runs?: number; valid_median?: number; success_rate_median?: number };
+  baseline?: {
+    runs?: number;
+    valid_median?: number;
+    success_rate_median?: number;
+    /** Escopo do histórico usado na comparação (exact, compatible_kind...). */
+    scope?: string;
+    /** `config_changed`: as fontes mudaram e a baseline nova está em formação. */
+    reason?: string;
+    /** Runs da configuração atual, incluindo o próprio run. */
+    current_config_runs?: number | null;
+    /** Runs que a configuração precisa para virar escopo próprio. */
+    config_min_runs?: number;
+  };
   current?: { valid?: number; checked?: number; success_rate?: number };
   vs_baseline?: { valid_delta_pct?: number | null; success_rate_delta_pp?: number | null };
   vs_previous?: { valid_delta_pct?: number | null; success_rate_delta_pp?: number | null };

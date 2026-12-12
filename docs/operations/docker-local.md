@@ -202,9 +202,13 @@ No laptop:
   (`data/channel_index.db`), que a publicação leva ao host. A playlist do
   país, o índice e os relatórios da raiz (`classification-audit.json`) ficam
   prontos minutos depois do ponteiro; o `publish_to_host.sh` os envia em toda
-  chamada, e não só quando o run muda. Por fim confere
-  que o índice gravado é do run publicado (`channel_index_build.py
-  --verify`). Falha num passo não reprova o run (o Hub segue no
+  chamada, e não só quando o run muda. Depois confere que o índice gravado é
+  do run publicado (`channel_index_build.py --verify`), mede o funil de URLs e
+  canais do run (`src/run_funnel.py`, só com `run_id`) e audita a
+  classificação. Os passos gravados no run-state são `country-playlist`,
+  `channel-index`, `index-check`, `funnel` e `classification-audit`; passo
+  novo no script entra também em `POST_PUBLISH_STEPS` de
+  `tools/ci/run_state.py`, senão o registro falha a cada run. Falha num passo não reprova o run (o Hub segue no
   `functional`), mas fica no log, no run-state (`post_publish.steps`) e gera o
   aviso "Derivados do snapshot falharam" no Telegram no mesmo run, salvo com
   `--no-notify` ou `STREAMWORKS_POST_PUBLISH_NOTIFY=0`.
@@ -410,10 +414,14 @@ válidos = válidos frescos + válidos em cache
 publicados = válidos + mantidos por histerese
 ```
 
-O histórico só calcula deltas entre a mesma `cohort_key`, derivada de tipo,
-preset, slot, configuração, imagem e identidade opaca do egress. Enquanto não
-há run comparável, os deltas são `null` e a interface informa “baseline em
-aquecimento”; não compare esses valores com zero.
+O histórico calcula deltas no escopo mais estrito com três runs: a mesma
+`cohort_key` (tipo, preset, slot, configuração, imagem e identidade opaca do
+egress) e, se ela estiver fria, relaxa slot e imagem, depois egress e por fim
+configuração, sem nunca misturar tipos de run (`performance.baseline.scope`).
+Enquanto não há run comparável, os deltas são `null` e a interface informa
+“baseline em aquecimento”; não compare esses valores com zero. Configuração
+de fontes nova com pool e válidos mudando juntos também fica em aquecimento,
+com `baseline.reason = "config_changed"` (ver `docs/operations/observability.md`).
 
 Eventos Telegram de runners usam `run_id:event_type`. O notificador os entrega
 pela outbox `data/telegram-outbox`, sob lock, e registra aceites confirmados em

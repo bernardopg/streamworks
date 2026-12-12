@@ -174,6 +174,10 @@ if [ "$PRESET" = "sweet-full" ]; then
   export IPTV_ACTIVE_THIRD_PASS_BUDGET="${IPTV_ACTIVE_THIRD_PASS_BUDGET:-900}"
 fi
 PYTHON="${VENV}/bin/python"
+# AUD-47: números das mensagens do Telegram no formato pt-BR (73.475, 98,2%)
+# pelo formatador único de src/iptv_number_format.py. O caminho segue o do
+# script, não o ROOT, como o sys.path do telegram_bot.py.
+NUMBER_FORMAT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/src"
 notificar() {
   local event_type="$1"
   shift
@@ -316,9 +320,29 @@ fi
 VALIDATION_REPORT="${REPORT_TODAY}/validation.json"
 if [ -f "$VALIDATION_REPORT" ]; then
   mapfile -t VALIDATION_METRICS < <(
-    "$PYTHON" - "$VALIDATION_REPORT" <<'PY'
+    "$PYTHON" - "$VALIDATION_REPORT" "$NUMBER_FORMAT_DIR" <<'PY'
 import json
 import sys
+
+sys.path.insert(0, sys.argv[2])
+try:
+    from iptv_number_format import fmt_int, fmt_pct
+except ImportError:
+    # Sem o formatador (checkout parcial, src fora do lugar) sai o número cru,
+    # como no watchdog: a formatação nunca derruba as métricas da mensagem.
+    def _raw(value, digits=1, *, signed=False, default="?"):
+        if value is None or value == "":
+            return default
+        if isinstance(value, float):
+            return f"{value:{'+' if signed else ''}.{digits}f}"
+        return str(value)
+
+    def _raw_pct(value, digits=1, *, signed=False, default="?"):
+        text = _raw(value, digits, signed=signed, default=default)
+        return text if text == default else f"{text}%"
+
+    fmt_int = _raw
+    fmt_pct = _raw_pct
 
 try:
     report = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -350,18 +374,19 @@ if not isinstance(fresh_success_rate, (int, float)):
 revalidation = report.get("cache_revalidation") or {}
 if not isinstance(revalidation, dict):
     revalidation = {}
-print(tested)
-print(valid)
-print(f"{float(rate):.1f}%")
-print(not_tested)
-print(pool)
-print(fresh_tested)
-print(fresh_valid)
-print(cached_valid)
-print(cache_hits)
-print(int(revalidation.get("tested") or 0))
-print(int(revalidation.get("selected") or 0))
-print(f"{float(fresh_success_rate):.1f}%")
+# Só texto para o Telegram: os valores já saem no formato pt-BR.
+print(fmt_int(tested))
+print(fmt_int(valid))
+print(fmt_pct(rate))
+print(fmt_int(not_tested))
+print(fmt_int(pool))
+print(fmt_int(fresh_tested))
+print(fmt_int(fresh_valid))
+print(fmt_int(cached_valid))
+print(fmt_int(cache_hits))
+print(fmt_int(revalidation.get("tested") or 0))
+print(fmt_int(revalidation.get("selected") or 0))
+print(fmt_pct(fresh_success_rate))
 PY
   ) || true
 
@@ -401,11 +426,38 @@ SOURCES_BACKOFF="?"
 LOGO_COVERAGE="?"
 SLOWEST_STAGE="?"
 SLOWEST_SECONDS="?"
+# AUD-44: motivo da baseline e variação do pool, para explicar a mudança
+# deliberada de fontes em vez de comparar com a mediana da configuração antiga.
+BASELINE_REASON="?"
+POOL_DELTA="?"
+CONFIG_RUNS="?"
+CONFIG_MIN_RUNS="3"
+FUNCTIONAL_LABEL="${FUNCTIONAL_COUNT:-?}"
 mapfile -t HEALTH_METRICS < <(
   "$PYTHON" - "${ROOT}/data/dashboard/latest.json" \
-    "${REPORT_TODAY}/daily.json" <<'PY' 2>/dev/null || true
+    "${REPORT_TODAY}/daily.json" "$NUMBER_FORMAT_DIR" "${FUNCTIONAL_COUNT:-?}" \
+    <<'PY' 2>/dev/null || true
 import json
 import sys
+
+sys.path.insert(0, sys.argv[3])
+try:
+    from iptv_number_format import fmt_int, fmt_num
+except ImportError:
+    # Sem o formatador (checkout parcial, src fora do lugar) sai o número cru,
+    # como no watchdog: a formatação nunca derruba as métricas da mensagem.
+    def _raw(value, digits=1, *, signed=False, default="?"):
+        if value is None or value == "":
+            return default
+        if isinstance(value, float):
+            return f"{value:{'+' if signed else ''}.{digits}f}"
+        return str(value)
+
+    def _raw_pct(value, digits=1, *, signed=False, default="?"):
+        text = _raw(value, digits, signed=signed, default=default)
+        return text if text == default else f"{text}%"
+
+    fmt_int = fmt_num = _raw
 
 def read(path):
     try:
@@ -425,27 +477,37 @@ slowest = max(durations, key=durations.get) if durations else "?"
 def display(value):
     return "?" if value is None else value
 
+def delta(value):
+    # Variação com sinal e vírgula decimal: "+2,5", "-59,0"; ausente vira "?".
+    return fmt_num(value, signed=True)
+
+vs_baseline = performance.get("vs_baseline") or {}
 values = [
     performance.get("status", "unknown"),
-    performance.get("quality_score", "?"),
-    (performance.get("vs_baseline") or {}).get("valid_delta_pct", "?"),
-    (performance.get("vs_previous") or {}).get("valid_delta_pct", "?"),
-    (performance.get("vs_baseline") or {}).get("success_rate_delta_pp", "?"),
+    fmt_num(performance.get("quality_score")),
+    delta(vs_baseline.get("valid_delta_pct")),
+    delta((performance.get("vs_previous") or {}).get("valid_delta_pct")),
+    delta(vs_baseline.get("success_rate_delta_pp")),
     (performance.get("baseline") or {}).get("runs", 0),
-    source.get("fetch_ok", "?"),
-    source.get("fetch_total", "?"),
-    source.get("fetch_failed", "?"),
-    source.get("fetch_recovered", "?"),
-    source.get("fetch_backoff_skipped", "?"),
-    (performance.get("logos") or {}).get("coverage_pct", "?"),
+    fmt_int(source.get("fetch_ok")),
+    fmt_int(source.get("fetch_total")),
+    fmt_int(source.get("fetch_failed")),
+    fmt_int(source.get("fetch_recovered")),
+    fmt_int(source.get("fetch_backoff_skipped")),
+    fmt_num((performance.get("logos") or {}).get("coverage_pct")),
     slowest,
-    durations.get(slowest, "?"),
+    fmt_int(durations.get(slowest)),
+    (performance.get("baseline") or {}).get("reason") or "?",
+    delta(vs_baseline.get("checked_delta_pct")),
+    (performance.get("baseline") or {}).get("current_config_runs", "?"),
+    fmt_int(sys.argv[4]),
+    (performance.get("baseline") or {}).get("config_min_runs") or 3,
 ]
 for value in values:
     print(display(value))
 PY
 )
-if [ "${#HEALTH_METRICS[@]}" -eq 14 ]; then
+if [ "${#HEALTH_METRICS[@]}" -eq 19 ]; then
   HEALTH_STATUS="${HEALTH_METRICS[0]}"
   QUALITY_SCORE="${HEALTH_METRICS[1]}"
   DELTA_BASELINE="${HEALTH_METRICS[2]}"
@@ -460,6 +522,11 @@ if [ "${#HEALTH_METRICS[@]}" -eq 14 ]; then
   LOGO_COVERAGE="${HEALTH_METRICS[11]}"
   SLOWEST_STAGE="${HEALTH_METRICS[12]}"
   SLOWEST_SECONDS="${HEALTH_METRICS[13]}"
+  BASELINE_REASON="${HEALTH_METRICS[14]}"
+  POOL_DELTA="${HEALTH_METRICS[15]}"
+  CONFIG_RUNS="${HEALTH_METRICS[16]}"
+  FUNCTIONAL_LABEL="${HEALTH_METRICS[17]}"
+  CONFIG_MIN_RUNS="${HEALTH_METRICS[18]}"
 fi
 
 # Derivados do snapshot (playlist do Brasil e índice único de canais) em todo
@@ -510,7 +577,7 @@ if [ "$PIPELINE_STATUS" = "ok" ]; then
   [ -n "$CACHE_REVALIDATED_COUNT" ] && BODY="${BODY}
 🧪 Amostra do cache revalidada: ${CACHE_REVALIDATED_COUNT}/${CACHE_REVALIDATION_SELECTED}"
   BODY="${BODY}
-📚 Publicadas após histerese: ${FUNCTIONAL_COUNT:-?} streams"
+📚 Publicadas após histerese: ${FUNCTIONAL_LABEL} streams"
   [ -n "$SUCCESS_RATE" ] && BODY="${BODY}
 📊 Taxa de sucesso em testes atuais: ${FRESH_SUCCESS_RATE:-?}"
   if [ -n "$SUCCESS_RATE" ] && [ "$RATE_DELTA" != "?" ]; then
@@ -520,7 +587,19 @@ if [ "$PIPELINE_STATUS" = "ok" ]; then
     BODY="${BODY}
 📈 Taxa incluindo cache: ${SUCCESS_RATE} (baseline da coorte em aquecimento)"
   fi
-  if [ "$DELTA_PREVIOUS" != "?" ] && [ "$DELTA_BASELINE" != "?" ]; then
+  if [ "$BASELINE_REASON" = "config_changed" ]; then
+    # A comparação com a mediana de outra configuração de fontes é enganosa:
+    # em 2026-12-11 ela mostrava -59% de válidos com a taxa 13,7 pp melhor.
+    # Campo ausente some do texto em vez de sair "pool ?%" ou "(?/3 runs)".
+    CONFIG_CHANGE_LINE="🧭 Fontes mudaram"
+    [ "$POOL_DELTA" != "?" ] \
+      && CONFIG_CHANGE_LINE="${CONFIG_CHANGE_LINE}: pool ${POOL_DELTA}% vs mediana"
+    CONFIG_CHANGE_LINE="${CONFIG_CHANGE_LINE}; baseline nova em formação"
+    [ "$CONFIG_RUNS" != "?" ] \
+      && CONFIG_CHANGE_LINE="${CONFIG_CHANGE_LINE} (${CONFIG_RUNS}/${CONFIG_MIN_RUNS} runs)"
+    BODY="${BODY}
+${CONFIG_CHANGE_LINE}."
+  elif [ "$DELTA_PREVIOUS" != "?" ] && [ "$DELTA_BASELINE" != "?" ]; then
     BODY="${BODY}
 📉 Vs. anterior da coorte: ${DELTA_PREVIOUS}% | vs. mediana: ${DELTA_BASELINE}%"
   else

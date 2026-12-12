@@ -165,8 +165,8 @@ def test_policy_decides_frequency_without_losing_channels(tmp_path: Path) -> Non
     }
     assert rows["unica"]["exclusive_channels"] == 1
     assert rows["unica"]["reason"] == "1 canais só existem nesta fonte"
-    assert rows["ruim"]["reason"].startswith("4.0% válido em 50 testes")
-    assert rows["muda"]["reason"] == "0.0% válido em 30 testes e nenhum canal exclusivo"
+    assert rows["ruim"]["reason"].startswith("4,0% válido em 50 testes")
+    assert rows["muda"]["reason"] == "0,0% válido em 30 testes e nenhum canal exclusivo"
     assert rows["carissima"]["reason"] == "200 s por válido e nenhum canal exclusivo"
     assert rows["carissima"]["cost_per_valid_s"] == 200.0
     assert rows["instavel"]["reason"].startswith("estabilidade de 20%")
@@ -213,7 +213,7 @@ def test_policy_decides_frequency_without_losing_channels(tmp_path: Path) -> Non
     text = policy.format_summary(report, limit=3)
     assert "modo sombra, nada aplicado" in text
     assert "canais: 3 -> 3 (preservados)" in text
-    assert "revisar (1)" in text and "9000 s para 1 canais exclusivos" in text
+    assert "revisar (1)" in text and "9.000 s para 1 canais exclusivos" in text
 
 
 def test_policy_flags_coverage_loss_and_changes_since_previous() -> None:

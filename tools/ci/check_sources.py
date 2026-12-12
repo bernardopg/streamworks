@@ -18,13 +18,19 @@ import csv
 import concurrent.futures as cf
 import json
 import os
+import re
 import socket
+import sys
 import urllib.request
 from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(os.environ.get("STREAMWORKS_ROOT", "/opt/streamworks"))
+# AUD-47: formatador pt-BR único das mensagens (as linhas vão ao Telegram).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+from iptv_number_format import fmt_int  # noqa: E402
+
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) StreamWorks/1.0"
 PLAYLIST_MAX_BYTES = 5 * 1024 * 1024
 MAX_HOSTS = 10
@@ -36,6 +42,11 @@ QUARANTINE_REVIVAL_THRESHOLD = int(
     os.environ.get("IPTV_QUARANTINE_REVIVAL_STREAK", "3")
 )
 QUARANTINE_LOSS_THRESHOLD = int(os.environ.get("IPTV_QUARANTINE_LOSS_STREAK", "2"))
+
+
+# Mesma regra de ``OPERATOR_ARCHIVE_TAG_RE`` em ``src/iptv_pipeline.py``; o
+# vigia roda sem importar o pipeline, por isso a cópia.
+ARCHIVE_TAG_RE = re.compile(r"^\[[^\]]+\]\s*")
 
 
 def _today() -> str:
@@ -52,11 +63,33 @@ def parse_sources(text: str) -> tuple[dict[str, str], dict[str, str]]:
         commented = stripped.startswith("#")
         if commented:
             stripped = stripped.lstrip("#").strip()
+            # ``# [motivo data] <linha>`` é arquivamento do operador (AUD-43),
+            # não quarentena: o vigia não sonda nem sugere reativar.
+            if ARCHIVE_TAG_RE.match(stripped):
+                continue
         parts = stripped.split("|")
         if len(parts) < 2 or not parts[1].startswith(("http://", "https://")):
             continue
         (quarantined if commented else active)[parts[0]] = parts[1]
     return active, quarantined
+
+
+def archived_active_lines(text: str) -> list[str]:
+    """Linhas ativas cujo nome traz etiqueta de arquivamento (AUD-43).
+
+    ``# [motivo data] <linha>`` é arquivamento do operador. Sem o ``#`` a
+    etiqueta vira parte do nome e a fonte volta ao fetch com nome inválido;
+    o pipeline a recusa e o vigia reprova para o erro não passar calado.
+    """
+    found: list[str] = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        name = stripped.split("|", 1)[0].strip()
+        if ARCHIVE_TAG_RE.match(name):
+            found.append(f"linha {number} ({name})")
+    return found
 
 
 def _latest_report_dir(root: Path) -> Path | None:
@@ -118,7 +151,10 @@ def active_status(
                 tested = int(float(row.get("tested") or total))
                 valid = int(float(row.get("valid") or 0))
                 if ok and tested >= 10 and valid == 0:
-                    status[name] = (False, f"0/{tested} streams testados válidos")
+                    status[name] = (
+                        False,
+                        f"0/{fmt_int(tested)} streams testados válidos",
+                    )
     except (OSError, ValueError, csv.Error):
         warnings.append("ranking.csv ausente ou inválido; checagem de 0 válidos pulada")
     return status, warnings, True
@@ -283,8 +319,23 @@ def _advance_observation(
     )
 
 
-def main() -> None:
+def main() -> int:
     state_file = ROOT / "data" / "source_watch.json"
+    # Reprova antes de sondar ou gravar estado: o watchdog só repassa a última
+    # linha quando o vigia falha, e transições calculadas aqui se perderiam.
+    tagged = archived_active_lines(
+        (ROOT / "config" / "sources.txt").read_text(encoding="utf-8")
+    )
+    if tagged:
+        print(
+            f"sources.txt tem {len(tagged)} linha(s) ativa(s) com etiqueta de "
+            "arquivamento sem '#': "
+            + ", ".join(tagged[:5])
+            + (" ..." if len(tagged) > 5 else "")
+            + ". Comente a linha ou reative com 'vault unretire'.",
+            file=sys.stderr,
+        )
+        return 1
     active, quarantined = active_and_quarantined_sources(ROOT)
 
     results: dict[str, tuple[bool, str]] = {}
@@ -352,7 +403,8 @@ def main() -> None:
         json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

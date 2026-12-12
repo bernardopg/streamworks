@@ -30,6 +30,33 @@ O notificador usa HTML escapado, confirma HTTP 2xx e `ok: true` da Bot API
 antes de registrar `logs/telegram-sent.log`; falhas de entrega retornam exit não
 zero. A trilha e seus arquivos rotacionados usam permissão restrita.
 
+O `telegram-sent.log` guarda uma linha-resumo por entrega (na outbox, 240
+caracteres), e o texto completo fica em `logs/telegram-messages.jsonl`
+(AUD-48): sem ele, a revisão de 2026-12-11 não conseguiu ler o watchdog de 11
+pontos nem o corpo das conclusões. A outbox (`tools/ci/telegram_outbox.py`) e
+os envios e edições diretos do bot (`tools/ci/telegram_bot.py`) gravam uma
+linha JSON por mensagem aceita:
+
+```json
+{"at": "2026-12-11T12:00:00+00:00", "id": "<id da outbox ou message_id>", "event_key": "<run_id:evento ou null>", "kind": "texto", "text": "<texto completo>"}
+```
+
+Anexos têm `"kind": "arquivo"` e `filename` no lugar de `text`; edições do bot
+levam `"edited": true`. O arquivo é criado com permissão 0600. Antes de uma
+escrita que o levaria acima de `STREAMWORKS_TELEGRAM_MESSAGES_MAX_BYTES`
+(padrão 5 MiB), ele vira `telegram-messages.jsonl.1`, e só esse antigo é
+mantido; por isso fica fora da rotação gzip do `retention_remote.sh`. O bot
+(envio e edição) e a outbox escrevem no mesmo arquivo, então tamanho, rotação
+e escrita ficam sob `flock` em `telegram-messages.jsonl.lock` (0600): sem ele,
+dois processos perto do limite rotacionavam juntos e o segundo sobrescrevia o
+`.1`. Lock indisponível, ou ocupado por mais de 5 s, só avisa no stderr e a
+escrita segue sem ele. Erro de
+disco nesse registro, ou no `telegram-sent.log`, só gera aviso no stderr: a
+entrega e o ledger `.delivered.json` seguem, para o retry não duplicar uma
+mensagem já aceita. O caminho legado do `notify_telegram.sh` (sem
+`STREAMWORKS_TELEGRAM_EVENT_KEY`) já registra a mensagem inteira, numa linha,
+no `telegram-sent.log`.
+
 O watchdog só anuncia transições. Uma fonte não deve oscilar entre quebrada e
 saudável por uma única amostra: `IPTV_SOURCE_FAILURE_STREAK`,
 `IPTV_SOURCE_RECOVERY_STREAK` e os streaks de quarentena controlam a histerese.
@@ -39,6 +66,32 @@ ela publica o mesmo snapshot atômico do `daily`, porém registra o sucesso em
 `full-validation-runner-*.log`. O watchdog só aceita esse marcador se ele for
 mais recente que `pipeline-<data>.log`, portanto não mascara uma falha de daily
 ocorrida depois da full.
+
+### Formato dos números
+
+As mensagens usam o formato pt-BR: milhar com ponto (`73.475`) e decimal com
+vírgula (`98,2%`, `+2,5pp`). Até 2026-12 o canal misturava três formatos
+(`33647 de 230884` no daily, `73,475` no VOD e no andamento, `98.24%` no
+watchdog), o que dificultava a leitura (AUD-47). Todo gerador de mensagem usa
+o formatador único `src/iptv_number_format.py` (`fmt_int`, `fmt_pct`,
+`fmt_decimal`, `fmt_num`; valor ausente vira `?`):
+
+- em Python: `telegram_bot.py`, `check_performance.py`, `evidence_guard.py`,
+  `check_sources.py` e os resumos de `iptv_source_triage.py`,
+  `iptv_source_policy.py` e dos alertas de saúde e de host do
+  `iptv_pipeline.py`;
+- em shell: os blocos Python de `run_pipeline_remote.sh`,
+  `run_full_validation_remote.sh`, `run_vod_remote.sh`,
+  `source_health_remote.sh` e `host_block_remote.sh` importam o mesmo módulo,
+  e o `watchdog.sh` chama `python src/iptv_number_format.py int N`. Nada usa
+  `printf "%'d"`, que depende do locale do cron.
+
+Os logs não mudam de formato. `validate: 880573/921095 (95.6%) valid=...`,
+`validate: concluido total=...` e o rodapé `fim: ... | status: ok` seguem com
+dígitos crus e ponto decimal, porque `run_state.py`, o bot e
+`publish_status.py` fazem parse deles. Só o texto para pessoas muda.
+
+O VOD omite a linha `🎙️ Programas` quando não há gravações.
 
 ### Indisponibilidade do próprio Telegram
 
@@ -128,6 +181,52 @@ Uma queda de streams com aumento da taxa pode significar que um host inteiro
 foi removido antes da validação. Por isso volume, taxa e `not_tested` nunca devem
 ser avaliados isoladamente.
 
+### Configuração de fontes nova (`config_changed`)
+
+Uma mudança deliberada de fontes muda o `config_hash`. Até a configuração nova
+juntar três runs, a mediana vem do escopo `compatible_kind` (tipo e preset),
+que mistura dailies com o conjunto de fontes antigo. Em 2026-12-11 a decisão
+de só fontes brasileiras (AUD-41) saiu no Telegram como "degradação crítica"
+(válidos -59%, pool -74%, taxa +13,7 pp) e o watchdog mandou 🔴 com a queda da
+playlist; o alarme repetiria até o terceiro daily.
+
+O `config_hash` também muda sem decisão de ninguém: a quarentena e o revive
+automáticos reescrevem `sources.txt`, e em 51 de 99 dailies a configuração
+atual tinha até três runs no escopo `compatible_kind`. Só a configuração nova
+não basta, senão a queda de uma fonte ou host grande com taxa estável sumiria.
+Por isso a regra também exige que o número de fontes mude de verdade.
+
+Quando o escopo é `compatible_kind`, a configuração atual tem menos de três
+runs anteriores, o número de fontes do run (`fetch_total`) mudou pelo menos
+`IPTV_HEALTH_CONFIG_SOURCES_SHIFT_PCT` (padrão 10%) contra a mediana do
+`sources_total` do histórico (1.751 para 175 em 2026-12-11; as trocas
+automáticas ficaram em até ~2%), o pool mudou pelo menos
+`IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT` (padrão 30%) no mesmo sentido dos válidos e
+a taxa não caiu além de `IPTV_HEALTH_RATE_WARN_PP`, o pipeline marca
+`performance.baseline.reason = "config_changed"`. Sem `sources_total` no
+histórico ou `fetch_total` no run, a regra não dispara:
+
+- o `functional_drop` vira um alerta `info` com as fontes, o tamanho da
+  mudança e quantos runs a configuração nova já tem, contando o atual
+  ("fontes 1.751 → 175, pool -74,0% e válidos -59,1% vs mediana; baseline nova
+  em formação (2/3 runs)"); `baseline.current_config_runs` traz a contagem e
+  `baseline.config_min_runs` o mínimo; `info` não muda o estado nem o score;
+- o estado é `warming_up` ("Pipeline publicado; baseline em aquecimento"), ou
+  `degraded`/`critical` se outro alerta (taxa, piso, fetch) pedir;
+- a conclusão do daily troca a linha "📉 Vs. anterior" por "🧭 Fontes mudaram:
+  pool -74,0% vs mediana; baseline nova em formação (2/3 runs)."; o mínimo vem
+  de `config_min_runs`, e variação ou contagem ausentes saem do texto em vez de
+  virar "?";
+- o watchdog lê o motivo e a contagem no `latest.json` e manda a queda do
+  `functional_count.history` como contexto (ℹ️, com "n/m runs"), não como
+  ponto acionável;
+- `check_performance.py` e o `/status` do bot não listam o `info` como motivo
+  de degradação; o Hub mostra "Baseline nova em formação: as fontes mudaram
+  (n/m runs)".
+
+Pool estável, número de fontes estável ou taxa pior continuam alarmando: a
+queda não é explicada pela mudança, como no egress do Mullvad de 2026-10 (taxa de 47% para 37%).
+
 ## Backoff de discovery
 
 O estágio de fetch publica `backoff_enabled`, `backoff_skipped` e
@@ -196,6 +295,7 @@ data/host_counts.json
 logs/events/events-<data>.jsonl
 logs/pipeline-<data>.log
 logs/telegram-sent.log
+logs/telegram-messages.jsonl
 playlists/current.json
 playlists/snapshots/<run_id>/manifest.json
 ```

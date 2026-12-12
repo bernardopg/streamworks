@@ -66,14 +66,47 @@ add_alert() {
   add_warning "$1"
 }
 
-add_classified() {
-  local line="$1"
-  # Linha de progresso das bibliotecas do pipeline ("[info] parse: ... 100,000
-  # entradas lidas...") chega pelo stderr dos vigias e não é alerta: com a
-  # playlist acima de 100 mil entradas ela virava um aviso em todo watchdog.
-  case "$line" in
+# AUD-47: números da mensagem no formato pt-BR (37.803) pelo formatador único
+# de src/iptv_number_format.py. Sem Python ou sem o módulo, sai o número cru:
+# o alerta nunca se perde por causa da formatação.
+fmt_int() {
+  "${ROOT}/.venv/bin/python" "${ROOT}/src/iptv_number_format.py" int "$1" 2>/dev/null \
+    || printf '%s\n' "$1"
+}
+
+# Linha de progresso das bibliotecas do pipeline ("[info] parse: ... 100,000
+# entradas lidas...") chega pelo stderr dos vigias e não é alerta: com a
+# playlist acima de 100 mil entradas ela virava um aviso em todo watchdog. O
+# prefixo "<N>[" é a prioridade do journal na mesma linha.
+is_progress_line() {
+  case "$1" in
     "[info] "*|"[debug] "*|"<"[0-9]">["*) return 0 ;;
   esac
+  return 1
+}
+
+# Filtra a saída de um vigia (stdin): só linhas não vazias e que não sejam
+# progresso. AUD-46: o orçamento do snapshot e os "Vigia ... falhou" usavam a
+# saída crua (ou o `tail -n 1` dela), e em 2026-12-10 o único ponto do
+# watchdog foi a linha de progresso no lugar do veredito.
+useful_lines() {
+  local line
+  while IFS= read -r line || [ -n "$line" ]; do
+    [ -n "$line" ] || continue
+    is_progress_line "$line" || printf '%s\n' "$line"
+  done
+}
+
+# Última linha útil da saída de um vigia que falhou (o erro costuma vir no fim).
+# Vazia quando o vigia só imprimiu progresso: quem chama usa `:-sem detalhe`,
+# senão o ponto saía "Vigia comparativo falhou: ." (revisão do AUD-46).
+last_useful_line() {
+  printf '%s\n' "$1" | useful_lines | tail -n 1
+}
+
+add_classified() {
+  local line="$1"
+  is_progress_line "$line" && return 0
   # Fora de locale UTF-8, `${line,,}` só converte ASCII: "CRÍTICA" vira
   # "crÍtica". Até 2026-12 o cron rodava sem LANG e o alerta "Saúde do catálogo
   # CRÍTICA" saía como aviso; o padrão cobre as duas formas.
@@ -194,6 +227,7 @@ fi
 # 2026-11-26 a playlist caiu de 37.803 para 11.100 streams e o 3c, comparando
 # com dailies já degradados, viu só -3,1%.
 DROP_ALERT=""
+DROP_CONTEXT=""
 DROP_SEVERITY=""
 if [ -f "$FUNCTIONAL" ]; then
   COUNT="$(grep -c '^#EXTINF' "$FUNCTIONAL" || true)"
@@ -206,7 +240,10 @@ if [ -f "$FUNCTIONAL" ]; then
   KEEP_PCT=$((100 - DROP_THRESHOLD))
   if [ -n "${LAST:-}" ] && [ "$LAST" -gt 0 ] && [ "$COUNT" -lt $((LAST * KEEP_PCT / 100)) ]; then
     DROP_PCT=$(( (LAST - COUNT) * 100 / LAST ))
-    DROP_ALERT="Streams funcionais caíram de ${LAST} para ${COUNT} (-${DROP_PCT}%). Fonte pode ter quebrado."
+    LAST_LABEL="$(fmt_int "$LAST")"
+    COUNT_LABEL="$(fmt_int "$COUNT")"
+    DROP_ALERT="Streams funcionais caíram de ${LAST_LABEL} para ${COUNT_LABEL} (-${DROP_PCT}%). Fonte pode ter quebrado."
+    DROP_CONTEXT="Streams funcionais caíram de ${LAST_LABEL} para ${COUNT_LABEL} (-${DROP_PCT}%), acompanhando a mudança de fontes; baseline nova em formação"
     DROP_SEVERITY="warning"
     [ "$DROP_PCT" -ge 30 ] && DROP_SEVERITY="critical"
   fi
@@ -228,10 +265,45 @@ if PERFORMANCE_ALERTS="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" \
 $PERFORMANCE_ALERTS
 EOF_PERFORMANCE
 else
-  add_alert "Vigia comparativo falhou: $(printf '%s' "$PERFORMANCE_ALERTS" | tail -n 1)."
+  FAILURE_DETAIL="$(last_useful_line "$PERFORMANCE_ALERTS")"
+  add_alert "Vigia comparativo falhou: ${FAILURE_DETAIL:-sem detalhe}."
   PERFORMANCE_ALERTS="indisponível"
 fi
-if [ -n "$DROP_ALERT" ] \
+# AUD-44: quando o run publicado formou baseline nova porque a configuração de
+# fontes mudou de propósito (AUD-41 deixou só fontes brasileiras), a queda da
+# playlist é efeito da mudança. Em 2026-12-11 ela virou 🔴 com 59% e repetiria
+# até o terceiro daily da configuração nova. O 3c continua alarmando por taxa
+# pior ou pool estável, porque aí o pipeline não marca ``config_changed``.
+BASELINE_REASON=""
+CONFIG_LABEL=""
+if [ -n "$DROP_ALERT" ]; then
+  BASELINE_INFO="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" - \
+    "${ROOT}/data/dashboard/latest.json" 2>/dev/null <<'PY' || true
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        latest = json.load(handle)
+    baseline = (latest.get("performance") or {}).get("baseline") or {}
+    runs = baseline.get("current_config_runs")
+    needed = baseline.get("config_min_runs") or 3
+    # Motivo e progresso da configuração atual (inclui o run publicado); sem a
+    # contagem, o trecho "(n/m runs)" some em vez de sair "(?/3 runs)".
+    label = "" if runs is None else f" ({runs}/{needed} runs)"
+    print(f"{baseline.get('reason') or ''}|{label}")
+except (OSError, ValueError, AttributeError):
+    print("|")
+PY
+)"
+  BASELINE_REASON="${BASELINE_INFO%%|*}"
+  case "$BASELINE_INFO" in
+    *"|"*) CONFIG_LABEL="${BASELINE_INFO#*|}" ;;
+  esac
+fi
+if [ -n "$DROP_ALERT" ] && [ "$BASELINE_REASON" = "config_changed" ]; then
+  add_info "${DROP_CONTEXT}${CONFIG_LABEL}."
+elif [ -n "$DROP_ALERT" ] \
   && { [ "$DROP_SEVERITY" = "critical" ] || [[ "$PERFORMANCE_ALERTS" == *indisponível* ]]; }; then
   if [ "$DROP_SEVERITY" = "critical" ]; then
     add_critical "$DROP_ALERT"
@@ -252,16 +324,18 @@ for alert in host_concentration_alerts():
 $HOST_ALERTS
 EOF_HOSTS
 else
-  add_alert "Vigia de concentração por host falhou: $(printf '%s' "$HOST_ALERTS" | tail -n 1)."
+  FAILURE_DETAIL="$(last_useful_line "$HOST_ALERTS")"
+  add_alert "Vigia de concentração por host falhou: ${FAILURE_DETAIL:-sem detalhe}."
 fi
 
 # ── 4. Fontes (transições; silencioso quando nada mudou) ───────────────────
 # Não esconda erros do próprio vigia: sem isso uma falha de script parecia um
 # watchdog saudável e nenhuma fonte era efetivamente observada.
 if SOURCE_ALERTS="$(timeout "$SOURCE_CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" "${ROOT}/tools/ci/check_sources.py" 2>&1)"; then
-  :
+  # Sem o progresso, a contagem de transições omitidas também fica certa.
+  SOURCE_ALERTS="$(printf '%s\n' "$SOURCE_ALERTS" | useful_lines)"
 else
-  SOURCE_ALERTS="$(printf '%s' "$SOURCE_ALERTS" | tail -n 1)"
+  SOURCE_ALERTS="$(last_useful_line "$SOURCE_ALERTS")"
   add_alert "Vigia de fontes falhou: ${SOURCE_ALERTS:-sem detalhe}."
   SOURCE_ALERTS=""
 fi
@@ -287,11 +361,15 @@ fi
 # vez — e o run que estourou já foi publicado.
 if SNAPSHOT_BUDGET="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" \
   "${ROOT}/tools/check_snapshot_budget.py" 2>&1)"; then
-  case "$SNAPSHOT_BUDGET" in
-    *"zona de aviso"*) add_alert "$SNAPSHOT_BUDGET" ;;
-  esac
+  # Só a linha do veredito vira ponto; o progresso do parse vem antes dela.
+  while IFS= read -r line; do
+    case "$line" in
+      *"zona de aviso"*) add_alert "$line"; break ;;
+    esac
+  done < <(useful_lines <<<"$SNAPSHOT_BUDGET")
 else
-  add_alert "$(printf '%s' "$SNAPSHOT_BUDGET" | tail -n 1)"
+  SNAPSHOT_VERDICT="$(last_useful_line "$SNAPSHOT_BUDGET")"
+  add_alert "${SNAPSHOT_VERDICT:-Orçamento do snapshot falhou sem detalhe.}"
 fi
 
 # ── 4c. Frescor da full-validation e orçamento do catálogo ─────────────────
@@ -313,7 +391,7 @@ CATALOG_WARN_BYTES="${IPTV_CATALOG_WARN_BYTES:-12884901888}"
 if [ -f "$CATALOG_DB" ]; then
   CATALOG_BYTES="$(stat -c %s "$CATALOG_DB")"
   if [ "$CATALOG_BYTES" -ge "$CATALOG_WARN_BYTES" ]; then
-    add_alert "catalog.db excedeu o orçamento: $((CATALOG_BYTES / 1024 / 1024)) MiB (limite $((CATALOG_WARN_BYTES / 1024 / 1024)) MiB)."
+    add_alert "catalog.db excedeu o orçamento: $(fmt_int $((CATALOG_BYTES / 1024 / 1024))) MiB (limite $(fmt_int $((CATALOG_WARN_BYTES / 1024 / 1024))) MiB)."
   fi
 fi
 
@@ -352,7 +430,8 @@ if AUX_ISSUES="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" \
 $AUX_ISSUES
 EOF_AUX
 else
-  add_alert "Vigia de jobs auxiliares falhou: $(printf '%s' "$AUX_ISSUES" | tail -n 1)."
+  FAILURE_DETAIL="$(last_useful_line "$AUX_ISSUES")"
+  add_alert "Vigia de jobs auxiliares falhou: ${FAILURE_DETAIL:-sem detalhe}."
 fi
 
 # ── 5. Catálogo active com evidência quebrada (pipeline degrada p/ shadow) ──
@@ -391,7 +470,7 @@ ${ACTIONABLE}${CONTEXT:+
 ℹ️ Contexto (não acionável)
 ${CONTEXT}}
 📍 Situação atual
-• Streams funcionais: ${COUNT:-?}
+• Streams funcionais: $(fmt_int "${COUNT:-?}")
 • Disco: ${DISK_PCT}% usado
 • Full-validation: SLO de ${FULL_MAX_AGE_DAYS} dias
 

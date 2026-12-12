@@ -18,10 +18,13 @@ import json
 import os
 import random
 import shutil
+import sys
 import time
 import urllib.error
 import urllib.request
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -38,6 +41,115 @@ def _write(path: Path, value: dict) -> None:
         os.replace(temp, path)
     finally:
         temp.unlink(missing_ok=True)
+
+
+# AUD-48: o telegram-sent.log guarda só uma linha-resumo de 240 caracteres por
+# entrega (há leitores dela); o texto completo vai para este JSONL, uma linha
+# por mensagem aceita, para dar para auditar o que o dono recebeu.
+MESSAGES_LOG_NAME = "telegram-messages.jsonl"
+MESSAGES_MAX_BYTES_DEFAULT = 5 * 1024 * 1024
+
+
+def _messages_max_bytes() -> int:
+    raw = os.environ.get("STREAMWORKS_TELEGRAM_MESSAGES_MAX_BYTES", "").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return MESSAGES_MAX_BYTES_DEFAULT
+    return value if value > 0 else MESSAGES_MAX_BYTES_DEFAULT
+
+
+MESSAGES_LOCK_TIMEOUT_SECONDS = 5.0
+
+
+@contextmanager
+def _messages_lock(path: Path) -> Iterator[None]:
+    """Serializa stat, rotação e append do registro entre processos.
+
+    O bot (envio e edição) e a outbox escrevem no mesmo arquivo. Sem lock, dois
+    processos perto do limite viam o mesmo tamanho, os dois rotacionavam, e o
+    segundo ``os.replace`` sobrescrevia o ``.1`` recém-criado (ou movia o
+    arquivo novo com a linha do primeiro): linhas perdidas. O lock é um
+    ``<nome>.lock`` ao lado do JSONL, não o próprio arquivo, porque ele é
+    renomeado na rotação. Lock indisponível ou ocupado além do timeout não
+    bloqueia a entrega: a escrita segue sem ele e avisa no stderr.
+    """
+    lock_path = path.with_name(f"{path.name}.lock")
+    try:
+        fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError as exc:
+        print(f"lock do registro do Telegram indisponível: {exc}", file=sys.stderr)
+        yield
+        return
+    try:
+        deadline = time.monotonic() + MESSAGES_LOCK_TIMEOUT_SECONDS
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    print(
+                        "lock do registro do Telegram ocupado; gravando sem ele",
+                        file=sys.stderr,
+                    )
+                    break
+                time.sleep(0.02)
+            except OSError as exc:
+                print(f"lock do registro do Telegram falhou: {exc}", file=sys.stderr)
+                break
+        yield
+    finally:
+        os.close(fd)
+
+
+def record_message(
+    path: Path,
+    *,
+    message_id: object,
+    event_key: str | None = None,
+    text: str | None = None,
+    filename: str | None = None,
+    edited: bool = False,
+) -> bool:
+    """Grava o texto completo de uma entrega aceita em ``path`` (JSONL, 0600).
+
+    Acima de ``STREAMWORKS_TELEGRAM_MESSAGES_MAX_BYTES`` (5 MiB) o arquivo vira
+    ``<nome>.1`` antes da escrita, guardando um só antigo. Falha aqui nunca
+    impede a entrega nem o ledger: devolve False e avisa no stderr.
+    """
+    entry: dict[str, object] = {
+        "at": datetime.now(timezone.utc).isoformat(),
+        "id": message_id,
+        "event_key": event_key or None,
+        "kind": "arquivo" if filename else "texto",
+    }
+    if filename:
+        entry["filename"] = filename
+    else:
+        entry["text"] = text or ""
+    if edited:
+        entry["edited"] = True
+    line = json.dumps(entry, ensure_ascii=False) + "\n"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with _messages_lock(path):
+            try:
+                size = path.stat().st_size
+            except FileNotFoundError:
+                size = 0
+            if size and size + len(line.encode("utf-8")) > _messages_max_bytes():
+                os.replace(path, path.with_name(f"{path.name}.1"))
+            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as handle:
+                # O umask não alarga o modo, mas um arquivo antigo pode estar
+                # 0644.
+                os.fchmod(handle.fileno(), 0o600)
+                handle.write(line)
+    except OSError as exc:
+        print(f"registro completo do Telegram indisponível: {exc}", file=sys.stderr)
+        return False
+    return True
 
 
 def enqueue(
@@ -171,18 +283,31 @@ def drain(root: Path, token: str, chat_id: str, *, limit: int = 2) -> int:
                 accepted = False
             if accepted:
                 audit = root / "logs" / "telegram-sent.log"
-                audit.parent.mkdir(parents=True, exist_ok=True)
-                with audit.open("a", encoding="utf-8") as handle:
-                    os.chmod(audit, 0o600)
-                    summary = " ".join(
-                        str(item.get("text") or item.get("filename") or "")
-                        .replace("\n", " ")
-                        .split()
-                    )[:240]
-                    handle.write(
-                        f"{datetime.now(timezone.utc).isoformat()} id={item.get('id')} "
-                        f"event_key={item.get('event_key') or '-'} {summary}\n"
-                    )
+                summary = " ".join(
+                    str(item.get("text") or item.get("filename") or "")
+                    .replace("\n", " ")
+                    .split()
+                )[:240]
+                # A mensagem já foi aceita: erro de disco no registro não pode
+                # pular o ledger, senão o retry duplica a entrega.
+                try:
+                    audit.parent.mkdir(parents=True, exist_ok=True)
+                    with audit.open("a", encoding="utf-8") as handle:
+                        os.chmod(audit, 0o600)
+                        handle.write(
+                            f"{datetime.now(timezone.utc).isoformat()} "
+                            f"id={item.get('id')} "
+                            f"event_key={item.get('event_key') or '-'} {summary}\n"
+                        )
+                except OSError as exc:
+                    print(f"auditoria Telegram indisponível: {exc}", file=sys.stderr)
+                record_message(
+                    root / "logs" / MESSAGES_LOG_NAME,
+                    message_id=item.get("id"),
+                    event_key=item.get("event_key"),
+                    text=str(item.get("text") or ""),
+                    filename=str(item["filename"]) if item.get("file") else None,
+                )
                 event_key = str(item.get("event_key") or "")
                 if event_key:
                     ledger_path = queue / ".delivered.json"

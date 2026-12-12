@@ -56,6 +56,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# AUD-47: formatador pt-BR único (src/iptv_number_format.py), achado pelo
+# caminho do script como no telegram_bot.py.
+NUMBER_FORMAT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/src"
+
 if [ -x "${VENV}/bin/python" ]; then
   PYTHON="${VENV}/bin/python"
 else
@@ -270,10 +274,13 @@ run_state finish --run-id "$RUN_UUID" --status "$RUN_TERMINAL_STATUS" \
 if [ "$PIPELINE_STATUS" = "ok" ]; then
   VOD_SUMMARY=""
   if [ -n "$VOD_REPORT" ] && [ -f "$VOD_REPORT" ]; then
-    VOD_SUMMARY="$({ "$PYTHON" - "$VOD_REPORT" <<'PY'
+    VOD_SUMMARY="$({ "$PYTHON" - "$VOD_REPORT" "$NUMBER_FORMAT_DIR" <<'PY'
 import json
 import sys
 from pathlib import Path
+
+sys.path.insert(0, sys.argv[2])
+from iptv_number_format import fmt_int, fmt_num, fmt_pct
 
 try:
     report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
@@ -289,8 +296,12 @@ def integer(*values: object) -> int:
             return int(value)
     return 0
 
+def count(*values: object) -> str:
+    # AUD-47: milhar com ponto (73.475), não o separador inglês de ``:,``.
+    return fmt_int(integer(*values))
+
 def rate(value: object) -> str:
-    return f"{float(value):.1f}%" if isinstance(value, (int, float)) else "?"
+    return fmt_pct(value) if isinstance(value, (int, float)) else "?"
 
 database = report.get("database") if isinstance(report.get("database"), dict) else {}
 snapshot = report.get("snapshot") if isinstance(report.get("snapshot"), dict) else {}
@@ -298,26 +309,33 @@ gate = report.get("publish_gate") if isinstance(report.get("publish_gate"), dict
 lines = []
 if gate.get("held"):
     lines += [
-        f"⚠️ Publicação retida: {integer(gate.get('current_total')):,} títulos contra "
-        f"{integer(gate.get('previous_total')):,} no ar (-{gate.get('drop_pct')}%, "
-        f"limite {gate.get('max_drop_pct')}%).",
+        f"⚠️ Publicação retida: {count(gate.get('current_total'))} títulos contra "
+        f"{count(gate.get('previous_total'))} no ar (-{fmt_num(gate.get('drop_pct'))}%, "
+        f"limite {fmt_num(gate.get('max_drop_pct'))}%).",
         "O Cinema segue com o snapshot anterior. Se o próximo run cair de novo,"
         " a geração nova é publicada.",
         "",
     ]
 elif gate.get("reason") == "confirmed_drop":
     lines += [
-        f"⚠️ Queda confirmada em dois runs (-{gate.get('drop_pct')}%): geração nova publicada.",
+        f"⚠️ Queda confirmada em dois runs (-{fmt_num(gate.get('drop_pct'))}%): "
+        "geração nova publicada.",
         "",
     ]
 lines += [
-    f"🎬 Filmes: {integer(database.get('movies')):,}",
-    f"📺 Séries: {integer(database.get('series')):,}",
-    f"🧩 Episódios: {integer(database.get('episodes')):,}",
-    f"🎙️ Programas: {integer(database.get('recordings')):,}",
-    f"📦 Publicados: {integer(database.get('total'), report.get('valid')):,}",
-    f"🔎 Testadas agora: {integer(report.get('fresh_tested')):,} de {integer(report.get('total_checked')):,}",
-    f"💾 Cache: {integer(report.get('cache_hits')):,} resultados; {integer(report.get('cached_valid')):,} válidos",
+    f"🎬 Filmes: {count(database.get('movies'))}",
+    f"📺 Séries: {count(database.get('series'))}",
+    f"🧩 Episódios: {count(database.get('episodes'))}",
+]
+# "🎙️ Programas: 0" saía em 9 de 10 envios; a linha só aparece com gravações.
+if integer(database.get("recordings")) > 0:
+    lines.append(f"🎙️ Programas: {count(database.get('recordings'))}")
+lines += [
+    f"📦 Publicados: {count(database.get('total'), report.get('valid'))}",
+    f"🔎 Testadas agora: {count(report.get('fresh_tested'))} "
+    f"de {count(report.get('total_checked'))}",
+    f"💾 Cache: {count(report.get('cache_hits'))} resultados; "
+    f"{count(report.get('cached_valid'))} válidos",
     f"📊 Taxa em testes atuais: {rate(report.get('fresh_success_rate'))}",
     f"📈 Taxa incluindo cache: {rate(report.get('tested_success_rate'))}",
 ]

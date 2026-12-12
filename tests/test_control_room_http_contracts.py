@@ -512,6 +512,36 @@ def test_snapshot_budget_blocks_before_the_android_ceiling() -> None:
     assert gate.measure({"k": "ç"}) > gate.measure({"k": "c"})
 
 
+def test_snapshot_budget_verdict_uses_ptbr_numbers(monkeypatch, capsys) -> None:
+    """AUD-47: o veredito chegava ao Telegram como "62.3 MiB · 135783 canais"."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "check_snapshot_budget",
+        Path(__file__).resolve().parents[1] / "tools/check_snapshot_budget.py",
+    )
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+
+    class FakeStore:
+        def catalog_snapshot_budget(self) -> dict:
+            return {
+                "available": True,
+                "bytes": int(62.3 * 1024 * 1024),
+                "run_id": "run-x",
+                "channels": 135783,
+            }
+
+    monkeypatch.setattr(crs, "ChannelStore", FakeStore)
+
+    assert gate.main([]) == 1
+    verdict = capsys.readouterr().err
+    assert "62,3 MiB · run run-x · 135.783 canais" in verdict
+    assert "aviso 48 MiB, bloqueio 56 MiB, cliente 64 MiB" in verdict
+    assert "62.3" not in verdict
+    assert "135783" not in verdict
+
+
 def _kotlin_data_class_fields(source: str, name: str) -> set[str]:
     """Campos declarados num `data class` do cliente Android.
 

@@ -37,6 +37,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from iptv_number_format import fmt_decimal, fmt_int
 from iptv_presets import VALIDATION_PRESETS
 from iptv_run_progress import advance as advance_run_progress
 from iptv_run_progress import observe_phase
@@ -2338,8 +2339,32 @@ def parse_source_line(line: str) -> SourceSpec | None:
     )
 
 
+# AUD-43: o operador arquiva uma fonte comentando a linha com uma etiqueta de
+# decisão, ``# [motivo AAAA-MM-DD] <linha original>``. A etiqueta separa a
+# decisão humana da quarentena automática: o revive não a toca e só
+# ``vault unretire`` (decisão manual) devolve a linha, já sem a etiqueta.
+OPERATOR_ARCHIVE_TAG_RE = re.compile(r"^\[[^\]]+\]\s*")
+
+
 def load_specs(path: Path) -> list[SourceSpec]:
-    return [spec for line in read_lines(path) if (spec := parse_source_line(line))]
+    specs: list[SourceSpec] = []
+    for line in read_lines(path):
+        spec = parse_source_line(line)
+        if spec is None:
+            continue
+        # ``parse_source_line`` segue genérico; quem carrega fontes recusa a
+        # linha ativa com etiqueta. Em 2026-12-11 o revive tirou só o ``#`` e a
+        # fonte voltou ao fetch com nome ``[br-only 2026-12-10] <nome>``.
+        if spec.name.startswith("["):
+            feedback(
+                f"fonte ignorada em {path.name}: '{spec.name}' começa com "
+                "etiqueta de arquivamento sem '#'; comente a linha ou reative "
+                "com 'vault unretire'",
+                level="warn",
+            )
+            continue
+        specs.append(spec)
+    return specs
 
 
 def suggest_quarantine(
@@ -3354,19 +3379,23 @@ def host_concentration_alerts(
     if not drops:
         return []
     drops.sort(key=lambda d: d[3], reverse=True)
+    # AUD-47: as linhas vão ao Telegram pelo watchdog; milhar com ponto.
     alerts = [
-        f"Host {host}: streams funcionais caíram de {before} "
-        f"para {now} (-{lost * 100 // before}%)."
+        f"Host {host}: streams funcionais caíram de {fmt_int(before)} "
+        f"para {fmt_int(now)} (-{lost * 100 // before}%)."
         for host, before, now, lost in drops
     ]
     # F5: quando vários hosts caem no mesmo run, atribui a degradação total num
     # único cabeçalho — root-cause no bolso em vez de N alertas soltos.
     if len(drops) >= 2:
         total_lost = sum(lost for _, _, _, lost in drops)
-        contributors = ", ".join(f"{host} (-{lost})" for host, _, _, lost in drops[:4])
+        contributors = ", ".join(
+            f"{host} (-{fmt_int(lost)})" for host, _, _, lost in drops[:4]
+        )
         alerts.insert(
             0,
-            f"Degradação: -{total_lost} streams funcionais atribuída a {contributors}.",
+            f"Degradação: -{fmt_int(total_lost)} streams funcionais atribuída a "
+            f"{contributors}.",
         )
     return alerts
 
@@ -3463,12 +3492,19 @@ def _coerce_int(value: object, default: int = 0) -> int:
     return default
 
 
-def _iter_quarantined_lines(lines: list[str]):
+def _iter_quarantined_lines(
+    lines: list[str], *, include_operator_archived: bool = False
+):
     """Gera (índice, linha, spec) para cada linha comentada que é uma spec de fonte.
 
     Reconhece o padrão de quarentena: linha começando com `#` cujo conteúdo, após
     remover o `#` e uma eventual nota `(quarentena: ...)`/`(reativado ...)` no fim,
     parseia como SourceSpec válida com URL http.
+
+    Linha arquivada pelo operador (``# [motivo data] <linha>``, AUD-43) não é
+    quarentena automática e fica de fora, salvo com *include_operator_archived*
+    (``vault unretire``). Nesse caso a spec sai sem a etiqueta, para o nome
+    casar com o nome real da fonte.
     """
     for idx, line in enumerate(lines):
         stripped = line.strip()
@@ -3478,6 +3514,11 @@ def _iter_quarantined_lines(lines: list[str]):
         # ignora comentários puros (cabeçalhos, separadores)
         if "|" not in body or "http" not in body.lower():
             continue
+        tag = OPERATOR_ARCHIVE_TAG_RE.match(body)
+        if tag:
+            if not include_operator_archived:
+                continue
+            body = body[tag.end() :]
         spec = parse_source_line(body)
         if spec is None or not spec.url.lower().startswith(("http://", "https://")):
             continue
@@ -3549,13 +3590,17 @@ def suggest_revival(
 def stream_vault_unretire(source: str, date: str | None = None) -> dict[str, int]:
     """Desfaz a aposentadoria de *source*: descomenta a linha e tira do cofre.
 
-    Decisão manual; não exige amostra como ``suggest_revival``.
+    Decisão manual; não exige amostra como ``suggest_revival``. É o único
+    caminho que reativa linha arquivada pelo operador (``# [motivo data]``),
+    e grava a linha sem a etiqueta.
     """
     lines = (CONFIG_DIR / "sources.txt").read_text(encoding="utf-8").splitlines()
     target = slugify(source)
     matches = [
         {"line": line, "config_name": spec.name, "source": spec.name}
-        for _idx, line, spec in _iter_quarantined_lines(lines)
+        for _idx, line, spec in _iter_quarantined_lines(
+            lines, include_operator_archived=True
+        )
         if slugify(spec.name) == target
     ]
     before = stream_vault_report()["rescued_by_source"]
@@ -3564,14 +3609,25 @@ def stream_vault_unretire(source: str, date: str | None = None) -> dict[str, int
         for name, count in cast(dict[str, int], before).items()
         if slugify(name) == target
     )
-    revived = apply_revival(matches, date=date)
+    revived = apply_revival(matches, date=date, allow_operator_archived=True)
     if not revived:
         released = release_sources_from_vault([source])
     return {"revived": revived, "released": released}
 
 
-def apply_revival(candidates: list[dict[str, object]], date: str | None = None) -> int:
-    """Descomenta em config/sources.txt as fontes de *candidates*; retorna quantas foram reativadas."""
+def apply_revival(
+    candidates: list[dict[str, object]],
+    date: str | None = None,
+    *,
+    allow_operator_archived: bool = False,
+) -> int:
+    """Descomenta em config/sources.txt as fontes de *candidates*; retorna quantas foram reativadas.
+
+    Linha arquivada pelo operador (``# [motivo data] <linha>``) é recusada e
+    fica intacta, venha a candidata de onde vier (AUD-43). Só
+    ``stream_vault_unretire`` passa *allow_operator_archived*; aí a linha volta
+    sem a etiqueta.
+    """
     if not candidates:
         return 0
     today = date or today_str()
@@ -3579,11 +3635,23 @@ def apply_revival(candidates: list[dict[str, object]], date: str | None = None) 
     lines = sources_path.read_text(encoding="utf-8").splitlines()
     by_line = {c["line"]: c for c in candidates}
     applied = 0
+    revived: list[dict[str, object]] = []
     new_lines: list[str] = []
     for line in lines:
         info = by_line.get(line)
         if info is not None:
             body = line.strip().lstrip("#").strip()
+            tag = OPERATOR_ARCHIVE_TAG_RE.match(body)
+            if tag and not allow_operator_archived:
+                feedback(
+                    f"revive recusado: '{info.get('config_name', '?')}' foi "
+                    "arquivada pelo operador; use 'vault unretire'",
+                    level="warn",
+                )
+                new_lines.append(line)
+                continue
+            if tag:
+                body = body[tag.end() :]
             # remove nota final de quarentena/reativação anterior
             body = re.sub(r"\s*\((?:quarentena|reativado)[^)]*\)\s*$", "", body)
             evidence = (
@@ -3593,14 +3661,16 @@ def apply_revival(candidates: list[dict[str, object]], date: str | None = None) 
             )
             new_lines.append(f"{body} (reativado {today}: {evidence})")
             applied += 1
+            revived.append(info)
         else:
             new_lines.append(line)
     if applied:
         sources_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
-        # A fonte volta a entregar os streams; a cópia do cofre sai.
+        # A fonte volta a entregar os streams; a cópia do cofre sai. Só das
+        # reativadas: a recusada segue fora do fetch e o cofre a cobre.
         release_sources_from_vault(
             str(item.get(key) or "")
-            for item in candidates
+            for item in revived
             for key in ("source", "config_name")
         )
     return applied
@@ -12419,8 +12489,18 @@ def _performance_summary(
     source_health: dict[str, Any],
     current_run_id: str = "",
     window: int = 7,
+    comparison_scope: str = "",
+    current_config_runs: int | None = None,
+    min_config_runs: int = 3,
 ) -> dict[str, Any]:
-    """Cria baseline robusto e classifica a qualidade da publicação atual."""
+    """Cria baseline robusto e classifica a qualidade da publicação atual.
+
+    ``comparison_scope`` é o escopo escolhido por ``_select_comparison_history``
+    e ``current_config_runs`` conta os runs com o mesmo ``config_hash`` do run
+    atual, **incluindo o próprio run** (``None`` quando o hash é desconhecido).
+    É o número mostrado ao operador: o 2º daily da configuração nova diz
+    "2/3 runs".
+    """
     current_valid = float(metrics.get("validated_entries", 0) or 0)
     current_checked = float(metrics.get("checked_entries", 0) or 0)
     # A taxa mede saúde por stream *testado*. Dividir pelo pool inteiro joga os
@@ -12445,7 +12525,7 @@ def _performance_summary(
         and float(row.get("total", 0) or 0) > 0
     ][-max(1, window) :]
     previous = prior[-1] if prior else {}
-    baseline = {
+    baseline: dict[str, Any] = {
         "runs": len(prior),
         "window": window,
         "valid_median": _median_metric(prior, "valid"),
@@ -12481,8 +12561,12 @@ def _performance_summary(
         alerts.append({"level": level, "code": code, "message": message})
 
     def dec(value: float) -> str:
-        # As mensagens aparecem no Hub e no Telegram, em pt-BR: vírgula decimal.
-        return f"{value:.1f}".replace(".", ",")
+        # As mensagens aparecem no Hub e no Telegram, em pt-BR: vírgula decimal
+        # (formatador único de AUD-47).
+        return fmt_decimal(value)
+
+    def signed_dec(value: float) -> str:
+        return fmt_decimal(value, signed=True)
 
     # Piso absoluto: detector de colapso do validador, não meta de catálogo. O
     # piso anterior (45%) disparava critical em 12/12 runs de 2026-09-03/08
@@ -12497,7 +12581,71 @@ def _performance_summary(
             f"taxa de sucesso {dec(current_rate)}% abaixo do SLO {dec(success_floor)}%",
         )
 
-    if len(prior) >= 2 and valid_delta_pct is not None:
+    # AUD-44: quando a configuração de fontes muda de propósito (AUD-41 deixou
+    # só fontes brasileiras em 2026-12-11), a configuração nova ainda não tem
+    # ``min_config_runs`` e a comparação cai para ``compatible_kind``, que mede
+    # o run contra dailies com outro conjunto de fontes. Os dois dailies de
+    # 2026-12-11 saíram como "degradação crítica" com válidos -59% e taxa
+    # +13,7 pp. Se o pool mudou junto com os válidos e a taxa não piorou além
+    # do aviso, a queda é efeito da mudança, não degradação: vira contexto
+    # (``info``) e a baseline fica "em formação". Taxa pior ou pool estável
+    # continuam alarmando, como no egress do Mullvad de 2026-10, em que a taxa
+    # caiu de 47% para 37% com a mesma comparação.
+    #
+    # O ``config_hash`` também muda quando a quarentena ou o revive reescrevem
+    # ``sources.txt`` sozinhos: em 51 de 99 dailies a configuração atual tinha
+    # até 3 runs no escopo ``compatible_kind``. Sem outra trava, a regra
+    # esconderia a queda de uma fonte ou host grande com taxa estável. Por isso
+    # o número de fontes (``sources_total``, o ``fetch_total`` gravado em cada
+    # ponto do histórico) precisa mudar de verdade: foi de 1.751 para 175 em
+    # 2026-12-11, e as trocas automáticas variaram até ~2%. Sem o campo no run
+    # atual ou no histórico a regra não dispara.
+    pool_shift = float(os.environ.get("IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT", "30"))
+    sources_shift = float(os.environ.get("IPTV_HEALTH_CONFIG_SOURCES_SHIFT_PCT", "10"))
+    current_sources = _coerce_int(source_health.get("fetch_total"))
+    prior_sources = [row for row in prior if _coerce_int(row.get("sources_total")) > 0]
+    sources_median = (
+        _median_metric(prior_sources, "sources_total") if prior_sources else 0.0
+    )
+    sources_delta_pct = (
+        _percentage_delta(current_sources, sources_median)
+        if current_sources > 0 and sources_median > 0
+        else None
+    )
+    config_changed = False
+    if (
+        comparison_scope == "compatible_kind"
+        and current_config_runs is not None
+        # Inclui o run atual: "<= min" equivale a "anteriores < min", a mesma
+        # condição em que ``_select_comparison_history`` ainda não aceita o
+        # escopo ``compatible_config``.
+        and current_config_runs <= min_config_runs
+        and len(prior) >= 2
+        and valid_delta_pct is not None
+        and checked_delta_pct is not None
+        and rate_delta_pp is not None
+        and sources_delta_pct is not None
+    ):
+        same_direction = (checked_delta_pct > 0) == (valid_delta_pct > 0)
+        config_changed = (
+            abs(checked_delta_pct) >= pool_shift
+            and valid_delta_pct != 0
+            and same_direction
+            and rate_delta_pp > -rate_warn
+            and abs(sources_delta_pct) >= sources_shift
+        )
+        if config_changed:
+            add_alert(
+                "info",
+                "config_changed",
+                "configuração de fontes mudou: "
+                f"fontes {fmt_int(sources_median)} → {fmt_int(current_sources)}, "
+                f"pool {signed_dec(checked_delta_pct)}% e "
+                f"válidos {signed_dec(valid_delta_pct)}% vs mediana; baseline nova "
+                f"em formação ({current_config_runs}/{min_config_runs} runs)",
+            )
+
+    if len(prior) >= 2 and valid_delta_pct is not None and not config_changed:
         if valid_delta_pct <= -valid_critical:
             add_alert(
                 "critical",
@@ -12510,6 +12658,7 @@ def _performance_summary(
                 "functional_drop",
                 f"streams funcionais {dec(abs(valid_delta_pct))}% abaixo da mediana",
             )
+    if len(prior) >= 2 and valid_delta_pct is not None:
         if rate_delta_pp is not None and rate_delta_pp <= -rate_critical:
             add_alert(
                 "critical",
@@ -12530,7 +12679,7 @@ def _performance_summary(
         add_alert(
             "critical",
             "source_fetch_failures",
-            f"{fetch_failed}/{fetch_total} fontes falharam no fetch",
+            f"{fmt_int(fetch_failed)}/{fmt_int(fetch_total)} fontes falharam no fetch",
         )
     elif fetch_fail_pct >= 3:
         # Só a proporção conta: com ~1,8 mil fontes (a maioria descoberta
@@ -12539,16 +12688,28 @@ def _performance_summary(
         add_alert(
             "warning",
             "source_fetch_failures",
-            f"{fetch_failed}/{fetch_total} fontes falharam no fetch",
+            f"{fmt_int(fetch_failed)}/{fmt_int(fetch_total)} fontes falharam no fetch",
         )
 
+    # Alertas ``info`` são contexto: não mudam status nem descontam score.
+    actionable = [alert for alert in alerts if alert["level"] != "info"]
     status = "healthy"
-    if any(alert["level"] == "critical" for alert in alerts):
+    if any(alert["level"] == "critical" for alert in actionable):
         status = "critical"
-    elif alerts:
+    elif actionable:
         status = "degraded"
-    elif len(prior) < 2:
+    elif len(prior) < 2 or config_changed:
         status = "warming_up"
+    if comparison_scope:
+        baseline["scope"] = comparison_scope
+    if config_changed:
+        baseline["reason"] = "config_changed"
+    baseline["current_config_runs"] = current_config_runs
+    # Quantos runs a configuração precisa para virar escopo próprio; a
+    # mensagem do daily, o watchdog e o Hub mostram "n/<min> runs".
+    baseline["config_min_runs"] = min_config_runs
+    if sources_median:
+        baseline["sources_median"] = sources_median
 
     logo_total = float(metrics.get("normalized_entries", 0) or 0)
     logo_accessible = float(metrics.get("logos_accessible", 0) or 0)
@@ -12556,7 +12717,8 @@ def _performance_summary(
         "status": status,
         "quality_score": max(
             0,
-            100 - sum(25 if alert["level"] == "critical" else 10 for alert in alerts),
+            100
+            - sum(25 if alert["level"] == "critical" else 10 for alert in actionable),
         ),
         "alerts": alerts,
         "baseline": baseline,
@@ -12809,6 +12971,33 @@ def _select_comparison_history(
     return fallback
 
 
+def _current_config_runs(
+    history: list[dict[str, Any]],
+    cohort: Mapping[str, str],
+    *,
+    exclude_run_id: str = "",
+) -> int | None:
+    """Conta os runs da configuração do run atual, incluindo o próprio run.
+
+    Usa as dimensões do escopo ``compatible_config`` (tipo, preset e
+    ``config_hash``). Os anteriores são a contagem que
+    ``_select_comparison_history`` compara com ``min_runs``; somamos o run atual
+    porque o operador lê "2/3 runs" no 2º daily da configuração nova, não
+    "1/3". ``None`` quando alguma dimensão é desconhecida, porque aí não há
+    como afirmar que a configuração mudou.
+    """
+    dimensions = ("run_kind", "preset", "config_hash")
+    if any(not cohort.get(key) or cohort.get(key) == "unknown" for key in dimensions):
+        return None
+    previous = sum(
+        1
+        for row in history
+        if (not exclude_run_id or str(row.get("run_id", "")) != exclude_run_id)
+        and all(str(row.get(key, "")) == cohort[key] for key in dimensions)
+    )
+    return previous + 1
+
+
 def build_stats(report_date: str | None = None) -> dict:
     """Agrega métricas dos relatórios da data do run para o dashboard.
 
@@ -13053,6 +13242,10 @@ def build_stats(report_date: str | None = None) -> dict:
         history=comparison_history,
         source_health=stats["source_health"],
         current_run_id=performance_run_id,
+        comparison_scope=comparison_scope,
+        current_config_runs=_current_config_runs(
+            persisted_run_history, cohort, exclude_run_id=performance_run_id
+        ),
     )
     performance = stats["performance"]
     performance["cohort"] = cohort
