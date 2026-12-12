@@ -23,6 +23,8 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -57,6 +59,50 @@ def _messages_max_bytes() -> int:
     return value if value > 0 else MESSAGES_MAX_BYTES_DEFAULT
 
 
+MESSAGES_LOCK_TIMEOUT_SECONDS = 5.0
+
+
+@contextmanager
+def _messages_lock(path: Path) -> Iterator[None]:
+    """Serializa stat, rotação e append do registro entre processos.
+
+    O bot (envio e edição) e a outbox escrevem no mesmo arquivo. Sem lock, dois
+    processos perto do limite viam o mesmo tamanho, os dois rotacionavam, e o
+    segundo ``os.replace`` sobrescrevia o ``.1`` recém-criado (ou movia o
+    arquivo novo com a linha do primeiro): linhas perdidas. O lock é um
+    ``<nome>.lock`` ao lado do JSONL, não o próprio arquivo, porque ele é
+    renomeado na rotação. Lock indisponível ou ocupado além do timeout não
+    bloqueia a entrega: a escrita segue sem ele e avisa no stderr.
+    """
+    lock_path = path.with_name(f"{path.name}.lock")
+    try:
+        fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError as exc:
+        print(f"lock do registro do Telegram indisponível: {exc}", file=sys.stderr)
+        yield
+        return
+    try:
+        deadline = time.monotonic() + MESSAGES_LOCK_TIMEOUT_SECONDS
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    print(
+                        "lock do registro do Telegram ocupado; gravando sem ele",
+                        file=sys.stderr,
+                    )
+                    break
+                time.sleep(0.02)
+            except OSError as exc:
+                print(f"lock do registro do Telegram falhou: {exc}", file=sys.stderr)
+                break
+        yield
+    finally:
+        os.close(fd)
+
+
 def record_message(
     path: Path,
     *,
@@ -87,17 +133,19 @@ def record_message(
     line = json.dumps(entry, ensure_ascii=False) + "\n"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            size = path.stat().st_size
-        except FileNotFoundError:
-            size = 0
-        if size and size + len(line.encode("utf-8")) > _messages_max_bytes():
-            os.replace(path, path.with_name(f"{path.name}.1"))
-        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-        with os.fdopen(fd, "a", encoding="utf-8") as handle:
-            # O umask não alarga o modo, mas um arquivo antigo pode estar 0644.
-            os.fchmod(handle.fileno(), 0o600)
-            handle.write(line)
+        with _messages_lock(path):
+            try:
+                size = path.stat().st_size
+            except FileNotFoundError:
+                size = 0
+            if size and size + len(line.encode("utf-8")) > _messages_max_bytes():
+                os.replace(path, path.with_name(f"{path.name}.1"))
+            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as handle:
+                # O umask não alarga o modo, mas um arquivo antigo pode estar
+                # 0644.
+                os.fchmod(handle.fileno(), 0o600)
+                handle.write(line)
     except OSError as exc:
         print(f"registro completo do Telegram indisponível: {exc}", file=sys.stderr)
         return False

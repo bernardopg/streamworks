@@ -49,3 +49,4 @@ O registro mantém a linha-resumo e passa a guardar o texto completo num arquivo
 ## Notas
 
 - Achado na revisão das mensagens do Telegram de 2026-12-11.
+- Revisão do branch (2026-12-12): a rotação do `telegram-messages.jsonl` não era atômica entre processos (bot send/edit e outbox): dois escritores perto do limite rotacionavam juntos e o segundo `os.replace` sobrescrevia o `.1`. Tamanho, rotação e append passaram a ficar sob `fcntl.flock` em `telegram-messages.jsonl.lock` (0600); lock que não abre ou fica ocupado além de 5 s só avisa e a escrita segue. Evidência: `tests/test_telegram_messages_log.py::test_concurrent_writes_near_the_limit_keep_every_line` (falha sem a correção: as 3 linhas antigas sumiam), `test_lock_failure_still_records_the_message` e `test_busy_lock_times_out_and_still_records`.

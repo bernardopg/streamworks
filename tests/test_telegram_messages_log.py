@@ -143,3 +143,86 @@ def test_existing_file_is_narrowed_to_0600(tmp_path: Path) -> None:
 def test_max_bytes_from_environment(monkeypatch, raw: str, expected: int) -> None:
     monkeypatch.setenv("STREAMWORKS_TELEGRAM_MESSAGES_MAX_BYTES", raw)
     assert telegram_outbox._messages_max_bytes() == expected
+
+
+def _all_ids(log: Path) -> list[object]:
+    old = log.with_name(f"{log.name}.1")
+    rows = _entries(old) if old.exists() else []
+    return [entry["id"] for entry in rows + _entries(log)]
+
+
+def test_concurrent_writes_near_the_limit_keep_every_line(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Bot e outbox escrevendo juntos: a rotação dupla apagava o ``.1``.
+
+    Os dois escritores chegam juntos ao teste de tamanho (barreira), com o
+    arquivo já no limite. Sem lock, os dois rotacionam e o segundo
+    ``os.replace`` sobrescreve o ``.1`` com as linhas antigas.
+    """
+    import threading
+
+    log = tmp_path / "logs" / "telegram-messages.jsonl"
+    for n in range(3):
+        assert telegram_outbox.record_message(log, message_id=f"old-{n}", text="x")
+    limit = log.stat().st_size
+    barrier = threading.Barrier(2, timeout=0.5)
+
+    def max_bytes() -> int:
+        try:
+            barrier.wait()
+        except threading.BrokenBarrierError:
+            pass
+        return limit
+
+    monkeypatch.setattr(telegram_outbox, "_messages_max_bytes", max_bytes)
+    results: list[bool] = []
+    writers = [
+        threading.Thread(
+            target=lambda n=n: results.append(
+                telegram_outbox.record_message(log, message_id=f"new-{n}", text="y")
+            )
+        )
+        for n in range(2)
+    ]
+    for writer in writers:
+        writer.start()
+    for writer in writers:
+        writer.join(timeout=10)
+
+    assert results == [True, True]
+    assert sorted(_all_ids(log)) == ["new-0", "new-1", "old-0", "old-1", "old-2"]
+    assert (
+        stat.S_IMODE((log.parent / "telegram-messages.jsonl.lock").stat().st_mode)
+        == 0o600
+    )
+
+
+def test_lock_failure_still_records_the_message(tmp_path: Path, capsys) -> None:
+    """Lock que não abre (aqui, um diretório no lugar) não bloqueia a escrita."""
+    log = tmp_path / "telegram-messages.jsonl"
+    (tmp_path / "telegram-messages.jsonl.lock").mkdir()
+
+    assert telegram_outbox.record_message(log, message_id=9, text="oi") is True
+
+    assert _entries(log)[0]["id"] == 9
+    assert "lock do registro do Telegram indisponível" in capsys.readouterr().err
+
+
+def test_busy_lock_times_out_and_still_records(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    import fcntl
+    import os
+
+    log = tmp_path / "telegram-messages.jsonl"
+    holder = os.open(tmp_path / "telegram-messages.jsonl.lock", os.O_RDWR | os.O_CREAT)
+    fcntl.flock(holder, fcntl.LOCK_EX)
+    monkeypatch.setattr(telegram_outbox, "MESSAGES_LOCK_TIMEOUT_SECONDS", 0.05)
+    try:
+        assert telegram_outbox.record_message(log, message_id=3, text="oi") is True
+    finally:
+        os.close(holder)
+
+    assert _entries(log)[0]["id"] == 3
+    assert "ocupado" in capsys.readouterr().err

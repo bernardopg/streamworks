@@ -45,7 +45,12 @@ Anexos têm `"kind": "arquivo"` e `filename` no lugar de `text`; edições do bo
 levam `"edited": true`. O arquivo é criado com permissão 0600. Antes de uma
 escrita que o levaria acima de `STREAMWORKS_TELEGRAM_MESSAGES_MAX_BYTES`
 (padrão 5 MiB), ele vira `telegram-messages.jsonl.1`, e só esse antigo é
-mantido; por isso fica fora da rotação gzip do `retention_remote.sh`. Erro de
+mantido; por isso fica fora da rotação gzip do `retention_remote.sh`. O bot
+(envio e edição) e a outbox escrevem no mesmo arquivo, então tamanho, rotação
+e escrita ficam sob `flock` em `telegram-messages.jsonl.lock` (0600): sem ele,
+dois processos perto do limite rotacionavam juntos e o segundo sobrescrevia o
+`.1`. Lock indisponível, ou ocupado por mais de 5 s, só avisa no stderr e a
+escrita segue sem ele. Erro de
 disco nesse registro, ou no `telegram-sent.log`, só gera aviso no stderr: a
 entrega e o ledger `.delivered.json` seguem, para o retry não duplicar uma
 mensagem já aceita. O caminho legado do `notify_telegram.sh` (sem
