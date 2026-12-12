@@ -22,7 +22,7 @@ const RESOURCE_LABEL: Record<string, string> = {
   subtitles: 'legendas',
 }
 
-const LIST_KIND: Record<AddonListInfo['kind'], string> = { m3u: 'Lista M3U', xtream: 'Conta Xtream', file: 'Arquivo M3U', saimo: 'Lista do Saimo', fast: 'Canais FAST' }
+const LIST_KIND: Record<AddonListInfo['kind'], string> = { m3u: 'Lista M3U', xtream: 'Conta Xtream', file: 'Arquivo enviado', saimo: 'Lista do Saimo', fast: 'Canais FAST' }
 
 function listSummary(info: AddonListInfo): string {
   const parts = [

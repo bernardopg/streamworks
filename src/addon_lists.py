@@ -199,6 +199,12 @@ _ERRORS = {
 
 
 def error_message(category: str) -> str:
+    if category in {"http_401", "http_403"}:
+        # Conta Xtream com senha errada ou vencida, ou lista com credencial na URL.
+        return (
+            "o servidor recusou o acesso: confira usuário e senha "
+            f"(HTTP {category[5:]})"
+        )
     if category.startswith("http_"):
         return f"o servidor da lista respondeu HTTP {category[5:]}"
     return _ERRORS.get(category, "não foi possível conectar ao servidor da lista")

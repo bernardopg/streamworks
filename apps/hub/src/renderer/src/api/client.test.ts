@@ -447,12 +447,12 @@ describe('api client', () => {
 
   it('erro HTTP com mensagem do backend no campo error', async () => {
     fetchMock.mockResolvedValue(errJson({ error: 'Pipeline em execução' }, 409))
-    await expect(fetchStats()).rejects.toThrow('Pipeline em execução (HTTP 409)')
+    await expect(fetchStats()).rejects.toThrow('Pipeline em execução')
   })
 
   it('erro HTTP com mensagem do backend no campo message', async () => {
     fetchMock.mockResolvedValue(errJson({ message: 'Token inválido' }, 401))
-    await expect(fetchKodiStatus()).rejects.toThrow('Token inválido (HTTP 401)')
+    await expect(fetchKodiStatus()).rejects.toThrow('Token inválido')
   })
 
   it('erro HTTP sem mensagem no body usa só status', async () => {

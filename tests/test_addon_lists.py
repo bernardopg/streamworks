@@ -350,8 +350,13 @@ def test_list_errors_speak_of_the_list() -> None:
     assert addon_lists.error_message("blocked") == (
         "endereço da lista bloqueado (rede privada)"
     )
-    assert addon_lists.error_message("http_403") == (
-        "o servidor da lista respondeu HTTP 403"
+    # Conta com senha errada ou vencida: a mensagem diz o que conferir.
+    assert addon_lists.error_message("http_401") == (
+        "o servidor recusou o acesso: confira usuário e senha (HTTP 401)"
+    )
+    assert addon_lists.error_message("http_403").endswith("(HTTP 403)")
+    assert addon_lists.error_message("http_500") == (
+        "o servidor da lista respondeu HTTP 500"
     )
     assert addon_lists.error_message("network") == (
         "não foi possível conectar ao servidor da lista"
