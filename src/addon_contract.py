@@ -183,6 +183,28 @@ def _https_url(value: object) -> str:
     return candidate
 
 
+def image_url(value: object) -> str:
+    """URL de pôster, fundo ou miniatura: ``https`` ou ``http`` com host.
+
+    Painel de IPTV publica capa em ``http``; numa conta real são 13 mil
+    imagens (ADD-17). A tela não carrega ``http`` direto: o Hub pede pelo
+    proxy de imagens do servidor, que só atende o que está nas listas do
+    usuário. Imagem ``http`` de addon de terceiro fica sem aparecer.
+    """
+    if not isinstance(value, str) or len(value) > MAX_URL_LENGTH:
+        return ""
+    candidate = value.strip()
+    if _CONTROL_RE.search(candidate) or re.search(r"\s", candidate):
+        return ""
+    try:
+        parsed = urlsplit(candidate)
+    except ValueError:
+        return ""
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return ""
+    return candidate
+
+
 def _http_url(value: object) -> str:
     if not isinstance(value, str) or len(value) > MAX_URL_LENGTH:
         return ""
@@ -479,11 +501,11 @@ def _parse_preview(item: object) -> dict[str, Any] | None:
         "id": content_id,
         "type": item["type"],
         "name": name,
-        "poster": _https_url(item.get("poster")),
+        "poster": image_url(item.get("poster")),
         "poster_shape": shape
         if shape in {"poster", "landscape", "square"}
         else "poster",
-        "background": _https_url(item.get("background")),
+        "background": image_url(item.get("background")),
         "release_info": clean_text(_scalar_text(item.get("releaseInfo")), 40),
         "genres": _string_list(item.get("genres"), limit=12, item_limit=40),
         "description": clean_text(item.get("description"), 2000),
@@ -546,7 +568,7 @@ def parse_meta(raw: bytes | str | Mapping[str, Any]) -> dict[str, Any] | None:
                 "season": _small_int(item.get("season")),
                 "episode": _small_int(item.get("episode")),
                 "released": clean_text(item.get("released"), 40),
-                "thumbnail": _https_url(item.get("thumbnail")),
+                "thumbnail": image_url(item.get("thumbnail")),
             }
         )
         if len(videos) >= MAX_VIDEOS:

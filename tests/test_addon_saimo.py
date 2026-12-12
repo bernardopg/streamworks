@@ -174,7 +174,9 @@ def test_channels_become_one_item_with_alternatives() -> None:
         }
     ]
     two = items[1]
-    assert (two["logo"], two["grp"], two["label"], two["alts"]) == ("", "", "", [])
+    # Logo ``http`` fica: a tela pede pelo proxy de imagens (ADD-17).
+    assert two["logo"] == "http://img.exemplo.net/sem-https.png"
+    assert (two["grp"], two["label"], two["alts"]) == ("", "", [])
     assert two["id"] != one["id"]
 
 

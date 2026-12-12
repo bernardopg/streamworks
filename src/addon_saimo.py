@@ -91,7 +91,8 @@ def _playable(url: str) -> str:
 
 def _logo(value: str) -> str:
     logo = value.strip()
-    return logo if logo.startswith("https://") and len(logo) < 1000 else ""
+    # ``http`` também: a tela pede pelo proxy de imagens do servidor (ADD-17).
+    return logo if logo.startswith(("https://", "http://")) and len(logo) < 1000 else ""
 
 
 def _item(

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Puzzle, Search, X } from 'lucide-react'
-import { fetchAddonCatalog, fetchAddonCatalogs, fetchAddonMeta, searchAddons } from '@/api/client'
+import { fetchAddonCatalog, listImage, fetchAddonCatalogs, fetchAddonMeta, searchAddons } from '@/api/client'
 import type { AddonCatalogRow, AddonItem, AddonMeta, AddonVideo } from '@/api/client'
 import type { Channel, ChannelVariant } from '@/types'
 import { deferEffect } from '@/lib/deferEffect'
@@ -153,7 +153,7 @@ function Poster({ item }: { item: Pick<AddonItem, 'poster' | 'name'> }) {
   if (!item.poster || failed) {
     return <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-violet-500/20 to-[#101018] p-3 text-center text-xs font-black leading-tight text-ink-200">{item.name}</div>
   }
-  return <img src={item.poster} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+  return <img src={listImage(item.poster)} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="h-full w-full object-cover" />
 }
 
 function ShelfCard({ item, onClick }: { item: AddonItem; onClick: () => void }) {
@@ -219,7 +219,7 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
     <div className="pt-safe pb-safe pr-safe fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm" onMouseDown={event => { if (event.currentTarget === event.target) onClose() }}>
       <aside ref={dialogRef} role="dialog" aria-modal="true" aria-label={`Detalhes de ${shown.name}`} tabIndex={-1} className="relative h-full w-full max-w-2xl overflow-y-auto border-l border-white/10 bg-[#0b0b12] shadow-2xl">
         <button onClick={onClose} aria-label="Fechar título" className="absolute right-5 top-5 z-10 flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-black/50 text-ink-400 backdrop-blur hover:text-white"><X /></button>
-        {shown.background && <div className="relative aspect-video max-h-72 w-full overflow-hidden"><img src={shown.background} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" /><div className="absolute inset-0 bg-gradient-to-t from-[#0b0b12] via-[#0b0b12]/30 to-transparent" /></div>}
+        {shown.background && <div className="relative aspect-video max-h-72 w-full overflow-hidden"><img src={listImage(shown.background)} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" /><div className="absolute inset-0 bg-gradient-to-t from-[#0b0b12] via-[#0b0b12]/30 to-transparent" /></div>}
         <div className={`relative flex items-end gap-5 px-5 ${shown.background ? '-mt-24' : 'pt-5'}`}>
           <div className="aspect-[2/3] w-28 flex-shrink-0 overflow-hidden rounded-lg shadow-[0_18px_50px_rgba(0,0,0,.6)] sm:w-36"><Poster item={shown} /></div>
           <div className="min-w-0 flex-1 pb-1 pr-12">

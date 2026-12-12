@@ -4885,6 +4885,8 @@ def _logo_proxy_response(
         _index_logo_allowed(url)
         or _is_trusted_artwork_url(url)
         or url in _preference_logo_urls()
+        # ADD-17: capa ou logo ``http`` de uma lista do usuário.
+        or _addon_lists().image_allowed(url)
         or store.logo_allowed(url)
     ):
         _log_http_event(

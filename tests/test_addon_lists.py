@@ -142,7 +142,14 @@ def test_parse_m3u_reads_attributes_headers_and_kinds() -> None:
     assert two["url"] == "http://live.exemplo.invalid/dois.ts"
     assert two["headers"] == {"Referer": "https://live.exemplo.invalid/"}
     # Logo fora de https não é guardado.
-    assert by_name["Canal Reservado"]["logo"] == ""
+    # ADD-17: logo ``http`` fica (sai pelo proxy); o que não é URL, não.
+    assert by_name["Canal Reservado"]["logo"] == (
+        "http://img.exemplo.invalid/sem-https.png"
+    )
+    assert addon_lists._image("ftp://img.exemplo.invalid/a.png") == ""
+    assert addon_lists._image("http://img.exemplo.invalid/a b.png") == ""
+    assert addon_lists._image("http://img.exemplo.invalid/" + "a" * 1000) == ""
+    assert addon_lists._image(None) == ""
     episode = by_name["Minha Série S01E02"]
     assert (episode["series"], episode["season"], episode["episode"]) == (
         "Minha Série",
@@ -714,7 +721,7 @@ def _xtream_panel() -> dict[str, str | bytes | Exception]:
                     "releaseDate": "2021-03-04",
                     "rating": "8.44",
                     "cover": "https://img.exemplo.invalid/serie.jpg",
-                    "backdrop_path": ["https://img.exemplo.invalid/fundo.jpg"],
+                    "backdrop_path": ["http://img.exemplo.invalid/fundo-serie.jpg"],
                 },
                 {"series_id": 10, "name": "", "plot": "sem nome"},
                 {"series_id": 11, "name": "Sem Nada"},
@@ -744,7 +751,7 @@ def _xtream_panel() -> dict[str, str | bytes | Exception]:
                     "releasedate": "2019-05-06",
                     "rating": "11",
                     "movie_image": "https://img.exemplo.invalid/filme.jpg",
-                    "backdrop_path": "https://img.exemplo.invalid/fundo-filme.jpg",
+                    "backdrop_path": "http://img.exemplo.invalid/ficha.jpg",
                 }
             }
         ),
@@ -779,7 +786,7 @@ def test_xtream_api_completes_guide_ids_and_details(
     assert meta["cast"] == ["Ana", "Bia"]
     assert meta["director"] == ["Caio"]
     assert meta["poster"] == "https://img.exemplo.invalid/serie.jpg"
-    assert meta["background"] == "https://img.exemplo.invalid/fundo.jpg"
+    assert meta["background"] == "http://img.exemplo.invalid/fundo-serie.jpg"
     # O grupo da lista vale mais que o gênero do painel.
     assert meta["genres"] == ["Séries"]
     # Série que o painel não descreve segue só com o que a lista deu.
@@ -798,7 +805,7 @@ def test_xtream_api_completes_guide_ids_and_details(
     # Ano da lista de filmes; nota 11 da ficha é inválida e a 7 fica.
     assert (one["releaseInfo"], one["imdbRating"]) == ("2019", "7.0")
     assert one["poster"] == "https://img.exemplo.invalid/filme.jpg"
-    assert one["background"] == "https://img.exemplo.invalid/fundo-filme.jpg"
+    assert one["background"] == "http://img.exemplo.invalid/ficha.jpg"
     # A ficha fica guardada: abrir de novo não chama o painel.
     get(lists, key, f"meta/movie/{by_name['Filme Um']}.json")
     assert len(download.calls) == calls + 1
@@ -806,9 +813,20 @@ def test_xtream_api_completes_guide_ids_and_details(
     two = get(lists, key, f"meta/movie/{by_name['Filme Dois']}.json")["meta"]
     assert two["poster"] == "https://img.exemplo.invalid/lista.jpg"
 
+    # ADD-17: as imagens ``http`` da lista e das fichas entram no índice do
+    # proxy; a ``https`` não precisa dele.
+    assert lists.image_allowed("http://img.exemplo.invalid/sem-https.jpg")
+    assert not lists.image_allowed("http://img.exemplo.invalid/desconhecida.jpg")
+    assert not lists.image_allowed("https://img.exemplo.invalid/serie.jpg")
+    assert lists.image_allowed("http://img.exemplo.invalid/fundo-serie.jpg")
+    assert lists.image_allowed("http://img.exemplo.invalid/ficha.jpg")
+    lists.reload(key)
+    assert lists.image_allowed("http://img.exemplo.invalid/fundo-serie.jpg")
+
     lists.forget(lists.addon_id(key))
     with lists._connect() as connection:
         assert connection.execute("SELECT COUNT(*) FROM details").fetchone()[0] == 0
+        assert connection.execute("SELECT COUNT(*) FROM images").fetchone()[0] == 0
 
 
 def test_xtream_details_survive_a_panel_without_them(
@@ -1119,6 +1137,14 @@ def test_routes_create_and_list_through_the_control_room(
             assert status == 200, data
             addon_id = json.loads(data)["addon"]["id"]
             assert SECRET not in data.decode()
+
+            # ADD-17: o proxy de imagens atende a imagem ``http`` da lista
+            # (aqui o host sintético não resolve) e recusa qualquer outra.
+            listed = "/api/logo-proxy?url=http://img.exemplo.invalid/sem-https.png"
+            status, _headers, data = request(port, "GET", listed)
+            assert b"fora do catalogo" not in data and status != 200
+            other = "http://img.exemplo.invalid/outra.png"
+            assert not crs._addon_lists().image_allowed(other)
 
             status, _headers, data = request(port, "GET", "/api/addons")
             body = json.loads(data)

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  listImage,
   apiArchive,
   createAddonList,
   uploadAddonList,
@@ -50,6 +51,17 @@ function errJson(payload: unknown, status: number) {
     json: vi.fn().mockResolvedValue(payload),
   }
 }
+
+describe('listImage', () => {
+  it('manda só a imagem http pelo proxy do servidor', () => {
+    window.electron = undefined
+    expect(listImage('http://img.exemplo.invalid/a b.jpg')).toBe('/api/logo-proxy?url=http%3A%2F%2Fimg.exemplo.invalid%2Fa%20b.jpg')
+    expect(listImage(' https://img.exemplo.invalid/a.jpg ')).toBe('https://img.exemplo.invalid/a.jpg')
+    expect(listImage('')).toBe('')
+    expect(listImage(undefined)).toBe('')
+    expect(listImage(null)).toBe('')
+  })
+})
 
 describe('api client', () => {
   const fetchMock = vi.fn()

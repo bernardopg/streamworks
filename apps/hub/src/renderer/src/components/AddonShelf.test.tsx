@@ -9,6 +9,8 @@ vi.mock('@/api/client', () => ({
   fetchAddonCatalog: vi.fn(),
   fetchAddonMeta: vi.fn(),
   searchAddons: vi.fn(),
+  // ADD-17: imagem `http` de lista sai pelo proxy do servidor.
+  listImage: (url: string) => (url.startsWith('http://') ? `/api/logo-proxy?url=${encodeURIComponent(url)}` : url),
 }))
 
 // A lista de fontes tem teste próprio (AddonSources.test.tsx).
@@ -245,5 +247,21 @@ describe('AddonShelf', () => {
     await screen.findByRole('dialog')
     await act(async () => { fireEvent.mouseDown(screen.getByRole('dialog').parentElement!) })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('pede a capa http pelo proxy de imagens e a https direto', async () => {
+    ready(row)
+    vi.mocked(fetchAddonCatalog).mockResolvedValue({
+      ok: true,
+      items: [item, { ...item, id: 'sx:2', name: 'Filme Http', poster: 'http://img.exemplo.invalid/dois.jpg' }],
+      has_more: false,
+    })
+    const { container } = render(<AddonShelf onPlay={vi.fn()} />)
+    await waitFor(() => expect(container.querySelectorAll('img').length).toBe(2))
+    const sources = Array.from(container.querySelectorAll('img')).map(image => image.getAttribute('src'))
+    expect(sources).toEqual([
+      'https://img.exemplo.invalid/um.jpg',
+      '/api/logo-proxy?url=http%3A%2F%2Fimg.exemplo.invalid%2Fdois.jpg',
+    ])
   })
 })

@@ -181,6 +181,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Capas e logos `http` das listas do usuário voltam a aparecer no Hub
+  (ADD-17): a lista guarda a imagem, o contrato a deixa passar e o Hub pede
+  pelo proxy de imagens do servidor, que só atende o que está nas listas.
+  Numa conta Xtream real, os canais com logo foram de 156 para 2.075 de
+  2.281.
+
 - Fonte com fetch morto de vez não degrada mais todo daily (AUD-51): o fetch
   registra a classe da falha por fonte; erro permanente (404, 410, 451,
   arquivo vazio) por 5 dias sai do aviso de fetch, vira alerta informativo e

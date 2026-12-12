@@ -270,7 +270,12 @@ def test_catalog_meta_and_subtitles_drop_invalid_items() -> None:
         }
     )
     assert [item["id"] for item in items] == ["sx:1", "sx:2"]
-    assert items[0]["poster"] == "" and items[0]["poster_shape"] == "poster"
+    # ADD-17: pôster ``http`` passa (o Hub pede pelo proxy de imagens).
+    assert items[0]["poster"] == "http://x/p.jpg"
+    assert items[0]["poster_shape"] == "poster"
+    for bad in ("ftp://x/p.jpg", "http:///p.jpg", "http://x/a b.jpg", 7, "x" * 9000):
+        assert addon_contract.image_url(bad) == ""
+    assert addon_contract.image_url("http://[::1") == ""
     assert items[1]["release_info"] == "2024" and items[1]["imdb_rating"] == "7.5"
     assert items[1]["genres"] == ["Drama"]
     assert addon_contract.parse_catalog({"metas": "x"}) == []

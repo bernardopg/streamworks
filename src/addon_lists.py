@@ -155,6 +155,12 @@ CREATE TABLE IF NOT EXISTS details (
     data TEXT NOT NULL,
     PRIMARY KEY (list_key, kind, ref)
 );
+CREATE TABLE IF NOT EXISTS images (
+    list_key TEXT NOT NULL,
+    url TEXT NOT NULL,
+    PRIMARY KEY (list_key, url)
+);
+CREATE INDEX IF NOT EXISTS images_url ON images(url);
 CREATE INDEX IF NOT EXISTS items_kind ON items(list_key, kind, position);
 CREATE INDEX IF NOT EXISTS items_series
     ON items(list_key, series_id, season, episode);
@@ -304,6 +310,16 @@ def guide_url(value: object) -> str:
         raise AddonContractError("endereço do guia inválido") from exc
 
 
+def _image(value: object) -> str:
+    """Capa ou logo da lista: ``https`` ou ``http`` (esta sai pelo proxy)."""
+    if not isinstance(value, str) or len(value) >= 1000:
+        return ""
+    text = value.strip()
+    if re.search(r"[\x00-\x20\x7f]", text):
+        return ""
+    return text if text.startswith(("https://", "http://")) else ""
+
+
 def _people(value: object) -> list[str]:
     """Nomes de um campo de elenco ou direção do painel ("A, B, C")."""
     if not isinstance(value, str):
@@ -346,14 +362,13 @@ def _xtream_details(row: dict[str, Any]) -> dict[str, Any]:
         if people and field not in details:
             details[field] = people
     poster = row.get("cover") or row.get("movie_image") or row.get("stream_icon")
-    if isinstance(poster, str) and poster.startswith("https://") and len(poster) < 1000:
-        details["poster"] = poster
+    if _image(poster):
+        details["poster"] = _image(poster)
     backdrop = row.get("backdrop_path")
     if isinstance(backdrop, list) and backdrop:
         backdrop = backdrop[0]
-    if isinstance(backdrop, str) and backdrop.startswith("https://"):
-        if len(backdrop) < 1000:
-            details["background"] = backdrop
+    if _image(backdrop):
+        details["background"] = _image(backdrop)
     return details
 
 
@@ -442,7 +457,7 @@ def _build_item(
         "kind": kind,
         "name": name,
         "grp": addon_contract.clean_text(group, 80),
-        "logo": logo if logo.startswith("https://") and len(logo) < 1000 else "",
+        "logo": _image(logo),
         "url": url,
         "headers": headers or {},
         "series_id": "",
@@ -621,6 +636,7 @@ class ListStore:
         except AddonContractError:
             self.forget(self.addon_id(key))
             raise
+        self._index_images(key)
         self._guide_dirty()
         return key
 
@@ -671,6 +687,7 @@ class ListStore:
         row = self._row(key)
         if row is not None and row["kind"] == "saimo":
             self._load_saimo(key, url)
+            self._index_images(key)
             self._guide_dirty()
             return
         with tempfile.TemporaryFile() as raw:
@@ -682,6 +699,7 @@ class ListStore:
         account = xtream_account(url)
         if account is not None:
             self._xtream_enrich(key, account)
+        self._index_images(key)
         self._guide_dirty()
 
     @staticmethod
@@ -809,6 +827,38 @@ class ListStore:
             ),
         )
 
+    def _index_images(self, key: str) -> None:
+        """Refaz o índice das imagens ``http`` da lista (ADD-17).
+
+        O proxy de imagens do servidor só busca URL que está aqui: sem isso
+        ele seria um proxy aberto. Imagem ``https`` a tela carrega direto.
+        """
+        with self._connect() as connection:
+            connection.execute("DELETE FROM images WHERE list_key = ?", (key,))
+            connection.execute(
+                "INSERT OR IGNORE INTO images (list_key, url) SELECT DISTINCT "
+                "list_key, logo FROM items WHERE list_key = ? AND logo LIKE 'http://%'",
+                (key,),
+            )
+            for field in ("poster", "background"):
+                connection.execute(
+                    "INSERT OR IGNORE INTO images (list_key, url) SELECT DISTINCT "
+                    f"list_key, json_extract(data, '$.{field}') FROM details "
+                    f"WHERE list_key = ? AND json_extract(data, '$.{field}') "
+                    "LIKE 'http://%'",
+                    (key,),
+                )
+
+    def image_allowed(self, url: str) -> bool:
+        """A imagem ``http`` é de alguma lista do usuário?"""
+        if not url.startswith("http://"):
+            return False
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT 1 FROM images WHERE url = ? LIMIT 1", (url,)
+            ).fetchone()
+        return row is not None
+
     def _details(self, key: str, kind: str, ref: str) -> dict[str, Any]:
         if not ref:
             return {}
@@ -851,6 +901,12 @@ class ListStore:
                 "VALUES (?, 'movie', ?, ?)",
                 (key, ref, json.dumps(details, ensure_ascii=False)),
             )
+            for field in ("poster", "background"):
+                if str(details.get(field, "")).startswith("http://"):
+                    connection.execute(
+                        "INSERT OR IGNORE INTO images (list_key, url) VALUES (?, ?)",
+                        (key, details[field]),
+                    )
         return details
 
     def _xtream_clock(self, key: str, base: str) -> None:
@@ -1043,6 +1099,7 @@ class ListStore:
         with self._connect() as connection:
             connection.execute("DELETE FROM items WHERE list_key = ?", (key,))
             connection.execute("DELETE FROM details WHERE list_key = ?", (key,))
+            connection.execute("DELETE FROM images WHERE list_key = ?", (key,))
             removed = connection.execute(
                 "DELETE FROM lists WHERE key = ?", (key,)
             ).rowcount
