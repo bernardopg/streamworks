@@ -109,6 +109,23 @@ def fmt_num(
     return fmt_decimal(number, digits, signed=signed)
 
 
+def fmt_duration(value: object, default: str = MISSING) -> str:
+    """Duração legível: ``45`` -> ``45s``, ``2284`` -> ``38m04s``, ``4750`` -> ``1h19m``.
+
+    Segundos com ponto de milhar ("2.284s") se leem como 2,3 s em pt-BR
+    (AUD-50); acima de um minuto a duração sai em minutos ou horas.
+    """
+    number = parse_number(value)
+    if number is None or number < 0:
+        return default
+    seconds = round(number)
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 3600:
+        return f"{seconds // 60}m{seconds % 60:02d}s"
+    return f"{seconds // 3600}h{seconds % 3600 // 60:02d}m"
+
+
 def main(argv: list[str]) -> int:
     """``int|pct|num [--digits N] [--signed] VALOR...``: um valor por linha."""
     if not argv or argv[0] not in {"int", "pct", "num"}:

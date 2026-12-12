@@ -115,6 +115,26 @@ def test_fmt_num(value: object, kwargs: dict, expected: str) -> None:
     assert numbers.fmt_num(value, **kwargs) == expected
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (0, "0s"),
+        (45, "45s"),
+        (59.6, "1m00s"),
+        (2284, "38m04s"),
+        ("3599", "59m59s"),
+        (3600, "1h00m"),
+        (4750, "1h19m"),
+        (None, "?"),
+        ("abc", "?"),
+        (-5, "?"),
+    ],
+)
+def test_fmt_duration(value: object, expected: str) -> None:
+    """AUD-50: "2.284s" se lê como 2,3 s; a duração sai em minutos ou horas."""
+    assert numbers.fmt_duration(value) == expected
+
+
 def test_cli_formats_one_value_per_line(capsys) -> None:
     assert numbers.main(["int", "73475", "?", "-5000"]) == 0
     assert capsys.readouterr().out.splitlines() == ["73.475", "?", "-5.000"]

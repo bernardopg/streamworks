@@ -70,6 +70,19 @@ def test_telegram_logs_only_api_accepted_html_message(tmp_path: Path) -> None:
     assert sent.stat().st_mode & 0o777 == 0o600
 
 
+def test_telegram_keeps_quotes_readable(tmp_path: Path) -> None:
+    """AUD-50: apóstrofo e aspas não viram entidade; ``<`` e ``&`` continuam."""
+    result, _sent, args = _notify(
+        tmp_path, "--warn", "Fonte 'alfa'", "fonte 'alfa' <b> & \"beta\""
+    )
+
+    assert result.returncode == 0, result.stderr
+    text = json.loads(args[args.index("-d") + 1])["text"]
+    assert "<b>Fonte 'alfa'</b>" in text
+    assert "fonte 'alfa' &lt;b&gt; &amp; \"beta\"" in text
+    assert "&#x27;" not in text and "&quot;" not in text
+
+
 def test_telegram_rejects_http_or_bot_api_failure(tmp_path: Path) -> None:
     result, sent, _args = _notify(
         tmp_path,

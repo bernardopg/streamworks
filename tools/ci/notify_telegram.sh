@@ -134,10 +134,12 @@ emoji, title, body = sys.argv[1:]
 # Limita antes do escape para nunca cortar entidade HTML nem a tag do título.
 body = body[:3700]
 if title:
-    print(f"{html.escape(emoji)} <b>{html.escape(title[:200])}</b>" +
-          (f"\n\n{html.escape(body)}" if body else ""))
+    # ``quote=False``: o texto não vai em atributo, e o Telegram mostrava o
+    # apóstrofo escapado como ``&#x27;`` (AUD-50).
+    print(f"{html.escape(emoji, quote=False)} <b>{html.escape(title[:200], quote=False)}</b>" +
+          (f"\n\n{html.escape(body, quote=False)}" if body else ""))
 else:
-    print(f"{html.escape(emoji)} {html.escape(body)}")
+    print(f"{html.escape(emoji, quote=False)} {html.escape(body, quote=False)}")
 PY
 )"
 

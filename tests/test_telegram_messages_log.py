@@ -226,3 +226,21 @@ def test_busy_lock_times_out_and_still_records(
 
     assert _entries(log)[0]["id"] == 3
     assert "ocupado" in capsys.readouterr().err
+
+
+def test_cli_message_keeps_quotes_readable(tmp_path: Path, monkeypatch) -> None:
+    """AUD-50: a mensagem enfileirada pelo CLI não escapa apóstrofo nem aspas."""
+    queued: dict[str, str] = {}
+
+    def enqueue(_root: Path, *, text: str = "", **_kwargs: object) -> str:
+        queued["text"] = text
+        return "chave"
+
+    monkeypatch.setattr(telegram_outbox, "enqueue", enqueue)
+    monkeypatch.setenv("STREAMWORKS_TELEGRAM_DEFER", "1")
+    monkeypatch.setenv("STREAMWORKS_ROOT", str(tmp_path))
+    monkeypatch.setattr(
+        "sys.argv", ["telegram_outbox.py", "warn", "Fonte 'alfa'", "a < b & 'c'"]
+    )
+    telegram_outbox.main()
+    assert queued["text"] == "⚠️ <b>Fonte 'alfa'</b>\n\na &lt; b &amp; 'c'"

@@ -365,7 +365,10 @@ def main() -> None:
         emoji = {"success": "✅", "error": "❌", "warn": "⚠️", "info": "ℹ️"}.get(
             args.mode, "💬"
         )
-        text = f"{emoji} <b>{html.escape(args.title[:200])}</b>\n\n{html.escape(args.body[:3700])}"
+        text = (
+            f"{emoji} <b>{html.escape(args.title[:200], quote=False)}</b>\n\n"
+            f"{html.escape(args.body[:3700], quote=False)}"
+        )
         key = enqueue(root, text=text, event_key=event_key)
     if os.environ.get("STREAMWORKS_TELEGRAM_DEFER") != "1":
         drain(root, os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"])

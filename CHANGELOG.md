@@ -171,6 +171,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Mensagens do Telegram (AUD-50): a etapa mais lenta sai como duração
+  ("38m04s", não "2.284s"); com fontes novas (`config_changed`) a taxa não é
+  mais comparada com a mediana das fontes antigas; apóstrofo e aspas não
+  chegam mais como `&#x27;` e `&quot;`.
+
 - Listas do usuário com mais de 300 mil entradas perdiam o fim: o teto por
   lista passou para 600 mil (uma conta Xtream real tem 323 mil).
 

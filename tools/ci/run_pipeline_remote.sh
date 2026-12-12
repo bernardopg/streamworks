@@ -442,7 +442,7 @@ import sys
 
 sys.path.insert(0, sys.argv[3])
 try:
-    from iptv_number_format import fmt_int, fmt_num
+    from iptv_number_format import fmt_duration, fmt_int, fmt_num
 except ImportError:
     # Sem o formatador (checkout parcial, src fora do lugar) sai o número cru,
     # como no watchdog: a formatação nunca derruba as métricas da mensagem.
@@ -456,6 +456,10 @@ except ImportError:
     def _raw_pct(value, digits=1, *, signed=False, default="?"):
         text = _raw(value, digits, signed=signed, default=default)
         return text if text == default else f"{text}%"
+
+    def fmt_duration(value, default="?"):
+        text = _raw(value, default=default)
+        return text if text == default else f"{text}s"
 
     fmt_int = fmt_num = _raw
 
@@ -496,7 +500,7 @@ values = [
     fmt_int(source.get("fetch_backoff_skipped")),
     fmt_num((performance.get("logos") or {}).get("coverage_pct")),
     slowest,
-    fmt_int(durations.get(slowest)),
+    fmt_duration(durations.get(slowest)),
     (performance.get("baseline") or {}).get("reason") or "?",
     delta(vs_baseline.get("checked_delta_pct")),
     (performance.get("baseline") or {}).get("current_config_runs", "?"),
@@ -580,7 +584,12 @@ if [ "$PIPELINE_STATUS" = "ok" ]; then
 📚 Publicadas após histerese: ${FUNCTIONAL_LABEL} streams"
   [ -n "$SUCCESS_RATE" ] && BODY="${BODY}
 📊 Taxa de sucesso em testes atuais: ${FRESH_SUCCESS_RATE:-?}"
-  if [ -n "$SUCCESS_RATE" ] && [ "$RATE_DELTA" != "?" ]; then
+  if [ -n "$SUCCESS_RATE" ] && [ "$BASELINE_REASON" = "config_changed" ]; then
+    # AUD-50: o delta contra a mediana das fontes antigas é o mesmo engano
+    # da linha "Vs. anterior"; a linha 🧭 abaixo explica a baseline nova.
+    BODY="${BODY}
+📈 Taxa incluindo cache: ${SUCCESS_RATE}"
+  elif [ -n "$SUCCESS_RATE" ] && [ "$RATE_DELTA" != "?" ]; then
     BODY="${BODY}
 📈 Taxa incluindo cache: ${SUCCESS_RATE} (${RATE_DELTA}pp vs mediana da coorte)"
   elif [ -n "$SUCCESS_RATE" ]; then
@@ -610,7 +619,7 @@ ${CONFIG_CHANGE_LINE}."
 🎯 Score de qualidade: ${QUALITY_SCORE}/100
 📡 Fontes avaliadas: ${SOURCES_OK}/${SOURCES_TOTAL}; ${SOURCES_RECOVERED} recuperadas; ${SOURCES_BACKOFF} em backoff; ${SOURCES_FAILED} falhas reais
 🖼️ Logos acessíveis: ${LOGO_COVERAGE}%
-🐢 Etapa mais lenta: ${SLOWEST_STAGE} (${SLOWEST_SECONDS}s)"
+🐢 Etapa mais lenta: ${SLOWEST_STAGE} (${SLOWEST_SECONDS})"
   BODY="${BODY}
 📁 Log: ${LOG_SIZE}"
 
