@@ -1,14 +1,14 @@
 ---
 id: ADD-15
 title: "Lista do Saimo como provedor embutido: conversor do formato próprio"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: ADD-00
 priority: Medium
 milestone: M8
 sprint: S04
 tags: [addons, iptv]
-related_tasks: [ADD-09]
+related_tasks: [ADD-09, ADD-22]
 last_updated: 2026-12-12
 ---
 ## Descrição
@@ -24,7 +24,6 @@ O Saimo TV publica dois endereços estáticos que não são M3U: canais em bloco
 - [x] Teto de itens por lista de 300 mil para 600 mil: o acervo do Saimo tem perto de 495 mil linhas de filme e episódio, e uma conta Xtream real passou de 320 mil (o fim da lista ficava de fora).
 - [x] Hub: opção "Saimo" no formulário, rótulo "Lista do Saimo" no card.
 - [x] Documentação: `docs/architecture/addons.md` e `CHANGELOG.md`.
-- [ ] Android: opção "Saimo" no formulário do aparelho e conversor no modo sem servidor (`LocalListStore`). Hoje o aparelho mostra e toca a lista criada no servidor, com o rótulo "Lista M3U".
 
 ## Critérios de aceite
 
@@ -34,10 +33,11 @@ O Saimo TV publica dois endereços estáticos que não são M3U: canais em bloco
 - [x] Releitura que falha no meio mantém o conteúdo anterior e guarda o erro.
 - [x] Testes: `tests/test_addon_saimo.py` (conversor, tipo `saimo`, reconhecimento do `canais.txt`, releitura com falha, lista sem alternativas) e `AddonListForm.test.tsx`.
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `ruff check`, `ruff format --check`, `mypy src`, pytest 3.11 com cobertura (3.686 passed, TOTAL 99%; `addon_saimo.py` e `addon_lists.py` em 99%), Hub `lint`/`typecheck`/`test:coverage` (653 passed)/`build`, site `npm test`/`build`, `tasks_check`, `check_release_metadata` e gitleaks.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde. PR #142, em 2026-12-12; `CI ok` verde no PR.
 
 ## Notas
 
 - O formato foi lido do código aberto do próprio Saimo (app Android, licença MIT): `Radios.kt`, `Vod.kt` e `VodFormato.kt`.
 - Fica de fora, de propósito: o guia `epg.json`/`epg-leve.json` (formato próprio, não XMLTV), `marcas.txt` (qualidade por fonte do acervo, 5 MB), `detalhes.txt` e `colecoes.txt` (ano, nota e coleções do TMDB). Capas de filme e série também não vêm: o Saimo busca no TMDB pelo título.
+- O formulário e o conversor no Android (modo sem servidor) ficaram na ADD-22.
 - Endereços, bases e credenciais das fontes ficam fora do repositório; os testes usam arquivos sintéticos.
