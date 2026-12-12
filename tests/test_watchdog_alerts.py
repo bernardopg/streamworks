@@ -278,7 +278,9 @@ def test_failed_vigia_shows_the_last_useful_line(
     assert "entradas lidas" not in warning
 
 
-def _config_change_root(tmp_path: Path, reason: str | None) -> Path:
+def _config_change_root(
+    tmp_path: Path, reason: str | None, *, min_runs: int | None = None
+) -> Path:
     """Raiz com o 3c sintético e um latest.json lido pelo python real."""
     import json
     import sys
@@ -299,6 +301,8 @@ def _config_change_root(tmp_path: Path, reason: str | None) -> Path:
         baseline["reason"] = reason
         # 2º daily da configuração nova, contando o próprio run.
         baseline["current_config_runs"] = 2
+    if min_runs is not None:
+        baseline["config_min_runs"] = min_runs
     dashboard = root / "data" / "dashboard"
     dashboard.mkdir(parents=True)
     (dashboard / "latest.json").write_text(
@@ -343,3 +347,14 @@ def test_same_drop_without_config_change_stays_critical(tmp_path: Path) -> None:
     assert "caíram de 136.603 para 55.018 (-59%)" in critical
     assert warning == ""
     assert info == ""
+
+
+def test_config_change_context_uses_the_min_runs_from_the_baseline(
+    tmp_path: Path,
+) -> None:
+    """O "/3" vinha fixo no watchdog; o mínimo é o que o pipeline gravou."""
+    root = _config_change_root(tmp_path, "config_changed", min_runs=4)
+
+    _critical, _warning, info = _drop_section_with_info(root)
+
+    assert "baseline nova em formação (2/4 runs)." in info

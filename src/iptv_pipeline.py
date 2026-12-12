@@ -12591,7 +12591,27 @@ def _performance_summary(
     # (``info``) e a baseline fica "em formação". Taxa pior ou pool estável
     # continuam alarmando, como no egress do Mullvad de 2026-10, em que a taxa
     # caiu de 47% para 37% com a mesma comparação.
+    #
+    # O ``config_hash`` também muda quando a quarentena ou o revive reescrevem
+    # ``sources.txt`` sozinhos: em 51 de 99 dailies a configuração atual tinha
+    # até 3 runs no escopo ``compatible_kind``. Sem outra trava, a regra
+    # esconderia a queda de uma fonte ou host grande com taxa estável. Por isso
+    # o número de fontes (``sources_total``, o ``fetch_total`` gravado em cada
+    # ponto do histórico) precisa mudar de verdade: foi de 1.751 para 175 em
+    # 2026-12-11, e as trocas automáticas variaram até ~2%. Sem o campo no run
+    # atual ou no histórico a regra não dispara.
     pool_shift = float(os.environ.get("IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT", "30"))
+    sources_shift = float(os.environ.get("IPTV_HEALTH_CONFIG_SOURCES_SHIFT_PCT", "10"))
+    current_sources = _coerce_int(source_health.get("fetch_total"))
+    prior_sources = [row for row in prior if _coerce_int(row.get("sources_total")) > 0]
+    sources_median = (
+        _median_metric(prior_sources, "sources_total") if prior_sources else 0.0
+    )
+    sources_delta_pct = (
+        _percentage_delta(current_sources, sources_median)
+        if current_sources > 0 and sources_median > 0
+        else None
+    )
     config_changed = False
     if (
         comparison_scope == "compatible_kind"
@@ -12604,6 +12624,7 @@ def _performance_summary(
         and valid_delta_pct is not None
         and checked_delta_pct is not None
         and rate_delta_pp is not None
+        and sources_delta_pct is not None
     ):
         same_direction = (checked_delta_pct > 0) == (valid_delta_pct > 0)
         config_changed = (
@@ -12611,12 +12632,14 @@ def _performance_summary(
             and valid_delta_pct != 0
             and same_direction
             and rate_delta_pp > -rate_warn
+            and abs(sources_delta_pct) >= sources_shift
         )
         if config_changed:
             add_alert(
                 "info",
                 "config_changed",
                 "configuração de fontes mudou: "
+                f"fontes {fmt_int(sources_median)} → {fmt_int(current_sources)}, "
                 f"pool {signed_dec(checked_delta_pct)}% e "
                 f"válidos {signed_dec(valid_delta_pct)}% vs mediana; baseline nova "
                 f"em formação ({current_config_runs}/{min_config_runs} runs)",
@@ -12682,6 +12705,11 @@ def _performance_summary(
     if config_changed:
         baseline["reason"] = "config_changed"
     baseline["current_config_runs"] = current_config_runs
+    # Quantos runs a configuração precisa para virar escopo próprio; a
+    # mensagem do daily, o watchdog e o Hub mostram "n/<min> runs".
+    baseline["config_min_runs"] = min_config_runs
+    if sources_median:
+        baseline["sources_median"] = sources_median
 
     logo_total = float(metrics.get("normalized_entries", 0) or 0)
     logo_accessible = float(metrics.get("logos_accessible", 0) or 0)

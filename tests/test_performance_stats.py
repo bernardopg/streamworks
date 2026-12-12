@@ -371,11 +371,23 @@ def test_performance_points_without_run_id_accumulate(project_env) -> None:
 # forma do daily de 2026-12-11: pool -74%, válidos -59%, taxa melhor. Como lá,
 # o run avaliado é o 2º da configuração nova (1 anterior + ele = "2/3 runs").
 _OLD_CONFIG_RUNS = [
-    {"date": f"2026-12-0{i}", "valid": 100000, "total": 200000, "success_rate": 50.0}
+    {
+        "date": f"2026-12-0{i}",
+        "valid": 100000,
+        "total": 200000,
+        "success_rate": 50.0,
+        "sources_total": 1751,
+    }
     for i in range(1, 6)
 ]
 _NEW_CONFIG_RUNS = [
-    {"date": f"2026-12-0{i}", "valid": 41000, "total": 52000, "success_rate": 78.8}
+    {
+        "date": f"2026-12-0{i}",
+        "valid": 41000,
+        "total": 52000,
+        "success_rate": 78.8,
+        "sources_total": 175,
+    }
     for i in range(6, 7)
 ]
 
@@ -387,12 +399,14 @@ def _config_change_summary(
     scope: str = "compatible_kind",
     config_runs: int | None = 2,
     fetch_failed: int = 0,
+    sources: int = 175,
+    history: list[dict] | None = None,
 ) -> dict:
     return iptv_pipeline._performance_summary(
         today="2026-12-08",
         metrics={"validated_entries": valid, "checked_entries": checked},
-        history=[*_OLD_CONFIG_RUNS, *_NEW_CONFIG_RUNS],
-        source_health={"fetch_total": 175, "fetch_failed": fetch_failed},
+        history=[*_OLD_CONFIG_RUNS, *_NEW_CONFIG_RUNS] if history is None else history,
+        source_health={"fetch_total": sources, "fetch_failed": fetch_failed},
         comparison_scope=scope,
         current_config_runs=config_runs,
     )
@@ -407,13 +421,15 @@ def test_new_source_config_forms_a_baseline_instead_of_critical() -> None:
     assert performance["baseline"]["reason"] == "config_changed"
     assert performance["baseline"]["scope"] == "compatible_kind"
     assert performance["baseline"]["current_config_runs"] == 2
+    assert performance["baseline"]["config_min_runs"] == 3
+    assert performance["baseline"]["sources_median"] == 1751
     assert performance["alerts"] == [
         {
             "level": "info",
             "code": "config_changed",
             "message": (
-                "configuração de fontes mudou: pool -74,0% e válidos -59,0% vs "
-                "mediana; baseline nova em formação (2/3 runs)"
+                "configuração de fontes mudou: fontes 1.751 → 175, pool -74,0% e "
+                "válidos -59,0% vs mediana; baseline nova em formação (2/3 runs)"
             ),
         }
     ]
@@ -494,6 +510,50 @@ def test_config_change_requires_every_condition(
     assert performance["status"] in {"critical", "degraded"}
 
 
+def test_automatic_config_change_without_source_change_stays_critical() -> None:
+    """Quarentena/revive reescrevem sources.txt e mudam o config_hash.
+
+    Pool -40%, válidos -40% e taxa estável com o mesmo número de fontes é a
+    queda de uma fonte ou host grande, não mudança deliberada de fontes.
+    """
+    history = [{**row, "sources_total": 1751} for row in [*_OLD_CONFIG_RUNS[:5]]]
+    performance = _config_change_summary(
+        valid=60000, checked=120000, sources=1751, history=history
+    )
+
+    assert performance["vs_baseline"]["checked_delta_pct"] == -40.0
+    assert performance["vs_baseline"]["success_rate_delta_pp"] == 0.0
+    assert performance["status"] == "critical"
+    assert "reason" not in performance["baseline"]
+    codes = {alert["code"]: alert["level"] for alert in performance["alerts"]}
+    assert codes == {"functional_drop": "critical"}
+
+
+@pytest.mark.parametrize(
+    ("sources", "history_sources"),
+    [
+        # Variação de 2% do número de fontes: troca automática, abaixo de 10%.
+        (1716, 1751),
+        # Run atual sem fetch_total: não há como afirmar a mudança.
+        (0, 1751),
+        # Histórico antigo sem sources_total.
+        (175, None),
+    ],
+)
+def test_config_change_requires_a_real_source_count_change(
+    sources: int, history_sources: int | None
+) -> None:
+    history = [
+        {key: value for key, value in row.items() if key != "sources_total"}
+        | ({"sources_total": history_sources} if history_sources else {})
+        for row in _OLD_CONFIG_RUNS
+    ]
+    performance = _config_change_summary(sources=sources, history=history)
+
+    assert "reason" not in performance["baseline"]
+    assert performance["status"] == "critical"
+
+
 def test_current_config_runs_counts_only_the_same_config() -> None:
     cohort = {"run_kind": "daily", "preset": "balanced", "config_hash": "new"}
     history = [
@@ -553,6 +613,11 @@ def test_build_stats_marks_new_source_config_as_warming_up(
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "validation.json").write_text(
         json.dumps({"run_id": "current", "valid": 41000, "total_checked": 52000}),
+        encoding="utf-8",
+    )
+    # 175 fontes no fetch do run atual, contra 1.751 da configuração antiga.
+    (folder / "fetch.json").write_text(
+        json.dumps([{"name": f"br-{i}", "status": "ok"} for i in range(175)]),
         encoding="utf-8",
     )
 

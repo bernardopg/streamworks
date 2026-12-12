@@ -83,7 +83,13 @@ def test_pipeline_notification_uses_validation_stream_totals(tmp_path: Path) -> 
     assert "20.000,0%" not in result.stdout
 
 
-def _run_with_latest(tmp_path: Path, performance: dict) -> str:
+def _run_with_latest(
+    tmp_path: Path,
+    performance: dict,
+    *,
+    runner: Path = RUNNER,
+    source_health: dict | None = None,
+) -> str:
     """Roda o orquestrador com um latest.json sintético e devolve a notificação."""
     date = datetime.now(ZoneInfo("UTC")).date().isoformat()
     (tmp_path / ".venv/bin").mkdir(parents=True)
@@ -97,14 +103,15 @@ def _run_with_latest(tmp_path: Path, performance: dict) -> str:
     dashboard = tmp_path / "data/dashboard"
     dashboard.mkdir(parents=True)
     (dashboard / "latest.json").write_text(
-        json.dumps({"performance": performance}), encoding="utf-8"
+        json.dumps({"performance": performance, "source_health": source_health or {}}),
+        encoding="utf-8",
     )
     notifier = tmp_path / "tools/ci/notify_telegram.sh"
-    notifier.parent.mkdir(parents=True)
+    notifier.parent.mkdir(parents=True, exist_ok=True)
     make_executable(notifier, '#!/usr/bin/env bash\nprintf "%s\\n" "$*"\n')
 
     result = subprocess.run(
-        ["bash", str(RUNNER)],
+        ["bash", str(runner)],
         cwd=tmp_path,
         env={
             **os.environ,
@@ -262,3 +269,35 @@ def test_daily_notification_numbers_use_ptbr_format(tmp_path: Path) -> None:
     # O rodapé do log (lido pelo watchdog) não muda de formato.
     log = (tmp_path / "logs" / f"pipeline-{date}.log").read_text(encoding="utf-8")
     assert "| status: ok |" in log
+
+
+def test_config_change_line_uses_the_min_runs_from_the_baseline(
+    tmp_path: Path,
+) -> None:
+    """O "/3" vinha fixo no shell; o mínimo é o que o pipeline gravou."""
+    output = _run_with_latest(
+        tmp_path,
+        {
+            "status": "warming_up",
+            "baseline": {
+                "reason": "config_changed",
+                "current_config_runs": 2,
+                "config_min_runs": 4,
+            },
+            "vs_baseline": {"checked_delta_pct": -74.0},
+        },
+    )
+
+    assert "baseline nova em formação (2/4 runs)." in output
+    assert "/3 runs" not in output
+
+
+def test_config_change_line_omits_missing_numbers(tmp_path: Path) -> None:
+    """Sem a variação do pool nem a contagem, nada de "pool ?%" ou "(?/3 runs)"."""
+    output = _run_with_latest(
+        tmp_path,
+        {"status": "warming_up", "baseline": {"reason": "config_changed"}},
+    )
+
+    line = next(row for row in output.splitlines() if "Fontes mudaram" in row)
+    assert line == "🧭 Fontes mudaram; baseline nova em formação."

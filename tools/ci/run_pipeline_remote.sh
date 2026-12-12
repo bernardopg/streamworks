@@ -414,6 +414,7 @@ SLOWEST_SECONDS="?"
 BASELINE_REASON="?"
 POOL_DELTA="?"
 CONFIG_RUNS="?"
+CONFIG_MIN_RUNS="3"
 FUNCTIONAL_LABEL="${FUNCTIONAL_COUNT:-?}"
 mapfile -t HEALTH_METRICS < <(
   "$PYTHON" - "${ROOT}/data/dashboard/latest.json" \
@@ -467,12 +468,13 @@ values = [
     delta(vs_baseline.get("checked_delta_pct")),
     (performance.get("baseline") or {}).get("current_config_runs", "?"),
     fmt_int(sys.argv[4]),
+    (performance.get("baseline") or {}).get("config_min_runs") or 3,
 ]
 for value in values:
     print(display(value))
 PY
 )
-if [ "${#HEALTH_METRICS[@]}" -eq 18 ]; then
+if [ "${#HEALTH_METRICS[@]}" -eq 19 ]; then
   HEALTH_STATUS="${HEALTH_METRICS[0]}"
   QUALITY_SCORE="${HEALTH_METRICS[1]}"
   DELTA_BASELINE="${HEALTH_METRICS[2]}"
@@ -491,6 +493,7 @@ if [ "${#HEALTH_METRICS[@]}" -eq 18 ]; then
   POOL_DELTA="${HEALTH_METRICS[15]}"
   CONFIG_RUNS="${HEALTH_METRICS[16]}"
   FUNCTIONAL_LABEL="${HEALTH_METRICS[17]}"
+  CONFIG_MIN_RUNS="${HEALTH_METRICS[18]}"
 fi
 
 # Derivados do snapshot (playlist do Brasil e índice único de canais) em todo
@@ -554,8 +557,15 @@ if [ "$PIPELINE_STATUS" = "ok" ]; then
   if [ "$BASELINE_REASON" = "config_changed" ]; then
     # A comparação com a mediana de outra configuração de fontes é enganosa:
     # em 2026-12-11 ela mostrava -59% de válidos com a taxa 13,7 pp melhor.
+    # Campo ausente some do texto em vez de sair "pool ?%" ou "(?/3 runs)".
+    CONFIG_CHANGE_LINE="🧭 Fontes mudaram"
+    [ "$POOL_DELTA" != "?" ] \
+      && CONFIG_CHANGE_LINE="${CONFIG_CHANGE_LINE}: pool ${POOL_DELTA}% vs mediana"
+    CONFIG_CHANGE_LINE="${CONFIG_CHANGE_LINE}; baseline nova em formação"
+    [ "$CONFIG_RUNS" != "?" ] \
+      && CONFIG_CHANGE_LINE="${CONFIG_CHANGE_LINE} (${CONFIG_RUNS}/${CONFIG_MIN_RUNS} runs)"
     BODY="${BODY}
-🧭 Fontes mudaram: pool ${POOL_DELTA}% vs mediana; baseline nova em formação (${CONFIG_RUNS}/3 runs)."
+${CONFIG_CHANGE_LINE}."
   elif [ "$DELTA_PREVIOUS" != "?" ] && [ "$DELTA_BASELINE" != "?" ]; then
     BODY="${BODY}
 📉 Vs. anterior da coorte: ${DELTA_PREVIOUS}% | vs. mediana: ${DELTA_BASELINE}%"

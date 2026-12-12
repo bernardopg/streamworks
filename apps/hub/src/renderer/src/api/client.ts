@@ -547,6 +547,8 @@ export interface StatsPerformance {
     reason?: string;
     /** Runs da configuração atual, incluindo o próprio run. */
     current_config_runs?: number | null;
+    /** Runs que a configuração precisa para virar escopo próprio. */
+    config_min_runs?: number;
   };
   current?: { valid?: number; checked?: number; success_rate?: number };
   vs_baseline?: { valid_delta_pct?: number | null; success_rate_delta_pp?: number | null };

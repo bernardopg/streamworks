@@ -185,29 +185,42 @@ de só fontes brasileiras (AUD-41) saiu no Telegram como "degradação crítica"
 (válidos -59%, pool -74%, taxa +13,7 pp) e o watchdog mandou 🔴 com a queda da
 playlist; o alarme repetiria até o terceiro daily.
 
-Quando o escopo é `compatible_kind`, a configuração atual tem menos de três
-runs anteriores, o pool mudou pelo menos `IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT` (padrão 30%)
-no mesmo sentido dos válidos e a taxa não caiu além de
-`IPTV_HEALTH_RATE_WARN_PP`, o pipeline marca `performance.baseline.reason =
-"config_changed"`:
+O `config_hash` também muda sem decisão de ninguém: a quarentena e o revive
+automáticos reescrevem `sources.txt`, e em 51 de 99 dailies a configuração
+atual tinha até três runs no escopo `compatible_kind`. Só a configuração nova
+não basta, senão a queda de uma fonte ou host grande com taxa estável sumiria.
+Por isso a regra também exige que o número de fontes mude de verdade.
 
-- o `functional_drop` vira um alerta `info` com o tamanho da mudança e quantos
-  runs a configuração nova já tem, contando o atual
-  (`baseline.current_config_runs`: o 2º daily diz "2/3 runs"); `info` não muda
-  o estado nem o score;
+Quando o escopo é `compatible_kind`, a configuração atual tem menos de três
+runs anteriores, o número de fontes do run (`fetch_total`) mudou pelo menos
+`IPTV_HEALTH_CONFIG_SOURCES_SHIFT_PCT` (padrão 10%) contra a mediana do
+`sources_total` do histórico (1.751 para 175 em 2026-12-11; as trocas
+automáticas ficaram em até ~2%), o pool mudou pelo menos
+`IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT` (padrão 30%) no mesmo sentido dos válidos e
+a taxa não caiu além de `IPTV_HEALTH_RATE_WARN_PP`, o pipeline marca
+`performance.baseline.reason = "config_changed"`. Sem `sources_total` no
+histórico ou `fetch_total` no run, a regra não dispara:
+
+- o `functional_drop` vira um alerta `info` com as fontes, o tamanho da
+  mudança e quantos runs a configuração nova já tem, contando o atual
+  ("fontes 1.751 → 175, pool -74,0% e válidos -59,1% vs mediana; baseline nova
+  em formação (2/3 runs)"); `baseline.current_config_runs` traz a contagem e
+  `baseline.config_min_runs` o mínimo; `info` não muda o estado nem o score;
 - o estado é `warming_up` ("Pipeline publicado; baseline em aquecimento"), ou
   `degraded`/`critical` se outro alerta (taxa, piso, fetch) pedir;
 - a conclusão do daily troca a linha "📉 Vs. anterior" por "🧭 Fontes mudaram:
-  pool -74.0% vs mediana; baseline nova em formação (n/3 runs).";
+  pool -74,0% vs mediana; baseline nova em formação (2/3 runs)."; o mínimo vem
+  de `config_min_runs`, e variação ou contagem ausentes saem do texto em vez de
+  virar "?";
 - o watchdog lê o motivo e a contagem no `latest.json` e manda a queda do
-  `functional_count.history` como contexto (ℹ️, com "n/3 runs"), não como
+  `functional_count.history` como contexto (ℹ️, com "n/m runs"), não como
   ponto acionável;
 - `check_performance.py` e o `/status` do bot não listam o `info` como motivo
   de degradação; o Hub mostra "Baseline nova em formação: as fontes mudaram
-  (n/3 runs)".
+  (n/m runs)".
 
-Pool estável ou taxa pior continuam alarmando: a queda não é explicada pela
-mudança, como no egress do Mullvad de 2026-10 (taxa de 47% para 37%).
+Pool estável, número de fontes estável ou taxa pior continuam alarmando: a
+queda não é explicada pela mudança, como no egress do Mullvad de 2026-10 (taxa de 47% para 37%).
 
 ## Backoff de discovery
 

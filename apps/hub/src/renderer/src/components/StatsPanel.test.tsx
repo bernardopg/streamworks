@@ -82,6 +82,14 @@ describe('StatsPanel - bordas', () => {
     expect(screen.getByText('Baseline nova em formação: as fontes mudaram')).toBeInTheDocument()
   })
 
+  it('o mínimo de runs vem da baseline, não fixo em 3', async () => {
+    fetchStats.mockResolvedValue(stats({
+      performance: { status: 'warming_up', baseline: { reason: 'config_changed', current_config_runs: 2, config_min_runs: 4 } },
+    }))
+    render(<StatsPanel backendReady />)
+    expect(await screen.findByText('Baseline nova em formação: as fontes mudaram (2/4 runs)')).toBeInTheDocument()
+  })
+
   it('sem motivo não fala em mudança de fontes', async () => {
     fetchStats.mockResolvedValue(stats({ performance: { status: 'warming_up', baseline: { runs: 1 } } }))
     render(<StatsPanel backendReady />)

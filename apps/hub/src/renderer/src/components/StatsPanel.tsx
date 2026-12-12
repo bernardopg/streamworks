@@ -173,7 +173,7 @@ export default function StatsPanel({ backendReady, embedded = false }: Props) {
             <p className="mt-2 text-xs text-sky-200">
               Baseline nova em formação: as fontes mudaram
               {typeof performance.baseline.current_config_runs === 'number'
-                ? ` (${performance.baseline.current_config_runs}/3 runs)`
+                ? ` (${performance.baseline.current_config_runs}/${performance.baseline.config_min_runs ?? 3} runs)`
                 : ''}
             </p>
           )}

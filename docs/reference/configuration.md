@@ -795,15 +795,23 @@ catálogo.
 
 Configuração de fontes nova (AUD-44): quando a comparação cai para
 `compatible_kind` porque o `config_hash` atual tem menos de três runs, a
-mediana vem de dailies com outro conjunto de fontes. Se o pool
-(`checked_delta_pct`) mudou pelo menos `IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT` no
-mesmo sentido dos válidos e a taxa não caiu além de `IPTV_HEALTH_RATE_WARN_PP`,
-a variação de válidos é efeito da mudança: o alerta `functional_drop` dá lugar
-a um alerta `info` `config_changed` ("configuração de fontes mudou: pool
+mediana vem de dailies com outro conjunto de fontes. A quarentena e o revive
+automáticos também reescrevem `sources.txt` e mudam o `config_hash` (em 51 de
+99 dailies a configuração atual tinha até três runs), então a regra exige que o
+número de fontes mude de verdade: o `fetch_total` do run contra a mediana do
+`sources_total` do histórico, com variação de pelo menos
+`IPTV_HEALTH_CONFIG_SOURCES_SHIFT_PCT`. Foi de 1.751 para 175 em 2026-12-11; as
+trocas automáticas variaram até ~2%. Sem o campo no run ou no histórico, a
+regra não dispara. Se, além disso, o pool (`checked_delta_pct`) mudou pelo
+menos `IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT` no mesmo sentido dos válidos e a taxa
+não caiu além de `IPTV_HEALTH_RATE_WARN_PP`, a variação de válidos é efeito da
+mudança: o alerta `functional_drop` dá lugar a um alerta `info`
+`config_changed` ("configuração de fontes mudou: fontes 1.751 → 175, pool
 -74,0% e válidos -59,1% vs mediana; baseline nova em formação (2/3 runs)"), e
-`performance.baseline` ganha `reason: "config_changed"` e
-`current_config_runs` (runs com o mesmo `config_hash`, incluindo o run atual:
-o 2º daily da configuração nova diz "2/3 runs"). O estado é
+`performance.baseline` ganha `reason: "config_changed"`, `current_config_runs`
+(runs com o mesmo `config_hash`, incluindo o run atual: o 2º daily da
+configuração nova diz "2/3 runs"), `config_min_runs` (runs exigidos para o
+escopo próprio, hoje 3) e `sources_median`. O estado é
 `warming_up`, a menos que outro alerta (taxa, piso, fetch) o deixe `degraded`
 ou `critical`. Alertas `info` não contam para o estado nem para o
 `quality_score`. Taxa pior ou pool estável continuam alarmando: é o caso do
@@ -823,6 +831,7 @@ comparação. A decisão de só fontes brasileiras (AUD-41) fez os dois dailies 
 | `IPTV_HEALTH_VALID_CRITICAL_PCT` | `15` | Queda percentual que classifica degradação crítica. |
 | `IPTV_HEALTH_RATE_WARN_PP` | `5` | Queda em pontos percentuais da taxa de sucesso para aviso. |
 | `IPTV_HEALTH_RATE_CRITICAL_PP` | `10` | Queda em pontos percentuais da taxa para estado crítico. |
+| `IPTV_HEALTH_CONFIG_SOURCES_SHIFT_PCT` | `10` | Variação mínima do número de fontes do run contra a mediana do histórico para a regra `config_changed`. Quarentena e revive automáticos mudam o `config_hash` com variação de até ~2% das fontes; sem essa trava, a queda de uma fonte ou host grande com taxa estável seria lida como mudança de configuração. |
 | `IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT` | `30` | Variação mínima do pool contra a mediana, no mesmo sentido dos válidos, para tratar a queda de uma configuração de fontes nova (menos de três runs, escopo `compatible_kind`) como baseline em formação (`config_changed`) em vez de degradação. |
 | `IPTV_HEALTH_SUCCESS_MIN_PCT` | `20` | Piso absoluto (detector de colapso do validador). Regressões normais usam os gates relativos à mediana; 45% antigo disparava critical em todos os runs da série 21–40%. |
 | `IPTV_WATCHDOG_DROP_PCT` | `15` | Queda entre playlists consecutivas; só alerta quando a saúde comparativa (mediana) está indisponível, ou acima de 30%. Com `baseline.reason = config_changed` no `latest.json`, a queda vira contexto (ℹ️). |

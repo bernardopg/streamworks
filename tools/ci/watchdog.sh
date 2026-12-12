@@ -272,7 +272,7 @@ fi
 # até o terceiro daily da configuração nova. O 3c continua alarmando por taxa
 # pior ou pool estável, porque aí o pipeline não marca ``config_changed``.
 BASELINE_REASON=""
-CONFIG_RUNS="?"
+CONFIG_LABEL=""
 if [ -n "$DROP_ALERT" ]; then
   BASELINE_INFO="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" - \
     "${ROOT}/data/dashboard/latest.json" 2>/dev/null <<'PY' || true
@@ -284,19 +284,22 @@ try:
         latest = json.load(handle)
     baseline = (latest.get("performance") or {}).get("baseline") or {}
     runs = baseline.get("current_config_runs")
-    # Motivo e runs da configuração atual (inclui o run publicado).
-    print(f"{baseline.get('reason') or ''}|{'?' if runs is None else runs}")
+    needed = baseline.get("config_min_runs") or 3
+    # Motivo e progresso da configuração atual (inclui o run publicado); sem a
+    # contagem, o trecho "(n/m runs)" some em vez de sair "(?/3 runs)".
+    label = "" if runs is None else f" ({runs}/{needed} runs)"
+    print(f"{baseline.get('reason') or ''}|{label}")
 except (OSError, ValueError, AttributeError):
-    print("|?")
+    print("|")
 PY
 )"
   BASELINE_REASON="${BASELINE_INFO%%|*}"
   case "$BASELINE_INFO" in
-    *"|"*) CONFIG_RUNS="${BASELINE_INFO#*|}" ;;
+    *"|"*) CONFIG_LABEL="${BASELINE_INFO#*|}" ;;
   esac
 fi
 if [ -n "$DROP_ALERT" ] && [ "$BASELINE_REASON" = "config_changed" ]; then
-  add_info "${DROP_CONTEXT} (${CONFIG_RUNS}/3 runs)."
+  add_info "${DROP_CONTEXT}${CONFIG_LABEL}."
 elif [ -n "$DROP_ALERT" ] \
   && { [ "$DROP_SEVERITY" = "critical" ] || [[ "$PERFORMANCE_ALERTS" == *indisponível* ]]; }; then
   if [ "$DROP_SEVERITY" = "critical" ]; then
