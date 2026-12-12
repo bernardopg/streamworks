@@ -175,7 +175,6 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   ("38m04s", não "2.284s"); com fontes novas (`config_changed`) a taxa não é
   mais comparada com a mediana das fontes antigas; apóstrofo e aspas não
   chegam mais como `&#x27;` e `&quot;`.
-||||||| 8d68728
 
 - Vigia de fontes em quarentena não julga mais a fonte pelos três primeiros
   hosts da playlist (AUD-49): a amostra é sorteada entre todos os hosts, com
