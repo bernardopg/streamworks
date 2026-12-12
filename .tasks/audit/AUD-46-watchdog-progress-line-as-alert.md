@@ -50,3 +50,4 @@ Uma função filtra progresso (`[info]`, `[debug]` e prefixo de prioridade do jo
 ## Notas
 
 - Achado na revisão das mensagens do Telegram de 2026-12-10 e 2026-12-11.
+- Revisão do branch (2026-12-12): vigia que falhava só com progresso na saída gerava "Vigia comparativo falhou: ." (e o mesmo nos vigias de hosts e de jobs auxiliares), porque `last_useful_line` fica vazia. Os três passaram a usar `${…:-sem detalhe}`, como o vigia de fontes. Evidência: `tests/test_watchdog_alerts.py::test_failed_vigia_with_only_progress_says_no_detail` (comparativo, hosts, auxiliares, fontes; os três primeiros falham sem a correção).

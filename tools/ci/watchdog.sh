@@ -98,6 +98,8 @@ useful_lines() {
 }
 
 # Última linha útil da saída de um vigia que falhou (o erro costuma vir no fim).
+# Vazia quando o vigia só imprimiu progresso: quem chama usa `:-sem detalhe`,
+# senão o ponto saía "Vigia comparativo falhou: ." (revisão do AUD-46).
 last_useful_line() {
   printf '%s\n' "$1" | useful_lines | tail -n 1
 }
@@ -263,7 +265,8 @@ if PERFORMANCE_ALERTS="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" \
 $PERFORMANCE_ALERTS
 EOF_PERFORMANCE
 else
-  add_alert "Vigia comparativo falhou: $(last_useful_line "$PERFORMANCE_ALERTS")."
+  FAILURE_DETAIL="$(last_useful_line "$PERFORMANCE_ALERTS")"
+  add_alert "Vigia comparativo falhou: ${FAILURE_DETAIL:-sem detalhe}."
   PERFORMANCE_ALERTS="indisponível"
 fi
 # AUD-44: quando o run publicado formou baseline nova porque a configuração de
@@ -321,7 +324,8 @@ for alert in host_concentration_alerts():
 $HOST_ALERTS
 EOF_HOSTS
 else
-  add_alert "Vigia de concentração por host falhou: $(last_useful_line "$HOST_ALERTS")."
+  FAILURE_DETAIL="$(last_useful_line "$HOST_ALERTS")"
+  add_alert "Vigia de concentração por host falhou: ${FAILURE_DETAIL:-sem detalhe}."
 fi
 
 # ── 4. Fontes (transições; silencioso quando nada mudou) ───────────────────
@@ -426,7 +430,8 @@ if AUX_ISSUES="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" \
 $AUX_ISSUES
 EOF_AUX
 else
-  add_alert "Vigia de jobs auxiliares falhou: $(last_useful_line "$AUX_ISSUES")."
+  FAILURE_DETAIL="$(last_useful_line "$AUX_ISSUES")"
+  add_alert "Vigia de jobs auxiliares falhou: ${FAILURE_DETAIL:-sem detalhe}."
 fi
 
 # ── 5. Catálogo active com evidência quebrada (pipeline degrada p/ shadow) ──

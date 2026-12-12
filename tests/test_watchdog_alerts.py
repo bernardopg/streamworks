@@ -358,3 +358,26 @@ def test_config_change_context_uses_the_min_runs_from_the_baseline(
     _critical, _warning, info = _drop_section_with_info(root)
 
     assert "baseline nova em formação (2/4 runs)." in info
+
+
+@pytest.mark.parametrize("vigia", sorted(set(VIGIAS) - {"orçamento"}))
+def test_failed_vigia_with_only_progress_says_no_detail(
+    tmp_path: Path, vigia: str
+) -> None:
+    """Só progresso na saída: o ponto saía "Vigia comparativo falhou: ."."""
+    prelude, (start, end), prefix = VIGIAS[vigia]
+    root = _vigia_root(tmp_path, stdout=PROGRESS, stderr=JOURNAL_PROGRESS, code=1)
+    script = (
+        'ROOT="$1"\nCHECK_TIMEOUT=30\n'
+        + prelude
+        + HELPERS
+        + _section(start, end)
+        + REPORT
+    )
+
+    critical, warning = _split(_run(script, str(root)))
+
+    assert critical == ""
+    bullets = _bullets(warning)
+    assert f"• ⚠️ {prefix}sem detalhe." in bullets, bullets
+    assert not any(b.endswith(": .") for b in bullets), bullets
