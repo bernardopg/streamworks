@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -211,3 +212,43 @@ def test_unrecorded_step_and_failed_notify_are_logged(tmp_path: Path) -> None:
 def test_no_notify_flag_reaches_post_publish() -> None:
     script = (REPO / "tools" / "ci" / "run_pipeline_remote.sh").read_text("utf-8")
     assert 'STREAMWORKS_POST_PUBLISH_NOTIFY="$POST_PUBLISH_NOTIFY"' in script
+
+
+def test_every_step_of_the_script_is_accepted_by_run_state(tmp_path: Path) -> None:
+    """AUD-45: passo novo no post_publish.sh sem entrada em POST_PUBLISH_STEPS.
+
+    O argparse do run_state.py recusava ``--step funnel`` e o passo nunca
+    chegava ao run-state. Lê os nomes do próprio script para que o próximo
+    passo novo não repita o erro.
+    """
+    script = SCRIPT.read_text(encoding="utf-8")
+    steps = re.findall(r"^\s*step\s+([a-z][a-z0-9-]*)\s", script, flags=re.MULTILINE)
+    assert "funnel" in steps
+    assert len(steps) >= 5
+    assert set(steps) <= run_state.POST_PUBLISH_STEPS
+    root = tmp_path / "root"
+    run_state.record_start(
+        root, run_id="run-aud45", kind="daily", preset="sweet-daily", slot="t"
+    )
+    for name in steps:
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(REPO / "tools" / "ci" / "run_state.py"),
+                "--root",
+                str(root),
+                "post-publish",
+                "--run-id",
+                "run-aud45",
+                "--step",
+                name,
+                "--status",
+                "ok",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, (name, result.stderr)
+    state = run_state._read(root / "data" / "run-state" / "run-run-aud45.json")
+    assert set(state["post_publish"]["steps"]) == set(steps)

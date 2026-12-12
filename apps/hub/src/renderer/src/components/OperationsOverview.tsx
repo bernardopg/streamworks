@@ -75,6 +75,10 @@ const DERIVATIVE_LABELS: Record<string, string> = {
   'country-playlist': 'Playlist do Brasil',
   'channel-index': 'Índice de canais',
   'index-check': 'Conferência do índice',
+  // AUD-45: mesmos nomes do `step` de tools/ci/post_publish.sh; passo sem
+  // rótulo aparece com o nome cru.
+  funnel: 'Funil do run',
+  'classification-audit': 'Auditoria da classificação',
 }
 
 function shortRev(value: string | null | undefined, size = 12): string {

@@ -34,16 +34,16 @@ O Hub e o host não sabem se o funil do run saiu, e uma falha dele nunca vira av
 
 ## Passos de implementação
 
-- [ ] `funnel` em `POST_PUBLISH_STEPS`.
-- [ ] Rótulo "Funil do run" em `OperationsOverview.tsx`.
-- [ ] `docs/operations/docker-local.md` lista o passo.
+- [x] `funnel` em `POST_PUBLISH_STEPS` (`tools/ci/run_state.py`, com comentário apontando o `post_publish.sh`).
+- [x] Rótulo "Funil do run" em `OperationsOverview.tsx` (`DERIVATIVE_LABELS`; `classification-audit` também ganhou rótulo, "Auditoria da classificação", pelo mesmo motivo).
+- [x] `docs/operations/docker-local.md` lista o passo e os cinco nomes gravados no run-state.
 
 ## Critérios de aceite
 
 ### Testes
 
-- [ ] Teste: cada `step <nome>` de `post_publish.sh` é aceito por `run_state.py post-publish` (falha sem a correção).
-- [ ] Teste do Hub com o passo `funnel`.
+- [x] Teste: cada `step <nome>` de `post_publish.sh` é aceito por `run_state.py post-publish` (falha sem a correção). `test_every_step_of_the_script_is_accepted_by_run_state` em `tests/test_post_publish.py`; sem `funnel` no conjunto falha no `set(steps) <= POST_PUBLISH_STEPS`.
+- [x] Teste do Hub com o passo `funnel`. `OperationsOverview.test.tsx` ("mostra versões alinhadas sem avisos") procura "Funil do run"; sem o rótulo falha com `Unable to find an element with the text: Funil do run`.
 
 ### Verificação em produção
 
