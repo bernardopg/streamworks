@@ -308,14 +308,20 @@ def test_metrics_fall_back_to_raw_numbers_without_the_formatter(
 ) -> None:
     """Sem src/iptv_number_format.py o import derrubava os dois blocos de métricas.
 
-    Uma cópia do orquestrador fora do repositório não acha o módulo: as
-    métricas de validação e de saúde têm que sair cruas, não sumir.
+    Numa cópia do orquestrador fora do repositório o import do formatador
+    falha: as métricas de validação e de saúde têm que sair cruas, não sumir.
+    O `src/` da cópia leva um módulo que levanta ImportError, porque o script
+    o põe à frente do sys.path; só a ausência do arquivo não basta onde o
+    `src/` do repositório já está instalado (o `pip install -e .` do CI).
     """
     scripts = tmp_path / "tools/ci"
     scripts.mkdir(parents=True)
     for name in ("run_pipeline_remote.sh", "load_env.sh", "heavy_lock.sh"):
         (scripts / name).write_bytes((RUNNER.parent / name).read_bytes())
-    assert not (tmp_path / "src/iptv_number_format.py").exists()
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/iptv_number_format.py").write_text(
+        'raise ImportError("formatador indisponível")\n', encoding="utf-8"
+    )
 
     output = _run_with_latest(
         tmp_path,
