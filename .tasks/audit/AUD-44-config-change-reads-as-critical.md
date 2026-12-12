@@ -1,7 +1,7 @@
 ---
 id: AUD-44
 title: "Mudança deliberada de fontes vira degradação crítica"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -57,9 +57,9 @@ Fixtures sintéticas. Cada teste de regressão falha sem a correção.
 
 ### Verificação em produção
 
-- [ ] O daily seguinte ao deploy não sai como degradação crítica pela queda do AUD-41, e o watchdog não repete o 🔴.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] O daily seguinte ao deploy não sai como degradação crítica pela queda do AUD-41, e o watchdog não repete o 🔴. Daily `5dccabcf` de 2026-12-12 conferido: `performance.status` `degraded` (score 90) só pelo aviso `source_fetch_failures` (12/172 fontes, 7,0%, acima do piso de 3%); a queda virou `config_changed` nível `info` (escopo `compatible_kind`, fontes 1.751 → 172, pool -73,9%, válidos -59,9% vs mediana, `current_config_runs` 1 de 3) e a mensagem traz a linha 🧭 no lugar de "📉 Vs. anterior". Watchdog de 2026-12-12 09:04: 🟡 aviso com 3 pontos, nenhum 🔴 e nenhum ponto pela queda do AUD-41; o histórico compara com a véspera (55.018 → 53.974, -1,9%, abaixo do limiar), então a queda de 2026-12-11 não se repete nem como contexto ℹ️.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. Lista no PR #140: `ruff check`, `ruff format --check`, `mypy src`, ShellCheck 0.12.0, `tasks_check`, `check_agent_instructions`, `check_release_metadata`, pytest 3.11 com cobertura (3.666 passed, TOTAL 99%), Hub `lint`/`typecheck`/`test:coverage` (652 passed)/`build`, Playwright (30 passed), site `npm test`/`build` e gitleaks sem vazamento.
+- [x] Merge no `main` com o `CI ok` verde. PR #140, merge `ea1df62` em 2026-12-12; `CI ok` verde no PR e no `main`.
 
 ## Notas
 

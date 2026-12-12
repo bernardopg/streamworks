@@ -1,7 +1,7 @@
 ---
 id: AUD-47
 title: "Mensagens do Telegram com números em três formatos"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Low
@@ -46,9 +46,9 @@ Um formatador pt-BR único para inteiros e percentuais de toda mensagem do Teleg
 
 ### Verificação em produção
 
-- [ ] As mensagens do daily e do watchdog seguintes ao deploy saem no formato pt-BR.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] As mensagens do daily e do watchdog seguintes ao deploy saem no formato pt-BR. Daily `5dccabcf` de 2026-12-12 conferido: conclusão com `12.261 de 64.515`, `53.974`, `85,7%`, `96,8%`, `+10,9pp`, `77,0%`, e andamento com `7.550/12.535 (60,2%)`. Watchdog de 2026-12-12 09:04 conferido: `Streams funcionais: 53.974` e queda de host `de 1.572 para 0`.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. Lista no PR #140: `ruff check`, `ruff format --check`, `mypy src`, ShellCheck 0.12.0, `tasks_check`, `check_agent_instructions`, `check_release_metadata`, pytest 3.11 com cobertura (3.666 passed, TOTAL 99%), Hub `lint`/`typecheck`/`test:coverage` (652 passed)/`build`, Playwright (30 passed), site `npm test`/`build` e gitleaks sem vazamento.
+- [x] Merge no `main` com o `CI ok` verde. PR #140, merge `ea1df62` em 2026-12-12; `CI ok` verde no PR e no `main`.
 
 ## Notas
 

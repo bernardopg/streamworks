@@ -1,7 +1,7 @@
 ---
 id: AUD-45
 title: "Passo funnel do pós-publicação não é gravado no run-state"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -47,9 +47,9 @@ O Hub e o host não sabem se o funil do run saiu, e uma falha dele nunca vira av
 
 ### Verificação em produção
 
-- [ ] O daily seguinte ao deploy grava `funnel` no run-state, sem a linha `invalid choice` no log.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] O daily seguinte ao deploy grava `funnel` no run-state, sem a linha `invalid choice` no log. Daily `5dccabcf` de 2026-12-12 (imagem `ea1df62`): `post_publish.steps.funnel` com `status: ok` (1 s), `post_publish.status: ok`, nenhum `invalid choice` no `pipeline-2026-12-12.log`.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. Lista no PR #140: `ruff check`, `ruff format --check`, `mypy src`, ShellCheck 0.12.0, `tasks_check`, `check_agent_instructions`, `check_release_metadata`, pytest 3.11 com cobertura (3.666 passed, TOTAL 99%), Hub `lint`/`typecheck`/`test:coverage` (652 passed)/`build`, Playwright (30 passed), site `npm test`/`build` e gitleaks sem vazamento.
+- [x] Merge no `main` com o `CI ok` verde. PR #140, merge `ea1df62` em 2026-12-12; `CI ok` verde no PR e no `main`.
 
 ## Notas
 
