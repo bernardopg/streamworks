@@ -160,6 +160,29 @@ def test_parse_m3u_reads_attributes_headers_and_kinds() -> None:
     assert by_name["Especial sem número"]["kind"] == "movie"
 
 
+def test_parse_m3u_reads_kodi_clearkey() -> None:
+    """ADD-18: ``license_type=clearkey`` com ``license_key=KID:CHAVE``."""
+    kid, key = "00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221100"
+    text = f"""#EXTM3U
+#EXTINF:-1,Com chave
+#KODIPROP:inputstream.adaptive.manifest_type=mpd
+#KODIPROP:inputstream.adaptive.license_type=org.w3.clearkey
+#KODIPROP:inputstream.adaptive.license_key={kid}:{key}
+https://dash.exemplo.invalid/a.mpd
+#EXTINF:-1,Widevine
+#KODIPROP:inputstream.adaptive.license_type=com.widevine.alpha
+#KODIPROP:inputstream.adaptive.license_key=https://licenca.exemplo.invalid/
+https://dash.exemplo.invalid/b.mpd
+#EXTINF:-1,Chave sem tipo
+#KODIPROP:inputstream.adaptive.license_key={kid}:{key}
+https://dash.exemplo.invalid/c.mpd
+"""
+    items = {i["name"]: i for i in addon_lists.parse_m3u(text.splitlines())}
+    assert items["Com chave"]["clear_keys"] == {kid: key}
+    assert items["Widevine"]["clear_keys"] == {}
+    assert items["Chave sem tipo"]["clear_keys"] == {}
+
+
 def test_parse_m3u_skips_what_is_not_an_entry() -> None:
     noisy = [
         "<html>painel fora do ar</html>",

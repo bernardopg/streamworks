@@ -26,6 +26,8 @@ export interface Channel {
   title: string;
   url: string;
   headers?: Record<string, string>;
+  /** ADD-18: chaves ClearKey do fluxo DASH (`KID -> chave`, hexadecimal). */
+  clear_keys?: Record<string, string>;
   logo: string;
   logo_candidates?: string[];
   group: string;

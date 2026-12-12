@@ -30,6 +30,27 @@ import { deferEffect } from '@/lib/deferEffect'
 
 // Erro de keySystem do dash.js: sem CDM/licença nenhuma tentativa extra ajuda,
 // então o player pula o retry pelo proxy e avisa direto.
+/**
+ * ADD-18: chaves ClearKey (`KID -> chave`, em hexadecimal) no formato que o
+ * dash.js espera: base64url sem preenchimento. ClearKey é chave publicada
+ * junto do fluxo, não DRM com servidor de licença; o Chromium do Electron a
+ * decodifica sem CDM externo.
+ */
+export function clearKeyProtection(keys: Record<string, string> | undefined): { 'org.w3.clearkey': { clearkeys: Record<string, string> } } | null {
+  const pairs = Object.entries(keys ?? {})
+  if (!pairs.length) return null
+  const encode = (hex: string) => {
+    const bytes = hex.match(/.{2}/g)?.map(pair => String.fromCharCode(parseInt(pair, 16))).join('') ?? ''
+    return btoa(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  }
+  const clearkeys: Record<string, string> = {}
+  for (const [kid, key] of pairs) {
+    if (!/^[0-9a-f]{32}$/i.test(kid) || !/^[0-9a-f]{32}$/i.test(key)) return null
+    clearkeys[encode(kid)] = encode(key)
+  }
+  return { 'org.w3.clearkey': { clearkeys } }
+}
+
 const isDrmError = (event: unknown): boolean => {
   const error = (event as { error?: unknown } | undefined)?.error
   const message =
@@ -792,6 +813,8 @@ export default function VideoPlayer({
         player.on(dashjs.MediaPlayer.events.PLAYBACK_METADATA_LOADED, () => markReady())
         player.on(dashjs.MediaPlayer.events.ERROR, (event) => failOnce(isDrmError(event)))
         player.on(dashjs.MediaPlayer.events.PLAYBACK_ERROR, () => failOnce())
+        const protection = clearKeyProtection(channel.clear_keys)
+        if (protection) player.setProtectionData(protection)
         // autoplay=true; dash.js cuida do attach e do fetch (passa pelo proxy iptv://).
         player.initialize(video, src, true)
         // Só depois de initialize() o player aceita destroy(); publicá-lo no ref
@@ -874,7 +897,7 @@ export default function VideoPlayer({
         tryNormalizedHls()
       }
     }
-  }, [channel.url, channel.id, channel.source, channel.headers, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod])
+  }, [channel.url, channel.id, channel.source, channel.headers, channel.clear_keys, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod])
 
   // Trocar de canal (outro grupo de variantes) zera o histórico de tentativas;
   // alternar entre fontes do mesmo grupo preserva.

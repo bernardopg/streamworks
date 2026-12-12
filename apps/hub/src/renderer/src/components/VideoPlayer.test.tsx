@@ -9,6 +9,7 @@ import { fetchChannels } from '@/api/client'
 import { clearProbeCache, PROBE_RENDERER_TIMEOUT_MS } from '@/lib/streamProbe'
 import type { Channel, ChannelVariant, StreamProbeResult } from '@/types'
 import VideoPlayer, {
+  clearKeyProtection,
   detectKind,
   detectKindFromContentType,
   formatPlaybackTime,
@@ -46,6 +47,7 @@ const h = vi.hoisted(() => ({
     initialize: ReturnType<typeof import('vitest')['vi']['fn']>
     updateSettings: ReturnType<typeof import('vitest')['vi']['fn']>
     extend: ReturnType<typeof import('vitest')['vi']['fn']>
+    setProtectionData: ReturnType<typeof import('vitest')['vi']['fn']>
     destroy: ReturnType<typeof import('vitest')['vi']['fn']>
   }>,
   // Simula dash.js estourando dentro de initialize() — acontece de verdade com
@@ -185,6 +187,7 @@ vi.mock('dashjs', () => {
           }),
           updateSettings: vi.fn(),
           extend: vi.fn(),
+          setProtectionData: vi.fn(),
           // Fiel ao dash.js: destroy() passa por attachView(), que lança uma
           // string crua (não um Error) quando initialize() ainda não rodou. O
           // mock antigo era um vi.fn() silencioso e por isso a suíte passava
@@ -950,6 +953,29 @@ describe('VideoPlayer - caminho MPEG-TS e content-type override', () => {
     await waitFor(() => expect(getVideo().getAttribute('src')).toContain('mode=hls-transcode'))
     expect(getVideo().getAttribute('src')).toContain('&context=opaque-source')
     expect(getVideo().getAttribute('src')).not.toContain('sid=')
+  })
+
+  it('entrega as chaves ClearKey ao dash.js antes de iniciar o fluxo', async () => {
+    installElectron({ streamProbe: vi.fn().mockResolvedValue({ ok: true, playbackContext: 'dash-source' }) })
+    const clear_keys = { '00112233445566778899aabbccddeeff': 'ffeeddccbbaa99887766554433221100' }
+    renderPlayer({ channel: channel({ url: 'https://cdn.test/protegido.mpd', clear_keys }) })
+    await waitFor(() => expect(h.dashPlayers.length).toBe(1))
+    const player = h.dashPlayers[0]
+    expect(player.setProtectionData).toHaveBeenCalledWith({
+      'org.w3.clearkey': { clearkeys: { ABEiM0RVZneImaq7zN3u_w: '_-7dzLuqmYh3ZlVEMyIRAA' } },
+    })
+    expect(player.setProtectionData.mock.invocationCallOrder[0]).toBeLessThan(player.initialize.mock.invocationCallOrder[0])
+  })
+
+  it('fluxo DASH sem chave não configura proteção; chave malformada é ignorada', async () => {
+    expect(clearKeyProtection(undefined)).toBeNull()
+    expect(clearKeyProtection({})).toBeNull()
+    expect(clearKeyProtection({ curta: 'ffeeddccbbaa99887766554433221100' })).toBeNull()
+    expect(clearKeyProtection({ '00112233445566778899aabbccddeeff': 'zz' })).toBeNull()
+    installElectron({ streamProbe: vi.fn().mockResolvedValue({ ok: true, playbackContext: 'dash-source' }) })
+    renderPlayer({ channel: channel({ url: 'https://cdn.test/aberto.mpd' }) })
+    await waitFor(() => expect(h.dashPlayers.length).toBe(1))
+    expect(h.dashPlayers[0].setProtectionData).not.toHaveBeenCalled()
   })
 
   it('mantém a base DASH e encaminha manifest/segmentos com o contexto', async () => {

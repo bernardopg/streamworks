@@ -241,6 +241,40 @@ def test_resource_url_and_support_rules() -> None:
     assert addon_contract.supports(open_manifest, "stream", "movie", "qualquer")
 
 
+def test_clear_keys_are_validated_as_a_whole() -> None:
+    """ADD-18: KID e chave com 32 hexadecimais; um par ruim invalida tudo."""
+    kid, key = "00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221100"
+    assert addon_contract.clear_keys({kid.upper(): f" {key} "}) == {kid: key}
+    for bad in (
+        None,
+        {},
+        {kid: "curta"},
+        {"zz" * 16: key},
+        {kid: key, "x": "y"},
+        {kid: 7},
+        {7: key},
+        {f"{n:032x}": key for n in range(9)},
+    ):
+        assert addon_contract.clear_keys(bad) == {}
+    assert addon_contract.parse_clear_key(f"{kid}:{key}") == {kid: key}
+    other = "11" * 16
+    assert addon_contract.parse_clear_key(f"{kid}:{key}, {other}:{key}") == {
+        kid: key,
+        other: key,
+    }
+    for bad_text in ("", kid, f"{kid}:", f"{kid}:{key},lixo", None):
+        assert addon_contract.parse_clear_key(bad_text) == {}
+    stream = addon_contract.parse_stream(
+        {
+            "url": "https://dash.exemplo.invalid/a.mpd",
+            "behaviorHints": {"clearKeys": {kid: key}},
+        }
+    )
+    assert stream is not None and stream["clear_keys"] == {kid: key}
+    plain = addon_contract.parse_stream({"url": "https://x.exemplo.invalid/a.m3u8"})
+    assert plain is not None and plain["clear_keys"] == {}
+
+
 def test_catalog_meta_and_subtitles_drop_invalid_items() -> None:
     items = addon_contract.parse_catalog(
         {

@@ -19,9 +19,9 @@ campos a mais: ``label`` (o que diferencia a fonte principal) e ``alts`` (as
 outras fontes do mesmo canal, filme ou episódio). Um canal com cinco fontes é
 um item com quatro alternativas, não cinco canais repetidos.
 
-Fica de fora, de propósito: fonte com ``chave:`` (DASH com ClearKey, que o
-contrato de streams não descreve), base desligada pelo próprio Saimo (host
-``.invalid``) e o guia ``epg.json``, que não é XMLTV.
+A fonte DASH com ``chave:`` (ClearKey) leva a chave junto (ADD-18). Fica de
+fora, de propósito: base desligada pelo próprio Saimo (host ``.invalid``),
+chave malformada e o guia ``epg.json``, que não é XMLTV.
 
 Só biblioteca padrão; a rede fica com quem chama (``read``).
 """
@@ -121,6 +121,7 @@ def _item(
         "logo": _logo(logo),
         "url": first["url"],
         "headers": first["headers"],
+        "clear_keys": first.get("clear_keys", {}),
         "label": first["label"],
         "alts": rest,
         "series_id": "",
@@ -155,13 +156,14 @@ def parse_channels(lines: Iterable[str]) -> Iterator[dict[str, Any]]:
     def close_source() -> None:
         nonlocal current, quality, label
         if current is not None and not current["drm"]:
-            sources.append(
-                {
-                    "url": current["url"],
-                    "label": addon_contract.clean_text(label or quality, 60),
-                    "headers": sanitize_playback_headers(current["headers"]),
-                }
-            )
+            source = {
+                "url": current["url"],
+                "label": addon_contract.clean_text(label or quality, 60),
+                "headers": sanitize_playback_headers(current["headers"]),
+            }
+            if current.get("clear_keys"):
+                source["clear_keys"] = current["clear_keys"]
+            sources.append(source)
         current, quality, label = None, "", ""
 
     def close_channel() -> dict[str, Any] | None:
@@ -203,8 +205,11 @@ def parse_channels(lines: Iterable[str]) -> Iterator[dict[str, Any]]:
         elif key == "agente":
             current["headers"]["User-Agent"] = value
         elif key == "chave":
-            # DASH com ClearKey: o contrato de streams não leva a chave.
-            current["drm"] = True
+            # DASH com ClearKey (ADD-18): a chave vai com a fonte; chave
+            # malformada tira a fonte, que só daria tela preta.
+            keys = addon_contract.parse_clear_key(value)
+            current["clear_keys"] = keys
+            current["drm"] = current["drm"] or not keys
     item = close_channel()
     if item is not None:
         yield item

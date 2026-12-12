@@ -9,6 +9,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Streams DASH com ClearKey nas listas e no Hub (ADD-18): a `chave:` do
+  Saimo e o `license_key` do Kodi em listas M3U chegam ao player, que
+  entrega as chaves ao dash.js. As 15 fontes do Saimo que ficavam de fora
+  passam a entrar.
+
 - Lista do Saimo pelo celular e pela TV (ADD-22): o endereço colado em
   "Lista M3U" é lido como Saimo pelo servidor, o card mostra "Lista do
   Saimo" e as capas `http` das listas aparecem no aparelho.
