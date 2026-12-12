@@ -40,6 +40,11 @@ QUARANTINE_REVIVAL_THRESHOLD = int(
 QUARANTINE_LOSS_THRESHOLD = int(os.environ.get("IPTV_QUARANTINE_LOSS_STREAK", "2"))
 
 
+# Mesma regra de ``OPERATOR_ARCHIVE_TAG_RE`` em ``src/iptv_pipeline.py``; o
+# vigia roda sem importar o pipeline, por isso a cópia.
+ARCHIVE_TAG_RE = re.compile(r"^\[[^\]]+\]\s*")
+
+
 def _today() -> str:
     """Data local do droplet, isolada para tornar as regras testáveis."""
     return date.today().isoformat()
@@ -54,16 +59,15 @@ def parse_sources(text: str) -> tuple[dict[str, str], dict[str, str]]:
         commented = stripped.startswith("#")
         if commented:
             stripped = stripped.lstrip("#").strip()
+            # ``# [motivo data] <linha>`` é arquivamento do operador (AUD-43),
+            # não quarentena: o vigia não sonda nem sugere reativar.
+            if ARCHIVE_TAG_RE.match(stripped):
+                continue
         parts = stripped.split("|")
         if len(parts) < 2 or not parts[1].startswith(("http://", "https://")):
             continue
         (quarantined if commented else active)[parts[0]] = parts[1]
     return active, quarantined
-
-
-# Mesma regra de ``OPERATOR_ARCHIVE_TAG_RE`` em ``src/iptv_pipeline.py``; o
-# vigia roda sem importar o pipeline, por isso a cópia.
-ARCHIVE_TAG_RE = re.compile(r"^\[[^\]]+\]\s*")
 
 
 def archived_active_lines(text: str) -> list[str]:

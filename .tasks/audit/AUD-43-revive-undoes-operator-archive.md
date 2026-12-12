@@ -41,6 +41,7 @@ Revive só considera linhas em quarentena automática. Linha com etiqueta de dec
 - [x] `stream_vault_unretire` (decisão manual) reativa a linha e tira a etiqueta do nome. Evidência: casa pelo nome sem etiqueta e grava `(reativado <data>: manual)`.
 - [x] Linha ativa cujo nome começa com `[` é recusada com `[warn]` no carregamento das fontes e reprovada por `tools/ci/check_sources.py`. Evidência: `load_specs` em `src/iptv_pipeline.py`; `archived_active_lines` e exit 1 antes de sondar em `tools/ci/check_sources.py`.
 - [x] Convenção da etiqueta de arquivamento documentada em `docs/reference/configuration.md`. Evidência: seção "Quarentena, revive e arquivamento pelo operador".
+- [x] `tools/ci/check_sources.py` trata linha comentada com etiqueta como arquivada: não sonda nem sugere reativar. Evidência: `parse_sources` pula a etiqueta; `test_main_ignores_operator_archived_line` em `tests/test_check_sources.py`.
 
 ## Critérios de aceite
 

@@ -138,6 +138,37 @@ def test_archived_active_lines_flags_only_active_tagged_names() -> None:
     ]
 
 
+def test_main_ignores_operator_archived_line(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    root = tmp_path / "streamworks"
+    (root / "config").mkdir(parents=True)
+    (root / "config" / "sources.txt").write_text(
+        "# [so-br 2026-12-10] arquivada|https://example.test/arq.m3u|g|n\n"
+        "# quarentena|https://example.test/q.m3u|g|n\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(check_sources, "ROOT", root)
+    probed: list[str] = []
+
+    def _probe(url: str) -> tuple[bool, str]:
+        probed.append(url)
+        # Baseline morta; as 3 sondas vivas seguintes confirmam o REVIVEU.
+        return len(probed) > 1, "host vivo"
+
+    monkeypatch.setattr(check_sources, "probe_quarantined", _probe)
+
+    for _ in range(4):
+        assert check_sources.main() == 0
+    out = capsys.readouterr().out
+
+    assert set(probed) == {"https://example.test/q.m3u"}
+    assert "'quarentena' REVIVEU" in out
+    assert "arquivada" not in out
+    state = json.loads((root / "data" / "source_watch.json").read_text())
+    assert set(state["sources"]) == {"quarentena"}
+
+
 def test_main_fails_before_probing_when_active_line_has_archive_tag(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
