@@ -9,7 +9,7 @@ milestone: M8
 sprint: S04
 tags: [addons, iptv, android]
 related_tasks: [ADD-01]
-last_updated: 2026-12-09
+last_updated: 2026-12-12
 ---
 ## Descrição
 
@@ -59,3 +59,13 @@ portal Stalker e o modo standalone no aparelho.
 2026-12-08: listas no aparelho, sem servidor. Conta Xtream sintética
 adicionada no emulador de celular e canal ao vivo tocando. No aparelho ainda
 não há guia nem catch-up (só pelo servidor). Falta a TV e a caixa de 1 GB.
+
+2026-12-12: conta Xtream de verdade conferida no servidor (banco temporário,
+apagado em seguida). A conta entrou em 22 s com pico de 34 MB: 2.281 canais,
+33.955 filmes e 9.453 séries, guia pelo `xmltv.php` e 74 canais com catch-up.
+O painel recusa com 403 agentes genéricos (`curl`, `Python-urllib`) e aceita
+o `StreamWorks-addons/1` do baixador. Dois limites apareceram: a lista tem
+323 mil entradas e o teto de 300 mil cortava o fim (sobe para 600 mil na
+ADD-15), e nenhum canal traz `tvg-id`, então o guia do painel não casa por
+esse campo. O daily do pipeline não é lugar para conta: o validador abre
+dezenas de conexões por host e a conta aceita uma ou duas.

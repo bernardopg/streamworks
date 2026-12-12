@@ -9,6 +9,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Lista do Saimo como provedor embutido (ADD-15). Em Configurações → Addons,
+  "Sua lista ou conta" ganhou a opção "Saimo": o endereço de canais ou o de
+  filmes entra como lista, com as fontes alternativas de cada canal, filme e
+  episódio no seletor de streams (qualidade, dublado ou legendado). O
+  conversor (`src/addon_saimo.py`) lê o formato próprio do Saimo; um
+  `canais.txt` colado como lista ou enviado como arquivo também é
+  reconhecido.
+
 - Registro completo das mensagens do Telegram em
   `logs/telegram-messages.jsonl`, com rotação por tamanho
   (`STREAMWORKS_TELEGRAM_MESSAGES_MAX_BYTES`) e permissão 0600; o
@@ -162,6 +170,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   ("Filmes · Minha lista", e não "Filmes · Filmes · Minha lista").
 
 ### Corrigido
+
+- Listas do usuário com mais de 300 mil entradas perdiam o fim: o teto por
+  lista passou para 600 mil (uma conta Xtream real tem 323 mil).
 
 - Revive automático não desfaz mais fonte arquivada pelo operador (AUD-43):
   linha `# [motivo AAAA-MM-DD] ...` só volta com `streamworks cli vault

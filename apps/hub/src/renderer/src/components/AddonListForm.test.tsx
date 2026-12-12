@@ -68,6 +68,22 @@ describe('AddonListForm', () => {
     await waitFor(() => expect(screen.getByLabelText('Guia XMLTV (opcional)')).toHaveValue(''))
   })
 
+  it('envia o endereço do Saimo sem guia e sem os campos de conta', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(true)
+    render(<AddonListForm disabled={false} busy={false} onSubmit={onSubmit} />)
+    fireEvent.click(screen.getByRole('radio', { name: 'Saimo' }))
+    expect(screen.queryByLabelText('Guia XMLTV (opcional)')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('URL da lista')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Servidor')).not.toBeInTheDocument()
+    expect(screen.getByText(/fontes alternativas de cada título/)).toBeInTheDocument()
+    fill('Nome', ' Saimo canais ')
+    expect(screen.getByRole('button', { name: 'Adicionar' })).toBeDisabled()
+    fill('Endereço do Saimo', ' https://lista.exemplo.invalid/ ')
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }))
+    await waitFor(() => expect(screen.getByLabelText('Endereço do Saimo')).toHaveValue(''))
+    expect(onSubmit).toHaveBeenCalledWith({ kind: 'saimo', name: 'Saimo canais', url: 'https://lista.exemplo.invalid/' })
+  })
+
   it('conta Xtream não pede guia: vem do painel', () => {
     render(<AddonListForm disabled={false} busy={true} onSubmit={vi.fn()} />)
     fireEvent.click(screen.getByRole('radio', { name: 'Conta Xtream' }))
