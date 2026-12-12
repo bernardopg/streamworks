@@ -1,0 +1,1 @@
+StreamWorks 1.24.0: Saimo lists, more data from Xtream accounts (guide, details and artwork), ClearKey channels, new playlist formats (XSPF, PLS and JSON) and clearer messages when adding lists, accounts and addons, including when Android blocks the local network.
