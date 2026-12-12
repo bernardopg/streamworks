@@ -61,6 +61,8 @@ data class AddonStream(
     val filename: String,
     val size: Long?,
     val subtitles: List<AddonSubtitle>,
+    /** ADD-18: chaves ClearKey do fluxo DASH (`KID -> chave`, hexadecimal). */
+    val clearKeys: Map<String, String> = emptyMap(),
     /** Só em `url`, `externalUrl`, `infoHash` e `ytId`, conforme o tipo. */
     val url: String = "",
     val infoHash: String = "",
@@ -177,11 +179,44 @@ object AddonContract {
             filename = cleanText(hints["filename"], 255),
             size = smallInt(hints["videoSize"], 1L shl 50),
             subtitles = subtitleList(item["subtitles"]),
+            clearKeys = clearKeys(hints["clearKeys"]),
             url = if (kind == "url") httpUrl(item["url"]) else if (kind == "externalUrl") httpUrl(item["externalUrl"]) else "",
             infoHash = if (kind == "infoHash") item["infoHash"].string().orEmpty().lowercase() else "",
             fileIdx = if (kind == "infoHash") smallInt(item["fileIdx"], 100_000) else null,
             ytId = if (kind == "ytId") item["ytId"].string().orEmpty() else "",
         )
+    }
+
+    private val hexKeyRe = Regex("^[0-9a-f]{32}$")
+    private const val MAX_CLEAR_KEYS = 8
+
+    /**
+     * Chaves ClearKey de um stream DASH: `KID -> chave`, 32 hexadecimais cada
+     * (ADD-18, igual ao `clear_keys` do servidor). Um par malformado invalida
+     * o conjunto: tocar com meia chave só dá tela preta.
+     */
+    fun clearKeys(value: JsonElement?): Map<String, String> {
+        val pairs = value as? JsonObject ?: return emptyMap()
+        if (pairs.isEmpty() || pairs.size > MAX_CLEAR_KEYS) return emptyMap()
+        val keys = LinkedHashMap<String, String>()
+        for ((rawKid, rawKey) in pairs) {
+            val kid = rawKid.trim().lowercase()
+            val key = rawKey.string()?.trim()?.lowercase() ?: return emptyMap()
+            if (!hexKeyRe.matches(kid) || !hexKeyRe.matches(key)) return emptyMap()
+            keys[kid] = key
+        }
+        return keys
+    }
+
+    /** `KID:CHAVE` (uma ou várias, separadas por vírgula) em `KID -> chave`. */
+    fun parseClearKey(text: String): Map<String, String> {
+        val pairs = LinkedHashMap<String, JsonElement>()
+        for (part in text.split(',')) {
+            val cut = part.indexOf(':')
+            if (cut < 0) return emptyMap()
+            pairs[part.substring(0, cut).trim()] = JsonPrimitive(part.substring(cut + 1).trim())
+        }
+        return clearKeys(JsonObject(pairs))
     }
 
     /** Base do addon a partir do que o usuário colou (manifesto, base ou `stremio://`). */

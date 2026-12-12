@@ -374,6 +374,8 @@ def test_a_saimo_address_becomes_a_list(tmp_path: Path) -> None:
     channels = get(lists, key, "catalog/tv/canais.json")["metas"]
     assert [meta["name"] for meta in channels][:2] == ["Canal Um", "Canal Dois"]
     streams = get(lists, key, f"stream/tv/{channels[0]['id']}.json")["streams"]
+    # O nome do stream é o rótulo da fonte; sem rótulo, o nome da lista.
+    assert [s["name"] for s in streams] == ["Full HD", "Reserva", "Saimo"]
     assert [(s["title"], s["url"]) for s in streams] == [
         ("Canal Um · Full HD", "https://live.exemplo.net/um/index.m3u8"),
         ("Canal Um · Reserva", "https://reserva.exemplo.net/um.m3u8"),

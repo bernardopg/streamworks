@@ -168,6 +168,19 @@ lista e a instala. Aceita o token
 de controle ou o bearer de aparelho com o escopo `addons`, como as outras
 escritas. Remover o addon apaga os itens e a credencial.
 
+### No aparelho, sem servidor
+
+O `LocalListStore` do Android lê os mesmos formatos (`ListFormats.kt`): M3U,
+gzip, XSPF, PLS, JSON e o `canais.txt` e o `radios.txt` do Saimo, com as
+fontes alternativas, os rótulos e as chaves ClearKey de cada canal. A pasta
+do Saimo colada em "Lista M3U" entra do mesmo jeito que no servidor. Filme de
+conta Xtream ganha sinopse e capa do painel ao abrir a ficha.
+
+Ficam só com o servidor, de propósito: o acervo de filmes e séries do Saimo
+(perto de 495 mil linhas, acima do teto de 300 mil itens do aparelho; a tela
+diz isso), as fichas de série da conta Xtream (precisam da lista inteira de
+séries do painel), o guia e o catch-up, e as fichas do TMDB.
+
 ### Capa e sinopse por TMDB
 
 Filme e série de lista M3U ou do acervo do Saimo chegam sem capa. O cache de
@@ -206,8 +219,12 @@ ou `org.w3.clearkey`, com `license_key=KID:CHAVE`). Licença por URL
 - **Hub:** o stream chega ao player como `clear_keys`, e o `VideoPlayer`
   entrega as chaves ao dash.js (`setProtectionData`, sistema
   `org.w3.clearkey`) antes de iniciar o fluxo.
-- **Android:** ainda não lê o campo; a fonte aparece e falha ao tocar
-  (ADD-18).
+- **Android:** as chaves ficam em memória pela URL da fonte
+  (`AddonClearKeyStore`), e o player responde ao pedido de licença
+  localmente (`LocalMediaDrmCallback`, sistema ClearKey do Media3).
+- **DRM com servidor de licença:** entrada M3U com `license_type` Widevine
+  ou PlayReady é marcada (`behaviorHints.drm`); o agregador a devolve com
+  `playable: false` e o motivo, fora da escolha automática.
 
 
 
@@ -228,8 +245,8 @@ ficavam sem logo (ADD-17). Agora:
   nela e fica sem aparecer. Valem as defesas do proxy de logos: host
   público, tamanho, tipo de conteúdo e cache em disco.
 
-No Android o tráfego em claro já é permitido (os streams são `http`); falta
-o contrato do aparelho deixar a imagem `http` passar (ADD-22).
+No Android o tráfego em claro já é permitido (os streams são `http`), e o
+contrato do aparelho e o `LocalListStore` aceitam a imagem `http`.
 
 ### Outros formatos de playlist
 

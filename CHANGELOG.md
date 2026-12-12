@@ -9,6 +9,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Android: streams DASH com ClearKey (ADD-18) e, no modo sem servidor, os
+  formatos de lista novos (gzip, XSPF, PLS, JSON), os canais e as rádios do
+  Saimo com as fontes alternativas e a sinopse do filme da conta Xtream
+  (ADD-22). O seletor de fontes mostra o rótulo de cada fonte. Entrada com
+  DRM Widevine ou PlayReady aparece com o motivo e fica fora da escolha
+  automática.
+
 - Capa e sinopse por TMDB para filmes e séries de lista sem arte (ADD-17):
   o cache de fichas do pipeline é lido para os títulos das listas do
   usuário, e o que falta é consultado em segundo plano, com orçamento

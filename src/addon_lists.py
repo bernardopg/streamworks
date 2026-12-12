@@ -147,6 +147,7 @@ CREATE TABLE IF NOT EXISTS items (
     label TEXT NOT NULL DEFAULT '',
     alts TEXT NOT NULL DEFAULT '[]',
     clear_keys TEXT NOT NULL DEFAULT '',
+    drm TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (list_key, id)
 );
 CREATE TABLE IF NOT EXISTS details (
@@ -176,6 +177,7 @@ _MIGRATIONS = (
     ("items", "label", "TEXT NOT NULL DEFAULT ''"),
     ("items", "alts", "TEXT NOT NULL DEFAULT '[]'"),
     ("items", "clear_keys", "TEXT NOT NULL DEFAULT ''"),
+    ("items", "drm", "TEXT NOT NULL DEFAULT ''"),
 )
 
 #: Falha ao baixar a lista, em pt-BR. As mensagens dos addons não servem:
@@ -437,6 +439,7 @@ def parse_m3u(
             archive=attrs.get("catchup-days") or attrs.get("tvg-rec") or "",
         )
         if item is not None:
+            item["drm"] = _kodi_drm(extra)
             yield item
 
 
@@ -461,6 +464,22 @@ def _kodi_clear_keys(extra: Iterable[str]) -> dict[str, str]:
     if kind not in {"clearkey", "org.w3.clearkey"}:
         return {}
     return addon_contract.parse_clear_key(key)
+
+
+_DRM_NAMES = {
+    "com.widevine.alpha": "Widevine",
+    "widevine": "Widevine",
+    "com.microsoft.playready": "PlayReady",
+    "playready": "PlayReady",
+}
+
+
+def _kodi_drm(extra: Iterable[str]) -> str:
+    """Nome do DRM com servidor de licença que a entrada declara, ou vazio."""
+    for line in extra:
+        if line.startswith(f"{_KODI_LICENSE}type="):
+            return _DRM_NAMES.get(line.split("=", 1)[1].strip().lower(), "")
+    return ""
 
 
 def _build_item(
@@ -1066,8 +1085,8 @@ class ListStore:
                     "INSERT OR IGNORE INTO items (list_key, id, kind, name, "
                     "name_search, grp, logo, url, headers, series_id, series, "
                     "season, episode, position, tvg_id, stream_ref, archive_days, "
-                    "label, alts, clear_keys) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "label, alts, clear_keys, drm) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     batch,
                 )
                 batch.clear()
@@ -1104,6 +1123,7 @@ class ListStore:
                         json.dumps(item["clear_keys"])
                         if item.get("clear_keys")
                         else "",
+                        item.get("drm", ""),
                     )
                 )
                 if len(batch) >= _BATCH:
@@ -1599,14 +1619,14 @@ class ListStore:
         with self._connect() as connection:
             if kind != "episode":
                 rows = connection.execute(
-                    "SELECT name, url, headers, label, alts, clear_keys FROM items "
+                    "SELECT name, url, headers, label, alts, clear_keys, drm FROM items "
                     "WHERE list_key = ? AND kind = ? AND id = ?",
                     (key, kind, own),
                 ).fetchall()
             else:
                 rows = connection.execute(
                     "SELECT other.name, other.url, other.headers, other.label, "
-                    "other.alts, other.clear_keys FROM items picked "
+                    "other.alts, other.clear_keys, other.drm FROM items picked "
                     "JOIN items other ON other.list_key = picked.list_key "
                     "AND other.series_id = picked.series_id "
                     "AND other.season = picked.season "
@@ -1627,6 +1647,7 @@ class ListStore:
                     "label": row["label"],
                     "headers": json.loads(row["headers"]),
                     "clear_keys": json.loads(row["clear_keys"] or "{}"),
+                    "drm": row["drm"],
                 },
                 *json.loads(row["alts"]),
             ]
@@ -1642,11 +1663,15 @@ class ListStore:
                     hints["proxyHeaders"] = {"request": headers}
                 if source.get("clear_keys"):
                     hints["clearKeys"] = source["clear_keys"]
+                if source.get("drm"):
+                    hints["drm"] = source["drm"]
                 label = source.get("label") or ""
                 streams.append(
                     {
                         "url": source["url"],
-                        "name": listing["name"],
+                        # O seletor de fontes mostra "lista · nome": o rótulo
+                        # da fonte (qualidade, dublado) entra ali (ADD-22).
+                        "name": label or listing["name"],
                         "title": f"{row['name']} · {label}" if label else row["name"],
                         "behaviorHints": hints,
                     }

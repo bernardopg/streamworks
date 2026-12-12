@@ -688,6 +688,8 @@ def parse_stream(item: object) -> dict[str, Any] | None:
         "subtitles": _subtitle_list(item.get("subtitles")),
         # ADD-18: chaves ClearKey do fluxo DASH, se o stream as publica.
         "clear_keys": clear_keys(hints.get("clearKeys")),
+        # DRM com servidor de licença (Widevine, PlayReady): não toca aqui.
+        "drm": clean_text(hints.get("drm"), 24),
     }
     described = f"{stream['name']} {stream['title']} {stream['filename']}"
     stream["quality"] = stream_quality(described)
