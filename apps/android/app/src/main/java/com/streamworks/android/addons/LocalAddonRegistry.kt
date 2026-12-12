@@ -48,7 +48,11 @@ class LocalAddonRegistry(private val prefs: SharedPreferences) {
 
     private fun save(items: List<LocalAddon>) = prefs.edit(commit = true) { putString(KEY, json.encodeToString(items)) }
 
+    // Cada escrita lê a lista inteira, altera e grava. Sem a trava, a releitura
+    // em segundo plano (`update`) gravava por cima de uma remoção feita no meio
+    // e a lista removida voltava; duas releituras perdiam o erro uma da outra.
     /** Instala ou troca a configuração (mesmo id): a posição se mantém. */
+    @Synchronized
     fun put(addon: LocalAddon) {
         val items = all().toMutableList()
         val index = items.indexOfFirst { it.key == addon.key }
@@ -60,12 +64,14 @@ class LocalAddonRegistry(private val prefs: SharedPreferences) {
         save(items)
     }
 
+    @Synchronized
     fun update(key: String, change: (LocalAddon) -> LocalAddon) {
         val items = all()
         if (items.none { it.key == key }) throw AddonContractException("addon não instalado")
         save(items.map { if (it.key == key) change(it) else it })
     }
 
+    @Synchronized
     fun remove(key: String): Boolean {
         val items = all()
         save(items.filterNot { it.key == key })

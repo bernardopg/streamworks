@@ -198,11 +198,28 @@ class LocalAddonBackendTest {
     }
 
     @Test
+    fun registryWritesDoNotOverwriteEachOther() {
+        registry.put(LocalAddon(key = "lista.a", base = "https://a.exemplo.invalid/a.m3u", manifest = "", kind = "m3u", name = "A"))
+        registry.put(LocalAddon(key = "lista.b", base = "https://b.exemplo.invalid/b.m3u", manifest = "", kind = "m3u", name = "B"))
+        // A releitura de A grava enquanto o usuário remove B: sem a trava, a
+        // gravação de A levava de volta a lista inteira que tinha lido, com B.
+        lateinit var removal: Thread
+        registry.update("lista.a") { current ->
+            removal = Thread { registry.remove("lista.b") }.also { it.start() }
+            removal.join(300)
+            current.copy(failures = 3)
+        }
+        removal.join()
+        assertEquals(listOf("lista.a"), registry.all().map { it.key })
+        assertEquals(3, registry.get("lista.a")!!.failures)
+    }
+
+    @Test
     fun listAndXtreamAccountLiveOnTheDevice() = runBlocking {
         backend.addonListCreate("Minha lista", url("/lista.m3u"))
         val base = server.url("/").toString().trimEnd('/')
         backend.addonAccountCreate("Conta", base, "u", "s&nha")
-        assertTrue(server.takeRequest().url.encodedPath == "/lista.m3u")
+        assertEquals("/lista.m3u", server.takeRequest().url.encodedPath)
         val account = server.takeRequest().url
         assertEquals("/get.php", account.encodedPath)
         assertEquals("s&nha", account.queryParameter("password"))
@@ -235,8 +252,11 @@ class LocalAddonBackendTest {
         now += LocalAddonBackend.REFRESH_MILLIS + 1
         val before = server.requestCount
         backend.addonCatalogs()
-        repeat(50) { if (server.requestCount < before + 2) Thread.sleep(20) }
-        assertTrue(server.requestCount >= before + 2)
+        // A releitura roda em segundo plano: num runner carregado o prazo antigo,
+        // de 1 s, vencia antes dos dois pedidos e reprovava o CI sem motivo.
+        val deadline = System.nanoTime() + 20_000_000_000L
+        while (server.requestCount < before + 2 && System.nanoTime() < deadline) Thread.sleep(20)
+        assertTrue("releitura em segundo plano: ${server.requestCount - before} de 2 pedidos", server.requestCount >= before + 2)
 
         val id = installed.lists.keys.first()
         backend.addonRemove(id)
