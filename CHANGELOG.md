@@ -171,6 +171,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Mensagens do Telegram (AUD-50): a etapa mais lenta sai como duração
+  ("38m04s", não "2.284s"); com fontes novas (`config_changed`) a taxa não é
+  mais comparada com a mediana das fontes antigas; apóstrofo e aspas não
+  chegam mais como `&#x27;` e `&quot;`.
+
 - Vigia de fontes em quarentena não julga mais a fonte pelos três primeiros
   hosts da playlist (AUD-49): a amostra é sorteada entre todos os hosts, com
   semente estável por dia, e o veredito é por proporção ("4/8 hosts da

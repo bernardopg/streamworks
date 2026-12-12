@@ -30,22 +30,22 @@ Leitura errada de um número e ruído visual; nenhuma decisão automática depen
 
 ## Passos de implementação
 
-- [ ] Duração de etapa em `XhYYm`/`YmZZs` na conclusão do daily, do full e do VOD (mesmo formato da linha "⏱️ Duração").
-- [ ] Com `config_changed`, a linha da taxa sai sem o delta contra a mediana.
-- [ ] Escape de HTML das mensagens sem trocar apóstrofo (`quote=False` onde o texto não vai em atributo).
+- [x] Duração de etapa em `XhYYm`/`YmZZs` na conclusão do daily. `fmt_duration` em `src/iptv_number_format.py`, usado na linha "🐢 Etapa mais lenta" de `run_pipeline_remote.sh` (com reserva em segundos crus se o formatador faltar). Full e VOD não têm essa linha.
+- [x] Com `config_changed`, a linha da taxa sai sem o delta contra a mediana. "📈 Taxa incluindo cache: 96,8%", seguida da linha 🧭.
+- [x] Escape de HTML das mensagens sem trocar apóstrofo (`quote=False` onde o texto não vai em atributo). `notify_telegram.sh` e `telegram_outbox.py` (título e corpo).
 
 ## Critérios de aceite
 
 ### Testes
 
-- [ ] Teste: etapa de 2.284 s sai como "38m04s" (falha sem a correção).
-- [ ] Teste: com `config_changed`, a linha da taxa não tem "vs mediana".
-- [ ] Teste: nome de fonte entre apóstrofos chega sem `&#x27;`.
+- [x] Teste: etapa de 2.284 s sai como "38m04s" (falha sem a correção). `test_fmt_duration` e a conclusão do daily em `test_daily_notification_numbers_use_ptbr_format` ("validate (1h27m)").
+- [x] Teste: com `config_changed`, a linha da taxa não tem "vs mediana". `test_config_change_explains_the_new_baseline`.
+- [x] Teste: nome de fonte entre apóstrofos chega sem `&#x27;`. `test_telegram_keeps_quotes_readable` e `test_cli_message_keeps_quotes_readable`.
 
 ### Verificação em produção
 
 - [ ] Daily e watchdog seguintes ao deploy saem com os três pontos corrigidos.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `ruff check`, `ruff format --check`, `mypy src`, ShellCheck 0.12.0, pytest 3.11 com cobertura (3.698 passed, TOTAL 99%), site `npm test`/`build`, `tasks_check`.
 - [ ] Merge no `main` com o `CI ok` verde.
 
 ## Notas

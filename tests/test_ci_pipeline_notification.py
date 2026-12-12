@@ -150,6 +150,9 @@ def test_config_change_explains_the_new_baseline(tmp_path: Path) -> None:
         "(2/3 runs)." in output
     )
     assert "📉 Vs. anterior" not in output
+    # AUD-50: a taxa também não é comparada com a mediana das fontes antigas.
+    assert "vs mediana da coorte" not in output
+    assert "📈 Taxa incluindo cache:" in output
 
 
 def test_without_config_change_the_comparison_line_stays(tmp_path: Path) -> None:
@@ -265,7 +268,7 @@ def test_daily_notification_numbers_use_ptbr_format(tmp_path: Path) -> None:
     assert "🎯 Score de qualidade: 87,5/100" in out
     assert "📡 Fontes avaliadas: 1.520/1.622; 12 recuperadas" in out
     assert "🖼️ Logos acessíveis: 45,3%" in out
-    assert "🐢 Etapa mais lenta: validate (5.234s)" in out
+    assert "🐢 Etapa mais lenta: validate (1h27m)" in out
     # O rodapé do log (lido pelo watchdog) não muda de formato.
     log = (tmp_path / "logs" / f"pipeline-{date}.log").read_text(encoding="utf-8")
     assert "| status: ok |" in log

@@ -74,7 +74,7 @@ vírgula (`98,2%`, `+2,5pp`). Até 2026-12 o canal misturava três formatos
 (`33647 de 230884` no daily, `73,475` no VOD e no andamento, `98.24%` no
 watchdog), o que dificultava a leitura (AUD-47). Todo gerador de mensagem usa
 o formatador único `src/iptv_number_format.py` (`fmt_int`, `fmt_pct`,
-`fmt_decimal`, `fmt_num`; valor ausente vira `?`):
+`fmt_decimal`, `fmt_num`, `fmt_duration`; valor ausente vira `?`):
 
 - em Python: `telegram_bot.py`, `check_performance.py`, `evidence_guard.py`,
   `check_sources.py` e os resumos de `iptv_source_triage.py`,
@@ -92,6 +92,11 @@ dígitos crus e ponto decimal, porque `run_state.py`, o bot e
 `publish_status.py` fazem parse deles. Só o texto para pessoas muda.
 
 O VOD omite a linha `🎙️ Programas` quando não há gravações.
+
+Duração sai por `fmt_duration` (`45s`, `38m04s`, `1h19m`), nunca em segundos
+com ponto de milhar: "2.284s" se lê como 2,3 segundos. O texto das mensagens
+é escapado para HTML sem trocar aspas nem apóstrofo (`quote=False`); só `<`,
+`>` e `&` viram entidade (AUD-50).
 
 ### Indisponibilidade do próprio Telegram
 
