@@ -168,6 +168,28 @@ lista e a instala. Aceita o token
 de controle ou o bearer de aparelho com o escopo `addons`, como as outras
 escritas. Remover o addon apaga os itens e a credencial.
 
+### Capa e sinopse por TMDB
+
+Filme e série de lista M3U ou do acervo do Saimo chegam sem capa. O cache de
+fichas do TMDB que o pipeline mantém para o VOD (`data/cache/vod_metadata.db`)
+é lido, sem escrita, para esses títulos (`src/addon_list_artwork.py`,
+ADD-17): a chave é a mesma `match_key` do pipeline, com o ano ("Nome
+(2015)"), então homônimo de outro ano não troca de capa.
+
+- **Página do catálogo:** só o que já está em cache, numa consulta por
+  página (2 ms para 100 títulos); a página nunca espera o TMDB.
+- **Ficha:** sinopse, ano, nota e fundo completam o que a lista e o painel
+  não deram.
+- **Título fora do cache:** ao abrir a ficha, entra numa fila consultada em
+  segundo plano, com orçamento diário (`STREAMWORKS_LIST_TMDB_DAILY_BUDGET`,
+  padrão 300). O resultado vai para `data/addon_lists_meta.db`, porque o
+  cache do pipeline é publicado pela máquina de cálculo. "Não achou" fica
+  gravado; falha de rede tenta de novo depois.
+- Sem `TMDB_API_TOKEN`, nada é consultado.
+
+No acervo publicado do Saimo, 76% dos filmes e das séries de uma amostra já
+tinham ficha no cache do pipeline.
+
 ### Streams DASH com ClearKey
 
 ClearKey é a chave publicada junto do fluxo, não um DRM com servidor de

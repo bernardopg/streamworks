@@ -553,6 +553,9 @@ class ListStore:
         self._start_thread = start_thread
         # Guias das listas: agora/depois de todos os canais e, à parte, os dias
         # passados só dos canais com catch-up (a janela longa pesa).
+        #: ADD-17: fichas do TMDB para título sem arte (``addon_list_artwork``).
+        #: Quem tem o pipeline por perto (o Control Room) preenche.
+        self.artwork: Any = None
         self._now_guide: hub_guide.GuideIndex | None = None
         self._archive_guide: hub_guide.GuideIndex | None = None
 
@@ -1468,7 +1471,16 @@ class ListStore:
             )
         with self._connect() as connection:
             rows = connection.execute(sql, (*params, PAGE_SIZE, skip)).fetchall()
-        return {"metas": [self._preview(key, content_type, row) for row in rows]}
+        metas = [self._preview(key, content_type, row) for row in rows]
+        bare = [meta for meta in metas if "poster" not in meta]
+        if bare and self.artwork is not None:
+            # Só o que já está em cache: a página não espera o TMDB.
+            sheets = self.artwork.sheets(content_type, [meta["name"] for meta in bare])
+            for meta in bare:
+                poster = self.artwork.fields(sheets.get(meta["name"], {})).get("poster")
+                if poster:
+                    meta["poster"] = poster
+        return {"metas": metas}
 
     @staticmethod
     def _preview(key: str, content_type: str, row: sqlite3.Row) -> dict[str, Any]:
@@ -1507,6 +1519,7 @@ class ListStore:
             preview = self._preview(key, content_type, row)
             if kind == "movie":
                 self._with_details(preview, self._movie_details(key, row["stream_ref"]))
+                self._with_artwork(preview, "movie")
             if kind == "tv":
                 videos = self._catchup(key, row, content_id)
                 if videos:
@@ -1542,7 +1555,19 @@ class ListStore:
         if first["grp"]:
             meta["genres"] = [first["grp"]]
         self._with_details(meta, self._details(key, "series", own))
+        self._with_artwork(meta, "series")
         return {"meta": meta}
+
+    def _with_artwork(self, meta: dict[str, Any], content_type: str) -> None:
+        """Completa a ficha pelo TMDB; título fora do cache vai para a fila."""
+        if self.artwork is None or (meta.get("poster") and meta.get("description")):
+            return
+        name = str(meta.get("name") or "")
+        sheet = self.artwork.sheets(content_type, [name]).get(name)
+        if sheet is None:
+            self.artwork.request(content_type, name)
+            return
+        self._with_details(meta, self.artwork.fields(sheet))
 
     @staticmethod
     def _with_details(meta: dict[str, Any], details: dict[str, Any]) -> None:

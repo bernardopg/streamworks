@@ -478,6 +478,7 @@ import hub_guide  # noqa: E402
 import addon_export  # noqa: E402
 import addon_fetch  # noqa: E402
 import addon_hub  # noqa: E402
+import addon_list_artwork  # noqa: E402
 import addon_lists  # noqa: E402
 from addon_registry import AddonRegistry  # noqa: E402
 import device_tokens  # noqa: E402
@@ -6662,7 +6663,7 @@ def _addon_hub() -> addon_hub.AddonHub:
         if _ADDON_HUB is None or _ADDON_HUB[0] != DATA_DIR:
             # As listas do usuário são addons internos: a mesma busca atende
             # ``internal://lista/…`` do banco e o resto pela rede.
-            lists = addon_lists.ListStore(DATA_DIR)
+            lists = _new_list_store()
             fetch = lists.wrap(addon_fetch.fetch)
             registry = AddonRegistry(DATA_DIR, fetch=fetch)
             lists.on_reload = registry.clear_cache
@@ -6671,13 +6672,22 @@ def _addon_hub() -> addon_hub.AddonHub:
         return _ADDON_HUB[1]
 
 
+def _new_list_store() -> addon_lists.ListStore:
+    """Listas do usuário com as fichas do TMDB ligadas (ADD-17)."""
+    lists = addon_lists.ListStore(DATA_DIR)
+    lists.artwork = addon_list_artwork.ListArtwork.from_env(
+        DATA_DIR, VOD_METADATA_CACHE
+    )
+    return lists
+
+
 def _addon_lists() -> addon_lists.ListStore:
     """Listas do usuário do ``DATA_DIR`` atual, as mesmas do agregador."""
     global _ADDON_LISTS
     _addon_hub()
     with _ADDON_HUB_LOCK:
         if _ADDON_LISTS is None or _ADDON_LISTS[0] != DATA_DIR:
-            _ADDON_LISTS = (DATA_DIR, addon_lists.ListStore(DATA_DIR))
+            _ADDON_LISTS = (DATA_DIR, _new_list_store())
         return _ADDON_LISTS[1]
 
 

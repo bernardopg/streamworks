@@ -663,6 +663,7 @@ verificação de reprodução.
 | `IPTV_DISCOVER_FETCH_BACKOFF_MAX_RUNS` | `14` | Teto de rodadas puladas na sequência 1, 2, 4, 8 e 14. Em rodada pulada, só cache raw recente pode ser reutilizado; não há request nem tentativa de mirror. |
 | `IPTV_FETCH_DEAD_MIN_DAYS` | `5` | Dias seguidos de falha permanente de fetch (HTTP 404, 410, 451 ou resposta sem playlist) até a fonte virar proposta de arquivamento no source-health e sair do aviso de fetch do run (AUD-51). Erro transitório (timeout, DNS, 5xx, 403) nunca conta. |
 | `STREAMWORKS_SOURCE_FETCH_ARCHIVE` | `0` | Com `1`, o source-health comenta no `sources.txt` as fontes com fetch morto, com a etiqueta de operador `# [fetch <motivo> <data>]` (o revive não desfaz; a volta é por `vault unretire`). Com `0`, só propõe na mensagem. |
+| `STREAMWORKS_LIST_TMDB_DAILY_BUDGET` | `300` | Consultas novas ao TMDB por dia para títulos de lista do usuário sem ficha em cache (ADD-17). Só ao abrir a ficha de um título; `0` deixa só a leitura do cache. Sem `TMDB_API_TOKEN` nada é consultado. |
 | `IPTV_HTTP_MAX_CONNECTIONS` | `IPTV_WORKERS` | Máximo de conexões na fase ativa/downloads. |
 | `IPTV_HTTP_PREFLIGHT_MAX_CONNECTIONS` | `64` | Teto só do preflight (sem ffmpeg concorrente): puro I/O com requests de 4s; limiar de HTTP puro medido em 64 conns. |
 | `IPTV_HTTP_PREFLIGHT_BATCH_DEADLINE` | `600` | Prazo por lote em segundos; itens restantes seguem para a fase ativa, sem falso negativo. |

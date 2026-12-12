@@ -9,6 +9,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Capa e sinopse por TMDB para filmes e séries de lista sem arte (ADD-17):
+  o cache de fichas do pipeline é lido para os títulos das listas do
+  usuário, e o que falta é consultado em segundo plano, com orçamento
+  diário. No acervo do Saimo, 76% dos títulos de uma amostra já tinham
+  ficha.
+
 - Streams DASH com ClearKey nas listas e no Hub (ADD-18): a `chave:` do
   Saimo e o `license_key` do Kodi em listas M3U chegam ao player, que
   entrega as chaves ao dash.js. As 15 fontes do Saimo que ficavam de fora
