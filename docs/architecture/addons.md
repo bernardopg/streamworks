@@ -85,7 +85,7 @@ Tratamento de cada tipo de stream:
 | Stream | Tratamento |
 | --- | --- |
 | `url` (HTTP, HLS, DASH) | toca no player nativo; `proxyHeaders.request` passa por `StreamHeaders.sanitize` (mesma lista de cabeçalhos permitidos do catálogo) |
-| `infoHash` | vai ao resolvedor (ADD-07/ADD-08); sem resolvedor, aparece desabilitado com o motivo |
+| `infoHash` | com o motor de torrent ligado (ADD-08), toca pelo servidor, com o aviso de P2P; sem o motor, aparece desabilitado com o motivo. Debrid é ADD-07 |
 | `externalUrl` | abre fora do app (navegador ou app do sistema), com confirmação |
 | `ytId` | abre no app do YouTube quando existir; senão é ocultado |
 
@@ -117,10 +117,11 @@ Todas atrás do bearer do aparelho quando chegam pelo gateway.
 `streams` e `subtitles` aceitam `?alt=<id>` (repetível): os outros ids do
 mesmo título. Cada addon recebe o primeiro id que declara aceitar, o que liga
 um título do VOD próprio (TMDB) a addons que usam `tt…` (IMDb). Os streams
-saem ordenados (tocável, depois externo, depois torrent; dentro de cada
+saem ordenados (HTTP tocável, torrent pelo motor do servidor, externo e, por último, torrent sem motor; dentro de cada
 grupo, da melhor qualidade para a pior) e trazem `quality`, `audio` e
 `web_ready`, lidos do texto do addon.
-| `POST /api/addons/resolve` | resolve `infoHash` em URL tocável (debrid ou motor de torrent); ainda não existe (ADD-07/ADD-08) |
+| `GET /api/addons/torrent/<bilhete>/<nome>` | o arquivo do torrent, com `Range`, vindo do motor do servidor (ADD-08). O bilhete assinado sai de `/api/addons/streams` e é a credencial: o player não manda cabeçalho |
+| `POST /api/addons/resolve` | resolve `infoHash` por debrid; ainda não existe (ADD-07) |
 
 As quatro rotas de escrita aceitam o token de controle ou o bearer de um
 aparelho com o escopo `addons` (`device_tokens.SCOPES`), que fica fora do
@@ -436,6 +437,52 @@ a lei bloqueiam não ganham contorno no app.
 Ordem: 1 → 2 → 3 → 5 e 4 → 6 → 9 → 7 → 8 → 10 → 11 → 12 → 13, com a 14
 acompanhando cada uma. O caminho mínimo útil é 1, 2, 3, 5 e 6: instalar um
 addon por URL e tocar um stream `url` dele na TV.
+
+## Motor de torrent no servidor (ADD-08)
+
+Com o motor ligado, um stream `infoHash` toca como qualquer outro: o aparelho
+pede `GET /api/addons/torrent/<bilhete>/<nome>` ao Control Room, que busca os
+bytes no motor e os repassa, com `Range` (a busca no filme funciona). O
+aparelho não fala com o motor nem com o enxame. O código é
+`src/addon_torrent.py`.
+
+- **Motor:** TorrServer (binário Go estático), no serviço `torrent` do compose,
+  com a imagem fixada por digest. A API usada foi conferida na versão
+  MatriX.152: `/echo`, `/torrents` (`add`, `get`, `drop`), `/settings` e
+  `/stream`. libtorrent com um servidor HTTP próprio foi descartado: exigiria
+  compilar a biblioteca na imagem e manter o servidor de `Range` aqui.
+- **Desligado por padrão.** O serviço só sobe com `--profile torrent`, e o
+  Control Room só o usa com `STREAMWORKS_TORRENT_URL` definida. Sem isso, o
+  stream continua desabilitado com o motivo.
+- **Sem disco.** O cache é em memória (`STREAMWORKS_TORRENT_CACHE_MB`, 128 por
+  padrão): nada do filme é gravado. O teto de memória é o `mem_limit` do
+  serviço (768 MB). Banda e conexões têm teto em `STREAMWORKS_TORRENT_DOWN_KBPS`,
+  `STREAMWORKS_TORRENT_UP_KBPS` (128 por padrão) e
+  `STREAMWORKS_TORRENT_CONNECTIONS`; o Control Room aplica esses valores no
+  motor na primeira sonda.
+- **Bilhete no caminho.** `<video>` e ExoPlayer não mandam cabeçalho de
+  autenticação. O caminho leva um bilhete HMAC com validade de 6 h, emitido só
+  por `/api/addons/streams` (que exige a credencial). O segredo é do processo:
+  reiniciar o Control Room invalida os bilhetes, e o app pede os streams de novo.
+- **Limpeza.** Um torrent por aparelho: abrir outro título tira o anterior do
+  motor, se ninguém mais o lê. Torrent parado por 15 min sai do motor. O motor
+  larga o enxame 30 s depois do último leitor.
+- **Índices.** `fileIdx` do protocolo conta de 0; o motor conta de 1. Sem
+  `fileIdx`, toca o maior arquivo de vídeo. Os `tracker:` de `sources` entram
+  no magnet.
+- **Ordem.** Stream HTTP direto vem antes do torrent pelo motor, que demora a
+  começar e usa a banda de casa.
+
+Riscos que ficam com quem liga o motor:
+
+- **O IP de saída do servidor entra no enxame.** O Hub mostra esse aviso em cada
+  stream P2P. `STREAMWORKS_TORRENT_PROXY` passa um proxy ao motor
+  (`TS_PROXYURL`); o efeito sobre o tráfego com os pares não foi medido.
+- **Formato.** O motor entrega o arquivo como está. MP4 com H.264 e AAC toca no
+  Hub; MKV, HEVC ou AC-3 dependem do aparelho, e o Hub não converte esse
+  stream.
+- **Android standalone** não tem motor: sem servidor, torrent segue
+  desabilitado.
 
 ## Dependências e pré-requisitos
 

@@ -9,6 +9,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Motor de torrent no servidor (ADD-08), desligado por padrão. Com o serviço
+  `torrent` do compose no ar e `STREAMWORKS_TORRENT_URL` definida, um stream
+  `infoHash` de addon toca pelo Control Room, com busca no filme (`Range`). O
+  aparelho não entra no enxame; o IP do servidor entra, e o Hub avisa em cada
+  stream. O cache é em memória, com tetos de memória, banda e conexões.
 - Pluto TV direto da origem (ADD-20). Em Configurações → Addons, "Sua lista
   ou conta" ganhou a opção "Pluto TV": canais, categorias, logos e guia vêm
   da API pública da origem, na região do servidor, sem lista de terceiros.

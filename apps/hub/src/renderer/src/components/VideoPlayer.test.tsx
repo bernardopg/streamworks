@@ -75,8 +75,9 @@ function makeEmitter() {
 vi.mock('@/api/client', () => ({
   // Os testes instalam window.electron fake, então o player segue o caminho Electron.
   isElectron: () => Boolean((window as unknown as { electron?: unknown }).electron),
+  isServerStream: (url: string) => url.includes('/api/addons/torrent/'),
   proxyUrl: (url: string, context?: string) =>
-    (window as unknown as { electron?: unknown }).electron
+    url.includes('/api/addons/torrent/') ? url : (window as unknown as { electron?: unknown }).electron
       ? `iptv://stream?url=${encodeURIComponent(url)}${context ? `&context=${context}` : ''}`
       : `/hls-proxy?url=${encodeURIComponent(url)}`,
   hlsTsProxyUrl: (url: string, context?: string) =>
@@ -648,6 +649,15 @@ describe('VideoPlayer - probe e estados de erro', () => {
     renderPlayer({ channel: channel({ url: 'http://example.test/movie/1.mp4' }) })
     await waitFor(() => expect(getVideo().getAttribute('src')).toContain('&vod=1'))
     expect(getVideo().getAttribute('src')).toContain('/stream-transcode')
+  })
+
+  it('stream do próprio servidor (torrent) toca direto no navegador, sem sonda nem transcode', async () => {
+    removeElectron()
+    const { apiProbe } = await import('@/api/client')
+    vi.mocked(apiProbe).mockClear()
+    const url = 'http://backend.test/api/addons/torrent/bilhete.1.9.ab/filme.mp4'
+    renderPlayer({ channel: channel({ url }) })
+    await waitFor(() => expect(getVideo().getAttribute('src')).toBe(url))
   })
 
   it('Chrome web tenta MPEG-TS direto antes de gerar HLS no backend', async () => {

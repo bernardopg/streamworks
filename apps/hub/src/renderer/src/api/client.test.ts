@@ -33,6 +33,9 @@ import {
   hlsTranscodeProxyUrl,
   hlsTsProxyUrl,
   proxyUrl,
+  fetchAddonStreams,
+  isServerStream,
+  serverStreamUrl,
   saveConfig,
   startValidate,
 } from './client'
@@ -205,6 +208,24 @@ describe('api client', () => {
     )
   })
 
+  it('torrent pelo servidor: o caminho vira URL do backend e o resto não muda (ADD-08)', async () => {
+    const streams = [
+      { kind: 'infoHash', url: '/api/addons/torrent/b.1.9.ab/f.mp4', playable: true, p2p: true },
+      { kind: 'url', url: 'https://cdn.test/a.m3u8', playable: true },
+      { kind: 'infoHash', playable: false },
+    ]
+    fetchMock.mockResolvedValue(okJson({ ok: true, streams, addons: [] }))
+    const web = await fetchAddonStreams('movie', 'tt1')
+    expect(web.streams.map(item => item.url)).toEqual([`${window.location.origin}/api/addons/torrent/b.1.9.ab/f.mp4`, 'https://cdn.test/a.m3u8', undefined])
+    expect(isServerStream(web.streams[0].url ?? '')).toBe(true)
+    expect(isServerStream('https://cdn.test/a.m3u8')).toBe(false)
+
+    window.electron = {} as Window['electron']
+    fetchMock.mockResolvedValue(okJson({ ok: true, addons: [] }))
+    expect((await fetchAddonStreams('movie', 'tt1')).streams).toEqual([])
+    expect(serverStreamUrl('/api/addons/torrent/b.1.9.ab/f.mp4')).toBe('http://127.0.0.1:8472/api/addons/torrent/b.1.9.ab/f.mp4')
+  })
+
   it('modo web (PWA): URLs relativas e proxies HTTP quando sem window.electron', async () => {
     // window.electron já é undefined pelo beforeEach → modo navegador/iPad.
     fetchMock.mockResolvedValue(okJson({ ok: true, name: 'filters', content: 'x' }))
@@ -212,6 +233,8 @@ describe('api client', () => {
     await expect(getConfig('filters')).resolves.toMatchObject({ ok: true, name: 'filters' })
     expect(fetchMock).toHaveBeenCalledWith('/api/config/filters', { headers: {}, credentials: 'include' })
     expect(proxyUrl('http://x.test/globo.m3u8')).toBe('/hls-proxy?url=http%3A%2F%2Fx.test%2Fglobo.m3u8')
+    // ADD-08: stream do próprio servidor não passa pelo proxy.
+    expect(proxyUrl(`${window.location.origin}/api/addons/torrent/b.1.9.ab/f.mp4`)).toBe(`${window.location.origin}/api/addons/torrent/b.1.9.ab/f.mp4`)
     expect(hlsTsProxyUrl('http://x.test/live.ts')).toBe(
       '/stream-transcode?url=http%3A%2F%2Fx.test%2Flive.ts',
     )

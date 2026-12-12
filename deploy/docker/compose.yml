@@ -192,6 +192,34 @@ services:
     cpus: 1.0
     mem_limit: 512m
 
+  # ADD-08: motor de torrent (TorrServer). Desligado por padrão: só sobe com
+  # `--profile torrent`, e o control-room só o usa quando o .env define
+  # STREAMWORKS_TORRENT_URL=http://torrent:8090. Nenhuma porta publicada: só o
+  # control-room fala com o motor, e o aparelho recebe HTTP do control-room.
+  # O cache é em memória (sem volume): nada do filme vai para o disco, e o
+  # teto de memória é o mem_limit. Os tetos de cache, banda e conexões são
+  # aplicados pelo control-room (STREAMWORKS_TORRENT_*). O IP de saída deste
+  # contêiner entra no enxame: leia docs/architecture/addons.md antes de ligar.
+  torrent:
+    <<: *hardening
+    profiles: ["torrent"]
+    logging: *logging
+    image: ghcr.io/yourok/torrserver@sha256:3931b898b70cd30364efaebf1432fe4691237f33279653c534ee68dc1a412d4a
+    environment:
+      TS_PORT: "8090"
+      TS_DONTKILL: "1"
+      # Saída por um proxy (VPN, SOCKS): vazio usa a rede do host.
+      TS_PROXYURL: ${STREAMWORKS_TORRENT_PROXY:-}
+      TS_PROXYMODE: ${STREAMWORKS_TORRENT_PROXY_MODE:-}
+    restart: unless-stopped
+    cpus: 1.0
+    mem_limit: ${STREAMWORKS_TORRENT_MEM_LIMIT:-768m}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8090/echo"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   gateway:
     <<: *hardening
     # O Caddy roda como root no contêiner, e data/ no host é 0700 do usuário do

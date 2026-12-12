@@ -24,6 +24,7 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import quote, urlsplit, urlunsplit
 
+import addon_torrent
 from iptv_playback_headers import sanitize_playback_headers
 
 MANIFEST_MAX_BYTES = 256 * 1024
@@ -703,6 +704,12 @@ def parse_stream(item: object) -> dict[str, Any] | None:
     elif kind == "infoHash":
         stream["info_hash"] = str(item["infoHash"]).lower()
         stream["file_idx"] = _small_int(item.get("fileIdx"))
+        # ADD-08: trackers do próprio stream ajudam o motor a achar fontes.
+        stream["trackers"] = list(addon_torrent.trackers(item.get("sources")))
+        stream["web_ready"] = not (
+            stream["not_web_ready"]
+            or stream["filename"].lower().endswith(_NOT_WEB_SUFFIXES)
+        )
     elif kind == "externalUrl":
         stream["external_url"] = _http_url(item.get("externalUrl"))
     else:

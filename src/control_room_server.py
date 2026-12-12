@@ -480,6 +480,7 @@ import addon_fetch  # noqa: E402
 import addon_hub  # noqa: E402
 import addon_list_artwork  # noqa: E402
 import addon_lists  # noqa: E402
+import addon_torrent  # noqa: E402
 from addon_registry import AddonRegistry  # noqa: E402
 import device_tokens  # noqa: E402
 import config_entities  # noqa: E402
@@ -4676,6 +4677,10 @@ GATEWAY_PROTECTED_PREFIXES = ("/api/vod/", "/api/stats", "/api/guide", "/api/add
 def _catalog_read_protected(handler: BaseHTTPRequestHandler, path: str) -> bool:
     if path.startswith(("/api/catalog-snapshot", "/api/catalog-v2/")):
         return True
+    if path.startswith(addon_torrent.ROUTE):
+        # O player não manda o bearer; o bilhete assinado no caminho, que só
+        # sai de /api/addons/streams (autenticado), é a credencial.
+        return False
     via_gateway = getattr(handler, "headers", {}).get(GATEWAY_HEADER, "") == "1"
     return via_gateway and path.startswith(GATEWAY_PROTECTED_PREFIXES)
 
@@ -6668,7 +6673,15 @@ def _addon_hub() -> addon_hub.AddonHub:
             registry = AddonRegistry(DATA_DIR, fetch=fetch)
             lists.on_reload = registry.clear_cache
             _ADDON_LISTS = (DATA_DIR, lists)
-            _ADDON_HUB = (DATA_DIR, addon_hub.AddonHub(registry, fetch=fetch))
+            _ADDON_HUB = (
+                DATA_DIR,
+                addon_hub.AddonHub(
+                    registry,
+                    fetch=fetch,
+                    # ADD-08: só existe com STREAMWORKS_TORRENT_URL definida.
+                    torrent=addon_torrent.TorrentEngine.from_env(),
+                ),
+            )
         return _ADDON_HUB[1]
 
 
@@ -6766,9 +6779,48 @@ def _serve_addon_export(
         return
 
 
+def torrent_response(
+    handler: BaseHTTPRequestHandler,
+    engine: addon_torrent.TorrentEngine | None,
+    path: str,
+) -> None:
+    """``GET /api/addons/torrent/<bilhete>``: o arquivo do torrent, com ``Range``.
+
+    O corpo vem do motor (ADD-08) e passa por aqui: o aparelho não fala com o
+    motor nem com o enxame.
+    """
+    headers = getattr(handler, "headers", {})
+    ticket = path[len(addon_torrent.ROUTE) :].split("/", 1)[0]
+    if engine is None:
+        json_response(
+            handler,
+            {"ok": False, "error": "motor de torrent desligado"},
+            status=HTTPStatus.SERVICE_UNAVAILABLE,
+        )
+        return
+    # Um torrent por aparelho: atrás do gateway o endereço é o do cabeçalho.
+    device = headers.get("X-Forwarded-For", "").split(",")[0].strip() or str(
+        handler.client_address[0]
+    )
+    try:
+        stream = engine.open(
+            ticket, range_header=headers.get("Range", ""), device=device
+        )
+    except addon_torrent.TorrentError as exc:
+        json_response(handler, {"ok": False, "error": str(exc)}, status=exc.status)
+        return
+    with stream:
+        handler.send_response(stream.status)
+        for name, value in stream.headers.items():
+            handler.send_header(name, value)
+        handler.send_header("Cache-Control", "no-store")
+        handler.end_headers()
+        stream.copy_to(handler.wfile)
+
+
 #: Conexão ociosa entre pedidos fecha depois disto (cada uma prende uma thread).
 _KEEPALIVE_IDLE_SECONDS = 15
-_STREAMING_PATH_PREFIXES = ("/hls-proxy", "/stream")
+_STREAMING_PATH_PREFIXES = ("/hls-proxy", "/stream", addon_torrent.ROUTE)
 
 
 def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
@@ -7418,6 +7470,10 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     json_response(
                         self, {"ok": False, "error": track_text}, status=track_status
                     )
+                return
+
+            if parsed.path.startswith(addon_torrent.ROUTE):
+                torrent_response(self, _addon_hub().torrent, parsed.path)
                 return
 
             if parsed.path == "/api/addons" or parsed.path.startswith("/api/addons/"):

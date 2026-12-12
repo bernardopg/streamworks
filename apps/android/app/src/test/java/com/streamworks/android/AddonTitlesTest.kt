@@ -371,6 +371,7 @@ class AddonTitlesTest {
                 "/api/addons/subtitles/" in path -> """{"ok":true,"subtitles":[{"id":"1","url":"https://s.exemplo.invalid/pt.srt","lang":"por","label":"Português","track":"/api/addons/subtitle?url=x"}],"addons":[]}"""
                 "/api/addons/meta/" in path && path.endsWith("nada") -> """{"ok":false,"meta":null,"addons":[]}"""
                 "/api/addons/meta/" in path -> """{"ok":true,"meta":{"id":"tt9","type":"series","name":"Série","videos":[{"id":"tt9:1:1","title":"Piloto","season":1,"episode":1}]}}"""
+                path.endsWith("/p2p1") -> """{"ok":true,"streams":[{"kind":"infoHash","url":"/api/addons/torrent/bilhete.1.9.ab/Um%20Filme.mp4","playable":true,"subtitles":[]}],"addons":[]}"""
                 else -> """{"ok":true,"streams":[{"kind":"url","url":"https://cdn.exemplo.invalid/a.m3u8","playable":true,"quality":"FHD","subtitles":[]}],"addons":[]}"""
             }.toByteArray()
             exchange.sendResponseHeaders(200, body.size.toLong())
@@ -379,6 +380,11 @@ class AddonTitlesTest {
         server.start()
         try {
             val api = RemoteHubClient("http://127.0.0.1:${server.address.port}/catalog") { "device-token" }
+            // ADD-08: o torrent do motor do servidor vira URL do próprio servidor, no prefixo do gateway.
+            assertEquals(
+                "http://127.0.0.1:${server.address.port}/catalog/api/addons/torrent/bilhete.1.9.ab/Um%20Filme.mp4",
+                api.addonStreams("movie", "p2p1").single().url,
+            )
             val row = api.addonCatalogs().catalogs.single()
             assertEquals("Addon Um", row.addon_name)
             assertEquals("Filme Um", api.addonCatalog(row).items.single().name)
@@ -395,6 +401,7 @@ class AddonTitlesTest {
             assertEquals("Bearer device-token", bearer)
             assertEquals(
                 listOf(
+                    "/catalog/api/addons/streams/movie/p2p1",
                     "/catalog/api/addons/catalogs",
                     "/catalog/api/addons/catalog/org.exemplo.um/movie/destaques",
                     "/catalog/api/addons/search?q=um",
@@ -413,7 +420,7 @@ class AddonTitlesTest {
                 assertTrue(runCatching { api.addonCatalog(AddonCatalogRow(bad, "movie", "x")) }.isFailure)
             }
             assertTrue(runCatching { api.addonSearch("a") }.isFailure)
-            assertEquals(7, paths.size)
+            assertEquals(8, paths.size)
         } finally { server.stop(0) }
     }
 }

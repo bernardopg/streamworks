@@ -40,6 +40,8 @@ data class VodEpisodes(val ok: Boolean = false, val available: Boolean = false, 
  * catálogo; o app não dispara operações no servidor.
  */
 private const val ADDON_MAX_BYTES = 4 * 1024 * 1024
+/** ADD-08: caminho do stream que o próprio servidor entrega (torrent pelo motor). */
+private const val SERVER_STREAM_PATH = "/api/addons/torrent/"
 
 class RemoteHubClient(base: String, private val catalogToken: () -> String = { "" }) : AddonBackend {
     private val baseUrl = ControlRoomEndpoint.normalize(base, allowCleartext = true).getOrThrow().toHttpUrl()
@@ -140,7 +142,15 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
             if (binge.isNotBlank() && binge.length <= 120) put("binge", binge)
         }
         return json.decodeFromString<AddonStreams>(request("api/addons/streams", params = params, maxBytes = ADDON_MAX_BYTES, segments = listOf(type, id))).streams
+            .map { stream -> if (stream.url.startsWith(SERVER_STREAM_PATH)) stream.copy(url = serverStreamUrl(stream.url)) else stream }
     }
+
+    /**
+     * ADD-08: torrent tocado pelo motor do servidor. O servidor devolve só o caminho
+     * (com o bilhete que autoriza o stream); a origem e o prefixo do gateway são daqui.
+     */
+    fun serverStreamUrl(path: String): String =
+        baseUrl.newBuilder().addEncodedPathSegments(path.removePrefix("/")).build().toString()
 
     /** Addons instalados no servidor e se este aparelho pode geri-los. */
     override suspend fun addonsInstalled(): AddonsInstalled =

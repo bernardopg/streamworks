@@ -216,6 +216,7 @@ function StreamRow({ stream, sameRelease, onPlay }: { stream: AddonStream; sameR
         </div>
         {stream.title && <div className="line-clamp-3 whitespace-pre-line text-xs text-ink-400">{stream.title}</div>}
         {(details || stream.reason) && <div className="mt-0.5 text-[11px] text-ink-500">{stream.reason || details}</div>}
+        {stream.p2p && stream.notice && <div className="mt-0.5 text-[11px] text-amber-200/80">{stream.notice}</div>}
       </div>
       {stream.playable
         ? <button onClick={onPlay} aria-label={`Assistir ${stream.name || 'stream'}`} className="flex min-h-10 flex-shrink-0 items-center gap-1.5 rounded-lg bg-violet-400 px-3 text-xs font-black text-black transition hover:bg-violet-300"><Play size={14} fill="currentColor" />Assistir</button>
