@@ -30,6 +30,17 @@ export function apiBase(): string {
   return isElectron() ? 'http://127.0.0.1:8472' : ''
 }
 
+/**
+ * ADD-17: capa ou fundo de lista do usuário. Painel de IPTV publica imagem em
+ * `http`, que a CSP do Hub (e o navegador, em página `https`) não carrega; o
+ * servidor busca as que estão nas listas e devolve pela própria origem.
+ */
+export function listImage(url: string | undefined | null): string {
+  const value = (url ?? '').trim()
+  if (!/^http:\/\//i.test(value)) return value
+  return `${apiBase()}/api/logo-proxy?url=${encodeURIComponent(value)}`
+}
+
 // Host exibido nos chips de status da UI: no navegador o backend é a própria
 // origem que serve a PWA (porta configurável), não o padrão do Electron.
 export function backendHost(): string {

@@ -168,6 +168,28 @@ lista e a instala. Aceita o token
 de controle ou o bearer de aparelho com o escopo `addons`, como as outras
 escritas. Remover o addon apaga os itens e a credencial.
 
+### Imagens `http` das listas
+
+Painel de IPTV publica capa e logo em `http`. A tela não carrega isso direto
+(a CSP do Hub só aceita `https`, e o navegador barra conteúdo misto), então a
+imagem era descartada na leitura: numa conta real, 2.125 de 2.281 canais
+ficavam sem logo (ADD-17). Agora:
+
+- a lista guarda a imagem `http` ou `https` (`items.logo`, e `poster` e
+  `background` em `details`);
+- o contrato aceita `http` em pôster, fundo e miniatura
+  (`addon_contract.image_url`); o logo do manifesto segue só `https`;
+- o Hub pede a imagem `http` por `/api/logo-proxy` (`listImage` em
+  `api/client.ts`); a `https` vai direto;
+- o proxy só busca URL `http` que está na tabela `images` do banco das
+  listas, refeita a cada carga (`ListStore.image_allowed`). Sem essa lista
+  ele seria um proxy aberto. Imagem `http` de addon de terceiro não está
+  nela e fica sem aparecer. Valem as defesas do proxy de logos: host
+  público, tamanho, tipo de conteúdo e cache em disco.
+
+No Android o tráfego em claro já é permitido (os streams são `http`); falta
+o contrato do aparelho deixar a imagem `http` passar (ADD-22).
+
 ### Outros formatos de playlist
 
 Além do M3U em texto, a lista (por URL ou por arquivo) pode vir em
