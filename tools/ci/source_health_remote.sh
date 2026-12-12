@@ -68,9 +68,11 @@ SUMMARY="$(PYTHONPATH="${ROOT}/src" "$PYTHON" - <<'PY'
 from iptv_number_format import fmt_int, fmt_num, fmt_pct
 from iptv_pipeline import (
     CONFIG_DIR,
+    apply_dead_fetch_archive,
     apply_quarantine,
     apply_revival,
     suggest_blocked_hosts,
+    suggest_dead_fetch,
     suggest_quarantine,
     suggest_quarantine_trend,
     suggest_revival,
@@ -140,6 +142,32 @@ try:
 except Exception as exc:  # noqa: BLE001
     errors += 1
     lines.append(f"♻️ Revive falhou: {type(exc).__name__}: {exc}")
+
+try:
+    # AUD-51: fonte cujo fetch dá erro que não volta (404, 410, 451, arquivo
+    # vazio) há dias seguidos. Não depende do validador, então a guarda de
+    # evidência não se aplica; só arquiva com STREAMWORKS_SOURCE_FETCH_ARCHIVE=1,
+    # e com a etiqueta de operador (o revive não desfaz).
+    dead_fetch = suggest_dead_fetch()
+    if dead_fetch:
+        archive = os.environ.get("STREAMWORKS_SOURCE_FETCH_ARCHIVE", "0") == "1"
+        archived = apply_dead_fetch_archive(dead_fetch) if archive else 0
+        names = ", ".join(
+            f"{d.get('source', '?')} ({d.get('reason', '?')}, "
+            f"{fmt_int(d.get('days', 0))} dias"
+            + ("; conferir a versão seguinte do arquivo" if d.get("versioned") else "")
+            + ")"
+            for d in dead_fetch[:8]
+        )
+        verb = (
+            f"arquivadas: {fmt_int(archived)}"
+            if archive
+            else f"arquivar: {fmt_int(len(dead_fetch))}"
+        )
+        lines.append(f"🪦 Fetch morto, {verb} ({names})")
+except Exception as exc:  # noqa: BLE001
+    errors += 1
+    lines.append(f"🪦 Análise de fetch morto falhou: {type(exc).__name__}: {exc}")
 
 try:
     hosts = suggest_blocked_hosts()

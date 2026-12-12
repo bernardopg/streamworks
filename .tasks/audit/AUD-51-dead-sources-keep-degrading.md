@@ -34,23 +34,23 @@ O source-health classifica a falha de fetch: permanente (404, 410, 451, corpo va
 
 ## Passos de implementação
 
-- [ ] Histórico de falha de fetch por fonte com a classe do erro (permanente ou transitória) e a sequência de dias.
-- [ ] Source-health: fonte com erro permanente por N dias (padrão 5) entra na mensagem como "arquivar: motivo"; com a flag de aplicar, é comentada com `# [motivo data]`.
-- [ ] O aviso `source_fetch_failures` desconta as fontes já propostas para arquivamento, para o status não ficar degradado por causa conhecida.
-- [ ] Fonte com nome de arquivo versionado (ex.: `…_v17.m3u`) que passa a dar 404: a mensagem sugere conferir a versão seguinte.
+- [x] Histórico de falha de fetch por fonte com a classe do erro (permanente ou transitória) e a sequência de dias. `src/iptv_fetch_health.py` e `data/source_fetch_failures.json`, gravado no `fetch_sources` antes da recuperação por cache (que esconde o erro de origem).
+- [x] Source-health: fonte com erro permanente por N dias (padrão 5) entra na mensagem como "arquivar: motivo"; com a flag de aplicar, é comentada com `# [motivo data]`. `suggest_dead_fetch`/`apply_dead_fetch_archive`, linha "🪦 Fetch morto" e `STREAMWORKS_SOURCE_FETCH_ARCHIVE` (padrão 0, só propõe).
+- [x] O aviso `source_fetch_failures` desconta as fontes já propostas para arquivamento, para o status não ficar degradado por causa conhecida. `source_health.fetch_failed_permanent` e o alerta `info` `source_fetch_dead`.
+- [x] Fonte com nome de arquivo versionado (ex.: `…_v17.m3u`) que passa a dar 404: a mensagem sugere conferir a versão seguinte. `versioned_name`.
 
 ## Critérios de aceite
 
 ### Testes
 
-- [ ] Teste: 404 por 5 dias vira proposta de arquivamento; timeout por 5 dias não vira.
-- [ ] Teste: fonte arquivada assim não é reativada pelo revive (etiqueta da AUD-43).
-- [ ] Teste: com as falhas permanentes propostas, o status do run não é `degraded` só por elas.
+- [x] Teste: 404 por 5 dias vira proposta de arquivamento; timeout por 5 dias não vira. `test_days_count_once_a_day_and_restart_when_the_class_changes`, `test_timeouts_for_days_never_become_dead` e `test_dead_fetch_is_suggested_and_archived_with_the_operator_tag`.
+- [x] Teste: fonte arquivada assim não é reativada pelo revive (etiqueta da AUD-43). No mesmo teste do arquivamento: a linha fica `# [fetch http 404 <data>] …` e some dos candidatos do `suggest_revival`.
+- [x] Teste: com as falhas permanentes propostas, o status do run não é `degraded` só por elas. `test_known_dead_sources_do_not_degrade_the_run` (12 de 172: `degraded` sem a correção, `healthy` com ela; falha nova além das conhecidas continua avisando).
 
 ### Verificação em produção
 
 - [ ] O source-health seguinte ao deploy lista as propostas com o motivo, sem nome de fonte no repositório.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `ruff check`, `ruff format --check`, `mypy src`, ShellCheck 0.12.0, pytest 3.11 com cobertura (3.720 passed, TOTAL 99%; `iptv_fetch_health.py` em 100%), site `npm test`/`build`, `tasks_check`.
 - [ ] Merge no `main` com o `CI ok` verde.
 
 ## Notas

@@ -171,6 +171,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Fonte com fetch morto de vez não degrada mais todo daily (AUD-51): o fetch
+  registra a classe da falha por fonte; erro permanente (404, 410, 451,
+  arquivo vazio) por 5 dias sai do aviso de fetch, vira alerta informativo e
+  proposta de arquivamento no source-health
+  (`STREAMWORKS_SOURCE_FETCH_ARCHIVE=1` aplica, com a etiqueta de operador).
+
 - Mensagens do Telegram (AUD-50): a etapa mais lenta sai como duração
   ("38m04s", não "2.284s"); com fontes novas (`config_changed`) a taxa não é
   mais comparada com a mediana das fontes antigas; apóstrofo e aspas não

@@ -232,6 +232,33 @@ histórico ou `fetch_total` no run, a regra não dispara:
 Pool estável, número de fontes estável ou taxa pior continuam alarmando: a
 queda não é explicada pela mudança, como no egress do Mullvad de 2026-10 (taxa de 47% para 37%).
 
+## Fonte com fetch morto
+
+O fetch grava em `data/source_fetch_failures.json` a classe da falha de cada
+fonte e há quantos dias seguidos ela se repete (`src/iptv_fetch_health.py`;
+só o nome da fonte, nunca a URL):
+
+- **permanente:** HTTP 404, 410 ou 451 e resposta 200 sem playlist dentro;
+- **transitória:** timeout, DNS, 5xx, 403, 429 e o resto.
+
+Sucesso apaga a linha; dois fetches no mesmo dia contam um dia; troca de
+classe recomeça a contagem. A classe é registrada antes da recuperação por
+cache ou espelho, que esconderia o erro de origem.
+
+Fonte com falha permanente por `IPTV_FETCH_DEAD_MIN_DAYS` dias (padrão 5):
+
+- sai do aviso `source_fetch_failures` do run e vira o alerta `info`
+  `source_fetch_dead` (`source_health.fetch_failed_permanent` no
+  `latest.json`), para a causa conhecida não deixar todo daily "degradado";
+- aparece no source-health semanal como "🪦 Fetch morto, arquivar: N", com o
+  motivo, os dias e, se o arquivo tem versão no nome (`…_v17.m3u`), a dica de
+  conferir a versão seguinte;
+- com `STREAMWORKS_SOURCE_FETCH_ARCHIVE=1`, é comentada no `sources.txt` com
+  a etiqueta de operador da AUD-43.
+
+Até 2026-12-12 isso era conferido à mão: 12 de 172 fontes davam 404 todo dia
+(7%, acima do piso de 3%) e o status "degradado" virou ruído (AUD-51).
+
 ## Vigia de fontes em quarentena
 
 O watchdog sonda cada fonte em quarentena (`tools/ci/check_sources.py`,
