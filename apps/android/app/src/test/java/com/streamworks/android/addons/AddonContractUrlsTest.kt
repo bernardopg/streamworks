@@ -41,7 +41,8 @@ class AddonContractUrlsTest {
                {"id":"sx:1","type":"movie","name":"Repetido"},{"id":"sx:2","type":"radio","name":"x"},{"id":"","type":"movie","name":"y"},"lixo"]}""",
         )
         assertEquals(listOf("Um"), items.map { it.name })
-        assertEquals("", items[0].poster)
+        // ADD-17: capa `http` passa (painel de IPTV); o que não é URL, não.
+        assertEquals("http://inseguro/p.jpg", items[0].poster)
         assertTrue(AddonContract.parseCatalog("""{"metas":"não"}""").isEmpty())
         assertNull(AddonContract.parseMeta("""{"meta":null}"""))
         val meta = AddonContract.parseMeta("""{"meta":{"id":"sx:9","type":"series","name":"S","videos":[{"id":"sx:9:1:1","name":"Piloto","season":1,"episode":1},{"id":"sx:9:1:1"},{"id":"sx:9:1:2","season":-1},"x"]}}""")!!

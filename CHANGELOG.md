@@ -9,6 +9,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Lista do Saimo pelo celular e pela TV (ADD-22): o endereço colado em
+  "Lista M3U" é lido como Saimo pelo servidor, o card mostra "Lista do
+  Saimo" e as capas `http` das listas aparecem no aparelho.
+
 - Conta Xtream com dados da API do painel (ADD-16): canais sem `tvg-id`
   ganham o id de guia do painel, séries ganham sinopse, elenco, ano, nota e
   capa, e filmes ganham ano, nota e a sinopse ao abrir a ficha. Numa conta

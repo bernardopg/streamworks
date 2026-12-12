@@ -277,7 +277,8 @@ object AddonContract {
             id = id,
             type = type,
             name = name,
-            poster = httpsUrl(item["poster"]),
+            // ADD-17: painel de IPTV publica capa em `http`; o aparelho já permite tráfego em claro.
+            poster = httpUrl(item["poster"]),
             releaseInfo = cleanText(item["releaseInfo"].scalar(), 40),
             genres = stringList(item["genres"], 12, 40),
             description = cleanText(item["description"], 2000),

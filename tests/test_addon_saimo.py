@@ -371,6 +371,30 @@ def test_a_saimo_address_becomes_a_list(tmp_path: Path) -> None:
     assert episode[0]["behaviorHints"] == {}
 
 
+def test_a_saimo_address_pasted_as_a_plain_list_still_works(tmp_path: Path) -> None:
+    """ADD-22: o celular e a TV só têm "Lista M3U"; a pasta é lida como Saimo."""
+    download = SaimoDownload(dict(FILES))
+    lists = ListStore(tmp_path, download=download)
+    key = addon_lists.create(lists, {"kind": "m3u", "name": "Colada", "url": BASE})
+    info = lists.public()[lists.addon_id(key)]
+    assert (info["kind"], info["live"], info["movies"]) == ("saimo", 4, 3)
+    # A tentativa como M3U não deixa lista pela metade.
+    assert len(lists.public()) == 1
+
+    # Pasta sem nada do Saimo: fica o erro da lista, e nada é criado.
+    empty = ListStore(tmp_path / "vazio", download=SaimoDownload({}))
+    with pytest.raises(AddonContractError, match="HTTP 404"):
+        addon_lists.create(empty, {"kind": "m3u", "name": "Nada", "url": BASE})
+    assert empty.public() == {}
+    # URL de arquivo que falha não é tentada como pasta.
+    calls = len(download.calls)
+    with pytest.raises(AddonContractError, match="HTTP 404"):
+        addon_lists.create(
+            lists, {"kind": "m3u", "name": "Arquivo", "url": BASE + "nao-existe.m3u"}
+        )
+    assert len(download.calls) == calls + 1
+
+
 def test_a_saimo_address_with_nothing_is_refused(tmp_path: Path) -> None:
     lists = ListStore(tmp_path, download=SaimoDownload({}))
     with pytest.raises(AddonContractError, match="canais reconhecidos"):

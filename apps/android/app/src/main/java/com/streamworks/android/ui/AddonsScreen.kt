@@ -252,7 +252,7 @@ private fun ListForm(state: RemoteHubState, vm: RemoteHubViewModel) {
             )
         } else {
             OutlinedTextField(
-                url, { url = it }, label = { Text("URL da lista (http://…)") }, singleLine = true,
+                url, { url = it }, label = { Text("URL da lista (M3U, XSPF, PLS, JSON ou endereço do Saimo)") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
             )
         }

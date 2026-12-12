@@ -266,6 +266,12 @@ def saimo_url(value: object) -> str:
     return list_url(f"{parsed.scheme}://{parsed.netloc}{folder}")
 
 
+def _folder_url(url: str) -> bool:
+    """A URL aponta para uma pasta (sem arquivo nem consulta)?"""
+    parsed = urlsplit(url)
+    return not parsed.query and (not parsed.path or parsed.path.endswith("/"))
+
+
 def xtream_account(url: str) -> tuple[str, str, str] | None:
     """``(raiz, usuário, senha)`` da lista de uma conta Xtream, ou ``None``."""
     parsed = urlsplit(url)
@@ -1608,7 +1614,19 @@ def create(lists: ListStore, payload: object) -> str:
         url = saimo_url(payload.get("url"))
     else:
         url = list_url(payload.get("url"))
-    return lists.add(kind, payload.get("name"), url, guide)
+    try:
+        return lists.add(kind, payload.get("name"), url, guide)
+    except AddonContractError:
+        # ADD-22: o endereço do Saimo colado em "Lista M3U". O formulário do
+        # celular e o da TV só têm lista e conta; a raiz do endereço não é um
+        # arquivo, então a lista falha e a pasta é lida como Saimo.
+        if kind != "m3u" or not _folder_url(url):
+            raise
+        try:
+            return lists.add("saimo", payload.get("name"), saimo_url(url), "")
+        except AddonContractError:
+            pass
+        raise
 
 
 def handle_post(
