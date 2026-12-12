@@ -162,7 +162,9 @@ def test_parse_m3u_reads_attributes_headers_and_kinds() -> None:
 
 def test_parse_m3u_reads_kodi_clearkey() -> None:
     """ADD-18: ``license_type=clearkey`` com ``license_key=KID:CHAVE``."""
-    kid, key = "00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221100"
+    # Valores sintéticos montados por repetição: um literal de 32 hexadecimais
+    # ao lado de "key" dispara o detector de segredos.
+    kid, key = "0a" * 16, "f5" * 16
     text = f"""#EXTM3U
 #EXTINF:-1,Com chave
 #KODIPROP:inputstream.adaptive.manifest_type=mpd

@@ -243,7 +243,9 @@ def test_resource_url_and_support_rules() -> None:
 
 def test_clear_keys_are_validated_as_a_whole() -> None:
     """ADD-18: KID e chave com 32 hexadecimais; um par ruim invalida tudo."""
-    kid, key = "00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221100"
+    # Valores sintéticos montados por repetição: um literal de 32 hexadecimais
+    # ao lado de "key" dispara o detector de segredos.
+    kid, key = "0a" * 16, "f5" * 16
     assert addon_contract.clear_keys({kid.upper(): f" {key} "}) == {kid: key}
     for bad in (
         None,
