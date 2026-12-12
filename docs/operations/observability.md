@@ -30,6 +30,28 @@ O notificador usa HTML escapado, confirma HTTP 2xx e `ok: true` da Bot API
 antes de registrar `logs/telegram-sent.log`; falhas de entrega retornam exit não
 zero. A trilha e seus arquivos rotacionados usam permissão restrita.
 
+O `telegram-sent.log` guarda uma linha-resumo por entrega (na outbox, 240
+caracteres), e o texto completo fica em `logs/telegram-messages.jsonl`
+(AUD-48): sem ele, a revisão de 2026-12-11 não conseguiu ler o watchdog de 11
+pontos nem o corpo das conclusões. A outbox (`tools/ci/telegram_outbox.py`) e
+os envios e edições diretos do bot (`tools/ci/telegram_bot.py`) gravam uma
+linha JSON por mensagem aceita:
+
+```json
+{"at": "2026-12-11T12:00:00+00:00", "id": "<id da outbox ou message_id>", "event_key": "<run_id:evento ou null>", "kind": "texto", "text": "<texto completo>"}
+```
+
+Anexos têm `"kind": "arquivo"` e `filename` no lugar de `text`; edições do bot
+levam `"edited": true`. O arquivo é criado com permissão 0600. Antes de uma
+escrita que o levaria acima de `STREAMWORKS_TELEGRAM_MESSAGES_MAX_BYTES`
+(padrão 5 MiB), ele vira `telegram-messages.jsonl.1`, e só esse antigo é
+mantido; por isso fica fora da rotação gzip do `retention_remote.sh`. Erro de
+disco nesse registro, ou no `telegram-sent.log`, só gera aviso no stderr: a
+entrega e o ledger `.delivered.json` seguem, para o retry não duplicar uma
+mensagem já aceita. O caminho legado do `notify_telegram.sh` (sem
+`STREAMWORKS_TELEGRAM_EVENT_KEY`) já registra a mensagem inteira, numa linha,
+no `telegram-sent.log`.
+
 O watchdog só anuncia transições. Uma fonte não deve oscilar entre quebrada e
 saudável por uma única amostra: `IPTV_SOURCE_FAILURE_STREAK`,
 `IPTV_SOURCE_RECOVERY_STREAK` e os streaks de quarentena controlam a histerese.
@@ -196,6 +218,7 @@ data/host_counts.json
 logs/events/events-<data>.jsonl
 logs/pipeline-<data>.log
 logs/telegram-sent.log
+logs/telegram-messages.jsonl
 playlists/current.json
 playlists/snapshots/<run_id>/manifest.json
 ```

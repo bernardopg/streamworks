@@ -34,6 +34,7 @@ from pipeline_queue import enqueue_job
 from run_state import reconcile_orphans
 from telegram_outbox import drain as drain_outbox
 from telegram_outbox import enqueue as enqueue_outbox
+from telegram_outbox import record_message
 
 ROOT = Path(os.environ.get("STREAMWORKS_ROOT", "/opt/streamworks"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
@@ -51,6 +52,8 @@ OFFSET_FILE = ROOT / "logs" / "bot.offset"
 PIPELINE_SCRIPT = ROOT / "tools" / "ci" / "run_pipeline_remote.sh"
 MANUAL_LOG = ROOT / "logs" / "manual.log"
 TELEGRAM_SENT_LOG = ROOT / "logs" / "telegram-sent.log"
+# AUD-48: texto completo das mensagens aceitas (o sent.log é só resumo).
+TELEGRAM_MESSAGES_LOG = ROOT / "logs" / "telegram-messages.jsonl"
 PROGRESS_STATE_FILE = ROOT / "logs" / "bot-progress.json"
 FUNCTIONAL = ROOT / "playlists" / "current" / "functional.m3u"
 PIPELINE_LOCK = Path(
@@ -195,7 +198,11 @@ def send(
     _audit_send("aceito", "bot", text)
     result = response.get("result") if isinstance(response, dict) else None
     message_id = result.get("message_id") if isinstance(result, dict) else None
-    return message_id if isinstance(message_id, int) else 0
+    message_id = message_id if isinstance(message_id, int) else 0
+    record_message(
+        TELEGRAM_MESSAGES_LOG, message_id=message_id or None, text=payload["text"]
+    )
+    return message_id
 
 
 def edit(message_id: int, text: str) -> bool:
@@ -215,6 +222,9 @@ def edit(message_id: int, text: str) -> bool:
             return False
         raise
     _audit_send("editado", "bot", text)
+    record_message(
+        TELEGRAM_MESSAGES_LOG, message_id=message_id, text=text[:4000], edited=True
+    )
     return True
 
 

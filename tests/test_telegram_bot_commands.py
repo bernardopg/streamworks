@@ -636,6 +636,28 @@ def test_direct_bot_send_is_audited(bot, monkeypatch, tmp_path: Path) -> None:
     assert "aceito bot: linha 1 linha 2" in text
 
 
+def test_direct_bot_send_and_edit_keep_the_full_text(bot, monkeypatch) -> None:
+    """AUD-48: o envio direto do bot também grava o texto completo."""
+    monkeypatch.setattr(
+        bot,
+        "api_call",
+        lambda *_args, **_kwargs: {"ok": True, "result": {"message_id": 42}},
+    )
+    body = "linha 1\n" + "y" * 1500
+
+    assert bot.send(body) == 42
+    assert bot.edit(42, body + "\nfim") is True
+
+    lines = bot.TELEGRAM_MESSAGES_LOG.read_text(encoding="utf-8").splitlines()
+    sent, edited = (json.loads(line) for line in lines)
+    assert sent["text"] == body
+    assert sent["id"] == 42
+    assert "edited" not in sent
+    assert edited["text"] == body + "\nfim"
+    assert edited["edited"] is True
+    assert bot.TELEGRAM_MESSAGES_LOG.stat().st_mode & 0o777 == 0o600
+
+
 def test_handle_callback_routes_block_and_quarantine(bot, monkeypatch) -> None:
     # F3: botões inline chamam apply direto, sem shell no contêiner.
     calls = []

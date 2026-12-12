@@ -30,15 +30,15 @@ O registro mantém a linha-resumo e passa a guardar o texto completo num arquivo
 
 ## Passos de implementação
 
-- [ ] `telegram_outbox.py` grava o texto completo de cada entrega em `logs/telegram-messages.jsonl` (id, event_key, horário, texto), com rotação por tamanho.
-- [ ] `docs/operations/observability.md` documenta o arquivo e a rotação.
+- [x] `telegram_outbox.py` grava o texto completo de cada entrega em `logs/telegram-messages.jsonl` (id, event_key, horário, texto), com rotação por tamanho. `record_message` (0600, vira `.1` acima de `STREAMWORKS_TELEGRAM_MESSAGES_MAX_BYTES`, padrão 5 MiB), usada também por `send` e `edit` do `telegram_bot.py`; erro de disco no registro e na linha-resumo não pula o ledger.
+- [x] `docs/operations/observability.md` documenta o arquivo e a rotação; a variável entrou em `docs/reference/configuration.md`.
 
 ## Critérios de aceite
 
 ### Testes
 
-- [ ] Teste: mensagem de 2 mil caracteres entregue aparece inteira no arquivo, com permissão 0600 (falha sem a correção).
-- [ ] Teste: passar do limite rotaciona o arquivo sem perder a entrega.
+- [x] Teste: mensagem de 2 mil caracteres entregue aparece inteira no arquivo, com permissão 0600 (falha sem a correção). `tests/test_telegram_messages_log.py::test_long_message_is_recorded_whole_with_mode_0600`; bot em `test_direct_bot_send_and_edit_keep_the_full_text`.
+- [x] Teste: passar do limite rotaciona o arquivo sem perder a entrega. `test_rotation_keeps_one_old_file_and_every_delivery`; falha de escrita em `test_write_failure_never_blocks_delivery_or_ledger`.
 
 ### Verificação em produção
 

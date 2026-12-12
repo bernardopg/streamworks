@@ -797,6 +797,7 @@ separado da saúde do catálogo.
 | `STREAMWORKS_RUN_ID` | UUID gerado | Correlação interna propagada por fila, runner, relatórios, estado e Telegram. Normalmente não deve ser definida manualmente. |
 | `STREAMWORKS_RUN_SLOT` | `manual`/`queued` | Identifica a janela/coorte operacional do run; o runner da fila injeta o valor. |
 | `STREAMWORKS_TELEGRAM_EVENT_KEY` | vazio | Chave interna `run_id:event_type`; quando presente, o envio passa pela outbox e ledger idempotente. |
+| `STREAMWORKS_TELEGRAM_MESSAGES_MAX_BYTES` | `5242880` (5 MiB) | Tamanho de `logs/telegram-messages.jsonl` (texto completo de cada mensagem aceita) a partir do qual ele vira `telegram-messages.jsonl.1` antes da próxima escrita; guarda um só antigo. Valor inválido ou não positivo usa o padrão. |
 | `IPTV_HEALTH_VALID_WARN_PCT` | `8` | Queda percentual de streams funcionais contra a mediana que degrada a publicação. |
 | `IPTV_HEALTH_VALID_CRITICAL_PCT` | `15` | Queda percentual que classifica degradação crítica. |
 | `IPTV_HEALTH_RATE_WARN_PP` | `5` | Queda em pontos percentuais da taxa de sucesso para aviso. |
