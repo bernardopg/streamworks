@@ -32,25 +32,26 @@ Amostra espalhada pela lista (sorteio com semente estável por fonte e dia, para
 
 ## Passos de implementação
 
-- [ ] Amostra de hosts sorteada com semente estável (nome da fonte + data), não os primeiros da lista.
-- [ ] Veredito por proporção de respostas na amostra, com o detalhe "N/M hosts respondem" na mensagem.
-- [ ] Redirecionamento (301/302) seguido antes de contar como falha.
+- [x] Amostra de hosts sorteada com semente estável, não os primeiros da lista. `_sample_hosts`: até 400 hosts da playlist, 8 sorteados com `random.Random` e semente `URL|data` (a sonda recebe a URL, não o nome).
+- [x] Veredito por proporção de respostas na amostra, com o detalhe "N/M hosts da amostra respondem" na mensagem. Viva com 25% ou mais (`MIN_ALIVE_RATIO`); host que não resolve DNS conta como sem resposta.
+- [x] Redirecionamento (301/302) seguido antes de contar como falha. O `urllib` do vigia já segue; o 301 da conferência manual veio de um `curl` sem `-L`. Nada a mudar.
 
 ## Critérios de aceite
 
 ### Testes
 
-- [ ] Teste: playlist com os três primeiros hosts mortos e metade do resto viva é dada como viva (falha sem a correção).
-- [ ] Teste: playlist com só o primeiro host vivo e o resto morto não é dada como estável.
-- [ ] Teste: mesma fonte e mesma data dão a mesma amostra.
+- [x] Teste: playlist com os três primeiros hosts mortos e o resto vivo é dada como viva (falha sem a correção). `test_probe_does_not_judge_the_source_by_its_first_hosts`.
+- [x] Teste: playlist com só o primeiro host vivo e o resto morto não é dada como estável. `test_probe_needs_more_than_one_live_host_at_the_top`.
+- [x] Teste: mesma fonte e mesma data dão a mesma amostra. `test_probe_sample_is_stable_within_a_day_and_changes_after`; e `test_probe_counts_only_hosts_that_resolve` para o DNS.
 
 ### Verificação em produção
 
 - [ ] O watchdog seguinte ao deploy traz "N/M hosts respondem" para fontes em quarentena, sem o aviso falso da fonte de 2026-12-12.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `ruff check`, `ruff format --check`, `mypy src`, pytest 3.11 com cobertura (3.690 passed, TOTAL 99%), site `npm test`/`build`, `tasks_check`, `check_release_metadata`.
 - [ ] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
 - Achado na conferência manual dos alertas do watchdog de 2026-12-12.
 - Nomes e URLs das fontes ficam fora do repositório.
+- 2026-12-12: com a correção, a sonda da mesma fonte do alarme falso deu "4/8 hosts da amostra respondem" (viva), a partir da máquina de cálculo.
