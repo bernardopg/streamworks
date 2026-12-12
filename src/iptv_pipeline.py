@@ -12491,8 +12491,10 @@ def _performance_summary(
     """Cria baseline robusto e classifica a qualidade da publicação atual.
 
     ``comparison_scope`` é o escopo escolhido por ``_select_comparison_history``
-    e ``current_config_runs`` conta os runs anteriores com o mesmo
-    ``config_hash`` do run atual (``None`` quando o hash é desconhecido).
+    e ``current_config_runs`` conta os runs com o mesmo ``config_hash`` do run
+    atual, **incluindo o próprio run** (``None`` quando o hash é desconhecido).
+    É o número mostrado ao operador: o 2º daily da configuração nova diz
+    "2/3 runs".
     """
     current_valid = float(metrics.get("validated_entries", 0) or 0)
     current_checked = float(metrics.get("checked_entries", 0) or 0)
@@ -12588,7 +12590,10 @@ def _performance_summary(
     if (
         comparison_scope == "compatible_kind"
         and current_config_runs is not None
-        and current_config_runs < min_config_runs
+        # Inclui o run atual: "<= min" equivale a "anteriores < min", a mesma
+        # condição em que ``_select_comparison_history`` ainda não aceita o
+        # escopo ``compatible_config``.
+        and current_config_runs <= min_config_runs
         and len(prior) >= 2
         and valid_delta_pct is not None
         and checked_delta_pct is not None
@@ -12938,22 +12943,25 @@ def _current_config_runs(
     *,
     exclude_run_id: str = "",
 ) -> int | None:
-    """Conta os runs anteriores com a mesma configuração do run atual.
+    """Conta os runs da configuração do run atual, incluindo o próprio run.
 
     Usa as dimensões do escopo ``compatible_config`` (tipo, preset e
-    ``config_hash``): é a contagem que ``_select_comparison_history`` compara
-    com ``min_runs``. ``None`` quando alguma dimensão é desconhecida, porque
-    aí não há como afirmar que a configuração mudou.
+    ``config_hash``). Os anteriores são a contagem que
+    ``_select_comparison_history`` compara com ``min_runs``; somamos o run atual
+    porque o operador lê "2/3 runs" no 2º daily da configuração nova, não
+    "1/3". ``None`` quando alguma dimensão é desconhecida, porque aí não há
+    como afirmar que a configuração mudou.
     """
     dimensions = ("run_kind", "preset", "config_hash")
     if any(not cohort.get(key) or cohort.get(key) == "unknown" for key in dimensions):
         return None
-    return sum(
+    previous = sum(
         1
         for row in history
         if (not exclude_run_id or str(row.get("run_id", "")) != exclude_run_id)
         and all(str(row.get(key, "")) == cohort[key] for key in dimensions)
     )
+    return previous + 1
 
 
 def build_stats(report_date: str | None = None) -> dict:

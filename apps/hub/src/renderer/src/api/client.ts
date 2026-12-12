@@ -545,7 +545,7 @@ export interface StatsPerformance {
     scope?: string;
     /** `config_changed`: as fontes mudaram e a baseline nova está em formação. */
     reason?: string;
-    /** Runs anteriores com a mesma configuração do run atual. */
+    /** Runs da configuração atual, incluindo o próprio run. */
     current_config_runs?: number | null;
   };
   current?: { valid?: number; checked?: number; success_rate?: number };

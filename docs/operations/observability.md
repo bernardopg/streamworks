@@ -160,21 +160,25 @@ de só fontes brasileiras (AUD-41) saiu no Telegram como "degradação crítica"
 playlist; o alarme repetiria até o terceiro daily.
 
 Quando o escopo é `compatible_kind`, a configuração atual tem menos de três
-runs, o pool mudou pelo menos `IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT` (padrão 30%)
+runs anteriores, o pool mudou pelo menos `IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT` (padrão 30%)
 no mesmo sentido dos válidos e a taxa não caiu além de
 `IPTV_HEALTH_RATE_WARN_PP`, o pipeline marca `performance.baseline.reason =
 "config_changed"`:
 
 - o `functional_drop` vira um alerta `info` com o tamanho da mudança e quantos
-  runs a configuração nova já tem; `info` não muda o estado nem o score;
+  runs a configuração nova já tem, contando o atual
+  (`baseline.current_config_runs`: o 2º daily diz "2/3 runs"); `info` não muda
+  o estado nem o score;
 - o estado é `warming_up` ("Pipeline publicado; baseline em aquecimento"), ou
   `degraded`/`critical` se outro alerta (taxa, piso, fetch) pedir;
 - a conclusão do daily troca a linha "📉 Vs. anterior" por "🧭 Fontes mudaram:
   pool -74.0% vs mediana; baseline nova em formação (n/3 runs).";
-- o watchdog lê o motivo no `latest.json` e manda a queda do
-  `functional_count.history` como contexto (ℹ️), não como ponto acionável;
+- o watchdog lê o motivo e a contagem no `latest.json` e manda a queda do
+  `functional_count.history` como contexto (ℹ️, com "n/3 runs"), não como
+  ponto acionável;
 - `check_performance.py` e o `/status` do bot não listam o `info` como motivo
-  de degradação; o Hub mostra "Baseline nova em formação: as fontes mudaram".
+  de degradação; o Hub mostra "Baseline nova em formação: as fontes mudaram
+  (n/3 runs)".
 
 Pool estável ou taxa pior continuam alarmando: a queda não é explicada pela
 mudança, como no egress do Mullvad de 2026-10 (taxa de 47% para 37%).

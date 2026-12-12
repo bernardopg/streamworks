@@ -287,9 +287,11 @@ def _config_change_root(tmp_path: Path, reason: str | None) -> Path:
         f'exec {sys.executable} "$@"\n',
         encoding="utf-8",
     )
-    baseline = {"runs": 7, "scope": "compatible_kind"}
+    baseline: dict[str, object] = {"runs": 7, "scope": "compatible_kind"}
     if reason:
         baseline["reason"] = reason
+        # 2º daily da configuração nova, contando o próprio run.
+        baseline["current_config_runs"] = 2
     dashboard = root / "data" / "dashboard"
     dashboard.mkdir(parents=True)
     (dashboard / "latest.json").write_text(
@@ -323,6 +325,7 @@ def test_drop_after_deliberate_source_change_is_context(tmp_path: Path) -> None:
     assert warning == ""
     assert "caíram de 136603 para 55018 (-59%)" in info
     assert "acompanhando a mudança de fontes" in info
+    assert "baseline nova em formação (2/3 runs)." in info
 
 
 def test_same_drop_without_config_change_stays_critical(tmp_path: Path) -> None:

@@ -231,7 +231,7 @@ if [ -f "$FUNCTIONAL" ]; then
   if [ -n "${LAST:-}" ] && [ "$LAST" -gt 0 ] && [ "$COUNT" -lt $((LAST * KEEP_PCT / 100)) ]; then
     DROP_PCT=$(( (LAST - COUNT) * 100 / LAST ))
     DROP_ALERT="Streams funcionais caíram de ${LAST} para ${COUNT} (-${DROP_PCT}%). Fonte pode ter quebrado."
-    DROP_CONTEXT="Streams funcionais caíram de ${LAST} para ${COUNT} (-${DROP_PCT}%), acompanhando a mudança de fontes; baseline nova em formação."
+    DROP_CONTEXT="Streams funcionais caíram de ${LAST} para ${COUNT} (-${DROP_PCT}%), acompanhando a mudança de fontes; baseline nova em formação"
     DROP_SEVERITY="warning"
     [ "$DROP_PCT" -ge 30 ] && DROP_SEVERITY="critical"
   fi
@@ -262,8 +262,9 @@ fi
 # até o terceiro daily da configuração nova. O 3c continua alarmando por taxa
 # pior ou pool estável, porque aí o pipeline não marca ``config_changed``.
 BASELINE_REASON=""
+CONFIG_RUNS="?"
 if [ -n "$DROP_ALERT" ]; then
-  BASELINE_REASON="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" - \
+  BASELINE_INFO="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" - \
     "${ROOT}/data/dashboard/latest.json" 2>/dev/null <<'PY' || true
 import json
 import sys
@@ -272,14 +273,20 @@ try:
     with open(sys.argv[1], encoding="utf-8") as handle:
         latest = json.load(handle)
     baseline = (latest.get("performance") or {}).get("baseline") or {}
-    print(baseline.get("reason") or "")
+    runs = baseline.get("current_config_runs")
+    # Motivo e runs da configuração atual (inclui o run publicado).
+    print(f"{baseline.get('reason') or ''}|{'?' if runs is None else runs}")
 except (OSError, ValueError, AttributeError):
-    print("")
+    print("|?")
 PY
 )"
+  BASELINE_REASON="${BASELINE_INFO%%|*}"
+  case "$BASELINE_INFO" in
+    *"|"*) CONFIG_RUNS="${BASELINE_INFO#*|}" ;;
+  esac
 fi
 if [ -n "$DROP_ALERT" ] && [ "$BASELINE_REASON" = "config_changed" ]; then
-  add_info "$DROP_CONTEXT"
+  add_info "${DROP_CONTEXT} (${CONFIG_RUNS}/3 runs)."
 elif [ -n "$DROP_ALERT" ] \
   && { [ "$DROP_SEVERITY" = "critical" ] || [[ "$PERFORMANCE_ALERTS" == *indisponível* ]]; }; then
   if [ "$DROP_SEVERITY" = "critical" ]; then

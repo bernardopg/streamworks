@@ -802,7 +802,8 @@ a variação de válidos é efeito da mudança: o alerta `functional_drop` dá l
 a um alerta `info` `config_changed` ("configuração de fontes mudou: pool
 -74,0% e válidos -59,1% vs mediana; baseline nova em formação (2/3 runs)"), e
 `performance.baseline` ganha `reason: "config_changed"` e
-`current_config_runs` (runs anteriores com o mesmo `config_hash`). O estado é
+`current_config_runs` (runs com o mesmo `config_hash`, incluindo o run atual:
+o 2º daily da configuração nova diz "2/3 runs"). O estado é
 `warming_up`, a menos que outro alerta (taxa, piso, fetch) o deixe `degraded`
 ou `critical`. Alertas `info` não contam para o estado nem para o
 `quality_score`. Taxa pior ou pool estável continuam alarmando: é o caso do

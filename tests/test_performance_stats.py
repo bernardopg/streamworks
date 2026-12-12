@@ -368,14 +368,15 @@ def test_performance_points_without_run_id_accumulate(project_env) -> None:
 # AUD-44: mudança deliberada de fontes (AUD-41, só fontes brasileiras) saía como
 # "degradação crítica" porque a configuração nova ainda não tinha 3 runs e a
 # comparação caía para ``compatible_kind``. Números sintéticos com a mesma
-# forma do daily de 2026-12-11: pool -74%, válidos -59%, taxa melhor.
+# forma do daily de 2026-12-11: pool -74%, válidos -59%, taxa melhor. Como lá,
+# o run avaliado é o 2º da configuração nova (1 anterior + ele = "2/3 runs").
 _OLD_CONFIG_RUNS = [
     {"date": f"2026-12-0{i}", "valid": 100000, "total": 200000, "success_rate": 50.0}
     for i in range(1, 6)
 ]
 _NEW_CONFIG_RUNS = [
     {"date": f"2026-12-0{i}", "valid": 41000, "total": 52000, "success_rate": 78.8}
-    for i in range(6, 8)
+    for i in range(6, 7)
 ]
 
 
@@ -420,6 +421,15 @@ def test_new_source_config_forms_a_baseline_instead_of_critical() -> None:
     assert performance["quality_score"] == 100
 
 
+def test_third_run_of_the_new_config_still_forms_the_baseline() -> None:
+    """3/3 conta o atual: só há 2 anteriores e o escopo ainda é o largo."""
+    performance = _config_change_summary(config_runs=3)
+
+    assert performance["status"] == "warming_up"
+    assert performance["baseline"]["current_config_runs"] == 3
+    assert performance["alerts"][0]["message"].endswith("(3/3 runs)")
+
+
 def test_same_drop_with_stable_pool_stays_critical() -> None:
     performance = _config_change_summary(checked=196000)
 
@@ -453,7 +463,7 @@ def test_config_change_with_fetch_warning_is_degraded_with_context() -> None:
 
 
 def test_config_with_enough_runs_compares_normally() -> None:
-    performance = _config_change_summary(scope="compatible_config", config_runs=3)
+    performance = _config_change_summary(scope="compatible_config", config_runs=4)
 
     assert performance["status"] == "critical"
     assert "reason" not in performance["baseline"]
@@ -468,8 +478,9 @@ def test_config_with_enough_runs_compares_normally() -> None:
         (41000, 300000, 2),
         # Sem config_hash conhecido não há como afirmar a mudança.
         (41000, 52000, None),
-        # Configuração já com 3 runs, mesmo que o escopo seja o mais largo.
-        (41000, 52000, 3),
+        # Configuração com 3 runs anteriores (4 contando o atual), mesmo que o
+        # escopo seja o mais largo.
+        (41000, 52000, 4),
     ],
 )
 def test_config_change_requires_every_condition(
@@ -493,11 +504,12 @@ def test_current_config_runs_counts_only_the_same_config() -> None:
         {**cohort, "run_kind": "full", "run_id": "d"},
     ]
 
+    # Inclui o run atual: 2 anteriores + ele = "3/3 runs".
     assert (
         iptv_pipeline._current_config_runs(history, cohort, exclude_run_id="current")
-        == 2
+        == 3
     )
-    assert iptv_pipeline._current_config_runs(history, cohort) == 3
+    assert iptv_pipeline._current_config_runs([], cohort) == 1
     assert (
         iptv_pipeline._current_config_runs(
             history, {**cohort, "config_hash": "unknown"}

@@ -979,7 +979,11 @@ def test_degraded_performance_line_names_the_cause(bot):
 
 def test_performance_line_keeps_config_change_out_of_the_causes(bot):
     """AUD-44: fontes que mudaram de propósito são contexto, não motivo."""
-    context = "configuração de fontes mudou: pool -74,0%"
+    # O pipeline grava a contagem com o run atual: 2º daily da config nova.
+    context = (
+        "configuração de fontes mudou: pool -74,0% e válidos -59,1% vs mediana; "
+        "baseline nova em formação (2/3 runs)"
+    )
     alerts = [
         {"level": "info", "code": "config_changed", "message": context},
         {"level": "warning", "message": "12/175 fontes falharam no fetch"},
