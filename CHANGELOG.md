@@ -9,6 +9,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Conta Xtream com dados da API do painel (ADD-16): canais sem `tvg-id`
+  ganham o id de guia do painel, séries ganham sinopse, elenco, ano, nota e
+  capa, e filmes ganham ano, nota e a sinopse ao abrir a ficha. Numa conta
+  real, 954 de 2.281 canais passaram a ter guia.
+
 - Listas do usuário em mais formatos (ADD-19): M3U compactado (`.m3u.gz`),
   XSPF, PLS e JSON de canais, por URL ou por arquivo, reconhecidos pelo
   começo do arquivo. Gzip que abre acima do limite e XSPF com `DOCTYPE` são

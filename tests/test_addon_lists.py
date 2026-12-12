@@ -629,6 +629,8 @@ def test_xtream_account_has_guide_catchup_and_the_panel_clock(
         f"{XTREAM_ROOT}/get.php?{account}&type=m3u_plus&output=ts",
         f"{XTREAM_ROOT}/player_api.php?{account}",
         f"{XTREAM_ROOT}/player_api.php?{account}&action=get_live_streams",
+        f"{XTREAM_ROOT}/player_api.php?{account}&action=get_series",
+        f"{XTREAM_ROOT}/player_api.php?{account}&action=get_vod_streams",
     ]
     public = lists.public()[lists.addon_id(key)]
     assert public["kind"] == "xtream" and public["guide"] is True
@@ -673,6 +675,187 @@ def test_xtream_account_has_guide_catchup_and_the_panel_clock(
     # A lista sai: o guia dela some junto.
     assert lists.forget(lists.addon_id(key))
     assert lists.guide_lookup([one, "um.br"]) == {}
+
+
+XTREAM_VOD_M3U = """#EXTM3U
+#EXTINF:-1 group-title="Abertos",Canal Sem Guia
+http://painel.exemplo.invalid:8080/live/u/segredo/201.ts
+#EXTINF:-1 tvg-id="lista.br" group-title="Abertos",Canal Com Guia
+http://painel.exemplo.invalid:8080/live/u/segredo/202.ts
+#EXTINF:-1 group-title="Filmes",Filme Um
+http://painel.exemplo.invalid:8080/movie/u/segredo/301.mp4
+#EXTINF:-1 tvg-logo="https://img.exemplo.invalid/lista.jpg" group-title="Filmes",Filme Dois
+http://painel.exemplo.invalid:8080/movie/u/segredo/302.mkv
+#EXTINF:-1 group-title="Séries",Série Ótima S01E01
+http://painel.exemplo.invalid:8080/series/u/segredo/401.mp4
+#EXTINF:-1 group-title="Séries",Outra Série S01E01
+http://painel.exemplo.invalid:8080/series/u/segredo/402.mp4
+"""
+
+
+def _xtream_panel() -> dict[str, str | bytes | Exception]:
+    return {
+        "action=get_live_streams": json.dumps(
+            [
+                {"stream_id": 201, "epg_channel_id": "painel.br"},
+                {"stream_id": 202, "epg_channel_id": "outro.br"},
+                {"stream_id": 203, "epg_channel_id": None},
+            ]
+        ),
+        "action=get_series": json.dumps(
+            [
+                {
+                    "series_id": 9,
+                    "name": "serie otima",
+                    "plot": "Uma série   sintética.",
+                    "cast": "Ana, Bia, ",
+                    "director": "Caio",
+                    "genre": "Drama, Comédia",
+                    "releaseDate": "2021-03-04",
+                    "rating": "8.44",
+                    "cover": "https://img.exemplo.invalid/serie.jpg",
+                    "backdrop_path": ["https://img.exemplo.invalid/fundo.jpg"],
+                },
+                {"series_id": 10, "name": "", "plot": "sem nome"},
+                {"series_id": 11, "name": "Sem Nada"},
+            ]
+        ),
+        "action=get_vod_streams": json.dumps(
+            [
+                {
+                    "stream_id": 301,
+                    "year": "2019",
+                    "rating": 7,
+                    "stream_icon": "http://img.exemplo.invalid/sem-https.jpg",
+                },
+                {
+                    "stream_id": 302,
+                    "rating": "nota",
+                    "stream_icon": "https://img.exemplo.invalid/painel.jpg",
+                },
+                {"stream_id": "x", "year": "2000"},
+            ]
+        ),
+        "action=get_vod_info": json.dumps(
+            {
+                "info": {
+                    "plot": "Um filme sintético.",
+                    "actors": "Davi, Eva",
+                    "releasedate": "2019-05-06",
+                    "rating": "11",
+                    "movie_image": "https://img.exemplo.invalid/filme.jpg",
+                    "backdrop_path": "https://img.exemplo.invalid/fundo-filme.jpg",
+                }
+            }
+        ),
+        "player_api.php": json.dumps({"server_info": {}}),
+    }
+
+
+def test_xtream_api_completes_guide_ids_and_details(
+    tmp_path: Path, clock: Clock
+) -> None:
+    """ADD-16: o que a lista não traz vem da API do painel."""
+    download = FakeDownload(XTREAM_VOD_M3U)
+    download.routes = _xtream_panel()
+    lists = ListStore(tmp_path, download=download, clock=clock)
+    key = lists.add("xtream", "Conta", f"{XTREAM_ROOT}/get.php?username=u&password=p")
+
+    # Canal sem ``tvg-id`` ganha o id de guia do painel; o da lista fica.
+    with lists._connect() as connection:
+        ids = dict(
+            connection.execute(
+                "SELECT stream_ref, tvg_id FROM items WHERE kind = 'tv'"
+            ).fetchall()
+        )
+    assert ids == {"201": "painel.br", "202": "lista.br"}
+
+    series = get(lists, key, "catalog/series/series.json")["metas"]
+    by_name = {meta["name"]: meta["id"] for meta in series}
+    meta = get(lists, key, f"meta/series/{by_name['Série Ótima']}.json")["meta"]
+    assert meta["description"] == "Uma série sintética."
+    assert meta["releaseInfo"] == "2021"
+    assert meta["imdbRating"] == "8.4"
+    assert meta["cast"] == ["Ana", "Bia"]
+    assert meta["director"] == ["Caio"]
+    assert meta["poster"] == "https://img.exemplo.invalid/serie.jpg"
+    assert meta["background"] == "https://img.exemplo.invalid/fundo.jpg"
+    # O grupo da lista vale mais que o gênero do painel.
+    assert meta["genres"] == ["Séries"]
+    # Série que o painel não descreve segue só com o que a lista deu.
+    other = get(lists, key, f"meta/series/{by_name['Outra Série']}.json")["meta"]
+    assert "description" not in other
+
+    movies = get(lists, key, "catalog/movie/filmes.json")["metas"]
+    by_name = {meta["name"]: meta["id"] for meta in movies}
+    calls = len(download.calls)
+    one = get(lists, key, f"meta/movie/{by_name['Filme Um']}.json")["meta"]
+    assert download.calls[calls:] == [
+        f"{XTREAM_ROOT}/player_api.php?username=u&password=p&action=get_vod_info&vod_id=301"
+    ]
+    assert one["description"] == "Um filme sintético."
+    assert one["cast"] == ["Davi", "Eva"]
+    # Ano da lista de filmes; nota 11 da ficha é inválida e a 7 fica.
+    assert (one["releaseInfo"], one["imdbRating"]) == ("2019", "7.0")
+    assert one["poster"] == "https://img.exemplo.invalid/filme.jpg"
+    assert one["background"] == "https://img.exemplo.invalid/fundo-filme.jpg"
+    # A ficha fica guardada: abrir de novo não chama o painel.
+    get(lists, key, f"meta/movie/{by_name['Filme Um']}.json")
+    assert len(download.calls) == calls + 1
+    # A capa da lista vale mais que a do painel.
+    two = get(lists, key, f"meta/movie/{by_name['Filme Dois']}.json")["meta"]
+    assert two["poster"] == "https://img.exemplo.invalid/lista.jpg"
+
+    lists.forget(lists.addon_id(key))
+    with lists._connect() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM details").fetchone()[0] == 0
+
+
+def test_xtream_details_survive_a_panel_without_them(
+    tmp_path: Path, clock: Clock
+) -> None:
+    download = FakeDownload(XTREAM_VOD_M3U)
+    download.routes = _xtream_panel()
+    lists = ListStore(tmp_path, download=download, clock=clock)
+    key = lists.add("xtream", "Conta", f"{XTREAM_ROOT}/get.php?username=u&password=p")
+    movies = get(lists, key, "catalog/movie/filmes.json")["metas"]
+    one = next(meta["id"] for meta in movies if meta["name"] == "Filme Um")
+
+    # Releitura com a API fora do ar e com listas vazias: os detalhes ficam.
+    download.routes = {"player_api.php": AddonFetchError("timeout")}
+    lists.reload(key)
+    download.routes = {
+        "action=get_series": "[]",
+        "action=get_vod_streams": "[]",
+        "action=get_vod_info": "não é json",
+        "player_api.php": AddonFetchError("timeout"),
+    }
+    lists.reload(key)
+    with lists._connect() as connection:
+        kinds = dict(
+            connection.execute("SELECT kind, COUNT(*) FROM details GROUP BY kind")
+        )
+    assert kinds == {"movie": 2, "series": 1}
+    # Ficha que o painel não entrega: sai com o que há, e tenta de novo depois.
+    meta = get(lists, key, f"meta/movie/{one}.json")["meta"]
+    assert (meta["releaseInfo"], "description" in meta) == ("2019", False)
+    download.routes["action=get_vod_info"] = json.dumps({"info": []})
+    meta = get(lists, key, f"meta/movie/{one}.json")["meta"]
+    assert "description" not in meta
+    calls = len(download.calls)
+    # Resposta sem ficha conta como pedida: não repete a cada abertura.
+    get(lists, key, f"meta/movie/{one}.json")
+    assert len(download.calls) == calls
+
+
+def test_m3u_list_never_calls_a_panel(
+    lists: ListStore, key: str, download: FakeDownload
+) -> None:
+    movie = get(lists, key, "catalog/movie/filmes.json")["metas"][0]
+    calls = len(download.calls)
+    meta = get(lists, key, f"meta/movie/{movie['id']}.json")["meta"]
+    assert "description" not in meta
+    assert len(download.calls) == calls
 
 
 def test_xtream_api_failures_keep_the_list(tmp_path: Path, clock: Clock) -> None:

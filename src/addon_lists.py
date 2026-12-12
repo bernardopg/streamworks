@@ -75,6 +75,8 @@ SAIMO_FILE_MAX_BYTES = 16 * 1024 * 1024
 _SNIFF_LINES = 400
 LIST_MAX_BYTES = 256 * 1024 * 1024
 DOWNLOAD_TIMEOUT_SECONDS = 180.0
+#: Ficha de um filme pedida ao painel na hora de abrir: não pode travar a tela.
+INFO_TIMEOUT_SECONDS = 8.0
 #: Idade a partir da qual a lista é relida em segundo plano ao ser usada.
 REFRESH_SECONDS = 12 * 3600
 PAGE_SIZE = addon_contract.INTERNAL_PAGE_SIZE
@@ -145,6 +147,13 @@ CREATE TABLE IF NOT EXISTS items (
     label TEXT NOT NULL DEFAULT '',
     alts TEXT NOT NULL DEFAULT '[]',
     PRIMARY KEY (list_key, id)
+);
+CREATE TABLE IF NOT EXISTS details (
+    list_key TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    ref TEXT NOT NULL,
+    data TEXT NOT NULL,
+    PRIMARY KEY (list_key, kind, ref)
 );
 CREATE INDEX IF NOT EXISTS items_kind ON items(list_key, kind, position);
 CREATE INDEX IF NOT EXISTS items_series
@@ -295,6 +304,59 @@ def guide_url(value: object) -> str:
         raise AddonContractError("endereço do guia inválido") from exc
 
 
+def _people(value: object) -> list[str]:
+    """Nomes de um campo de elenco ou direção do painel ("A, B, C")."""
+    if not isinstance(value, str):
+        return []
+    names = [addon_contract.clean_text(name, 80) for name in value.split(",")]
+    return [name for name in names if name][:12]
+
+
+def _xtream_details(row: dict[str, Any]) -> dict[str, Any]:
+    """Campos de ficha de uma linha da API Xtream, já no nome do protocolo."""
+    details: dict[str, Any] = {}
+    plot = addon_contract.clean_text(row.get("plot") or row.get("description"), 2000)
+    if plot:
+        details["description"] = plot
+    released = str(
+        row.get("releaseDate")
+        or row.get("release_date")
+        or row.get("releasedate")
+        or row.get("year")
+        or ""
+    )
+    year = re.search(r"(19|20)\d{2}", released)
+    if year:
+        details["releaseInfo"] = year.group(0)
+    try:
+        rating = float(row.get("rating") or 0)
+    except (TypeError, ValueError):
+        rating = 0.0
+    if 0 < rating <= 10:
+        details["imdbRating"] = f"{rating:.1f}"
+    genres = _people(row.get("genre"))
+    if genres:
+        details["genres"] = genres[:6]
+    for field, source in (
+        ("cast", "cast"),
+        ("cast", "actors"),
+        ("director", "director"),
+    ):
+        people = _people(row.get(source))
+        if people and field not in details:
+            details[field] = people
+    poster = row.get("cover") or row.get("movie_image") or row.get("stream_icon")
+    if isinstance(poster, str) and poster.startswith("https://") and len(poster) < 1000:
+        details["poster"] = poster
+    backdrop = row.get("backdrop_path")
+    if isinstance(backdrop, list) and backdrop:
+        backdrop = backdrop[0]
+    if isinstance(backdrop, str) and backdrop.startswith("https://"):
+        if len(backdrop) < 1000:
+            details["background"] = backdrop
+    return details
+
+
 def _extinf(line: str) -> tuple[dict[str, str], str]:
     """Atributos e título de uma linha ``#EXTINF``."""
     attrs: dict[str, str] = {}
@@ -373,7 +435,8 @@ def _build_item(
     if "/series/" in path or "/movie/" in path or path.endswith(_VIDEO_SUFFIXES):
         episode = _EPISODE_RE.match(name)
         kind = "episode" if episode else "movie"
-    ref = _STREAM_REF_RE.search(urlsplit(url).path) if kind == "tv" else None
+    # O id do stream no painel: catch-up do canal e ficha do filme (ADD-16).
+    ref = _STREAM_REF_RE.search(urlsplit(url).path) if kind != "episode" else None
     item: dict[str, Any] = {
         "id": _digest(url),
         "kind": kind,
@@ -618,40 +681,72 @@ class ListStore:
             self._store(key, raw)
         account = xtream_account(url)
         if account is not None:
-            self._xtream_archive(key, account)
+            self._xtream_enrich(key, account)
         self._guide_dirty()
 
-    def _xtream_archive(self, key: str, account: tuple[str, str, str]) -> None:
-        """Dias de arquivo (catch-up) de cada canal, pela API da conta.
-
-        Falha aqui não derruba a lista: sem a API, os canais tocam ao vivo.
-        """
+    @staticmethod
+    def _xtream_api(account: tuple[str, str, str]) -> str:
         root, user, secret = account
-        base = (
+        return (
             f"{root}/player_api.php?username={quote(user, safe='')}"
             f"&password={quote(secret, safe='')}"
         )
+
+    def _xtream_rows(self, base: str, action: str) -> Iterator[dict[str, Any]]:
+        """Objetos de uma lista da API, lidos um a um (a resposta passa de 10 MB)."""
+        with tempfile.TemporaryFile() as raw:
+            self._download(
+                f"{base}&action={action}",
+                raw,
+                limit=LIST_MAX_BYTES,
+                timeout=DOWNLOAD_TIMEOUT_SECONDS,
+            )
+            raw.seek(0)
+            for row in addon_list_formats.iter_json_rows(raw):
+                if isinstance(row, dict):
+                    yield row
+
+    def _xtream_enrich(self, key: str, account: tuple[str, str, str]) -> None:
+        """O que a lista ``m3u_plus`` não traz e a API do painel sabe (ADD-16).
+
+        A lista continua sendo a origem dos itens (as URLs estão nela); a API
+        completa: arquivo (catch-up) e id de guia de cada canal, sinopse e
+        elenco das séries, ano e nota dos filmes. Cada pedido falha sozinho:
+        sem a API, a conta segue tocando como lista.
+        """
+        base = self._xtream_api(account)
         self._xtream_clock(key, base)
-        api = f"{base}&action=get_live_streams"
-        archive: list[tuple[int, str, str]] = []
-        try:
-            with tempfile.TemporaryFile() as raw:
-                self._download(
-                    api, raw, limit=LIST_MAX_BYTES, timeout=DOWNLOAD_TIMEOUT_SECONDS
-                )
-                raw.seek(0)
-                streams = json.load(raw)
-        except (addon_fetch.AddonFetchError, ValueError, UnicodeDecodeError):
-            return
-        for stream in streams if isinstance(streams, list) else []:
-            if not isinstance(stream, dict) or str(stream.get("tv_archive")) != "1":
+        for step in (self._xtream_live, self._xtream_series, self._xtream_movies):
+            try:
+                step(key, base)
+            except (
+                addon_fetch.AddonFetchError,
+                AddonContractError,
+                ValueError,
+                UnicodeDecodeError,
+            ):
                 continue
+
+    def _xtream_live(self, key: str, base: str) -> None:
+        """Dias de arquivo e id de guia (``epg_channel_id``) de cada canal."""
+        archive: list[tuple[int, str, str]] = []
+        guide: list[tuple[str, str, str]] = []
+        for stream in self._xtream_rows(base, "get_live_streams"):
             ref = str(stream.get("stream_id", ""))
+            if not ref.isdigit():
+                continue
+            channel = addon_contract.clean_text(
+                stream.get("epg_channel_id"), _TVG_ID_LIMIT
+            )
+            if channel:
+                guide.append((channel, key, ref))
+            if str(stream.get("tv_archive")) != "1":
+                continue
             try:
                 days = int(stream.get("tv_archive_duration") or 0)
             except (TypeError, ValueError):
                 days = 0
-            if ref.isdigit() and days > 0:
+            if days > 0:
                 archive.append((min(days, MAX_ARCHIVE_DAYS), key, ref))
         with self._connect() as connection:
             connection.executemany(
@@ -659,6 +754,104 @@ class ListStore:
                 "AND kind = 'tv' AND stream_ref = ?",
                 archive,
             )
+            # O ``tvg-id`` da lista vale mais: é o que o usuário vê no arquivo.
+            connection.executemany(
+                "UPDATE items SET tvg_id = ? WHERE list_key = ? AND kind = 'tv' "
+                "AND stream_ref = ? AND tvg_id = ''",
+                guide,
+            )
+
+    def _save_details(
+        self, key: str, kind: str, rows: Iterable[tuple[str, dict[str, Any]]]
+    ) -> None:
+        """Troca os detalhes de um tipo numa transação; sem linhas, nada muda."""
+        with self._connect() as connection:
+            batch = [
+                (key, kind, ref, json.dumps(data, ensure_ascii=False))
+                for ref, data in rows
+                if ref and data
+            ]
+            if not batch:
+                return
+            connection.execute(
+                "DELETE FROM details WHERE list_key = ? AND kind = ?", (key, kind)
+            )
+            connection.executemany(
+                "INSERT OR IGNORE INTO details (list_key, kind, ref, data) "
+                "VALUES (?, ?, ?, ?)",
+                batch,
+            )
+
+    def _xtream_series(self, key: str, base: str) -> None:
+        """Sinopse, elenco, gênero, ano e capa de cada série (``get_series``).
+
+        A série da lista vem do nome do episódio; casa com a do painel pelo
+        nome sem acento nem caixa.
+        """
+
+        def rows() -> Iterator[tuple[str, dict[str, Any]]]:
+            for row in self._xtream_rows(base, "get_series"):
+                name = _fold(addon_contract.clean_text(row.get("name"), 200))
+                if name:
+                    yield _digest(name), _xtream_details(row)
+
+        self._save_details(key, "series", rows())
+
+    def _xtream_movies(self, key: str, base: str) -> None:
+        """Ano e nota de cada filme (``get_vod_streams``); a sinopse vem na ficha."""
+        self._save_details(
+            key,
+            "movie",
+            (
+                (str(row.get("stream_id", "")), _xtream_details(row))
+                for row in self._xtream_rows(base, "get_vod_streams")
+                if str(row.get("stream_id", "")).isdigit()
+            ),
+        )
+
+    def _details(self, key: str, kind: str, ref: str) -> dict[str, Any]:
+        if not ref:
+            return {}
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT data FROM details WHERE list_key = ? AND kind = ? AND ref = ?",
+                (key, kind, ref),
+            ).fetchone()
+        return json.loads(row["data"]) if row else {}
+
+    def _movie_details(self, key: str, ref: str) -> dict[str, Any]:
+        """Detalhes do filme; a sinopse é pedida ao painel na primeira ficha."""
+        details = self._details(key, "movie", ref)
+        listing = self._row(key)
+        account = xtream_account(listing["url"]) if listing is not None else None
+        if not ref or account is None or details.get("full"):
+            return details
+        try:
+            with tempfile.TemporaryFile() as raw:
+                self._download(
+                    f"{self._xtream_api(account)}&action=get_vod_info&vod_id={ref}",
+                    raw,
+                    limit=1024 * 1024,
+                    timeout=INFO_TIMEOUT_SECONDS,
+                )
+                raw.seek(0)
+                payload = json.load(raw)
+        except (addon_fetch.AddonFetchError, ValueError, UnicodeDecodeError):
+            return details
+        info = payload.get("info") if isinstance(payload, dict) else None
+        # ``full`` marca a ficha já pedida, mesmo vazia: não se pede de novo.
+        details = {
+            **details,
+            **(_xtream_details(info) if isinstance(info, dict) else {}),
+            "full": True,
+        }
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT OR REPLACE INTO details (list_key, kind, ref, data) "
+                "VALUES (?, 'movie', ?, ?)",
+                (key, ref, json.dumps(details, ensure_ascii=False)),
+            )
+        return details
 
     def _xtream_clock(self, key: str, base: str) -> None:
         """Diferença entre o relógio do painel e o UTC, para a URL do catch-up.
@@ -849,6 +1042,7 @@ class ListStore:
             return False
         with self._connect() as connection:
             connection.execute("DELETE FROM items WHERE list_key = ?", (key,))
+            connection.execute("DELETE FROM details WHERE list_key = ?", (key,))
             removed = connection.execute(
                 "DELETE FROM lists WHERE key = ?", (key,)
             ).rowcount
@@ -1217,6 +1411,8 @@ class ListStore:
             if row is None:
                 return None
             preview = self._preview(key, content_type, row)
+            if kind == "movie":
+                self._with_details(preview, self._movie_details(key, row["stream_ref"]))
             if kind == "tv":
                 videos = self._catchup(key, row, content_id)
                 if videos:
@@ -1251,7 +1447,15 @@ class ListStore:
             meta["poster"] = first["logo"]
         if first["grp"]:
             meta["genres"] = [first["grp"]]
+        self._with_details(meta, self._details(key, "series", own))
         return {"meta": meta}
+
+    @staticmethod
+    def _with_details(meta: dict[str, Any], details: dict[str, Any]) -> None:
+        """Soma à ficha o que o painel sabe; o que a lista já deu fica."""
+        for field, value in details.items():
+            if field != "full" and not meta.get(field):
+                meta[field] = value
 
     @staticmethod
     def _distinct(episodes: list[sqlite3.Row]) -> Iterator[tuple[str, str, int, int]]:

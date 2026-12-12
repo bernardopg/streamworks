@@ -147,7 +147,16 @@ diferença: a lista habilita, ordena, busca e remove como qualquer addon.
   a carga vê a versão anterior; lista vazia ou falha desfaz tudo.
 - **Releitura:** a cada 12 horas, em segundo plano, quando a lista é usada, e
   por `POST /api/addons/refresh`. Falha guarda o motivo e mantém o conteúdo.
-- **Conta Xtream:** vira a URL `get.php?…&type=m3u_plus` da conta.
+- **Conta Xtream:** vira a URL `get.php?…&type=m3u_plus` da conta. A lista é
+  a origem dos itens; a API do painel (`player_api.php`) completa o que ela
+  não traz (ADD-16): arquivo de catch-up e id de guia (`epg_channel_id`) dos
+  canais sem `tvg-id`, sinopse, elenco, ano, nota e capa das séries
+  (`get_series`, casadas pelo nome), ano e nota dos filmes
+  (`get_vod_streams`, pelo id do stream) e a sinopse do filme na primeira
+  vez que a ficha abre (`get_vod_info`, 8 s de prazo, guardada). Os detalhes
+  ficam na tabela `details` do banco. As respostas da API são lidas objeto a
+  objeto, e cada pedido falha sozinho: sem a API a conta segue como lista. O
+  que a lista já deu (grupo, capa, `tvg-id`) vale mais que o do painel.
 - **Segredo:** a URL fica só no banco (0600). `GET /api/addons` devolve em
   `lists` o tipo, as contagens e o erro de releitura, nunca a URL.
 - **Página conhecida:** addon interno serve 100 itens por página, então o

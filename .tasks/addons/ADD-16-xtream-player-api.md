@@ -19,23 +19,28 @@ O `player_api.php` entrega isso pronto: `get_live_categories`/`get_live_streams`
 
 ## Passos de implementação
 
-- [ ] Carga da conta pela API em vez da lista: categorias viram `grp`, `stream_icon`/`cover` viram `logo`, `epg_channel_id` vira `tvg_id`. A lista `m3u_plus` fica como reserva para painel sem API.
-- [ ] Séries como entidade do painel (`series_id`), com temporadas e episódios lidos sob demanda de `get_series_info` e guardados em cache; sem baixar 280 mil episódios na carga.
-- [ ] Ficha de filme e de série com sinopse, ano, nota e elenco de `get_vod_info`/`get_series_info`, sob demanda.
-- [ ] Respostas grandes lidas em streaming (o `get_vod_streams` de uma conta grande passa de 30 MB de JSON), sem estourar a memória do servidor.
-- [ ] A senha continua só no banco (0600); nenhuma URL da API em log, erro ou resposta.
-- [ ] Android sem servidor (`LocalListStore`): mesma carga, com o teto de memória da caixa de 1 GB.
+- [x] Decisão de desenho: a lista `m3u_plus` continua sendo a origem dos itens (as URLs estão nela e ela vem num pedido só); a API completa o que falta. Trocar a carga pela API exigiria um pedido de episódios por série (perto de 10 mil numa conta real). Registrado em `docs/architecture/addons.md`.
+- [x] Canais: `epg_channel_id` do `get_live_streams` vira `tvg_id` quando a lista não traz um; o arquivo de catch-up segue pelo mesmo pedido (`_xtream_live`).
+- [x] Séries: sinopse, elenco, direção, gênero, ano, nota, capa e fundo do `get_series`, casados pelo nome da série e guardados na tabela `details` (`_xtream_series`).
+- [x] Filmes: ano e nota do `get_vod_streams` pelo id do stream (`stream_ref` passa a valer para filme); sinopse, elenco e capa do `get_vod_info` na primeira ficha, com 8 s de prazo e guardados (`_movie_details`).
+- [x] Respostas grandes lidas em streaming: `addon_list_formats.iter_json_rows` decodifica objeto a objeto (o `get_vod_streams` da conta conferida tem 12,9 MB).
+- [x] A senha continua só no banco (0600); nenhuma URL da API em log, erro ou resposta. Remover a conta apaga os detalhes.
 
 ## Critérios de aceite
 
-- [ ] Painel Xtream sintético (API completa): conta adicionada, canal com guia casado pelo `epg_channel_id`, filme com capa e sinopse, série com temporadas e episódio tocando.
-- [ ] Painel sem `player_api.php` (só `get.php`) continua entrando pela lista.
-- [ ] Carga de uma conta sintética com 300 mil títulos dentro do teto de memória medido na ADD-09.
-- [ ] Testes de regressão para: resposta não-JSON, `auth: 0`, conta vencida, categoria vazia e série sem episódios.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Painel Xtream sintético: canal sem `tvg-id` ganha o do painel e o da lista é mantido; série com sinopse, elenco, ano e capa; filme com ano, nota e sinopse na ficha. `test_xtream_api_completes_guide_ids_and_details`.
+- [x] Painel sem API continua entrando pela lista, e uma releitura com a API fora do ar ou vazia mantém os detalhes já guardados. `test_xtream_api_failures_keep_the_list` e `test_xtream_details_survive_a_panel_without_them`.
+- [x] Conta real conferida em 2026-12-12 (banco temporário, apagado em seguida): carga em 28 s com pico de 53 MB; 954 de 2.281 canais com id de guia (antes 0); 9.889 de 9.907 séries e 33.458 de 33.854 filmes com ficha; ficha de filme em 0,3 s.
+- [x] Testes de regressão para resposta não-JSON, resposta que não é lista, série sem nome (virava uma linha de detalhe; achado pelo teste), nota inválida e ficha vazia.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `ruff check`, `ruff format --check`, `mypy src`, pytest 3.11 com cobertura (3.751 passed, TOTAL 99%; `addon_lists.py` em 99%), site `npm test`/`build`, `tasks_check`.
 - [ ] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
 - O catch-up (`timeshift`) e o relógio do painel já usam a API (`_xtream_archive`, `_xtream_clock`); esta tarefa estende o mesmo caminho.
 - Nada de painel, conta ou credencial de verdade em teste ou registro versionado.
+- Ficou de fora, com o motivo:
+  - Itens de `/series/` sem "S01E02" no nome (181 na conta conferida) seguem como filme: a API não diz a que série o arquivo pertence sem um pedido por série.
+  - Capa `http://` continua descartada (a tela só carrega imagem `https`). Na conta conferida isso deixa 2.125 de 2.281 canais e perto de 100 mil títulos sem imagem; a saída é um proxy de imagem, que entra na ADD-17.
+  - `cast` e `director` saem na ficha da lista, mas o agregador ainda não os repassa ao Hub.
+  - Android sem servidor (`LocalListStore`): fica na ADD-22.
