@@ -429,6 +429,8 @@ class LocalAddonBackend(
         scope.launch {
             try {
                 download(listKey(addon), addon.base)
+                // Lista removida enquanto era relida: o que a releitura gravou sai.
+                if (registry.get(addon.key) == null) lists.forget(listKey(addon))
                 runCatching { registry.update(addon.key) { it.copy(failures = 0, lastError = "") } }
             } catch (error: CancellationException) { throw error } catch (error: Exception) {
                 runCatching { registry.update(addon.key) { it.copy(failures = it.failures + 1, lastError = errorMessage(error)) } }

@@ -68,6 +68,13 @@ data class ListItem(
 class LocalListStore(private val root: File, private val clock: () -> Long = System::currentTimeMillis) {
     private val json = Json { ignoreUnknownKeys = true }
 
+    /**
+     * Gravar e apagar uma lista não se cruzam: a releitura em segundo plano
+     * ainda escrevia os arquivos quando a lista era removida, e a remoção
+     * tropeçava num diretório que mudava debaixo dela.
+     */
+    private val writing = Any()
+
     private fun dir(key: String): File {
         require(KEY_RE.matches(key)) { "chave de lista inválida" }
         return File(root, key)
@@ -102,7 +109,7 @@ class LocalListStore(private val root: File, private val clock: () -> Long = Sys
     }
 
     /** Troca o conteúdo da lista pelos [items]; lista sem nada mantém o anterior. */
-    fun storeItems(key: String, items: Sequence<ListItem>, format: String = ""): ListInfo {
+    fun storeItems(key: String, items: Sequence<ListItem>, format: String = ""): ListInfo = synchronized(writing) {
         val target = dir(key)
         val staging = File(root, "$key.tmp").apply { deleteRecursively(); mkdirs() }
         val counts = mutableMapOf("tv" to 0, "movie" to 0)
@@ -145,11 +152,12 @@ class LocalListStore(private val root: File, private val clock: () -> Long = Sys
         File(staging, INFO).writeText(json.encodeToString(info))
         target.deleteRecursively()
         if (!staging.renameTo(target)) throw AddonContractException("não foi possível gravar a lista")
-        return info
+        info
     }
 
-    fun forget(key: String) {
+    fun forget(key: String): Unit = synchronized(writing) {
         dir(key).deleteRecursively()
+        File(root, "$key.tmp").deleteRecursively()
     }
 
     private fun items(key: String, kind: String): Sequence<ListItem> = sequence {
