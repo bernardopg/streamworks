@@ -80,11 +80,19 @@ def main(argv: list[str] | None = None) -> int:
         run_id = str(budget.get("run_id", ""))
         channels = int(budget.get("channels", 0))
 
+    from iptv_number_format import fmt_decimal, fmt_int
+
     state = classify(size, args.warn_bytes, args.block_bytes)
-    detail = f"{size / MIB:.1f} MiB"
+    # AUD-47: o veredito vai para o Telegram pelo watchdog; sai no formato
+    # pt-BR ("62,3 MiB · 135.783 canais"), não "62.3 MiB · 135783 canais".
+    detail = f"{fmt_decimal(size / MIB)} MiB"
     if run_id:
-        detail += f" · run {run_id} · {channels} canais"
-    limit = f"aviso {args.warn_bytes / MIB:.0f} MiB, bloqueio {args.block_bytes / MIB:.0f} MiB, cliente {SNAPSHOT_CLIENT_MAX_BYTES / MIB:.0f} MiB"
+        detail += f" · run {run_id} · {fmt_int(channels)} canais"
+    limit = (
+        f"aviso {fmt_decimal(args.warn_bytes / MIB, 0)} MiB, "
+        f"bloqueio {fmt_decimal(args.block_bytes / MIB, 0)} MiB, "
+        f"cliente {fmt_decimal(SNAPSHOT_CLIENT_MAX_BYTES / MIB, 0)} MiB"
+    )
 
     if state == "over_budget":
         print(

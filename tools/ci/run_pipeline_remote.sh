@@ -325,7 +325,24 @@ import json
 import sys
 
 sys.path.insert(0, sys.argv[2])
-from iptv_number_format import fmt_int, fmt_pct
+try:
+    from iptv_number_format import fmt_int, fmt_pct
+except ImportError:
+    # Sem o formatador (checkout parcial, src fora do lugar) sai o número cru,
+    # como no watchdog: a formatação nunca derruba as métricas da mensagem.
+    def _raw(value, digits=1, *, signed=False, default="?"):
+        if value is None or value == "":
+            return default
+        if isinstance(value, float):
+            return f"{value:{'+' if signed else ''}.{digits}f}"
+        return str(value)
+
+    def _raw_pct(value, digits=1, *, signed=False, default="?"):
+        text = _raw(value, digits, signed=signed, default=default)
+        return text if text == default else f"{text}%"
+
+    fmt_int = _raw
+    fmt_pct = _raw_pct
 
 try:
     report = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -424,7 +441,23 @@ import json
 import sys
 
 sys.path.insert(0, sys.argv[3])
-from iptv_number_format import fmt_int, fmt_num
+try:
+    from iptv_number_format import fmt_int, fmt_num
+except ImportError:
+    # Sem o formatador (checkout parcial, src fora do lugar) sai o número cru,
+    # como no watchdog: a formatação nunca derruba as métricas da mensagem.
+    def _raw(value, digits=1, *, signed=False, default="?"):
+        if value is None or value == "":
+            return default
+        if isinstance(value, float):
+            return f"{value:{'+' if signed else ''}.{digits}f}"
+        return str(value)
+
+    def _raw_pct(value, digits=1, *, signed=False, default="?"):
+        text = _raw(value, digits, signed=signed, default=default)
+        return text if text == default else f"{text}%"
+
+    fmt_int = fmt_num = _raw
 
 def read(path):
     try:

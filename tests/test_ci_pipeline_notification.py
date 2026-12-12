@@ -301,3 +301,38 @@ def test_config_change_line_omits_missing_numbers(tmp_path: Path) -> None:
 
     line = next(row for row in output.splitlines() if "Fontes mudaram" in row)
     assert line == "🧭 Fontes mudaram; baseline nova em formação."
+
+
+def test_metrics_fall_back_to_raw_numbers_without_the_formatter(
+    tmp_path: Path,
+) -> None:
+    """Sem src/iptv_number_format.py o import derrubava os dois blocos de métricas.
+
+    Uma cópia do orquestrador fora do repositório não acha o módulo: as
+    métricas de validação e de saúde têm que sair cruas, não sumir.
+    """
+    scripts = tmp_path / "tools/ci"
+    scripts.mkdir(parents=True)
+    for name in ("run_pipeline_remote.sh", "load_env.sh", "heavy_lock.sh"):
+        (scripts / name).write_bytes((RUNNER.parent / name).read_bytes())
+    assert not (tmp_path / "src/iptv_number_format.py").exists()
+
+    output = _run_with_latest(
+        tmp_path,
+        {
+            "status": "healthy",
+            "quality_score": 87.46,
+            "baseline": {"runs": 7},
+            "vs_baseline": {"valid_delta_pct": 2.5, "success_rate_delta_pp": -1.25},
+            "vs_previous": {"valid_delta_pct": -0.84},
+        },
+        runner=scripts / "run_pipeline_remote.sh",
+        source_health={"fetch_ok": 1520, "fetch_total": 1622},
+    )
+
+    assert "Pipeline publicado e saudável" in output
+    assert "✅ Válidas em teste atual: 300 streams" in output
+    assert "📊 Taxa de sucesso em testes atuais: 75.0%" in output
+    assert "📉 Vs. anterior da coorte: -0.8% | vs. mediana: +2.5%" in output
+    assert "🎯 Score de qualidade: 87.5/100" in output
+    assert "📡 Fontes avaliadas: 1520/1622" in output
