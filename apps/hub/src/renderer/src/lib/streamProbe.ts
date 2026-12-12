@@ -1,4 +1,4 @@
-import { apiProbe } from '@/api/client'
+import { apiProbe, isServerStream } from '@/api/client'
 import type { Channel, StreamProbeResult } from '@/types'
 
 // O probe valida a origem e descobre o Content-Type real antes do player, mas
@@ -53,6 +53,9 @@ export function probeStream(
   headers?: Record<string, string>,
   { fresh = false }: { fresh?: boolean } = {},
 ): Promise<StreamProbeResult> {
+  // ADD-08: o stream é do próprio servidor; a sonda só faria o motor de
+  // torrent começar o download antes de o player pedir.
+  if (isServerStream(url)) return Promise.resolve({ ok: true })
   const key = cacheKey(url, headers)
   const now = Date.now()
   const cached = cache.get(key)

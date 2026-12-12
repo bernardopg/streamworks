@@ -40,6 +40,22 @@ const stream: AddonStream = {
 }
 
 describe('AddonSources', () => {
+  it('torrent pelo motor do servidor toca e mostra o aviso de P2P (ADD-08)', async () => {
+    const notice = 'P2P pelo servidor: o IP do servidor entra no enxame'
+    vi.mocked(fetchAddonSubtitles).mockResolvedValue({ ok: true, subtitles: [] })
+    vi.mocked(fetchAddonStreams).mockResolvedValue({
+      ok: true,
+      streams: [{ ...stream, kind: 'infoHash', name: 'Lab', url: 'http://backend.test/api/addons/torrent/b.1.9.ab/f.mp4', p2p: true, notice, subtitles: [] }],
+      addons: [{ id: 'org.exemplo.um', name: 'Addon Um', status: 'ok', message: '', count: 1 }],
+    })
+    const onPlay = vi.fn()
+    render(<AddonSources type="movie" id="tt1" title={title} onPlay={onPlay} />)
+
+    expect(await screen.findByText(notice)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Assistir Lab' }))
+    expect(onPlay.mock.calls[0][0].url).toBe('http://backend.test/api/addons/torrent/b.1.9.ab/f.mp4')
+  })
+
   beforeEach(() => {
     vi.resetAllMocks()
     vi.mocked(fetchAddonSubtitles).mockResolvedValue({ ok: true, subtitles: [] })

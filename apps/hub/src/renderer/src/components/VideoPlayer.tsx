@@ -17,7 +17,7 @@ import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
 import SeekBar from './SeekBar'
 import SubtitleControl from './SubtitleControl'
-import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiPlay, isElectron } from '@/api/client'
+import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiPlay, isElectron, isServerStream } from '@/api/client'
 import { probeStream } from '@/lib/streamProbe'
 import { formatPlaybackClock } from '@/lib/format'
 import { displayTitle, friendlySourceName, resolutionLabel, sourceLabels } from '@/lib/display'
@@ -879,7 +879,9 @@ export default function VideoPlayer({
     } else if (effectiveKind === 'mpegts') {
       playMpegTs(url)
     } else if (effectiveKind === 'progressive') {
-      if (isElectron()) {
+      // ADD-08: stream do próprio servidor (torrent) toca direto também no
+      // navegador; o transcode só aceita origens do catálogo.
+      if (isElectron() || isServerStream(url)) {
         // Vídeo progressivo (MP4, WebM): o player nativo do Chromium lê direto.
         tryNative(proxied, finalError)
       } else {

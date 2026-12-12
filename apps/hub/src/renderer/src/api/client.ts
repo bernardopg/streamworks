@@ -366,10 +366,28 @@ export async function apiStop(): Promise<void> {
   await post('/api/stop')
 }
 
+const SERVER_STREAM_PATH = '/api/addons/torrent/'
+
+/**
+ * ADD-08: stream que o próprio servidor entrega (torrent pelo motor). Já vem da
+ * origem do backend, com `Range`: não passa pelo proxy nem pela sonda, que
+ * faria o motor baixar o começo do arquivo duas vezes.
+ */
+export function isServerStream(url: string): boolean {
+  return url.includes(SERVER_STREAM_PATH)
+}
+
+/** O servidor devolve só o caminho; quem sabe a origem do backend é o cliente. */
+export function serverStreamUrl(url: string | undefined): string | undefined {
+  if (!url?.startsWith(SERVER_STREAM_PATH)) return url
+  return `${apiBase() || window.location.origin}${url}`
+}
+
 // Roteia o stream pelo handler nativo iptv:// registrado no processo principal.
 // Usa net.fetch do Electron: segue redirects, HTTP/2, sem restrições CORS/CSP.
 // No navegador o equivalente é o /hls-proxy do backend Python (mesma origem).
 export function proxyUrl(url: string, context?: string): string {
+  if (isServerStream(url)) return url
   if (isElectron()) return `iptv://stream?url=${encodeURIComponent(url)}${context ? `&context=${encodeURIComponent(context)}` : ''}`
   return `${apiBase()}/hls-proxy?url=${encodeURIComponent(url)}`
 }
@@ -845,6 +863,9 @@ export interface AddonStream {
   binge_group?: string
   /** ADD-18: chaves ClearKey do fluxo DASH (`KID -> chave`, hexadecimal). */
   clear_keys?: Record<string, string>
+  /** ADD-08: torrent tocado pelo motor do servidor, e o aviso que o acompanha. */
+  p2p?: boolean
+  notice?: string
 }
 
 export interface AddonReport {
@@ -983,7 +1004,10 @@ export async function fetchAddonStreams(
   if (prefer.audio) params.set('audio', prefer.audio)
   if (prefer.binge) params.set('binge', prefer.binge)
   const query = params.toString()
-  return get(`${addonPath('streams', type, id)}${query ? `?${query}` : ''}`, signal)
+  const found = await get<{ ok: boolean; streams: AddonStream[]; addons: AddonReport[]; hidden_adult?: number }>(
+    `${addonPath('streams', type, id)}${query ? `?${query}` : ''}`, signal,
+  )
+  return { ...found, streams: (found.streams ?? []).map(stream => ({ ...stream, url: serverStreamUrl(stream.url) })) }
 }
 
 export async function fetchAddonSubtitles(

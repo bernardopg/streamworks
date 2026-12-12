@@ -27,6 +27,7 @@ from urllib.parse import quote, unquote
 
 import addon_contract
 import addon_fetch
+import addon_torrent
 from addon_contract import AddonContractError
 from addon_registry import Addon, AddonNeedsConfiguration, AddonNotFound, AddonRegistry
 
@@ -77,8 +78,11 @@ class AddonHub:
         fetch: Callable[..., tuple[bytes, int | None]] = addon_fetch.fetch,
         clock: Callable[[], float] = time.time,
         stream_guard: Callable[[str], bool] = addon_fetch.stream_url_allowed,
+        torrent: addon_torrent.TorrentEngine | None = None,
     ) -> None:
         self.registry = registry
+        #: Motor de torrent do servidor (ADD-08); sem ele, ``infoHash`` não toca.
+        self.torrent = torrent
         self._fetch = fetch
         self._clock = clock
         self._stream_guard = stream_guard
@@ -488,6 +492,8 @@ class AddonHub:
                 guarded[origin] = self._stream_guard(url)
             return guarded[origin]
 
+        # Uma sonda ao motor por pedido de streams, não por stream.
+        p2p = self.torrent if self.torrent and self.torrent.available() else None
         for addon, status, found in self._fan_out(
             addons, "stream", content_type, content_id, ids=ids
         ):
@@ -501,7 +507,22 @@ class AddonHub:
                     continue
                 reason = _TORRENT_REASON if stream["kind"] == "infoHash" else ""
                 playable = stream["kind"] == "url"
-                if playable and not reachable(stream["url"]):
+                if stream["kind"] == "infoHash" and p2p:
+                    # ADD-08: o aparelho toca pelo servidor; o caminho é do
+                    # Control Room e leva o bilhete que autoriza o stream.
+                    playable, reason = True, ""
+                    stream = {
+                        **stream,
+                        "url": p2p.path(
+                            stream["info_hash"],
+                            stream["file_idx"],
+                            stream.get("trackers") or (),
+                            stream["filename"],
+                        ),
+                        "p2p": True,
+                        "notice": addon_torrent.P2P_NOTICE,
+                    }
+                elif playable and not reachable(stream["url"]):
                     playable, reason = False, _PRIVATE_REASON
                 elif playable and stream.get("drm"):
                     # ADD-18: fica na lista, com o motivo, e fora da escolha
@@ -532,7 +553,13 @@ class AddonHub:
         # ordem dos addons e a que cada addon escolheu.
         streams.sort(
             key=lambda item: (
-                0 if item["playable"] else 2 if item["kind"] == "infoHash" else 1,
+                # HTTP direto antes do torrent pelo servidor, que demora a
+                # começar e gasta a banda de casa.
+                (1 if item["kind"] == "infoHash" else 0)
+                if item["playable"]
+                else 3
+                if item["kind"] == "infoHash"
+                else 2,
                 0 if binge and item.get("binge_group") == binge else 1,
                 -addon_contract.QUALITY_RANK.get(item["quality"], 0),
                 0 if not audio or item.get("audio") in {audio, "dual"} else 1,

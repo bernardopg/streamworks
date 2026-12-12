@@ -28,7 +28,8 @@ entrega é responsabilidade de quem o instalou.
 | Gerir addons pelo app Android (instalar por URL, habilitar, remover) | celular; a TV lista, habilita e remove. Exige o escopo `addons` no token do aparelho |
 | Addons sem servidor (standalone) | sim, no Android: [veja abaixo](#android-sem-servidor) |
 | Instalação na TV por QR ou código | ainda não ([ADD-05](../../.tasks/addons/ADD-05-android-tv.md)) |
-| Torrents (`infoHash`): debrid ou motor no servidor | ainda não (ADD-07 e ADD-08); o stream aparece como indisponível |
+| Torrents (`infoHash`): motor no servidor | sim, com o motor ligado (ADD-08, desligado por padrão); sem ele, o stream aparece como indisponível |
+| Torrents (`infoHash`): debrid | ainda não (ADD-07) |
 
 ## Instalar
 
@@ -106,7 +107,9 @@ Os títulos aparecem em **Cinema**, na seção "Dos seus addons". A ordem da
 lista em Configurações define quem responde primeiro na ficha.
 
 Na ficha, os streams vêm ordenados: primeiro o que toca no player, da melhor
-qualidade para a pior; depois o que abre fora do app; por último os torrents.
+qualidade para a pior; depois o torrent pelo motor do servidor, quando ele está
+ligado, com o aviso de que o IP do servidor entra no enxame; depois o que abre
+fora do app; por último os torrents sem motor.
 Cada stream mostra a qualidade e o áudio (dublado, legendado, dual) quando o
 addon informa. Fonte com cara de conteúdo adulto fica oculta, a menos que o
 addon seja adulto e esteja liberado.

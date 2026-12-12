@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiProbe } from '@/api/client'
 import { clearProbeCache, prefetchProbe, probeStream, PROBE_CACHE_TTL_MS, PROBE_RENDERER_TIMEOUT_MS } from './streamProbe'
 
-vi.mock('@/api/client', () => ({ apiProbe: vi.fn() }))
+vi.mock('@/api/client', () => ({ apiProbe: vi.fn(), isServerStream: (url: string) => url.includes('/api/addons/torrent/') }))
 
 describe('streamProbe', () => {
   beforeEach(() => {
@@ -14,6 +14,11 @@ describe('streamProbe', () => {
   afterEach(() => {
     vi.useRealTimers()
     window.electron = undefined
+  })
+
+  it('stream do próprio servidor não é sondado (ADD-08)', async () => {
+    await expect(probeStream('http://backend.test/api/addons/torrent/bilhete/filme.mp4')).resolves.toEqual({ ok: true })
+    expect(apiProbe).not.toHaveBeenCalled()
   })
 
   it('reaproveita probe bom e deduplica pedidos simultâneos', async () => {
