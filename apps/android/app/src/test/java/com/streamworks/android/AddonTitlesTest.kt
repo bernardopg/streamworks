@@ -322,6 +322,7 @@ class AddonTitlesTest {
             assertEquals("Conta Xtream · 1 canal · 2 filmes · 3 séries", AddonListInfo("xtream", 1, 2, 3).summary())
             assertEquals("Lista M3U", AddonListInfo().summary())
             assertEquals("Lista do Saimo · 2 canais", AddonListInfo("saimo", 2, 0, 0).summary())
+            assertEquals("Canais FAST · 189 canais", AddonListInfo("fast", 189, 0, 0).summary())
 
             // Servidor anterior à ADD-09 não manda `lists`.
             assertTrue(com.streamworks.android.data.AddonsInstalled().lists.isEmpty())

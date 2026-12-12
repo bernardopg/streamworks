@@ -84,6 +84,18 @@ describe('AddonListForm', () => {
     expect(onSubmit).toHaveBeenCalledWith({ kind: 'saimo', name: 'Saimo canais', url: 'https://lista.exemplo.invalid/' })
   })
 
+  it('Pluto TV só pede o nome e envia o provedor', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(true)
+    render(<AddonListForm disabled={false} busy={false} onSubmit={onSubmit} />)
+    fireEvent.click(screen.getByRole('radio', { name: 'Pluto TV' }))
+    for (const label of ['URL da lista', 'Endereço do Saimo', 'Servidor', 'Guia XMLTV (opcional)']) expect(screen.queryByLabelText(label)).not.toBeInTheDocument()
+    expect(screen.getByText(/direto da origem/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Adicionar' })).toBeDisabled()
+    fill('Nome', ' Pluto TV ')
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ kind: 'fast', name: 'Pluto TV', provider: 'pluto' }))
+  })
+
   it('o envio de arquivo aceita os formatos que o servidor lê', () => {
     render(<AddonListForm disabled={false} busy={false} onSubmit={vi.fn()} />)
     fireEvent.click(screen.getByRole('radio', { name: 'Arquivo' }))

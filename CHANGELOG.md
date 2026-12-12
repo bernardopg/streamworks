@@ -9,6 +9,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Pluto TV direto da origem (ADD-20). Em Configurações → Addons, "Sua lista
+  ou conta" ganhou a opção "Pluto TV": canais, categorias, logos e guia vêm
+  da API pública da origem, na região do servidor, sem lista de terceiros.
+
 - Android: streams DASH com ClearKey (ADD-18) e, no modo sem servidor, os
   formatos de lista novos (gzip, XSPF, PLS, JSON), os canais e as rádios do
   Saimo com as fontes alternativas e a sinopse do filme da conta Xtream
