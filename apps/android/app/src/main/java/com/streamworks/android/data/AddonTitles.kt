@@ -131,7 +131,11 @@ data class AddonsInstalled(
 fun AddonListInfo.summary(): String {
     fun count(value: Int, one: String, many: String) =
         if (value > 0) "${"%,d".format(java.util.Locale("pt", "BR"), value)} ${if (value == 1) one else many}" else null
-    val source = if (kind == "xtream") "Conta Xtream" else "Lista M3U"
+    val source = when (kind) {
+        "xtream" -> "Conta Xtream"
+        "saimo" -> "Lista do Saimo"
+        else -> "Lista M3U"
+    }
     return listOfNotNull(source, count(live, "canal", "canais"), count(movies, "filme", "filmes"), count(series, "série", "séries"))
         .joinToString(" · ")
 }

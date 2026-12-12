@@ -229,7 +229,10 @@ O Saimo TV publica dois endereços estáticos que não são M3U, e
   (Anime, Dorama, Novela, Infantil).
 
 O endereço informado é a pasta (a raiz ou um arquivo dela); o que não existe
-ali é pulado, então o mesmo tipo serve aos dois endereços. Um `canais.txt`
+ali é pulado, então o mesmo tipo serve aos dois endereços. A pasta colada como
+lista M3U também entra: quando a lista falha e a URL não aponta para um
+arquivo, o servidor a lê como Saimo (o celular e a TV só têm os modos lista
+e conta). Um `canais.txt`
 colado como lista M3U ou enviado como arquivo é reconhecido pela primeira
 linha útil.
 
