@@ -977,6 +977,28 @@ def test_degraded_performance_line_names_the_cause(bot):
     assert "Motivo: 3/1763 fontes falharam no fetch" in line
 
 
+def test_performance_line_keeps_config_change_out_of_the_causes(bot):
+    """AUD-44: fontes que mudaram de propósito são contexto, não motivo."""
+    context = "configuração de fontes mudou: pool -74,0%"
+    alerts = [
+        {"level": "info", "code": "config_changed", "message": context},
+        {"level": "warning", "message": "12/175 fontes falharam no fetch"},
+    ]
+    degraded = bot._performance_line(
+        {"stats": {"performance": {"status": "degraded", "alerts": alerts}}}
+    )
+    warming = bot._performance_line(
+        {"stats": {"performance": {"status": "warming_up", "alerts": alerts[:1]}}}
+    )
+
+    assert "Motivo: 12/175 fontes falharam no fetch" in degraded
+    assert context not in degraded.split("Contexto:")[0]
+    assert f"Contexto: {context}" in degraded
+    assert "baseline em formação" in warming
+    assert "Motivo" not in warming
+    assert f"Contexto: {context}" in warming
+
+
 _OPEN_HTTP_ERRORS: list = []
 
 

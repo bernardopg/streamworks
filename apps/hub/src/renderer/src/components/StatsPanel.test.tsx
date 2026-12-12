@@ -57,6 +57,38 @@ describe('StatsPanel - bordas', () => {
     expect(screen.queryByRole('list')).not.toBeInTheDocument()
   })
 
+  // AUD-44: a troca deliberada de fontes forma baseline nova; o painel diz o
+  // motivo em vez de só "Baseline em formação" ao lado de uma queda de 59%.
+  it('baseline nova por mudança de fontes mostra o motivo e quantos runs há', async () => {
+    fetchStats.mockResolvedValue(stats({
+      performance: {
+        status: 'warming_up',
+        baseline: { runs: 7, scope: 'compatible_kind', reason: 'config_changed', current_config_runs: 2 },
+        alerts: [{ level: 'info', code: 'config_changed', message: 'configuração de fontes mudou' }],
+      },
+    }))
+    render(<StatsPanel backendReady />)
+    expect(await screen.findByText('Baseline em formação')).toBeInTheDocument()
+    expect(screen.getByText('Baseline nova em formação: as fontes mudaram (2/3 runs)')).toBeInTheDocument()
+    expect(screen.getByText('• configuração de fontes mudou')).toBeInTheDocument()
+  })
+
+  it('motivo sem contagem de runs e status degradado ainda explica a baseline', async () => {
+    fetchStats.mockResolvedValue(stats({
+      performance: { status: 'degraded', baseline: { reason: 'config_changed', current_config_runs: null } },
+    }))
+    render(<StatsPanel backendReady />)
+    expect(await screen.findByText('Catálogo degradado')).toBeInTheDocument()
+    expect(screen.getByText('Baseline nova em formação: as fontes mudaram')).toBeInTheDocument()
+  })
+
+  it('sem motivo não fala em mudança de fontes', async () => {
+    fetchStats.mockResolvedValue(stats({ performance: { status: 'warming_up', baseline: { runs: 1 } } }))
+    render(<StatsPanel backendReady />)
+    expect(await screen.findByText('Baseline em formação')).toBeInTheDocument()
+    expect(screen.queryByText(/as fontes mudaram/)).not.toBeInTheDocument()
+  })
+
   it('métricas parciais caem para zero ou travessão em vez de quebrar', async () => {
     fetchStats.mockResolvedValue(stats({
       metrics: { sources_total: 0, merged_entries: 0, normalized_entries: 0, validated_entries: 0, profiles_total: 0 } as never,

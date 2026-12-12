@@ -167,6 +167,16 @@ export default function StatsPanel({ backendReady, embedded = false }: Props) {
               score {performance.quality_score ?? '—'}/100 · baseline {performance.baseline?.runs ?? 0} runs
             </span>
           </div>
+          {performance.baseline?.reason === 'config_changed' && (
+            // AUD-44: a queda vs. a mediana da configuração antiga não é
+            // degradação; diz por que a comparação recomeçou.
+            <p className="mt-2 text-xs text-sky-200">
+              Baseline nova em formação: as fontes mudaram
+              {typeof performance.baseline.current_config_runs === 'number'
+                ? ` (${performance.baseline.current_config_runs}/3 runs)`
+                : ''}
+            </p>
+          )}
           {(performance.alerts?.length ?? 0) > 0 && (
             <ul className="mt-2 space-y-1 text-xs text-ink-300">
               {performance.alerts?.map(alert => <li key={alert.code}>• {alert.message}</li>)}

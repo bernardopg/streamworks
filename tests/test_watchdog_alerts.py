@@ -269,3 +269,67 @@ def test_failed_vigia_shows_the_last_useful_line(
     bullets = _bullets(warning)
     assert any(f"{prefix}erro sintético do vigia" in b for b in bullets), bullets
     assert "entradas lidas" not in warning
+
+
+def _config_change_root(tmp_path: Path, reason: str | None) -> Path:
+    """Raiz com o 3c sintético e um latest.json lido pelo python real."""
+    import json
+    import sys
+
+    root = _fake_root(
+        tmp_path, history=[136603], published=55018, performance="__vigia__"
+    )
+    python = root / ".venv" / "bin" / "python"
+    # O 3c imprime nada (warming_up); a leitura do motivo usa o python real.
+    python.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in *check_performance*) exit 0 ;; esac\n'
+        f'exec {sys.executable} "$@"\n',
+        encoding="utf-8",
+    )
+    baseline = {"runs": 7, "scope": "compatible_kind"}
+    if reason:
+        baseline["reason"] = reason
+    dashboard = root / "data" / "dashboard"
+    dashboard.mkdir(parents=True)
+    (dashboard / "latest.json").write_text(
+        json.dumps({"performance": {"status": "warming_up", "baseline": baseline}}),
+        encoding="utf-8",
+    )
+    return root
+
+
+def _drop_section_with_info(root: Path) -> tuple[str, str, str]:
+    script = (
+        'ROOT="$1"\nFUNCTIONAL="$ROOT/functional.m3u"\nHISTORY="$ROOT/history"\n'
+        "CHECK_TIMEOUT=30\n"
+        + HELPERS
+        + DROP_AND_HEALTH
+        + 'printf "C=%s\\nW=%s\\nI=%s" "$CRITICAL_ALERTS" "$WARNING_ALERTS" '
+        '"$INFO_NOTES"\n'
+    )
+    output, info = _run(script, str(root)).split("\nI=", 1)
+    critical, warning = _split(output + "\n")
+    return critical, warning, info
+
+
+def test_drop_after_deliberate_source_change_is_context(tmp_path: Path) -> None:
+    """AUD-44: 2026-12-11, 136.603 -> 55.018 com a troca para fontes BR."""
+    root = _config_change_root(tmp_path, "config_changed")
+
+    critical, warning, info = _drop_section_with_info(root)
+
+    assert critical == ""
+    assert warning == ""
+    assert "caíram de 136603 para 55018 (-59%)" in info
+    assert "acompanhando a mudança de fontes" in info
+
+
+def test_same_drop_without_config_change_stays_critical(tmp_path: Path) -> None:
+    root = _config_change_root(tmp_path, None)
+
+    critical, warning, info = _drop_section_with_info(root)
+
+    assert "caíram de 136603 para 55018 (-59%)" in critical
+    assert warning == ""
+    assert info == ""

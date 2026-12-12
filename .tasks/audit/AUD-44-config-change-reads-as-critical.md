@@ -36,12 +36,12 @@ Quando a comparação cai para `compatible_kind` porque a configuração mudou, 
 
 ## Passos de implementação
 
-- [ ] `_performance_summary` recebe o escopo e a contagem de runs da configuração atual. Com escopo `compatible_kind`, configuração atual abaixo de `min_runs`, `|checked_delta_pct|` ≥ `IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT` (padrão 30) no mesmo sentido dos válidos e taxa sem queda além de `IPTV_HEALTH_RATE_WARN_PP`, a queda de válidos vira contexto (`config_changed`, nível `info`) e o status é `warming_up`.
-- [ ] `performance.baseline` passa a ter `scope`, `reason` (`config_changed` ou ausente) e `current_config_runs`.
-- [ ] A mensagem de conclusão do daily (`run_pipeline_remote.sh`) explica a baseline nova, com o tamanho da mudança do pool e quantos runs faltam.
-- [ ] O watchdog rebaixa a queda do `functional_count.history` a contexto quando `baseline.reason` é `config_changed`.
-- [ ] Hub (`StatsPanel`, tipos em `api/client.ts`) mostra o motivo da baseline em formação.
-- [ ] `docs/reference/configuration.md` e `docs/operations/observability.md` descrevem a regra e a variável nova.
+- [x] `_performance_summary` recebe o escopo e a contagem de runs da configuração atual. Com escopo `compatible_kind`, configuração atual abaixo de `min_runs`, `|checked_delta_pct|` ≥ `IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT` (padrão 30) no mesmo sentido dos válidos e taxa sem queda além de `IPTV_HEALTH_RATE_WARN_PP`, a queda de válidos vira contexto (`config_changed`, nível `info`) e o status é `warming_up`. Evidência: `comparison_scope`/`current_config_runs` em `src/iptv_pipeline.py`, contagem em `_current_config_runs`; `info` fora do status e do `quality_score`.
+- [x] `performance.baseline` passa a ter `scope`, `reason` (`config_changed` ou ausente) e `current_config_runs`. Evidência: `test_new_source_config_forms_a_baseline_instead_of_critical` e `test_build_stats_marks_new_source_config_as_warming_up`; `check_performance.py` e o `/status` do bot deixam o `info` fora dos motivos.
+- [x] A mensagem de conclusão do daily (`run_pipeline_remote.sh`) explica a baseline nova, com o tamanho da mudança do pool e quantos runs faltam. Evidência: linha `🧭 Fontes mudaram: pool … vs mediana; baseline nova em formação (n/3 runs).` no lugar de `📉 Vs. anterior`, `test_config_change_explains_the_new_baseline`.
+- [x] O watchdog rebaixa a queda do `functional_count.history` a contexto quando `baseline.reason` é `config_changed`. Evidência: `add_info` na seção 3 de `tools/ci/watchdog.sh`, lendo `data/dashboard/latest.json`.
+- [x] Hub (`StatsPanel`, tipos em `api/client.ts`) mostra o motivo da baseline em formação. Evidência: "Baseline nova em formação: as fontes mudaram (2/3 runs)".
+- [x] `docs/reference/configuration.md` e `docs/operations/observability.md` descrevem a regra e a variável nova (`IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT`); `docs/operations/docker-local.md` passou a descrever os escopos.
 
 ## Critérios de aceite
 
@@ -49,11 +49,11 @@ Quando a comparação cai para `compatible_kind` porque a configuração mudou, 
 
 Fixtures sintéticas. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: configuração nova com pool -74%, válidos -59% e taxa melhor dá `warming_up` com `config_changed`.
-- [ ] Teste: mesma queda de válidos com pool estável continua `critical`.
-- [ ] Teste: configuração nova com taxa caindo além do aviso continua alarmando.
-- [ ] Teste: watchdog com `baseline.reason = config_changed` não conta a queda do histórico como ponto acionável.
-- [ ] Teste do Hub para o texto da baseline em formação.
+- [x] Teste: configuração nova com pool -74%, válidos -59% e taxa melhor dá `warming_up` com `config_changed`. `tests/test_performance_stats.py::test_new_source_config_forms_a_baseline_instead_of_critical` (falha sem a correção).
+- [x] Teste: mesma queda de válidos com pool estável continua `critical`. `test_same_drop_with_stable_pool_stays_critical`.
+- [x] Teste: configuração nova com taxa caindo além do aviso continua alarmando. `test_new_config_with_falling_rate_keeps_alarming`.
+- [x] Teste: watchdog com `baseline.reason = config_changed` não conta a queda do histórico como ponto acionável. `tests/test_watchdog_alerts.py::test_drop_after_deliberate_source_change_is_context` (falha sem a correção); sem o motivo a queda de 59% segue crítica.
+- [x] Teste do Hub para o texto da baseline em formação. `StatsPanel.test.tsx` (falha sem a correção).
 
 ### Verificação em produção
 

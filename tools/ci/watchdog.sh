@@ -217,6 +217,7 @@ fi
 # 2026-11-26 a playlist caiu de 37.803 para 11.100 streams e o 3c, comparando
 # com dailies já degradados, viu só -3,1%.
 DROP_ALERT=""
+DROP_CONTEXT=""
 DROP_SEVERITY=""
 if [ -f "$FUNCTIONAL" ]; then
   COUNT="$(grep -c '^#EXTINF' "$FUNCTIONAL" || true)"
@@ -230,6 +231,7 @@ if [ -f "$FUNCTIONAL" ]; then
   if [ -n "${LAST:-}" ] && [ "$LAST" -gt 0 ] && [ "$COUNT" -lt $((LAST * KEEP_PCT / 100)) ]; then
     DROP_PCT=$(( (LAST - COUNT) * 100 / LAST ))
     DROP_ALERT="Streams funcionais caíram de ${LAST} para ${COUNT} (-${DROP_PCT}%). Fonte pode ter quebrado."
+    DROP_CONTEXT="Streams funcionais caíram de ${LAST} para ${COUNT} (-${DROP_PCT}%), acompanhando a mudança de fontes; baseline nova em formação."
     DROP_SEVERITY="warning"
     [ "$DROP_PCT" -ge 30 ] && DROP_SEVERITY="critical"
   fi
@@ -254,7 +256,31 @@ else
   add_alert "Vigia comparativo falhou: $(last_useful_line "$PERFORMANCE_ALERTS")."
   PERFORMANCE_ALERTS="indisponível"
 fi
-if [ -n "$DROP_ALERT" ] \
+# AUD-44: quando o run publicado formou baseline nova porque a configuração de
+# fontes mudou de propósito (AUD-41 deixou só fontes brasileiras), a queda da
+# playlist é efeito da mudança. Em 2026-12-11 ela virou 🔴 com 59% e repetiria
+# até o terceiro daily da configuração nova. O 3c continua alarmando por taxa
+# pior ou pool estável, porque aí o pipeline não marca ``config_changed``.
+BASELINE_REASON=""
+if [ -n "$DROP_ALERT" ]; then
+  BASELINE_REASON="$(timeout "$CHECK_TIMEOUT" "${ROOT}/.venv/bin/python" - \
+    "${ROOT}/data/dashboard/latest.json" 2>/dev/null <<'PY' || true
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        latest = json.load(handle)
+    baseline = (latest.get("performance") or {}).get("baseline") or {}
+    print(baseline.get("reason") or "")
+except (OSError, ValueError, AttributeError):
+    print("")
+PY
+)"
+fi
+if [ -n "$DROP_ALERT" ] && [ "$BASELINE_REASON" = "config_changed" ]; then
+  add_info "$DROP_CONTEXT"
+elif [ -n "$DROP_ALERT" ] \
   && { [ "$DROP_SEVERITY" = "critical" ] || [[ "$PERFORMANCE_ALERTS" == *indisponível* ]]; }; then
   if [ "$DROP_SEVERITY" = "critical" ]; then
     add_critical "$DROP_ALERT"

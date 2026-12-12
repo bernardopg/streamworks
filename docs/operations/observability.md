@@ -150,6 +150,35 @@ Uma queda de streams com aumento da taxa pode significar que um host inteiro
 foi removido antes da validação. Por isso volume, taxa e `not_tested` nunca devem
 ser avaliados isoladamente.
 
+### Configuração de fontes nova (`config_changed`)
+
+Uma mudança deliberada de fontes muda o `config_hash`. Até a configuração nova
+juntar três runs, a mediana vem do escopo `compatible_kind` (tipo e preset),
+que mistura dailies com o conjunto de fontes antigo. Em 2026-12-11 a decisão
+de só fontes brasileiras (AUD-41) saiu no Telegram como "degradação crítica"
+(válidos -59%, pool -74%, taxa +13,7 pp) e o watchdog mandou 🔴 com a queda da
+playlist; o alarme repetiria até o terceiro daily.
+
+Quando o escopo é `compatible_kind`, a configuração atual tem menos de três
+runs, o pool mudou pelo menos `IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT` (padrão 30%)
+no mesmo sentido dos válidos e a taxa não caiu além de
+`IPTV_HEALTH_RATE_WARN_PP`, o pipeline marca `performance.baseline.reason =
+"config_changed"`:
+
+- o `functional_drop` vira um alerta `info` com o tamanho da mudança e quantos
+  runs a configuração nova já tem; `info` não muda o estado nem o score;
+- o estado é `warming_up` ("Pipeline publicado; baseline em aquecimento"), ou
+  `degraded`/`critical` se outro alerta (taxa, piso, fetch) pedir;
+- a conclusão do daily troca a linha "📉 Vs. anterior" por "🧭 Fontes mudaram:
+  pool -74.0% vs mediana; baseline nova em formação (n/3 runs).";
+- o watchdog lê o motivo no `latest.json` e manda a queda do
+  `functional_count.history` como contexto (ℹ️), não como ponto acionável;
+- `check_performance.py` e o `/status` do bot não listam o `info` como motivo
+  de degradação; o Hub mostra "Baseline nova em formação: as fontes mudaram".
+
+Pool estável ou taxa pior continuam alarmando: a queda não é explicada pela
+mudança, como no egress do Mullvad de 2026-10 (taxa de 47% para 37%).
+
 ## Backoff de discovery
 
 O estágio de fetch publica `backoff_enabled`, `backoff_skipped` e

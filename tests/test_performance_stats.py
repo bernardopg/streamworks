@@ -363,3 +363,190 @@ def test_performance_points_without_run_id_accumulate(project_env) -> None:
     assert len(first) == 1
     # Sem run_id não há como identificar o ponto: nada é substituído.
     assert [row["valid"] for row in second] == [1, 2]
+
+
+# AUD-44: mudança deliberada de fontes (AUD-41, só fontes brasileiras) saía como
+# "degradação crítica" porque a configuração nova ainda não tinha 3 runs e a
+# comparação caía para ``compatible_kind``. Números sintéticos com a mesma
+# forma do daily de 2026-12-11: pool -74%, válidos -59%, taxa melhor.
+_OLD_CONFIG_RUNS = [
+    {"date": f"2026-12-0{i}", "valid": 100000, "total": 200000, "success_rate": 50.0}
+    for i in range(1, 6)
+]
+_NEW_CONFIG_RUNS = [
+    {"date": f"2026-12-0{i}", "valid": 41000, "total": 52000, "success_rate": 78.8}
+    for i in range(6, 8)
+]
+
+
+def _config_change_summary(
+    *,
+    valid: int = 41000,
+    checked: int = 52000,
+    scope: str = "compatible_kind",
+    config_runs: int | None = 2,
+    fetch_failed: int = 0,
+) -> dict:
+    return iptv_pipeline._performance_summary(
+        today="2026-12-08",
+        metrics={"validated_entries": valid, "checked_entries": checked},
+        history=[*_OLD_CONFIG_RUNS, *_NEW_CONFIG_RUNS],
+        source_health={"fetch_total": 175, "fetch_failed": fetch_failed},
+        comparison_scope=scope,
+        current_config_runs=config_runs,
+    )
+
+
+def test_new_source_config_forms_a_baseline_instead_of_critical() -> None:
+    performance = _config_change_summary()
+
+    assert performance["vs_baseline"]["checked_delta_pct"] == -74.0
+    assert performance["vs_baseline"]["valid_delta_pct"] == -59.0
+    assert performance["status"] == "warming_up"
+    assert performance["baseline"]["reason"] == "config_changed"
+    assert performance["baseline"]["scope"] == "compatible_kind"
+    assert performance["baseline"]["current_config_runs"] == 2
+    assert performance["alerts"] == [
+        {
+            "level": "info",
+            "code": "config_changed",
+            "message": (
+                "configuração de fontes mudou: pool -74,0% e válidos -59,0% vs "
+                "mediana; baseline nova em formação (2/3 runs)"
+            ),
+        }
+    ]
+    # Contexto não desconta o score.
+    assert performance["quality_score"] == 100
+
+
+def test_same_drop_with_stable_pool_stays_critical() -> None:
+    performance = _config_change_summary(checked=196000)
+
+    assert performance["status"] == "critical"
+    assert "reason" not in performance["baseline"]
+    codes = {alert["code"]: alert["level"] for alert in performance["alerts"]}
+    assert codes["functional_drop"] == "critical"
+    assert "config_changed" not in codes
+
+
+def test_new_config_with_falling_rate_keeps_alarming() -> None:
+    # Pool -74%, mas a taxa cai: 10.400/52.000 = 20,0%, -30 pp vs mediana.
+    performance = _config_change_summary(valid=10400)
+
+    assert performance["status"] == "critical"
+    assert "reason" not in performance["baseline"]
+    codes = {alert["code"] for alert in performance["alerts"]}
+    assert {"functional_drop", "success_rate_drop"} <= codes
+    assert "config_changed" not in codes
+
+
+def test_config_change_with_fetch_warning_is_degraded_with_context() -> None:
+    # 12/175 (6,9%) é aviso: o run fica degradado por isso, não crítico.
+    performance = _config_change_summary(fetch_failed=12)
+
+    assert performance["status"] == "degraded"
+    assert performance["baseline"]["reason"] == "config_changed"
+    levels = {alert["code"]: alert["level"] for alert in performance["alerts"]}
+    assert levels == {"config_changed": "info", "source_fetch_failures": "warning"}
+    assert performance["quality_score"] == 90
+
+
+def test_config_with_enough_runs_compares_normally() -> None:
+    performance = _config_change_summary(scope="compatible_config", config_runs=3)
+
+    assert performance["status"] == "critical"
+    assert "reason" not in performance["baseline"]
+    assert performance["baseline"]["scope"] == "compatible_config"
+    assert any(a["code"] == "functional_drop" for a in performance["alerts"])
+
+
+@pytest.mark.parametrize(
+    ("valid", "checked", "config_runs"),
+    [
+        # Pool cresce enquanto os válidos caem: não é efeito da mudança.
+        (41000, 300000, 2),
+        # Sem config_hash conhecido não há como afirmar a mudança.
+        (41000, 52000, None),
+        # Configuração já com 3 runs, mesmo que o escopo seja o mais largo.
+        (41000, 52000, 3),
+    ],
+)
+def test_config_change_requires_every_condition(
+    valid: int, checked: int, config_runs: int | None
+) -> None:
+    performance = _config_change_summary(
+        valid=valid, checked=checked, config_runs=config_runs
+    )
+
+    assert "reason" not in performance["baseline"]
+    assert performance["status"] in {"critical", "degraded"}
+
+
+def test_current_config_runs_counts_only_the_same_config() -> None:
+    cohort = {"run_kind": "daily", "preset": "balanced", "config_hash": "new"}
+    history = [
+        {**cohort, "run_id": "a"},
+        {**cohort, "run_id": "b"},
+        {**cohort, "run_id": "current"},
+        {**cohort, "config_hash": "old", "run_id": "c"},
+        {**cohort, "run_kind": "full", "run_id": "d"},
+    ]
+
+    assert (
+        iptv_pipeline._current_config_runs(history, cohort, exclude_run_id="current")
+        == 2
+    )
+    assert iptv_pipeline._current_config_runs(history, cohort) == 3
+    assert (
+        iptv_pipeline._current_config_runs(
+            history, {**cohort, "config_hash": "unknown"}
+        )
+        is None
+    )
+
+
+def test_build_stats_marks_new_source_config_as_warming_up(
+    project_env, monkeypatch
+) -> None:
+    import json
+
+    cohort = {
+        "run_kind": "daily",
+        "preset": "balanced",
+        "slot": "manual",
+        "config_hash": "config-new",
+        "image_digest": "img",
+        "egress_id": "lan",
+        "cohort_key": "new",
+        "attempt": "0",
+    }
+    old = [
+        {
+            **cohort,
+            **row,
+            "config_hash": "config-old",
+            "cohort_key": "old",
+            "run_id": f"old-{index}",
+        }
+        for index, row in enumerate(_OLD_CONFIG_RUNS)
+    ]
+    new = [
+        {**cohort, **row, "run_id": f"new-{index}"}
+        for index, row in enumerate(_NEW_CONFIG_RUNS)
+    ]
+    monkeypatch.setattr(iptv_pipeline, "_operational_run_metadata", lambda: cohort)
+    monkeypatch.setattr(iptv_pipeline, "_load_performance_history", lambda: old + new)
+    folder = project_env["reports"] / iptv_pipeline.today_str()
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "validation.json").write_text(
+        json.dumps({"run_id": "current", "valid": 41000, "total_checked": 52000}),
+        encoding="utf-8",
+    )
+
+    performance = iptv_pipeline.build_stats()["performance"]
+
+    assert performance["baseline"]["scope"] == "compatible_kind"
+    assert performance["baseline"]["current_config_runs"] == 2
+    assert performance["baseline"]["reason"] == "config_changed"
+    assert performance["status"] == "warming_up"

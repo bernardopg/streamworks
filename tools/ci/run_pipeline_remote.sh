@@ -401,6 +401,11 @@ SOURCES_BACKOFF="?"
 LOGO_COVERAGE="?"
 SLOWEST_STAGE="?"
 SLOWEST_SECONDS="?"
+# AUD-44: motivo da baseline e variação do pool, para explicar a mudança
+# deliberada de fontes em vez de comparar com a mediana da configuração antiga.
+BASELINE_REASON="?"
+POOL_DELTA="?"
+CONFIG_RUNS="?"
 mapfile -t HEALTH_METRICS < <(
   "$PYTHON" - "${ROOT}/data/dashboard/latest.json" \
     "${REPORT_TODAY}/daily.json" <<'PY' 2>/dev/null || true
@@ -440,12 +445,15 @@ values = [
     (performance.get("logos") or {}).get("coverage_pct", "?"),
     slowest,
     durations.get(slowest, "?"),
+    (performance.get("baseline") or {}).get("reason") or "?",
+    (performance.get("vs_baseline") or {}).get("checked_delta_pct", "?"),
+    (performance.get("baseline") or {}).get("current_config_runs", "?"),
 ]
 for value in values:
     print(display(value))
 PY
 )
-if [ "${#HEALTH_METRICS[@]}" -eq 14 ]; then
+if [ "${#HEALTH_METRICS[@]}" -eq 17 ]; then
   HEALTH_STATUS="${HEALTH_METRICS[0]}"
   QUALITY_SCORE="${HEALTH_METRICS[1]}"
   DELTA_BASELINE="${HEALTH_METRICS[2]}"
@@ -460,6 +468,9 @@ if [ "${#HEALTH_METRICS[@]}" -eq 14 ]; then
   LOGO_COVERAGE="${HEALTH_METRICS[11]}"
   SLOWEST_STAGE="${HEALTH_METRICS[12]}"
   SLOWEST_SECONDS="${HEALTH_METRICS[13]}"
+  BASELINE_REASON="${HEALTH_METRICS[14]}"
+  POOL_DELTA="${HEALTH_METRICS[15]}"
+  CONFIG_RUNS="${HEALTH_METRICS[16]}"
 fi
 
 # Derivados do snapshot (playlist do Brasil e índice único de canais) em todo
@@ -520,7 +531,12 @@ if [ "$PIPELINE_STATUS" = "ok" ]; then
     BODY="${BODY}
 📈 Taxa incluindo cache: ${SUCCESS_RATE} (baseline da coorte em aquecimento)"
   fi
-  if [ "$DELTA_PREVIOUS" != "?" ] && [ "$DELTA_BASELINE" != "?" ]; then
+  if [ "$BASELINE_REASON" = "config_changed" ]; then
+    # A comparação com a mediana de outra configuração de fontes é enganosa:
+    # em 2026-12-11 ela mostrava -59% de válidos com a taxa 13,7 pp melhor.
+    BODY="${BODY}
+🧭 Fontes mudaram: pool ${POOL_DELTA}% vs mediana; baseline nova em formação (${CONFIG_RUNS}/3 runs)."
+  elif [ "$DELTA_PREVIOUS" != "?" ] && [ "$DELTA_BASELINE" != "?" ]; then
     BODY="${BODY}
 📉 Vs. anterior da coorte: ${DELTA_PREVIOUS}% | vs. mediana: ${DELTA_BASELINE}%"
   else

@@ -12484,8 +12484,16 @@ def _performance_summary(
     source_health: dict[str, Any],
     current_run_id: str = "",
     window: int = 7,
+    comparison_scope: str = "",
+    current_config_runs: int | None = None,
+    min_config_runs: int = 3,
 ) -> dict[str, Any]:
-    """Cria baseline robusto e classifica a qualidade da publicação atual."""
+    """Cria baseline robusto e classifica a qualidade da publicação atual.
+
+    ``comparison_scope`` é o escopo escolhido por ``_select_comparison_history``
+    e ``current_config_runs`` conta os runs anteriores com o mesmo
+    ``config_hash`` do run atual (``None`` quando o hash é desconhecido).
+    """
     current_valid = float(metrics.get("validated_entries", 0) or 0)
     current_checked = float(metrics.get("checked_entries", 0) or 0)
     # A taxa mede saúde por stream *testado*. Dividir pelo pool inteiro joga os
@@ -12510,7 +12518,7 @@ def _performance_summary(
         and float(row.get("total", 0) or 0) > 0
     ][-max(1, window) :]
     previous = prior[-1] if prior else {}
-    baseline = {
+    baseline: dict[str, Any] = {
         "runs": len(prior),
         "window": window,
         "valid_median": _median_metric(prior, "valid"),
@@ -12549,6 +12557,9 @@ def _performance_summary(
         # As mensagens aparecem no Hub e no Telegram, em pt-BR: vírgula decimal.
         return f"{value:.1f}".replace(".", ",")
 
+    def signed_dec(value: float) -> str:
+        return f"{value:+.1f}".replace(".", ",")
+
     # Piso absoluto: detector de colapso do validador, não meta de catálogo. O
     # piso anterior (45%) disparava critical em 12/12 runs de 2026-09-03/08
     # (série 21-40%, mediana ~29%): fadiga de alarme que enterrava regressões
@@ -12562,7 +12573,45 @@ def _performance_summary(
             f"taxa de sucesso {dec(current_rate)}% abaixo do SLO {dec(success_floor)}%",
         )
 
-    if len(prior) >= 2 and valid_delta_pct is not None:
+    # AUD-44: quando a configuração de fontes muda de propósito (AUD-41 deixou
+    # só fontes brasileiras em 2026-12-11), a configuração nova ainda não tem
+    # ``min_config_runs`` e a comparação cai para ``compatible_kind``, que mede
+    # o run contra dailies com outro conjunto de fontes. Os dois dailies de
+    # 2026-12-11 saíram como "degradação crítica" com válidos -59% e taxa
+    # +13,7 pp. Se o pool mudou junto com os válidos e a taxa não piorou além
+    # do aviso, a queda é efeito da mudança, não degradação: vira contexto
+    # (``info``) e a baseline fica "em formação". Taxa pior ou pool estável
+    # continuam alarmando, como no egress do Mullvad de 2026-10, em que a taxa
+    # caiu de 47% para 37% com a mesma comparação.
+    pool_shift = float(os.environ.get("IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT", "30"))
+    config_changed = False
+    if (
+        comparison_scope == "compatible_kind"
+        and current_config_runs is not None
+        and current_config_runs < min_config_runs
+        and len(prior) >= 2
+        and valid_delta_pct is not None
+        and checked_delta_pct is not None
+        and rate_delta_pp is not None
+    ):
+        same_direction = (checked_delta_pct > 0) == (valid_delta_pct > 0)
+        config_changed = (
+            abs(checked_delta_pct) >= pool_shift
+            and valid_delta_pct != 0
+            and same_direction
+            and rate_delta_pp > -rate_warn
+        )
+        if config_changed:
+            add_alert(
+                "info",
+                "config_changed",
+                "configuração de fontes mudou: "
+                f"pool {signed_dec(checked_delta_pct)}% e "
+                f"válidos {signed_dec(valid_delta_pct)}% vs mediana; baseline nova "
+                f"em formação ({current_config_runs}/{min_config_runs} runs)",
+            )
+
+    if len(prior) >= 2 and valid_delta_pct is not None and not config_changed:
         if valid_delta_pct <= -valid_critical:
             add_alert(
                 "critical",
@@ -12575,6 +12624,7 @@ def _performance_summary(
                 "functional_drop",
                 f"streams funcionais {dec(abs(valid_delta_pct))}% abaixo da mediana",
             )
+    if len(prior) >= 2 and valid_delta_pct is not None:
         if rate_delta_pp is not None and rate_delta_pp <= -rate_critical:
             add_alert(
                 "critical",
@@ -12607,13 +12657,20 @@ def _performance_summary(
             f"{fetch_failed}/{fetch_total} fontes falharam no fetch",
         )
 
+    # Alertas ``info`` são contexto: não mudam status nem descontam score.
+    actionable = [alert for alert in alerts if alert["level"] != "info"]
     status = "healthy"
-    if any(alert["level"] == "critical" for alert in alerts):
+    if any(alert["level"] == "critical" for alert in actionable):
         status = "critical"
-    elif alerts:
+    elif actionable:
         status = "degraded"
-    elif len(prior) < 2:
+    elif len(prior) < 2 or config_changed:
         status = "warming_up"
+    if comparison_scope:
+        baseline["scope"] = comparison_scope
+    if config_changed:
+        baseline["reason"] = "config_changed"
+    baseline["current_config_runs"] = current_config_runs
 
     logo_total = float(metrics.get("normalized_entries", 0) or 0)
     logo_accessible = float(metrics.get("logos_accessible", 0) or 0)
@@ -12621,7 +12678,8 @@ def _performance_summary(
         "status": status,
         "quality_score": max(
             0,
-            100 - sum(25 if alert["level"] == "critical" else 10 for alert in alerts),
+            100
+            - sum(25 if alert["level"] == "critical" else 10 for alert in actionable),
         ),
         "alerts": alerts,
         "baseline": baseline,
@@ -12874,6 +12932,30 @@ def _select_comparison_history(
     return fallback
 
 
+def _current_config_runs(
+    history: list[dict[str, Any]],
+    cohort: Mapping[str, str],
+    *,
+    exclude_run_id: str = "",
+) -> int | None:
+    """Conta os runs anteriores com a mesma configuração do run atual.
+
+    Usa as dimensões do escopo ``compatible_config`` (tipo, preset e
+    ``config_hash``): é a contagem que ``_select_comparison_history`` compara
+    com ``min_runs``. ``None`` quando alguma dimensão é desconhecida, porque
+    aí não há como afirmar que a configuração mudou.
+    """
+    dimensions = ("run_kind", "preset", "config_hash")
+    if any(not cohort.get(key) or cohort.get(key) == "unknown" for key in dimensions):
+        return None
+    return sum(
+        1
+        for row in history
+        if (not exclude_run_id or str(row.get("run_id", "")) != exclude_run_id)
+        and all(str(row.get(key, "")) == cohort[key] for key in dimensions)
+    )
+
+
 def build_stats(report_date: str | None = None) -> dict:
     """Agrega métricas dos relatórios da data do run para o dashboard.
 
@@ -13118,6 +13200,10 @@ def build_stats(report_date: str | None = None) -> dict:
         history=comparison_history,
         source_health=stats["source_health"],
         current_run_id=performance_run_id,
+        comparison_scope=comparison_scope,
+        current_config_runs=_current_config_runs(
+            persisted_run_history, cohort, exclude_run_id=performance_run_id
+        ),
     )
     performance = stats["performance"]
     performance["cohort"] = cohort

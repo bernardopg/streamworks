@@ -414,10 +414,14 @@ válidos = válidos frescos + válidos em cache
 publicados = válidos + mantidos por histerese
 ```
 
-O histórico só calcula deltas entre a mesma `cohort_key`, derivada de tipo,
-preset, slot, configuração, imagem e identidade opaca do egress. Enquanto não
-há run comparável, os deltas são `null` e a interface informa “baseline em
-aquecimento”; não compare esses valores com zero.
+O histórico calcula deltas no escopo mais estrito com três runs: a mesma
+`cohort_key` (tipo, preset, slot, configuração, imagem e identidade opaca do
+egress) e, se ela estiver fria, relaxa slot e imagem, depois egress e por fim
+configuração, sem nunca misturar tipos de run (`performance.baseline.scope`).
+Enquanto não há run comparável, os deltas são `null` e a interface informa
+“baseline em aquecimento”; não compare esses valores com zero. Configuração
+de fontes nova com pool e válidos mudando juntos também fica em aquecimento,
+com `baseline.reason = "config_changed"` (ver `docs/operations/observability.md`).
 
 Eventos Telegram de runners usam `run_id:event_type`. O notificador os entrega
 pela outbox `data/telegram-outbox`, sob lock, e registra aceites confirmados em

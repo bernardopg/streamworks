@@ -36,12 +36,22 @@ def main() -> None:
     if signature != previous_signature:
         if status in {"degraded", "critical"}:
             alerts = performance.get("alerts") or []
+            # AUD-44: alerta ``info`` (ex.: ``config_changed``) é contexto e não
+            # explica por que o catálogo está degradado; entrar na lista fazia a
+            # mudança deliberada de fontes parecer mais um problema.
             details = "; ".join(
                 str(alert.get("message"))
                 for alert in alerts
-                if isinstance(alert, dict) and alert.get("message")
+                if isinstance(alert, dict)
+                and alert.get("message")
+                and alert.get("level") != "info"
             )
             delta = (performance.get("vs_baseline") or {}).get("valid_delta_pct")
+            baseline = performance.get("baseline") or {}
+            if baseline.get("reason") == "config_changed":
+                # A variação contra a mediana de outra configuração de fontes
+                # não mede degradação; o motivo real está em ``details``.
+                delta = None
             rate = current.get("success_rate", "?")
             label = "CRÍTICA" if status == "critical" else "DEGRADADA"
             print(

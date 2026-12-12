@@ -406,13 +406,19 @@ def _performance_line(stats: dict) -> str:
     line = f"{labels.get(status, '⚪ saúde indisponível')} ({_signed(delta, '%')} vs mediana)"
     # "degradado (+15.5% vs mediana)" parecia contraditório: o status também
     # vem de falha de fetch ou de taxa, que a variação de válidos não mostra.
-    causes = [
-        str(alert.get("message"))
+    alerts = [
+        alert
         for alert in performance.get("alerts") or []
         if isinstance(alert, dict) and alert.get("message")
     ]
+    # AUD-44: ``info`` (ex.: fontes mudaram, baseline nova em formação) é
+    # contexto, não motivo de degradação; sai numa linha própria.
+    causes = [str(a["message"]) for a in alerts if a.get("level") != "info"]
+    context = [str(a["message"]) for a in alerts if a.get("level") == "info"]
     if status in {"degraded", "critical"} and causes:
         line += f"\nMotivo: {'; '.join(causes[:3])}"
+    if context:
+        line += f"\nContexto: {'; '.join(context[:2])}"
     return line
 
 

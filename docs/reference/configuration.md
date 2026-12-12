@@ -784,11 +784,31 @@ campo `*_before_reuse` preserva a medição anterior para comparação.
 
 Cada `run_id` entra no schema v2 de `data/performance_history.json` com
 `run_kind`, `preset`, `slot`, `config_hash`, `image_digest`, `egress_id` opaco e
-`cohort_key`. O gate usa a mediana das últimas sete execuções da mesma coorte:
-daily/full, preset, janela, configuração, imagem ou egress diferentes não são
-misturados. Sem histórico comparável, `vs_baseline` e `vs_previous` ficam
-`null` e o estado é `warming_up`; sucesso técnico da publicação continua
-separado da saúde do catálogo.
+`cohort_key`. O gate usa a mediana das últimas sete execuções do escopo mais
+estrito com pelo menos três runs: `exact` (mesma `cohort_key`),
+`compatible_egress` (tipo, preset, configuração e egress), `compatible_config`
+(tipo, preset e configuração) e `compatible_kind` (tipo e preset). Tipos de
+run nunca se misturam. O escopo usado sai em `performance.baseline.scope`. Sem
+histórico comparável, `vs_baseline` e `vs_previous` ficam `null` e o estado é
+`warming_up`; sucesso técnico da publicação continua separado da saúde do
+catálogo.
+
+Configuração de fontes nova (AUD-44): quando a comparação cai para
+`compatible_kind` porque o `config_hash` atual tem menos de três runs, a
+mediana vem de dailies com outro conjunto de fontes. Se o pool
+(`checked_delta_pct`) mudou pelo menos `IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT` no
+mesmo sentido dos válidos e a taxa não caiu além de `IPTV_HEALTH_RATE_WARN_PP`,
+a variação de válidos é efeito da mudança: o alerta `functional_drop` dá lugar
+a um alerta `info` `config_changed` ("configuração de fontes mudou: pool
+-74,0% e válidos -59,1% vs mediana; baseline nova em formação (2/3 runs)"), e
+`performance.baseline` ganha `reason: "config_changed"` e
+`current_config_runs` (runs anteriores com o mesmo `config_hash`). O estado é
+`warming_up`, a menos que outro alerta (taxa, piso, fetch) o deixe `degraded`
+ou `critical`. Alertas `info` não contam para o estado nem para o
+`quality_score`. Taxa pior ou pool estável continuam alarmando: é o caso do
+egress do Mullvad de 2026-10, em que a taxa caiu de 47% para 37% na mesma
+comparação. A decisão de só fontes brasileiras (AUD-41) fez os dois dailies de
+2026-12-11 saírem como "degradação crítica" com válidos -59% e taxa +13,7 pp.
 
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
@@ -802,8 +822,9 @@ separado da saúde do catálogo.
 | `IPTV_HEALTH_VALID_CRITICAL_PCT` | `15` | Queda percentual que classifica degradação crítica. |
 | `IPTV_HEALTH_RATE_WARN_PP` | `5` | Queda em pontos percentuais da taxa de sucesso para aviso. |
 | `IPTV_HEALTH_RATE_CRITICAL_PP` | `10` | Queda em pontos percentuais da taxa para estado crítico. |
+| `IPTV_HEALTH_CONFIG_POOL_SHIFT_PCT` | `30` | Variação mínima do pool contra a mediana, no mesmo sentido dos válidos, para tratar a queda de uma configuração de fontes nova (menos de três runs, escopo `compatible_kind`) como baseline em formação (`config_changed`) em vez de degradação. |
 | `IPTV_HEALTH_SUCCESS_MIN_PCT` | `20` | Piso absoluto (detector de colapso do validador). Regressões normais usam os gates relativos à mediana; 45% antigo disparava critical em todos os runs da série 21–40%. |
-| `IPTV_WATCHDOG_DROP_PCT` | `15` | Queda entre playlists consecutivas; só alerta quando a saúde comparativa (mediana) está indisponível. |
+| `IPTV_WATCHDOG_DROP_PCT` | `15` | Queda entre playlists consecutivas; só alerta quando a saúde comparativa (mediana) está indisponível, ou acima de 30%. Com `baseline.reason = config_changed` no `latest.json`, a queda vira contexto (ℹ️). |
 | `IPTV_SOURCE_FAILURE_STREAK` | `2` | Falhas consecutivas para declarar source ativa quebrada. |
 | `IPTV_SOURCE_RECOVERY_STREAK` | `2` | Sucessos consecutivos para declarar recuperação de source ativa. |
 | `IPTV_QUARANTINE_REVIVAL_STREAK` | `3` | Sucessos consecutivos antes de sugerir reativação. |
