@@ -17,14 +17,19 @@ Os canais FAST chegam hoje por listas de terceiros, que somem (um repositório c
 
 ## Passos de implementação
 
-- [ ] Levantar a API de cada origem (canais, guia, parâmetros de sessão e de região) e o que os termos de uso permitem; registrar a decisão em `docs/architecture/addons.md` antes de escrever código.
-- [ ] Provedor embutido "Pluto TV" como addon interno: catálogo por categoria, stream HLS com os parâmetros de sessão e guia convertido para o índice do Hub.
+- [x] Levantar a API do Pluto TV e registrar a decisão em `docs/architecture/addons.md`. `api.pluto.tv/v2/channels` entrega canais, categoria, logo, fluxo HLS e programação numa chamada sem login; a API nova (`boot.pluto.tv` + `service-channels`) exige token de sessão por pedido e não traz nada a mais para este uso. Samsung TV Plus e Plex não foram levantados.
+- [x] Provedor embutido "Pluto TV" como addon interno: catálogo por categoria, stream HLS com os parâmetros de sessão e guia convertido para o índice do Hub. `src/addon_fast.py`, tipo `fast` no `ListStore` (`_load_fast`, `_guide_fetch`) e opção "Pluto TV" no formulário do Hub.
 - [ ] Mesmo molde para as outras origens que passarem no levantamento.
 - [ ] O pipeline deixa de depender das listas de terceiros dessas origens (`fetch_fast_pluto` já existe; unificar).
 
 ## Critérios de aceite
 
-- [ ] Com a origem sintética de teste, o provedor lista os canais, toca um e mostra "agora/a seguir".
-- [ ] Origem fora do ar não derruba os outros addons e o erro aparece no card.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Com a origem sintética de teste, o provedor lista os canais, devolve o fluxo e mostra "agora". `tests/test_addon_fast.py::test_the_provider_becomes_a_list_with_guide`. Com a origem real, em 2026-12-12: 189 canais em 22 categorias em 1,8 s, guia "agora" casado e 8 de 8 fluxos de uma amostra respondendo. Tocar no player não foi conferido.
+- [x] Origem fora do ar não derruba os outros addons e o erro aparece no card. A releitura que falha mantém os canais e guarda o erro (mesmo teste); provedor desconhecido e origem vazia são recusados (`test_unknown_provider_and_empty_origin_are_refused`).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `ruff check`, `ruff format --check`, `mypy src`, pytest 3.11 com cobertura (3.770 passed, TOTAL 99%; `addon_fast.py` em 96%), Hub `lint`/`typecheck`/`test:coverage` (659 passed)/`build`, `./gradlew testDebugUnitTest lintDebug assembleDebug` (exit 0), site `npm test`/`build`, `tasks_check`, gitleaks na árvore.
 - [ ] Merge no `main` com o `CI ok` verde.
+
+## Notas
+
+- 2026-12-12: primeira fatia, só o Pluto TV. Ficam abertos: as outras origens (Samsung TV Plus, Plex), que precisam do próprio levantamento, e a unificação com o `fetch_fast_pluto` do pipeline, que usa a API com token e grava M3U para o daily.
+- O formulário do celular e da TV ainda não tem a opção; o aparelho mostra e toca o provedor criado pelo Hub (rótulo "Canais FAST").

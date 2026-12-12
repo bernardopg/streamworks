@@ -860,7 +860,7 @@ type AddonResult = { ok: boolean; addon?: AddonRecord; error?: string; configure
 
 /** ADD-09: addon que é uma lista do usuário (M3U, conta Xtream ou lista do Saimo). */
 export interface AddonListInfo {
-  kind: 'm3u' | 'xtream' | 'file' | 'saimo'
+  kind: 'm3u' | 'xtream' | 'file' | 'saimo' | 'fast'
   live: number
   movies: number
   series: number
@@ -876,6 +876,8 @@ export type AddonListInput =
   | { kind: 'm3u'; name: string; url: string; guide?: string }
   /** ADD-15: endereço do Saimo (canais ou filmes); o servidor converte o formato. */
   | { kind: 'saimo'; name: string; url: string }
+  /** ADD-20: canais FAST direto da origem; não há URL do usuário. */
+  | { kind: 'fast'; name: string; provider: 'pluto' }
   | { kind: 'xtream'; name: string; server: string; username: string; password: string }
   | { kind: 'file'; name: string; file: File; guide?: string }
 

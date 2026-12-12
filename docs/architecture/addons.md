@@ -163,7 +163,7 @@ diferença: a lista habilita, ordena, busca e remove como qualquer addon.
   agregador sabe que página incompleta é a última.
 
 `POST /api/addons/lists` (`{kind: "m3u", name, url}`, `{kind: "xtream",
-name, server, username, password}` ou `{kind: "saimo", name, url}`) cria a
+name, server, username, password}` ou `{kind: "saimo", name, url}` ou `{kind: "fast", name, provider}`) cria a
 lista e a instala. Aceita o token
 de controle ou o bearer de aparelho com o escopo `addons`, como as outras
 escritas. Remover o addon apaga os itens e a credencial.
@@ -247,6 +247,33 @@ ficavam sem logo (ADD-17). Agora:
 
 No Android o tráfego em claro já é permitido (os streams são `http`), e o
 contrato do aparelho e o `LocalListStore` aceitam a imagem `http`.
+
+### Canais FAST direto da origem
+
+Os canais FAST chegavam por listas de terceiros, que somem (um repositório
+com listas do Pluto saiu do ar por DMCA em 2026-12-02) ou passam por proxy
+de quem publica. O provedor embutido lê a origem (`src/addon_fast.py`,
+ADD-20), tipo `fast` em `POST /api/addons/lists`
+(`{kind: "fast", name, provider: "pluto"}`); não há URL do usuário.
+
+- **Pluto TV:** `api.pluto.tv/v2/channels` devolve, numa chamada sem login,
+  os canais da região do IP de saída do servidor, com categoria, logo,
+  endereço HLS e a programação das próximas 12 horas.
+- **Fluxo:** o endereço vem com os campos de sessão em branco; cada carga
+  preenche um identificador de aparelho e de sessão próprios. A releitura a
+  cada 12 horas renova os dois.
+- **Guia:** a programação da mesma resposta vira XMLTV na hora
+  (`pluto_xmltv`) e entra no índice de guia das listas pelo id
+  `<slug>.plutotv`.
+- **Falha da origem:** a releitura mantém os canais anteriores e o erro
+  aparece no card, como em qualquer lista.
+
+Medido em 2026-12-12 a partir da máquina de cálculo: 189 canais em 22
+categorias, carga em 1,8 s, guia "agora" casado e 8 de 8 fluxos de uma
+amostra respondendo.
+
+Samsung TV Plus e Plex ficaram fora desta fatia: a origem de cada um precisa
+do mesmo levantamento (API, sessão, região e termos de uso) antes de entrar.
 
 ### Outros formatos de playlist
 

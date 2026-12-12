@@ -185,6 +185,7 @@ fun AddonListInfo.summary(): String {
     val source = when (kind) {
         "xtream" -> "Conta Xtream"
         "saimo" -> "Lista do Saimo"
+        "fast" -> "Canais FAST"
         else -> "Lista M3U"
     }
     return listOfNotNull(source, count(live, "canal", "canais"), count(movies, "filme", "filmes"), count(series, "série", "séries"))

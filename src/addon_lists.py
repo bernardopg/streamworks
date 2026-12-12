@@ -49,6 +49,7 @@ from typing import Any, BinaryIO
 from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
 import addon_contract
+import addon_fast
 import addon_fetch
 import addon_hub
 import addon_list_formats
@@ -64,7 +65,7 @@ from iptv_playback_headers import (
 DB_NAME = "addon_lists.db"
 BASE = "internal://lista"
 ADDON_PREFIX = "lista."
-KINDS = ("m3u", "xtream", "file", "saimo")
+KINDS = ("m3u", "xtream", "file", "saimo", "fast")
 MAX_LISTS = 8
 #: Uma conta Xtream real passou de 320 mil entradas e o acervo do Saimo de
 #: 490 mil (2026-12-12); com 300 mil o fim da lista ficava de fora.
@@ -183,7 +184,11 @@ _MIGRATIONS = (
 #: Falha ao baixar a lista, em pt-BR. As mensagens dos addons não servem:
 #: falam em "addon" e em ``http`` sem permissão, que para lista é aceito.
 #: Como a origem aparece na descrição do addon.
-_SOURCE_NAMES = {"xtream": "Conta Xtream", "saimo": "Lista do Saimo"}
+_SOURCE_NAMES = {
+    "xtream": "Conta Xtream",
+    "saimo": "Lista do Saimo",
+    "fast": "Canais FAST",
+}
 _ERRORS = {
     "blocked": "endereço da lista bloqueado (rede privada)",
     "timeout": "a lista demorou demais para baixar",
@@ -741,6 +746,10 @@ class ListStore:
 
     def _load(self, key: str, url: str) -> None:
         row = self._row(key)
+        if row is not None and row["kind"] == "fast":
+            self._load_fast(key, url)
+            self._guide_dirty()
+            return
         if row is not None and row["kind"] == "saimo":
             self._load_saimo(key, url)
             self._index_images(key)
@@ -1006,6 +1015,28 @@ class ListStore:
             raw.seek(0)
             return raw.read().decode("utf-8", "replace").splitlines()
 
+    def _fast_rows(self, raw: BinaryIO) -> Iterator[Any]:
+        raw.seek(0)
+        return addon_list_formats.iter_json_rows(raw)
+
+    def _load_fast(self, key: str, url: str) -> None:
+        """Canais FAST direto da origem (``addon_fast``, ADD-20)."""
+        if addon_fast.provider(url) != addon_fast.PLUTO:
+            raise AddonContractError("provedor FAST desconhecido")
+        with tempfile.TemporaryFile() as raw:
+            self._download(
+                addon_fast.pluto_api_url(self._clock()),
+                raw,
+                limit=addon_fast.API_MAX_BYTES,
+                timeout=DOWNLOAD_TIMEOUT_SECONDS,
+            )
+            self._save(key, addon_fast.parse_pluto(self._fast_rows(raw)), {})
+        with self._connect() as connection:
+            # O guia vem da mesma origem; o endereço interno diz qual.
+            connection.execute(
+                "UPDATE lists SET guide_url = ? WHERE key = ?", (url, key)
+            )
+
     def _load_saimo(self, key: str, base: str) -> None:
         """Baixa e converte o endereço do Saimo (``addon_saimo``).
 
@@ -1192,6 +1223,16 @@ class ListStore:
     # -- guia ---------------------------------------------------------------
 
     def _guide_fetch(self, url: str) -> bytes:
+        if addon_fast.provider(url) == addon_fast.PLUTO:
+            # A programação do provedor FAST vira XMLTV na hora.
+            with tempfile.TemporaryFile() as raw:
+                self._download(
+                    addon_fast.pluto_api_url(self._clock()),
+                    raw,
+                    limit=addon_fast.API_MAX_BYTES,
+                    timeout=GUIDE_TIMEOUT_SECONDS,
+                )
+                return addon_fast.pluto_xmltv(self._fast_rows(raw))
         buffer = io.BytesIO()
         self._download(
             url, buffer, limit=GUIDE_MAX_BYTES, timeout=GUIDE_TIMEOUT_SECONDS
@@ -1694,6 +1735,12 @@ def create(lists: ListStore, payload: object) -> str:
         url = xtream_url(
             payload.get("server"), payload.get("username"), payload.get("password")
         )
+    elif kind == "fast":
+        # Provedor embutido: não há URL do usuário, só o nome do provedor.
+        name = payload.get("provider")
+        if name not in addon_fast.PROVIDERS:
+            raise AddonContractError("provedor FAST desconhecido")
+        url, guide = f"{addon_fast.BASE}{name}", ""
     elif kind == "saimo":
         url = saimo_url(payload.get("url"))
     else:
