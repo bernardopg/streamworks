@@ -57,10 +57,11 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 ### Verificação em produção
 
 - [ ] O source-health seguinte ao deploy não reativa nenhuma linha etiquetada (mensagem do Telegram e `config/sources.txt`).
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. Lista no PR #140: `ruff check`, `ruff format --check`, `mypy src`, ShellCheck 0.12.0, `tasks_check`, `check_agent_instructions`, `check_release_metadata`, pytest 3.11 com cobertura (3.666 passed, TOTAL 99%), Hub `lint`/`typecheck`/`test:coverage` (652 passed)/`build`, Playwright (30 passed), site `npm test`/`build` e gitleaks sem vazamento.
+- [x] Merge no `main` com o `CI ok` verde. PR #140, merge `ea1df62` em 2026-12-12; `CI ok` verde no PR e no `main`.
 
 ## Notas
 
 - Achado na revisão dos runs e das mensagens do Telegram de 2026-12-11.
 - Nomes e URLs das fontes afetadas ficam fora do repositório.
+- 2026-12-12: código em produção desde `ea1df62` e `config/sources.txt` restaurado (0 linhas ativas etiquetadas). Fica `To Do` até o source-health de sexta 2026-12-18 comprovar que o revive não reativa linha etiquetada.

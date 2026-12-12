@@ -1,7 +1,7 @@
 ---
 id: AUD-48
 title: "Registro do Telegram guarda só 240 caracteres por mensagem"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Low
@@ -42,9 +42,9 @@ O registro mantém a linha-resumo e passa a guardar o texto completo num arquivo
 
 ### Verificação em produção
 
-- [ ] Depois do deploy, a conclusão do daily está inteira em `logs/telegram-messages.jsonl`.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Depois do deploy, a conclusão do daily está inteira em `logs/telegram-messages.jsonl`. Daily `5dccabcf` de 2026-12-12: arquivo criado com modo 0600 (e o `.lock` também), 12 registros (início, 10 andamentos do bot com `edited: true` a partir do segundo, conclusão de 786 caracteres sem corte e o anexo do log por `filename`).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. Lista no PR #140: `ruff check`, `ruff format --check`, `mypy src`, ShellCheck 0.12.0, `tasks_check`, `check_agent_instructions`, `check_release_metadata`, pytest 3.11 com cobertura (3.666 passed, TOTAL 99%), Hub `lint`/`typecheck`/`test:coverage` (652 passed)/`build`, Playwright (30 passed), site `npm test`/`build` e gitleaks sem vazamento.
+- [x] Merge no `main` com o `CI ok` verde. PR #140, merge `ea1df62` em 2026-12-12; `CI ok` verde no PR e no `main`.
 
 ## Notas
 
