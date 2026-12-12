@@ -63,6 +63,12 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [ ] [AUD-40](AUD-40-minimal-topology.md): Topologia mínima: runner único, bot no host e pacote por run
 - [x] [AUD-41](AUD-41-country-scope-entry-filter.md): Runs só com canais brasileiros: filtro de país por entrada no normalize
 - [x] [AUD-42](AUD-42-run-history-frozen-on-host.md): Execuções do host paradas desde a migração do cálculo
+- [ ] [AUD-43](AUD-43-revive-undoes-operator-archive.md): Revive automático desfaz fontes arquivadas pelo operador
+- [ ] [AUD-44](AUD-44-config-change-reads-as-critical.md): Mudança deliberada de fontes vira degradação crítica
+- [ ] [AUD-45](AUD-45-funnel-step-not-recorded.md): Passo funnel do pós-publicação não é gravado no run-state
+- [ ] [AUD-46](AUD-46-watchdog-progress-line-as-alert.md): Watchdog manda linha de progresso no lugar do alerta
+- [ ] [AUD-47](AUD-47-telegram-number-format.md): Mensagens do Telegram com números em três formatos
+- [ ] [AUD-48](AUD-48-telegram-audit-log-truncated.md): Registro do Telegram guarda só 240 caracteres por mensagem
 
 ## Critérios de aceite
 
