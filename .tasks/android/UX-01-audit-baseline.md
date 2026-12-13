@@ -9,7 +9,7 @@ milestone: M4
 sprint: S03
 tags: [android, design, performance]
 related_tasks: [UX-02, UX-10]
-last_updated: 2026-12-09
+last_updated: 2026-12-13
 ---
 ## Descrição
 
@@ -28,3 +28,7 @@ inicial e metas no [design](../../docs/platforms/android-design.md).
 
 - [ ] Tabela de linha de base (celular e TV) registrada no documento de design, com SHA e build.
 - [ ] Capturas sem dado real de fonte, servidor ou credencial.
+
+## Notas
+
+- 2026-12-13: linha de base da caixa refeita na release 1.24.0, com capturas da tela inicial, das fileiras e da ficha, em [android-benchmarks.md](../../docs/platforms/android-benchmarks.md). O Moto G7 continua sem medição. A bancada versionada é a [ATV-13](ATV-13-box-bench-harness.md).

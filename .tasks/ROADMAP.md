@@ -54,7 +54,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M1 — Cobertura medida e publicada | 3 | 1 | 0 | 75% |
 | M2 — Lacunas de unidade fechadas | 2 | 1 | 6 | 22% |
 | M3 — App completo testado de verdade | 1 | 1 | 4 | 17% |
-| M4 — App Android premium: Android 7+, TV e celular | 5 | 7 | 13 | 20% |
+| M4 — App Android premium: Android 7+, TV e celular | 5 | 7 | 18 | 17% |
 | M5 — Pipeline em memória limitada | 2 | 0 | 7 | 22% |
 | M6 — Configuração ao vivo | 0 | 1 | 7 | 0% |
 | M7 — Hub e PWA: plataforma e distribuição | 2 | 1 | 9 | 17% |
@@ -69,11 +69,11 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 |---|---|---|---|---|
 | [S00](sprints/S00.md) | 2026-12-11 a 2026-12-24 | 19/52 | 2 | 37% |
 | [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | 12/13 | 1 | 92% |
-| [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | 2/11 | 3 | 18% |
-| [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | 0/6 | 3 | 0% |
-| [S04](sprints/S04.md) | 2027-01-14 a 2027-01-27 | 2/9 | 3 | 22% |
+| [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | 2/15 | 3 | 13% |
+| [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | 0/7 | 3 | 0% |
+| [S04](sprints/S04.md) | 2027-01-14 a 2027-01-27 | 2/10 | 3 | 20% |
 | [S05](sprints/S05.md) | 2027-01-28 a 2027-02-10 | 3/10 | 2 | 30% |
-| [S06](sprints/S06.md) | 2027-02-11 a 2027-02-24 | 0/10 | 2 | 0% |
+| [S06](sprints/S06.md) | 2027-02-11 a 2027-02-24 | 0/9 | 2 | 0% |
 | [S07](sprints/S07.md) | 2027-02-25 a 2027-03-10 | 0/6 | 1 | 0% |
 | [S08](sprints/S08.md) | 2027-03-11 a 2027-03-24 | 3/8 | 0 | 38% |
 | [S09](sprints/S09.md) | 2027-03-25 a 2027-04-07 | 2/7 | 1 | 29% |
@@ -137,6 +137,21 @@ destrava "abrir um canal com o controle" (ATV-01 a ATV-04) e a linha de base
 (UX-04) e a da TV (ATV-05) usam juntas; depois navegação, detalhes e player
 (UX-05, UX-06, UX-08, ATV-06); por fim desempenho e distribuição (UX-10,
 ATV-08, ATV-09, ATV-12).
+
+**Pivô de 2026-12-13.** Com o Hub e a PWA estabilizados na v1.24.0, o esforço
+passa para o Android. A caixa de referência foi medida na release 1.24.0
+([android-benchmarks.md](../docs/platforms/android-benchmarks.md)): o
+catálogo inteiro no heap custa 143 MB de PSS e 10,5 s de carga, e o recorte
+do Brasil cai para 50 MB e 1,3 s sem mudar a fluidez. Ordem nova: bancada e
+trava da caixa ([ATV-13](android/ATV-13-box-bench-harness.md)), cache do
+catálogo ([ATV-15](android/ATV-15-catalog-cache-hygiene.md)), escopo de país
+([ATV-14](android/ATV-14-country-scope-catalog.md)), defeitos da tela inicial
+da TV ([ATV-16](android/ATV-16-tv-home-defects.md)), índice único
+([CAT-02](catalog/CAT-02-android-index.md)), reprodução em hardware fraco
+(ATV-08), e então o design system e as telas novas, com a paridade com o Hub
+([ATV-17](android/ATV-17-hub-parity-live-home.md)) junto da tela inicial.
+Cada entrega segue [android-delivery.md](../docs/platforms/android-delivery.md):
+uma tarefa por vez, com revisão, QA na caixa e relatório antes/depois.
 
 ## M5 — Pipeline em memória limitada
 
