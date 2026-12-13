@@ -9,7 +9,7 @@ milestone: M4
 sprint: S04
 tags: [android, tv, ui, design]
 related_tasks: [ATV-03, ATV-09, UX-02, UX-04, UX-05]
-last_updated: 2026-12-09
+last_updated: 2026-12-13
 ---
 ## Descrição
 
@@ -64,3 +64,7 @@ ao botão de busca ao fechar a busca; o voltar do player retorna à ficha. A
 gaveta e os controles do player respeitam a margem de overscan. Os selos do
 cartão ficam numa faixa abaixo do logo. Celular conferido no emulador (o
 Moto G7 não estava conectado).
+
+## Notas
+
+- 2026-12-13, caixa, release 1.24.0: a tela inicial da TV ainda é a do celular (menu hambúrguer, chips de categoria, ficha em folha inferior), sem trilho lateral nem programação nos cards. Capturas em [android-benchmarks.md](../../docs/platforms/android-benchmarks.md). Os defeitos pontuais foram para a [ATV-16](ATV-16-tv-home-defects.md); a programação e o destino "Ao vivo" para a [ATV-17](ATV-17-hub-parity-live-home.md).

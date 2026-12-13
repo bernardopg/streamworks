@@ -9,7 +9,7 @@ milestone: M9
 sprint: S02
 tags: [catalog, android, api]
 related_tasks: [ATV-11, UX-05]
-last_updated: 2026-12-10
+last_updated: 2026-12-13
 ---
 ## Descrição
 
@@ -34,3 +34,7 @@ já usa o mesmo registro de famílias.
 - [ ] Esportes + Brasil traz o mesmo conjunto no Hub e no Android para o mesmo run.
 - [ ] Na caixa de TV, os filtros funcionam só com o controle remoto.
 - [ ] Gates do Android verdes.
+
+## Notas
+
+- 2026-12-13: medição na caixa em [android-benchmarks.md](../../docs/platforms/android-benchmarks.md). O catálogo inteiro no heap custa 105 MB; as rotas paginadas desta tarefa tiram esse custo no modo conectado. A [ATV-14](../android/ATV-14-country-scope-catalog.md) entrega o recorte por país no contrato atual enquanto esta não entra.

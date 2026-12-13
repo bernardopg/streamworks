@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 410" width="760" height="410" role="img" aria-labelledby="t d" font-family="system-ui, sans-serif" font-size="13">
+<title id="t">Caixa MXQ, release 1.24.0: catálogo completo contra recorte do Brasil</title>
+<desc id="d">Barras horizontais por métrica, cada uma na escala do próprio maior valor. Memória e carga caem com o recorte; tempo de quadro não muda.</desc>
+<rect width="760" height="410" fill="#ffffff"/>
+<text x="20" y="26" font-size="15" font-weight="600" fill="#1a1a2e">Caixa de 1 GB, release 1.24.0, 2026-12-13</text>
+<rect x="20" y="38" width="12" height="12" fill="#5b4bd6"/><text x="38" y="49" fill="#333">Catálogo completo (22.275 cards)</text>
+<rect x="290" y="38" width="12" height="12" fill="#1f9d78"/><text x="308" y="49" fill="#333">Só Brasil (1.288 cards)</text>
+<text x="198" y="83" text-anchor="end" fill="#1a1a2e">PSS na tela inicial (MB)</text>
+<rect x="210" y="64" width="460.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="75" fill="#333">143</text>
+<rect x="210" y="81" width="160.8" height="14" rx="2" fill="#1f9d78"/>
+<text x="376.8" y="92" fill="#333">50</text>
+<text x="198" y="129" text-anchor="end" fill="#1a1a2e">Heap Java (MB)</text>
+<rect x="210" y="110" width="460.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="121" fill="#333">105</text>
+<rect x="210" y="127" width="65.7" height="14" rx="2" fill="#1f9d78"/>
+<text x="281.7" y="138" fill="#333">15</text>
+<text x="198" y="175" text-anchor="end" fill="#1a1a2e">catalog.json (MB)</text>
+<rect x="210" y="156" width="460.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="167" fill="#333">39</text>
+<rect x="210" y="173" width="29.5" height="14" rx="2" fill="#1f9d78"/>
+<text x="245.5" y="184" fill="#333">2,50</text>
+<text x="198" y="221" text-anchor="end" fill="#1a1a2e">Carga do cache (s)</text>
+<rect x="210" y="202" width="460.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="213" fill="#333">10,5</text>
+<rect x="210" y="219" width="57.0" height="14" rx="2" fill="#1f9d78"/>
+<text x="273.0" y="230" fill="#333">1,30</text>
+<text x="198" y="267" text-anchor="end" fill="#1a1a2e">Abertura a frio (s)</text>
+<rect x="210" y="248" width="460.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="259" fill="#333">1,88</text>
+<rect x="210" y="265" width="391.5" height="14" rx="2" fill="#1f9d78"/>
+<text x="607.5" y="276" fill="#333">1,60</text>
+<text x="198" y="313" text-anchor="end" fill="#1a1a2e">Quadro p50 (ms)</text>
+<rect x="210" y="294" width="437.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="653.0" y="305" fill="#333">19</text>
+<rect x="210" y="311" width="460.0" height="14" rx="2" fill="#1f9d78"/>
+<text x="676.0" y="322" fill="#333">20</text>
+<text x="198" y="359" text-anchor="end" fill="#1a1a2e">Quadro p90 (ms)</text>
+<rect x="210" y="340" width="460.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="351" fill="#333">24</text>
+<rect x="210" y="357" width="460.0" height="14" rx="2" fill="#1f9d78"/>
+<text x="676.0" y="368" fill="#333">24</text>
+</svg>

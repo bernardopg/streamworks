@@ -11,6 +11,11 @@ os casos mantém cache atômico e reproduz pelo Media3.
   <img src="../assets/screenshots/android-player.png" alt="Player do app Android tocando um canal ao vivo, com as fontes disponíveis" width="30%" />
 </p>
 
+
+Como cada tarefa do app é entregue e medida:
+[android-delivery.md](android-delivery.md). Medições em aparelho:
+[android-benchmarks.md](android-benchmarks.md).
+
 ## Modos conectado e standalone
 
 O app tem dois modos e degrada de um para o outro sozinho:

@@ -9,7 +9,7 @@ milestone: M4
 sprint: S06
 tags: [android, tv, performance, memory]
 related_tasks: [ATV-05, ATV-08, UX-10]
-last_updated: 2026-12-09
+last_updated: 2026-12-13
 ---
 ## Descrição
 
@@ -108,3 +108,6 @@ Falta para fechar: quadros lentos ≤ 10% (hoje 37–40%, com a GPU da Mali-400
 em ~8 ms por quadro e a gravação de ~11 ms quando uma fileira nova entra),
 abertura de 1,8 s para 1,5 s e a abertura no celular.
 
+## Notas
+
+- 2026-12-13, caixa, release 1.24.0, três aberturas: PSS de 142–144 MB na tela inicial (heap Java de 105 MB), abertura a frio de 1,86–1,92 s (`am start -W`), p50 de 19–20 ms e p90 de 24–25 ms na sequência de teclas. O `gfxinfo` marcou 61–80% de quadros lentos, mas com ~40 quadros por rodada; o número só vale para comparar. Com o catálogo recortado para o Brasil a fluidez não mudou, então o gargalo é o desenho da tela, não o tamanho do catálogo. Tabela em [android-benchmarks.md](../../docs/platforms/android-benchmarks.md). `androidx.leanback` continua nas dependências sem uso.

@@ -6,10 +6,10 @@ assignee: bernardopg
 parent: ATV-00
 priority: Medium
 milestone: M4
-sprint: S06
+sprint: S03
 tags: [android, tv, player, performance]
-related_tasks: [ATV-06, ATV-09]
-last_updated: 2026-12-09
+related_tasks: [ATV-06, ATV-09, ATV-13]
+last_updated: 2026-12-13
 ---
 ## Descrição
 
@@ -31,3 +31,7 @@ hardware, não decodifique acima da tela e não estoure a memória.
 - [ ] HLS e MPEG-TS 720p/1080p tocam com decodificador de hardware na caixa de referência.
 - [ ] Tempo até o primeiro quadro ≤ 3 s em rede local; quadros perdidos registrados na tarefa.
 - [ ] Fallbacks de `docs/architecture/playback.md` preservados.
+
+## Notas
+
+- 2026-12-13: leitura do `PlaybackController.kt` no SHA `9005cb6`. `setEnableDecoderFallback(true)` já existe; não há `LoadControl` próprio, limite de resolução pela tela nem registro do decodificador. Nenhuma reprodução foi medida nesta data. A medição passa a usar o modo de reprodução da bancada ([ATV-13](ATV-13-box-bench-harness.md)). Sprint antecipado de S06 para S03.
