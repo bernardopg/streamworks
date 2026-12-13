@@ -49,6 +49,17 @@ retrato e paisagem. Dois defeitos e uma lista de pontos fracos:
 - [x] Janela do ao vivo normalizado de 18 s para 30 s
       (`IPTV_TRANSCODE_HLS_KEEP` 10): o player da Apple tocava a 2 a 9 s da
       borda.
+- [x] Folha de opções dos filtros visível no celular: o esmaecer da faixa
+      virou uma camada por cima, sem `mask-image`.
+- [x] Vitrine "Em Destaque" devolve os países dos canais, para o filtro País.
+- [x] Mini-player no celular como barra acima das abas (`data-dock`), abaixo
+      das folhas.
+- [x] Alvos de 44 pt: opções de filtro, seletor de fontes, chip de fontes no
+      iPad.
+- [ ] Operações no celular: ícones em emoji, aviso de mpv e aba Kodi, que não
+      servem no iPhone; rótulos de 9 px no histórico; caixas de seleção de
+      13 a 20 px.
+- [ ] Menu fechado no celular segue alcançável pelo leitor de tela.
 - [ ] Busca única com filtros (Ao vivo, Filmes, Séries) no lugar das cinco
       buscas de escopo diferente; resultados agrupados por canal, como na
       grade; "carregar mais" além de 60.

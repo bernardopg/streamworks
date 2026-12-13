@@ -1573,12 +1573,14 @@ describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
   })
 
   /** Simula a tela: `touch` liga `(hover: none)`; `portrait` liga o layout em pé. */
-  async function withScreen(screen_: { touch?: boolean; portrait?: boolean }, run: () => Promise<void>) {
+  async function withScreen(screen_: { touch?: boolean; portrait?: boolean; narrow?: boolean }, run: () => Promise<void>) {
     const matchMedia = window.matchMedia
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,
       value: (query: string) => ({
-        matches: (query === '(hover: none)' && Boolean(screen_.touch)) || (query.includes('orientation: portrait') && Boolean(screen_.portrait)),
+        matches: (query === '(hover: none)' && Boolean(screen_.touch))
+          || (query.includes('orientation: portrait') && Boolean(screen_.portrait))
+          || (query === '(max-width: 639px)' && Boolean(screen_.narrow)),
         media: query, addEventListener: () => {}, removeEventListener: () => {},
       }),
     })
@@ -1624,6 +1626,44 @@ describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
       expect(document.getElementById('player-container')).not.toHaveAttribute('data-layout')
       expect(screen.queryByRole('region', { name: 'Informações do canal' })).not.toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Abrir/fechar painel do canal' })).toBeInTheDocument()
+    })
+  })
+
+  it('mini-player no celular é uma barra: toca para expandir, pausa e fecha', async () => {
+    await withScreen({ touch: true, narrow: true }, async () => {
+      const onToggleMinimize = vi.fn()
+      // A barra não tem botão de mudo; `startHls` espera por ele.
+      const { onClose } = renderPlayer({ props: { minimized: true, onToggleMinimize, onZap: vi.fn() } })
+      await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+      expect(screen.getByRole('button', { name: 'Expandir player' })).toHaveTextContent('Abrindo…')
+      fireEvent(getVideo(), new Event('loadeddata'))
+      await screen.findByRole('button', { name: 'Pausar' })
+      const container = document.getElementById('player-container')!
+      expect(container).toHaveAttribute('data-dock', 'true')
+      expect(container).toHaveClass('h-16', 'z-40')
+      expect(getVideo().closest('main')).toHaveClass('w-28')
+      // A barra tem um só jogo de botões: nada dos controles sobre o vídeo.
+      expect(screen.queryByRole('button', { name: 'Canal anterior' })).not.toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: 'Fechar player' })).toHaveLength(1)
+      // No jsdom o vídeo está parado: o botão da barra chama `play()`.
+      const play = vi.spyOn(getVideo(), 'play').mockResolvedValue(undefined)
+      fireEvent.click(screen.getByRole('button', { name: 'Pausar' }))
+      expect(play).toHaveBeenCalledTimes(1)
+      play.mockRestore()
+      fireEvent.click(getVideo())
+      fireEvent.click(screen.getByRole('button', { name: 'Expandir player' }))
+      expect(onToggleMinimize).toHaveBeenCalledTimes(2)
+      fireEvent.click(screen.getByRole('button', { name: 'Fechar player' }))
+      expect(onClose).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('mini-player em tela larga segue como cartão de vídeo', async () => {
+    await withScreen({ touch: true }, async () => {
+      await startHls({ props: { minimized: true, onToggleMinimize: vi.fn() } })
+      const container = document.getElementById('player-container')!
+      expect(container).not.toHaveAttribute('data-dock')
+      expect(container).toHaveClass('aspect-video')
     })
   })
 

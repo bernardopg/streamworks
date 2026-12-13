@@ -346,6 +346,9 @@ export default function VideoPlayer({
   // pretas. O erro mantém a tela cheia: o painel de alternativas não cabe em 16:9.
   const portrait = useMediaQuery('(max-width: 1024px) and (orientation: portrait)')
   const stage = portrait && !minimized && mode === 'inline' && status !== 'error'
+  // Mini-player no celular: uma barra acima das abas. O cartão 16:9 de quase
+  // toda a largura cobria um terço da tela e ficava por cima das folhas.
+  const dock = useMediaQuery('(max-width: 639px)') && minimized
   const drawerShown = drawerOpen && !stage
   const keepControls = drawerShown || paused || showShortcuts || status !== 'playing'
   const revealControls = useCallback(() => {
@@ -1169,6 +1172,7 @@ export default function VideoPlayer({
   }, [handleSeek, revealControls])
   const lastTapRef = useRef({ at: 0, side: 0 })
   const onVideoClick = useCallback((event: { clientX: number; currentTarget: HTMLVideoElement }) => {
+    if (dock) { onToggleMinimize?.(); return }
     if (!touchUi) { togglePlay(); return }
     // Dois toques seguidos no mesmo lado pulam 10 s num filme (esquerda volta).
     const rect = event.currentTarget.getBoundingClientRect()
@@ -1179,7 +1183,7 @@ export default function VideoPlayer({
     if (double && isVod && playbackDuration > 0) { seekBy(side * SEEK_STEP_SECONDS); return }
     if (controlsVisible && !keepControls) setControlsVisible(false)
     else revealControls()
-  }, [controlsVisible, isVod, keepControls, playbackDuration, revealControls, seekBy, togglePlay, touchUi])
+  }, [controlsVisible, dock, isVod, keepControls, onToggleMinimize, playbackDuration, revealControls, seekBy, togglePlay, touchUi])
 
   // Deslizar na vertical sobre o vídeo troca de canal no ao vivo: para cima
   // vai ao próximo, como nos botões. Movimento curto, lento ou inclinado não conta.
@@ -1366,7 +1370,10 @@ export default function VideoPlayer({
       tabIndex={-1}
       aria-busy={status === 'probing' || status === 'loading'}
       data-minimized={minimized ? 'true' : undefined}
-      className={minimized
+      data-dock={dock ? 'true' : undefined}
+      className={dock
+        ? 'fixed inset-x-2 bottom-[calc(max(var(--tabbar-height),var(--safe-bottom))+0.5rem)] z-40 flex h-16 overflow-hidden rounded-2xl border border-white/15 bg-[#0B0B12] text-ink-100 shadow-[0_12px_40px_rgba(0,0,0,0.6)] animate-fade-in'
+        : minimized
         ? 'fixed bottom-[calc(max(var(--tabbar-height),var(--safe-bottom))+0.75rem)] right-[calc(var(--safe-right)+0.75rem)] z-50 flex aspect-video w-[min(calc(100vw-1.5rem),400px)] overflow-hidden rounded-2xl border border-white/15 bg-black text-ink-100 shadow-[0_24px_70px_rgba(0,0,0,0.6)] animate-fade-in'
         : `pt-safe pb-safe px-safe fixed inset-0 z-50 flex bg-[#050508]/98 text-ink-100 animate-fade-in ${stage ? 'flex-col' : ''}`}
       data-layout={stage ? 'stage' : undefined}
@@ -1453,9 +1460,10 @@ export default function VideoPlayer({
 
       {/* Área de vídeo — ocupa toda a tela */}
       <main
-        className={`relative overflow-hidden bg-black ${stage ? 'aspect-video w-full flex-none' : 'flex-1'} ${controlsVisible || keepControls ? '' : 'cursor-none'}`}
+        className={`relative overflow-hidden bg-black ${dock ? 'w-28 flex-none' : stage ? 'aspect-video w-full flex-none' : 'flex-1'} ${controlsVisible || keepControls ? '' : 'cursor-none'}`}
         onMouseMove={revealControls}
       >
+        {!dock && (<>
         {/* Barra superior flutuante (auto-hide): hambúrguer + título + fechar */}
         <div className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-3 bg-gradient-to-b from-black/80 to-transparent ${minimized ? 'px-2 py-2' : 'px-[var(--page-pad)] py-3'} transition-[opacity,visibility] duration-300 ${
           // `invisible`: com opacidade 0 os botões seguiam recebendo o toque e
@@ -1499,8 +1507,9 @@ export default function VideoPlayer({
             <X size={18} />
           </button>
         </div>
+        </>)}
 
-        {autoplayMuted && muted && mode === 'inline' && (
+        {autoplayMuted && muted && mode === 'inline' && !dock && (
           <div className="pointer-events-none absolute inset-x-0 top-[72px] z-30 flex justify-center px-[var(--page-pad)]">
             <button
               onClick={() => {
@@ -1590,7 +1599,7 @@ export default function VideoPlayer({
               )}
 
               {/* Indicador central de pausa (clique no vídeo alterna play/pause) */}
-              {status === 'playing' && paused && (
+              {status === 'playing' && paused && !dock && (
                 <button
                   onClick={togglePlay}
                   aria-label="Continuar"
@@ -1605,10 +1614,10 @@ export default function VideoPlayer({
               {(status === 'probing' || status === 'loading') && (
                 <div className={`absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_center,rgba(124,58,237,0.16),transparent_42%),rgba(5,5,8,0.94)] ${minimized || stage ? 'px-2' : 'px-6'}`}>
                   <div className={minimized || stage ? 'text-center' : 'max-w-md rounded-3xl border border-white/10 bg-bg-surface/85 p-6 text-center shadow-card backdrop-blur-xl'}>
-                    <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-violet-500/25 bg-violet-500/10">
-                      <div className="h-7 w-7 rounded-full border-2 border-violet-400 border-t-transparent animate-spin" />
+                    <div className={`mx-auto flex items-center justify-center rounded-2xl border border-violet-500/25 bg-violet-500/10 ${dock ? 'h-9 w-9' : 'mb-4 h-14 w-14'}`}>
+                      <div className={`rounded-full border-2 border-violet-400 border-t-transparent animate-spin ${dock ? 'h-4 w-4' : 'h-7 w-7'}`} />
                     </div>
-                    <div className="mb-1 text-lg font-black text-white">
+                    <div className={`mb-1 text-lg font-black text-white ${dock ? 'sr-only' : ''}`}>
                       {status === 'probing' ? 'Validando origem' : 'Abrindo stream'}
                     </div>
                     {!minimized && <p className="text-sm leading-relaxed text-ink-400">{connectionNote || 'Testando a fonte antes de conectar o player.'}</p>}
@@ -1616,7 +1625,7 @@ export default function VideoPlayer({
                 </div>
               )}
 
-              {status === 'error' && minimized && (
+              {status === 'error' && minimized && !dock && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/90 px-3 text-center">
                   <div className="text-sm font-black text-white">Fonte indisponível</div>
                   {onToggleMinimize && <button onClick={onToggleMinimize} className="btn-ghost text-xs">Ver opções</button>}
@@ -1659,7 +1668,7 @@ export default function VideoPlayer({
                 </div>
               )}
 
-              {status === 'playing' && minimized && (
+              {status === 'playing' && minimized && !dock && (
                 <div className={`absolute inset-x-0 bottom-0 z-20 flex items-center gap-1 bg-gradient-to-t from-black/85 to-transparent p-2 transition-opacity duration-300 ${
                   controlsVisible || keepControls ? 'opacity-100' : 'pointer-events-none opacity-0'
                 }`}>
@@ -1815,6 +1824,25 @@ export default function VideoPlayer({
           )}
         </div>
       </main>
+
+      {dock && (
+        <div className="flex min-w-0 flex-1 items-center gap-1 pl-3 pr-1">
+          <button onClick={onToggleMinimize} aria-label="Expandir player" className="flex h-full min-w-0 flex-1 flex-col justify-center text-left focus:outline-none">
+            <span className="truncate text-sm font-bold text-white">{title}</span>
+            <span className="truncate text-[11px] text-ink-400">
+              {status === 'error' ? 'Fonte indisponível' : status === 'playing' ? headerSubtitle : 'Abrindo…'}
+            </span>
+          </button>
+          {status === 'playing' && (
+            <button onClick={togglePlay} aria-label={paused ? 'Reproduzir' : 'Pausar'} className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40">
+              {paused ? <Play size={20} fill="currentColor" aria-hidden="true" /> : <Pause size={20} fill="currentColor" aria-hidden="true" />}
+            </button>
+          )}
+          <button onClick={handleClose} aria-label="Fechar player" className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg text-ink-300 focus:outline-none focus:ring-2 focus:ring-violet-500/40">
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {stage && (
         <section aria-label="Informações do canal" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[var(--page-pad)] pb-4 pt-3">
