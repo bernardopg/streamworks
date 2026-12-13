@@ -627,9 +627,11 @@ export default function App() {
               <CinemaPanel onPlay={(channel, variants) => openPlayer(channel, 'inline', variants)} />
             ) : activeCategory === PLAYLISTS_SLUG ? (
               <PlaylistsPanel backendReady={backendReady} />
-            ) : activeCategory === OPERATIONS_SLUG && !window.electron ? (
-              // No navegador e no PWA o pipeline não roda: de Operações fica só
-              // o painel de estatísticas, como no app Android.
+            ) : activeCategory === OPERATIONS_SLUG && !window.electron
+              && (operationsTab === 'overview' || operationsTab === 'stats') ? (
+              // No navegador e no PWA o pipeline não roda: o menu leva só às
+              // estatísticas, como no app Android. As outras abas seguem
+              // abrindo pelo link direto (`#/operations/history`).
               <StatsPanel backendReady={backendReady} />
             ) : activeCategory === OPERATIONS_SLUG ? (
               <OperationsPanel

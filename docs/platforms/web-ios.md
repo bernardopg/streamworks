@@ -73,7 +73,8 @@ de trocar de fonte, e os probes de cada URL ficam em cache por 10 min.
 - Início: favoritos numa grade e assistidos recentemente numa fileira, e mais
   nada. "Continuar assistindo" (filme e série) fica no Cinema.
 - No navegador e no PWA o menu mostra Estatísticas no lugar de Operações: o
-  pipeline não roda ali. Operações completa só no app desktop.
+  pipeline não roda ali. As outras abas de Operações seguem abrindo pelo
+  link direto (`#/operations/history`); o menu completo é do app desktop.
 - A interface não usa emoji: ícones são do `lucide-react` ou da marca, e país
   aparece como sigla ISO.
 

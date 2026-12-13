@@ -240,6 +240,6 @@ test.describe('backend local comum', () => {
     page.once('dialog', dialog => void dialog.accept())
     await activate.click()
     await expect.poll(() => pointerRunId(backend)).toBe(DAILY_OK)
-    await expect(runItem(page, DAILY_OK)).toContainText('● no ar agora')
+    await expect(runItem(page, DAILY_OK)).toContainText('no ar agora')
   })
 })

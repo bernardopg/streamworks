@@ -24,7 +24,6 @@ test.afterEach(async ({ page: _page }, testInfo) => {
 
 async function openHub(page: Page, hash = '#/hub') {
   await page.goto(`${backend.baseUrl}/app/${hash}`)
-  // "Backend pronto" só aparece no Hub; o <main> sai de ocupado em toda rota.
   await expect(page.getByRole('main', { name: 'Biblioteca IPTV' })).toHaveAttribute('aria-busy', 'false')
 }
 
@@ -52,7 +51,7 @@ test('catálogo vem do servidor: categorias no menu e canais na grade', async ({
 test('busca global consulta o servidor e acha pelo nome sem acento', async ({ page }) => {
   await openHub(page)
   await page.keyboard.press('/')
-  await page.getByLabel('Buscar por canal, grupo ou fonte').fill('noticias')
+  await page.getByLabel('Buscar por canal, filme ou série').fill('noticias')
   await expect(page.getByRole('dialog').getByText('Notícias do Dia')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)

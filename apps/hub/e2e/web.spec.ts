@@ -14,8 +14,7 @@ test.afterAll(async () => {
 test('Web recupera de starting e chega à tela principal pronta', async ({ page }) => {
   await page.goto(`${backend.baseUrl}/app/`)
 
-  await expect(page.getByText('Backend iniciando')).toBeVisible()
-  await expect(page.getByText('Backend pronto')).toBeVisible()
+  // O início não mostra mais o status do backend; o <main> fica ocupado até ele responder.
   await expect(page.getByRole('main', { name: 'Biblioteca IPTV' })).toHaveAttribute('aria-busy', 'false')
   expect(backend.stateRequests()).toBeGreaterThanOrEqual(2)
 })
@@ -26,7 +25,7 @@ test.describe('Celular com toque', () => {
   test('nenhuma tela estoura a largura nem tem alvo de toque menor que 40 px', async ({ page }) => {
     const routes = ['#/hub', '#/live/destaque', '#/cinema', '#/playlists', '#/operations', '#/operations/settings', '#/operations/debug', '#/operations/profile']
     await page.goto(`${backend.baseUrl}/app/`)
-    await expect(page.getByText('Backend pronto')).toBeVisible()
+    await expect(page.getByRole('main', { name: 'Biblioteca IPTV' })).toHaveAttribute('aria-busy', 'false')
     for (const route of routes) {
       await page.evaluate(hash => { window.location.hash = hash }, route)
       await page.waitForTimeout(400)
