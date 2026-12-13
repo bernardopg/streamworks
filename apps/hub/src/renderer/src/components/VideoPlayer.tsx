@@ -23,6 +23,7 @@ import { formatPlaybackClock } from '@/lib/format'
 import { displayTitle, friendlySourceName, resolutionLabel, sourceLabels } from '@/lib/display'
 import { formatClock, useGuide } from '@/lib/guide'
 import { isAppleMobile, useMediaQuery } from '@/lib/media'
+import { appleNativeShowsVideo, watchNativePicture } from '@/lib/hlsCodecs'
 import * as presentation from '@/lib/videoPresentation'
 import { useAppContext } from '@/context/AppContext'
 import { usePlayerKeyboard } from './usePlayerKeyboard'
@@ -722,7 +723,7 @@ export default function VideoPlayer({
       })
     }
 
-    const tryNative = (src: string, onFail: () => void, timeoutMs = 10000, retries = 0) => {
+    const tryNative = (src: string, onFail: () => void, timeoutMs = 10000, retries = 0, noPicture?: () => void) => {
       let failed = false
       let ready = false
       let startupTimer: number | null = window.setTimeout(() => onErr(true), timeoutMs)
@@ -747,14 +748,27 @@ export default function VideoPlayer({
         // Só o prazo esgotado repete; erro de mídia vai direto ao fallback.
         if (timedOut && retries > 0 && !ready) {
           setConnectionNote(prev => `${prev} · aguardando a normalização`)
-          tryNative(src, onFail, timeoutMs, retries - 1)
+          tryNative(src, onFail, timeoutMs, retries - 1, noPicture)
           return
         }
         onFail()
       }
       const onMediaError = () => onErr(false)
       // Metadados não comprovam decodificação; erros posteriores ainda precisam do fallback.
-      const onReady = () => { ready = true; clearStartup(); markReady() }
+      const onReady = () => {
+        ready = true
+        clearStartup()
+        markReady()
+        if (!noPicture) return
+        // Codec de vídeo que o aparelho não decodifica toca só o áudio, sem
+        // evento de erro; o vigia de quadros troca de caminho.
+        loadCleanupRef.current.push(watchNativePicture(video, () => {
+          if (failed || !stillCurrent()) return
+          failed = true
+          cleanup()
+          noPicture()
+        }))
+      }
       loadCleanupRef.current.push(cleanup)
       video.addEventListener('error', onMediaError, { once: true })
       video.addEventListener('loadeddata', onReady, { once: true })
@@ -873,8 +887,24 @@ export default function VideoPlayer({
       } else {
         // Chrome pode consumir HLS genuíno da origem sem passar pelo FFmpeg.
         // Safari sem MSE preserva a normalização e o fallback nativo existentes.
-        if (preferNativeHls) tryNative(proxied, () => tryHls(proxied, tryNormalizedHls), 12000)
-        else tryHls(proxied, tryNormalizedHls)
+        if (preferNativeHls) {
+          // O player da Apple toca HEVC em MPEG-TS só com o áudio e não acusa
+          // erro. O manifesto diz antes; o servidor então copia o HEVC para
+          // fMP4 `hvc1`, que o iPhone decodifica.
+          const showsVideo = await appleNativeShowsVideo(proxied)
+          if (!stillCurrent()) return
+          if (showsVideo) {
+            tryNative(proxied, () => tryHls(proxied, tryNormalizedHls), 12000, 0, () => {
+              setConnectionNote(prev => `${prev} · sem imagem no player nativo`)
+              tryNormalizedHls()
+            })
+          } else {
+            setConnectionNote(prev => `${prev} · HEVC fora do formato da Apple`)
+            tryNormalizedHls()
+          }
+        } else {
+          tryHls(proxied, tryNormalizedHls)
+        }
       }
     } else if (effectiveKind === 'mpegts') {
       playMpegTs(url)

@@ -1436,6 +1436,61 @@ describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
     }
   })
 
+  describe('HLS no iPhone', () => {
+    const HEVC_TS = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2,CODECS="hev1.1.6.L93.B0,mp4a.40.2"\nv.m3u8\n'
+    const AVC = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2,CODECS="avc1.640028,mp4a.40.2"\nv.m3u8\n'
+    const proxied = `/hls-proxy?url=${encodeURIComponent('http://example.test/globo.m3u8')}`
+
+    function asIphone(manifest: string) {
+      removeElectron()
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_6)')
+      vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('maybe')
+      const fetchMock = vi.fn(async () => new Response(manifest))
+      vi.stubGlobal('fetch', fetchMock)
+      return fetchMock
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+      localStorage.clear()
+    })
+
+    it('HEVC em MPEG-TS vai direto à cópia do servidor, sem passar pelo player nativo', async () => {
+      const fetchMock = asIphone(HEVC_TS)
+      renderPlayer()
+      await waitFor(() => expect(getVideo().getAttribute('src')).toContain('/stream-transcode'))
+      expect(fetchMock).toHaveBeenCalledWith(proxied, expect.anything())
+      expect(h.hlsInstances).toHaveLength(0)
+    })
+
+    it('H.264 segue no player nativo pela origem', async () => {
+      asIphone(AVC)
+      renderPlayer()
+      await waitFor(() => expect(getVideo().getAttribute('src')).toBe(proxied))
+    })
+
+    it('tocando só o áudio, troca para a normalização do servidor', async () => {
+      // Playlist de mídia não declara codec: só o contador de quadros acusa.
+      asIphone('#EXTM3U\n#EXTINF:6,\nseg1.ts\n')
+      localStorage.setItem('iptv_native_frame_counter', '1')
+      renderPlayer()
+      await waitFor(() => expect(getVideo().getAttribute('src')).toBe(proxied))
+      const video = getVideo()
+      Object.defineProperty(video, 'videoHeight', { configurable: true, value: 720 })
+      Object.defineProperty(video, 'getVideoPlaybackQuality', { configurable: true, value: () => ({ totalVideoFrames: 0 }) })
+      vi.useFakeTimers()
+      try {
+        fireEvent(video, new Event('loadeddata'))
+        Object.defineProperty(video, 'currentTime', { configurable: true, writable: true, value: 6 })
+        act(() => { vi.advanceTimersByTime(1100) })
+      } finally {
+        vi.useRealTimers()
+      }
+      await waitFor(() => expect(getVideo().getAttribute('src')).toContain('/stream-transcode'))
+    })
+  })
+
   it('no iPhone usa o modo de apresentação do WebKit para PiP e tela cheia', async () => {
     const proto = HTMLVideoElement.prototype as unknown as Record<string, unknown>
     const setMode = vi.fn(function (this: Record<string, unknown>, mode: string) { this.webkitPresentationMode = mode })

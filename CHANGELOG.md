@@ -7,6 +7,16 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- Hub no iPhone e no iPad: canal HEVC em HLS tocava só o áudio, com a tela
+  preta. O player da Apple só mostra HEVC em fMP4 `hvc1`; o Hub agora lê o
+  manifesto antes de tocar e o servidor copia o HEVC para esse formato, sem
+  recodificar. Filmes HEVC seguem o mesmo caminho. Para playlists que não
+  declaram o codec, o player confere os quadros decodificados e troca de
+  caminho quando só o áudio avança.
+- `/stream-seg` recusa índice que não seja número ou `init`.
+
 ## [1.24.0] - 2026-12-12
 
 ### Adicionado

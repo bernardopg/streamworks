@@ -5817,6 +5817,8 @@ _TRANSCODE_MAX_RESTARTS = 6
 # zapping de volta) refazia dois probes contra a origem antes do 1º segmento:
 # era o "cold start" que estourava o prazo do player no iPhone (IOS3).
 _TRANSCODE_PROBE_TTL = 600
+_HEVC_CODECS = ("hevc", "h265")
+_TRANSCODE_INIT_NAME = "init.mp4"
 _transcode_probe_cache: dict[str, tuple[float, str | None, str | None, bool]] = {}
 
 
@@ -5905,12 +5907,15 @@ def _get_or_start_transcode_session(
     url: str,
     *,
     vod: bool = False,
+    hevc: bool = False,
     runtime: ControlRoomRuntime | None = None,
 ) -> str:
     # Probes demoram: outro reload não pode abrir uma segunda conexão à fonte.
     # O lock de leitura das sessões fica livre para servir segmentos existentes.
     with _transcode_start_lock:
-        return _start_transcode_session(ffmpeg, url, vod=vod, runtime=runtime)
+        return _start_transcode_session(
+            ffmpeg, url, vod=vod, hevc=hevc, runtime=runtime
+        )
 
 
 def _start_transcode_session(
@@ -5918,6 +5923,7 @@ def _start_transcode_session(
     url: str,
     *,
     vod: bool = False,
+    hevc: bool = False,
     runtime: ControlRoomRuntime | None = None,
 ) -> str:
     """Retorna o ID de uma sessão de transcode HLS para a URL dada.
@@ -5931,15 +5937,27 @@ def _start_transcode_session(
     IP do host. Aqui o ffmpeg lê a origem por uma conexão sequencial e grava
     uma playlist EVENT completa (sem apagar segmentos), que o Safari toca e
     permite buscar até onde o remux já chegou.
+
+    ``hevc=True`` vem do cliente que decodifica HEVC (iPhone, iPad). Origem
+    HEVC é então copiada para HLS em fMP4 com a tag ``hvc1``, o único formato
+    de HEVC que o player da Apple aceita; HEVC em MPEG-TS toca só o áudio lá.
+    Copiar custa quase nada, enquanto recodificar 1080p para H.264 roda abaixo
+    do tempo real no host de publicação.
     """
     runtime = runtime or DEFAULT_CONTROL_ROOM_RUNTIME
     _gc_transcode_sessions(runtime=runtime)
     # chave canônica por URL (estável entre requests do mesmo stream)
-    url_key = hashlib.sha256(f"{vod}:{url}".encode()).hexdigest()[:16]
+    plain_key = hashlib.sha256(f"{vod}:{url}".encode()).hexdigest()[:16]
+    hevc_key = hashlib.sha256(f"{vod}:hevc:{url}".encode()).hexdigest()[:16]
 
     with _transcode_lock:
         for sid, sess in _transcode_sessions.items():
-            if sess.get("url_key") == url_key:
+            # Quem decodifica HEVC usa a cópia; a sessão comum só serve a ele
+            # quando a origem não é HEVC (senão seria a recodificação lenta).
+            reusable = sess.get("url_key") == plain_key and not (
+                hevc and sess.get("source_video") in _HEVC_CODECS
+            )
+            if reusable or (hevc and sess.get("url_key") == hevc_key):
                 proc = sess.get("proc")
                 # Reusa apenas se o ffmpeg ainda está rodando.
                 if proc is not None and proc.poll() is None:
@@ -5984,7 +6002,8 @@ def _start_transcode_session(
     video_codec, audio_codec, damaged = _probe_transcode_input(
         ffmpeg, url, vod=vod, runtime=runtime
     )
-    needs_video_transcode = (
+    hevc_copy = hevc and video_codec in _HEVC_CODECS
+    needs_video_transcode = not hevc_copy and (
         video_codec
         not in (
             "h264",
@@ -5996,7 +6015,9 @@ def _start_transcode_session(
     )
     needs_audio_transcode = audio_codec not in ("aac", "", None)
 
-    if needs_video_transcode:
+    if hevc_copy:
+        v_args = ["-c:v", "copy", "-tag:v", "hvc1"]
+    elif needs_video_transcode:
         v_args = [
             "-c:v",
             "libx264",
@@ -6020,9 +6041,31 @@ def _start_transcode_session(
     a_args = (
         ["-c:a", "aac", "-b:a", "128k"] if needs_audio_transcode else ["-c:a", "copy"]
     )
+    if hevc_copy and not needs_audio_transcode:
+        # AAC de MPEG-TS vem em ADTS; o MP4 exige o cabeçalho fora do pacote.
+        a_args += ["-bsf:a", "aac_adtstoasc"]
 
     playlist = sess_dir / "stream.m3u8"
-    seg_pattern = str(sess_dir / "seg_%05d.ts")
+    if hevc_copy:
+        seg_pattern = str(sess_dir / "seg_%05d.m4s")
+        container_args = [
+            "-hls_segment_type",
+            "fmp4",
+            "-hls_fmp4_init_filename",
+            _TRANSCODE_INIT_NAME,
+            "-hls_segment_filename",
+            seg_pattern,
+        ]
+    else:
+        seg_pattern = str(sess_dir / "seg_%05d.ts")
+        container_args = [
+            "-hls_segment_type",
+            "mpegts",
+            "-hls_segment_filename",
+            seg_pattern,
+            "-mpegts_flags",
+            "+resend_headers",
+        ]
     if vod:
         input_args = ["-i", url]
         hls_args = [
@@ -6085,12 +6128,7 @@ def _start_transcode_session(
         "-f",
         "hls",
         *hls_args,
-        "-hls_segment_type",
-        "mpegts",
-        "-hls_segment_filename",
-        seg_pattern,
-        "-mpegts_flags",
-        "+resend_headers",
+        *container_args,
         str(playlist),
     ]
     errors: collections.deque[str] = collections.deque(maxlen=8)
@@ -6098,7 +6136,8 @@ def _start_transcode_session(
     with _transcode_lock:
         _transcode_sessions[sid] = {
             "url": url,
-            "url_key": url_key,
+            "url_key": hevc_key if hevc_copy else plain_key,
+            "source_video": video_codec,
             "proc": proc,
             "cmd": cmd,
             "errors": errors,
@@ -6118,6 +6157,7 @@ def transcode_proxy_response(
     url: str,
     *,
     vod: bool = False,
+    hevc: bool = False,
     runtime: ControlRoomRuntime | None = None,
 ) -> None:
     """Fallback final do player web (Safari/iPad): devolve um manifest HLS
@@ -6150,7 +6190,9 @@ def transcode_proxy_response(
         )
         return
 
-    sid = _get_or_start_transcode_session(ffmpeg, url, vod=vod, runtime=runtime)
+    sid = _get_or_start_transcode_session(
+        ffmpeg, url, vod=vod, hevc=hevc, runtime=runtime
+    )
     with _transcode_lock:
         sess = _transcode_sessions.get(sid)
         if sess:
@@ -6215,11 +6257,14 @@ def transcode_proxy_response(
         stripped = line.strip()
         if stripped and not stripped.startswith("#"):
             # nome do segmento: seg_00001.ts → /stream-seg?id=sid&i=00001
-            m = re.match(r"seg_(\d+)\.ts", stripped)
+            m = re.match(r"seg_(\d+)\.(?:ts|m4s)", stripped)
             if m:
                 out.append(f"/stream-seg?id={sid}&i={m.group(1)}")
             else:
                 out.append(stripped)
+        elif stripped.startswith("#EXT-X-MAP:"):
+            # fMP4 (cópia de HEVC): o cabeçalho de inicialização sai pela mesma rota.
+            out.append(f'#EXT-X-MAP:URI="/stream-seg?id={sid}&i=init"')
         else:
             out.append(line)
         if vod and stripped.startswith("#EXT-X-PLAYLIST-TYPE"):
@@ -6248,8 +6293,11 @@ def transcode_segment_response(
     *,
     runtime: ControlRoomRuntime | None = None,
 ) -> None:
-    """Serve um segmento .ts de uma sessão de transcode HLS."""
+    """Serve um segmento (.ts ou fMP4) de uma sessão de transcode HLS."""
     runtime = runtime or DEFAULT_CONTROL_ROOM_RUNTIME
+    if not re.fullmatch(r"init|[0-9]+", seg_index):
+        handler.send_error(HTTPStatus.NOT_FOUND, "segmento invalido")
+        return
     with _transcode_lock:
         sess = _transcode_sessions.get(sid)
         if sess:
@@ -6260,7 +6308,14 @@ def transcode_segment_response(
     if not sess_dir:
         handler.send_error(HTTPStatus.NOT_FOUND, "sessao expirada")
         return
+    content_type = "video/mp2t"
     seg_path = sess_dir / f"seg_{seg_index}.ts"
+    if seg_index == "init":
+        seg_path = sess_dir / _TRANSCODE_INIT_NAME
+        content_type = "video/mp4"
+    elif (sess_dir / _TRANSCODE_INIT_NAME).exists():
+        seg_path = sess_dir / f"seg_{seg_index}.m4s"
+        content_type = "video/mp4"
     # Segmento pode ainda estar sendo escrito; espera brevemente se necessário.
     for _ in range(20):
         if seg_path.exists() and seg_path.stat().st_size > 0:
@@ -6271,7 +6326,7 @@ def transcode_segment_response(
         return
     data = seg_path.read_bytes()
     _write_binary_response(
-        handler, data, content_type="video/mp2t", cache_control="no-store"
+        handler, data, content_type=content_type, cache_control="no-store"
     )
 
 
@@ -7372,6 +7427,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     relay,
                     query.get("url", [""])[0],
                     vod=query.get("vod", [""])[0] == "1",
+                    hevc=query.get("hevc", [""])[0] == "1",
                 )
                 return
 

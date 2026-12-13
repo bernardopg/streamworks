@@ -31,6 +31,8 @@ import {
   fetchValidateStatus,
   getConfig,
   hlsTranscodeProxyUrl,
+  canPlayHevc,
+  resetHevcSupport,
   hlsTsProxyUrl,
   proxyUrl,
   fetchAddonStreams,
@@ -244,6 +246,44 @@ describe('api client', () => {
     expect(hlsTranscodeProxyUrl('http://x.test/f.mp4', true)).toBe(
       '/stream-transcode?url=http%3A%2F%2Fx.test%2Ff.mp4&vod=1',
     )
+  })
+
+  it('avisa o servidor quando o navegador decodifica HEVC, para ele copiar em vez de recodificar', () => {
+    const canPlayType = vi.spyOn(HTMLMediaElement.prototype, 'canPlayType')
+    const userAgent = vi.spyOn(navigator, 'userAgent', 'get')
+    try {
+      // iPhone: basta o player nativo.
+      userAgent.mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_6)')
+      canPlayType.mockReturnValue('probably')
+      resetHevcSupport()
+      expect(canPlayHevc()).toBe(true)
+      expect(hlsTranscodeProxyUrl('http://x.test/f.mkv', true)).toBe(
+        '/stream-transcode?url=http%3A%2F%2Fx.test%2Ff.mkv&vod=1&hevc=1',
+      )
+      // A resposta fica guardada: uma detecção por sessão.
+      canPlayType.mockReturnValue('')
+      expect(canPlayHevc()).toBe(true)
+
+      // Fora da Apple o hls.js precisa do MediaSource com HEVC.
+      userAgent.mockReturnValue('Mozilla/5.0 (X11; Linux x86_64) Chrome/140')
+      canPlayType.mockReturnValue('probably')
+      resetHevcSupport()
+      expect(canPlayHevc()).toBe(false)
+      vi.stubGlobal('MediaSource', { isTypeSupported: () => true })
+      resetHevcSupport()
+      expect(canPlayHevc()).toBe(true)
+
+      canPlayType.mockReturnValue('maybe')
+      resetHevcSupport()
+      expect(hlsTranscodeProxyUrl('http://x.test/live.ts')).toBe(
+        '/stream-transcode?url=http%3A%2F%2Fx.test%2Flive.ts',
+      )
+    } finally {
+      vi.unstubAllGlobals()
+      canPlayType.mockRestore()
+      userAgent.mockRestore()
+      resetHevcSupport()
+    }
   })
 
   it('backendHost: padrão do Electron ou host da própria página no navegador', () => {
