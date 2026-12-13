@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CinemaPanel, { withoutRepeatedTitles } from './CinemaPanel'
 import * as api from '@/api/client'
 import { AppContext } from '@/context/AppContext'
 import { makeAppContext } from '../../test/appContext'
+import { openSeries, peekSeries } from '@/lib/cinemaIntent'
 
 vi.mock('@/api/client', () => ({
   fetchVodSummary: vi.fn(),
@@ -241,6 +242,43 @@ describe('CinemaPanel', () => {
     }
   })
 
+  it('tira um título de continuar assistindo sem tocá-lo', async () => {
+    const onPlay = vi.fn()
+    const saveVodProgress = vi.fn()
+    const resumed = {
+      channel: { id: 'vod_9', title: 'Pela metade', url: 'u', logo: '', group: 'Cinema', source: 's', quality: 'HD' as const, tvg_id: 'vod_9', catalog: { kind: 'movie' } },
+      position: 1800,
+      duration: 3600,
+      updatedAt: 1,
+    }
+    render(
+      <AppContext.Provider value={makeAppContext({ continueWatching: [resumed], saveVodProgress })}>
+        <CinemaPanel onPlay={onPlay} />
+      </AppContext.Provider>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Tirar Pela metade de continuar assistindo' }))
+    // Posição zero é a regra "ainda não começou", que apaga o registro.
+    expect(saveVodProgress).toHaveBeenCalledWith(resumed.channel, 0, 3600)
+    expect(onPlay).not.toHaveBeenCalled()
+  })
+
+  it('abre na ficha da série escolhida na busca geral, antes ou depois de montar', async () => {
+    openSeries(series)
+    const { unmount } = render(<CinemaPanel onPlay={vi.fn()} />)
+    expect(await screen.findByRole('dialog', { name: /episódios de série teste/i })).toBeInTheDocument()
+    expect(peekSeries()).toBeNull()
+    unmount()
+
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    await screen.findByRole('button', { name: /filme teste/i })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    // Evento sem série guardada não muda nada.
+    act(() => { window.dispatchEvent(new Event('streamworks:open-series')) })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    act(() => openSeries(series))
+    expect(await screen.findByRole('dialog', { name: /episódios de série teste/i })).toBeInTheDocument()
+  })
+
   it('troca para séries sem misturar a consulta de filmes', async () => {
     render(<CinemaPanel onPlay={vi.fn()} />)
     await screen.findByRole('button', { name: /filme teste/i })
@@ -348,6 +386,8 @@ describe('CinemaPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continuar Pela metade' }))
     expect(onPlay).toHaveBeenCalledWith(resumed.channel)
     expect(screen.getByText('Parou em 30:00')).toBeInTheDocument()
+    expect(screen.getByText('Faltam 30min')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: '50% assistido' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /^país/i }))
     fireEvent.click(screen.getByRole('option', { name: /brasil/i }).querySelector('button')!)

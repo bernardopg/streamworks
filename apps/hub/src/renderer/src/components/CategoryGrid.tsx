@@ -10,7 +10,7 @@ import EmptyState from './EmptyState'
 import { useArrowNav } from '@/hooks/useArrowNav'
 import { useAppContext } from '@/context/AppContext'
 import { channelToGroup } from '@/lib/groups'
-import { countryFlag, countryName, preferredCountry } from '@/lib/country'
+import { countryName, preferredCountry } from '@/lib/country'
 
 const GRID_STYLE: React.CSSProperties = {
   gridTemplateColumns: 'repeat(auto-fill, minmax(var(--card-min), 1fr))',
@@ -254,7 +254,6 @@ export default function CategoryGrid({
     .map(entry => ({
       value: entry.country || UNKNOWN_COUNTRY,
       label: countryLabel(entry.country),
-      icon: countryFlag(entry.country) ?? '◌',
       count: entry.count,
     }))
     // O país da casa abre a lista; o resto em ordem alfabética.
@@ -447,7 +446,7 @@ export default function CategoryGrid({
         {countrySections.map(section => (
           <ChannelSection
             key={section.code || UNKNOWN_COUNTRY}
-            title={`${countryFlag(section.code) ?? '◌'} ${section.label}`}
+            title={section.label}
             groups={section.groups}
             total={section.total}
             onPlay={onPlay}

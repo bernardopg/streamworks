@@ -5,7 +5,6 @@ export interface FilterOption {
   value: string
   label: string
   count?: number
-  icon?: string
 }
 
 interface Props {
@@ -95,7 +94,7 @@ export default function FilterDropdown({
             {label}<span className="hidden sm:inline">:</span>
           </span>
           <span className={`max-w-[9rem] truncate sm:max-w-[12rem] ${selected ? '' : 'hidden sm:inline'}`}>
-            {selected ? `${selected.icon ? `${selected.icon} ` : ''}${selected.label}` : allLabel}
+            {selected ? selected.label : allLabel}
           </span>
           <ChevronDown size={14} aria-hidden="true" className={`transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>
@@ -131,7 +130,7 @@ export default function FilterDropdown({
             {visible.map(option => (
               <DropdownItem
                 key={option.value}
-                label={`${option.icon ? `${option.icon} ` : ''}${option.label}`}
+                label={option.label}
                 count={option.count}
                 active={option.value === value}
                 onClick={() => choose(option.value)}

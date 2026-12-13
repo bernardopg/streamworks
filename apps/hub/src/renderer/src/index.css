@@ -215,9 +215,14 @@
 
   /* Category row scroll */
   .channels-scroll {
-    @apply flex overflow-x-auto pb-2 snap-x snap-proximity;
+    @apply flex overflow-x-auto snap-x snap-proximity;
     gap: var(--card-gap);
-    scroll-padding-inline: var(--page-pad);
+    /* A rolagem horizontal corta o que sai da caixa também na vertical: o
+       anel de foco (4 px) e o card que sobe no hover perdiam a borda de cima
+       e a da esquerda. A folga entra por dentro e a margem a devolve. */
+    padding: 6px 6px 10px;
+    margin: -6px -6px -2px;
+    scroll-padding-inline: 6px;
     overscroll-behavior-x: contain;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;

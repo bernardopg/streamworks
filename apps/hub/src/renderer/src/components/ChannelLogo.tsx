@@ -67,6 +67,28 @@ function uniqueLogos(channel: Channel): string[] {
     })
 }
 
+/**
+ * Logos que já falharam nesta sessão. O mesmo canal aparece em várias telas
+ * (grade, recentes, favoritos, busca); sem isto cada card repetia o pedido ao
+ * logo morto antes de chegar ao candidato que funciona.
+ */
+const failedLogos = new Map<string, number>()
+/** Falha passageira (backend subindo) não esconde o logo a sessão inteira. */
+const FAILED_LOGO_TTL_MS = 5 * 60_000
+
+function logoFailed(logo: string): boolean {
+  const at = failedLogos.get(logo)
+  if (at === undefined) return false
+  if (Date.now() - at < FAILED_LOGO_TTL_MS) return true
+  failedLogos.delete(logo)
+  return false
+}
+
+/** Só para testes. */
+export function forgetFailedLogos(): void {
+  failedLogos.clear()
+}
+
 interface LoadState {
   signature: string
   index: number
@@ -74,7 +96,7 @@ interface LoadState {
 }
 
 export default function ChannelLogo({ channel, className = '', size = 'md', padding: paddingOverride }: Props) {
-  const logos = uniqueLogos(channel)
+  const logos = uniqueLogos(channel).filter(logo => !logoFailed(logo))
   const signature = `${channel.id}\u0000${logos.join('\u0000')}`
   const [state, setState] = useState<LoadState>({ signature, index: 0, loadedSrc: '' })
   const activeIndex = state.signature === signature ? state.index : 0
@@ -99,11 +121,12 @@ export default function ChannelLogo({ channel, className = '', size = 'md', padd
     })
   }
 
+  // A lista perde o logo que falhou, então o próximo candidato assume o
+  // mesmo índice.
   const tryNextLogo = () => {
-    setState(current => {
-      const currentIndex = current.signature === signature ? current.index : 0
-      return { signature, index: currentIndex + 1, loadedSrc: '' }
-    })
+    const failed = logos[activeIndex]
+    if (failed) failedLogos.set(failed, Date.now())
+    setState({ signature: '', index: 0, loadedSrc: '' })
   }
 
   return (

@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getRuntimeSettings, saveRuntimeSettings } from '@/api/client'
 import type { RuntimeSetting, RuntimeSettingsResponse } from '@/api/client'
@@ -178,7 +179,7 @@ export default function RuntimeSettingsForm({ backendReady }: { backendReady: bo
               <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink-400">{group}</h3>
               <span className="text-[11px] text-ink-500">
                 {adjusted > 0 ? `${adjusted} de ${settings.length} ajustados` : `${settings.length} ${settings.length === 1 ? 'ajuste' : 'ajustes'}`}
-                <span className="ml-2 inline-block transition-transform group-open:rotate-180" aria-hidden="true">▾</span>
+                <ChevronDown size={12} className="ml-2 inline-block transition-transform group-open:rotate-180" aria-hidden="true" />
               </span>
             </summary>
             <div className="divide-y divide-white/5 border-t border-white/5">

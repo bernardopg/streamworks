@@ -1,11 +1,11 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Copy, Heart, Layers3, Play, X } from 'lucide-react'
+import { Check, Copy, Heart, Layers3, Play, X } from 'lucide-react'
 import type { Channel, ChannelGroup, ChannelVariant } from '@/types'
 import { useAppContext } from '@/context/AppContext'
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
-import { countryFlag, countryName } from '@/lib/country'
+import { countryCode, countryName } from '@/lib/country'
 import { friendlySourceName, sourceLabels, stripFlags } from '@/lib/display'
 import { prefetchProbe } from '@/lib/streamProbe'
 import { useGuide } from '@/lib/guide'
@@ -39,9 +39,9 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
   const fav = isFavorite(group)
   const isNowPlaying = playingVariant != null
   const country = group.country ?? active.catalog?.country
-  const flag = countryFlag(country)
+  const code = countryCode(country)
   const countryLabel = countryName(country)
-  const title = flag ? stripFlags(group.display_name) : group.display_name
+  const title = stripFlags(group.display_name)
   const guide = useGuide(active.tvg_id || undefined)
   const groupLabel = group.group && group.group !== hideGroup ? group.group : ''
 
@@ -167,7 +167,7 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
       className={`
         group touch-stable-card relative cursor-pointer select-none overflow-hidden rounded-xl
         border bg-[#0B0B17] shadow-card transition-all duration-200 will-change-transform
-        focus:outline-none focus:ring-2 focus:ring-violet-500/50 focus:ring-offset-2 focus:ring-offset-bg-base
+        focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/50 focus-visible:ring-offset-2 focus-visible:ring-offset-bg-base
         ${layout === 'grid' ? 'w-full' : 'w-[var(--card-min)] flex-shrink-0 snap-start roomy:w-52'}
         ${picker ? 'z-30' : ''}
         ${cardState}
@@ -187,18 +187,18 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
 
         <div className="absolute left-1.5 top-1.5 flex items-center gap-1 roomy:left-2 roomy:top-2 roomy:gap-1.5">
           <QualityBadge quality={group.quality} />
-          {flag && countryLabel && (
+          {code && countryLabel && (
             <span
-              className="quality-badge hidden border-white/20 bg-black/35 text-sm leading-none roomy:inline-flex"
+              className="quality-badge hidden border-white/20 bg-black/35 text-ink-200 roomy:inline-flex"
               aria-label={countryLabel}
               title={countryLabel}
             >
-              {flag}
+              {code}
             </span>
           )}
           {active.catalog?.validation_status === 'ok' && (
-            <span className="quality-badge hidden border-sky-400/50 bg-sky-500/20 text-sky-200 roomy:inline-flex" title="Validado no snapshot publicado">
-              ✓
+            <span className="quality-badge hidden items-center border-sky-400/50 bg-sky-500/20 text-sky-200 roomy:inline-flex" title="Validado no snapshot publicado" aria-label="Validado no snapshot publicado">
+              <Check size={11} strokeWidth={3} aria-hidden="true" />
             </span>
           )}
           {isNowPlaying && (
@@ -212,7 +212,7 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
           type="button"
           onClick={e => { e.stopPropagation(); toggleFavorite(group) }}
           aria-pressed={fav ? 'true' : 'false'}
-          className={`absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md before:absolute before:-inset-2 before:content-[''] roomy:before:hidden transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-red-400/40 roomy:right-2 roomy:top-2 roomy:h-11 roomy:w-11 roomy:rounded-xl ${
+          className={`absolute right-1 top-1 z-10 flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md before:absolute before:-inset-2 before:content-[''] roomy:before:hidden transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-red-400/40 roomy:right-2 roomy:top-2 roomy:h-11 roomy:w-11 roomy:rounded-xl ${
             fav
               ? 'border-red-400/40 bg-red-500/20 text-red-300'
               : 'border-white/10 bg-black/45 text-ink-300 hover:text-white'
@@ -223,7 +223,9 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
           <Heart size={14} className="roomy:h-[17px] roomy:w-[17px]" fill={fav ? 'currentColor' : 'none'} aria-hidden="true" />
         </button>
 
-        <div className="absolute inset-0 flex items-center justify-center opacity-0 transition-all duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
+        {/* `pointer-events-none`: a camada cobre a capa inteira e vem depois
+            do coração; sem isto o toque no coração caía nela e abria o player. */}
+        <div data-play-hint className="touch-hide pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-all duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
           <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/20 bg-white/15 shadow-card backdrop-blur-xl">
             <Play size={20} className="ml-0.5 text-white" fill="currentColor" aria-hidden="true" />
           </div>

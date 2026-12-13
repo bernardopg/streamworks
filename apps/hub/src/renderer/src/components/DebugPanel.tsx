@@ -1,3 +1,4 @@
+import { Pause, Play } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import type { LogEntry } from '@/types'
 
@@ -128,8 +129,9 @@ export default function DebugPanel(): React.JSX.Element {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button onClick={() => setPaused(p => !p)} className={`btn-ghost text-xs ${paused ? 'text-amber-300' : ''}`}>
-            {paused ? '▶ Retomar' : '⏸ Pausar'}
+          <button onClick={() => setPaused(p => !p)} className={`btn-ghost inline-flex items-center gap-1.5 text-xs ${paused ? 'text-amber-300' : ''}`}>
+            {paused ? <Play size={12} fill="currentColor" aria-hidden="true" /> : <Pause size={12} fill="currentColor" aria-hidden="true" />}
+            {paused ? 'Retomar' : 'Pausar'}
           </button>
           <button onClick={copyAll} className="btn-ghost text-xs">
             {copyState === 'ok' ? 'Copiado' : copyState === 'fail' ? 'Falhou' : 'Copiar'}

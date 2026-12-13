@@ -4285,6 +4285,42 @@ def _is_private_network_host(hostname: str) -> bool:
     return False
 
 
+_LOGO_DEAD_HOST_TTL = 600.0
+_LOGO_DEAD_HOST_LIMIT = 512
+_LOGO_DEAD_HOSTS: dict[str, float] = {}
+_LOGO_DEAD_HOSTS_LOCK = threading.Lock()
+
+
+def _logo_host_unresolved(hostname: str) -> bool:
+    """True quando o host do logo não existe mais no DNS.
+
+    Fonte que saiu do ar deixa o ``tvg-logo`` apontando para um domínio morto.
+    O proxy respondia 403 "host bloqueado" (a checagem de rede privada trata
+    falha de DNS como bloqueio) e refazia a consulta a cada card. Aqui a falha
+    vira 502 e o host fica guardado por dez minutos.
+    """
+    try:
+        socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        with _LOGO_DEAD_HOSTS_LOCK:
+            if len(_LOGO_DEAD_HOSTS) >= _LOGO_DEAD_HOST_LIMIT:
+                _LOGO_DEAD_HOSTS.clear()
+            _LOGO_DEAD_HOSTS[hostname] = time.monotonic() + _LOGO_DEAD_HOST_TTL
+        return True
+    return False
+
+
+def _logo_host_known_dead(hostname: str) -> bool:
+    with _LOGO_DEAD_HOSTS_LOCK:
+        until = _LOGO_DEAD_HOSTS.get(hostname)
+        if until is None:
+            return False
+        if until > time.monotonic():
+            return True
+        del _LOGO_DEAD_HOSTS[hostname]
+        return False
+
+
 def _read_limited_response(response, limit: int) -> bytes:
     chunks: list[bytes] = []
     total = 0
@@ -4953,6 +4989,20 @@ def _logo_proxy_response(
         return
     fetch_url = logo_fetch_url(url)
     fetch_host = urlparse(fetch_url).hostname or parsed.hostname
+    # A consulta ao DNS só se repete quando a checagem de rede privada
+    # recusa o host; host morto já conhecido sai antes dela.
+    if _logo_host_known_dead(fetch_host) or (
+        _is_private_network_host(fetch_host) and _logo_host_unresolved(fetch_host)
+    ):
+        _log_http_event(
+            handler,
+            "logo_proxy",
+            status=502,
+            reason="upstream_dns_error",
+            logo_host=fetch_host,
+        )
+        _safe_send_error(handler, HTTPStatus.BAD_GATEWAY, "logo host inexistente")
+        return
     if _is_private_network_host(fetch_host):
         _log_http_event(
             handler,

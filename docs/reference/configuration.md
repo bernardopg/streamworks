@@ -752,6 +752,10 @@ Corpos já validados são armazenados em `data/cache/logo_proxy`, por chave SHA-
 opaca e com orçamento LRU. O control-room serve esse conteúdo no proxy sem novo
 hotlink. Falha de cache nunca afeta a playlist funcional.
 
+Logo cujo host saiu do DNS recebe 502 (`upstream_dns_error`), e o proxy lembra
+do host por dez minutos em memória, sem nova consulta por card. O 403 fica para
+logo fora do catálogo e para host de rede privada.
+
 A herança entre canais equivalentes tenta primeiro `tvg-id` exato + país e depois
 título saneado + país. O relatório `logo_unmatched.json` usa o mesmo saneamento
 de ruído de fonte/contêiner do lookup e não expõe URLs, queries ou credenciais.

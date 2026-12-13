@@ -110,7 +110,7 @@ describe('RunHistoryPanel', () => {
     render(<RunHistoryPanel backendReady={true} />)
 
     expect(await screen.findByText('Pipeline diário')).toBeInTheDocument()
-    expect(screen.getByText('● no ar agora')).toBeInTheDocument()
+    expect(screen.getByText('no ar agora')).toBeInTheDocument()
     expect(screen.getByText('concluído')).toBeInTheDocument()
     expect(screen.getByText('em execução')).toBeInTheDocument()
     expect(screen.getByText('ignorado')).toBeInTheDocument()

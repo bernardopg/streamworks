@@ -1,12 +1,63 @@
-import { ExternalLink, Heart, Play, Search, SearchX, X } from 'lucide-react'
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import type { Channel } from '@/types'
-import { fetchChannels } from '@/api/client'
+import { ChevronRight, ExternalLink, Film, Heart, Play, Radio, Search, SearchX, Tv2, X } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { useState, useEffect, useRef, useCallback } from 'react'
+import type { Channel, ChannelGroup, ChannelVariant, VodItem, VodSeries } from '@/types'
+import { fetchChannelGroups, fetchVodMovies, fetchVodSeries } from '@/api/client'
 import { useAppContext } from '@/context/AppContext'
-import { channelToGroup } from '@/lib/groups'
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
-import { friendlySourceName } from '@/lib/display'
+import { countryCode, countryName } from '@/lib/country'
+import { stripFlags } from '@/lib/display'
+import { useViewportInset } from '@/lib/keyboardInset'
+import { asChannel, tmdbImage } from '@/lib/vod'
+
+/** Resultados por pedido; "Carregar mais" busca a página seguinte. */
+export const SEARCH_PAGE_SIZE = 60
+
+export type SearchScope = 'live' | 'movies' | 'series'
+
+const SCOPES: { id: SearchScope; label: string; icon: LucideIcon; placeholder: string }[] = [
+  { id: 'live', label: 'Ao vivo', icon: Radio, placeholder: 'Buscar canais ao vivo' },
+  { id: 'movies', label: 'Filmes', icon: Film, placeholder: 'Buscar filmes' },
+  { id: 'series', label: 'Séries', icon: Tv2, placeholder: 'Buscar séries' },
+]
+
+/** Uma linha de resultado, igual para canal, filme e série. */
+type Hit =
+  | { kind: 'live'; id: string; title: string; group: ChannelGroup }
+  | { kind: 'movie'; id: string; title: string; item: VodItem }
+  | { kind: 'series'; id: string; title: string; series: VodSeries }
+
+interface Page { hits: Hit[]; total: number; fetched: number }
+
+async function fetchPage(scope: SearchScope, q: string, offset: number): Promise<Page | null> {
+  const options = { q, limit: SEARCH_PAGE_SIZE, offset }
+  if (scope === 'live') {
+    const res = await fetchChannelGroups(options)
+    if (!res.ok) return null
+    return {
+      hits: res.groups.map(group => ({ kind: 'live', id: group.key, title: stripFlags(group.display_name), group })),
+      total: res.total,
+      fetched: res.groups.length,
+    }
+  }
+  if (scope === 'movies') {
+    const res = await fetchVodMovies(options)
+    if (!res.ok || !res.available) return null
+    return {
+      hits: res.items.map(item => ({ kind: 'movie', id: item.id, title: item.title, item })),
+      total: res.total,
+      fetched: res.items.length,
+    }
+  }
+  const res = await fetchVodSeries(options)
+  if (!res.ok || !res.available) return null
+  return {
+    hits: res.items.map(series => ({ kind: 'series', id: series.id, title: series.title, series })),
+    total: res.total,
+    fetched: res.items.length,
+  }
+}
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -29,15 +80,26 @@ function getFocusableElements(root: HTMLElement): HTMLElement[] {
 
 interface Props {
   onClose: () => void
-  onPlay: (channel: Channel, mode?: 'inline' | 'mpv') => void
+  onPlay: (channel: Channel, mode?: 'inline' | 'mpv', variants?: ChannelVariant[]) => void
+  /** Série escolhida: quem lista temporadas e episódios é o Cinema. */
+  onOpenSeries?: (series: VodSeries) => void
 }
 
-export default function SearchOverlay({ onClose, onPlay }: Props) {
+/**
+ * Busca única do Hub. Um campo e três escopos (Ao vivo, Filmes, Séries) no
+ * lugar das buscas separadas da grade e do Cinema. No Ao vivo o resultado é o
+ * card do canal, como na grade: várias fontes do mesmo canal numa linha só.
+ */
+export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState<Channel[]>([])
+  const [scope, setScope] = useState<SearchScope>('live')
+  const [results, setResults] = useState<Hit[]>([])
   const [loading, setLoading] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [total, setTotal] = useState(0)
+  // Itens já pedidos ao servidor (base da paginação).
+  const [fetched, setFetched] = useState(0)
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -45,14 +107,17 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
   const prevActiveRef = useRef<HTMLElement | null>(null)
   const restoreFocusRef = useRef(true)
   const composingRef = useRef(false)
+  const inset = useViewportInset()
   const hintId = 'search-hint'
   const listboxId = 'search-results'
+  const scopeInfo = SCOPES.find(item => item.id === scope) ?? SCOPES[0]
+  const countLabel = results.length < total
+    ? `${results.length} de ${total} resultados`
+    : `${total} resultado${total !== 1 ? 's' : ''}`
   const srStatus = loading
-    ? 'Buscando canais…'
+    ? 'Buscando…'
     : query.trim()
-      ? (total === 0
-        ? 'Nenhum resultado.'
-        : `${total > 60 ? `60+ de ${total}` : total} resultado${total !== 1 ? 's' : ''}.`)
+      ? (total === 0 ? 'Nenhum resultado.' : `${countLabel}.`)
       : ''
 
   useEffect(() => {
@@ -73,46 +138,91 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
     }
   }, [])
 
-  const search = useCallback(async (q: string) => {
+  const search = useCallback(async (q: string, where: SearchScope) => {
     const seq = ++requestSeqRef.current
-    if (!q.trim()) {
+    const clear = () => {
       setResults([])
       setTotal(0)
+      setFetched(0)
       setActiveIndex(0)
+    }
+    setLoadingMore(false)
+    if (!q.trim()) {
+      clear()
       setLoading(false)
       return
     }
     setLoading(true)
     try {
-      const res = await fetchChannels({ q: q.trim(), limit: 60 })
+      const page = await fetchPage(where, q.trim(), 0)
       if (requestSeqRef.current !== seq) return
-      if (res.ok) {
-        setResults(res.channels)
-        setTotal(res.total)
+      if (page) {
+        setResults(page.hits)
+        setTotal(page.total)
+        setFetched(page.fetched)
         setActiveIndex(0)
       }
     } catch {
       if (requestSeqRef.current !== seq) return
-      setResults([])
-      setTotal(0)
-      setActiveIndex(0)
+      clear()
     } finally {
       if (requestSeqRef.current === seq) setLoading(false)
     }
   }, [])
 
+  const loadMore = useCallback(async () => {
+    if (loading || loadingMore || fetched >= total) return
+    const seq = requestSeqRef.current
+    setLoadingMore(true)
+    try {
+      const page = await fetchPage(scope, query.trim(), fetched)
+      if (requestSeqRef.current !== seq) return
+      if (page) {
+        // O servidor pode repetir um item entre páginas quando o catálogo muda.
+        setResults(previous => {
+          const known = new Set(previous.map(hit => hit.id))
+          return [...previous, ...page.hits.filter(hit => !known.has(hit.id))]
+        })
+        setTotal(page.total)
+        setFetched(fetched + page.fetched)
+      }
+      // Página vazia: o total encolheu; para de oferecer "carregar mais".
+      if (!page || page.fetched === 0) setTotal(current => Math.min(current, fetched))
+    } catch {
+      /* a lista já carregada continua em tela */
+    } finally {
+      if (requestSeqRef.current === seq) setLoadingMore(false)
+    }
+  }, [fetched, loading, loadingMore, query, scope, total])
+
   const handleChange = (v: string) => {
     setQuery(v)
     if (timerRef.current) clearTimeout(timerRef.current)
-    timerRef.current = setTimeout(() => search(v), 280)
+    timerRef.current = setTimeout(() => search(v, scope), 280)
   }
 
-  const handlePlay = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline') => {
+  const changeScope = (next: SearchScope) => {
+    if (next === scope) return
+    setScope(next)
+    if (timerRef.current) clearTimeout(timerRef.current)
+    void search(query, next)
+  }
+
+  const activate = useCallback((hit: Hit, mode: 'inline' | 'mpv' = 'inline') => {
     // Don't steal focus back from the player when a result is selected.
     restoreFocusRef.current = false
-    onPlay(channel, mode)
+    if (hit.kind === 'live') {
+      const { group } = hit
+      // O player mostra o nome do card, não o título de cada fonte.
+      const named = (variant: ChannelVariant): ChannelVariant => ({ ...variant, card_name: group.display_name })
+      onPlay(named(group.primary), mode, group.variant_count > 1 ? group.variants.map(named) : undefined)
+    } else if (hit.kind === 'movie') {
+      onPlay(asChannel(hit.item, 'movie'), mode)
+    } else {
+      onOpenSeries?.(hit.series)
+    }
     onClose()
-  }, [onClose, onPlay])
+  }, [onClose, onOpenSeries, onPlay])
 
   // Keyboard: ESC closes; arrows navigate; Enter plays; Cmd/Ctrl+Enter opens in mpv.
   useEffect(() => {
@@ -163,17 +273,17 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
           inputRef.current?.blur()
           return
         }
-        const channel = results[activeIndex]
-        if (!channel) return
+        const hit = results[activeIndex]
+        if (!hit) return
         e.preventDefault()
         const wantsMpv = (e.ctrlKey || e.metaKey)
-        handlePlay(channel, wantsMpv ? 'mpv' : 'inline')
+        activate(hit, wantsMpv ? 'mpv' : 'inline')
       }
     }
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [activeIndex, handlePlay, onClose, results])
+  }, [activeIndex, activate, onClose, results])
 
   useEffect(() => {
     const el = document.getElementById(`search-result-${activeIndex}`)
@@ -181,7 +291,8 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
   }, [activeIndex])
 
   // Começa abaixo da TitleBar: cobrindo-a, a busca escondia os botões e a área
-  // de arrastar da janela no Electron.
+  // de arrastar da janela no Electron. Com o teclado virtual aberto, termina
+  // onde ele começa, para a lista não ficar atrás dele.
   return (
     <div
       ref={dialogRef}
@@ -190,7 +301,11 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
       aria-labelledby="search-title"
       tabIndex={-1}
       aria-busy={loading}
-      className="fixed inset-x-0 bottom-0 top-[calc(var(--titlebar-height)+var(--safe-top))] z-50 flex flex-col bg-bg-base/95 pb-safe px-safe backdrop-blur-md animate-fade-in"
+      data-keyboard={inset.bottom > 0 ? 'open' : undefined}
+      style={inset.bottom > 0 || inset.top > 0
+        ? { top: `calc(var(--titlebar-height) + var(--safe-top) + ${inset.top}px)`, bottom: inset.bottom }
+        : undefined}
+      className="fixed inset-x-0 bottom-0 top-[calc(var(--titlebar-height)+var(--safe-top))] z-50 flex flex-col bg-bg-base/95 pb-safe px-safe backdrop-blur-md animate-fade-in data-[keyboard]:pb-0"
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
       onKeyDown={(e) => {
         if (e.key !== 'Tab') return
@@ -229,8 +344,8 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
     >
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{srStatus}</div>
       {/* Search bar */}
-      <div className="flex flex-shrink-0 items-center gap-3 border-b border-violet-600/15 px-[var(--page-pad)] py-4 sm:gap-4 sm:py-5">
-        <h2 id="search-title" className="sr-only">Buscar canais</h2>
+      <div className="flex flex-shrink-0 items-center gap-3 px-[var(--page-pad)] pb-2 pt-4 sm:gap-4 sm:pt-5">
+        <h2 id="search-title" className="sr-only">Buscar</h2>
         <Search size={20} className="flex-shrink-0 text-violet-400" aria-hidden="true" />
         <input
           ref={inputRef}
@@ -241,10 +356,10 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
           autoCorrect="off"
           autoComplete="off"
           spellCheck={false}
-          aria-label="Buscar por canal, grupo ou fonte"
+          aria-label="Buscar por canal, filme ou série"
           aria-describedby={hintId}
           aria-controls={listboxId}
-          placeholder="Buscar canais, grupos, fontes..."
+          placeholder={scopeInfo.placeholder}
           value={query}
           onChange={e => handleChange(e.target.value)}
           onCompositionStart={() => { composingRef.current = true }}
@@ -278,8 +393,34 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
         </button>
       </div>
 
+      <div
+        role="group"
+        aria-label="Onde buscar"
+        className="flex flex-shrink-0 gap-2 border-b border-violet-600/15 px-[var(--page-pad)] pb-3"
+      >
+        {SCOPES.map(item => {
+          const Icon = item.icon
+          const on = item.id === scope
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={on}
+              onClick={() => changeScope(item.id)}
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-sm font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/40 ${
+                on
+                  ? 'border-violet-400/40 bg-violet-500/20 text-violet-100'
+                  : 'border-white/10 text-ink-400 hover:border-white/20 hover:text-ink-200'
+              }`}
+            >
+              <Icon size={15} aria-hidden="true" /> {item.label}
+            </button>
+          )
+        })}
+      </div>
+
       <div id={hintId} className="touch-hide px-[var(--page-pad)] pt-3 text-[11px] text-ink-500">
-        <span className="font-mono">↑↓</span> navegar · <span className="font-mono">Enter</span> reproduzir · <span className="font-mono">Ctrl/⌘+Enter</span> mpv · <span className="font-mono">ESC</span> fechar
+        <span className="font-mono">↑↓</span> navegar · <span className="font-mono">Enter</span> abrir · <span className="font-mono">Ctrl/⌘+Enter</span> mpv · <span className="font-mono">ESC</span> fechar
       </div>
 
       {/* Results */}
@@ -291,40 +432,51 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
         {query.trim() && !loading && results.length === 0 && (
           <div className="text-center py-16 text-ink-500">
             <SearchX size={36} className="mx-auto mb-3" aria-hidden="true" />
-            <div>Nenhum canal encontrado para "{query}"</div>
+            <div>Nada encontrado para "{query}" em {scopeInfo.label}</div>
           </div>
         )}
 
         {results.length > 0 && (
           <>
-            <div className="text-xs text-ink-500 mb-3 font-mono">
-              {total > 60 ? `60+ de ${total}` : total} resultado{total !== 1 ? 's' : ''}
-            </div>
+            <div className="text-xs text-ink-500 mb-3 font-mono">{countLabel}</div>
 
             <div
               id={listboxId}
               aria-label="Resultados de busca"
               className="grid grid-cols-1 gap-1"
             >
-              {results.map((channel, i) => (
+              {results.map((hit, i) => (
                 <SearchResult
-                  key={channel.id}
+                  key={`${hit.kind}:${hit.id}`}
                   id={`search-result-${i}`}
-                  channel={channel}
+                  hit={hit}
                   query={query}
-                  active={channel.id === results[activeIndex]?.id}
+                  active={i === activeIndex}
                   onSetActive={() => setActiveIndex(i)}
-                  onPlay={handlePlay}
+                  onActivate={activate}
                 />
               ))}
             </div>
+
+            {results.length < total && fetched < total && (
+              <div className="mt-5 flex justify-center">
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={() => void loadMore()}
+                  className="min-h-11 rounded-xl border border-violet-400/25 bg-violet-500/10 px-6 text-sm font-black text-violet-200 transition hover:bg-violet-500/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/40 disabled:opacity-50"
+                >
+                  {loadingMore ? 'Carregando…' : 'Carregar mais'}
+                </button>
+              </div>
+            )}
           </>
         )}
 
         {!query.trim() && (
           <div className="text-center py-16 text-ink-500">
             <Search size={36} className="mx-auto mb-3 opacity-40" aria-hidden="true" />
-            <div className="text-sm">Digite para buscar entre todos os canais</div>
+            <div className="text-sm">Digite para buscar em {scopeInfo.label}</div>
             <div className="touch-hide mt-1 text-xs text-ink-500">
               Pressione <kbd className="border border-ink-700 rounded px-1 font-mono">ESC</kbd> para fechar
             </div>
@@ -337,23 +489,36 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
 
 interface ResultProps {
   id: string
-  channel: Channel
+  hit: Hit
   query: string
   active: boolean
   onSetActive?: () => void
-  onPlay: (channel: Channel, mode?: 'inline' | 'mpv') => void
+  onActivate: (hit: Hit, mode?: 'inline' | 'mpv') => void
 }
 
-function SearchResult({ id, channel, query, active, onSetActive, onPlay }: ResultProps) {
+function vodSubtitle(item: { year?: number | null; genre: string; country: string }): string {
+  return [item.year ? String(item.year) : '', item.genre, countryName(item.country) ?? ''].filter(Boolean).join(' · ')
+}
+
+function SearchResult({ id, hit, query, active, onSetActive, onActivate }: ResultProps) {
   const { isFavorite, toggleFavorite, mpvAvailable } = useAppContext()
-  // A busca devolve variantes avulsas: o favorito fica pelo id da variante e o
-  // backend o resolve para o grupo atual na tela de favoritos.
-  const group = useMemo(() => channelToGroup(channel), [channel])
-  const fav = isFavorite(group)
+  const live = hit.kind === 'live' ? hit.group : null
+  const fav = live ? isFavorite(live) : false
+  const playable = hit.kind !== 'series'
+  const verb = playable ? 'Reproduzir' : 'Abrir'
+  const poster = hit.kind === 'movie'
+    ? tmdbImage(hit.item.meta?.poster_path, 'w92') || hit.item.logo
+    : hit.kind === 'series' ? tmdbImage(hit.series.meta?.poster_path, 'w92') || hit.series.logo : ''
+  const subtitle = hit.kind === 'live'
+    ? hit.group.group
+    : hit.kind === 'movie'
+      ? vodSubtitle(hit.item)
+      : [vodSubtitle(hit.series), `${hit.series.season_count} temp.`, `${hit.series.episode_count} ep.`].filter(Boolean).join(' · ')
+  const code = live ? countryCode(live.country ?? live.primary.catalog?.country) : null
 
   const highlight = (text: string) => {
     if (!query.trim()) return text
-    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const escaped = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const re = new RegExp(`(${escaped})`, 'gi')
     const normalized = query.trim().toLowerCase()
     const parts = text.split(re)
@@ -369,14 +534,14 @@ function SearchResult({ id, channel, query, active, onSetActive, onPlay }: Resul
       id={id}
       role="button"
       tabIndex={0}
-      aria-label={`Reproduzir ${channel.title}`}
-      className={`flex min-h-16 items-center gap-4 rounded-xl px-3 py-3 cursor-pointer
+      aria-label={`${verb} ${hit.title}`}
+      className={`flex min-h-16 items-center gap-3 rounded-xl px-3 py-3 cursor-pointer sm:gap-4
         transition-all duration-150 group border focus:outline-none focus:ring-2 focus:ring-violet-500/35
         ${active
           ? 'border-violet-400/25 bg-violet-400/10'
           : 'border-transparent hover:border-violet-600/10 hover:bg-bg-elevated'
       }`}
-      onClick={() => onPlay(channel)}
+      onClick={() => onActivate(hit)}
       onMouseEnter={onSetActive}
       onFocus={onSetActive}
       onKeyDown={(event) => {
@@ -384,75 +549,95 @@ function SearchResult({ id, channel, query, active, onSetActive, onPlay }: Resul
         if (event.key === 'Enter') {
           event.preventDefault()
           const wantsMpv = (event.ctrlKey || event.metaKey)
-          if (wantsMpv && mpvAvailable) {
-            onPlay(channel, 'mpv')
-          } else {
-            onPlay(channel, 'inline')
-          }
+          onActivate(hit, wantsMpv && mpvAvailable && playable ? 'mpv' : 'inline')
         }
         if (event.key === ' ') {
           event.preventDefault()
-          onPlay(channel, 'inline')
+          onActivate(hit, 'inline')
         }
       }}
     >
-      {/* Logo */}
-      <div className="w-12 h-12 rounded-lg overflow-hidden border border-violet-600/15 flex-shrink-0">
-        <ChannelLogo channel={channel} className="w-full h-full" />
-      </div>
+      {live ? (
+        <div className="w-12 h-12 rounded-lg overflow-hidden border border-violet-600/15 flex-shrink-0">
+          <ChannelLogo channel={live.primary} className="w-full h-full" />
+        </div>
+      ) : (
+        <div className="flex h-16 w-11 flex-shrink-0 items-center justify-center overflow-hidden rounded-md border border-violet-600/15 bg-bg-elevated text-lg font-black text-white/20">
+          {/* Logo em http puro é barrado pela CSP do Hub; fica a inicial. */}
+          {poster.startsWith('https://')
+            ? <img src={poster} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+            : hit.title.slice(0, 1)}
+        </div>
+      )}
 
       {/* Info */}
       <div className="flex-1 min-w-0">
         <div className="font-medium text-ink-100 text-sm group-hover:text-white transition-colors truncate">
-          {highlight(channel.title)}
+          {highlight(hit.title)}
         </div>
-        {channel.group && (
-          <div className="text-xs text-ink-500 truncate">{highlight(channel.group)}</div>
+        {subtitle && (
+          <div className="text-xs text-ink-500 truncate">{live ? highlight(subtitle) : subtitle}</div>
         )}
       </div>
 
       {/* Badges */}
-      <div className="flex items-center gap-2 flex-shrink-0">
-        <QualityBadge quality={channel.quality} />
-        {channel.source && (
-          <span className="text-[10px] font-mono text-ink-500 hidden md:block" title={channel.source}>{friendlySourceName(channel.source)}</span>
-        )}
-      </div>
+      {live && (
+        <div className="flex items-center gap-1.5 flex-shrink-0">
+          <QualityBadge quality={live.quality} />
+          {code && (
+            <span className="quality-badge hidden border-white/20 bg-black/35 text-ink-200 sm:inline-flex" title={countryName(code) ?? code}>{code}</span>
+          )}
+          {live.variant_count > 1 && (
+            <span className="hidden rounded-md border border-violet-400/25 bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] text-violet-200 sm:inline" title={`${live.variant_count} fontes`}>
+              {live.variant_count} fontes
+            </span>
+          )}
+        </div>
+      )}
+      {hit.kind === 'movie' && hit.item.quality && (
+        <span className="quality-badge flex-shrink-0 border-white/20 bg-black/35 text-ink-200">{hit.item.quality}</span>
+      )}
 
       {/* Actions */}
-      <div className="touch-visible-actions flex gap-1.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-        <button
-          type="button"
-          onClick={e => { e.stopPropagation(); toggleFavorite(group) }}
-          title={fav ? 'Remover favorito' : 'Favoritar'}
-          aria-label={fav ? `Remover ${channel.title} dos favoritos` : `Adicionar ${channel.title} aos favoritos`}
-          aria-pressed={fav ? 'true' : 'false'}
-          className={`flex h-11 w-11 items-center justify-center rounded-md border text-sm transition-all focus:outline-none focus:ring-2 focus:ring-red-500/30
-            ${fav ? 'text-red-400 border-red-500/40 bg-red-500/15' : 'text-ink-500 border-ink-700 bg-bg-elevated hover:text-red-400'}`}
-        >
-          <Heart size={16} fill={fav ? 'currentColor' : 'none'} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={e => { e.stopPropagation(); onPlay(channel, 'inline') }}
-          aria-label={`Reproduzir ${channel.title} no player interno`}
-          // No toque a linha inteira já toca; o botão só tira espaço do título.
-          className="touch-hide flex h-11 w-11 items-center justify-center rounded-md bg-violet-600/80 text-sm text-white transition-colors hover:bg-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/35"
-        >
-          <Play size={15} fill="currentColor" aria-hidden="true" />
-        </button>
-        {mpvAvailable && (
+      {live ? (
+        <div className="touch-visible-actions flex gap-1.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
           <button
             type="button"
-            onClick={e => { e.stopPropagation(); onPlay(channel, 'mpv') }}
-            title="Abrir no mpv"
-            aria-label={`Abrir ${channel.title} no mpv`}
-            className="touch-hide flex h-11 w-11 items-center justify-center rounded-md border border-ink-700 bg-bg-elevated text-sm text-ink-400 transition-colors hover:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+            onClick={e => { e.stopPropagation(); toggleFavorite(live) }}
+            title={fav ? 'Remover favorito' : 'Favoritar'}
+            aria-label={fav ? `Remover ${hit.title} dos favoritos` : `Adicionar ${hit.title} aos favoritos`}
+            aria-pressed={fav ? 'true' : 'false'}
+            className={`flex h-11 w-11 items-center justify-center rounded-md border text-sm transition-all focus:outline-none focus:ring-2 focus:ring-red-500/30
+              ${fav ? 'text-red-400 border-red-500/40 bg-red-500/15' : 'text-ink-500 border-ink-700 bg-bg-elevated hover:text-red-400'}`}
           >
-            <ExternalLink size={15} aria-hidden="true" />
+            <Heart size={16} fill={fav ? 'currentColor' : 'none'} aria-hidden="true" />
           </button>
-        )}
-      </div>
+          <button
+            type="button"
+            onClick={e => { e.stopPropagation(); onActivate(hit, 'inline') }}
+            aria-label={`Reproduzir ${hit.title} no player interno`}
+            // No toque a linha inteira já toca; o botão só tira espaço do título.
+            className="touch-hide flex h-11 w-11 items-center justify-center rounded-md bg-violet-600/80 text-sm text-white transition-colors hover:bg-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/35"
+          >
+            <Play size={15} fill="currentColor" aria-hidden="true" />
+          </button>
+          {mpvAvailable && (
+            <button
+              type="button"
+              onClick={e => { e.stopPropagation(); onActivate(hit, 'mpv') }}
+              title="Abrir no mpv"
+              aria-label={`Abrir ${hit.title} no mpv`}
+              className="touch-hide flex h-11 w-11 items-center justify-center rounded-md border border-ink-700 bg-bg-elevated text-sm text-ink-400 transition-colors hover:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+            >
+              <ExternalLink size={15} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      ) : (
+        <span className="flex h-11 w-8 flex-shrink-0 items-center justify-center text-ink-500" aria-hidden="true">
+          {playable ? <Play size={15} fill="currentColor" /> : <ChevronRight size={18} />}
+        </span>
+      )}
     </div>
   )
 }

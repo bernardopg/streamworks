@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Channel } from '@/types'
-import ChannelLogo from './ChannelLogo'
+import ChannelLogo, { forgetFailedLogos } from './ChannelLogo'
 
 const channel: Channel = {
   id: 'espn',
@@ -17,6 +17,40 @@ const channel: Channel = {
 describe('ChannelLogo', () => {
   beforeEach(() => {
     window.electron = undefined
+    forgetFailedLogos()
+  })
+
+  it('logo que falhou não é pedido de novo por outro card do mesmo canal', () => {
+    const withCandidates = {
+      ...channel,
+      logo: 'http://morto.example/espn.png',
+      logo_candidates: ['http://morto.example/espn.png', 'https://cdn.example/ok.png'],
+    }
+    const ok = '/api/logo-proxy?url=https%3A%2F%2Fcdn.example%2Fok.png'
+    const first = render(<ChannelLogo channel={withCandidates} />)
+    fireEvent.error(screen.getByAltText('ESPN HD'))
+    expect(screen.getByAltText('ESPN HD')).toHaveAttribute('src', ok)
+    first.unmount()
+
+    // Outra tela, mesmo canal: começa direto no candidato que funciona.
+    render(<ChannelLogo channel={withCandidates} />)
+    expect(screen.getByAltText('ESPN HD')).toHaveAttribute('src', ok)
+  })
+
+  it('a falha expira: logo que voltou ao ar é tentado de novo', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    try {
+      const first = render(<ChannelLogo channel={channel} />)
+      fireEvent.error(screen.getByAltText('ESPN HD'))
+      expect(screen.queryByAltText('ESPN HD')).not.toBeInTheDocument()
+      first.unmount()
+
+      now.mockReturnValue(1_000 + 5 * 60_000 + 1)
+      render(<ChannelLogo channel={channel} />)
+      expect(screen.getByAltText('ESPN HD')).toBeInTheDocument()
+    } finally {
+      now.mockRestore()
+    }
   })
 
   it('usa proxy de logo relativo no navegador para funcionar via IP/LAN', () => {

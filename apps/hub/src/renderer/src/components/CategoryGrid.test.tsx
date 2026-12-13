@@ -82,7 +82,7 @@ describe('CategoryGrid', () => {
 
     expect(screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual([
       'Favoritos',
-      '🇦🇷 Argentina',
+      'Argentina',
     ])
     expect(screen.getAllByRole('button', { name: /assistir alpha sports/i })).toHaveLength(1)
 
@@ -282,9 +282,9 @@ describe('CategoryGrid', () => {
       </AppContext.Provider>,
     )
     expect(screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual([
-      '🇧🇷 Brasil',
-      '🇦🇷 Argentina',
-      '🇨🇱 Chile',
+      'Brasil',
+      'Argentina',
+      'Chile',
     ])
     expect(screen.getByText('703')).toBeInTheDocument()
     expect(onGroupsChange).toHaveBeenLastCalledWith([groups[1], groups[0], groups[2]])

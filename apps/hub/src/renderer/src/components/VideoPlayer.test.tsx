@@ -7,7 +7,8 @@ import { resetGuideCache } from '@/lib/guide'
 import { makeAppContext } from '../../test/appContext'
 import { fetchChannels } from '@/api/client'
 import { clearProbeCache, PROBE_RENDERER_TIMEOUT_MS } from '@/lib/streamProbe'
-import type { Channel, ChannelVariant, StreamProbeResult } from '@/types'
+import type { Channel, ChannelGroup, ChannelVariant, StreamProbeResult } from '@/types'
+import { channelToGroup } from '@/lib/groups'
 import VideoPlayer, {
   clearKeyProtection,
   detectKind,
@@ -1617,6 +1618,47 @@ describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
       expect(fontes.length).toBeGreaterThan(0)
       fireEvent.click(within(info).getAllByRole('button').find(b => !b.hasAttribute('aria-current') && b.textContent?.includes('HD'))!)
       expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'outra' }), 'inline', expect.any(Array))
+    })
+  })
+
+  it('em pé: os canais vizinhos ficam abaixo do vídeo e trocam de canal sem sair do player', async () => {
+    await withScreen({ touch: true, portrait: true }, async () => {
+      const ch = channel()
+      const card = (id: string, name: string, extra: Partial<ChannelGroup> = {}): ChannelGroup => ({
+        ...channelToGroup({ ...ch, id, title: name }), ...extra,
+      })
+      const duas = card('multi-a', 'Duas Fontes')
+      const neighbours = [
+        card('antes', 'Canal Antes'),
+        card(ch.id, ch.title),
+        card('depois', 'Canal Depois'),
+        { ...duas, key: 'multi', variant_count: 2, variants: [duas.primary, { ...duas.primary, id: 'multi-b' }] },
+      ]
+      const { onPlay } = await startHls({ channel: ch, props: { neighbours } })
+      const others = within(screen.getByRole('region', { name: 'Informações do canal' }))
+        .getByRole('region', { name: 'Outros canais' })
+      // Começa pelo próximo da lista, dá a volta e não repete o canal em tela.
+      expect(within(others).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([
+        'Assistir Canal Depois', 'Assistir Duas Fontes', 'Assistir Canal Antes',
+      ])
+
+      fireEvent.click(within(others).getByRole('button', { name: 'Assistir Canal Depois' }))
+      expect(onPlay).toHaveBeenLastCalledWith(
+        expect.objectContaining({ id: 'depois', card_name: 'Canal Depois' }), 'inline', undefined,
+      )
+      fireEvent.click(within(others).getByRole('button', { name: 'Assistir Duas Fontes' }))
+      expect(onPlay).toHaveBeenLastCalledWith(
+        expect.objectContaining({ id: 'multi-a' }), 'inline',
+        [expect.objectContaining({ id: 'multi-a' }), expect.objectContaining({ id: 'multi-b' })],
+      )
+    })
+  })
+
+  it('sem lista de origem, ou só com o canal em tela, não mostra vizinhos', async () => {
+    await withScreen({ touch: true, portrait: true }, async () => {
+      const ch = channel()
+      await startHls({ channel: ch, props: { neighbours: [channelToGroup(ch)] } })
+      expect(screen.queryByRole('region', { name: 'Outros canais' })).not.toBeInTheDocument()
     })
   })
 

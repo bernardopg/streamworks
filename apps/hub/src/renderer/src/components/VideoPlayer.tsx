@@ -6,7 +6,7 @@ import {
 import type Hls from 'hls.js'
 import type mpegts from 'mpegts.js'
 import type * as dashjs from 'dashjs'
-import type { Channel, ChannelVariant, StreamProbeResult } from '@/types'
+import type { Channel, ChannelGroup, ChannelVariant, StreamProbeResult } from '@/types'
 
 // Players carregados sob demanda (dynamic import) para tirar ~2MB do bundle
 // inicial — só baixam quando um stream do tipo correspondente é tocado.
@@ -146,7 +146,12 @@ interface Props {
   onZap?: (direction: 1 | -1) => void
   /** Volta ao canal assistido antes deste. */
   onLastChannel?: () => void
+  /** Lista que abriu o player: os canais vizinhos, para trocar sem sair dele. */
+  neighbours?: ChannelGroup[]
 }
+
+/** Canais vizinhos à mostra no painel do player. */
+export const NEIGHBOUR_LIMIT = 12
 
 /** Grava a posição de filmes/episódios a cada intervalo (e ao fechar). */
 const VOD_PROGRESS_INTERVAL_MS = 5000
@@ -278,7 +283,7 @@ const PROBE_TIMEOUT_LABEL = '8s'
 
 export default function VideoPlayer({
   channel, mode, variants, onClose, onSwitchMode, onPlay,
-  minimized = false, onToggleMinimize, onZap, onLastChannel,
+  minimized = false, onToggleMinimize, onZap, onLastChannel, neighbours,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const prevActiveRef = useRef<HTMLElement | null>(null)
@@ -1244,6 +1249,19 @@ export default function VideoPlayer({
     }
   }, [])
 
+  // Canais vizinhos: os próximos da lista que abriu o player, dando a volta.
+  const currentNeighbour = (neighbours ?? []).findIndex(group =>
+    group.key === channel.id || group.variants.some(variant => variant.id === channel.id))
+  const nearby = (neighbours ?? [])
+    .map((_group, index, all) => all[(index + currentNeighbour + 1) % all.length])
+    .filter((group, index, all) => all.indexOf(group) === index
+      && group.key !== channel.id && !group.variants.some(variant => variant.id === channel.id))
+    .slice(0, NEIGHBOUR_LIMIT)
+  const playNeighbour = (group: ChannelGroup) => {
+    const named = (variant: ChannelVariant): ChannelVariant => ({ ...variant, card_name: group.display_name })
+    onPlay(named(group.primary), 'inline', group.variant_count > 1 ? group.variants.map(named) : undefined)
+  }
+
   // Informações do canal: na gaveta lateral, ou abaixo do vídeo no celular em pé.
   const infoTabIndex = stage || drawerOpen ? 0 : -1
   const channelInfo = (
@@ -1357,6 +1375,28 @@ export default function VideoPlayer({
         </p>
       )}
     </div>
+    {nearby.length > 0 && (
+      <section aria-label="Outros canais" className="mt-4 border-t border-white/10 pt-4">
+        <h3 className="mb-2 text-[10px] font-black uppercase tracking-[0.18em] text-ink-400">Outros canais</h3>
+        <div className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {nearby.map(group => (
+            <button
+              key={group.key}
+              type="button"
+              tabIndex={infoTabIndex}
+              onClick={() => playNeighbour(group)}
+              aria-label={`Assistir ${displayTitle(group.display_name)}`}
+              className="flex w-24 flex-shrink-0 snap-start flex-col items-center gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] p-2 text-center transition hover:border-violet-400/40 hover:bg-violet-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/50"
+            >
+              <span className="block h-12 w-full overflow-hidden rounded-lg bg-bg-elevated">
+                <ChannelLogo channel={group.primary} className="h-full w-full" size="sm" />
+              </span>
+              <span className="line-clamp-2 min-h-[2lh] text-[11px] font-bold leading-tight text-ink-200">{displayTitle(group.display_name)}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+    )}
     </>
   )
 

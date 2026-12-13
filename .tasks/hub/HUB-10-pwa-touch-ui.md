@@ -56,16 +56,25 @@ retrato e paisagem. Dois defeitos e uma lista de pontos fracos:
       das folhas.
 - [x] Alvos de 44 pt: opções de filtro, seletor de fontes, chip de fontes no
       iPad.
-- [ ] Operações no celular: ícones em emoji, aviso de mpv e aba Kodi, que não
-      servem no iPhone; rótulos de 9 px no histórico; caixas de seleção de
-      13 a 20 px.
-- [ ] Menu fechado no celular segue alcançável pelo leitor de tela.
-- [ ] Busca única com filtros (Ao vivo, Filmes, Séries) no lugar das cinco
-      buscas de escopo diferente; resultados agrupados por canal, como na
-      grade; "carregar mais" além de 60.
-- [ ] Canais vizinhos no painel abaixo do vídeo, para trocar sem sair do
-      player.
-- [ ] Resultados visíveis acima do teclado virtual (`visualViewport`).
+- [x] Operações no celular: fora do Electron o menu mostra Estatísticas e a
+      rota de Operações abre só o painel de estatísticas (decisão do dono em
+      2026-12-13: o PWA não opera o pipeline, como o app Android). Emoji e
+      símbolos trocados por ícones do `lucide-react` em toda a interface;
+      país vira sigla ISO.
+- [x] Menu fechado no celular fica `inert`.
+- [x] Busca única com escopos (Ao vivo, Filmes, Séries); resultados do Ao
+      vivo agrupados por canal; "Carregar mais" além de 60; série abre a
+      ficha no Cinema.
+- [x] Canais vizinhos ("Outros canais") no painel do canal.
+- [x] Busca termina onde o teclado virtual começa (`visualViewport`).
+- [x] Início só com favoritos e assistidos recentemente; "Continuar
+      assistindo" redesenhado no Cinema.
+- [x] Coração do card: a camada do ícone de play cobria o botão e o toque
+      abria o player. Favorito feito num card avulso (recentes, busca) segue
+      marcado depois que o backend troca a fonte pela chave do grupo.
+- [x] Fileira de canais com folga para o anel de foco e a borda do card.
+- [x] Logo com host fora do DNS: 502 com memória de dez minutos no proxy e
+      memória de falha por sessão no Hub.
 
 ## Critérios de aceite
 
@@ -75,6 +84,11 @@ retrato e paisagem. Dois defeitos e uma lista de pontos fracos:
 - [x] Roteiro com toque emulado (Chromium, perfis 375×635, 724×375, 768×1024
       e 1024×768): o toque no X escondido não fecha o player, nenhum alvo de
       toque visível abaixo de 44 px no player e na busca.
+- [x] Segunda fatia, com toque emulado (Chromium, 375×724 e 768×1024): o
+      toque no coração de um recente favorita sem abrir o player e o segundo
+      toque desfaz; busca "ufc" devolve 13 cards; Filmes e Séries buscam no
+      VOD e a série abre a ficha; menu com Estatísticas; "Outros canais" no
+      player em pé; nenhum emoji no texto das telas; sem rolagem horizontal.
 - [x] Safari do simulador de iPhone: início, busca e teclado conferidos em
       captura. O simulador não reproduz vídeo nesta VM, então o player em pé
       não foi visto ali.

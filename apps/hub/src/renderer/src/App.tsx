@@ -21,9 +21,12 @@ import DebugPanel from '@/components/DebugPanel'
 import SettingsPanel from '@/components/SettingsPanel'
 import ProfilePanel from '@/components/ProfilePanel'
 import HubPanel from '@/components/HubPanel'
+import StatsPanel from '@/components/StatsPanel'
 import CinemaPanel from '@/components/CinemaPanel'
 import { customCategorySlug, useSidebarPreferences } from '@/hooks/useSidebarPreferences'
 import { deferEffect } from '@/lib/deferEffect'
+import { useMediaQuery } from '@/lib/media'
+import { openSeries } from '@/lib/cinemaIntent'
 import { CINEMA_SLUG, OPERATIONS_SLUG, PLAYLISTS_SLUG, parseRoute, routeHash } from '@/lib/routes'
 import type { OperationsTab } from '@/lib/routes'
 import PlaylistsPanel from '@/components/PlaylistsPanel'
@@ -110,9 +113,13 @@ export default function App() {
   const { favorites, history, pushHistory, clearHistory } = library
   const favoriteGroups = useFavoriteGroups(
     library.favoriteEntries,
-    backendReady && (activeCategory === '__favorites__' || activeCategory === '__hub__'),
+    // Sempre resolvidos: o coração de um card avulso (recentes, busca) só
+    // reconhece o favorito conhecendo as fontes do grupo atual.
+    backendReady,
     library.refreshFavorites,
   )
+  // Menu lateral fechado no celular fica fora da árvore de acessibilidade.
+  const drawerNav = useMediaQuery('(max-width: 767px)')
 
   useEffect(() => { playerRef.current = player }, [player])
 
@@ -157,7 +164,9 @@ export default function App() {
         if (backendFailures.current >= 3) {
           setBackendReady(false)
           setBackendState(null)
-          setError('O backend parou de responder. O Electron tentará reiniciá-lo automaticamente; abra Operações ou Debug para acompanhar.')
+          setError(window.electron
+            ? 'O backend parou de responder. O Electron tentará reiniciá-lo automaticamente; abra Operações ou Debug para acompanhar.'
+            : 'O backend parou de responder. Confira se o servidor está no ar e tente de novo.')
         }
         return 'retry'
       }
@@ -319,11 +328,22 @@ export default function App() {
   const historyGroups = useMemo(() => history.map(channelToGroup), [history])
   // Lista de zapping derivada: favoritos/recentes vêm direto da biblioteca;
   // nas categorias comuns, a grade informa os grupos visíveis (onGroupsChange).
+  const homeZapList = useMemo(() => {
+    const seen = new Set<string>()
+    return [...favoriteGroups, ...historyGroups].filter(group => {
+      const ids = [group.key, ...group.variants.map(variant => variant.id)]
+      if (ids.some(id => seen.has(id))) return false
+      for (const id of ids) seen.add(id)
+      return true
+    })
+  }, [favoriteGroups, historyGroups])
   const zapList = activeCategory === '__favorites__'
     ? favoriteGroups
-    : activeCategory === '__history__' || activeCategory === '__hub__'
+    : activeCategory === '__history__'
       ? historyGroups
-      : gridZapList
+      : activeCategory === '__hub__'
+        ? homeZapList
+        : gridZapList
 
   const zapIndex = player.channel ? groupIndexOf(zapList, player.channel) : -1
   const canZap = zapIndex >= 0 && zapList.length > 1
@@ -395,11 +415,38 @@ export default function App() {
   }, [categoryData, sidebarPreferences.allCategories, sidebarPreferences.preferences.custom])
 
 
+  // Favorito guarda a chave do grupo; o card de "assistidos recentemente" e o
+  // resultado avulso só conhecem o id de uma fonte. Sem esta ponte o coração
+  // voltava a aparecer vazio assim que o backend resolvia o favorito, e um
+  // segundo toque criava outro.
+  const favoriteBySource = useMemo(() => {
+    const map = new Map<string, ChannelGroup>()
+    for (const group of favoriteGroups) {
+      for (const variant of group.variants) map.set(variant.id, group)
+    }
+    return map
+  }, [favoriteGroups])
+  const { isFavorite: libraryIsFavorite, toggleFavorite: libraryToggleFavorite } = library
+  const favoriteOf = useCallback((group: ChannelGroup): ChannelGroup | undefined => {
+    if (libraryIsFavorite(group)) return undefined
+    return favoriteBySource.get(group.key) ?? group.variants.map(variant => favoriteBySource.get(variant.id)).find(Boolean)
+  }, [favoriteBySource, libraryIsFavorite])
+  const isFavorite = useCallback(
+    (group: ChannelGroup) => libraryIsFavorite(group) || favoriteOf(group) !== undefined,
+    [favoriteOf, libraryIsFavorite],
+  )
+  const toggleFavorite = useCallback(
+    (group: ChannelGroup) => libraryToggleFavorite(favoriteOf(group) ?? group),
+    [favoriteOf, libraryToggleFavorite],
+  )
+
   const contextValue = useMemo<AppContextValue>(() => ({
     ...library,
+    isFavorite,
+    toggleFavorite,
     nowPlaying: player.channel,
     mpvAvailable,
-  }), [library, mpvAvailable, player.channel])
+  }), [isFavorite, library, mpvAvailable, player.channel, toggleFavorite])
 
   const activeData = categoryData.get(activeCategory) ?? customCategoryData.get(activeCategory)
   const showFocusedSkeleton = backendReady
@@ -545,9 +592,12 @@ export default function App() {
               className="absolute inset-0 z-30 bg-black/60 backdrop-blur-sm md:hidden"
             />
           )}
-          <div className={`absolute inset-y-0 bottom-[var(--tabbar-height)] left-0 z-40 transition-transform duration-200 md:static md:z-auto md:translate-x-0 ${
-            sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-          }`}>
+          <div
+            inert={drawerNav && !sidebarOpen}
+            className={`absolute inset-y-0 bottom-[var(--tabbar-height)] left-0 z-40 transition-transform duration-200 md:static md:z-auto md:translate-x-0 ${
+              sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+            }`}
+          >
             <Sidebar
               categories={allSidebarCategories}
               activeCategory={activeCategory}
@@ -567,19 +617,20 @@ export default function App() {
           <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden scroll-smooth [scrollbar-gutter:stable] bg-black/[0.10] pb-[var(--tabbar-height)] data-[mini]:max-sm:pb-[calc(var(--tabbar-height)+5rem)]" data-mini={player.isOpen && player.minimized ? '' : undefined} aria-label="Biblioteca IPTV" data-route={activeCategory === CINEMA_SLUG ? 'cinema' : 'live'} aria-busy={!backendReady || showFocusedSkeleton}>
             {activeCategory === '__hub__' ? (
               <HubPanel
-                backendReady={backendReady}
-                backendState={backendState}
                 onNavigate={selectCategory}
                 onPlay={openPlayer}
-                onSearch={() => setSearchOpen(true)}
+                onClearHistory={clearHistory}
                 favorites={favoriteGroups}
                 history={history}
-                continueWatching={library.continueWatching}
               />
             ) : activeCategory === CINEMA_SLUG ? (
               <CinemaPanel onPlay={(channel, variants) => openPlayer(channel, 'inline', variants)} />
             ) : activeCategory === PLAYLISTS_SLUG ? (
               <PlaylistsPanel backendReady={backendReady} />
+            ) : activeCategory === OPERATIONS_SLUG && !window.electron ? (
+              // No navegador e no PWA o pipeline não roda: de Operações fica só
+              // o painel de estatísticas, como no app Android.
+              <StatsPanel backendReady={backendReady} />
             ) : activeCategory === OPERATIONS_SLUG ? (
               <OperationsPanel
                 tab={operationsTab}
@@ -613,7 +664,7 @@ export default function App() {
               <BackendUnavailableState
                 message={error}
                 onRetry={() => void refreshBackendState()}
-                onOperations={() => selectCategory('__operations__')}
+                onOperations={window.electron ? () => selectCategory('__operations__') : undefined}
               />
             ) : !backendReady ? (
               <LoadingState />
@@ -699,6 +750,7 @@ export default function App() {
             onToggleMinimize={toggleMinimized}
             onZap={canZap ? zap : undefined}
             onLastChannel={lastChannel ? goToLastChannel : undefined}
+            neighbours={canZap ? zapList : undefined}
           />
         )}
 
@@ -714,6 +766,10 @@ export default function App() {
           <SearchOverlay
             onClose={() => setSearchOpen(false)}
             onPlay={openPlayer}
+            onOpenSeries={series => {
+              openSeries(series)
+              selectCategory(CINEMA_SLUG)
+            }}
           />
         )}
       </div>
@@ -745,7 +801,7 @@ function LoadingState() {
 function BackendUnavailableState({ message, onRetry, onOperations }: {
   message: string
   onRetry: () => void
-  onOperations: () => void
+  onOperations?: () => void
 }) {
   return (
     <div className="flex min-h-full flex-col items-center justify-center bg-bg-base px-6 py-12 text-ink-400">
@@ -756,7 +812,7 @@ function BackendUnavailableState({ message, onRetry, onOperations }: {
         Diagnóstico manual: <span className="font-mono text-violet-300">python3 src/control_room_server.py --host 127.0.0.1 --port 8472</span>
       </div>
       <div className="mt-6 flex flex-wrap justify-center gap-2">
-        <button onClick={onOperations} className="btn-ghost">Abrir Operações</button>
+        {onOperations && <button onClick={onOperations} className="btn-ghost">Abrir Operações</button>}
         <button onClick={onRetry} className="btn-ghost">Tentar novamente</button>
       </div>
     </div>

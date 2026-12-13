@@ -68,7 +68,14 @@ de trocar de fonte, e os probes de cada URL ficam em cache por 10 min.
   variante `squat`), e a biblioteca fica com a altura toda acima da barra de
   abas.
 - No celular o menu não repete a marca, a busca nem Hub, Ao vivo e Cinema:
-  eles estão na barra de título e na barra de abas.
+  eles estão na barra de título e na barra de abas. Fechado, o menu fica
+  inerte (fora do leitor de tela e do Tab).
+- Início: favoritos numa grade e assistidos recentemente numa fileira, e mais
+  nada. "Continuar assistindo" (filme e série) fica no Cinema.
+- No navegador e no PWA o menu mostra Estatísticas no lugar de Operações: o
+  pipeline não roda ali. Operações completa só no app desktop.
+- A interface não usa emoji: ícones são do `lucide-react` ou da marca, e país
+  aparece como sigla ISO.
 
 ### Player no toque
 
@@ -81,9 +88,16 @@ de trocar de fonte, e os probes de cada URL ficam em cache por 10 min.
   num lado do vídeo pulam 10 s.
 - No ao vivo, deslizar na vertical sobre o vídeo troca de canal (para cima,
   o próximo).
+- "Outros canais", no fim do painel do canal, lista os vizinhos da tela que
+  abriu o player (até 12, começando pelo próximo).
 
-### Busca no toque
+### Busca
 
+- Um campo e três escopos: Ao vivo, Filmes e Séries. No Ao vivo cada linha é
+  um card de canal, com as fontes agrupadas; filme toca direto; série abre a
+  ficha no Cinema. "Carregar mais" traz a página seguinte (60 por vez).
+- Com o teclado virtual aberto, a busca termina onde ele começa
+  (`visualViewport`), para a lista não ficar atrás dele.
 - O "buscar" do teclado virtual e o toque na lista recolhem o teclado; o
   canal só toca quando a pessoa toca num resultado.
 - O campo não capitaliza nem corrige o texto, e tem botão de limpar.

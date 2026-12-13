@@ -259,6 +259,65 @@ class _Upstream:
         return self.url
 
 
+def test_logo_proxy_answers_bad_gateway_for_host_without_dns(monkeypatch) -> None:
+    """Host de logo que saiu do DNS: 502, e a consulta não se repete por card."""
+    errors: list[tuple[int, str]] = []
+    reasons: list[str] = []
+    lookups: list[str] = []
+    clock = [1000.0]
+
+    def lookup(host, *_args, **_kwargs):
+        lookups.append(host)
+        raise socket.gaierror()
+
+    monkeypatch.setattr(crs, "_LOGO_DEAD_HOSTS", {})
+    monkeypatch.setattr(crs.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(crs.socket, "getaddrinfo", lookup)
+    monkeypatch.setattr(crs, "_read_logo_proxy_cache", lambda _url: None)
+    monkeypatch.setattr(
+        crs,
+        "_log_http_event",
+        lambda *_args, **kwargs: reasons.append(kwargs.get("reason", "")),
+    )
+    monkeypatch.setattr(
+        crs,
+        "_safe_send_error",
+        lambda _handler, status, message: errors.append((int(status), message)),
+    )
+    store = SimpleNamespace(logo_allowed=lambda _url: True)
+    handler = SimpleNamespace()
+
+    crs._logo_proxy_response(handler, store, "http://gone.test/a.png")
+    first = len(lookups)
+    crs._logo_proxy_response(handler, store, "http://gone.test/b.png")
+
+    assert errors == [(502, "logo host inexistente")] * 2
+    assert reasons == ["upstream_dns_error"] * 2
+    assert first > 0
+    assert len(lookups) == first
+
+    clock[0] += crs._LOGO_DEAD_HOST_TTL + 1
+    crs._logo_proxy_response(handler, store, "http://gone.test/c.png")
+    assert len(lookups) > first
+    assert errors[-1][0] == 502
+
+
+def test_logo_dead_host_memory_is_bounded(monkeypatch) -> None:
+    monkeypatch.setattr(crs, "_LOGO_DEAD_HOSTS", {})
+    monkeypatch.setattr(crs, "_LOGO_DEAD_HOST_LIMIT", 2)
+    monkeypatch.setattr(
+        crs.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(socket.gaierror()),
+    )
+    for host in ("a.test", "b.test", "c.test"):
+        assert crs._logo_host_unresolved(host) is True
+    assert list(crs._LOGO_DEAD_HOSTS) == ["c.test"]
+    monkeypatch.setattr(crs.socket, "getaddrinfo", lambda *_args, **_kwargs: [])
+    assert crs._logo_host_unresolved("alive.test") is False
+    assert crs._logo_host_known_dead("alive.test") is False
+
+
 def test_logo_proxy_rejects_unsafe_and_upstream_failures(monkeypatch) -> None:
     handler = SimpleNamespace()
     errors: list[tuple[int, str]] = []
@@ -275,8 +334,13 @@ def test_logo_proxy_rejects_unsafe_and_upstream_failures(monkeypatch) -> None:
 
     store.logo_allowed = lambda _url: True
     monkeypatch.setattr(crs, "_is_private_network_host", lambda _host: True)
+    monkeypatch.setattr(
+        crs.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [(None, None, None, None, ("10.0.0.7", 0))],
+    )
     crs._logo_proxy_response(handler, store, "https://private.test/logo.png")
-    assert errors[-1][0] == 403
+    assert errors[-1] == (403, "logo host bloqueado")
 
     monkeypatch.setattr(crs, "_is_private_network_host", lambda _host: False)
     monkeypatch.setattr(
