@@ -7,6 +7,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Página "Ao vivo" com a programação do guia (EPG): os esportes no ar
+  agora, com horário e progresso, os próximos programas de esporte em ordem
+  de horário e o que passa em cada categoria. A aba Ao vivo abre nela; as
+  grades de canais ficam nos atalhos do topo e em "Ver canais". Rota nova
+  `/api/guide/now`.
+
 ### Alterado
 
 - Início do Hub: só os canais da pessoa. Favoritos numa grade e os assistidos

@@ -23,10 +23,11 @@ interface Tab {
  * o próprio menu lateral cumpre esse papel e esta barra some.
  */
 export default function MobileTabBar({ activeCategory, onNavigate, onSearch, onMenu, menuOpen }: Props) {
-  const live = !activeCategory.startsWith('__')
+  // A aba cobre a página do guia e as grades de categoria.
+  const live = !activeCategory.startsWith('__') || activeCategory === '__live__'
   const tabs: Tab[] = [
     { label: 'Início', icon: Home, active: activeCategory === '__hub__', onClick: () => onNavigate('__hub__') },
-    { label: 'Ao vivo', icon: Radio, active: live, onClick: () => onNavigate(live ? activeCategory : 'destaque') },
+    { label: 'Ao vivo', icon: Radio, active: live, onClick: () => onNavigate('__live__') },
     { label: 'Cinema', icon: Clapperboard, active: activeCategory === '__cinema__', onClick: () => onNavigate('__cinema__') },
     { label: 'Buscar', icon: Search, active: false, onClick: onSearch },
     { label: 'Menu', icon: Menu, active: menuOpen, onClick: onMenu, pressed: menuOpen },

@@ -21,13 +21,14 @@ import DebugPanel from '@/components/DebugPanel'
 import SettingsPanel from '@/components/SettingsPanel'
 import ProfilePanel from '@/components/ProfilePanel'
 import HubPanel from '@/components/HubPanel'
+import LivePanel from '@/components/LivePanel'
 import StatsPanel from '@/components/StatsPanel'
 import CinemaPanel from '@/components/CinemaPanel'
 import { customCategorySlug, useSidebarPreferences } from '@/hooks/useSidebarPreferences'
 import { deferEffect } from '@/lib/deferEffect'
 import { useMediaQuery } from '@/lib/media'
 import { openSeries } from '@/lib/cinemaIntent'
-import { CINEMA_SLUG, OPERATIONS_SLUG, PLAYLISTS_SLUG, parseRoute, routeHash } from '@/lib/routes'
+import { CINEMA_SLUG, LIVE_SLUG, OPERATIONS_SLUG, PLAYLISTS_SLUG, parseRoute, routeHash } from '@/lib/routes'
 import type { OperationsTab } from '@/lib/routes'
 import PlaylistsPanel from '@/components/PlaylistsPanel'
 import { ADDON_SETTINGS_HASH, addonUrlFromHash, stashAddonLink } from '@/lib/addonLink'
@@ -622,6 +623,14 @@ export default function App() {
                 onClearHistory={clearHistory}
                 favorites={favoriteGroups}
                 history={history}
+              />
+            ) : activeCategory === LIVE_SLUG ? (
+              <LivePanel
+                backendReady={backendReady}
+                categories={sidebarPreferences.visibleCategories}
+                onNavigate={selectCategory}
+                onPlay={openPlayer}
+                onGroupsChange={setGridZapList}
               />
             ) : activeCategory === CINEMA_SLUG ? (
               <CinemaPanel onPlay={(channel, variants) => openPlayer(channel, 'inline', variants)} />

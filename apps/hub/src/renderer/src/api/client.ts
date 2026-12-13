@@ -186,6 +186,43 @@ export interface GuideResponse {
   guide: Record<string, { now?: GuideProgramme; next?: GuideProgramme }>
 }
 
+export interface GuideNowItem {
+  group: ChannelGroup
+  now?: GuideProgramme
+  next?: GuideProgramme
+}
+
+export interface GuideNowSection {
+  slug: string
+  title: string
+  /** Canais com programa no ar; `live` traz só os primeiros. */
+  total: number
+  live: GuideNowItem[]
+  upcoming: GuideNowItem[]
+}
+
+export interface GuideNowResponse {
+  ok: boolean
+  ready: boolean
+  loading?: boolean
+  now: number
+  sections: GuideNowSection[]
+}
+
+/** O que está no ar agora, por categoria, e os próximos programas de esporte. */
+export async function fetchGuideNow(signal?: AbortSignal): Promise<GuideNowResponse> {
+  const response = await get<GuideNowResponse>('/api/guide/now', signal)
+  const expand = (item: GuideNowItem): GuideNowItem => ({ ...item, group: expandCompactGroup(item.group) })
+  return {
+    ...response,
+    sections: (response.sections ?? []).map(section => ({
+      ...section,
+      live: (section.live ?? []).map(expand),
+      upcoming: (section.upcoming ?? []).map(expand),
+    })),
+  }
+}
+
 export async function fetchGuide(ids: string[], signal?: AbortSignal): Promise<GuideResponse> {
   return get(`/api/guide?ids=${encodeURIComponent(ids.join(','))}`, signal)
 }

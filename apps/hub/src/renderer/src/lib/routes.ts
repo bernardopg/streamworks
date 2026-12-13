@@ -24,6 +24,8 @@ export const OPERATIONS_TAB_LABELS: Record<OperationsTab, string> = {
 }
 
 export const HUB_SLUG = '__hub__'
+/** Ao vivo: o que está no ar agora (`#/live`). As categorias ficam em `#/live/<slug>`. */
+export const LIVE_SLUG = '__live__'
 export const CINEMA_SLUG = '__cinema__'
 export const PLAYLISTS_SLUG = '__playlists__'
 export const OPERATIONS_SLUG = '__operations__'
@@ -47,7 +49,7 @@ export function parseRoute(hash: string): Route {
   const [head, sub] = parts
   if (head === 'cinema') return { slug: CINEMA_SLUG, tab: 'overview' }
   if (head === 'playlists') return { slug: PLAYLISTS_SLUG, tab: 'overview' }
-  if (head === 'live') return { slug: sub || 'destaque', tab: 'overview' }
+  if (head === 'live') return { slug: sub || LIVE_SLUG, tab: 'overview' }
   if (head === 'operations') {
     if ((SYSTEM_PAGES as readonly string[]).includes(sub ?? '')) return { slug: `__${sub}__`, tab: 'overview' }
     return { slug: OPERATIONS_SLUG, tab: isOperationsTab(sub) ? sub : 'overview' }
@@ -58,6 +60,7 @@ export function parseRoute(hash: string): Route {
 export function routeHash(slug: string, tab: OperationsTab = 'overview'): string {
   if (slug === HUB_SLUG) return '#/hub'
   if (slug === CINEMA_SLUG) return '#/cinema'
+  if (slug === LIVE_SLUG) return '#/live'
   if (slug === PLAYLISTS_SLUG) return '#/playlists'
   if (slug === LEGACY_STATS_SLUG) return '#/operations/stats'
   if (slug === OPERATIONS_SLUG) return tab === 'overview' ? '#/operations' : `#/operations/${tab}`

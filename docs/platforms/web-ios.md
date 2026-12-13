@@ -70,6 +70,10 @@ de trocar de fonte, e os probes de cada URL ficam em cache por 10 min.
 - No celular o menu não repete a marca, a busca nem Hub, Ao vivo e Cinema:
   eles estão na barra de título e na barra de abas. Fechado, o menu fica
   inerte (fora do leitor de tela e do Tab).
+- Ao vivo (`#/live`): o que está no ar agora, lido do guia. Esportes abre a
+  página com as transmissões em curso e as próximas 12 h; depois vêm as
+  outras categorias. Os atalhos do topo e "Ver canais" levam à grade de cada
+  categoria (`#/live/<categoria>`), inclusive "Em Destaque".
 - Início: favoritos numa grade e assistidos recentemente numa fileira, e mais
   nada. "Continuar assistindo" (filme e série) fica no Cinema.
 - No navegador e no PWA o menu mostra Estatísticas no lugar de Operações: o

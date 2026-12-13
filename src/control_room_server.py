@@ -5162,6 +5162,96 @@ def _guide_payload(store: ChannelStore, raw_ids: str) -> dict[str, object]:
     return {"ok": True, **index.status(), "guide": guide}
 
 
+#: Página "Ao vivo" do Hub: o que passa agora, por categoria, e os próximos
+#: programas de esporte. Limites pensados para o celular: a resposta inteira
+#: fica na casa de dezenas de KB.
+GUIDE_NOW_LIVE_LIMIT = 12
+GUIDE_NOW_SPORTS_LIMIT = 24
+GUIDE_NOW_UPCOMING_LIMIT = 16
+#: Fontes por canal na resposta: o bastante para o player cair na próxima.
+#: Com todas (um canal chega a 27), cada item passava de 6 KB.
+GUIDE_NOW_VARIANTS = 4
+GUIDE_NOW_UPCOMING_SECONDS = 12 * 3600
+#: Título com cara de transmissão de evento: "Flamengo x Vasco", "ao vivo".
+_GUIDE_EVENT_RE = re.compile(
+    r"\s(?:x|vs\.?|v)\s|\bao vivo\b|\blive\b|\ben vivo\b|\ben directo\b",
+    re.IGNORECASE,
+)
+
+
+def _guide_now_payload(
+    index: channel_index.ChannelIndex | None,
+    guide: hub_guide.GuideIndex,
+    now: float,
+) -> dict[str, object]:
+    """O que está no ar agora, um item por canal, agrupado por categoria.
+
+    Só entram canais funcionando e com programa no guia. Em esportes, as
+    transmissões com cara de evento vêm antes, e a seção ganha os próximos
+    programas das 12 h seguintes em ordem de horário.
+    """
+    guide.ensure_fresh()
+    status = guide.status()
+    if index is None:
+        return {"ok": True, **status, "now": int(now), "sections": []}
+    filters = channel_index.Filters.from_query({})
+    by_genre: dict[str, list[tuple[channel_index.Card, list[dict]]]] = {}
+    for card, variants in index.query(filters, limit=10**9).cards:
+        by_genre.setdefault(card.genre, []).append((card, variants))
+    sections: list[dict[str, object]] = []
+    for slug, label in channel_index.GENRES:
+        live: list[tuple[tuple, dict]] = []
+        upcoming: list[tuple[float, dict]] = []
+        for card, variants in by_genre.get(slug, ()):
+            ids = list(dict.fromkeys(v["tvg_id"] for v in variants if v.get("tvg_id")))[
+                : hub_guide.MAX_IDS_PER_REQUEST
+            ]
+            found = guide.lookup(ids)
+            # A primeira fonte com guia vale pelo card: as outras repetem.
+            entry = next((found[item] for item in ids if item in found), None)
+            if not entry:
+                continue
+            group = _compact_channel_group(
+                _index_group(card, variants[:GUIDE_NOW_VARIANTS])
+            )
+            current = entry.get("now")
+            following = entry.get("next")
+            if isinstance(current, dict):
+                item = {"group": group, "now": current}
+                if isinstance(following, dict):
+                    item["next"] = following
+                home = variants[0].get("country") == channel_index.HOME_COUNTRY
+                event = bool(_GUIDE_EVENT_RE.search(str(current["title"])))
+                live.append(((not event, not home, card.order), item))
+            if (
+                slug == "esportes"
+                and isinstance(following, dict)
+                and following["start"] - now <= GUIDE_NOW_UPCOMING_SECONDS
+            ):
+                upcoming.append(
+                    (float(following["start"]), {"group": group, "next": following})
+                )
+        if not live and not upcoming:
+            continue
+        live.sort(key=lambda pair: pair[0])
+        upcoming.sort(key=lambda pair: pair[0])
+        limit = GUIDE_NOW_SPORTS_LIMIT if slug == "esportes" else GUIDE_NOW_LIVE_LIMIT
+        sections.append(
+            {
+                "slug": slug,
+                "title": label,
+                "total": len(live),
+                "live": [item for _key, item in live[:limit]],
+                "upcoming": [
+                    item for _start, item in upcoming[:GUIDE_NOW_UPCOMING_LIMIT]
+                ],
+            }
+        )
+    # Esportes abre a página; as demais seguem a ordem das categorias.
+    sections.sort(key=lambda section: section["slug"] != "esportes")
+    return {"ok": True, **status, "now": int(now), "sections": sections}
+
+
 def not_modified_response(
     handler: BaseHTTPRequestHandler, etag: str, cache_control: str | None = None
 ) -> bool:
@@ -7627,6 +7717,16 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     addon_body["lists"] = _addon_lists().public()
                 json_response(
                     self, addon_body, status=addon_status, cache_control="no-store"
+                )
+                return
+
+            if parsed.path == "/api/guide/now":
+                json_response(
+                    self,
+                    _guide_now_payload(
+                        _active_channel_index(), _guide_index(store), time.time()
+                    ),
+                    cache_control="no-cache",
                 )
                 return
 

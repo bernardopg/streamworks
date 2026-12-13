@@ -151,6 +151,26 @@ vi.mock('@/components/PlaylistsPanel', () => ({ default: () => <div>Playlists pa
 vi.mock('@/components/SettingsPanel', () => ({ default: () => <div>Settings panel</div> }))
 vi.mock('@/components/ProfilePanel', () => ({ default: () => <div>Profile panel</div> }))
 vi.mock('@/components/StatsPanel', () => ({ default: () => <div>Stats panel</div> }))
+vi.mock('@/components/LivePanel', () => ({
+  default: ({ categories, onNavigate, onPlay, onGroupsChange }: {
+    categories: Category[]
+    onNavigate: (slug: string) => void
+    onPlay: (channel: Channel) => void
+    onGroupsChange?: (groups: ChannelGroup[]) => void
+  }) => (
+    <div>
+      <span>Live panel {categories.map(category => category.slug).join(',')}</span>
+      <button onClick={() => onNavigate('esportes')}>Live esportes</button>
+      <button onClick={() => {
+        onGroupsChange?.([groupOf('guia-a', 'Guia A'), groupOf('guia-b', 'Guia B')])
+        onPlay(channel('guia-a', 'Guia A'))
+      }}
+      >
+        Live play
+      </button>
+    </div>
+  ),
+}))
 vi.mock('@/components/CinemaPanel', () => ({ default: () => <div>Cinema panel</div> }))
 vi.mock('@/components/HubPanel', () => ({
   // Lê o favorito pelo contexto, como o ChannelCard real.
@@ -547,6 +567,22 @@ describe('App', () => {
       expect(screen.getByRole('button', { name: 'Tentar novamente' })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Abrir Operações' })).not.toBeInTheDocument()
     })
+  })
+
+  it('Ao vivo abre a página do guia, leva às categorias e alimenta o zapping', async () => {
+    const user = userEvent.setup()
+    window.history.replaceState(null, '', '#/live')
+    render(<App />)
+    expect(await screen.findByText('Live panel destaque,esportes,todos')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Live play' }))
+    expect(screen.getByRole('dialog', { name: /player mock guia a/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Zap next' }))
+    expect(screen.getByRole('dialog', { name: /player mock guia b/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Close player' }))
+
+    await user.click(screen.getByRole('button', { name: 'Live esportes' }))
+    expect(window.location.hash).toBe('#/live/esportes')
   })
 
   it('série escolhida na busca abre o Cinema com ela guardada', async () => {
