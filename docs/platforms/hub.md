@@ -64,6 +64,14 @@ e 18 h para frente, e é refeito a cada 6 h; enquanto indexa, a resposta traz
 do arquivo, que é a preferência: o primeiro guia que cobre um canal vence. Se
 todos falharem, a nova tentativa vem em 15 min.
 
+`GET /api/guide/now` alimenta a página "Ao vivo": para cada categoria com
+programa no ar, os canais funcionando (um item por canal, com `now` e `next`)
+e, em esportes, os próximos programas das 12 h seguintes em ordem de horário.
+Transmissão com cara de evento ("A x B", "ao vivo") vem antes. A resposta
+leva até 12 canais por categoria (24 em esportes), 16 próximos e quatro
+fontes por canal. Essa rota lê o índice de canais e o guia locais; sem o
+índice, devolve `sections: []` e a página aponta para a grade.
+
 No Hub desktop, o backend embutido só tem a playlist de canais. Com a playlist
 remota configurada (`.../p/<token>/playlists/functional.m3u`), ele busca o
 Cinema e o guia no mesmo servidor, em `.../p/<token>/api/vod/*` e

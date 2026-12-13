@@ -24,7 +24,10 @@ describe('rotas do Hub', () => {
 
   it('categorias ao vivo e rotas desconhecidas', () => {
     expect(parseRoute('#/live/esportes').slug).toBe('esportes')
-    expect(parseRoute('#/live').slug).toBe('destaque')
+    // Sem categoria, o Ao vivo é a página do guia.
+    expect(parseRoute('#/live').slug).toBe('__live__')
+    expect(routeHash('__live__')).toBe('#/live')
+    expect(parseRoute('#/live/destaque').slug).toBe('destaque')
     expect(parseRoute(routeHash('filmes series')).slug).toBe('filmes series')
     expect(parseRoute('').slug).toBe('__hub__')
     expect(parseRoute('#/qualquer').slug).toBe('__hub__')
