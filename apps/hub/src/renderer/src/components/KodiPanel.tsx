@@ -1,3 +1,4 @@
+import { Check, X } from 'lucide-react'
 import { useState, useEffect, useCallback } from 'react'
 import { fetchKodiStatus, apiKodiSetup, apiKodiInstallAddon, apiKodiInstallInputstreams } from '@/api/client'
 import type { KodiStatus } from '@/types'
@@ -140,12 +141,15 @@ export default function KodiPanel({ backendReady }: Props) {
 
       {/* Feedback message */}
       {actionMsg && (
-        <div className={`rounded-xl border px-3 py-2 text-[11px] font-bold ${
+        <div className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-[11px] font-bold ${
           actionMsg.ok
             ? 'border-emerald-400/20 bg-emerald-400/8 text-emerald-300'
             : 'border-red-400/20 bg-red-400/8 text-red-300'
         }`}>
-          {actionMsg.ok ? '✓ ' : '✗ '}{actionMsg.text}
+          {actionMsg.ok
+            ? <Check size={13} className="flex-shrink-0" aria-hidden="true" />
+            : <X size={13} className="flex-shrink-0" aria-hidden="true" />}
+          {actionMsg.text}
         </div>
       )}
 

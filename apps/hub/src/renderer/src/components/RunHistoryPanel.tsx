@@ -1,3 +1,4 @@
+import { AlertTriangle } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import type { RunHistoryConnection, RunHistoryEntry } from '@/types'
 import { activateRun, fetchRunHistory } from '@/api/client'
@@ -240,7 +241,7 @@ export default function RunHistoryPanel({ backendReady, onPlaylistUpdated }: Pro
                   <div className="flex flex-wrap items-center gap-2">
                     {entry.is_active && (
                       <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-400/15 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-200">
-                        ● no ar agora
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" /> no ar agora
                       </span>
                     )}
                     <span className="text-sm font-bold text-white">{kindLabel(entry)}</span>
@@ -250,7 +251,7 @@ export default function RunHistoryPanel({ backendReady, onPlaylistUpdated }: Pro
                     <StatusPill entry={entry} />
                     {gateFailed && (
                       <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-300">
-                        ⚠ SLO reprovado
+                        <AlertTriangle size={10} aria-hidden="true" /> SLO reprovado
                       </span>
                     )}
                   </div>

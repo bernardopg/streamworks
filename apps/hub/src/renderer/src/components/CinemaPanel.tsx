@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Clapperboard, Film, Layers3, Play, Search, Star, Tv2, X } from 'lucide-react'
+import { Clapperboard, Film, History, Layers3, Play, Search, Star, Tv2, X } from 'lucide-react'
 import { fetchVodEpisodes, fetchVodMovies, fetchVodRecordings, fetchVodSeries, fetchVodSummary } from '@/api/client'
 import type { Channel, ChannelVariant, SubtitleTrack, VodItem, VodMeta, VodSeries, VodSummary } from '@/types'
-import { countryFlag, countryName } from '@/lib/country'
-import { formatPlaybackClock } from '@/lib/format'
+import { countryName } from '@/lib/country'
+import { formatDuration, formatPlaybackClock } from '@/lib/format'
 import { useAppContext } from '@/context/AppContext'
 import type { VodProgress } from '@/lib/library'
 import FilterDropdown from './FilterDropdown'
 import AddonShelf from './AddonShelf'
 import AddonSources from './AddonSources'
 import { deferEffect } from '@/lib/deferEffect'
+import { asChannel, tmdbImage } from '@/lib/vod'
+import { peekSeries, SERIES_INTENT_EVENT, takeSeries } from '@/lib/cinemaIntent'
 
 interface Props {
   /** `variants`: as outras fontes do título (streams de addon), para o player trocar e cair na próxima. */
@@ -33,12 +35,7 @@ function compact(value: number): string {
   return new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
 }
 
-const TMDB_IMAGE = 'https://image.tmdb.org/t/p/'
 const POSTER_SIZES = '(min-width: 1500px) 16vw, (min-width: 1024px) 20vw, (min-width: 768px) 25vw, (min-width: 640px) 33vw, 50vw'
-
-function tmdbImage(path: string | undefined, width: string): string {
-  return path ? `${TMDB_IMAGE}${width}${path}` : ''
-}
 
 function rating(meta?: VodMeta | null): number | null {
   if (meta?.imdb_rating) return meta.imdb_rating
@@ -53,46 +50,31 @@ function runtimeLabel(minutes?: number | null): string {
 const AUDIO_LABEL: Record<string, string> = { legendado: 'LEG', dublado: 'DUB', dual: 'DUAL' }
 const AUDIO_TEXT: Record<string, string> = { legendado: 'Legendado', dublado: 'Dublado', dual: 'Dual áudio' }
 
-function asChannel(item: VodItem, kind: 'movie' | 'episode' | 'recording'): Channel {
-  const quality = ['SD', 'HD', 'FHD', '4K'].includes(item.quality ?? '')
-    ? item.quality as Channel['quality']
-    : 'HD'
-  return {
-    id: item.id,
-    title: item.title,
-    url: item.url,
-    headers: item.headers,
-    logo: tmdbImage(item.meta?.poster_path, 'w342') || item.logo,
-    group: item.genre || 'Cinema',
-    group_raw: item.genre,
-    genre: item.genre,
-    source: item.source,
-    quality,
-    tvg_id: item.id,
-    catalog: {
-      country: item.country,
-      language: item.language,
-      kind,
-      genre: item.genre,
-      quality,
-      validation_status: 'ok',
-    },
-  }
-}
-
 export default function CinemaPanel({ onPlay }: Props) {
   const [summary, setSummary] = useState<VodSummary>(EMPTY_SUMMARY)
   const [summaryLoading, setSummaryLoading] = useState(true)
   const [summaryError, setSummaryError] = useState('')
   const [summaryRetry, setSummaryRetry] = useState(0)
-  const [tab, setTab] = useState<Tab>('movies')
+  // Série escolhida na busca geral: o Cinema abre já na ficha dela.
+  const [tab, setTab] = useState<Tab>(() => (peekSeries() ? 'series' : 'movies'))
   const [movies, setMovies] = useState<VodItem[]>([])
   // Itens já pedidos ao servidor nesta lista (base da paginação).
   const fetchedRef = useRef(0)
   const [fetched, setFetched] = useState(0)
   const [recordings, setRecordings] = useState<VodItem[]>([])
   const [series, setSeries] = useState<VodSeries[]>([])
-  const [selectedSeries, setSelectedSeries] = useState<VodSeries | null>(null)
+  const [selectedSeries, setSelectedSeries] = useState<VodSeries | null>(() => peekSeries())
+  useEffect(() => {
+    takeSeries()
+    const open = () => {
+      const wanted = takeSeries()
+      if (!wanted) return
+      setTab('series')
+      setSelectedSeries(wanted)
+    }
+    window.addEventListener(SERIES_INTENT_EVENT, open)
+    return () => window.removeEventListener(SERIES_INTENT_EVENT, open)
+  }, [])
   const [selectedMovie, setSelectedMovie] = useState<VodItem | null>(null)
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
@@ -114,7 +96,6 @@ export default function CinemaPanel({ onPlay }: Props) {
   const countryOptions = useMemo(() => summary.countries.map(facet => ({
     value: facet.value,
     label: countryName(facet.value) ?? facet.value,
-    icon: countryFlag(facet.value) ?? undefined,
     count: facet.count,
   })), [summary.countries])
   const genreOptions = useMemo(
@@ -302,28 +283,71 @@ export default function CinemaPanel({ onPlay }: Props) {
   )
 }
 
+/**
+ * Continuar assistindo: cartão deitado com a capa, quanto falta e a barra de
+ * progresso. O X tira o título da lista sem precisar assisti-lo até o fim.
+ */
 function ResumeRow({ entries, onPlay }: { entries: VodProgress[]; onPlay: (channel: Channel) => void }) {
+  const { saveVodProgress } = useAppContext()
   if (entries.length === 0) return null
   return (
     <section className="mx-auto max-w-[1600px] px-[var(--page-pad)] pt-6" aria-label="Continuar assistindo">
-      <h2 className="mb-3 text-sm font-black text-white">Continuar assistindo</h2>
-      <div className="flex gap-3 overflow-x-auto pb-2">
-        {entries.slice(0, 12).map(entry => <ResumePoster key={entry.channel.id} entry={entry} onPlay={() => onPlay(entry.channel)} />)}
+      <h2 className="mb-3 flex items-center gap-2 text-base font-black text-white sm:text-lg">
+        <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-amber-200/15 bg-amber-100/[0.06] text-amber-200"><History size={16} aria-hidden="true" /></span>
+        Continuar assistindo
+        <span className="font-mono text-xs font-normal text-ink-500">{entries.length}</span>
+      </h2>
+      <div className="-m-1.5 flex snap-x gap-3 overflow-x-auto p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {entries.slice(0, 12).map(entry => (
+          <ResumePoster
+            key={entry.channel.id}
+            entry={entry}
+            onPlay={() => onPlay(entry.channel)}
+            // Posição zero cai na regra "ainda não começou" e apaga o registro.
+            onRemove={() => saveVodProgress(entry.channel, 0, entry.duration)}
+          />
+        ))}
       </div>
     </section>
   )
 }
 
-function ResumePoster({ entry, onPlay }: { entry: VodProgress; onPlay: () => void }) {
+function ResumePoster({ entry, onPlay, onRemove }: { entry: VodProgress; onPlay: () => void; onRemove: () => void }) {
   const percent = Math.min(100, Math.round((entry.position / entry.duration) * 100))
+  const left = formatDuration(Math.max(0, entry.duration - entry.position))
   return (
-    <button onClick={onPlay} aria-label={`Continuar ${entry.channel.title}`} className="group w-36 flex-shrink-0 overflow-hidden rounded-xl border border-white/[0.08] bg-[#101018] text-left transition hover:border-amber-300/40 focus:outline-none focus:ring-2 focus:ring-amber-300/50">
-      <div className="relative aspect-[2/3] overflow-hidden">
-        <PosterImage logo={entry.channel.logo} title={entry.channel.title} sizes="144px" />
-        <div className="absolute inset-x-0 bottom-0 h-1 bg-white/15"><div className="h-full bg-amber-300" style={{ width: `${percent}%` }} /></div>
-      </div>
-      <div className="p-2.5"><div className="line-clamp-2 text-xs font-black leading-tight">{entry.channel.title}</div><div className="mt-1 text-[10px] text-ink-400">Parou em {formatPlaybackClock(entry.position)}</div></div>
-    </button>
+    <div className="group relative w-[min(19rem,82vw)] flex-shrink-0 snap-start overflow-hidden rounded-2xl border border-white/[0.08] bg-[#101018] transition hover:border-amber-300/40 focus-within:border-amber-300/50">
+      <button
+        type="button"
+        onClick={onPlay}
+        aria-label={`Continuar ${entry.channel.title}`}
+        className="flex w-full items-stretch gap-3 p-2.5 pr-12 text-left focus:outline-none"
+      >
+        <span className="relative block aspect-[2/3] w-16 flex-shrink-0 overflow-hidden rounded-lg sm:w-20">
+          <PosterImage logo={entry.channel.logo} title={entry.channel.title} sizes="80px" />
+          <span className="absolute inset-0 flex items-center justify-center bg-black/35">
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-300 text-black"><Play size={14} fill="currentColor" className="ml-0.5" aria-hidden="true" /></span>
+          </span>
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col justify-center">
+          <span className="line-clamp-2 text-sm font-black leading-tight text-white">{entry.channel.title}</span>
+          <span className="mt-1 text-xs text-amber-200/90">Faltam {left}</span>
+          <span className="mt-0.5 text-[11px] text-ink-500">Parou em {formatPlaybackClock(entry.position)}</span>
+          <span className="mt-2 block h-1 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label={`${percent}% assistido`}>
+            <span className="block h-full rounded-full bg-amber-300" style={{ width: `${percent}%` }} />
+          </span>
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`Tirar ${entry.channel.title} de continuar assistindo`}
+        title="Tirar da lista"
+        className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center text-ink-500 transition hover:text-white focus:outline-none focus-visible:text-white"
+      >
+        <X size={15} aria-hidden="true" />
+      </button>
+    </div>
   )
 }
 

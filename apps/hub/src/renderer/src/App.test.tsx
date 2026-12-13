@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { apiProbe, fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands, lookupChannelGroups } from '@/api/client'
-import type { Category, Channel, ChannelGroup } from '@/types'
+import type { Category, Channel, ChannelGroup, VodSeries } from '@/types'
+import { useAppContext } from '@/context/AppContext'
+import { takeSeries } from '@/lib/cinemaIntent'
 import { channelToGroup } from '@/lib/groups'
 
 vi.mock('@/api/client', () => ({
@@ -87,8 +89,9 @@ vi.mock('@/components/CategoryRow', () => ({
 }))
 
 vi.mock('@/components/VideoPlayer', () => ({
-  default: ({ channel, onClose, onZap, onLastChannel, onToggleMinimize, minimized }: {
+  default: ({ channel, onClose, onZap, onLastChannel, onToggleMinimize, minimized, neighbours }: {
     channel: Channel
+    neighbours?: ChannelGroup[]
     onClose: () => void
     onZap?: (direction: 1 | -1) => void
     onLastChannel?: () => void
@@ -101,14 +104,20 @@ vi.mock('@/components/VideoPlayer', () => ({
       {onZap && <button onClick={() => onZap(-1)}>Zap previous</button>}
       {onLastChannel && <button onClick={onLastChannel}>Last channel</button>}
       <button onClick={onToggleMinimize}>Toggle mini</button>
+      {neighbours && <span>Vizinhos {neighbours.map(group => group.display_name).join(', ')}</span>}
     </div>
   ),
 }))
 
 vi.mock('@/components/SearchOverlay', () => ({
-  default: ({ onClose, onPlay }: { onClose: () => void; onPlay: (channel: Channel) => void }) => (
+  default: ({ onClose, onPlay, onOpenSeries }: {
+    onClose: () => void
+    onPlay: (channel: Channel) => void
+    onOpenSeries?: (series: VodSeries) => void
+  }) => (
     <div role="dialog" aria-label="Search mock">
       <button onClick={() => onPlay(channel('search', 'Busca Canal'))}>Play search</button>
+      <button onClick={() => onOpenSeries?.({ id: 's1', title: 'Série Achada' } as VodSeries)}>Open series</button>
       <button onClick={onClose}>Close search</button>
     </div>
   ),
@@ -141,13 +150,36 @@ vi.mock('@/components/DebugPanel', () => ({ default: () => <div>Debug panel</div
 vi.mock('@/components/PlaylistsPanel', () => ({ default: () => <div>Playlists panel</div> }))
 vi.mock('@/components/SettingsPanel', () => ({ default: () => <div>Settings panel</div> }))
 vi.mock('@/components/ProfilePanel', () => ({ default: () => <div>Profile panel</div> }))
+vi.mock('@/components/StatsPanel', () => ({ default: () => <div>Stats panel</div> }))
+vi.mock('@/components/CinemaPanel', () => ({ default: () => <div>Cinema panel</div> }))
 vi.mock('@/components/HubPanel', () => ({
-  default: ({ onNavigate, history = [] }: { onNavigate: (slug: string) => void; history?: Channel[] }) => (
-    <div>
-      <button onClick={() => onNavigate('destaque')}>Abrir biblioteca pelo Hub</button>
-      <span>Hub recentes {history.length}</span>
-    </div>
-  ),
+  // Lê o favorito pelo contexto, como o ChannelCard real.
+  default: function HubMock({ onNavigate, onPlay, history = [], favorites = [] }: {
+    onNavigate: (slug: string) => void
+    onPlay?: (channel: Channel) => void
+    history?: Channel[]
+    favorites?: ChannelGroup[]
+  }) {
+    const { isFavorite, toggleFavorite } = useAppContext()
+    return (
+      <div>
+        <button onClick={() => onNavigate('destaque')}>Abrir biblioteca pelo Hub</button>
+        <span>Hub recentes {history.length}</span>
+        <span>Hub favoritos {favorites.length}</span>
+        {favorites.map(group => (
+          <button key={group.key} onClick={() => onPlay?.(group.primary)}>Tocar {group.display_name}</button>
+        ))}
+        {history.map(item => {
+          const group = channelToGroup(item)
+          return (
+            <button key={item.id} aria-pressed={isFavorite(group)} onClick={() => toggleFavorite(group)}>
+              Favoritar {item.title}
+            </button>
+          )
+        })}
+      </div>
+    )
+  },
 }))
 
 describe('App', () => {
@@ -437,5 +469,116 @@ describe('App', () => {
     await user.click(screen.getByRole('button', { name: 'Close search' }))
     expect(screen.queryByRole('dialog', { name: /search mock/i })).not.toBeInTheDocument()
   })
-})
 
+  describe('favorito de um card avulso', () => {
+    // O histórico guarda a fonte tocada; o favorito guarda a chave do grupo.
+    const source = channel('fonte-1', 'UFC')
+    const resolved: ChannelGroup = {
+      ...channelToGroup(source),
+      key: 'card-ufc',
+      variant_count: 2,
+      variants: [channelToGroup(source).primary, { ...channelToGroup(source).primary, id: 'fonte-2' }],
+    }
+
+    beforeEach(() => {
+      localStorage.setItem('iptv_library_v2', JSON.stringify({
+        updatedAt: 1, favorites: [], history: [source], vodProgress: {},
+      }))
+      vi.mocked(lookupChannelGroups).mockImplementation(async keys => Object.fromEntries(
+        keys.filter(key => key === 'fonte-1' || key === 'card-ufc').map(key => [key, resolved]),
+      ))
+    })
+
+    it('o coração segue marcado depois que o backend troca a fonte pela chave do grupo', async () => {
+      const user = userEvent.setup()
+      render(<App />)
+      const heart = await screen.findByRole('button', { name: 'Favoritar UFC' })
+      expect(heart).toHaveAttribute('aria-pressed', 'false')
+
+      await user.click(heart)
+      await waitFor(() => expect(lookupChannelGroups).toHaveBeenCalledWith(['card-ufc']))
+      expect(screen.getByText('Hub favoritos 1')).toBeInTheDocument()
+      expect(heart).toHaveAttribute('aria-pressed', 'true')
+      const stored = JSON.parse(localStorage.getItem('iptv_library_v2') ?? '{}')
+      expect(stored.favorites.map((entry: { key: string }) => entry.key)).toEqual(['card-ufc'])
+
+      // O segundo toque tira o favorito do grupo, em vez de criar outro.
+      await user.click(heart)
+      await waitFor(() => expect(screen.getByText('Hub favoritos 0')).toBeInTheDocument())
+      expect(heart).toHaveAttribute('aria-pressed', 'false')
+    })
+
+    it('no início o zapping e os vizinhos juntam favoritos e recentes sem repetir o canal', async () => {
+      const user = userEvent.setup()
+      localStorage.setItem('iptv_library_v2', JSON.stringify({
+        updatedAt: 1,
+        favorites: [{ key: 'card-ufc', channel: source, addedAt: 1 }],
+        history: [source, channel('outro', 'Outro Canal')],
+        vodProgress: {},
+      }))
+      render(<App />)
+      await user.click(await screen.findByRole('button', { name: 'Tocar UFC' }))
+      expect(await screen.findByText('Vizinhos UFC, Outro Canal')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Zap next' }))
+      expect(screen.getByRole('dialog', { name: /player mock outro canal/i })).toBeInTheDocument()
+    })
+  })
+
+  describe('fora do Electron (navegador e PWA)', () => {
+    beforeEach(() => {
+      window.electron = undefined
+    })
+
+    it('Operações vira só o painel de estatísticas', async () => {
+      const user = userEvent.setup()
+      render(<App />)
+      const sidebar = await screen.findByRole('complementary', { name: /sidebar mock/i })
+      await user.click(within(sidebar).getByRole('button', { name: 'Stats' }))
+      expect(screen.getByText('Stats panel')).toBeInTheDocument()
+      expect(screen.queryByText(/Operations panel/)).not.toBeInTheDocument()
+      expect(window.location.hash).toBe('#/operations/stats')
+    })
+
+    it('backend fora do ar não oferece Operações', async () => {
+      vi.mocked(fetchBackendState).mockRejectedValue(new Error('Backend incompatível: versão antiga'))
+      window.history.replaceState(null, '', '#/live/destaque')
+      render(<App />)
+      expect(await screen.findByText('Backend indisponível')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Tentar novamente' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Abrir Operações' })).not.toBeInTheDocument()
+    })
+  })
+
+  it('série escolhida na busca abre o Cinema com ela guardada', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await waitFor(() => expect(screen.getByRole('main', { name: /biblioteca iptv/i })).toBeInTheDocument())
+    await user.keyboard('/')
+    await user.click(screen.getByRole('button', { name: 'Open series' }))
+
+    expect(await screen.findByText('Cinema panel')).toBeInTheDocument()
+    expect(window.location.hash).toBe('#/cinema')
+    expect(takeSeries()).toEqual(expect.objectContaining({ id: 's1' }))
+  })
+
+  it('no celular o menu fechado fica inerte e abre pela barra de abas', async () => {
+    const user = userEvent.setup()
+    const matchMedia = window.matchMedia
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (query: string) => ({
+        matches: query === '(max-width: 767px)', media: query, addEventListener: () => {}, removeEventListener: () => {},
+      }),
+    })
+    try {
+      render(<App />)
+      const sidebar = await screen.findByLabelText(/sidebar mock/i)
+      const drawer = sidebar.parentElement as HTMLElement
+      expect(drawer).toHaveAttribute('inert')
+      await user.click(screen.getByRole('button', { name: 'Menu' }))
+      expect(drawer).not.toHaveAttribute('inert')
+    } finally {
+      Object.defineProperty(window, 'matchMedia', { configurable: true, value: matchMedia })
+    }
+  })
+})

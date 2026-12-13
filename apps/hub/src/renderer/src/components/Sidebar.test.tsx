@@ -23,7 +23,26 @@ const nowPlaying: Channel = {
 }
 
 describe('Sidebar', () => {
+  afterEach(() => {
+    window.electron = undefined
+  })
+
+  it('fora do Electron troca Operações por Estatísticas', async () => {
+    const user = userEvent.setup()
+    const onSelectCategory = vi.fn()
+    render(
+      <Sidebar categories={categories} activeCategory="__operations__" onSelectCategory={onSelectCategory} nowPlaying={null} />,
+    )
+
+    expect(screen.queryByRole('button', { name: /^operações$/i })).not.toBeInTheDocument()
+    const stats = screen.getByRole('button', { name: /^estatísticas$/i })
+    expect(stats).toHaveAttribute('aria-current', 'page')
+    await user.click(stats)
+    expect(onSelectCategory).toHaveBeenCalledWith('__stats__')
+  })
+
   it('renderiza grupos pessoais, categorias, sistema e dispara ações', async () => {
+    window.electron = {} as Window['electron']
     const user = userEvent.setup()
     const onSelectCategory = vi.fn()
     const onClearHistory = vi.fn()

@@ -1,4 +1,4 @@
-import { Copy } from 'lucide-react'
+import { Copy, Play } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import type { Channel, ChannelGroup, ChannelVariant } from '@/types'
 import ChannelLogo from './ChannelLogo'
@@ -81,7 +81,7 @@ export default function Hero({ channel: initial, onPlay }: Props) {
               onClick={() => play('inline')}
               className="btn-violet inline-flex items-center gap-2 text-sm"
             >
-              <span>▶</span>
+              <Play size={14} fill="currentColor" aria-hidden="true" />
               Assistir agora
             </button>
             {mpvAvailable && (

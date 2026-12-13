@@ -97,10 +97,19 @@ describe('ChannelCard', () => {
     expect(onPlay).toHaveBeenCalledTimes(3)
   })
 
-  it('mostra a bandeira do país quando o grupo tem origem detectada', () => {
+  it('a camada do ícone de play não intercepta o toque no coração', () => {
+    // Ela cobre a capa inteira e vem depois do botão: recebendo o ponteiro,
+    // o toque no coração abria o player em vez de favoritar.
+    renderCard(singleGroup)
+    const hint = document.querySelector('[data-play-hint]')
+    expect(hint).toHaveClass('pointer-events-none', 'touch-hide')
+    expect(screen.getByRole('button', { name: 'Adicionar favorito' })).toHaveClass('z-10')
+  })
+
+  it('mostra a sigla do país, sem emoji, quando o grupo tem origem detectada', () => {
     renderCard({ ...singleGroup, country: 'BR' })
 
-    expect(screen.getByLabelText('Brasil')).toHaveTextContent('🇧🇷')
+    expect(screen.getByLabelText('Brasil')).toHaveTextContent(/^BR$/)
   })
 
   it('grupo com várias variantes toca a melhor fonte e troca pelo botão Fontes', async () => {

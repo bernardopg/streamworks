@@ -39,7 +39,7 @@ test('Electron reutiliza perfil em dois starts com bridge e IPC íntegros', asyn
       page = await application.firstWindow()
       page.on('console', message => messages.push(`[renderer:${message.type()}] ${message.text()}`))
 
-      await expect(page.getByText('Backend pronto')).toBeVisible()
+      await expect(page.getByRole('main', { name: 'Biblioteca IPTV' })).toHaveAttribute('aria-busy', 'false')
       await expect.poll(() => page?.url()).toBe('http://127.0.0.1:8472/app/')
       const bridge = await page.evaluate(async () => {
         const api = (window as unknown as {

@@ -1,4 +1,4 @@
-import { countryFlag } from './country'
+import { countryCode } from './country'
 
 // Limpeza de rótulos vindos das playlists para exibição. Os dados originais
 // continuam intactos (busca, favoritos e player usam o título cru).
@@ -6,7 +6,7 @@ import { countryFlag } from './country'
 const FLAG_PATTERN = /[\u{1F1E6}-\u{1F1FF}]{2}/gu
 const OPTION_SUFFIX = /\s*\((?:op|opção|opcao|option)\.?\s*\d+\)\s*$/iu
 
-/** Remove bandeiras emoji: o card já mostra o país num selo próprio. */
+/** Remove bandeiras emoji que vêm no nome da fonte: o país vai num selo próprio. */
 export function stripFlags(title: string): string {
   return title.replace(FLAG_PATTERN, '').replace(/\s{2,}/g, ' ').trim() || title
 }
@@ -71,7 +71,7 @@ interface SourceLike {
 /**
  * Rótulo de cada fonte de um grupo. Quando várias fontes têm o mesmo nome
  * (5× "disc26-annasophia-tv2"), numera para que dê para diferenciá-las.
- * Card com edições de vários países ganha a bandeira de cada uma (ESPN Brasil
+ * Card com edições de vários países ganha a sigla de cada uma (ESPN Brasil
  * e ESPN Latin America no mesmo seletor), e fonte que não está funcionando
  * diz por quê, para ninguém escolher às cegas.
  */
@@ -86,7 +86,7 @@ export function sourceLabels(sources: SourceLike[]): string[] {
   return sources.map((item, index) => {
     const name = names[index]
     let label = (counts.get(name) ?? 0) > 1 ? `Fonte ${index + 1} · ${name}` : name
-    if (showCountry) label = `${countryFlag(item.country) ?? '🌐'} ${label}`
+    if (showCountry) label = `${countryCode(item.country) ?? 'Global'} · ${label}`
     const note = HEALTH_NOTES[item.health ?? '']
     return note ? `${label} · ${note}` : label
   })

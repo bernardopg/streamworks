@@ -302,7 +302,7 @@ describe('StatusOverview - COV-07: bordas', () => {
     rerender(
       <Harness categories={categories} backendState={backendState} backendReady mpvAvailable activeCategory="esportes" initialTab="validate" />,
     )
-    expect(screen.getByText('✗ falhou')).toHaveClass('text-red-400')
+    expect(screen.getByText('falhou')).toHaveClass('text-red-400')
     // Só as seis últimas linhas.
     expect(screen.queryByText('l2')).not.toBeInTheDocument()
     expect(screen.getByText('l3')).toBeInTheDocument()
@@ -311,7 +311,7 @@ describe('StatusOverview - COV-07: bordas', () => {
 
     mockRefreshState({ validateStatus: { ok: true, running: false, log, exitcode: -15, cancelled: true } })
     renderOverview({ initialTab: 'validate' })
-    expect(screen.getByText('⊘ cancelado')).toHaveClass('text-amber-400')
+    expect(screen.getByText('cancelado')).toHaveClass('text-amber-400')
   })
 
   it('Ctrl+clique numa aba deixa o navegador abrir em outra guia', async () => {

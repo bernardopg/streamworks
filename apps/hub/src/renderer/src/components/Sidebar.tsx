@@ -5,9 +5,9 @@ import ChannelLogo from './ChannelLogo'
 import { SIDEBAR_BRAND_STEP, visibleBrands } from '@/lib/brandList'
 import BrandMark from './BrandMark'
 import {
-  BadgeCheck, Baby, Bug, ChevronRight, Church, CircleUserRound,
+  BadgeCheck, Baby, BarChart3, Bug, ChevronRight, Church, CircleUserRound,
   Clapperboard, Clock3, Film, Globe2, Heart, Home, Languages, Layers3, ListMusic, ListVideo,
-  Music2, Newspaper, Radio, RadioTower, Settings, Sparkles, Trophy, Wrench,
+  Music2, Newspaper, Radio, RadioTower, Settings, Sparkles, Trophy, Wrench, X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -18,6 +18,7 @@ export interface BrandEntry { brand: string; count: number; kind?: 'sport' | 'br
 const CATEGORY_ICONS: Record<string, LucideIcon> = {
   __hub__: Home,
   __operations__: Wrench,
+  __stats__: BarChart3,
   __cinema__: Film,
   __playlists__: ListMusic,
   __live__: RadioTower,
@@ -49,6 +50,8 @@ export const SYSTEM_ITEMS: { slug: string; title: string }[] = [
 ]
 export const HUB_SLUG = '__hub__'
 export const OPERATIONS_SLUG = '__operations__'
+/** Abre Operações direto em Estatísticas (`#/operations/stats`). */
+export const STATS_SLUG = '__stats__'
 export const CINEMA_SLUG = '__cinema__'
 export const LIVE_SLUG = '__live__'
 export const PLAYLISTS_SLUG = '__playlists__'
@@ -137,13 +140,24 @@ export default function Sidebar({
             active={activeCategory === PLAYLISTS_SLUG}
             onClick={() => onSelectCategory(PLAYLISTS_SLUG)}
           />
-          <SidebarItem
-            slug={OPERATIONS_SLUG}
-            title="Operações"
-            count={0}
-            active={activeCategory === OPERATIONS_SLUG}
-            onClick={() => onSelectCategory(OPERATIONS_SLUG)}
-          />
+          {/* Fora do Electron não há pipeline para operar: só as estatísticas. */}
+          {window.electron ? (
+            <SidebarItem
+              slug={OPERATIONS_SLUG}
+              title="Operações"
+              count={0}
+              active={activeCategory === OPERATIONS_SLUG}
+              onClick={() => onSelectCategory(OPERATIONS_SLUG)}
+            />
+          ) : (
+            <SidebarItem
+              slug={STATS_SLUG}
+              title="Estatísticas"
+              count={0}
+              active={activeCategory === OPERATIONS_SLUG}
+              onClick={() => onSelectCategory(STATS_SLUG)}
+            />
+          )}
         </div>
       </nav>
 
@@ -178,7 +192,7 @@ export default function Sidebar({
                     aria-label="Limpar histórico de reprodução"
                     className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-ink-500 transition touch:h-11 touch:w-11 hover:bg-red-500/10 hover:text-red-400 focus:outline-none focus:ring-2 focus:ring-red-500/30 md:hidden desktop:flex"
                   >
-                    ✕
+                    <X size={15} aria-hidden="true" />
                   </button>
                 )}
               </div>

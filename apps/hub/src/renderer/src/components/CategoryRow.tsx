@@ -1,4 +1,5 @@
 import { useRef, useState, useCallback, useEffect } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { Category, Channel, ChannelGroup, ChannelVariant } from '@/types'
 import { fetchChannelGroups } from '@/api/client'
 import ChannelCard from './ChannelCard'
@@ -119,14 +120,14 @@ export default function CategoryRow({ category, groups: initialGroups, onPlay, i
             className="touch-hide hidden h-11 w-11 items-center justify-center rounded-md border border-ink-800 bg-bg-elevated text-base text-ink-500 transition-all hover:border-violet-700/50 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30 sm:flex"
             aria-label={`Rolar ${category.title} para a esquerda`}
           >
-            ‹
+            <ChevronLeft size={18} aria-hidden="true" />
           </button>
           <button
             onClick={() => scroll('right')}
             className="touch-hide hidden h-11 w-11 items-center justify-center rounded-md border border-ink-800 bg-bg-elevated text-base text-ink-500 transition-all hover:border-violet-700/50 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/30 sm:flex"
             aria-label={`Rolar ${category.title} para a direita`}
           >
-            ›
+            <ChevronRight size={18} aria-hidden="true" />
           </button>
         </div>
       </div>

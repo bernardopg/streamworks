@@ -31,7 +31,7 @@ describe('display', () => {
       { source: 'a', country: 'BR' },
       { source: 'b', country: 'AR', health: 'instavel' },
       { source: 'c', health: 'falhou' },
-    ])).toEqual(['🇧🇷 A', '🇦🇷 B · instável', '🌐 C · falhou'])
+    ])).toEqual(['BR · A', 'AR · B · instável', 'Global · C · falhou'])
     expect(sourceLabels([{ source: 'a', country: 'BR', health: 'ok' }])).toEqual(['A'])
   })
 

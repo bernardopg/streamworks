@@ -1,10 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import { channelToGroup } from '@/lib/groups'
 import type { Channel } from '@/types'
 import { makeAppContext } from '../../test/appContext'
-import HubPanel, { VERSION } from './HubPanel'
+import HubPanel, { HOME_FAVORITES_PREVIEW, VERSION } from './HubPanel'
 
 vi.mock('@/api/client', () => ({
   apiProbe: vi.fn().mockResolvedValue({ ok: true }),
@@ -17,90 +17,90 @@ function channel(id: string, title: string, extra: Partial<Channel> = {}): Chann
   return { id, title, url: `http://x/${id}`, logo: '', group: 'Geral', source: 's', quality: 'HD', tvg_id: id, ...extra }
 }
 
-function renderHub(props: Partial<React.ComponentProps<typeof HubPanel>> = {}) {
-  return render(
-    <AppContext.Provider value={makeAppContext()}>
-      <HubPanel
-        backendReady
-        backendState={{ ok: true, mpv: { running: false, socket: '' }, dashboard: '', hls_proxy: true, web_app: true }}
-        onNavigate={() => {}}
-        {...props}
-      />
+function renderHub(props: Partial<React.ComponentProps<typeof HubPanel>> = {}, context = makeAppContext()) {
+  render(
+    <AppContext.Provider value={context}>
+      <HubPanel onNavigate={() => {}} {...props} />
     </AppContext.Provider>,
   )
+  return context
 }
 
-afterEach(() => {
-  window.electron = undefined
-})
-
 describe('HubPanel', () => {
-  it('sem histórico mostra boas-vindas e a faixa de plataformas', () => {
-    renderHub()
-    expect(screen.getByRole('heading', { name: 'Bem-vindo ao StreamWorks' })).toBeInTheDocument()
-    expect(screen.getByText('Nada assistido ainda')).toBeInTheDocument()
-    for (const name of ['TV & Desktop', 'Web & iOS', 'Android & TV', 'Operações & CLI']) {
-      expect(screen.getByText(name)).toBeInTheDocument()
-    }
-    expect(screen.getByText(`v${VERSION}`)).toBeInTheDocument()
-    expect(screen.getByText(/Backend pronto/)).toBeInTheDocument()
-    expect(screen.getByText(/PWA disponível/)).toBeInTheDocument()
+  it('mantém a versão no formato que a checagem de release lê', () => {
+    expect(VERSION).toMatch(/^\d+\.\d+\.\d+$/)
   })
 
-  it('mostra continuar assistindo, recentes e favoritos', () => {
+  it('vazio convida a favoritar e leva ao Ao vivo e ao Cinema', () => {
+    const onNavigate = vi.fn()
+    renderHub({ onNavigate })
+
+    expect(screen.getByRole('heading', { name: 'Seus canais aparecem aqui' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Favoritos/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Assistidos recentemente/ })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Ver canais ao vivo' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir o Cinema' }))
+    expect(onNavigate.mock.calls).toEqual([['destaque'], ['__cinema__']])
+  })
+
+  it('mostra só favoritos e assistidos recentemente', () => {
     const onPlay = vi.fn()
-    const movie = channel('m1', 'Filme', { logo: 'http://img/m1.jpg', catalog: { kind: 'movie' } })
-    const live = channel('c1', 'Canal Recente')
-    const favorite = channelToGroup(channel('f1', 'Canal Favorito'))
     renderHub({
       onPlay,
-      history: [live],
-      favorites: [favorite],
-      continueWatching: [
-        { channel: movie, position: 600, duration: 1200, updatedAt: 1 },
-        { channel: channel('m2', 'Sem capa'), position: 60, duration: 3600, updatedAt: 0 },
-      ],
+      favorites: [channelToGroup(channel('f1', 'Canal Favorito'))],
+      history: [channel('c1', 'Canal Recente')],
     })
-    expect(screen.getByRole('heading', { name: 'Continue de onde parou' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Continuar Filme de 10:00' }))
-    expect(onPlay).toHaveBeenCalledWith(movie)
-    expect(screen.getByText('10:00 de 20:00')).toBeInTheDocument()
-    expect(screen.getByText('Assistido recentemente')).toBeInTheDocument()
-    expect(screen.getByText('Meus favoritos')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /assistir canal favorito/i })).toBeInTheDocument()
+
+    const favorites = screen.getByRole('region', { name: /Favoritos/ })
+    const history = screen.getByRole('region', { name: /Assistidos recentemente/ })
+    expect(within(favorites).getByRole('button', { name: 'Assistir Canal Favorito' })).toBeInTheDocument()
+    fireEvent.click(within(history).getByRole('button', { name: 'Assistir Canal Recente' }))
+    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }), 'inline', undefined)
+
+    // Nada de status do backend, plataformas, versão ou continuar assistindo.
+    for (const gone of [/Backend/, /Plataformas/, /PWA/, /Continuar assistindo/, `v${VERSION}`]) {
+      expect(screen.queryByText(gone)).not.toBeInTheDocument()
+    }
+    expect(screen.queryByRole('heading', { name: 'Seus canais aparecem aqui' })).not.toBeInTheDocument()
   })
 
-  it('atalhos e plataformas navegam dentro do Hub ou abrem fora', () => {
-    const navigate = vi.fn()
-    const onSearch = vi.fn()
-    const open = vi.spyOn(window, 'open').mockReturnValue(null)
-    renderHub({ backendReady: false, backendState: null, onNavigate: navigate, onSearch })
-    expect(screen.getByText(/Backend iniciando/)).toBeInTheDocument()
-    expect(screen.getByText(/PWA preparando/)).toBeInTheDocument()
+  it('o coração de um canal recente chama o favorito do contexto', () => {
+    const context = renderHub({ history: [channel('c1', 'Canal Recente')] })
 
-    fireEvent.click(screen.getByRole('button', { name: /ao vivo/i }))
-    fireEvent.click(screen.getByRole('button', { name: /cinema/i }))
-    fireEvent.click(screen.getByRole('button', { name: /buscar/i }))
-    fireEvent.click(screen.getByRole('button', { name: /TV & Desktop/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Web & iOS/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Operações & CLI/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Android & TV/ }))
-
-    expect(navigate.mock.calls.map(call => call[0])).toEqual(['destaque', '__cinema__', 'destaque', 'destaque', '__operations__'])
-    expect(onSearch).toHaveBeenCalled()
-    expect(open).toHaveBeenCalledWith(expect.stringContaining('android.md'), '_blank', 'noopener,noreferrer')
-    open.mockRestore()
+    expect(screen.getByText(/Nenhum favorito ainda/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar favorito' }))
+    expect(context.toggleFavorite).toHaveBeenCalledWith(expect.objectContaining({ key: 'c1' }))
   })
 
-  it('no Electron mostra o ambiente nativo e abre a PWA no navegador', () => {
-    const shellOpen = vi.fn().mockResolvedValue(undefined)
-    window.electron = { platform: 'linux', shellOpen } as unknown as Window['electron']
-    renderHub()
-    expect(screen.getByText('Linux · Wayland/X11')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Web & iOS/ }))
-    expect(shellOpen).toHaveBeenCalledWith('http://127.0.0.1:8472/app/')
-    window.electron = { platform: 'haiku', shellOpen } as unknown as Window['electron']
-    renderHub()
-    expect(screen.getByText('Desktop nativo')).toBeInTheDocument()
+  it('limpa os recentes pelo botão da seção', () => {
+    const onClearHistory = vi.fn()
+    renderHub({ history: [channel('c1', 'Canal Recente')], onClearHistory })
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar' }))
+    expect(onClearHistory).toHaveBeenCalledTimes(1)
+  })
+
+  it('sem ação de limpar, a seção de recentes não mostra o botão', () => {
+    renderHub({ history: [channel('c1', 'Canal Recente')] })
+    expect(screen.queryByRole('button', { name: 'Limpar' })).not.toBeInTheDocument()
+  })
+
+  it('favoritos além da prévia ficam atrás de "Mostrar todos"', () => {
+    const many = Array.from({ length: HOME_FAVORITES_PREVIEW + 3 }, (_, index) =>
+      channelToGroup(channel(`f${index}`, `Favorito ${index}`)))
+    renderHub({ favorites: many })
+
+    const cards = () => screen.getAllByRole('button', { name: /^Assistir Favorito \d+$/ })
+    expect(cards()).toHaveLength(HOME_FAVORITES_PREVIEW)
+    const toggle = screen.getByRole('button', { name: `Mostrar todos (${many.length})` })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(toggle)
+    expect(cards()).toHaveLength(many.length)
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar menos' }))
+    expect(cards()).toHaveLength(HOME_FAVORITES_PREVIEW)
+  })
+
+  it('até a prévia não oferece "Mostrar todos"', () => {
+    renderHub({ favorites: [channelToGroup(channel('f1', 'Favorito'))] })
+    expect(screen.queryByRole('button', { name: /Mostrar todos/ })).not.toBeInTheDocument()
   })
 })

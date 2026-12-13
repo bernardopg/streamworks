@@ -1,3 +1,4 @@
+import { ArrowUpRight, Ban, Check, RotateCw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { BackendStateResponse, Category, ValidationPreset } from '@/types'
 import { apiBase, fetchValidationPresets } from '@/api/client'
@@ -188,10 +189,10 @@ export default function StatusOverview({ categories, backendState, backendReady,
             href={`${apiBase()}/`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-xl border border-violet-400/20 bg-violet-400/10 px-3 py-2 text-xs font-black uppercase tracking-[0.16em] text-violet-200 transition hover:border-violet-300/40 hover:bg-violet-400/15 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-violet-400/20 bg-violet-400/10 px-3 py-2 text-xs font-black uppercase tracking-[0.16em] text-violet-200 transition hover:border-violet-300/40 hover:bg-violet-400/15 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
             title={backendState?.dashboard ? `Dashboard: ${backendState.dashboard}` : 'Abrir dashboard Python'}
           >
-            Dashboard ↗
+            Dashboard <ArrowUpRight size={13} aria-hidden="true" />
           </a>
         </div>
       </div>
@@ -256,12 +257,12 @@ export default function StatusOverview({ categories, backendState, backendReady,
                     Validando…
                   </>
                 ) : (
-                  <>&#8635; Validar com {presets.find(p => p.id === preset)?.label ?? preset}</>
+                  <><RotateCw size={12} aria-hidden="true" /> Validar com {presets.find(p => p.id === preset)?.label ?? preset}</>
                 )}
               </button>
 
               {validateStatus && !isRefreshing && validateStatus.exitcode != null && (
-                <span className={`text-[10px] font-bold ${
+                <span className={`inline-flex items-center gap-1 text-[10px] font-bold ${
                   validateStatus.exitcode === 0
                     ? 'text-emerald-400'
                     : validateStatus.cancelled
@@ -269,10 +270,10 @@ export default function StatusOverview({ categories, backendState, backendReady,
                     : 'text-red-400'
                 }`}>
                   {validateStatus.exitcode === 0
-                    ? '✓ concluído'
+                    ? <><Check size={11} aria-hidden="true" /> concluído</>
                     : validateStatus.cancelled
-                    ? '⊘ cancelado'
-                    : '✗ falhou'}
+                    ? <><Ban size={11} aria-hidden="true" /> cancelado</>
+                    : <><X size={11} aria-hidden="true" /> falhou</>}
                 </span>
               )}
 

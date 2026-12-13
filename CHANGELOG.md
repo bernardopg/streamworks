@@ -9,6 +9,22 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Início do Hub: só os canais da pessoa. Favoritos numa grade e os assistidos
+  recentemente numa fileira, com botão de limpar. Saíram o status do backend,
+  a faixa de plataformas e "Continuar assistindo", que fica no Cinema.
+- "Continuar assistindo" no Cinema: cartão deitado com a capa, quanto falta,
+  a barra de progresso e um botão para tirar o título da lista.
+- Busca única: um campo com três escopos (Ao vivo, Filmes, Séries). No Ao
+  vivo o resultado é o card do canal, com as fontes agrupadas; "Carregar
+  mais" traz a página seguinte; a série abre a ficha no Cinema. Com o teclado
+  virtual aberto, a lista termina onde ele começa.
+- Player: os canais vizinhos da lista de origem aparecem no painel do canal,
+  para trocar sem sair dele.
+- Navegador e PWA: o menu mostra Estatísticas no lugar de Operações. O
+  pipeline não roda ali; Operações segue no app desktop.
+- A interface não usa mais emoji. País aparece como sigla (BR, AR) e os
+  símbolos de status viraram ícones.
+
 - Hub no celular e no tablet: com o aparelho em pé, o player mostra o vídeo
   no topo e, abaixo, a programação, as fontes e a conexão. Pausar fica no
   centro; em filme, dois toques num lado pulam 10 s; no ao vivo, deslizar na
@@ -28,6 +44,16 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Coração do card: o toque abria o player em vez de favoritar, porque a
+  camada do ícone de play cobria o botão.
+- Favoritar pelo "Assistidos recentemente" ou pela busca: o coração voltava a
+  aparecer vazio e um segundo toque criava outro favorito do mesmo canal.
+- Fileiras de canais: a borda de cima e a da esquerda do card em foco saíam
+  cortadas pela área de rolagem.
+- Logo com host fora do DNS: o proxy respondia 403 "host bloqueado" e repetia
+  a consulta a cada card. Agora responde 502 e lembra do host por dez
+  minutos; o Hub não pede de novo, na mesma sessão, o logo que falhou.
+- Menu fechado no celular seguia alcançável pelo leitor de tela e pelo Tab.
 - Player no toque: com os controles escondidos, um toque no canto do vídeo
   fechava ou minimizava o player, porque os botões invisíveis seguiam ativos.
 - Busca em tela de 375 pt: a lupa sumia e o botão de fechar saía cortado.

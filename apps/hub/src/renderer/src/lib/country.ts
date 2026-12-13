@@ -19,10 +19,12 @@ function isoCode(value: string | undefined): string | null {
   return /^[A-Z]{2}$/.test(code) ? code : null
 }
 
-export function countryFlag(value: string | undefined): string | null {
-  const code = isoCode(value)
-  if (!code) return null
-  return String.fromCodePoint(...[...code].map(letter => 0x1F1E6 + letter.charCodeAt(0) - 65))
+/**
+ * Sigla ISO do país ("BR"), para selos e rótulos. A interface não usa emoji:
+ * as bandeiras mudavam de desenho em cada sistema e sumiam no Windows.
+ */
+export function countryCode(value: string | undefined): string | null {
+  return isoCode(value)
 }
 
 export function countryName(value: string | undefined): string | null {

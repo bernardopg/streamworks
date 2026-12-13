@@ -33,7 +33,7 @@ test('Electron com backend real abre o catálogo e toca o canal HLS', async ({ b
     application.process().stderr?.on('data', chunk => messages.push(String(chunk)))
     const page = await application.firstWindow()
     await expect.poll(() => page.url(), { timeout: 30_000 }).toBe('http://127.0.0.1:8472/app/')
-    await expect(page.getByText('Backend pronto')).toBeVisible()
+    await expect(page.getByRole('main', { name: 'Biblioteca IPTV' })).toHaveAttribute('aria-busy', 'false')
 
     await page.evaluate(() => { window.location.hash = '#/live/esportes' })
     await page.getByRole('button', { name: /Assistir Esporte Um/ }).click()

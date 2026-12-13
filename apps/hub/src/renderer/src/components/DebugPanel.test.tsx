@@ -50,10 +50,10 @@ describe('DebugPanel', () => {
     expect(screen.getByText('Unhandled rejection: negado')).toBeInTheDocument()
     expect(button('Todos · 4')).toBeInTheDocument()
 
-    fireEvent.click(button('⏸ Pausar'))
+    fireEvent.click(button('Pausar'))
     act(() => console.error('ignorado'))
     expect(screen.queryByText('ignorado')).not.toBeInTheDocument()
-    fireEvent.click(button('▶ Retomar'))
+    fireEvent.click(button('Retomar'))
 
     fireEvent.click(button(/^warn ·/))
     expect(screen.getByText('cuidado')).toBeInTheDocument()
@@ -75,7 +75,7 @@ describe('DebugPanel', () => {
 
     push(entry('ao vivo', 'error'))
     expect(screen.getByText('ao vivo')).toBeInTheDocument()
-    fireEvent.click(button('⏸ Pausar'))
+    fireEvent.click(button('Pausar'))
     push(entry('pausado'))
     expect(screen.queryByText('pausado')).not.toBeInTheDocument()
 

@@ -2,13 +2,26 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import { makeAppContext } from '../../test/appContext'
-import { fetchChannels } from '@/api/client'
-import type { Channel } from '@/types'
-import SearchOverlay from './SearchOverlay'
+import { fetchChannelGroups, fetchVodMovies, fetchVodSeries } from '@/api/client'
+import { channelToGroup } from '@/lib/groups'
+import type { Channel, ChannelGroup, VodItem, VodSeries } from '@/types'
+import SearchOverlay, { SEARCH_PAGE_SIZE } from './SearchOverlay'
 
 vi.mock('@/api/client', () => ({
-  fetchChannels: vi.fn(),
+  fetchChannelGroups: vi.fn(),
+  fetchVodMovies: vi.fn(),
+  fetchVodSeries: vi.fn(),
+  apiBase: () => '',
 }))
+
+function groupsPage(groups: ChannelGroup[], total = groups.length) {
+  return { ok: true, total, offset: 0, limit: SEARCH_PAGE_SIZE, groups }
+}
+
+const twoGroups = () => groupsPage([
+  channelToGroup(channel('espn', 'ESPN HD')),
+  channelToGroup(channel('sportv', 'SporTV 2')),
+])
 
 function channel(id: string, title: string): Channel {
   return {
@@ -27,25 +40,20 @@ function renderSearch(overrides = {}) {
   const value = makeAppContext(overrides)
   const onClose = vi.fn()
   const onPlay = vi.fn()
+  const onOpenSeries = vi.fn()
   render(
     <AppContext.Provider value={value}>
-      <SearchOverlay onClose={onClose} onPlay={onPlay} />
+      <SearchOverlay onClose={onClose} onPlay={onPlay} onOpenSeries={onOpenSeries} />
     </AppContext.Provider>,
   )
-  return { value, onClose, onPlay }
+  return { value, onClose, onPlay, onOpenSeries }
 }
 
 describe('SearchOverlay', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     window.electron = undefined
-    vi.mocked(fetchChannels).mockResolvedValue({
-      ok: true,
-      total: 2,
-      offset: 0,
-      limit: 60,
-      channels: [channel('espn', 'ESPN HD'), channel('sportv', 'SporTV 2')],
-    })
+    vi.mocked(fetchChannelGroups).mockResolvedValue(twoGroups())
   })
 
   it('busca com debounce e reproduz o resultado ativo pelo teclado', async () => {
@@ -61,7 +69,7 @@ describe('SearchOverlay', () => {
     expect(
       await screen.findAllByRole('button', { name: /reproduzir sportv 2/i }, { timeout: 3_000 }),
     ).not.toHaveLength(0)
-    expect(fetchChannels).toHaveBeenCalledWith({ q: 'sport', limit: 60 })
+    expect(fetchChannelGroups).toHaveBeenCalledWith({ q: 'sport', limit: 60, offset: 0 })
 
     // Sob contenção de CPU o findBy acima pode resolver antes de o useEffect
     // reinscrever o listener de teclado com `results` atual: o ArrowDown
@@ -74,7 +82,7 @@ describe('SearchOverlay', () => {
     fireEvent.keyDown(window, { key: 'ArrowDown' })
     fireEvent.keyDown(window, { key: 'Enter' })
 
-    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'sportv' }), 'inline')
+    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'sportv' }), 'inline', undefined)
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
@@ -100,7 +108,7 @@ describe('SearchOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: /abrir espn hd no mpv/i }))
 
     expect(value.toggleFavorite).toHaveBeenCalledWith(expect.objectContaining({ key: 'espn' }))
-    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'espn' }), 'mpv')
+    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'espn' }), 'mpv', undefined)
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
@@ -123,7 +131,7 @@ describe('SearchOverlay', () => {
     fireEvent.keyDown(window, { key: 'Process' })
     fireEvent.keyDown(input, { key: 'a' })
     fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true })
-    expect(onPlay).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'sportv' }), 'mpv')
+    expect(onPlay).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'sportv' }), 'mpv', undefined)
 
     const item = screen.getByRole('button', { name: 'Reproduzir ESPN HD' })
     fireEvent.mouseEnter(item)
@@ -131,7 +139,7 @@ describe('SearchOverlay', () => {
     // (foco no input) também tocaria o item ativo.
     item.focus()
     fireEvent.keyDown(item, { key: 'Enter', ctrlKey: true })
-    expect(onPlay).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'espn' }), 'inline')
+    expect(onPlay).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'espn' }), 'inline', undefined)
     fireEvent.keyDown(item, { key: ' ' })
     fireEvent.click(item)
     fireEvent.click(screen.getByRole('button', { name: /reproduzir espn hd no player interno/i }))
@@ -139,7 +147,7 @@ describe('SearchOverlay', () => {
 
     // Busca vazia limpa; erro de rede também.
     fireEvent.change(input, { target: { value: ' ' } })
-    vi.mocked(fetchChannels).mockRejectedValueOnce(new Error('rede'))
+    vi.mocked(fetchChannelGroups).mockRejectedValueOnce(new Error('rede'))
     fireEvent.change(input, { target: { value: 'erro' } })
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)) })
     expect(screen.queryByRole('button', { name: /reproduzir espn hd$/i })).not.toBeInTheDocument()
@@ -168,13 +176,7 @@ describe('SearchOverlay - COV-07: bordas', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     window.electron = undefined
-    vi.mocked(fetchChannels).mockResolvedValue({
-      ok: true,
-      total: 2,
-      offset: 0,
-      limit: 60,
-      channels: [channel('espn', 'ESPN HD'), channel('sportv', 'SporTV 2')],
-    })
+    vi.mocked(fetchChannelGroups).mockResolvedValue(twoGroups())
   })
 
   async function typeAndWait(text: string) {
@@ -185,22 +187,22 @@ describe('SearchOverlay - COV-07: bordas', () => {
   it('apagar a busca limpa os resultados sem pedir nada ao backend', async () => {
     renderSearch()
     await typeAndWait('sport')
-    expect(fetchChannels).toHaveBeenCalledTimes(1)
+    expect(fetchChannelGroups).toHaveBeenCalledTimes(1)
     fireEvent.change(screen.getByLabelText(/buscar por canal/i), { target: { value: '   ' } })
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 320)) })
-    expect(fetchChannels).toHaveBeenCalledTimes(1)
+    expect(fetchChannelGroups).toHaveBeenCalledTimes(1)
     expect(screen.queryByText('ESPN HD')).not.toBeInTheDocument()
   })
 
   it('erro do backend esvazia a lista; resposta ok:false mantém a anterior', async () => {
     renderSearch()
     await typeAndWait('sport')
-    vi.mocked(fetchChannels).mockResolvedValueOnce({ ok: false } as never)
+    vi.mocked(fetchChannelGroups).mockResolvedValueOnce({ ok: false } as never)
     fireEvent.change(screen.getByLabelText(/buscar por canal/i), { target: { value: 'sportv' } })
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 320)) })
     expect(screen.getAllByText(/SporTV/).length).toBeGreaterThan(0)
 
-    vi.mocked(fetchChannels).mockRejectedValueOnce(new Error('rede'))
+    vi.mocked(fetchChannelGroups).mockRejectedValueOnce(new Error('rede'))
     fireEvent.change(screen.getByLabelText(/buscar por canal/i), { target: { value: 'esp' } })
     expect(await screen.findByText('Nenhum resultado.')).toBeInTheDocument()
   })
@@ -216,7 +218,7 @@ describe('SearchOverlay - COV-07: bordas', () => {
     // Do primeiro, a seta para cima vai ao último.
     fireEvent.keyDown(input, { key: 'ArrowUp' })
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'sportv' }), 'inline')
+    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'sportv' }), 'inline', undefined)
   })
 
   it('durante composição de IME as teclas ficam com o IME', async () => {
@@ -250,7 +252,7 @@ describe('SearchOverlay - COV-07: bordas', () => {
     await typeAndWait('sport')
     const item = document.getElementById('search-result-1') as HTMLElement
     fireEvent.keyDown(item, { key: ' ' })
-    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'sportv' }), 'inline')
+    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'sportv' }), 'inline', undefined)
   })
 
   it('Tab e Shift+Tab circulam dentro da busca', async () => {
@@ -323,7 +325,7 @@ describe('SearchOverlay - COV-07: bordas', () => {
       fireEvent.touchStart(row)
       expect(input).not.toHaveFocus()
       fireEvent.click(row)
-      expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'espn' }), 'inline')
+      expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'espn' }), 'inline', undefined)
     })
   })
 
@@ -337,5 +339,165 @@ describe('SearchOverlay - COV-07: bordas', () => {
     expect(input).toHaveFocus()
     expect(onClose).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Reproduzir ESPN HD' })).not.toBeInTheDocument())
+  })
+})
+
+describe('SearchOverlay - busca única', () => {
+  const movie: VodItem = {
+    id: 'm1', title: 'Filme Bom', year: 1968, country: 'US', language: 'en', genre: 'Terror',
+    quality: 'FHD', logo: '', url: 'http://vod.test/m1.mp4', source: 'vod',
+    meta: { poster_path: '/p.jpg' } as VodItem['meta'],
+  }
+  const series: VodSeries = {
+    id: 's1', title: 'Série Boa', year: 2020, country: 'BR', language: 'pt', genre: 'Drama',
+    logo: '', episode_count: 20, season_count: 2,
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+    window.electron = undefined
+    vi.mocked(fetchChannelGroups).mockResolvedValue(twoGroups())
+    vi.mocked(fetchVodMovies).mockResolvedValue({ ok: true, available: true, total: 1, offset: 0, limit: 60, items: [movie] })
+    vi.mocked(fetchVodSeries).mockResolvedValue({ ok: true, available: true, total: 1, offset: 0, limit: 60, items: [series] })
+  })
+
+  const input = () => screen.getByLabelText(/buscar por canal/i)
+
+  it('canal com várias fontes vira uma linha só e toca com as fontes do grupo', async () => {
+    const base = channelToGroup(channel('ufc-a', 'UFC'))
+    const second = { ...base.primary, id: 'ufc-b', quality: 'SD' as const }
+    const group: ChannelGroup = {
+      ...base, key: 'ufc', country: 'BR', variant_count: 2, variants: [base.primary, second],
+    }
+    vi.mocked(fetchChannelGroups).mockResolvedValue(groupsPage([group]))
+    const { onPlay } = renderSearch()
+    fireEvent.change(input(), { target: { value: 'ufc' } })
+
+    const rows = await screen.findAllByRole('button', { name: 'Reproduzir UFC' }, { timeout: 3_000 })
+    expect(rows).toHaveLength(1)
+    expect(screen.getByText('2 fontes')).toBeInTheDocument()
+    expect(screen.getByTitle('Brasil')).toHaveTextContent('BR')
+    fireEvent.click(rows[0])
+
+    expect(onPlay).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'ufc-a', card_name: 'UFC' }),
+      'inline',
+      [expect.objectContaining({ id: 'ufc-a' }), expect.objectContaining({ id: 'ufc-b' })],
+    )
+  })
+
+  it('o escopo Filmes busca no catálogo VOD e toca o filme', async () => {
+    const { onPlay, onClose } = renderSearch()
+    fireEvent.change(input(), { target: { value: 'bom' } })
+    await screen.findByText('2 resultados.', undefined, { timeout: 3_000 })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filmes' }))
+    expect(screen.getByRole('button', { name: 'Filmes' })).toHaveAttribute('aria-pressed', 'true')
+    const row = await screen.findByRole('button', { name: 'Reproduzir Filme Bom' })
+    expect(fetchVodMovies).toHaveBeenCalledWith({ q: 'bom', limit: 60, offset: 0 })
+    expect(screen.getByText('1968 · Terror · Estados Unidos')).toBeInTheDocument()
+    // Sem coração: favorito é de canal.
+    expect(screen.queryByRole('button', { name: /favoritos/i })).not.toBeInTheDocument()
+
+    fireEvent.click(row)
+    expect(onPlay).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'm1', catalog: expect.objectContaining({ kind: 'movie' }) }),
+      'inline',
+    )
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('o escopo Séries abre a série no Cinema em vez de tocar', async () => {
+    const { onPlay, onOpenSeries, onClose } = renderSearch()
+    fireEvent.click(screen.getByRole('button', { name: 'Séries' }))
+    expect(input()).toHaveAttribute('placeholder', 'Buscar séries')
+    fireEvent.change(input(), { target: { value: 'boa' } })
+
+    const row = await screen.findByRole('button', { name: 'Abrir Série Boa' }, { timeout: 3_000 })
+    expect(screen.getByText('2020 · Drama · Brasil · 2 temp. · 20 ep.')).toBeInTheDocument()
+    row.focus()
+    fireEvent.keyDown(row, { key: 'Enter', ctrlKey: true })
+
+    expect(onOpenSeries).toHaveBeenCalledWith(series)
+    expect(onPlay).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('catálogo VOD indisponível mantém a lista anterior e trocar para o mesmo escopo não busca de novo', async () => {
+    vi.mocked(fetchVodMovies).mockResolvedValue({ ok: true, available: false, total: 0, offset: 0, limit: 60, items: [] })
+    renderSearch()
+    fireEvent.change(input(), { target: { value: 'sport' } })
+    await screen.findByText('2 resultados.', undefined, { timeout: 3_000 })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ao vivo' }))
+    expect(fetchChannelGroups).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Filmes' }))
+    await waitFor(() => expect(fetchVodMovies).toHaveBeenCalledTimes(1))
+    await act(async () => {})
+    expect(screen.getByRole('button', { name: 'Reproduzir ESPN HD' })).toBeInTheDocument()
+  })
+
+  it('"Carregar mais" pede a página seguinte e junta sem repetir', async () => {
+    const first = [channelToGroup(channel('a', 'Canal A')), channelToGroup(channel('b', 'Canal B'))]
+    vi.mocked(fetchChannelGroups)
+      .mockResolvedValueOnce(groupsPage(first, 4))
+      .mockResolvedValueOnce(groupsPage([channelToGroup(channel('b', 'Canal B')), channelToGroup(channel('c', 'Canal C'))], 6))
+      .mockResolvedValueOnce(groupsPage([], 6))
+    renderSearch()
+    fireEvent.change(input(), { target: { value: 'canal' } })
+    expect(await screen.findByText('2 de 4 resultados.', undefined, { timeout: 3_000 })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Carregar mais' }))
+    expect(await screen.findByRole('button', { name: 'Reproduzir Canal C' })).toBeInTheDocument()
+    expect(fetchChannelGroups).toHaveBeenLastCalledWith({ q: 'canal', limit: 60, offset: 2 })
+    expect(screen.getAllByRole('button', { name: /^Reproduzir Canal [ABC]$/ })).toHaveLength(3)
+
+    // Página vazia: o total encolheu e o botão some.
+    fireEvent.click(screen.getByRole('button', { name: 'Carregar mais' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Carregar mais' })).not.toBeInTheDocument())
+  })
+
+  it('erro ao carregar mais mantém a lista em tela', async () => {
+    vi.mocked(fetchChannelGroups)
+      .mockResolvedValueOnce(groupsPage([channelToGroup(channel('a', 'Canal A'))], 3))
+      .mockRejectedValueOnce(new Error('rede'))
+    renderSearch()
+    fireEvent.change(input(), { target: { value: 'canal' } })
+    await screen.findByText('1 de 3 resultados.', undefined, { timeout: 3_000 })
+    fireEvent.click(screen.getByRole('button', { name: 'Carregar mais' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Carregar mais' })).toBeEnabled())
+    expect(screen.getByRole('button', { name: 'Reproduzir Canal A' })).toBeInTheDocument()
+  })
+
+  it('com o teclado virtual aberto a busca termina onde ele começa', () => {
+    const listeners = new Map<string, () => void>()
+    const viewport = {
+      height: 400, offsetTop: 20,
+      addEventListener: (name: string, fn: () => void) => { listeners.set(name, fn) },
+      removeEventListener: (name: string) => { listeners.delete(name) },
+    }
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 })
+    try {
+      const { unmount } = render(
+        <AppContext.Provider value={makeAppContext()}>
+          <SearchOverlay onClose={() => {}} onPlay={() => {}} />
+        </AppContext.Provider>,
+      )
+      const dialog = screen.getByRole('dialog')
+      expect(dialog).toHaveAttribute('data-keyboard', 'open')
+      expect(dialog.style.bottom).toBe('380px')
+      expect(dialog.style.top).toContain('20px')
+
+      viewport.height = 800
+      viewport.offsetTop = 0
+      act(() => listeners.get('resize')?.())
+      expect(dialog).not.toHaveAttribute('data-keyboard')
+      expect(dialog.style.bottom).toBe('')
+      unmount()
+      expect(listeners.size).toBe(0)
+    } finally {
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: undefined })
+    }
   })
 })
