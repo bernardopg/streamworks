@@ -135,6 +135,15 @@ if recent_failure "$target"; then
   exit 0
 fi
 
+# Uma implantação por vez. Em 2026-12-13 um deploy manual e o do timer
+# correram juntos: os dois trocaram o renderer no host, um apagou a pasta que
+# o outro acabara de montar e o PWA respondeu 404 até ser reposto à mão.
+exec 9>"${DATA_DIR}/run-state/host-deploy.lock"
+if ! flock -n 9; then
+  echo "$(stamp) deploy_host: outra implantação em andamento; nada a fazer"
+  exit 0
+fi
+
 echo "$(stamp) deploy_host: host em ${current:-sem revisão}; implantando ${target:0:12}"
 record running "$target"
 # A exportação é a mesma do rebuild da imagem de cálculo (laptop_job.sh): um

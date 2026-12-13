@@ -378,6 +378,71 @@ def test_deploy_host_brings_the_host_to_main(tmp_path, origin) -> None:
     assert recorded["status"] == "ok" and recorded["revision"] == target
 
 
+def _held_lock(path: Path) -> subprocess.Popen:
+    """Segura a trava como uma implantação em andamento faria."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    holder = subprocess.Popen(
+        ["flock", str(path), "-c", "echo pronto; sleep 30"],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert holder.stdout is not None
+    assert holder.stdout.readline().strip() == "pronto"
+    return holder
+
+
+def _release(holder: subprocess.Popen) -> None:
+    holder.kill()
+    holder.wait()
+    if holder.stdout is not None:
+        holder.stdout.close()
+
+
+def test_second_deploy_on_the_laptop_does_not_race_the_first(tmp_path, origin) -> None:
+    """Deploy manual junto com o do timer deixou o PWA sem arquivos em 2026-12-13."""
+    bare, work, first = origin
+    root, state, env = _host(tmp_path, bare, first)
+    env = _laptop(tmp_path, bare, root, env)
+    _commit(work, {"src.py": "x = 7\n"}, "merge")
+    lock = tmp_path / "laptop" / "data" / "run-state" / "host-deploy.lock"
+
+    holder = _held_lock(lock)
+    try:
+        result = _run("deploy_host.sh", env=env)
+    finally:
+        _release(holder)
+
+    assert result.returncode == 0, result.stderr
+    assert "outra implantação em andamento" in result.stdout
+    assert (state / "running").read_text(encoding="utf-8") == first
+    assert not (root / "apps/hub/out/renderer.next").exists()
+    renderer = root / "apps/hub/out/renderer/index.html"
+    assert renderer.read_text(encoding="utf-8") == "antigo"
+    assert not (lock.parent / "host-deploy.json").exists()
+
+
+def test_second_deploy_on_the_host_leaves_the_first_alone(tmp_path, origin) -> None:
+    bare, work, first = origin
+    root, state, env = _host(tmp_path, bare, first)
+    target = _commit(work, {"src.py": "x = 8\n"}, "novo")
+    _stage_renderer(root)
+
+    holder = _held_lock(root / "apps/hub/out/renderer.lock")
+    try:
+        result = _run("deploy_host_remote.sh", "deploy", str(root), target, env=env)
+    finally:
+        _release(holder)
+
+    assert result.returncode == 1
+    assert "outra implantação em andamento" in result.stderr
+    # O renderer enviado é da outra implantação: fica onde está.
+    assert (root / "apps/hub/out/renderer.next/index.html").exists()
+    renderer = root / "apps/hub/out/renderer/index.html"
+    assert renderer.read_text(encoding="utf-8") == "antigo"
+    assert (state / "running").read_text(encoding="utf-8") == first
+    assert _git(root, "rev-parse", "HEAD") == first
+
+
 def test_deploy_skips_merges_that_do_not_touch_the_host(tmp_path, origin) -> None:
     """AUD-12: documentação, tarefas e testes não recriam o control-room."""
     bare, work, first = origin
