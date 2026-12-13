@@ -26,7 +26,6 @@ describe('Sidebar', () => {
   it('renderiza grupos pessoais, categorias, sistema e dispara ações', async () => {
     const user = userEvent.setup()
     const onSelectCategory = vi.fn()
-    const onSearch = vi.fn()
     const onClearHistory = vi.fn()
 
     render(
@@ -34,7 +33,6 @@ describe('Sidebar', () => {
         categories={categories}
         activeCategory="esportes"
         onSelectCategory={onSelectCategory}
-        onSearch={onSearch}
         onClearHistory={onClearHistory}
         nowPlaying={nowPlaying}
       />,
@@ -50,13 +48,11 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: /esportes/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByText('Canal ao vivo')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /abrir busca global/i }))
     await user.click(screen.getByRole('button', { name: /^operações$/i }))
     await user.click(screen.getByRole('button', { name: /todos/i }))
     await user.click(screen.getByRole('button', { name: /limpar histórico/i }))
     await user.click(screen.getByRole('button', { name: /debug/i }))
 
-    expect(onSearch).toHaveBeenCalledTimes(1)
     expect(onSelectCategory).toHaveBeenCalledWith('__operations__')
     expect(onSelectCategory).toHaveBeenCalledWith('todos')
     expect(onSelectCategory).toHaveBeenCalledWith('__debug__')
@@ -80,7 +76,6 @@ describe('Sidebar', () => {
         }}
         onSelectCategory={vi.fn()}
         onSelectBrand={onSelectBrand}
-        onSearch={vi.fn()}
         nowPlaying={null}
       />,
     )
@@ -105,7 +100,6 @@ describe('Sidebar', () => {
         onSelectCategory={vi.fn()}
         onSelectBrand={onSelectBrand}
         onExpandCategory={onExpandCategory}
-        onSearch={vi.fn()}
         nowPlaying={null}
       />,
     )

@@ -343,7 +343,10 @@ TRANSCODE_HLS_DIR = Path(
     os.environ.get("IPTV_TRANSCODE_HLS_DIR", "/tmp/streamworks-transcode")
 )
 TRANSCODE_HLS_SEG_DURATION = int(os.environ.get("IPTV_TRANSCODE_HLS_SEG_DURATION", "3"))
-TRANSCODE_HLS_KEEP_SEGS = int(os.environ.get("IPTV_TRANSCODE_HLS_KEEP", "6"))
+# Janela do ao vivo: 10 × 3 s = 30 s. Com 6 (18 s) o player da Apple tocava a
+# 2 a 9 s da borda; um soluço da rede o deixava para trás da janela e os
+# segmentos que ele pedia já tinham sido apagados.
+TRANSCODE_HLS_KEEP_SEGS = int(os.environ.get("IPTV_TRANSCODE_HLS_KEEP", "10"))
 TRANSCODE_SESSION_TTL = int(os.environ.get("IPTV_TRANSCODE_TTL", "120"))
 TRANSCODE_GC_INTERVAL = 30
 # VOD: com ENDLIST o Safari para de pedir o manifest; pausa longa não pode

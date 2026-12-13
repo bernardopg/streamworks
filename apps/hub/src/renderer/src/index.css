@@ -10,6 +10,10 @@
    layout do desktop, onde os chips e ícones compactos continuam valendo. */
 @custom-variant touch (@media (hover: none) and (pointer: coarse));
 
+/* Celular deitado: 375 pt de altura. A barra de título (marca) some para a
+   biblioteca não ficar espremida entre ela e a barra de abas. */
+@custom-variant squat (@media (max-height: 500px) and (hover: none) and (pointer: coarse));
+
 @layer base {
   :root {
     color-scheme: dark;
@@ -35,6 +39,8 @@
     --safe-right: env(safe-area-inset-right, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --safe-left: env(safe-area-inset-left, 0px);
+    /* Altura da barra de título, sem a área segura. */
+    --titlebar-height: 3rem;
     /* Altura da barra de abas do celular (zero acima de md). */
     --tabbar-height: 0px;
   }
@@ -67,6 +73,12 @@
   @media (max-width: 767px) {
     :root {
       --tabbar-height: calc(56px + var(--safe-bottom));
+    }
+  }
+
+  @media (max-height: 500px) and (hover: none) and (pointer: coarse) {
+    :root {
+      --titlebar-height: 0px;
     }
   }
 

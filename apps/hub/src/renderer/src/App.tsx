@@ -559,7 +559,6 @@ export default function App() {
                 const custom = sidebarPreferences.preferences.custom.find(item => customCategorySlug(item.id) === slug)
                 for (const source of custom?.sourceSlugs ?? [slug]) loadCategoryBrands(source)
               }}
-              onSearch={() => { setSearchOpen(true); setSidebarOpen(false) }}
               onClearHistory={clearHistory}
               nowPlaying={player.channel}
             />

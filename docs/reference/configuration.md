@@ -908,7 +908,7 @@ Safari/iPad/iPhone), que não tem o protocolo `iptv://` do Electron.
 | `IPTV_TRANSCODE_TIMEOUT` | `20` | `-rw_timeout` (s) do ffmpeg do `/stream-transcode`. |
 | `IPTV_TRANSCODE_HLS_DIR` | `/tmp/streamworks-transcode` | Diretório das sessões HLS geradas pelo ffmpeg. |
 | `IPTV_TRANSCODE_HLS_SEG_DURATION` | `3` | Duração do segmento no ao vivo. O VOD usa 6 s fixos. |
-| `IPTV_TRANSCODE_HLS_KEEP` | `6` | Segmentos mantidos na janela deslizante do ao vivo. |
+| `IPTV_TRANSCODE_HLS_KEEP` | `10` | Segmentos mantidos na janela deslizante do ao vivo. |
 | `IPTV_TRANSCODE_TTL` | `120` | Segundos sem acesso até encerrar uma sessão ao vivo. |
 | `IPTV_TRANSCODE_VOD_TTL` | `1800` | Segundos sem acesso até encerrar uma sessão VOD (`?vod=1`). Com a playlist completa o Safari para de pedir o manifest, e uma pausa longa não pode apagar o filme já remuxado. |
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import {
   Play, Pause, Volume2, Volume1, VolumeX, Menu, X, Maximize, Minimize, Keyboard, ChevronRight,
-  ChevronUp, ChevronDown, Undo2, Minimize2, Maximize2, PictureInPicture2,
+  ChevronUp, ChevronDown, Undo2, Minimize2, Maximize2, PictureInPicture2, RotateCcw, RotateCw,
 } from 'lucide-react'
 import type Hls from 'hls.js'
 import type mpegts from 'mpegts.js'
@@ -10,6 +10,11 @@ import type { Channel, ChannelVariant, StreamProbeResult } from '@/types'
 
 // Players carregados sob demanda (dynamic import) para tirar ~2MB do bundle
 // inicial — só baixam quando um stream do tipo correspondente é tocado.
+const DOUBLE_TAP_MS = 320
+const SEEK_STEP_SECONDS = 10
+const SWIPE_MIN_PX = 56
+const SWIPE_MAX_MS = 700
+
 const loadHls = () => import('hls.js').then(m => m.default)
 const loadMpegts = () => import('mpegts.js').then(m => m.default)
 const loadDashjs = () => import('dashjs')
@@ -336,7 +341,13 @@ export default function VideoPlayer({
 
   // Auto-hide dos controles (estilo YouTube/Netflix): mostra ao mexer o mouse,
   // some após 3s parado. Fica fixo enquanto pausado, drawer aberto ou hover nos controles.
-  const keepControls = drawerOpen || paused || showShortcuts || status !== 'playing'
+  // Celular e tablet em pé: o vídeo 16:9 fica no topo e as informações do canal
+  // ocupam o resto da tela, em vez de uma faixa de vídeo entre duas áreas
+  // pretas. O erro mantém a tela cheia: o painel de alternativas não cabe em 16:9.
+  const portrait = useMediaQuery('(max-width: 1024px) and (orientation: portrait)')
+  const stage = portrait && !minimized && mode === 'inline' && status !== 'error'
+  const drawerShown = drawerOpen && !stage
+  const keepControls = drawerShown || paused || showShortcuts || status !== 'playing'
   const revealControls = useCallback(() => {
     setControlsVisible(true)
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current)
@@ -1152,11 +1163,42 @@ export default function VideoPlayer({
   // Toque: o primeiro toque no vídeo mostra/esconde os controles (como nos
   // apps de vídeo); pausar fica no botão. Com mouse o clique alterna o play.
   const touchUi = useMediaQuery('(hover: none)')
-  const onVideoClick = useCallback(() => {
+  const seekBy = useCallback((delta: number) => {
+    handleSeek((videoRef.current?.currentTime ?? 0) + delta)
+    revealControls()
+  }, [handleSeek, revealControls])
+  const lastTapRef = useRef({ at: 0, side: 0 })
+  const onVideoClick = useCallback((event: { clientX: number; currentTarget: HTMLVideoElement }) => {
     if (!touchUi) { togglePlay(); return }
+    // Dois toques seguidos no mesmo lado pulam 10 s num filme (esquerda volta).
+    const rect = event.currentTarget.getBoundingClientRect()
+    const side = event.clientX - rect.left < rect.width / 2 ? -1 : 1
+    const now = performance.now()
+    const double = now - lastTapRef.current.at < DOUBLE_TAP_MS && lastTapRef.current.side === side
+    lastTapRef.current = { at: double ? 0 : now, side }
+    if (double && isVod && playbackDuration > 0) { seekBy(side * SEEK_STEP_SECONDS); return }
     if (controlsVisible && !keepControls) setControlsVisible(false)
     else revealControls()
-  }, [controlsVisible, keepControls, revealControls, togglePlay, touchUi])
+  }, [controlsVisible, isVod, keepControls, playbackDuration, revealControls, seekBy, togglePlay, touchUi])
+
+  // Deslizar na vertical sobre o vídeo troca de canal no ao vivo: para cima
+  // vai ao próximo, como nos botões. Movimento curto, lento ou inclinado não conta.
+  const swipeRef = useRef<{ x: number; y: number; at: number } | null>(null)
+  const swipeZap = Boolean(onZap) && !isVod && touchUi
+  const onVideoTouchStart = useCallback((event: { touches: ArrayLike<{ clientX: number; clientY: number }> }) => {
+    const touch = event.touches[0]
+    swipeRef.current = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY, at: performance.now() } : null
+  }, [])
+  const onVideoTouchEnd = useCallback((event: { changedTouches: ArrayLike<{ clientX: number; clientY: number }> }) => {
+    const from = swipeRef.current
+    const touch = event.changedTouches[0]
+    swipeRef.current = null
+    if (!from || !touch || !swipeZap || !onZap) return
+    const dx = touch.clientX - from.x
+    const dy = touch.clientY - from.y
+    if (Math.abs(dy) < SWIPE_MIN_PX || Math.abs(dy) < 2 * Math.abs(dx) || performance.now() - from.at > SWIPE_MAX_MS) return
+    onZap(dy < 0 ? 1 : -1)
+  }, [onZap, swipeZap])
 
   const handleClose = useCallback(() => {
     if (document.fullscreenElement) {
@@ -1198,6 +1240,122 @@ export default function VideoPlayer({
     }
   }, [])
 
+  // Informações do canal: na gaveta lateral, ou abaixo do vídeo no celular em pé.
+  const infoTabIndex = stage || drawerOpen ? 0 : -1
+  const channelInfo = (
+    <>
+    {guide && (guide.now || guide.next) && (
+      <div className="mb-4 space-y-2 rounded-2xl border border-emerald-400/15 bg-emerald-500/[0.06] p-3 text-sm">
+        {guide.now && (
+          <div>
+            <div className="text-[10px] font-black uppercase tracking-[0.18em] text-emerald-300">
+              Agora · {formatClock(guide.now.start)}–{formatClock(guide.now.stop)}
+            </div>
+            <div className="font-bold text-white">{guide.now.title}</div>
+            {guide.now.description && <p className="mt-1 text-xs leading-relaxed text-ink-300">{guide.now.description}</p>}
+          </div>
+        )}
+        {guide.next && (
+          <div className="text-xs text-ink-300">
+            <span className="font-black uppercase tracking-[0.14em] text-ink-400">A seguir · {formatClock(guide.next.start)}</span>{' '}
+            {guide.next.title}
+          </div>
+        )}
+      </div>
+    )}
+    <div className="mb-4 flex flex-wrap gap-2 text-xs text-ink-400">
+      {channel.group && (
+        <span
+          className="rounded-full border border-white/10 px-2.5 py-1"
+          title={channel.group_raw && channel.group_raw !== channel.group ? `Grupo da fonte: ${channel.group_raw}` : undefined}
+        >
+          {/* Sem `genre`: o pipeline não emite `iptv-genre` de propósito —
+              o rótulo canônico de group-title já codifica o gênero. */}
+          {channel.group}
+        </span>
+      )}
+      {channel.source && <span className="rounded-full border border-white/10 px-2.5 py-1 font-mono" title={channel.source}>{friendlySourceName(channel.source)}</span>}
+    </div>
+
+    {variants && variants.length > 1 && (
+      <div className="mb-5 rounded-2xl border border-white/10 bg-black/20 p-3">
+        <div className="mb-2 text-[10px] font-black uppercase tracking-[0.18em] text-ink-500">
+          Fontes & qualidade
+        </div>
+        <div className={`grid grid-cols-[minmax(0,1fr)] gap-1.5 ${stage ? '' : 'max-h-56 overflow-y-auto pr-1'}`}>
+          {variants.map((v, index) => {
+            const current = v.id === channel.id
+            return (
+              <button
+                key={v.id}
+                onClick={() => { if (!current) onPlay(v, 'inline', variants) }}
+                aria-current={current ? 'true' : undefined}
+                tabIndex={infoTabIndex}
+                title={variantLabels[index]}
+                className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition focus:outline-none focus:ring-2 focus:ring-violet-500/40 ${
+                  current
+                    ? 'border-emerald-400/40 bg-emerald-500/10'
+                    : 'border-white/[0.06] bg-white/[0.02] hover:border-violet-400/40 hover:bg-violet-500/10'
+                }`}
+              >
+                <QualityBadge quality={v.quality} />
+                <span className="min-w-0 flex-1 truncate text-[11px] font-mono text-ink-300">
+                  {variantLabels[index]}
+                  {/* HUB-09: a fonte que toca mostra a resolução real do vídeo. */}
+                  {current && resolution ? ` · ${resolution}` : ''}
+                </span>
+                {current
+                  ? <span className="text-[10px] font-black text-emerald-300">ATUAL</span>
+                  : <ChevronRight size={14} className="text-violet-300" />}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    )}
+
+    {status === 'playing' && hlsLevels.length > 0 && (
+      <div className="mb-3 rounded-xl border border-white/10 bg-black/20 p-2 text-xs text-ink-400">
+        <span className="font-bold text-ink-300">Qualidade: </span>
+        {hlsCurrentLevel === -1 ? 'Auto' : hlsLevels[hlsCurrentLevel]?.height > 0
+          ? `${hlsLevels[hlsCurrentLevel].height}p`
+          : 'Manual'}
+        {currentBitrate > 0 && <span className="ml-2 font-mono text-ink-500">
+          {currentBitrate >= 1_000_000
+            ? `${(currentBitrate / 1_000_000).toFixed(1)} Mbps`
+            : `${Math.round(currentBitrate / 1000)} kbps`}
+        </span>}
+      </div>
+    )}
+
+    <div className="mb-5 rounded-2xl border border-white/10 bg-black/20 p-3">
+      {isAppleMobile() && presentation.iosStandalone() && (
+        <p className="mb-3 text-xs leading-relaxed text-ink-400">
+          Picture-in-Picture não funciona no app da Tela de Início (limitação do iOS). Abra o endereço numa aba do Safari para usar a janela flutuante.
+        </p>
+      )}
+      <div className="mb-1 text-[10px] font-black uppercase tracking-[0.18em] text-ink-500">Conexão</div>
+      <div className="text-sm leading-relaxed text-ink-300">{connectionNote || kindLabel(streamKind)}</div>
+    </div>
+
+    <div className={`grid gap-2 ${stage ? '' : 'mt-auto'}`}>
+      <button onClick={() => void loadInline(true)} className="btn-violet justify-center text-sm" tabIndex={infoTabIndex}>
+        {status === 'playing' ? 'Recarregar stream' : status === 'error' ? 'Tentar novamente' : 'Testar no player interno'}
+      </button>
+      {mpvAvailable && (
+        <button onClick={() => onSwitchMode('mpv')} className="btn-ghost justify-center text-sm" tabIndex={infoTabIndex}>
+          Abrir no mpv
+        </button>
+      )}
+      {status === 'error' && (
+        <p className="pt-2 text-xs leading-relaxed text-ink-500">
+          A conexão, o formato ou o player pode estar instável. Tente outra fonte.
+        </p>
+      )}
+    </div>
+    </>
+  )
+
   return (
     <div
       id="player-container"
@@ -1210,7 +1368,8 @@ export default function VideoPlayer({
       data-minimized={minimized ? 'true' : undefined}
       className={minimized
         ? 'fixed bottom-[calc(max(var(--tabbar-height),var(--safe-bottom))+0.75rem)] right-[calc(var(--safe-right)+0.75rem)] z-50 flex aspect-video w-[min(calc(100vw-1.5rem),400px)] overflow-hidden rounded-2xl border border-white/15 bg-black text-ink-100 shadow-[0_24px_70px_rgba(0,0,0,0.6)] animate-fade-in'
-        : 'pt-safe pb-safe px-safe fixed inset-0 z-50 flex bg-[#050508]/98 text-ink-100 animate-fade-in'}
+        : `pt-safe pb-safe px-safe fixed inset-0 z-50 flex bg-[#050508]/98 text-ink-100 animate-fade-in ${stage ? 'flex-col' : ''}`}
+      data-layout={stage ? 'stage' : undefined}
       onKeyDown={(e) => {
         if (e.key !== 'Tab' || minimized) return
         const root = containerRef.current
@@ -1247,7 +1406,7 @@ export default function VideoPlayer({
       }}
     >
       {/* Drawer flutuante (esquerda) — info do canal + fontes. Some por padrão. */}
-      {drawerOpen && !minimized && (
+      {drawerShown && !minimized && (
         <button
           onClick={() => setDrawerOpen(false)}
           aria-label="Fechar painel"
@@ -1258,10 +1417,10 @@ export default function VideoPlayer({
           capa quadrada encolhiam para caber na altura e apareciam cortados. */}
       <aside
         className={`absolute bottom-[var(--safe-bottom)] left-[var(--safe-left)] top-[var(--safe-top)] z-40 flex w-[min(88vw,360px)] flex-col overflow-y-auto *:shrink-0 border-r border-white/10 bg-bg-surface/95 p-4 shadow-card backdrop-blur-2xl transition-transform duration-200 sm:p-5 ${
-          drawerOpen ? 'translate-x-0' : '-translate-x-[calc(100%+var(--safe-left))]'
+          drawerShown ? 'translate-x-0' : '-translate-x-[calc(100%+var(--safe-left))]'
         }`}
-        aria-hidden={!drawerOpen}
-        hidden={minimized}
+        aria-hidden={!drawerShown}
+        hidden={minimized || stage}
       >
         <div className="mb-5 flex items-center justify-between">
           <StatusPill status={status} vod={isVod} />
@@ -1289,127 +1448,21 @@ export default function VideoPlayer({
         </div>
 
         <h2 className="mb-2 text-2xl font-black leading-tight tracking-tight text-white line-clamp-2">{title}</h2>
-        {guide && (guide.now || guide.next) && (
-          <div className="mb-4 space-y-2 rounded-2xl border border-emerald-400/15 bg-emerald-500/[0.06] p-3 text-sm">
-            {guide.now && (
-              <div>
-                <div className="text-[10px] font-black uppercase tracking-[0.18em] text-emerald-300">
-                  Agora · {formatClock(guide.now.start)}–{formatClock(guide.now.stop)}
-                </div>
-                <div className="font-bold text-white">{guide.now.title}</div>
-                {guide.now.description && <p className="mt-1 text-xs leading-relaxed text-ink-300">{guide.now.description}</p>}
-              </div>
-            )}
-            {guide.next && (
-              <div className="text-xs text-ink-300">
-                <span className="font-black uppercase tracking-[0.14em] text-ink-400">A seguir · {formatClock(guide.next.start)}</span>{' '}
-                {guide.next.title}
-              </div>
-            )}
-          </div>
-        )}
-        <div className="mb-4 flex flex-wrap gap-2 text-xs text-ink-400">
-          {channel.group && (
-            <span
-              className="rounded-full border border-white/10 px-2.5 py-1"
-              title={channel.group_raw && channel.group_raw !== channel.group ? `Grupo da fonte: ${channel.group_raw}` : undefined}
-            >
-              {/* Sem `genre`: o pipeline não emite `iptv-genre` de propósito —
-                  o rótulo canônico de group-title já codifica o gênero. */}
-              {channel.group}
-            </span>
-          )}
-          {channel.source && <span className="rounded-full border border-white/10 px-2.5 py-1 font-mono" title={channel.source}>{friendlySourceName(channel.source)}</span>}
-        </div>
-
-        <div className="mb-5 rounded-2xl border border-white/10 bg-black/20 p-3">
-          {isAppleMobile() && presentation.iosStandalone() && (
-            <p className="mb-3 text-xs leading-relaxed text-ink-400">
-              Picture-in-Picture não funciona no app da Tela de Início (limitação do iOS). Abra o endereço numa aba do Safari para usar a janela flutuante.
-            </p>
-          )}
-          <div className="mb-1 text-[10px] font-black uppercase tracking-[0.18em] text-ink-500">Conexão</div>
-          <div className="text-sm leading-relaxed text-ink-300">{connectionNote || kindLabel(streamKind)}</div>
-        </div>
-
-        {variants && variants.length > 1 && (
-          <div className="mb-5 rounded-2xl border border-white/10 bg-black/20 p-3">
-            <div className="mb-2 text-[10px] font-black uppercase tracking-[0.18em] text-ink-500">
-              Fontes & qualidade
-            </div>
-            <div className="grid max-h-56 grid-cols-[minmax(0,1fr)] gap-1.5 overflow-y-auto pr-1">
-              {variants.map((v, index) => {
-                const current = v.id === channel.id
-                return (
-                  <button
-                    key={v.id}
-                    onClick={() => { if (!current) onPlay(v, 'inline', variants) }}
-                    aria-current={current ? 'true' : undefined}
-                    tabIndex={drawerOpen ? 0 : -1}
-                    title={variantLabels[index]}
-                    className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition focus:outline-none focus:ring-2 focus:ring-violet-500/40 ${
-                      current
-                        ? 'border-emerald-400/40 bg-emerald-500/10'
-                        : 'border-white/[0.06] bg-white/[0.02] hover:border-violet-400/40 hover:bg-violet-500/10'
-                    }`}
-                  >
-                    <QualityBadge quality={v.quality} />
-                    <span className="min-w-0 flex-1 truncate text-[11px] font-mono text-ink-300">
-                      {variantLabels[index]}
-                      {/* HUB-09: a fonte que toca mostra a resolução real do vídeo. */}
-                      {current && resolution ? ` · ${resolution}` : ''}
-                    </span>
-                    {current
-                      ? <span className="text-[10px] font-black text-emerald-300">ATUAL</span>
-                      : <ChevronRight size={14} className="text-violet-300" />}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        )}
-
-        {status === 'playing' && hlsLevels.length > 0 && (
-          <div className="mb-3 rounded-xl border border-white/10 bg-black/20 p-2 text-xs text-ink-400">
-            <span className="font-bold text-ink-300">Qualidade: </span>
-            {hlsCurrentLevel === -1 ? 'Auto' : hlsLevels[hlsCurrentLevel]?.height > 0
-              ? `${hlsLevels[hlsCurrentLevel].height}p`
-              : 'Manual'}
-            {currentBitrate > 0 && <span className="ml-2 font-mono text-ink-500">
-              {currentBitrate >= 1_000_000
-                ? `${(currentBitrate / 1_000_000).toFixed(1)} Mbps`
-                : `${Math.round(currentBitrate / 1000)} kbps`}
-            </span>}
-          </div>
-        )}
-
-        <div className="mt-auto grid gap-2">
-          <button onClick={() => void loadInline(true)} className="btn-violet justify-center text-sm" tabIndex={drawerOpen ? 0 : -1}>
-            {status === 'playing' ? 'Recarregar stream' : status === 'error' ? 'Tentar novamente' : 'Testar no player interno'}
-          </button>
-          {mpvAvailable && (
-            <button onClick={() => onSwitchMode('mpv')} className="btn-ghost justify-center text-sm" tabIndex={drawerOpen ? 0 : -1}>
-              Abrir no mpv
-            </button>
-          )}
-          {status === 'error' && (
-            <p className="pt-2 text-xs leading-relaxed text-ink-500">
-              A conexão, o formato ou o player pode estar instável. Tente outra fonte.
-            </p>
-          )}
-        </div>
+        {channelInfo}
       </aside>
 
       {/* Área de vídeo — ocupa toda a tela */}
       <main
-        className={`relative flex-1 overflow-hidden bg-black ${controlsVisible || keepControls ? '' : 'cursor-none'}`}
+        className={`relative overflow-hidden bg-black ${stage ? 'aspect-video w-full flex-none' : 'flex-1'} ${controlsVisible || keepControls ? '' : 'cursor-none'}`}
         onMouseMove={revealControls}
       >
         {/* Barra superior flutuante (auto-hide): hambúrguer + título + fechar */}
-        <div className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-3 bg-gradient-to-b from-black/80 to-transparent ${minimized ? 'px-2 py-2' : 'px-[var(--page-pad)] py-3'} transition-opacity duration-300 ${
-          controlsVisible || keepControls ? 'opacity-100' : 'opacity-0'
+        <div className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-3 bg-gradient-to-b from-black/80 to-transparent ${minimized ? 'px-2 py-2' : 'px-[var(--page-pad)] py-3'} transition-[opacity,visibility] duration-300 ${
+          // `invisible`: com opacidade 0 os botões seguiam recebendo o toque e
+          // um toque no canto do vídeo fechava o player.
+          controlsVisible || keepControls ? 'opacity-100' : 'invisible opacity-0'
         }`}>
-          {!minimized && (
+          {!minimized && !stage && (
             <button
               onClick={() => setDrawerOpen(o => !o)}
               aria-label="Abrir/fechar painel do canal"
@@ -1419,9 +1472,14 @@ export default function VideoPlayer({
               <Menu size={20} />
             </button>
           )}
+          {/* No celular em pé o título fica no painel abaixo do vídeo. */}
           <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-black text-white drop-shadow">{title}</div>
-            <div className="truncate text-[11px] text-ink-300">{headerSubtitle}</div>
+            {!stage && (
+              <>
+                <div className="truncate text-sm font-black text-white drop-shadow">{title}</div>
+                <div className="truncate text-[11px] text-ink-300">{headerSubtitle}</div>
+              </>
+            )}
           </div>
           {onToggleMinimize && (
             <button
@@ -1505,7 +1563,31 @@ export default function VideoPlayer({
                 aria-label={`Vídeo — ${channel.title}`}
                 onPlay={() => setStatus('playing')}
                 onClick={onVideoClick}
+                onTouchStart={onVideoTouchStart}
+                onTouchEnd={onVideoTouchEnd}
+                style={swipeZap ? { touchAction: 'none' } : undefined}
               />
+
+              {/* Toque: pausar e pular ficam no centro, ao alcance do polegar. */}
+              {status === 'playing' && !minimized && touchUi && !paused && (
+                <div className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-6 transition-[opacity,visibility] duration-300 ${
+                  controlsVisible || keepControls ? 'opacity-100' : 'invisible opacity-0'
+                }`}>
+                  {isVod && playbackDuration > 0 && (
+                    <button onClick={() => seekBy(-SEEK_STEP_SECONDS)} aria-label="Voltar 10 segundos" className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-black/50 text-white backdrop-blur-md">
+                      <RotateCcw size={20} aria-hidden="true" />
+                    </button>
+                  )}
+                  <button onClick={togglePlay} aria-label="Pausar" className="pointer-events-auto flex h-16 w-16 items-center justify-center rounded-full border border-white/20 bg-black/50 text-white backdrop-blur-md">
+                    <Pause size={26} fill="currentColor" aria-hidden="true" />
+                  </button>
+                  {isVod && playbackDuration > 0 && (
+                    <button onClick={() => seekBy(SEEK_STEP_SECONDS)} aria-label="Avançar 10 segundos" className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-black/50 text-white backdrop-blur-md">
+                      <RotateCw size={20} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Indicador central de pausa (clique no vídeo alterna play/pause) */}
               {status === 'playing' && paused && (
@@ -1521,8 +1603,8 @@ export default function VideoPlayer({
               )}
 
               {(status === 'probing' || status === 'loading') && (
-                <div className={`absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_center,rgba(124,58,237,0.16),transparent_42%),rgba(5,5,8,0.94)] ${minimized ? 'px-2' : 'px-6'}`}>
-                  <div className={minimized ? 'text-center' : 'max-w-md rounded-3xl border border-white/10 bg-bg-surface/85 p-6 text-center shadow-card backdrop-blur-xl'}>
+                <div className={`absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_center,rgba(124,58,237,0.16),transparent_42%),rgba(5,5,8,0.94)] ${minimized || stage ? 'px-2' : 'px-6'}`}>
+                  <div className={minimized || stage ? 'text-center' : 'max-w-md rounded-3xl border border-white/10 bg-bg-surface/85 p-6 text-center shadow-card backdrop-blur-xl'}>
                     <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-violet-500/25 bg-violet-500/10">
                       <div className="h-7 w-7 rounded-full border-2 border-violet-400 border-t-transparent animate-spin" />
                     </div>
@@ -1600,9 +1682,9 @@ export default function VideoPlayer({
                 <div className={`absolute inset-x-0 bottom-0 z-20 flex flex-wrap items-center gap-x-1 gap-y-2 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-2 py-3 transition-opacity duration-300 sm:flex-nowrap sm:gap-3 sm:p-4 ${
                   controlsVisible || keepControls ? 'opacity-100' : 'pointer-events-none opacity-0'
                 }`}>
-                  <button onClick={togglePlay} title="Espaço" className="flex h-11 w-11 items-center justify-center rounded-lg text-white hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-violet-500/40" aria-label={paused ? 'Reproduzir' : 'Pausar'}>
+                  {!touchUi && <button onClick={togglePlay} title="Espaço" className="flex h-11 w-11 items-center justify-center rounded-lg text-white hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-violet-500/40" aria-label={paused ? 'Reproduzir' : 'Pausar'}>
                     {paused ? <Play size={20} fill="currentColor" /> : <Pause size={20} fill="currentColor" />}
-                  </button>
+                  </button>}
                   <button onClick={toggleMute} title="M" className="flex h-11 w-11 items-center justify-center rounded-lg text-white hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-violet-500/40" aria-label="Alternar mudo">
                     {muted ? <VolumeX size={20} /> : volume > 0.5 ? <Volume2 size={20} /> : <Volume1 size={20} />}
                   </button>
@@ -1733,6 +1815,24 @@ export default function VideoPlayer({
           )}
         </div>
       </main>
+
+      {stage && (
+        <section aria-label="Informações do canal" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[var(--page-pad)] pb-4 pt-3">
+          <div className="mx-auto flex min-h-full max-w-2xl flex-col">
+          <div className="mb-4 flex items-center gap-3">
+            <div className="h-12 w-12 flex-shrink-0 overflow-hidden rounded-xl border border-white/10 bg-bg-elevated">
+              <ChannelLogo channel={channel} className="h-full w-full" size="sm" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 className="truncate text-base font-black leading-tight text-white">{title}</h2>
+              <div className="truncate text-xs text-ink-400">{headerSubtitle}</div>
+            </div>
+            <StatusPill status={status} vod={isVod} />
+          </div>
+          {channelInfo}
+          </div>
+        </section>
+      )}
     </div>
   )
 }

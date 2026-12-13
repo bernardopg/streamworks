@@ -652,6 +652,11 @@ def test_hevc_client_gets_hevc_copied_to_fmp4(monkeypatch):
     assert copy[copy.index("-hls_segment_filename") + 1].endswith("seg_%05d.m4s")
     assert "-mpegts_flags" not in copy
 
+    # Janela do ao vivo de 30 s (10 segmentos de 3 s) nos dois formatos.
+    for command in (plain, copy):
+        assert command[command.index("-hls_list_size") + 1] == "10"
+        assert command[command.index("-hls_time") + 1] == "3"
+
     # Cada cliente volta para a própria sessão; nenhum FFmpeg novo.
     assert _start(runtime, hevc=True) == "copy"
     assert _start(runtime, hevc=False) == "plain"

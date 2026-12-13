@@ -7,7 +7,7 @@ import BrandMark from './BrandMark'
 import {
   BadgeCheck, Baby, Bug, ChevronRight, Church, CircleUserRound,
   Clapperboard, Clock3, Film, Globe2, Heart, Home, Languages, Layers3, ListMusic, ListVideo,
-  Music2, Newspaper, Radio, RadioTower, Search, Settings, Sparkles, Trophy, Wrench,
+  Music2, Newspaper, Radio, RadioTower, Settings, Sparkles, Trophy, Wrench,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -62,7 +62,6 @@ interface Props {
   onSelectCategory: (slug: string) => void
   onSelectBrand?: (slug: string, brand: string) => void
   onExpandCategory?: (slug: string) => void
-  onSearch: () => void
   onClearHistory?: () => void
   nowPlaying: Channel | null
 }
@@ -75,7 +74,7 @@ function compactCount(count: number): string {
 
 export default function Sidebar({
   categories, activeCategory, activeBrand, brandsByCategory = {},
-  onSelectCategory, onSelectBrand, onExpandCategory, onSearch, onClearHistory, nowPlaying,
+  onSelectCategory, onSelectBrand, onExpandCategory, onClearHistory, nowPlaying,
 }: Props) {
   const hasFavorites = categories.some(c => c.slug === '__favorites__')
   const hasHistory = categories.some(c => c.slug === '__history__')
@@ -92,7 +91,8 @@ export default function Sidebar({
 
   return (
     <aside className="flex h-full w-[min(86vw,320px)] flex-shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r border-white/10 bg-[#07070D]/95 pb-safe backdrop-blur-xl md:w-20 desktop:w-72 desktop:bg-[#07070D]/88" aria-label="Navegação da biblioteca">
-      <div className="px-4 pb-4 pt-5 md:px-2 desktop:px-4">
+      {/* No celular a barra de título já mostra a marca. */}
+      <div className="px-4 pb-4 pt-5 max-md:hidden md:px-2 desktop:px-4">
         <div className="mb-4 rounded-2xl border border-white/10 bg-white/[0.035] p-3 md:p-2 desktop:p-3">
           <div className="mb-1 flex items-center gap-2 md:justify-center desktop:justify-start">
             <BrandMark className="h-8 w-8 flex-shrink-0" />
@@ -101,28 +101,13 @@ export default function Sidebar({
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-300">hub local</div>
             </div>
           </div>
-          {/* Só no drawer de telas estreitas: acima de md a busca mora na barra de título. */}
-          <button
-            onClick={onSearch}
-            className="mt-3 flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5 text-sm text-ink-400 transition hover:border-violet-400/25 hover:bg-violet-400/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40 md:hidden"
-            aria-label="Abrir busca global de canais"
-            title="Buscar (/)"
-          >
-            <Search size={16} className="text-violet-300" aria-hidden="true" />
-            <span className="flex-1 text-left text-xs font-semibold md:hidden desktop:inline">Buscar canais</span>
-            {/* Tailwind 4 normaliza <kbd> para line-height menor; fixar o
-                ritmo preserva os 26 px originais dos atalhos no sidebar. */}
-            <div className="flex items-center gap-1 leading-5 md:hidden desktop:flex">
-              <kbd className="rounded border border-white/10 bg-white/[0.035] px-1.5 py-0.5 font-mono text-[10px] text-ink-500">/</kbd>
-              <span className="text-[10px] text-ink-500">ou</span>
-              <kbd className="rounded border border-white/10 bg-white/[0.035] px-1.5 py-0.5 font-mono text-[10px] text-ink-500">Ctrl K</kbd>
-            </div>
-          </button>
         </div>
       </div>
 
-      <nav className="px-3 pb-3 md:px-2 desktop:px-3" aria-label="Início">
+      <nav className="px-3 pb-3 max-md:pt-4 md:px-2 desktop:px-3" aria-label="Início">
         <div className="space-y-1">
+          {/* No celular a barra de abas já leva a Hub, Ao vivo e Cinema. */}
+          <div className="space-y-1 max-md:hidden">
           <SidebarItem
             slug={HUB_SLUG}
             title="Hub"
@@ -144,6 +129,7 @@ export default function Sidebar({
             active={activeCategory === CINEMA_SLUG}
             onClick={() => onSelectCategory(CINEMA_SLUG)}
           />
+          </div>
           <SidebarItem
             slug={PLAYLISTS_SLUG}
             title="Playlists"

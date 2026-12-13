@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import type { AppContextValue } from '@/context/AppContext'
@@ -1570,6 +1570,106 @@ describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
     } finally {
       Object.defineProperty(window, 'matchMedia', { configurable: true, value: matchMedia })
     }
+  })
+
+  /** Simula a tela: `touch` liga `(hover: none)`; `portrait` liga o layout em pé. */
+  async function withScreen(screen_: { touch?: boolean; portrait?: boolean }, run: () => Promise<void>) {
+    const matchMedia = window.matchMedia
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (query: string) => ({
+        matches: (query === '(hover: none)' && Boolean(screen_.touch)) || (query.includes('orientation: portrait') && Boolean(screen_.portrait)),
+        media: query, addEventListener: () => {}, removeEventListener: () => {},
+      }),
+    })
+    try {
+      await run()
+    } finally {
+      Object.defineProperty(window, 'matchMedia', { configurable: true, value: matchMedia })
+    }
+  }
+
+  it('controles escondidos não recebem toque: a barra do topo fica invisível', async () => {
+    await withScreen({ touch: true }, async () => {
+      await startHls()
+      const top = () => screen.getByRole('button', { name: 'Fechar player' }).parentElement!
+      expect(top()).not.toHaveClass('invisible')
+      fireEvent.click(getVideo())
+      expect(top()).toHaveClass('invisible', 'opacity-0')
+      fireEvent.click(getVideo())
+      expect(top()).not.toHaveClass('invisible')
+    })
+  })
+
+  it('em pé: vídeo no topo e as informações do canal abaixo, sem gaveta', async () => {
+    await withScreen({ touch: true, portrait: true }, async () => {
+      const ch = channel()
+      const outra = { ...ch, id: 'outra', source: 'fonte-b' }
+      const { onPlay } = await startHls({ channel: ch, variants: [ch, outra] })
+      expect(document.getElementById('player-container')).toHaveAttribute('data-layout', 'stage')
+      const info = screen.getByRole('region', { name: 'Informações do canal' })
+      expect(within(info).getByRole('heading', { level: 2 })).toHaveTextContent(ch.title)
+      expect(screen.queryByRole('button', { name: 'Abrir/fechar painel do canal' })).not.toBeInTheDocument()
+      expect(getVideo().closest('main')).toHaveClass('aspect-video', 'flex-none')
+      const fontes = within(info).getAllByRole('button').filter(b => b.getAttribute('tabindex') === '0')
+      expect(fontes.length).toBeGreaterThan(0)
+      fireEvent.click(within(info).getAllByRole('button').find(b => !b.hasAttribute('aria-current') && b.textContent?.includes('HD'))!)
+      expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'outra' }), 'inline', expect.any(Array))
+    })
+  })
+
+  it('deitado ou no desktop o layout segue em tela cheia, com a gaveta', async () => {
+    await withScreen({ touch: true }, async () => {
+      await startHls()
+      expect(document.getElementById('player-container')).not.toHaveAttribute('data-layout')
+      expect(screen.queryByRole('region', { name: 'Informações do canal' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Abrir/fechar painel do canal' })).toBeInTheDocument()
+    })
+  })
+
+  it('toque: pausar fica no centro e dois toques pulam 10 s no filme', async () => {
+    await withScreen({ touch: true }, async () => {
+      const movie = channel({ id: 'filme', url: 'http://example.test/filme.m3u8', catalog: { kind: 'movie' } })
+      await startHls({ channel: movie })
+      const video = getVideo()
+      Object.defineProperty(video, 'duration', { configurable: true, value: 3600 })
+      fireEvent(video, new Event('loadedmetadata'))
+      video.getBoundingClientRect = () => ({ left: 0, width: 200 }) as DOMRect
+      video.currentTime = 100
+      // Um só botão de pausar: o do centro substitui o da barra de baixo.
+      expect(screen.getAllByRole('button', { name: 'Pausar' })).toHaveLength(1)
+      fireEvent.click(video, { clientX: 150 })
+      fireEvent.click(video, { clientX: 150 })
+      expect(video.currentTime).toBe(110)
+      fireEvent.click(video, { clientX: 20 })
+      expect(video.currentTime).toBe(110)
+      fireEvent.click(video, { clientX: 20 })
+      expect(video.currentTime).toBe(100)
+      fireEvent.click(screen.getByRole('button', { name: 'Avançar 10 segundos' }))
+      expect(video.currentTime).toBe(110)
+      fireEvent.click(screen.getByRole('button', { name: 'Voltar 10 segundos' }))
+      expect(video.currentTime).toBe(100)
+    })
+  })
+
+  it('deslizar na vertical sobre o vídeo troca de canal no ao vivo', async () => {
+    await withScreen({ touch: true }, async () => {
+      const onZap = vi.fn()
+      await startHls({ props: { onZap } })
+      const video = getVideo()
+      const swipe = (from: [number, number], to: [number, number], fingers = 1) => {
+        fireEvent.touchStart(video, { touches: Array.from({ length: fingers }, () => ({ clientX: from[0], clientY: from[1] })) })
+        fireEvent.touchEnd(video, { changedTouches: [{ clientX: to[0], clientY: to[1] }] })
+      }
+      swipe([100, 300], [105, 200])
+      swipe([100, 200], [95, 300])
+      expect(onZap.mock.calls.map(call => call[0])).toEqual([1, -1])
+      swipe([100, 300], [100, 270])      // curto
+      swipe([100, 300], [220, 200])      // inclinado
+      swipe([100, 300], [100, 200], 2)   // dois dedos (zoom)
+      fireEvent.touchEnd(video, { changedTouches: [{ clientX: 100, clientY: 0 }] })  // sem início
+      expect(onZap).toHaveBeenCalledTimes(2)
+    })
   })
 
   it('retoma o VOD da posição salva e grava o progresso', async () => {

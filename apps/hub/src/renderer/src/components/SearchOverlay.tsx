@@ -17,6 +17,9 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',')
 
+const isTouchOnly = (): boolean =>
+  typeof window.matchMedia === 'function' && Boolean(window.matchMedia('(hover: none)')?.matches)
+
 function getFocusableElements(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
     .filter(el => el.tabIndex >= 0)
@@ -153,6 +156,13 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
       if (e.key === 'Enter') {
         // When focus is not on the search input, let the focused element handle Enter.
         if (document.activeElement && document.activeElement !== inputRef.current) return
+        // No toque, o "buscar" do teclado virtual só recolhe o teclado: tocar
+        // o primeiro resultado sem a pessoa escolher era uma surpresa.
+        if (isTouchOnly()) {
+          e.preventDefault()
+          inputRef.current?.blur()
+          return
+        }
         const channel = results[activeIndex]
         if (!channel) return
         e.preventDefault()
@@ -180,7 +190,7 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
       aria-labelledby="search-title"
       tabIndex={-1}
       aria-busy={loading}
-      className="fixed inset-x-0 bottom-0 top-[calc(3rem+var(--safe-top))] z-50 flex flex-col bg-bg-base/95 pb-safe px-safe backdrop-blur-md animate-fade-in"
+      className="fixed inset-x-0 bottom-0 top-[calc(var(--titlebar-height)+var(--safe-top))] z-50 flex flex-col bg-bg-base/95 pb-safe px-safe backdrop-blur-md animate-fade-in"
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
       onKeyDown={(e) => {
         if (e.key !== 'Tab') return
@@ -221,10 +231,16 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
       {/* Search bar */}
       <div className="flex flex-shrink-0 items-center gap-3 border-b border-violet-600/15 px-[var(--page-pad)] py-4 sm:gap-4 sm:py-5">
         <h2 id="search-title" className="sr-only">Buscar canais</h2>
-        <Search size={20} className="text-violet-400" aria-hidden="true" />
+        <Search size={20} className="flex-shrink-0 text-violet-400" aria-hidden="true" />
         <input
           ref={inputRef}
           type="text"
+          inputMode="search"
+          enterKeyHint="search"
+          autoCapitalize="none"
+          autoCorrect="off"
+          autoComplete="off"
+          spellCheck={false}
           aria-label="Buscar por canal, grupo ou fonte"
           aria-describedby={hintId}
           aria-controls={listboxId}
@@ -233,19 +249,32 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
           onChange={e => handleChange(e.target.value)}
           onCompositionStart={() => { composingRef.current = true }}
           onCompositionEnd={() => { composingRef.current = false }}
-          className="flex-1 bg-transparent text-lg text-ink-100 placeholder:text-ink-500
+          // `min-w-0`: a largura mínima do campo empurrava o botão de fechar
+          // para fora da tela de 375 pt e espremia a lupa a zero.
+          className="min-w-0 flex-1 bg-transparent text-lg text-ink-100 placeholder:text-ink-500
                      focus:outline-none caret-violet-400"
         />
+        {query && (
+          <button
+            type="button"
+            onClick={() => { handleChange(''); inputRef.current?.focus() }}
+            className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full text-ink-400 transition-colors hover:text-ink-100 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+            aria-label="Limpar busca"
+          >
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10"><X size={14} aria-hidden="true" /></span>
+          </button>
+        )}
         {loading && (
-          <div className="w-4 h-4 rounded-full border-2 border-violet-500 border-t-transparent animate-spin" />
+          <div className="h-4 w-4 flex-shrink-0 rounded-full border-2 border-violet-500 border-t-transparent animate-spin" />
         )}
         <button
           onClick={onClose}
-          className="flex min-h-11 min-w-11 items-center justify-center rounded border border-ink-700 px-3 py-2 font-mono text-sm text-ink-500 transition-colors hover:text-ink-200 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+          className="flex min-h-11 min-w-11 flex-shrink-0 items-center justify-center rounded border border-ink-700 px-3 py-2 font-mono text-sm text-ink-500 transition-colors hover:text-ink-200 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
           aria-label="Fechar busca"
         >
           <span className="touch-hide">ESC</span>
-          <X size={18} className="hidden [@media(hover:none)]:block" aria-hidden="true" />
+          {/* No toque o X já é o "limpar" do campo; aqui vai por extenso. */}
+          <span className="hidden font-sans text-sm font-semibold text-ink-200 [@media(hover:none)]:inline">Fechar</span>
         </button>
       </div>
 
@@ -254,7 +283,11 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
       </div>
 
       {/* Results */}
-      <div className="flex-1 overflow-y-auto px-[var(--page-pad)] py-4">
+      <div
+        className="flex-1 overflow-y-auto overscroll-contain px-[var(--page-pad)] py-4"
+        // Tocar na lista recolhe o teclado virtual, que cobria os resultados.
+        onTouchStart={() => { if (document.activeElement === inputRef.current) inputRef.current?.blur() }}
+      >
         {query.trim() && !loading && results.length === 0 && (
           <div className="text-center py-16 text-ink-500">
             <SearchX size={36} className="mx-auto mb-3" aria-hidden="true" />
@@ -290,9 +323,9 @@ export default function SearchOverlay({ onClose, onPlay }: Props) {
 
         {!query.trim() && (
           <div className="text-center py-16 text-ink-500">
-            <div className="text-4xl mb-3 opacity-40">🔍</div>
+            <Search size={36} className="mx-auto mb-3 opacity-40" aria-hidden="true" />
             <div className="text-sm">Digite para buscar entre todos os canais</div>
-            <div className="text-xs mt-1 text-ink-500">
+            <div className="touch-hide mt-1 text-xs text-ink-500">
               Pressione <kbd className="border border-ink-700 rounded px-1 font-mono">ESC</kbd> para fechar
             </div>
           </div>

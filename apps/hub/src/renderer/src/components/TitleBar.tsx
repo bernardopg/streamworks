@@ -22,7 +22,7 @@ export default function TitleBar({ nowPlaying, onSearch, onToggleSidebar }: Prop
   }
 
   return (
-    <header className="drag-region relative z-20 pt-safe flex h-[calc(3rem+var(--safe-top))] flex-shrink-0 items-center gap-3 border-b border-white/[0.08] bg-[#0B0B12] px-3 shadow-[0_1px_0_rgba(255,255,255,0.025)]">
+    <header className="drag-region relative z-20 pt-safe flex h-[calc(var(--titlebar-height)+var(--safe-top))] squat:hidden flex-shrink-0 items-center gap-3 border-b border-white/[0.08] bg-[#0B0B12] px-3 shadow-[0_1px_0_rgba(255,255,255,0.025)]">
       <div className="no-drag flex min-w-0 flex-1 items-center gap-2.5">
         {onToggleSidebar && (
           <button
@@ -47,7 +47,7 @@ export default function TitleBar({ nowPlaying, onSearch, onToggleSidebar }: Prop
           {onSearch && (
             <button
               onClick={onSearch}
-              className="hidden h-8 w-[clamp(160px,24vw,300px)] max-w-full items-center gap-2 rounded-lg border border-white/10 bg-black/20 px-3 text-left text-[11px] text-ink-400 transition hover:border-violet-400/35 hover:bg-violet-500/[0.07] hover:text-ink-200 focus:outline-none focus:ring-2 focus:ring-violet-500/40 md:flex"
+              className="hidden h-8 touch:h-11 w-[clamp(160px,24vw,300px)] max-w-full items-center gap-2 rounded-lg border border-white/10 bg-black/20 px-3 text-left text-[11px] text-ink-400 transition hover:border-violet-400/35 hover:bg-violet-500/[0.07] hover:text-ink-200 focus:outline-none focus:ring-2 focus:ring-violet-500/40 md:flex"
               title="Buscar canais (/ ou Ctrl K)"
               aria-label="Buscar canais"
             >
