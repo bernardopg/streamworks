@@ -889,8 +889,9 @@ export default function VideoPlayer({
         // Safari sem MSE preserva a normalização e o fallback nativo existentes.
         if (preferNativeHls) {
           // O player da Apple toca HEVC em MPEG-TS só com o áudio e não acusa
-          // erro. O manifesto diz antes; o servidor então copia o HEVC para
-          // fMP4 `hvc1`, que o iPhone decodifica.
+          // erro. O manifesto, ou o primeiro segmento quando o manifesto não
+          // declara codec, diz antes; o servidor então copia o HEVC para fMP4
+          // `hvc1`, que o iPhone decodifica.
           const showsVideo = await appleNativeShowsVideo(proxied)
           if (!stillCurrent()) return
           if (showsVideo) {
@@ -899,7 +900,7 @@ export default function VideoPlayer({
               tryNormalizedHls()
             })
           } else {
-            setConnectionNote(prev => `${prev} · HEVC fora do formato da Apple`)
+            setConnectionNote(prev => `${prev} · vídeo fora do formato da Apple`)
             tryNormalizedHls()
           }
         } else {
