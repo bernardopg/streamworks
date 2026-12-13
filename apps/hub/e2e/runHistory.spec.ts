@@ -192,7 +192,7 @@ test.describe('host só de publicação', () => {
     // Depois de recarregar, nada mudou na tela: nenhum run foi ao ar.
     await page.reload()
     await expect(page.getByLabel('Histórico de playlists e execuções').getByRole('listitem')).toHaveCount(3)
-    await expect(page.getByText('● no ar agora')).toHaveCount(0)
+    await expect(page.getByText('no ar agora')).toHaveCount(0)
   })
 })
 
