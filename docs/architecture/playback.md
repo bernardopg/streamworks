@@ -163,6 +163,36 @@ Para `effectiveKind === 'hls'`, a ordem é:
    - o main process roda `ffmpeg`, copia o vídeo e transcodifica só o áudio para AAC;
    - a saída é MP4 fragmentado (`video/mp4`) consumido pelo `<video>` nativo do Chromium.
 
+#### HEVC no iPhone e no iPad
+
+O player HLS da Apple só mostra HEVC em fMP4 com a tag `hvc1`. HEVC em
+segmentos MPEG-TS, ou anunciado como `hev1`, toca só o áudio e o `<video>` não
+emite erro: `loadeddata` chega e `videoHeight` traz a resolução do manifesto.
+Recodificar para H.264 não serve de saída no host de publicação (1080p rodou a
+0,42x do tempo real); copiar o HEVC para fMP4 custa quase nada (23x).
+
+No navegador (PWA), o caminho é:
+
+1. Antes do HLS nativo, `lib/hlsCodecs.ts` lê o manifesto mestre pelo
+   `/hls-proxy`. Só com variantes HEVC, `hev1` vai direto ao servidor; `hvc1`
+   segue no nativo apenas se a variante tiver `#EXT-X-MAP` (fMP4). Com variante
+   H.264 o nativo escolhe sozinho. Manifesto sem `CODECS`, erro de rede ou
+   prazo de 2,5 s mantêm o nativo.
+2. O cliente que decodifica HEVC manda `hevc=1` em `/stream-transcode`
+   (`canPlayHevc()`: `canPlayType` no iPhone/iPad; fora da Apple também o
+   `MediaSource`). Com origem HEVC, o FFmpeg usa `-c:v copy -tag:v hvc1` e
+   segmentos fMP4; o manifesto ganha `#EXT-X-MAP` e os dois saem por
+   `/stream-seg` (`i=init` é o cabeçalho). Vale para o ao vivo e para filme
+   (`vod=1`). Sem `hevc=1`, ou com origem que não é HEVC, nada muda: H.264 em
+   MPEG-TS. Cada formato tem a própria sessão por origem.
+3. Playlist de mídia não declara codec. Depois do `loadeddata` do player
+   nativo, `watchNativePicture` confere os quadros decodificados
+   (`getVideoPlaybackQuality`): tempo avançando 4 s, faixa de vídeo presente e
+   zero quadros levam à normalização do servidor. O vigia só age no aparelho em
+   que o contador já passou de zero uma vez (`iptv_native_frame_counter` no
+   `localStorage`); sem isso, um navegador com contador quebrado mandaria todo
+   canal ao servidor. Rádio (`videoHeight` 0) não dispara.
+
 ### MPEG-TS direto (`.ts`, `.m2ts` ou redirect para `.ts`)
 
 - O renderer usa `mpegts.js` com `iptv://stream?url=...`.

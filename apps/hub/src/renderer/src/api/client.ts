@@ -17,6 +17,7 @@ import type {
   VodSeries,
   VodSummary,
 } from '@/types'
+import { isAppleMobile } from '@/lib/media'
 
 // No Electron o renderer roda em origem própria e fala com o backend por URL
 // absoluta; no navegador (PWA servida pelo próprio backend em /app/) tudo é
@@ -405,7 +406,30 @@ export function hlsTsProxyUrl(url: string, context?: string): string {
 // `vod` pede playlist completa (EVENT) em vez da janela deslizante do ao vivo.
 export function hlsTranscodeProxyUrl(url: string, vod = false, context?: string): string {
   if (isElectron()) return `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}${context ? `&context=${encodeURIComponent(context)}` : ''}`
-  return `${apiBase()}/stream-transcode?url=${encodeURIComponent(url)}${vod ? '&vod=1' : ''}`
+  return `${apiBase()}/stream-transcode?url=${encodeURIComponent(url)}${vod ? '&vod=1' : ''}${canPlayHevc() ? '&hevc=1' : ''}`
+}
+
+const HEVC_MP4 = 'video/mp4; codecs="hvc1.1.6.L120.B0"'
+let hevcSupport: boolean | undefined
+
+/**
+ * O navegador decodifica HEVC em fMP4? Com `hevc=1` o servidor copia origem
+ * HEVC em vez de recodificar para H.264, que no host de publicação roda abaixo
+ * do tempo real. iPhone e iPad tocam pelo player nativo; os demais pelo
+ * hls.js, que depende do MediaSource.
+ */
+export function canPlayHevc(): boolean {
+  if (hevcSupport !== undefined) return hevcSupport
+  if (isElectron() || typeof document === 'undefined') return false
+  const native = document.createElement('video').canPlayType(HEVC_MP4) === 'probably'
+  const mse = typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported?.(HEVC_MP4) === true
+  hevcSupport = isAppleMobile() ? native : native && mse
+  return hevcSupport
+}
+
+/** Só para testes: esquece a detecção de HEVC. */
+export function resetHevcSupport(): void {
+  hevcSupport = undefined
 }
 
 // Probe da origem para o modo web — mesmo contrato do stream:probe do Electron.

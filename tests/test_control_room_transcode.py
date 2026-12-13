@@ -618,3 +618,121 @@ def test_exhausted_live_session_answers_bad_gateway(monkeypatch, tmp_path: Path)
     handler = Handler()
     crs.transcode_proxy_response(handler, Relay(), "url", runtime=runtime)
     assert handler.status == HTTPStatus.OK
+
+
+def _start(runtime, *, hevc, url="https://stream.test/live.m3u8", vod=False):
+    return crs._get_or_start_transcode_session(
+        "/bin/ffmpeg", url, vod=vod, hevc=hevc, runtime=runtime
+    )
+
+
+def test_hevc_client_gets_hevc_copied_to_fmp4(monkeypatch):
+    """iPhone não mostra HEVC em MPEG-TS: a origem é copiada para fMP4 hvc1."""
+    runtime = Runtime(proc=Proc())
+    monkeypatch.setattr(crs, "_probe_codecs", lambda *_a, **_k: ("hevc", "aac"))
+    ids = iter(["plain", "copy"])
+    monkeypatch.setattr(crs.secrets, "token_hex", lambda _size: next(ids))
+
+    # Navegador sem HEVC: recodifica para H.264 em MPEG-TS, como antes.
+    assert _start(runtime, hevc=False) == "plain"
+    plain = runtime.commands[0][0]
+    assert "libx264" in plain and "hvc1" not in plain
+    assert plain[plain.index("-hls_segment_type") + 1] == "mpegts"
+
+    # Quem decodifica HEVC não herda a sessão recodificada da mesma origem.
+    assert _start(runtime, hevc=True) == "copy"
+    copy = runtime.commands[1][0]
+    assert "libx264" not in copy
+    assert copy[copy.index("-c:v") + 1] == "copy"
+    assert copy[copy.index("-tag:v") + 1] == "hvc1"
+    assert copy[copy.index("-c:a") + 1] == "copy"
+    assert copy[copy.index("-bsf:a") + 1] == "aac_adtstoasc"
+    assert copy[copy.index("-hls_segment_type") + 1] == "fmp4"
+    assert copy[copy.index("-hls_fmp4_init_filename") + 1] == "init.mp4"
+    assert copy[copy.index("-hls_segment_filename") + 1].endswith("seg_%05d.m4s")
+    assert "-mpegts_flags" not in copy
+
+    # Cada cliente volta para a própria sessão; nenhum FFmpeg novo.
+    assert _start(runtime, hevc=True) == "copy"
+    assert _start(runtime, hevc=False) == "plain"
+    assert len(runtime.commands) == 2
+
+
+def test_hevc_client_shares_the_session_of_a_non_hevc_origin(monkeypatch):
+    runtime = Runtime(proc=Proc())
+    monkeypatch.setattr(crs, "_probe_codecs", lambda *_a, **_k: ("h264", "mp2"))
+    monkeypatch.setattr(crs.secrets, "token_hex", lambda _size: "shared")
+    monkeypatch.setattr(crs, "_video_bitstream_is_damaged", lambda *_a, **_k: False)
+
+    assert _start(runtime, hevc=False) == "shared"
+    assert _start(runtime, hevc=True) == "shared"
+    assert len(runtime.commands) == 1
+    command = runtime.commands[0][0]
+    assert command[command.index("-c:v") + 1] == "copy"
+    assert "hvc1" not in command and "-bsf:a" not in command
+    assert command[command.index("-hls_segment_type") + 1] == "mpegts"
+
+
+def test_hevc_copy_reencodes_only_unsupported_audio(monkeypatch):
+    runtime = Runtime(proc=Proc())
+    monkeypatch.setattr(crs, "_probe_codecs", lambda *_a, **_k: ("hevc", "dts"))
+    monkeypatch.setattr(crs.secrets, "token_hex", lambda _size: "filme")
+
+    assert _start(runtime, hevc=True, url="https://stream.test/f.mkv", vod=True)
+    command = runtime.commands[0][0]
+    assert command[command.index("-tag:v") + 1] == "hvc1"
+    assert command[command.index("-c:a") + 1] == "aac"
+    assert "-bsf:a" not in command
+    assert command[command.index("-hls_playlist_type") + 1] == "event"
+
+
+def test_fmp4_manifest_and_segments_go_through_the_segment_route(tmp_path: Path):
+    session_dir = tmp_path / "sessao"
+    session_dir.mkdir()
+    playlist = session_dir / "stream.m3u8"
+    playlist.write_text(
+        '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MAP:URI="init.mp4"\n'
+        "#EXTINF:3,\nseg_00002.m4s\n",
+        encoding="utf-8",
+    )
+    crs._transcode_sessions["sid"] = {
+        "playlist": playlist,
+        "proc": Proc(),
+        "dir": session_dir,
+    }
+    runtime = Runtime(binaries={"ffmpeg": "/bin/ffmpeg"})
+
+    def session(*_args, **kwargs):
+        assert kwargs["hevc"] is True
+        return "sid"
+
+    handler = Handler()
+    original = crs._get_or_start_transcode_session
+    crs._get_or_start_transcode_session = session
+    try:
+        crs.transcode_proxy_response(
+            handler, Relay(), "url", hevc=True, runtime=runtime
+        )
+    finally:
+        crs._get_or_start_transcode_session = original
+    manifest = handler.wfile.getvalue().decode()
+    assert '#EXT-X-MAP:URI="/stream-seg?id=sid&i=init"' in manifest
+    assert "/stream-seg?id=sid&i=00002\n" in manifest
+    assert "init.mp4" not in manifest and ".m4s" not in manifest
+
+    (session_dir / "init.mp4").write_bytes(b"ftyp")
+    (session_dir / "seg_00002.m4s").write_bytes(b"moof")
+    for index, body in (("init", b"ftyp"), ("00002", b"moof")):
+        handler = Handler()
+        crs.transcode_segment_response(handler, "sid", index, runtime=Runtime())
+        assert handler.status == HTTPStatus.OK
+        assert handler.wfile.getvalue() == body
+        assert ("Content-Type", "video/mp4") in handler.sent_headers
+
+
+@pytest.mark.parametrize("index", ["../init", "init.mp4", "1/../2", "", "²"])
+def test_segment_route_refuses_anything_but_a_number_or_init(tmp_path: Path, index):
+    crs._transcode_sessions["sid"] = {"dir": tmp_path}
+    handler = Handler()
+    crs.transcode_segment_response(handler, "sid", index, runtime=Runtime())
+    assert handler.error == (HTTPStatus.NOT_FOUND, "segmento invalido")
