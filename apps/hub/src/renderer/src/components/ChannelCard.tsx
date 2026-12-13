@@ -114,7 +114,7 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
         <span className="truncate text-xs font-black text-white">{title}</span>
         <button
           onClick={() => setPicker(false)}
-          className="ml-2 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-ink-400 hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+          className="ml-2 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-ink-400 touch:h-11 touch:w-11 hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40"
           aria-label="Fechar seletor"
         >
           <X size={14} aria-hidden="true" />
@@ -128,7 +128,7 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
               key={v.id}
               role="menuitem"
               onClick={() => playVariant(v, 'inline')}
-              className={`mb-1 flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition last:mb-0 focus:outline-none focus:ring-2 focus:ring-violet-500/40 ${
+              className={`mb-1 flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition last:mb-0 touch:min-h-11 focus:outline-none focus:ring-2 focus:ring-violet-500/40 ${
                 playing
                   ? 'border-emerald-400/40 bg-emerald-500/10'
                   : 'border-white/[0.06] bg-white/[0.02] hover:border-violet-400/40 hover:bg-violet-500/10'
@@ -253,7 +253,7 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
               aria-haspopup="menu"
               aria-expanded={picker}
               aria-label={`${group.variant_count} fontes de ${title}`}
-              className="relative ml-auto flex-shrink-0 rounded-md border border-violet-400/25 bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] text-violet-200 transition before:absolute before:-inset-3 before:content-[''] roomy:before:hidden hover:border-violet-300/50 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+              className="relative ml-auto flex-shrink-0 rounded-md border border-violet-400/25 bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] text-violet-200 transition before:absolute before:-inset-3 before:content-[''] [@media(hover:hover)]:roomy:before:hidden hover:border-violet-300/50 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
             >
               {group.variant_count}<span className="hidden roomy:inline"> fontes</span>
             </button>

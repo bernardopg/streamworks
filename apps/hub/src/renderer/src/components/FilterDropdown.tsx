@@ -104,7 +104,7 @@ export default function FilterDropdown({
             type="button"
             onClick={() => choose('')}
             aria-label={`Limpar filtro ${label}`}
-            className="mr-1 rounded-lg p-1.5 text-violet-300 hover:bg-white/10 hover:text-white"
+            className="mr-1 rounded-lg p-1.5 text-violet-300 touch:p-3 hover:bg-white/10 hover:text-white"
           >
             <X size={12} aria-hidden="true" />
           </button>
@@ -122,7 +122,7 @@ export default function FilterDropdown({
                 onChange={event => setQuery(event.target.value)}
                 placeholder={`Buscar ${label.toLocaleLowerCase('pt-BR')}`}
                 aria-label={`Buscar ${label.toLocaleLowerCase('pt-BR')}`}
-                className="min-h-9 w-full rounded-lg border border-white/10 bg-black/30 px-3 text-xs text-white outline-none placeholder:text-ink-500 focus:border-violet-400/40"
+                className="min-h-9 w-full rounded-lg border border-white/10 bg-black/30 px-3 text-xs touch:min-h-11 text-white outline-none placeholder:text-ink-500 focus:border-violet-400/40"
               />
             </div>
           )}
@@ -158,7 +158,7 @@ function DropdownItem({ label, count, active, onClick }: {
       <button
         type="button"
         onClick={onClick}
-        className={`flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium transition ${
+        className={`flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium transition touch:min-h-11 touch:text-sm ${
           active ? 'bg-violet-500/20 text-violet-100' : 'text-ink-300 hover:bg-white/[0.05] hover:text-white'
         }`}
       >

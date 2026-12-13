@@ -403,6 +403,14 @@ def test_routes_serve_from_the_index(tmp_path, monkeypatch) -> None:
     assert unknown["total"] == 0
     featured = crs._index_channel_groups(index, {"category": "destaque"})
     assert [g["key"] for g in featured["groups"]] == ["ESPN2"]
+    # A vitrine também diz de que países são os canais: sem isso o filtro
+    # "País" da aba abria vazio.
+    assert featured["countries"] == [{"country": "BR", "count": 1}]
+    elsewhere = crs._index_channel_groups(
+        index, {"category": "destaque", "country": "PT"}
+    )
+    assert elsewhere["groups"] == []
+    assert elsewhere["countries"] == [{"country": "BR", "count": 1}]
     brands = crs._index_category_brands(index, {"category": "esportes"})
     assert {"brand": "ESPN", "count": 1, "kind": "brand"} in brands["brands"]
     playlist = crs._index_m3u(index, {"country": "BR", "genre": "esportes"})

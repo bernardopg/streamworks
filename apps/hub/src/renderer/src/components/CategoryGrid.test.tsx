@@ -328,6 +328,16 @@ describe('CategoryGrid - COV-07: bordas', () => {
     expect(headings.some(text => text.includes('XYZ'))).toBe(true)
   })
 
+  it('a faixa de filtros não usa máscara: ela recortava a folha de opções no celular', () => {
+    renderGrid()
+    const strip = screen.getByRole('group', { name: 'Filtros' })
+    // `mask-image` num ancestral esconde o descendente `fixed` fora da caixa.
+    for (let node: HTMLElement | null = strip; node; node = node.parentElement) {
+      expect(node.className).not.toContain('mask-image')
+    }
+    expect(strip.parentElement?.querySelector('[data-filter-fade]')).toHaveClass('pointer-events-none', 'sm:hidden')
+  })
+
   it('carregar mais anexa a página seguinte e some no fim ou no erro', async () => {
     vi.mocked(fetchCategoryBrands).mockRejectedValue(new Error('offline'))
     vi.mocked(fetchChannelGroups)

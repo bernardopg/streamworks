@@ -64,6 +64,29 @@ de trocar de fonte, e os probes de cada URL ficam em cache por 10 min.
 - iPad em pé: menu lateral como trilho de ícones e 4 colunas; em paisagem, o
   menu completo.
 - Campos de texto usam 16 px em telas de toque para o Safari não dar zoom.
+- Celular deitado: a barra de título some (`--titlebar-height` vale 0 na
+  variante `squat`), e a biblioteca fica com a altura toda acima da barra de
+  abas.
+- No celular o menu não repete a marca, a busca nem Hub, Ao vivo e Cinema:
+  eles estão na barra de título e na barra de abas.
+
+### Player no toque
+
+- Em pé (largura até 1024 pt): vídeo 16:9 no topo; abaixo, título,
+  programação, fontes, conexão e recarregar. Deitado, o vídeo ocupa a tela e
+  essas informações ficam na gaveta.
+- Um toque no vídeo mostra ou esconde os controles. Escondidos, eles não
+  recebem toque.
+- Pausar fica no centro. Em filme, os botões ao lado e dois toques seguidos
+  num lado do vídeo pulam 10 s.
+- No ao vivo, deslizar na vertical sobre o vídeo troca de canal (para cima,
+  o próximo).
+
+### Busca no toque
+
+- O "buscar" do teclado virtual e o toque na lista recolhem o teclado; o
+  canal só toca quando a pessoa toca num resultado.
+- O campo não capitaliza nem corrige o texto, e tem botão de limpar.
 
 ## Rede e segurança
 

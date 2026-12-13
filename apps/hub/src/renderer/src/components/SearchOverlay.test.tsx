@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import { makeAppContext } from '../../test/appContext'
@@ -84,7 +84,7 @@ describe('SearchOverlay', () => {
     window.electron = { platform: 'linux' } as Window['electron']
     renderSearch()
 
-    expect(screen.getByRole('dialog')).toHaveClass('top-[calc(3rem+var(--safe-top))]')
+    expect(screen.getByRole('dialog')).toHaveClass('top-[calc(var(--titlebar-height)+var(--safe-top))]')
     expect(screen.queryByTestId('native-titlebar-spacer')).not.toBeInTheDocument()
   })
 
@@ -285,5 +285,57 @@ describe('SearchOverlay - COV-07: bordas', () => {
     } finally {
       rects.mockRestore()
     }
+  })
+
+  describe('no toque', () => {
+    const matchMedia = window.matchMedia
+    beforeEach(() => {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        value: (query: string) => ({
+          matches: query === '(hover: none)', media: query, addEventListener: () => {}, removeEventListener: () => {},
+        }),
+      })
+    })
+    afterEach(() => {
+      Object.defineProperty(window, 'matchMedia', { configurable: true, value: matchMedia })
+    })
+
+    it('o "buscar" do teclado virtual recolhe o teclado sem tocar o primeiro resultado', async () => {
+      const { onPlay, onClose } = renderSearch()
+      const input = screen.getByLabelText(/buscar por canal/i)
+      expect(input).toHaveAttribute('enterkeyhint', 'search')
+      expect(input).toHaveAttribute('autocapitalize', 'none')
+      expect(input).toHaveAttribute('autocorrect', 'off')
+      await typeAndWait('sport')
+      expect(input).toHaveFocus()
+      fireEvent.keyDown(input, { key: 'Enter' })
+      expect(input).not.toHaveFocus()
+      expect(onPlay).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+    })
+
+    it('tocar na lista recolhe o teclado e o resultado ainda toca', async () => {
+      const { onPlay } = renderSearch()
+      const input = screen.getByLabelText(/buscar por canal/i)
+      await typeAndWait('sport')
+      const row = screen.getByRole('button', { name: 'Reproduzir ESPN HD' })
+      fireEvent.touchStart(row)
+      expect(input).not.toHaveFocus()
+      fireEvent.click(row)
+      expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'espn' }), 'inline')
+    })
+  })
+
+  it('limpar apaga o texto, devolve o foco ao campo e mantém a busca aberta', async () => {
+    const { onClose } = renderSearch()
+    const input = screen.getByLabelText(/buscar por canal/i)
+    expect(screen.queryByRole('button', { name: 'Limpar busca' })).not.toBeInTheDocument()
+    await typeAndWait('sport')
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar busca' }))
+    expect(input).toHaveValue('')
+    expect(input).toHaveFocus()
+    expect(onClose).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Reproduzir ESPN HD' })).not.toBeInTheDocument())
   })
 })

@@ -28,6 +28,7 @@ TypeScript 7).
 - [ ] [HUB-07](HUB-07-typescript-7.md): TypeScript 7 e remedição da toolchain do Hub
 - [ ] [HUB-08](HUB-08-ios-autoplay-tap.md): Toque extra para tocar no Safari do iPhone
 - [x] [HUB-09](HUB-09-friendly-source-labels.md): Rótulo de fonte amigável no seletor de fontes
+- [ ] [HUB-10](HUB-10-pwa-touch-ui.md): PWA no toque: player em pé, gestos, busca e navegação no celular e no tablet
 
 ## Critérios de aceite
 

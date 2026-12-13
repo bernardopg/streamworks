@@ -343,7 +343,10 @@ TRANSCODE_HLS_DIR = Path(
     os.environ.get("IPTV_TRANSCODE_HLS_DIR", "/tmp/streamworks-transcode")
 )
 TRANSCODE_HLS_SEG_DURATION = int(os.environ.get("IPTV_TRANSCODE_HLS_SEG_DURATION", "3"))
-TRANSCODE_HLS_KEEP_SEGS = int(os.environ.get("IPTV_TRANSCODE_HLS_KEEP", "6"))
+# Janela do ao vivo: 10 × 3 s = 30 s. Com 6 (18 s) o player da Apple tocava a
+# 2 a 9 s da borda; um soluço da rede o deixava para trás da janela e os
+# segmentos que ele pedia já tinham sido apagados.
+TRANSCODE_HLS_KEEP_SEGS = int(os.environ.get("IPTV_TRANSCODE_HLS_KEEP", "10"))
 TRANSCODE_SESSION_TTL = int(os.environ.get("IPTV_TRANSCODE_TTL", "120"))
 TRANSCODE_GC_INTERVAL = 30
 # VOD: com ENDLIST o Safari para de pedir o manifest; pausa longa não pode
@@ -3949,6 +3952,18 @@ def _index_categories(index: channel_index.ChannelIndex) -> list[dict]:
     return tabs
 
 
+def _index_featured_groups(
+    index: channel_index.ChannelIndex, filters: channel_index.Filters
+) -> list[dict]:
+    """Vitrine "Em Destaque": até quatro canais com logo por gênero."""
+    picked: list[tuple[channel_index.Card, list[dict]]] = []
+    for genre in _DESTAQUE_GENRES:
+        filters.genre = frozenset({genre})
+        found = index.query(filters, limit=200).cards
+        picked += [item for item in found if item[0].logo][:4]
+    return [_index_group(card, variants) for card, variants in picked[:24]]
+
+
 def _index_channel_groups(
     index: channel_index.ChannelIndex, params: dict[str, str]
 ) -> dict:
@@ -3962,13 +3977,23 @@ def _index_channel_groups(
         # Mesmo marcador do filtro antigo ("sem país") na UI.
         filters.country = (filters.country - {"__UNKNOWN__"}) | {""}
     if params.get("category") == "destaque":
-        picked: list[tuple[channel_index.Card, list[dict]]] = []
-        for genre in _DESTAQUE_GENRES:
-            filters.genre = frozenset({genre})
-            found = index.query(filters, limit=200).cards
-            picked += [item for item in found if item[0].logo][:4]
-        groups = [_index_group(card, variants) for card, variants in picked[:24]]
-        return {"total": len(groups), "offset": 0, "limit": 24, "groups": groups}
+        groups = _index_featured_groups(index, filters)
+        # Países da vitrine inteira, sem o filtro de país: senão o seletor
+        # ficava vazio e, com um país escolhido, não oferecia os outros.
+        filters.country = frozenset()
+        by_country = collections.Counter(
+            group["country"] for group in _index_featured_groups(index, filters)
+        )
+        return {
+            "total": len(groups),
+            "offset": 0,
+            "limit": 24,
+            "groups": groups,
+            "countries": [
+                {"country": country, "count": count}
+                for country, count in by_country.most_common()
+            ],
+        }
     result = index.query(
         filters,
         offset=offset,

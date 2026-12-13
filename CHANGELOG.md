@@ -7,8 +7,34 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Alterado
+
+- Hub no celular e no tablet: com o aparelho em pé, o player mostra o vídeo
+  no topo e, abaixo, a programação, as fontes e a conexão. Pausar fica no
+  centro; em filme, dois toques num lado pulam 10 s; no ao vivo, deslizar na
+  vertical troca de canal.
+- Busca no toque: o "buscar" do teclado recolhe o teclado em vez de tocar o
+  primeiro resultado, o campo não capitaliza nem corrige o texto e ganhou
+  botão de limpar.
+- No celular, o menu deixa de repetir a marca, a busca e os destinos da barra
+  de abas; deitado, a barra de título some.
+- Mini-player no celular: barra compacta acima das abas, com miniatura,
+  título, pausar e fechar, no lugar do cartão de vídeo que cobria um terço
+  da tela. As folhas de filtro e de fontes passam por cima dela.
+- Alvos de toque de 44 pt nas opções de filtro, no seletor de fontes e no
+  chip de fontes do card no iPad.
+- Janela do ao vivo normalizado de 18 s para 30 s
+  (`IPTV_TRANSCODE_HLS_KEEP` passa de 6 para 10).
+
 ### Corrigido
 
+- Player no toque: com os controles escondidos, um toque no canto do vídeo
+  fechava ou minimizava o player, porque os botões invisíveis seguiam ativos.
+- Busca em tela de 375 pt: a lupa sumia e o botão de fechar saía cortado.
+- Filtros no celular (País, Modalidade, Emissora e os demais): a folha de
+  opções abria invisível, recortada pela máscara de esmaecer da faixa.
+- Filtro País em "Em Destaque" abria vazio: a rota da vitrine não devolvia os
+  países dos canais.
 - Hub no iPhone e no iPad: canal HEVC em HLS tocava só o áudio, com a tela
   preta. O player da Apple só mostra HEVC em fMP4 `hvc1`; o Hub agora lê o
   manifesto antes de tocar e o servidor copia o HEVC para esse formato, sem

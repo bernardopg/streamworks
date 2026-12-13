@@ -559,13 +559,12 @@ export default function App() {
                 const custom = sidebarPreferences.preferences.custom.find(item => customCategorySlug(item.id) === slug)
                 for (const source of custom?.sourceSlugs ?? [slug]) loadCategoryBrands(source)
               }}
-              onSearch={() => { setSearchOpen(true); setSidebarOpen(false) }}
               onClearHistory={clearHistory}
               nowPlaying={player.channel}
             />
           </div>
 
-          <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden scroll-smooth [scrollbar-gutter:stable] bg-black/[0.10] pb-[var(--tabbar-height)]" aria-label="Biblioteca IPTV" data-route={activeCategory === CINEMA_SLUG ? 'cinema' : 'live'} aria-busy={!backendReady || showFocusedSkeleton}>
+          <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden scroll-smooth [scrollbar-gutter:stable] bg-black/[0.10] pb-[var(--tabbar-height)] data-[mini]:max-sm:pb-[calc(var(--tabbar-height)+5rem)]" data-mini={player.isOpen && player.minimized ? '' : undefined} aria-label="Biblioteca IPTV" data-route={activeCategory === CINEMA_SLUG ? 'cinema' : 'live'} aria-busy={!backendReady || showFocusedSkeleton}>
             {activeCategory === '__hub__' ? (
               <HubPanel
                 backendReady={backendReady}
