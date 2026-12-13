@@ -173,15 +173,19 @@ Recodificar para H.264 não serve de saída no host de publicação (1080p rodou
 
 No navegador (PWA), o caminho é:
 
-1. Antes do HLS nativo, `lib/hlsCodecs.ts` lê o manifesto mestre pelo
-   `/hls-proxy`. Só com variantes HEVC, `hev1` vai direto ao servidor; `hvc1`
-   segue no nativo apenas se a variante tiver `#EXT-X-MAP` (fMP4). Com variante
-   H.264 o nativo escolhe sozinho. Manifesto sem `CODECS`, erro de rede ou
-   prazo de 2,5 s mantêm o nativo.
+1. Antes do HLS nativo, `lib/hlsCodecs.ts` lê o manifesto pelo `/hls-proxy`.
+   Com `CODECS` no mestre: só variantes HEVC, `hev1` vai direto ao servidor;
+   `hvc1` segue no nativo apenas se a variante tiver `#EXT-X-MAP` (fMP4); com
+   variante H.264 o nativo escolhe sozinho. Sem `CODECS` (playlist de mídia
+   direta, comum em listas IPTV, ou mestre que não declara), o Hub lê os
+   primeiros 64 KiB do primeiro segmento e tira os tipos de fluxo da PMT do
+   MPEG-TS: HEVC, MPEG-1/2, MPEG-4 parte 2 ou VC-1 sem H.264 vão ao servidor.
+   Em fMP4, `hev1` no `EXT-X-MAP` também vai. Erro de rede, segmento cifrado
+   ou prazo total de 4 s mantêm o nativo.
 2. O cliente que decodifica HEVC manda `hevc=1` em `/stream-transcode`
    (`canPlayHevc()`: `canPlayType` no iPhone/iPad; fora da Apple também o
    `MediaSource`). Com origem HEVC, o FFmpeg usa `-c:v copy -tag:v hvc1` e
-   segmentos fMP4; o manifesto ganha `#EXT-X-MAP` e os dois saem por
+3. Última defesa, para o que a leitura do codec não pega. Depois do `loadeddata` do player
    `/stream-seg` (`i=init` é o cabeçalho). Vale para o ao vivo e para filme
    (`vod=1`). Sem `hevc=1`, ou com origem que não é HEVC, nada muda: H.264 em
    MPEG-TS. Cada formato tem a própria sessão por origem.
