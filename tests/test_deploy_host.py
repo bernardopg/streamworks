@@ -163,7 +163,8 @@ def test_export_main_copies_only_the_published_tree(tmp_path, origin) -> None:
     # node_modules sobrevive; arquivo removido do main some da exportação.
     (dest / "apps/hub/node_modules").mkdir(parents=True)
     (dest / "apps/hub/node_modules/cache").write_text("x", encoding="utf-8")
-    (dest / "apps/hub/out").mkdir(parents=True)
+    (dest / "apps/hub/out/renderer").mkdir(parents=True, exist_ok=True)
+    (dest / "apps/hub/out/renderer/index.html").write_text("velho", encoding="utf-8")
     _git(work, "rm", "-q", "README")
     second = _commit(work, {"NOVO": "v2\n"}, "segundo")
     result = _run("export_main.sh", str(dest), env=env)
@@ -171,7 +172,10 @@ def test_export_main_copies_only_the_published_tree(tmp_path, origin) -> None:
     assert not (dest / "README").exists()
     assert (dest / "NOVO").exists()
     assert (dest / "apps/hub/node_modules/cache").exists()
-    assert not (dest / "apps/hub/out").exists()
+    # O build antigo some, mas o ponto de montagem do compose fica, e do
+    # usuário: sem ele o Docker o criaria como root e travaria a exportação.
+    assert (dest / "apps/hub/out/renderer").is_dir()
+    assert not list((dest / "apps/hub/out/renderer").iterdir())
     assert not list(tmp_path.glob("export.tmp.*"))
 
     # Sem revisão nova, nada é copiado.
