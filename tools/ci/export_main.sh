@@ -36,4 +36,9 @@ if [ "$(cat "${dest}/.revision" 2>/dev/null || true)" != "$rev" ]; then
     --exclude '/deploy/docker/.env' "${tmp}/" "${dest%/}/"
   printf '%s\n' "$rev" >"${dest}/.revision"
 fi
+# O compose monta apps/hub/out/renderer. Sem o diretório, o Docker o cria como
+# root quando um job roda desta árvore, e a exportação seguinte não consegue
+# apagá-lo: em 2026-12-12 isso parou a implantação do host e deixou os jobs na
+# exportação antiga.
+mkdir -p "${dest}/apps/hub/out/renderer"
 printf '%s\n' "$rev"

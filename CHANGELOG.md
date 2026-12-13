@@ -16,6 +16,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   declaram o codec, o player confere os quadros decodificados e troca de
   caminho quando só o áudio avança.
 - `/stream-seg` recusa índice que não seja número ou `init`.
+- Operação: a exportação do `main` mantém o diretório `apps/hub/out/renderer`
+  que o compose monta. Sem ele o Docker o criava como root, a exportação
+  seguinte falhava e a implantação do host parava.
 
 ## [1.24.0] - 2026-12-12
 
