@@ -25,6 +25,7 @@ publicação, avisos quando algo falha e versões visíveis.
 - [x] [OPS-03](OPS-03-versions-visible.md): Versões visíveis: código, imagem, índice e run no Control Room
 - [x] [OPS-04](OPS-04-shellcheck-012.md): ShellCheck 0.12 no CI (SC2337)
 - [x] [OPS-05](OPS-05-route-latency.md): Latência do proxy de logo e das rotas do índice no log e no painel
+- [ ] [OPS-06](OPS-06-codeql-kotlin-override.md): CodeQL sem override de Kotlin quando o extrator aceitar o Kotlin do app
 
 ## Critérios de aceite
 

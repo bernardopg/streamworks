@@ -53,14 +53,14 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 |---|---|---|---|---|
 | M1 — Cobertura medida e publicada | 3 | 1 | 0 | 75% |
 | M2 — Lacunas de unidade fechadas | 2 | 1 | 6 | 22% |
-| M3 — App completo testado de verdade | 1 | 1 | 4 | 17% |
-| M4 — App Android premium: Android 7+, TV e celular | 9 | 7 | 14 | 30% |
+| M3 — App completo testado de verdade | 1 | 1 | 5 | 14% |
+| M4 — App Android premium: Android 7+, TV e celular | 9 | 7 | 15 | 29% |
 | M5 — Pipeline em memória limitada | 2 | 0 | 7 | 22% |
 | M6 — Configuração ao vivo | 0 | 1 | 7 | 0% |
-| M7 — Hub e PWA: plataforma e distribuição | 2 | 1 | 9 | 17% |
+| M7 — Hub e PWA: plataforma e distribuição | 3 | 1 | 8 | 25% |
 | M8 — Addons, provedores do usuário e servidores remotos | 10 | 4 | 9 | 43% |
 | M9 — Catálogo único classificado e em produção | 6 | 2 | 2 | 60% |
-| M10 — Operação contínua e observável | 4 | 1 | 0 | 80% |
+| M10 — Operação contínua e observável | 4 | 1 | 1 | 67% |
 | M11 — App nativo para iOS por sideload | 0 | 0 | 6 | 0% |
 | M12 — StreamWorks na TV Samsung (Tizen) | 0 | 0 | 7 | 0% |
 | M13 — Saneamento dos pipelines | 19 | 2 | 31 | 37% |
@@ -72,14 +72,14 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | 6/15 | 4 | 40% |
 | [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | 0/7 | 3 | 0% |
 | [S04](sprints/S04.md) | 2027-01-14 a 2027-01-27 | 2/10 | 3 | 20% |
-| [S05](sprints/S05.md) | 2027-01-28 a 2027-02-10 | 3/10 | 2 | 30% |
+| [S05](sprints/S05.md) | 2027-01-28 a 2027-02-10 | 3/11 | 2 | 27% |
 | [S06](sprints/S06.md) | 2027-02-11 a 2027-02-24 | 0/9 | 2 | 0% |
 | [S07](sprints/S07.md) | 2027-02-25 a 2027-03-10 | 0/6 | 1 | 0% |
 | [S08](sprints/S08.md) | 2027-03-11 a 2027-03-24 | 3/8 | 0 | 38% |
 | [S09](sprints/S09.md) | 2027-03-25 a 2027-04-07 | 2/7 | 1 | 29% |
 | [S10](sprints/S10.md) | 2027-04-08 a 2027-04-21 | 0/6 | 0 | 0% |
 | [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | 0/6 | 1 | 0% |
-| [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 1/9 | 1 | 11% |
+| [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 2/11 | 1 | 18% |
 | [S13](sprints/S13.md) | 2027-05-20 a 2027-06-02 | 0/5 | 0 | 0% |
 | [S14](sprints/S14.md) | 2027-06-03 a 2027-06-16 | 0/8 | 0 | 0% |
 <!-- board:end progress -->

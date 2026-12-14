@@ -685,6 +685,28 @@ documentado.
 - Limites: o Hub só manda `category` para `/api/category-brands` e não usa
   `/api/catalog.m3u` com esse marcador, então o defeito não aparecia nele.
 
+## Barra de busca do player parava no meio do arraste
+
+- Achado em 2026-12-14, no bump do jsdom 31.0.1 para 31.3.0 (PR #182),
+  pelos testes de `SeekBar.test.tsx`.
+- Onde: `apps/hub/src/renderer/src/components/SeekBar.tsx`, em
+  `onPointerDown` e `onPointerUp`.
+- Ambiente: Node 24 local, Vitest 5 com jsdom 31.3.0.
+- Esperado x observado: clicar e arrastar deve pausar, buscar e retomar o
+  vídeo. Com o jsdom 31.3, `setPointerCapture` lançou `NotFoundError` ("No
+  active pointer with the given id (0) is found") antes do seek, e nem a
+  busca nem a retomada aconteciam. Nos navegadores o mesmo erro sai quando o
+  ponteiro já não está ativo, por exemplo depois de um `pointercancel`.
+- Causa: a captura do ponteiro era chamada sem tratamento de erro, como se
+  nunca falhasse.
+- Correção: PR #182 (`3f8b7bb`); a captura passa a ser opcional e o erro é
+  ignorado.
+- Regressão: os testes "clicar pausa, arrastar busca e soltar retoma o que
+  estava tocando" e "não retoma vídeo que já estava pausado e ignora botão
+  direito" em `SeekBar.test.tsx`, que falham com o jsdom 31.3 sem a correção.
+- Limites: não foi reproduzido num navegador real; a evidência é o
+  comportamento do jsdom e a especificação de Pointer Events.
+
 ## Vitrine do índice não se identificava como índice
 
 - Achado em 2026-12-14, no QA da fase 1 da
