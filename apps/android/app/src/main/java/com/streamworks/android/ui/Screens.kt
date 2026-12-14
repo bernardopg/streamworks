@@ -104,6 +104,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
     val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val detailFavoriteCards by vm.favoriteCards.collectAsStateWithLifecycle()
     val controlRoomUrl by vm.controlRoomUrl.collectAsStateWithLifecycle()
     val catalogTokenConfigured by vm.catalogTokenConfigured.collectAsStateWithLifecycle()
     val endpointError by vm.endpointError.collectAsStateWithLifecycle()
@@ -180,14 +181,21 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
         if (!isInPip) details?.let { g ->
             // Lido só com a ficha aberta: a tela inicial não observa as denúncias.
             val reported by vm.reportedUrls.collectAsStateWithLifecycle()
+            // Os favoritos que o card junta, guardados na abertura: valem
+            // enquanto a ficha está aberta, mesmo que os cards do índice saiam.
+            val knownFavorites = remember(g.key) {
+                cardFavorites(g, favorites, detailFavoriteCards).mapTo(HashSet()) { it.id }
+            }
             ChannelDetailSheet(
                 group = g,
                 // ATV-16: na TV o coração é o da ficha; ele segue a regra do
                 // card de "Continue assistindo" (qualquer fonte do card conta).
-                isFavorite = isCardFavorite(g, favorites),
+                // CAT-02: conta também o favorito cuja fonte não está no
+                // card do servidor (parou de funcionar, ou só o nome casou).
+                isFavorite = isCardFavorite(g, favorites, detailFavoriteCards, knownFavorites),
                 onPlay = { vm.playFromDetails(g) },
                 onPlayVariant = { url -> vm.closeDetails(); vm.playVariant(g, url) },
-                onToggleFavorite = { vm.toggleCardFavorite(g) },
+                onToggleFavorite = { vm.toggleCardFavorite(g, knownFavorites) },
                 onClose = vm::closeDetails,
                 reportedUrls = reported,
             )
@@ -277,6 +285,7 @@ private fun CatalogScreen(
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     // ATV-16: um card por canal, já resolvido contra o catálogo fora daqui.
     val recents by vm.continueWatching.collectAsStateWithLifecycle()
+    val favoriteCards by vm.favoriteCards.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
     val preferencesSync by vm.preferencesSync.collectAsStateWithLifecycle()
     val catalogScope by vm.catalogScope.collectAsStateWithLifecycle()
@@ -394,7 +403,8 @@ private fun CatalogScreen(
 
             if (!searchOpen) {
                 homeContent(
-                    vm, snap, selectedCategory, selectedSection, homeFocus, favorites, recents, syncing, columns, profile,
+                    vm, snap, selectedCategory, selectedSection, homeFocus, favorites, recents, favoriteCards, syncing, columns,
+                    profile,
                     tv = tv,
                     heroInitialFocus = heroInitialFocus,
                 )

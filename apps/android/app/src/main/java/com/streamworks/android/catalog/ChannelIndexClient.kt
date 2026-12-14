@@ -167,8 +167,9 @@ internal class ChannelIndexClient(
      *
      * O resultado tem uma entrada por chave achada; a que não está nele não
      * existe no run (o canal saiu do catálogo) e quem chama fica com a cópia
-     * guardada. Cada card traz todas as fontes, inclusive as que falharam: a
-     * saúde está em [IndexCard.sources].
+     * guardada. Cada card traz as fontes funcionando, como a grade (todas,
+     * quando nenhuma funciona); a saúde de cada uma está em
+     * [IndexCard.sources].
      *
      * As chaves vão em lotes de [LOOKUP_BATCH_SIZE], abaixo do teto de 500 do
      * servidor, para a URL e a resposta ficarem pequenas. Qualquer lote que

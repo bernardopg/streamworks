@@ -111,6 +111,29 @@ internal class IndexCatalog(
         start("retry")
     }
 
+    /**
+     * Uma leitura do índice (fora da sonda) falhou de um jeito que mostra que
+     * ele não atende mais: token recusado, ou servidor de volta ao formato
+     * antigo. O estado é rebaixado na hora, para a tela voltar ao catálogo do
+     * aparelho e o painel de conexões dizer por quê; a próxima sincronização
+     * sonda de novo, pelas regras de [onCatalogSynced].
+     *
+     * Rota ausente não rebaixa: quem a recebe sabe só que aquela rota não
+     * existe (gateway anterior a ela), não que o índice sumiu.
+     */
+    fun onIndexReadFailed(error: IndexError) {
+        if (_capability.value !is IndexCapability.Available) return
+        if (error is IndexError.NotOffered && error.reason == NotOfferedReason.ROUTE_MISSING) return
+        val failure: IndexResult<IndexCategories> = IndexResult.Failure(error)
+        val capability = indexCapability(failure)
+        // Só o que tira o índice do ar: falha passageira de uma leitura não muda o estado.
+        val lost = capability == IndexCapability.CredentialRefused || error is IndexError.NotOffered
+        if (!lost) return
+        _categories.value = emptyList()
+        _capability.value = capability
+        log(probeFields(capability, failure, "read"))
+    }
+
     private fun forget() {
         generation += 1
         job?.cancel()

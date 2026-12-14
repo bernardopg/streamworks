@@ -404,8 +404,16 @@ fun CategoryRail(
     onClick: (ChannelGroup) -> Unit,
     onToggleFavorite: (ChannelGroup) -> Unit,
     accent: Color = SW.VioletSoft,
-    /** Só "Continue assistindo" passa (ATV-16): o coração olha todas as fontes do card. */
+    /**
+     * "Favoritos" e "Continue assistindo" passam (ATV-16, CAT-02): o coração
+     * olha todos os favoritos do canal, não só a fonte principal do card.
+     */
     isCardFavorite: ((ChannelGroup) -> Boolean)? = null,
+    /**
+     * Chave de cada cartão na fileira. As fileiras da pessoa passam uma chave
+     * que não muda quando o card do servidor substitui a cópia guardada.
+     */
+    itemKey: (ChannelGroup) -> Any = { it.key },
 ) {
     if (groups.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -425,7 +433,7 @@ fun CategoryRail(
             contentPadding = PaddingValues(horizontal = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(groups, key = { it.key }) { g ->
+            items(groups, key = itemKey) { g ->
                 PosterCard(
                     group = g,
                     isFavorite = isCardFavorite?.invoke(g) ?: isFavorite(g.primary.id),

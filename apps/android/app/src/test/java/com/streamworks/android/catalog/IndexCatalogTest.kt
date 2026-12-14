@@ -472,6 +472,52 @@ class IndexCatalogTest {
         assertNull(catalog.capability.value)
     }
 
+    // ---- Leitura do índice que falha -----------------------------------------
+
+    @Test
+    fun failedReadDemotesTheIndexOnlyWhenItShowsTheIndexIsGone() {
+        fun available(): IndexCatalog = catalog().also {
+            it.onCatalogSynced(true)
+            answer(found)
+            events.clear()
+        }
+
+        // Token recusado numa leitura: o painel passa a dizer isso.
+        val refused = available()
+        refused.onIndexReadFailed(IndexError.Unauthorized)
+        assertEquals(IndexCapability.CredentialRefused, refused.capability.value)
+        assertEquals(emptyList<Category>(), refused.categories.value)
+        assertEquals(mapOf("trigger" to "read", "outcome" to "credential_refused"), events.single())
+        // E volta a perguntar quando o catálogo do servidor sincroniza.
+        refused.onCatalogSynced(true)
+        answer(found)
+        assertEquals(IndexCapability.Available("run-1"), refused.capability.value)
+
+        // Servidor de volta ao formato antigo: fallback passageiro.
+        val legacy = available()
+        legacy.onIndexReadFailed(oldFormat)
+        assertEquals(fallback(oldFormat), legacy.capability.value)
+        legacy.onCatalogSynced(false)
+        assertEquals(1, pending.size)
+        answer(found)
+
+        // Rota ausente numa leitura é só daquela rota: o índice continua.
+        val partial = available()
+        partial.onIndexReadFailed(routeMissing)
+        // Falha passageira de uma leitura também não muda o estado.
+        for (error in listOf(IndexError.Unreachable, IndexError.Timeout, IndexError.Http(503), IndexError.RunChanged("x"))) {
+            partial.onIndexReadFailed(error)
+        }
+        assertEquals(IndexCapability.Available("run-1"), partial.capability.value)
+        assertEquals(tabs, partial.categories.value)
+        assertTrue(events.isEmpty())
+
+        // Sem índice disponível não há o que rebaixar.
+        val missing = catalog()
+        missing.onIndexReadFailed(IndexError.Unauthorized)
+        assertNull(missing.capability.value)
+    }
+
     // ---- O que fica guardado -------------------------------------------------
 
     @Test

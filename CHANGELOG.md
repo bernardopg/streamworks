@@ -44,6 +44,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- App Android, com servidor que tem o índice de canais: "Favoritos" e
+  "Continue assistindo" mostram o canal como está hoje no servidor (nome, logo
+  e fontes funcionando) em vez da cópia guardada, e "Favoritos" passa a ter um
+  card por canal quando várias fontes do mesmo canal estão favoritadas; o
+  coração cheio desse card tira todos os favoritos do canal de uma vez. Sem
+  índice, sem resposta ou para canal que saiu do catálogo, nada muda.
 - Dependências e ferramentas na versão mais nova publicada. Python: o topo
   da matriz e a imagem Docker passam a 3.15 (`python:3.15.3-slim-trixie`); o
   piso continua 3.11 e o runtime embarcado sobe para CPython 3.11.18

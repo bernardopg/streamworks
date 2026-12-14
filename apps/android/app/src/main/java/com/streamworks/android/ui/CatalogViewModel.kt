@@ -11,6 +11,7 @@ import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelIndexClient
 import com.streamworks.android.catalog.IndexCapability
 import com.streamworks.android.catalog.IndexCatalog
+import com.streamworks.android.catalog.IndexLibrary
 import com.streamworks.android.catalog.syncedFromServer
 import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -75,25 +77,42 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = CatalogRepository(app) { scopePreference.scope.value }
 
     /**
-     * CAT-02: o servidor oferece o índice de canais? Por enquanto só informa,
-     * no painel de conexões; as listas continuam vindo do catálogo móvel. O
-     * cliente lê a URL e o token (Keystore) fora da thread principal.
+     * CAT-02: cliente das rotas do índice de canais. Lê a URL e o token
+     * (Keystore) fora da thread principal.
+     */
+    private val indexClient = ChannelIndexClient(
+        httpClient = repo.httpClient,
+        baseUrl = { repo.controlRoom.url.value },
+        bearerToken = { repo.catalogCredentials.bearerToken() },
+    )
+
+    /**
+     * O servidor oferece o índice de canais? O painel de conexões mostra a
+     * resposta, e favoritos e "Continue assistindo" dependem dela; as outras
+     * listas continuam vindo do catálogo móvel.
      */
     private val indexCatalog = IndexCatalog(
         scope = viewModelScope,
         connected = { repo.controlRoom.url.value.isNotBlank() },
-        probe = ChannelIndexClient(
-            httpClient = repo.httpClient,
-            baseUrl = { repo.controlRoom.url.value },
-            bearerToken = { repo.catalogCredentials.bearerToken() },
-        ).let { client -> { client.categories() } },
+        probe = { indexClient.categories() },
+    )
+
+    /** Cards de favoritos e do histórico pedidos ao índice, só em memória. */
+    private val indexLibrary = IndexLibrary(
+        scope = viewModelScope,
+        onIndexLost = indexCatalog::onIndexReadFailed,
+        lookup = { keys, run -> indexClient.lookup(keys, run) },
     )
     val indexCapability: StateFlow<IndexCapability?> = indexCatalog.capability
     val indexCategories: StateFlow<List<Category>> = indexCatalog.categories
     val indexProbing: StateFlow<Boolean> = indexCatalog.probing
 
     /** "Verificar o índice de canais" do painel de conexões. */
-    fun retryIndexProbe() = indexCatalog.retry()
+    fun retryIndexProbe() {
+        indexCatalog.retry()
+        // O gateway pode ter ganhado a rota dos favoritos desde a última recusa.
+        indexLibrary.recheckRoute()
+    }
 
     /**
      * Sincroniza o catálogo móvel e, terminada a sincronização (com ou sem
@@ -101,7 +120,11 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
      * à parte: não segura esta corrotina nem muda o que a tela mostra.
      */
     private suspend fun syncCatalog(): Result<CatalogSnapshot> =
-        repo.sync().also { indexCatalog.onCatalogSynced(fromServer = syncedFromServer(it)) }
+        repo.sync().also {
+            indexCatalog.onCatalogSynced(fromServer = syncedFromServer(it))
+            // O que uma falha passageira deixou sem resposta é pedido de novo.
+            indexLibrary.retry()
+        }
 
     /** Por que o catálogo na tela não é o recorte pedido, quando o app sabe. */
     val scopeFallback: StateFlow<ScopeFallback> = repo.scopeFallback
@@ -135,6 +158,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         // "Verificar o índice de canais" mandaria o token novo ao endereço
         // antigo. O `finally` libera em qualquer saída, inclusive nas recusas.
         indexCatalog.onServerChanging()
+        indexLibrary.onServerChanged()
         try {
             // Token ou máquina nova: uma recusa anterior de favoritos não vale mais.
             preferencesBlockedForToken = false
@@ -202,6 +226,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     fun clearControlRoomUrl() = viewModelScope.launch {
         syncJob?.cancelAndJoin()
         indexCatalog.onServerChanging()
+        indexLibrary.onServerChanged()
         try {
             val removed = repo.catalogCredentials.clear()
             if (removed.isFailure) { _endpointError.value = "Não foi possível remover a credencial"; return@launch }
@@ -297,14 +322,54 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
      * guardar índice: o que fica é só a lista de até 20 cards. Até a primeira
      * conta terminar, vale a lista crua de antes.
      */
-    val continueWatching: StateFlow<List<ChannelGroup>> =
-        combine(snapshot, prefs.history) { snap, entries -> continueWatchingCards(entries, snap?.let(::catalogScan)) }
+    val continueWatching: StateFlow<LibraryCards> =
+        combine(snapshot, prefs.history, indexLibrary.answer) { snap, entries, answer ->
+            // CAT-02: o que o índice já respondeu vem dele; o resto, do catálogo.
+            libraryCards(entries, answer, snap?.let(::catalogScan))
+        }
             .flowOn(Dispatchers.Default)
             .stateIn(
                 viewModelScope,
                 SharingStarted.WhileSubscribed(5_000),
-                continueWatchingCards(prefs.history.value, null),
+                libraryCards(prefs.history.value, null, null),
             )
+
+    /**
+     * CAT-02, "Favoritos": com a resposta do índice, o card atual do canal e
+     * um card só para as fontes favoritadas do mesmo canal. Sem ela, a cópia
+     * guardada de cada favorito, como sempre foi.
+     */
+    val favoriteCards: StateFlow<LibraryCards> =
+        combine(prefs.favorites, indexLibrary.answer) { entries, answer ->
+            libraryCards(entries, answer, catalog = null, keepSavedSource = true)
+        }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
+                libraryCards(prefs.favorites.value, null, null),
+            )
+
+    private data class LibraryRequest(val keys: Set<String>, val indexAvailable: Boolean, val catalogRun: String)
+
+    init {
+        // CAT-02: a cada mudança do histórico, dos favoritos, do estado do
+        // índice ou do run do catálogo, o IndexLibrary decide o que pedir.
+        // As chaves são calculadas fora da thread principal.
+        viewModelScope.launch {
+            combine(indexCatalog.capability, prefs.history, prefs.favorites, snapshot) { capability, watched, saved, snap ->
+                val available = capability is IndexCapability.Available
+                LibraryRequest(
+                    keys = if (available) libraryLookupKeys(watched + saved) else emptySet(),
+                    indexAvailable = available,
+                    catalogRun = snap?.runId.orEmpty(),
+                )
+            }
+                .distinctUntilChanged()
+                .flowOn(Dispatchers.Default)
+                .collect { indexLibrary.update(it.keys, it.indexAvailable, it.catalogRun) }
+        }
+    }
     val searchHistory = prefs.searchHistory
     val reportedUrls = prefs.reportedUrls
     private val _remoteDestination = MutableStateFlow<String?>(null)
@@ -520,8 +585,11 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     fun isFavorite(id: String) = prefs.isFavorite(id)
 
     /** Coração do card pela regra de [isCardFavorite]: qualquer fonte dele conta. */
-    fun toggleCardFavorite(card: ChannelGroup) {
-        cardFavoriteToggles(card, prefs.favorites.value).forEach(::toggleFavorite)
+    fun toggleCardFavorite(card: ChannelGroup) = toggleCardFavorite(card, emptySet())
+
+    /** [known]: ids de favoritos que a ficha guardou ao abrir (ver [cardFavorites]). */
+    fun toggleCardFavorite(card: ChannelGroup, known: Set<String>) {
+        cardFavoriteToggles(card, prefs.favorites.value, favoriteCards.value, known).forEach(::toggleFavorite)
     }
 
     fun searchGroups(index: SearchIndex, q: String, quality: String?): List<ChannelGroup> {

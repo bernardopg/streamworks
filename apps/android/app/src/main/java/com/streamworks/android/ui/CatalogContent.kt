@@ -92,7 +92,9 @@ fun LazyListScope.homeContent(
     homeFocus: HomeFocus?,
     favorites: List<Channel>,
     /** "Continue assistindo": um card por canal, montado no ViewModel (ATV-16). */
-    recents: List<ChannelGroup>,
+    recents: LibraryCards,
+    /** Favoritos como cards: o canal atual quando o índice do servidor respondeu (CAT-02). */
+    favoriteCards: LibraryCards,
     syncing: Boolean,
     columns: Int,
     profile: DeviceProfile,
@@ -137,41 +139,40 @@ fun LazyListScope.homeContent(
 
     if (homeFocus != null) {
         val title: String
-        val groups: List<ChannelGroup>
+        val library: LibraryCards
         val accent: Color
         val emptyMessage: String
         when (homeFocus) {
             HomeFocus.FAVORITES -> {
                 title = "Favoritos"
-                groups = favorites.map { it.asGroup() }
+                library = favoriteCards
                 accent = SW.Rose
                 emptyMessage = "Nenhum favorito salvo."
             }
             HomeFocus.RECENTS -> {
                 title = "Continue assistindo"
-                groups = recents
+                library = recents
                 accent = SW.Emerald
                 emptyMessage = "Nenhum canal reproduzido ainda."
             }
         }
         item(key = "focus-$homeFocus") {
-            if (groups.isEmpty()) {
+            if (library.cards.isEmpty()) {
                 EmptyState(
                     icon = androidx.compose.material.icons.Icons.Filled.FavoriteBorder,
                     title = title,
                     subtitle = emptyMessage,
                 )
             } else {
-                // Só a fileira de recentes olha todas as fontes do card (ATV-16).
-                val recentsRow = homeFocus == HomeFocus.RECENTS
                 CategoryRail(
                     title = title,
-                    groups = groups,
+                    groups = library.cards,
                     isFavorite = { vm.isFavorite(it) },
                     onClick = vm::openDetails,
-                    onToggleFavorite = { if (recentsRow) vm.toggleCardFavorite(it) else vm.toggleFavorite(it.primary.toChannel()) },
+                    onToggleFavorite = vm::toggleCardFavorite,
                     accent = accent,
-                    isCardFavorite = if (recentsRow) ({ isCardFavorite(it, favorites) }) else null,
+                    isCardFavorite = { isCardFavorite(it, favorites, favoriteCards) },
+                    itemKey = library::itemKey,
                 )
             }
         }
@@ -180,28 +181,32 @@ fun LazyListScope.homeContent(
 
     // 2. Favoritos / Recentes (só sem filtro de categoria) - ANTES do hero
     if (selectedCategory == null) {
-        if (favorites.isNotEmpty()) {
+        if (favoriteCards.cards.isNotEmpty()) {
             item(key = "favs") {
                 CategoryRail(
                     title = "Favoritos",
-                    groups = favorites.map { it.asGroup() },
+                    groups = favoriteCards.cards,
                     isFavorite = { vm.isFavorite(it) },
                     onClick = vm::openDetails,
-                    onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
+                    // O coração tira os favoritos que o card junta (um por fonte guardada).
+                    onToggleFavorite = vm::toggleCardFavorite,
                     accent = SW.Rose,
+                    isCardFavorite = { isCardFavorite(it, favorites, favoriteCards) },
+                    itemKey = favoriteCards::itemKey,
                 )
             }
         }
-        if (recents.isNotEmpty()) {
+        if (recents.cards.isNotEmpty()) {
             item(key = "recent") {
                 CategoryRail(
                     title = "Continue assistindo",
-                    groups = recents,
+                    groups = recents.cards,
                     isFavorite = { vm.isFavorite(it) },
                     onClick = vm::openDetails,
                     onToggleFavorite = vm::toggleCardFavorite,
                     accent = SW.Emerald,
-                    isCardFavorite = { isCardFavorite(it, favorites) },
+                    isCardFavorite = { isCardFavorite(it, favorites, favoriteCards) },
+                    itemKey = recents::itemKey,
                 )
             }
         }
