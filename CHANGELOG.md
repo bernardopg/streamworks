@@ -39,6 +39,17 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Dependências e ferramentas na versão mais nova publicada. Python: o topo
+  da matriz e a imagem Docker passam a 3.15 (`python:3.15.3-slim-trixie`); o
+  piso continua 3.11 e o runtime embarcado sobe para CPython 3.11.18
+  (python-build-standalone 20261211). O fuzz fica na 3.14 até o atheris
+  publicar wheel cp315. ruff 0.17.7, idna 3.22 e o fechamento do pip-audit
+  regenerado. Hub: TypeScript 7.0 compila (`tsc` nativo, alias
+  `@typescript/native`) e o typescript-eslint segue na API do 6.0 por
+  `@typescript/typescript6`; Electron 45.7, Vite 8.4.3, ESLint 10.17, jsdom
+  31.3 e Bun 1.4.5. Site: Astro 7.5.1. Android: Kotlin 2.5.0, Gradle 9.9.4,
+  Compose BOM 2026.12.00, Lifecycle 2.11.1, Coil 3.7.0 e `compileSdk` 37.2.
+  CI: codeql-action 4.39.7, gradle/actions 6.5.0 e unbound 1.26.3.
 - Gateway: as rotas do índice de canais (`/api/categories`,
   `/api/channel-groups` e `/api/category-brands`) passam a sair por
   `/catalog/api/`, só em GET e com o token do aparelho, como Cinema e
@@ -84,6 +95,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Barra de busca do player do Hub: `setPointerCapture` e
+  `releasePointerCapture` lançam `NotFoundError` quando o ponteiro já não
+  está ativo (`pointercancel`, eventos sintéticos, jsdom 31.3), e o erro
+  interrompia o seek e a retomada do vídeo. A captura agora é opcional.
 - Sincronização do app Android logo depois de uma publicação: o primeiro
   pedido do manifesto esperava o servidor carregar a playlist nova, montar
   o catálogo v2 e o recorte do país, e o app desistia aos 12 s. O servidor

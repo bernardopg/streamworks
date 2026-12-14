@@ -79,7 +79,7 @@ cd apps/android && ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daem
 ```
 
 `pytest` (gate de cobertura) roda na imagem **3.11**; `pytest-versions` reexecuta
-a suíte na **3.14**. Vale o piso: não use sintaxe ou tipagem indisponível em 3.11.
+a suíte na **3.15**. Vale o piso: não use sintaxe ou tipagem indisponível em 3.11.
 
 ## Armadilhas que já reprovaram o pipeline
 

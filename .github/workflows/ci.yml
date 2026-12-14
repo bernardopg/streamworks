@@ -75,7 +75,7 @@ jobs:
       # yamllint vem do requirements-dev.txt, o mesmo pin do gate local.
       - uses: ./.github/actions/setup-python-env
         with:
-          python-version: "3.14"
+          python-version: "3.15"
       - run: yamllint .github
       - name: actionlint
         run: docker run --rm -v "$PWD:/repo" -w /repo "$(tools/ci/ci_image.sh actionlint)" -color
@@ -139,7 +139,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-python-env
         with:
-          python-version: "3.14"
+          python-version: "3.15"
           install: none
       # Em tag, também confere que a tag corresponde à versão dos manifestos.
       - run: python tools/check_release_metadata.py
@@ -247,7 +247,7 @@ jobs:
           if-no-files-found: ignore
 
   pytest-versions:
-    name: Pytest 3.14
+    name: Pytest 3.15
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # `pytest` já roda a suíte e a cobertura no piso 3.11. Este job cobre só o
@@ -258,7 +258,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-python-env
         with:
-          python-version: "3.14"
+          python-version: "3.15"
       - run: python --version
       - run: |
           pytest tests -q --tb=short -W error \
@@ -486,7 +486,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-python-env
         with:
-          python-version: "3.14"
+          python-version: "3.15"
           install: none
       # Mesmos comandos do deploy/docker/Dockerfile, sem construir a imagem:
       # prova em todo PR (inclusive os do Dependabot) que o fechamento com

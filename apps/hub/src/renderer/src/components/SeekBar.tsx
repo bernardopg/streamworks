@@ -54,10 +54,23 @@ export default function SeekBar({ videoRef, position, duration, onSeek, formatTi
     preview.currentTime = shownTime
   }, [shownTime, previewSrc])
 
+  // A captura só segura o arraste fora da trilha; sem ela o scrub funciona.
+  // set/releasePointerCapture lançam NotFoundError quando o ponteiro já não
+  // está ativo (pointercancel, eventos sintéticos, jsdom 31.3+), e isso não
+  // pode impedir o seek nem a retomada do vídeo.
+  const capturePointer = (target: HTMLDivElement, pointerId: number, capture: boolean) => {
+    try {
+      if (capture) target.setPointerCapture?.(pointerId)
+      else target.releasePointerCapture?.(pointerId)
+    } catch {
+      // ponteiro inativo: segue sem captura
+    }
+  }
+
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
     event.preventDefault()
-    event.currentTarget.setPointerCapture?.(event.pointerId)
+    capturePointer(event.currentTarget, event.pointerId, true)
     const video = videoRef.current
     resumeAfterScrubRef.current = Boolean(video && !video.paused)
     video?.pause()
@@ -80,7 +93,7 @@ export default function SeekBar({ videoRef, position, duration, onSeek, formatTi
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (scrubTime == null) return
-    event.currentTarget.releasePointerCapture?.(event.pointerId)
+    capturePointer(event.currentTarget, event.pointerId, false)
     const time = timeAt(event.clientX)
     onSeek(time)
     setScrubTime(null)

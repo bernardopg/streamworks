@@ -40,7 +40,7 @@ o roteiro de teste, os scripts de captura HDMI e as armadilhas da ROM.
 | --- | --- | --- |
 | `minSdk` | **24** (Android 7.0) | era 26 |
 | `targetSdk` | 37 | sem mudança |
-| `compileSdk` | 37.1 | exigido pelo Compose 1.13 |
+| `compileSdk` | 37.2 | estável mais nova; o Compose 1.13 exige ≥ 37.1 |
 | Java/Kotlin (bytecode) | 26 | o D8 converte o bytecode para dex de qualquer API: lambdas, métodos default e afins funcionam no 7.0 |
 | JDK de build | 26 ou superior (local: 27) | só afeta o build; o aparelho roda ART, não a JVM |
 | APIs da biblioteca Java | conferidas pelo lint `NewApi` | `java.time`, `List.of`, `String.repeat` etc. não existem no 7.x |

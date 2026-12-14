@@ -159,7 +159,7 @@ def test_android_debug_starts_without_waiting_for_lint() -> None:
 
 
 def test_python_floor_and_top_of_matrix() -> None:
-    """3.11 é o piso de `requires-python`; 3.14 é o topo coberto à parte."""
+    """3.11 é o piso de `requires-python`; 3.15 é o topo coberto à parte."""
     action = _load(ACTIONS / "setup-python-env" / "action.yml")
     assert action["inputs"]["python-version"]["default"] == "3.11"
     jobs = _ci_jobs()
@@ -176,7 +176,7 @@ def test_python_floor_and_top_of_matrix() -> None:
         for s in versions["steps"]
         if s.get("uses") == "./.github/actions/setup-python-env"
     )
-    assert setup["with"]["python-version"] == "3.14"
+    assert setup["with"]["python-version"] == "3.15"
 
 
 def test_python_benchmark_retries_noise_without_weakening_limits() -> None:

@@ -42,9 +42,10 @@ yes | sdkmanager --licenses >/dev/null 2>&1 || true
 # O pacote traz a versão MENOR no nome desde o Android 16 ("android-37.0",
 # "android-37.1"); "platforms;android-37" não existe e o sdkmanager sai com
 # erro. `compileSdk = 37` resolve para android-37.0 — verificado deixando o
-# AGP baixar sozinho num SDK vazio. O app compila contra 37.1
-# (`release(37) { minorApiLevel = 1 }`), exigido pelo Compose 1.13.
-PLATFORM=android-37.1
+# AGP baixar sozinho num SDK vazio. O app compila contra a 37.2
+# (`release(37) { minorApiLevel = 2 }`), a plataforma estável mais nova; o
+# Compose 1.13 exige pelo menos a 37.1.
+PLATFORM=android-37.2
 sdkmanager "platform-tools" "platforms;$PLATFORM" "build-tools;$BUILD_TOOLS" "$@" >/dev/null
 
 # Um SDK residual do cache com `package.xml` mas sem binários faz o sdkmanager
