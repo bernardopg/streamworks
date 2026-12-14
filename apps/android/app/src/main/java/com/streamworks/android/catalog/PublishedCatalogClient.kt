@@ -42,6 +42,7 @@ internal class PublishedCatalogClient(
     connectTimeoutMs: Long = CONNECT_TIMEOUT_MS,
     readTimeoutMs: Long = READ_TIMEOUT_MS,
     private val totalDeadlineMs: Long = TOTAL_DEADLINE_MS,
+    private val v1MaxBytes: Int = PUBLISHED_SNAPSHOT_MAX_BYTES,
 ) {
     // ATV-07: servidor fora do ar não pode prender a sincronização. Conexão e
     // leitura curtas acusam o servidor mudo em segundos; o teto total só corta
@@ -62,16 +63,24 @@ internal class PublishedCatalogClient(
     @Volatile
     private var lastError: Throwable? = null
 
+    /** O manifesto respondeu que o servidor não tem o v2 (404/406/501/503). */
+    @Volatile
+    private var v2NotOffered = false
+
     /** Busca somente um snapshot completo e limitado; qualquer falha preserva o fallback. */
     suspend fun fetch(): CatalogSnapshot? {
         lastFailure = null
         lastError = null
+        v2NotOffered = false
         if (baseUrl().isBlank()) return null
         var finished = false
         val snapshot = withTimeoutOrNull(totalDeadlineMs) {
             val v2 = fetchPublishedSnapshotV2()
             // Sem rede até o servidor, o v1 no mesmo host só dobraria a espera.
-            val result = v2 ?: if (isUnreachable(lastError)) null else fetchPublishedSnapshotV1()
+            // ATV-15: o v1 é só para servidor que não tem o v2. Falha no meio
+            // do v2 (chunk com erro, hash, manifesto inválido) fica com o erro
+            // do v2 em vez de baixar o catálogo inteiro pelo formato antigo.
+            val result = v2 ?: if (v2NotOffered && !isUnreachable(lastError)) fetchPublishedSnapshotV1() else null
             finished = true
             result
         }
@@ -98,21 +107,57 @@ internal class PublishedCatalogClient(
         return builder
     }
 
+    /** Snapshot completo do servidor em memória; o recorte da tela inicial não conta. */
+    private fun fullPublishedSnapshot(): CatalogSnapshot? =
+        currentSnapshot()?.takeIf { it.origin == "published" && !it.partial }
+
+    /**
+     * ETag guardado e o run que ele descreve (ATV-15).
+     *
+     * O arquivo tem o ETag na primeira linha e o run na segunda. Arquivo de
+     * versão anterior, só com o ETag, não confere com run nenhum: custa uma
+     * sincronização completa e passa a ter as duas linhas.
+     */
+    private fun storedEtag(): Pair<String, String>? {
+        val lines = runCatching { manifestEtagPath.readLines() }.getOrNull() ?: return null
+        val etag = lines.getOrNull(0)?.trim().orEmpty()
+        val runId = lines.getOrNull(1)?.trim().orEmpty()
+        return if (etag.isBlank() || runId.isBlank()) null else etag to runId
+    }
+
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
-    private suspend fun fetchPublishedSnapshotV2(): CatalogSnapshot? {
+    private suspend fun fetchPublishedSnapshotV2(conditional: Boolean = true): CatalogSnapshot? {
         val base = baseUrl().trimEnd('/')
         val manifestUrl = "$base/api/catalog-v2/manifest"
         val correlationId = UUID.randomUUID().toString()
-        return cancellationAware {
+        var retryWithoutEtag = false
+        val result = cancellationAware {
             val builder = requestBuilder(manifestUrl, correlationId)
-            manifestEtagPath.takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotBlank() }
-                ?.let { builder.header("If-None-Match", it) }
+            // O ETag só vale junto do snapshot que ele descreve. Sem snapshot
+            // completo em memória (cache local ilegível, só o recorte da tela
+            // inicial) o 304 não teria o que devolver, e o app caía no v1
+            // inteiro em memória.
+            val sent = storedEtag()?.takeIf { (_, runId) ->
+                conditional && fullPublishedSnapshot()?.runId == runId
+            }
+            sent?.let { (etag, _) -> builder.header("If-None-Match", etag) }
             httpClient.withCancellableResponse(builder.build()) responseBlock@{ response ->
                 if (response.code in setOf(401, 403)) throw CatalogAuthenticationException()
                 if (response.code == 304) {
-                    return@responseBlock currentSnapshot()?.takeIf { it.origin == "published" && !it.partial }
+                    if (sent == null) throw IOException("manifesto v2 respondeu 304 sem If-None-Match")
+                    // O 304 fala do run do ETag enviado: só serve se o
+                    // snapshot em memória ainda for desse run.
+                    val current = fullPublishedSnapshot()
+                    if (current != null && current.runId == sent.second) return@responseBlock current
+                    // O snapshot mudou entre o pedido e a resposta: refaz uma
+                    // vez sem o cabeçalho em vez de desistir do v2.
+                    retryWithoutEtag = true
+                    return@responseBlock null
                 }
-                if (response.code in setOf(404, 406, 501, 503)) return@responseBlock null
+                if (response.code in setOf(404, 406, 501, 503)) {
+                    v2NotOffered = true
+                    return@responseBlock null
+                }
                 if (!response.isSuccessful) throw IOException("manifesto v2 respondeu HTTP ${response.code}")
                 val raw = response.body.byteStream().use {
                     it.readAtMost(V2_MANIFEST_MAX_BYTES, "manifesto v2")
@@ -123,6 +168,10 @@ internal class PublishedCatalogClient(
                 }
                 require(manifest.run_id.isNotBlank() && manifest.chunks.isNotEmpty()) {
                     "manifesto v2 incompleto"
+                }
+                // O run entra no path dos chunks: `../x` sairia de `chunks/`.
+                require(RUN_ID_PATTERN.matches(manifest.run_id) && ".." !in manifest.run_id) {
+                    "run_id de manifesto v2 inválido"
                 }
                 require(manifest.chunks.size <= V2_MAX_CHUNKS) { "manifesto v2 excede limite de chunks" }
                 val totalDeclared = manifest.chunks.sumOf { it.bytes }
@@ -164,8 +213,23 @@ internal class PublishedCatalogClient(
                         ok = index + 1,
                     ))
                 }
-                response.header("ETag")?.let { manifestEtagPath.writeText(it) }
+                // Só aqui, com todos os chunks do manifesto novo conferidos:
+                // se a sincronização para no meio, os do run anterior ficam.
                 pruneChunkCache(manifest.chunks.map { it.sha256 }.toSet())
+                // ETag e run na mesma gravação; sem ETag na resposta, o
+                // antigo sai para não ser enviado a outro run. Falha de disco
+                // aqui não derruba um catálogo que já foi conferido.
+                val newEtag = response.header("ETag")?.trim().orEmpty()
+                runCatching {
+                    if (newEtag.isNotBlank()) {
+                        manifestEtagPath.writeText("$newEtag\n${manifest.run_id}\n")
+                    } else {
+                        manifestEtagPath.delete()
+                    }
+                }.onFailure {
+                    manifestEtagPath.delete()
+                    DiagnosticsLogger.logError("catalog", "manifest_etag_write_failed", it)
+                }
                 CatalogSnapshot(
                     builtAt = manifest.snapshot.builtAt,
                     sourceCount = manifest.snapshot.sourceCount,
@@ -188,6 +252,14 @@ internal class PublishedCatalogClient(
             )
             null
         }
+        if (!retryWithoutEtag) return result
+        DiagnosticsLogger.log(
+            "catalog",
+            "manifest_etag_dropped",
+            mapOf("endpoint_host" to safeHost(base), "correlation_id" to correlationId),
+        )
+        manifestEtagPath.delete()
+        return fetchPublishedSnapshotV2(conditional = false)
     }
 
     /**
@@ -257,15 +329,41 @@ internal class PublishedCatalogClient(
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
+    /**
+     * Poda por run (ATV-15): ficam só os chunks do manifesto que acabou de
+     * fechar. O corpo do chunk leva o `run_id`, então o hash muda a cada run
+     * e os antigos nunca voltam a servir; o limite anterior, por contagem de
+     * arquivos, deixou 113 MB para um catálogo de ~40 MB na caixa de 1 GB.
+     * Temporário de sincronização interrompida (processo morto) sai junto:
+     * o repositório roda uma sincronização por vez, então todo `.tmp` que
+     * sobra aqui é órfão. Só arquivos `.json` e `.tmp` do próprio diretório.
+     */
     private fun pruneChunkCache(active: Set<String>) {
-        chunkCacheDir.listFiles { file -> file.extension == "json" }
-            .orEmpty()
-            .sortedByDescending { it.lastModified() }
-            .drop(V2_CACHE_MAX_FILES)
-            .filterNot { it.nameWithoutExtension in active }
-            .forEach { it.delete() }
+        var removed = 0
+        var freed = 0L
+        chunkCacheDir.listFiles().orEmpty().forEach { file ->
+            val stale = file.isFile && when (file.extension) {
+                "json" -> file.nameWithoutExtension !in active
+                "tmp" -> true
+                else -> false
+            }
+            if (!stale) return@forEach
+            val bytes = file.length()
+            if (file.delete()) {
+                removed += 1
+                freed += bytes
+            }
+        }
+        if (removed > 0) {
+            DiagnosticsLogger.log(
+                "catalog",
+                "chunk_cache_pruned",
+                mapOf("files" to removed.toString(), "bytes" to freed.toString()),
+            )
+        }
     }
 
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     internal suspend fun fetchPublishedSnapshotV1(): CatalogSnapshot? {
         if (baseUrl().isBlank()) return null
         val endpoint = runCatching {
@@ -289,11 +387,15 @@ internal class PublishedCatalogClient(
                     throw IOException("snapshot publicado respondeu HTTP ${response.code}")
                 }
                 val declared = response.body.contentLength()
-                require(declared <= PUBLISHED_SNAPSHOT_MAX_BYTES) { "snapshot publicado excede 64 MiB" }
-                val body = response.body.byteStream().use { input ->
-                    input.readAtMost(PUBLISHED_SNAPSHOT_MAX_BYTES, "snapshot publicado")
-                }
-                val envelope = json.decodeFromString<PublishedCatalogEnvelope>(body.toString(Charsets.UTF_8))
+                if (declared > v1MaxBytes) throw CatalogSizeLimitException("snapshot publicado")
+                // ATV-15: decodificação em stream. Antes o corpo virava um
+                // ByteArray de até 64 MiB e depois uma String (o dobro em
+                // UTF-16), por cima do catálogo na tela: na caixa de 1 GB esse
+                // era o caminho do OutOfMemoryError. O limite conta os bytes
+                // já descomprimidos, com ou sem Content-Length.
+                val envelope = LimitedInputStream(response.body.byteStream(), v1MaxBytes, "snapshot publicado")
+                    .buffered()
+                    .use { json.decodeFromStream<PublishedCatalogEnvelope>(it) }
                 require(envelope.ok) { "snapshot publicado recusado pelo servidor" }
                 require(envelope.contract == PUBLISHED_SNAPSHOT_CONTRACT) { "contrato de snapshot incompatível" }
                 require(envelope.run_id.isNotBlank()) { "run_id ausente no snapshot publicado" }
@@ -354,6 +456,7 @@ internal class PublishedCatalogClient(
             error is UnknownHostException -> "Endereço do servidor não encontrado."
             error is ConnectException || error is NoRouteToHostException -> "O servidor recusou a conexão ou está fora do ar."
             error is InterruptedIOException -> "O servidor não respondeu a tempo."
+            error is CatalogSizeLimitException -> "O catálogo do servidor passa do limite de tamanho do app."
             error is SSLException || error?.cause is CertificateException ->
                 "Certificado do servidor recusado. No Android 7, confira se ele é da Let's Encrypt ou de outra autoridade conhecida."
             else -> "Servidor indisponível."
@@ -391,9 +494,35 @@ internal class PublishedCatalogClient(
         const val V2_MANIFEST_MAX_BYTES = 1024 * 1024
         const val V2_CHUNK_MAX_BYTES = 8 * 1024 * 1024
         const val V2_MAX_CHUNKS = 512
-        const val V2_CACHE_MAX_FILES = 256
+
+        /** Um segmento de path só, sem `/`, `%` nem `..`. */
+        val RUN_ID_PATTERN = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
     }
 }
 
 /** 401/403 do catálogo: o repositório não cai em fallback silencioso. */
 internal class CatalogAuthenticationException : IOException("credencial de catálogo recusada")
+
+/** Resposta do catálogo acima do limite de bytes do app; nada dela é aproveitado. */
+internal class CatalogSizeLimitException(label: String) : IOException("$label excede limite de bytes")
+
+/** Corta a leitura quando o corpo, já descomprimido, passa de [limit] bytes. */
+private class LimitedInputStream(
+    input: java.io.InputStream,
+    private val limit: Int,
+    private val label: String,
+) : java.io.FilterInputStream(input) {
+    private var total = 0L
+
+    private fun count(read: Int): Int {
+        if (read > 0) {
+            total += read
+            if (total > limit) throw CatalogSizeLimitException(label)
+        }
+        return read
+    }
+
+    override fun read(): Int = super.read().also { if (it >= 0) count(1) }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = count(super.read(buffer, offset, length))
+}

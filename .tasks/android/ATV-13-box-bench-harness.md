@@ -1,7 +1,7 @@
 ---
 id: ATV-13
 title: "Bancada da caixa: trava de aparelho, benchmark repetível e relatório antes/depois"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: ATV-00
 priority: High
@@ -35,12 +35,12 @@ A linha de base de 2026-12-13 está em
 
 ## Critérios de aceite
 
-- [x] Dois `android_bench.sh tv` simultâneos: o segundo recusa sem tocar na caixa. Na caixa, 2026-12-14: com a bancada rodando, a segunda bancada e `keys tv down` saíram com exit 4 e o pid do dono na mensagem.
-- [x] Rodar a bancada duas vezes no mesmo build dá PSS dentro de ±5% e p50/p90 dentro de ±2 ms. Na caixa, 2026-12-14, 3 rodadas cada: PSS 139 e 139 MB (+0,1%), p50 27 e 27 ms, p90 32 e 32 ms.
+- [x] Dois `android_bench.sh tv` simultâneos: o segundo recusa sem tocar na caixa. Na caixa, 2026-12-13: com a bancada rodando, a segunda bancada e `keys tv down` saíram com exit 4 e o pid do dono na mensagem.
+- [x] Rodar a bancada duas vezes no mesmo build dá PSS dentro de ±5% e p50/p90 dentro de ±2 ms. Na caixa, 2026-12-13, 3 rodadas cada: PSS 139 e 139 MB (+0,1%), p50 27 e 27 ms, p90 32 e 32 ms.
 - [x] A linha de base da caixa é refeita pela bancada e publicada em `android-benchmarks.md` com o relatório do script. (O critério original pedia reproduzir o relatório de 2026-12-13 a partir dos JSON; aquela medição foi manual e não deixou JSON.)
 - [x] Nenhum host, URL de fonte, token ou serial no JSON versionado ou no relatório. Teste com `adb` falso que planta serial, IP e URL nas saídas; QA repetiu com outro stub; conferido no `bench.json` real da caixa.
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `shellcheck` 0.12.0, `ruff check`, `ruff format --check`, `mypy src`, `pytest` completo (99,40%), `check_agent_instructions`, `tasks_check`, site `npm test` e `build`.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde. PR #167, merge `1d472f6`.
 
 ## Notas
 
@@ -52,7 +52,7 @@ quadros em 25 repetições da sequência, `catalog_load_ms` 10590 e `files_kb`
 ROM não grava as linhas INFO do `ActivityManager`; fica assim. `screencap` em
 arquivo + `adb pull` deu PNG válido.
 
-2026-12-14, depois da revisão e do QA (um achado alto, sete médios, corrigidos
+2026-12-13, depois da revisão e do QA (um achado alto, sete médios, corrigidos
 na segunda rodada de código), conferido na caixa com a trava:
 
 - a sequência num `input keyevent` só, `su -c '<comando>'` numa string e a

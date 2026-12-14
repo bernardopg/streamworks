@@ -1,0 +1,73 @@
+{
+  "schema": "streamworks_android_bench_v1",
+  "label": "atv15-depois",
+  "target": "tv",
+  "package": "com.streamworks.android",
+  "version_name": "1.24.0",
+  "version_code": 54,
+  "git_sha": "1d472f6",
+  "git_dirty": true,
+  "apk_sha256": "37d22e2538c00e5f2aa44bc20fcb6161899ce35a318d9b63a24b606e92147e4c",
+  "debuggable": false,
+  "android_sdk": 25,
+  "device_model": "TVBOX",
+  "physical": true,
+  "started_at": "2026-12-14T02:28:26Z",
+  "runs": [
+    {
+      "cold_start_ms": 1875,
+      "displayed_ms": null,
+      "fully_drawn_ms": null,
+      "pss_idle_kb": 143961,
+      "java_heap_kb": 104772,
+      "native_heap_kb": 7924,
+      "frames": 301,
+      "janky_frames": 300,
+      "janky_pct": 99.67,
+      "p50_ms": 27,
+      "p90_ms": 32,
+      "p95_ms": 36,
+      "p99_ms": 57,
+      "pss_after_kb": 149729
+    },
+    {
+      "cold_start_ms": 1856,
+      "displayed_ms": null,
+      "fully_drawn_ms": null,
+      "pss_idle_kb": 143872,
+      "java_heap_kb": 104808,
+      "native_heap_kb": 7888,
+      "frames": 301,
+      "janky_frames": 297,
+      "janky_pct": 98.67,
+      "p50_ms": 27,
+      "p90_ms": 34,
+      "p95_ms": 38,
+      "p99_ms": 57,
+      "pss_after_kb": 149456
+    },
+    {
+      "cold_start_ms": 1884,
+      "displayed_ms": null,
+      "fully_drawn_ms": null,
+      "pss_idle_kb": 142738,
+      "java_heap_kb": 104728,
+      "native_heap_kb": 6916,
+      "frames": 300,
+      "janky_frames": 298,
+      "janky_pct": 99.33,
+      "p50_ms": 27,
+      "p90_ms": 34,
+      "p95_ms": 36,
+      "p99_ms": 57,
+      "pss_after_kb": 149550
+    }
+  ],
+  "catalog_load_ms": 11026,
+  "files_kb": 81472,
+  "shots": [
+    "home.png",
+    "rows.png",
+    "detail.png"
+  ]
+}
