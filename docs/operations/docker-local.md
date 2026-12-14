@@ -619,13 +619,18 @@ Use o hostname `https://<maquina>.<tailnet>.ts.net` e mantenha os mesmos paths:
 /catalog/api/preferences          (GET/POST, bearer do aparelho)
 /catalog/api/vod/*                (GET: Cinema do app)
 /catalog/api/stats                (GET: Estatísticas do app)
+/catalog/api/categories           (GET: índice de canais do app)
+/catalog/api/channel-groups       (GET: cards com filtros e facetas)
+/catalog/api/category-brands      (GET: emissoras da categoria)
 /catalog/addon/<token>/*          (GET: o catálogo como addon, token do aparelho no caminho)
 ```
 
-As duas últimas são abertas na LAN (o Hub as lê sem token), mas pelo gateway
+As leituras do app (Cinema, Estatísticas e o índice de canais) são abertas na
+LAN (o Hub as lê sem token), mas pelo gateway
 o Caddy grava `X-StreamWorks-Gateway: 1` por cima do que vier do cliente, e o
 control-room passa a exigir o mesmo bearer do catálogo: os títulos de VOD
-trazem URLs de stream com credencial da fonte. Operações, aparelhos e o resto
+trazem URLs de stream com credencial da fonte, e os cards do índice trazem as
+URLs das variantes. Operações, aparelhos e o resto
 da API não passam pelo gateway.
 
 Nenhuma rota do gateway devolve cookie (`header_down -Set-Cookie`). O

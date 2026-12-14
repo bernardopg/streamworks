@@ -543,6 +543,17 @@ class TestLiveEndpointsContract:
             # Outro valor no cabeçalho não conta como gateway.
             other = {crs.GATEWAY_HEADER: "0"}
             assert request(port, "GET", "/api/stats", extra=other)[0] == 200
+            # CAT-02: o índice de canais pelo gateway, com as URLs das variantes.
+            for path in (
+                "/api/categories",
+                "/api/channel-groups?category=esportes&limit=1",
+                "/api/category-brands?category=esportes",
+            ):
+                assert request(port, "GET", path, extra=gateway)[0] == 401, path
+                assert request(port, "GET", path, extra=gateway, bearer="bad")[0] == 401
+                ok = request(port, "GET", path, extra=gateway, bearer="valid-token")
+                assert ok[0] != 401, path
+                assert request(port, "GET", path)[0] == ok[0], path
             # Rotas fora da lista seguem abertas mesmo pelo gateway.
             assert request(port, "GET", "/api/state", extra=gateway)[0] == 200
 

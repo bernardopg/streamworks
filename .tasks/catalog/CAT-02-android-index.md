@@ -1,7 +1,7 @@
 ---
 id: CAT-02
 title: "Android consome o índice único com os mesmos filtros do Hub"
-status: To Do
+status: In Progress
 assignee: bernardopg
 parent: CAT-00
 priority: High
@@ -9,7 +9,7 @@ milestone: M9
 sprint: S02
 tags: [catalog, android, api]
 related_tasks: [ATV-11, UX-05]
-last_updated: 2026-12-13
+last_updated: 2026-12-14
 ---
 ## Descrição
 
@@ -38,3 +38,16 @@ já usa o mesmo registro de famílias.
 ## Notas
 
 - 2026-12-13: medição na caixa em [android-benchmarks.md](../../docs/platforms/android-benchmarks.md). O catálogo inteiro no heap custa 105 MB; as rotas paginadas desta tarefa tiram esse custo no modo conectado. A [ATV-14](../android/ATV-14-country-scope-catalog.md) entrega o recorte por país no contrato atual enquanto esta não entra.
+- 2026-12-14: a análise da fase 1 parou num bloqueio. As três rotas não saíam
+  pelo gateway (404) e, fora dele, não conferiam o token do aparelho. Entraram
+  na lista de leituras do app: pelo gateway exigem o bearer do aparelho, só em
+  GET; na LAN nada muda (`test_gateway_app_reads_require_catalog_token`,
+  `test_docker_gateway_marks_app_reads_and_drops_control_credentials`).
+  `/api/channel-groups/lookup` não sai pelo gateway.
+- 2026-12-14: servidor sem índice não responde 404 nessas rotas: cai nos
+  handlers antigos, com outro formato. O critério de capacidade do app é
+  `source == "channel_index"` na resposta; `category=destaque` não traz
+  `source` e não serve de sonda.
+- 2026-12-14: plano em duas fases. Fase 1: cliente das rotas, critério de
+  capacidade e conversão para os modelos da tela, com testes. Fase 2: ligar
+  na tela, filtros no celular e na TV e seletor de fonte.

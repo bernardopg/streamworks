@@ -112,7 +112,11 @@ describe('LivePanel', () => {
     fireEvent.click(within(live).getByRole('button', { name: 'Assistir BandSports: Hipismo' }))
     expect(onPlay).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'band' }), 'inline', undefined)
 
-    // O zapping do player segue a ordem da página, sem repetir canal.
+    // O zapping do player segue a ordem da página, sem repetir canal. A lista
+    // sai num efeito depois da resposta do guia. Sob carga a tela já mostrava
+    // os programas e o efeito seguia na fila do React, com a lista vazia do
+    // carregamento como última chamada (reprovou o CI); o `act` esvazia a fila.
+    await act(async () => {})
     expect(onGroupsChange.mock.lastCall?.[0].map((item: ChannelGroup) => item.key)).toEqual([
       'ESPN', 'band', 'combate', 'sportv', 'velho', 'news-0', 'news-1',
     ])
