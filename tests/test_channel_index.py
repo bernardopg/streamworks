@@ -411,6 +411,8 @@ def test_routes_serve_from_the_index(tmp_path, monkeypatch) -> None:
     )
     assert elsewhere["groups"] == []
     assert elsewhere["countries"] == [{"country": "BR", "count": 1}]
+    # A vitrine do índice se identifica como as outras páginas (CAT-02).
+    assert featured["source"] == elsewhere["source"] == "channel_index"
     brands = crs._index_category_brands(index, {"category": "esportes"})
     assert {"brand": "ESPN", "count": 1, "kind": "brand"} in brands["brands"]
     playlist = crs._index_m3u(index, {"country": "BR", "genre": "esportes"})
@@ -426,6 +428,52 @@ def test_routes_serve_from_the_index(tmp_path, monkeypatch) -> None:
     )
     assert crs._active_channel_index() is None
     assert not crs._index_logo_allowed("https://l.test/espn2.png")
+
+
+def test_unknown_country_marker_means_no_country_on_every_index_route(
+    tmp_path, monkeypatch
+) -> None:
+    """``country=__UNKNOWN__`` é "sem país" na lista, nas emissoras e na playlist.
+
+    Até 2026-12-14 só ``/api/channel-groups`` trocava o marcador: com o mesmo
+    filtro, ``/api/category-brands`` e ``/api/catalog.m3u`` vinham vazias.
+    """
+    cards = _cards()
+    cards.append(
+        {
+            "key": "SEMPAIS",
+            "name": "Sem País Esportes",
+            "brand": "ESPN",
+            "genre": "esportes",
+            "sports": ["Futebol"],
+            "adult": False,
+            "logo": "https://l.test/sempais.png",
+            "logo_candidates": [],
+            "variants": [_variant("sem-pais", country="")],
+        }
+    )
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    ci.write(tmp_path / "channel_index.db", cards, {"run_id": "run-1"})
+    index = ci.load(tmp_path / "channel_index.db")
+    assert index is not None
+    params = {"country": "__UNKNOWN__"}
+
+    groups = crs._index_channel_groups(index, params)
+    assert [group["key"] for group in groups["groups"]] == ["SEMPAIS"]
+
+    brands = crs._index_category_brands(index, params)
+    assert {"brand": "Futebol", "count": 1, "kind": "sport"} in brands["brands"]
+    assert {"brand": "ESPN", "count": 1, "kind": "brand"} in brands["brands"]
+    assert brands["facets"]["genre"] == [
+        {"value": "esportes", "label": "Esportes", "count": 1}
+    ]
+
+    playlist = crs._index_m3u(index, params)
+    assert "https://tv.test/sem-pais" in playlist
+    assert "https://tv.test/e2-br" not in playlist
+    # O marcador em minúsculas vale igual (a query sobe a caixa do país).
+    lower = crs._index_category_brands(index, {"country": "__unknown__"})
+    assert lower["brands"] == brands["brands"]
 
 
 def test_index_json_roundtrip_keeps_headers(index) -> None:

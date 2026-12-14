@@ -118,6 +118,81 @@ integrações do backend não precisam ser copiadas para o Android. O teste opt-
 `ConnectedDeviceProvisionTest` recebe segredos por arquivo privado e comprova
 autorização de controle sem disparar jobs. Protocolo e limites na revisão abaixo.
 
+### Índice único do servidor (camada de dados)
+
+O servidor tem um índice único de canais, que o Hub já usa. O app ganhou o
+cliente dessas rotas (`catalog/ChannelIndexClient.kt`, CAT-02), mas **nenhuma
+tela o usa ainda**: a lista continua vindo do catálogo móvel descrito acima. O
+cliente existe para a tela pedir uma página por vez, já filtrada, em vez de
+manter o catálogo inteiro na memória (105 MB de heap na caixa de 1 GB).
+
+| Rota                       | O que o cliente lê                                                        |
+| -------------------------- | ------------------------------------------------------------------------- |
+| `GET /api/categories`      | Abas com contagem; é também a sonda de capacidade                         |
+| `GET /api/channel-groups`  | Página de cards (`offset`, `limit`), com `facets` só na primeira página   |
+| `GET /api/category-brands` | Modalidades e emissoras dos filtros atuais, com as facetas                |
+
+A URL-base salva vale como está, com ou sem o prefixo `/catalog` do gateway, e
+o token do aparelho vai em `Authorization: Bearer`, como no catálogo móvel.
+Pelo gateway as três rotas exigem esse token; na LAN o servidor não o confere.
+Endereço com `usuario:senha@`, `?` ou `#` é recusado, e redirecionamento (3xx)
+não é seguido: a resposta tem de vir do servidor salvo e o token não sai dele.
+
+Os filtros são um valor (`IndexFilters`) com os nomes de parâmetro do servidor:
+`category`, `genre`, `country`, `quality`, `format`, `health`, `adult`, `sport`,
+`brand`, `q` e `sort`. Os padrões são os do Hub e vão sempre no pedido:
+`health=working` ("Funcionando") e `adult=0` ("Livre"). País vazio, o valor
+que a faceta `country` devolve para "sem país", vai como `__UNKNOWN__`. Valor
+com vírgula (o separador das listas) não é enviado: o pedido volta com erro de
+filtro inválido em vez de aplicar outro filtro. `/api/category-brands` não
+recebe `brand`, `sport` nem `sort`, que o servidor ignora nessa rota. O mesmo
+filtro gera sempre a mesma URL, então o `ETag` que a rota devolve pode voltar
+em `If-None-Match`; o 304 chega como "não modificado" e quem chama mantém o que
+já tinha. ETag que não cabe num cabeçalho é descartado. O cliente não guarda
+página nem ETag em disco.
+
+Cada resposta é lida em stream, com teto de bytes já descomprimidos (256 KiB
+nas abas, 1 MiB nas emissoras, 2 MiB numa página), prazo de conexão e leitura
+iguais aos do catálogo móvel e teto total de 30 s por pedido. Uma página tem
+no máximo 100 cards. O teto da página e o tamanho máximo são provisórios: o
+tamanho real de uma página e o custo dela na caixa de 1 GB ainda não foram
+medidos. Cancelar a corrotina fecha o socket. Os erros são tipados e nenhuma
+exceção sai do cliente além do cancelamento: sem servidor configurado, sem
+rede, falha de TLS, prazo estourado, credencial recusada (401/403), servidor
+sem índice, filtro inválido, corpo inválido, corpo grande demais, outro status
+HTTP e run trocado no meio da paginação.
+
+**Critério de capacidade** (`indexCapability`, função pura sobre a resposta de
+`/api/categories`):
+
+| Resposta da sonda                                           | Decisão                                           |
+| ------------------------------------------------------------ | ------------------------------------------------- |
+| 200 com `source == "channel_index"`                          | O índice atende                                   |
+| 404, 406 ou 501 (gateway ou servidor sem a rota)             | Catálogo móvel; não sondar de novo nesse servidor |
+| 200 no formato antigo, sem `source`                          | Catálogo móvel agora; nova sonda depois           |
+| 401 ou 403                                                   | Erro de credencial, sem fallback                  |
+| Sem rede, TLS, prazo, 3xx, 5xx, corpo inválido ou grande demais | Catálogo móvel agora; nova sonda depois        |
+
+Servidor sem índice responde 200 nessas rotas pelo handler antigo, em outro
+formato: por isso o critério é o campo `source`, não o status. O formato
+antigo não é definitivo porque o servidor com índice também responde assim na
+janela entre publicar um run e regravar o índice dele; o erro leva o `run_id`
+da resposta antiga, para a sonda ser refeita quando o run mudar. A vitrine
+`destaque` do índice traz `source` como as outras páginas, mas é fixa e sem
+facetas: a sonda continua sendo `/api/categories`.
+
+Os cards da rota viram o mesmo `ChannelGroup` do catálogo móvel, com a chave
+do servidor e as variantes na ordem dele: funcionando primeiro, depois a
+edição e a qualidade; com filtro de país, as edições pedidas vêm antes das
+outras, mesmo as que falharam. Fonte sem URL sai antes de o card ser montado,
+e card sem nenhuma fonte tocável é descartado. Saúde, formato e motivo da
+falha de cada fonte, que o `ChannelVariant` não guarda, ficam ao lado em
+`IndexCard.sources` e são achados pelo id da fonte (`IndexCard.source`), não
+pela posição: a tela reordena e tira fontes de URL repetida. Os testes do
+parser leem respostas gravadas do servidor para um índice sintético
+(`app/src/test/resources/channel-index/`), que
+`tests/test_android_index_fixtures.py` mantém iguais ao que as rotas respondem.
+
 ### Segurança de rede
 
 Em LAN, o backend aceita apenas clientes de ranges privados, loopback,

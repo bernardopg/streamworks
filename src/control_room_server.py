@@ -4263,6 +4263,20 @@ def _index_featured_groups(
     return [_index_group(card, variants) for card, variants in picked[:24]]
 
 
+def _index_filters(params: Mapping[str, str]) -> channel_index.Filters:
+    """Filtros de uma rota do índice a partir da query.
+
+    Ponto único da troca de ``country=__UNKNOWN__`` por "sem país". Até
+    2026-12-14 só ``/api/channel-groups`` fazia a troca: as emissoras e a
+    playlist do mesmo filtro vinham vazias.
+    """
+    filters = channel_index.Filters.from_query(params)
+    if "__UNKNOWN__" in filters.country:
+        # Mesmo marcador do filtro antigo ("sem país") na UI.
+        filters.country = (filters.country - {"__UNKNOWN__"}) | {""}
+    return filters
+
+
 def _index_channel_groups(
     index: channel_index.ChannelIndex, params: dict[str, str]
 ) -> dict:
@@ -4271,10 +4285,7 @@ def _index_channel_groups(
         offset = max(int(params.get("offset", "0") or 0), 0)
     except ValueError:
         limit, offset = 40, 0
-    filters = channel_index.Filters.from_query(params)
-    if "__UNKNOWN__" in filters.country:
-        # Mesmo marcador do filtro antigo ("sem país") na UI.
-        filters.country = (filters.country - {"__UNKNOWN__"}) | {""}
+    filters = _index_filters(params)
     if params.get("category") == "destaque":
         groups = _index_featured_groups(index, filters)
         # Países da vitrine inteira, sem o filtro de país: senão o seletor
@@ -4288,6 +4299,9 @@ def _index_channel_groups(
             "offset": 0,
             "limit": 24,
             "groups": groups,
+            # Mesmo campo das outras páginas do índice: é por ele que o app
+            # Android distingue a vitrine do índice da do servidor sem índice.
+            "source": "channel_index",
             "countries": [
                 {"country": country, "count": count}
                 for country, count in by_country.most_common()
@@ -4319,7 +4333,7 @@ def _index_channel_groups(
 def _index_category_brands(
     index: channel_index.ChannelIndex, params: dict[str, str]
 ) -> dict:
-    filters = channel_index.Filters.from_query({**params, "brand": "", "sport": ""})
+    filters = _index_filters({**params, "brand": "", "sport": ""})
     facets = index.facets(filters)
     brands = [
         {"brand": item["value"], "count": item["count"], "kind": "sport"}
@@ -4333,7 +4347,7 @@ def _index_category_brands(
 
 def _index_m3u(index: channel_index.ChannelIndex, params: dict[str, str]) -> str:
     """Playlist M3U de qualquer combinação de filtros (``/api/catalog.m3u``)."""
-    filters = channel_index.Filters.from_query(params)
+    filters = _index_filters(params)
     result = index.query(filters, limit=10**7)
     lines = ["#EXTM3U"]
     for card, variants in result.cards:

@@ -666,3 +666,40 @@ documentado.
   países pedidos se perde e o primeiro pedido monta sob demanda; um aparelho
   que sincroniza antes de a ronda terminar (até 30 s para começar, mais a
   montagem) ainda pode esperar. O tempo de leitura do app não mudou.
+
+## Filtro "sem país" vinha vazio nas emissoras e na playlist do índice
+
+- Achado em 2026-12-14, no QA da fase 1 da
+  [CAT-02](../catalog/CAT-02-android-index.md), por um teste do cliente
+  Android contra as respostas do servidor para um índice sintético.
+- Causa: `country=__UNKNOWN__` é o marcador de "sem país". Só
+  `_index_channel_groups` o trocava por país vazio; `_index_category_brands`
+  e `_index_m3u` procuravam um país chamado `__UNKNOWN__` e não achavam card
+  nenhum. Com o mesmo filtro, a lista tinha canais e as emissoras, as
+  modalidades e a playlist vinham vazias.
+- Correção: `_index_filters` em `src/control_room_server.py` monta os filtros
+  das três rotas e faz a troca num ponto só.
+- Regressão: `test_unknown_country_marker_means_no_country_on_every_index_route`
+  em `tests/test_channel_index.py` (falha sem a correção), e
+  `brandsOfChannelsWithoutCountryComeFilled` em `ChannelIndexClientTest`.
+- Limites: o Hub só manda `category` para `/api/category-brands` e não usa
+  `/api/catalog.m3u` com esse marcador, então o defeito não aparecia nele.
+
+## Vitrine do índice não se identificava como índice
+
+- Achado em 2026-12-14, no QA da fase 1 da
+  [CAT-02](../catalog/CAT-02-android-index.md).
+- Causa: `/api/channel-groups?category=destaque` respondia pelo índice sem o
+  campo `source`, que as outras páginas trazem. O cliente não tinha como
+  distinguir essa vitrine da do servidor sem índice, cujos cards vêm sem
+  saúde nem formato, e aceitava as duas.
+- Correção: a vitrine do índice traz `"source": "channel_index"`; o cliente
+  Android exige o campo também nela.
+- Regressão: `test_routes_serve_from_the_index` em
+  `tests/test_channel_index.py` e
+  `featuredShelfOfAServerWithoutIndexIsNotTakenForTheIndex` em
+  `ChannelIndexClientTest`.
+- Limites: o Hub não lê o campo. O arquivo
+  `groups-featured.json` dos testes do app é conferido contra o servidor por
+  `tests/test_android_index_fixtures.py`.
+
