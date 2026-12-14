@@ -1,4 +1,19 @@
 pluginManagement {
+    // Só para o job CodeQL (.github/workflows/codeql.yml): o extrator do
+    // CodeQL aceita um teto de versão do Kotlin que costuma ficar semanas atrás
+    // do compilador. Com `-Pstreamworks.codeqlKotlinVersion=<x>` os plugins
+    // Kotlin resolvem para essa versão e a análise compila o mesmo código; o
+    // build normal ignora a propriedade e usa a versão de build.gradle.kts.
+    val codeqlKotlinVersion = providers.gradleProperty("streamworks.codeqlKotlinVersion").orNull
+    if (codeqlKotlinVersion != null) {
+        resolutionStrategy {
+            eachPlugin {
+                if (requested.id.id.startsWith("org.jetbrains.kotlin.")) {
+                    useVersion(codeqlKotlinVersion)
+                }
+            }
+        }
+    }
     repositories {
         google()
         // Mirror do Maven Central no Google Cloud Storage, antes do original:

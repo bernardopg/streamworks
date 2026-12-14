@@ -93,9 +93,12 @@ updates:
       default-days: 7
       semver-major-days: 14
     ignore:
-      # TypeScript 7 está travado pelo typescript-eslint, que declara peer
-      # `typescript >=4.8.4 <6.1.0`. DESTRAVAR quando sair typescript-eslint
-      # compatível: remover esta regra e subir os dois no mesmo PR.
+      # O `tsc` é o TypeScript 7 (alias `@typescript/native`), mas o 7.0 não
+      # tem API JS. O typescript-eslint importa `typescript` (peer
+      # `>=4.8.4 <6.1.0`), por isso `typescript` aponta para
+      # `@typescript/typescript6`, o pacote oficial de convivência. Esse alias
+      # não pode virar 7.x: DESTRAVAR quando o typescript-eslint suportar a API
+      # do 7.1 e o alias puder sair.
       - dependency-name: typescript
         update-types: [version-update:semver-major]
     groups:
@@ -194,7 +197,7 @@ updates:
       default-days: 7
     ignore:
       # A linha de Python do backend acompanha o topo da matriz testada
-      # (3.14, `pytest-versions`); subir a minor exige subir o CI junto.
+      # (3.15, `pytest-versions`); subir a minor exige subir o CI junto.
       - dependency-name: python
         update-types: [version-update:semver-major, version-update:semver-minor]
 

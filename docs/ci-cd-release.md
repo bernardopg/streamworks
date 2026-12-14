@@ -187,7 +187,7 @@ de CI e desenvolvimento, nunca é distribuído.
 
 | Componente | Versões testadas na CI | Por quê |
 | --- | --- | --- |
-| Python | 3.11 e 3.14 (`pytest-versions`) | 3.11 é o piso de `requires-python` e o runtime embarcado nos pacotes Linux; 3.14 é o topo usado nas máquinas de desenvolvimento e na imagem Docker |
+| Python | 3.11 e 3.15 (`pytest-versions`) | 3.11 é o piso de `requires-python` e o runtime embarcado nos pacotes Linux; 3.15 é o topo usado nas máquinas de desenvolvimento e na imagem Docker |
 | Node | 26 (`setup-hub`) | Runtime das ferramentas de build e testes; Electron usa seu próprio Node embarcado |
 | Bun | `packageManager` de `apps/hub/package.json` | Instalação congelada pelo `bun.lock` e auditoria; não substitui o runtime Node dos scripts |
 | Java | 27 (Temurin, `setup-android`) | Roda o Gradle; AGP 9.5 + Kotlin 2.4 compilam com `JavaVersion.VERSION_26` |
@@ -203,11 +203,14 @@ cmdline-tools mais novo, e a partir do 23.0 o `sdkmanager` virou shim do
 "Android CLI", baixado em tempo de execução sem versão nem checksum fixos e com
 coleta de métricas por padrão. `tools/ci/android_sdk_setup.sh` instala o
 cmdline-tools 22.0 (último com o `sdkmanager` nativo) conferido por SHA-256,
-`platforms;android-37.1` (o app compila contra a API 37.1, exigida pelo
-Compose 1.13) e `build-tools;37.0.0`, e reinstala o build-tools se
-um binário exigido pelo AGP faltar no cache. O cache do SDK é por versão do
-script; o do Gradle (`gradle/actions/setup-gradle`) só é gravado pelo `main`,
-então um PR não consegue envenenar o cache que a tag de release consome.
+`platforms;android-37.2` (o app compila contra a API 37.2, a estável mais
+nova; o Compose 1.13 exige pelo menos a 37.1) e `build-tools;37.0.0`, e
+reinstala o build-tools se um binário exigido pelo AGP faltar no cache. O
+cmdline-tools 24.0 continua fora: o binário `android` dele é só um lançador
+que baixa o CLI de `dl.google.com/android/cli/latest/`, sem versão fixa. O
+cache do SDK é por versão do script; o do Gradle
+(`gradle/actions/setup-gradle`) só é gravado pelo `main`, então um PR não
+consegue envenenar o cache que a tag de release consome.
 
 ## Emulador Android e KVM
 

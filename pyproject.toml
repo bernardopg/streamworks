@@ -21,6 +21,7 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Topic :: Multimedia :: Video",
 ]
 
@@ -63,6 +64,6 @@ py-modules = ["control_room_server", "streamworks_hub", "iptv_http", "iptv_live"
 
 [tool.pytest.ini_options]
 # O executável `pytest` não inclui necessariamente o checkout em sys.path no
-# Python 3.11/3.14 do CI; os testes de ferramentas precisam importar `tools/`.
+# Python 3.11/3.15 do CI; os testes de ferramentas precisam importar `tools/`.
 pythonpath = ["."]
 

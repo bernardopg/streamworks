@@ -3,12 +3,12 @@ set -eu
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 CACHE_DIR="$ROOT/build/python-runtime"
-ARCHIVE_NAME="cpython-3.11.15+20260623-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+ARCHIVE_NAME="cpython-3.11.18+20261211-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
 ARCHIVE="$CACHE_DIR/$ARCHIVE_NAME"
 RUNTIME="$CACHE_DIR/python"
 MARKER="$RUNTIME/.streamworks-runtime-sha256"
-URL="https://github.com/astral-sh/python-build-standalone/releases/download/20260623/$ARCHIVE_NAME"
-EXPECTED_SHA256="0604cd029b142dc223e131f17f5941c0c8d2d5074997c8178b515b19eea2a6c2"
+URL="https://github.com/astral-sh/python-build-standalone/releases/download/20261211/$ARCHIVE_NAME"
+EXPECTED_SHA256="b1b490d2bd4345cf064f50dbaca19ada9a98b226beb8f3c2a17d39196c1e080a"
 RUNTIME_REQUIREMENTS="$ROOT/requirements-runtime.txt"
 RUNTIME_RECIPE_VERSION=3
 

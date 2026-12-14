@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "description": "Site público do StreamWorks (streamworks.bebitterbebetter.com.br)",
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.4.5",
   "scripts": {
     "dev": "astro dev",
     "check": "astro check",
@@ -12,9 +12,9 @@
     "preview": "astro preview"
   },
   "dependencies": {
-    "@astrojs/markdown-satteri": "0.4.10",
-    "@astrojs/sitemap": "^3.7.7",
-    "astro": "7.4.14",
+    "@astrojs/markdown-satteri": "0.5.0",
+    "@astrojs/sitemap": "^3.7.8",
+    "astro": "7.5.1",
     "satteri": "0.11.7"
   },
   "devDependencies": {
