@@ -19,6 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsNotFocused
@@ -308,13 +310,73 @@ class TvFocusTest {
         compose.runOnIdle { assertEquals(1, favorite) }
 
         key(KeyEvent.KEYCODE_DPAD_DOWN)
-        // A escolha é por qualidade (e edição, quando há mais de uma), não
-        // "Fonte N": o id da fonte é do pipeline.
+        // Cada fonte tem a própria linha (ATV-16): código do país, qualidade e
+        // "Fonte N". O id da fonte do pipeline continua fora da tela.
         compose.onNode(isFocused()).assert(hasText("HD"))
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.runOnIdle { assertEquals("https://fixture.invalid/espn-0.m3u8", variantUrl) }
     }
 
+    @Test
+    fun detailSheetListsEverySourceOfTheCardAndEachOneIsFocusable() {
+        // ATV-16 (caixa, 2026-12-13): o cartão dizia "4 fontes" e a ficha
+        // mostrava um chip de qualidade só. Duas fontes da mesma qualidade
+        // têm de virar dois itens, alcançáveis pelo controle.
+        val variants = listOf(
+            ChannelVariant(id = "duas-0", title = "Canal Duas Fontes", url = "https://fixture.invalid/duas-0.m3u8", source = "fonte-a", quality = "HD", country = "BR"),
+            ChannelVariant(id = "duas-1", title = "Canal Duas Fontes", url = "https://fixture.invalid/duas-1.m3u8", source = "fonte-b", quality = "HD"),
+        )
+        val g = ChannelGroup(
+            key = "duas", display_name = "Canal Duas Fontes", brand = "Canal", group = "Esportes",
+            variant_count = variants.size, primary = variants.first(), variants = variants,
+        )
+        var played = 0
+        var variantUrl = ""
+        compose.setContent {
+            Tv {
+                ChannelDetailSheet(
+                    group = g,
+                    isFavorite = false,
+                    onPlay = { played++ },
+                    onPlayVariant = { variantUrl = it },
+                    onToggleFavorite = {},
+                    onClose = {},
+                )
+            }
+        }
+        // O número do cabeçalho é o número de itens da lista.
+        compose.onNodeWithText("2 fontes").assertExists()
+        compose.onNodeWithTag("detail-source-0").assertExists().assertHasClickAction()
+            .assert(hasText("BR")).assert(hasText("HD")).assert(hasText("Fonte 1"))
+        compose.onNodeWithTag("detail-source-1").assertExists().assertHasClickAction()
+            .assert(hasText("HD")).assert(hasText("Fonte 2"))
+        compose.onNodeWithTag("detail-source-2").assertDoesNotExist()
+
+        // Pelo controle: "Assistir agora" segue sendo o começo da ficha.
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.onNodeWithText("Assistir agora").let { node ->
+            var guard = 0
+            while (runCatching { node.assertIsFocused() }.isFailure && guard++ < 6) key(KeyEvent.KEYCODE_DPAD_UP)
+            node.assertIsFocused()
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.onNodeWithTag("detail-source-0").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.onNodeWithTag("detail-source-1").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle {
+            assertEquals("https://fixture.invalid/duas-1.m3u8", variantUrl)
+            assertEquals(0, played)
+        }
+        // A lista não solta o foco da ficha.
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.onNodeWithTag("detail-source-1").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        compose.onNodeWithTag("detail-source-0").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals("https://fixture.invalid/duas-0.m3u8", variantUrl) }
+    }
 
     @Test
     fun backFromSheetReturnsFocusToSameCardInsideLazyRow() {

@@ -639,6 +639,15 @@ object ChannelGrouping {
     private const val RADIO_BRAND = "RADIO"
     private val RADIO_NAME_RE = Regex("(?iu)^r[aá]dio\\b")
 
+    /**
+     * Chave do card de um canal avulso (item do histórico), pela mesma regra
+     * de [buildChannelGroups], sem os apelidos do canal 1 (ATV-16).
+     */
+    fun cardKey(title: String, group: String): String {
+        val key = channelGroupKey(title)
+        return if (ChannelFamilies.isRadio(title, group) && !key.startsWith(RADIO_KEY_PREFIX)) RADIO_KEY_PREFIX + key else key
+    }
+
     fun buildChannelGroups(
         channels: List<Channel>,
         aliases: Map<String, String> = emptyMap(),

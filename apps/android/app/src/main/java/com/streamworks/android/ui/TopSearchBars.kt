@@ -86,7 +86,8 @@ import com.streamworks.android.player.rememberPlaybackController
 @Composable
 fun TopBar(
     title: String,
-    subtitle: String,
+    /** `null` na TV: o cabeçalho só tem a marca e as ações (ATV-16). */
+    subtitle: String?,
     syncing: Boolean,
     onSearch: () -> Unit,
     onSync: () -> Unit,
@@ -110,7 +111,7 @@ fun TopBar(
             BrandMark(32.dp)
             Column(Modifier.weight(1f)) {
                 Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, color = SW.VioletSoft, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) Text(subtitle, color = SW.VioletSoft, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

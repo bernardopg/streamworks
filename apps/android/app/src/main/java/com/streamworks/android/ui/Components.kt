@@ -61,8 +61,23 @@ internal fun initials(name: String): String {
     return words.take(2).joinToString("") { it.first().uppercase() }.ifBlank { "SW" }
 }
 
-/** "1 fonte" / "3 fontes": a contagem de variantes aparece no herói, na ficha e no player. */
+/** "1 fonte" / "3 fontes": o número vem de `SourceChoice.playableCount` no cartão, no herói, na busca e na ficha. */
 internal fun sourcesLabel(count: Int): String = if (count == 1) "1 fonte" else "$count fontes"
+
+/** Cores da placa do cartão sem logo: fundo (dois tons no degradê) e iniciais. */
+internal class LogoPlaceholderStyle(val background: List<Color>, val initials: Color)
+
+/** Uma instância por cor de marca e uma da TV: a escolha não aloca por cartão. */
+private val BRAND_PLACEHOLDERS = SW.brandGradients.map { LogoPlaceholderStyle(it, Color.White.copy(alpha = 0.92f)) }
+private val TV_PLACEHOLDER = LogoPlaceholderStyle(listOf(SW.PlaceholderFill, SW.PlaceholderFill), SW.PlaceholderInitials)
+
+/**
+ * Placa do cartão sem logo. Na TV é a superfície neutra do tema com iniciais
+ * discretas (ATV-16): a placa magenta saturada dominava a fileira na caixa.
+ * No celular continua a cor de marca, até a arte gerada da UX-03.
+ */
+internal fun logoPlaceholderStyle(tv: Boolean, fallbackKey: String): LogoPlaceholderStyle =
+    if (tv) TV_PLACEHOLDER else BRAND_PLACEHOLDERS[SW.brandIndex(fallbackKey)]
 
 internal fun orderedLogoCandidates(primary: String, fallbacks: List<String>): List<String> =
     (listOf(primary) + fallbacks)
@@ -78,8 +93,10 @@ fun ChannelLogo(
     fallbackLogos: List<String> = emptyList(),
     shape: androidx.compose.ui.graphics.Shape = androidx.compose.ui.graphics.RectangleShape,
     imagePadding: PaddingValues = PaddingValues(10.dp),
+    tv: Boolean = LocalFormFactor.current == FormFactor.TV,
 ) {
-    val colors = SW.brandColors(fallbackKey)
+    val placeholder = logoPlaceholderStyle(tv, fallbackKey)
+    val colors = placeholder.background
     val rich = LocalDeviceProfile.current.richBackdrop
     val logos = remember(logo, fallbackLogos) { orderedLogoCandidates(logo, fallbackLogos) }
     var activeIndex by remember(logos) { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -96,7 +113,8 @@ fun ChannelLogo(
                     .fillMaxSize()
                     .drawWithContent { if (!hasLogo || !logoLoaded) drawContent() }
                     .then(
-                        if (rich) Modifier.background(Brush.linearGradient(colors), shape)
+                        // Na TV o fundo é de uma cor só: nada de degradê para pintar.
+                        if (rich && !tv) Modifier.background(Brush.linearGradient(colors), shape)
                         else Modifier.background(colors.first(), shape),
                     ),
                 contentAlignment = Alignment.Center,
@@ -106,7 +124,7 @@ fun ChannelLogo(
                 // em cada cartão novo só para sumir quando o logo chegava.
                 if (rich || !hasLogo) Text(
                     initials(name),
-                    color = Color.White.copy(alpha = 0.92f),
+                    color = placeholder.initials,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                 )
@@ -170,7 +188,9 @@ fun PosterCard(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val haptic = rememberHaptics()
-    val multi = group.variant_count > 1
+    // Mesma conta da lista de fontes da ficha (ATV-16), feita uma vez por cartão.
+    val sourceCount = remember(group) { SourceChoice.playableCount(group) }
+    val multi = sourceCount > 1
     // TV: cada cartão custava ~12 chamadas de desenho (recortes arredondados
     // do pôster, dos selos e do botão de favorito). Com ~40 cartões na tela a
     // Mali-400 da caixa gastava ~19 ms por quadro só na GPU. Aqui as formas
@@ -212,6 +232,7 @@ fun PosterCard(
                 // Faixa livre embaixo para os selos: logos largos ("desimpedidos",
                 // "NSports") ficavam por baixo do "SD" e do "N fontes".
                 imagePadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = POSTER_BADGE_BAND),
+                tv = tv,
             )
             // Véu inferior para legibilidade dos badges. No LOW os badges já
             // têm fundo próprio e o véu era um degradê a mais por cartão.
@@ -240,7 +261,7 @@ fun PosterCard(
                         )
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                 ) {
-                    Text(sourcesLabel(group.variant_count), color = SW.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                    Text(sourcesLabel(sourceCount), color = SW.TextSecondary, style = MaterialTheme.typography.labelSmall)
                 }
             }
             // Favorito (ação secundária, canto superior).
@@ -327,7 +348,7 @@ fun SearchResultRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                listOf(group.brand, group.group, sourcesLabel(group.variant_count))
+                listOf(group.brand, group.group, sourcesLabel(remember(group) { SourceChoice.playableCount(group) }))
                     .filter { it.isNotBlank() }
                     .joinToString("  ·  "),
                 color = SW.TextMuted,
@@ -383,6 +404,8 @@ fun CategoryRail(
     onClick: (ChannelGroup) -> Unit,
     onToggleFavorite: (ChannelGroup) -> Unit,
     accent: Color = SW.VioletSoft,
+    /** Só "Continue assistindo" passa (ATV-16): o coração olha todas as fontes do card. */
+    isCardFavorite: ((ChannelGroup) -> Boolean)? = null,
 ) {
     if (groups.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -405,7 +428,7 @@ fun CategoryRail(
             items(groups, key = { it.key }) { g ->
                 PosterCard(
                     group = g,
-                    isFavorite = isFavorite(g.primary.id),
+                    isFavorite = isCardFavorite?.invoke(g) ?: isFavorite(g.primary.id),
                     onClick = onClick,
                     onToggleFavorite = onToggleFavorite,
                 )

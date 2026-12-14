@@ -57,6 +57,9 @@ internal fun ConnectionPanel(
         Text("Dispositivo e servidor", color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
         Text("${network.transport} · ${if (network.vpn) "VPN ativa" else "VPN não detectada"}", color = SW.TextSecondary)
         Text(catalogConnectionLabel(base, snapshot.origin, progress.phase.name), color = SW.TextMuted)
+        // ATV-16: contagem e idade do catálogo saíram do cabeçalho da TV; quem
+        // opera o aparelho lê aqui, nos dois formatos.
+        Text(catalogSummary(snapshot), color = SW.TextMuted, style = MaterialTheme.typography.bodySmall)
         Text(
             "VPN ativa não confirma login no Tailscale. O endereço da máquina precisa ser acessível pelo dispositivo. " +
                 "Cast exige que a TV também alcance a URL do vídeo; a VPN do celular não é compartilhada com a TV.",

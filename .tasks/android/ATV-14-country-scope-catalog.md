@@ -9,7 +9,7 @@ milestone: M4
 sprint: S02
 tags: [android, tv, catalog, memory]
 related_tasks: [CAT-02, AUD-15, ATV-09]
-last_updated: 2026-12-13
+last_updated: 2026-12-14
 ---
 ## Descrição
 
@@ -38,11 +38,11 @@ existir como caminho próprio quando a CAT-02 entrar.
 
 ## Critérios de aceite
 
-- [ ] Na caixa, escopo Brasil: PSS na tela inicial ≤ 70 MB e catálogo inteiro em ≤ 3 s depois da tela inicial, medidos pela bancada da ATV-13.
+- [x] Na caixa, escopo Brasil: PSS na tela inicial ≤ 70 MB e catálogo inteiro em ≤ 3 s depois da tela inicial, medidos pela bancada da ATV-13. 2026-12-14, com o servidor novo no host: PSS de 47,3 MB (47,1–47,4) e carga de 0,74 s, contra 138,8 MB e 10,59 s com o catálogo completo no mesmo build.
 - [x] Escopo "Tudo" continua com os mesmos números de antes (sem regressão). Na caixa, 2026-12-14, release deste ramo com o catálogo completo contra a release da ATV-15: PSS 139 contra 140 MB, carga 10,6 contra 11,0 s, p50 27 e 27 ms, p90 32 contra 34 ms; o relatório da bancada não apontou regressão.
-- [ ] Celular sem mudança de comportamento com o padrão "Tudo".
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [ ] Celular sem mudança de comportamento com o padrão "Tudo". Não medido no Moto G7; nos testes da JVM o cliente com escopo vazio faz os mesmos pedidos de antes.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. Listados no PR #169.
+- [x] Merge no `main` com o `CI ok` verde. PR #169, merge `9302783`.
 
 ## Notas
 
@@ -126,3 +126,20 @@ recorte, então o que se pôde conferir é o caminho de servidor antigo):
 
 Falta, depois do merge e da implantação no host: medir o recorte do Brasil
 na caixa (PSS e carga) e a ação "Buscar em todos os países" pelo controle.
+
+2026-12-14, depois do merge e da implantação no host: a caixa recebeu o
+recorte (2.454 canais), `catalog-v2-chunks` foi de 42 MB para 2,3 MB e os
+dados do app de 79 MB para 4,7 MB. A primeira abertura de um run novo
+sincroniza em cerca de 12 s; as seguintes são um 304 em 0,7 s. Relatório em
+[android-benchmarks.md](../../docs/platforms/android-benchmarks.md).
+
+Defeito visto na caixa: uma abertura logo depois da publicação de um run
+falhou com `SocketTimeoutException` (o app espera 12 s por leitura; o
+servidor monta a geração completa e depois o recorte no primeiro pedido). O
+catálogo anterior ficou na tela e a abertura seguinte funcionou. Correção
+sugerida: o servidor montar o recorte do Brasil junto com a geração, na
+publicação ([CAT-06](../catalog/CAT-06-index-memory.md)).
+
+Fica aberto: o critério do celular (Moto G7 não medido) e a ação "Buscar em
+todos os países" pelo controle, que entra no roteiro da caixa da
+[ATV-16](ATV-16-tv-home-defects.md).
