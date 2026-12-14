@@ -74,6 +74,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Implantação do host: duas implantações ao mesmo tempo (a manual e a do
+  timer) trocavam o renderer juntas e o PWA ficava sem arquivos (404).
+  Agora há uma trava na máquina de cálculo e outra no host.
 - Coração do card: o toque abria o player em vez de favoritar, porque a
   camada do ícone de play cobria o botão.
 - Favoritar pelo "Assistidos recentemente" ou pela busca: o coração voltava a

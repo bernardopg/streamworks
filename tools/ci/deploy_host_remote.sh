@@ -85,6 +85,15 @@ warm_catalog() {
 deploy() {
   local rev="$1" old_head image renderer
   renderer="${ROOT}/apps/hub/out/renderer"
+  # Trava do lado do host: cobre também uma implantação vinda de outra
+  # máquina. Sem ela, duas trocas do renderer se cruzam e o contêiner sobe
+  # com a pasta vazia (o Docker a recria como root).
+  mkdir -p "$(dirname "$renderer")"
+  exec 9>"${renderer}.lock"
+  if ! flock -n 9; then
+    log "outra implantação em andamento neste host; nada mudou"
+    return 1
+  fi
   if [ ! -d "${renderer}.next" ]; then
     log "renderer novo ausente em ${renderer}.next"
     return 1
