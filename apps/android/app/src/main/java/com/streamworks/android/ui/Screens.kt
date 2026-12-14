@@ -178,13 +178,18 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
         }
 
         if (!isInPip) details?.let { g ->
+            // Lido só com a ficha aberta: a tela inicial não observa as denúncias.
+            val reported by vm.reportedUrls.collectAsStateWithLifecycle()
             ChannelDetailSheet(
                 group = g,
-                isFavorite = favorites.any { it.id == g.primary.id },
+                // ATV-16: na TV o coração é o da ficha; ele segue a regra do
+                // card de "Continue assistindo" (qualquer fonte do card conta).
+                isFavorite = isCardFavorite(g, favorites),
                 onPlay = { vm.playFromDetails(g) },
                 onPlayVariant = { url -> vm.closeDetails(); vm.playVariant(g, url) },
-                onToggleFavorite = { vm.toggleFavorite(g.primary.toChannel()) },
+                onToggleFavorite = { vm.toggleCardFavorite(g) },
                 onClose = vm::closeDetails,
+                reportedUrls = reported,
             )
         }
 
@@ -245,7 +250,8 @@ private fun CatalogScreen(
     val searchOpen by vm.searchOpen.collectAsStateWithLifecycle()
     val searchResults by vm.searchResults.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
-    val history by vm.history.collectAsStateWithLifecycle()
+    // ATV-16: um card por canal, já resolvido contra o catálogo fora daqui.
+    val recents by vm.continueWatching.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
     val preferencesSync by vm.preferencesSync.collectAsStateWithLifecycle()
     val catalogScope by vm.catalogScope.collectAsStateWithLifecycle()
@@ -343,7 +349,7 @@ private fun CatalogScreen(
             item {
                 if (searchOpen) Spacer(Modifier.height(56.dp)) else TopBar(
                     title = "StreamWorks",
-                    subtitle = "${snap.channelCount} canais · ${snap.sourceCount} fontes" + relativeAge(snap.builtAt),
+                    subtitle = topBarSubtitle(tv, snap),
                     syncing = syncing,
                 onSearch = vm::openSearch,
                 onSync = vm::sync,
@@ -363,7 +369,7 @@ private fun CatalogScreen(
 
             if (!searchOpen) {
                 homeContent(
-                    vm, snap, selectedCategory, selectedSection, homeFocus, favorites, history, syncing, columns, profile,
+                    vm, snap, selectedCategory, selectedSection, homeFocus, favorites, recents, syncing, columns, profile,
                     tv = tv,
                     heroInitialFocus = heroInitialFocus,
                 )

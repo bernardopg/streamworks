@@ -127,6 +127,38 @@ estão acessíveis remotamente. O app não tem token de controle nem envia
 operações. HTTP simples é aceito porque parte das fontes IPTV ainda
 não oferece HTTPS.
 
+### Tela inicial e ficha do canal
+
+"Continue assistindo" mostra um card por canal, do mais recente para o mais
+antigo, com o nome e o logo do card do catálogo. O histórico guarda a fonte
+que tocou (o formato gravado não mudou); a cada mudança do histórico ou do
+catálogo o app procura o card de cada item, pela URL da fonte e, quando a URL
+saiu do catálogo, pelo nome do canal. Tocar o card abre a ficha, e "Assistir
+agora" toca primeiro a fonte assistida por último, seguindo pelas outras do
+card; o selo de qualidade do card é o dessa fonte. O coração do card fica
+cheio quando qualquer fonte dele é favorita.
+
+Continuam na fileira como estão, com o título da fonte e tocando a URL
+guardada: o canal que não está no catálogo em uso, a edição de outro país
+quando o catálogo é só o do Brasil ("ESPN CO" não vira o ESPN brasileiro) e
+os filmes, episódios e títulos de addon. Ao abrir o app, a fileira pode
+mostrar os itens crus por um instante, até a primeira busca terminar.
+
+O número "N fontes" do card, do destaque, da busca, da ficha e do player sai
+da mesma conta: uma fonte por URL tocável. Com mais de uma, a ficha lista as
+fontes, uma por linha, com a sigla do país da edição (quando há), a qualidade
+e "Fonte N"; cada linha toca a própria fonte, pelo toque ou pelo D-pad, e a
+fonte denunciada aparece marcada como "Denunciada" e segue tocável. Com uma
+fonte só, não há lista. Com a tela deitada no celular, a ficha rola. Na TV, a
+opção de fonte nos ajustes do player lista as mesmas linhas; no celular o
+player segue com a escolha por edição e qualidade.
+
+Na TV, o cabeçalho mostra só a marca e as ações, e o card sem logo usa uma
+placa neutra do tema com iniciais discretas. No celular o cabeçalho segue com
+a contagem e a idade do catálogo e a placa segue com a cor de marca. Nos dois,
+"Conexões" mostra a linha "N canais · N fontes · idade" abaixo do estado do
+catálogo.
+
 ### Navegação e conexão com a máquina
 
 O menu lateral reúne categorias, favoritos, recentes, Cinema, Estatísticas e

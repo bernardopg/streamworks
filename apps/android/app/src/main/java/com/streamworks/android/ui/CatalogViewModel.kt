@@ -240,6 +240,22 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     val favorites = prefs.favorites
     val history = prefs.history
+
+    /**
+     * ATV-16, "Continue assistindo": um card por canal, do mais recente para o
+     * mais antigo. Refeito fora da thread principal quando o histórico ou o
+     * catálogo mudam, nunca na composição, com uma passada pelo catálogo e sem
+     * guardar índice: o que fica é só a lista de até 20 cards. Até a primeira
+     * conta terminar, vale a lista crua de antes.
+     */
+    val continueWatching: StateFlow<List<ChannelGroup>> =
+        combine(snapshot, prefs.history) { snap, entries -> continueWatchingCards(entries, snap?.let(::catalogScan)) }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
+                continueWatchingCards(prefs.history.value, null),
+            )
     val searchHistory = prefs.searchHistory
     val reportedUrls = prefs.reportedUrls
     private val _remoteDestination = MutableStateFlow<String?>(null)
@@ -396,7 +412,9 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun play(group: ChannelGroup) {
-        val best = group.variants.firstOrNull { !prefs.isReported(it.url) } ?: group.primary
+        // Só fontes tocáveis (ATV-16): nunca uma URL vazia. Com todas
+        // denunciadas, vale a primeira da lista.
+        val best = firstSourceToPlay(group, prefs.reportedUrls.value)
         _nowPlaying.value = PlayerRequest(group = group, variant = best)
         prefs.pushHistory(best.toChannel())
         DiagnosticsLogger.log(
@@ -404,7 +422,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             "play_requested",
             mapOf(
                 "channel" to group.display_name,
-                "variants" to group.variant_count.toString(),
+                "variants" to SourceChoice.playableCount(group).toString(),
                 "quality" to best.quality,
                 "source" to best.source,
             ),
@@ -451,6 +469,11 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
     fun isFavorite(id: String) = prefs.isFavorite(id)
+
+    /** Coração do card pela regra de [isCardFavorite]: qualquer fonte dele conta. */
+    fun toggleCardFavorite(card: ChannelGroup) {
+        cardFavoriteToggles(card, prefs.favorites.value).forEach(::toggleFavorite)
+    }
 
     fun searchGroups(index: SearchIndex, q: String, quality: String?): List<ChannelGroup> {
         val needle = normalizeText(q)

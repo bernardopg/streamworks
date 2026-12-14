@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
@@ -84,6 +85,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -374,7 +376,8 @@ fun PlayerOverlay(
                     }
                 }
                 controller.castNotice?.let { Text(it, modifier = Modifier.padding(horizontal = 16.dp), color = SW.Rose, style = MaterialTheme.typography.bodySmall) }
-                if (group.variant_count > 1) {
+                // Mesma conta do selo do cartão e da ficha (ATV-16).
+                if (remember(group) { SourceChoice.playableCount(group) } > 1) {
                     Spacer(Modifier.height(14.dp))
                     SourceSelector(group, variant, Modifier.padding(horizontal = 16.dp)) { onPickVariant(it.url) }
                 }
@@ -524,6 +527,24 @@ internal fun PlayerSettingsSheet(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
             val current = group.variants.firstOrNull { it.url == currentUrl } ?: group.primary
             val editions = SourceChoice.editions(group)
+            // ATV-16: na TV a folha lista as mesmas linhas da ficha, uma por
+            // fonte tocável, com o mesmo nome ("BR · FHD · Fonte 2"). Por
+            // edição e qualidade só a primeira fonte de cada par era alcançável.
+            val sources = remember(group) { SourceChoice.playable(group) }
+            if (tv && sources.size > 1) {
+                SheetHeading("Fonte")
+                val rows = remember(sources) { sources.map { SourceChoice.rowParts(sources, it) } }
+                Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    sources.forEachIndexed { index, source ->
+                        val playing = source.url == current.url
+                        SourceRow(
+                            rows[index],
+                            modifier = if (playing) Modifier.focusRequester(initial) else Modifier,
+                            selected = playing,
+                        ) { onPickVariant(source.url) }
+                    }
+                }
+            } else {
             if (editions.size > 1) {
                 SheetHeading("Edição")
                 editions.forEach { edition ->
@@ -541,6 +562,7 @@ internal fun PlayerSettingsSheet(
                 ) {
                     SourceChoice.pick(group, current.country, quality)?.let { onPickVariant(it.url) }
                 }
+            }
             }
             if (audioGroups.size > 1) {
                 SheetHeading("Áudio")
@@ -592,16 +614,12 @@ private fun SheetRow(label: String, selected: Boolean, modifier: Modifier = Modi
     }
 }
 
-/**
- * Edição (se o card tem mais de uma) e qualidade, como chips. `highlight`
- * marca a escolha atual; na ficha, antes de tocar, nada está escolhido.
- */
+/** Edição (se o card tem mais de uma) e qualidade, como chips, com a escolha atual marcada. */
 @Composable
 private fun SourceSelector(
     group: ChannelGroup,
     current: ChannelVariant,
     modifier: Modifier = Modifier,
-    highlight: Boolean = true,
     onPick: (ChannelVariant) -> Unit,
 ) {
     val editions = SourceChoice.editions(group)
@@ -610,7 +628,7 @@ private fun SourceSelector(
             SectionLabel("Edição", SW.VioletSoft)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(editions, key = { "edition-$it" }) { edition ->
-                    ChoiceChip(SourceChoice.editionLabel(edition), active = highlight && edition == current.country) {
+                    ChoiceChip(SourceChoice.editionLabel(edition), active = edition == current.country) {
                         SourceChoice.pick(group, edition, current.quality)?.let(onPick)
                     }
                 }
@@ -619,7 +637,7 @@ private fun SourceSelector(
         SectionLabel("Qualidade", SW.VioletSoft)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(SourceChoice.qualities(group, current.country), key = { "quality-$it" }) { quality ->
-                ChoiceChip(quality, active = highlight && quality == current.quality) {
+                ChoiceChip(quality, active = quality == current.quality) {
                     SourceChoice.pick(group, current.country, quality)?.let(onPick)
                 }
             }
@@ -655,8 +673,13 @@ fun ChannelDetailSheet(
     onPlayVariant: (String) -> Unit,
     onToggleFavorite: () -> Unit,
     onClose: () -> Unit,
+    /** Fontes que o usuário denunciou: ganham a marca "Denunciada" e seguem tocáveis. */
+    reportedUrls: Set<String> = emptySet(),
 ) {
     val haptic = rememberHaptics()
+    // ATV-16: a contagem do cabeçalho e a lista de fontes saem da mesma conta
+    // do selo do cartão.
+    val sources = remember(group) { SourceChoice.playable(group) }
     // A ficha é desenhada sobre a grade, na mesma composição. Sem pedir o foco
     // ela o deixava no cartão de trás: setas e OK agiam na tela escondida e
     // "Assistir agora" não era acionável pelo controle (ATV-04). O pedido só
@@ -681,6 +704,9 @@ fun ChannelDetailSheet(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                 .background(SW.Surface)
+                // Celular deitado (ATV-16): com a lista de fontes a ficha passa
+                // da altura da tela; o corpo rola e nada fica cortado.
+                .verticalScroll(rememberScrollState())
                 .safeAreaPadding()
                 .padding(20.dp)
                 // Toque na ficha não chega ao véu (que fecharia), sem ser focável.
@@ -725,7 +751,7 @@ fun ChannelDetailSheet(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                         QualityBadge(group.quality)
-                        Text(sourcesLabel(group.variant_count), color = SW.TextFaint, style = MaterialTheme.typography.labelSmall)
+                        Text(sourcesLabel(sources.size), color = SW.TextFaint, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -764,9 +790,85 @@ fun ChannelDetailSheet(
                     )
                 }
             }
-            if (group.variant_count > 1) {
-                SourceSelector(group, group.primary, highlight = false) { onPlayVariant(it.url) }
+            if (sources.size > 1) {
+                SourceList(sources, reportedUrls) { onPlayVariant(it.url) }
             }
+        }
+    }
+}
+
+/** Altura máxima da lista de fontes na ficha: cerca de quatro linhas; o resto rola. */
+private val SOURCE_LIST_MAX_HEIGHT = 216.dp
+
+/**
+ * Fontes do card na ficha (ATV-16), uma por linha, na ordem do card: o cartão
+ * dizia "4 fontes" e a ficha mostrava um chip de qualidade só. Cada linha toca
+ * a própria fonte. As linhas ocupam a largura da ficha, então a seta para
+ * baixo de "Assistir agora" ou do favorito cai sempre na primeira.
+ */
+@Composable
+private fun SourceList(sources: List<ChannelVariant>, reportedUrls: Set<String>, onPick: (ChannelVariant) -> Unit) {
+    val rows = remember(sources) { sources.map { SourceChoice.rowParts(sources, it) } }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionLabel("Fontes", SW.VioletSoft)
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = SOURCE_LIST_MAX_HEIGHT),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(sources.size, key = { "source-" + sources[it].url }) { index ->
+                SourceRow(
+                    rows[index],
+                    Modifier.testTag("detail-source-$index"),
+                    reported = sources[index].url in reportedUrls,
+                ) { onPick(sources[index]) }
+            }
+        }
+    }
+}
+
+/**
+ * Linha de uma fonte, na ficha e nos ajustes do player da TV: código do país,
+ * qualidade e "Fonte N". `selected` marca a que está tocando; `reported`, a
+ * que o usuário denunciou (continua tocável: a denúncia pode ter sido engano).
+ */
+@Composable
+internal fun SourceRow(
+    parts: List<String>,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    reported: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val haptic = rememberHaptics()
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .glassSurface(13)
+            .focusHalo(13)
+            .clickable { haptic(); onClick() }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (selected) Icon(Icons.Filled.Check, contentDescription = "Selecionada", tint = SW.VioletSoft, modifier = Modifier.size(18.dp))
+        // A última parte é sempre o nome ("Fonte N"); as outras, edição e qualidade.
+        parts.forEachIndexed { index, part ->
+            Text(
+                part,
+                color = when {
+                    selected -> SW.TextPrimary
+                    index == parts.lastIndex -> SW.TextMuted
+                    else -> SW.TextSecondary
+                },
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+            )
+        }
+        if (reported) {
+            Spacer(Modifier.weight(1f))
+            Text("Denunciada", color = SW.TextFaint, style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
     }
 }

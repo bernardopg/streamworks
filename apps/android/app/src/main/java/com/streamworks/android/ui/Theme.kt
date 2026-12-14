@@ -53,6 +53,11 @@ object SW {
     val TextMuted = Color(0xFF8E86B0)
     val TextFaint = Color(0xFF5B5580)
 
+    // Placa do cartão sem logo na TV (ATV-16): neutra, para não disputar a
+    // fileira com os logos de verdade. O celular segue com a cor de marca.
+    val PlaceholderFill = Elevated
+    val PlaceholderInitials = TextMuted
+
     // Gradientes de fundo para fallback de logo (por marca).
     val brandGradients = listOf(
         listOf(Color(0xFF7C3AED), Color(0xFF3B1F74)),
@@ -65,10 +70,10 @@ object SW {
         listOf(Color(0xFFE11D48), Color(0xFF4C0519)),
     )
 
-    fun brandColors(key: String): List<Color> {
-        val i = (key.hashCode().rem(brandGradients.size) + brandGradients.size) % brandGradients.size
-        return brandGradients[i]
-    }
+    fun brandIndex(key: String): Int =
+        (key.hashCode().rem(brandGradients.size) + brandGradients.size) % brandGradients.size
+
+    fun brandColors(key: String): List<Color> = brandGradients[brandIndex(key)]
 
     // Fundo cinematográfico do app.
     /** Fundo do app. Em aparelhos fracos, cor sólida (ver [appBackgroundFor]). */

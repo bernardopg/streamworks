@@ -264,3 +264,137 @@ A tela não muda nesta tarefa; as capturas de antes e depois estão no
 - Três runs seguidos na caixa e sincronização interrompida no meio: só nos
   testes da JVM.
 - O Moto G7.
+
+## 2026-12-14 — ATV-14: catálogo com escopo de país
+
+[ATV-14](../../.tasks/android/ATV-14-country-scope-catalog.md). O servidor
+passa a entregar o catálogo só com os cards de um país
+(`/api/catalog-v2/manifest?country=BR`) e o app ganha a opção "Catálogo"
+(Brasil ou Todos os países), com Brasil por padrão na TV de 1 GB. Mesmo
+build nos dois lados (release do ramo da tarefa); muda só a opção.
+
+| Métrica | Todos os países | Brasil | Diferença |
+| --- | --- | --- | --- |
+| Canais | 47.255 | 2.454 | −95% |
+| PSS na tela inicial (MB) | 138,8 | 47,3 | −66% |
+| Heap Java (MB) | 102,7 | 14,3 | −86% |
+| PSS depois de navegar (MB) | 146,7 | 51,5 | −65% |
+| Carga do catálogo (s) | 10,59 | 0,74 | −93% |
+| Dados do app (MB) | 79,4 | 4,7 | −94% |
+| Abertura a frio (s) | 1,84 | 1,82 | −1,2% |
+| Quadro p50 (ms) | 27 | 27 | 0 |
+| Quadro p90 (ms) | 32 (32–34) | 34 | +2 |
+| Quadro p95 (ms) | 36 (34–38) | 38 | +2 |
+
+![Barras: todos os países contra Brasil](../assets/android-bench/2026-12-14-atv-14/chart.svg)
+
+Metas da tarefa cumpridas: PSS ≤ 70 MB e catálogo inteiro em ≤ 3 s. A
+fluidez não muda, como na medição manual de 2026-12-13: o tempo de quadro
+vem do desenho da tela. JSON e capturas:
+[antes](../assets/android-bench/2026-12-14-atv-14/antes.json),
+[depois](../assets/android-bench/2026-12-14-atv-14/depois.json),
+[relatório](../assets/android-bench/2026-12-14-atv-14/report.md).
+
+Sem regressão com "Todos os países": contra a release da ATV-15, PSS 139
+contra 140 MB, carga 10,6 contra 11,0 s, p50 27 e 27 ms.
+
+### Roteiro na caixa
+
+| Passo | Observado |
+| --- | --- |
+| Atualização com o servidor antigo | Pediu o recorte, recebeu o catálogo inteiro uma vez; depois 304 em 0,35 s |
+| Painel "Catálogo" pelo controle | Alcançável, foco visível, OK troca e mostra o progresso, voltar fecha |
+| Primeira abertura com o servidor novo | Recorte baixado, 92 arquivos e 43 MB do catálogo inteiro apagados |
+| Aberturas seguintes | 304 em 0,7 s |
+
+### Pontos de falha encontrados
+
+| # | Achado | Quem achou | Resolução |
+| --- | --- | --- | --- |
+| 1 | Qualquer código de país forçava uma montagem completa no servidor | Revisor e QA | País sem card responde 404 sem montar |
+| 2 | Recorte vazio aparecia como "Servidor indisponível" | Revisor e QA | O app usa o catálogo inteiro uma vez e avisa |
+| 3 | O painel dizia "Em uso: Brasil" com o catálogo inteiro na tela | Revisor e QA | "Em uso" segue o catálogo da tela; "Escolhida" segue a preferência |
+| 4 | Ordem e país das fontes errados em recorte de outro país | Revisor | Fontes do país primeiro, depois as sem país |
+| 5 | "Buscar em todos os países" ficava depois de todos os resultados | Revisor e QA | Logo abaixo da contagem |
+| 6 | Primeiro pedido depois de uma publicação estourou os 12 s do app | Testador, na caixa | Aberto: montar o recorte na publicação (CAT-06) |
+
+### Não verificado
+
+- "Buscar em todos os países" pelo controle na caixa.
+- O Moto G7.
+- Favoritos e recentes de canais de fora do Brasil depois da troca para o
+  recorte.
+
+## 2026-12-14 — ATV-16: defeitos da tela inicial da TV
+
+[ATV-16](../../.tasks/android/ATV-16-tv-home-defects.md). "Continue
+assistindo" passa a mostrar um card por canal; o cabeçalho da TV perde a
+linha de contagem (que foi para Conexões); o card sem logo na TV ganha placa
+neutra; e a ficha lista as fontes do card, com a mesma conta do selo. Antes:
+release do ramo da ATV-14. Depois: release deste ramo. Os dois com o recorte
+do Brasil.
+
+| Antes | Depois |
+| --- | --- |
+| ![Tela inicial, antes](../assets/android-bench/2026-12-14-atv-16/antes/home.png) | ![Tela inicial, depois](../assets/android-bench/2026-12-14-atv-16/depois/home.png) |
+| ![Ficha, antes](../assets/android-bench/2026-12-14-atv-16/antes/detail.png) | ![Ficha com fontes, depois](../assets/android-bench/2026-12-14-atv-16/depois/ficha-fontes.png) |
+
+A captura de 2026-12-13 (no topo deste documento) mostra o estado anterior
+com o catálogo completo: três cards de ESPN e placas magenta.
+
+| Métrica | Antes | Depois | Diferença |
+| --- | --- | --- | --- |
+| PSS na tela inicial (MB) | 47,3 | 48,7 (48,3–51,5) | +2,8% |
+| Heap Java (MB) | 14,3 | 14,4 | +0,6% |
+| Heap nativo (MB) | 4,43 | 5,39 (5,01–5,73) | +22% |
+| PSS depois de navegar (MB) | 51,5 | 52,8 | +2,4% |
+| Carga do catálogo (s) | 0,74 | 0,72 | −1,6% |
+| Abertura a frio (s) | 1,82 | 1,81 | −0,6% |
+| Quadro p50 (ms) | 27 | 27 | 0 |
+| Quadro p90 (ms) | 34 | 32 | −2 |
+| Quadro p95 (ms) | 38 | 34 | −4 |
+| Quadro p99 (ms) | 57 | 40 (40–57) | −17 |
+
+![Barras: antes e depois da ATV-16](../assets/android-bench/2026-12-14-atv-16/chart.svg)
+
+Fluidez e memória dentro da margem, com cerca de 1 MB a mais de PSS. O
+relatório marcou o heap nativo (+1 MB); é a métrica que mais oscila na caixa
+(4,5 a 7,7 MB no mesmo build), mas aqui as faixas não se sobrepõem, então
+fica anotado para a próxima medição.
+[Relatório](../assets/android-bench/2026-12-14-atv-16/report.md).
+
+### Roteiro na caixa
+
+| Passo | Observado |
+| --- | --- |
+| Cabeçalho | Só menu, marca e ações |
+| Baixo, baixo | Foco no primeiro card de "Continue assistindo"; um card por canal |
+| OK em card com "6 fontes" | Ficha com foco em "Assistir agora"; cabeçalho com 6 fontes |
+| Baixo nas linhas | Foco visível, lista rola, linha focada inteira |
+| Voltar | Ficha fecha, foco volta ao card |
+
+### Pontos de falha encontrados
+
+| # | Achado | Quem achou | Resolução |
+| --- | --- | --- | --- |
+| 1 | Canal em duas categorias com fontes diferentes resolvia para o card errado | Revisor e QA | Resolução pela ocorrência que contém a fonte assistida |
+| 2 | "ESPN CO" no histórico virava a ESPN do Brasil no recorte | Revisor e QA | Sem a edição no card, o item fica como está |
+| 3 | Filme com nome de canal virava o canal | QA | Itens de filme e addon nunca resolvem por título |
+| 4 | Índice do histórico montado na abertura e retendo o catálogo antigo | Revisor e QA | Uma passada por mudança, nada retido |
+| 5 | Contagem de fontes alocava em cada card da tela | Revisor | Contagem sem alocação |
+| 6 | Seletor de fonte do player com outra regra | Revisor e QA | Mesma lista na TV; o do celular ficou como estava |
+
+### Melhorias possíveis
+
+- "Favoritos" ainda mostra um card por fonte.
+- Na abertura a frio a fileira pode mostrar os itens crus até a primeira
+  resolução.
+- O seletor de fontes do celular não usa a lista nova.
+
+### Não verificado
+
+- Tocar a segunda fonte pela ficha, a marca "Denunciada" e a lista de fontes
+  dentro do player, na caixa.
+- A placa neutra do card sem logo, na caixa.
+- Os testes instrumentados novos (só compilam).
+- O celular, inclusive a ficha deitada.

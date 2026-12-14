@@ -77,6 +77,24 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Implantação do host: duas implantações ao mesmo tempo (a manual e a do
   timer) trocavam o renderer juntas e o PWA ficava sem arquivos (404).
   Agora há uma trava na máquina de cálculo e outra no host.
+- App Android, "Continue assistindo": três edições do mesmo canal apareciam
+  como três cards, com o título cru da fonte. Agora é um card por canal, com
+  o nome e o logo do card; ele abre a ficha, e "Assistir agora" toca primeiro
+  a fonte assistida por último. Canal fora do catálogo em uso, edição de
+  outro país com o catálogo só do Brasil e filmes, episódios e títulos de
+  addon continuam na fileira como antes.
+- App Android, ficha do canal: o card dizia "4 fontes" e a ficha mostrava uma
+  qualidade só. A ficha lista as fontes do card (país da edição em sigla,
+  qualidade e "Fonte N"), cada uma tocável pelo toque e pelo controle, com a
+  denunciada marcada. O número de fontes do card, do destaque, da linha da
+  busca, da ficha e do player passa a sair da mesma conta (uma fonte por URL
+  tocável), e o player não tenta mais fonte de URL vazia ou repetida. Na TV,
+  os ajustes do player listam as mesmas fontes.
+- App Android na TV: o cabeçalho deixa de mostrar a contagem de canais e
+  fontes e a idade do catálogo, que passam para "Conexões" (também no
+  celular, onde o cabeçalho não mudou); o card sem logo troca a placa magenta
+  por uma placa neutra com iniciais discretas (a placa ainda não foi vista
+  na caixa).
 - Coração do card: o toque abria o player em vez de favoritar, porque a
   camada do ícone de play cobria o botão.
 - Favoritar pelo "Assistidos recentemente" ou pela busca: o coração voltava a

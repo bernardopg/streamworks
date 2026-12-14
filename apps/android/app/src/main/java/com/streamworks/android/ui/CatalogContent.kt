@@ -91,7 +91,8 @@ fun LazyListScope.homeContent(
     selectedSection: String?,
     homeFocus: HomeFocus?,
     favorites: List<Channel>,
-    history: List<Channel>,
+    /** "Continue assistindo": um card por canal, montado no ViewModel (ATV-16). */
+    recents: List<ChannelGroup>,
     syncing: Boolean,
     columns: Int,
     profile: DeviceProfile,
@@ -148,7 +149,7 @@ fun LazyListScope.homeContent(
             }
             HomeFocus.RECENTS -> {
                 title = "Continue assistindo"
-                groups = history.map { it.asGroup() }
+                groups = recents
                 accent = SW.Emerald
                 emptyMessage = "Nenhum canal reproduzido ainda."
             }
@@ -161,13 +162,16 @@ fun LazyListScope.homeContent(
                     subtitle = emptyMessage,
                 )
             } else {
+                // Só a fileira de recentes olha todas as fontes do card (ATV-16).
+                val recentsRow = homeFocus == HomeFocus.RECENTS
                 CategoryRail(
                     title = title,
                     groups = groups,
                     isFavorite = { vm.isFavorite(it) },
                     onClick = vm::openDetails,
-                    onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
+                    onToggleFavorite = { if (recentsRow) vm.toggleCardFavorite(it) else vm.toggleFavorite(it.primary.toChannel()) },
                     accent = accent,
+                    isCardFavorite = if (recentsRow) ({ isCardFavorite(it, favorites) }) else null,
                 )
             }
         }
@@ -188,15 +192,16 @@ fun LazyListScope.homeContent(
                 )
             }
         }
-        if (history.isNotEmpty()) {
+        if (recents.isNotEmpty()) {
             item(key = "recent") {
                 CategoryRail(
                     title = "Continue assistindo",
-                    groups = history.map { it.asGroup() },
+                    groups = recents,
                     isFavorite = { vm.isFavorite(it) },
                     onClick = vm::openDetails,
-                    onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
+                    onToggleFavorite = vm::toggleCardFavorite,
                     accent = SW.Emerald,
+                    isCardFavorite = { isCardFavorite(it, favorites) },
                 )
             }
         }

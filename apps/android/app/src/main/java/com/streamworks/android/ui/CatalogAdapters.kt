@@ -80,8 +80,8 @@ import com.streamworks.android.player.StreamPlayer
 import com.streamworks.android.player.rememberPlaybackController
 // ---- Helpers de adaptação favoritos/histórico → ChannelGroup -------------
 
-fun relativeAge(builtAt: Long): String {
-    val minutes = ((System.currentTimeMillis() - builtAt).coerceAtLeast(0) / 60_000).toInt()
+fun relativeAge(builtAt: Long, now: Long = System.currentTimeMillis()): String {
+    val minutes = ((now - builtAt).coerceAtLeast(0) / 60_000).toInt()
     return when {
         minutes < 5 -> " · atualizado agora"
         minutes < 60 -> " · ${minutes}min"
@@ -89,6 +89,24 @@ fun relativeAge(builtAt: Long): String {
         else -> " · ${minutes / 1440}d"
     }
 }
+
+/**
+ * Contagem e idade do catálogo: "47255 canais · 61 fontes · 14h". Sem data de
+ * montagem (`builtAt` 0) a idade não aparece: seria "desde 1970".
+ */
+internal fun catalogSummary(snap: CatalogSnapshot, now: Long = System.currentTimeMillis()): String {
+    val channels = if (snap.channelCount == 1) "1 canal" else "${snap.channelCount} canais"
+    val age = if (snap.builtAt > 0) relativeAge(snap.builtAt, now) else ""
+    return "$channels · ${sourcesLabel(snap.sourceCount)}$age"
+}
+
+/**
+ * Segunda linha do cabeçalho. Na TV não há (ATV-16): contagem e idade do
+ * catálogo são dado de operação e ficam em "Conexões"; a tela do sofá mostra
+ * só a marca e as ações. No celular continua como era.
+ */
+internal fun topBarSubtitle(tv: Boolean, snap: CatalogSnapshot, now: Long = System.currentTimeMillis()): String? =
+    if (tv) null else catalogSummary(snap, now)
 
 fun Channel.asGroup(): ChannelGroup {
     val v = ChannelVariant(
@@ -118,3 +136,21 @@ fun ChannelVariant.toChannel() = Channel(
     source = source, quality = quality, tvg_id = tvg_id, headers = headers,
 )
 
+/** ATV-16: o card conta como favorito se qualquer fonte dele foi favoritada. */
+internal fun isCardFavorite(card: ChannelGroup, favorites: List<Channel>): Boolean {
+    if (favorites.isEmpty()) return false
+    for (variant in card.variants) {
+        for (favorite in favorites) if (favorite.id == variant.id) return true
+    }
+    return false
+}
+
+/**
+ * O que o coração do card grava: sem fonte favoritada, entra a principal; com
+ * alguma, saem todas as do card. Cada item é passado ao `toggleFavorite` de
+ * sempre, então o formato gravado (uma fonte por favorito) não muda.
+ */
+internal fun cardFavoriteToggles(card: ChannelGroup, favorites: List<Channel>): List<Channel> {
+    val saved = favorites.filter { favorite -> card.variants.any { it.id == favorite.id } }
+    return saved.ifEmpty { listOf(card.primary.toChannel()) }
+}

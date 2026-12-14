@@ -163,7 +163,7 @@ fun HeroCarousel(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QualityBadge(current.quality)
                 Text(
-                    listOf(current.brand, sourcesLabel(current.variant_count))
+                    listOf(current.brand, sourcesLabel(remember(current) { SourceChoice.playableCount(current) }))
                         .filter { it.isNotBlank() }.joinToString("  ·  "),
                     color = SW.TextSecondary,
                     style = MaterialTheme.typography.bodyMedium,
@@ -329,7 +329,7 @@ fun HeroCompact(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     QualityBadge(current.quality)
                     Text(
-                        listOf(current.brand, sourcesLabel(current.variant_count))
+                        listOf(current.brand, sourcesLabel(remember(current) { SourceChoice.playableCount(current) }))
                             .filter { it.isNotBlank() }.joinToString("  ·  "),
                         color = SW.TextSecondary,
                         style = MaterialTheme.typography.labelMedium,
@@ -486,7 +486,7 @@ fun HeroTv(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QualityBadge(current.quality)
                     Text(
-                        listOf(current.brand, current.group, sourcesLabel(current.variant_count))
+                        listOf(current.brand, current.group, sourcesLabel(remember(current) { SourceChoice.playableCount(current) }))
                             .filter { it.isNotBlank() }.distinct().joinToString("  ·  "),
                         color = SW.TextSecondary,
                         style = MaterialTheme.typography.bodyLarge,
