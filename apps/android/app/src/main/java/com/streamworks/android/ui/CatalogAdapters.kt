@@ -135,22 +135,3 @@ fun ChannelVariant.toChannel() = Channel(
     id = id, title = title, url = url, logo = logo, group = group,
     source = source, quality = quality, tvg_id = tvg_id, headers = headers,
 )
-
-/** ATV-16: o card conta como favorito se qualquer fonte dele foi favoritada. */
-internal fun isCardFavorite(card: ChannelGroup, favorites: List<Channel>): Boolean {
-    if (favorites.isEmpty()) return false
-    for (variant in card.variants) {
-        for (favorite in favorites) if (favorite.id == variant.id) return true
-    }
-    return false
-}
-
-/**
- * O que o coração do card grava: sem fonte favoritada, entra a principal; com
- * alguma, saem todas as do card. Cada item é passado ao `toggleFavorite` de
- * sempre, então o formato gravado (uma fonte por favorito) não muda.
- */
-internal fun cardFavoriteToggles(card: ChannelGroup, favorites: List<Channel>): List<Channel> {
-    val saved = favorites.filter { favorite -> card.variants.any { it.id == favorite.id } }
-    return saved.ifEmpty { listOf(card.primary.toChannel()) }
-}

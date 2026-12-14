@@ -250,3 +250,103 @@ já usa o mesmo registro de famílias.
   Sem regressão de memória nem de fluidez
   ([relatório](../../docs/platforms/android-benchmarks.md)). Foi também a
   primeira vez que as rotas do índice responderam a um aparelho pelo gateway.
+- 2026-12-14: PR 2 da fase 2b. Com o índice disponível, `IndexLibrary` pede
+  por `lookup` os cards do histórico e dos favoritos (id da fonte e chave do
+  título) e os guarda só em memória. "Continue assistindo" aplica as mesmas
+  regras sobre esses cards (`CatalogScan` passa a visitar só os achados) e
+  "Favoritos" ganha o card atual do canal, um por canal (pendência da ATV-16,
+  só no modo com índice). Item ainda não respondido usa o catálogo do
+  aparelho; o que o índice não tem fica com a cópia guardada. A chave do
+  cartão na fileira passou a ser o id do item guardado, igual antes e depois
+  da resposta. Primeiro pedido na hora, chaves novas depois de 1,5 s e só as
+  que faltam; run novo descarta e pede tudo (substituído na revisão: a
+  resposta anterior fica na tela até a nova chegar). Uma leitura com token recusado
+  ou formato antigo rebaixa o estado do índice
+  (`IndexCatalog.onIndexReadFailed`); 404 só no `lookup` desliga só ele.
+  Testes: `IndexLibraryTest` e `LibraryCardsTest` (contagens no fim das notas),
+  `failedReadDemotesTheIndexOnlyWhenItShowsTheIndexIsGone`.
+- 2026-12-14: revisão do PR 2 da fase 2b (reprovado por um defeito de dado
+  do usuário) e QA. O que acharam e o que mudou:
+  - Coração com card do índice: o índice só devolve as fontes funcionando,
+    então o favorito guardado por uma fonte que parou (ou achado só pelo
+    nome) não estava nas fontes do card. O coração abria vazio e o toque
+    gravava a principal como favorito novo em vez de tirar o existente; na
+    TV o canal ficava impossível de desfavoritar. Agora `cardFavorites`
+    junta os favoritos de id igual ao de uma fonte do card com os que a
+    fileira de favoritos resolveu para o mesmo canal; a ficha, as duas
+    fileiras e o toque usam essa função
+    (`heartOfAFavoriteWhoseSourceStoppedIsFullAndTheTapRemovesItWithoutAddingAnything`,
+    `heartUnitesFavoritesByIdAndFavoritesResolvedToTheSameCard`,
+    `heartOfAFavoriteFoundOnlyByTitleIsFullAndRemovesIt`,
+    `cardWithoutFavoriteHasAnEmptyHeartAndTheTapAddsThePrimary`,
+    `withoutIndexTheHeartIsExactlyTheOldRule`).
+  - Favorito achado só pelo nome perdia a fonte guardada: ela agora fica no
+    card, depois das fontes do servidor
+    (`favoriteFoundOnlyByTitleKeepsItsSavedSourceAfterTheServerOnes`).
+  - Item de id igual à chave de um canal pegava o card desse canal
+    (`entryWhoseIdEqualsACardKeyDoesNotBorrowThatCard`); id repetido na
+    lista repetia a chave da fileira
+    (`repeatedIdsInTheListNeverRepeatAnItemKey`).
+  - `IndexLibrary`: troca de servidor desliga os pedidos até a sonda nova;
+    run novo mantém a resposta anterior na tela até a nova chegar; o botão
+    "Verificar o índice de canais" volta a tentar a rota depois de um 404;
+    saiu o trecho inalcançável do fim do pedido
+    (`newCatalogRunKeepsTheOldAnswerOnScreenUntilTheNewOneArrives`,
+    `newCatalogRunThatFailsKeepsTheOldAnswerOrDropsItWhenTheIndexIsGone`,
+    `verifyingTheIndexAgainAsksTheLookupRouteAgain`,
+    `newKeyDuringTheFirstRequestRestartsItWithEverythingMissing`,
+    `lateAnswerOfTheOldServerIsIgnoredEvenIfTheLookupDoesNotCancel`).
+  - `LibraryCards` com igualdade por conteúdo
+    (`sameCardsMakeEqualRailsSoTheRowIsNotRebuilt`).
+- 2026-12-14: o que fica do PR 2.
+  - O coração do card juntado tira N favoritos de uma vez, sem desfazer.
+  - Quando dois favoritos viram um card, o cartão do segundo some; para onde
+    vai o foco é decisão do restaurador de foco da fileira (não conferido
+    em aparelho).
+  - O `lookup` ignora o recorte por país: com "Brasil", as duas fileiras
+    podem mostrar canal que o catálogo do aparelho não tem.
+  - A chave do cartão de "Continue assistindo" passou a ser o id do primeiro
+    item também sem índice (antes era a chave do card).
+  - "Favoritos" passou a vir de um `StateFlow` calculado fora da thread
+    principal: o card some um instante depois do clique, não no mesmo quadro.
+  - Um filme no histórico ainda faz o catálogo do aparelho ser percorrido.
+  - `favorite_toggled` grava o título do canal no diagnóstico (já era assim),
+    agora N vezes no toque do card juntado.
+  - Os corações da grade de categorias, da busca e do destaque continuam
+    pela fonte principal do card, como antes.
+  - A ligação no `CatalogViewModel` (o `combine` que chama
+    `IndexLibrary.update`, as fileiras, `toggleCardFavorite`) continua sem
+    teste, com a [COV-09](../testing/COV-09-android-unit.md).
+  - Sem índice, "Favoritos" continua com um card por fonte.
+  - A saúde das fontes não é guardada (só o `ChannelGroup`). Memória no pior
+    caso: 20 itens do histórico mais os favoritos, um card cada; não medido
+    na caixa.
+- 2026-12-14: re-revisão do PR 2 ("aprovado com ressalvas"); na caixa de TV
+  o `lookup` real respondeu (35 chaves pedidas, 32 achadas, 1 lote, 156 ms).
+  Ajustes: a fonte guardada do favorito achado só pelo nome passou do começo
+  para o fim das fontes do card, com o país do card, e "Assistir" abre a do
+  servidor (na frente, toda abertura pagaria a falha de uma fonte quase
+  sempre aposentada); cópia guardada com id igual à chave de um canal
+  favoritado não pega mais o coração dele
+  (`savedCopyWhoseIdEqualsAFavoritedChannelKeyDoesNotTakeItsHeart`);
+  favoritar e desfavoritar em seguida cancela o pedido agendado, sem evento
+  de zero chaves (`favoritingAndUnfavoritingInARowCancelsTheScheduledRequest`);
+  a ficha guarda na abertura os favoritos que o card junta e os usa enquanto
+  está aberta, mesmo que os cards do índice saiam
+  (`openSheetKeepsItsHeartWhenTheIndexCardsGoAway`; a parte de `remember` em
+  `ui/Screens.kt` não tem teste). Testes: `IndexLibraryTest` 20,
+  `LibraryCardsTest` 35.
+- 2026-12-14: limites que ficam. Com falha passageira repetida depois de um
+  run novo, os cards do run antigo ficam na tela sem prazo, até a próxima
+  mudança de chaves ou sincronização. Pendência para tarefa própria: o
+  destaque, a grade de categoria, a busca e os "relacionados" do player ainda
+  decidem o coração só pela fonte principal do card (já era assim antes
+  deste PR).
+- 2026-12-14: PR 2 da fase 2b conferido na caixa de TV, build release: a busca
+  respondeu pelo gateway (35 chaves, 32 achadas, cerca de 150 ms), "Continue
+  assistindo" passou a mostrar os cards do servidor, e o coração da ficha
+  adicionou e removeu um favorito sem deixar sobra. Sem regressão de memória
+  nem de fluidez ([relatório](../../docs/platforms/android-benchmarks.md)).
+  Visto na caixa e fica para depois: a busca ignora o recorte por país, então
+  o mesmo canal mostra "25 fontes" na fileira do histórico e "4 fontes" na
+  categoria.

@@ -472,3 +472,61 @@ Relatório completo, gráfico e capturas em
   resposta): só nos testes da JVM.
 - O celular.
 - `IndexStatusFocusTest` (só compila).
+
+## 2026-12-14 — CAT-02 fase 2b, PR 2: favoritos e "Continue assistindo" pelo índice
+
+Com o índice do servidor disponível, as duas fileiras passam a usar os cards
+que o servidor devolve para as chaves do histórico e dos favoritos; sem
+resposta, a tela mostra o de antes. Caixa de TV, recorte "Brasil", três
+rodadas de cada lado. O "antes" é o build release do `main` (`b90708f`, já
+com o bump de toolchain); o "depois", o da branch `feat/cat-02-lookup-screens`.
+
+| Métrica | Antes | Depois | Diferença |
+| --- | --- | --- | --- |
+| Abertura a frio (s) | 1,80 | 1,87 | +0,07 |
+| Carga do catálogo (s) | 0,73 | 0,74 | +0,01 |
+| PSS na tela inicial (MB) | 48,7 | 48,8 | 0,0 |
+| Heap Java (MB) | 14,5 | 14,7 | +0,2 |
+| Heap nativo (MB) | 5,38 | 5,07 | −0,31 |
+| PSS depois de navegar (MB) | 52,5 | 53,0 | +0,5 |
+| Quadro p50 / p90 (ms) | 27 / 32 | 27 / 32 | 0 / 0 |
+
+Nenhuma métrica piorou além da margem de ruído. Relatório completo em
+[`2026-12-14-cat-02-b2`](../assets/android-bench/2026-12-14-cat-02-b2/report.md).
+
+![Barras do antes e depois](../assets/android-bench/2026-12-14-cat-02-b2/chart.svg)
+
+![Fileiras com os cards do índice](../assets/android-bench/2026-12-14-cat-02-b2/fileiras-indice.png)
+
+![Ficha com o favorito marcado](../assets/android-bench/2026-12-14-cat-02-b2/ficha-favorito.png)
+
+### Roteiro na caixa
+
+| Verificação | Observado |
+| --- | --- |
+| Busca pelo gateway, com o token do aparelho | Evento `channel_index_lookup`: 35 chaves pedidas, 32 achadas, 1 lote, 149 ms e 156 ms em duas aberturas |
+| "Continue assistindo" | Cards do servidor: os selos de fontes mudaram (um canal foi de "4 fontes" para "8 fontes") |
+| Ficha de um card da fileira, coração vazio, OK no coração | Coração cheio e a fileira "Favoritos" aparece com um card |
+| OK de novo no coração | Coração vazio, a fileira "Favoritos" some; dois eventos `favorite_toggled`, nenhum favorito a mais |
+
+### Pontos de falha encontrados
+
+- A busca ignora o recorte por país. Com "Brasil" em uso, o mesmo canal
+  aparece com "25 fontes" em "Continue assistindo" (card do servidor, todas
+  as edições) e com "4 fontes" na fileira da categoria (catálogo do
+  aparelho). A ficha aberta de cada lugar lista fontes diferentes.
+- O heap nativo, apontado como regressão nas três medições anteriores, caiu
+  desta vez (−0,31 MB): reforça que era ruído.
+
+### Melhorias possíveis
+
+- A busca aceitar o país do recorte, para o card das duas fileiras bater com
+  o da categoria.
+
+### Não verificado
+
+- O defeito que reprovou a primeira versão (favorito cuja fonte parou de
+  funcionar): não dá para forçar só com teclas; fica nos testes da JVM.
+- Dois favoritos do mesmo canal virando um card, e o foco durante a troca.
+- Favorito achado só pelo nome, queda do índice e servidor sem a rota.
+- O celular.

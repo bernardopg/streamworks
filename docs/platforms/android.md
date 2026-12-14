@@ -121,9 +121,10 @@ autorização de controle sem disparar jobs. Protocolo e limites na revisão aba
 ### Índice único do servidor (camada de dados)
 
 O servidor tem um índice único de canais, que o Hub já usa. O app ganhou o
-cliente dessas rotas (`catalog/ChannelIndexClient.kt`, CAT-02), mas **nenhuma
-lista da tela vem dele ainda**: os canais continuam vindo do catálogo móvel
-descrito acima. O cliente existe para a tela pedir uma página por vez, já
+cliente dessas rotas (`catalog/ChannelIndexClient.kt`, CAT-02). Por enquanto
+**só "Favoritos" e "Continue assistindo" usam o índice** (ver abaixo); a tela
+inicial, as categorias, a busca e o player continuam com o catálogo móvel
+descrito acima, que o app ainda baixa inteiro. O cliente existe para a tela pedir uma página por vez, já
 filtrada, em vez de manter o catálogo inteiro na memória (105 MB de heap na
 caixa de 1 GB).
 
@@ -203,14 +204,54 @@ rede, falha de TLS, prazo estourado, credencial recusada (401/403), servidor
 sem índice, filtro inválido, corpo inválido, corpo grande demais, outro status
 HTTP e run trocado no meio da paginação.
 
-`lookup` é o que favoritos, histórico e "Continue assistindo" vão usar no
-lugar da passada pelo catálogo inteiro. A chave do card é a mesma do catálogo
+`lookup` é o que favoritos e "Continue assistindo" usam no lugar da passada
+pelo catálogo inteiro, quando o servidor tem o índice. A chave do card é a mesma do catálogo
 móvel (`ChannelGrouping.cardKey`, com o prefixo das rádios dos dois lados) e o
 id de fonte é o mesmo cálculo sobre a URL (`ChannelGrouping.channelId`), então
 o item do histórico é procurado pelo id da fonte que tocou e, sem ela, pela
 chave do título. O cliente manda lotes de 100 chaves (o servidor aceita 500
 por pedido), devolve só as chaves achadas e traz as fontes funcionando do card,
 como a grade (todas, quando nenhuma funciona). Gateway anterior a essa rota responde 404 só nela.
+
+Com o índice disponível, `catalog/IndexLibrary.kt` pede os cards do histórico
+e dos favoritos (id da fonte guardada e chave do título de cada um) e os
+guarda só em memória:
+
+- "Continue assistindo" segue as mesmas regras de antes (um card por canal, a
+  fonte que tocou na frente, edição estrangeira não vira o card local pelo
+  nome), sobre os cards devolvidos em vez do catálogo inteiro.
+- "Favoritos" mostra o card atual do canal (nome, logo, fontes funcionando) e
+  **um card por canal** quando várias fontes do mesmo canal estão favoritadas.
+  Sem índice continua um card por fonte guardada. Quando o índice só acha o
+  canal pelo nome (não conhece a fonte guardada), a fonte que a pessoa
+  favoritou continua no card, depois das fontes do servidor: "Assistir" abre
+  uma fonte funcionando, e a guardada segue na lista de fontes.
+- O coração do card (na fileira, na ficha e em "Continue assistindo") está
+  cheio quando algum favorito é do canal: os de id igual ao de uma fonte do
+  card e os que a fileira de favoritos resolveu para ele, mesmo que a fonte
+  guardada tenha parado e não esteja mais no card. O toque no coração cheio
+  tira todos esses favoritos de uma vez, sem desfazer; no vazio, grava a fonte
+  principal.
+- Enquanto a resposta não chega, para o canal que acabou de tocar e sempre que
+  o pedido falha, a tela mostra o que mostrava antes: catálogo do aparelho em
+  "Continue assistindo", cópia guardada em "Favoritos". Canal que saiu do
+  índice continua na lista com a cópia guardada. Não há estado de carregamento.
+- A chave de cada cartão nas duas fileiras é o id do item guardado, igual antes
+  e depois de o card do servidor entrar, para o foco do controle não se perder.
+
+O primeiro pedido sai assim que a sonda acha o índice. Canal novo no histórico
+ou favorito novo é pedido 1,5 s depois da última mudança, e só as chaves que
+faltam. Run novo do catálogo pede tudo de novo na hora, e a resposta anterior
+fica na tela até a nova chegar; resposta de outro run no meio (`RunChanged`)
+faz o mesmo, uma vez. Falha
+passageira mantém o que já havia e o pedido volta na próxima mudança ou
+sincronização. Token recusado ou servidor de volta ao formato antigo rebaixam
+o estado do índice, e o painel de conexões passa a dizer isso. 404 só nessa
+rota (gateway antigo) desliga só essa busca, até trocar de servidor ou a
+pessoa acionar "Verificar o índice de canais": o índice continua disponível. Cada pedido vai para o diagnóstico como
+`catalog/channel_index_lookup`, com contagens (chaves pedidas, cards achados,
+lotes, milissegundos) e o desfecho, sem chave nem nome de canal; a falha gera
+também o `channel_index_failed` do cliente, com o host.
 
 **Critério de capacidade** (`indexCapability`, função pura sobre a resposta de
 `/api/categories`):
