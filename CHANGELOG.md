@@ -44,6 +44,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   `/catalog/api/`, só em GET e com o token do aparelho, como Cinema e
   Estatísticas. Na LAN o Hub continua lendo sem token. É o que o app Android
   precisa para usar os mesmos filtros do Hub.
+- `/api/channel-groups/lookup` (cards por chave ou por id de fonte, a rota dos
+  favoritos) responde pelo índice de canais quando ele está ativo, no mesmo
+  formato de `/api/channel-groups`, com `source` e ETag, e passa a sair pelo
+  gateway em `/catalog/api/channel-groups/lookup`, só em GET e com o token do
+  aparelho. Sem índice a resposta é a de antes. Até 500 chaves por pedido.
 - Início do Hub: só os canais da pessoa. Favoritos numa grade e os assistidos
   recentemente numa fileira, com botão de limpar. Saíram o status do backend,
   a faixa de plataformas e "Continuar assistindo", que fica no Cinema.

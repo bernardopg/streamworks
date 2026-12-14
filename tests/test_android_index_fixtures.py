@@ -142,11 +142,16 @@ REQUESTS = {
     "groups-search-accent": (
         f"/api/channel-groups?{_DEFAULTS}&q={quote('Notícias & Cia')}&offset=0&limit=40"
     ),
+    # Chave do card, id de fonte, chave com acento e uma que não existe.
+    "lookup": (
+        "/api/channel-groups/lookup?keys="
+        + quote("CANAL EXEMPLO,esp-3-b,NOTICIAS 24H,nao-existe", safe="")
+    ),
     "brands-esportes": f"/api/category-brands?category=esportes&{_DEFAULTS}",
     "brands-unknown-country": f"/api/category-brands?country=__UNKNOWN__&{_DEFAULTS}",
 }
 #: Rotas que o servidor sem índice responde pelos handlers antigos.
-LEGACY = ("categories", "groups-featured", "brands-esportes")
+LEGACY = ("categories", "groups-featured", "brands-esportes", "lookup")
 LEGACY_REQUESTS = {
     **{name: REQUESTS[name] for name in LEGACY},
     "groups-default": f"/api/channel-groups?{_DEFAULTS}&offset=0&limit=40",
@@ -166,7 +171,31 @@ def _responses(tmp_path, monkeypatch) -> dict[str, bytes]:
         crs, "_CHANNEL_INDEX", ci.IndexHolder(lambda: crs.DATA_DIR / "channel_index.db")
     )
     found: dict[str, bytes] = {}
-    with server_for() as (port, _store):
+    with server_for() as (port, store):
+        # O store de teste não tem a busca por chave; a resposta antiga é a
+        # de um card no formato do store, sem saúde nem formato nas fontes.
+        source = {
+            "id": "ex-br-fhd",
+            "title": "Canal Exemplo FHD",
+            "url": "https://stream.example.test/ex-br-fhd.m3u8",
+            "quality": "FHD",
+            "source": "lista-exemplo",
+            "label": "FHD · lista-exemplo",
+        }
+        old_card = {
+            "key": "CANAL EXEMPLO",
+            "display_name": "Canal Exemplo",
+            "brand": "Exemplo",
+            "quality": "FHD",
+            "primary": source,
+            "variants": [source],
+        }
+        monkeypatch.setattr(
+            store,
+            "lookup_groups",
+            lambda keys: {key: old_card for key in keys if key == old_card["key"]},
+            raising=False,
+        )
         for name, path in REQUESTS.items():
             status, _, data = request(port, "GET", path)
             assert status == 200, (name, status)

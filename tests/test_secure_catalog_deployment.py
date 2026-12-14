@@ -41,6 +41,9 @@ def test_docker_gateway_marks_app_reads_and_drops_control_credentials() -> None:
     assert "path /catalog/api/vod/* /catalog/api/stats /catalog/api/guide" in block
     for route in ("categories", "channel-groups", "category-brands"):
         assert f"/catalog/api/{route}" in block
+    # Caminho exato, não curinga: o que vier depois de channel-groups/ não sai.
+    assert "/catalog/api/channel-groups/lookup" in block.split()
+    assert "/catalog/api/channel-groups/*" not in config
     assert "method GET" in block
     assert "header_up X-StreamWorks-Gateway 1" in block
     for removed in ("-Cookie", "-X-IPTV-Control-Token", "-Origin"):

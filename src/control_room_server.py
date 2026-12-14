@@ -4330,6 +4330,40 @@ def _index_channel_groups(
     return response
 
 
+#: Chaves por pedido em ``/api/channel-groups/lookup``; o resto é ignorado.
+_LOOKUP_MAX_KEYS = 500
+
+
+def _lookup_keys(raw: str) -> list[str]:
+    """Chaves pedidas, sem vazias nem repetidas, até ``_LOOKUP_MAX_KEYS``."""
+    keys = dict.fromkeys(key.strip() for key in raw.split(","))
+    keys.pop("", None)
+    return list(keys)[:_LOOKUP_MAX_KEYS]
+
+
+def _index_lookup(index: channel_index.ChannelIndex, keys: list[str]) -> dict:
+    """Cards do índice por chave do card ou por id de fonte (CAT-02).
+
+    Mesmo formato de ``/api/channel-groups`` e o mesmo padrão dela: só as
+    fontes funcionando, para o favorito mostrar a contagem e a qualidade da
+    grade. Card sem nenhuma fonte funcionando vem com todas, na ordem do
+    índice: o favorito continua resolvendo e o rótulo de cada fonte diz a
+    saúde dela.
+    """
+    groups: dict[str, dict] = {}
+    for key in keys:
+        card = index.lookup(key)
+        if card is None or not card.variants:
+            continue
+        working = [
+            variant
+            for variant in card.variants
+            if variant["health"] in channel_index.WORKING
+        ]
+        groups[key] = _index_group(card, working or list(card.variants))
+    return {"groups": groups, "source": "channel_index"}
+
+
 def _index_category_brands(
     index: channel_index.ChannelIndex, params: dict[str, str]
 ) -> dict:
@@ -7729,8 +7763,25 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 return
 
             if parsed.path == "/api/channel-groups/lookup":
-                keys = parse_qs(parsed.query).get("keys", [""])[0].split(",")
-                found = store.lookup_groups([key.strip() for key in keys[:500]])
+                keys = _lookup_keys(parse_qs(parsed.query).get("keys", [""])[0])
+                index = _active_channel_index()
+                if index is not None:
+                    # Sem ``memo``: cada pessoa pede as próprias chaves, e
+                    # achar os cards custa um dicionário por chave.
+                    etag = _index_etag(index, parsed.path, {"keys": ",".join(keys)})
+                    if not not_modified_response(self, etag, _INDEX_CACHE_CONTROL):
+                        json_response(
+                            self,
+                            {
+                                "ok": True,
+                                "run_id": index.run_id,
+                                **_index_lookup(index, keys),
+                            },
+                            etag=etag,
+                            cache_control=_INDEX_CACHE_CONTROL,
+                        )
+                    return
+                found = store.lookup_groups(keys)
                 json_response(
                     self,
                     {

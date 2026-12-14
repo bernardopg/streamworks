@@ -530,7 +530,9 @@ class TestLiveEndpointsContract:
         )
         gateway = {crs.GATEWAY_HEADER: "1"}
 
-        with server_for() as (port, _):
+        with server_for() as (port, store):
+            # O store de teste não tem a busca dos favoritos.
+            store.lookup_groups = lambda keys: {}
             for path in ("/api/vod/movies?limit=1", "/api/stats", "/api/guide?ids=a"):
                 status, _, body = request(port, "GET", path, extra=gateway)
                 assert status == 401, path
@@ -547,6 +549,7 @@ class TestLiveEndpointsContract:
             for path in (
                 "/api/categories",
                 "/api/channel-groups?category=esportes&limit=1",
+                "/api/channel-groups/lookup?keys=ESPN",
                 "/api/category-brands?category=esportes",
             ):
                 assert request(port, "GET", path, extra=gateway)[0] == 401, path

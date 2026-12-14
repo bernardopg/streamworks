@@ -656,6 +656,155 @@ class ChannelIndexClientTest {
         assertEquals(IndexError.InvalidBody, client().channelGroups().error())
     }
 
+    // ---- Busca por chave (favoritos, histórico) ---------------------------
+
+    private fun lookupBody(groups: Map<String, String>, runId: String = run, source: String? = "channel_index") =
+        """{"ok":true,"run_id":"$runId","groups":{${groups.entries.joinToString(",") { "\"${it.key}\":${it.value}" }}}""" +
+            (source?.let { ""","source":"$it"""" } ?: "") + "}"
+
+    @Test
+    fun lookupFindsCardsByCardKeyAndBySourceId() = runBlocking {
+        server.enqueue(ok(fixture("lookup")))
+        val asked = listOf("CANAL EXEMPLO", " esp-3-b ", "NOTICIAS 24H", "nao-existe", "", "CANAL EXEMPLO")
+        val found = client().lookup(asked).value()
+        val request = server.takeRequest()
+
+        assertEquals("/api/channel-groups/lookup", request.url.encodedPath)
+        assertEquals("Bearer token-sintetico", request.headers["Authorization"])
+        // Um parâmetro só, sem repetidas nem vazias, na ordem pedida.
+        assertEquals(listOf("keys" to "CANAL EXEMPLO,esp-3-b,NOTICIAS 24H,nao-existe"), query(request))
+        assertEquals(1, server.requestCount)
+
+        assertEquals("run-sintetico", found.runId)
+        // A que não existe no run não entra no resultado.
+        assertEquals(listOf("CANAL EXEMPLO", "esp-3-b", "NOTICIAS 24H"), found.cards.keys.toList())
+        val card = found.cards.getValue("CANAL EXEMPLO")
+        assertEquals("Canal Exemplo", card.group.display_name)
+        // Só as fontes funcionando e com URL, como na grade; a saúde sai pelo id.
+        assertEquals(
+            listOf("ex-br-fhd", "ex-br-hd", "ex-sem-pais", "ex-br-dup"),
+            card.group.variants.map { it.id },
+        )
+        assertEquals("instavel", card.source("ex-br-hd")!!.health)
+        assertNull(card.source("ex-pt-hd"))
+        assertEquals("ex-br-fhd", card.group.primary.id)
+        // O id de uma fonte que não está funcionando ainda acha o card dela,
+        // que vem com as fontes que funcionam.
+        val bySource = found.cards.getValue("esp-3-b")
+        assertEquals("ESPORTE 3", bySource.group.key)
+        assertEquals(listOf("esp-3-a"), bySource.group.variants.map { it.id })
+        assertNull(bySource.source("esp-3-b"))
+        assertEquals("Notícias & Cia 24h", found.cards.getValue("NOTICIAS 24H").group.display_name)
+    }
+
+    @Test
+    fun lookupKeyOfAHistoryEntryIsTheOneTheCatalogUses() = runBlocking {
+        // O histórico guarda a fonte que tocou: o id dela é o da URL, igual ao
+        // do servidor, e a chave do título é a do card.
+        val url = "https://stream.example.test/ex-br-fhd.m3u8"
+        val id = ChannelGrouping.channelId(url)
+        val key = ChannelGrouping.cardKey("Canal Exemplo FHD", "Esportes")
+        assertEquals("CANALEXEMPLO", key)
+        val card = group(key, variant(id, url = url, quality = "FHD"))
+        server.enqueue(ok(lookupBody(mapOf(id to card, key to card))))
+        val found = client().lookup(listOf(id, key)).value()
+        assertEquals(key, found.cards.getValue(id).group.key)
+        assertEquals(url, found.cards.getValue(key).group.primary.url)
+        assertEquals("keys=$id%2C$key", server.takeRequest().url.encodedQuery)
+    }
+
+    @Test
+    fun lookupWithoutKeysMakesNoRequest() = runBlocking {
+        val found = client().lookup(listOf("", "  ", "a,b")).value()
+        assertEquals(IndexLookup(runId = "", cards = emptyMap()), found)
+        assertEquals(0, server.requestCount)
+        // Chave com vírgula não é pedida; as outras seguem.
+        server.enqueue(ok(lookupBody(emptyMap())))
+        client().lookup(listOf("a,b", "c")).value()
+        assertEquals(listOf("keys" to "c"), query(server.takeRequest()))
+    }
+
+    @Test
+    fun lookupSendsBatchesBelowTheServerLimitAndJoinsTheAnswers() = runBlocking {
+        val size = ChannelIndexClient.LOOKUP_BATCH_SIZE
+        assertEquals(100, size)
+        val keys = (1..size * 2 + 5).map { "k$it" }
+        val batches = CopyOnWriteArrayList<List<String>>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val asked = request.url.queryParameter("keys")!!.split(",")
+                batches += asked
+                // Só as chaves pares existem; uma chave não pedida vem a mais.
+                val found = asked.filter { it.drop(1).toInt() % 2 == 0 }.associateWith { group(it, variant("v-$it")) }
+                return ok(lookupBody(found + ("intrusa" to group("intrusa", variant("v-x")))))
+            }
+        }
+        val found = client().lookup(keys).value()
+
+        assertEquals(listOf(size, size, 5), batches.map { it.size })
+        assertEquals(keys, batches.flatten())
+        assertEquals(keys.filter { it.drop(1).toInt() % 2 == 0 }, found.cards.keys.toList())
+        assertFalse("intrusa" in found.cards)
+        assertEquals(run, found.runId)
+    }
+
+    @Test
+    fun lookupRefusesAnswersOfTwoRuns() = runBlocking {
+        val keys = (1..ChannelIndexClient.LOOKUP_BATCH_SIZE + 1).map { "k$it" }
+        server.enqueue(ok(lookupBody(mapOf("k1" to group("k1", variant("v-1"))))))
+        server.enqueue(ok(lookupBody(emptyMap(), runId = "run-2")))
+        assertEquals(IndexError.RunChanged("run-2"), client().lookup(keys).error())
+        // O run esperado de quem chama vale desde o primeiro lote; em branco, não.
+        server.enqueue(ok(lookupBody(emptyMap(), runId = "run-2")))
+        assertEquals(IndexError.RunChanged("run-2"), client().lookup(listOf("k1"), expectedRunId = run).error())
+        server.enqueue(ok(lookupBody(emptyMap(), runId = "run-2")))
+        assertEquals("run-2", client().lookup(listOf("k1"), expectedRunId = " ").value().runId)
+    }
+
+    @Test
+    fun lookupFailuresAreTheTypedOnesOfTheOtherRoutes() = runBlocking {
+        val keys = listOf("CANAL EXEMPLO")
+        // Servidor sem índice: responde pelo catálogo antigo, sem `source`.
+        server.enqueue(ok(fixture("legacy-lookup")))
+        val legacy = client().lookup(keys).error()
+        assertEquals(IndexError.NotOffered(NotOfferedReason.LEGACY_FORMAT, "run-1"), legacy)
+        // Gateway anterior à rota: 404 só aqui.
+        server.enqueue(status(404))
+        assertEquals(IndexError.NotOffered(NotOfferedReason.ROUTE_MISSING), client().lookup(keys).error())
+        server.enqueue(status(401))
+        assertEquals(IndexError.Unauthorized, client().lookup(keys).error())
+        server.enqueue(status(503))
+        assertEquals(IndexError.Http(503), client().lookup(keys).error())
+        server.enqueue(ok("""{"ok":false}"""))
+        assertEquals(IndexError.InvalidBody, client().lookup(keys).error())
+        server.enqueue(ok("""{"ok":true,"run_id":"$run","groups":[],"source":"channel_index"}"""))
+        assertEquals(IndexError.InvalidBody, client().lookup(keys).error())
+        // 304 que ninguém pediu não vira "não modificado".
+        server.enqueue(MockResponse.Builder().code(304).build())
+        assertEquals(IndexError.InvalidBody, client().lookup(keys).error())
+        val body = lookupBody(mapOf("CANAL EXEMPLO" to group("CANAL EXEMPLO", variant("v-1"))))
+        server.enqueue(ok(body))
+        assertEquals(IndexError.TooLarge, client(pageMaxBytes = body.toByteArray().size - 1).lookup(keys).error())
+        assertEquals(IndexError.NotConfigured, client(base = "").lookup(keys).error())
+
+        // Lote que falha no meio derruba a busca inteira.
+        val many = (1..ChannelIndexClient.LOOKUP_BATCH_SIZE + 1).map { "k$it" }
+        server.enqueue(ok(lookupBody(mapOf("k1" to group("k1", variant("v-1"))))))
+        server.enqueue(status(500))
+        assertEquals(IndexError.Http(500), client().lookup(many).error())
+    }
+
+    @Test
+    fun lookupDropsCardsWithNothingToPlay() = runBlocking {
+        val cards = mapOf(
+            "toca" to group("toca", variant("v-1")),
+            "sem-url" to group("sem-url", variant("v-2", url = "")),
+        )
+        server.enqueue(ok(lookupBody(cards)))
+        val found = client().lookup(listOf("toca", "sem-url")).value()
+        assertEquals(listOf("toca"), found.cards.keys.toList())
+    }
+
     // ---- Vitrine -----------------------------------------------------------
 
     @Test

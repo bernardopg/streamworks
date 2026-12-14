@@ -131,6 +131,7 @@ manter o catálogo inteiro na memória (105 MB de heap na caixa de 1 GB).
 | `GET /api/categories`      | Abas com contagem; é também a sonda de capacidade                         |
 | `GET /api/channel-groups`  | Página de cards (`offset`, `limit`), com `facets` só na primeira página   |
 | `GET /api/category-brands` | Modalidades e emissoras dos filtros atuais, com as facetas                |
+| `GET /api/channel-groups/lookup` | Cards por chave do card ou por id de fonte (`keys=a,b`)             |
 
 A URL-base salva vale como está, com ou sem o prefixo `/catalog` do gateway, e
 o token do aparelho vai em `Authorization: Bearer`, como no catálogo móvel.
@@ -161,6 +162,15 @@ exceção sai do cliente além do cancelamento: sem servidor configurado, sem
 rede, falha de TLS, prazo estourado, credencial recusada (401/403), servidor
 sem índice, filtro inválido, corpo inválido, corpo grande demais, outro status
 HTTP e run trocado no meio da paginação.
+
+`lookup` é o que favoritos, histórico e "Continue assistindo" vão usar no
+lugar da passada pelo catálogo inteiro. A chave do card é a mesma do catálogo
+móvel (`ChannelGrouping.cardKey`, com o prefixo das rádios dos dois lados) e o
+id de fonte é o mesmo cálculo sobre a URL (`ChannelGrouping.channelId`), então
+o item do histórico é procurado pelo id da fonte que tocou e, sem ela, pela
+chave do título. O cliente manda lotes de 100 chaves (o servidor aceita 500
+por pedido), devolve só as chaves achadas e traz as fontes funcionando do card,
+como a grade (todas, quando nenhuma funciona). Gateway anterior a essa rota responde 404 só nela.
 
 **Critério de capacidade** (`indexCapability`, função pura sobre a resposta de
 `/api/categories`):
