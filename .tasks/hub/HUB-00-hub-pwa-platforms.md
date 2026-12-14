@@ -25,7 +25,7 @@ TypeScript 7).
 - [ ] [HUB-04](HUB-04-auto-update.md): Atualização automática do Hub desktop (electron-updater)
 - [ ] [HUB-05](HUB-05-flatpak.md): Publicar o Hub em Flatpak/Flathub
 - [ ] [HUB-06](HUB-06-windows-macos.md): Avaliar Hub para Windows e macOS
-- [ ] [HUB-07](HUB-07-typescript-7.md): TypeScript 7 e remedição da toolchain do Hub
+- [x] [HUB-07](HUB-07-typescript-7.md): TypeScript 7 e remedição da toolchain do Hub
 - [ ] [HUB-08](HUB-08-ios-autoplay-tap.md): Toque extra para tocar no Safari do iPhone
 - [x] [HUB-09](HUB-09-friendly-source-labels.md): Rótulo de fonte amigável no seletor de fontes
 - [ ] [HUB-10](HUB-10-pwa-touch-ui.md): PWA no toque: player em pé, gestos, busca e navegação no celular e no tablet

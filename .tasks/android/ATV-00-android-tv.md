@@ -36,6 +36,7 @@ celular. Desenho, medições e ordem no [plano](../../docs/platforms/android-tv-
 - [x] [ATV-15](ATV-15-catalog-cache-hygiene.md): Cache do catálogo no aparelho: poda de chunks e fim do fallback v1 em memória
 - [x] [ATV-16](ATV-16-tv-home-defects.md): Defeitos da tela inicial na TV vistos na caixa em 2026-12-13
 - [ ] [ATV-17](ATV-17-hub-parity-live-home.md): Paridade com o Hub: "No ar agora" e início com favoritos e recentes
+- [ ] [ATV-18](ATV-18-state-based-textfield.md): Campos de texto no BasicTextField com TextFieldState
 
 ## Critérios de aceite
 
