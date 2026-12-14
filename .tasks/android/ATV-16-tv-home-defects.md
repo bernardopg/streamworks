@@ -1,7 +1,7 @@
 ---
 id: ATV-16
 title: "Defeitos da tela inicial na TV vistos na caixa em 2026-12-13"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: ATV-00
 priority: Medium
@@ -41,9 +41,9 @@ com EPG) continua na [ATV-05](ATV-05-tv-home.md) e a arte gerada na
 
 - [x] Capturas antes/depois na caixa das quatro situações. Na caixa, 2026-12-14, em [android-benchmarks.md](../../docs/platforms/android-benchmarks.md): cabeçalho sem a linha de contagem, "Continue assistindo" com um card por canal e ficha com a lista de fontes. A placa sem logo não apareceu na tela medida (nenhum card sem logo no recorte do Brasil visível); só a função foi testada.
 - [x] Histórico com três edições do mesmo canal mostra um card. Evidência: `ContinueWatchingTest`, na JVM; falta ver na caixa (critério das capturas).
-- [ ] Celular sem regressão (snapshots ou capturas).
+- [x] Celular sem regressão (snapshots ou capturas). Moto G7, 2026-12-14, build debug do `main` (`69565c0`) no pacote de desenvolvimento, sem tocar no release do dono: cabeçalho com a contagem como antes, "Continue assistindo" com um card por canal e ficha com as 4 fontes do card, tocáveis. A ficha deitada e o desempenho não foram medidos.
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `./gradlew testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest` e `assembleRelease`, `check_android_release_config`, `check_release_metadata`, `tasks_check`, pytest de higiene, site `npm test` e `build`.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde. PR #176, merge `69565c0`.
 
 ## Notas
 

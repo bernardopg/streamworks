@@ -398,3 +398,20 @@ fica anotado para a próxima medição.
 - A placa neutra do card sem logo, na caixa.
 - Os testes instrumentados novos (só compilam).
 - O celular, inclusive a ficha deitada.
+
+## 2026-12-14 — Moto G7: conferência de regressão da ATV-14 e da ATV-16
+
+Build debug do `main` (`69565c0`) instalado no pacote de desenvolvimento; o
+release do dono não foi tocado. Conferência de função, sem medição de
+desempenho (debug não vale para isso).
+
+| Verificação | Observado |
+| --- | --- |
+| Catálogo padrão no celular | "Todos os países", 45.550 canais; nenhum pedido de recorte |
+| Cabeçalho | Com a contagem de canais e fontes, como antes |
+| "Continue assistindo" | Um card por canal, com o nome do card |
+| Ficha de um card com "4 fontes" | Lista as 4 fontes, com "Assistir agora" e favorito acima |
+
+As capturas não foram versionadas: a tela mostra favoritos e histórico do
+aparelho. Não verificado: ficha com o celular deitado, o seletor de fontes do
+player e desempenho em release.
