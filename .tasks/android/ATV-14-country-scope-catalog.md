@@ -140,6 +140,10 @@ catálogo anterior ficou na tela e a abertura seguinte funcionou. Correção
 sugerida: o servidor montar o recorte do Brasil junto com a geração, na
 publicação ([CAT-06](../catalog/CAT-06-index-memory.md)).
 
+Corrigido em 2026-12-14 no servidor: uma ronda a cada 30 s remonta a geração
+v2 e os recortes dos países já pedidos depois de cada run novo
+(`warm_catalog_v2`; registro em [BUGS](../testing/BUGS.md)).
+
 Fica aberto: o critério do celular (Moto G7 não medido) e a ação "Buscar em
 todos os países" pelo controle, que entra no roteiro da caixa da
 [ATV-16](ATV-16-tv-home-defects.md).

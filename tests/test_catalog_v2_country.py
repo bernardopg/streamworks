@@ -760,3 +760,153 @@ def test_refresh_drops_scoped_generations(tmp_path, monkeypatch):
     instance._path = tmp_path / "outro.m3u"
     instance.refresh()
     assert instance._v2_scoped == {}
+
+
+# --- Ronda que remonta o v2 depois de uma publicação -------------------------
+
+
+def _without_category(run_id: str, category: str) -> dict:
+    payload = _payload(run_id)
+    del payload["snapshot"]["groupsByCategory"][category]
+    return payload
+
+
+def _count_builds(monkeypatch):
+    full: list[str] = []
+    scoped: list[tuple[str, str]] = []
+    real_full = crs._catalog_v2_generation
+    real_scoped = crs._catalog_v2_scoped_generation
+
+    def counting_full(payload):
+        full.append(str(payload["run_id"]))
+        return real_full(payload)
+
+    def counting_scoped(generation, country):
+        scoped.append((str(generation["run_id"]), country))
+        return real_scoped(generation, country)
+
+    monkeypatch.setattr(crs, "_catalog_v2_generation", counting_full)
+    monkeypatch.setattr(crs, "_catalog_v2_scoped_generation", counting_scoped)
+    return full, scoped
+
+
+def test_warm_builds_nothing_before_any_device_asked_for_v2(store, monkeypatch):
+    full, scoped = _count_builds(monkeypatch)
+    assert store.warm_catalog_v2() is False
+    assert full == []
+    assert scoped == []
+    assert store._v2_generations == {}
+
+
+def test_warm_rebuilds_the_run_and_the_asked_scopes_after_a_publication(
+    store, monkeypatch
+):
+    full, scoped = _count_builds(monkeypatch)
+    store.published_catalog_v2_scoped("BR")
+    assert (full, scoped) == (["run-pais-1"], [("run-pais-1", "BR")])
+
+    # Mesmo run: a ronda não remonta nada.
+    assert store.warm_catalog_v2() is True
+    assert (full, scoped) == (["run-pais-1"], [("run-pais-1", "BR")])
+
+    store.test_state["run"] = "run-pais-2"
+    assert store.warm_catalog_v2() is True
+    assert full == ["run-pais-1", "run-pais-2"]
+    assert scoped == [("run-pais-1", "BR"), ("run-pais-2", "BR")]
+
+    # O pedido do aparelho depois da ronda já encontra tudo pronto.
+    with _server(store) as port:
+        status, _headers, raw = _get(port, "/api/catalog-v2/manifest?country=BR")
+    assert status == 200
+    assert json.loads(raw)["run_id"] == "run-pais-2"
+    assert full == ["run-pais-1", "run-pais-2"]
+    assert scoped == [("run-pais-1", "BR"), ("run-pais-2", "BR")]
+
+
+def test_warm_without_scope_requests_rebuilds_only_the_full_catalog(store, monkeypatch):
+    full, scoped = _count_builds(monkeypatch)
+    store.published_catalog_v2()
+    store.test_state["run"] = "run-pais-2"
+    assert store.warm_catalog_v2() is True
+    assert full == ["run-pais-1", "run-pais-2"]
+    assert scoped == []
+
+
+def test_warm_remembers_only_the_last_asked_countries(store, monkeypatch):
+    _full, scoped = _count_builds(monkeypatch)
+    for country in ("BR", "PT", "US"):
+        store.published_catalog_v2_scoped(country)
+    # País sem card não entra na lista da ronda.
+    with pytest.raises(crs.CatalogCountryNotAvailable):
+        store.published_catalog_v2_scoped("JP")
+    assert list(store._v2_scope_recent) == ["PT", "US"]
+
+    store.test_state["run"] = "run-pais-2"
+    scoped.clear()
+    assert store.warm_catalog_v2() is True
+    assert scoped == [("run-pais-2", "PT"), ("run-pais-2", "US")]
+
+
+def test_warm_skips_a_country_missing_from_the_new_run(store, monkeypatch):
+    _full, scoped = _count_builds(monkeypatch)
+    store.published_catalog_v2_scoped("FR")
+    store.published_catalog_v2_scoped("BR")
+
+    store.test_state["run"] = "run-pais-2"
+    store.test_state["payload"] = lambda run: _without_category(run, "internacional")
+    scoped.clear()
+    assert store.warm_catalog_v2() is True
+    assert scoped == [("run-pais-2", "BR")]
+    # FR continua na lista: volta a ser montado quando reaparecer.
+    assert list(store._v2_scope_recent) == ["FR", "BR"]
+
+
+def test_warm_reports_false_without_a_published_snapshot(store):
+    store.published_catalog_v2()
+    store.test_state["run"] = "run-pais-2"
+    store.test_state["payload"] = lambda _run: None
+    assert store.warm_catalog_v2() is False
+
+
+def test_warm_loop_survives_an_error_and_stops_on_shutdown(monkeypatch, capsys):
+    calls: list[int] = []
+
+    class Flaky:
+        def warm_catalog_v2(self):
+            calls.append(len(calls))
+            if len(calls) == 1:
+                raise RuntimeError("playlist ilegível")
+            crs._server_shutting_down.set()
+            return True
+
+    monkeypatch.setattr(crs, "CATALOG_V2_WARM_INTERVAL", 0.01)
+    monkeypatch.setattr(crs, "_server_shutting_down", threading.Event())
+    crs._catalog_v2_warm_loop(Flaky())
+    assert calls == [0, 1]
+    assert "ronda do v2 falhou: RuntimeError: playlist ilegível" in (
+        capsys.readouterr().err
+    )
+
+
+def test_idle_warm_round_checks_the_playlist_once_and_builds_nothing(
+    store, monkeypatch
+):
+    store.published_catalog_v2_scoped("BR")
+    store.published_catalog_v2_scoped("FR")
+    # FR some do run novo; BR fica. Depois da primeira ronda nada está pendente.
+    store.test_state["run"] = "run-pais-2"
+    store.test_state["payload"] = lambda run: _without_category(run, "internacional")
+    assert store.warm_catalog_v2() is True
+
+    full, scoped = _count_builds(monkeypatch)
+    refreshes: list[int] = []
+    fake_refresh = crs.ChannelStore.refresh
+
+    def counting_refresh(self):
+        refreshes.append(1)
+        fake_refresh(self)
+
+    monkeypatch.setattr(crs.ChannelStore, "refresh", counting_refresh)
+    assert store.warm_catalog_v2() is True
+    assert refreshes == [1]
+    assert (full, scoped) == ([], [])
