@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamworks.android.catalog.Category
+import com.streamworks.android.catalog.CategoryPages
 import com.streamworks.android.catalog.CatalogSnapshot
 import com.streamworks.android.data.CATALOG_SCOPE_ALL
 import com.streamworks.android.data.SearchScopeAction
@@ -95,6 +96,8 @@ fun LazyListScope.homeContent(
     recents: LibraryCards,
     /** Favoritos como cards: o canal atual quando o índice do servidor respondeu (CAT-02). */
     favoriteCards: LibraryCards,
+    /** Categoria aberta pelo índice do servidor, em páginas (CAT-02); nulo no caminho de sempre. */
+    categoryPages: CategoryPages?,
     syncing: Boolean,
     columns: Int,
     profile: DeviceProfile,
@@ -130,7 +133,8 @@ fun LazyListScope.homeContent(
                 }
             }
             items(snap.categories, key = { "chip-" + it.slug }) { cat ->
-                CategoryChip(cat.title, cat.count, selectedCategory == cat.slug) {
+                val count = categoryPages?.takeIf { it.slug == cat.slug && it.loaded }?.total ?: cat.count
+                CategoryChip(cat.title, count, selectedCategory == cat.slug) {
                     vm.selectCategory(cat.slug)
                 }
             }
@@ -251,6 +255,19 @@ fun LazyListScope.homeContent(
         val groups = homeRails[cat.slug].orEmpty()
         // Na tela inicial, a fileira que ficou vazia sem os destaques some.
         if (selectedCategory == null && groups.isEmpty()) continue
+        // CAT-02: com a categoria vindo do índice em páginas, uma grade só,
+        // na ordem do servidor. As seções dependem da categoria inteira em
+        // memória; voltam como filtros do servidor.
+        val view = if (selectedCategory != null) categoryView(cat.slug, groups, categoryPages) else null
+        if (view != null && view.paged) {
+            if (categoryPages != null) {
+                item(key = "filters-${cat.slug}") {
+                    CategoryFilterBar(categoryPages, vm::filterCategory, vm::retryCategory)
+                }
+            }
+            pagedCategory(vm, cat, view, columns, favorites, favoriteCards)
+            continue
+        }
         val allSections = if (selectedCategory != null) vm.sectionsFor(cat.slug, groups) else listOf(cat.title to groups)
 
         if (selectedCategory != null && allSections.size > 1) {
@@ -289,6 +306,55 @@ fun LazyListScope.homeContent(
                     )
                 }
             }
+        }
+    }
+}
+
+/** Categoria paginada: uma grade (ou uma fileira, no celular) com os cards carregados até agora. */
+private fun LazyListScope.pagedCategory(
+    vm: CatalogViewModel,
+    cat: com.streamworks.android.catalog.Category,
+    view: CategoryView,
+    columns: Int,
+    favorites: List<Channel>,
+    favoriteCards: LibraryCards,
+) {
+    val sectionKey = "cat-${cat.slug}-paged"
+    if (columns > 1) {
+        posterGrid(
+            keyPrefix = sectionKey,
+            title = cat.title,
+            groups = view.cards,
+            columns = columns,
+            isFavorite = { vm.isFavorite(it) },
+            onClick = vm::openDetails,
+            onToggleFavorite = vm::toggleCardFavorite,
+            isCardFavorite = { isCardFavorite(it, favorites, favoriteCards) },
+            onCardShown = vm::onCategoryCardShown,
+            loadingMore = view.loadingMore,
+        )
+    } else {
+        item(key = sectionKey) {
+            CategoryRail(
+                title = cat.title,
+                groups = view.cards,
+                isFavorite = { vm.isFavorite(it) },
+                onClick = vm::openDetails,
+                onToggleFavorite = vm::toggleCardFavorite,
+                isCardFavorite = { isCardFavorite(it, favorites, favoriteCards) },
+                onCardShown = vm::onCategoryCardShown,
+                loadingMore = view.loadingMore,
+            )
+        }
+    }
+    view.notice?.let { notice ->
+        item(key = "$sectionKey-notice") {
+            Text(
+                notice,
+                color = SW.TextMuted,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+            )
         }
     }
 }

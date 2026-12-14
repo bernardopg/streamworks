@@ -117,8 +117,18 @@ object SourceChoice {
         listOfNotNull(
             editionCode(variant.country),
             variant.quality.trim().ifEmpty { null },
+            healthLabel(variant.indexHealth),
             variantName(sources, variant),
         )
+
+    fun healthLabel(value: String): String? = when (value) {
+        "ok" -> "Estável"
+        "instavel" -> "Instável"
+        "descansando" -> "Em pausa"
+        "nao_testado" -> "Sem teste"
+        "falhou" -> "Falhou"
+        else -> null
+    }
 
     /** Linha da fonte como texto corrido: "BR · FHD · Fonte 1". */
     fun rowLabel(sources: List<ChannelVariant>, variant: ChannelVariant): String =

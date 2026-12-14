@@ -512,6 +512,13 @@ class IndexCatalogTest {
         assertEquals(tabs, partial.categories.value)
         assertTrue(events.isEmpty())
 
+        // A mesma rota ausente na lista de canais é o índice que sumiu.
+        val gone = available()
+        gone.onIndexReadFailed(routeMissing, coreRoute = true)
+        assertEquals(fallback(routeMissing, permanent = true), gone.capability.value)
+        assertEquals("read", events.single()["trigger"])
+        events.clear()
+
         // Sem índice disponível não há o que rebaixar.
         val missing = catalog()
         missing.onIndexReadFailed(IndexError.Unauthorized)

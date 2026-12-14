@@ -784,6 +784,79 @@ def test_lookup_route_answers_from_the_index(tmp_path, monkeypatch) -> None:
     assert empty["groups"] == {} and empty["source"] == "channel_index"
 
 
+def test_lookup_country_puts_the_asked_edition_first_like_the_grid(
+    tmp_path, monkeypatch
+) -> None:
+    """``country`` no lookup é o filtro de país da grade, com a mesma regra.
+
+    O card com edição do país vem com ela na frente (e como principal); o que
+    não tem vem como sem o parâmetro, para o favorito não sumir. Sem o
+    parâmetro a resposta é a de sempre, byte a byte.
+    """
+    from test_control_room_http_contracts import server_for
+
+    cards = _cards()
+    cards[0]["variants"] = [
+        _variant("e2-ar", country="AR", quality="FHD"),
+        _variant("e2-br"),
+        _variant("e2-sem", country=""),
+        _variant("e2-pt", country="PT", health="falhou"),
+    ]
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    ci.write(tmp_path / "channel_index.db", cards, {"run_id": "run-1"})
+    monkeypatch.setattr(
+        crs.ChannelStore, "_published_run_id", staticmethod(lambda: "run-1")
+    )
+    monkeypatch.setattr(
+        crs, "_CHANNEL_INDEX", ci.IndexHolder(lambda: crs.DATA_DIR / "channel_index.db")
+    )
+    index = crs._active_channel_index()
+    assert index is not None
+
+    def ids(group: dict) -> list[str]:
+        return [variant["id"] for variant in group["variants"]]
+
+    plain = crs._index_lookup(index, ["ESPN2", "CCTV"])
+    assert ids(plain["groups"]["ESPN2"]) == ["e2-ar", "e2-br", "e2-sem"]
+
+    brazil = crs._index_lookup(index, ["ESPN2", "CCTV"], "br")
+    espn = brazil["groups"]["ESPN2"]
+    assert ids(espn) == ["e2-br", "e2-ar", "e2-sem"]
+    assert espn["primary"]["id"] == "e2-br" and espn["country"] == "BR"
+    # As mesmas fontes, na mesma ordem, que a grade entrega com o filtro.
+    grid = crs._index_channel_groups(index, {"country": "BR", "q": "espn 2"})
+    assert ids(grid["groups"][0]) == ids(espn)
+    # Canal sem edição do país: vem como sem o parâmetro.
+    assert brazil["groups"]["CCTV"] == plain["groups"]["CCTV"]
+    # Vários países e o marcador de "sem país".
+    assert ids(crs._index_lookup(index, ["ESPN2"], "__UNKNOWN__")["groups"]["ESPN2"])[
+        0
+    ] == ("e2-sem")
+    both = ids(crs._index_lookup(index, ["ESPN2"], "PT,AR")["groups"]["ESPN2"])
+    assert both == ["e2-ar", "e2-br", "e2-sem"]
+    # País cuja única edição do card falhou: como sem o parâmetro.
+    assert crs._index_lookup(index, ["ESPN2"], "PT") == crs._index_lookup(
+        index, ["ESPN2"]
+    )
+
+    path = "/api/channel-groups/lookup?keys=ESPN2,CCTV"
+    with server_for() as (port, _store):
+        bare = _get(port, path)
+        again = _get(port, path)
+        scoped = _get(port, path + "&country=BR")
+        blank = _get(port, path + "&country=")
+        cached = _get(port, path + "&country=BR", scoped[1]["ETag"])
+        crossed = _get(port, path + "&country=BR", bare[1]["ETag"])
+    # Sem o parâmetro (ou com ele vazio): corpo e ETag de sempre.
+    assert bare[2] == again[2] == blank[2]
+    assert bare[1]["ETag"] == again[1]["ETag"] == blank[1]["ETag"]
+    assert json.loads(bare[2])["groups"] == plain["groups"]
+    # O país entra no ETag.
+    assert scoped[1]["ETag"] != bare[1]["ETag"]
+    assert json.loads(scoped[2])["groups"] == brazil["groups"]
+    assert cached[0] == 304 and crossed[0] == 200
+
+
 def test_lookup_route_keeps_the_old_answer_without_index(tmp_path, monkeypatch) -> None:
     from test_control_room_http_contracts import request, server_for
 

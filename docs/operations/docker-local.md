@@ -621,7 +621,7 @@ Use o hostname `https://<maquina>.<tailnet>.ts.net` e mantenha os mesmos paths:
 /catalog/api/stats                (GET: Estatísticas do app)
 /catalog/api/categories           (GET: índice de canais do app)
 /catalog/api/channel-groups       (GET: cards com filtros e facetas)
-/catalog/api/channel-groups/lookup (GET: cards por chave ou id de fonte; favoritos e histórico do app)
+/catalog/api/channel-groups/lookup (GET: cards por chave ou id de fonte, com `country` opcional; favoritos e histórico do app)
 /catalog/api/category-brands      (GET: emissoras da categoria)
 /catalog/addon/<token>/*          (GET: o catálogo como addon, token do aparelho no caminho)
 ```

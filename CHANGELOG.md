@@ -12,8 +12,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - App Android: "Dispositivo e servidor" diz se o servidor oferece o índice de
   canais (com o número de categorias), se o app está usando o catálogo do
   aparelho, se o token foi recusado ou se o servidor não respondeu, e tem o
-  botão "Verificar o índice de canais". As listas de canais ainda vêm do
-  catálogo do aparelho.
+  botão "Verificar o índice de canais". O catálogo do aparelho continua disponível sem índice.
 - Página "Ao vivo" com a programação do guia (EPG): os esportes no ar
   agora, com horário e progresso, os próximos programas de esporte em ordem
   de horário e o que passa em cada categoria. A aba Ao vivo abre nela; as
@@ -44,6 +43,17 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- App Android, com servidor que tem o índice de canais: a tela de categoria
+  carrega os canais do servidor em páginas, com os mesmos canais do Hub
+  (funcionando, classificação livre e o país do recorte em uso), em uma grade
+  só, na ordem do servidor. O controle remoto e o toque permitem filtrar
+  país, qualidade, formato, saúde, classificação, emissora e modalidade.
+  A ficha mostra a saúde das fontes e a bandeira onde o sistema a suporta.
+  O player usa os canais já carregados na categoria para trocar de canal.
+  "Todos os Canais" e "Em Destaque" continuam como antes.
+- `/api/channel-groups/lookup` aceita `country` (o filtro de país da grade):
+  o canal com edição do país vem com ela na frente. Sem o parâmetro a resposta
+  não muda. O app manda o país do recorte em uso.
 - App Android, com servidor que tem o índice de canais: "Favoritos" e
   "Continue assistindo" mostram o canal como está hoje no servidor (nome, logo
   e fontes funcionando) em vez da cópia guardada, e "Favoritos" passa a ter um

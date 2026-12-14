@@ -183,14 +183,26 @@ internal class ChannelIndexClient(
      * o erro desta busca não deve alimentar [indexCapability], que trataria a
      * rota ausente como servidor sem índice.
      */
-    suspend fun lookup(keys: Collection<String>, expectedRunId: String? = null): IndexResult<IndexLookup> {
+    suspend fun lookup(
+        keys: Collection<String>,
+        expectedRunId: String? = null,
+        /**
+         * Países do recorte em uso (o filtro `country` da grade): o card com
+         * edição pedida vem com ela na frente, como principal. Card sem ela
+         * vem igual. Vazio não manda o parâmetro.
+         */
+        countries: Set<String> = emptySet(),
+    ): IndexResult<IndexLookup> {
+        val country = IndexFilters(countries = countries)
+        country.invalidParameter()?.let { return IndexResult.Failure(IndexError.InvalidFilter(it)) }
+        val countryParam = country.toQuery().filter { it.first == "country" }
         val asked = keys.map { it.trim() }.filter { it.isNotEmpty() && ',' !in it }.distinct()
         var runId = expectedRunId?.trim()?.takeIf { it.isNotEmpty() }
         val cards = LinkedHashMap<String, IndexCard>(asked.size * 2)
         for (batch in asked.chunked(LOOKUP_BATCH_SIZE)) {
             val expected = runId
-            val result = get("api/channel-groups/lookup", listOf("keys" to batch.joinToString(",")), pageMaxBytes, null) {
-                    stream, _ ->
+            val params = listOf("keys" to batch.joinToString(",")) + countryParam
+            val result = get("api/channel-groups/lookup", params, pageMaxBytes, null) { stream, _ ->
                 val wire = decode<WireLookup>(stream)
                 if (!wire.ok) throw IndexFailure(IndexError.InvalidBody)
                 // Servidor sem índice responde pelo catálogo antigo, sem `source`.
@@ -768,6 +780,7 @@ internal object ChannelIndexMapper {
         tvg_id = row.tvg_id,
         label = row.label,
         headers = headersOf(row.headers),
+        indexHealth = row.health,
     )
 
     /**

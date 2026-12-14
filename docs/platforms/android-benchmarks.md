@@ -530,3 +530,41 @@ Nenhuma métrica piorou além da margem de ruído. Relatório completo em
 - Dois favoritos do mesmo canal virando um card, e o foco durante a troca.
 - Favorito achado só pelo nome, queda do índice e servidor sem a rota.
 - O celular.
+
+## 2026-12-14 — CAT-02, categoria paginada, filtros e fontes
+
+Na MXQ, release sobre a base `8705bf6`, o controle abriu Esportes com
+Brasil, Funcionando e Livre. A primeira página trouxe 40 de 101 canais.
+Formato listou HLS (90), TS (38), DASH (7) e Outro (23). Um canal pode ter
+mais de um formato. OK em HLS devolveu o foco ao filtro e a lista passou a
+40 de 90. A rolagem ultrapassou a primeira página. A ficha de um canal
+mostrou duas edições com bandeira, código, qualidade e saúde, sem abrir o
+player. A validação da troca de fonte durante reprodução continua pendente.
+
+![Opções de formato na categoria Esportes](../assets/android-bench/2026-12-14-cat-02-b3/formato.png)
+
+![Ficha com edições BR e US e estados das fontes](../assets/android-bench/2026-12-14-cat-02-b3/ficha.png)
+
+A captura de Formato ainda mostra 70 no botão Esportes, contagem do
+catálogo local. O ajuste posterior usa o total do índice na aba ativa.
+A gravação com painel aberto não sustentou 60 fps. Nos dois trechos com
+pelo menos cinco quadros, `sim-fps` leu 19,1 e 24,4 fps. Não é uma medição
+isolada de renderização. A bancada mede o app sem gravar nem espelhar.
+
+As três rodadas depois da mudança usam o APK da conferência dos filtros
+(`4060a645`), antes do ajuste do contador. A bancada mede abertura e
+navegação na tela inicial. Não mede o pico de memória da categoria completa.
+O app ainda mantém o catálogo móvel para a tela inicial e para uso offline.
+
+[Relatório das seis rodadas](../assets/android-bench/2026-12-14-cat-02-b3/report.md).
+A abertura a frio caiu de 1,86 para 1,67 s e o PSS inicial de 48,6 para
+39,8 MB. A carga do catálogo subiu de 0,80 para 0,97 s, o heap Java de 14,8
+para 15,6 MB e o nativo de 4,95 para 5,62 MB. A fluidez piorou nas três
+rodadas (p50 de 27 para 38 ms, p90 de 32 para 57 ms). O roteiro da bancada
+não abre a categoria. Essa diferença sozinha não isola a causa.
+
+No APK final (`3c45dbc7`), a rodada adicional sem espelhamento mediu 303
+quadros, p50 de 38 ms, p90 de 57 ms e abertura em 1,82 s. A regressão
+persiste. O botão Esportes e o total da grade passaram a coincidir.
+
+![Esportes com a contagem do índice na aba ativa](../assets/android-bench/2026-12-14-cat-02-b3/esportes.png)

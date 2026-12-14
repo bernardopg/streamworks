@@ -4341,8 +4341,16 @@ def _lookup_keys(raw: str) -> list[str]:
     return list(keys)[:_LOOKUP_MAX_KEYS]
 
 
-def _index_lookup(index: channel_index.ChannelIndex, keys: list[str]) -> dict:
+def _index_lookup(
+    index: channel_index.ChannelIndex, keys: list[str], country: str = ""
+) -> dict:
     """Cards do índice por chave do card ou por id de fonte (CAT-02).
+
+    ``country`` é o filtro de país de ``/api/channel-groups``, com a mesma
+    regra (``channel_index.matching_variants``): o card com alguma edição
+    pedida vem com essas edições na frente, e a primeira delas é a principal.
+    Card sem edição pedida vem como sem o parâmetro, para o favorito e o
+    histórico não sumirem.
 
     Mesmo formato de ``/api/channel-groups`` e o mesmo padrão dela: só as
     fontes funcionando, para o favorito mostrar a contagem e a qualidade da
@@ -4350,12 +4358,15 @@ def _index_lookup(index: channel_index.ChannelIndex, keys: list[str]) -> dict:
     índice: o favorito continua resolvendo e o rótulo de cada fonte diz a
     saúde dela.
     """
+    filters = _index_filters({"country": country}) if country else None
     groups: dict[str, dict] = {}
     for key in keys:
         card = index.lookup(key)
         if card is None or not card.variants:
             continue
-        working = [
+        working = (
+            channel_index.matching_variants(card, filters) if filters else []
+        ) or [
             variant
             for variant in card.variants
             if variant["health"] in channel_index.WORKING
@@ -7763,19 +7774,25 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 return
 
             if parsed.path == "/api/channel-groups/lookup":
-                keys = _lookup_keys(parse_qs(parsed.query).get("keys", [""])[0])
+                lookup_query = parse_qs(parsed.query)
+                keys = _lookup_keys(lookup_query.get("keys", [""])[0])
                 index = _active_channel_index()
                 if index is not None:
                     # Sem ``memo``: cada pessoa pede as próprias chaves, e
                     # achar os cards custa um dicionário por chave.
-                    etag = _index_etag(index, parsed.path, {"keys": ",".join(keys)})
+                    country = lookup_query.get("country", [""])[0].strip()
+                    etag_params = {"keys": ",".join(keys)}
+                    if country:
+                        # Só com o parâmetro: sem ele o ETag é o de sempre.
+                        etag_params["country"] = country
+                    etag = _index_etag(index, parsed.path, etag_params)
                     if not not_modified_response(self, etag, _INDEX_CACHE_CONTROL):
                         json_response(
                             self,
                             {
                                 "ok": True,
                                 "run_id": index.run_id,
-                                **_index_lookup(index, keys),
+                                **_index_lookup(index, keys, country),
                             },
                             etag=etag,
                             cache_control=_INDEX_CACHE_CONTROL,

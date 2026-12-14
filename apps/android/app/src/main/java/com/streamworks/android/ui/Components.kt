@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -414,6 +416,10 @@ fun CategoryRail(
      * que não muda quando o card do servidor substitui a cópia guardada.
      */
     itemKey: (ChannelGroup) -> Any = { it.key },
+    /** Categoria paginada: avisa a posição do cartão que entrou na tela. */
+    onCardShown: ((Int) -> Unit)? = null,
+    /** Há mais cartões chegando: marcadores sem foco no fim da fileira. */
+    loadingMore: Boolean = false,
 ) {
     if (groups.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -433,7 +439,8 @@ fun CategoryRail(
             contentPadding = PaddingValues(horizontal = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(groups, key = itemKey) { g ->
+            itemsIndexed(groups, key = { _, g -> itemKey(g) }) { index, g ->
+                if (onCardShown != null) LaunchedEffect(index, groups.size) { onCardShown(index) }
                 PosterCard(
                     group = g,
                     isFavorite = isCardFavorite?.invoke(g) ?: isFavorite(g.primary.id),
@@ -441,8 +448,16 @@ fun CategoryRail(
                     onToggleFavorite = onToggleFavorite,
                 )
             }
+            if (loadingMore) items(3, key = { "loading-more-$it" }) { PosterPlaceholder() }
         }
     }
+}
+
+/** Lugar de um cartão que ainda vai chegar: só o brilho, sem foco nem clique. */
+@Composable
+private fun PosterPlaceholder(modifier: Modifier = Modifier) {
+    val tv = LocalFormFactor.current == FormFactor.TV
+    Box(modifier.width(if (tv) POSTER_W_TV else POSTER_W).height(96.dp).clip(RoundedCornerShape(14.dp)).shimmer())
 }
 
 fun LazyListScope.posterGrid(
@@ -454,6 +469,12 @@ fun LazyListScope.posterGrid(
     onClick: (ChannelGroup) -> Unit,
     onToggleFavorite: (ChannelGroup) -> Unit,
     accent: Color = SW.VioletSoft,
+    /** Coração pelo card inteiro (todos os favoritos do canal), em vez da fonte principal. */
+    isCardFavorite: ((ChannelGroup) -> Boolean)? = null,
+    /** Categoria paginada: avisa a posição do último cartão da linha que entrou na tela. */
+    onCardShown: ((Int) -> Unit)? = null,
+    /** Há mais cartões chegando: uma linha de marcadores sem foco no fim. */
+    loadingMore: Boolean = false,
 ) {
     if (groups.isEmpty()) return
     item(key = "$keyPrefix-title") {
@@ -466,10 +487,14 @@ fun LazyListScope.posterGrid(
             Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge)
         }
     }
-    items(
+    itemsIndexed(
         groups.chunked(columns),
-        key = { rowItems -> "$keyPrefix-row-${rowItems.first().key}" },
-    ) { rowItems ->
+        key = { _, rowItems -> "$keyPrefix-row-${rowItems.first().key}" },
+    ) { rowIndex, rowItems ->
+        if (onCardShown != null) {
+            val last = rowIndex * columns + rowItems.size - 1
+            LaunchedEffect(last, groups.size) { onCardShown(last) }
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -478,13 +503,23 @@ fun LazyListScope.posterGrid(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
                     PosterCard(
                         group = g,
-                        isFavorite = isFavorite(g.primary.id),
+                        isFavorite = isCardFavorite?.invoke(g) ?: isFavorite(g.primary.id),
                         onClick = onClick,
                         onToggleFavorite = onToggleFavorite,
                     )
                 }
             }
             repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+    if (loadingMore) item(key = "$keyPrefix-loading-more") {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            repeat(columns) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) { PosterPlaceholder() }
+            }
         }
     }
 }

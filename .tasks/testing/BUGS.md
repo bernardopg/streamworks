@@ -725,3 +725,13 @@ documentado.
   `groups-featured.json` dos testes do app é conferido contra o servidor por
   `tests/test_android_index_fixtures.py`.
 
+
+## A categoria completa não permitia repetir uma atualização que falhou
+
+- 2026-12-14, CAT-02, Linux e JDK 27, teste JVM. Em
+  `catalog/IndexCategoryPager.kt`, `retry` procurava a próxima página da
+  lista antiga. Quando a nova publicação falhava no primeiro pedido e a
+  anterior já estava completa, o botão não fazia nada.
+- `failedRefreshOfCompleteListRetriesFirstPage` falhou com dois pedidos
+  em vez de três. O pager agora guarda o offset que falhou e repete a
+  primeira página sem misturar publicações. Falha simulada na JVM.

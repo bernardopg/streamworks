@@ -29,17 +29,17 @@ já usa o mesmo registro de famílias.
       `paginationWalksToTheEndWithFacetsOnlyOnTheFirstPage`,
       `gatewayPrefixOfTheSavedEndpointIsKeptOnTheThreeRoutes` e
       `cardBecomesTheChannelGroupTheScreenAlreadyUses`.
-- [ ] Filtros na tela de categoria, no celular e na TV (D-pad), com os padrões
+- [x] Filtros na tela de categoria, no celular e na TV (D-pad), com os padrões
       "Funcionando" e "Livre".
-- [ ] Seletor de fonte com a bandeira da edição e a saúde, como no Hub.
-- [ ] Sem índice no servidor (ou com servidor antigo), cair no catálogo móvel.
-- [ ] Testes unitários do cliente e de UI do filtro.
+- [x] Seletor de fonte com a bandeira da edição e a saúde, como no Hub.
+- [x] Sem índice no servidor (ou com servidor antigo), cair no catálogo móvel.
+- [x] Testes unitários do cliente e de UI do filtro.
 
 ## Critérios de aceite
 
-- [ ] Esportes + Brasil traz o mesmo conjunto no Hub e no Android para o mesmo run.
-- [ ] Na caixa de TV, os filtros funcionam só com o controle remoto.
-- [ ] Gates do Android verdes.
+- [x] Esportes + Brasil traz o mesmo conjunto no Hub e no Android para o mesmo run.
+- [x] Na caixa de TV, os filtros funcionam só com o controle remoto.
+- [x] Gates do Android verdes.
 
 ## Notas
 
@@ -350,3 +350,63 @@ já usa o mesmo registro de famílias.
   Visto na caixa e fica para depois: a busca ignora o recorte por país, então
   o mesmo canal mostra "25 fontes" na fileira do histórico e "4 fontes" na
   categoria.
+- 2026-12-14: PR 3 da fase 2b, categoria em páginas. `IndexCategoryPager`
+  pede `/api/channel-groups` em páginas de 40 com os padrões e o país do
+  recorte quando a categoria aberta é uma aba que o índice anunciou; "Todos
+  os Canais" e "Em Destaque" ficam no catálogo do aparelho. A tela vira uma
+  grade só, na ordem do servidor, sem as seções por emissora (dependem da
+  categoria inteira em memória; agora usam os filtros). Próxima página
+  a 20 cards do fim; teto provisório de 800 cards mais a categoria anterior;
+  `RunChanged` recomeça uma vez; falha passageira mantém o que carregou;
+  token, rota ou formato antigo rebaixam o índice
+  (`IndexCategoryPagerTest`, 19 testes; `categoryView` em `LibraryCardsTest`).
+  Evento `catalog/channel_index_page` por página, com os cards em memória.
+- 2026-12-14: `lookup` com `country`. O servidor aplica a regra do filtro de
+  país da grade (`channel_index.matching_variants`): a edição pedida vem na
+  frente e é a principal; **as fontes dos outros países continuam no card**.
+  O achado da caixa ("25 fontes" no card do servidor, "4 fontes" no catálogo
+  recortado) não some com isso: quem tira as fontes de fora é o recorte do
+  catálogo móvel (`_scope_group_to_country`), não o filtro do índice. A
+  diferença acaba quando a tela inicial também vier do índice, ou se o
+  índice ganhar um modo que corte as fontes
+  (`test_lookup_country_puts_the_asked_edition_first_like_the_grid`,
+  `lookupSendsTheScopeCountryAndReadsTheAskedEditionFirst`,
+  `anotherScopeCountryAsksEverythingAgainKeepingTheOldAnswerMeanwhile`).
+- 2026-12-14: o que fica do PR 3. O foco quando a primeira página substitui
+  os cards do catálogo do aparelho não foi conferido: as linhas da grade têm
+  por chave o primeiro card delas, então o foco só fica no mesmo canal se a
+  linha dele sobreviver à troca. Não há tamanho da resposta no evento (o
+  cliente não o expõe). A classificação do índice difere da do catálogo
+  móvel: a mesma aba pode ter outros canais e outra contagem que a do chip.
+  A ligação no
+  `CatalogViewModel` segue sem teste (COV-09).
+
+- 2026-12-14: a mesma entrega inclui os filtros do índice e o seletor de
+  fontes. `CategoryFiltersTest` confere a consulta combinada e distingue
+  "Sem país" de "Tudo". `CategoryFilterUiTest` no Moto G7 (debug, via
+  instrumentação) selecionou Portugal com a contagem do servidor sintético
+  e preservou os outros filtros. A saúde acompanha a variante na ficha e no
+  player, com código ISO nas ROMs sem glifo da bandeira. Os relacionados e
+  a troca de canal seguem a lista paginada enquanto ela contém o canal.
+- 2026-12-14: corrigida a nova tentativa após falha na atualização de uma lista completa (`failedRefreshOfCompleteListRetriesFirstPage`, reproduzido na JVM antes da correção).
+- 2026-12-14: em `test_android_fixtures_are_what_the_index_routes_answer`,
+  o servidor HTTP com índice sintético entregou as mesmas oito chaves, na
+  mesma ordem e publicação, ao pedido Android de 40 e aos pedidos compactos
+  do Hub de três em três (Esportes, BR, Funcionando, Livre). O teste
+  `sportsInBrazilWithTheDefaultsSendsTheExactQuery` confere a URL Kotlin.
+  A comparação cobre o contrato HTTP, sem executar o Hub na produção.
+- 2026-12-14: controle da MXQ em release. Esportes mostrou 40 de 101,
+  Formato abriu com as contagens e HLS retornou 40 de 90. O foco voltou
+  para o filtro e a rolagem alcançou a página seguinte. A captura mostrou
+  que o botão da categoria ainda contava os canais locais. Agora ele usa
+  o total filtrado da página carregada. A gravação com espelhamento ficou
+  abaixo de 60 fps, conforme o relatório de bancada.
+- 2026-12-14: JDK 27, 504 testes JVM sem falhas, lintDebug sem erros,
+  assembleDebug, assembleDebugAndroidTest e assembleRelease concluídos.
+  O Python 3.11 passou em 3.951 testes, com 99,40% de cobertura de ramos
+  e linhas combinada. A revisão foi individual a pedido do responsável.
+  A tarefa aguarda CI e merge para passar a Done.
+- 2026-12-14: a bancada na MXQ mostrou regressão na navegação inicial
+  (p90 de 32 para 57 ms), confirmada em mais uma rodada no APK final.
+  Diagnóstico pendente antes do merge. A contagem corrigida foi conferida
+  na TV, com 101 no botão e 40 de 101 na grade.

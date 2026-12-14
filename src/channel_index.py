@@ -308,6 +308,16 @@ def _matching_variants(card: Card, filters: Filters) -> list[dict[str, Any]]:
     return variants
 
 
+def matching_variants(card: Card, filters: Filters) -> list[dict[str, Any]]:
+    """Fontes do card que passam nos filtros, como a grade as entrega.
+
+    Vazio quando o card não entra na consulta. Com país pedido, o card entra
+    por qualquer edição dele e as edições pedidas vêm antes; as outras
+    continuam no card.
+    """
+    return _matching_variants(card, filters)
+
+
 def _country_order(country: str, filters: Filters) -> tuple[int, str]:
     """Ordem das seções por país: pedidos, Brasil, demais por código, sem país.
 
