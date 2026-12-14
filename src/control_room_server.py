@@ -5030,8 +5030,18 @@ def _authorized_control(handler: BaseHTTPRequestHandler) -> bool:
 GATEWAY_HEADER = "X-StreamWorks-Gateway"
 #: Leituras do app que só exigem credencial quando chegam pelo gateway: na LAN
 #: o Hub as usa sem token, mas pelo Funnel elas ficariam públicas, e os títulos
-#: de VOD trazem URLs de stream com credencial da fonte.
-GATEWAY_PROTECTED_PREFIXES = ("/api/vod/", "/api/stats", "/api/guide", "/api/addons")
+#: de VOD trazem URLs de stream com credencial da fonte. As três rotas do
+#: índice de canais entram pelo mesmo motivo (CAT-02): o app Android as pede
+#: pelo gateway, e os cards trazem as URLs das variantes.
+GATEWAY_PROTECTED_PREFIXES = (
+    "/api/vod/",
+    "/api/stats",
+    "/api/guide",
+    "/api/addons",
+    "/api/categories",
+    "/api/channel-groups",
+    "/api/category-brands",
+)
 
 
 def _catalog_read_protected(handler: BaseHTTPRequestHandler, path: str) -> bool:

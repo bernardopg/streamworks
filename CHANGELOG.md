@@ -39,6 +39,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Gateway: as rotas do índice de canais (`/api/categories`,
+  `/api/channel-groups` e `/api/category-brands`) passam a sair por
+  `/catalog/api/`, só em GET e com o token do aparelho, como Cinema e
+  Estatísticas. Na LAN o Hub continua lendo sem token. É o que o app Android
+  precisa para usar os mesmos filtros do Hub.
 - Início do Hub: só os canais da pessoa. Favoritos numa grade e os assistidos
   recentemente numa fileira, com botão de limpar. Saíram o status do backend,
   a faixa de plataformas e "Continuar assistindo", que fica no Cinema.
