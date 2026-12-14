@@ -170,6 +170,7 @@ def test_latest_validation_falls_back_after_invalid_ranking(
 
 def test_main_initializes_and_always_closes_server(monkeypatch) -> None:
     events: list[str] = []
+    started: list[tuple[object, tuple[object, ...]]] = []
 
     class Relay:
         def refresh(self) -> None:
@@ -180,8 +181,9 @@ def test_main_initializes_and_always_closes_server(monkeypatch) -> None:
             events.append("store.refresh")
 
     class Thread:
-        def __init__(self, *, target, **_kwargs) -> None:
+        def __init__(self, *, target, args=(), **_kwargs) -> None:
             self.target = target
+            started.append((target, args))
 
         def start(self) -> None:
             events.append("thread.start")
@@ -219,12 +221,17 @@ def test_main_initializes_and_always_closes_server(monkeypatch) -> None:
         "thread.start",
         "thread.start",
         "thread.start",
+        "thread.start",
         "server.init",
         "open",
         "server.serve",
         "terminate",
         "server.close",
     ]
+    # A ronda do catálogo v2 sobe com o mesmo store que atende os pedidos.
+    warm = [args for target, args in started if target is crs._catalog_v2_warm_loop]
+    assert len(warm) == 1
+    assert isinstance(warm[0][0], Store)
 
 
 class _Headers(dict):

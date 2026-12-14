@@ -74,6 +74,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Sincronização do app Android logo depois de uma publicação: o primeiro
+  pedido do manifesto esperava o servidor carregar a playlist nova, montar
+  o catálogo v2 e o recorte do país, e o app desistia aos 12 s. O servidor
+  agora começa a remontar sozinho, em até 30 s depois do run novo, o catálogo v2 e os
+  recortes dos países que os aparelhos já pediram.
 - Implantação do host: duas implantações ao mesmo tempo (a manual e a do
   timer) trocavam o renderer juntas e o PWA ficava sem arquivos (404).
   Agora há uma trava na máquina de cálculo e outra no host.

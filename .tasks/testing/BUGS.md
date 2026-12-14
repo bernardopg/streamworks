@@ -639,3 +639,30 @@ documentado.
   aparelho. Com falha no meio do v2, o app mantém o catálogo que já tinha e
   mostra o motivo; na primeira instalação, sem catálogo nenhum, ele monta o
   catálogo pelas fontes embarcadas, como antes.
+
+## Primeiro manifesto por país depois de uma publicação estourava o tempo do app
+
+- Achado em 2026-12-14, na caixa de TV, durante a medição da
+  [ATV-14](../android/ATV-14-country-scope-catalog.md): uma abertura logo
+  depois de um run novo terminou em `SocketTimeoutException` (12 s de
+  leitura); as seguintes sincronizaram.
+- Causa: a troca de run esvazia a geração v2 e os recortes, e o que faltava
+  era remontado dentro do primeiro pedido, no host de publicação. O passo de
+  publicação já pede o manifesto completo depois de trocar o run, então o que
+  sobrava para o aparelho era o recorte do país, ou tudo, se ele chegasse
+  antes desse passo. Qual etapa passou dos 12 s não foi conferido no log do
+  host.
+- Correção: `ChannelStore.warm_catalog_v2`, chamada a cada 30 s por
+  `_catalog_v2_warm_loop`, remonta a geração do run vigente e os recortes dos
+  últimos países pedidos. Não monta nada num processo que nunca serviu o v2.
+- Regressão: `test_warm_rebuilds_the_run_and_the_asked_scopes_after_a_publication`
+  em `tests/test_catalog_v2_country.py` (o pedido depois da ronda não monta
+  nada), com `test_warm_builds_nothing_before_any_device_asked_for_v2`,
+  `test_warm_remembers_only_the_last_asked_countries`,
+  `test_warm_skips_a_country_missing_from_the_new_run`,
+  `test_idle_warm_round_checks_the_playlist_once_and_builds_nothing` e
+  `test_warm_loop_survives_an_error_and_stops_on_shutdown`.
+- Limites: depois de reiniciar o servidor (cada implantação) a lista de
+  países pedidos se perde e o primeiro pedido monta sob demanda; um aparelho
+  que sincroniza antes de a ronda terminar (até 30 s para começar, mais a
+  montagem) ainda pode esperar. O tempo de leitura do app não mudou.

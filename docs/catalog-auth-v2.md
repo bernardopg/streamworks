@@ -115,6 +115,15 @@ não é guardado nem servido. Ele herda o corte da prateleira "todos" do
 catálogo móvel: canal do país que ficou fora do catálogo inteiro por orçamento
 também não entra no recorte.
 
+A troca de run esvazia a geração completa e os recortes. Para o primeiro
+aparelho depois de uma publicação não pagar a carga da playlist, a geração e
+o recorte dentro do tempo de leitura dele (12 s no app Android), uma ronda a
+cada 30 s confere o run e remonta a geração completa do run vigente e os recortes dos últimos
+países pedidos (até dois). Ela só trabalha depois que algum aparelho pediu o
+v2 naquele processo: o backend do Hub de mesa, que não recebe pedidos do v2,
+não monta nada, e depois de reiniciar o servidor o primeiro pedido ainda monta sob
+demanda.
+
 O endpoint v1 permanece disponível durante a compatibilidade. O cliente tenta
 v2 primeiro e registra o fallback v1; `401/403` nunca cai para v1 nem standalone.
 Rollback operacional é `streamworks snapshot-rollback`, que move o ponteiro

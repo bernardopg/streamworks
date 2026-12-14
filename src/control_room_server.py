@@ -334,6 +334,8 @@ def _catalog_v2_generation(payload: dict[str, object]) -> dict[str, object]:
 _CATALOG_COUNTRY_RE = re.compile(r"[A-Za-z]{2}")
 #: Recortes por país retidos em memória; o host de publicação tem pouca RAM.
 CATALOG_V2_SCOPED_MAX = 2
+# Intervalo da ronda que remonta o catálogo v2 depois de um run novo.
+CATALOG_V2_WARM_INTERVAL = 30.0
 
 
 class CatalogCountryNotAvailable(LookupError):
@@ -2949,6 +2951,13 @@ class ChannelStore:
         self._v2_generations: collections.OrderedDict[str, dict[str, object]] = (
             collections.OrderedDict()
         )
+        # O que os aparelhos já pediram neste processo. Sobrevive à troca de
+        # run (os caches acima não) e diz à ronda `warm_catalog_v2` o que
+        # remontar: nada enquanto ninguém pediu o v2, e só os países pedidos.
+        self._v2_requested = False
+        self._v2_scope_recent: collections.OrderedDict[str, None] = (
+            collections.OrderedDict()
+        )
 
     def _playlist_path(self) -> Path:
         return _active_playlist_path()
@@ -3459,6 +3468,7 @@ class ChannelStore:
         # do manifesto no host de publicação (2026-12-05).
         self.refresh()
         with self._lock:
+            self._v2_requested = True
             current = self._run_id
             cached = self._v2_generations.get(current) if current else None
             if current and cached is not None:
@@ -3500,6 +3510,10 @@ class ChannelStore:
             raise CatalogCountryNotAvailable(country)
         key = (str(base.get("run_id", "")), country)
         with self._lock:
+            self._v2_scope_recent[country] = None
+            self._v2_scope_recent.move_to_end(country)
+            while len(self._v2_scope_recent) > CATALOG_V2_SCOPED_MAX:
+                self._v2_scope_recent.popitem(last=False)
             cached = self._v2_scoped.get(key)
             if cached is not None:
                 self._v2_scoped.move_to_end(key)
@@ -3522,6 +3536,49 @@ class ChannelStore:
                 while len(self._v2_scoped) > CATALOG_V2_SCOPED_MAX:
                     self._v2_scoped.popitem(last=False)
         return generation
+
+    def warm_catalog_v2(self) -> bool:
+        """Remonta o catálogo v2 do run vigente antes do próximo pedido.
+
+        A troca de run esvazia a geração completa e os recortes; quem pedia o
+        manifesto logo depois esperava a carga da playlist, a geração e o
+        recorte no mesmo pedido, e o app Android desistia aos 12 s de leitura
+        (visto na caixa de TV em 2026-12-14). A ronda refaz só o que já foi
+        pedido neste processo: num backend que nunca serviu o v2 (o Hub de
+        mesa) ela não monta nada, e país que ninguém pediu continua sob
+        demanda. Volta ``True`` quando a geração completa ficou pronta.
+        """
+        with self._lock:
+            if not self._v2_requested:
+                return False
+        # Uma leitura da playlist por ronda: `refresh` confere o snapshot
+        # publicado inteiro, e a ronda ociosa não pode repetir isso por país.
+        self.refresh()
+        with self._lock:
+            run = self._run_id
+            countries = tuple(self._v2_scope_recent)
+            base = self._v2_generations.get(run) if run else None
+            if base is not None:
+                present = base.get("countries")
+                pending = [
+                    country
+                    for country in countries
+                    if isinstance(present, frozenset)
+                    and country in present
+                    and (run, country) not in self._v2_scoped
+                ]
+                if not pending:
+                    return True
+        if self.published_catalog_v2() is None:
+            return False
+        for country in countries:
+            try:
+                self.published_catalog_v2_scoped(country)
+            except CatalogCountryNotAvailable:
+                # O run novo pode não ter card do país; ele segue na lista e
+                # volta a ser montado quando reaparecer.
+                continue
+        return True
 
     def catalog_v2_chunk(self, run_id: str, chunk_id: str) -> bytes | None:
         country, dot, _digest = chunk_id.partition(".")
@@ -6255,6 +6312,25 @@ def _transcode_gc_loop() -> None:
     """
     while not _server_shutting_down.wait(TRANSCODE_GC_INTERVAL):
         _gc_transcode_sessions()
+
+
+def _catalog_v2_warm_loop(store: ChannelStore) -> None:
+    """Mantém o catálogo v2 montado depois de cada publicação.
+
+    Sem a ronda, o primeiro aparelho a sincronizar depois de um run novo paga
+    a montagem inteira dentro do tempo de leitura dele.
+    """
+    while not _server_shutting_down.wait(CATALOG_V2_WARM_INTERVAL):
+        try:
+            store.warm_catalog_v2()
+        except Exception as exc:
+            # A ronda é otimização: um erro aqui não pode matar a thread nem
+            # o servidor; o pedido do aparelho monta sob demanda como antes.
+            print(
+                f"[catalog] ronda do v2 falhou: {type(exc).__name__}: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
 
 
 def _capture_transcode_errors(pipe, errors: collections.deque) -> None:
@@ -9195,6 +9271,12 @@ def main() -> int:
     ).start()
     threading.Thread(
         target=_transcode_gc_loop, daemon=True, name="transcode-gc"
+    ).start()
+    threading.Thread(
+        target=_catalog_v2_warm_loop,
+        args=(store,),
+        daemon=True,
+        name="catalog-v2-warm",
     ).start()
     if freshness.alerts_enabled():
         freshness.start_alert_loop(ROOT, _server_shutting_down)
