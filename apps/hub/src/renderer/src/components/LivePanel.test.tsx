@@ -112,10 +112,14 @@ describe('LivePanel', () => {
     fireEvent.click(within(live).getByRole('button', { name: 'Assistir BandSports: Hipismo' }))
     expect(onPlay).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'band' }), 'inline', undefined)
 
-    // O zapping do player segue a ordem da página, sem repetir canal.
-    expect(onGroupsChange.mock.lastCall?.[0].map((item: ChannelGroup) => item.key)).toEqual([
-      'ESPN', 'band', 'combate', 'sportv', 'velho', 'news-0', 'news-1',
-    ])
+    // O zapping do player segue a ordem da página, sem repetir canal. A lista
+    // sai num efeito depois da resposta do guia: em máquina lenta a última
+    // chamada ainda era a lista vazia do carregamento (reprovou o CI).
+    await waitFor(() => {
+      expect(onGroupsChange.mock.lastCall?.[0].map((item: ChannelGroup) => item.key)).toEqual([
+        'ESPN', 'band', 'combate', 'sportv', 'velho', 'news-0', 'news-1',
+      ])
+    })
   })
 
   it('lista os próximos programas de esporte em ordem, com quanto falta', async () => {
