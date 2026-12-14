@@ -583,3 +583,59 @@ documentado.
   `test_publish_continues_when_run_state_copy_fails` falham sem a correção.
 - Limites: o teste não cria arquivo de root; confere que modo e grupo do
   arquivo do host não mudam.
+
+## Cache local ilegível no Android fazia o app pedir o catálogo v1 inteiro em memória
+
+- Onde: `apps/android/app/src/main/java/com/streamworks/android/catalog/PublishedCatalogClient.kt`,
+  em `fetchPublishedSnapshotV2`, `fetchPublishedSnapshotV1` e
+  `pruneChunkCache`; `CatalogRepository.kt`, em `loadCached`.
+- Ambiente: caixa MXQ Pro 4K 5G (Android 7.1.2, 1 GB, heap de 192 MB),
+  release 1.24.0, medições de 2026-12-13 (ATV-13). Testes na JVM com JDK 27
+  e MockWebServer.
+- Esperado: com o `catalog.json` truncado, o app refazer o catálogo pelos
+  chunks v2 que já estão no disco, e `files/catalog-v2-chunks` guardar só o
+  run atual. Observado: o ETag do manifesto continuava guardado, o servidor
+  respondia 304, o cliente não tinha snapshot completo para devolver e caía em
+  `GET /api/catalog-snapshot`, que lê até 64 MiB em `ByteArray` e converte em
+  `String`. No disco, `catalog-v2-chunks` tinha 113 MB para um catálogo de
+  ~40 MB. Impacto: numa caixa de 1 GB, o caminho do v1 é o do
+  `OutOfMemoryError`, e o cache crescia a cada run.
+- Causa confirmada: (1) o `If-None-Match` saía sempre que o arquivo do ETag
+  existia, sem conferir se o snapshot em memória era completo e do mesmo run;
+  (2) o 304 sem snapshot devolvia `null`, e `fetch()` tratava qualquer `null`
+  do v2 como "v2 indisponível" e pedia o v1; (3) o v1 era lido inteiro em
+  `ByteArray` e depois em `String`; (4) a poda só apagava além de 256
+  arquivos, e um run tem poucas dezenas. O corpo de cada chunk leva o
+  `run_id`, então o hash muda a cada run e chunk antigo nunca volta a servir.
+- Correção (2026-12-13, ATV-15): o ETag fica guardado com o run e só é
+  enviado com o snapshot completo desse run em memória; o 304 só devolve o
+  snapshot se ele ainda for do run do ETag enviado, senão o manifesto é
+  refeito uma vez sem o cabeçalho; o v1 só é pedido quando o manifesto
+  responde 404, 406, 501 ou 503 (servidor sem v2), e é decodificado em stream,
+  com limite de 64 MiB contado nos bytes descomprimidos; a poda mantém só os
+  chunks do manifesto que fechou (os do run anterior ficam enquanto o novo
+  não termina) e apaga os temporários; o `run_id` do manifesto é validado
+  antes de entrar no path dos chunks. O teste
+  `v2_unreadableLocalCacheRefetchesV2WithoutEtagAndNeverAsksV1` falha sem a
+  correção (`expected:<[/api/catalog-v2/manifest]> but was:<[/api/catalog-v2/manifest, /api/catalog-snapshot]>`).
+  Acompanham, em `PublishedCatalogClientTest`:
+  `v2_keepsOnlyTheCurrentRunChunksAfterThreeRuns`,
+  `v2_reusesUnchangedChunkAndDropsTheOneThatLeftTheManifest`,
+  `v2_interruptedSyncKeepsPreviousRunChunksAndEtag`,
+  `v2_legacyEtagFileWithoutRunCostsOneRefetchThenSteady304`,
+  `v2_304WithoutUsableSnapshotRetriesOnceWithoutEtag`,
+  `v2_304ForAnotherRunThanTheOneInMemoryRetriesWithoutEtag`,
+  `v2_etagWriteFailureStillReturnsTheSnapshotAndPrunes`,
+  `v2_rejectsRunIdThatLeavesTheChunksPath`,
+  `v1_refusesBodyAboveTheLimitMidStreamWithoutContentLength` e
+  `v1_gzipBodyIsDecodedAndTheLimitCountsDecompressedBytes`.
+- Limites: o `OutOfMemoryError` foi lido no código, não reproduzido em
+  aparelho, e a correção ainda não foi conferida na caixa (tamanho de
+  `catalog-v2-chunks` depois de três runs e abertura com o `catalog.json`
+  corrompido). Durante a sincronização de um run novo o disco guarda dois
+  runs. O `catalog.json` continua duplicando os chunks (AUD-15/CAT-02). O v1
+  em stream não guarda mais o corpo, mas os objetos do catálogo decodificado
+  continuam em memória junto com o catálogo da tela; não foi medido em
+  aparelho. Com falha no meio do v2, o app mantém o catálogo que já tinha e
+  mostra o motivo; na primeira instalação, sem catálogo nenhum, ele monta o
+  catálogo pelas fontes embarcadas, como antes.

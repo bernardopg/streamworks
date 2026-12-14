@@ -11,6 +11,11 @@ os casos mantém cache atômico e reproduz pelo Media3.
   <img src="../assets/screenshots/android-player.png" alt="Player do app Android tocando um canal ao vivo, com as fontes disponíveis" width="30%" />
 </p>
 
+
+Como cada tarefa do app é entregue e medida:
+[android-delivery.md](android-delivery.md). Medições em aparelho:
+[android-benchmarks.md](android-benchmarks.md).
+
 ## Modos conectado e standalone
 
 O app tem dois modos e degrada de um para o outro sozinho:
@@ -43,6 +48,67 @@ download para outro host. Detalhes e matriz de testes em
 [Contratos do catálogo](../reference/catalog-contracts.md).
 
 Sem a propriedade, ou com o Hub indisponível, não há mudança de comportamento.
+
+No aparelho, o cache do catálogo publicado tem três partes em `files/`:
+`catalog.json` (o snapshot que abre offline), `catalog-v2-chunks/` (os chunks
+do run atual, conferidos por SHA-256 e reaproveitados sem novo download) e
+`catalog-v2-manifest.etag` (o ETag do manifesto e o run que ele descreve). O
+`If-None-Match` só é enviado com o snapshot completo desse run em memória: se
+o `catalog.json` não abre, o pedido vai sem o cabeçalho e o app refaz o
+catálogo pelos chunks do disco.
+Os chunks do run anterior saem quando todos os do run novo foram conferidos;
+uma sincronização interrompida não apaga nada. O fallback v1 só é pedido
+quando o manifesto responde 404, 406, 501 ou 503 (servidor sem v2) e é
+decodificado em stream, com limite de 64 MiB contado nos bytes descomprimidos.
+Falha no meio do v2 (chunk com erro, hash que não confere, manifesto inválido)
+não cai no v1: o app mantém o catálogo que já tinha e mostra o motivo. Na
+primeira instalação, sem catálogo nenhum, ele monta o catálogo pelas fontes
+embarcadas, como antes.
+
+#### Catálogo por país
+
+No modo conectado, "Conexões" tem a opção **Catálogo**, com duas escolhas:
+"Brasil" e "Todos os países". Cada escolha é um alvo de foco próprio, feito
+para o D-pad (setas mudam de opção, OK escolhe, voltar é o da tela de
+conexões) e para o toque; a navegação pelo controle ainda não foi conferida
+na caixa. A opção só aparece com servidor configurado. Quem nunca escolheu
+fica com "Brasil" na TV de tier `LOW` e com "Todos os países" em qualquer
+outro aparelho; o celular não muda de comportamento. Enquanto não há escolha
+gravada, esse padrão é decidido de novo a cada abertura do app. Na caixa de
+1 GB o catálogo inteiro custa 143 MB de PSS e 10,5 s depois da tela inicial,
+e o recorte do Brasil, 50 MB e 1,3 s ([benchmarks](android-benchmarks.md)).
+
+Com "Brasil", o app pede `GET /api/catalog-v2/manifest?country=BR`. A resposta
+pode ser:
+
+- manifesto com `"country": "BR"`: é o recorte, e o catálogo na tela passa a
+  ser o do Brasil;
+- manifesto sem `country`: servidor anterior ao recorte, que ignora o
+  parâmetro. O app aceita como catálogo completo e não repete o pedido;
+- 404 com `"error": "country_not_available"`: o servidor recorta, mas não tem
+  canais do país. O app pede o manifesto sem país uma vez e usa o catálogo
+  completo. Qualquer outro 404 continua significando servidor sem v2;
+- manifesto de outro país, ou com recorte que ninguém pediu: recusado, e o
+  catálogo que estava na tela continua.
+
+"Em uso" marca o catálogo que está de fato na tela (o escopo fica gravado no
+snapshot, então vale também ao reabrir sem rede), não a escolha. Quando os
+dois diferem, a opção escolhida aparece como "Escolhida" e uma linha fixa diz
+qual catálogo está em uso e o motivo, se o app sabe: servidor que não separa
+por país, país sem canais ou última atualização com falha. Escolher de novo a
+mesma opção com outro catálogo na tela sincroniza outra vez. O andamento só
+aparece na opção para a sincronização que a troca disparou.
+
+Trocar a opção sincroniza de novo: o ETag guardado vale só para o escopo em
+que foi gravado (o arquivo `catalog-v2-manifest.etag` passa a ter o escopo
+pedido e o entregue), e os chunks do outro escopo saem na poda quando a
+sincronização nova termina. Com o recorte na tela, a busca mostra "Buscar em
+todos os países" logo abaixo da contagem de resultados (e abaixo do aviso de
+nenhum resultado), com a linha "Muda a opção Catálogo para Todos os países.".
+Durante a sincronização que ela dispara, o lugar mostra "Atualizando o
+catálogo…" e não é clicável; o foco vai para o primeiro resultado ou, sem
+resultado, para o teclado da TV (também ainda não conferido na caixa). O modo
+standalone e as fontes embarcadas não têm escopo.
 
 O cache usa leitura/escrita JSON em stream com substituição atômica, evitando
 uma cópia integral em texto de catálogos grandes. O provisionamento privado do

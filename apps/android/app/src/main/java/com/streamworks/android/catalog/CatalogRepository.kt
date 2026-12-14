@@ -47,7 +47,11 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * Resultado é cacheado em filesDir/catalog.json para abertura offline.
  */
-class CatalogRepository(private val context: Context) {
+class CatalogRepository(
+    private val context: Context,
+    /** ATV-14: país do recorte pedido ao servidor; vazio pede o catálogo inteiro. */
+    private val countryScope: () -> String = { "" },
+) {
 
     private val json = Json { ignoreUnknownKeys = true }
     private val cachePath = File(context.filesDir, "catalog.json")
@@ -95,6 +99,10 @@ class CatalogRepository(private val context: Context) {
 
     private val _progress = MutableStateFlow(SyncProgress.idle())
     val progress: StateFlow<SyncProgress> = _progress.asStateFlow()
+
+    /** ATV-14: por que a última sincronização não entregou o recorte por país pedido. */
+    private val _scopeFallback = MutableStateFlow(ScopeFallback.NONE)
+    val scopeFallback: StateFlow<ScopeFallback> = _scopeFallback.asStateFlow()
 
     private data class SourceLoad(val entries: List<Entry>, val successful: Boolean)
 
@@ -463,10 +471,15 @@ class CatalogRepository(private val context: Context) {
         currentSnapshot = { _snapshot.value },
         onProgress = { _progress.value = it },
         userAgent = userAgent,
+        countryScope = countryScope,
     )
 
     /** Busca somente um snapshot completo e limitado; qualquer falha preserva o fallback. */
-    private suspend fun fetchPublishedSnapshot(): CatalogSnapshot? = publishedClient.fetch()
+    private suspend fun fetchPublishedSnapshot(): CatalogSnapshot? =
+        publishedClient.fetch().also { snapshot ->
+            // Falha de rede não diz nada sobre o recorte: o aviso anterior fica.
+            if (snapshot != null) _scopeFallback.value = publishedClient.scopeFallback
+        }
 
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private fun writeCached(snapshot: CatalogSnapshot) {
@@ -524,7 +537,6 @@ class CatalogRepository(private val context: Context) {
         const val V2_MANIFEST_MAX_BYTES = PublishedCatalogClient.V2_MANIFEST_MAX_BYTES
         const val V2_CHUNK_MAX_BYTES = PublishedCatalogClient.V2_CHUNK_MAX_BYTES
         const val V2_MAX_CHUNKS = PublishedCatalogClient.V2_MAX_CHUNKS
-        const val V2_CACHE_MAX_FILES = PublishedCatalogClient.V2_CACHE_MAX_FILES
         const val NETWORK_WAIT_MS = 20_000L
         const val SYNC_MAX_RETRIES = 3
         const val SYNC_BACKOFF_BASE_MS = 2_000L

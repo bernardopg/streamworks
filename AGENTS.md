@@ -193,6 +193,13 @@ app Android segue a skill
   `tools/android_device.sh keys`.
 - **O Moto G7 é pessoal:** só `install -r`; nunca desinstalar, `pm clear` ou
   `connectedDebugAndroidTest` (o teardown apaga os dados do app).
+- Tarefa do app Android segue o fluxo de
+  [`docs/platforms/android-delivery.md`](docs/platforms/android-delivery.md):
+  uma por vez, um dono por aparelho (`tools/android_device.sh lock <alvo> --
+  <comando>`; quem recebe a recusa com exit 4 espera e não mata o dono),
+  revisão e QA por agentes que não escreveram o código, e medição
+  antes/depois (`tools/android_bench.sh`) registrada em
+  [`docs/platforms/android-benchmarks.md`](docs/platforms/android-benchmarks.md).
 - No T3 Code, abra o aparelho no painel (`device_open`, `hostId: "local"`,
   `deviceId` = serial) para o dono acompanhar a tela, e feche ao terminar.
   Desempenho e memória só valem em aparelho físico, build release, com o

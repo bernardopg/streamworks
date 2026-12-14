@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, delivery, fase-2]
 related_tasks: [AUD-39, CAT-02, AUD-14]
-last_updated: 2026-12-10
+last_updated: 2026-12-13
 ---
 ## Descrição
 
@@ -64,3 +64,4 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 - Fase 2 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
 - Medição de memória só vale em aparelho físico, build release, com o painel de aparelhos fechado (skill `streamworks-android-devices`).
+- 2026-12-13, caixa, release 1.24.0: PSS de 143 MB e heap Java de 105 MB com 22.275 cards; 50 MB e 15 MB com 1.288 cards do Brasil; carga do cache de 10,5 s contra 1,3 s. `catalog-v2-chunks` em 113 MB e `catalog.json` em 39 MB. Tabela em [android-benchmarks.md](../../docs/platforms/android-benchmarks.md). O recorte por país ([ATV-14](../android/ATV-14-country-scope-catalog.md)) e a poda do cache ([ATV-15](../android/ATV-15-catalog-cache-hygiene.md)) entram antes; a [CAT-02](../catalog/CAT-02-android-index.md) (rotas paginadas do índice único) pode dispensar o banco local no modo conectado, e a decisão entre as duas fica para o planning do S03.

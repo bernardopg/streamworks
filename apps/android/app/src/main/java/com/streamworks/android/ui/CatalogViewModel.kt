@@ -9,7 +9,13 @@ import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
+import com.streamworks.android.data.CatalogScopePreference
 import com.streamworks.android.data.DiagnosticsLogger
+import com.streamworks.android.data.ScopeSync
+import com.streamworks.android.data.defaultCatalogScope
+import com.streamworks.android.data.deliveredCatalogScope
+import com.streamworks.android.data.shouldSyncForScope
+import com.streamworks.android.catalog.ScopeFallback
 import com.streamworks.android.data.GuideInfo
 import com.streamworks.android.data.RemoteHubClient
 import com.streamworks.android.data.guideIds
@@ -46,8 +52,29 @@ import java.util.Locale
 
 class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val repo = CatalogRepository(app)
     val prefs = UserPrefs(app)
+
+    /**
+     * ATV-14: escopo do catálogo no modo conectado. Quem nunca escolheu fica
+     * com Brasil na TV de tier `LOW` e com todos os países no resto.
+     */
+    private val scopePreference = CatalogScopePreference(
+        app,
+        defaultCatalogScope(
+            isTelevision = isTelevision(app),
+            lowTier = resolveDeviceProfile(app, 0).tier == DeviceTier.LOW,
+        ),
+    )
+    val catalogScope: StateFlow<String> = scopePreference.scope
+
+    private val repo = CatalogRepository(app) { scopePreference.scope.value }
+
+    /** Por que o catálogo na tela não é o recorte pedido, quando o app sabe. */
+    val scopeFallback: StateFlow<ScopeFallback> = repo.scopeFallback
+
+    /** Sincronização disparada pela troca de escopo; as outras não aparecem na opção. */
+    private val _scopeSync = MutableStateFlow(ScopeSync.NONE)
+    val scopeSync: StateFlow<ScopeSync> = _scopeSync.asStateFlow()
 
     val snapshot: StateFlow<CatalogSnapshot?> = repo.snapshot
     val progress: StateFlow<SyncProgress> = repo.progress
@@ -96,6 +123,35 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 sync()
             }
             .onFailure { _endpointError.value = it.message ?: "URL inválida" }
+    }
+
+    /**
+     * ATV-14: troca o escopo do catálogo e sincroniza de novo. A sincronização
+     * em curso é cancelada (ela pedia o escopo anterior); o cliente descarta o
+     * ETag do outro escopo e poda os chunks dele quando a nova termina.
+     */
+    fun setCatalogScope(scope: String) = viewModelScope.launch {
+        val changed = scopePreference.set(scope)
+        // Mesma opção de novo com outro catálogo na tela (a troca anterior
+        // falhou): sincroniza assim mesmo.
+        if (!shouldSyncForScope(changed, scope, deliveredCatalogScope(snapshot.value))) return@launch
+        if (controlRoomUrl.value.isBlank()) return@launch
+        DiagnosticsLogger.log("ui", "catalog_scope_changed", mapOf("scope" to scopePreference.scope.value))
+        syncJob?.cancelAndJoin()
+        // Duas escolhas seguidas esperam o mesmo cancelamento: a primeira que
+        // voltar sincroniza (o escopo é lido na hora do pedido) e a outra sai.
+        if (syncJob?.isActive == true) return@launch
+        _scopeSync.value = ScopeSync.RUNNING
+        syncJob = viewModelScope.launch {
+            var outcome = ScopeSync.NONE
+            try {
+                if (repo.sync().isFailure) outcome = ScopeSync.FAILED
+                syncPreferences()
+            } finally {
+                // Cancelada por outra ação (troca de servidor): sem erro a mostrar.
+                _scopeSync.value = outcome
+            }
+        }
     }
 
     /** Volta ao modo standalone e reconstrói do catálogo embarcado. */
@@ -296,6 +352,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     fun sync() {
         if (syncJob?.isActive == true) return
+        // Sincronização comum: o erro de uma troca de escopo anterior não vale mais.
+        _scopeSync.value = ScopeSync.NONE
         DiagnosticsLogger.log("ui", "sync_requested")
         syncJob = viewModelScope.launch {
             repo.sync()

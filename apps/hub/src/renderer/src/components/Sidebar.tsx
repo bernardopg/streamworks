@@ -81,7 +81,7 @@ export default function Sidebar({
 }: Props) {
   const hasFavorites = categories.some(c => c.slug === '__favorites__')
   const hasHistory = categories.some(c => c.slug === '__history__')
-  const regularCats = categories.filter(c => !c.slug.startsWith('__') && c.slug !== 'destaque')
+  const regularCats = categories.filter(c => !c.slug.startsWith('__'))
   const [expanded, setExpanded] = useState<string | null>(activeCategory)
 
   // Mantém a categoria ativa expandida quando trocada por fora (ex: busca, hero).
@@ -122,8 +122,8 @@ export default function Sidebar({
             slug={LIVE_SLUG}
             title="Ao vivo"
             count={0}
-            active={activeCategory === 'destaque'}
-            onClick={() => onSelectCategory('destaque')}
+            active={activeCategory === LIVE_SLUG}
+            onClick={() => onSelectCategory(LIVE_SLUG)}
           />
           <SidebarItem
             slug={CINEMA_SLUG}

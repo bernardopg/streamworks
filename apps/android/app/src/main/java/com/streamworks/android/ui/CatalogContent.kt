@@ -68,6 +68,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamworks.android.catalog.Category
 import com.streamworks.android.catalog.CatalogSnapshot
+import com.streamworks.android.data.CATALOG_SCOPE_ALL
+import com.streamworks.android.data.SearchScopeAction
+import androidx.compose.ui.focus.focusRequester
 import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
@@ -324,11 +327,22 @@ fun LazyListScope.searchContent(
     searchHistory: List<String>,
     search: SearchResults,
     tv: Boolean = false,
+    /** ATV-14: o que a busca mostra sobre o escopo do catálogo na tela. */
+    scopeAction: SearchScopeAction = SearchScopeAction.HIDDEN,
+    scopeFocus: SearchScopeFocus? = null,
 ) {
     // Na TV a busca digita pelo teclado do app: o do sistema pode não ter D-pad.
     if (tv) item(key = "search-tv-keyboard") {
         // A barra de busca cobre os primeiros dp da lista; sem a folga ela corta a 1ª fileira.
-            TvKeyboard(query, vm::setQuery, Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp))
+            TvKeyboard(
+                query,
+                vm::setQuery,
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 18.dp, top = 14.dp)
+                    // Pedir foco aqui leva à primeira tecla do teclado.
+                    .then(if (scopeFocus != null) Modifier.focusRequester(scopeFocus.keyboard) else Modifier),
+            )
     }
     if (query.isBlank()) {
         if (searchHistory.isNotEmpty()) {
@@ -404,6 +418,7 @@ fun LazyListScope.searchContent(
                 subtitle = "Tente outro nome, marca, fonte ou categoria.",
             )
         }
+        searchAllCountriesItem(vm, scopeAction, scopeFocus)
         return
     }
     item(key = "search-count") {
@@ -414,7 +429,18 @@ fun LazyListScope.searchContent(
             style = MaterialTheme.typography.labelMedium,
         )
     }
+    // Logo abaixo da contagem: com centenas de resultados, no fim da lista
+    // ninguém chegaria nela pelo controle.
+    searchAllCountriesItem(vm, scopeAction, scopeFocus)
+    val firstKey = results.first().key
     items(results, key = { "sr-" + it.key }) { g ->
+        // O primeiro resultado recebe o foco quando a ação acima some.
+        val rowModifier = if (scopeFocus != null && g.key == firstKey) {
+            Modifier.focusRequester(scopeFocus.firstResult)
+        } else {
+            Modifier
+        }
+        Box(rowModifier) {
         SearchResultRow(
             group = g,
             isFavorite = vm.isFavorite(g.primary.id),
@@ -422,6 +448,25 @@ fun LazyListScope.searchContent(
             // entra no histórico quando um resultado é aberto.
             onClick = { if (tv) vm.submitSearch(); vm.openDetails(g) },
             onToggleFavorite = { vm.toggleFavorite(g.primary.toChannel()) },
+        )
+        }
+    }
+}
+
+/** ATV-14: com um recorte por país em uso, a busca oferece o catálogo inteiro. */
+private fun LazyListScope.searchAllCountriesItem(
+    vm: CatalogViewModel,
+    scopeAction: SearchScopeAction,
+    scopeFocus: SearchScopeFocus?,
+) {
+    if (scopeAction == SearchScopeAction.HIDDEN) return
+    item(key = "search-all-countries") {
+        SearchAllCountriesAction(
+            updating = scopeAction == SearchScopeAction.UPDATING,
+            onClick = {
+                scopeFocus?.takeFocus = true
+                vm.setCatalogScope(CATALOG_SCOPE_ALL)
+            },
         )
     }
 }

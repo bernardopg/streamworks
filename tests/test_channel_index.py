@@ -971,3 +971,193 @@ def test_freeze_heap_moves_live_objects_to_the_permanent_generation() -> None:
         assert gc.get_freeze_count() > 0
     finally:
         gc.unfreeze()
+
+
+class _FakeGuide:
+    """Guia com programas fixos por ``tvg_id``."""
+
+    def __init__(self, entries: dict[str, dict]) -> None:
+        self.entries = entries
+        self.fresh = 0
+
+    def ensure_fresh(self) -> None:
+        self.fresh += 1
+
+    def status(self) -> dict[str, object]:
+        return {"ready": True, "loading": False, "built_at": 1, "channels": 3}
+
+    def lookup(self, ids):
+        return {item: self.entries[item] for item in ids if item in self.entries}
+
+
+def _programme(title: str, start: int, stop: int) -> dict[str, object]:
+    return {"title": title, "start": start, "stop": stop}
+
+
+def _guide_cards() -> list[dict]:
+    def card(key: str, name: str, genre: str, variants: list[dict]) -> dict:
+        return {
+            "key": key,
+            "name": name,
+            "brand": key,
+            "genre": genre,
+            "sports": [],
+            "adult": False,
+            "logo": "",
+            "logo_candidates": [],
+            "variants": variants,
+        }
+
+    return [
+        card("AGRO", "Agro Esporte", "esportes", [_variant("agro")]),
+        card("ZETA", "Zeta Sports", "esportes", [_variant("zeta", country="AR")]),
+        card("MUDO", "Sem Guia", "esportes", [_variant("mudo")]),
+        card(
+            "DUPLO",
+            "Duas Fontes",
+            "esportes",
+            [_variant("d1"), _variant("d2")],
+        ),
+        card("CAIU", "Fora do Ar", "esportes", [_variant("caiu", health="falhou")]),
+        card("NEWS", "Jornal", "noticias", [_variant("news")]),
+        card("CINE", "Cine", "filmes", [_variant("cine")]),
+    ]
+
+
+def test_guide_now_groups_what_is_on_air_by_category(tmp_path: Path) -> None:
+    path = tmp_path / "index.db"
+    ci.write(path, _guide_cards(), {"run_id": "run-1"})
+    loaded = ci.load(path)
+    assert loaded is not None
+    now = 10_000
+    guide = _FakeGuide(
+        {
+            "agro.br": {
+                "now": _programme("Mesa Redonda", 9_000, 11_000),
+                "next": _programme("Tarde", now + 13 * 3600, now + 14 * 3600),
+            },
+            # Evento ao vivo de fora do país vem antes do programa comum.
+            "zeta.br": {
+                "now": _programme("River x Boca", 9_500, 12_000),
+                "next": _programme("Pós-jogo", 12_000, 13_000),
+            },
+            # A segunda fonte do card tem guia; a primeira, não.
+            "d2.br": {"next": _programme("Luta Principal", 11_000, 12_500)},
+            "caiu.br": {"now": _programme("Não entra", 9_000, 11_000)},
+            "news.br": {"now": _programme("Jornal da Tarde", 9_000, 10_500)},
+        }
+    )
+
+    body = crs._guide_now_payload(loaded, guide, float(now))
+
+    assert body["ok"] is True and body["ready"] is True and body["now"] == now
+    assert guide.fresh == 1
+    sections = {section["slug"]: section for section in body["sections"]}
+    # Esportes abre; categoria sem programa (filmes) não aparece.
+    assert [section["slug"] for section in body["sections"]] == ["esportes", "noticias"]
+    sports = sections["esportes"]
+    assert sports["title"] == "Esportes" and sports["total"] == 2
+    assert [item["group"]["display_name"] for item in sports["live"]] == [
+        "Zeta Sports",
+        "Agro Esporte",
+    ]
+    assert sports["live"][0]["now"]["title"] == "River x Boca"
+    assert sports["live"][0]["next"]["title"] == "Pós-jogo"
+    # Sem "a seguir" quando o guia não traz: a chave some.
+    assert "next" not in sections["noticias"]["live"][0]
+    # Próximos em ordem de horário, só dentro das 12 h seguintes.
+    assert [
+        (item["group"]["display_name"], item["next"]["title"])
+        for item in sports["upcoming"]
+    ] == [("Duas Fontes", "Luta Principal"), ("Zeta Sports", "Pós-jogo")]
+    assert sections["noticias"]["upcoming"] == []
+    # O grupo vai no formato compacto da grade, pronto para tocar.
+    group = sports["live"][0]["group"]
+    assert group["key"] == "ZETA" and group["variants"][0]["url"].endswith("/zeta")
+
+
+def test_guide_now_respects_the_limits_and_survives_without_index(
+    tmp_path: Path, monkeypatch
+) -> None:
+    guide = _FakeGuide({})
+    empty = crs._guide_now_payload(None, guide, 5.0)
+    assert empty["sections"] == [] and empty["now"] == 5 and guide.fresh == 1
+
+    cards = [
+        {
+            **_guide_cards()[0],
+            "key": f"C{n}",
+            "name": f"Canal {n:02d}",
+            "variants": [_variant(f"c{n}")],
+        }
+        for n in range(5)
+    ]
+    path = tmp_path / "index.db"
+    ci.write(path, cards, {"run_id": "run-1"})
+    loaded = ci.load(path)
+    assert loaded is not None
+    guide = _FakeGuide(
+        {
+            f"c{n}.br": {
+                "now": _programme("Programa", 0, 100),
+                "next": _programme("Depois", 100 + n, 200),
+            }
+            for n in range(5)
+        }
+    )
+    assert crs.GUIDE_NOW_VARIANTS == 4
+    monkeypatch.setattr(crs, "GUIDE_NOW_VARIANTS", 1)
+    monkeypatch.setattr(crs, "GUIDE_NOW_SPORTS_LIMIT", 2)
+    monkeypatch.setattr(crs, "GUIDE_NOW_UPCOMING_LIMIT", 3)
+    section = crs._guide_now_payload(loaded, guide, 50.0)["sections"][0]
+    assert section["total"] == 5
+    assert [item["group"]["display_name"] for item in section["live"]] == [
+        "Canal 00",
+        "Canal 01",
+    ]
+    assert len(section["upcoming"]) == 3
+
+
+def test_guide_now_sends_only_the_first_sources_of_a_channel(tmp_path: Path) -> None:
+    many = {
+        **_guide_cards()[0],
+        "variants": [_variant(f"v{n}") for n in range(7)],
+    }
+    path = tmp_path / "index.db"
+    ci.write(path, [many], {"run_id": "run-1"})
+    loaded = ci.load(path)
+    assert loaded is not None
+    # Só a sexta fonte tem guia: o card entra mesmo assim.
+    guide = _FakeGuide({"v5.br": {"now": _programme("Jogo", 0, 100)}})
+    item = crs._guide_now_payload(loaded, guide, 50.0)["sections"][0]["live"][0]
+    assert [variant["id"] for variant in item["group"]["variants"]] == [
+        "v0",
+        "v1",
+        "v2",
+        "v3",
+    ]
+    assert item["group"]["variant_count"] == 4
+
+
+def test_guide_now_route_answers_over_http(tmp_path, monkeypatch) -> None:
+    from test_control_room_http_contracts import request, server_for
+
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    ci.write(tmp_path / "channel_index.db", _guide_cards(), {"run_id": "run-1"})
+    monkeypatch.setattr(
+        crs.ChannelStore, "_published_run_id", staticmethod(lambda: "run-1")
+    )
+    monkeypatch.setattr(
+        crs, "_CHANNEL_INDEX", ci.IndexHolder(lambda: crs.DATA_DIR / "channel_index.db")
+    )
+    monkeypatch.setattr(
+        crs,
+        "_GUIDE_INDEX",
+        _FakeGuide({"news.br": {"now": _programme("Jornal", 0, 4_000_000_000)}}),
+    )
+    with server_for() as (port, _store):
+        status, headers, data = request(port, "GET", "/api/guide/now")
+    body = json.loads(data)
+    assert status == 200 and headers["Cache-Control"] == "no-cache"
+    assert [section["slug"] for section in body["sections"]] == ["noticias"]
+    assert body["sections"][0]["live"][0]["now"]["title"] == "Jornal"

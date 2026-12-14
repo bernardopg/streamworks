@@ -76,6 +76,10 @@ retrato e paisagem. Dois defeitos e uma lista de pontos fracos:
 - [x] Logo com host fora do DNS: 502 com memória de dez minutos no proxy e
       memória de falha por sessão no Hub.
 
+- [x] Aba Ao vivo abre a página do guia ("No ar agora"): esportes no ar,
+      próximos programas de esporte e programação por categoria, pela rota
+      `/api/guide/now`; "Em Destaque" volta ao menu como categoria.
+
 ## Critérios de aceite
 
 - [x] Testes do Hub cobrem cada comportamento novo (`VideoPlayer.test.tsx`,

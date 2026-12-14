@@ -23,7 +23,7 @@ test.describe('Celular com toque', () => {
   test.use({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true })
 
   test('nenhuma tela estoura a largura nem tem alvo de toque menor que 40 px', async ({ page }) => {
-    const routes = ['#/hub', '#/live/destaque', '#/cinema', '#/playlists', '#/operations', '#/operations/settings', '#/operations/debug', '#/operations/profile']
+    const routes = ['#/hub', '#/live', '#/live/destaque', '#/cinema', '#/playlists', '#/operations', '#/operations/settings', '#/operations/debug', '#/operations/profile']
     await page.goto(`${backend.baseUrl}/app/`)
     await expect(page.getByRole('main', { name: 'Biblioteca IPTV' })).toHaveAttribute('aria-busy', 'false')
     for (const route of routes) {

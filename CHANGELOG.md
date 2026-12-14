@@ -7,6 +7,36 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Página "Ao vivo" com a programação do guia (EPG): os esportes no ar
+  agora, com horário e progresso, os próximos programas de esporte em ordem
+  de horário e o que passa em cada categoria. A aba Ao vivo abre nela; as
+  grades de canais ficam nos atalhos do topo e em "Ver canais". Rota nova
+  `/api/guide/now`.
+- Bancada do app Android para o antes e depois de cada tarefa:
+  `tools/android_device.sh lock` dá um dono por aparelho (quem não segura a
+  trava recebe exit 4 com o dono e a idade dela, e a trava fica com quem
+  trabalha mesmo que o `lock` morra), `tools/android_bench.sh` mede abertura
+  a frio, memória, fluidez, disco e carga do catálogo só com teclas e grava
+  um JSON sem serial nem host, com o hash do APK medido, e
+  `tools/android_bench_report.py` gera um diretório que vale sozinho, com a
+  tabela, o gráfico SVG e a página com as capturas lado a lado, apontando o
+  que piorou além da margem de ruído e o que deixou de ser medido.
+- Catálogo por país no modo conectado do app Android. O servidor aceita
+  `GET /api/catalog-v2/manifest?country=BR` e entrega só os canais que têm
+  edição do país (com as fontes do país e as sem país), com categorias,
+  contagens e emissoras refeitas; sem o parâmetro a resposta é a mesma de
+  antes. País bem formado sem nenhum canal responde 404
+  (`country_not_available`) e código malformado, 400. No app, "Conexões"
+  ganhou a opção "Catálogo" (Brasil ou Todos os países), com cada opção
+  focável pelo controle da TV (ainda não conferido na caixa). Quem nunca
+  escolheu fica com Brasil na TV de pouca memória e com todos os países no
+  celular. A busca oferece "Buscar em todos os países", logo abaixo da
+  contagem de resultados, quando o catálogo na tela é o do Brasil. Com
+  servidor antigo, ou sem canais do país, o app usa o catálogo completo e a
+  opção mostra qual catálogo está em uso e por quê.
+
 ### Alterado
 
 - Início do Hub: só os canais da pessoa. Favoritos numa grade e os assistidos
@@ -75,6 +105,17 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Operação: a exportação do `main` mantém o diretório `apps/hub/out/renderer`
   que o compose monta. Sem ele o Docker o criava como root, a exportação
   seguinte falhava e a implantação do host parava.
+- Android, cache do catálogo: os pedaços de catálogos antigos nunca saíam do
+  aparelho (113 MB para um catálogo de ~40 MB na caixa de 1 GB). Agora fica
+  só o catálogo atual; o anterior sai quando o novo termina de baixar.
+- Android, cache local corrompido: o app pedia o catálogo inteiro no formato
+  antigo, de uma vez em memória, o que numa caixa de 1 GB pode derrubá-lo.
+  Agora ele refaz o catálogo pelos pedaços que já estão no aparelho. O
+  formato antigo só é pedido a servidor que não tem o novo, e é lido aos
+  poucos, sem guardar a resposta inteira em memória. Se o servidor falha no
+  meio, o app mantém o catálogo que já tinha e avisa; na primeira instalação,
+  sem catálogo nenhum, ele monta o catálogo pelas fontes embarcadas, como
+  antes.
 
 ## [1.24.0] - 2026-12-12
 
