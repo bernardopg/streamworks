@@ -5,8 +5,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.streamworks.android.catalog.CatalogRepository
 import com.streamworks.android.catalog.CatalogSnapshot
+import com.streamworks.android.catalog.Category
 import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.ChannelGroup
+import com.streamworks.android.catalog.ChannelIndexClient
+import com.streamworks.android.catalog.IndexCapability
+import com.streamworks.android.catalog.IndexCatalog
+import com.streamworks.android.catalog.syncedFromServer
 import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
 import com.streamworks.android.data.CatalogScopePreference
@@ -69,6 +74,35 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = CatalogRepository(app) { scopePreference.scope.value }
 
+    /**
+     * CAT-02: o servidor oferece o índice de canais? Por enquanto só informa,
+     * no painel de conexões; as listas continuam vindo do catálogo móvel. O
+     * cliente lê a URL e o token (Keystore) fora da thread principal.
+     */
+    private val indexCatalog = IndexCatalog(
+        scope = viewModelScope,
+        connected = { repo.controlRoom.url.value.isNotBlank() },
+        probe = ChannelIndexClient(
+            httpClient = repo.httpClient,
+            baseUrl = { repo.controlRoom.url.value },
+            bearerToken = { repo.catalogCredentials.bearerToken() },
+        ).let { client -> { client.categories() } },
+    )
+    val indexCapability: StateFlow<IndexCapability?> = indexCatalog.capability
+    val indexCategories: StateFlow<List<Category>> = indexCatalog.categories
+    val indexProbing: StateFlow<Boolean> = indexCatalog.probing
+
+    /** "Verificar o índice de canais" do painel de conexões. */
+    fun retryIndexProbe() = indexCatalog.retry()
+
+    /**
+     * Sincroniza o catálogo móvel e, terminada a sincronização (com ou sem
+     * sucesso), deixa o [indexCatalog] decidir se sonda o índice. A sonda roda
+     * à parte: não segura esta corrotina nem muda o que a tela mostra.
+     */
+    private suspend fun syncCatalog(): Result<CatalogSnapshot> =
+        repo.sync().also { indexCatalog.onCatalogSynced(fromServer = syncedFromServer(it)) }
+
     /** Por que o catálogo na tela não é o recorte pedido, quando o app sabe. */
     val scopeFallback: StateFlow<ScopeFallback> = repo.scopeFallback
 
@@ -97,32 +131,42 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
         syncJob?.cancelAndJoin()
-        // Token ou máquina nova: uma recusa anterior de favoritos não vale mais.
-        preferencesBlockedForToken = false
-        if (token.isBlank() && normalized.getOrNull() != controlRoomUrl.value) {
-            repo.catalogCredentials.clear().onFailure {
-                _endpointError.value = "Não foi possível remover a credencial da máquina anterior"
-                return@launch
+        // Daqui até o fim da troca nenhuma sonda do índice sai: um clique em
+        // "Verificar o índice de canais" mandaria o token novo ao endereço
+        // antigo. O `finally` libera em qualquer saída, inclusive nas recusas.
+        indexCatalog.onServerChanging()
+        try {
+            // Token ou máquina nova: uma recusa anterior de favoritos não vale mais.
+            preferencesBlockedForToken = false
+            if (token.isBlank() && normalized.getOrNull() != controlRoomUrl.value) {
+                repo.catalogCredentials.clear().onFailure {
+                    _endpointError.value = "Não foi possível remover a credencial da máquina anterior"
+                    return@launch
+                }
             }
+            if (token.isNotBlank()) {
+                val saved = repo.catalogCredentials.save(token)
+                if (saved.isFailure) {
+                    _endpointError.value = saved.exceptionOrNull()?.message ?: "Token inválido"
+                    return@launch
+                }
+            }
+            repo.controlRoom.save(raw, allowCleartext)
+                .onSuccess {
+                    _endpointError.value = null
+                    DiagnosticsLogger.log(
+                        "endpoint",
+                        "control_room_saved",
+                        mapOf("cleartext" to allowCleartext.toString()),
+                    )
+                    sync()
+                }
+                .onFailure { _endpointError.value = it.message ?: "URL inválida" }
+        } finally {
+            // Endereço ou token novos: o que se sabia do índice era do
+            // servidor anterior; a sincronização pedida acima traz a sonda.
+            indexCatalog.onServerChanged()
         }
-        if (token.isNotBlank()) {
-            val saved = repo.catalogCredentials.save(token)
-            if (saved.isFailure) {
-                _endpointError.value = saved.exceptionOrNull()?.message ?: "Token inválido"
-                return@launch
-            }
-        }
-        repo.controlRoom.save(raw, allowCleartext)
-            .onSuccess {
-                _endpointError.value = null
-                DiagnosticsLogger.log(
-                    "endpoint",
-                    "control_room_saved",
-                    mapOf("cleartext" to allowCleartext.toString()),
-                )
-                sync()
-            }
-            .onFailure { _endpointError.value = it.message ?: "URL inválida" }
     }
 
     /**
@@ -145,7 +189,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         syncJob = viewModelScope.launch {
             var outcome = ScopeSync.NONE
             try {
-                if (repo.sync().isFailure) outcome = ScopeSync.FAILED
+                if (syncCatalog().isFailure) outcome = ScopeSync.FAILED
                 syncPreferences()
             } finally {
                 // Cancelada por outra ação (troca de servidor): sem erro a mostrar.
@@ -157,12 +201,17 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     /** Volta ao modo standalone e reconstrói do catálogo embarcado. */
     fun clearControlRoomUrl() = viewModelScope.launch {
         syncJob?.cancelAndJoin()
-        val removed = repo.catalogCredentials.clear()
-        if (removed.isFailure) { _endpointError.value = "Não foi possível remover a credencial"; return@launch }
-        repo.controlRoom.clear()
-        _endpointError.value = null
-        DiagnosticsLogger.log("endpoint", "control_room_cleared")
-        sync()
+        indexCatalog.onServerChanging()
+        try {
+            val removed = repo.catalogCredentials.clear()
+            if (removed.isFailure) { _endpointError.value = "Não foi possível remover a credencial"; return@launch }
+            repo.controlRoom.clear()
+            _endpointError.value = null
+            DiagnosticsLogger.log("endpoint", "control_room_cleared")
+            sync()
+        } finally {
+            indexCatalog.onServerChanged()
+        }
     }
 
     /** HUB-F5-ANDROID: último resultado da sincronização de favoritos/recentes. */
@@ -362,7 +411,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             repo.catalogCredentials.refresh()
             cached.await()
             // Mesmo com cache, atualiza em segundo plano para não perpetuar listas obsoletas.
-            repo.sync()
+            syncCatalog()
         }
     }
 
@@ -372,7 +421,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         _scopeSync.value = ScopeSync.NONE
         DiagnosticsLogger.log("ui", "sync_requested")
         syncJob = viewModelScope.launch {
-            repo.sync()
+            syncCatalog()
             syncPreferences()
         }
     }

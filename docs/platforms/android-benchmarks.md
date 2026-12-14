@@ -415,3 +415,60 @@ desempenho (debug não vale para isso).
 As capturas não foram versionadas: a tela mostra favoritos e histórico do
 aparelho. Não verificado: ficha com o celular deitado, o seletor de fontes do
 player e desempenho em release.
+
+## 2026-12-14 — CAT-02 fase 2b, PR 1: sonda do índice de canais
+
+O app conectado passa a perguntar ao servidor se ele oferece o índice de
+canais e mostra a resposta no painel de conexões. Nenhuma lista mudou de
+origem: o catálogo da tela continua sendo o do aparelho. Caixa de TV, build
+release da branch `feat/cat-02-index-capability`, recorte "Brasil", três
+rodadas de cada lado; o "antes" é o build do `main` que estava instalado.
+
+| Métrica | Antes | Depois | Diferença |
+| --- | --- | --- | --- |
+| Abertura a frio (s) | 1,83 | 1,86 | +0,03 |
+| Carga do catálogo (s) | 0,73 | 0,74 | +0,01 |
+| PSS na tela inicial (MB) | 49,4 | 48,5 | −0,9 |
+| Heap Java (MB) | 14,7 | 14,5 | −0,1 |
+| Heap nativo (MB) | 5,06 | 5,35 | +0,29 |
+| PSS depois de navegar (MB) | 53,3 | 52,4 | −0,9 |
+| Quadro p50 / p90 (ms) | 27 / 32 | 27 / 32 | 0 / 0 |
+
+Relatório completo, gráfico e capturas em
+[`2026-12-14-cat-02-b1`](../assets/android-bench/2026-12-14-cat-02-b1/report.md).
+
+![Barras do antes e depois](../assets/android-bench/2026-12-14-cat-02-b1/chart.svg)
+
+![Painel de conexões com o estado do índice](../assets/android-bench/2026-12-14-cat-02-b1/painel-indice.png)
+
+### Roteiro na caixa
+
+| Verificação | Observado |
+| --- | --- |
+| Sonda na abertura, pelo gateway, com o token do aparelho | Evento `channel_index_probed`, `trigger: sync`, `outcome: available`, 17 categorias, 6 s depois do catálogo |
+| Painel de conexões | "Índice de canais do servidor disponível · 17 categorias." acima do botão novo |
+| Foco | Três teclas para baixo a partir do fechar: VPN, testar conexão, "Verificar o índice de canais" |
+| OK no botão | Evento com `trigger: retry`, `outcome: available`; a frase volta igual |
+
+### Pontos de falha encontrados
+
+- O relatório marca o heap nativo como regressão (+0,29 MB, +5,7% contra a
+  margem de 5%). As faixas das rodadas se tocam (5,03–5,33 e 5,29–5,60) e o
+  PSS total caiu; fica anotado, sem ação. É a terceira medição seguida com
+  esse sinal no heap nativo.
+- O foco do botão novo é o mesmo contorno fraco dos outros botões do painel
+  ([ATV-11](../../.tasks/android/ATV-11-tv-settings.md)).
+- No menu lateral o item em foco não se distingue na captura: cheguei a
+  "Dispositivo e servidor" contando duas teclas para cima a partir do fim.
+
+### Melhorias possíveis
+
+- A sonda só sai depois de a sincronização do catálogo terminar; quando as
+  listas dependerem do índice, ela pode sair junto com a abertura.
+
+### Não verificado
+
+- Os outros estados na caixa (servidor sem índice, token recusado, sem
+  resposta): só nos testes da JVM.
+- O celular.
+- `IndexStatusFocusTest` (só compila).

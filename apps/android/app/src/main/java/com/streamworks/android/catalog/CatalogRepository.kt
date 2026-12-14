@@ -86,7 +86,11 @@ class CatalogRepository(
     private val userAgent =
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
-    private val httpClient = OkHttpClient.Builder()
+    /**
+     * Cliente HTTP do catálogo. O cliente do índice de canais deriva o dele
+     * daqui (`newBuilder`), para os dois dividirem conexões e threads.
+     */
+    internal val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .callTimeout(60, TimeUnit.SECONDS)

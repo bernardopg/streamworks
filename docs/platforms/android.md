@@ -122,9 +122,49 @@ autorização de controle sem disparar jobs. Protocolo e limites na revisão aba
 
 O servidor tem um índice único de canais, que o Hub já usa. O app ganhou o
 cliente dessas rotas (`catalog/ChannelIndexClient.kt`, CAT-02), mas **nenhuma
-tela o usa ainda**: a lista continua vindo do catálogo móvel descrito acima. O
-cliente existe para a tela pedir uma página por vez, já filtrada, em vez de
-manter o catálogo inteiro na memória (105 MB de heap na caixa de 1 GB).
+lista da tela vem dele ainda**: os canais continuam vindo do catálogo móvel
+descrito acima. O cliente existe para a tela pedir uma página por vez, já
+filtrada, em vez de manter o catálogo inteiro na memória (105 MB de heap na
+caixa de 1 GB).
+
+O que o app já faz com o índice é perguntar se o servidor o oferece e dizer a
+resposta em "Dispositivo e servidor" (`catalog/IndexCatalog.kt`). A pergunta é
+um pedido de `/api/categories`, feito à parte da sincronização: não a atrasa e
+não muda o que a tela mostra, qualquer que seja a resposta. Ela acontece:
+
+- quando o app conectado termina de sincronizar o catálogo, enquanto não há
+  resposta, depois de uma falha passageira (sem rede, prazo, erro do servidor)
+  e depois de "formato antigo": o servidor com índice responde assim enquanto
+  regrava o índice do run, que chega minutos depois, no mesmo run;
+- com o token recusado, só quando uma sincronização traz o catálogo do
+  servidor, sinal de que o token foi liberado;
+- depois de trocar o endereço ou o token, com a sincronização que a troca
+  dispara (o que se sabia do servidor anterior é descartado, e durante a
+  troca nenhuma pergunta sai);
+- quando a pessoa aciona "Verificar o índice de canais" no painel.
+
+Servidor que não tem a rota não é perguntado de novo até trocar de servidor ou
+a pessoa pedir, e índice já encontrado também não. Sem servidor configurado
+não há pergunta. Só uma pergunta roda por vez, e uma falha inesperada dela
+vira "sem resposta", sem derrubar o app. O painel mostra uma destas frases, e
+o botão fica sempre no lugar para o foco do controle remoto não se perder
+quando a frase muda:
+
+| Resposta                                   | Frase no painel                                                                                                                         |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Pergunta em curso                          | "Verificando o índice de canais do servidor…"                                                                                           |
+| O servidor tem o índice                    | "Índice de canais do servidor disponível · 12 categorias."                                                                              |
+| O servidor (ou o gateway) não tem a rota   | "Este servidor não tem o índice de canais. O app usa o catálogo do aparelho."                                                           |
+| Formato antigo (índice ainda não gravado)  | "O servidor ainda não montou o índice de canais. O app usa o catálogo do aparelho e verifica de novo na próxima atualização do catálogo." |
+| Token recusado                             | "O servidor recusou o token deste aparelho ao consultar o índice de canais. Confira o token e verifique de novo pelo botão abaixo."      |
+| Sem resposta agora                         | "O servidor não respondeu sobre o índice de canais. O app usa o catálogo do aparelho e verifica de novo na próxima atualização do catálogo." |
+
+Cada pergunta concluída vai para o diagnóstico como
+`catalog/channel_index_probed`, só com o gatilho e o desfecho (sem endereço,
+token nem run). A que falha gera também `catalog/channel_index_failed`, do
+cliente das rotas, com a rota, o tipo do erro e o **host** do servidor
+(`endpoint_host`), como os eventos do catálogo móvel já fazem; nenhum dos dois
+leva a URL inteira nem o token.
 
 | Rota                       | O que o cliente lê                                                        |
 | -------------------------- | ------------------------------------------------------------------------- |

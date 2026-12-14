@@ -182,3 +182,71 @@ já usa o mesmo registro de famílias.
   O card vem com todas as fontes, inclusive as que falharam; quem liga na
   tela decide se as mostra. O gateway do homelab precisa receber o Caddyfile
   novo antes de o app usar a rota de fora da LAN.
+- 2026-12-14: plano da fase 2b, ligar o índice na tela, em 8 PRs pequenos,
+  cada um conferido na caixa de TV: (1) sonda de capacidade e estado no
+  painel de conexões; (2) favoritos e "Continue assistindo" por `lookup`;
+  (3) tela de categoria paginada; (4) filtros no celular e na TV por D-pad,
+  com os padrões "Funcionando" e "Livre"; (5) busca pelo servidor; (6) tela
+  inicial e destaque por página; (7) player: zapping, relacionados e seletor
+  de fonte com saúde; (8) parar de baixar o catálogo móvel quando há índice.
+  Até o último, o catálogo móvel continua na memória: o heap só cai no PR 8 e
+  precisa ser medido a cada passo.
+- 2026-12-14: PR 1 da fase 2b. `IndexCatalog` pergunta ao servidor se ele tem
+  o índice (`/api/categories`) depois de cada sincronização do app conectado,
+  na troca de endereço ou token e no botão "Verificar o índice de canais" de
+  "Dispositivo e servidor", que mostra a resposta em uma frase. Uma pergunta
+  por vez, à parte da sincronização; servidor sem a rota não é perguntado de
+  novo sozinho. Nenhuma lista mudou de origem
+  (`IndexCatalogTest`, 13 testes; `IndexStatusLabelTest`, 7 testes;
+  `IndexStatusFocusTest`, instrumentado, compilado e não executado em
+  aparelho). Falta conferir na caixa: a frase legível a 3 m, o foco do botão
+  e que a abertura do app não ficou mais lenta.
+- 2026-12-14: revisão e QA do PR 1 da fase 2b ("aprovado com ressalvas"). O
+  que acharam e o que mudou:
+  - Exceção inesperada da sonda saía para o `viewModelScope`, que não tem
+    quem a trate (o app cairia). Agora vira fallback passageiro,
+    `IndexError.Unexpected`
+    (`unexpectedExceptionBecomesATransientFallbackAndNeverLeavesTheCatalog`).
+  - Pedido com o escopo já cancelado deixava "verificando" para sempre
+    (`requestAfterTheScopeDiedDoesNotLeaveProbingStuck`).
+  - Formato antigo só era perguntado de novo quando o run mudava, mas o
+    índice chega minutos depois no mesmo run. A regra ficou: estado nulo,
+    falha passageira e formato antigo perguntam a cada sincronização; rota
+    ausente e índice disponível, não. O run sondado saiu do código
+    (`oldFormatIsProbedAgainAtEverySyncOfTheSameRun`).
+  - Token liberado no servidor sem redigitar no app deixava a frase de
+    credencial recusada presa. Agora pergunta de novo quando a sincronização
+    traz o catálogo do servidor
+    (`refusedCredentialIsProbedAgainOnlyAfterASyncThatBroughtTheServerCatalog`,
+    `syncedFromServerOnlyForACatalogPublishedByTheServer`).
+  - Durante a troca de servidor um clique no botão mandaria o token novo ao
+    endereço antigo. `onServerChanging` segura as sondas até a troca terminar
+    (`noProbeLeavesWhileTheServerIsBeingChanged`).
+  - 304 na sonda apagava as abas guardadas
+    (`notModifiedKeepsTheIndexAndItsTabs`).
+  - O cliente do índice passou a derivar do `OkHttpClient` do repositório, e
+    o estado do índice é coletado só no ramo do painel de conexões.
+  - Textos: "na próxima atualização do catálogo" nos dois fallbacks
+    passageiros e o botão citado na frase de credencial recusada; nenhuma
+    passa de 140 caracteres
+    (`everySentenceIsShortAndFreeOfServerDetails`).
+  - Testes: a asserção sempre verdadeira deu lugar a uma sonda falsa que
+    conta cancelamentos; o escopo dos testes é próprio e sem despacho, então
+    uma regressão falha em vez de travar; o gatilho do diagnóstico é
+    conferido (`eachFinishedProbeLogsItsTriggerAndOutcome`).
+- 2026-12-14: o que fica do PR 1. A ligação no `CatalogViewModel`
+  (`syncCatalog` chamar `onCatalogSynced`, salvar e limpar servidor chamarem
+  `onServerChanging`/`onServerChanged`, `connected` ler o endereço) não tem
+  teste: o módulo não tem Robolectric e o view model precisa de
+  `Application`; fica com a [COV-09](../testing/COV-09-android-unit.md).
+  `Available` não é reconferido sozinho: o PR 2 precisa rebaixar o estado
+  quando uma leitura do índice falhar. `IndexStatusFocusTest` só compila. A
+  gravação do diagnóstico na thread principal segue o padrão existente. Uma
+  troca de servidor recusada no meio (token inválido) apaga o estado do
+  índice até a próxima sincronização ou o botão.
+- 2026-12-14: PR 1 da fase 2b conferido na caixa de TV, build release: a
+  sonda saiu pelo gateway com o token do aparelho e achou o índice (17
+  categorias); o painel mostra a frase e o botão novo responde pelo controle.
+  Sem regressão de memória nem de fluidez
+  ([relatório](../../docs/platforms/android-benchmarks.md)). Foi também a
+  primeira vez que as rotas do índice responderam a um aparelho pelo gateway.

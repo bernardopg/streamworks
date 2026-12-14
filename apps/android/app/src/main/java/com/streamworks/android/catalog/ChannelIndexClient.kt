@@ -532,6 +532,9 @@ sealed interface IndexError {
     /** Certificado ou negociação TLS recusados; a tela pode dar a dica de certificado. */
     data object Tls : IndexError
 
+    /** Falha que o cliente não previu; tratada como passageira. */
+    data object Unexpected : IndexError
+
     /**
      * A rota não respondeu pelo índice: o app usa o catálogo móvel. [runId] é
      * o run que a resposta no formato antigo informou, quando informou.
