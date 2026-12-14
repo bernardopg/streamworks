@@ -696,6 +696,117 @@ def test_index_routes_answer_over_http(tmp_path, monkeypatch) -> None:
     assert "https://tv.test/e2-br" in playlist.decode()
 
 
+def test_index_looks_cards_up_by_key_and_by_source_id(index) -> None:
+    assert index.lookup("ESPN2").name == "ESPN 2"
+    # Id de fonte (favorito antigo, histórico) acha o card dela.
+    assert index.lookup("e2-ar").key == "ESPN2"
+    assert index.lookup("tc").key == "TELECINE"
+    assert index.lookup("nao-existe") is None
+    assert index.lookup("") is None
+    assert set(index.by_key) == {"ESPN2", "ESPN10", "TELECINE", "XXX", "CCTV"}
+
+
+def test_lookup_key_wins_over_a_source_id_with_the_same_text(tmp_path: Path) -> None:
+    cards = _cards()
+    cards[1]["variants"] = [_variant("ESPN2", health="descansando")]
+    ci.write(tmp_path / "index.db", cards, {"run_id": "run-1"})
+    loaded = ci.load(tmp_path / "index.db")
+    assert loaded is not None
+    assert loaded.lookup("ESPN2").key == "ESPN2"
+
+
+def test_lookup_keys_are_trimmed_deduplicated_and_capped() -> None:
+    assert crs._lookup_keys(" a ,b,,a, c ") == ["a", "b", "c"]
+    assert crs._lookup_keys("") == []
+    many = ",".join(f"k{n}" for n in range(crs._LOOKUP_MAX_KEYS + 50))
+    capped = crs._lookup_keys(many)
+    assert len(capped) == crs._LOOKUP_MAX_KEYS == 500
+    assert capped[-1] == "k499"
+
+
+def test_lookup_route_answers_from_the_index(tmp_path, monkeypatch) -> None:
+    """Favoritos e histórico acham o card pelo índice, sem varrer o catálogo.
+
+    O card vem no formato de ``/api/channel-groups`` (o que o Hub e o app já
+    leem), com todas as fontes, por chave do card ou por id de fonte.
+    """
+    from test_control_room_http_contracts import request, server_for
+
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    ci.write(tmp_path / "channel_index.db", _cards(), {"run_id": "run-1"})
+    monkeypatch.setattr(
+        crs.ChannelStore, "_published_run_id", staticmethod(lambda: "run-1")
+    )
+    monkeypatch.setattr(
+        crs, "_CHANNEL_INDEX", ci.IndexHolder(lambda: crs.DATA_DIR / "channel_index.db")
+    )
+    path = "/api/channel-groups/lookup?keys=ESPN2,%20e2-ar,ESPN10,XXX,nada,,ESPN2"
+    with server_for() as (port, store):
+        # O store antigo não é consultado quando há índice.
+        monkeypatch.setattr(
+            store,
+            "lookup_groups",
+            lambda keys: pytest.fail("store consultado"),
+            raising=False,
+        )
+        status, headers, data = _get(port, path)
+        again = _get(port, path, headers["ETag"])
+        other = _get(port, "/api/channel-groups/lookup?keys=ESPN2", headers["ETag"])
+        empty = json.loads(request(port, "GET", "/api/channel-groups/lookup")[2])
+    body = json.loads(data)
+    assert status == 200
+    assert body["ok"] is True
+    assert body["run_id"] == "run-1"
+    assert body["source"] == "channel_index"
+    # Chave pedida -> card; o que não existe fica de fora.
+    assert list(body["groups"]) == ["ESPN2", "e2-ar", "ESPN10", "XXX"]
+    by_key = body["groups"]["ESPN2"]
+    assert body["groups"]["e2-ar"] == by_key
+    # Campos que o Hub lê do grupo (``expandCompactGroup``, ``ChannelCard``).
+    assert by_key["key"] == "ESPN2"
+    assert by_key["display_name"] == "ESPN 2"
+    assert by_key["primary"] == by_key["variants"][0]
+    assert by_key["logo_candidates"] == ["https://l.test/espn2.png"]
+    # Como na grade: só as fontes funcionando contam no card do favorito,
+    # mesmo quando a chave pedida é o id de uma fonte que falhou.
+    assert by_key["variant_count"] == 1
+    assert [v["id"] for v in by_key["variants"]] == ["e2-br"]
+    assert [v["health"] for v in by_key["variants"]] == ["ok"]
+    # Card sem fonte funcionando vem com todas, e o +18 continua resolvendo.
+    resting = body["groups"]["ESPN10"]
+    assert resting["health"] == "descansando"
+    assert resting["variant_count"] == len(resting["variants"]) >= 1
+    assert all(v["health"] not in ci.WORKING for v in resting["variants"])
+    assert body["groups"]["XXX"]["adult"] is True
+    # ETag por run e por chaves: 304 só para o mesmo pedido.
+    assert again[0] == 304 and again[2] == b""
+    assert other[0] == 200
+    assert empty["groups"] == {} and empty["source"] == "channel_index"
+
+
+def test_lookup_route_keeps_the_old_answer_without_index(tmp_path, monkeypatch) -> None:
+    from test_control_room_http_contracts import request, server_for
+
+    monkeypatch.setattr(
+        crs, "_CHANNEL_INDEX", ci.IndexHolder(lambda: tmp_path / "ausente.db")
+    )
+    asked: list[list[str]] = []
+    group = {"key": "ESPN", "primary": {"id": "v1"}, "variants": [{"id": "v1"}]}
+    with server_for() as (port, store):
+        monkeypatch.setattr(
+            store,
+            "lookup_groups",
+            lambda keys: asked.append(keys) or {"ESPN": group},
+            raising=False,
+        )
+        body = json.loads(
+            request(port, "GET", "/api/channel-groups/lookup?keys=ESPN,%20v9,ESPN")[2]
+        )
+    assert asked == [["ESPN", "v9"]]
+    assert "source" not in body
+    assert body["groups"]["ESPN"]["key"] == "ESPN"
+
+
 @pytest.mark.parametrize(
     ("brand", "event"),
     [

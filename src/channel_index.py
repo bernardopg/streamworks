@@ -338,6 +338,11 @@ class ChannelIndex:
         self.by_variant_id = {
             str(v["id"]): (card, v) for card in cards for v in card.variants
         }
+        #: Card por chave: favoritos e histórico pedem poucos cards por vez e
+        #: não podem custar uma varredura do índice a cada pedido.
+        self.by_key: dict[str, Card] = {}
+        for card in cards:
+            self.by_key.setdefault(card.key, card)
         self._facet_cache: dict[tuple[Any, ...], dict[str, list[dict[str, Any]]]] = {}
         self._facet_lock = threading.Lock()
         #: Assinatura do arquivo de onde veio (``IndexHolder``); entra no ETag.
@@ -366,6 +371,18 @@ class ChannelIndex:
 
     def has_url(self, url: str) -> bool:
         return url in self.urls
+
+    def lookup(self, key: str) -> Card | None:
+        """Card pela chave ou pelo id de uma de suas fontes.
+
+        A chave é estável entre runs; o id da fonte (do favorito antigo e do
+        histórico) muda quando a URL muda. A chave vence quando os dois casam.
+        """
+        card = self.by_key.get(key)
+        if card is not None:
+            return card
+        found = self.by_variant_id.get(key)
+        return found[0] if found else None
 
     def memo(self, key: Hashable, compute: Callable[[], Any]) -> Any:
         """Resultado guardado enquanto este índice estiver em uso (AUD-18).

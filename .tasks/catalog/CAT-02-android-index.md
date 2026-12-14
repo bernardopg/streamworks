@@ -147,3 +147,38 @@ já usa o mesmo registro de famílias.
   não foram provados; o tamanho real de uma página e o custo dela na caixa
   não foram medidos; uma falha de TLS de verdade não foi reproduzida em
   teste (só a classificação da exceção).
+- 2026-12-14: fase 2a, busca de cards por chave. `/api/channel-groups/lookup`
+  responde pelo índice quando ele está ativo, no formato de
+  `/api/channel-groups`, com `source` e ETag, por chave do card ou por id de
+  fonte, sem varrer o índice (`ChannelIndex.by_key` e `by_variant_id`); sem
+  índice a resposta é a de antes. Até 500 chaves por pedido. Sai pelo gateway
+  em `/catalog/api/channel-groups/lookup`
+  (`test_lookup_route_answers_from_the_index`,
+  `test_lookup_route_keeps_the_old_answer_without_index`,
+  `test_index_looks_cards_up_by_key_and_by_source_id`,
+  `test_gateway_app_reads_require_catalog_token`,
+  `test_docker_gateway_marks_app_reads_and_drops_control_credentials`). O Hub
+  usa a rota nos favoritos e já lê esse formato em `/api/channel-groups`.
+- 2026-12-14: revisão da fase 2a. O lookup do índice devolve só as fontes
+  funcionando, como a grade, e todas quando nenhuma funciona: com todas, o
+  favorito do Hub contava fontes que falharam e podia mostrar a qualidade de
+  uma delas. Limites que ficam: favorito antigo guardado pelo id de uma cópia
+  que o índice colapsou não resolve pelo id (segue na cópia guardada); a
+  fixture do formato antigo sai de um card escrito no teste, não de um
+  `ChannelStore` real; o tamanho de um lote de 100 cards não foi medido
+  contra o teto de 2 MiB.
+- 2026-12-14: a chave do card do índice é a do app: o índice é montado por
+  `_build_channel_groups`, a mesma regra de `ChannelGrouping.cardKey`,
+  inclusive o prefixo das rádios, e o id de fonte é o mesmo cálculo sobre a
+  URL dos dois lados. Histórico antigo e novo guardam a fonte que tocou, então
+  resolvem pelo id e, quando a URL mudou, pela chave do título
+  (`lookupKeyOfAHistoryEntryIsTheOneTheCatalogUses`).
+- 2026-12-14: `ChannelIndexClient.lookup(keys)` manda lotes de 100 chaves,
+  devolve só as achadas e recusa respostas de dois runs
+  (`lookupFindsCardsByCardKeyAndBySourceId`,
+  `lookupSendsBatchesBelowTheServerLimitAndJoinsTheAnswers`,
+  `lookupRefusesAnswersOfTwoRuns`,
+  `lookupFailuresAreTheTypedOnesOfTheOtherRoutes`). Nenhuma tela usa ainda.
+  O card vem com todas as fontes, inclusive as que falharam; quem liga na
+  tela decide se as mostra. O gateway do homelab precisa receber o Caddyfile
+  novo antes de o app usar a rota de fora da LAN.

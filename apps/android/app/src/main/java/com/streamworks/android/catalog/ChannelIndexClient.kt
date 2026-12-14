@@ -155,6 +155,65 @@ internal class ChannelIndexClient(
         }
     }
 
+    /**
+     * Cards por chave do card ou por id de fonte, para favoritos, histórico e
+     * "Continue assistindo" sem o catálogo inteiro na memória.
+     *
+     * A chave do card é a mesma do catálogo móvel
+     * ([ChannelGrouping.cardKey]) e o id de fonte é o de
+     * [ChannelGrouping.channelId], que o servidor calcula igual a partir da
+     * URL: procurar pelo id acha o card que tem a fonte assistida, mesmo
+     * quando o título dela não dá a chave do card.
+     *
+     * O resultado tem uma entrada por chave achada; a que não está nele não
+     * existe no run (o canal saiu do catálogo) e quem chama fica com a cópia
+     * guardada. Cada card traz todas as fontes, inclusive as que falharam: a
+     * saúde está em [IndexCard.sources].
+     *
+     * As chaves vão em lotes de [LOOKUP_BATCH_SIZE], abaixo do teto de 500 do
+     * servidor, para a URL e a resposta ficarem pequenas. Qualquer lote que
+     * falha derruba a busca inteira, e lote de outro run dá
+     * [IndexError.RunChanged]. Chave em branco ou com vírgula (o separador da
+     * lista) não é pedida: as chaves do servidor não têm vírgula.
+     *
+     * Sem ETag: o conjunto de chaves muda a cada canal assistido. Gateway
+     * anterior a esta rota responde 404 só nela
+     * ([NotOfferedReason.ROUTE_MISSING]), com o resto do índice disponível:
+     * o erro desta busca não deve alimentar [indexCapability], que trataria a
+     * rota ausente como servidor sem índice.
+     */
+    suspend fun lookup(keys: Collection<String>, expectedRunId: String? = null): IndexResult<IndexLookup> {
+        val asked = keys.map { it.trim() }.filter { it.isNotEmpty() && ',' !in it }.distinct()
+        var runId = expectedRunId?.trim()?.takeIf { it.isNotEmpty() }
+        val cards = LinkedHashMap<String, IndexCard>(asked.size * 2)
+        for (batch in asked.chunked(LOOKUP_BATCH_SIZE)) {
+            val expected = runId
+            val result = get("api/channel-groups/lookup", listOf("keys" to batch.joinToString(",")), pageMaxBytes, null) {
+                    stream, _ ->
+                val wire = decode<WireLookup>(stream)
+                if (!wire.ok) throw IndexFailure(IndexError.InvalidBody)
+                // Servidor sem índice responde pelo catálogo antigo, sem `source`.
+                if (wire.source != INDEX_SOURCE) throw IndexFailure(legacyFormat(wire.run_id))
+                if (expected != null && wire.run_id != expected) throw IndexFailure(IndexError.RunChanged(wire.run_id))
+                wire
+            }
+            when (result) {
+                is IndexResult.Ok -> {
+                    runId = result.value.run_id
+                    // Só o que foi pedido entra: chave a mais na resposta é ignorada.
+                    for (key in batch) {
+                        val card = result.value.groups[key]?.let(ChannelIndexMapper::toCard) ?: continue
+                        cards[key] = card
+                    }
+                }
+                is IndexResult.Failure -> return result
+                // Sem If-None-Match enviado o cliente nunca devolve NotModified.
+                IndexResult.NotModified -> return IndexResult.Failure(IndexError.InvalidBody)
+            }
+        }
+        return IndexResult.Ok(IndexLookup(runId = runId.orEmpty(), cards = cards))
+    }
+
     private fun legacyFormat(runId: String) = IndexError.NotOffered(NotOfferedReason.LEGACY_FORMAT, runId)
 
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
@@ -283,6 +342,12 @@ internal class ChannelIndexClient(
          * nenhum dos dois foi medido na caixa de 1 GB (fica para a fase 2).
          */
         const val MAX_PAGE_SIZE = 100
+
+        /**
+         * Chaves por pedido de [lookup]. O servidor aceita até 500; com 100 a
+         * URL fica em poucos KB e a resposta dentro de [PAGE_MAX_BYTES].
+         */
+        const val LOOKUP_BATCH_SIZE = 100
 
         const val TOTAL_DEADLINE_MS = 30_000L
         const val CATEGORIES_MAX_BYTES = 256 * 1024
@@ -632,6 +697,14 @@ data class IndexPage(
         get() = (offset + received).takeIf { received > 0 && it < total }
 }
 
+/** Resultado de [ChannelIndexClient.lookup]. */
+data class IndexLookup(
+    /** Run que respondeu; sem chave pedida, o run esperado por quem chamou (ou vazio). */
+    val runId: String,
+    /** Card por chave pedida (chave do card ou id de fonte); só as achadas. */
+    val cards: Map<String, IndexCard>,
+)
+
 /** Conversão dos cards da rota para os modelos da tela; pura, sem rede. */
 internal object ChannelIndexMapper {
     /**
@@ -767,6 +840,14 @@ internal data class WireGroupsPage(
     val groups: List<WireGroup> = emptyList(),
     val source: String = "",
     val facets: Map<String, List<IndexFacetValue>>? = null,
+)
+
+@Serializable
+internal data class WireLookup(
+    val ok: Boolean = false,
+    val run_id: String = "",
+    val groups: Map<String, WireGroup> = emptyMap(),
+    val source: String = "",
 )
 
 @Serializable

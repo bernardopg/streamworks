@@ -1,0 +1,1 @@
+{"ok": true, "run_id": "run-1", "groups": {"CANAL EXEMPLO": {"key": "CANAL EXEMPLO", "display_name": "Canal Exemplo", "brand": "Exemplo", "quality": "FHD", "variants": [{"id": "ex-br-fhd", "title": "Canal Exemplo FHD", "url": "https://stream.example.test/ex-br-fhd.m3u8", "quality": "FHD", "source": "lista-exemplo", "label": "FHD · lista-exemplo"}]}}}
