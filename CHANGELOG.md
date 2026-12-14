@@ -14,6 +14,15 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   de horário e o que passa em cada categoria. A aba Ao vivo abre nela; as
   grades de canais ficam nos atalhos do topo e em "Ver canais". Rota nova
   `/api/guide/now`.
+- Bancada do app Android para o antes e depois de cada tarefa:
+  `tools/android_device.sh lock` dá um dono por aparelho (quem não segura a
+  trava recebe exit 4 com o dono e a idade dela, e a trava fica com quem
+  trabalha mesmo que o `lock` morra), `tools/android_bench.sh` mede abertura
+  a frio, memória, fluidez, disco e carga do catálogo só com teclas e grava
+  um JSON sem serial nem host, com o hash do APK medido, e
+  `tools/android_bench_report.py` gera um diretório que vale sozinho, com a
+  tabela, o gráfico SVG e a página com as capturas lado a lado, apontando o
+  que piorou além da margem de ruído e o que deixou de ser medido.
 
 ### Alterado
 

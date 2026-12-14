@@ -24,6 +24,7 @@ hardware, não decodifique acima da tela e não estoure a memória.
 - [ ] `setEnableDecoderFallback(true)` e preferência por decodificador de hardware.
 - [ ] Limitar a resolução à tela física (`setViewportSizeToPhysicalDisplaySize`).
 - [ ] Buffers menores no tier `LOW` (`DefaultLoadControl` 15–30 s).
+- [ ] Modo de reprodução da bancada (`tools/android_bench.sh --play URL`, vindo da ATV-13): entrada no app (só em build de teste ou por intent explícito) para abrir um stream sintético servido da máquina de desenvolvimento; registrar tempo até o primeiro quadro (`first_ready_ms`), decodificador e quadros perdidos no `bench.json`.
 - [ ] Medir HLS e MPEG-TS em 720p e 1080p: tempo até o primeiro quadro e quadros perdidos.
 
 ## Critérios de aceite
