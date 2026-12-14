@@ -67,6 +67,54 @@ reutilizados; um manifesto `304` não transfere catálogo. O cache principal usa
 destroem a última geração válida. O produtor mantém duas gerações v2 em memória
 para transferências em andamento e rollback.
 
+### Recorte por país
+
+`GET /api/catalog-v2/manifest?country=XX` (duas letras ASCII, maiúsculas ou
+minúsculas) devolve o mesmo contrato só com os cards que têm edição do país,
+pela regra do índice único: `country` do card ou um item de `countries`.
+
+Dentro de cada card mantido:
+
+- ficam as variantes do país, na ordem original, e depois as variantes sem
+  país, também na ordem original;
+- se o card não tem nenhuma variante do país nem sem país (o corte de
+  variantes do catálogo móvel tirou a edição), ele vai inteiro, sem mudança;
+- `primary` é a primeira variante que ficou;
+- `country` do card é o país pedido quando ficou alguma variante dele; se só
+  ficaram variantes sem país, o valor original é mantido;
+- `countries` são os países das variantes que ficaram, sem repetir, na ordem
+  delas;
+- `variant_count`, `qualities` e `quality` descrevem o que ficou;
+- um card com variante malformada (que não é objeto) vai inteiro, como no
+  catálogo sem recorte.
+
+Categorias, contagens, `channelCount`, `sourceCount` e emissoras saem só dos
+cards mantidos, e categoria vazia some. O manifesto traz `"country": "XX"` e o
+mesmo `run_id` do catálogo inteiro. Os chunks do recorte têm o id prefixado
+pelo país (`/api/catalog-v2/chunks/<run_id>/BR.<hash>`), e um id não vale no
+outro escopo (404). O ETag do recorte é diferente do ETag do catálogo inteiro
+e estável para o mesmo `(run, país)`. Autenticação, limites e `Cache-Control`
+são os mesmos.
+
+Erros:
+
+| Pedido | Resposta |
+| --- | --- |
+| `country` que não é um código de duas letras, vazio ou repetido | 400 |
+| código bem formado sem nenhum card no run vigente | 404 `{"ok": false, "error": "country_not_available", "country": "XX"}` |
+| chunk de recorte de outro run, de país sem card ou com id de outro escopo | 404 |
+
+O 404 de país sem card sai antes de qualquer montagem: nada é construído nem
+guardado. Os países com card são anotados quando a geração completa é montada.
+
+Sem `country`, manifesto, chunks e ETag são byte a byte os de antes. O recorte
+sai da geração completa já em memória e fica guardado para até dois países do
+run vigente; um terceiro tira o menos usado recentemente, e o pedido de um
+chunk de recorte que saiu do cache o monta de novo. Recorte de run anterior
+não é guardado nem servido. Ele herda o corte da prateleira "todos" do
+catálogo móvel: canal do país que ficou fora do catálogo inteiro por orçamento
+também não entra no recorte.
+
 O endpoint v1 permanece disponível durante a compatibilidade. O cliente tenta
 v2 primeiro e registra o fallback v1; `401/403` nunca cai para v1 nem standalone.
 Rollback operacional é `streamworks snapshot-rollback`, que move o ponteiro

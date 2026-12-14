@@ -23,6 +23,19 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   `tools/android_bench_report.py` gera um diretório que vale sozinho, com a
   tabela, o gráfico SVG e a página com as capturas lado a lado, apontando o
   que piorou além da margem de ruído e o que deixou de ser medido.
+- Catálogo por país no modo conectado do app Android. O servidor aceita
+  `GET /api/catalog-v2/manifest?country=BR` e entrega só os canais que têm
+  edição do país (com as fontes do país e as sem país), com categorias,
+  contagens e emissoras refeitas; sem o parâmetro a resposta é a mesma de
+  antes. País bem formado sem nenhum canal responde 404
+  (`country_not_available`) e código malformado, 400. No app, "Conexões"
+  ganhou a opção "Catálogo" (Brasil ou Todos os países), com cada opção
+  focável pelo controle da TV (ainda não conferido na caixa). Quem nunca
+  escolheu fica com Brasil na TV de pouca memória e com todos os países no
+  celular. A busca oferece "Buscar em todos os países", logo abaixo da
+  contagem de resultados, quando o catálogo na tela é o do Brasil. Com
+  servidor antigo, ou sem canais do país, o app usa o catálogo completo e a
+  opção mostra qual catálogo está em uso e por quê.
 
 ### Alterado
 
