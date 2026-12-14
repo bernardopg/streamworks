@@ -89,6 +89,17 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Operação: a exportação do `main` mantém o diretório `apps/hub/out/renderer`
   que o compose monta. Sem ele o Docker o criava como root, a exportação
   seguinte falhava e a implantação do host parava.
+- Android, cache do catálogo: os pedaços de catálogos antigos nunca saíam do
+  aparelho (113 MB para um catálogo de ~40 MB na caixa de 1 GB). Agora fica
+  só o catálogo atual; o anterior sai quando o novo termina de baixar.
+- Android, cache local corrompido: o app pedia o catálogo inteiro no formato
+  antigo, de uma vez em memória, o que numa caixa de 1 GB pode derrubá-lo.
+  Agora ele refaz o catálogo pelos pedaços que já estão no aparelho. O
+  formato antigo só é pedido a servidor que não tem o novo, e é lido aos
+  poucos, sem guardar a resposta inteira em memória. Se o servidor falha no
+  meio, o app mantém o catálogo que já tinha e avisa; na primeira instalação,
+  sem catálogo nenhum, ele monta o catálogo pelas fontes embarcadas, como
+  antes.
 
 ## [1.24.0] - 2026-12-12
 

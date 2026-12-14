@@ -486,7 +486,7 @@ def test_lock_rejects_bad_usage(env: dict[str, str]) -> None:
 def test_refusal_does_not_depend_on_the_decimal_separator_of_the_locale(
     env: dict[str, str],
 ) -> None:
-    # Na caixa (2026-12-14), com o locale pt_BR, o `flock -w 0.3` da segunda
+    # Na caixa (2026-12-13), com o locale pt_BR, o `flock -w 0.3` da segunda
     # tentativa falhava com "valor de inacção inválido" antes da recusa.
     locales = subprocess.run(
         ["locale", "-a"], capture_output=True, text=True, check=False

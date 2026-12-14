@@ -309,7 +309,7 @@ case "$apk_path" in
 *)
     shell_to "$raw/apk-sha256.txt" sha256sum "$apk_path" || rm -f "$raw/apk-sha256.txt"
     # O toybox do Android 7 não tem sha256sum (caixa de referência,
-    # 2026-12-14): o APK é copiado e o hash calculado aqui.
+    # 2026-12-13): o APK é copiado e o hash calculado aqui.
     if ! grep -Eq '^[0-9a-f]{64}' "$raw/apk-sha256.txt" 2>/dev/null; then
         rm -f "$raw/apk-sha256.txt"
         if adb_to "$raw/apk-pull.txt" pull "$apk_path" "$raw/base.apk" && [ -s "$raw/base.apk" ]; then

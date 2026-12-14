@@ -524,7 +524,6 @@ class CatalogRepository(private val context: Context) {
         const val V2_MANIFEST_MAX_BYTES = PublishedCatalogClient.V2_MANIFEST_MAX_BYTES
         const val V2_CHUNK_MAX_BYTES = PublishedCatalogClient.V2_CHUNK_MAX_BYTES
         const val V2_MAX_CHUNKS = PublishedCatalogClient.V2_MAX_CHUNKS
-        const val V2_CACHE_MAX_FILES = PublishedCatalogClient.V2_CACHE_MAX_FILES
         const val NETWORK_WAIT_MS = 20_000L
         const val SYNC_MAX_RETRIES = 3
         const val SYNC_BACKOFF_BASE_MS = 2_000L
