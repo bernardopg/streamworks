@@ -49,6 +49,7 @@ class PublishedCatalogClientTest {
     private var current: CatalogSnapshot? = null
     private var token = ""
     private val run = "run-1"
+    private var scope = ""
 
     @Before
     fun setUp() {
@@ -74,6 +75,7 @@ class PublishedCatalogClientTest {
             currentSnapshot = snapshot,
             onProgress = { progress += it },
             v1MaxBytes = v1MaxBytes,
+            countryScope = { scope },
         )
 
     private val etagFile get() = File(tmp.root, "catalog-v2-manifest.etag")
@@ -106,8 +108,10 @@ class PublishedCatalogClientTest {
         vararg descriptors: String,
         contract: String = PublishedCatalogClient.V2_MANIFEST_CONTRACT,
         runId: String = run,
+        country: String? = null,
     ) =
         """{"ok":true,"contract":"$contract","run_id":"$runId",""" +
+            (country?.let { """"country":"$it",""" } ?: "") +
             """"snapshot":{"builtAt":7,"sourceCount":2,"channelCount":3,"categories":[]},""" +
             """"chunks":[${descriptors.joinToString(",")}]}"""
 
@@ -605,6 +609,350 @@ class PublishedCatalogClientTest {
     // ---- ATV-15: v1 em stream, só para servidor sem v2 --------------------
 
     private val sizeLimitMessage = "O catálogo do servidor passa do limite de tamanho do app."
+
+    // ---- ATV-14: recorte por país ----------------------------------------
+
+    /** Chunk de um recorte, com o id prefixado pelo país como o servidor emite. */
+    private fun scopedDescriptor(country: String, category: String, body: String): String =
+        """{"id":"$country.$category","category":"$category","page":0,"bytes":${body.toByteArray().size},""" +
+            """"sha256":"${sha256(body)}","path":"/api/catalog-v2/chunks/$run/$country.$category"}"""
+
+    private fun group(key: String): String =
+        """{"key":"$key","display_name":"$key","brand":"$key","variants":[],""" +
+            """"primary":{"id":"$key","title":"$key","url":"https://stream.example/$key"}}"""
+
+    private fun scopedChunk(category: String, key: String): String =
+        """{"contract":"${PublishedCatalogClient.V2_CHUNK_CONTRACT}","run_id":"$run",""" +
+            """"category":"$category","page":0,"groups":[${group(key)}],"brands":[]}"""
+
+    /**
+     * Servidor com recorte por país: o catálogo inteiro tem dois chunks e o
+     * de cada país em [countries], um. Com [supportsScope] falso ele ignora
+     * `?country=` como um servidor anterior ao recorte.
+     */
+    private fun serveScoped(countries: Set<String> = setOf("BR"), supportsScope: Boolean = true) {
+        val all = listOf("news" to scopedChunk("news", "todos-news"), "sports" to scopedChunk("sports", "todos-sports"))
+        val allManifest = manifest(*all.map { (category, body) -> descriptor(category, 0, body) }.toTypedArray())
+        val bodies = all.associate { (category, body) -> "/api/catalog-v2/chunks/$run/$category-0.json" to body }.toMutableMap()
+        val manifests = mutableMapOf("" to allManifest)
+        for (country in countries) {
+            val body = scopedChunk("news", "so-$country")
+            bodies["/api/catalog-v2/chunks/$run/$country.news"] = body
+            manifests[country] = manifest(scopedDescriptor(country, "news", body), country = country)
+        }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.url.encodedPath
+                val query = request.url.encodedQuery
+                val ifNoneMatch = request.headers["If-None-Match"]
+                seen += Seen(if (query == null) path else "$path?$query", ifNoneMatch)
+                if (path != "/api/catalog-v2/manifest") return bodies[path]?.let { ok(it) } ?: status(404)
+                val country = if (supportsScope) request.url.queryParameter("country").orEmpty() else ""
+                val body = manifests[country] ?: return status(400)
+                val etag = "\"etag-${country.ifEmpty { "todos" }}\""
+                return if (ifNoneMatch == etag) status(304) else ok(body, "ETag" to etag)
+            }
+        }
+    }
+
+    private fun keys(snapshot: CatalogSnapshot?): Set<String> =
+        snapshot?.groupsByCategory.orEmpty().values.flatten().map { it.key }.toSet()
+
+    @Test
+    fun scope_asksTheCountryAndKeepsTheScopeTheServerEchoed() = runBlocking {
+        serveScoped()
+        scope = " br "
+        val published = client()
+
+        val snapshot = requireNotNull(published.fetch())
+
+        assertEquals(
+            listOf("/api/catalog-v2/manifest?country=BR", "/api/catalog-v2/chunks/$run/BR.news"),
+            seen.map { it.path },
+        )
+        assertEquals("BR", snapshot.scope)
+        assertEquals(setOf("so-BR"), keys(snapshot))
+        assertFalse(published.scopeIgnoredByServer)
+        // ETag, run, escopo pedido e escopo entregue.
+        assertEquals(listOf("\"etag-BR\"", run, "BR", "BR"), etagFile.readLines())
+    }
+
+    @Test
+    fun scope_thatIsNotACountryCodeAsksForEverything() = runBlocking {
+        serveScoped()
+        for (invalid in listOf("BRA", "B", "1x", "b r")) {
+            seen.clear()
+            scope = invalid
+            val published = client()
+            val snapshot = requireNotNull(published.fetch())
+            assertEquals("/api/catalog-v2/manifest", seen.first().path)
+            assertEquals("", snapshot.scope)
+            assertFalse(published.scopeIgnoredByServer)
+        }
+    }
+
+    @Test
+    fun scope_rejectsAManifestOfAnotherScope() = runBlocking {
+        val body = scopedChunk("news", "so-PT")
+        // Pediu Brasil e veio Portugal.
+        scope = "BR"
+        server.enqueue(ok(manifest(scopedDescriptor("PT", "news", body), country = "PT")))
+        assertNull(client().fetch())
+        // Não pediu recorte e veio um.
+        scope = ""
+        server.enqueue(ok(manifest(scopedDescriptor("BR", "news", body), country = "BR")))
+        assertNull(client().fetch())
+        // Só os dois manifestos: nenhum chunk baixado, nenhum v1, nada guardado.
+        assertEquals(2, server.requestCount)
+        assertFalse(etagFile.exists())
+        assertTrue(chunkFileNames().isEmpty())
+    }
+
+    @Test
+    fun scope_oldServerThatIgnoresTheParameterIsAcceptedAsFullCatalogAndFlagged() = runBlocking {
+        serveScoped(supportsScope = false)
+        scope = "BR"
+        val published = client()
+
+        val snapshot = requireNotNull(published.fetch())
+
+        // Uma sincronização só, sem repetir o pedido: manifesto e os dois chunks.
+        assertEquals(3, seen.size)
+        assertEquals("/api/catalog-v2/manifest?country=BR", seen.first().path)
+        assertEquals("", snapshot.scope)
+        assertEquals(setOf("todos-news", "todos-sports"), keys(snapshot))
+        assertTrue(published.scopeIgnoredByServer)
+
+        // Na abertura seguinte o 304 devolve o mesmo catálogo e o aviso continua.
+        current = snapshot
+        seen.clear()
+        val again = client()
+        assertSame(snapshot, again.fetch())
+        assertEquals("\"etag-todos\"", seen.single().ifNoneMatch)
+        assertTrue(again.scopeIgnoredByServer)
+
+        // Sem recorte pedido não há o que avisar.
+        scope = ""
+        val everything = client()
+        assertNotNull(everything.fetch())
+        assertFalse(everything.scopeIgnoredByServer)
+    }
+
+    @Test
+    fun scope_etagIsNeverSentForAnotherScope() = runBlocking {
+        serveScoped()
+        val all = requireNotNull(client().fetch())
+        assertEquals(listOf("\"etag-todos\"", run), etagFile.readLines())
+        current = all
+
+        // Todos -> Brasil: o ETag do catálogo inteiro não vai no pedido.
+        scope = "BR"
+        seen.clear()
+        val brazil = requireNotNull(client().fetch())
+        assertEquals("/api/catalog-v2/manifest?country=BR", seen.first().path)
+        assertNull(seen.first().ifNoneMatch)
+        assertEquals("BR", brazil.scope)
+        current = brazil
+
+        // Mesmo escopo de novo: agora o ETag do recorte vale e vem 304.
+        seen.clear()
+        assertSame(brazil, client().fetch())
+        assertEquals("\"etag-BR\"", seen.single().ifNoneMatch)
+
+        // Brasil -> todos: o ETag do recorte também não vai.
+        scope = ""
+        seen.clear()
+        val back = requireNotNull(client().fetch())
+        assertEquals("/api/catalog-v2/manifest", seen.first().path)
+        assertNull(seen.first().ifNoneMatch)
+        assertEquals("", back.scope)
+        assertEquals(setOf("todos-news", "todos-sports"), keys(back))
+    }
+
+    @Test
+    fun scope_etagOfAScopeIsNotSentWhileTheOtherCatalogIsStillOnScreen() = runBlocking {
+        serveScoped()
+        val all = requireNotNull(client().fetch())
+        scope = "BR"
+        assertNotNull(client().fetch())
+        // A gravação do recorte falhou: a tela continua com o catálogo inteiro
+        // do mesmo run, que o ETag do recorte não descreve.
+        current = all
+        seen.clear()
+
+        val brazil = requireNotNull(client().fetch())
+
+        assertNull(seen.first().ifNoneMatch)
+        assertEquals("BR", brazil.scope)
+    }
+
+    @Test
+    fun scope_changeDropsTheStoredEtagEvenWhenTheNewSyncFails() = runBlocking {
+        serveScoped(countries = emptySet())
+        current = requireNotNull(client().fetch())
+        assertTrue(etagFile.exists())
+
+        // O servidor recusa o país (400): o ETag do outro escopo já saiu.
+        scope = "BR"
+        assertNull(client().fetch())
+        assertFalse(etagFile.exists())
+    }
+
+    @Test
+    fun scope_changePrunesTheChunksOfTheOtherScope() = runBlocking {
+        serveScoped()
+        assertNotNull(client().fetch())
+        val allChunks = chunkFileNames()
+        assertEquals(2, allChunks.size)
+
+        scope = "BR"
+        assertNotNull(client().fetch())
+
+        val brazilChunks = chunkFileNames()
+        assertEquals(setOf(sha256(scopedChunk("news", "so-BR")) + ".json"), brazilChunks)
+        assertTrue(brazilChunks.intersect(allChunks).isEmpty())
+
+        // De volta a todos: os do recorte saem e os dois voltam a ser baixados.
+        scope = ""
+        seen.clear()
+        assertNotNull(client().fetch())
+        assertEquals(allChunks, chunkFileNames())
+        assertEquals(3, seen.size)
+    }
+
+    @Test
+    fun scope_twoLineEtagFileFromThePreviousVersionMeansAllCountries() = runBlocking {
+        serveScoped()
+        current = requireNotNull(client().fetch())
+        etagFile.writeText("\"etag-todos\"\n$run\n")
+        seen.clear()
+
+        assertSame(current, client().fetch())
+        assertEquals("\"etag-todos\"", seen.single().ifNoneMatch)
+
+        scope = "BR"
+        seen.clear()
+        assertNotNull(client().fetch())
+        assertNull(seen.first().ifNoneMatch)
+        assertEquals(listOf("\"etag-BR\"", run, "BR", "BR"), etagFile.readLines())
+    }
+
+    /** Servidor com recorte que não tem canais de [missing]: 404 `country_not_available`. */
+    private fun serveWithoutCountry(missing: String, errorBody: String? = null) {
+        val all = scopedChunk("news", "todos-news")
+        val allManifest = manifest(descriptor("news", 0, all))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.url.encodedPath
+                val query = request.url.encodedQuery
+                val ifNoneMatch = request.headers["If-None-Match"]
+                seen += Seen(if (query == null) path else "$path?$query", ifNoneMatch)
+                return when {
+                    path == "/api/catalog-v2/manifest" && request.url.queryParameter("country") == missing ->
+                        MockResponse.Builder().code(404).body(
+                            errorBody ?: """{"ok":false,"error":"country_not_available","country":"$missing"}""",
+                        ).build()
+                    path == "/api/catalog-v2/manifest" && ifNoneMatch == "\"etag-todos\"" -> status(304)
+                    path == "/api/catalog-v2/manifest" -> ok(allManifest, "ETag" to "\"etag-todos\"")
+                    path == "/api/catalog-v2/chunks/$run/news-0.json" -> ok(all)
+                    else -> status(404)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun scope_countryWithoutChannelsFallsBackToTheFullCatalogOnce() = runBlocking {
+        serveWithoutCountry("BR")
+        scope = "BR"
+        val published = client()
+
+        val snapshot = requireNotNull(published.fetch())
+
+        // Recorte recusado, catálogo inteiro pedido uma vez, um chunk. Sem v1.
+        assertEquals(
+            listOf(
+                "/api/catalog-v2/manifest?country=BR",
+                "/api/catalog-v2/manifest",
+                "/api/catalog-v2/chunks/$run/news-0.json",
+            ),
+            seen.map { it.path },
+        )
+        assertEquals("", snapshot.scope)
+        assertEquals(setOf("todos-news"), keys(snapshot))
+        assertEquals(ScopeFallback.COUNTRY_WITHOUT_CHANNELS, published.scopeFallback)
+        assertTrue(published.scopeIgnoredByServer)
+        assertNull(published.lastFailure)
+        // ETag guardado para o escopo pedido, com o entregue vazio.
+        assertEquals(listOf("\"etag-todos\"", run, "BR", ""), etagFile.readLines())
+
+        // Próxima abertura: dois pedidos pequenos, o segundo responde 304.
+        current = snapshot
+        seen.clear()
+        val again = client()
+        assertSame(snapshot, again.fetch())
+        assertEquals(listOf("/api/catalog-v2/manifest?country=BR", "/api/catalog-v2/manifest"), seen.map { it.path })
+        assertEquals("\"etag-todos\"", seen.last().ifNoneMatch)
+        assertEquals(ScopeFallback.COUNTRY_WITHOUT_CHANNELS, again.scopeFallback)
+    }
+
+    @Test
+    fun scope_plain404StillMeansServerWithoutV2() = runBlocking {
+        // 404 sem o código do recorte: nada de pedir o manifesto sem país.
+        for (body in listOf("""{"ok":false,"error":"outra coisa"}""", "não é JSON", "")) {
+            seen.clear()
+            serveWithoutCountry("BR", errorBody = body)
+            scope = "BR"
+            val published = client()
+            assertNull(published.fetch())
+            assertEquals(
+                listOf("/api/catalog-v2/manifest?country=BR", "/api/catalog-snapshot"),
+                seen.map { it.path },
+            )
+        }
+    }
+
+    @Test
+    fun scope_manifestWithoutChunksIsRejectedAndKeepsWhatIsOnScreen() = runBlocking {
+        serveScoped()
+        val all = requireNotNull(client().fetch())
+        current = all
+        val before = chunkFileNames()
+        scope = "BR"
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                seen += Seen(request.url.encodedPath, request.headers["If-None-Match"])
+                return ok(manifest(country = "BR"), "ETag" to "\"etag-vazio\"")
+            }
+        }
+        seen.clear()
+        val published = client()
+
+        assertNull(published.fetch())
+
+        // Um pedido só: sem v1, sem catálogo inteiro, sem repetir.
+        assertEquals(1, seen.size)
+        assertNotNull(published.lastFailure)
+        assertEquals(before, chunkFileNames())
+        // O ETag do outro escopo saiu e o do manifesto recusado não entrou.
+        assertFalse(etagFile.exists())
+    }
+
+    @Test
+    fun scope_v1FallbackIsTheFullCatalogAndFlagged() = runBlocking {
+        scope = "BR"
+        server.enqueue(status(404))
+        server.enqueue(ok(v1Envelope()))
+        val published = client()
+
+        val snapshot = requireNotNull(published.fetch())
+
+        assertEquals("", snapshot.scope)
+        assertTrue(published.scopeIgnoredByServer)
+        assertEquals(ScopeFallback.SERVER_WITHOUT_SCOPE, published.scopeFallback)
+        assertEquals("country=BR", server.takeRequest().url.encodedQuery)
+        assertNull(server.takeRequest().url.encodedQuery)
+    }
 
     private fun gzip(text: String): Buffer {
         val buffer = Buffer()

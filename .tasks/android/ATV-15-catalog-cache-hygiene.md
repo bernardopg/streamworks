@@ -1,7 +1,7 @@
 ---
 id: ATV-15
 title: "Cache do catálogo no aparelho: poda de chunks e fim do fallback v1 em memória"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: ATV-00
 priority: High
@@ -39,7 +39,7 @@ Achados de 2026-12-13 na caixa (release 1.24.0) e na leitura de
 - [x] Depois de três sincronizações com runs diferentes, `catalog-v2-chunks` não passa de 1,2× o tamanho do run atual (teste unitário e conferência na caixa). Teste `v2_keepsOnlyTheCurrentRunChunksAfterThreeRuns`. Na caixa, 2026-12-13: a primeira sincronização do build novo apagou 162 arquivos (74,5 MB) e o diretório foi de 115 MB em 256 arquivos para 42 MB em 94, só o run atual. Três runs seguidos na caixa não foram feitos: não publiquei runs só para o teste.
 - [x] Cache local corrompido na caixa: o app volta com o catálogo sem OOM e sem pedir o v1. 2026-12-13, release deste ramo: `catalog.json` truncado pela metade e recorte da tela inicial apagado; o diagnóstico mostra `cache_load_failed` e, 71 s depois, `published_snapshot_loaded` com 47.255 canais, sem evento do v1; nenhum crash no logcat; pico de heap Java de 117 MB e PSS de 158 MB.
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `./gradlew testDebugUnitTest lintDebug assembleDebug` e `assembleRelease`, `check_android_release_config`, `check_release_metadata`, `tasks_check`, pytest de higiene, site `npm test` e `build`.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde. PR #168, merge `dc99588`.
 
 ## Notas
 

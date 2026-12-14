@@ -11,7 +11,16 @@ Complementa `docs/catalog-auth-v2.md`, que descreve autenticação e transporte.
 | `streamworks_catalog_snapshot_v1` | `GET /api/catalog-snapshot` | `control_room_server.py` | Hub, Android |
 | `streamworks_catalog_manifest_v2` | `GET /api/catalog-v2/manifest` | `control_room_server.py` | Hub, Android |
 | `streamworks_catalog_chunk_v2` | `GET /api/catalog-v2/chunks/<run_id>/<chunk_id>` | `control_room_server.py` | Hub, Android |
+| `streamworks_catalog_manifest_v2` (recorte) | `GET /api/catalog-v2/manifest?country=XX` | `control_room_server.py` | Android |
 | `streamworks_vod_snapshot_v1` | `playlists/vod-current.json` | `streamworks vod` | Control Room |
+
+O recorte por país usa os mesmos dois contratos: o manifesto ganha o campo
+opcional `country` e os chunks têm o id prefixado pelo país (`BR.<hash>`).
+Código malformado responde 400; código bem formado sem nenhum card responde
+404 com `{"ok": false, "error": "country_not_available", "country": "XX"}`, e
+o consumidor deve pedir o manifesto sem `country`. Sem o parâmetro nada muda;
+regras em
+[Catálogo v2](../catalog-auth-v2.md#recorte-por-país).
 
 O catálogo VOD tem namespace próprio no Control Room: `GET /api/vod/summary`,
 `/api/vod/movies`, `/api/vod/recordings`, `/api/vod/series` e

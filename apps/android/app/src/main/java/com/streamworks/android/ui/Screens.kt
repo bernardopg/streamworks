@@ -248,6 +248,30 @@ private fun CatalogScreen(
     val history by vm.history.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
     val preferencesSync by vm.preferencesSync.collectAsStateWithLifecycle()
+    val catalogScope by vm.catalogScope.collectAsStateWithLifecycle()
+    val scopeFallback by vm.scopeFallback.collectAsStateWithLifecycle()
+    val scopeSync by vm.scopeSync.collectAsStateWithLifecycle()
+    // O escopo em uso é o do catálogo na tela (gravado no snapshot), não a escolha.
+    val deliveredScope = com.streamworks.android.data.deliveredCatalogScope(snap)
+    // Só no modo conectado: sem servidor não há recorte para desfazer.
+    val searchScope = com.streamworks.android.data.searchScopeAction(
+        if (controlRoomUrl.isBlank()) "" else deliveredScope, query, scopeSync,
+    )
+    val searchScopeFocus = remember { SearchScopeFocus() }
+    val searchInput = androidx.compose.ui.platform.LocalInputModeManager.current
+    LaunchedEffect(searchScope) {
+        // A ação deixou de ser clicável (virou andamento ou sumiu): com o
+        // controle, o foco vai ao primeiro resultado ou, sem resultado, ao teclado.
+        if (searchScope == com.streamworks.android.data.SearchScopeAction.OFFER || !searchScopeFocus.takeFocus) {
+            return@LaunchedEffect
+        }
+        searchScopeFocus.takeFocus = false
+        if (searchInput.inputMode != androidx.compose.ui.input.InputMode.Keyboard) return@LaunchedEffect
+        androidx.compose.runtime.withFrameNanos { }
+        if (runCatching { searchScopeFocus.firstResult.requestFocus() }.getOrDefault(false) != true) {
+            runCatching { searchScopeFocus.keyboard.requestFocus() }
+        }
+    }
     var settingsOpen by remember { mutableStateOf(false) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -344,7 +368,12 @@ private fun CatalogScreen(
                     heroInitialFocus = heroInitialFocus,
                 )
             } else {
-                searchContent(vm, query, qualityFilter, searchHistory, searchResults, tv = tv)
+                searchContent(
+                    vm, query, qualityFilter, searchHistory, searchResults,
+                    tv = tv,
+                    scopeAction = searchScope,
+                    scopeFocus = searchScopeFocus,
+                )
             }
         }
         }
@@ -429,6 +458,18 @@ private fun CatalogScreen(
                     }
                     Spacer(Modifier.height(22.dp))
                     ConnectionPanel(controlRoomUrl, snap, progress, preferencesSync, vm::syncPreferences)
+                    // ATV-14: o escopo só existe no modo conectado.
+                    if (controlRoomUrl.isNotBlank()) {
+                        Spacer(Modifier.height(22.dp))
+                        CatalogScopePanel(
+                            preference = catalogScope,
+                            delivered = deliveredScope,
+                            fallback = scopeFallback,
+                            scopeSync = scopeSync,
+                            progress = progress,
+                            onSelect = vm::setCatalogScope,
+                        )
+                    }
                     Spacer(Modifier.height(22.dp))
                     ControlRoomPanel(
                         url = controlRoomUrl,

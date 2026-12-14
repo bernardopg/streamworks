@@ -106,6 +106,12 @@ data class CatalogSnapshot(
     /** `published` vem do Hub; `embedded` é o fallback standalone. */
     val origin: String = "embedded",
     /**
+     * ATV-14: país do recorte que o servidor entregou (`BR`), ou vazio para o
+     * catálogo inteiro. É o que veio, não o que foi pedido: servidor antigo
+     * ignora o pedido e entrega tudo.
+     */
+    val scope: String = "",
+    /**
      * Recorte da tela inicial lido do cache enquanto o catálogo completo ainda
      * carrega. Não vai para o disco: o recorte em si é gravado sem ele.
      */
@@ -148,6 +154,8 @@ data class CatalogV2Manifest(
     val ok: Boolean = false,
     val contract: String = "",
     val run_id: String = "",
+    /** ATV-14: recorte por país que o servidor aplicou; ausente no catálogo inteiro. */
+    val country: String = "",
     val snapshot: CatalogV2SnapshotMetadata = CatalogV2SnapshotMetadata(),
     val chunks: List<CatalogV2ChunkDescriptor> = emptyList(),
 )
@@ -161,3 +169,17 @@ data class CatalogV2Chunk(
     val groups: List<ChannelGroup> = emptyList(),
     val brands: List<Brand> = emptyList(),
 )
+
+/** Corpo de erro do manifesto v2; só o código interessa. */
+@Serializable
+data class CatalogV2Error(val error: String = "")
+
+/** ATV-14: por que o recorte por país pedido não é o catálogo que chegou. */
+enum class ScopeFallback {
+    /** Sem recorte pedido, ou o servidor entregou o recorte pedido. */
+    NONE,
+    /** Servidor anterior ao recorte (ou sem o v2): ignora o pedido. */
+    SERVER_WITHOUT_SCOPE,
+    /** O servidor recorta, mas não tem canal nenhum do país. */
+    COUNTRY_WITHOUT_CHANNELS,
+}

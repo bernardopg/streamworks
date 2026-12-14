@@ -247,21 +247,17 @@ def _budget_mobile_catalog(
     return budgeted, stats
 
 
-def _catalog_v2_generation(payload: dict[str, object]) -> dict[str, object]:
-    """Divide o snapshot v1 em chunks determinísticos e verificáveis.
+def _catalog_v2_chunks(
+    run_id: str,
+    groups_by_category: Mapping[str, object],
+    brands: Mapping[str, object],
+    id_prefix: str = "",
+) -> tuple[dict[str, bytes], list[dict[str, object]]]:
+    """Pagina os grupos de cada categoria em chunks imutáveis de 250.
 
-    Chunks são páginas imutáveis por categoria. O hash é do corpo JSON
-    descomprimido; assim consumidores validam o mesmo conteúdo com ou sem gzip.
+    ``id_prefix`` distingue os chunks de um recorte por país (``BR.``) dos do
+    catálogo inteiro, que ficam sem prefixo.
     """
-    run_id = str(payload.get("run_id", ""))
-    snapshot = payload.get("snapshot")
-    if not run_id or not isinstance(snapshot, dict):
-        raise ValueError("snapshot publicado inválido para v2")
-    groups_by_category = snapshot.get("groupsByCategory")
-    brands_by_category = snapshot.get("brandsByCategory")
-    if not isinstance(groups_by_category, dict):
-        raise ValueError("grupos ausentes no snapshot publicado")
-    brands = brands_by_category if isinstance(brands_by_category, dict) else {}
     chunks: dict[str, bytes] = {}
     descriptors: list[dict[str, object]] = []
     for category in sorted(groups_by_category):
@@ -281,7 +277,7 @@ def _catalog_v2_generation(payload: dict[str, object]) -> dict[str, object]:
                 body, ensure_ascii=False, separators=(",", ":"), sort_keys=True
             ).encode("utf-8")
             digest = hashlib.sha256(raw).hexdigest()
-            chunk_id = digest[:24]
+            chunk_id = f"{id_prefix}{digest[:24]}"
             chunks[chunk_id] = raw
             descriptors.append(
                 {
@@ -293,6 +289,25 @@ def _catalog_v2_generation(payload: dict[str, object]) -> dict[str, object]:
                     "path": f"/api/catalog-v2/chunks/{quote(run_id)}/{chunk_id}",
                 }
             )
+    return chunks, descriptors
+
+
+def _catalog_v2_generation(payload: dict[str, object]) -> dict[str, object]:
+    """Divide o snapshot v1 em chunks determinísticos e verificáveis.
+
+    Chunks são páginas imutáveis por categoria. O hash é do corpo JSON
+    descomprimido; assim consumidores validam o mesmo conteúdo com ou sem gzip.
+    """
+    run_id = str(payload.get("run_id", ""))
+    snapshot = payload.get("snapshot")
+    if not run_id or not isinstance(snapshot, dict):
+        raise ValueError("snapshot publicado inválido para v2")
+    groups_by_category = snapshot.get("groupsByCategory")
+    brands_by_category = snapshot.get("brandsByCategory")
+    if not isinstance(groups_by_category, dict):
+        raise ValueError("grupos ausentes no snapshot publicado")
+    brands = brands_by_category if isinstance(brands_by_category, dict) else {}
+    chunks, descriptors = _catalog_v2_chunks(run_id, groups_by_category, brands)
     manifest = {
         "ok": True,
         "contract": "streamworks_catalog_manifest_v2",
@@ -305,7 +320,169 @@ def _catalog_v2_generation(payload: dict[str, object]) -> dict[str, object]:
         },
         "chunks": descriptors,
     }
-    return {"run_id": run_id, "manifest": manifest, "chunks": chunks}
+    return {
+        "run_id": run_id,
+        "manifest": manifest,
+        "chunks": chunks,
+        # ATV-14: países com pelo menos um card, para recusar o recorte de um
+        # país sem canais antes de montar qualquer coisa. Não vai ao cliente.
+        "countries": _catalog_v2_countries(groups_by_category),
+    }
+
+
+#: Recorte por país do catálogo v2 (ATV-14): código ISO de duas letras.
+_CATALOG_COUNTRY_RE = re.compile(r"[A-Za-z]{2}")
+#: Recortes por país retidos em memória; o host de publicação tem pouca RAM.
+CATALOG_V2_SCOPED_MAX = 2
+
+
+class CatalogCountryNotAvailable(LookupError):
+    """País bem formado, mas sem nenhum card no catálogo do run vigente."""
+
+
+def _catalog_scope_country(values: list[str]) -> str | None:
+    """País pedido em ``?country=``, em maiúsculas; ``None`` se for inválido."""
+    if len(values) != 1 or not _CATALOG_COUNTRY_RE.fullmatch(values[0]):
+        return None
+    return values[0].upper()
+
+
+def _card_scope_countries(group: Mapping[str, object]) -> set[str]:
+    """Países pelos quais o card é achado: o da edição que abre e os listados."""
+    listed = group.get("countries")
+    codes = {str(code) for code in listed} if isinstance(listed, list) else set()
+    codes.add(str(group.get("country") or ""))
+    return codes
+
+
+def _catalog_v2_countries(groups_by_category: Mapping[str, object]) -> frozenset[str]:
+    """Países com pelo menos um card no catálogo, pela regra do recorte."""
+    found: set[str] = set()
+    for groups in groups_by_category.values():
+        if isinstance(groups, list):
+            for group in groups:
+                if isinstance(group, dict):
+                    found |= _card_scope_countries(group)
+    found.discard("")
+    return frozenset(found)
+
+
+def _scope_group_to_country(group: object, country: str) -> dict | None:
+    """Card no recorte de ``country``, ou ``None`` se ele não tem essa edição.
+
+    Vale a regra do índice único: o card entra por qualquer edição do país
+    (``country`` ou ``countries``). Dentro dele:
+
+    - ficam as variantes de ``country``, na ordem original, e depois as sem
+      país, também na ordem original;
+    - se o card não tem variante nenhuma de ``country`` nem sem país (o corte
+      de variantes do catálogo móvel tirou a edição), ele vai inteiro, na
+      ordem em que estava;
+    - ``primary`` é a primeira variante que ficou;
+    - ``country`` do card é ``country`` quando ficou alguma variante dele; se
+      só ficaram variantes sem país, o valor original é mantido;
+    - ``countries`` são os países das variantes que ficaram, sem repetir, na
+      ordem delas.
+
+    Variante que não é objeto não é descartada em silêncio: o caminho sem
+    recorte a repassa como veio, então o card com uma delas vai inteiro.
+    """
+    if not isinstance(group, dict):
+        return None
+    if country not in _card_scope_countries(group):
+        return None
+    variants = group.get("variants")
+    if not isinstance(variants, list) or not all(
+        isinstance(variant, dict) for variant in variants
+    ):
+        return group
+    edition = [v for v in variants if str(v.get("country") or "") == country]
+    kept = edition + [v for v in variants if not str(v.get("country") or "")]
+    if not kept:
+        return group
+    scoped = dict(group)
+    scoped["variants"] = kept
+    scoped["variant_count"] = len(kept)
+    qualities = sorted(
+        {str(variant.get("quality", "")) for variant in kept},
+        key=lambda quality: -_QUALITY_RANK.get(quality, 0),
+    )
+    scoped["qualities"] = qualities
+    scoped["quality"] = qualities[0]
+    if edition:
+        scoped["country"] = country
+    scoped["countries"] = list(
+        dict.fromkeys(str(variant.get("country") or "") for variant in kept)
+    )
+    scoped["primary"] = kept[0]
+    return scoped
+
+
+def _catalog_v2_scoped_generation(
+    generation: Mapping[str, object], country: str
+) -> dict[str, object]:
+    """Recorte por país montado a partir da geração completa já em memória.
+
+    Os chunks do catálogo inteiro são relidos um a um; o snapshot v1 não é
+    remontado (5–9 s no host de publicação) nem fica duplicado na memória. O
+    ``run_id`` é o do catálogo inteiro e o manifesto diz qual é o recorte.
+    """
+    run_id = str(generation.get("run_id", ""))
+    manifest = generation.get("manifest")
+    source_chunks = generation.get("chunks")
+    if not isinstance(manifest, dict) or not isinstance(source_chunks, dict):
+        raise ValueError("geração v2 inválida para recorte por país")
+    groups_by_category: dict[str, list[dict]] = {}
+    for descriptor in manifest.get("chunks") or []:
+        body = json.loads(source_chunks[descriptor["id"]])
+        kept = groups_by_category.setdefault(str(body["category"]), [])
+        for group in body["groups"]:
+            scoped = _scope_group_to_country(group, country)
+            if scoped is not None:
+                kept.append(scoped)
+    groups_by_category = {
+        category: groups for category, groups in groups_by_category.items() if groups
+    }
+    brands = {
+        category: _brand_facets(groups)
+        for category, groups in groups_by_category.items()
+    }
+    chunks, descriptors = _catalog_v2_chunks(
+        run_id, groups_by_category, brands, id_prefix=f"{country}."
+    )
+    variants = [
+        variant
+        for groups in groups_by_category.values()
+        for group in groups
+        for variant in (group.get("variants") or [])
+        if isinstance(variant, dict)
+    ]
+    base = manifest.get("snapshot")
+    snapshot = base if isinstance(base, dict) else {}
+    scoped_manifest = {
+        "ok": True,
+        "contract": "streamworks_catalog_manifest_v2",
+        "run_id": run_id,
+        "country": country,
+        "snapshot": {
+            "builtAt": snapshot.get("builtAt", 0),
+            "sourceCount": len({str(v["source"]) for v in variants if v.get("source")}),
+            "channelCount": len({str(v.get("id")) for v in variants}),
+            "categories": [
+                {**category, "count": len(groups_by_category[category["slug"]])}
+                for category in snapshot.get("categories") or []
+                if isinstance(category, dict)
+                and category.get("slug") in groups_by_category
+            ],
+        },
+        "chunks": descriptors,
+    }
+    return {
+        "run_id": run_id,
+        "country": country,
+        "manifest": scoped_manifest,
+        "chunks": chunks,
+    }
 
 
 # Whitelist de arquivos de config editáveis pela UI. Cada entrada mapeia um
@@ -2765,6 +2942,10 @@ class ChannelStore:
         self._path: Path | None = None
         self._run_id: str | None = None
         self._v2_build_lock = threading.Lock()
+        # ATV-14: recortes por país do run vigente, por (run, país).
+        self._v2_scoped: collections.OrderedDict[tuple[str, str], dict[str, object]] = (
+            collections.OrderedDict()
+        )
         self._v2_generations: collections.OrderedDict[str, dict[str, object]] = (
             collections.OrderedDict()
         )
@@ -2857,6 +3038,7 @@ class ChannelStore:
             self._profiles_mtime = profiles_mtime
             self._country_curation_signature = country_signature
             self._v2_generations.clear()
+            self._v2_scoped.clear()
 
             if not path.exists():
                 self._channels = []
@@ -3302,7 +3484,67 @@ class ChannelStore:
                 self._v2_generations.popitem(last=False)
         return generation
 
+    def published_catalog_v2_scoped(self, country: str) -> dict[str, object] | None:
+        """Catálogo v2 só com os cards que têm edição de ``country`` (ATV-14).
+
+        Sai da geração completa do run vigente e fica guardado por
+        ``(run, país)``, no máximo ``CATALOG_V2_SCOPED_MAX`` recortes, só do
+        run vigente; o terceiro país tira o menos usado. País sem card nenhum
+        levanta ``CatalogCountryNotAvailable`` sem montar nem guardar nada.
+        """
+        base = self.published_catalog_v2()
+        if base is None:
+            return None
+        present = base.get("countries")
+        if not isinstance(present, frozenset) or country not in present:
+            raise CatalogCountryNotAvailable(country)
+        key = (str(base.get("run_id", "")), country)
+        with self._lock:
+            cached = self._v2_scoped.get(key)
+            if cached is not None:
+                self._v2_scoped.move_to_end(key)
+                return cached
+        # Mesma trava da geração completa: uma montagem por vez no host.
+        with self._v2_build_lock:
+            with self._lock:
+                cached = self._v2_scoped.get(key)
+            if cached is not None:
+                return cached
+            generation = _catalog_v2_scoped_generation(base, country)
+        with self._lock:
+            # O run pode ter trocado durante a montagem: recorte de run
+            # antigo não entra no cache nem tira o de um run mais novo.
+            if self._run_id == key[0]:
+                for stale in [item for item in self._v2_scoped if item[0] != key[0]]:
+                    del self._v2_scoped[stale]
+                self._v2_scoped[key] = generation
+                self._v2_scoped.move_to_end(key)
+                while len(self._v2_scoped) > CATALOG_V2_SCOPED_MAX:
+                    self._v2_scoped.popitem(last=False)
+        return generation
+
     def catalog_v2_chunk(self, run_id: str, chunk_id: str) -> bytes | None:
+        country, dot, _digest = chunk_id.partition(".")
+        if dot:
+            # Chunk de recorte por país: `BR.<hash>`, só do run vigente e de
+            # país que tem card. Fora disso é 404 sem montar nada; um recorte
+            # que saiu do cache é remontado aqui.
+            if not (_CATALOG_COUNTRY_RE.fullmatch(country) and country.isupper()):
+                return None
+            base = self.published_catalog_v2()
+            if base is None or base.get("run_id") != run_id:
+                return None
+            try:
+                scoped = self.published_catalog_v2_scoped(country)
+            except CatalogCountryNotAvailable:
+                return None
+            if scoped is None or scoped.get("run_id") != run_id:
+                return None
+            scoped_chunks = scoped.get("chunks")
+            found = (
+                scoped_chunks.get(chunk_id) if isinstance(scoped_chunks, dict) else None
+            )
+            return found if isinstance(found, bytes) else None
         generation = self.published_catalog_v2()
         with self._lock:
             selected = self._v2_generations.get(run_id)
@@ -7491,8 +7733,44 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 return
 
             if parsed.path == "/api/catalog-v2/manifest":
-                build = getattr(store, "published_catalog_v2", None)
-                generation = build() if callable(build) else None
+                # ATV-14: `?country=XX` pede o recorte de um país; sem o
+                # parâmetro a resposta é a de sempre, byte a byte.
+                scope_query = parse_qs(parsed.query, keep_blank_values=True)
+                if "country" in scope_query:
+                    scope_country = _catalog_scope_country(scope_query["country"])
+                    if scope_country is None:
+                        json_response(
+                            self,
+                            {
+                                "ok": False,
+                                "error": "country deve ser um código de duas letras",
+                            },
+                            status=HTTPStatus.BAD_REQUEST,
+                        )
+                        return
+                    build_scoped = getattr(store, "published_catalog_v2_scoped", None)
+                    try:
+                        generation = (
+                            build_scoped(scope_country)
+                            if callable(build_scoped)
+                            else None
+                        )
+                    except CatalogCountryNotAvailable:
+                        # País bem formado sem nenhum card: o cliente pede o
+                        # catálogo inteiro em vez de receber um recorte vazio.
+                        json_response(
+                            self,
+                            {
+                                "ok": False,
+                                "error": "country_not_available",
+                                "country": scope_country,
+                            },
+                            status=HTTPStatus.NOT_FOUND,
+                        )
+                        return
+                else:
+                    build = getattr(store, "published_catalog_v2", None)
+                    generation = build() if callable(build) else None
                 if generation is None:
                     json_response(
                         self,
