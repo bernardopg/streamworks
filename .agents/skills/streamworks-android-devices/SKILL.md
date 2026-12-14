@@ -90,6 +90,34 @@ em diante); a regra de um emulador por vez continua valendo.
 Fora do T3 (Codex, terminal, CI), o mesmo fluxo roda só com o script:
 `install`, `open`, `keys`, `shot`, `logs`, `mem`, `gfx`.
 
+### Trava: um dono por aparelho
+
+Cada alvo (`phone`, `tv`, `emulator`) tem uma trava `flock` em
+`$XDG_RUNTIME_DIR` (ou `/run/user/<uid>`; nunca em `/tmp`). Quem não a segura
+não instala, não abre o app, não manda tecla e não mede. A trava é do apelido
+do alvo, não do serial: `tv` vale para a caixa e para o emulador de TV.
+
+```bash
+tools/android_device.sh lock-status                 # quem segura cada trava
+tools/android_device.sh lock tv -- <comando...>     # roda como dono da caixa
+tools/android_device.sh lock tv --wait 600 -- ...   # espera até 10 min pela vez
+```
+
+- `install`, `open`, `keys`, `shot`, `mem`, `gfx` e `emulator up|down` entram
+  pela trava sozinhos: pegam-na enquanto rodam e recusam com **exit 4**, com
+  o pid, o comando e a idade do dono, se outro processo a segura. `resolve`,
+  `status` e `logs` só leem e não entram.
+- Uma sessão com vários passos (instalar, navegar, capturar) roda inteira
+  dentro de `lock <alvo> -- <script>`; os comandos de dentro herdam a trava
+  do dono. Ela vale enquanto o comando ou um filho dele estiver vivo, mesmo
+  que o processo do `lock` morra.
+- O `agent-device` e o `adb` cru não conhecem a trava: **rode-os dentro de
+  `lock <alvo> --`**.
+- O `lock-status` mostra o pid, o programa e a idade do dono, nunca os
+  argumentos dele.
+- Recebeu a recusa: espere (`--wait`) ou faça outra etapa. **Não mate o dono
+  da trava** nem apague os arquivos dela.
+
 ## 5. Celular: Moto G7
 
 É o celular pessoal do dono. Tem os dois builds lado a lado, cada um com
@@ -205,12 +233,66 @@ adb -s <serial> logcat -d | grep 'Displayed com.streamworks.android'
 
 Registre resultado, build e SHA na tarefa (`ATV-09`, `UX-01`, `UX-10`).
 
+### Bancada antes/depois
+
+Os comandos acima servem para olhar um número. Para o registro de uma tarefa
+(processo em `docs/platforms/android-delivery.md`), use a bancada, que repete
+o mesmo roteiro e grava um JSON por medição:
+
+```bash
+bench=~/.local/share/streamworks/android-bench
+tools/android_bench.sh tv antes            # no main, antes da primeira linha
+tools/android_bench.sh tv depois           # no ramo da tarefa, mesmo aparelho
+python tools/android_bench_report.py \
+  "$bench/antes/bench.json" "$bench/depois/bench.json" \
+  --out docs/assets/android-bench/<data>-<tarefa>
+```
+
+O diretório de `--out` do relatório vale sozinho: `report.md`, `chart.svg`,
+`report.html` e as capturas copiadas para `antes/` e `depois/`. É ele que se
+versiona; os `bench.json` ficam fora do repositório.
+
+- `android_bench.sh <phone|tv> <rótulo>` segura a trava do aparelho do começo
+  ao fim, no próprio processo; uma segunda bancada no mesmo alvo recusa
+  (exit 4) sem tocar nele. `Ctrl-C` ou `kill` param a bancada na hora, sem
+  gravar `bench.json`.
+- Sai com 5, sem gravar nada, se o app não está instalado, não abre ou cai
+  antes de medir.
+- Na caixa MXQ, `displayed_ms` e `fully_drawn_ms` saem `null`: a ROM não
+  grava as linhas `Displayed` do `ActivityManager` no logcat. Vale o
+  `cold_start_ms` (`TotalTime` do `am start -W`).
+- Por rodada (`--runs`, padrão 3): abertura a frio (`am start -W`,
+  `Displayed`, `Fully drawn`), espera de `--settle` segundos (padrão 45), PSS
+  e heaps, a sequência de teclas do plano repetida até `--min-frames` quadros
+  (padrão 300), percentis do `gfxinfo` e PSS de novo. No fim, capturas da
+  tela inicial, das fileiras e da ficha (`--no-shots` pula).
+- **Só teclas**, como manda a caixa. Nunca desinstala nem limpa dados.
+- Tamanho dos dados e carga do catálogo (`home_slice_loaded` → `cache_loaded`
+  no diagnóstico) precisam de `run-as` (build depurável) ou `su`; sem os
+  dois, ficam `null` no JSON.
+- O `bench.json` (`streamworks_android_bench_v1`) não leva serial, endereço
+  nem host. Mesmo assim, olhe as capturas antes de versionar: elas mostram o
+  catálogo que estiver no aparelho.
+- `git_sha` é o HEAD do checkout de onde a bancada rodou (`git_dirty` diz se
+  havia mudança não commitada), não o commit do APK. O que distingue dois
+  builds é `apk_sha256`, o hash do APK instalado. `debuggable` e `physical`
+  dizem se a medição vale como desempenho.
+- `android_bench_report.py` lista como regressão o que piorou além da
+  margem (±5% em memória, ±2 ms em tempo de quadro, ±5% no resto) e, à
+  parte, a métrica que tinha medição no antes e não tem no depois. Avisa
+  quando o APK é o mesmo nos dois lados e quando aparelho ou tipo de build
+  diferem. `--fail-on-regression` sai com 3 nos dois primeiros casos.
+- `--play <url>` (reprodução de stream sintético) ainda não mede: grava
+  `"playback": null`.
+
 ## 9. Ao terminar
 
 - [ ] `agent-device close` e `device_close` (sem `shutdown`) de todo
       aparelho aberto no painel.
 - [ ] `tools/android_device.sh emulator down` se ligou emulador;
       `status` mostra "emulador ligado: nenhum".
+- [ ] `tools/android_device.sh lock-status` mostra "livre" nos aparelhos
+      que você usou.
 - [ ] Nada instalado no Moto G7 além do StreamWorks; nenhum dado apagado.
 - [ ] Capturas versionadas sem dado real (fonte, servidor, credencial,
       apps pessoais).

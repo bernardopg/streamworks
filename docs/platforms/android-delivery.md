@@ -66,20 +66,28 @@ a menos que a troca esteja escrita e aceita na tarefa.
 
 ## Trava dos aparelhos
 
-Enquanto a [ATV-13](../../.tasks/android/ATV-13-box-bench-harness.md) não
-entrega `tools/android_device.sh lock`, a trava é manual: só o líder usa os
-aparelhos, e os subagentes não recebem tarefa de aparelho.
-
-Depois da ATV-13:
+A trava é do `tools/android_device.sh`
+([ATV-13](../../.tasks/android/ATV-13-box-bench-harness.md)):
 
 - uma trava `flock` por alvo (`phone`, `tv`, `emulator`) em
-  `$XDG_RUNTIME_DIR`;
-- todo comando que muda o aparelho (`install`, `open`, `keys`, `shot`, `gfx`,
-  `mem`, bancada) entra pela trava e recusa se outro processo a segura, com o
-  dono e a idade da trava na mensagem;
-- medição de desempenho segura a trava do começo ao fim, para ninguém
-  instalar um APK no meio;
-- quem recebe a recusa espera ou faz outra etapa; não mata o dono da trava.
+  `$XDG_RUNTIME_DIR`. `tools/android_device.sh lock <alvo> -- <comando>`
+  roda o comando como dono do aparelho; `lock-status` mostra quem segura
+  cada uma;
+- todo comando do script que muda o aparelho (`install`, `open`, `keys`,
+  `shot`, `gfx`, `mem`, `emulator up|down`) e a bancada
+  (`tools/android_bench.sh`) entram pela trava e recusam, com exit 4, se
+  outro processo a segura, com o pid, o comando e a idade do dono na
+  mensagem;
+- a bancada segura a trava do começo ao fim, para ninguém instalar um APK no
+  meio da medição;
+- quem recebe a recusa espera (`lock <alvo> --wait <segundos>`) ou faz outra
+  etapa; não mata o dono da trava;
+- a trava é do apelido do alvo, não do serial, e fica com quem trabalha: o
+  comando (ou a bancada) a segura no próprio processo, então ela não cai se
+  o processo do `lock` morrer antes dele;
+- o `adb` cru e o `agent-device` não conhecem a trava: quem os usa roda
+  dentro de `lock <alvo> --`. Subagente só recebe tarefa de aparelho com
+  essa instrução.
 
 Regras da caixa que não mudam: só teclas (toque injetado derruba o
 `system_server`), um cliente ADB pela rede por vez, e
@@ -91,14 +99,23 @@ Regras da caixa que não mudam: só teclas (toque injetado derruba o
 | --- | --- | --- |
 | Abertura | A frio até a tela inicial | `am start -W` (`TotalTime`), `Displayed` e `Fully drawn` no logcat; 3 rodadas |
 | Catálogo | Da tela inicial ao catálogo inteiro | Intervalo entre `home_slice_loaded` e `cache_loaded` no diagnóstico |
-| Memória | PSS e heap Java na tela inicial e depois de navegar | `dumpsys meminfo` |
+| Memória | PSS e heap Java ociosos na tela inicial, e PSS depois de navegar | `dumpsys meminfo` antes e depois da sequência de teclas |
 | Fluidez | p50, p90, p95 e quadros lentos | `dumpsys gfxinfo` depois da sequência de teclas do plano |
 | Reprodução | Tempo até o primeiro quadro, decodificador, quadros perdidos | Diagnóstico do player com stream sintético (ATV-13) |
 | Disco | Tamanho dos dados do app | `du` em `files/` |
-| Visual | Tela inicial, fileiras, ficha, busca, player, configurações | Captura depois de cada tecla do roteiro |
+| Visual | Tela inicial, fileiras e ficha pela bancada; busca, player e configurações são capturas manuais por enquanto | `screencap` em arquivo no aparelho e `adb pull` |
 
 Sequência de teclas do plano: baixo, baixo, direita ×4, esquerda ×4, cima,
 cima, repetida até passar de 300 quadros.
+
+`tools/android_bench.sh <phone|tv> <rótulo>` faz essa medição e grava um
+`bench.json`; `tools/android_bench_report.py <antes.json> <depois.json> --out
+<dir>` gera a tabela, o gráfico e a página com as capturas lado a lado
+(copiadas para dentro de `<dir>`), e aponta o que piorou além da margem de
+ruído e o que deixou de ser medido. A linha de reprodução ainda não é medida
+pela bancada (`--play` grava `"playback": null`). Na caixa de referência,
+`Displayed` e `Fully drawn` não aparecem no logcat (nível de log da ROM) e
+ficam `null`; a abertura a frio é o `TotalTime`.
 
 ## Relatório de cada tarefa
 

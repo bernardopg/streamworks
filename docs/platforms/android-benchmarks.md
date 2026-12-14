@@ -106,3 +106,85 @@ arquivos e chunks de runs antigos ficam
   dois cenários.
 - Nenhuma reprodução de vídeo foi medida.
 - O Moto G7 não foi medido.
+
+## 2026-12-14 — ATV-13: bancada versionada e trava da caixa
+
+[ATV-13](../../.tasks/android/ATV-13-box-bench-harness.md). Não muda o app:
+entrega `tools/android_bench.sh`, `tools/android_bench_report.py` e a trava
+por aparelho de `tools/android_device.sh`. As medições deste documento
+passam a sair desses scripts. Release 1.24.0 instalada (APK sha256
+`ad2bebf6d6ca…`), checkout `7781042` com a tarefa ainda não commitada.
+
+### Repetibilidade
+
+Duas execuções seguidas no mesmo build, três rodadas cada
+([atv13-a.json](../assets/android-bench/2026-12-14-atv-13/atv13-a.json),
+[atv13-b.json](../assets/android-bench/2026-12-14-atv-13/atv13-b.json)):
+
+| Métrica | Execução A | Execução B | Diferença |
+| --- | --- | --- | --- |
+| Abertura a frio (s) | 1,81 (1,81–1,83) | 1,82 (1,81–1,85) | +0,3% |
+| Carga do catálogo (s) | 10,8 | 10,6 | −2,3% |
+| PSS na tela inicial (MB) | 139 (138–141) | 139 (139–140) | +0,1% |
+| Heap Java (MB) | 103 | 102 | −0,3% |
+| PSS depois de navegar (MB) | 146 | 146 | −0,1% |
+| Dados do app (MB) | 151 | 151 | 0% |
+| Quadros lentos (%) | 100,0 | 99,0 | −1,0 |
+| Quadro p50 (ms) | 27 | 27 | 0 |
+| Quadro p90 (ms) | 32 | 32 | 0 |
+| Quadro p95 (ms) | 36 | 36 | 0 |
+| Quadro p99 (ms) | 57 | 57 | 0 |
+| Quadros medidos | 306 | 301 | — |
+
+![Barras: duas execuções da bancada no mesmo build](../assets/android-bench/2026-12-14-atv-13/repetibilidade.svg)
+
+Dentro da margem: memória ±5% e tempo de quadro ±2 ms. MB aqui é 1024 kB; a
+tabela de 2026-12-13 usou 1000.
+
+### Linha de base nova de fluidez
+
+A bancada manda a sequência de teclas num comando só, e a medição manual de
+2026-12-13 mandava tecla por tecla. Com as teclas chegando mais rápido, o
+tempo de quadro medido é maior:
+
+| Método | p50 | p90 | p95 | Quadros lentos |
+| --- | --- | --- | --- | --- |
+| Tecla por tecla (2026-12-13 e primeira rodada da bancada) | 19–20 ms | 22–25 ms | 23–40 ms | 61–80% |
+| Sequência num comando (bancada, daqui em diante) | 27 ms | 32 ms | 36 ms | 99–100% |
+
+A comparação antes/depois das próximas tarefas usa a segunda linha. Por ela,
+o p90 fica a 1 ms da meta de 33 ms, e praticamente todo quadro passa de
+16 ms quando o foco anda rápido.
+
+### Trava
+
+Com a bancada rodando na caixa, uma segunda bancada e um `keys tv down`
+saíram com exit 4, nomeando o pid do dono, sem mandar nada ao aparelho.
+
+### Pontos de falha encontrados
+
+| # | Achado | Quem achou | Resolução |
+| --- | --- | --- | --- |
+| 1 | SIGKILL no dono liberava a trava com a bancada ainda mandando teclas | Revisor e QA | Quem trabalha segura o descritor da trava; teste de regressão |
+| 2 | Variáveis de ambiente forjadas rodavam a bancada sem trava | Revisor e QA | A posse se prova pelo descritor herdado |
+| 3 | Diretório da trava caía em `/tmp` sem aviso | Revisor e QA | `XDG_RUNTIME_DIR`, `/run/user/<uid>` ou erro |
+| 4 | Arquivo do dono guardava a linha de comando (podia levar uma URL) | Revisor | Guarda só pid, início e nome do programa |
+| 5 | `su -c` recebia o comando partido em argumentos | Revisor | Uma string só; teste do caminho `su` |
+| 6 | `report.html` apontava capturas fora do diretório de saída | QA | O relatório copia as capturas para `antes/` e `depois/` |
+| 7 | Métrica ausente no depois não contava como falha | Revisor | Seção "Sem medição no depois"; exit 5 da bancada sem medição |
+| 8 | `flock -w 0.3` inválido no locale pt_BR | Testador, na caixa | `LC_ALL=C`; teste de regressão |
+| 9 | Android 7 sem `sha256sum` | Testador, na caixa | Hash calculado na máquina depois do `adb pull` |
+| 10 | `Displayed` e `Fully drawn` não aparecem no logcat da caixa | Testador, na caixa | A ROM não grava INFO do `ActivityManager`; ficam `null` |
+
+### Melhorias possíveis
+
+- Modo de reprodução (`--play`): foi para a
+  [ATV-08](../../.tasks/android/ATV-08-weak-hw-playback.md).
+- Capturas de busca, player e configurações ainda são manuais.
+- A trava vale por apelido de alvo, não por serial, e `adb` cru fora de
+  `lock <alvo> --` passa por fora dela.
+
+### Não verificado
+
+- A bancada no Moto G7 e no emulador.
+- `Displayed` e `Fully drawn` em aparelho que grava essas linhas.
