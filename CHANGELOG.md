@@ -9,6 +9,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- App Android: "Dispositivo e servidor" diz se o servidor oferece o índice de
+  canais (com o número de categorias), se o app está usando o catálogo do
+  aparelho, se o token foi recusado ou se o servidor não respondeu, e tem o
+  botão "Verificar o índice de canais". As listas de canais ainda vêm do
+  catálogo do aparelho.
 - Página "Ao vivo" com a programação do guia (EPG): os esportes no ar
   agora, com horário e progresso, os próximos programas de esporte em ordem
   de horário e o que passa em cada categoria. A aba Ao vivo abre nela; as

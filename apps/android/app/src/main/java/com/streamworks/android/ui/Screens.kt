@@ -232,6 +232,31 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
 // ---- Catalog (home) ------------------------------------------------------
 
 @OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Painel de conexões com o estado do índice de canais (CAT-02). O estado é
+ * coletado aqui, e não na raiz da tela: cada sonda muda três valores, e lá
+ * isso recompunha a tela inteira mesmo com o painel fechado.
+ */
+@Composable
+private fun ConnectionSection(
+    vm: CatalogViewModel,
+    controlRoomUrl: String,
+    snap: CatalogSnapshot,
+    progress: SyncProgress,
+    preferencesSync: String?,
+) {
+    val indexCapability by vm.indexCapability.collectAsStateWithLifecycle()
+    val indexCategories by vm.indexCategories.collectAsStateWithLifecycle()
+    val indexProbing by vm.indexProbing.collectAsStateWithLifecycle()
+    ConnectionPanel(
+        controlRoomUrl, snap, progress, preferencesSync, vm::syncPreferences,
+        indexCapability = indexCapability,
+        indexCategories = indexCategories.size,
+        indexProbing = indexProbing,
+        onRetryIndex = vm::retryIndexProbe,
+    )
+}
+
 @Composable
 private fun CatalogScreen(
     vm: CatalogViewModel,
@@ -463,7 +488,7 @@ private fun CatalogScreen(
                         }
                     }
                     Spacer(Modifier.height(22.dp))
-                    ConnectionPanel(controlRoomUrl, snap, progress, preferencesSync, vm::syncPreferences)
+                    ConnectionSection(vm, controlRoomUrl, snap, progress, preferencesSync)
                     // ATV-14: o escopo só existe no modo conectado.
                     if (controlRoomUrl.isNotBlank()) {
                         Spacer(Modifier.height(22.dp))
