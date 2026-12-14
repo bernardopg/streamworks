@@ -32,9 +32,9 @@ celular. Desenho, medições e ordem no [plano](../../docs/platforms/android-tv-
 - [ ] [ATV-11](ATV-11-search-settings-dpad.md): Busca, conexão com o servidor e configurações com o D-pad
 - [ ] [ATV-12](ATV-12-distribution-android7.md): Distribuição para Android 7+ e TV: release, docs e site
 - [x] [ATV-13](ATV-13-box-bench-harness.md): Bancada da caixa: trava de aparelho, benchmark repetível e relatório antes/depois
-- [ ] [ATV-14](ATV-14-country-scope-catalog.md): Catálogo com escopo de país no modo conectado (Brasil primeiro)
+- [x] [ATV-14](ATV-14-country-scope-catalog.md): Catálogo com escopo de país no modo conectado (Brasil primeiro)
 - [x] [ATV-15](ATV-15-catalog-cache-hygiene.md): Cache do catálogo no aparelho: poda de chunks e fim do fallback v1 em memória
-- [ ] [ATV-16](ATV-16-tv-home-defects.md): Defeitos da tela inicial na TV vistos na caixa em 2026-12-13
+- [x] [ATV-16](ATV-16-tv-home-defects.md): Defeitos da tela inicial na TV vistos na caixa em 2026-12-13
 - [ ] [ATV-17](ATV-17-hub-parity-live-home.md): Paridade com o Hub: "No ar agora" e início com favoritos e recentes
 
 ## Critérios de aceite

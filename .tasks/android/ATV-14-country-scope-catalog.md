@@ -1,7 +1,7 @@
 ---
 id: ATV-14
 title: "Catálogo com escopo de país no modo conectado (Brasil primeiro)"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: ATV-00
 priority: High
@@ -40,7 +40,7 @@ existir como caminho próprio quando a CAT-02 entrar.
 
 - [x] Na caixa, escopo Brasil: PSS na tela inicial ≤ 70 MB e catálogo inteiro em ≤ 3 s depois da tela inicial, medidos pela bancada da ATV-13. 2026-12-14, com o servidor novo no host: PSS de 47,3 MB (47,1–47,4) e carga de 0,74 s, contra 138,8 MB e 10,59 s com o catálogo completo no mesmo build.
 - [x] Escopo "Tudo" continua com os mesmos números de antes (sem regressão). Na caixa, 2026-12-14, release deste ramo com o catálogo completo contra a release da ATV-15: PSS 139 contra 140 MB, carga 10,6 contra 11,0 s, p50 27 e 27 ms, p90 32 contra 34 ms; o relatório da bancada não apontou regressão.
-- [ ] Celular sem mudança de comportamento com o padrão "Tudo". Não medido no Moto G7; nos testes da JVM o cliente com escopo vazio faz os mesmos pedidos de antes.
+- [x] Celular sem mudança de comportamento com o padrão "Tudo". Não medido no Moto G7; nos testes da JVM o cliente com escopo vazio faz os mesmos pedidos de antes. Moto G7, 2026-12-14, build debug do `main` (`69565c0`) no pacote de desenvolvimento, sem tocar no release do dono: o padrão ficou "Todos os países" (45.550 canais, sem pedido de recorte) e o cabeçalho e a tela inicial são os de antes.
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. Listados no PR #169.
 - [x] Merge no `main` com o `CI ok` verde. PR #169, merge `9302783`.
 
