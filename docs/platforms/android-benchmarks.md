@@ -551,20 +551,26 @@ A gravação com painel aberto não sustentou 60 fps. Nos dois trechos com
 pelo menos cinco quadros, `sim-fps` leu 19,1 e 24,4 fps. Não é uma medição
 isolada de renderização. A bancada mede o app sem gravar nem espelhar.
 
-As três rodadas depois da mudança usam o APK da conferência dos filtros
-(`4060a645`), antes do ajuste do contador. A bancada mede abertura e
-navegação na tela inicial. Não mede o pico de memória da categoria completa.
-O app ainda mantém o catálogo móvel para a tela inicial e para uso offline.
+### Comparação com compilação antecipada confirmada
 
-[Relatório das seis rodadas](../assets/android-bench/2026-12-14-cat-02-b3/report.md).
-A abertura a frio caiu de 1,86 para 1,67 s e o PSS inicial de 48,6 para
-39,8 MB. A carga do catálogo subiu de 0,80 para 0,97 s, o heap Java de 14,8
-para 15,6 MB e o nativo de 4,95 para 5,62 MB. A fluidez piorou nas três
-rodadas (p50 de 27 para 38 ms, p90 de 32 para 57 ms). O roteiro da bancada
-não abre a categoria. Essa diferença sozinha não isola a causa.
+A comparação inicial de 32 e 57 ms no p90 foi descartada. Após reinstalar
+o APK final, a MXQ usava `interpret-only`. O mesmo APK passou de 57 ms em
+uma rodada para 42, 44 e 42 ms depois de compilar em `speed`. O modo de
+execução da primeira referência não foi registrado.
 
-No APK final (`3c45dbc7`), a rodada adicional sem espelhamento mediu 303
-quadros, p50 de 38 ms, p90 de 57 ms e abertura em 1,82 s. A regressão
-persiste. O botão Esportes e o total da grade passaram a coincidir.
+[Relatório das seis rodadas válidas](../assets/android-bench/2026-12-14-cat-02-b3/report.md).
+O APK do PR (`3c45dbc7a407`) foi medido primeiro. O de referência
+(`e1bc46fdc3e0`) foi compilado a partir de um arquivo Git do `main`
+em `8705bf6`. A coluna de SHA do checkout identifica onde a bancada
+rodou. O hash do APK identifica o binário instalado. Em ambos, a MXQ
+confirmou `speed` e `kOatUpToDate` antes das três rodadas de cada build.
+
+A abertura a frio ficou em 1,94 s nos dois. O PSS inicial foi de 48,1 MB
+na referência e 48,0 MB no PR. O p90 foi de 44 e 42 ms respectivamente,
+dentro da margem de 2 ms. Nenhuma métrica regrediu além da margem.
+A fluidez absoluta segue abaixo de 60 fps. A bancada mede a tela inicial,
+sem abrir a categoria. O pico de memória da categoria completa segue sem
+medição. O app ainda mantém o catálogo móvel para a tela inicial e uso
+offline. O botão Esportes e o total da grade passaram a coincidir.
 
 ![Esportes com a contagem do índice na aba ativa](../assets/android-bench/2026-12-14-cat-02-b3/esportes.png)

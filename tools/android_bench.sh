@@ -301,6 +301,14 @@ emulator-*) physical=false ;;
 esac
 [ "$(head -n 1 "$raw/qemu.txt")" != 1 ] || physical=false
 
+# Na MXQ a instalação volta a interpret-only e até o comando de compilação
+# pode falhar em silêncio. Confira o estado do próprio pacote antes de abrir
+# o app, para não comparar modos de execução diferentes como se fossem builds.
+if [ "$target" = tv ] && [ "$physical" = true ] && [ "$(head -n 1 "$raw/sdk.txt")" = 25 ]; then
+    grep -Fq '[compilation_filter=speed, status=kOatUpToDate]' "$raw/package.txt" ||
+        no_measure "AOT não confirmado na TV API 25. Rode cmd package compile -m speed -f $package e confira dumpsys package dexopt."
+fi
+
 # Hash do APK instalado, calculado no aparelho: distingue dois builds que o
 # SHA do checkout não distingue.
 apk_path=$(sed -n 's/^package://p' "$raw/pm-path.txt" | head -n 1)

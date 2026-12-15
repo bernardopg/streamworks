@@ -406,7 +406,13 @@ já usa o mesmo registro de famílias.
   O Python 3.11 passou em 3.951 testes, com 99,40% de cobertura de ramos
   e linhas combinada. A revisão foi individual a pedido do responsável.
   A tarefa aguarda CI e merge para passar a Done.
-- 2026-12-14: a bancada na MXQ mostrou regressão na navegação inicial
-  (p90 de 32 para 57 ms), confirmada em mais uma rodada no APK final.
-  Diagnóstico pendente antes do merge. A contagem corrigida foi conferida
-  na TV, com 101 no botão e 40 de 101 na grade.
+- 2026-12-14: conferidos 101 no botão Esportes e 40 de 101 na grade.
+  Instrumentação no Moto G7 com 31 testes após ajustar a asserção da
+  bandeira para ROMs com e sem glifo. CI obrigatório verde em `9a0c1af`.
+- 2026-12-14: descartada a comparação sem controle do modo de compilação.
+  A MXQ executava o release em `interpret-only`. Em `speed` confirmado,
+  p90 de 44 ms no main e 42 ms no PR, sem regressão além da margem nas
+  [seis rodadas](../../docs/platforms/android-benchmarks.md).
+  A bancada recusa TV física API 25 sem AOT válido. Quatro casos de
+  regressão falharam antes da correção. 77 testes da bancada e 3.955
+  testes Python passaram com cobertura total de 99,40%.
