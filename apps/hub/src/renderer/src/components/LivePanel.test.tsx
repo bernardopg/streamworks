@@ -4,7 +4,7 @@ import { fetchGuideNow } from '@/api/client'
 import type { GuideNowResponse, GuideNowSection } from '@/api/client'
 import { channelToGroup } from '@/lib/groups'
 import type { Category, Channel, ChannelGroup } from '@/types'
-import LivePanel, { LIVE_REFRESH_MS, LIVE_RETRY_MS, LIVE_SECTION_PREVIEW } from './LivePanel'
+import LivePanel, { LIVE_REFRESH_MS, LIVE_RETRY_MS, LIVE_SECTION_PREVIEW, airing, lastEnded } from './LivePanel'
 
 vi.mock('@/api/client', () => ({
   fetchGuideNow: vi.fn(),
@@ -120,6 +120,32 @@ describe('LivePanel', () => {
     expect(onGroupsChange.mock.lastCall?.[0].map((item: ChannelGroup) => item.key)).toEqual([
       'ESPN', 'band', 'combate', 'sportv', 'velho', 'news-0', 'news-1',
     ])
+  })
+
+  it('programa que acabou dá lugar ao seguinte e pede a lista nova uma vez', async () => {
+    const item = sportsSection().live[0]
+    // No ar: nada muda.
+    expect(airing(item, NOW).now?.title).toBe('Flamengo x Vasco')
+    expect(airing(item, NOW).next?.title).toBe('Pós-jogo')
+    // Acabou e o seguinte já começou: o cartão mostra o seguinte, sem "a seguir".
+    expect(airing(item, at(95))).toEqual({ now: item.next })
+    // Acabou sem seguinte conhecido, ou o seguinte também acabou: fica como veio.
+    expect(airing({ ...item, next: undefined }, at(95)).now?.title).toBe('Flamengo x Vasco')
+    expect(airing(item, at(200)).now?.title).toBe('Flamengo x Vasco')
+    expect(lastEnded([sportsSection()], NOW)).toBe(0)
+    expect(lastEnded([sportsSection()], at(95))).toBe(at(90))
+
+    renderLive()
+    await screen.findByRole('button', { name: 'Assistir ESPN: Flamengo x Vasco' })
+    expect(fetchGuideNow).toHaveBeenCalledTimes(1)
+    // 55 min depois o Hipismo (BandSports) acabou; o servidor segue devolvendo o mesmo.
+    vi.setSystemTime(at(55) * 1000)
+    await act(async () => { vi.advanceTimersByTime(30_000) })
+    expect(fetchGuideNow).toHaveBeenCalledTimes(2)
+    // Guia atrasado: não insiste a cada tique.
+    await act(async () => { vi.advanceTimersByTime(30_000) })
+    await act(async () => { vi.advanceTimersByTime(30_000) })
+    expect(fetchGuideNow).toHaveBeenCalledTimes(2)
   })
 
   it('lista os próximos programas de esporte em ordem, com quanto falta', async () => {

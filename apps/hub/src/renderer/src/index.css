@@ -88,6 +88,13 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
+  /* O Safari do iOS trata dois toques seguidos como zoom e engole o segundo
+     clique: mostrar os controles do player e tocar logo num botão não fazia
+     nada. `manipulation` tira o zoom por toque duplo e mantém o de pinça. */
+  html {
+    touch-action: manipulation;
+  }
+
   html,
   body,
   #root {

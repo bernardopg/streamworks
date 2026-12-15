@@ -574,7 +574,12 @@ function SearchResult({ id, hit, query, active, onSetActive, onActivate }: Resul
 
       {/* Info */}
       <div className="flex-1 min-w-0">
-        <div className="font-medium text-ink-100 text-sm group-hover:text-white transition-colors truncate">
+        {/* Filme e série quebram em duas linhas: numa só, "... [Card
+            Preliminar]" e "... [Card Principal]" ficavam iguais na tela. */}
+        <div
+          title={hit.title}
+          className={`font-medium text-ink-100 text-sm group-hover:text-white transition-colors ${live ? 'truncate' : 'line-clamp-2 leading-snug'}`}
+        >
           {highlight(hit.title)}
         </div>
         {subtitle && (

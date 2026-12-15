@@ -107,6 +107,36 @@ de trocar de fonte, e os probes de cada URL ficam em cache por 10 min.
   canal só toca quando a pessoa toca num resultado.
 - O campo não capitaliza nem corrige o texto, e tem botão de limpar.
 
+### Conferir no simulador de iOS
+
+O simulador é o `ios-sim` da máquina de desenvolvimento (um iPhone com
+Safari, sem macOS). O que ele precisa para aceitar toque está na
+documentação da própria máquina; aqui fica o que é do StreamWorks.
+
+1. **Backend local e isolado.** Copie `data/`, `playlists/` e `config/` da
+   máquina de cálculo para um diretório fora do repositório, com `src/` e
+   `apps/hub/out/` do checkout (cópia de verdade: o servidor não segue link
+   simbólico para os arquivos do Hub), e apague de lá as preferências e os
+   tokens de aparelho. Suba com
+   `IPTV_CATALOG_AUTH_MODE=local-open python src/control_room_server.py --host 127.0.0.1 --port 9000`
+   a partir desse diretório. Nunca a produção: tocar um canal grava um
+   "assistido" nas preferências reais.
+2. **Abrir.** `ios-sim open 'http://localhost:9000/app/#/live'`. O aparelho
+   enxerga o `localhost` desta máquina. Depois de recompilar o Hub, copie o
+   `out/` de novo e mude a query (`?v=2`) para o Safari não servir a versão
+   antiga.
+3. **Navegar.** Toque por coordenada (`ios-sim x tap X Y`, em pixels: pontos
+   vezes 3); a barra de abas fica em y≈2244 e o vídeo do player em pé ocupa
+   o topo. Texto com `ios-sim x type`. Deixe um segundo entre dois toques.
+4. **Evidência.** `ios-sim shot arquivo.png 3` para a captura e
+   `ios-sim record arquivo.mp4 12` para o que dura pouco (os controles do
+   player somem em 3 s).
+5. **Encerrar.** `ios-sim down`, pare o backend e apague a cópia dos dados.
+
+O que conferir a cada mudança de interface do Hub: a página "Ao vivo", a
+busca com o teclado aberto nos três escopos, o player em pé (pausar, trocar
+de fonte) e o mini-player.
+
 ### Conferência no simulador de iOS (2026-12-15)
 
 Safari de um iPhone 17 Pro com iOS 27.2 simulado, contra um backend local
@@ -134,10 +164,24 @@ painel cobre a tela e só a lista recua.
 | --- | --- |
 | ![Página de baixo vazando atrás da busca](../assets/screenshots/ios-sim-2026-12-15/busca-teclado-antes.png) | ![Lista de resultados atrás da barra do teclado](../assets/screenshots/ios-sim-2026-12-15/busca-teclado-depois.png) |
 
-Visto e fica: na lista "Ao vivo", o card segue mostrando o programa que
-acabou até a próxima atualização (o do player já tinha trocado); a busca de
-filmes repete o mesmo título quando ele vem de duas fontes; e o botão de
-minimizar ignora o toque dado logo depois de os controles aparecerem.
+Os três pontos anotados nessa conferência, revistos no mesmo dia:
+
+- **Card de "Ao vivo" com o programa que acabou.** Corrigido: o cartão passa
+  para o programa seguinte e a página pede a lista nova uma vez. Só nos
+  testes; no simulador não houve troca de programa durante a conferência.
+- **"Filme repetido" na busca.** Não era repetição: eram dois títulos que só
+  diferem no fim ("[Card Preliminar]" e "[Card Principal]"), cortados na
+  mesma largura. O título de filme e de série agora quebra em duas linhas.
+- **Minimizar ignorando o toque rápido.** Não confirmado como defeito do
+  app. No simulador o segundo de dois toques se perde com 0,6 s de intervalo
+  e chega com 1,5 s, em qualquer botão. O Hub passou a declarar
+  `touch-action: manipulation` (tira o zoom por toque duplo), o que não
+  mudou o resultado no simulador. Falta um iPhone físico para decidir.
+
+![Busca de filmes com o título em duas linhas](../assets/screenshots/ios-sim-2026-12-15/busca-filmes-titulo.png)
+
+Tocar no campo de busca que já está em foco abre o menu de preenchimento
+automático do iOS por cima da página. Não foi tratado.
 
 ## Rede e segurança
 

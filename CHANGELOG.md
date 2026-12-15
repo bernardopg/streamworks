@@ -9,6 +9,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Página "Ao vivo" do Hub: o cartão de um programa que acabou passa para o
+  programa seguinte, e a lista é buscada de novo, em vez de mostrar o que já
+  terminou até a atualização de 5 minutos.
+- Busca do Hub: o título de filme e de série quebra em duas linhas. Cortados
+  numa só, títulos que diferem só no fim pareciam o mesmo.
+- Cinema no app Android: quando o servidor está reiniciando (HTTP 502, 503 ou
+  504), a mensagem diz que é passageiro e pede para tentar de novo.
+- Hub no toque: a página não dá mais zoom por toque duplo.
 - Cinema no app Android: o mesmo filme não aparece mais em dois cards quando
   uma fonte traz o ano no título e a outra não; a capa que não carrega
   mostra a inicial do título em vez de uma caixa vazia; e, na TV, o pôster em

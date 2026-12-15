@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarClock, ChevronRight, LayoutGrid, Radio, RefreshCw, Trophy, Tv } from 'lucide-react'
 import { fetchGuideNow } from '@/api/client'
 import type { GuideNowItem, GuideNowResponse, GuideNowSection, GuideProgramme } from '@/api/client'
@@ -90,6 +90,18 @@ export default function LivePanel({ backendReady, categories, onNavigate, onPlay
   }, [])
 
   const sections = useMemo(() => (state.status === 'ready' ? state.data.sections : []), [state])
+
+  // Programa terminou: busca a lista nova uma vez por término, sem esperar
+  // os 5 min. Se o servidor devolver o mesmo programa (guia atrasado), não
+  // insiste: o próximo pedido é o do intervalo normal.
+  const endedHandled = useRef(0)
+  useEffect(() => {
+    if (!backendReady || state.status !== 'ready') return
+    const ended = lastEnded(state.data.sections, now)
+    if (ended <= endedHandled.current) return
+    endedHandled.current = ended
+    void load()
+  }, [backendReady, load, now, state])
 
   useEffect(() => {
     if (!onGroupsChange) return
@@ -265,9 +277,31 @@ function NowGrid({ items, now, onPlay, label }: {
   )
 }
 
+/**
+ * O programa que está no ar agora e o seguinte. A lista vem do servidor a
+ * cada 5 min: quando o programa acaba nesse intervalo, o cartão passa para o
+ * seguinte em vez de mostrar o que já terminou com a barra cheia.
+ */
+export function airing(item: GuideNowItem, now: number): { now?: GuideProgramme; next?: GuideProgramme } {
+  const { now: current, next } = item
+  if (current && current.stop <= now && next && next.start <= now && next.stop > now) return { now: next }
+  return { now: current, next }
+}
+
+/** Fim do programa que terminou por último entre os da página; 0 se nenhum terminou. */
+export function lastEnded(sections: GuideNowSection[], now: number): number {
+  let last = 0
+  for (const section of sections) {
+    for (const item of section.live) {
+      if (item.now && item.now.stop <= now && item.now.stop > last) last = item.now.stop
+    }
+  }
+  return last
+}
+
 function NowCard({ item, now, onPlay }: { item: GuideNowItem; now: number; onPlay: () => void }) {
   const channel = stripFlags(item.group.display_name)
-  const programme = item.now
+  const { now: programme, next } = airing(item, now)
   if (!programme) return null
   const percent = progressOf(programme, now)
   return (
@@ -291,9 +325,9 @@ function NowCard({ item, now, onPlay }: { item: GuideNowItem; now: number; onPla
         <span className="mt-2 block h-1 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label={`${percent}% do programa`}>
           <span className="block h-full rounded-full bg-emerald-400" style={{ width: `${percent}%` }} />
         </span>
-        {item.next && (
+        {next && (
           <span className="mt-1.5 truncate text-[11px] text-ink-500">
-            <span className="font-bold text-ink-400">{formatClock(item.next.start)}</span> {item.next.title}
+            <span className="font-bold text-ink-400">{formatClock(next.start)}</span> {next.title}
           </span>
         )}
       </span>

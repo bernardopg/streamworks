@@ -823,3 +823,29 @@ documentado.
 - Capa que não carrega: a caixa ficava vazia. A inicial do título fica
   sempre por baixo da imagem (sem teste; conferido na caixa).
 
+## Pendências da conferência da 1.25.0, revistas em 2026-12-15
+
+- **Card de "Ao vivo" mostrava o programa que já tinha acabado**, com a barra
+  cheia, até a atualização de 5 min ([HUB-10](../hub/HUB-10-pwa-touch-ui.md)).
+  O cartão passa para o seguinte (`airing`) e a página busca a lista nova uma
+  vez por término (`lastEnded`), sem insistir se o guia do servidor estiver
+  atrasado. Teste: "programa que acabou dá lugar ao seguinte e pede a lista
+  nova uma vez", em `LivePanel.test.tsx`.
+- **Busca: dois filmes pareciam o mesmo.** Registrado antes como "título
+  repetido de duas fontes"; era engano. O servidor devolve dez títulos
+  diferentes; dois só diferem no fim e eram cortados numa linha. O título de
+  filme e de série quebra em duas linhas (teste no escopo Filmes de
+  `SearchOverlay.test.tsx`). Uma junção de repetidos chegou a ser escrita e
+  foi desfeita antes do commit, por não ter defeito que a pedisse.
+- **Minimizar o player ignorava o toque rápido**: não confirmado. No
+  simulador de iOS o segundo de dois toques se perde abaixo de cerca de um
+  segundo, em qualquer botão; pode ser do simulador. Entrou
+  `touch-action: manipulation` no `html`, sem efeito medido. Aberto até
+  haver um iPhone físico.
+- **Cinema no Android: "Servidor respondeu HTTP 502"** durante uma
+  reinicialização do servidor
+  ([ATV-11](../android/ATV-11-search-settings-dpad.md)). 502, 503 e 504
+  dizem agora que é passageiro e pedem nova tentativa
+  (`remoteHubStatusMessage`, teste `gatewayErrorsSayTheyPass`). Não
+  reproduzido de novo na caixa.
+
