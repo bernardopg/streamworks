@@ -647,3 +647,14 @@ coletor ainda não mede.
   instrumentado, no Moto G7.
 - Abas Programas e Addons, e a rolagem até a segunda página, na caixa.
 
+### Correção dos pontos de falha (mesmo dia)
+
+Os três pontos acima foram corrigidos e conferidos na caixa, build release:
+o painel de conexões abre o Cinema do app com o foco na aba "Filmes", a
+busca por "12" em Séries mostra "2 títulos" sobre dois pôsteres, e o episódio
+da série com aspas aparece só com o nome dele. Na mesma passada um episódio
+tocou (15 s de posição, imagem na tela) e Voltar trouxe a ficha de volta com
+o foco em "Assistir". Sem nova bancada: a mudança é de rótulos e de um botão.
+Continuam sem conferência na caixa as abas Programas e Addons, a segunda
+página da grade e a ficha de título indisponível.
+

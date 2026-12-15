@@ -45,6 +45,7 @@ internal fun ConnectionPanel(
     indexCategories: Int = 0,
     indexProbing: Boolean = false,
     onRetryIndex: () -> Unit = {},
+    onCinema: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val connections = remember(context) { deviceConnections(context.applicationContext) }
@@ -85,8 +86,13 @@ internal fun ConnectionPanel(
             preferencesSync?.let {
                 Text("Favoritos: $it", color = SW.TextSecondary, style = MaterialTheme.typography.bodySmall)
             }
+            // O Cinema abre a tela do app. Antes este botão abria o Hub no
+            // navegador: na TV isso caía no seletor "Abrir com" do Android.
+            if (onCinema != null) {
+                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = onCinema) { Text(CINEMA_BUTTON) }
+            }
             Text("Hub no navegador · autenticação própria do servidor", color = SW.TextMuted, style = MaterialTheme.typography.labelMedium)
-            for ((route, label) in listOf("hub" to "Estado do servidor", "cinema" to "Cinema · filmes, séries e programas")) {
+            for ((route, label) in connectionBrowserLinks(nativeCinema = onCinema != null)) {
                 OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
                     remoteHubUrl(base, route)?.let { openExternal(context, Intent(Intent.ACTION_VIEW, it.toUri())) }
                 }) { Text(label) }
@@ -154,3 +160,9 @@ internal fun openExternal(context: android.content.Context, intent: Intent) {
         Toast.makeText(context, "O sistema não permitiu abrir este destino", Toast.LENGTH_LONG).show()
     }
 }
+
+internal const val CINEMA_BUTTON = "Cinema · filmes, séries e programas"
+
+/** Atalhos do painel que abrem o Hub no navegador: rota do Hub e rótulo. */
+internal fun connectionBrowserLinks(nativeCinema: Boolean): List<Pair<String, String>> =
+    listOfNotNull("hub" to "Estado do servidor", ("cinema" to CINEMA_BUTTON).takeUnless { nativeCinema })

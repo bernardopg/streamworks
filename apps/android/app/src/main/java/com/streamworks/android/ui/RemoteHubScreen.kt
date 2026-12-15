@@ -339,7 +339,7 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
         if (series == null) {
             ScreenHeader(
                 "Cinema",
-                cinemaSubtitle(tabTitle, state.total, state.query),
+                cinemaSubtitle(tabTitle, state.shownTotal(), state.query),
                 onClose,
             ) { RoundAction(if (searchOpen) Icons.Filled.Close else Icons.Filled.Search, if (searchOpen) "Fechar busca" else "Buscar", {
                 if (searchOpen) closeSearch() else searchOpen = true

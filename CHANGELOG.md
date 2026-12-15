@@ -116,6 +116,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Cinema: a busca mostra no cabeçalho o número de títulos que estão na
+  tela, o episódio não repete o nome da série quando a fonte o escreve duas
+  vezes, e o botão "Cinema" do painel de conexões abre a tela do app em vez
+  do Hub no navegador.
 - Cinema na TV, pelo controle remoto: ao sair de uma série o foco volta ao
   pôster dela, com a aba, a busca e a posição da grade preservadas, e ao
   fechar a ficha de um episódio volta ao episódio. A ficha de um título

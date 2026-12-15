@@ -250,6 +250,7 @@ private fun ConnectionSection(
     snap: CatalogSnapshot,
     progress: SyncProgress,
     preferencesSync: String?,
+    onCinema: () -> Unit,
 ) {
     val indexCapability by vm.indexCapability.collectAsStateWithLifecycle()
     val indexCategories by vm.indexCategories.collectAsStateWithLifecycle()
@@ -260,6 +261,7 @@ private fun ConnectionSection(
         indexCategories = indexCategories.size,
         indexProbing = indexProbing,
         onRetryIndex = vm::retryIndexProbe,
+        onCinema = onCinema,
     )
 }
 
@@ -498,7 +500,10 @@ private fun CatalogScreen(
                         }
                     }
                     Spacer(Modifier.height(22.dp))
-                    ConnectionSection(vm, controlRoomUrl, snap, progress, preferencesSync)
+                    ConnectionSection(vm, controlRoomUrl, snap, progress, preferencesSync, onCinema = {
+                        settingsOpen = false
+                        vm.openRemote("cinema")
+                    })
                     // ATV-14: o escopo só existe no modo conectado.
                     if (controlRoomUrl.isNotBlank()) {
                         Spacer(Modifier.height(22.dp))

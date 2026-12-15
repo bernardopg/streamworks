@@ -779,8 +779,13 @@ documentado.
   episódio, duas voltas com o foco no episódio e depois no pôster, e a busca
   mantendo "12". Medido: `CinemaState.kt` com 100% das linhas (40/40) nos
   testes da JVM; `RemoteHubScreen.kt` continua sem medição (COV-10).
-- Fica: o cabeçalho da busca mostra o total do servidor ("3 títulos") e a
-  grade mostra menos quando há repetidos; o nome do episódio não perde o
-  prefixo da série quando ela vem entre aspas; o botão "Cinema" do painel de
-  conexões abre o Hub no navegador, não a tela do app.
-
+- Os três achados que tinham ficado foram corrigidos em seguida, ainda em
+  2026-12-14. O cabeçalho conta o que está na tela quando tudo já carregou
+  (`headerCountsWhatIsOnScreenOnceEverythingIsLoaded`). O episódio perde o
+  nome da série também quando a fonte o repete depois do código, como em
+  `Série S01E01 - Série - Título`, e quando as aspas mudam de forma
+  (`seriesNameInDifferentQuotesIsStillRemovedFromTheEpisode`); o primeiro
+  teste, escrito sem olhar o dado do servidor, passava e não corrigia a
+  tela. E o botão "Cinema" do painel de conexões abre a tela do app, não o
+  Hub no navegador (`connectionsPanelKeepsOnlyTheServerStateLinkWhenCinemaIsNative`).
+  Conferidos na caixa, com a reprodução de um episódio.
