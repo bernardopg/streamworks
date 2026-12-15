@@ -666,6 +666,13 @@ documentado.
   países pedidos se perde e o primeiro pedido monta sob demanda; um aparelho
   que sincroniza antes de a ronda terminar (até 30 s para começar, mais a
   montagem) ainda pode esperar. O tempo de leitura do app não mudou.
+- Medição em produção em 2026-12-15, na caixa de TV: a primeira abertura
+  depois do run novo sincronizou em 10,4 s, sem estouro, e a segunda em
+  0,31 s. A ronda não pôde ser confirmada: uma implantação reiniciou o
+  servidor às 03:27, depois do último pedido v2 da caixa, e nada registra a
+  ronda no log. Detalhes em
+  [`android-benchmarks.md`](../../docs/platforms/android-benchmarks.md),
+  seção "Primeira sincronização depois de uma publicação".
 
 ## Filtro "sem país" vinha vazio nas emissoras e na playlist do índice
 
