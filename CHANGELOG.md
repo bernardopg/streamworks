@@ -7,6 +7,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.25.1] - 2026-12-15
+
 ### Corrigido
 
 - Página "Ao vivo" do Hub: o cartão de um programa que acabou passa para o
@@ -3090,7 +3092,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.25.0...main
+[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.25.1...main
+[1.25.1]: https://github.com/bernardopg/streamworks/releases/tag/v1.25.1
 [1.25.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.25.0
 [1.24.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.24.0
 [1.23.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.23.0

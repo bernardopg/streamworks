@@ -5,7 +5,7 @@ import { channelToGroup } from '@/lib/groups'
 import ChannelCard from './ChannelCard'
 import { useArrowNav } from '@/hooks/useArrowNav'
 
-export const VERSION = '1.25.0'
+export const VERSION = '1.25.1'
 
 /** Favoritos à mostra antes de "Mostrar todos": três fileiras no celular. */
 export const HOME_FAVORITES_PREVIEW = 12

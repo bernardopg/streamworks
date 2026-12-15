@@ -1,0 +1,1 @@
+StreamWorks 1.25.1: correções do Cinema (filme repetido em vários cards, capa que não carrega, foco que saía da tela na TV e aviso quando o servidor está reiniciando), da busca do Hub no iPhone com o teclado aberto e da página "Ao vivo", que mostrava o programa já encerrado.
