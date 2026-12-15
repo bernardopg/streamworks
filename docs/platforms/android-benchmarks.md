@@ -658,3 +658,22 @@ o foco em "Assistir". Sem nova bancada: a mudança é de rótulos e de um botão
 Continuam sem conferência na caixa as abas Programas e Addons, a segunda
 página da grade e a ficha de título indisponível.
 
+### Conferência da 1.25.0 publicada (2026-12-15)
+
+Fecha o que tinha ficado sem verificação. Na caixa de TV foi instalado o APK
+da release (`StreamWorks-Android-1.25.0.apk`, `versionCode` 55), com o
+checksum conferido contra o `SHA256SUMS` assinado.
+
+| Verificação | Onde | Observado |
+| --- | --- | --- |
+| Suíte instrumentada completa | Moto G7, pacote de desenvolvimento 1.25.0 | 33 testes aprovados |
+| Botão "Cinema" do painel de conexões | Moto G7, pelo toque | Abre o Cinema do app; "Estado do servidor" é o único atalho sob "Hub no navegador"; Voltar retorna à tela inicial |
+| Aba Programas | Caixa, pelo controle | "Nenhum título disponível aqui." com o foco em "Tentar novamente"; o servidor tem zero programas neste catálogo |
+| Aba Addons | Caixa, pelo controle | 447 títulos; a ficha abre com o foco em "Assistir" e Voltar devolve o foco ao mesmo pôster |
+| Tocar um título de addon | Caixa | Streams resolvidos em menos de 1 s, reprodução com 17 s de posição e imagem na tela; Voltar traz a ficha com o foco em "Assistir" |
+
+Continua sem conferência em aparelho: a tela "Buscando streams…" (a busca foi
+rápida demais para capturar), a ficha de título indisponível, a segunda
+página da grade e a aba Programas com conteúdo. As capturas do celular não
+foram versionadas.
+

@@ -9,7 +9,7 @@ milestone: M4
 sprint: S03
 tags: [android, tv, ui]
 related_tasks: [ATV-03, ATV-10]
-last_updated: 2026-12-14
+last_updated: 2026-12-15
 ---
 ## Descrição
 
@@ -51,4 +51,9 @@ código (ADD-05) é o caminho para não digitar token no controle.
   por voz continua por fazer.
 - 2026-12-14: corrigidos também o total da busca, o nome da série repetido no
   episódio e o botão "Cinema" do painel de conexões, que abria o navegador.
+- 2026-12-15: conferência com a 1.25.0 publicada. Na caixa, com o APK da
+  release, as abas Programas (vazia no servidor) e Addons (447 títulos, ficha,
+  volta e reprodução de um título); no Moto G7, os 33 testes instrumentados e
+  o botão "Cinema" do painel de conexões. Detalhe em
+  [android-benchmarks.md](../../docs/platforms/android-benchmarks.md).
 
