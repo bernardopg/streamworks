@@ -57,7 +57,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -446,6 +448,27 @@ private fun androidx.compose.foundation.layout.ColumnScope.PosterGrid(state: Rem
         snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .collect { last -> if (last >= grid.layoutInfo.totalItemsCount - 12) vm.loadMore() }
     }
+    // Segurando uma seta do controle, a rolagem do Compose perde o passo: o
+    // pedido de trazer o item para a tela é interrompido pelo foco seguinte e
+    // o pôster em foco ficava fora da área visível, sem contorno na tela
+    // (visto na caixa em 2026-12-15). Depois de o foco assentar, a grade rola
+    // até ele, sem animação.
+    var focusedId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(focusedId) {
+        val id = focusedId ?: return@LaunchedEffect
+        repeat(2) { withFrameNanos { } }
+        val index = state.items.indexOfFirst { it.id == id }
+        val info = grid.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == index }
+        val reveal = posterReveal(
+            index = index,
+            top = item?.offset?.y,
+            height = item?.size?.height ?: 0,
+            viewportStart = info.viewportStartOffset + info.beforeContentPadding,
+            viewportEnd = info.viewportEndOffset - info.afterContentPadding,
+        ) ?: return@LaunchedEffect
+        grid.scrollToItem(reveal.first, reveal.second)
+    }
     LazyVerticalGrid(
         GridCells.Adaptive(if (tv) 150.dp else 108.dp),
         state = grid,
@@ -454,7 +477,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.PosterGrid(state: Rem
         horizontalArrangement = Arrangement.spacedBy(if (tv) 18.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 16.dp),
     ) {
-        items(state.items, key = { it.id }) { item -> VodPoster(item, onOpen, focusFor(item)) }
+        items(state.items, key = { it.id }) { item ->
+            VodPoster(item, onOpen, focusFor(item).onFocusChanged { if (it.isFocused) focusedId = item.id })
+        }
         if (state.loading && state.items.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = SW.Violet)
         }
@@ -478,10 +503,11 @@ private fun VodPoster(item: VodTitle, onOpen: (VodTitle) -> Unit, modifier: Modi
             contentAlignment = Alignment.Center,
         ) {
             val poster = tmdbImage(item.meta?.poster_path.orEmpty(), "w342") ?: item.logo.takeIf { it.startsWith("http") }
-            if (poster == null) {
-                Text((item.displayTitle().firstOrNull { it.isLetterOrDigit() } ?: '?').uppercase(), color = SW.TextFaint, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
-            } else {
-                AsyncImage(poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().background(SW.Elevated, shape))
+            // A inicial fica sempre por baixo: capa que não carrega (URL morta)
+            // deixava a caixa vazia, diferente do título que não tem capa.
+            Text((item.displayTitle().firstOrNull { it.isLetterOrDigit() } ?: '?').uppercase(), color = SW.TextFaint, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
+            if (poster != null) {
+                AsyncImage(poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(shape))
             }
             if (item.season_count > 0) Box(
                 Modifier.align(Alignment.BottomStart).padding(6.dp).background(SW.Ink.copy(alpha = 0.82f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 3.dp),

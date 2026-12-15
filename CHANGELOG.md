@@ -9,6 +9,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Cinema no app Android: o mesmo filme não aparece mais em dois cards quando
+  uma fonte traz o ano no título e a outra não; a capa que não carrega
+  mostra a inicial do título em vez de uma caixa vazia; e, na TV, o pôster em
+  foco continua na tela quando se segura a seta do controle.
 - Busca do Hub no iPhone: com o teclado aberto, a página de baixo aparecia
   entre o painel da busca e o teclado. O painel agora cobre a tela e só a
   lista de resultados recua.

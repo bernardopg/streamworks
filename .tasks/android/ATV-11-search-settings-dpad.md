@@ -60,4 +60,6 @@ código (ADD-05) é o caminho para não digitar token no controle.
   da grade do Cinema e o botão em "Buscando streams…" com o foco. Visto e fica:
   o mesmo filme em vários cards quando o título varia, e pôster sem capa que
   aparece vazio em vez de mostrar a inicial.
+- 2026-12-15: corrigidos o filme repetido em vários cards, a capa que não
+  carrega e o foco que saía da tela ao segurar a seta na grade do Cinema.
 
