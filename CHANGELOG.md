@@ -116,6 +116,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Cinema na TV, pelo controle remoto: ao sair de uma série o foco volta ao
+  pôster dela, com a aba, a busca e a posição da grade preservadas, e ao
+  fechar a ficha de um episódio volta ao episódio. A ficha de um título
+  indisponível abre com o foco em "Voltar" em vez de ficar sem foco. A
+  rolagem não repete nem pula títulos quando o servidor manda repetidos, a
+  temporada aberta é a que o servidor indica e o nome do episódio não perde
+  palavras que contêm o nome da série.
 - Barra de busca do player do Hub: `setPointerCapture` e
   `releasePointerCapture` lançam `NotFoundError` quando o ponteiro já não
   está ativo (`pointercancel`, eventos sintéticos, jsdom 31.3), e o erro

@@ -58,6 +58,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -147,6 +150,23 @@ internal fun FocusTrap(modifier: Modifier = Modifier, initial: FocusRequester? =
     ) { content() }
 }
 
+/**
+ * TV: o BACK vai sempre para os BackHandlers, em ordem. Sem isto o Compose
+ * transforma o BACK em "sair do foco" (FocusDirection.Exit) quando há item
+ * focado: o primeiro voltar sumia sem efeito visível, na raiz eram precisos
+ * três para sair e, no player, o foco saía do botão em vez de esconder os
+ * controles (visto na caixa em 2026-12-04). Fica na raiz da tela.
+ */
+@Composable
+internal fun Modifier.tvBackToHandlers(): Modifier {
+    val dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    return onPreviewKeyEvent { event ->
+        if (event.key != androidx.compose.ui.input.key.Key.Back) return@onPreviewKeyEvent false
+        if (event.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) dispatcher?.onBackPressed()
+        true
+    }
+}
+
 /** Foco inicial só na TV ou com teclado/D-pad em uso, como na tela de Conexões. */
 @Composable
 internal fun wantsInitialFocus(): Boolean =
@@ -203,7 +223,7 @@ internal fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit, m
 }
 
 @Composable
-internal fun StateMessage(text: String, actionLabel: String?, onAction: () -> Unit, color: Color = SW.TextSecondary) {
+internal fun StateMessage(text: String, actionLabel: String?, onAction: () -> Unit, color: Color = SW.TextSecondary, requestFocus: Boolean = true) {
     val focus = remember { FocusRequester() }
     Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(text, color = color, style = MaterialTheme.typography.bodyLarge)
@@ -217,7 +237,7 @@ internal fun StateMessage(text: String, actionLabel: String?, onAction: () -> Un
                     .padding(horizontal = 22.dp, vertical = 11.dp),
             ) { Text(actionLabel, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
             // Na TV o foco precisa cair no botão, ou o D-pad fica sem alvo.
-            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+            LaunchedEffect(requestFocus) { if (requestFocus) focus.requestFocus() }
         }
     }
 }
@@ -239,13 +259,14 @@ private val ADDONS_TAB = "addons" to "Addons"
 
 @Composable
 internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose: () -> Unit, onPlay: (ChannelGroup) -> Unit) {
-    val tv = LocalFormFactor.current == FormFactor.TV
     var detail by remember { mutableStateOf<VodTitle?>(null) }
     // Ao fechar a ficha, o foco volta ao pôster que a abriu (senão a grade
     // fica sem nada focado e o controle "some" na TV).
     var returnId by remember { mutableStateOf<String?>(null) }
     val returnFocus = remember { FocusRequester() }
     val firstTab = remember { FocusRequester() }
+    // A grade continua na mesma linha quando a série sai da tela.
+    val posters = androidx.compose.runtime.key(state.kind, state.query) { rememberLazyGridState() }
     val keyboardFocus = wantsInitialFocus()
     // A aba Addons só existe quando o servidor tem addons com catálogo.
     // Standalone: sem servidor não há VOD publicado; só os addons e as listas do aparelho.
@@ -253,10 +274,15 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
     val tabTitle = (tabs.firstOrNull { it.first == state.kind } ?: CINEMA_TABS.first()).second.lowercase()
     LaunchedEffect(detail == null, state.series == null, state.items.isNotEmpty()) {
         if (!keyboardFocus || detail != null || returnId == null || state.items.isEmpty()) return@LaunchedEffect
+        if (state.items.none { it.id == returnId }) return@LaunchedEffect
         repeat(FOCUS_TRAP_FRAMES) {
             withFrameNanos { }
-            if (runCatching { returnFocus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            if (runCatching { returnFocus.requestFocus() }.getOrDefault(false)) {
+                returnId = null
+                return@LaunchedEffect
+            }
         }
+        returnId = null
         // O pôster saiu da tela (lista recarregada): o foco vai para a primeira aba.
         runCatching { firstTab.requestFocus() }
     }
@@ -274,17 +300,34 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
         }
     }
     var query by remember { mutableStateOf(state.query) }
+    fun closeSearch() {
+        query = ""
+        searchOpen = false
+        returnId = null
+        if (state.query.isNotEmpty()) vm.load(query = "")
+    }
+    fun closeSeries() {
+        returnId = state.series?.id
+        vm.backToPosters()
+    }
+    fun retry() {
+        val series = state.series
+        when {
+            series != null -> vm.episodes(series, state.season)
+            state.items.isNotEmpty() && state.canLoadMore() -> vm.loadMore()
+            else -> vm.load()
+        }
+    }
     BackHandler(enabled = LocalRemoteActive.current) {
         when {
-            detail != null -> detail = null
-            searchOpen -> { searchOpen = false; if (state.query.isNotBlank()) { query = ""; vm.load(query = "") } }
-            state.series != null -> vm.load()
+            detail != null -> { vm.clearNotice(); detail = null }
+            state.series != null -> closeSeries()
+            searchOpen -> closeSearch()
             else -> onClose()
         }
     }
-    val keyboard = wantsInitialFocus()
-    LaunchedEffect(Unit) {
-        if (!keyboard) return@LaunchedEffect
+    LaunchedEffect(state.standalone) {
+        if (!keyboardFocus) return@LaunchedEffect
         repeat(FOCUS_TRAP_FRAMES) {
             withFrameNanos { }
             if (runCatching { firstTab.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
@@ -296,11 +339,10 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
         if (series == null) {
             ScreenHeader(
                 "Cinema",
-                if (state.total > 0) "${formatCountShort(state.total)} títulos · filmes, séries e programas" else "Filmes, séries e programas",
+                cinemaSubtitle(tabTitle, state.total, state.query),
                 onClose,
             ) { RoundAction(if (searchOpen) Icons.Filled.Close else Icons.Filled.Search, if (searchOpen) "Fechar busca" else "Buscar", {
-                if (searchOpen && state.query.isNotBlank()) { query = ""; vm.load(query = "") }
-                searchOpen = !searchOpen
+                if (searchOpen) closeSearch() else searchOpen = true
             }, Modifier.focusRequester(searchButton)) }
             if (searchOpen && tvSearch) {
                 // Na TV: teclado do app (o do sistema pode não ter D-pad) e
@@ -312,7 +354,7 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                     maxLines = 1,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).background(SW.GlassFill, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
                 )
-                TvKeyboard(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 10.dp))
+                TvKeyboard(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 10.dp), requestInitialFocus = remember { returnId == null })
                 LaunchedEffect(query) {
                     if (query == state.query) return@LaunchedEffect
                     kotlinx.coroutines.delay(TV_SEARCH_DEBOUNCE_MS)
@@ -332,11 +374,11 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
                 items(tabs) { (kind, title) ->
-                    SelectChip(title, kind == state.kind, { vm.load(kind, query) }, if (kind == CINEMA_TABS.first().first) Modifier.focusRequester(firstTab) else Modifier)
+                    SelectChip(title, kind == state.kind, { vm.load(kind, query) }, if (kind == tabs.first().first) Modifier.focusRequester(firstTab) else Modifier)
                 }
             }
         } else {
-            ScreenHeader(series.displayTitle(), series.subtitleLine().ifBlank { "Série" }, { vm.load() })
+            ScreenHeader(series.displayTitle(), series.subtitleLine().ifBlank { "Série" }, ::closeSeries)
             if (state.seasons.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
                 items(state.seasons) { season ->
                     SelectChip("Temporada ${season.season}", state.season == season.season, { vm.episodes(series, season.season) })
@@ -344,9 +386,9 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
             }
         }
         if (state.loading && state.items.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = SW.Violet)
-        state.error?.let { StateMessage(it, "Tentar novamente", { series?.let { s -> vm.episodes(s, state.season) } ?: vm.load() }, SW.Rose) }
+        state.error?.let { StateMessage(it, "Tentar novamente", ::retry, SW.Rose, !searchOpen || series != null) }
         if (state.error == null && !state.loading && state.items.isEmpty()) {
-            StateMessage(state.message ?: if (state.query.isNotBlank()) "Nada encontrado para \"${state.query}\"." else "Nenhum título disponível aqui.", "Tentar novamente", { vm.load() })
+            StateMessage(state.message ?: if (state.query.isNotBlank()) "Nada encontrado para \"${state.query}\"." else "Nenhum título disponível aqui.", "Tentar novamente", ::retry, requestFocus = !searchOpen || series != null)
         }
         val firstEpisode = remember { FocusRequester() }
         // Ao abrir a série, o pôster some e o foco iria junto: vai para o 1º episódio.
@@ -365,9 +407,14 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                 else -> Modifier
             }
         }
-        if (series != null) EpisodeGrid(state, focusFor, onOpen = { returnId = it.id; detail = it }) else PosterGrid(state, vm, focusFor, onOpen = { item ->
-            returnId = item.id
-            if (state.kind == "series" || item.isAddonSeries()) vm.episodes(item) else detail = item
+        if (series != null) EpisodeGrid(state, focusFor, onOpen = { returnId = it.id; detail = it }) else PosterGrid(state, vm, posters, focusFor, onOpen = { item ->
+            if (state.kind == "series" || item.isAddonSeries()) {
+                returnId = null
+                vm.episodes(item)
+            } else {
+                returnId = item.id
+                detail = item
+            }
         })
     }
     // A ficha fica aberta durante a reprodução: ao sair do player, volta-se a ela.
@@ -376,7 +423,7 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
         // Episódio de addon toca com o nome da série; o título dele é só "Piloto".
         val name = state.series?.takeIf { addon && item.episode != null }?.let { "${it.displayTitle()} · T${item.season ?: 1}E${item.episode}" } ?: item.displayTitle()
         VodDetail(
-            item,
+            item, series = state.series,
             onPlay = { if (addon) vm.playAddon(item, name, onPlay) else onPlay(item.toPlaybackGroup()) },
             onClose = { vm.clearNotice(); detail = null },
             addon = addon, busy = state.resolving, notice = state.notice,
@@ -391,11 +438,11 @@ internal fun formatCountShort(value: Int): String = when {
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.PosterGrid(state: RemoteHubState, vm: RemoteHubViewModel, focusFor: (VodTitle) -> Modifier, onOpen: (VodTitle) -> Unit) {
+private fun androidx.compose.foundation.layout.ColumnScope.PosterGrid(state: RemoteHubState, vm: RemoteHubViewModel, grid: androidx.compose.foundation.lazy.grid.LazyGridState, focusFor: (VodTitle) -> Modifier, onOpen: (VodTitle) -> Unit) {
     val tv = LocalFormFactor.current == FormFactor.TV
-    val grid = rememberLazyGridState()
     // Rolagem contínua: perto do fim da grade, pede a próxima página.
-    LaunchedEffect(grid, state.kind, state.query) {
+    LaunchedEffect(grid, state.offset, state.error) {
+        if (state.error != null) return@LaunchedEffect
         snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .collect { last -> if (last >= grid.layoutInfo.totalItemsCount - 12) vm.loadMore() }
     }
@@ -466,8 +513,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.EpisodeGrid(state: Re
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("E%02d".format(ep.episode ?: 0), color = SW.VioletSoft, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(episodeLabel(ep, state.series?.displayTitle().orEmpty()), color = SW.TextPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                val label = episodeLabel(ep, state.series?.displayTitle().orEmpty())
+                if (ep.episode != null && label != "Episódio ${ep.episode}") {
+                    Text("E%02d".format(ep.episode), color = SW.VioletSoft, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                Text(label, color = SW.TextPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = SW.TextMuted, modifier = Modifier.size(20.dp))
             }
         }
@@ -478,14 +528,17 @@ private fun androidx.compose.foundation.layout.ColumnScope.EpisodeGrid(state: Re
 @Composable
 private fun VodDetail(
     item: VodTitle, onPlay: () -> Unit, onClose: () -> Unit,
-    addon: Boolean = false, busy: Boolean = false, notice: String? = null,
+    series: VodTitle?, addon: Boolean = false, busy: Boolean = false, notice: String? = null,
 ) {
     val tv = LocalFormFactor.current == FormFactor.TV
     val playFocus = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
     // Título de addon não traz URL: os streams são pedidos ao servidor ao tocar.
     val playable = addon || item.url.startsWith("http://") || item.url.startsWith("https://")
-    FocusTrap(Modifier.fillMaxSize().background(SW.Ink).clickable(enabled = false) {}, initial = playFocus) {
-        val backdrop = tmdbImage(item.meta?.backdrop_path.orEmpty(), "w780")
+    // Botão desabilitado não aceita foco: sem URL tocável a ficha abria sem
+    // nada focado e o controle ficava sem dono. O foco vai para "Voltar".
+    FocusTrap(Modifier.fillMaxSize().background(SW.Ink).clickable(enabled = false) {}, initial = if (playable) playFocus else closeFocus) {
+        val backdrop = tmdbImage(item.meta?.backdrop_path.orEmpty().ifBlank { series?.meta?.backdrop_path.orEmpty() }, "w780")
         if (backdrop != null) {
             // Tela parada: uma imagem e um véu custam pouco até na Mali-400. No
             // LOW o véu é sólido (sem degradê), como no resto do app.
@@ -497,12 +550,12 @@ private fun VodDetail(
                 ),
             )
         }
-        val poster = tmdbImage(item.meta?.poster_path.orEmpty(), "w342") ?: item.logo.takeIf { addon && it.startsWith("https://") }
+        val poster = detailPoster(item, series)
         val heading: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(item.displayTitle(), color = SW.TextPrimary, style = if (tv) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(if (item.episode != null && series != null) series.displayTitle() else item.displayTitle(), color = SW.TextPrimary, style = if (tv) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 item.subtitleLine().takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextSecondary, style = MaterialTheme.typography.titleSmall) }
-                item.episode?.let { Text("Temporada ${item.season ?: 1} · episódio $it", color = SW.TextMuted, style = MaterialTheme.typography.labelLarge) }
+                item.episode?.let { Text(episodeHeading(item, series), color = SW.TextMuted, style = MaterialTheme.typography.labelLarge) }
             }
         }
         val actions: @Composable (Modifier) -> Unit = { mod ->
@@ -513,7 +566,9 @@ private fun VodDetail(
                         .focusRequester(playFocus)
                         .background(if (playable) SW.Violet else SW.GlassFill, RoundedCornerShape(12.dp))
                         .focusHalo(12)
-                        .clickable(interactionSource = null, indication = null, enabled = playable && !busy, onClick = onPlay)
+                        // Enquanto busca os streams o botão segue habilitado e só
+                        // ignora o clique: desabilitado, ele largava o foco.
+                        .clickable(interactionSource = null, indication = null, enabled = playable) { if (!busy) onPlay() }
                         .padding(horizontal = 22.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -523,6 +578,7 @@ private fun VodDetail(
                 }
                 Box(
                     Modifier
+                        .focusRequester(closeFocus)
                         .background(SW.GlassFill, RoundedCornerShape(12.dp))
                         .focusHalo(12)
                         .clickable(interactionSource = null, indication = null, onClick = onClose)
@@ -534,7 +590,7 @@ private fun VodDetail(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 notice?.let { Text(it, color = SW.Rose, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.widthIn(max = 640.dp)) }
                 Text(
-                    item.meta?.overview.orEmpty().ifBlank { "Sem sinopse." },
+                    item.meta?.overview.orEmpty().ifBlank { series?.meta?.overview.orEmpty() }.ifBlank { "Sem sinopse." },
                     color = SW.TextSecondary, style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.widthIn(max = 640.dp),
                 )
@@ -576,17 +632,3 @@ private fun VodDetail(
         }
     }
 }
-
-/**
- * "#blackAF S01E02" na lista da própria série só repete o nome: fica o que
- * sobra depois de tirar o nome da série e o código SxxEyy, ou "Episódio N".
- */
-internal fun episodeLabel(ep: VodTitle, seriesTitle: String): String {
-    var label = ep.displayTitle()
-    if (seriesTitle.isNotBlank()) label = label.replace(seriesTitle, "", ignoreCase = true)
-    label = label.replace(Regex("(?i)\\bS\\d{1,2}\\s*E\\d{1,3}\\b"), "")
-        .trim(' ', '-', '–', ':', '·', '|', '.')
-        .trim()
-    return label.ifBlank { "Episódio ${ep.episode ?: "?"}" }
-}
-

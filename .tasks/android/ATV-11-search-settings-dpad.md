@@ -9,7 +9,7 @@ milestone: M4
 sprint: S03
 tags: [android, tv, ui]
 related_tasks: [ATV-03, ATV-10]
-last_updated: 2026-12-09
+last_updated: 2026-12-14
 ---
 ## Descrição
 
@@ -41,3 +41,12 @@ do campo. Registrado em [BUGS.md](../testing/BUGS.md). O `TvKeyboard` tem
 também o layout completo (maiúsculas e símbolos) para o endereço e o token
 de "Conexões", que ainda usam o campo do sistema. A instalação por QR e
 código (ADD-05) é o caminho para não digitar token no controle.
+- 2026-12-14: revisão do Cinema na caixa pelo controle. Corrigidos o foco ao
+  sair de uma série e ao fechar a ficha, a ficha de título indisponível sem
+  foco, a paginação com repetidos, a temporada indicada pelo servidor e o
+  nome do episódio; a busca com o teclado do app foi conferida na caixa
+  (digitar, filtrar e voltar). Registro em
+  [BUGS](../testing/BUGS.md) e medição em
+  [android-benchmarks.md](../../docs/platforms/android-benchmarks.md). A busca
+  por voz continua por fazer.
+

@@ -33,7 +33,7 @@ data class VodPage(val ok: Boolean = false, val available: Boolean = false, val 
 @Serializable
 data class VodSeason(val season: Int, val episode_count: Int = 0)
 @Serializable
-data class VodEpisodes(val ok: Boolean = false, val available: Boolean = false, val seasons: List<VodSeason> = emptyList(), val items: List<VodTitle> = emptyList())
+data class VodEpisodes(val ok: Boolean = false, val available: Boolean = false, val seasons: List<VodSeason> = emptyList(), val items: List<VodTitle> = emptyList(), val season: Int? = null)
 /**
  * API nativa só de leitura (Cinema e Estatísticas): origem fixa, respostas
  * limitadas e cancelamento. Pelo gateway essas rotas exigem o mesmo bearer do
