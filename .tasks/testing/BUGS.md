@@ -789,3 +789,20 @@ documentado.
   tela. E o botão "Cinema" do painel de conexões abre a tela do app, não o
   Hub no navegador (`connectionsPanelKeepsOnlyTheServerStateLinkWhenCinemaIsNative`).
   Conferidos na caixa, com a reprodução de um episódio.
+
+## Busca do Hub no iPhone mostrava a página de baixo com o teclado aberto
+
+- Achado em 2026-12-15, no Safari de um iPhone simulado (iOS 27.2),
+  [HUB-10](../hub/HUB-10-pwa-touch-ui.md): com o teclado aberto, cards da
+  página "Ao vivo" apareciam por cima da lista de resultados, na faixa entre
+  o fim do painel da busca e o teclado.
+- Causa: o painel era encolhido para terminar onde o teclado começa
+  (`bottom` com a altura coberta), e a barra de acessórios do teclado do iOS
+  é translúcida; a faixa que sobrava mostrava o que estava atrás.
+- Correção: o painel continua cobrindo a tela e o recuo do teclado vira
+  `padding-bottom` do conteúdo (`SearchOverlay.tsx`).
+- Regressão: "com o teclado virtual aberto a busca cobre a tela e recua só o
+  conteúdo", em `SearchOverlay.test.tsx`. O teste anterior afirmava o
+  encolhimento, que era a causa.
+- Conferido no simulador depois da correção. Não conferido em iPhone físico.
+

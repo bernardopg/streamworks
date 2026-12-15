@@ -7,6 +7,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- Busca do Hub no iPhone: com o teclado aberto, a página de baixo aparecia
+  entre o painel da busca e o teclado. O painel agora cobre a tela e só a
+  lista de resultados recua.
+
 ## [1.25.0] - 2026-12-14
 
 ### Adicionado

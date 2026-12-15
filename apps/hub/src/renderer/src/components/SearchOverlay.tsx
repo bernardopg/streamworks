@@ -291,8 +291,10 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) 
   }, [activeIndex])
 
   // Começa abaixo da TitleBar: cobrindo-a, a busca escondia os botões e a área
-  // de arrastar da janela no Electron. Com o teclado virtual aberto, termina
-  // onde ele começa, para a lista não ficar atrás dele.
+  // de arrastar da janela no Electron. Com o teclado virtual aberto, o painel
+  // continua cobrindo a tela e só o conteúdo recua a altura dele: encolhido
+  // até o teclado, sobrava uma faixa no Safari do iOS (a barra de acessórios
+  // do teclado é translúcida) por onde a página de baixo aparecia.
   return (
     <div
       ref={dialogRef}
@@ -303,9 +305,9 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) 
       aria-busy={loading}
       data-keyboard={inset.bottom > 0 ? 'open' : undefined}
       style={inset.bottom > 0 || inset.top > 0
-        ? { top: `calc(var(--titlebar-height) + var(--safe-top) + ${inset.top}px)`, bottom: inset.bottom }
+        ? { top: `calc(var(--titlebar-height) + var(--safe-top) + ${inset.top}px)`, paddingBottom: inset.bottom }
         : undefined}
-      className="fixed inset-x-0 bottom-0 top-[calc(var(--titlebar-height)+var(--safe-top))] z-50 flex flex-col bg-bg-base/95 pb-safe px-safe backdrop-blur-md animate-fade-in data-[keyboard]:pb-0"
+      className="fixed inset-x-0 bottom-0 top-[calc(var(--titlebar-height)+var(--safe-top))] z-50 flex flex-col bg-bg-base/95 pb-safe px-safe backdrop-blur-md animate-fade-in"
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
       onKeyDown={(e) => {
         if (e.key !== 'Tab') return
