@@ -8,7 +8,7 @@ milestone: M9
 sprint: S02
 tags: [epic, catalog, classification]
 related_tasks: [OPS-01, HUB-09]
-last_updated: 2026-12-09
+last_updated: 2026-12-14
 ---
 ## Descrição
 
@@ -26,7 +26,7 @@ liberação parcial do cofre.
 ## Passos de implementação
 
 - [x] [CAT-01](CAT-01-merge-and-deploy.md): Mesclar e implantar classificação, referência, índice único, playlist por país e cofre parcial
-- [ ] [CAT-02](CAT-02-android-index.md): Android consome o índice único com os mesmos filtros do Hub
+- [x] [CAT-02](CAT-02-android-index.md): Android consome o índice único com os mesmos filtros do Hub
 - [x] [CAT-03](CAT-03-profile-keywords-audit.md): Palavras-chave dos perfis e auditoria de classificação a cada run
 - [x] [CAT-04](CAT-04-pipeline-genre-noise.md): Gênero do pipeline com menos ruído na origem
 - [x] [CAT-05](CAT-05-real-broadcasters.md): Filtro de emissoras só com emissoras de verdade

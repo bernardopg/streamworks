@@ -1,7 +1,7 @@
 ---
 id: CAT-02
 title: "Android consome o índice único com os mesmos filtros do Hub"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: CAT-00
 priority: High
@@ -405,7 +405,6 @@ já usa o mesmo registro de famílias.
   assembleDebug, assembleDebugAndroidTest e assembleRelease concluídos.
   O Python 3.11 passou em 3.951 testes, com 99,40% de cobertura de ramos
   e linhas combinada. A revisão foi individual a pedido do responsável.
-  A tarefa aguarda CI e merge para passar a Done.
 - 2026-12-14: conferidos 101 no botão Esportes e 40 de 101 na grade.
   Instrumentação no Moto G7 com 31 testes após ajustar a asserção da
   bandeira para ROMs com e sem glifo. CI obrigatório verde em `9a0c1af`.
@@ -416,3 +415,7 @@ já usa o mesmo registro de famílias.
   A bancada recusa TV física API 25 sem AOT válido. Quatro casos de
   regressão falharam antes da correção. 77 testes da bancada e 3.955
   testes Python passaram com cobertura total de 99,40%.
+- 2026-12-14: concluída no [PR #186](https://github.com/bernardopg/streamworks/pull/186),
+  integrado ao `main` em `e9f69ab`. Os 38 checks passaram em `ed39c6e`,
+  sem discussões pendentes. A árvore do merge é idêntica à validada.
+  A tela inicial e o uso offline continuam com o catálogo móvel.
