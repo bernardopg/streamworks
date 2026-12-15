@@ -122,8 +122,9 @@ autorização de controle sem disparar jobs. Protocolo e limites na revisão aba
 
 O servidor tem um índice único de canais, que o Hub já usa. O app ganhou o
 cliente dessas rotas (`catalog/ChannelIndexClient.kt`, CAT-02). Por enquanto
-**só "Favoritos" e "Continue assistindo" usam o índice** (ver abaixo); a tela
-inicial, as categorias, a busca e o player continuam com o catálogo móvel
+**"Favoritos", "Continue assistindo" e a tela de categoria usam o índice**
+(ver abaixo); a tela inicial, "Todos os Canais", a busca e o player continuam
+com o catálogo móvel
 descrito acima, que o app ainda baixa inteiro. O cliente existe para a tela pedir uma página por vez, já
 filtrada, em vez de manter o catálogo inteiro na memória (105 MB de heap na
 caixa de 1 GB).
@@ -252,6 +253,53 @@ pessoa acionar "Verificar o índice de canais": o índice continua disponível. 
 `catalog/channel_index_lookup`, com contagens (chaves pedidas, cards achados,
 lotes, milissegundos) e o desfecho, sem chave nem nome de canal; a falha gera
 também o `channel_index_failed` do cliente, com o host.
+
+O pedido leva o país do recorte em uso (`country`), com a regra do filtro de
+país da grade: o canal com edição do país vem com ela na frente, como
+principal, e o que não tem vem igual. A regra **não tira** as fontes dos
+outros países; por isso o card do índice pode ter mais fontes que o do
+catálogo móvel recortado, que só leva as do país e as sem país. Trocar o
+recorte refaz a busca.
+
+**Tela de categoria em páginas** (`catalog/IndexCategoryPager.kt`). Com o
+índice disponível, abrir uma categoria pede a primeira página de
+`/api/channel-groups` (40 cards) com os padrões "Funcionando" e "Livre" e o
+país do recorte. Só as abas que o índice anunciou na sonda abrem assim: para
+um slug que ele não conhece o servidor devolveria todos os canais. "Em
+Destaque" e "Todos os Canais" continuam com o catálogo do aparelho.
+
+- A tela é uma grade só (uma fileira, no celular), na ordem do servidor. As
+  opções de país, qualidade, formato, saúde e classificação ficam na faixa
+  abaixo das categorias. Emissora e modalidade aparecem quando há opções.
+  Escolha com toque ou OK e use Voltar para cancelar. Cada filtro aceita
+  uma opção por vez. "Tudo" remove a restrição daquela dimensão e "Sem país"
+  busca só edições sem país informado. "Restaurar padrões" retoma o país do
+  catálogo, Funcionando e Livre. A seleção vale só para a categoria aberta.
+- As contagens vêm da primeira página, sem recalcular sobre os cards visíveis.
+  Mudar um filtro cancela a consulta anterior e começa no primeiro card.
+  Se a consulta falhar, use "Tentar novamente".
+- Enquanto busca a primeira página com os padrões, a grade mostra os cards
+  locais. Com filtros personalizados, espera a resposta para evitar exibir
+  canais fora da seleção. As páginas seguintes têm marcadores sem foco no fim.
+- A página seguinte é pedida quando a tela chega a 20 cards do fim do que já
+  carregou, uma por vez.
+- Memória: até 800 cards da categoria aberta (depois disso a lista para e um
+  aviso manda usar a busca) e os da categoria aberta antes dela. Valor
+  provisório, a medir na caixa.
+- Outro run no meio recomeça da primeira página, uma vez, com a lista antiga
+  na tela até a nova chegar. Falha passageira mantém o que carregou, mostra um
+  aviso e tenta de novo ao rolar (depois de 5 s) ou na próxima sincronização.
+  Token recusado, rota ausente ou formato antigo rebaixam o índice e a tela
+  volta ao catálogo do aparelho, com as seções.
+- O coração segue a regra de todos os favoritos do canal. No player, os relacionados e
+  a troca de canal seguem os cards carregados na categoria quando ela contém
+  o canal atual. Aproximar-se do fim também pede mais uma página. Fora dessa
+  lista, vale o catálogo local. A ficha e a lista de fontes da TV mostram a
+  saúde informada pelo índice. O código da edição continua legível em ROMs
+  sem o glifo da bandeira.
+- Cada página vai para o diagnóstico como `catalog/channel_index_page`: a aba,
+  o offset, os cards recebidos, o total, os cards em memória, os milissegundos
+  e o desfecho, sem nome de canal.
 
 **Critério de capacidade** (`indexCapability`, função pura sobre a resposta de
 `/api/categories`):

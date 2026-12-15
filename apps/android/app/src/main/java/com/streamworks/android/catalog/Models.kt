@@ -63,6 +63,8 @@ data class ChannelVariant(
     val tvg_id: String = "",
     val label: String = "",
     val headers: Map<String, String> = emptyMap(),
+    /** Saúde atual do índice, sem alterar a preferência salva. */
+    @kotlinx.serialization.Transient val indexHealth: String = "",
 )
 
 /** Grupo de canais (nome-base + variantes). Espelha /api/channel-groups. */

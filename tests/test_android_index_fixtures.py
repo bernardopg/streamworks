@@ -12,6 +12,7 @@ tests/test_android_index_fixtures.py``.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from urllib.parse import quote
@@ -147,6 +148,12 @@ REQUESTS = {
         "/api/channel-groups/lookup?keys="
         + quote("CANAL EXEMPLO,esp-3-b,NOTICIAS 24H,nao-existe", safe="")
     ),
+    # Com país pedido: a edição pedida vem na frente; quem não a tem vem igual.
+    "lookup-country": (
+        "/api/channel-groups/lookup?keys="
+        + quote("CANAL EXEMPLO,ESPORTE 3", safe="")
+        + "&country=__UNKNOWN__"
+    ),
     "brands-esportes": f"/api/category-brands?category=esportes&{_DEFAULTS}",
     "brands-unknown-country": f"/api/category-brands?country=__UNKNOWN__&{_DEFAULTS}",
 }
@@ -200,6 +207,25 @@ def _responses(tmp_path, monkeypatch) -> dict[str, bytes]:
             status, _, data = request(port, "GET", path)
             assert status == 200, (name, status)
             found[name] = data
+        # Mesma publicação e filtros. O Hub usa o formato compacto e pode
+        # pedir páginas menores. A ordem das chaves também precisa coincidir.
+        sports = f"/api/channel-groups?category=esportes&country=BR&{_DEFAULTS}"
+        status, _, body = request(port, "GET", sports + "&offset=0&limit=40")
+        assert status == 200
+        android = json.loads(body)
+        assert android["run_id"] == run_id
+        assert android["total"] == 8
+        hub_keys = []
+        for offset in range(0, android["total"], 3):
+            status, _, body = request(
+                port, "GET", sports + f"&limit=3&offset={offset}&compact=1"
+            )
+            assert status == 200
+            hub = json.loads(body)
+            assert hub["run_id"] == run_id
+            hub_keys.extend(group["key"] for group in hub["groups"])
+        assert len(set(hub_keys)) == 8
+        assert hub_keys == [group["key"] for group in android["groups"]]
         # Sem índice: os handlers antigos respondem as mesmas rotas.
         monkeypatch.setattr(
             crs, "_CHANNEL_INDEX", ci.IndexHolder(lambda: tmp_path / "ausente.db")

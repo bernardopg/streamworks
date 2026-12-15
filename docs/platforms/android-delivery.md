@@ -92,6 +92,11 @@ A trava é do `tools/android_device.sh`
 Regras da caixa que não mudam: só teclas (toque injetado derruba o
 `system_server`), um cliente ADB pela rede por vez, e
 `cmd package compile -m speed -f` depois de instalar para medir.
+Na TV física API 25, a bancada confere `compilation_filter=speed` e
+`status=kOatUpToDate` no pacote. Se não puder confirmar os dois, sai com
+código 5 antes de abrir o app. Confira a compilação mesmo se o comando
+tiver retornado sucesso. A instalação seguinte pode voltar a
+`interpret-only`.
 
 ## O que se mede
 

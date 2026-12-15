@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bancada Android: cat02b3-base-speed contra cat02b3-speed</title>
+<style>
+:root { color-scheme: light; }
+body { font-family: system-ui, sans-serif; color: #1a1a2e; background: #ffffff;
+  max-width: 60rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { border: 1px solid #d0d0dc; padding: 0.35rem 0.7rem; text-align: left;
+  vertical-align: top; }
+th { background: #f2f2f8; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.regression { color: #a4161a; font-weight: 600; }
+.shots img { max-width: 100%; height: auto; display: block; }
+.shots td { width: 45%; }
+svg { max-width: 100%; height: auto; }
+</style>
+</head>
+<body>
+<h1>Bancada Android: cat02b3-base-speed contra cat02b3-speed</h1>
+<table>
+<tr><th></th><th>Antes</th><th>Depois</th></tr>
+<tr><th>Rótulo</th><td>cat02b3-base-speed</td><td>cat02b3-speed</td></tr>
+<tr><th>Alvo</th><td>tv</td><td>tv</td></tr>
+<tr><th>Pacote</th><td>com.streamworks.android</td><td>com.streamworks.android</td></tr>
+<tr><th>Versão</th><td>1.24.0 (54)</td><td>1.24.0 (54)</td></tr>
+<tr><th>APK (sha256)</th><td>e1bc46fdc3e0</td><td>3c45dbc7a407</td></tr>
+<tr><th>SHA do checkout</th><td>9a0c1af (árvore suja)</td><td>9a0c1af (árvore suja)</td></tr>
+<tr><th>Aparelho</th><td>TVBOX, API 25</td><td>TVBOX, API 25</td></tr>
+<tr><th>Aparelho físico</th><td>sim</td><td>sim</td></tr>
+<tr><th>Build depurável</th><td>não</td><td>não</td></tr>
+<tr><th>Medido em (UTC)</th><td>2026-12-15T00:28:30Z</td><td>2026-12-15T00:21:09Z</td></tr>
+<tr><th>Rodadas</th><td>3</td><td>3</td></tr>
+</table>
+<h2>Métricas</h2>
+<table>
+<tr><th>Métrica</th><th>Antes</th><th>Depois</th><th>Diferença</th></tr>
+<tr><th>Abertura a frio (s)</th><td class="num">1,94 (1,93–2,10)</td><td class="num">1,94 (1,91–1,96)</td><td class="num">0,00 (−0,1%)</td></tr>
+<tr><th>Displayed (s)</th><td class="num">n/d</td><td class="num">n/d</td><td class="num">n/d</td></tr>
+<tr><th>Fully drawn (s)</th><td class="num">n/d</td><td class="num">n/d</td><td class="num">n/d</td></tr>
+<tr><th>Carga do catálogo (s)</th><td class="num">0,73</td><td class="num">0,76</td><td class="num">+0,02 (+3,3%)</td></tr>
+<tr><th>PSS na tela inicial (MB)</th><td class="num">48,1 (48,0–49,9)</td><td class="num">48,0 (47,9–48,6)</td><td class="num">−0,1 (−0,3%)</td></tr>
+<tr><th>Heap Java (MB)</th><td class="num">14,8 (14,8–16,0)</td><td class="num">14,8 (14,7–15,1)</td><td class="num">−0,1 (−0,5%)</td></tr>
+<tr><th>Heap nativo (MB)</th><td class="num">5,08 (4,98–5,09)</td><td class="num">5,04 (4,96–5,29)</td><td class="num">−0,04 (−0,7%)</td></tr>
+<tr><th>PSS depois de navegar (MB)</th><td class="num">51,8 (51,6–52,0)</td><td class="num">51,6 (51,6–51,7)</td><td class="num">−0,2 (−0,3%)</td></tr>
+<tr><th>Dados do app (MB)</th><td class="num">4,80</td><td class="num">4,80</td><td class="num">0,00 (−0,1%)</td></tr>
+<tr><th>Quadros lentos (%)</th><td class="num">99,7 (99,3–99,7)</td><td class="num">99,3 (99,3–99,7)</td><td class="num">−0,3 (−0,3%)</td></tr>
+<tr><th>Quadro p50 (ms)</th><td class="num">34 (32–34)</td><td class="num">32 (32–34)</td><td class="num">−2 (−5,9%)</td></tr>
+<tr><th>Quadro p90 (ms)</th><td class="num">44 (42–44)</td><td class="num">42 (42–44)</td><td class="num">−2 (−4,5%)</td></tr>
+<tr><th>Quadro p95 (ms)</th><td class="num">46 (46–48)</td><td class="num">46 (46–48)</td><td class="num">0 (0%)</td></tr>
+<tr><th>Quadro p99 (ms)</th><td class="num">53 (48–53)</td><td class="num">53 (48–53)</td><td class="num">0 (0%)</td></tr>
+<tr><th>Quadros medidos</th><td class="num">308 (303–308)</td><td class="num">305 (303–305)</td><td class="num">−3 (−1,0%)</td></tr>
+</table>
+<p>Valores: mediana das rodadas, com mínimo e máximo entre parênteses. Margem de ruído: ±5% em memória, ±2 ms em tempo de quadro e ±5% no resto.</p>
+<h2>Regressões</h2>
+<p>Nenhuma métrica piorou além da margem de ruído.</p>
+<h2>Gráfico</h2>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 624" width="760" height="624" role="img" aria-labelledby="t d" font-family="system-ui, sans-serif" font-size="13">
+<title id="t">Bancada Android: cat02b3-base-speed contra cat02b3-speed</title>
+<desc id="d">Barras horizontais por métrica, antes e depois, cada métrica na escala do próprio maior valor. Em todas, menor é melhor.</desc>
+<rect width="760" height="624" fill="#ffffff"/>
+<text x="20" y="26" font-size="15" font-weight="600" fill="#1a1a2e">Bancada Android: cat02b3-base-speed contra cat02b3-speed</text>
+<rect x="20" y="38" width="12" height="12" fill="#5b4bd6"/><text x="38" y="49" fill="#333">Antes: cat02b3-base-speed</text>
+<rect x="390" y="38" width="12" height="12" fill="#1f9d78"/><text x="408" y="49" fill="#333">Depois: cat02b3-speed</text>
+<text x="218" y="83" text-anchor="end" fill="#1a1a2e">Abertura a frio (s)</text>
+<rect x="230" y="64" width="440.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="75" fill="#333">1,94</text>
+<rect x="230" y="81" width="439.8" height="14" rx="2" fill="#1f9d78"/>
+<text x="675.8" y="92" fill="#333">1,94</text>
+<text x="218" y="129" text-anchor="end" fill="#1a1a2e">Carga do catálogo (s)</text>
+<rect x="230" y="110" width="426.1" height="14" rx="2" fill="#5b4bd6"/>
+<text x="662.1" y="121" fill="#333">0,73</text>
+<rect x="230" y="127" width="440.0" height="14" rx="2" fill="#1f9d78"/>
+<text x="676.0" y="138" fill="#333">0,76</text>
+<text x="218" y="175" text-anchor="end" fill="#1a1a2e">PSS na tela inicial (MB)</text>
+<rect x="230" y="156" width="440.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="167" fill="#333">48,1</text>
+<rect x="230" y="173" width="438.7" height="14" rx="2" fill="#1f9d78"/>
+<text x="674.7" y="184" fill="#333">48,0</text>
+<text x="218" y="221" text-anchor="end" fill="#1a1a2e">Heap Java (MB)</text>
+<rect x="230" y="202" width="440.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="213" fill="#333">14,8</text>
+<rect x="230" y="219" width="437.7" height="14" rx="2" fill="#1f9d78"/>
+<text x="673.7" y="230" fill="#333">14,8</text>
+<text x="218" y="267" text-anchor="end" fill="#1a1a2e">Heap nativo (MB)</text>
+<rect x="230" y="248" width="440.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="259" fill="#333">5,08</text>
+<rect x="230" y="265" width="437.0" height="14" rx="2" fill="#1f9d78"/>
+<text x="673.0" y="276" fill="#333">5,04</text>
+<text x="218" y="313" text-anchor="end" fill="#1a1a2e">PSS depois de navegar (MB)</text>
+<rect x="230" y="294" width="440.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="305" fill="#333">51,8</text>
+<rect x="230" y="311" width="438.7" height="14" rx="2" fill="#1f9d78"/>
+<text x="674.7" y="322" fill="#333">51,6</text>
+<text x="218" y="359" text-anchor="end" fill="#1a1a2e">Dados do app (MB)</text>
+<rect x="230" y="340" width="440.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="351" fill="#333">4,80</text>
+<rect x="230" y="357" width="439.6" height="14" rx="2" fill="#1f9d78"/>
+<text x="675.6" y="368" fill="#333">4,80</text>
+<text x="218" y="405" text-anchor="end" fill="#1a1a2e">Quadros lentos (%)</text>
+<rect x="230" y="386" width="440.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="397" fill="#333">99,7</text>
+<rect x="230" y="403" width="438.5" height="14" rx="2" fill="#1f9d78"/>
+<text x="674.5" y="414" fill="#333">99,3</text>
+<text x="218" y="451" text-anchor="end" fill="#1a1a2e">Quadro p50 (ms)</text>
+<rect x="230" y="432" width="440.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="443" fill="#333">34</text>
+<rect x="230" y="449" width="414.1" height="14" rx="2" fill="#1f9d78"/>
+<text x="650.1" y="460" fill="#333">32</text>
+<text x="218" y="497" text-anchor="end" fill="#1a1a2e">Quadro p90 (ms)</text>
+<rect x="230" y="478" width="440.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="489" fill="#333">44</text>
+<rect x="230" y="495" width="420.0" height="14" rx="2" fill="#1f9d78"/>
+<text x="656.0" y="506" fill="#333">42</text>
+<text x="218" y="543" text-anchor="end" fill="#1a1a2e">Quadro p95 (ms)</text>
+<rect x="230" y="524" width="440.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="535" fill="#333">46</text>
+<rect x="230" y="541" width="440.0" height="14" rx="2" fill="#1f9d78"/>
+<text x="676.0" y="552" fill="#333">46</text>
+<text x="218" y="589" text-anchor="end" fill="#1a1a2e">Quadro p99 (ms)</text>
+<rect x="230" y="570" width="440.0" height="14" rx="2" fill="#5b4bd6"/>
+<text x="676.0" y="581" fill="#333">53</text>
+<rect x="230" y="587" width="440.0" height="14" rx="2" fill="#1f9d78"/>
+<text x="676.0" y="598" fill="#333">53</text>
+</svg>
+</body>
+</html>

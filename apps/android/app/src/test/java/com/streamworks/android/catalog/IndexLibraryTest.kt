@@ -290,6 +290,26 @@ class IndexLibraryTest {
         assertEquals(3, requests.size)
     }
 
+    @Test
+    fun anotherScopeCountryAsksEverythingAgainKeepingTheOldAnswerMeanwhile() {
+        val library = library(debounceMs = 60_000)
+        library.update(setOf("a1"), true, "run-1", country = "BR")
+        answer(found("run-1", "a1" to card("A", "a1")))
+        val old = library.answer.value
+        // O mesmo recorte de novo não pede nada.
+        library.update(setOf("a1"), true, "run-1", country = "BR")
+        assertEquals(1, requests.size)
+
+        // "Todos os países": as fontes de cada card mudam, como num run novo.
+        library.update(setOf("a1"), true, "run-1", country = "")
+        assertEquals(listOf("a1"), requests.last().keys)
+        assertNull(requests.last().expectedRun)
+        assertSame(old, library.answer.value)
+        answer(found("run-1", "a1" to card("A", "a1", "a2")))
+        assertEquals(2, library.answer.value!!.cards.getValue("a1").variants.size)
+        assertEquals(2, requests.size)
+    }
+
     // ---- Falhas --------------------------------------------------------------
 
     @Test

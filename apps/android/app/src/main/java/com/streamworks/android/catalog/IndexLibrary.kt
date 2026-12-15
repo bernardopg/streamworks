@@ -89,17 +89,20 @@ internal class IndexLibrary(
     private var requestingAll = false
 
     /**
-     * Estado atual: as chaves que a tela precisa, se o índice está disponível
-     * e o run do catálogo na tela (muda quando o servidor publica outro).
+     * Estado atual: as chaves que a tela precisa, se o índice está disponível,
+     * o run do catálogo na tela (muda quando o servidor publica outro) e o
+     * país do recorte em uso, que quem faz a busca manda ao servidor.
      */
-    fun update(keys: Set<String>, indexAvailable: Boolean, catalogRun: String) {
+    fun update(keys: Set<String>, indexAvailable: Boolean, catalogRun: String, country: String = "") {
         if (!indexAvailable) {
             enabled = false
             drop()
             return
         }
-        if (catalogRun != runHint) {
-            runHint = catalogRun
+        // O país do recorte muda as fontes de cada card, como um run novo.
+        val hint = if (country.isEmpty()) catalogRun else "$catalogRun\u0000$country"
+        if (hint != runHint) {
+            runHint = hint
             if (_answer.value != null) refreshAll = true
         }
         enabled = true

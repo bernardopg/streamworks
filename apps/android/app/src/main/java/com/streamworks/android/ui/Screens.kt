@@ -202,8 +202,13 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
         }
 
         nowPlaying?.let { req ->
-            val related = remember(req.group.key, snap) {
-                snap?.groupsByCategory?.values?.asSequence()?.flatten()
+            val pages by vm.categoryPages.collectAsStateWithLifecycle()
+            val indexed = remember(req.group.key, pages?.cards) {
+                pages?.cards?.takeIf { cards -> cards.any { it.key == req.group.key } }
+            }
+            val related = remember(req.group.key, snap, indexed) {
+                indexed?.filterNot { it.key == req.group.key }?.take(20)
+                    ?: snap?.groupsByCategory?.values?.asSequence()?.flatten()
                     ?.filter { it.key != req.group.key && req.group.group.isNotBlank() && it.group == req.group.group }
                     ?.distinctBy { it.key }
                     ?.take(20)
@@ -211,8 +216,13 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
                     ?: emptyList()
             }
             // Zapping (ATV-06): cima/baixo e CH+/CH- andam pela categoria do canal.
-            val zapList = remember(req.group.key, snap) { zapCandidates(snap?.groupsByCategory, req.group) }
+            val zapList = remember(req.group.key, snap, indexed) {
+                zapCandidates(indexed?.let { mapOf("index" to it) } ?: snap?.groupsByCategory, req.group)
+            }
             val zapIndex = zapIndex(zapList, req.group)
+            LaunchedEffect(zapIndex, indexed?.size) {
+                if (indexed != null && zapIndex >= 0) vm.onCategoryCardShown(zapIndex)
+            }
             PlayerOverlay(
                 controller = playback.require(),
                 isInPip = isInPip,
@@ -286,6 +296,7 @@ private fun CatalogScreen(
     // ATV-16: um card por canal, já resolvido contra o catálogo fora daqui.
     val recents by vm.continueWatching.collectAsStateWithLifecycle()
     val favoriteCards by vm.favoriteCards.collectAsStateWithLifecycle()
+    val categoryPages by vm.categoryPages.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
     val preferencesSync by vm.preferencesSync.collectAsStateWithLifecycle()
     val catalogScope by vm.catalogScope.collectAsStateWithLifecycle()
@@ -403,7 +414,8 @@ private fun CatalogScreen(
 
             if (!searchOpen) {
                 homeContent(
-                    vm, snap, selectedCategory, selectedSection, homeFocus, favorites, recents, favoriteCards, syncing, columns,
+                    vm, snap, selectedCategory, selectedSection, homeFocus, favorites, recents, favoriteCards, categoryPages, syncing,
+                    columns,
                     profile,
                     tv = tv,
                     heroInitialFocus = heroInitialFocus,

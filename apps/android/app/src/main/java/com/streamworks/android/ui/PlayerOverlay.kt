@@ -856,7 +856,7 @@ internal fun SourceRow(
         // A última parte é sempre o nome ("Fonte N"); as outras, edição e qualidade.
         parts.forEachIndexed { index, part ->
             Text(
-                part,
+                if (index == 0) remember(part) { editionWithFlag(part) } else part,
                 color = when {
                     selected -> SW.TextPrimary
                     index == parts.lastIndex -> SW.TextMuted
@@ -882,3 +882,10 @@ internal fun variantName(variants: List<ChannelVariant>, variant: ChannelVariant
     return if (index < 0) "Fonte" else "Fonte ${index + 1}"
 }
 
+
+/** A ROM da MXQ pode não ter o glifo combinado. O ISO sempre fica legível. */
+private fun editionWithFlag(part: String): String {
+    if (part.length != 2 || part == "HD" || part == "SD" || part.any { it !in 'A'..'Z' }) return part
+    val flag = part.map { 0x1F1E6 + (it - 'A') }.toIntArray().let { String(it, 0, it.size) }
+    return if (android.graphics.Paint().hasGlyph(flag)) "$flag $part" else part
+}

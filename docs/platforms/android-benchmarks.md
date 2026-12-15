@@ -530,3 +530,47 @@ Nenhuma métrica piorou além da margem de ruído. Relatório completo em
 - Dois favoritos do mesmo canal virando um card, e o foco durante a troca.
 - Favorito achado só pelo nome, queda do índice e servidor sem a rota.
 - O celular.
+
+## 2026-12-14 — CAT-02, categoria paginada, filtros e fontes
+
+Na MXQ, release sobre a base `8705bf6`, o controle abriu Esportes com
+Brasil, Funcionando e Livre. A primeira página trouxe 40 de 101 canais.
+Formato listou HLS (90), TS (38), DASH (7) e Outro (23). Um canal pode ter
+mais de um formato. OK em HLS devolveu o foco ao filtro e a lista passou a
+40 de 90. A rolagem ultrapassou a primeira página. A ficha de um canal
+mostrou duas edições com bandeira, código, qualidade e saúde, sem abrir o
+player. A validação da troca de fonte durante reprodução continua pendente.
+
+![Opções de formato na categoria Esportes](../assets/android-bench/2026-12-14-cat-02-b3/formato.png)
+
+![Ficha com edições BR e US e estados das fontes](../assets/android-bench/2026-12-14-cat-02-b3/ficha.png)
+
+A captura de Formato ainda mostra 70 no botão Esportes, contagem do
+catálogo local. O ajuste posterior usa o total do índice na aba ativa.
+A gravação com painel aberto não sustentou 60 fps. Nos dois trechos com
+pelo menos cinco quadros, `sim-fps` leu 19,1 e 24,4 fps. Não é uma medição
+isolada de renderização. A bancada mede o app sem gravar nem espelhar.
+
+### Comparação com compilação antecipada confirmada
+
+A comparação inicial de 32 e 57 ms no p90 foi descartada. Após reinstalar
+o APK final, a MXQ usava `interpret-only`. O mesmo APK passou de 57 ms em
+uma rodada para 42, 44 e 42 ms depois de compilar em `speed`. O modo de
+execução da primeira referência não foi registrado.
+
+[Relatório das seis rodadas válidas](../assets/android-bench/2026-12-14-cat-02-b3/report.md).
+O APK do PR (`3c45dbc7a407`) foi medido primeiro. O de referência
+(`e1bc46fdc3e0`) foi compilado a partir de um arquivo Git do `main`
+em `8705bf6`. A coluna de SHA do checkout identifica onde a bancada
+rodou. O hash do APK identifica o binário instalado. Em ambos, a MXQ
+confirmou `speed` e `kOatUpToDate` antes das três rodadas de cada build.
+
+A abertura a frio ficou em 1,94 s nos dois. O PSS inicial foi de 48,1 MB
+na referência e 48,0 MB no PR. O p90 foi de 44 e 42 ms respectivamente,
+dentro da margem de 2 ms. Nenhuma métrica regrediu além da margem.
+A fluidez absoluta segue abaixo de 60 fps. A bancada mede a tela inicial,
+sem abrir a categoria. O pico de memória da categoria completa segue sem
+medição. O app ainda mantém o catálogo móvel para a tela inicial e uso
+offline. O botão Esportes e o total da grade passaram a coincidir.
+
+![Esportes com a contagem do índice na aba ativa](../assets/android-bench/2026-12-14-cat-02-b3/esportes.png)

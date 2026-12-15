@@ -323,7 +323,7 @@ class TvFocusTest {
         // mostrava um chip de qualidade só. Duas fontes da mesma qualidade
         // têm de virar dois itens, alcançáveis pelo controle.
         val variants = listOf(
-            ChannelVariant(id = "duas-0", title = "Canal Duas Fontes", url = "https://fixture.invalid/duas-0.m3u8", source = "fonte-a", quality = "HD", country = "BR"),
+            ChannelVariant(id = "duas-0", title = "Canal Duas Fontes", url = "https://fixture.invalid/duas-0.m3u8", source = "fonte-a", quality = "HD", country = "BR", indexHealth = "instavel"),
             ChannelVariant(id = "duas-1", title = "Canal Duas Fontes", url = "https://fixture.invalid/duas-1.m3u8", source = "fonte-b", quality = "HD"),
         )
         val g = ChannelGroup(
@@ -346,8 +346,11 @@ class TvFocusTest {
         }
         // O número do cabeçalho é o número de itens da lista.
         compose.onNodeWithText("2 fontes").assertExists()
+        // A ROM sem o glifo combinado mantém só o código da edição.
+        val edition = if (android.graphics.Paint().hasGlyph("🇧🇷")) "🇧🇷 BR" else "BR"
         compose.onNodeWithTag("detail-source-0").assertExists().assertHasClickAction()
-            .assert(hasText("BR")).assert(hasText("HD")).assert(hasText("Fonte 1"))
+            .assert(hasText(edition)).assert(hasText("HD"))
+            .assert(hasText("Instável")).assert(hasText("Fonte 1"))
         compose.onNodeWithTag("detail-source-1").assertExists().assertHasClickAction()
             .assert(hasText("HD")).assert(hasText("Fonte 2"))
         compose.onNodeWithTag("detail-source-2").assertDoesNotExist()

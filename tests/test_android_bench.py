@@ -148,6 +148,10 @@ PACKAGE_DUMP = """Packages:
     versionCode=54 minSdk=24 targetSdk=36
     versionName=1.24.0
     flags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]
+Dexopt state:
+  [com.streamworks.android]
+    Instruction Set: arm
+      status: /data/app/com.streamworks.android-1/oat/arm/base.odex [compilation_filter=speed, status=kOatUpToDate]
 """
 APK_SHA = "0123456789abcdef" * 4
 
@@ -614,6 +618,34 @@ def _no_leftovers(env: dict[str, str]) -> None:
     """Sem saída crua no disco e sem dono registrado depois da bancada."""
     assert not list(Path(env["TMPDIR"]).iterdir())
     assert not list(Path(env["XDG_RUNTIME_DIR"]).glob("*.owner"))
+
+
+@needs_flock
+@pytest.mark.parametrize(
+    "state",
+    [
+        "interpret-only, status=kOatUpToDate",
+        "speed-profile, status=kOatUpToDate",
+        "speed, status=kOatOutOfDate",
+        "",
+    ],
+)
+def test_tv_bench_rejects_unverified_aot_before_launch(
+    bench_env: dict[str, str], tmp_path: Path, state: str
+) -> None:
+    raw = Path(bench_env["FAKE_ADB_DIR"]) / "package.txt"
+    raw.write_text(PACKAGE_DUMP.replace("speed, status=kOatUpToDate", state))
+    out = tmp_path / "invalida"
+    result = _bench(
+        bench_env, "tv", "antes", "--runs", "1", "--settle", "0", "--out", str(out)
+    )
+    assert result.returncode == 5
+    assert "compile -m speed" in result.stderr
+    assert not (out / "bench.json").exists()
+    assert not any(
+        "am start" in call or "force-stop" in call for call in _calls(bench_env)
+    )
+    _no_leftovers(bench_env)
 
 
 @needs_flock

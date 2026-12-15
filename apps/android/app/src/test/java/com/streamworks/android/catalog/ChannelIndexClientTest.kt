@@ -714,6 +714,33 @@ class ChannelIndexClientTest {
     }
 
     @Test
+    fun lookupSendsTheScopeCountryAndReadsTheAskedEditionFirst() = runBlocking {
+        server.enqueue(ok(fixture("lookup-country")))
+        val found = client().lookup(listOf("CANAL EXEMPLO", "ESPORTE 3"), countries = setOf("")).value()
+        // O país vai depois das chaves; vazio é o marcador de "sem país".
+        assertEquals(
+            listOf("keys" to "CANAL EXEMPLO,ESPORTE 3", "country" to "__UNKNOWN__"),
+            query(server.takeRequest()),
+        )
+        // A edição pedida vem na frente e é a principal.
+        val card = found.cards.getValue("CANAL EXEMPLO").group
+        assertEquals("ex-sem-pais", card.primary.id)
+        assertEquals(listOf("ex-sem-pais", "ex-br-fhd", "ex-br-hd", "ex-br-dup"), card.variants.map { it.id })
+        // Canal sem a edição pedida vem como sem o parâmetro.
+        assertEquals(listOf("esp-3-a"), found.cards.getValue("ESPORTE 3").group.variants.map { it.id })
+
+        // Vários países, em maiúsculas e ordenados; sem país o parâmetro não vai.
+        server.enqueue(ok(lookupBody(emptyMap())))
+        client().lookup(listOf("a"), countries = setOf("pt", "br")).value()
+        assertEquals("keys=a&country=BR%2CPT", server.takeRequest().url.encodedQuery)
+        server.enqueue(ok(lookupBody(emptyMap())))
+        client().lookup(listOf("a"), countries = emptySet()).value()
+        assertEquals("keys=a", server.takeRequest().url.encodedQuery)
+        // País com vírgula não vira dois filtros.
+        assertEquals(IndexError.InvalidFilter("country"), client().lookup(listOf("a"), countries = setOf("BR,PT")).error())
+    }
+
+    @Test
     fun lookupWithoutKeysMakesNoRequest() = runBlocking {
         val found = client().lookup(listOf("", "  ", "a,b")).value()
         assertEquals(IndexLookup(runId = "", cards = emptyMap()), found)
@@ -1289,6 +1316,7 @@ class ChannelIndexClientTest {
         assertEquals(
             ChannelVariant(
                 id = "br-fhd",
+                indexHealth = "ok",
                 title = "Canal Exemplo FHD",
                 url = "https://stream.example.test/br-fhd.m3u8",
                 group = "Esportes",
@@ -1484,12 +1512,12 @@ class ChannelIndexClientTest {
         assertEquals("BR", SourceChoice.editionCode(playable[0].country))
         assertNull(SourceChoice.editionCode(playable[3].country))
         assertEquals("LATAM", SourceChoice.editionCode(playable[4].country))
-        assertEquals(listOf("BR", "FHD", "Fonte 1"), SourceChoice.rowParts(playable, playable[0]))
-        assertEquals(listOf("BR", "HD", "Fonte 2"), SourceChoice.rowParts(playable, playable[1]))
-        assertEquals(listOf("PT", "HD", "Fonte 3"), SourceChoice.rowParts(playable, playable[2]))
-        assertEquals(listOf("SD", "Fonte 4"), SourceChoice.rowParts(playable, playable[3]))
-        assertEquals(listOf("LATAM", "4K", "Fonte 5"), SourceChoice.rowParts(playable, playable[4]))
-        assertEquals("LATAM · 4K · Fonte 5", SourceChoice.rowLabel(playable, playable[4]))
+        assertEquals(listOf("BR", "FHD", "Estável", "Fonte 1"), SourceChoice.rowParts(playable, playable[0]))
+        assertEquals(listOf("BR", "HD", "Instável", "Fonte 2"), SourceChoice.rowParts(playable, playable[1]))
+        assertEquals(listOf("PT", "HD", "Falhou", "Fonte 3"), SourceChoice.rowParts(playable, playable[2]))
+        assertEquals(listOf("SD", "Estável", "Fonte 4"), SourceChoice.rowParts(playable, playable[3]))
+        assertEquals(listOf("LATAM", "4K", "Sem teste", "Fonte 5"), SourceChoice.rowParts(playable, playable[4]))
+        assertEquals("LATAM · 4K · Sem teste · Fonte 5", SourceChoice.rowLabel(playable, playable[4]))
         assertEquals("Brasil · FHD", SourceChoice.label(group, playable[0]))
         assertEquals("América Latina · 4K", SourceChoice.label(group, playable[4]))
 

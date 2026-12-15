@@ -1,6 +1,7 @@
 package com.streamworks.android.ui
 
 import com.streamworks.android.catalog.CatalogSnapshot
+import com.streamworks.android.catalog.CategoryPages
 import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelGrouping
@@ -356,4 +357,43 @@ internal fun withSourceFirst(card: ChannelGroup, url: String): ChannelGroup {
     reordered.add(first)
     card.variants.forEachIndexed { i, variant -> if (i != at) reordered.add(variant) }
     return card.copy(variants = reordered, quality = first.quality)
+}
+
+/**
+ * O que a tela de categoria mostra (CAT-02).
+ *
+ * Sem paginação ([pages] nulo ou de outra categoria) é a categoria do
+ * catálogo do aparelho, com as seções de sempre. Com paginação é uma grade
+ * só, na ordem do servidor: até a primeira página chegar, os cards do
+ * catálogo do aparelho; depois, os das páginas. A chave de cada cartão é a
+ * chave do card nas duas listas.
+ */
+internal data class CategoryView(
+    val cards: List<ChannelGroup>,
+    /** Grade única alimentada por páginas; as seções ficam para os filtros do servidor. */
+    val paged: Boolean,
+    /** Mostrar os marcadores de "carregando mais" no fim. */
+    val loadingMore: Boolean = false,
+    /** Linha de aviso no fim da lista, ou nulo. */
+    val notice: String? = null,
+)
+
+internal const val CATEGORY_LOAD_FAILED = "Não foi possível carregar mais canais. O app tenta de novo ao rolar a lista."
+
+internal fun categoryCappedNotice(shown: Int, total: Int): String =
+    "Mostrando $shown de $total canais. Use a busca para achar os outros."
+
+internal fun categoryView(slug: String, deviceCards: List<ChannelGroup>, pages: CategoryPages?): CategoryView {
+    if (pages == null || pages.slug != slug) return CategoryView(deviceCards, paged = false)
+    if (!pages.loaded) return CategoryView(if (pages.custom) emptyList() else deviceCards, paged = true)
+    return CategoryView(
+        cards = pages.cards,
+        paged = true,
+        loadingMore = pages.loading && pages.nextOffset != null,
+        notice = when {
+            pages.failed -> CATEGORY_LOAD_FAILED
+            pages.capped -> categoryCappedNotice(pages.cards.size, pages.total)
+            else -> null
+        },
+    )
 }

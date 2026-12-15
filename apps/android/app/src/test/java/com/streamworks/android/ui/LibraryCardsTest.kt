@@ -1,5 +1,6 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.catalog.CategoryPages
 import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelGrouping
@@ -620,5 +621,66 @@ class LibraryCardsTest {
         assertFalse(one == libraryCards(favorites, answer(espn.copy(display_name = "ESPN Brasil"), canalDois), null))
         assertFalse(one == libraryCards(favorites.reversed(), answer(espn, canalDois), null))
         assertEquals(LibraryCards.EMPTY, libraryCards(emptyList(), null, null))
+    }
+
+    // ---- Tela de categoria (CAT-02, páginas do índice) ------------------------
+
+    @Test
+    fun categoryWithoutPagingIsTheDeviceCategoryWithItsSections() {
+        val device = listOf(espn, canalDois)
+        assertEquals(CategoryView(device, paged = false), categoryView("esportes", device, null))
+        // Páginas de outra categoria não valem para esta.
+        val other = CategoryPages(slug = "noticias", cards = listOf(canalDois), loaded = true)
+        assertEquals(CategoryView(device, paged = false), categoryView("esportes", device, other))
+    }
+
+    @Test
+    fun pagedCategoryShowsTheDeviceCardsUntilTheFirstPageArrives() {
+        val device = listOf(espn, canalDois)
+        val waiting = categoryView("esportes", device, CategoryPages(slug = "esportes", loading = true))
+        // Grade única desde o começo, sem marcador de carregamento na primeira página.
+        assertEquals(CategoryView(device, paged = true), waiting)
+        // A primeira página falhou: a tela continua com o catálogo do aparelho.
+        assertEquals(
+            CategoryView(device, paged = true),
+            categoryView("esportes", device, CategoryPages(slug = "esportes", failed = true)),
+        )
+
+        val fromServer = card("ESPN", "ESPN", espnBr)
+        val pages = CategoryPages("esportes", listOf(fromServer, canalDois), loaded = true, total = 9, nextOffset = 2)
+        val shown = categoryView("esportes", device, pages)
+        assertEquals(listOf(fromServer, canalDois), shown.cards)
+        // A chave do cartão é a do card nas duas listas: o mesmo canal mantém a dele.
+        assertEquals(device.map { it.key }, shown.cards.map { it.key })
+        assertFalse(shown.loadingMore)
+        assertEquals(null, shown.notice)
+    }
+
+    @Test
+    fun pagedCategoryMarksLoadingMoreFailureAndTheMemoryCap() {
+        val cards = listOf(espn, canalDois)
+        val loading = CategoryPages("esportes", cards, loaded = true, total = 9, nextOffset = 2, loading = true)
+        assertTrue(categoryView("esportes", emptyList(), loading).loadingMore)
+        // Recarregando a mesma lista (run novo) sem próxima página: sem marcador.
+        assertFalse(categoryView("esportes", emptyList(), loading.copy(nextOffset = null)).loadingMore)
+
+        val failed = categoryView("esportes", emptyList(), loading.copy(loading = false, failed = true))
+        assertEquals("Não foi possível carregar mais canais. O app tenta de novo ao rolar a lista.", failed.notice)
+        assertEquals(cards, failed.cards)
+
+        val many = (1..800).map { canalDois.copy(key = "K$it") }
+        val capped = categoryView("esportes", emptyList(), CategoryPages("esportes", many, true, total = 2_500, nextOffset = 800))
+        assertEquals("Mostrando 800 de 2500 canais. Use a busca para achar os outros.", capped.notice)
+        assertEquals(800, capped.cards.size)
+    }
+
+    @Test
+    fun cardOfAPageThatIsNotInTheDeviceCatalogHasNoZapNeighboursAndDoesNotBreak() {
+        val onlyOnServer = card("SOSERVIDOR", "Só no Servidor", variant("so-1", "Só no Servidor"))
+        val device = mapOf("esportes" to listOf(espn, canalDois), "todos" to listOf(espn, canalDois))
+        assertTrue(zapCandidates(device, onlyOnServer).isEmpty())
+        assertEquals(-1, zapIndex(zapCandidates(device, onlyOnServer), onlyOnServer))
+        // Canal que também está no catálogo do aparelho continua com os vizinhos de lá.
+        assertEquals(listOf("ESPN", "CANALDOIS"), zapCandidates(device, card("ESPN", "ESPN", espnBr)).map { it.key })
     }
 }

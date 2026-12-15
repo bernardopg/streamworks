@@ -725,3 +725,24 @@ documentado.
   `groups-featured.json` dos testes do app é conferido contra o servidor por
   `tests/test_android_index_fixtures.py`.
 
+
+## A categoria completa não permitia repetir uma atualização que falhou
+
+- 2026-12-14, CAT-02, Linux e JDK 27, teste JVM. Em
+  `catalog/IndexCategoryPager.kt`, `retry` procurava a próxima página da
+  lista antiga. Quando a nova publicação falhava no primeiro pedido e a
+  anterior já estava completa, o botão não fazia nada.
+- `failedRefreshOfCompleteListRetriesFirstPage` falhou com dois pedidos
+  em vez de três. O pager agora guarda o offset que falhou e repete a
+  primeira página sem misturar publicações. Falha simulada na JVM.
+
+## A bancada aceitava a MXQ executando o APK em modo interpretado
+
+- 2026-12-14, CAT-02, Android 7.1.2 (API 25), release. Após a
+  reinstalação, o pacote estava em `interpret-only` e a rodada de 303
+  quadros registrou p90 de 57 ms. O roteiro exigia compilação antecipada,
+  mas `tools/android_bench.sh` iniciava a medição independentemente dela.
+- `test_tv_bench_rejects_unverified_aot_before_launch` reproduziu quatro
+  casos em que a bancada gravava resultado inválido. Para TV física API 25,
+  agora exige `speed` e `kOatUpToDate` no pacote medido antes de parar ou
+  abrir o app. Os demais aparelhos mantêm o comportamento anterior.

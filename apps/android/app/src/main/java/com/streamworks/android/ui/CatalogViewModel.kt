@@ -10,7 +10,12 @@ import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelIndexClient
 import com.streamworks.android.catalog.IndexCapability
+import com.streamworks.android.catalog.CategoryPages
+import com.streamworks.android.catalog.IndexFilters
 import com.streamworks.android.catalog.IndexCatalog
+import com.streamworks.android.catalog.IndexCategoryPager
+import com.streamworks.android.catalog.categoryFilters
+import com.streamworks.android.catalog.indexCategoryEligible
 import com.streamworks.android.catalog.IndexLibrary
 import com.streamworks.android.catalog.syncedFromServer
 import com.streamworks.android.catalog.SyncPhase
@@ -101,8 +106,25 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val indexLibrary = IndexLibrary(
         scope = viewModelScope,
         onIndexLost = indexCatalog::onIndexReadFailed,
-        lookup = { keys, run -> indexClient.lookup(keys, run) },
+        lookup = { keys, run -> indexClient.lookup(keys, run, scopeCountries()) },
     )
+
+    /** Categoria aberta pelo índice, uma página por vez (CAT-02). */
+    private val categoryPager = IndexCategoryPager(
+        scope = viewModelScope,
+        // A lista de canais é rota do próprio índice: sem ela, não há índice.
+        onIndexLost = { indexCatalog.onIndexReadFailed(it, coreRoute = true) },
+        fetch = { filters, offset, limit, run -> indexClient.channelGroups(filters, offset, limit, expectedRunId = run) },
+    )
+    val categoryPages: StateFlow<CategoryPages?> = categoryPager.pages
+
+    /** O cartão de posição [index] da categoria paginada entrou na tela. */
+    fun onCategoryCardShown(index: Int) = categoryPager.onCardShown(index)
+
+    /** País do recorte que o catálogo na tela usa (ATV-14); vazio para todos. */
+    private fun scopeCountry(): String = deliveredCatalogScope(repo.snapshot.value)
+
+    private fun scopeCountries(): Set<String> = scopeCountry().let { if (it.isBlank()) emptySet() else setOf(it) }
     val indexCapability: StateFlow<IndexCapability?> = indexCatalog.capability
     val indexCategories: StateFlow<List<Category>> = indexCatalog.categories
     val indexProbing: StateFlow<Boolean> = indexCatalog.probing
@@ -124,6 +146,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             indexCatalog.onCatalogSynced(fromServer = syncedFromServer(it))
             // O que uma falha passageira deixou sem resposta é pedido de novo.
             indexLibrary.retry()
+            categoryPager.retry()
         }
 
     /** Por que o catálogo na tela não é o recorte pedido, quando o app sabe. */
@@ -159,6 +182,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         // antigo. O `finally` libera em qualquer saída, inclusive nas recusas.
         indexCatalog.onServerChanging()
         indexLibrary.onServerChanged()
+        categoryPager.onServerChanged()
+        filterOverride.value = null
         try {
             // Token ou máquina nova: uma recusa anterior de favoritos não vale mais.
             preferencesBlockedForToken = false
@@ -227,6 +252,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         syncJob?.cancelAndJoin()
         indexCatalog.onServerChanging()
         indexLibrary.onServerChanged()
+        categoryPager.onServerChanged()
+        filterOverride.value = null
         try {
             val removed = repo.catalogCredentials.clear()
             if (removed.isFailure) { _endpointError.value = "Não foi possível remover a credencial"; return@launch }
@@ -350,7 +377,12 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 libraryCards(prefs.favorites.value, null, null),
             )
 
-    private data class LibraryRequest(val keys: Set<String>, val indexAvailable: Boolean, val catalogRun: String)
+    private data class LibraryRequest(
+        val keys: Set<String>,
+        val indexAvailable: Boolean,
+        val catalogRun: String,
+        val country: String,
+    )
 
     init {
         // CAT-02: a cada mudança do histórico, dos favoritos, do estado do
@@ -363,11 +395,12 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                     keys = if (available) libraryLookupKeys(watched + saved) else emptySet(),
                     indexAvailable = available,
                     catalogRun = snap?.runId.orEmpty(),
+                    country = deliveredCatalogScope(snap),
                 )
             }
                 .distinctUntilChanged()
                 .flowOn(Dispatchers.Default)
-                .collect { indexLibrary.update(it.keys, it.indexAvailable, it.catalogRun) }
+                .collect { indexLibrary.update(it.keys, it.indexAvailable, it.catalogRun, it.country) }
         }
     }
     val searchHistory = prefs.searchHistory
@@ -377,8 +410,35 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     fun openRemote(destination: String) { _remoteDestination.value = destination; closeSearch() }
     fun closeRemote() { _remoteDestination.value = null }
 
+    private val filterOverride = MutableStateFlow<IndexFilters?>(null)
+
+    fun filterCategory(filters: IndexFilters?) {
+        if (filters == null || filters.category == _selectedCategory.value) filterOverride.value = filters
+    }
+
+    fun retryCategory() = categoryPager.retry()
+
     private val _selectedCategory = MutableStateFlow<String?>(null)
     val selectedCategory: StateFlow<String?> = _selectedCategory.asStateFlow()
+
+    init {
+        // CAT-02: a categoria aberta, o estado do índice, o recorte por país
+        // ou o run do catálogo mudaram: o pager decide o que pedir. Declarado
+        // depois de `_selectedCategory`, que o bloco lê.
+        viewModelScope.launch {
+            combine(_selectedCategory, indexCatalog.capability, indexCatalog.categories, snapshot, filterOverride) { slug, capability, tabs, snap, chosen ->
+                if (slug == null || !indexCategoryEligible(slug, capability, tabs)) {
+                    null
+                } else {
+                    val defaults = categoryFilters(slug, deliveredCatalogScope(snap))
+                    val filters = chosen?.takeIf { it.category == slug } ?: defaults
+                    IndexCategoryPager.Request(slug, filters, snap?.runId.orEmpty(), custom = filters != defaults)
+                }
+            }
+                .distinctUntilChanged()
+                .collect { categoryPager.open(it) }
+        }
+    }
 
     private val _selectedSection = MutableStateFlow<String?>(null)
     val selectedSection: StateFlow<String?> = _selectedSection.asStateFlow()
@@ -493,17 +553,20 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectCategory(slug: String?) {
         _selectedCategory.value = slug
+        filterOverride.value = null
         _selectedSection.value = null
         _homeFocus.value = null
     }
 
     fun selectSection(title: String?) { _selectedSection.value = title }
     fun showFavorites() {
+        filterOverride.value = null
         _selectedCategory.value = null
         _selectedSection.value = null
         _homeFocus.value = HomeFocus.FAVORITES
     }
     fun showRecents() {
+        filterOverride.value = null
         _selectedCategory.value = null
         _selectedSection.value = null
         _homeFocus.value = HomeFocus.RECENTS
