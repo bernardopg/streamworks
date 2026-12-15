@@ -36,15 +36,38 @@ internal fun RemoteHubState.returnToPosters(saved: RemoteHubState): RemoteHubSta
     saved.copy(loading = false, hasAddons = hasAddons, resolving = false, notice = null)
 
 internal fun episodeLabel(ep: VodTitle, seriesTitle: String): String {
-    val title = ep.displayTitle().trim()
     val prefix = seriesTitle.trim()
-    val rest = title.drop(prefix.length)
-    val label = if (prefix.isNotEmpty() && title.startsWith(prefix, ignoreCase = true) &&
-        rest.firstOrNull()?.isLetterOrDigit() != true) rest else title
     val separators = charArrayOf(' ', '-', '–', '—', ':', '·', '|', '.')
-    return label.trim(*separators).replaceFirst(episodeCode, "").trim(*separators)
-        .ifBlank { "Episódio ${ep.episode ?: "?"}" }
+    // Há fonte que repete a série depois do código: "Série S01E01 - Série - Título".
+    val named = dropSeries(ep.displayTitle().trim(), prefix).trim(*separators)
+    val coded = named.replaceFirst(episodeCode, "").trim(*separators)
+    val label = if (coded == named) named else dropSeries(coded, prefix).trim(*separators)
+    return label.ifBlank { "Episódio ${ep.episode ?: "?"}" }
 }
+
+/** Tira o nome da série do começo, também quando as aspas dele mudam de forma. */
+private fun dropSeries(title: String, prefix: String): String =
+    withoutSeriesPrefix(title, prefix)
+        ?: withoutSeriesPrefix(title.trimStart(*QUOTES), prefix.trim(*QUOTES))?.trimStart(*QUOTES)
+        ?: title
+
+/** O título sem o nome da série na frente, ou nulo quando ele não começa por ela. */
+private fun withoutSeriesPrefix(title: String, prefix: String): String? {
+    if (prefix.isEmpty() || !title.startsWith(prefix, ignoreCase = true)) return null
+    val rest = title.drop(prefix.length)
+    // "Anatomia" não é a série "Ana" seguida de "tomia".
+    return rest.takeUnless { it.firstOrNull()?.isLetterOrDigit() == true }
+}
+
+private val QUOTES = charArrayOf('"', '\'', '“', '”', '‘', '’', '`', '´')
+
+/**
+ * Total que o cabeçalho mostra. O servidor conta linhas, e a grade junta as
+ * repetidas num pôster: com tudo carregado, vale o que está na tela (a busca
+ * dizia "3 títulos" sobre 2 pôsteres).
+ */
+internal fun RemoteHubState.shownTotal(): Int =
+    if (series == null && !loading && kind != "addons" && items.isNotEmpty() && offset >= total) items.size else total
 
 private val episodeCode = Regex("""(?i)^S\d{1,2}\s*E\d{1,3}\b""")
 

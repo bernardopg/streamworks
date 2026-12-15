@@ -49,4 +49,6 @@ código (ADD-05) é o caminho para não digitar token no controle.
   [BUGS](../testing/BUGS.md) e medição em
   [android-benchmarks.md](../../docs/platforms/android-benchmarks.md). A busca
   por voz continua por fazer.
+- 2026-12-14: corrigidos também o total da busca, o nome da série repetido no
+  episódio e o botão "Cinema" do painel de conexões, que abria o navegador.
 

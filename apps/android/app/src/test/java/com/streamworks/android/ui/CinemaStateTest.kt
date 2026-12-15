@@ -90,4 +90,37 @@ class CinemaStateTest {
         assertEquals("Séries · 1 título · “abc”", cinemaSubtitle("séries", 1, " abc "))
         assertEquals("Programas · 2 títulos", cinemaSubtitle("programas", 2, ""))
     }
+
+    @Test fun seriesNameInDifferentQuotesIsStillRemovedFromTheEpisode() {
+        val ep = VodTitle("ep", "''Burns and Allen'' - Beverly Hills Uplift Society", episode = 1)
+        assertEquals("Beverly Hills Uplift Society", episodeLabel(ep, "\"Burns and Allen\""))
+        assertEquals("Beverly Hills Uplift Society", episodeLabel(ep.copy(title = "“Burns and Allen” S01E01 - Beverly Hills Uplift Society"), "Burns and Allen"))
+        // Formato visto no servidor: a série antes e depois do código.
+        val twice = "''Burns and Allen'' S01E01 - ''Burns and Allen'' - Beverly Hills Uplift Society (1951)"
+        assertEquals("Beverly Hills Uplift Society (1951)", episodeLabel(ep.copy(title = twice), "''Burns and Allen''"))
+        // Sem código no meio, a segunda ocorrência é parte do título.
+        assertEquals("Ana e o mar", episodeLabel(ep.copy(title = "Ana - Ana e o mar"), "Ana"))
+        // Aspas não fazem "Ana" virar prefixo de "Anatomia".
+        assertEquals("\"Anatomia\" de um caso", episodeLabel(ep.copy(title = "\"Anatomia\" de um caso"), "\"Ana\""))
+        // Título que é só a série entre aspas vira o rótulo genérico.
+        assertEquals("Episódio 1", episodeLabel(ep.copy(title = "''Burns and Allen''"), "\"Burns and Allen\""))
+    }
+
+    @Test fun headerCountsWhatIsOnScreenOnceEverythingIsLoaded() {
+        val posters = listOf(VodTitle("a", "A"), VodTitle("b", "B"))
+        // Busca com 3 linhas no servidor que viraram 2 pôsteres.
+        assertEquals(2, RemoteHubState(kind = "series", items = posters, offset = 3, total = 3).shownTotal())
+        // Ainda há páginas: vale o total do servidor.
+        assertEquals(40, RemoteHubState(kind = "series", items = posters, offset = 3, total = 40).shownTotal())
+        // Carregando, lista vazia, episódios e addons não mudam.
+        assertEquals(3, RemoteHubState(kind = "series", items = posters, offset = 3, total = 3, loading = true).shownTotal())
+        assertEquals(0, RemoteHubState(kind = "series").shownTotal())
+        assertEquals(5, RemoteHubState(kind = "addons", items = posters, offset = 5, total = 5).shownTotal())
+        assertEquals(2, RemoteHubState(kind = "series", series = posters[0], items = posters, offset = 0, total = 2).shownTotal())
+    }
+
+    @Test fun connectionsPanelKeepsOnlyTheServerStateLinkWhenCinemaIsNative() {
+        assertEquals(listOf("hub" to "Estado do servidor"), connectionBrowserLinks(nativeCinema = true))
+        assertEquals(listOf("hub", "cinema"), connectionBrowserLinks(nativeCinema = false).map { it.first })
+    }
 }
