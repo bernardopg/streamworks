@@ -425,7 +425,7 @@ def test_recover_skips_an_emptied_day_and_uses_the_last_good_one(project_env):
     )
     assert entry is not None
     assert entry["recovered_from"] == "2026-12-14"
-    assert "http://x.ts" in target.read_text(encoding="utf-8")
+    assert target.read_text(encoding="utf-8") == good.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
