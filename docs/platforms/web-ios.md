@@ -107,6 +107,38 @@ de trocar de fonte, e os probes de cada URL ficam em cache por 10 min.
   canal só toca quando a pessoa toca num resultado.
 - O campo não capitaliza nem corrige o texto, e tem botão de limpar.
 
+### Conferência no simulador de iOS (2026-12-15)
+
+Safari de um iPhone 17 Pro com iOS 27.2 simulado, contra um backend local
+isolado (cópia dos dados; nada de produção). Não substitui o aparelho
+físico: codecs, bateria e gestos reais continuam por conferir no iPhone e no
+iPad.
+
+| Verificação | Observado |
+| --- | --- |
+| Página "Ao vivo" | "No ar agora" com o relógio, atalhos de categoria, Esportes com a contagem, cards com canal, horário, barra de progresso e o próximo programa |
+| Busca única | Um campo e três escopos (Ao vivo, Filmes, Séries); "espn" traz 9 canais com o termo destacado, 10 filmes e o estado vazio em Séries; o termo se mantém ao trocar de escopo |
+| Player em pé | Vídeo no topo, selo "AO VIVO", cartão "Agora / A seguir" do guia e a lista de fontes com sigla de país; pausar e trocar de fonte funcionam |
+| Mini-player | Barra acima das abas com miniatura, canal, programa atual, tocar e fechar |
+
+![Página Ao vivo no Safari do iOS](../assets/screenshots/ios-sim-2026-12-15/ao-vivo.png)
+
+![Mini-player acima das abas](../assets/screenshots/ios-sim-2026-12-15/mini-player.png)
+
+Defeito achado e corrigido: com o teclado aberto, a página de baixo aparecia
+entre o fim do painel da busca e o teclado. O painel era encolhido até o
+teclado, e a barra de acessórios do teclado do iOS é translúcida. Agora o
+painel cobre a tela e só a lista recua.
+
+| Antes | Depois |
+| --- | --- |
+| ![Página de baixo vazando atrás da busca](../assets/screenshots/ios-sim-2026-12-15/busca-teclado-antes.png) | ![Lista de resultados atrás da barra do teclado](../assets/screenshots/ios-sim-2026-12-15/busca-teclado-depois.png) |
+
+Visto e fica: na lista "Ao vivo", o card segue mostrando o programa que
+acabou até a próxima atualização (o do player já tinha trocado); a busca de
+filmes repete o mesmo título quando ele vem de duas fontes; e o botão de
+minimizar ignora o toque dado logo depois de os controles aparecerem.
+
 ## Rede e segurança
 
 - O modo LAN aceita somente clientes de ranges privados, loopback, link-local

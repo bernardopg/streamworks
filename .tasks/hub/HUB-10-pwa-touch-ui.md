@@ -9,7 +9,7 @@ milestone: M7
 sprint: S02
 tags: [hub, pwa, ios, ux, player]
 related_tasks: [HUB-02, HUB-08]
-last_updated: 2026-12-13
+last_updated: 2026-12-15
 ---
 ## Descrição
 
@@ -105,3 +105,9 @@ retrato e paisagem. Dois defeitos e uma lista de pontos fracos:
   fora de sprint, a pedido do dono, em 2026-12-13.
 - `Done` só com os passos abertos resolvidos ou descartados e a validação
   física feita.
+- 2026-12-15: página "Ao vivo", busca única, player em pé e mini-player
+  conferidos no Safari de um iPhone simulado (iOS 27.2), com capturas em
+  [web-ios.md](../../docs/platforms/web-ios.md). Saiu daí a correção do
+  painel da busca com o teclado aberto ([BUGS](../testing/BUGS.md)). O
+  critério dos aparelhos físicos continua aberto.
+

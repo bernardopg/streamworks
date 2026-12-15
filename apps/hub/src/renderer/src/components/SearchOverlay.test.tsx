@@ -469,7 +469,7 @@ describe('SearchOverlay - busca única', () => {
     expect(screen.getByRole('button', { name: 'Reproduzir Canal A' })).toBeInTheDocument()
   })
 
-  it('com o teclado virtual aberto a busca termina onde ele começa', () => {
+  it('com o teclado virtual aberto a busca cobre a tela e recua só o conteúdo', () => {
     const listeners = new Map<string, () => void>()
     const viewport = {
       height: 400, offsetTop: 20,
@@ -486,14 +486,17 @@ describe('SearchOverlay - busca única', () => {
       )
       const dialog = screen.getByRole('dialog')
       expect(dialog).toHaveAttribute('data-keyboard', 'open')
-      expect(dialog.style.bottom).toBe('380px')
+      // O painel não encolhe (a página de baixo aparecia na faixa que sobrava
+      // acima do teclado no Safari do iOS): a lista é que recua.
+      expect(dialog.style.bottom).toBe('')
+      expect(dialog.style.paddingBottom).toBe('380px')
       expect(dialog.style.top).toContain('20px')
 
       viewport.height = 800
       viewport.offsetTop = 0
       act(() => listeners.get('resize')?.())
       expect(dialog).not.toHaveAttribute('data-keyboard')
-      expect(dialog.style.bottom).toBe('')
+      expect(dialog.style.paddingBottom).toBe('')
       unmount()
       expect(listeners.size).toBe(0)
     } finally {
