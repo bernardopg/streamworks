@@ -56,4 +56,8 @@ código (ADD-05) é o caminho para não digitar token no controle.
   volta e reprodução de um título); no Moto G7, os 33 testes instrumentados e
   o botão "Cinema" do painel de conexões. Detalhe em
   [android-benchmarks.md](../../docs/platforms/android-benchmarks.md).
+- 2026-12-15: segunda passada na caixa com a 1.25.0 publicada: segunda página
+  da grade do Cinema e o botão em "Buscando streams…" com o foco. Visto e fica:
+  o mesmo filme em vários cards quando o título varia, e pôster sem capa que
+  aparece vazio em vez de mostrar a inicial.
 

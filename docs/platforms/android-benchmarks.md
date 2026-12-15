@@ -677,3 +677,39 @@ rápida demais para capturar), a ficha de título indisponível, a segunda
 página da grade e a aba Programas com conteúdo. As capturas do celular não
 foram versionadas.
 
+### Segunda passada na 1.25.0 publicada (2026-12-15)
+
+Mesma caixa, mesmo APK da release. Fecha o que dava para fechar do que
+tinha ficado e faz um teste de fumaça das novidades do app nesta versão.
+
+| Verificação | Observado |
+| --- | --- |
+| Segunda página da grade do Cinema | 46 linhas para baixo em Filmes (cerca de 276 pôsteres): a ordem continua, o foco acompanha, heap Java de 35 MB e PSS de 80 MB nessa profundidade |
+| "Buscando streams…" num título de addon | Flagrado por gravação da tela: o botão troca o texto e mantém o contorno de foco; depois toca (10 s de posição) |
+| Categoria com o índice do servidor | Esportes: "40 de 101 canais", sete filtros, com País Brasil, Saúde Funcionando e Classificação Livre por padrão; a segunda página chegou em 224 ms |
+| Tocar um canal da categoria | Ficha, "Assistir agora", reprodução em 1,5 s até o primeiro quadro |
+| Trocar de canal no player | A tecla de canal trocou para outro canal de esportes, também em reprodução |
+
+![Botão em "Buscando streams…" com o foco](../assets/android-bench/2026-12-14-cinema-tv/buscando-streams.png)
+
+![Grade de filmes 46 linhas abaixo](../assets/android-bench/2026-12-14-cinema-tv/grade-pagina.png)
+
+![Categoria Esportes com os filtros](../assets/android-bench/2026-12-14-cinema-tv/categoria-filtros.png)
+
+#### Pontos de falha encontrados
+
+- O mesmo filme aparece em quatro cards na grade, com variações do título
+  ("3 Histórias de Amor", com "(2021)", com "[L]"): a junção de repetidos só
+  pega títulos idênticos.
+- Alguns pôsteres ficam como caixa vazia, sem a inicial do título que os
+  outros sem capa mostram.
+
+#### O que não dá para conferir na caixa hoje
+
+- Ficha de título indisponível: numa amostra de 800 filmes do servidor todos
+  têm URL tocável. O caso roda em aparelho físico no teste instrumentado
+  (`cinemaDetailWithoutPlayableUrlFocusesBack`, Moto G7).
+- Aba Programas com conteúdo: o catálogo publicado tem zero programas.
+- A sincronização logo depois de uma publicação (ronda do servidor): depende
+  do daily com run novo.
+
