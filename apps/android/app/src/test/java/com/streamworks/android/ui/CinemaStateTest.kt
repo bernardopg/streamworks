@@ -153,5 +153,15 @@ class CinemaStateTest {
         assertEquals(null, posterReveal(index = 7, top = 100, height = 900, viewportStart = 0, viewportEnd = 600))
         assertEquals(null, posterReveal(index = -1, top = null, height = 0, viewportStart = 0, viewportEnd = 600))
     }
+
+    @Test fun gatewayErrorsSayTheyPass() {
+        for (code in listOf(502, 503, 504)) {
+            val message = com.streamworks.android.data.remoteHubStatusMessage(code)
+            assertEquals("Servidor reiniciando ou fora do ar por um instante (HTTP $code). Tente de novo em alguns segundos.", message)
+        }
+        assertEquals("Servidor recusou a credencial deste aparelho (HTTP 401)", com.streamworks.android.data.remoteHubStatusMessage(401))
+        assertEquals("Rota não disponível neste servidor (HTTP 404)", com.streamworks.android.data.remoteHubStatusMessage(404))
+        assertEquals("Servidor respondeu HTTP 500", com.streamworks.android.data.remoteHubStatusMessage(500))
+    }
 }
 

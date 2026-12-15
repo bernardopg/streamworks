@@ -62,4 +62,5 @@ código (ADD-05) é o caminho para não digitar token no controle.
   aparece vazio em vez de mostrar a inicial.
 - 2026-12-15: corrigidos o filme repetido em vários cards, a capa que não
   carrega e o foco que saía da tela ao segurar a seta na grade do Cinema.
-
+- 2026-12-15: a mensagem do Cinema para HTTP 502, 503 e 504 diz que o
+  servidor está reiniciando e pede nova tentativa.

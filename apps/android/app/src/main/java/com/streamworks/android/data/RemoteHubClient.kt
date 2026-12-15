@@ -78,11 +78,7 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
                 }.getOrNull()
                 check(reason.isNullOrBlank()) { reason.orEmpty() }
             }
-            check(it.isSuccessful) { when (it.code) {
-                401, 403 -> "Servidor recusou a credencial deste aparelho (HTTP ${it.code})"
-                404 -> "Rota não disponível neste servidor (HTTP 404)"
-                else -> "Servidor respondeu HTTP ${it.code}"
-            } }
+            check(it.isSuccessful) { remoteHubStatusMessage(it.code) }
             val output = java.io.ByteArrayOutputStream()
             it.body.byteStream().use { input ->
                 val buffer = ByteArray(8192)
@@ -259,3 +255,16 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
 /** O addon precisa ser configurado antes: abra [configureUrl] no navegador. */
 class AddonNeedsConfiguration(message: String, val configureUrl: String) :
     IllegalStateException(message.ifBlank { "Este addon precisa ser configurado antes" })
+
+/**
+ * Frase para um código HTTP de erro. 502, 503 e 504 são o gateway sem alcançar
+ * o servidor, em geral por alguns segundos numa reinicialização: a frase diz
+ * que passa, em vez de só mostrar o código.
+ */
+internal fun remoteHubStatusMessage(code: Int): String = when (code) {
+    401, 403 -> "Servidor recusou a credencial deste aparelho (HTTP $code)"
+    404 -> "Rota não disponível neste servidor (HTTP 404)"
+    502, 503, 504 -> "Servidor reiniciando ou fora do ar por um instante (HTTP $code). Tente de novo em alguns segundos."
+    else -> "Servidor respondeu HTTP $code"
+}
+

@@ -205,6 +205,24 @@ app Android segue a skill
   Desempenho e memória só valem em aparelho físico, build release, com o
   painel fechado.
 
+## PWA do Hub no iOS
+
+Mudança no Hub que afeta o toque, o teclado virtual, o player em pé ou o
+Safari é conferida no simulador de iOS antes do PR. O roteiro completo está
+em [`docs/platforms/web-ios.md`](docs/platforms/web-ios.md), "Conferir no
+simulador de iOS". Regras que valem mesmo sem abri-lo:
+
+- **Nunca aponte o simulador para a produção.** Abrir um canal ou marcar um
+  favorito grava nas preferências reais do dono. Use um backend local, com
+  cópia dos dados, e apague a cópia ao terminar.
+- A PWA fica em `/app/` (a raiz do servidor é o relatório do pipeline) e as
+  telas têm rota por hash (`/app/#/live`, `#/cinema`).
+- O simulador prova layout, foco, teclado e fluxo. Codec, bateria e gesto
+  real continuam sendo do iPhone e do iPad físicos, e o critério deles nas
+  tarefas não fecha com o simulador.
+- Defeito visto só no simulador com dois toques em menos de um segundo não
+  vale como defeito do app: o segundo toque se perde lá.
+
 ## Tarefas (`.tasks/`)
 
 O planejamento versionado vive em [`.tasks/`](.tasks/PLANNING.md): Scrumban

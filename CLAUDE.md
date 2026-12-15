@@ -53,3 +53,13 @@ reprovava no pipeline (queimou a tag `v1.1.15`).
 Preserve os fallbacks de playback descritos em
 `docs/architecture/playback.md`. Não versione playlists, logs, builds,
 keystores, bancos locais, tokens ou outputs de ferramentas.
+
+## Aparelhos e simulador
+
+Só ponteiros; as regras estão no `AGENTS.md`:
+
+- App Android na caixa de TV, no Moto G7 ou em emulador: seção "Aparelhos
+  Android de teste" e a skill `streamworks-android-devices`.
+- PWA do Hub no Safari do iOS: seção "PWA do Hub no iOS" e o roteiro em
+  `docs/platforms/web-ios.md`.
+

@@ -396,6 +396,11 @@ describe('SearchOverlay - busca única', () => {
     const row = await screen.findByRole('button', { name: 'Reproduzir Filme Bom' })
     expect(fetchVodMovies).toHaveBeenCalledWith({ q: 'bom', limit: 60, offset: 0 })
     expect(screen.getByText('1968 · Terror · Estados Unidos')).toBeInTheDocument()
+    // O título do filme quebra em duas linhas e traz o nome inteiro: cortado
+    // numa só, dois títulos que diferem no fim ficavam iguais na tela.
+    const title = row.querySelector('[title="Filme Bom"]')
+    expect(title).toHaveClass('line-clamp-2')
+    expect(title).not.toHaveClass('truncate')
     // Sem coração: favorito é de canal.
     expect(screen.queryByRole('button', { name: /favoritos/i })).not.toBeInTheDocument()
 

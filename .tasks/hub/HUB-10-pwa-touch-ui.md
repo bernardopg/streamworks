@@ -110,4 +110,8 @@ retrato e paisagem. Dois defeitos e uma lista de pontos fracos:
   [web-ios.md](../../docs/platforms/web-ios.md). Saiu daí a correção do
   painel da busca com o teclado aberto ([BUGS](../testing/BUGS.md)). O
   critério dos aparelhos físicos continua aberto.
-
+- 2026-12-15: revistos os três pontos da conferência no simulador: card de
+  "Ao vivo" com programa encerrado (corrigido), título cortado na busca de
+  filmes (corrigido) e o toque rápido no minimizar (não confirmado; depende
+  de iPhone físico). O roteiro do simulador ficou em
+  [web-ios.md](../../docs/platforms/web-ios.md).
