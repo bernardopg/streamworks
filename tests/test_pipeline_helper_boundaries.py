@@ -652,7 +652,7 @@ def test_fetch_backoff_never_skips_versioned_source(project_env, monkeypatch) ->
         calls += 1
         target = out_dir / current.group / f"{current.name}.m3u"
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text("#EXTM3U\n", encoding="utf-8")
+        target.write_text("#EXTM3U\nhttps://source.test/1.ts\n", encoding="utf-8")
         return pipeline._fetch_manifest_entry(
             current, target, True, "ok", target.stat().st_size
         )
@@ -690,7 +690,9 @@ def test_async_fetch_preserves_manifest_indexes_when_backoff_has_no_cache(
     def batch(*, jobs, **_kwargs):
         assert [job.key for job in jobs] == ["1"]
         jobs[0].target.parent.mkdir(parents=True, exist_ok=True)
-        jobs[0].target.write_text("#EXTM3U\n", encoding="utf-8")
+        jobs[0].target.write_text(
+            "#EXTM3U\nhttps://source.test/1.ts\n", encoding="utf-8"
+        )
         return {
             "1": pipeline.HttpDownloadResult(
                 "1", True, 200, jobs[0].target.stat().st_size, "audio/x-mpegurl"

@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import iptv_pipeline
+import pytest
 from iptv_catalog import CacheTtlPolicy, CatalogStore, PipelineRun
 
 POLICY = CacheTtlPolicy(
@@ -393,6 +394,61 @@ def test_recover_failed_fetch_uses_cached_snapshot(project_env):
     assert entry["status"] == "recovered"
     assert entry["recovered_from"] == "2026-07-20"
     assert target.is_file()
+
+
+def test_header_only_playlist_fails_the_fetch(project_env):
+    """Fonte esvaziada (só ``#EXTM3U``) não pode contar como sucesso."""
+    spec = iptv_pipeline.SourceSpec(name="src", url="http://vazia", group="grp")
+    target = project_env["raw"] / "2026-12-15" / "grp" / "src.m3u"
+    target.parent.mkdir(parents=True)
+    target.write_text("#EXTM3U\n", encoding="utf-8")
+    entry = iptv_pipeline._fetch_manifest_entry(spec, target, True, "http=200", 8)
+    assert entry["status"] == "fail"
+    assert entry["detail"] == "http=200 | rejeitado: playlist sem nenhuma entrada"
+    assert entry["bytes"] == 0
+    assert not target.exists()
+
+
+def test_recover_skips_an_emptied_day_and_uses_the_last_good_one(project_env):
+    """O raw esvaziado de ontem não serve de cache; o de anteontem serve."""
+    spec = iptv_pipeline.SourceSpec(name="src", url="http://vazia", group="grp")
+    rel = Path(iptv_pipeline.slugify("grp")) / f"{iptv_pipeline.slugify('src')}.m3u"
+    good = project_env["raw"] / "2026-12-14" / rel
+    good.parent.mkdir(parents=True)
+    good.write_text("#EXTM3U\n#EXTINF:-1,Canal\nhttp://x.ts\n", encoding="utf-8")
+    emptied = project_env["raw"] / "2026-12-15" / rel
+    emptied.parent.mkdir(parents=True)
+    emptied.write_text("#EXTM3U\n", encoding="utf-8")
+    target = project_env["raw"] / "2026-12-16" / rel
+    entry = iptv_pipeline._recover_failed_fetch(
+        spec, target, today="2026-12-16", timeout=5
+    )
+    assert entry is not None
+    assert entry["recovered_from"] == "2026-12-14"
+    assert "http://x.ts" in target.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("#EXTM3U\n", True),
+        ("#EXTM3U\n\n#EXTINF:-1,Sem URL\n  \n", True),
+        ("#EXTM3U\n#EXTINF:-1,Canal\nhttp://x.ts\n", False),
+        ("http://x.ts\n", False),
+        ("", False),
+    ],
+)
+def test_playlist_without_entries(tmp_path, content, expected):
+    path = tmp_path / "lista.m3u"
+    path.write_text(content, encoding="utf-8")
+    assert iptv_pipeline._playlist_without_entries(path) is expected
+
+
+def test_large_playlist_is_never_treated_as_empty(tmp_path):
+    path = tmp_path / "grande.m3u"
+    path.write_text("#EXTM3U\n" + "#" * 64 + "\n", encoding="utf-8")
+    assert iptv_pipeline._playlist_without_entries(path, sample_bytes=16) is False
+    assert iptv_pipeline._playlist_without_entries(tmp_path / "ausente.m3u") is False
 
 
 def test_recover_failed_fetch_rejects_cache_older_than_window(project_env):

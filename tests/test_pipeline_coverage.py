@@ -852,7 +852,7 @@ class TestFetchOneSource:
 
         def fake_download(url, target, timeout, max_bytes):
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("#EXTM3U\n", encoding="utf-8")
+            target.write_text("#EXTM3U\nhttp://x.test/1.ts\n", encoding="utf-8")
             return True, "ok", 8
 
         monkeypatch.setattr(pip, "download_file", fake_download)

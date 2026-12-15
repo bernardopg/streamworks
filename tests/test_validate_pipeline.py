@@ -1117,7 +1117,7 @@ def test_recover_failed_fetch_uses_mirror_and_gives_up_cleanly(project_env):
     def fake_download(_url, path, timeout=10):
         del timeout
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("#EXTM3U\n", encoding="utf-8")
+        path.write_text("#EXTM3U\nhttps://espelho.test/1.ts\n", encoding="utf-8")
         return True, "http=200", path.stat().st_size
 
     with patch.object(iptv_pipeline, "download_file", side_effect=fake_download):
