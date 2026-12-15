@@ -7,6 +7,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.25.0] - 2026-12-14
+
 ### Adicionado
 
 - App Android: "Dispositivo e servidor" diz se o servidor oferece o índice de
@@ -3070,7 +3072,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.24.0...main
+[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.25.0...main
+[1.25.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.25.0
 [1.24.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.24.0
 [1.23.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.23.0
 [1.22.1]: https://github.com/bernardopg/streamworks/releases/tag/v1.22.1

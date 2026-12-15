@@ -1,0 +1,1 @@
+StreamWorks 1.25.0: per-country catalog in connected mode (less memory, faster start), categories with the server filters (country, quality, format, health), favorites with one card per channel, Cinema fixed for the TV remote and the "Live" page with the programme guide.

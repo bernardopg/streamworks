@@ -1,0 +1,1 @@
+StreamWorks 1.25.0: catálogo por país no modo conectado (menos memória e abertura mais rápida), categorias com os filtros do servidor (país, qualidade, formato, saúde), favoritos com um card por canal, Cinema corrigido para o controle remoto da TV e a página "Ao vivo" com a programação do guia.
