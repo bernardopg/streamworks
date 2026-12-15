@@ -640,6 +640,31 @@ documentado.
   mostra o motivo; na primeira instalação, sem catálogo nenhum, ele monta o
   catálogo pelas fontes embarcadas, como antes.
 
+## Fonte esvaziada derrubou 85% do catálogo publicado pelo daily
+
+- Onde: `src/iptv_pipeline.py`, em `_fetch_manifest_entry` e
+  `_newest_cached_raw`.
+- Ambiente: daily de 2026-12-15 na máquina de cálculo (Docker), run
+  `909aa9a5`.
+- Esperado x observado: uma fonte de pesquisa com cerca de 109 mil entradas
+  passou a responder HTTP 200 com só `#EXTM3U` (8 bytes). O fetch contou como
+  sucesso, o pool caiu de 205 mil para 156 mil entradas e o daily publicou
+  8.261 streams contra 54.761 na véspera. A trava de qualidade só vale para a
+  full, então nada segurou a publicação.
+- Causa confirmada: `_looks_like_playlist_content` aceita qualquer arquivo
+  com `#EXTM3U`, e só a falha do fetch aciona o espelho e o cache de
+  `_recover_failed_fetch`. O mesmo arquivo vazio, gravado no raw do dia,
+  ainda serviria de cache no dia seguinte (`st_size > 0`).
+- Correção (2026-12-15): `_playlist_without_entries` reprova a playlist só
+  com cabeçalho e comentários; o fetch vira falha ("rejeitado: playlist sem
+  nenhuma entrada") e `_newest_cached_raw` pula dias com raw vazio.
+  Regressão: `test_header_only_playlist_fails_the_fetch` e
+  `test_recover_skips_an_emptied_day_and_uses_the_last_good_one` em
+  `tests/test_ops_hardening.py`.
+- Limites: o cache vale por 7 dias; se a fonte continuar vazia depois disso,
+  ela sai do catálogo e entra na quarentena como qualquer fonte fora do ar.
+  Uma queda grande de publicados no daily continua sem trava própria.
+
 ## Primeiro manifesto por país depois de uma publicação estourava o tempo do app
 
 - Achado em 2026-12-14, na caixa de TV, durante a medição da

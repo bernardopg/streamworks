@@ -7,6 +7,18 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- Pipeline: uma fonte que passa a responder só o cabeçalho `#EXTM3U`, sem
+  nenhuma entrada, conta como falha no fetch. O espelho e o último raw bom
+  dos 7 dias anteriores entram no lugar, como em qualquer fonte fora do ar.
+  Antes o daily publicava sem ela (85% menos streams em 2026-12-15).
+
+### Adicionado
+
+- Control Room: uma linha no log por montagem do catálogo v2, com o run, o
+  escopo, o tempo e quem a disparou (a ronda ou o pedido de um aparelho).
+
 ## [1.25.1] - 2026-12-15
 
 ### Corrigido

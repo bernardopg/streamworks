@@ -910,3 +910,66 @@ def test_idle_warm_round_checks_the_playlist_once_and_builds_nothing(
     assert store.warm_catalog_v2() is True
     assert refreshes == [1]
     assert (full, scoped) == ([], [])
+
+
+def _build_lines(capsys) -> list[str]:
+    return [
+        line.split(", ")[0] + ", " + line.split(", ")[1]
+        for line in capsys.readouterr().err.splitlines()
+        if line.startswith("[catalog] v2 montado")
+    ]
+
+
+def test_each_build_logs_who_triggered_it_and_the_run_and_scope(store, capsys):
+    store.published_catalog_v2_scoped("BR")
+    assert _build_lines(capsys) == [
+        "[catalog] v2 montado pelo pedido: run run-pais, escopo completo",
+        "[catalog] v2 montado pelo pedido: run run-pais, escopo BR",
+    ]
+
+    # Ronda sem nada a fazer não escreve nada.
+    assert store.warm_catalog_v2() is True
+    assert _build_lines(capsys) == []
+
+    store.test_state["run"] = "run-pais-2"
+    assert store.warm_catalog_v2() is True
+    assert _build_lines(capsys) == [
+        "[catalog] v2 montado pela ronda: run run-pais, escopo completo",
+        "[catalog] v2 montado pela ronda: run run-pais, escopo BR",
+    ]
+
+    # Depois da ronda, a montagem de outro país volta a ser do pedido.
+    store.published_catalog_v2_scoped("PT")
+    assert _build_lines(capsys) == [
+        "[catalog] v2 montado pelo pedido: run run-pais, escopo PT",
+    ]
+
+
+def test_build_log_carries_the_elapsed_time(store, capsys, monkeypatch):
+    ticks = iter([10.0, 10.25])
+    monkeypatch.setattr(crs.time, "perf_counter", lambda: next(ticks))
+    store.published_catalog_v2()
+    assert capsys.readouterr().err.splitlines() == [
+        "[catalog] v2 montado pelo pedido: run run-pais, escopo completo, 250 ms"
+    ]
+
+
+def test_warm_round_that_fails_gives_the_next_build_back_to_the_request(
+    store, capsys, monkeypatch
+):
+    store.published_catalog_v2()
+    store.test_state["run"] = "run-pais-2"
+
+    def broken(_payload):
+        raise RuntimeError("geração quebrada")
+
+    real = crs._catalog_v2_generation
+    monkeypatch.setattr(crs, "_catalog_v2_generation", broken)
+    with pytest.raises(RuntimeError):
+        store.warm_catalog_v2()
+    monkeypatch.setattr(crs, "_catalog_v2_generation", real)
+    capsys.readouterr()
+    store.published_catalog_v2()
+    assert _build_lines(capsys) == [
+        "[catalog] v2 montado pelo pedido: run run-pais, escopo completo",
+    ]

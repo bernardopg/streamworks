@@ -5389,6 +5389,29 @@ def _looks_like_playlist_content(path: Path, sample_bytes: int = 262_144) -> boo
     return any(URL_RE.match(line.strip()) for line in sample.splitlines())
 
 
+def _playlist_without_entries(path: Path, sample_bytes: int = 262_144) -> bool:
+    """M3U que só traz o cabeçalho e comentários, sem nenhuma entrada.
+
+    Em 2026-12-15 uma fonte de 109 mil entradas passou a responder só
+    ``#EXTM3U``: o fetch contava isso como sucesso, o cache do dia anterior
+    não entrava e o daily publicou 85% menos streams. Arquivo maior que a
+    amostra nunca é tratado como vazio.
+    """
+    try:
+        with path.open("rb") as handle:
+            sample = handle.read(sample_bytes + 1)
+    except OSError:
+        return False
+    if len(sample) > sample_bytes:
+        return False
+    text = sample.decode("utf-8", errors="ignore")
+    if "#extm3u" not in text.casefold():
+        return False
+    return not any(
+        line.strip() and not line.lstrip().startswith("#") for line in text.splitlines()
+    )
+
+
 def _materialize_direct_hls_source(spec: SourceSpec, target: Path) -> None:
     """Transforma a URL HLS descoberta em uma fonte IPTV de uma entrada.
 
@@ -5423,6 +5446,12 @@ def _fetch_manifest_entry(
         # ``bytes`` continua sendo o volume realmente baixado; ``lines``
         # descreve o artefato materializado que seguirá para o merge.
         detail = f"{detail} | direct_hls=materialized"
+    elif ok and target.exists() and _playlist_without_entries(target):
+        # Fonte esvaziada conta como falha para o mirror e o cache entrarem.
+        target.unlink(missing_ok=True)
+        ok = False
+        size = 0
+        detail = f"{detail} | rejeitado: playlist sem nenhuma entrada"
     elif ok and target.exists() and not _looks_like_playlist_content(target):
         target.unlink(missing_ok=True)
         ok = False
@@ -5490,7 +5519,11 @@ def _newest_cached_raw(
             continue
         candidate = day_dir / rel
         try:
-            good = candidate.is_file() and candidate.stat().st_size > 0
+            good = (
+                candidate.is_file()
+                and candidate.stat().st_size > 0
+                and not _playlist_without_entries(candidate)
+            )
         except OSError:
             continue
         if good and (best is None or day_dir.name > best[0]):

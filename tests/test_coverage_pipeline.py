@@ -554,7 +554,7 @@ def test_newest_cached_raw_skips_unreadable_days(project_env, monkeypatch):
     for day in ("2026-11-01", "2026-11-02"):
         target = project_env["raw"] / day / "g" / "fonte.m3u"
         target.parent.mkdir(parents=True)
-        target.write_text("#EXTM3U\n", encoding="utf-8")
+        target.write_text("#EXTM3U\nhttps://a.example/1.ts\n", encoding="utf-8")
     real_is_file = Path.is_file
 
     def is_file(self):

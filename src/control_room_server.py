@@ -2958,6 +2958,10 @@ class ChannelStore:
         self._v2_scope_recent: collections.OrderedDict[str, None] = (
             collections.OrderedDict()
         )
+        # Quem disparou a montagem em curso nesta thread: a ronda ou o pedido
+        # de um aparelho. Vai para a linha de log de cada montagem, que é o
+        # que permite conferir a ronda sem aparelho (2026-12-15).
+        self._v2_build_origin = threading.local()
 
     def _playlist_path(self) -> Path:
         return _active_playlist_path()
@@ -3482,11 +3486,13 @@ class ChannelStore:
                 cached = self._v2_generations.get(current) if current else None
                 if cached is not None:
                     return cached
+            started = time.perf_counter()
             payload = self.published_catalog_snapshot()
             if payload is None:
                 return None
             run_id = str(payload.get("run_id", ""))
             generation = _catalog_v2_generation(payload)
+            self._log_v2_build(run_id, "completo", started)
         with self._lock:
             self._v2_generations[run_id] = generation
             self._v2_generations.move_to_end(run_id)
@@ -3524,7 +3530,9 @@ class ChannelStore:
                 cached = self._v2_scoped.get(key)
             if cached is not None:
                 return cached
+            started = time.perf_counter()
             generation = _catalog_v2_scoped_generation(base, country)
+            self._log_v2_build(key[0], country, started)
         with self._lock:
             # O run pode ter trocado durante a montagem: recorte de run
             # antigo não entra no cache nem tira o de um run mais novo.
@@ -3537,6 +3545,22 @@ class ChannelStore:
                     self._v2_scoped.popitem(last=False)
         return generation
 
+    def _log_v2_build(self, run_id: str, scope: str, started: float) -> None:
+        """Uma linha por montagem do v2, com quem a disparou e quanto levou.
+
+        Depois de uma publicação, "pela ronda" antes de "pelo pedido" mostra
+        que a ronda chegou primeiro; só "pelo pedido" mostra que o aparelho
+        pagou a montagem (lista de países perdida num reinício, por exemplo).
+        """
+        by_round = getattr(self._v2_build_origin, "round", False)
+        elapsed_ms = round((time.perf_counter() - started) * 1000)
+        print(
+            f"[catalog] v2 montado {'pela ronda' if by_round else 'pelo pedido'}: "
+            f"run {run_id[:8]}, escopo {scope}, {elapsed_ms} ms",
+            file=sys.stderr,
+            flush=True,
+        )
+
     def warm_catalog_v2(self) -> bool:
         """Remonta o catálogo v2 do run vigente antes do próximo pedido.
 
@@ -3548,6 +3572,13 @@ class ChannelStore:
         mesa) ela não monta nada, e país que ninguém pediu continua sob
         demanda. Volta ``True`` quando a geração completa ficou pronta.
         """
+        self._v2_build_origin.round = True
+        try:
+            return self._warm_catalog_v2()
+        finally:
+            self._v2_build_origin.round = False
+
+    def _warm_catalog_v2(self) -> bool:
         with self._lock:
             if not self._v2_requested:
                 return False
