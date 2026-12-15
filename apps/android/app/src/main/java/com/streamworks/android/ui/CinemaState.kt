@@ -92,3 +92,19 @@ internal fun cinemaSubtitle(tab: String, total: Int, query: String): String {
     return listOf(tab.replaceFirstChar { it.uppercase() }, count, query.trim().takeIf { it.isNotEmpty() }?.let { "“$it”" }.orEmpty())
         .filter { it.isNotEmpty() }.joinToString(" · ")
 }
+
+/**
+ * Para onde rolar a grade para o pôster em foco ficar inteiro na tela: o
+ * índice e o deslocamento de `scrollToItem`, ou nulo quando ele já está.
+ * `top` é nulo quando o item nem está composto.
+ */
+internal fun posterReveal(index: Int, top: Int?, height: Int, viewportStart: Int, viewportEnd: Int): Pair<Int, Int>? {
+    if (index < 0) return null
+    // Fora da tela ou cortado em cima: o item vai para o topo.
+    if (top == null || top < viewportStart) return index to 0
+    // Cortado embaixo: o item encosta no fim da área visível.
+    val room = viewportEnd - viewportStart - height
+    if (top + height > viewportEnd && room >= 0) return index to -room
+    return null
+}
+

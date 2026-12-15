@@ -348,11 +348,30 @@ fun VodTitle.toPlaybackGroup(): ChannelGroup {
  * somem do servidor, só deixam de repetir o pôster.
  */
 internal fun withoutRepeatedTitles(existing: List<VodTitle>, page: List<VodTitle>): List<VodTitle> {
-    val seen = existing.mapTo(HashSet()) { it.titleKey() }
     val ids = existing.mapTo(HashSet()) { it.id }
-    return page.filter { it.id !in ids && seen.add(it.titleKey()) && ids.add(it.id) }
+    // Anos já vistos por título ("" = sem ano).
+    val years = HashMap<String, MutableSet<String>>()
+    existing.forEach { years.getOrPut(it.titleBase()) { HashSet() }.add(it.titleYear()) }
+    return page.filter { item ->
+        if (item.id in ids) return@filter false
+        val seen = years.getOrPut(item.titleBase()) { HashSet() }
+        val year = item.titleYear()
+        // O mesmo filme chega com e sem o ano ("Título" e "Título (2021)"):
+        // sem ano de um dos lados, é o mesmo. Anos diferentes são refilmagens.
+        val repeated = year in seen || (year.isEmpty() && seen.isNotEmpty()) || "" in seen
+        if (repeated) return@filter false
+        seen.add(year)
+        ids.add(item.id)
+        true
+    }
 }
 
-private fun VodTitle.titleKey(): String =
-    (meta?.title?.ifBlank { title } ?: title).lowercase().filter { it.isLetterOrDigit() } + "|" + (year ?: meta?.year ?: "")
+private val trailingYear = Regex("""\s*\((\d{4})\)\s*$""")
+
+/** O título sem o ano entre parênteses no fim. Marcas como "[L]" ficam: são outra versão. */
+private fun VodTitle.titleBase(): String =
+    (meta?.title?.ifBlank { title } ?: title).replace(trailingYear, "").lowercase().filter { it.isLetterOrDigit() || it == '[' }
+
+private fun VodTitle.titleYear(): String =
+    (year ?: meta?.year)?.toString() ?: trailingYear.find(meta?.title?.ifBlank { title } ?: title)?.groupValues?.get(1).orEmpty()
 

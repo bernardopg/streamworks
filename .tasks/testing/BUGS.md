@@ -806,3 +806,20 @@ documentado.
   encolhimento, que era a causa.
 - Conferido no simulador depois da correção. Não conferido em iPhone físico.
 
+## Cinema na TV: foco fora da tela ao segurar a seta, e o mesmo filme em vários cards
+
+- Achados em 2026-12-15 na caixa de TV, com a 1.25.0 publicada
+  ([ATV-11](../android/ATV-11-search-settings-dpad.md)).
+- Foco fora da tela: com oito teclas para cima de uma vez na grade de filmes,
+  o pôster em foco ficava acima da área visível e nenhum contorno aparecia.
+  O pedido do Compose para trazer o item à tela é interrompido pelo foco
+  seguinte. A grade agora rola até o pôster em foco depois de ele assentar
+  (`posterReveal`, teste `focusedPosterIsBroughtBackIntoTheVisibleArea`). O
+  efeito na tela só foi conferido na caixa; não há teste instrumentado.
+- Filme repetido: "Título" e "Título (2021)" viravam dois cards, porque a
+  chave juntava só títulos idênticos com o mesmo ano. Com ou sem o ano é o
+  mesmo filme; anos diferentes continuam separados, e a versão "[L]"
+  também (`sameFilmWithAndWithoutTheYearIsOnePoster`).
+- Capa que não carrega: a caixa ficava vazia. A inicial do título fica
+  sempre por baixo da imagem (sem teste; conferido na caixa).
+

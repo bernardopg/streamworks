@@ -713,3 +713,29 @@ tinha ficado e faz um teste de fumaça das novidades do app nesta versão.
 - A sincronização logo depois de uma publicação (ronda do servidor): depende
   do daily com run novo.
 
+### Correção dos dois achados da segunda passada (2026-12-15)
+
+Caixa de TV, build release da branch `fix/android-cinema-posters`.
+
+| Verificação | Antes | Depois |
+| --- | --- | --- |
+| "3 Histórias de Amor" na grade de filmes | Quatro cards (com e sem o ano, com e sem "[L]") | Dois: o filme e a versão "[L]" |
+| Pôster cuja capa não carrega | Caixa vazia | A inicial do título, como no título sem capa |
+| Subir oito linhas de uma vez na grade | O pôster em foco ficava acima da área visível, sem contorno na tela | O contorno fica num pôster visível |
+
+![Grade com os repetidos juntados e as iniciais](../assets/android-bench/2026-12-14-cinema-tv/grade-repetidos-depois.png)
+
+| Foco fora da tela | Foco visível |
+| --- | --- |
+| ![Contorno numa linha que não é a do foco](../assets/android-bench/2026-12-14-cinema-tv/foco-fora-antes.png) | ![Contorno no pôster em foco](../assets/android-bench/2026-12-14-cinema-tv/foco-fora-depois.png) |
+
+O terceiro defeito apareceu ao conferir os outros dois: segurando a seta, a
+rolagem do Compose perdia o passo do foco. A grade agora rola até o pôster em
+foco depois de o foco assentar.
+
+Durante a conferência o Cinema mostrou "Servidor respondeu HTTP 502" uma vez:
+uma implantação reiniciava o control-room naquele minuto. "Tentar novamente"
+resolve; a mensagem não diz que é passageiro.
+
+Não verificado: a mesma coisa no celular, e a grade de Séries.
+

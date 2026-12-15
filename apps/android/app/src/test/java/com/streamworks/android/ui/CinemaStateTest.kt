@@ -123,4 +123,35 @@ class CinemaStateTest {
         assertEquals(listOf("hub" to "Estado do servidor"), connectionBrowserLinks(nativeCinema = true))
         assertEquals(listOf("hub", "cinema"), connectionBrowserLinks(nativeCinema = false).map { it.first })
     }
+
+    @Test fun sameFilmWithAndWithoutTheYearIsOnePoster() {
+        val page = listOf(
+            VodTitle("a", "3 Histórias de Amor"),
+            VodTitle("b", "3 Histórias De Amor (2021)", year = 2021),
+            VodTitle("c", "3 Histórias de Amor [L]"),
+            VodTitle("d", "3 Histórias De Amor [L] (2021)", year = 2021),
+        )
+        // Com e sem o ano é o mesmo filme; a versão "[L]" é outra.
+        assertEquals(listOf("a", "c"), withoutRepeatedTitles(emptyList(), page).map { it.id })
+        // O ano só no título vale como o ano do campo.
+        val titled = listOf(VodTitle("e", "Duna (1984)"), VodTitle("f", "Duna", year = 1984), VodTitle("g", "Duna", year = 2021))
+        assertEquals(listOf("e", "g"), withoutRepeatedTitles(emptyList(), titled).map { it.id })
+        // Entre páginas vale o mesmo, e o que já está na tela fica.
+        val shown = listOf(VodTitle("h", "Duna", year = 2021))
+        assertEquals(listOf("i"), withoutRepeatedTitles(shown, listOf(VodTitle("h2", "Duna (2021)"), VodTitle("i", "Duna", year = 1984), VodTitle("j", "Duna"))).map { it.id })
+    }
+
+    @Test fun focusedPosterIsBroughtBackIntoTheVisibleArea() {
+        // Inteiro na tela: a grade não se mexe.
+        assertEquals(null, posterReveal(index = 7, top = 100, height = 300, viewportStart = 0, viewportEnd = 600))
+        // Não composto (o foco correu mais que a rolagem) ou cortado em cima: vai para o topo.
+        assertEquals(7 to 0, posterReveal(index = 7, top = null, height = 0, viewportStart = 0, viewportEnd = 600))
+        assertEquals(7 to 0, posterReveal(index = 7, top = -40, height = 300, viewportStart = 0, viewportEnd = 600))
+        // Cortado embaixo: encosta no fim da área visível.
+        assertEquals(7 to -300, posterReveal(index = 7, top = 450, height = 300, viewportStart = 0, viewportEnd = 600))
+        // Item mais alto que a tela e item que saiu da lista: nada a fazer.
+        assertEquals(null, posterReveal(index = 7, top = 100, height = 900, viewportStart = 0, viewportEnd = 600))
+        assertEquals(null, posterReveal(index = -1, top = null, height = 0, viewportStart = 0, viewportEnd = 600))
+    }
 }
+
