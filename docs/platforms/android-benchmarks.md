@@ -772,15 +772,42 @@ publicação, a ronda não tinha país para remontar, e o recorte do Brasil foi
 montado no primeiro pedido depois das 04:44, da caixa ou de outro aparelho.
 Os logs do control-room e do gateway não registram pedidos nem a ronda.
 
+### Segunda rodada, com o log das montagens (2026-12-15, tarde)
+
+O PR #197 pôs uma linha no log do control-room por montagem do v2 (run,
+escopo, tempo e "pela ronda" ou "pelo pedido"). A implantação automática dele
+recriou o control-room às 13:42.
+
+| Momento (-03) | Origem | O que montou | Tempo |
+| --- | --- | --- | --- |
+| 04:45, publicação do run `909aa9a5` | Aquecimento do `publish_to_host.sh` | Geração completa, com a carga da playlist nova | 91,6 s (curl) |
+| 13:42, depois da implantação | Aquecimento do `deploy_host.sh` | Geração completa, com a carga da playlist | 8,1 s (curl), 656 ms só a geração |
+| 13:42, abertura da caixa | Pedido da caixa | Recorte BR | 527 ms |
+| 13:44, abertura do celular | Pedido do celular | Nada: a geração completa já estava pronta | — |
+
+Na abertura das 11:15 a geração completa já existia (aquecida às 04:45), e só
+faltava o recorte BR, que leva cerca de 0,5 s no host. Quase todos os 10,4 s
+da caixa foram, então, download e gravação dos pedaços do run novo no
+aparelho. A divisão é inferida: o recorte das 11:15 não ficou no log, que
+ainda não existia.
+
+Celular (Moto G7, build debug 1.25.0, catálogo sem escopo de país), primeira
+abertura depois da publicação:
+
+| Run no cache → run no servidor | Canais | Sincronização | Resultado |
+| --- | --- | --- | --- |
+| `fd50a00d` → `909aa9a5` | 47.447 → 8.261 | 14,4 s | Sincronizou, sem erro; 94 pedaços antigos podados (43 MB) |
+
+O servidor não montou nada para o celular, então os 14,4 s são todos do
+aparelho. A queda de canais vem do daily de 2026-12-15, que perdeu uma fonte
+esvaziada (entrada "Fonte esvaziada derrubou 85% do catálogo publicado pelo
+daily" em [`BUGS.md`](../../.tasks/testing/BUGS.md), corrigida no #197).
+
 ### Não verificado
 
-- Se a ronda remontou algo neste run. Para medir, o app precisa pedir o v2
-  depois da última implantação do dia e antes do daily das 04:00.
-- Quanto dos 10,4 s foi montagem no servidor e quanto foi download e gravação
-  dos pedaços na caixa.
-- O celular.
-
-### Melhoria possível
-
-- Uma linha no log do control-room por ronda que montou algo (run, países e
-  tempo) deixaria conferir a ronda sem aparelho.
+- A ronda depois de uma publicação. A caixa pediu o recorte BR às 13:42, depois
+  da última implantação; se nenhuma outra implantação reiniciar o control-room
+  antes do daily de 2026-12-16, o log precisa mostrar "v2 montado pela ronda:
+  run …, escopo BR" logo depois do aquecimento da publicação.
+- Por que o aquecimento depois de uma troca de run (91,6 s) leva mais de dez
+  vezes o de um processo recém-iniciado (8,1 s).
