@@ -739,3 +739,48 @@ resolve; a mensagem não diz que é passageiro.
 
 Não verificado: a mesma coisa no celular, e a grade de Séries.
 
+
+## 2026-12-15 — Primeira sincronização depois de uma publicação (ronda do v2)
+
+Confere em produção a ronda `warm_catalog_v2` do PR #178, que remonta o
+catálogo v2 do run novo antes do primeiro pedido (entrada "Primeiro manifesto
+por país depois de uma publicação estourava o tempo do app" em
+[`BUGS.md`](../../.tasks/testing/BUGS.md)). Caixa de TV com o build release da
+branch `fix/android-cinema-posters` (o da seção anterior), escopo Brasil.
+Servidor no `main` em `81fa4d1`.
+
+| Hora (-03) | Evento |
+| --- | --- |
+| 01:54 | Última abertura do app na caixa, ainda no run `fd50a00d` |
+| 03:27 | Implantação automática do `main` recria o control-room |
+| 04:44 | O daily termina (44 min) e publica o run `909aa9a5` |
+| 11:15 | Primeira abertura do app na caixa depois da publicação |
+
+Abertura a frio (`am force-stop` e `am start -W`), tempos tirados de
+`files/diagnostics/events.jsonl`, de `cache_loaded` a
+`published_snapshot_loaded`:
+
+| Abertura | Run no cache → run no servidor | Canais | Sincronização | Resultado |
+| --- | --- | --- | --- | --- |
+| 1ª depois da publicação | `fd50a00d` → `909aa9a5` | 2454 → 3063 | 10,4 s | Sincronizou na primeira tentativa, sem `SocketTimeoutException`; 13 pedaços do run antigo podados |
+| 2ª, mesmo run | `909aa9a5` → `909aa9a5` | 3063 | 0,31 s | Só o manifesto |
+
+O estouro de 2026-12-14 não se repetiu. A medição não prova a ronda: o
+control-room reiniciou às 03:27, depois do último uso da caixa, e a lista de
+países pedidos vive só no processo. Sem pedido v2 entre a reinicialização e a
+publicação, a ronda não tinha país para remontar, e o recorte do Brasil foi
+montado no primeiro pedido depois das 04:44, da caixa ou de outro aparelho.
+Os logs do control-room e do gateway não registram pedidos nem a ronda.
+
+### Não verificado
+
+- Se a ronda remontou algo neste run. Para medir, o app precisa pedir o v2
+  depois da última implantação do dia e antes do daily das 04:00.
+- Quanto dos 10,4 s foi montagem no servidor e quanto foi download e gravação
+  dos pedaços na caixa.
+- O celular.
+
+### Melhoria possível
+
+- Uma linha no log do control-room por ronda que montou algo (run, países e
+  tempo) deixaria conferir a ronda sem aparelho.
