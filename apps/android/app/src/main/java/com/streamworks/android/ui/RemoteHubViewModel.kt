@@ -77,10 +77,12 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     private var addonRows: List<AddonCatalogRow> = emptyList()
     private var addonMeta: AddonMeta? = null
     private var resolveJob: Job? = null
+    private var discovery: Job? = null
+    private var posters: RemoteHubState? = null
 
     /** `stats` abre Estatísticas; qualquer outro destino abre o Cinema. */
     fun connect(base: String, destination: String) {
-        job?.cancel()
+        disconnect()
         client = null
         addonApi = null
         addonRows = emptyList()
@@ -171,19 +173,35 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     /** Servidor sem addons, ou anterior à 1.22, só não mostra a aba. */
     private fun discoverAddons() {
         val api = addonApi ?: return
-        viewModelScope.launch {
+        discovery = viewModelScope.launch {
             val rows = try { api.addonCatalogs().catalogs } catch (error: CancellationException) { throw error } catch (_: Exception) { emptyList() }
             addonRows = rows
             mutable.value = state.value.copy(hasAddons = rows.isNotEmpty())
         }
     }
-    fun disconnect() { job?.cancel(); job = null }
+    fun disconnect() {
+        job?.cancel()
+        discovery?.cancel()
+        resolveJob?.cancel()
+        posters = null
+    }
+
+    fun backToPosters() {
+        val saved = posters ?: return load()
+        job?.cancel()
+        clearNotice()
+        mutable.value = state.value.returnToPosters(saved)
+        posters = null
+    }
+
     fun load(requested: String = state.value.kind, query: String = state.value.query, offset: Int = 0) {
         val api = addonApi ?: return
         val kind = if (client == null) "addons" else requested
         job?.cancel()
+        posters = null
         addonMeta = null
-        mutable.value = state.value.copy(kind = kind, query = query, offset = offset, series = null, seasons = emptyList(), items = emptyList(), total = 0, loading = true, error = null, notice = null)
+        clearNotice()
+        mutable.value = state.value.copy(kind = kind, query = query, offset = offset, season = null, message = null, series = null, seasons = emptyList(), items = emptyList(), total = 0, loading = true, error = null, notice = null)
         job = viewModelScope.launch {
             try {
                 if (kind == "addons") {
@@ -195,8 +213,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 val page = (client ?: return@launch).titles(kind, query, offset)
-                mutable.value = state.value.copy(items = withoutRepeatedTitles(emptyList(), page.items), total = page.total, loading = false,
-                    message = if (!page.available) "O servidor ainda não publicou um catálogo VOD." else null)
+                mutable.value = state.value.appendTitles(page)
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) { failed(error) }
         }
@@ -205,16 +222,13 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     fun loadMore() {
         val api = client ?: return
         val current = state.value
-        if (current.loading || current.series != null || current.items.size >= current.total) return
-        val offset = current.items.size
+        if (!current.canLoadMore()) return
+        val offset = current.offset
         mutable.value = current.copy(loading = true, error = null)
         job = viewModelScope.launch {
             try {
                 val page = api.titles(current.kind, current.query, offset)
-                mutable.value = state.value.copy(
-                    items = state.value.items + withoutRepeatedTitles(state.value.items, page.items),
-                    total = page.total, offset = offset, loading = false,
-                )
+                mutable.value = state.value.appendTitles(page)
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) { failed(error) }
         }
@@ -283,7 +297,8 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     fun episodes(series: VodTitle, season: Int? = null) {
         val api = addonApi ?: return
         job?.cancel()
-        mutable.value = state.value.copy(series = series, season = season, items = emptyList(), loading = true, error = null)
+        if (state.value.series == null) posters = state.value
+        mutable.value = state.value.copy(series = series, season = season, items = emptyList(), loading = true, error = null, message = null)
         job = viewModelScope.launch {
             try {
                 val ref = series.addonRef()
@@ -298,7 +313,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 val result = (client ?: return@launch).episodes(series.id, season)
-                mutable.value = state.value.copy(items = result.items, seasons = result.seasons, total = result.items.size, loading = false)
+                mutable.value = state.value.showEpisodes(result)
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) { failed(error) }
         }
@@ -334,7 +349,8 @@ fun VodTitle.toPlaybackGroup(): ChannelGroup {
  */
 internal fun withoutRepeatedTitles(existing: List<VodTitle>, page: List<VodTitle>): List<VodTitle> {
     val seen = existing.mapTo(HashSet()) { it.titleKey() }
-    return page.filter { seen.add(it.titleKey()) }
+    val ids = existing.mapTo(HashSet()) { it.id }
+    return page.filter { it.id !in ids && seen.add(it.titleKey()) && ids.add(it.id) }
 }
 
 private fun VodTitle.titleKey(): String =

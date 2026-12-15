@@ -574,3 +574,76 @@ medição. O app ainda mantém o catálogo móvel para a tela inicial e uso
 offline. O botão Esportes e o total da grade passaram a coincidir.
 
 ![Esportes com a contagem do índice na aba ativa](../assets/android-bench/2026-12-14-cat-02-b3/esportes.png)
+
+## 2026-12-14 — Cinema na TV: foco, paginação e volta (ATV-11)
+
+Revisão da aba Cinema pelo controle remoto. Caixa de TV, build release
+compilado em `speed`, recorte "Brasil", três rodadas. O "antes" é a medição
+`cat02b3-speed` do build que virou o `main` (`e9f69ab`), feita horas antes em
+outra sessão; o "depois", o da branch `fix/android-cinema-tv`. A bancada mede
+a tela inicial, não o Cinema: aqui ela só prova que nada piorou.
+
+| Métrica | Antes | Depois | Diferença |
+| --- | --- | --- | --- |
+| Abertura a frio (s) | 1,94 | 1,86 | −0,07 |
+| PSS na tela inicial (MB) | 48,0 | 48,0 | 0,0 |
+| Heap Java (MB) | 14,8 | 14,7 | −0,1 |
+| PSS depois de navegar (MB) | 51,6 | 52,4 | +0,8 |
+| Quadro p50 / p90 (ms) | 32 / 42 | 27 / 34 | −5 / −8 |
+
+Nenhuma métrica piorou além da margem de ruído. A queda no tempo de quadro
+não é ganho desta mudança, que só toca o Cinema: a referência é de outra
+sessão, e a mesma caixa já mediu 32 ms de p90 em 2026-12-14. Relatório em
+[`2026-12-14-cinema-tv`](../assets/android-bench/2026-12-14-cinema-tv/report.md).
+
+![Barras do antes e depois](../assets/android-bench/2026-12-14-cinema-tv/chart.svg)
+
+![Ficha do episódio com o foco em Assistir](../assets/android-bench/2026-12-14-cinema-tv/ficha-episodio.png)
+
+![Foco de volta ao episódio](../assets/android-bench/2026-12-14-cinema-tv/volta-episodio.png)
+
+![Foco de volta ao pôster da série](../assets/android-bench/2026-12-14-cinema-tv/volta-grade.png)
+
+![Busca com o teclado do app](../assets/android-bench/2026-12-14-cinema-tv/busca.png)
+
+### Roteiro na caixa
+
+| Verificação | Observado |
+| --- | --- |
+| Menu lateral, Cinema, aba Séries, abrir uma série | Lista de episódios com o foco no primeiro |
+| OK num episódio | Ficha com o foco em "Assistir" |
+| Voltar uma vez | Ficha fecha, foco no mesmo episódio |
+| Voltar outra vez | Grade de pôsteres, "Séries" selecionada, foco no pôster da série (conferido no 1º e no 3º) |
+| Lupa, teclas 1 e 2 | Campo com "12", foco na tecla, resultados filtrados |
+| Voltar na busca | Busca fecha, foco na lupa, grade restaurada |
+
+### Pontos de falha encontrados
+
+- O cabeçalho da busca diz "3 títulos" e a grade mostra 2: o total é o do
+  servidor, antes de tirar repetidos.
+- O episódio de uma série com o nome entre aspas aparece com o nome da série
+  repetido no título.
+- No painel de conexões, "Cinema · filmes, séries e programas" abre o Hub no
+  navegador (seletor "Abrir com" do Android), não a tela do app. O rótulo
+  acima avisa, mas numa TV confunde.
+
+### Cobertura medida (testes da JVM, `tools/coverage/coverage_android.sh`)
+
+| Arquivo | Antes | Depois |
+| --- | --- | --- |
+| `CinemaState.kt` (novo) | não existia | 40/40 linhas, 76/77 ramos |
+| `RemoteHubViewModel.kt` | 7/216 linhas | 28/227 linhas |
+| `RemoteHubClient.kt` | 147/155 linhas | 149/155 linhas |
+| App inteiro | 42,06% das linhas | 42,31% das linhas |
+
+A tela (`RemoteHubScreen.kt`) é coberta por teste instrumentado, que o
+coletor ainda não mede.
+
+### Não verificado
+
+- Reprodução de filme e de episódio com o build final (conferida antes das
+  últimas correções).
+- Ficha de título indisponível e título de addon, na caixa: só no teste
+  instrumentado, no Moto G7.
+- Abas Programas e Addons, e a rolagem até a segunda página, na caixa.
+

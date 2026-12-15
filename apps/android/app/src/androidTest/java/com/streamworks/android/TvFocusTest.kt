@@ -39,6 +39,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
+import com.streamworks.android.data.VodTitle
+import com.streamworks.android.ui.CinemaScreen
+import com.streamworks.android.ui.tvBackToHandlers
+import com.streamworks.android.ui.RemoteHubState
+import com.streamworks.android.ui.RemoteHubViewModel
 import com.streamworks.android.ui.ChannelDetailSheet
 import com.streamworks.android.ui.FormFactor
 import com.streamworks.android.ui.HeroCarousel
@@ -469,5 +474,45 @@ class TvFocusTest {
         compose.runOnIdle { assertEquals(0, closed) }
         compose.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(centerX, 8f)) }
         compose.runOnIdle { assertEquals(1, closed) }
+    }
+
+    @Test fun cinemaDetailWithoutPlayableUrlFocusesBack() {
+        val series = VodTitle("series", "Ana")
+        val episode = VodTitle("episode", "Ana S01E02 - O mundo de Ana", episode = 2)
+        val state = RemoteHubState(kind = "series", series = series, items = listOf(episode), total = 1)
+        val vm = RemoteHubViewModel(compose.activity.application)
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        compose.setContent { Tv { Box(Modifier.tvBackToHandlers()) { CinemaScreen(state, vm, {}, {}) } } }
+        compose.onNodeWithText("O mundo de Ana").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        // Sem URL tocável o botão principal não aceita foco: vai para "Voltar".
+        compose.onNodeWithText("Indisponível").assertExists()
+        compose.onNodeWithText("Voltar").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithText("Indisponível").assertDoesNotExist()
+        compose.onNodeWithText("O mundo de Ana").assertIsFocused()
+    }
+
+    @Test fun cinemaReturnsFromEpisodeToSeriesAndThenItsPoster() {
+        val series = VodTitle("series", "Ana")
+        val episode = VodTitle("episode", "Ana S01E02 - O mundo de Ana", url = "https://fixture.invalid/ana-s01e02.mp4", episode = 2)
+        val posters = RemoteHubState(kind = "series", items = listOf(series), total = 1)
+        var state by mutableStateOf(posters.copy(series = series, items = listOf(episode)))
+        val vm = RemoteHubViewModel(compose.activity.application)
+        // No celular a janela começa em modo de toque, e nele o cartão não
+        // aceita foco; o foco do 1º episódio só é pedido na abertura. Na TV
+        // esse modo não existe. O BACK passa pelo mesmo roteamento da raiz do
+        // app: sem ele o Compose gasta o primeiro voltar tirando o foco.
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        compose.setContent { Tv { Box(Modifier.tvBackToHandlers()) { CinemaScreen(state, vm, {}, {}) } } }
+        compose.onNodeWithText("O mundo de Ana").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithText("Temporada 1 · Episódio 2 · O mundo de Ana").assertExists()
+        compose.onNodeWithText("Assistir").assertIsFocused()
+        key(KeyEvent.KEYCODE_BACK)
+        compose.onNodeWithText("O mundo de Ana").assertIsFocused()
+        key(KeyEvent.KEYCODE_BACK)
+        compose.runOnIdle { state = posters }
+        compose.onNodeWithText("Ana").assertIsFocused()
     }
 }

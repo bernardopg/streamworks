@@ -1,0 +1,93 @@
+package com.streamworks.android.ui
+
+import com.streamworks.android.data.*
+import kotlinx.serialization.json.Json
+import org.junit.Assert.*
+import org.junit.Test
+
+class CinemaStateTest {
+    private val first = VodTitle("a", "Filme", year = 2020)
+    private val second = VodTitle("b", "Outro")
+    private val start = RemoteHubState(loading = true)
+
+    @Test fun paginationConsumesRawRowsEvenWhenAnEntirePageRepeats() {
+        val page = start.appendTitles(VodPage(total = 5, items = listOf(first, first.copy(id = "a2"))))
+        assertEquals(2, page.offset)
+        assertEquals(listOf(first), page.items)
+        val repeats = page.appendTitles(VodPage(total = 5, items = listOf(first, first)))
+        assertEquals(4, repeats.offset)
+        val end = repeats.appendTitles(VodPage(total = 5, items = listOf(second)))
+        assertEquals(listOf(first, second), end.items)
+        assertEquals(5, end.offset)
+    }
+
+    @Test fun duplicateKeysCannotCrashLazyGrid() {
+        assertEquals(listOf(first), withoutRepeatedTitles(emptyList(), listOf(first, first.copy(title = "Nome corrigido"))))
+    }
+
+    @Test fun serverSeasonIsSelectedEvenIfItIsNotTheFirst() {
+        val result = Json { ignoreUnknownKeys = true }.decodeFromString<VodEpisodes>(
+            """{"season":2,"seasons":[{"season":1},{"season":2}],"items":[{"id":"ep","title":"Piloto"}]}""")
+        val shown = start.showEpisodes(result)
+        assertEquals(2, shown.season)
+        assertEquals("ep", shown.items.single().id)
+    }
+
+    @Test fun episodeNameDoesNotLoseWordsContainingTheSeriesName() {
+        assertEquals("O mundo de Ana", episodeLabel(VodTitle("ep", "Ana S02E01 - O mundo de Ana", episode = 1), "Ana"))
+    }
+
+    @Test fun pagingStopsOnEmptyPageAndSkipsEpisodesAndAddons() {
+        val page = start.appendTitles(VodPage(available = true, total = 10, items = listOf(first)))
+        assertTrue(page.canLoadMore())
+        assertFalse(page.copy(loading = true).canLoadMore())
+        assertFalse(page.copy(series = first).canLoadMore())
+        assertFalse(page.copy(kind = "addons").canLoadMore())
+        val end = page.appendTitles(VodPage(total = 10))
+        assertFalse(end.canLoadMore())
+        assertNull(end.message)
+        assertEquals(listOf(first), end.items)
+        assertNotNull(start.appendTitles(VodPage()).message)
+    }
+
+    @Test fun legacySeasonAndEmptyRetry() {
+        val seasons = listOf(VodSeason(2))
+        val empty = VodEpisodes(seasons = seasons)
+        assertEquals(3, start.copy(season = 3).showEpisodes(empty).season)
+        assertEquals(2, start.showEpisodes(empty).season)
+        assertNotNull(start.showEpisodes(empty).message)
+        assertNull(start.showEpisodes(VodEpisodes()).season)
+        val episode = first.copy(season = 4)
+        val shown = start.showEpisodes(empty.copy(items = listOf(episode, episode)))
+        assertEquals(4, shown.season)
+        assertEquals(listOf(episode), shown.items)
+        assertEquals(1, shown.total)
+        assertNull(shown.message)
+    }
+
+    @Test fun restoresSearchAndPageButNotCancelledWork() {
+        val saved = start.copy(query = "Ana", kind = "series", items = listOf(first), offset = 80, total = 150)
+        val current = start.copy(series = first, hasAddons = true, notice = "erro", resolving = true)
+        assertEquals(saved.copy(loading = false, hasAddons = true), current.returnToPosters(saved))
+    }
+
+    @Test fun detailUsesParentOnlyWhenEpisodeHasNoArt() {
+        val parent = first.copy(meta = VodMeta(poster_path = "/art.jpg"))
+        assertEquals("https://image.tmdb.org/t/p/w342/art.jpg", detailPoster(second, parent))
+        assertEquals("https://fixture.invalid/a", detailPoster(second.copy(logo = "https://fixture.invalid/a"), parent))
+        assertEquals("http://fixture.invalid/a", detailPoster(second.copy(logo = "http://fixture.invalid/a"), null))
+        assertNull(detailPoster(second.copy(logo = "file:///a"), null))
+    }
+
+    @Test fun headingAndTabKeepOnlyUsefulContext() {
+        val ep = second.copy(title = "Filme S01E02", episode = 2)
+        assertEquals("Temporada 1 · Episódio 2", episodeHeading(ep, first))
+        assertEquals("Temporada 3 · Episódio 2 · Outro", episodeHeading(ep.copy(title = "Outro", season = 3), null))
+        assertEquals("Anatomia", episodeLabel(ep.copy(title = "Anatomia"), "Ana"))
+        assertEquals("Episódio 2", episodeLabel(ep.copy(title = "Filme"), "Filme"))
+        assertEquals("Episódio ?", episodeLabel(first, "Filme"))
+        assertEquals("Filmes", cinemaSubtitle("filmes", 0, ""))
+        assertEquals("Séries · 1 título · “abc”", cinemaSubtitle("séries", 1, " abc "))
+        assertEquals("Programas · 2 títulos", cinemaSubtitle("programas", 2, ""))
+    }
+}

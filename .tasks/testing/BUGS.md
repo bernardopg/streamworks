@@ -746,3 +746,41 @@ documentado.
   casos em que a bancada gravava resultado inválido. Para TV física API 25,
   agora exige `speed` e `kOatUpToDate` no pacote medido antes de parar ou
   abrir o app. Os demais aparelhos mantêm o comportamento anterior.
+
+## Cinema perdia o foco e repetia páginas no controle remoto
+
+- Em 2026-12-14, ATV-11, MXQ API 25 com release. Abrir Séries, entrar
+  em uma série, abrir o segundo episódio e voltar duas vezes. A seleção
+  continuava em Séries, mas o contorno aparecia em Filmes. Na busca
+  seguinte, digitar 1 e 2 deixava só 1 e movia o foco para Filmes.
+- A ficha e a série compartilhavam o destino do foco. A volta recarregava
+  a primeira página e o identificador do episódio continuava pendente.
+  Agora a grade preserva posição, consulta e página. A volta consome o
+  destino depois de focar o cartão. O teste de interface
+  `cinemaReturnsFromEpisodeToSeriesAndThenItsPoster` verifica as duas voltas.
+- Quatro regressões reproduzidas na JVM em `CinemaStateTest`. A paginação
+  usava o número de pôsteres únicos como deslocamento, IDs iguais com
+  nomes diferentes entravam na mesma grade, a temporada informada pela API
+  era descartada e o nome da série era removido até no meio do título.
+  A paginação conta linhas recebidas, a grade elimina IDs repetidos,
+  a temporada respeita a resposta e o rótulo remove apenas o prefixo.
+- Mais dois defeitos da ficha, achados ao rodar esse teste de interface no
+  celular. Título sem URL tocável mostra "Indisponível" num botão
+  desabilitado, que não aceita foco: a ficha abria sem nada focado e o
+  controle ficava sem dono. O foco inicial vai agora para "Voltar"
+  (`cinemaDetailWithoutPlayableUrlFocusesBack`). E o botão de título de
+  addon era desabilitado em "Buscando streams…", largando o foco; ele segue
+  habilitado e só ignora o clique enquanto busca (sem teste próprio).
+- O roteamento do Voltar na TV saiu de `Screens.kt` para
+  `Modifier.tvBackToHandlers()`, usado pela raiz do app e pelos testes: sem
+  ele o Compose gasta o primeiro voltar tirando o foco, e o teste da tela
+  isolada reprovava por isso, não por defeito do app.
+- Conferido na caixa, build release, em 2026-12-14: série, ficha do
+  episódio, duas voltas com o foco no episódio e depois no pôster, e a busca
+  mantendo "12". Medido: `CinemaState.kt` com 100% das linhas (40/40) nos
+  testes da JVM; `RemoteHubScreen.kt` continua sem medição (COV-10).
+- Fica: o cabeçalho da busca mostra o total do servidor ("3 títulos") e a
+  grade mostra menos quando há repetidos; o nome do episódio não perde o
+  prefixo da série quando ela vem entre aspas; o botão "Cinema" do painel de
+  conexões abre o Hub no navegador, não a tela do app.
+

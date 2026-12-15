@@ -112,18 +112,6 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
     val playback = rememberPlaybackController()
     val activity = LocalActivity.current
     val tvRoot = LocalFormFactor.current == FormFactor.TV
-    val backDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    // TV: o BACK vai sempre para os BackHandlers, em ordem. Sem isto o
-    // Compose transforma o BACK em "sair do foco" (FocusDirection.Exit)
-    // quando há item focado: o primeiro voltar sumia sem efeito visível, na
-    // raiz eram precisos três para sair e, no player, o foco saía do botão
-    // em vez de esconder os controles (visto na caixa em 2026-12-04).
-    fun routeTvBack(event: androidx.compose.ui.input.key.KeyEvent): Boolean {
-        if (event.key != androidx.compose.ui.input.key.Key.Back) return false
-        if (event.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) backDispatcher?.onBackPressed()
-        return true
-    }
-
     BackHandler(enabled = !isInPip && nowPlaying != null) {
         playback.stopAndClear()
         vm.closePlayer()
@@ -150,7 +138,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
         Modifier
             .fillMaxSize()
             .appBackground()
-            .then(if (tvRoot) Modifier.onPreviewKeyEvent(::routeTvBack) else Modifier),
+            .then(if (tvRoot) Modifier.tvBackToHandlers() else Modifier),
     ) {
         val snap = snapshot
         // Ficha ou player abertos por cima: ao fechar, o foco volta ao cartão.
