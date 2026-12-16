@@ -30,6 +30,7 @@ case "$1" in
   compose)
     case "$2" in
       ps) echo cid ;;
+      exec) cat "$state/gateway-caddyfile" 2>/dev/null || exit 1 ;;
       config) printf 'caddy:2\nstreamworks-local:1.20.0\n' ;;
       build)
         [ "${FAIL_BUILD:-0}" = 1 ] && exit 1
@@ -236,6 +237,37 @@ def test_remote_deploy_builds_swaps_and_waits_for_health(tmp_path, origin) -> No
     assert "compose build control-room" in calls
     assert "compose up -d --no-deps control-room" in calls
     assert "saudável" in result.stderr
+
+
+def test_remote_deploy_recreates_the_gateway_only_when_its_caddyfile_is_stale(
+    tmp_path, origin
+) -> None:
+    bare, work, first = origin
+    root, state, env = _host(tmp_path, bare, first)
+    target = _commit(
+        work, {"deploy/docker/Caddyfile": ":8080 {\n\troute nova\n}\n"}, "rota nova"
+    )
+    _stage_renderer(root)
+    # O gateway ainda lê o arquivo antigo.
+    (state / "gateway-caddyfile").write_text(":8080 {\n}\n", encoding="utf-8")
+
+    result = _run("deploy_host_remote.sh", "deploy", str(root), target, env=env)
+    assert result.returncode == 0, result.stderr
+    calls = (state / "calls").read_text(encoding="utf-8")
+    assert "compose exec -T gateway cat /etc/caddy/Caddyfile" in calls
+    assert "compose up -d --no-deps --force-recreate gateway" in calls
+    assert "recriando o gateway" in result.stderr
+
+    # Gateway já com o arquivo do checkout: nada a recriar.
+    (state / "calls").write_text("", encoding="utf-8")
+    (state / "gateway-caddyfile").write_text(
+        (root / "deploy/docker/Caddyfile").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    newer = _commit(work, {"src.py": "x = 3\n"}, "outra")
+    _stage_renderer(root)
+    result = _run("deploy_host_remote.sh", "deploy", str(root), newer, env=env)
+    assert result.returncode == 0, result.stderr
+    assert "force-recreate gateway" not in (state / "calls").read_text(encoding="utf-8")
 
 
 def test_remote_build_failure_keeps_the_old_version(tmp_path, origin) -> None:

@@ -345,13 +345,12 @@ def test_reference_brings_country_shelf_and_funnel(
 
 def test_funnel_without_reference_and_loss_reasons() -> None:
     assert bp.country_funnel("BR", None, [], set(), None)["referencia"] == 0
+    # AUD-20: o motivo é a classe do validate, com o cofre à parte.
     assert bp._loss_reason("[vault] rejeito ate 2026-12-18 falhas=6") == "cofre"
-    assert bp._loss_reason("[http] failure=http_4xx") == "http"
-    assert (
-        bp._loss_reason("[transient] [circuit-breaker] host=x down")
-        == "host_fora_do_ar"
-    )
-    assert bp._loss_reason("algo novo") == "outro"
+    assert bp._loss_reason("[http] failure=http_4xx") == "dead_http"
+    assert bp._loss_reason("[circuit-breaker] host=x down") == "not_tested"
+    assert bp._loss_reason("[http] timeout") == "transient"
+    assert bp._loss_reason("algo novo") == "other_failure"
     assert bp._validation_details(None, ["u"]) == {}
 
 
