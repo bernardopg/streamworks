@@ -99,6 +99,7 @@ from iptv_vod_metadata import DEFAULT_STATE_PATH as VOD_ENRICH_STATE
 from iptv_vod_metadata import enrich_from_env
 import channel_families
 import channel_reference
+import validation_outcome
 from iptv_vault import StreamVault, VaultPolicy
 from iptv_logo import (
     ChannelLogoIndex,
@@ -8544,19 +8545,8 @@ def _compute_validation_baseline(today: str, source_ranking: list[dict]) -> None
         )
 
 
-_HOST_DOWN_MARKERS = (
-    "timeout",
-    "timed out",
-    "=000",
-    "exception:",
-    "connection",
-    "refused",
-    "failed to resolve",
-    "name or service not known",
-    "network is unreachable",
-    "no route to host",
-    "server disconnected",
-)
+# AUD-20: a lista vive em ``validation_outcome``, a definição única.
+_HOST_DOWN_MARKERS = validation_outcome.HOST_DOWN_MARKERS
 
 
 def adaptive_host_timeout(
@@ -8650,8 +8640,7 @@ def _is_host_down_failure(detail: str) -> bool:
     """True quando *detail* indica falha de conexão (host inacessível), não uma
     resposta HTTP válida. Alimenta o circuit-breaker por host do validate: um
     ``http=404`` prova que o host vive, um ``timeout``/``=000`` prova o oposto."""
-    lowered = detail.lower()
-    return any(marker in lowered for marker in _HOST_DOWN_MARKERS)
+    return validation_outcome.is_host_down(detail)
 
 
 _PREFLIGHT_ANSWERED_RE = re.compile(r"preflight=http=[23]\d\d")
@@ -8670,24 +8659,9 @@ def _host_answered_preflight(detail: str) -> bool:
 
 # D4: falhas que não provam que o stream morreu. Um 404/403 é veredito; um
 # timeout, um 5xx ou um host que colapsou no run é ruído de uma execução.
-_INCONCLUSIVE_FAILURE_MARKERS = (
-    "[circuit-breaker]",
-    "rate_limit",
-    "http=429",
-    "http=500",
-    "http=502",
-    "http=503",
-    "http=504",
-    "skipped_host",
-)
-
-
 def _is_inconclusive_failure(detail: str) -> bool:
     """D4: True quando a falha não permite concluir que o stream morreu."""
-    lowered = detail.lower()
-    return _is_host_down_failure(lowered) or any(
-        marker in lowered for marker in _INCONCLUSIVE_FAILURE_MARKERS
-    )
+    return validation_outcome.is_inconclusive(detail)
 
 
 def _is_transient_for_retry(detail: str) -> bool:
@@ -8696,23 +8670,7 @@ def _is_transient_for_retry(detail: str) -> bool:
     Transitório = host-down (timeout/=000/conexão/DNS) ou 5xx/429/rate_limit.
     4xx/auth/conteúdo são vereditos definitivos e jamais são repetidos.
     """
-    lowered = (detail or "").lower()
-    if _is_host_down_failure(lowered):
-        return True
-    return any(
-        marker in lowered
-        for marker in (
-            "http=429",
-            "http=500",
-            "http=502",
-            "http=503",
-            "http=504",
-            "rate_limit",
-            "rate-limited",
-            "http_5xx",
-            "transient",
-        )
-    )
+    return validation_outcome.is_transient(detail)
 
 
 def resolve_full_gate_mode() -> str:
@@ -8786,39 +8744,7 @@ def suggest_transient_hosts(
 
 def classify_validation_outcome(entry: Entry, ok: bool, detail: str) -> str:
     """Classificação operacional estável; detalhes brutos continuam no relatório."""
-    lowered = (detail or "").casefold()
-    if ok:
-        return "functional"
-    if entry_uses_drm(entry) or "unsupported-drm" in lowered:
-        return "unsupported_drm"
-    if _is_untested_skip(detail):
-        return "not_tested"
-    if _is_transient_for_retry(detail):
-        return "transient"
-    if "401" in lowered:
-        return "auth_required"
-    if "403" in lowered:
-        return "headers_or_geo_blocked"
-    if "451" in lowered or "geo" in lowered:
-        return "geo_blocked"
-    if (
-        "content_invalid" in lowered
-        or "invalid hls" in lowered
-        or "html response" in lowered
-    ):
-        return "content_invalid"
-    if "segment_http=4" in lowered:
-        # AUD-05: o manifesto respondeu; 4xx só no segmento não prova morte.
-        # Vem antes de ``dead_http`` porque ``segment_http=404`` contém
-        # ``http=404`` e levava a URL ao descanso definitivo do cofre.
-        return "segment_4xx"
-    if any(marker in lowered for marker in ("http=404", "http=410", "http_4xx")):
-        return "dead_http"
-    if any(
-        marker in lowered for marker in ("ffmpeg", "invalid data", "decoder", "codec")
-    ):
-        return "decoder_failure"
-    return "other_failure"
+    return validation_outcome.classify(ok, detail, drm=entry_uses_drm(entry))
 
 
 def _is_untested_skip(detail: str) -> bool:
@@ -8829,12 +8755,7 @@ def _is_untested_skip(detail: str) -> bool:
     contar ``not_tested``, para que a histerese e o relatório nunca discordem
     sobre o que foi testado.
     """
-    return (
-        detail.startswith(
-            ("[host-prefilter]", "[circuit-breaker]", "[unsupported-drm]", "[vault]")
-        )
-        or "failure=skipped_host" in detail
-    )
+    return validation_outcome.is_untested_skip(detail)
 
 
 def stream_vault_path() -> Path:

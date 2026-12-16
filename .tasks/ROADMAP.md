@@ -63,11 +63,11 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M10 — Operação contínua e observável | 4 | 1 | 1 | 67% |
 | M11 — App nativo para iOS por sideload | 0 | 0 | 6 | 0% |
 | M12 — StreamWorks na TV Samsung (Tizen) | 0 | 0 | 7 | 0% |
-| M13 — Saneamento dos pipelines | 20 | 2 | 34 | 36% |
+| M13 — Saneamento dos pipelines | 21 | 2 | 33 | 38% |
 
 | Sprint | Datas | Done | In Progress | Progresso |
 |---|---|---|---|---|
-| [S00](sprints/S00.md) | 2026-12-11 a 2026-12-24 | 20/57 | 2 | 35% |
+| [S00](sprints/S00.md) | 2026-12-11 a 2026-12-24 | 21/57 | 2 | 37% |
 | [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | 12/13 | 1 | 92% |
 | [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | 7/15 | 3 | 47% |
 | [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | 0/7 | 3 | 0% |

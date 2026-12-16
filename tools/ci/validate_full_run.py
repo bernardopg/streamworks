@@ -10,8 +10,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+
+import validation_outcome  # noqa: E402
 
 
 def _read_json(path: Path) -> Any:
@@ -191,6 +196,9 @@ def audit_full_run(root: Path, requested_run_id: str | None = None) -> dict[str,
                 "streams_held": int(
                     (validation.get("hysteresis") or {}).get("held", 0)
                 ),
+                # AUD-20: o total de transitórios é o do ``validation_outcome``;
+                # ``unresolved`` é a parte adiada à 2ª passagem.
+                "streams_transient": validation_outcome.transient_total(validation),
                 "streams_transient_unresolved": int(
                     validation.get("transient_unresolved", 0)
                 ),

@@ -61,6 +61,7 @@ from typing import Any
 import channel_families
 import channel_reference
 import control_room_server as crs
+import validation_outcome
 from iptv_catalog import COUNTRY_LABELS, catalog_variant_fingerprint
 from iptv_pipeline import (
     _write_playlist_header,
@@ -417,22 +418,9 @@ def build(
 
 
 #: Motivo de reprovação no ``validation_results`` do catálogo → rótulo do funil.
-_LOSS_REASONS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("cofre", re.compile(r"^\[vault\]")),
-    ("url_invalida", re.compile(r"url-invalida")),
-    ("host_fora_do_ar", re.compile(r"circuit-breaker")),
-    ("autenticacao", re.compile(r"failure=auth")),
-    ("http", re.compile(r"\[http\]|preflight_http")),
-    ("timeout", re.compile(r"timeout")),
-    ("drm", re.compile(r"unsupported-drm")),
-)
-
-
 def _loss_reason(detail: str) -> str:
-    for label, pattern in _LOSS_REASONS:
-        if pattern.search(detail):
-            return label
-    return "outro"
+    """Motivo da perda com a classe do validate (AUD-20, ``validation_outcome``)."""
+    return validation_outcome.loss_reason(detail)
 
 
 def _validation_details(run_id: str | None, urls: Iterable[str]) -> dict[str, str]:
