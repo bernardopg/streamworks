@@ -115,8 +115,9 @@ npm run package:linux
 ```
 
 O AppImage inclui o backend Python, configuração inicial, renderer e assets.
-O mesmo projeto pode gerar targets Windows/macOS quando executado nos ambientes
-de build correspondentes.
+Só há pacotes para Linux: o `package.json` não declara targets de Windows ou
+macOS, e o runtime Python embarcado (`tools/prepare_python_runtime.sh`) é o
+de Linux x86_64.
 
 Antes do empacotamento, `tools/prepare_electron_icons.sh` monta
 `apps/hub/build/icons/NxN.png` a partir de `assets/icons/hicolor`. O

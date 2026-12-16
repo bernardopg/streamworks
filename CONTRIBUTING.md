@@ -28,7 +28,7 @@ execução. O auto-merge vale apenas para PRs do mantenedor e do Dependabot.
 
 ## Ambiente de desenvolvimento
 
-Requisitos: Python 3.11+, Node.js 26, Bun (versão do `packageManager` de
+Requisitos: Python 3.11+, Node.js 22, 24 ou 26, Bun (versão do `packageManager` de
 `apps/hub/package.json`) e JDK 27 para o Android.
 
 ```bash

@@ -73,7 +73,8 @@ e `nexus-score` preservam esses critérios no catálogo. Todos continuam passand
 pela validação ativa local; o status declarado pelo upstream nunca é usado como
 veredito.
 
-No droplet, `tools/ci/droplet.sh deploy` acrescenta defaults ainda ausentes por
+Na stack Docker, `tools/docker/setup_local.sh` (com
+`tools/ci/merge_mutable_config.py`) acrescenta defaults ainda ausentes por
 nome ou URL. Uma linha já existente, mesmo comentada, é preservada para que uma
 implantação não reative quarentenas nem apague fontes adicionadas pela operação.
 
@@ -486,6 +487,7 @@ Todas sobrescrevem os padrões do código sem alterar arquivos de config.
 | `IPTV_FETCH_WORKERS` | `32`       | Threads de download paralelo                    |
 | `IPTV_FETCH_RETRIES` | `1`        | Tentativas em caso de falha                     |
 | `IPTV_FETCH_LIMIT`   | `0`        | Baixar só N fontes (0 = todas)                  |
+| `IPTV_FETCH_MIRROR_MAX_AGE_DAYS` | `7` | Idade máxima do raw reaproveitado quando a fonte falha ou responde só `#EXTM3U`, sem entradas. Conta a partir do download real: a cópia grava ao lado `<fonte>.m3u.origin` com o dia de origem, e copiar uma cópia mantém esse dia. Acima do limite a fonte sai do run |
 | `IPTV_FETCH_MAX_BYTES` | `0`      | Teto de bytes por fonte (Range HTTP; 0 = ilimitado). Trunca dumps gigantes em vez de abortar |
 | `IPTV_SOURCE_MAX_ENTRIES` | `0`   | Teto de entradas por fonte no merge (0 = ilimitado)  |
 | `IPTV_MERGE_SPLIT_VOD` | `1` | O merge grava o VOD em `playlists/current/vod-merged.m3u`, com dedup por hash, em vez de mantê-lo em memória; o normalize lê esse arquivo junto do `master.m3u`. Desligado quando `IPTV_CATALOG_PERSIST_VOD=1` |
@@ -598,6 +600,18 @@ linha `#EXTINF`, e o gênero detectado em `iptv-genre`.
 
 Sem gênero reconhecido, o rótulo cai para o país (`Brasil`, `Estados Unidos`,
 sigla ISO em maiúsculas para os demais) e, na falta dos dois, para `Geral`.
+
+### Escopo de país dos canais
+
+O normalize pode manter só canais lineares de alguns países (AUD-41). O VOD
+não passa por este filtro. O país de cada entrada vem do título, da
+curadoria e do catálogo de referência, os mesmos sinais do índice do Hub; a
+entrada sem nenhum sinal herda o país dominante da fonte.
+
+| Variável | Padrão | Descrição |
+| --- | --- | --- |
+| `IPTV_COUNTRY_SCOPE` | vazio | Países aceitos, separados por vírgula, nos códigos de `classify_category` (`br`, `pt`...). Inclua `unknown` para manter entradas sem país. Vazio desliga o filtro. Lido a cada run, então o ajuste no `.env` vale sem reconstruir a imagem. |
+| `IPTV_COUNTRY_SCOPE_SOURCE_SHARE` | `0.5` | Fração mínima das entradas com país de uma fonte para que esse país seja o dominante dela. |
 
 ### Rate limiting por host
 

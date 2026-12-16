@@ -1,7 +1,7 @@
 ---
 id: AUD-26
 title: "Chave da ficha VOD ignora o ano"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -54,8 +54,8 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Chaves com anos divergentes | 197 | 0 | consulta no cache de fichas |
 
 - [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui (ver Notas).
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
@@ -63,3 +63,4 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - O status fica em `To Do` com os passos marcados: AUD-03 e AUD-24 ocupam o WIP 2.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
 - 2026-12-16, medição com o VOD `58cfffd0` (2026-12-13) e o cache de fichas da produção, só leitura, pelo `lookup_cached` do servidor: nenhum homônimo recebe ficha de outro ano. Sobram 22 pares de filme e 5 de série com ficha a mais de 3 anos do ano do título, e todos são números que fazem parte do nome ("Blade Runner 2049", "Mulher-Maravilha 1984", "Rua do Medo: 1978", "Argentina, 1985", "Koko in 1999"), achados de propósito pela passada `título ano` da busca. Meta atingida para o que ela mede.
+- 2026-12-16: fechada. A correção entrou no PR #125 (`e716c05`) com o `CI ok` verde, e a meta foi medida acima com o VOD `58cfffd0`.

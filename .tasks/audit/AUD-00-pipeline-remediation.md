@@ -46,7 +46,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [x] [AUD-23](AUD-23-manual-blocks-without-ttl.md): Bloqueios manuais permanentes e sem custo medido
 - [ ] [AUD-24](AUD-24-wasted-stage-time.md): Tempo gasto à toa em merge, normalize e perfis
 - [x] [AUD-25](AUD-25-enrich-never-converges.md): Enrich não converge e deixa as séries de fora
-- [ ] [AUD-26](AUD-26-metadata-key-without-year.md): Chave da ficha VOD ignora o ano
+- [x] [AUD-26](AUD-26-metadata-key-without-year.md): Chave da ficha VOD ignora o ano
 - [ ] [AUD-27](AUD-27-tmdb-match-misses.md): Casamento com o TMDB falha em títulos grandes
 - [ ] [AUD-28](AUD-28-vod-title-dedup.md): Catálogo VOD sem dedup de título e com séries fragmentadas
 - [ ] [AUD-29](AUD-29-vod-cadence-coupling.md): Cadência semanal do VOD e acoplamento ao daily
@@ -72,7 +72,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [ ] [AUD-49](AUD-49-quarantine-probe-first-hosts.md): Vigia de quarentena julga a fonte pelos três primeiros hosts da lista
 - [ ] [AUD-50](AUD-50-telegram-message-leftovers.md): Mensagens do Telegram: duração com ponto de milhar, taxa contra a mediana antiga e aspas escapadas
 - [ ] [AUD-51](AUD-51-dead-sources-keep-degrading.md): Fonte morta de vez continua no fetch e deixa todo daily degradado
-- [ ] [AUD-52](AUD-52-daily-publishes-large-drop.md): Daily publica queda grande do catálogo sem trava
+- [x] [AUD-52](AUD-52-daily-publishes-large-drop.md): Daily publica queda grande do catálogo sem trava
 - [ ] [AUD-53](AUD-53-v2-warmup-slow.md): Aquecimento do catálogo v2 leva 100 s com montagem de 4 s
 - [ ] [AUD-54](AUD-54-v2-round-forgets-scopes.md): Ronda do v2 esquece os países pedidos quando o control-room reinicia
 - [ ] [AUD-55](AUD-55-box-channel-count-drop.md): Caixa de TV mostra menos canais com o catálogo cheio do que com o reduzido

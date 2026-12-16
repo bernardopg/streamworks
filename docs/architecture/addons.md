@@ -456,7 +456,7 @@ aparelho não fala com o motor nem com o enxame. O código é
   stream continua desabilitado com o motivo.
 - **Sem disco.** O cache é em memória (`STREAMWORKS_TORRENT_CACHE_MB`, 128 por
   padrão): nada do filme é gravado. O teto de memória é o `mem_limit` do
-  serviço (768 MB). Banda e conexões têm teto em `STREAMWORKS_TORRENT_DOWN_KBPS`,
+  serviço (`STREAMWORKS_TORRENT_MEM_LIMIT`, 768 MB). Banda e conexões têm teto em `STREAMWORKS_TORRENT_DOWN_KBPS`,
   `STREAMWORKS_TORRENT_UP_KBPS` (128 por padrão) e
   `STREAMWORKS_TORRENT_CONNECTIONS`; o Control Room aplica esses valores no
   motor na primeira sonda.
@@ -477,7 +477,7 @@ Riscos que ficam com quem liga o motor:
 
 - **O IP de saída do servidor entra no enxame.** O Hub mostra esse aviso em cada
   stream P2P. `STREAMWORKS_TORRENT_PROXY` passa um proxy ao motor
-  (`TS_PROXYURL`); o efeito sobre o tráfego com os pares não foi medido.
+  (`TS_PROXYURL`, com o modo em `STREAMWORKS_TORRENT_PROXY_MODE`, `TS_PROXYMODE`); o efeito sobre o tráfego com os pares não foi medido.
 - **Formato.** O motor entrega o arquivo como está. MP4 com H.264 e AAC toca no
   Hub; MKV, HEVC ou AC-3 dependem do aparelho, e o Hub não converte esse
   stream.

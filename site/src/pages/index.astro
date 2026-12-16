@@ -169,7 +169,7 @@ const showcase = [
     src: mockHub,
     wide: true,
     title: "Hub desktop",
-    text: "Player, Cinema, canais ao vivo e favoritos numa janela só, no Linux, no Windows e no macOS.",
+    text: "Player, Cinema, canais ao vivo e favoritos numa janela só, no Linux.",
     alt: "Notebook com o Cinema do Hub aberto na busca por Aventura e, ao fundo, a grade de canais em destaque",
   },
   {
@@ -198,7 +198,7 @@ const platforms = [
     art: desktopArt,
     title: "Hub desktop",
     text: "Player, catálogo, favoritos e control room numa janela só.",
-    tags: ["Linux", "Windows", "macOS"],
+    tags: ["AppImage", ".deb", ".rpm", ".pacman"],
     cmd: "streamworks",
     href: "/docs/hub/",
     link: "Guia do Hub",
@@ -216,7 +216,7 @@ const platforms = [
     art: androidArt,
     title: "Android e Android TV",
     text: "App nativo com controle remoto, favoritos e histórico locais. Funciona sozinho ou ligado ao seu servidor.",
-    tags: ["Android 7+", "Google TV", "Fire TV"],
+    tags: ["Android 7+", "Android TV", "Caixas de TV"],
     cmd: "APK na release",
     href: "/docs/android/",
     link: "Guia Android",
@@ -237,7 +237,7 @@ const principles = [
   ["Mesma interface no desktop e na web", "Renderer, tipos e testes compartilhados."],
   ["Local-first e seguro por padrão", "O backend recusa mutações sem token."],
   ["Android independente", "O catálogo salvo abre sem a estação desktop."],
-  ["Publicação atômica", "O catálogo anterior fica no ar até o novo terminar bem."],
+  ["Publicação atômica", "O catálogo anterior fica no ar até o novo terminar bem e não encolher demais."],
   ["Reprodutível", "Dependências por hash, actions por SHA, imagens por digest."],
 ];
 

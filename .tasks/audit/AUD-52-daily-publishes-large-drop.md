@@ -1,7 +1,7 @@
 ---
 id: AUD-52
 title: "Daily publica queda grande do catálogo sem trava"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -51,9 +51,10 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real.
 
 ### Verificação em produção
 
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
 - 2026-12-15: achado na análise do daily de `909aa9a5`. O registro do defeito da fonte vazia está em [BUGS.md](../testing/BUGS.md), "Fonte esvaziada derrubou 85% do catálogo publicado pelo daily".
+- 2026-12-16: merge do PR #210 (`b14af11`) com o `CI ok` verde. Gates locais antes do merge: pytest completo com 4.050 testes e 99,40% de cobertura, ruff, mypy, ShellCheck 0.12.0, `tasks_check`, `check_release_metadata`, site e gitleaks, todos com exit 0. O primeiro daily com a trava é o de 2026-12-17.

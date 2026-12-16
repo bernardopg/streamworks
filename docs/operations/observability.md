@@ -10,6 +10,7 @@ ser classificada como degradada quando fontes ou hosts perdem muitos streams.
 | --- | --- | --- |
 | `Pipeline iniciado` | Lock adquirido e execução criada | Aguarde a conclusão; `/status` mostra o estágio atual. |
 | `Pipeline publicado e saudável/degradado` | Snapshot publicado atomicamente; a severidade representa qualidade, não falha técnica | Compare funcionais, taxa e duração com a mediana. |
+| `Publicação segurada: queda grande do catálogo` | O daily terminou, mas o catálogo publicado cairia mais que `IPTV_PUBLISH_MAX_DROP_PCT` (30%). O ponteiro não mudou e o snapshot ficou gravado (AUD-52) | Veja as fontes que mais perderam na mensagem. Se a queda for esperada, rode `streamworks cli publish-held --run-id <run>`; se não, corrija e rode o daily de novo. |
 | `Full-validation concluída` | Todas as fontes/streams foram testados, gate e hashes passaram, sem OOM | Nenhuma ação; confira as métricas resumidas. |
 | `Backup semanal concluído` | SQLite passou em `quick_check` e o arquivo de playlists/snapshots foi verificado | Nenhuma ação. |
 | `... falhou` / `... adiado` | Job retornou erro ou não obteve o lock dentro da janela | Consulte o log indicado; jobs críticos retornam exit não zero. |
