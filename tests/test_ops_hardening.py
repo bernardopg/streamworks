@@ -481,6 +481,113 @@ def test_recover_failed_fetch_none_without_cache_or_mirror(project_env):
     )
 
 
+def _aud56_raw(env, day: str) -> Path:
+    rel = Path(iptv_pipeline.slugify("grp")) / f"{iptv_pipeline.slugify('src')}.m3u"
+    return env["raw"] / day / rel
+
+
+def test_recovery_window_counts_from_the_real_download(project_env, monkeypatch):
+    """AUD-56: fonte vazia todo dia sai do catálogo 8 dias depois do download real.
+
+    Antes, cada cópia recuperada virava o "download de ontem" do dia seguinte e
+    a janela de 7 dias nunca terminava.
+    """
+    monkeypatch.setattr(iptv_pipeline, "DEFAULT_MIRROR_MAX_AGE_DAYS", 7)
+    messages: list[str] = []
+    monkeypatch.setattr(
+        iptv_pipeline, "feedback", lambda msg, *a, **k: messages.append(msg)
+    )
+    spec = iptv_pipeline.SourceSpec(name="src", url="http://vazia", group="grp")
+    real = _aud56_raw(project_env, "2026-12-14")
+    real.parent.mkdir(parents=True)
+    real.write_text("#EXTM3U\n#EXTINF:-1,Canal\nhttp://x.ts\n", encoding="utf-8")
+
+    for day in range(15, 22):
+        today = f"2026-12-{day}"
+        target = _aud56_raw(project_env, today)
+        entry = iptv_pipeline._recover_failed_fetch(spec, target, today, timeout=5)
+        assert entry is not None, today
+        assert entry["recovered_from"] == "2026-12-14"
+        assert entry["detail"] == "cache reutilizado de 2026-12-14"
+        # A cópia de uma cópia mantém o dia do download real.
+        origin = iptv_pipeline._raw_origin_path(target)
+        assert origin.read_text(encoding="utf-8") == "2026-12-14\n"
+
+    target = _aud56_raw(project_env, "2026-12-22")
+    assert (
+        iptv_pipeline._recover_failed_fetch(spec, target, "2026-12-22", timeout=5)
+        is None
+    )
+    assert not target.exists()
+    assert messages == [
+        "fetch: fonte src sem mirror válido — cache de 2026-12-14 excede 7 dias "
+        "e foi descartado"
+    ]
+
+
+def test_real_download_after_recovery_restarts_the_window(project_env):
+    """Fonte que volta a baixar conta a janela a partir do download novo."""
+    spec = iptv_pipeline.SourceSpec(name="src", url="http://volta", group="grp")
+    copy = _aud56_raw(project_env, "2026-12-15")
+    copy.parent.mkdir(parents=True)
+    copy.write_text("#EXTM3U\n#EXTINF:-1,Velho\nhttp://velho.ts\n", encoding="utf-8")
+    iptv_pipeline._raw_origin_path(copy).write_text("2026-12-08\n", encoding="utf-8")
+    fresh = _aud56_raw(project_env, "2026-12-16")
+    fresh.parent.mkdir(parents=True)
+    fresh.write_text("#EXTM3U\n#EXTINF:-1,Novo\nhttp://novo.ts\n", encoding="utf-8")
+
+    target = _aud56_raw(project_env, "2026-12-17")
+    entry = iptv_pipeline._recover_failed_fetch(spec, target, "2026-12-17", timeout=5)
+    assert entry is not None
+    assert entry["recovered_from"] == "2026-12-16"
+    assert target.read_text(encoding="utf-8") == fresh.read_text(encoding="utf-8")
+
+
+def test_newer_copy_beats_older_real_download_only_by_origin(project_env):
+    """Entre uma cópia e um download real, vence o dado mais novo, não a pasta."""
+    real = _aud56_raw(project_env, "2026-12-12")
+    real.parent.mkdir(parents=True)
+    real.write_text("#EXTM3U\nhttp://real.ts\n", encoding="utf-8")
+    copy = _aud56_raw(project_env, "2026-12-13")
+    copy.parent.mkdir(parents=True)
+    copy.write_text("#EXTM3U\nhttp://copia.ts\n", encoding="utf-8")
+    iptv_pipeline._raw_origin_path(copy).write_text("2026-12-10\n", encoding="utf-8")
+
+    found = iptv_pipeline._newest_cached_raw("grp", "src", "2026-12-14")
+    assert found == real
+
+
+@pytest.mark.parametrize("recorded", ["lixo", "2026-13-40", "2026-12-20", ""])
+def test_unusable_origin_falls_back_to_the_folder_day(project_env, recorded):
+    raw = _aud56_raw(project_env, "2026-12-15")
+    raw.parent.mkdir(parents=True)
+    raw.write_text("#EXTM3U\nhttp://x.ts\n", encoding="utf-8")
+    iptv_pipeline._raw_origin_path(raw).write_text(recorded, encoding="utf-8")
+    assert iptv_pipeline._raw_origin_day(raw) == "2026-12-15"
+
+
+def test_backoff_recovery_records_the_real_download_day(project_env):
+    spec = iptv_pipeline.SourceSpec(name="src", url="http://adiada", group="grp")
+    copy = _aud56_raw(project_env, "2026-12-15")
+    copy.parent.mkdir(parents=True)
+    copy.write_text("#EXTM3U\nhttp://x.ts\n", encoding="utf-8")
+    iptv_pipeline._raw_origin_path(copy).write_text("2026-12-14\n", encoding="utf-8")
+
+    target = _aud56_raw(project_env, "2026-12-16")
+    entry = iptv_pipeline._recover_backoff_fetch(spec, target, "2026-12-16", 2)
+    assert entry["recovered_from"] == "2026-12-14"
+    assert entry["detail"] == "backoff: cache reutilizado de 2026-12-14"
+    assert iptv_pipeline._raw_origin_day(target) == "2026-12-14"
+
+
+def test_merge_input_ignores_the_origin_file(tmp_path):
+    raw = tmp_path / "grp" / "src.m3u"
+    raw.parent.mkdir(parents=True)
+    raw.write_text("#EXTM3U\nhttp://x.ts\n", encoding="utf-8")
+    iptv_pipeline._raw_origin_path(raw).write_text("2026-12-14\n", encoding="utf-8")
+    assert list(iptv_pipeline.iter_playlist_files(tmp_path)) == [raw]
+
+
 # ─────────────────────────── F6: confiabilidade por fonte ───────────────────
 
 
