@@ -13,6 +13,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   nenhuma entrada, conta como falha no fetch. O espelho e o último raw bom
   dos 7 dias anteriores entram no lugar, como em qualquer fonte fora do ar.
   Antes o daily publicava sem ela (85% menos streams em 2026-12-15).
+- Implantação do host: quando o `Caddyfile` muda, o gateway é recriado. Ele
+  lê o arquivo por bind mount e roda sem a API de administração, então uma
+  rota nova ficava fora do ar até alguém recriar o contêiner à mão.
 
 ### Adicionado
 
