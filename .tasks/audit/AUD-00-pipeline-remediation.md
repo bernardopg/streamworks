@@ -23,7 +23,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 
 - [x] [AUD-01](AUD-01-vod-host-prefilter-sampling.md): Host-prefilter do VOD decide 62% do pool por amostra fixa
 - [ ] [AUD-02](AUD-02-vault-hides-pool.md): Cofre esconde um terço do pool linear, até na full
-- [ ] [AUD-03](AUD-03-breaker-skip-recorded-as-failure.md): Pulo do circuit breaker gravado como falha testada
+- [x] [AUD-03](AUD-03-breaker-skip-recorded-as-failure.md): Pulo do circuit breaker gravado como falha testada
 - [x] [AUD-04](AUD-04-transient-counted-invalid.md): Transitório conta como inválido e o breaker derruba host saudável
 - [x] [AUD-05](AUD-05-hls-preflight-wrong-base-url.md): Preflight HLS resolve a URL filha contra a base errada
 - [ ] [AUD-06](AUD-06-two-client-catalogs.md): Dois catálogos com taxonomias diferentes nos clientes
@@ -72,6 +72,10 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [ ] [AUD-49](AUD-49-quarantine-probe-first-hosts.md): Vigia de quarentena julga a fonte pelos três primeiros hosts da lista
 - [ ] [AUD-50](AUD-50-telegram-message-leftovers.md): Mensagens do Telegram: duração com ponto de milhar, taxa contra a mediana antiga e aspas escapadas
 - [ ] [AUD-51](AUD-51-dead-sources-keep-degrading.md): Fonte morta de vez continua no fetch e deixa todo daily degradado
+- [ ] [AUD-52](AUD-52-daily-publishes-large-drop.md): Daily publica queda grande do catálogo sem trava
+- [ ] [AUD-53](AUD-53-v2-warmup-slow.md): Aquecimento do catálogo v2 leva 100 s com montagem de 4 s
+- [ ] [AUD-54](AUD-54-v2-round-forgets-scopes.md): Ronda do v2 esquece os países pedidos quando o control-room reinicia
+- [ ] [AUD-55](AUD-55-box-channel-count-drop.md): Caixa de TV mostra menos canais com o catálogo cheio do que com o reduzido
 
 ## Critérios de aceite
 

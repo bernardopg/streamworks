@@ -1,7 +1,7 @@
 ---
 id: AUD-03
 title: "Pulo do circuit breaker gravado como falha testada"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, critico, pipeline, fase-0]
 related_tasks: [AUD-02, AUD-08, AUD-23]
-last_updated: 2026-12-10
+last_updated: 2026-12-15
 ---
 ## Descrição
 
@@ -80,9 +80,23 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Falhas `failed` com detalhe de breaker | 2.503 num host (full `2057cb55`) | 0 | consulta ao `catalog.db` do run |
 | Hosts auto-bloqueados com evidência de pulo | ≥ 1 | 0 | `blocked_hosts.txt` + relatório do host-block |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+      Consulta ao `catalog.db` de produção em 2026-12-15 (`validation_results` por
+      run, `status='failed'` com `detail_sanitized` contendo `circuit-breaker`).
+      Linha de base, full `2057cb55` (2026-12-09): 17.815 falhas `failed` com
+      detalhe de breaker, todas com o prefixo `[transient] [circuit-breaker]`
+      (os 2.503 de um host citados na evidência são parte delas). Resultado nos 9
+      runs depois do merge do #101 (7 dailies e 2 VOD, de `22af809b` a
+      `c208589e`): **0** em todos; os pulos da 2ª passagem agora saem como
+      `skipped` (de 157 a 1.826 por run).
+- [x] Hosts auto-bloqueados com evidência de pulo: **0**. A única entrada por
+      "0% ok" depois do merge (2026-12-11, "118 streams") tem 61 falhas testadas
+      por run e nenhuma com detalhe de breaker; os 895 `skipped` do host não
+      entraram na conta. As demais entradas do período são por colapso, que
+      não lê o detalhe da falha. O host-block de 2026-12-14 e de 2026-12-15 não
+      aplicou nenhum host.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. No PR #101.
+- [x] Merge no `main` com o `CI ok` verde. PR #101 (`c018165`, 2026-12-10).
 
 ## Notas
 
@@ -91,3 +105,6 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
   O teste `test_deferred_retry_gives_up_on_host_that_keeps_timing_out` fixava
   o valor antigo (7) e foi atualizado para 3, com a explicação.
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
+- 2026-12-15: ainda não houve full depois do merge (a seguinte é a de
+  2026-12-16). O gate da full com `retry_circuit` está coberto pelos testes;
+  a full só confirma o número de produção.
