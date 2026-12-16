@@ -1,7 +1,7 @@
 ---
 id: AUD-10
 title: "Laptop e um disco são ponto único de falha, sem alarme"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, ops, fase-0]
 related_tasks: [OPS-02, AUD-40]
-last_updated: 2026-12-10
+last_updated: 2026-12-16
 ---
 ## Descrição
 
@@ -64,12 +64,23 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 |---|---|---|---|
 | Tempo até alguém saber de uma falha de publicação | nunca (44 falhas em 06/12) | ≤ 10 min | teste de falha provocada |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+      Falha provocada em 2026-12-16: timer `streamworks-job@publish` parado às 00:59:53. O job
+      do guia (01:30) também publica no host e renovou o status às 01:32; sem outro envio, o
+      host marcou a publicação como velha às 02:32:03 (`/api/freshness` com
+      `publicacao.ok=false`) e o aviso "Host servindo publicação velho" foi entregue no
+      Telegram às 02:32:46 (chave `freshness:publicacao:…` na outbox). Tempo até alguém
+      saber: 43 s depois do limite de 1 h (meta: até 10 min; o laço confere a cada 10 min,
+      então o pior caso é 10 min). Linha de base: nunca (44 falhas em 2026-12-06 sem aviso).
+      Timer religado às 02:33 e status de volta a `ok`.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. No PR #108.
+- [x] Merge no `main` com o `CI ok` verde. PR #108 (`014db37`).
 
 ## Notas
 
 - 2026-12-10: implementada no branch `feat/aud-10-freshness-alarm`. O alarme passa a valer
   no primeiro deploy do host depois do merge.
 - Fase 0 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
+- 2026-12-16: o monitor HTTP no uptime-kuma do host segue como passo manual (fora do
+  repositório). Uma queda do próprio host (como a de 2026-12-15 às 16:47) não é coberta
+  por este alarme, que roda nele; isso fica com a AUD-54 e o backlog local.

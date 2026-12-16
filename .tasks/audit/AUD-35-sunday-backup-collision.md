@@ -1,7 +1,7 @@
 ---
 id: AUD-35
 title: "Backup de domingo colide com o VOD"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, ops, fase-0]
 related_tasks: [PIPE-04]
-last_updated: 2026-12-10
+last_updated: 2026-12-16
 ---
 ## Descrição
 
@@ -52,9 +52,12 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 |---|---|---|---|
 | Backups perdidos por timeout | risco semanal | 0 | journal do backup |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+      Domingo, 2026-12-13, journal dos jobs: backup das 10:00:26 às 10:07:28 (lock aguardado:
+      0 s, 5,8 GB); VOD das 12:00:14 às 13:44:44. Nenhuma sobreposição e nenhum backup
+      perdido (meta: 0).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. No PR #107.
+- [x] Merge no `main` com o `CI ok` verde. PR #107 (`268f271`).
 
 ## Notas
 
