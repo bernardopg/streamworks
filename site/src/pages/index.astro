@@ -10,11 +10,6 @@ import changelog from "../../../CHANGELOG.md?raw";
 
 import hero from "../assets/art/hero.webp";
 import pipeline from "../assets/art/pipeline.webp";
-import privacy from "../assets/art/privacy.webp";
-import desktopArt from "../assets/art/platform-desktop.webp";
-import webArt from "../assets/art/platform-web.webp";
-import androidArt from "../assets/art/platform-android.webp";
-import serverArt from "../assets/art/platform-server.webp";
 import shotVisao from "../../../docs/assets/screenshots/control-room-visao.png";
 import shotPlayer from "../../../docs/assets/screenshots/hub-player.png";
 import shotCinema from "../../../docs/assets/screenshots/hub-cinema.png";
@@ -29,14 +24,14 @@ import mockCinema from "../../../docs/assets/mockups/cinema.webp";
 import mockAoVivo from "../../../docs/assets/mockups/ao-vivo.webp";
 import mockAndroid from "../../../docs/assets/mockups/android.webp";
 
-const releases = parseReleases(changelog, 3, 4);
+const releases = parseReleases(changelog, 3, 3);
 const [latest] = releases;
 
 const stats = [
   ["3", "estágios de validação por stream"],
   ["150+", "grupos normalizados"],
   ["4", "ambientes, um catálogo"],
-  ["2.400+", "testes automatizados"],
+  ["4.000+", "testes automatizados"],
   ["0", "contas, anúncios ou rastreadores"],
 ];
 
@@ -167,7 +162,6 @@ const shots = [
 const showcase = [
   {
     src: mockHub,
-    wide: true,
     title: "Hub desktop",
     text: "Player, Cinema, canais ao vivo e favoritos numa janela só, no Linux.",
     alt: "Notebook com o Cinema do Hub aberto na busca por Aventura e, ao fundo, a grade de canais em destaque",
@@ -186,7 +180,6 @@ const showcase = [
   },
   {
     src: mockAndroid,
-    wide: true,
     title: "Android e Android TV",
     text: "App nativo em Kotlin e Compose: início, grade por esporte, player, ficha de filme e fontes alternativas.",
     alt: "Cinco telas do app Android lado a lado: início, esportes, player ao vivo, ficha de filme e canal",
@@ -195,7 +188,6 @@ const showcase = [
 
 const platforms = [
   {
-    art: desktopArt,
     title: "Hub desktop",
     text: "Player, catálogo, favoritos e control room numa janela só.",
     tags: ["AppImage", ".deb", ".rpm", ".pacman"],
@@ -204,7 +196,6 @@ const platforms = [
     link: "Guia do Hub",
   },
   {
-    art: webArt,
     title: "Navegador, iPhone e iPad",
     text: "A mesma interface como PWA na sua rede local, instalável na tela inicial.",
     tags: ["Safari", "Chromium", "Firefox"],
@@ -213,7 +204,6 @@ const platforms = [
     link: "Guia web e iOS",
   },
   {
-    art: androidArt,
     title: "Android e Android TV",
     text: "App nativo com controle remoto, favoritos e histórico locais. Funciona sozinho ou ligado ao seu servidor.",
     tags: ["Android 7+", "Android TV", "Caixas de TV"],
@@ -222,7 +212,6 @@ const platforms = [
     link: "Guia Android",
   },
   {
-    art: serverArt,
     title: "Servidor e players externos",
     text: "Pipeline agendado, gateway de playlists e bot do Telegram em contêineres. Qualquer player que leia <code>.m3u</code>.",
     tags: ["Docker", "Kodi", "TiviMate", "VLC"],
@@ -336,15 +325,17 @@ const inlineCode = (text: string) =>
         continua na outra.
       </p>
     </header>
-    <div class="showcase">
+    <div class="showcase" role="list">
       {
         showcase.map((s) => (
-          <figure class:list={["showcase-item", { wide: s.wide }]} data-reveal>
+          <figure class="showcase-item" role="listitem" data-reveal>
             <Image
               src={s.src}
               alt={s.alt}
-              widths={s.wide ? [800, 1400, 2400] : [600, 1100]}
-              sizes={s.wide ? "(max-width: 1200px) 100vw, 1160px" : "(max-width: 900px) 100vw, 580px"}
+              class="zoomable"
+              data-zoom
+              widths={[600, 1100, 2400]}
+              sizes="(max-width: 640px) 85vw, (max-width: 1200px) 50vw, 580px"
             />
             <figcaption>
               <strong>{s.title}</strong>
@@ -382,13 +373,37 @@ const inlineCode = (text: string) =>
         ))
       }
     </div>
+    <div class="platforms-block" id="plataformas">
+      <h3 class="subhead" data-reveal>Um comando, quatro ambientes</h3>
+      <div class="platforms">
+        {
+          platforms.map((p) => (
+            <article class="platform" data-reveal>
+              <h4>{p.title}</h4>
+              <p set:html={p.text} />
+              <ul class="pills small">
+                {p.tags.map((t) => (
+                  <li class="pill">{t}</li>
+                ))}
+              </ul>
+              <code class="cmd">{p.cmd}</code>
+              <a class="link-arrow" href={p.href}>
+                {p.link} →
+              </a>
+            </article>
+          ))
+        }
+      </div>
+    </div>
   </section>
 
-  <section class="section split" id="como-funciona">
-    <div class="split-copy" data-reveal>
+  <section class="section" id="como-funciona">
+    <header class="section-head" data-reveal>
       <p class="eyebrow">Bastidores · como funciona</p>
       <h2>Cinco passos, um catálogo limpo</h2>
-      <ol class="steps">
+    </header>
+    <div data-reveal>
+      <ol class="steps steps-row">
         <li>
           <strong>Você cadastra as fontes.</strong> O StreamWorks não hospeda conteúdo: ele lê as listas que você configura.
         </li>
@@ -396,19 +411,13 @@ const inlineCode = (text: string) =>
           <strong>O pipeline baixa, junta e normaliza.</strong> Duplicatas viram um canal só, com país, gênero, idioma e logo.
         </li>
         <li><strong>A validação testa cada stream</strong> e registra por que cada um falhou.</li>
-        <li><strong>A publicação é atômica.</strong> Um run só substitui o catálogo se terminar bem.</li>
+        <li>
+          <strong>A publicação é atômica.</strong> Um run só substitui o catálogo se terminar bem e não encolher demais.
+        </li>
         <li><strong>Os clientes leem o mesmo catálogo:</strong> Hub, PWA, Android e players externos.</li>
       </ol>
-      <a class="link-arrow" href="/docs/arquitetura/">Ver a arquitetura completa →</a>
+      <p class="center"><a class="link-arrow" href="/docs/arquitetura/">Ver a arquitetura completa →</a></p>
     </div>
-    <figure class="split-art" data-reveal>
-      <Image
-        src={pipeline}
-        alt="Ilustração do fluxo: fontes entram, passam pela validação e seguem para as telas"
-        widths={[600, 1100]}
-        sizes="(max-width: 900px) 100vw, 50vw"
-      />
-    </figure>
   </section>
 
   <section class="section" id="capturas">
@@ -454,39 +463,6 @@ const inlineCode = (text: string) =>
     </div>
   </section>
 
-  <section class="section" id="plataformas">
-    <header class="section-head" data-reveal>
-      <p class="eyebrow">Plataformas</p>
-      <h2>Um comando, quatro ambientes</h2>
-      <p>
-        Desktop e web compartilham a mesma interface. O Android é nativo e abre o catálogo salvo mesmo sem o computador
-        por perto.
-      </p>
-    </header>
-    <div class="platforms">
-      {
-        platforms.map((p) => (
-          <article class="platform" data-reveal>
-            <Image class="platform-art" src={p.art} alt="" widths={[480, 900]} sizes="(max-width: 700px) 100vw, 50vw" />
-            <div class="platform-body">
-              <h3>{p.title}</h3>
-              <p set:html={p.text} />
-              <ul class="pills small">
-                {p.tags.map((t) => (
-                  <li class="pill">{t}</li>
-                ))}
-              </ul>
-              <code class="cmd">{p.cmd}</code>
-              <a class="link-arrow" href={p.href}>
-                {p.link} →
-              </a>
-            </div>
-          </article>
-        ))
-      }
-    </div>
-  </section>
-
   <section class="section download" id="baixar">
     <Image class="download-art" src={hero} alt="" widths={[960]} sizes="100vw" aria-hidden="true" />
     <header class="section-head">
@@ -500,7 +476,7 @@ const inlineCode = (text: string) =>
     <div class="downloads">
       {
         downloads(latest.version).map((d) => (
-          <a class:list={["dl", { primary: d.primary }]} href={d.url} rel="noopener">
+          <a class:list={["dl", { primary: d.primary, android: d.platform === "Android" }]} href={d.url} rel="noopener">
             <span class="dl-platform">{d.platform}</span>
             <span class="dl-label">{d.label}</span>
             <span class="dl-detail" set:html={d.detail} />
@@ -534,74 +510,26 @@ streamworks doctor && streamworks`}</code></pre>
   </section>
 
   <section class="section principles" id="principios">
-    <div class="principles-grid">
-      <div data-reveal>
-        <p class="eyebrow">Premissas</p>
-        <h2>O que o StreamWorks assume</h2>
-        <ul class="checklist">
-          <li><strong>Você traz as fontes.</strong> O projeto não hospeda, vende nem distribui conteúdo.</li>
-          <li><strong>Sua máquina é o servidor.</strong> Um notebook, um mini PC ou um homelab bastam.</li>
-          <li><strong>A rede é sua.</strong> A PWA e o gateway rodam na LAN; nada passa por terceiros.</li>
-          <li><strong>Listas quebram.</strong> Por isso tudo é testado de novo a cada run.</li>
-        </ul>
-      </div>
-      <div data-reveal>
-        <p class="eyebrow">Princípios</p>
-        <h2>Como ele é construído</h2>
-        <ol class="principle-list">
-          {
-            principles.map(([title, text], i) => (
-              <li>
-                <span>{String(i + 1).padStart(2, "0")}</span>
-                <div>
-                  <strong>{title}</strong>
-                  <Fragment set:html={text} />
-                </div>
-              </li>
-            ))
-          }
-        </ol>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" id="tecnologias">
     <header class="section-head" data-reveal>
-      <p class="eyebrow">Tecnologias</p>
-      <h2>Pouca dependência, ferramentas maduras</h2>
+      <p class="eyebrow">Como ele é feito</p>
+      <h2>Premissas claras, ferramentas maduras</h2>
       <p>
         Cada camada usa o mínimo necessário, e todas passam pelo mesmo gate de CI antes de chegar ao <code>main</code>.
       </p>
     </header>
-    <div class="stack">
-      {
-        stack.map(([title, items]) => (
-          <div class="stack-group" data-reveal>
-            <h3>{title}</h3>
-            <ul class="pills">
-              {items.map((t) => (
-                <li class="pill">{t}</li>
-              ))}
-            </ul>
-          </div>
-        ))
-      }
-    </div>
-  </section>
-
-  <section class="section quality">
-    <div class="quality-grid">
-      <figure class="split-art" data-reveal>
-        <Image
-          src={privacy}
-          alt="Ilustração de um cofre de dados local protegido"
-          widths={[600, 1100]}
-          sizes="(max-width: 900px) 100vw, 50vw"
-        />
-      </figure>
+    <div class="principles-grid">
       <div data-reveal>
-        <p class="eyebrow">Qualidade e segurança</p>
-        <h2>Feito para durar</h2>
+        <h3 class="subhead">O que o StreamWorks assume</h3>
+        <ul class="checklist">
+          <li><strong>Você traz as fontes.</strong> O projeto não hospeda, vende nem distribui conteúdo.</li>
+          <li><strong>Sua máquina é o servidor.</strong> Um notebook, um mini PC ou um homelab bastam.</li>
+          <li>
+            <strong>A rede é sua.</strong> A PWA e o gateway rodam no seu servidor; o acesso de fora passa só pelo túnel ou
+            proxy que você escolher.
+          </li>
+          <li><strong>Listas quebram.</strong> Por isso tudo é testado de novo a cada run.</li>
+        </ul>
+        <h3 class="subhead">Qualidade e segurança</h3>
         <ul class="checklist">
           <li>
             <strong>Gate único.</strong> Nada entra no <code>main</code> sem o check <code>CI ok</code>: lint, tipos, testes,
@@ -620,6 +548,36 @@ streamworks doctor && streamworks`}</code></pre>
           <a class="btn btn-ghost" href="/docs/cobertura/">Cobertura de testes</a>
         </div>
       </div>
+      <div data-reveal>
+        <h3 class="subhead">Como ele é construído</h3>
+        <ol class="principle-list">
+          {
+            principles.map(([title, text], i) => (
+              <li>
+                <span>{String(i + 1).padStart(2, "0")}</span>
+                <div>
+                  <strong>{title}</strong>
+                  <Fragment set:html={text} />
+                </div>
+              </li>
+            ))
+          }
+        </ol>
+      </div>
+    </div>
+    <div class="stack" id="tecnologias">
+      {
+        stack.map(([title, items]) => (
+          <div class="stack-group" data-reveal>
+            <h3>{title}</h3>
+            <ul class="pills">
+              {items.map((t) => (
+                <li class="pill">{t}</li>
+              ))}
+            </ul>
+          </div>
+        ))
+      }
     </div>
   </section>
 

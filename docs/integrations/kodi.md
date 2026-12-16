@@ -1,77 +1,47 @@
 # StreamWorks + Kodi IPTV Simple
 
-Este projeto centraliza a configuração do Kodi para consumir a playlist validada em:
-
-```text
-/home/bitter/development/streamworks/playlists/current/functional.m3u
-```
+O StreamWorks configura o Kodi para consumir a playlist validada, por padrão
+`playlists/current/functional.m3u` dentro do checkout.
 
 O add-on usado é o `pvr.iptvsimple` / IPTV Simple Client. Ele lê M3U, XMLTV/EPG e logos de canal a partir dos metadados da playlist.
 
-## Estado atual desta máquina
+## Versões compatíveis
 
-Em 2026-04-26, o Kodi local está na versão 21.3. Os add-ons precisam ser da
-linha Omega/21.x. Builds 22.x da branch Piers foram removidos do caminho ativo
-porque o Kodi 21.3 os marca como incompatíveis e desabilita automaticamente.
+Os add-ons precisam ser da mesma linha do Kodi instalado: no Kodi 21.x, a linha
+Omega. Builds 22.x (branch Piers) num Kodi 21 aparecem como incompatíveis e o
+Kodi os desabilita sozinho.
 
-O `pvr.iptvsimple` Omega compilado foi instalado em:
+O StreamWorks usa, todos no perfil do usuário (`~/.kodi`):
 
-```text
-/home/bitter/.kodi/addons/pvr.iptvsimple
-```
+| O quê | Onde |
+| --- | --- |
+| `pvr.iptvsimple` compilado | `~/.kodi/addons/pvr.iptvsimple` |
+| Entradas de HLS, DASH e RTMP | `~/.kodi/addons/inputstream.ffmpegdirect`, `inputstream.adaptive` e `inputstream.rtmp` |
+| Configuração do add-on | `~/.kodi/userdata/addon_data/pvr.iptvsimple/settings.xml` |
+| Backups do add-on | `~/.kodi/addon-backups/` |
 
-Os add-ons de entrada Omega também foram compilados e instalados em:
-
-```text
-/home/bitter/.kodi/addons/inputstream.ffmpegdirect
-/home/bitter/.kodi/addons/inputstream.adaptive
-/home/bitter/.kodi/addons/inputstream.rtmp
-```
-
-A configuração do add-on foi escrita em:
-
-```text
-/home/bitter/.kodi/userdata/addon_data/pvr.iptvsimple/settings.xml
-```
-
-Ela aponta para:
-
-```text
-M3U: /home/bitter/development/streamworks/playlists/current/functional.m3u
-EPG: https://iptv-epg.org/files/epg-br.xml.gz
-```
-
-Smoke test local em 2026-04-26:
-
-```text
-IPTV Simple Client 21.11.0 carregado
-inputstream.adaptive 21.5.18 carregado
-inputstream.ffmpegdirect 21.3.8 carregado
-inputstream.rtmp 21.1.2 carregado
-Playlist: 5547 canais e 72 grupos carregados
-EPG: 9 canais carregados
-```
+A configuração aponta para a playlist e para o primeiro guia de
+`config/epgs.txt`.
 
 ## Comandos do workspace
+
+Rode todos a partir da raiz do checkout.
 
 Diagnosticar Kodi e add-ons:
 
 ```bash
-cd /home/bitter/development/streamworks
 streamworks kodi-status
 ```
 
 Instalar o `pvr.iptvsimple` compilado no perfil local do Kodi:
 
 ```bash
-cd /home/bitter/development/streamworks
 streamworks kodi-install-addon
 ```
 
 Instalar os `inputstream.*` compilados no perfil local do Kodi:
 
 ```bash
-cd /home/bitter/development/streamworks
 streamworks kodi-install-inputstreams
 ```
 
@@ -85,7 +55,6 @@ disponíveis só na CLI.
 Regravar apenas a configuração M3U/EPG do add-on:
 
 ```bash
-cd /home/bitter/development/streamworks
 streamworks kodi-addon
 ```
 
@@ -93,7 +62,6 @@ Usar uma playlist em NAS/servidor remoto, sem depender do filesystem local do
 host que roda o Kodi:
 
 ```bash
-cd /home/bitter/development/streamworks
 streamworks kodi-addon --url smb://nas.local/media/iptv/functional.m3u
 ```
 
@@ -101,7 +69,6 @@ Usar o StreamWorks como origem HTTP da playlist para um Kodi em outra máquina d
 rede. O servidor precisa estar acessível pelo IP informado:
 
 ```bash
-cd /home/bitter/development/streamworks
 streamworks control-room --host 0.0.0.0 --no-open
 streamworks kodi-setup --remote --control-room-url http://192.168.1.10:8472/
 ```
@@ -112,67 +79,27 @@ aceitos: `http`, `https`, `smb`, `nfs` e `upnp`.
 Configurar e abrir o Kodi:
 
 ```bash
-cd /home/bitter/development/streamworks
 streamworks kodi-setup
 ```
 
-## Recompilar o add-on clonado
+## Recompilar os add-ons
 
-O clone fonte está em:
+Os comandos de instalação copiam o que estiver em `STREAMWORKS_KODI_BUILD_ROOT`
+(padrão `~/git-clones/xbmc/addons-omega`). Para gerar esse diretório, clone os
+add-ons na linha do seu Kodi e compile com o CMake de cada um, apontando a
+instalação para lá:
 
-```text
-/home/bitter/git-clones/pvr.iptvsimple
-```
-
-O build atual instala o resultado compilado em:
-
-```text
-/home/bitter/git-clones/xbmc/addons-omega/pvr.iptvsimple
-```
-
-Para recompilar:
+- [`pvr.iptvsimple`](https://github.com/kodi-pvr/pvr.iptvsimple);
+- [`inputstream.ffmpegdirect`](https://github.com/xbmc/inputstream.ffmpegdirect),
+  [`inputstream.adaptive`](https://github.com/xbmc/inputstream.adaptive) e
+  [`inputstream.rtmp`](https://github.com/xbmc/inputstream.rtmp).
 
 ```bash
-cmake --build /home/bitter/git-clones/pvr.iptvsimple/build-omega --parallel "$(nproc)"
+cmake --build <pasta de build do add-on> --parallel "$(nproc)"
 ```
 
-Depois copie para o Kodi com:
-
-```bash
-cd /home/bitter/development/streamworks
-streamworks kodi-install-addon
-```
-
-## Recompilar inputstreams
-
-Os clones fonte usados para HLS/DASH/RTMP estão em:
-
-```text
-/home/bitter/git-clones/inputstream.ffmpegdirect
-/home/bitter/git-clones/inputstream.adaptive
-/home/bitter/git-clones/inputstream.rtmp
-```
-
-O build atual instala o resultado compilado em:
-
-```text
-/home/bitter/git-clones/xbmc/addons-omega/inputstream.ffmpegdirect
-/home/bitter/git-clones/xbmc/addons-omega/inputstream.adaptive
-/home/bitter/git-clones/xbmc/addons-omega/inputstream.rtmp
-```
-
-Para recompilar:
-
-```bash
-cmake --build /home/bitter/git-clones/inputstreams-build-omega --parallel "$(nproc)"
-```
-
-Depois instale no Kodi com:
-
-```bash
-cd /home/bitter/development/streamworks
-streamworks kodi-install-inputstreams
-```
+Depois instale no Kodi com `streamworks kodi-install-addon` ou
+`streamworks kodi-install-inputstreams`.
 
 ## Ativar TV ao vivo no Kodi
 
@@ -187,22 +114,19 @@ Reinicie o Kodi. A tela `TV` / `Live TV` deve aparecer no menu principal.
 
 ## Recuperação
 
-Cada execução de `streamworks kodi-install-addon` preserva o add-on anterior como backup
-fora da pasta varrida pelo Kodi:
-
-```text
-/home/bitter/.kodi/addon-backups/pvr.iptvsimple.backup-YYYYMMDD-HHMMSS
-```
+Cada execução de `streamworks kodi-install-addon` preserva o add-on anterior
+como backup fora da pasta varrida pelo Kodi, em
+`~/.kodi/addon-backups/pvr.iptvsimple.backup-AAAAMMDD-HHMMSS`.
 
 Para voltar manualmente:
 
 ```bash
 rm -rf ~/.kodi/addons/pvr.iptvsimple
-mv ~/.kodi/addon-backups/pvr.iptvsimple.backup-YYYYMMDD-HHMMSS ~/.kodi/addons/pvr.iptvsimple
+mv ~/.kodi/addon-backups/pvr.iptvsimple.backup-AAAAMMDD-HHMMSS ~/.kodi/addons/pvr.iptvsimple
 ```
 
 ## Referências
 
 - Kodi Wiki: <https://kodi.wiki/view/Add-on:PVR_IPTV_Simple_Client>
 - Add-on oficial: <https://kodi.tv/addons/omega/pvr.iptvsimple/>
-- Fonte usada no clone: <https://github.com/kodi-pvr/pvr.iptvsimple>
+- Fonte do add-on: <https://github.com/kodi-pvr/pvr.iptvsimple>

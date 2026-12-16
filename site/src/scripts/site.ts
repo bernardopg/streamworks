@@ -275,3 +275,73 @@ document.addEventListener("keydown", (e) => {
     void open();
   }
 });
+
+// ---- imagem em tela cheia --------------------------------------------------
+// No celular as capturas da vitrine e da galeria ficam pequenas demais para
+// ler. Um toque abre a maior versão do srcset num <dialog>; no celular ela
+// abre mais larga que a tela, e a pessoa rola para os lados.
+function largestSource(img: HTMLImageElement): string {
+  let best = img.currentSrc || img.src;
+  let bestWidth = 0;
+  for (const part of img.srcset.split(",")) {
+    const [url, descriptor] = part.trim().split(/\s+/);
+    const width = Number.parseInt(descriptor ?? "", 10);
+    if (url && width > bestWidth) {
+      best = url;
+      bestWidth = width;
+    }
+  }
+  return best;
+}
+
+const zoomables = $$<HTMLImageElement>("img[data-zoom]");
+if (zoomables.length && typeof HTMLDialogElement === "function") {
+  const dialog = document.createElement("dialog");
+  dialog.className = "lightbox";
+  dialog.setAttribute("aria-label", "Imagem em tela cheia");
+  // A <img> grande só nasce no primeiro toque: sem src, ela contaria como imagem quebrada.
+  dialog.innerHTML =
+    '<div class="lightbox-scroll"></div><button type="button" class="lightbox-close" aria-label="Fechar">×</button>';
+  document.body.append(dialog);
+  const big = document.createElement("img");
+  const close = () => dialog.close();
+  $(".lightbox-close", dialog)?.addEventListener("click", close);
+  big.addEventListener("click", (e) => {
+    // No desktop a imagem inteira cabe: um clique fecha. No celular o toque é para rolar.
+    if (window.matchMedia("(min-width: 861px)").matches) close();
+    e.stopPropagation();
+  });
+  $(".lightbox-scroll", dialog)?.addEventListener("click", close);
+  zoomables.forEach((img) => {
+    img.tabIndex = 0;
+    img.setAttribute("role", "button");
+    img.setAttribute("aria-label", `${img.alt} (abrir em tela cheia)`);
+    const open = () => {
+      big.src = largestSource(img);
+      if (!big.isConnected) $(".lightbox-scroll", dialog)?.append(big);
+      big.alt = img.alt;
+      big.classList.toggle("phone", img.dataset.zoom === "phone");
+      dialog.showModal();
+    };
+    img.addEventListener("click", open);
+    img.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        open();
+      }
+    });
+  });
+}
+
+// ---- changelog: abre as versões recolhidas quando o link aponta para lá ----
+function openTarget(): void {
+  const id = decodeURIComponent(location.hash.slice(1));
+  const target = id ? document.getElementById(id) : null;
+  const details = target?.closest("details");
+  if (details && !details.open) {
+    details.open = true;
+    target!.scrollIntoView();
+  }
+}
+openTarget();
+window.addEventListener("hashchange", openTarget);
