@@ -1,7 +1,7 @@
 ---
 id: AUD-19
 title: "Funil não mede canais, títulos nem fases do validate"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -44,7 +44,7 @@ Um `funnel.json` por run, em canais (chave do índice) e títulos (`match_key` +
       por nome (`validate.probes`, `validate.preflight.batch`, `merge.catalog_persist`...).
 - [x] Descarte por host no normalize: movido para a AUD-23, que já pede a contagem por
       host e por canal no relatório do normalize.
-- [ ] Sucesso de playback de VOD no diagnóstico dos clientes. Decidido em 2026-12-15
+- [x] Sucesso de playback de VOD no diagnóstico dos clientes. Decidido em 2026-12-15
       implementar aqui, e não mover para a PIPE-08. Cada tentativa vira um evento
       `started` (chegou ao primeiro quadro) ou `failed` (desistiu antes), sem URL nem
       título, com tipo (`live`/`vod`), tempo até o primeiro quadro, classe do erro e
@@ -62,8 +62,16 @@ Um `funnel.json` por run, em canais (chave do índice) e títulos (`match_key` +
         `probe_<erro de rede>`, `sem_url`, `externo`, `dash`, `drm`, `player`).
         Lote no `localStorage`, envio 5 s depois e ao fechar a página. O Hub
         desktop relata ao backend embutido dele; só a PWA chega ao host.
-  - [ ] Android (celular e TV) relata a abertura de cada reprodução, no fluxo de
-        `docs/platforms/android-delivery.md`.
+  - [x] Android (celular e TV) relata a abertura de cada reprodução, no fluxo de
+        `docs/platforms/android-delivery.md` (`data/PlaybackReport.kt`): a
+        tentativa vive no `PlaybackController` (recriar a tela não é outra
+        tentativa), `started` no primeiro READY e `failed` no erro que o player
+        não recupera, com a classe do Media3 (`io_bad_http_status`...); cliente
+        `android` ou `android-tv`; fila em arquivo gravada fora da thread
+        principal e envio 5 s depois com o bearer do aparelho. Caixa de TV:
+        nada piorou na bancada, e o evento chegou ao host e ao funil
+        ([relatório](../../docs/platforms/android-benchmarks.md)). A rota do
+        gateway só entrou no ar com o #203.
 - [x] CLI `streamworks cli funnel <run_id> [--vod-db] [--stdout]`. O card na aba Operações
       vai com a AUD-33, que reescreve o que a aba lê do host.
 - [x] Gerado em todo run: passo `funnel` no `post_publish.sh` (daily e full) e no fim do
@@ -107,8 +115,12 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
       pós-publicação levou de 0 a 1 s nos dailies (`post_publish.steps.funnel` do
       run-state), e o funil do VOD `58cfffd0` com o `vod.db` levou 5,3 s gerado de
       novo no `pipeline-runner`. Meta de 30 s cumprida.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. Em cada PR:
+      #201 (pytest com cobertura, ruff, mypy, ShellCheck, site), #202 (lint,
+      typecheck, Vitest com cobertura, build do Hub), #203 (pytest, ShellCheck) e o
+      do Android (`testDebugUnitTest lintDebug assembleDebug assembleRelease`).
+- [x] Merge no `main` com o `CI ok` verde: #103 (funil), #201, #202, #203 e o PR
+      do Android.
 
 ## Notas
 

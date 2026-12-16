@@ -39,7 +39,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [ ] [AUD-16](AUD-16-business-logic-triplicated.md): Lógica de negócio triplicada em Python, TypeScript e Kotlin
 - [ ] [AUD-17](AUD-17-pwa-media-through-host.md): PWA passa todo vídeo e logo pelo host
 - [ ] [AUD-18](AUD-18-read-routes-without-http-cache.md): Rotas de leitura sem cache HTTP, com gzip por pedido e varredura linear
-- [ ] [AUD-19](AUD-19-funnel-not-measured.md): Funil não mede canais, títulos nem fases do validate
+- [x] [AUD-19](AUD-19-funnel-not-measured.md): Funil não mede canais, títulos nem fases do validate
 - [x] [AUD-20](AUD-20-reports-overwritten-divergent-counts.md): Relatórios sobrescritos e contagens divergentes entre estágios
 - [x] [AUD-21](AUD-21-first-pass-loses-transients.md): 1ª passagem perde 1 em cada 3 transitórios e o timeout corta a cauda
 - [x] [AUD-22](AUD-22-valid-cache-publishes-dead.md): Cache de válido por 7 dias publica URL morta

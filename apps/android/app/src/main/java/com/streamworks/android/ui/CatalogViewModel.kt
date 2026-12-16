@@ -22,6 +22,7 @@ import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
 import com.streamworks.android.data.CatalogScopePreference
 import com.streamworks.android.data.DiagnosticsLogger
+import com.streamworks.android.data.PlaybackReporter
 import com.streamworks.android.data.ScopeSync
 import com.streamworks.android.data.defaultCatalogScope
 import com.streamworks.android.data.deliveredCatalogScope
@@ -329,6 +330,17 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 DiagnosticsLogger.log("preferences", "sync_failed", mapOf("kind" to error.javaClass.simpleName))
             }
         }
+    }
+
+    init {
+        // AUD-19: o player relata se cada reprodução abriu, pelo mesmo
+        // servidor e token da sincronização de favoritos.
+        PlaybackReporter.configure(
+            app.filesDir,
+            { controlRoomUrl.value },
+            { repo.catalogCredentials.bearerToken() },
+            television = isTelevision(app),
+        )
     }
 
     init {
