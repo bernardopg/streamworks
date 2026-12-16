@@ -679,7 +679,10 @@ documentado.
   2026-12-14 indefinidamente, sem chegar à quarentena
   ([AUD-56](../audit/AUD-56-fetch-cache-never-expires.md)). Confirmado no
   daily manual `a5bddcb1` do mesmo dia: a fonte voltou como "cache reutilizado
-  de 2026-12-15", que já era uma cópia.
+  de 2026-12-15", que já era uma cópia. Corrigido na AUD-56: a cópia grava o
+  dia do download real em `<fonte>.m3u.origin` e a janela conta a partir dele
+  (`tests/test_ops_hardening.py`, `test_recovery_window_counts_from_the_real_download`
+  e vizinhos).
 
 ## Primeiro manifesto por país depois de uma publicação estourava o tempo do app
 
