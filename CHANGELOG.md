@@ -25,6 +25,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Hub e PWA: cada reprodução relata ao backend se abriu, com o tempo até o
   primeiro quadro ou a classe do erro. A troca automática de fonte conta como
   a mesma tentativa.
+- App Android (celular e TV): cada reprodução relata ao servidor se abriu,
+  com o tempo até o primeiro quadro ou a classe do erro do player. Sem
+  servidor configurado, nada é guardado.
 
 ## [1.25.1] - 2026-12-15
 

@@ -811,3 +811,66 @@ daily" em [`BUGS.md`](../../.tasks/testing/BUGS.md), corrigida no #197).
   run …, escopo BR" logo depois do aquecimento da publicação.
 - Por que o aquecimento depois de uma troca de run (91,6 s) leva mais de dez
   vezes o de um processo recém-iniciado (8,1 s).
+
+## 2026-12-15 — App relata se cada reprodução abriu (AUD-19)
+
+O player do app passa a relatar ao servidor, uma vez por tentativa, se a
+reprodução chegou ao primeiro quadro (`started`, com o tempo) ou se desistiu
+antes (`failed`, com a classe do erro do Media3). É o último degrau do funil
+do run ([AUD-19](../../.tasks/audit/AUD-19-funnel-not-measured.md)); o
+servidor e a PWA entraram no #201 e no #202. Caixa de TV, build release
+compilado em `speed`, três rodadas. Antes: `main` em `59dfd38`. Depois: o
+ramo `feat/aud-19-android-playback`.
+
+| Métrica | Antes | Depois | Diferença |
+| --- | --- | --- | --- |
+| Abertura a frio (s) | 1,79 | 1,80 | +0,01 |
+| Carga do catálogo (s) | 0,69 | 0,67 | −0,02 |
+| PSS na tela inicial (MB) | 50,4 | 51,4 | +1,0 (+2,0%) |
+| Heap Java (MB) | 15,2 | 15,2 | 0,0 |
+| PSS depois de navegar (MB) | 53,8 | 54,5 | +0,7 (+1,3%) |
+| Quadro p50 / p90 / p95 (ms) | 27 / 34 / 38 | 27 / 34 / 38 | 0 |
+
+Nenhuma métrica piorou além da margem de ruído. Relatório em
+[`2026-12-15-aud-19`](../assets/android-bench/2026-12-15-aud-19/report.md).
+
+![Barras do antes e depois](../assets/android-bench/2026-12-15-aud-19/chart.svg)
+
+### Roteiro na caixa
+
+| Verificação | Observado |
+| --- | --- |
+| Abrir o app, OK em "Assistir" no destaque | Canal toca; `ready` em 5.107 ms |
+| 10 s depois | Diagnóstico `events_sent count=1 status=200`; fila do app vazia |
+| Host de publicação | `data/playback-stats/live-c208589e….json` com `android-tv: started 1`, faixa de 5 s |
+| Ciclo seguinte do job de publicação | `funnel-c208589e….json` no laptop com a seção `playback` (1 tentativa, 100%, p50 5 s) |
+| Mesmo roteiro com o APK final | `ready` em 5.844 ms, envio `200`, host com `started 2` |
+
+### Pontos de falha encontrados
+
+- A rota nova do gateway não entrou no ar com a implantação do #201: o
+  deploy recriava só o control-room, e o Caddy lê o `Caddyfile` por bind
+  mount, sem API de administração. Corrigido no #203, que recriou o gateway
+  sozinho na implantação seguinte.
+- A primeira bancada do depois travou a caixa no meio das teclas da rodada 1
+  (ADB pelo USB em timeout, rede sem ping), e o dono a reiniciou na mão. O
+  log da caixa (`mxq-log`) para às 23:30:27 sem erro do app, sem pânico do
+  kernel e sem watchdog; a placa de captura HDMI caiu no mesmo hub USB no
+  mesmo período (`error -71`). A bancada repetida rodou inteira, com a caixa
+  respondendo ao ping a cada 10 s e sem reinício (uptime contínuo). A causa
+  provável é a caixa ou o hub, não o app; não foi confirmada.
+- Revisão do diff: a fila em arquivo era gravada na thread principal (o
+  listener do player chama dali). Passou para uma corrotina de I/O, uma
+  gravação por vez. O teste do envio disputava a resposta do servidor de
+  teste com o envio da abertura do app e falhou uma vez no gate; ficou
+  determinístico (espera a última gravação, envio agendado desligado no
+  teste) e passou 3 vezes seguidas.
+
+### Não verificado
+
+- A bancada mediu o APK `d2607f3c`, de antes das duas correções da revisão
+  (gravação fora da thread principal e o ajuste do teste). O APK final
+  (`87b7318b`) só passou pelo roteiro funcional acima.
+- O caminho `failed` e o tipo `vod` só têm teste JVM; na caixa só abriu um
+  canal ao vivo que tocou.
+- O Moto G7 não foi tocado nesta tarefa.

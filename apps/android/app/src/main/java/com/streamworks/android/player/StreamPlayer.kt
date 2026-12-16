@@ -117,6 +117,7 @@ fun StreamPlayer(
                     }
                     Player.STATE_READY -> {
                         currentOnState.value(PlayerState.PLAYING)
+                        controller.attempts.ready()
                         DiagnosticsLogger.log(
                             "player",
                             "ready",
@@ -144,6 +145,7 @@ fun StreamPlayer(
                     return
                 }
                 currentOnState.value(PlayerState.ERROR)
+                controller.attempts.failed(error.errorCodeName)
                 DiagnosticsLogger.logError(
                     "player",
                     "playback_error",

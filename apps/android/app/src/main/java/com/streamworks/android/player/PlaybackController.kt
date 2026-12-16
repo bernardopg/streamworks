@@ -34,6 +34,8 @@ import com.streamworks.android.data.ControlRoomEndpoint
 import com.streamworks.android.data.ExternalSubtitle
 import com.streamworks.android.addons.LocalAddonBackend
 import com.streamworks.android.data.validatedHttpToken
+import com.streamworks.android.data.PlaybackAttemptTracker
+import com.streamworks.android.data.PlaybackReporter
 import androidx.media3.session.MediaSession
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -59,6 +61,9 @@ private fun detectKind(url: String): Kind {
 class PlaybackController(context: Context) {
 
     private val appContext = context.applicationContext
+
+    /** AUD-19: a tentativa em curso relata uma vez ao servidor se abriu. */
+    val attempts = PlaybackAttemptTracker({ android.os.SystemClock.elapsedRealtime() }, PlaybackReporter)
 
     /**
      * Os decoders `c2.goldfish.*` do emulador falharam no meio de lives H.264
@@ -225,6 +230,7 @@ class PlaybackController(context: Context) {
             activePlayer.clearMediaItems()
         }
         currentUrl = url
+        attempts.begin(if (resumePlayback) "vod" else "live")
         currentProgressKey = progressKey?.takeIf { resumePlayback }
         currentReloadToken = reloadToken
         resumable = resumePlayback

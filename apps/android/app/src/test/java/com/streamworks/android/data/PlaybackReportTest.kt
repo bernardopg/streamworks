@@ -1,0 +1,171 @@
+package com.streamworks.android.data
+
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class PlaybackReportTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private class RecordingSink : PlaybackSink {
+        val calls = mutableListOf<String>()
+        override fun started(kind: String, startupMs: Long) { calls += "started:$kind:$startupMs" }
+        override fun failed(kind: String, error: String) { calls += "failed:$kind:$error" }
+    }
+
+    private var now = 1_000L
+    private val sink = RecordingSink()
+    private val tracker = PlaybackAttemptTracker({ now }, sink)
+
+    private lateinit var server: MockWebServer
+
+    @Before fun startServer() {
+        server = MockWebServer()
+        server.start()
+        // O envio agendado não corre durante o teste: ele manda à mão.
+        PlaybackReporter.flushDelayMs = 60 * 60 * 1000L
+    }
+
+    @After fun stopServer() {
+        PlaybackReporter.flushDelayMs = PlaybackReporter.FLUSH_DELAY_MS
+        server.close()
+    }
+
+    private fun event(id: String, kind: String = "live") =
+        PlaybackEvent(id = id, kind = kind, outcome = "started", client = "android", startup_ms = 10)
+
+    @Test fun readyReportsOnceWithTheTimeSinceTheMediaArrived() {
+        tracker.begin("vod")
+        now += 1_850
+        tracker.ready()
+        now += 5_000
+        tracker.ready()
+        tracker.failed("ERROR_CODE_IO_NETWORK_CONNECTION_FAILED")
+        assertEquals(listOf("started:vod:1850"), sink.calls)
+    }
+
+    @Test fun failureBeforeTheFirstFrameReportsTheErrorClass() {
+        tracker.begin("live")
+        tracker.failed("ERROR_CODE_IO_BAD_HTTP_STATUS")
+        tracker.ready()
+        assertEquals(listOf("failed:live:io_bad_http_status"), sink.calls)
+    }
+
+    @Test fun newMediaIsANewAttempt() {
+        tracker.begin("live")
+        tracker.ready()
+        tracker.begin("live")
+        now += 300
+        tracker.ready()
+        assertEquals(listOf("started:live:0", "started:live:300"), sink.calls)
+    }
+
+    @Test fun nothingIsReportedWithoutMedia() {
+        tracker.ready()
+        tracker.failed("ERROR_CODE_TIMEOUT")
+        assertTrue(sink.calls.isEmpty())
+    }
+
+    @Test fun clockGoingBackwardsNeverGivesANegativeTime() {
+        tracker.begin("live")
+        now -= 50
+        tracker.ready()
+        assertEquals(listOf("started:live:0"), sink.calls)
+    }
+
+    @Test fun errorClassIsShortAndSafe() {
+        assertEquals("decoding_failed", playbackErrorClass("ERROR_CODE_DECODING_FAILED"))
+        assertEquals("desconhecido", playbackErrorClass("ERROR_CODE_"))
+        assertEquals("x_y", playbackErrorClass("X Y"))
+        assertEquals(40, playbackErrorClass("A".repeat(80)).length)
+    }
+
+    @Test fun queueSurvivesRestartAndKeepsOnlyTheNewest() {
+        val file = folder.root.resolve("q/playback-events.json")
+        val queue = PlaybackEventQueue(file, max = 3)
+        (1..5).forEach { queue.add(event("evento-$it")) }
+        val reopened = PlaybackEventQueue(file, max = 3)
+        assertEquals(listOf("evento-3", "evento-4", "evento-5"), reopened.all().map { it.id })
+        reopened.remove(setOf("evento-3", "evento-5"))
+        assertEquals(listOf("evento-4"), queue.all().map { it.id })
+        reopened.remove(setOf("evento-4"))
+        assertFalse(file.exists())
+    }
+
+    @Test fun brokenQueueFileReadsAsEmpty() {
+        val file = folder.root.resolve("playback-events.json")
+        file.writeText("{quebrado")
+        assertTrue(PlaybackEventQueue(file).all().isEmpty())
+    }
+
+    @Test fun clientPostsTheBatchWithTheDeviceBearer() = runBlocking {
+        server.enqueue(MockResponse.Builder().code(200).body("""{"ok":true}""").build())
+        val failed = PlaybackEvent("evento-2", "vod", "failed", "android-tv", error = "timeout")
+        val status = PlaybackEventsClient(server.url("/").toString(), { "swd_token" })
+            .send(listOf(event("evento-1"), failed))
+        assertEquals(200, status)
+        val request = server.takeRequest()
+        assertEquals("/api/playback-events", request.url.encodedPath)
+        assertEquals("Bearer swd_token", request.headers["Authorization"])
+        val events = Json.parseToJsonElement(request.body!!.utf8()).jsonObject["events"]!!.jsonArray
+        assertEquals("evento-1", events[0].jsonObject["id"]!!.jsonPrimitive.content)
+        assertEquals("10", events[0].jsonObject["startup_ms"]!!.jsonPrimitive.content)
+        assertNull(events[0].jsonObject["error"])
+        assertEquals("timeout", events[1].jsonObject["error"]!!.jsonPrimitive.content)
+        assertNull(events[1].jsonObject["startup_ms"])
+    }
+
+    @Test fun clientWithoutTokenStillAsksAndReturnsTheStatus() = runBlocking {
+        server.enqueue(MockResponse.Builder().code(401).build())
+        val status = PlaybackEventsClient(server.url("/").toString(), { "" }).send(listOf(event("evento-1")))
+        assertEquals(401, status)
+        assertNull(server.takeRequest().headers["Authorization"])
+    }
+
+    @Test fun unreachableOrInvalidServerGivesZero() = runBlocking {
+        assertEquals(0, PlaybackEventsClient("não é url", { "" }).send(listOf(event("evento-1"))))
+        assertEquals(0, PlaybackEventsClient(server.url("/").toString(), { "inválido\n" }).send(emptyList()))
+    }
+
+    @Test fun reporterSendsTheQueueAndKeepsItWhenTheServerFails() = runBlocking {
+        server.enqueue(MockResponse.Builder().code(503).build())
+        server.enqueue(MockResponse.Builder().code(200).body("""{"ok":true}""").build())
+        val files = folder.newFolder("app")
+        val base = server.url("/").toString()
+        PlaybackReporter.configure(files, { base }, { "swd_token" }, television = true)
+        // O envio da abertura acha a fila vazia e não chega ao servidor.
+        PlaybackReporter.awaitPendingWritesForTests()
+        PlaybackReporter.started("live", 900)
+        PlaybackReporter.failed("vod", "timeout")
+        PlaybackReporter.awaitPendingWritesForTests()
+        val queue = PlaybackEventQueue(files.resolve("playback-events.json"))
+        assertEquals(listOf("android-tv", "android-tv"), queue.all().map { it.client })
+
+        PlaybackReporter.flush()
+        assertEquals(2, queue.all().size)
+        PlaybackReporter.flush()
+        assertTrue(queue.all().isEmpty())
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun standaloneModeKeepsNothing() {
+        val files = folder.newFolder("standalone")
+        PlaybackReporter.configure(files, { "" }, { "" }, television = false)
+        PlaybackReporter.started("live", 10)
+        runBlocking { PlaybackReporter.awaitPendingWritesForTests() }
+        assertTrue(PlaybackEventQueue(files.resolve("playback-events.json")).all().isEmpty())
+    }
+}
