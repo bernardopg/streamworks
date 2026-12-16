@@ -1,7 +1,7 @@
 ---
 id: AUD-56
 title: "Cache de fonte não expira para uma fonte que continua vazia"
-status: To Do
+status: In Progress
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -39,11 +39,11 @@ Nas duas, o detalhe do fetch passa a dizer o dia do download real ("cache reutil
 
 ## Passos de implementação
 
-- [ ] Escolher entre a origem ao lado da cópia e ignorar raw recuperado; registrar o motivo nas Notas.
-- [ ] `_recover_failed_fetch` grava (ou propaga) o dia de origem do download real.
-- [ ] `_newest_cached_raw` aplica a janela ao dia de origem.
-- [ ] Detalhe do fetch (`fetch.tsv`, `recovered_from`) mostra o dia do download real.
-- [ ] Conferir que a retenção do raw (`retention`) não apaga o arquivo de origem antes da cópia, ou que a cópia continua válida sozinha.
+- [x] Escolher entre a origem ao lado da cópia e ignorar raw recuperado; registrar o motivo nas Notas.
+- [x] `_recover_failed_fetch` grava (ou propaga) o dia de origem do download real (`_copy_cached_raw`, também no `_recover_backoff_fetch`).
+- [x] `_newest_cached_raw` aplica a janela ao dia de origem e, entre candidatos, prefere o dado mais novo (origem), não a pasta mais nova.
+- [x] Detalhe do fetch (`fetch.tsv`, `recovered_from`) mostra o dia do download real, e o aviso de cache expirado também.
+- [x] Conferir que a retenção do raw (`retention`) não apaga o arquivo de origem antes da cópia, ou que a cópia continua válida sozinha: a cópia é um arquivo completo e o `.origin` guarda só o dia; apagar a pasta do download real não muda nada.
 
 ## Critérios de aceite
 
@@ -51,16 +51,17 @@ Nas duas, o detalhe do fetch passa a dizer o dia do download real ("cache reutil
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real.
 
-- [ ] Teste: fonte vazia por 8 dias seguidos, com recuperação a cada dia, fica sem cache no oitavo dia e gera o aviso de cache expirado.
-- [ ] Teste: recuperar de uma cópia recuperada mantém o dia de origem do download real.
-- [ ] Teste: fonte que volta a baixar normalmente depois de uma recuperação reinicia a janela a partir do download novo.
+- [x] Teste: fonte vazia por 8 dias seguidos, com recuperação a cada dia, fica sem cache no oitavo dia e gera o aviso de cache expirado (`test_recovery_window_counts_from_the_real_download`).
+- [x] Teste: recuperar de uma cópia recuperada mantém o dia de origem do download real (mesmo teste, a cada dia, e `test_backoff_recovery_records_the_real_download_day`).
+- [x] Teste: fonte que volta a baixar normalmente depois de uma recuperação reinicia a janela a partir do download novo (`test_real_download_after_recovery_restarts_the_window`).
 
 ### Verificação em produção
 
 - [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
 - [ ] Merge no `main` com o `CI ok` verde.
-- [ ] No daily seguinte ao merge, o detalhe do fetch da fonte esvaziada mostra o dia do download real (2026-12-14), e não o do dia anterior.
+- [ ] Nos dois dailies seguintes ao merge, a cópia da fonte esvaziada ganha `.origin` e o detalhe do fetch repete o mesmo dia de origem nos dois, em vez de avançar um dia por run.
 
 ## Notas
 
 - 2026-12-16: achado na conferência do daily `46d08b0f`. Registro em [BUGS.md](../testing/BUGS.md), "Fonte esvaziada derrubou 85% do catálogo publicado pelo daily". Se a fonte continuar vazia, a janela real de 7 dias a partir de 2026-12-14 acaba em 2026-12-21; até a correção, ela segue no catálogo depois disso.
+- 2026-12-16: escolhida a origem ao lado da cópia (`<fonte>.m3u.origin`, só o dia). Ela não depende do manifesto do fetch de outro dia, que é reescrito a cada run do mesmo dia, nem de a pasta do download real ainda existir. O merge só lê `*.m3u` e o fetch apaga o raw do dia no início, então o arquivo não vaza para outra etapa nem sobra de um run anterior. As cópias feitas antes da correção não têm `.origin` e valem como download do dia da pasta: a fonte esvaziada conta a partir de 2026-12-16 e sai do catálogo no daily de 2026-12-24, se continuar vazia.

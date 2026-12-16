@@ -5498,6 +5498,46 @@ def _mirror_oldest_allowed_day(reference_day: str) -> str:
     return (reference - timedelta(days=DEFAULT_MIRROR_MAX_AGE_DAYS)).isoformat()
 
 
+#: Arquivo ao lado de uma cópia recuperada com o dia do download real (AUD-56).
+RAW_ORIGIN_SUFFIX = ".origin"
+
+
+def _raw_origin_path(raw: Path) -> Path:
+    return raw.with_name(raw.name + RAW_ORIGIN_SUFFIX)
+
+
+def _raw_origin_day(raw: Path) -> str:
+    """Dia do download real que gerou ``raw`` (``YYYY-MM-DD``).
+
+    Uma cópia recuperada fica no raw do dia em que foi feita, mas os dados são
+    do download real de outro dia. Sem o ``.origin``, a janela de
+    ``IPTV_FETCH_MIRROR_MAX_AGE_DAYS`` recomeçava a cada daily e uma fonte vazia
+    nunca saía do catálogo (AUD-56, visto em 2026-12-16). Arquivo ausente,
+    ilegível, malformado ou com dia posterior ao do diretório vale como
+    download real do próprio dia.
+    """
+    day = raw.parent.parent.name
+    try:
+        recorded = _raw_origin_path(raw).read_text(encoding="utf-8").strip()
+        datetime.strptime(recorded, "%Y-%m-%d")
+    except (OSError, ValueError):
+        return day
+    return recorded if recorded <= day else day
+
+
+def _copy_cached_raw(cached: Path, target: Path) -> str:
+    """Copia um raw em cache para o dia e grava a origem; volta o dia de origem.
+
+    Recuperar de uma cópia propaga a origem do download real, não o dia da
+    cópia.
+    """
+    origin = _raw_origin_day(cached)
+    ensure_parent(target)
+    shutil.copyfile(cached, target)
+    _raw_origin_path(target).write_text(origin + "\n", encoding="utf-8")
+    return origin
+
+
 def _newest_cached_raw(
     group: str, name: str, exclude_day: str, *, respect_age: bool = True
 ) -> Path | None:
@@ -5505,12 +5545,13 @@ def _newest_cached_raw(
 
     D6: um mirror velho demais é pior que uma fonte ausente — ele entra no
     merge como se fosse do dia e mascara a indisponibilidade para a quarentena.
-    Acima de ``IPTV_FETCH_MIRROR_MAX_AGE_DAYS`` (7) o cache é ignorado.
+    Acima de ``IPTV_FETCH_MIRROR_MAX_AGE_DAYS`` (7) o cache é ignorado, contado
+    a partir do download real (``_raw_origin_day``), não do dia da cópia.
     ``respect_age=False`` ignora a janela e serve só para o log distinguir
     "sem cache" de "cache expirado".
     """
     rel = Path(slugify(group)) / f"{slugify(name)}.m3u"
-    best: tuple[str, Path] | None = None
+    best: tuple[str, str, Path] | None = None
     if not RAW_DIR.is_dir():
         return None
     oldest_allowed = _mirror_oldest_allowed_day(exclude_day) if respect_age else ""
@@ -5528,9 +5569,15 @@ def _newest_cached_raw(
             )
         except OSError:
             continue
-        if good and (best is None or day_dir.name > best[0]):
-            best = (day_dir.name, candidate)
-    return best[1] if best else None
+        if not good:
+            continue
+        origin = _raw_origin_day(candidate)
+        if oldest_allowed and origin < oldest_allowed:
+            continue
+        rank = (origin, day_dir.name, candidate)
+        if best is None or rank[:2] > best[:2]:
+            best = rank
+    return best[2] if best else None
 
 
 def _recover_failed_fetch(
@@ -5549,14 +5596,13 @@ def _recover_failed_fetch(
             return entry
     cached = _newest_cached_raw(spec.group, spec.name, today)
     if cached is not None:
-        ensure_parent(target)
-        shutil.copyfile(cached, target)
+        origin = _copy_cached_raw(cached, target)
         entry = _fetch_manifest_entry(
             spec, target, True, "cache", target.stat().st_size
         )
         entry["status"] = "recovered"
-        entry["detail"] = f"cache reutilizado de {cached.parent.parent.name}"
-        entry["recovered_from"] = cached.parent.parent.name
+        entry["detail"] = f"cache reutilizado de {origin}"
+        entry["recovered_from"] = origin
         return entry
     expired = _newest_cached_raw(spec.group, spec.name, today, respect_age=False)
     if expired is not None:
@@ -5564,7 +5610,7 @@ def _recover_failed_fetch(
         # indisponível para a quarentena em vez de reviver um snapshot velho.
         feedback(
             f"fetch: fonte {spec.name} sem mirror válido — cache de "
-            f"{expired.parent.parent.name} excede "
+            f"{_raw_origin_day(expired)} excede "
             f"{DEFAULT_MIRROR_MAX_AGE_DAYS} dias e foi descartado"
         )
     return None
@@ -5627,14 +5673,13 @@ def _recover_backoff_fetch(
     """Em run pulado, reutiliza somente cache recente; nunca tenta rede/mirror."""
     cached = _newest_cached_raw(spec.group, spec.name, today)
     if cached is not None:
-        ensure_parent(target)
-        shutil.copyfile(cached, target)
+        origin = _copy_cached_raw(cached, target)
         entry = _fetch_manifest_entry(
             spec, target, True, "cache", target.stat().st_size
         )
         entry["status"] = "recovered"
-        entry["detail"] = f"backoff: cache reutilizado de {cached.parent.parent.name}"
-        entry["recovered_from"] = cached.parent.parent.name
+        entry["detail"] = f"backoff: cache reutilizado de {origin}"
+        entry["recovered_from"] = origin
     else:
         entry = {
             "name": spec.name,

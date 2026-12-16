@@ -22,6 +22,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   número só no funil e no gate da full; antes o mesmo run tinha três. A
   histerese passa a segurar também as falhas `http_5xx`, `rate-limited` e
   `transient`, que o validate já tratava como transitórias.
+- Pipeline: a janela de 7 dias do cache de fonte conta a partir do download
+  real. A cópia recuperada grava ao lado (`<fonte>.m3u.origin`) o dia de onde
+  veio, e recuperar de uma cópia mantém esse dia. Antes cada cópia virava o
+  "download de ontem" do daily seguinte, e uma fonte que continuava vazia
+  ficava no catálogo para sempre.
 
 ### Adicionado
 
