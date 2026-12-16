@@ -22,6 +22,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   reprodução abriu ou não, com o tempo até o primeiro quadro e a classe do
   erro, sem URL nem título. O funil de cada run ganha a seção `playback`, com
   a taxa de sucesso e a abertura p50 e p90 de canais e de filmes e séries.
+- Hub e PWA: cada reprodução relata ao backend se abriu, com o tempo até o
+  primeiro quadro ou a classe do erro. A troca automática de fonte conta como
+  a mesma tentativa.
 
 ## [1.25.1] - 2026-12-15
 

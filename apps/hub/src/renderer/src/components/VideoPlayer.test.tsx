@@ -7,6 +7,7 @@ import { resetGuideCache } from '@/lib/guide'
 import { makeAppContext } from '../../test/appContext'
 import { fetchChannels } from '@/api/client'
 import { clearProbeCache, PROBE_RENDERER_TIMEOUT_MS } from '@/lib/streamProbe'
+import { reportPlayback } from '@/lib/playbackReport'
 import type { Channel, ChannelGroup, ChannelVariant, StreamProbeResult } from '@/types'
 import { channelToGroup } from '@/lib/groups'
 import VideoPlayer, {
@@ -93,6 +94,11 @@ vi.mock('@/api/client', () => ({
   fetchGuide: vi.fn().mockResolvedValue({ ok: true, ready: true, guide: {} }),
   apiProbe: vi.fn().mockResolvedValue({ ok: true, status: 200 }),
   apiPlay: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('@/lib/playbackReport', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/playbackReport')>()),
+  reportPlayback: vi.fn(),
 }))
 
 vi.mock('@/components/ChannelLogo', () => ({
@@ -1975,5 +1981,74 @@ describe('VideoPlayer - COV-07: fallbacks e controles sem teste', () => {
     // O fundo e o X do painel têm o mesmo rótulo; o fundo é o primeiro.
     fireEvent.click(screen.getAllByLabelText('Fechar painel')[0])
     expect(aside?.getAttribute('aria-hidden')).toBe('true')
+  })
+})
+
+describe('VideoPlayer - relato da reprodução (AUD-19)', () => {
+  it('relata uma vez que o canal abriu, com o tempo até o primeiro quadro', async () => {
+    renderPlayer()
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    fireEvent(getVideo(), new Event('loadeddata'))
+    await waitPlaying()
+    fireEvent(getVideo(), new Event('loadeddata'))
+    expect(reportPlayback).toHaveBeenCalledExactlyOnceWith({
+      kind: 'live',
+      outcome: 'started',
+      startupMs: expect.any(Number),
+    })
+  })
+
+  it('filme que abre conta como VOD', async () => {
+    renderPlayer({ channel: channel({ catalog: { kind: 'movie' } }) })
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    fireEvent(getVideo(), new Event('loadeddata'))
+    await waitPlaying()
+    expect(reportPlayback).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ kind: 'vod', outcome: 'started' }),
+    )
+  })
+
+  it('falha do probe relata a classe com o status HTTP', async () => {
+    installElectron({ streamProbe: vi.fn().mockResolvedValue({ ok: false, status: 404 }) })
+    renderPlayer()
+    await waitErrorPanel()
+    expect(reportPlayback).toHaveBeenCalledExactlyOnceWith({
+      kind: 'live',
+      outcome: 'failed',
+      error: 'probe_http_404',
+    })
+  })
+
+  it('erro de rede do probe vira classe curta', async () => {
+    installElectron({
+      streamProbe: vi.fn().mockResolvedValue({ ok: false, errorCode: 'ECONNRESET', error: 'x' }),
+    })
+    renderPlayer()
+    await waitErrorPanel()
+    expect(reportPlayback).toHaveBeenCalledWith(expect.objectContaining({ error: 'probe_econnreset' }))
+  })
+
+  it('canal sem URL relata sem_url', async () => {
+    renderPlayer({ channel: channel({ url: '   ' }) })
+    await waitErrorPanel()
+    expect(reportPlayback).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ error: 'sem_url' }))
+  })
+
+  it('troca automática para outra fonte não relata nada ainda', async () => {
+    installElectron({ streamProbe: vi.fn().mockResolvedValue({ ok: false, status: 403 }) })
+    const current = channel()
+    const next = channel({ id: 'next', url: 'http://example.test/next.m3u8' })
+    const { onPlay } = renderPlayer({ channel: current, variants: [current, next] })
+    await waitFor(() => expect(onPlay).toHaveBeenCalled())
+    expect(reportPlayback).not.toHaveBeenCalled()
+  })
+
+  it('"Testar novamente" é outra tentativa e relata de novo', async () => {
+    installElectron({ streamProbe: vi.fn().mockResolvedValue({ ok: false, status: 500 }) })
+    renderPlayer()
+    await waitErrorPanel()
+    fireEvent.click(screen.getByRole('button', { name: 'Testar novamente' }))
+    await waitFor(() => expect(reportPlayback).toHaveBeenCalledTimes(2))
+    expect(reportPlayback).toHaveBeenLastCalledWith(expect.objectContaining({ error: 'probe_http_500' }))
   })
 })

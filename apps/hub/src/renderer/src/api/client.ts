@@ -234,6 +234,26 @@ export interface PreferencesDocument {
   vod_progress: Record<string, unknown>
 }
 
+/**
+ * AUD-19: manda ao backend se cada reprodução abriu. Devolve o status HTTP
+ * (0 sem resposta) para quem chama decidir entre apagar e guardar o lote.
+ * `keepalive` deixa o pedido terminar mesmo com a página fechando.
+ */
+export async function sendPlaybackEvents(events: unknown[], keepalive = false): Promise<number> {
+  try {
+    const res = await fetch(`${apiBase()}/api/playback-events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...controlHeaders() },
+      credentials: 'include',
+      body: JSON.stringify({ events }),
+      keepalive,
+    })
+    return res.status
+  } catch {
+    return 0
+  }
+}
+
 export async function fetchPreferences(): Promise<{ ok: boolean; preferences: PreferencesDocument }> {
   return get('/api/preferences')
 }
