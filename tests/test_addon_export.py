@@ -1074,7 +1074,7 @@ def test_gateway_forwards_the_addon_and_strips_cookies() -> None:
         assert f"header_up -{header}" in block
     # Nenhuma rota do gateway devolve cookie.
     proxies = caddyfile.count("reverse_proxy control-room:8472 {")
-    assert proxies == caddyfile.count("\t\t\theader_down -Set-Cookie\n") == 6
+    assert proxies == caddyfile.count("\t\t\theader_down -Set-Cookie\n") == 7
 
 
 def test_vod_titles_matching_has_no_cap_for_common_words(tmp_path: Path) -> None:

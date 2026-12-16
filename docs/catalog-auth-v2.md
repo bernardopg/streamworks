@@ -148,9 +148,11 @@ streamworks cli device-token revoke --id <id>
   (0600) guarda o SHA-256, nome, escopos, criação, último uso (resolução de
   1 h) e revogação. Revogar um aparelho não afeta os outros.
 - Escopos: `catalog` (snapshot v1, manifesto e chunks v2 em modo `required`)
-  e `preferences` (`GET`/`POST /api/preferences`). O padrão é os dois. O
-  bearer de aparelho não autoriza nenhuma outra mutação nem a gestão de
-  aparelhos, que continua exigindo o token de controle.
+  e `preferences` (`GET`/`POST /api/preferences`). O padrão é os dois. Com
+  `catalog` o aparelho também relata a reprodução
+  (`POST /api/playback-events`, abaixo). O bearer de aparelho não autoriza
+  nenhuma outra mutação nem a gestão de aparelhos, que continua exigindo o
+  token de controle.
 - O gateway publica `/catalog/api/preferences` só com `GET`/`POST`, corpo de
   até 1 MB e sem repassar `Cookie`, `X-IPTV-Control-Token` nem `Origin`.
 - `IPTV_CATALOG_READ_TOKENS` continua valendo para leitura do catálogo; com
@@ -163,3 +165,38 @@ e 2 s após uma mudança local; `vod_progress` e campos desconhecidos do
 documento são preservados. Um token só de catálogo recebe 401 em
 `/api/preferences`: o app mostra o motivo e suspende novas tentativas até o
 token ser trocado.
+
+## Eventos de reprodução (AUD-19)
+
+O funil de cada run termina na publicação; o último degrau, "o usuário
+conseguiu assistir?", vem dos clientes. Cada tentativa de reprodução vira um
+evento em `POST /api/playback-events`:
+
+```json
+{"events": [
+  {"id": "<id único do evento>", "kind": "vod", "outcome": "started",
+   "startup_ms": 1800, "client": "android", "run_id": "<run do item>"},
+  {"id": "<outro id>", "kind": "live", "outcome": "failed",
+   "error": "http_403", "client": "tv"}
+]}
+```
+
+- `outcome` é `started` quando o player chegou ao primeiro quadro e `failed`
+  quando desistiu antes disso. Erro no meio da reprodução não conta.
+- O evento não leva URL, nome de canal nem título. `error` e `client` são
+  rótulos curtos (`[a-z0-9_.-]`, até 40 caracteres); o resto vira
+  `desconhecido` ou `outro`.
+- `run_id` é opcional: sem ele, conta no run publicado do tipo (`live` ou
+  `vod`) na hora em que o evento chega.
+- O `id` evita contagem dupla quando o cliente reenvia um lote cuja resposta
+  se perdeu. Até 200 eventos e 64 KB por pedido.
+- Autoriza com o bearer de aparelho (escopo `catalog`, o padrão) ou com o
+  token de controle do Hub. O gateway publica `/catalog/api/playback-events`
+  só com `POST`, corpo de até 64 KB e sem repassar `Cookie`,
+  `X-IPTV-Control-Token` nem `Origin`.
+
+O control-room soma os eventos em `data/playback-stats/<tipo>-<run>.json` e
+apaga o arquivo de um run sem evento novo há 90 dias. O `publish_to_host.sh`
+traz esses arquivos para a máquina de cálculo a cada ciclo e grava a seção
+`playback` no `funnel-<run>.json` (`run_funnel.py --refresh-playback`), com
+tentativas, taxa de sucesso, abertura p50 e p90 e falhas por motivo.

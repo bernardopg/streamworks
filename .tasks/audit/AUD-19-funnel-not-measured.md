@@ -1,7 +1,7 @@
 ---
 id: AUD-19
 title: "Funil não mede canais, títulos nem fases do validate"
-status: To Do
+status: In Progress
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, pipeline, fase-0]
 related_tasks: [AUD-20, COV-15]
-last_updated: 2026-12-10
+last_updated: 2026-12-15
 ---
 ## Descrição
 
@@ -44,7 +44,20 @@ Um `funnel.json` por run, em canais (chave do índice) e títulos (`match_key` +
       por nome (`validate.probes`, `validate.preflight.batch`, `merge.catalog_persist`...).
 - [x] Descarte por host no normalize: movido para a AUD-23, que já pede a contagem por
       host e por canal no relatório do normalize.
-- [ ] Sucesso de playback de VOD no diagnóstico dos clientes.
+- [ ] Sucesso de playback de VOD no diagnóstico dos clientes. Decidido em 2026-12-15
+      implementar aqui, e não mover para a PIPE-08. Cada tentativa vira um evento
+      `started` (chegou ao primeiro quadro) ou `failed` (desistiu antes), sem URL nem
+      título, com tipo (`live`/`vod`), tempo até o primeiro quadro, classe do erro e
+      cliente. Em três partes:
+  - [x] Servidor e funil: `POST /api/playback-events` no control-room (bearer de
+        aparelho com o escopo padrão `catalog` ou token de controle; rota no gateway
+        só com `POST` e 64 KB), soma em `data/playback-stats/<tipo>-<run>.json` com
+        id contra contagem dupla e retenção de 90 dias (`src/playback_stats.py`); o
+        `publish_to_host.sh` traz os arquivos do host e grava a seção `playback` no
+        funil (`run_funnel.py --refresh-playback`).
+  - [ ] Hub e PWA relatam a abertura de cada reprodução.
+  - [ ] Android (celular e TV) relata a abertura de cada reprodução, no fluxo de
+        `docs/platforms/android-delivery.md`.
 - [x] CLI `streamworks cli funnel <run_id> [--vod-db] [--stdout]`. O card na aba Operações
       vai com a AUD-33, que reescreve o que a aba lê do host.
 - [x] Gerado em todo run: passo `funnel` no `post_publish.sh` (daily e full) e no fim do
@@ -82,7 +95,12 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Métricas do funil em canais e títulos | inexistentes | em todo run | `funnel.json` |
 | Custo do funil no run | — | < 30 s | tempo do estágio |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+      Medido em 2026-12-15: `funnel-<run>.json` em todos os 9 runs depois do #103
+      (7 dailies e 2 VOD, de `22af809b` a `c208589e`); o passo `funnel` do
+      pós-publicação levou de 0 a 1 s nos dailies (`post_publish.steps.funnel` do
+      run-state), e o funil do VOD `58cfffd0` com o `vod.db` levou 5,3 s gerado de
+      novo no `pipeline-runner`. Meta de 30 s cumprida.
 - [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
 - [ ] Merge no `main` com o `CI ok` verde.
 

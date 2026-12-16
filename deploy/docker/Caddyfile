@@ -76,6 +76,29 @@
 		}
 	}
 
+	# AUD-19: o aparelho relata se cada reprodução abriu (tipo, tempo até o
+	# primeiro quadro e classe do erro; sem URL nem título). O control-room
+	# aceita o bearer com o escopo padrão "catalog". Só POST, corpo pequeno;
+	# cookie e token de controle não passam, como nas preferências.
+	@device_playback {
+		path /catalog/api/playback-events
+		method POST
+	}
+	handle @device_playback {
+		uri strip_prefix /catalog
+		request_body {
+			max_size 64KB
+		}
+		reverse_proxy control-room:8472 {
+			header_up Host 127.0.0.1:8472
+			header_down -Set-Cookie
+			header_up X-StreamWorks-Gateway 1
+			header_up -Cookie
+			header_up -X-IPTV-Control-Token
+			header_up -Origin
+		}
+	}
+
 	# Leituras do app que não são o catálogo: Cinema (VOD), Estatísticas, o guia
 	# (EPG) do canal tocando e o índice de canais com filtros (CAT-02). Pelo
 	# Funnel elas ficariam públicas, e os títulos de VOD trazem URLs de stream

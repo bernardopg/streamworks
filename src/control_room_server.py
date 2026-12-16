@@ -665,6 +665,7 @@ import addon_lists  # noqa: E402
 import addon_torrent  # noqa: E402
 from addon_registry import AddonRegistry  # noqa: E402
 import device_tokens  # noqa: E402
+import playback_stats  # noqa: E402
 import config_entities  # noqa: E402
 import hub_preferences  # noqa: E402
 import runtime_settings  # noqa: E402
@@ -4918,6 +4919,10 @@ if _TAILNET_HOSTNAME:
 # mas são seguros de confiar na LAN doméstica (iPad/iPhone via Tailscale).
 _CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
 _TAILSCALE_V6_NETWORK = ipaddress.ip_network("fd7a:115c:a1e0::/48")
+#: AUD-19: eventos de reprodução dos clientes (``playback_stats``).
+PLAYBACK_EVENTS_PATH = "/api/playback-events"
+#: Corpo máximo do lote de eventos; 200 eventos cabem com folga.
+PLAYBACK_EVENTS_MAX_BYTES = 65_536
 #: Escritas de addons: as do agregador e a criação de lista do usuário.
 _ADDON_POST_PATHS = (*addon_hub.POST_PATHS, addon_lists.POST_PATH)
 _MUTATING_PATHS = {
@@ -4935,6 +4940,8 @@ _MUTATING_PATHS = {
     "/api/preferences",
     "/api/devices",
     "/api/devices/revoke",
+    # AUD-19: o cliente relata se a reprodução abriu (sem URL nem título).
+    PLAYBACK_EVENTS_PATH,
     # Instalar, alterar e remover addon: só com o token de controle.
     *_ADDON_POST_PATHS,
     # Lista por arquivo: corpo grande, só pela LAN com o token do Hub.
@@ -4949,6 +4956,9 @@ _PRIVATE_READ_PATHS = {"/api/preferences", "/api/devices"}
 #: token de controle.
 _DEVICE_SCOPED_PATHS = {
     "/api/preferences": "preferences",
+    # AUD-19: todo aparelho pareado relata a reprodução com o escopo padrão,
+    # sem pedir token novo.
+    PLAYBACK_EVENTS_PATH: "catalog",
     # ADD-05: instalar, alterar e remover addon pelo aparelho, só com o
     # escopo "addons", que não vem no token padrão.
     **dict.fromkeys(_ADDON_POST_PATHS, "addons"),
@@ -8352,6 +8362,13 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
             if not _authorized_mutation(self, parsed.path):
                 return
             size = int(self.headers.get("Content-Length", "0") or 0)
+            if parsed.path == PLAYBACK_EVENTS_PATH and size > PLAYBACK_EVENTS_MAX_BYTES:
+                json_response(
+                    self,
+                    {"ok": False, "error": "lote grande demais"},
+                    status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                )
+                return
             if parsed.path == addon_lists.UPLOAD_PATH:
                 self._addon_list_upload(parsed, size)
                 return
@@ -8544,6 +8561,34 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                         {"ok": True, "device": device, "token": token},
                         cache_control="no-store",
                     )
+                    return
+
+                if parsed.path == PLAYBACK_EVENTS_PATH:
+                    events = (
+                        payload.get("events") if isinstance(payload, dict) else None
+                    )
+                    if not isinstance(events, list) or len(events) > (
+                        playback_stats.MAX_EVENTS
+                    ):
+                        json_response(
+                            self,
+                            {
+                                "ok": False,
+                                "error": "events deve ser uma lista de até "
+                                f"{playback_stats.MAX_EVENTS} itens",
+                            },
+                            status=400,
+                        )
+                        return
+                    counts = playback_stats.record(
+                        DATA_DIR,
+                        events,
+                        {
+                            "live": store.published_run_id() or "",
+                            "vod": vod_store.run_id(),
+                        },
+                    )
+                    json_response(self, {"ok": True, **counts})
                     return
 
                 if parsed.path == "/api/devices/revoke":
