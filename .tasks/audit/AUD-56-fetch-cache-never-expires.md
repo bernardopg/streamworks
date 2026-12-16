@@ -57,11 +57,12 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real.
 
 ### Verificação em produção
 
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 - [ ] Nos dois dailies seguintes ao merge, a cópia da fonte esvaziada ganha `.origin` e o detalhe do fetch repete o mesmo dia de origem nos dois, em vez de avançar um dia por run.
 
 ## Notas
 
 - 2026-12-16: achado na conferência do daily `46d08b0f`. Registro em [BUGS.md](../testing/BUGS.md), "Fonte esvaziada derrubou 85% do catálogo publicado pelo daily". Se a fonte continuar vazia, a janela real de 7 dias a partir de 2026-12-14 acaba em 2026-12-21; até a correção, ela segue no catálogo depois disso.
 - 2026-12-16: escolhida a origem ao lado da cópia (`<fonte>.m3u.origin`, só o dia). Ela não depende do manifesto do fetch de outro dia, que é reescrito a cada run do mesmo dia, nem de a pasta do download real ainda existir. O merge só lê `*.m3u` e o fetch apaga o raw do dia no início, então o arquivo não vaza para outra etapa nem sobra de um run anterior. As cópias feitas antes da correção não têm `.origin` e valem como download do dia da pasta: a fonte esvaziada conta a partir de 2026-12-16 e sai do catálogo no daily de 2026-12-24, se continuar vazia.
+- 2026-12-16: merge do PR #209 (`8f2fb71`) com o `CI ok` verde; gates locais com exit 0 (pytest completo com 4.035 testes e 99,41%, ruff, mypy, `tasks_check`, site, gitleaks). Falta só a conferência dos dailies de 2026-12-17 e 2026-12-18.

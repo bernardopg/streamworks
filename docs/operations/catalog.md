@@ -28,9 +28,10 @@ da logo). A associação é feita no processo local por fingerprint HMAC; a API
 não recebe nem retorna uma URL adicional ou referência secreta. Clientes que
 não conhecem os campos continuam consumindo M3U normalmente.
 
-No droplet, o cron deve chamar `streamworks cli daily` (não estágios isolados)
-para que coleta, validação, catálogo e publicação pertençam ao mesmo `run_id`.
-O launcher localizado em `/opt/streamworks/streamworks` detecta e reexecuta
+Na máquina de cálculo, o timer `daily` chama `streamworks cli daily` (não
+estágios isolados) por `tools/ci/laptop_job.sh`, para que coleta, validação,
+catálogo e publicação pertençam ao mesmo `run_id`. Na imagem Docker, o
+launcher localizado em `/opt/streamworks/streamworks` detecta e reexecuta
 automaticamente `/opt/streamworks/.venv/bin/python`; portanto os comandos
 abaixo funcionam tanto com a virtualenv ativada quanto por chamada direta.
 Uma instalação sem `data/catalog.db` ou `current.json` começa em modo seguro:

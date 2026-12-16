@@ -743,8 +743,8 @@ streamworks hosts-block --host exemplo.tld --apply
 | `--host`         | —       | Bloqueia exatamente este host, ignorando a sugestão automática |
 | `--apply`        | `false` | Anexa a `config/blocked_hosts.txt`; sem a flag é dry-run       |
 
-No droplet este comando roda diariamente às 20:00 via
-`tools/ci/host_block_remote.sh`.
+Na máquina de cálculo este comando roda diariamente às 20:00 pelo timer
+`streamworks-job@host-block`, que chama `tools/ci/host_block_remote.sh`.
 
 ### `hosts-concentration`
 
@@ -965,6 +965,30 @@ streamworks kodi-setup --remote --control-room-url http://192.168.1.10:8472/
 ```
 
 Ver [Kodi](../integrations/kodi.md) para detalhes de compilação e recuperação.
+
+---
+
+## Outros comandos
+
+Comandos de operação detalhados no documento da área. `streamworks <comando>
+--help` lista as flags.
+
+| Comando | O que faz | Detalhes |
+| --- | --- | --- |
+| `publish-held --run-id RUN [--no-post-publish]` | Publica um run que o daily segurou pela trava de queda (AUD-52) e roda o pós-publicação | [Catálogo](../operations/catalog.md) |
+| `snapshot-rollback [--run-id RUN] [--apply]` | Reaponta `current.json` para um snapshot publicado anterior, conferindo os hashes do manifesto; sem `--apply` é dry-run | [Catálogo](../operations/catalog.md) |
+| `snapshots-prune [--keep 10] [--apply]` | Remove snapshots antigos, preservando os apontados por ponteiros | [Catálogo](../operations/catalog.md) |
+| `catalog-advance --run-id RUN` | Avança o ponteiro `active` para um run publicado (export, compare, promote e activate) | [Catálogo](../operations/catalog.md) |
+| `catalog-active-status` | Confere o ponteiro e as evidências do modo `active` | [Catálogo](../operations/catalog.md) |
+| `catalog-backfill-structure --run-id RUN` | Completa os detalhes v3 de um run a partir do raw local | [Catálogo](../operations/catalog.md) |
+| `catalog-backfill-legacy-structure --run-id RUN` | Recupera metadados estruturais de snapshot anterior ao v3; não use no daily | [Catálogo](../operations/catalog.md) |
+| `vault [stats\|retest\|seed\|unretire]` | Cofre de streams: estados, reteste antecipado por host ou fonte, reconstrução a partir do `catalog.db` e reativação de fonte | [Catálogo](../operations/catalog.md) |
+| `hosts-block-ttl [--days 30] [--apply]` | Dá prazo e motivo aos bloqueios de host que não têm (AUD-23) | [Stack Docker](../operations/docker-local.md) |
+| `hosts-block-canary [--sample 5]` | Testa uma amostra de cada host bloqueado com o validador completo (AUD-23) | [Stack Docker](../operations/docker-local.md) |
+| `epgs` | Valida todas as fontes XMLTV de `config/epgs.txt` | [Configuração](configuration.md) |
+| `device-token create\|list\|revoke` | Credencial por aparelho, com escopo `catalog`, `preferences` ou `addons` | [Autenticação do catálogo](../catalog-auth-v2.md) |
+| `diagnostics-report [--days 1] [--strict]` | Diagnóstico ponta a ponta contra os SLOs; `--strict` sai com código 2 quando não está saudável | [Observabilidade](../operations/observability.md) |
+| `report-series [--name daily.json] [--days 10]` | Série diária de um relatório (quente ou `.tar.gz`), com as lacunas | — |
 
 ---
 

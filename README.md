@@ -111,7 +111,7 @@ proveniência. Como conferir: [CI/CD e releases](docs/ci-cd-release.md).
 
 ### A partir do código
 
-Requisitos: Python 3.11+, Node.js 26 e Bun (versão do `packageManager` de
+Requisitos: Python 3.11+, Node.js 22, 24 ou 26 e Bun (versão do `packageManager` de
 `apps/hub/package.json`). FFmpeg é necessário para a validação e para o
 transcode no Safari; mpv é um fallback opcional no desktop.
 
@@ -148,7 +148,8 @@ flowchart LR
 3. **A validação testa cada stream** e registra por que cada um falhou. Hosts
    instáveis entram em quarentena e voltam sozinhos quando se recuperam.
 4. **A publicação é atômica.** Um run só substitui o catálogo se terminar bem;
-   o anterior continua no ar até lá.
+   o anterior continua no ar até lá. Se o novo catálogo encolher mais que o
+   limite (30%), o daily segura a publicação e avisa no Telegram.
 5. **Os clientes consomem o mesmo catálogo**: Hub, PWA, Android e as playlists
    para players externos.
 
@@ -160,7 +161,7 @@ flowchart LR
 
 | Plataforma | Como abrir | Tecnologia |
 | --- | --- | --- |
-| Hub desktop | `streamworks` | Electron · Linux, Windows e macOS |
+| Hub desktop | `streamworks` | Electron · Linux |
 | Web e iOS | `streamworks web` | PWA · Safari e Chromium na rede local |
 | Android e TV | [APK da release](https://github.com/bernardopg/streamworks/releases/latest) | Kotlin · Compose · Media3 |
 | Operações | `streamworks <comando>` | Python · CLI local |
@@ -191,7 +192,7 @@ O índice completo fica em [docs/README.md](docs/README.md).
 
 ## Qualidade e segurança
 
-- **Testes:** mais de 2.400 testes Python com cobertura de branches acima de
+- **Testes:** mais de 4.000 testes Python com cobertura de branches acima de
   93%, testes do Hub (Vitest e Playwright) e do Android (unidade e emulador).
   O estado medido de cada componente está em [Cobertura](COVERAGE.md).
 - **Gate único:** nada entra no `main` sem o check `CI ok`, com lint, tipos,

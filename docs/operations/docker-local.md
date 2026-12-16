@@ -1,7 +1,9 @@
 # StreamWorks local em Docker
 
-Este setup substitui o antigo droplet por uma stack no host Arch Linux e mantém
-os dados operacionais recuperados fora da imagem. Ele cobre pipeline agendado,
+Este setup substituiu o antigo droplet por uma stack Docker e mantém os dados
+operacionais fora da imagem. Desde 2026-12-05 ela roda em duas máquinas: a de
+cálculo (jobs) e o host de publicação (control-room e gateway); veja
+[Laptop como runner, homelab como publicação](#laptop-como-runner-homelab-como-publicação-desde-2026-12-05). Ele cobre pipeline agendado,
 full-validation, catálogo, playlists, dashboard, Tor opcional, bot Telegram e
 gateway HTTP. O CI não roda aqui: é o GitHub Actions hospedado.
 
@@ -154,7 +156,12 @@ No laptop:
   um nome temporário no host e o renomeia. Depois sincroniza o que o
   control-room lê, troca o `current.json` por último e mantém três snapshots no
   host. Tokens de aparelho, preferências do Hub e o `catalog.db` não são
-  tocados; o `catalog.db` fica no laptop.
+  tocados; o `catalog.db` fica no laptop. Ele lê do `.env` só
+  `STREAMWORKS_PUBLISH_HOST` (alias SSH do host),
+  `STREAMWORKS_PUBLISH_ROOT` (raiz com `data/` e `playlists/`),
+  `STREAMWORKS_PUBLISH_CONFIG_DIR` (a `config/` do control-room de lá) e
+  `STREAMWORKS_PUBLISH_KEEP_SNAPSHOTS` (padrão 3); os tokens do `.env` não
+  entram no ambiente nem nos argumentos do rsync.
 - **VOD:** em toda chamada, se o `vod-current.json` daqui aponta para um run
   que o host não tem, a publicação copia `manifest.json` e `vod.db` para
   `playlists/vod-snapshots/<run_id>` e só então troca o ponteiro. O

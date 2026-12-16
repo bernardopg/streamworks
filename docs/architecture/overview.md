@@ -26,7 +26,7 @@ estatísticas, configuração e diagnóstico.
 
 O build do renderer também é servido em `/app/` pelo backend local, portanto
 não existe uma segunda implementação web. Esse caminho não é publicado no
-droplet — veja [Topologia de frontend](#topologia-de-frontend).
+host de publicação — veja [Topologia de frontend](#topologia-de-frontend).
 
 ### Núcleo (`src`)
 
@@ -101,6 +101,23 @@ M3U e XMLTV são contratos de saída. O catálogo é estado local e, enquanto
 é o ponteiro atômico para o snapshot consistente; detalhes operacionais e
 recuperação estão em [Catálogo e snapshots](../operations/catalog.md).
 
+## Onde roda
+
+Desde 2026-12-05 a operação tem dois papéis (detalhes em
+[Stack Docker](../operations/docker-local.md)):
+
+- **Máquina de cálculo:** roda fetch, validação, VOD, guia e relatórios em
+  contêineres disparados por timers do systemd do usuário. O `catalog.db` fica
+  aqui.
+- **Host de publicação:** roda só o control-room, o gateway (Caddy) e o
+  unbound. Recebe cada snapshot por `tools/ci/publish_to_host.sh`, que troca o
+  `current.json` por último. Tokens de aparelho e preferências do Hub são dele.
+
+O daily só troca o ponteiro se o novo catálogo não cair mais que
+`IPTV_PUBLISH_MAX_DROP_PCT` (30%) em relação ao publicado; acima disso o run
+fica segurado até `streamworks publish-held` (ver
+[Catálogo e snapshots](../operations/catalog.md)).
+
 ## Topologia de frontend
 
 Há um único renderer React, mas ele não é publicado no servidor remoto:
@@ -109,18 +126,27 @@ Há um único renderer React, mas ele não é publicado no servidor remoto:
 | --------------------------------- | --------------------------------- | -------------------------------------- |
 | Renderer React (Hub desktop)      | Electron, a partir do bundle local | `streamworks` / `streamworks desktop`  |
 | Mesmo renderer como PWA           | backend Python na LAN             | `streamworks web` → `http://HOST:8472/app/` |
-| Playlists e dashboard operacional | Caddy no droplet                  | `https://<host>/p/<token>/…`           |
-| Contrato de leitura do catálogo   | Caddy → Control Room (127.0.0.1)  | `https://<host>/catalog/…`             |
+| Playlists, dashboard e API do Hub | gateway no host de publicação     | `https://<host>/p/<token>/…`           |
+| Contrato dos aparelhos            | gateway → control-room            | `https://<host>/catalog/…`             |
 
-O Caddy do droplet (`tools/ci/Caddyfile`) expõe **somente** playlists, o
-dashboard estático e as rotas de leitura do catálogo
-(`/catalog/api/catalog-snapshot`, `/catalog/api/catalog-v2/manifest`,
-`/catalog/api/catalog-v2/chunks/*`); qualquer outro caminho responde 404. Não
-existe `/app` em produção: `/app/` é servido pelo backend local quando você
-roda `streamworks web`, e o cliente Android fala direto com o contrato de
-leitura, sem passar por HTML.
+O gateway (`deploy/docker/Caddyfile`, atrás do Tailscale Funnel) expõe
+**somente** estas rotas; qualquer outro caminho responde 404:
 
-Consequência operacional: publicar o Hub não implica publicar UI no droplet, e
+- `/p/<token>/playlists/` e `/p/<token>/dashboard/`: arquivos estáticos;
+  `/p/<token>/api/vod/*` e `/p/<token>/api/guide`, para o Hub desktop ler o
+  Cinema e o guia pela mesma URL privada.
+- `/catalog/api/catalog-snapshot` e `/catalog/api/catalog-v2/*`: leitura do
+  catálogo pelos aparelhos.
+- Rotas com o bearer de cada aparelho: preferências, addons, eventos de
+  reprodução e leitura de VOD, guia, estatísticas e categorias.
+- `/catalog/addon/*`: o catálogo publicado como addon, com o token no caminho.
+
+Nenhuma rota devolve cookie, e o token de controle não passa pelo gateway.
+Não existe `/app` em produção: `/app/` é servido pelo backend local quando
+você roda `streamworks web`, e o cliente Android fala direto com o contrato,
+sem passar por HTML.
+
+Consequência operacional: publicar o Hub não implica publicar UI no host, e
 mudanças de renderer chegam ao usuário por release do Hub — não por deploy do
 servidor.
 

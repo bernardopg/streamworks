@@ -60,7 +60,7 @@ três suítes de contrato falham se isso acontecer.
 1. A versão nova é publicada e os clientes tentam-na primeiro, com fallback
    registrado para a anterior. `401/403` nunca provoca fallback.
 2. A versão antiga permanece servida por, no mínimo, duas releases de cliente
-   após a nova estar em produção no droplet.
+   após a nova estar em produção no host de publicação.
 3. A remoção só ocorre quando a telemetria de fallback mostrar uso residual
    zero e as três suítes de contrato já cobrirem apenas a versão nova.
 4. Fixtures da versão removida ficam no repositório até o fim do período de

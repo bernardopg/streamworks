@@ -241,6 +241,17 @@ modo sombra, verificadas localmente com `streamworks catalog-verify` e
 não retornar `ready: true`, a saída legada M3U/XMLTV permanece oficial. Veja
 [Catálogo e snapshots](operations/catalog.md) para recuperação e rollback.
 
+## Deploy operacional
+
+Não há comando de deploy à mão: o merge no `main` é o deploy. Na máquina de
+cálculo, cada job compara a imagem com o `main` e a reconstrói quando ela
+ficou para trás (AUD-13). No host de publicação, o timer `publish` (a cada 5
+minutos) chama `tools/ci/deploy_host.sh`, que recria o control-room só
+quando o diff toca algo que roda lá e volta à imagem anterior se o
+healthcheck falhar (AUD-12). Detalhes em
+[Stack Docker](operations/docker-local.md), "Host de publicação acompanha o
+`main`".
+
 ## Deploy operacional no droplet (histórico)
 
 O alvo operacional atual é o Docker local (`deploy/docker/compose.yml`); o
