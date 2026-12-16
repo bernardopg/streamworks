@@ -82,6 +82,22 @@ warm_catalog() {
     log "não foi possível aquecer o catálogo v2"
 }
 
+# O gateway (Caddy) lê o Caddyfile por bind mount e roda com `admin off`, então
+# rota nova só vale com o contêiner recriado; o checkout troca o arquivo por
+# outro inode, e o contêiner antigo segue lendo o antigo. Em 2026-12-15 a rota
+# de eventos de reprodução (AUD-19) foi implantada e o gateway ficou sem ela.
+# Compara o que o gateway lê com o arquivo do checkout e recria só quando
+# diferem; gateway parado ou ausente não é assunto daqui. Falha só avisa.
+refresh_gateway() {
+  local running_conf
+  running_conf="$(compose exec -T gateway cat /etc/caddy/Caddyfile 2>/dev/null)" || return 0
+  if [ "$running_conf" = "$(cat "${ROOT}/deploy/docker/Caddyfile" 2>/dev/null)" ]; then
+    return 0
+  fi
+  log "Caddyfile mudou; recriando o gateway"
+  compose up -d --no-deps --force-recreate gateway >&2 || log "não foi possível recriar o gateway"
+}
+
 deploy() {
   local rev="$1" old_head image renderer
   renderer="${ROOT}/apps/hub/out/renderer"
@@ -129,6 +145,7 @@ deploy() {
     rm -rf "${renderer}.prev"
     docker image rm "$ROLLBACK_TAG" >/dev/null 2>&1 || true
     log "control-room saudável em ${rev:0:12}"
+    refresh_gateway
     warm_catalog
     return 0
   fi
