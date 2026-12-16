@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, ops, fase-3]
 related_tasks: [AUD-09, AUD-10, AUD-13, AUD-36, AUD-38]
-last_updated: 2026-12-10
+last_updated: 2026-12-16
 ---
 ## Descrição
 
@@ -35,6 +35,10 @@ Um processo `runner` permanente no laptop, na imagem do `main`, com agenda e fil
 
 - [ ] Desenho detalhado em ADR antes de implementar.
 - [ ] Runner com agenda e fila; timers só enfileiram (transição).
+- [ ] Herdado da AUD-12: imagem montada no laptop e levada ao host por
+      `docker save | ssh docker load`, para o host parar de compilar (mediana de 52 s e
+      máximo de 212 s por deploy entre 2026-12-10 e 12-15).
+- [ ] Herdado da AUD-12: deploy do host em timer e lock próprios, fora do publish.
 - [ ] Pacote por run com playlists, índice, derivados, metadados enxutos, `run-summary.json` e `schedule.json`.
 - [ ] Bot no host, respondendo com o laptop desligado.
 - [ ] Remover `scheduler`, `pipeline-runner`, as instâncias de `laptop_job` e o `job_cadence.py` quando o runner cobrir tudo.

@@ -1,7 +1,7 @@
 ---
 id: AUD-13
 title: "Três versões de código rodando ao mesmo tempo"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, ops, fase-0]
 related_tasks: [OPS-01, AUD-12]
-last_updated: 2026-12-10
+last_updated: 2026-12-16
 ---
 ## Descrição
 
@@ -64,9 +64,16 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 |---|---|---|---|
 | Revisões distintas em produção | 3 | 1 | `docker inspect` + `compute-versions.json` |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+      Em 2026-12-16 01:00, `docker inspect` e `compute-versions.json`: na máquina de cálculo,
+      uma revisão só (`7a26f62`) no `pipeline-runner`, no `telegram-bot`, na imagem
+      `streamworks-local` e nos jobs (checkout, imagem e `main` iguais no
+      `compute-versions.json`, sem alterações locais). Antes eram 3. O host de publicação
+      roda a revisão do último deploy (`d24da69`), que muda só quando o `main` toca arquivo do
+      host (AUD-12); as duas são ancestrais do `main` e a máquina de cálculo acompanha o
+      `main` no começo de cada job.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. No PR #105.
+- [x] Merge no `main` com o `CI ok` verde. PR #105.
 
 ## Notas
 

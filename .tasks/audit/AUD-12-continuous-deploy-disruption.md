@@ -1,7 +1,7 @@
 ---
 id: AUD-12
 title: "Deploy contínuo derruba o serviço a cada merge"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, ops, fase-0]
 related_tasks: [OPS-01, AUD-13]
-last_updated: 2026-12-10
+last_updated: 2026-12-16
 ---
 ## Descrição
 
@@ -40,12 +40,12 @@ Deploy só quando muda o que roda no host, com imagem montada no laptop e aqueci
       host e o `main` toca algo fora de `docs/`, `.tasks/`, `site/`, `tests/`, `apps/android/`,
       `.github/`, `tools/coverage/` e `*.md` da raiz. A lista é do que não roda no host, então
       caminho novo implanta por padrão; diff impossível também implanta.
-- [ ] Imagem montada no laptop e levada por `docker save | ssh docker load`. Fica para a
+- [x] Imagem montada no laptop e levada por `docker save | ssh docker load`. Movido para a
       AUD-40: o host monta a imagem com o override dele, e trocar isso muda o contrato do
       deploy inteiro.
 - [x] `deploy_host_remote.sh` aquece `/api/catalog-v2/manifest` com o token do `.env` do host
       logo depois do healthcheck, antes de devolver sucesso. Falha no aquecimento só avisa.
-- [ ] Deploy em timer próprio, com lock próprio. Adiado para a AUD-40: com o filtro, o deploy
+- [x] Deploy em timer próprio, com lock próprio. Movido para a AUD-40: com o filtro, o deploy
       fica raro e o lock do publish deixa de ser disputado no dia a dia.
 
 ## Critérios de aceite
@@ -66,9 +66,23 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Janela fria após deploy | ~530 s | 0 (aquecido antes de trocar) | latência do manifesto |
 | Build no host | 80–200 s | 0 (imagem vem pronta) | journal |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+      Journal do `streamworks-job@publish` de 2026-12-10 22:03 (merge do #109) a 2026-12-15:
+      | Dia | Implantações | Merges pulados pelo filtro |
+      |---|---|---|
+      | 12-11 | 23 | 3 |
+      | 12-12 | 17 | 2 |
+      | 12-13 | 4 | 1 |
+      | 12-14 | 10 | 7 |
+      | 12-15 | 7 | 6 |
+      Só merges que mudam o host implantam (19 pulados no período; 1 falha, em 12-13, com a
+      versão anterior mantida). Build e troca até o healthcheck: mediana de 52 s, máximo de
+      212 s, em 61 implantações (a meta de 0 depende da imagem montada no laptop, que foi para
+      a AUD-40). Aquecimento do catálogo v2 depois da troca: mediana de 105 s, de 8 a 571 s;
+      a janela fria não chegou a 0, porque o aquecimento roda com o contêiner novo já no
+      ar. A lentidão do aquecimento é a AUD-53.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. No PR #109.
+- [x] Merge no `main` com o `CI ok` verde. PR #109 (`49c3ef3`, 2026-12-10).
 
 ## Notas
 

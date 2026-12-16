@@ -30,10 +30,10 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [x] [AUD-07](AUD-07-tmdb-cache-not-published.md): Fichas TMDB não chegam ao host de publicação
 - [x] [AUD-08](AUD-08-collapse-mixes-run-kinds.md): Colapso de host mistura runs VOD e linear
 - [ ] [AUD-09](AUD-09-non-atomic-publish-set.md): Conjunto publicado não troca de uma vez
-- [ ] [AUD-10](AUD-10-silent-single-point-of-failure.md): Laptop e um disco são ponto único de falha, sem alarme
+- [x] [AUD-10](AUD-10-silent-single-point-of-failure.md): Laptop e um disco são ponto único de falha, sem alarme
 - [x] [AUD-11](AUD-11-daily-dropped-on-busy-lock.md): Daily descartado quando o lock dos jobs pesados está ocupado
-- [ ] [AUD-12](AUD-12-continuous-deploy-disruption.md): Deploy contínuo derruba o serviço a cada merge
-- [ ] [AUD-13](AUD-13-three-code-versions.md): Três versões de código rodando ao mesmo tempo
+- [x] [AUD-12](AUD-12-continuous-deploy-disruption.md): Deploy contínuo derruba o serviço a cada merge
+- [x] [AUD-13](AUD-13-three-code-versions.md): Três versões de código rodando ao mesmo tempo
 - [ ] [AUD-14](AUD-14-chunk-delta-illusory.md): Delta por chunk do catálogo v2 é ilusório
 - [ ] [AUD-15](AUD-15-android-catalog-in-heap.md): Android monta o catálogo inteiro no heap
 - [ ] [AUD-16](AUD-16-business-logic-triplicated.md): Lógica de negócio triplicada em Python, TypeScript e Kotlin
@@ -55,7 +55,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [ ] [AUD-32](AUD-32-addons-no-playable-gain.md): Addons não acrescentam título tocável e são agregados no host
 - [x] [AUD-33](AUD-33-host-serves-stale-state.md): Host serve estado velho na aba Operações
 - [x] [AUD-34](AUD-34-latent-double-scheduling.md): Agendamento em dobro latente no compose
-- [ ] [AUD-35](AUD-35-sunday-backup-collision.md): Backup de domingo colide com o VOD
+- [x] [AUD-35](AUD-35-sunday-backup-collision.md): Backup de domingo colide com o VOD
 - [ ] [AUD-36](AUD-36-config-three-layers-two-hosts.md): Configuração em três camadas e duas máquinas
 - [ ] [AUD-37](AUD-37-vod-run-cost.md): Custo do run VOD e artefatos redundantes
 - [ ] [AUD-38](AUD-38-publish-polling-waste.md): Publicação por polling a cada 5 minutos
