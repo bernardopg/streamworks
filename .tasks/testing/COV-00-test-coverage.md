@@ -40,6 +40,7 @@ antes do usuário. Divisão, metas e critérios de medição em [README.md](READ
 - [ ] [COV-17](COV-17-catalog-e2e.md): E2E do catálogo indexado no navegador e no Electron
 - [x] [COV-18](COV-18-site-coverage.md): Site público: cobertura do Vitest e do conferidor do build
 - [ ] [COV-19](COV-19-fuzz-python-315.md): Fuzzing no Python 3.15 quando o atheris publicar wheel cp315
+- [ ] [COV-20](COV-20-searchoverlay-flaky.md): Teste de setas do SearchOverlay falha às vezes no CI
 
 ## Critérios de aceite
 

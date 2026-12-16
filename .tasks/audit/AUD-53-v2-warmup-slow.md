@@ -1,0 +1,63 @@
+---
+id: AUD-53
+title: "Aquecimento do catálogo v2 leva 100 s com montagem de 4 s"
+status: To Do
+assignee: bernardopg
+parent: AUD-00
+priority: Medium
+milestone: M13
+sprint: S00
+tags: [audit, médio, control-room, catalogo-v2]
+related_tasks: [AUD-14, AUD-18, AUD-54]
+last_updated: 2026-12-15
+---
+## Descrição
+
+**Nível: Médio.** Depois de publicar um run, o `publish_to_host.sh` aquece o catálogo v2 completo com um pedido ao manifesto. O pedido levou 101,8 s, mas a montagem no control-room levou 4,4 s. Uns 97 s acontecem fora da montagem medida.
+
+A medida da montagem começa depois de pegar o `_v2_build_lock` (`published_catalog_v2` em `src/control_room_server.py`), então espera por esse lock não entra nela. Candidatos, ainda não medidos:
+
+- espera pelo `_v2_build_lock` ou pelo `_lock` enquanto outra montagem roda (ronda, recorte por país, índice);
+- carga do snapshot novo antes da montagem, fora do trecho medido;
+- serialização e envio do manifesto para o cliente.
+
+### Evidência
+
+- Daily manual de 2026-12-15 (run `c208589e`): `catálogo v2 aquecido: HTTP 200 em 101.845107s` no aquecimento da publicação; o log do control-room tem `v2 montado pelo pedido: run c208589e, escopo completo, 4387 ms` [M].
+- Daily de 2026-12-15 04:45 (run `909aa9a5`): aquecimento em 91,6 s, antes de existir o log das montagens [M].
+- Implantação de 2026-12-15 13:42, processo recém-iniciado e mesmo run: aquecimento em 8,1 s com montagem de 656 ms [M].
+
+### Impacto
+
+O primeiro aparelho que pede o v2 logo depois da publicação espera ou estoura o tempo. O aquecimento segura o job de publicação por quase 2 minutos.
+
+### Abordagem correta
+
+Medir antes de mudar: registrar no log do control-room a espera pelos locks, a carga do snapshot, a montagem e a serialização de cada pedido de manifesto. Só então atacar a fase que domina.
+
+## Passos de implementação
+
+- [ ] Linha de log por pedido de manifesto com espera de lock, carga do snapshot, montagem e serialização, em ms.
+- [ ] Medir uma publicação real com o log novo e registrar aqui a fase que domina.
+- [ ] Corrigir a fase dominante e medir de novo no mesmo método.
+
+## Critérios de aceite
+
+### Testes
+
+- [ ] Teste: a linha de log separa as fases com tempos controlados (`time.perf_counter` simulado).
+- [ ] Teste de regressão para a correção da fase dominante.
+
+### Benchmark
+
+| Métrica | Linha de base | Meta | Como medir |
+|---|---|---|---|
+| Aquecimento do v2 depois de publicar | 101,8 s (run `c208589e`) | ≤ 15 s | linha `catálogo v2 aquecido` do job de publicação |
+
+- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [ ] Merge no `main` com o `CI ok` verde.
+
+## Notas
+
+- 2026-12-15: achado na medição da ronda do v2 ([android-benchmarks.md](../../docs/platforms/android-benchmarks.md), "Primeira sincronização depois de uma publicação").
