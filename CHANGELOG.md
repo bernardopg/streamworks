@@ -9,6 +9,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Cinema: série cujo título vem com o nome em português colado ao original
+  ("Vidas Partidas Paramparca") ganha ficha. A busca tenta pedaços do título
+  e só aceita um resultado quando as duas partes batem com o nome, o nome
+  original ou um título alternativo do TMDB. Em 30 séries sem ficha, achou 10
+  (4.632 episódios).
 - Pipeline: uma fonte que passa a responder só o cabeçalho `#EXTM3U`, sem
   nenhuma entrada, conta como falha no fetch. O espelho e o último raw bom
   dos 7 dias anteriores entram no lugar, como em qualquer fonte fora do ar.
