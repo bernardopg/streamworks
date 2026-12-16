@@ -439,12 +439,15 @@ def publish_snapshot(
         "profiles",
     ),
     metadata: Mapping[str, object] | None = None,
+    swap_pointer: bool = True,
 ) -> dict[str, object]:
     """Publica uma cópia imutável de artefatos e depois troca um único ponteiro.
 
     Os consumidores que entendem ``current.json`` nunca observam geração mista.
     Arquivos legados em ``current/`` permanecem fora deste mecanismo durante a
-    fase de compatibilidade.
+    fase de compatibilidade. Com ``swap_pointer=False`` (publicação segurada
+    pela trava de queda, AUD-52) o snapshot fica gravado e verificável, mas o
+    ponteiro não muda; ``snapshot-rollback``/``publish-held`` o publicam depois.
     """
     snapshots_dir.mkdir(parents=True, exist_ok=True)
     final_dir = snapshots_dir / run.run_id
@@ -498,6 +501,9 @@ def publish_snapshot(
         _fsync_directory(tmp_dir)
         tmp_dir.replace(final_dir)
         _fsync_directory(snapshots_dir)
+        if not swap_pointer:
+            atomic_write_json(report_path, {**manifest, "status": "held"})
+            return {**manifest, "snapshot": str(final_dir), "pointer": ""}
         atomic_write_json(pointer_path, {**manifest, "snapshot": str(final_dir)})
         atomic_write_json(report_path, {**manifest, "status": "published"})
         return {**manifest, "snapshot": str(final_dir), "pointer": str(pointer_path)}

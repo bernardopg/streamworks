@@ -708,6 +708,8 @@ verificação de reprodução.
 | `IPTV_STREAM_VAULT_OK_MEMORY_DAYS` | `30` | Stream que funcionou nesse período nunca vira `rejeito`, só `suspeito`. No replay de 14 runs, reduziu os streams atrasados de 945 para 438 com quase a mesma economia. |
 | `IPTV_STREAM_VAULT_PROBATION_PCT` | `5` | Porcentagem dos streams em descanso que voltam à validação a cada run, sorteada por dia e URL. `0` desliga. |
 | `IPTV_STREAM_VAULT_PROBATION_KNOWN_PCT` | `25` | A mesma fatia para canais de família do registro (`src/channel_families.json`): Premiere, SporTV, ESPN... |
+| `IPTV_PUBLISH_MAX_DROP_PCT` | `30` | Trava do daily (AUD-52): queda de publicados acima desta porcentagem, contra o snapshot de `current.json`, grava o snapshot sem trocar o ponteiro e termina o run como segurado (exit 3). `0` desliga. Medido em 30 pares de dailies: a pior queda normal foi 5,4%. |
+| `IPTV_PUBLISH_ALLOW_DROP` | `0` | Com `1`, o daily publica mesmo acima da trava. Para liberar um run já segurado sem refazer o daily, use `streamworks cli publish-held --run-id RUN_ID`. |
 | `IPTV_FULL_GATE_MODE` | `enforcing` | `enforcing` grava `quality-*.json` e bloqueia promoção quando o gate falha; `audit` apenas avisa. |
 | `IPTV_FULL_MAX_TRANSIENT_PCT` | `20.0` | Teto de `transient_unresolved` do full gate; valores acima bloqueiam a promoção do snapshot. |
 | `IPTV_AUTO_QUARANTINE_TRANSIENT_HOSTS` | `0` | Com `1`, anexa hosts com circuito aberto a `blocked_hosts.txt` com TTL 14d. `0` só expõe `transient_host_suggestions` no relatório. |
