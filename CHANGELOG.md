@@ -35,6 +35,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Pipeline: trava de queda no daily. Se os publicados caem mais de 30%
+  (`IPTV_PUBLISH_MAX_DROP_PCT`) em relação ao snapshot no ar, o snapshot novo
+  é gravado, mas o ponteiro não muda: o host segue no run anterior. O Telegram
+  recebe as contagens e as fontes que mais perderam entradas, e
+  `streamworks cli publish-held --run-id RUN_ID` publica o run quando a queda
+  for esperada. O limite vem de 30 pares de dailies, em que a pior queda normal
+  foi de 5,4%.
 - Control Room: uma linha no log por montagem do catálogo v2, com o run, o
   escopo, o tempo e quem a disparou (a ronda ou o pedido de um aparelho).
 - Control Room: `POST /api/playback-events` recebe dos clientes se cada

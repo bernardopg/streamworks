@@ -603,6 +603,36 @@ Limites conhecidos:
   carrega o manifesto do snapshot alvo, e `catalog-active-status` avalia o run
   do próprio ponteiro active, não o de `current.json`.
 
+### Publicação segurada pela trava de queda (AUD-52)
+
+O daily compara o `functional.m3u` que vai publicar com o do snapshot apontado
+por `current.json`. Uma queda acima de `IPTV_PUBLISH_MAX_DROP_PCT` (30%) grava
+o snapshot novo em `playlists/snapshots/<run_id>`, mas não troca o ponteiro nem
+a árvore legada `current/`, não roda o `post_publish.sh` e não avança o
+`catalog-active.json`. O host segue servindo o run anterior. O run termina com
+`status: held` no log, `failed` com motivo `publication_held` no run-state e um
+aviso no Telegram ("Publicação segurada: queda grande do catálogo") com as
+contagens e as fontes que mais perderam entradas. O mesmo texto fica em
+`data/reports/<dia>/held-<run_id>.json`.
+
+Se a queda for esperada (uma fonte removida de propósito, uma mudança de
+escopo), libere o run sem refazer o daily, na máquina de cálculo:
+
+```bash
+docker compose --project-name streamworks \
+  -f deploy/docker/compose.yml -f deploy/docker/compose.laptop.yml \
+  run --rm --no-deps -T --user streamworks scheduler \
+  /opt/streamworks/streamworks cli publish-held --run-id RUN_ID
+```
+
+O comando reaponta `current.json` e `current/` pelo mesmo caminho verificado do
+`snapshot-rollback` (cada hash do manifesto é reconferido), avança o
+`catalog-active.json` quando ele está em modo `active`, roda o
+`post_publish.sh` (índice de canais, playlist do Brasil, funil) e marca o
+`held-<run_id>.json` como `released`. O publish seguinte, em até 5 minutos,
+leva o run ao host. Um run liberado não é liberado de novo. Para que um daily
+inteiro publique acima da trava, rode-o com `IPTV_PUBLISH_ALLOW_DROP=1`.
+
 ### Ensaio de 2026-08-03
 
 Primeiro ensaio contra os 11 snapshots reais do droplet, com o ponteiro público

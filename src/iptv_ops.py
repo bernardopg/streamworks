@@ -34,6 +34,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 PYTHON = sys.executable or "python3"
 CONTROL_ROOM = SRC / "control_room_server.py"
+#: Código de saída do ``daily`` com a publicação segurada pela trava de queda.
+PUBLICATION_HELD_EXIT = 3
 PIPELINE = SRC / "iptv_pipeline.py"
 KODI_USERDATA = Path.home() / ".kodi" / "userdata"
 KODI_ADDON_DATA = KODI_USERDATA / "addon_data" / "pvr.iptvsimple"
@@ -112,6 +114,7 @@ from iptv_pipeline import (  # noqa: E402
     compress_old_data,
     daily_refresh,
     daily_cli_summary,
+    publish_held,
     DEFAULT_DISCOVER_MAX_LINKS,
     DEFAULT_EPG_MAX_BYTES,
     DEFAULT_EPG_TIMEOUT,
@@ -2323,6 +2326,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p = sub.add_parser(
+        "publish-held",
+        help="publica um run segurado pela trava de queda do daily (AUD-52)",
+    )
+    p.add_argument("--run-id", required=True, help="run segurado a publicar")
+    p.add_argument(
+        "--no-post-publish",
+        action="store_true",
+        help="não roda tools/ci/post_publish.sh (índice e playlist por país)",
+    )
+    p.set_defaults(
+        func=lambda args: publish_held(
+            args.run_id, post_publish=not args.no_post_publish
+        )
+    )
+
+    p = sub.add_parser(
         "catalog-stats", help="mostra estatísticas seguras do catálogo SQLite"
     )
     p.set_defaults(func=lambda args: catalog_stats())
@@ -3074,6 +3093,10 @@ def main(argv: Iterable[str] | None = None) -> int:
         print_json(result)
     elif result is not None and not isinstance(result, int):
         print(result)
+    if isinstance(result, dict) and result.get("status") == "held":
+        # AUD-52: o run terminou, mas a publicação ficou segurada; o
+        # run_pipeline_remote.sh reconhece este código e avisa à parte.
+        return PUBLICATION_HELD_EXIT
     return 0
 
 

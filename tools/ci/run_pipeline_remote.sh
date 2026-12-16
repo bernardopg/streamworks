@@ -234,6 +234,8 @@ Progresso a cada 10 min; /status a qualquer momento."
 # ── Execução do pipeline ────────────────────────────────────────────────────
 PIPELINE_STATUS="ok"
 ERROR_DETAIL=""
+# Saída do daily quando a trava de queda segura a publicação (iptv_ops.py).
+PUBLICATION_HELD_EXIT=3
 
 run_stage() {
   local stage_name="$1"; shift
@@ -248,6 +250,13 @@ run_stage() {
     echo "✅ ${stage_name} concluído em ${dur}s" | tee -a "$LOG_FILE"
   else
     local rc=$?
+    # AUD-52: o daily terminou, mas a trava de queda segurou a publicação
+    # (exit 3 do ``streamworks cli daily``); o run não falhou.
+    if [ "$stage_name" = "daily" ] && [ "$rc" -eq "$PUBLICATION_HELD_EXIT" ]; then
+      echo "⏸️ ${stage_name}: publicação segurada pela trava de queda (exit ${rc})" | tee -a "$LOG_FILE"
+      PIPELINE_STATUS="held"
+      return $rc
+    fi
     echo "❌ ${stage_name} FALHOU (exit ${rc})" | tee -a "$LOG_FILE"
     PIPELINE_STATUS="failed"
     if [ -n "$ERROR_DETAIL" ]; then
@@ -557,15 +566,23 @@ echo "" | tee -a "$LOG_FILE"
 echo "==============================================" | tee -a "$LOG_FILE"
 echo "fim: $(now '+%Y-%m-%d %H:%M:%S %Z') | status: ${PIPELINE_STATUS} | duração: ${DURATION}" | tee -a "$LOG_FILE"
 
+RUN_REASON=""
 if [ "$PIPELINE_STATUS" = "ok" ]; then
   RUN_TERMINAL_STATUS="completed"
   RUN_EXIT_CODE=0
+elif [ "$PIPELINE_STATUS" = "held" ]; then
+  # Segurado conta como falha no run-state: o watchdog e a aba Operações
+  # mostram o run parado até alguém liberar (publish-held) ou investigar.
+  RUN_TERMINAL_STATUS="failed"
+  RUN_EXIT_CODE="$PUBLICATION_HELD_EXIT"
+  RUN_REASON="publication_held"
 else
   RUN_TERMINAL_STATUS="failed"
   RUN_EXIT_CODE=1
 fi
 run_state finish --run-id "$RUN_UUID" --status "$RUN_TERMINAL_STATUS" \
-  --exit-code "$RUN_EXIT_CODE" --duration "$DURATION" --report "$VALIDATION_REPORT"
+  --exit-code "$RUN_EXIT_CODE" --duration "$DURATION" --report "$VALIDATION_REPORT" \
+  ${RUN_REASON:+--reason "$RUN_REASON"}
 
 # ── Notificação final ───────────────────────────────────────────────────────
 if [ "$PIPELINE_STATUS" = "ok" ]; then
@@ -632,6 +649,12 @@ ${CONFIG_CHANGE_LINE}."
   else
     notificar completed --success "Pipeline publicado e saudável" "$BODY"
   fi
+elif [ "$PIPELINE_STATUS" = "held" ]; then
+  HELD_REPORT="${REPORT_TODAY}/held-${RUN_UUID}.json"
+  HELD_TEXT="$("$PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("message", ""))' \
+    "$HELD_REPORT" 2>/dev/null || true)"
+  notificar held --warn "Publicação segurada: queda grande do catálogo" "Duração: ${DURATION}
+${HELD_TEXT:-Relatório ${HELD_REPORT} ausente; veja o log anexo.}"
 else
   notificar failed --error "Pipeline falhou" "Duração: ${DURATION}
 ${ERROR_DETAIL}

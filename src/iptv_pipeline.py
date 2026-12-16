@@ -99,6 +99,7 @@ from iptv_vod_metadata import DEFAULT_STATE_PATH as VOD_ENRICH_STATE
 from iptv_vod_metadata import enrich_from_env
 import channel_families
 import channel_reference
+import publish_guard
 import validation_outcome
 from iptv_vault import StreamVault, VaultPolicy
 from iptv_logo import (
@@ -14448,6 +14449,9 @@ def _daily_refresh_in_run(
     ]
     if include_vod:
         snapshot_artifacts.insert(2, "vod-normalized.m3u")
+    guard = _publication_guard(run)
+    report["publication_guard"] = guard
+    held = bool(guard.get("held"))
     report["snapshot"] = publish_snapshot(
         run,
         source_dir=CURRENT_DIR,
@@ -14457,10 +14461,96 @@ def _daily_refresh_in_run(
         # Daily só linear: o inventário VOD do staging é o da semana anterior,
         # e copiá-lo (1+ GB) em cada snapshot só enchia o disco.
         artifacts=snapshot_artifacts,
+        swap_pointer=not held,
     )
+    if held:
+        # AUD-52: o snapshot fica gravado para a liberação, mas nem o ponteiro
+        # nem a árvore legada mudam; o host e o guia seguem no run publicado.
+        text = publish_guard.message(run.run_id, guard)
+        atomic_write_json(
+            report_dir / f"held-{run.run_id}.json",
+            {**guard, "run_id": run.run_id, "status": "held", "message": text},
+        )
+        feedback(f"publicação segurada pela trava de queda:\n{text}", level="warn")
+        attach_run_metadata(report, status="held")
+        return report
     sync_legacy_current(CURRENT_DIR, legacy_current, include_vod=include_vod)
     attach_run_metadata(report, status="published")
     return report
+
+
+def _publication_guard(run: PipelineRun) -> dict[str, Any]:
+    """Compara o staging do daily com o snapshot publicado (AUD-52)."""
+    limit = publish_guard.max_drop_pct()
+    pointer = read_json_file(CURRENT_SNAPSHOT_POINTER, {})
+    previous_run = str(pointer.get("run_id") or "") if isinstance(pointer, dict) else ""
+    previous_dir = (
+        SNAPSHOTS_DIR / previous_run
+        if previous_run and previous_run != run.run_id
+        else None
+    )
+    guard = publish_guard.evaluate(
+        previous_dir if previous_dir is not None and previous_dir.is_dir() else None,
+        CURRENT_DIR,
+        limit_pct=limit,
+        previous_run_id=previous_run,
+    )
+    if guard["held"] and publish_guard.drop_allowed():
+        guard["held"] = False
+        guard["reason"] = "liberada_por_IPTV_PUBLISH_ALLOW_DROP"
+    return guard
+
+
+def _find_held_report(run_id: str) -> tuple[Path, dict[str, Any]]:
+    for path in sorted(REPORTS_DIR.glob(f"*/held-{run_id}.json"), reverse=True):
+        payload = read_json_file(path, {})
+        if isinstance(payload, dict) and payload.get("run_id") == run_id:
+            return path, payload
+    raise FileNotFoundError(f"run {run_id} não foi segurado pela trava de queda")
+
+
+def publish_held(run_id: str, *, post_publish: bool = True) -> dict[str, object]:
+    """Publica um run segurado pela trava de queda (AUD-52).
+
+    Reaponta ``current.json`` e a árvore legada pelo caminho verificado do
+    ``snapshot-rollback`` (cada hash do manifesto é reconferido), avança o
+    ponteiro active do catálogo como o daily faria e roda os derivados do
+    ``post_publish.sh``. O publish seguinte leva o run ao host.
+    """
+    run_id = run_id.strip()
+    if not re.fullmatch(r"[A-Za-z0-9-]+", run_id):
+        raise ValueError(f"run_id inválido: {run_id!r}")
+    held_path, held = _find_held_report(run_id)
+    if held.get("status") != "held":
+        raise RuntimeError(f"run {run_id} já foi liberado em {held.get('released_at')}")
+    result: dict[str, object] = {
+        "run_id": run_id,
+        "rollback": snapshot_rollback(run_id, apply=True),
+    }
+    active_pointer = read_json_file(CATALOG_ACTIVE_POINTER, {})
+    if isinstance(active_pointer, dict) and active_pointer.get("mode") == "active":
+        try:
+            result["catalog_cutover"] = catalog_cutover_advance(run_id)
+        except Exception as exc:
+            feedback(
+                f"catalog: avanço do ponteiro active falhou "
+                f"({type(exc).__name__}: {exc})",
+                level="warn",
+            )
+            result["catalog_cutover"] = {"status": "failed", "error": str(exc)[:300]}
+    held.update(status="released", released_at=now_iso())
+    atomic_write_json(held_path, held)
+    if post_publish:
+        script = ROOT / "tools" / "ci" / "post_publish.sh"
+        completed = subprocess.run(
+            [str(script)],
+            env={**os.environ, "STREAMWORKS_RUN_ID": run_id},
+            check=False,
+        )
+        result["post_publish"] = "ok" if completed.returncode == 0 else "failed"
+    result["status"] = "released"
+    feedback(f"publish-held: run {run_id} liberado; o publish leva o run ao host")
+    return result
 
 
 def _run_daily_in_workspace(
@@ -14527,7 +14617,11 @@ def daily_refresh(
     # exportador só aceita runs com status ``completed`` no catálogo. Uma
     # recusa mantém o ponteiro anterior e nunca desfaz a publicação legada.
     active_pointer = read_json_file(CATALOG_ACTIVE_POINTER, {})
-    if isinstance(active_pointer, dict) and active_pointer.get("mode") == "active":
+    if (
+        isinstance(active_pointer, dict)
+        and active_pointer.get("mode") == "active"
+        and report.get("status") != "held"
+    ):
         try:
             report["catalog_cutover"] = catalog_cutover_advance(run.run_id)
         except Exception as exc:
@@ -14561,12 +14655,20 @@ def daily_cli_summary(report: dict[str, object]) -> dict[str, object]:
             value = snapshot.get(key)
             if value is not None:
                 snapshot_summary[key] = value
-    return {
+    summary: dict[str, object] = {
         "run_id": str(report.get("run_id", "")),
         "status": str(report.get("status", "")),
         "metrics": metrics if isinstance(metrics, dict) else {},
         "snapshot": snapshot_summary,
     }
+    guard = report.get("publication_guard")
+    if isinstance(guard, dict):
+        summary["publication_guard"] = {
+            key: guard[key]
+            for key in ("held", "reason", "limit_pct", "published")
+            if key in guard
+        }
+    return summary
 
 
 def parse_cli_playlist(input_file: Path) -> None:

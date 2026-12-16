@@ -1,7 +1,7 @@
 ---
 id: AUD-24
 title: "Tempo gasto à toa em merge, normalize e perfis"
-status: In Progress
+status: To Do
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, pipeline, fase-3]
 related_tasks: [PIPE-02, PIPE-07]
-last_updated: 2026-12-11
+last_updated: 2026-12-16
 ---
 ## Descrição
 
@@ -67,3 +67,4 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - `build_profiles` nos 41 perfis reais, `functional.m3u` e `normalized.m3u` de `d58fad7c`, nesta máquina: 314 s → 83 s, com saída idêntica. O parse repetido era 75% do tempo.
 - `catalog.db`: 7.188.931 variantes, 2.488.267 sem fato em run mantido. A poda nova tira essas linhas; o resto do tamanho vem da janela de 10 runs (`stream_origins`) e de 60 runs (`validation_results`) com o VOD de 2,47 M entradas antes do escopo BR, que sai da janela sozinho.
 - Fase 3 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
+- 2026-12-16: volta para To Do para liberar o WIP do S00 (AUD-52 e AUD-56 em andamento). Nada parado no meio: o que foi feito está no `main` e segue valendo; faltam a retenção com `VACUUM` incremental do `catalog.db` e a medição final.
