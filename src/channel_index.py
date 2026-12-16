@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 import channel_families
+import validation_outcome
 
 SCHEMA_VERSION = 1
 #: Respostas guardadas por índice (``ChannelIndex.memo``); passou disso, zera.
@@ -73,7 +74,7 @@ HEALTH: tuple[tuple[str, str], ...] = (
     ("falhou", "Falhou"),
 )
 HEALTH_RANK = {slug: rank for rank, (slug, _) in enumerate(HEALTH)}
-WORKING = frozenset({"ok", "instavel"})
+WORKING = validation_outcome.INDEX_WORKING
 #: País da casa: suas seções abrem a ordem por país.
 HOME_COUNTRY = "BR"
 

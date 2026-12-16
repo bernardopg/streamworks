@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import validation_outcome
+
 # Pulos por decisão, não por falta de cobertura: DRM que o player não toca.
 # Rejeito do cofre deixou de contar em 2026-12-11 (AUD-02): a full testa o
 # cofre inteiro, e um pulo dele é cobertura que faltou.
@@ -11,7 +13,7 @@ _INTENTIONAL_NOT_TESTED = ("unsupported_drm",)
 # Pulados pelo breaker da 2ª passagem depois de um teste fresco inconclusivo:
 # a cobertura existiu, o veredito não. Entram como transitórios não resolvidos
 # (AUD-03), nunca como falha testada.
-_RETRY_NOT_TESTED = ("retry_circuit",)
+_RETRY_NOT_TESTED = validation_outcome.RETRY_NOT_TESTED
 
 
 def _reason_total(reasons: object, keys: tuple[str, ...]) -> int:
@@ -37,19 +39,11 @@ def full_quality_gate(
     valid = int(validation.get("fresh_valid", 0))
     reasons = validation.get("not_tested_reasons")
     retried = _reason_total(reasons, _RETRY_NOT_TESTED)
-    failure_classes = validation.get("failure_classes")
-    classified_transient = (
-        int(failure_classes.get("transient", 0) or 0)
-        if isinstance(failure_classes, dict)
-        else 0
-    )
     # ``transient_unresolved`` só conta o que foi adiado para a 2ª passagem;
-    # ``failure_classes`` vê todo transitório. O maior dos dois evita o gate
-    # cego que media 1,2% com 13,4% de transitórios no run (AUD-03).
-    unresolved = max(
-        int(validation.get("transient_unresolved", 0)),
-        classified_transient + retried,
-    )
+    # ``failure_classes`` vê todo transitório. Media 1,2% com 13,4% de
+    # transitórios no run (AUD-03). O total é o do ``validation_outcome``, o
+    # mesmo do funil do run (AUD-20).
+    unresolved = validation_outcome.transient_total(validation)
     published = int(validation.get("published", valid))
     held = int((validation.get("hysteresis") or {}).get("held", 0))
     errors: list[str] = []
@@ -179,6 +173,7 @@ def full_candidate_gate(report: dict[str, Any]) -> dict[str, Any]:
             streams_not_tested=not_tested,
             streams_published=published,
             streams_held=held,
+            streams_transient=validation_outcome.transient_total(validation),
             streams_transient_unresolved=transient,
         )
         if total != normalized:

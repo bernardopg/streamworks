@@ -27,13 +27,15 @@ from pathlib import Path
 from typing import Any
 
 import playback_stats
+import validation_outcome
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = 1
 # Classes de falha que não entram como falha: o stream funciona ou nem foi
 # testado. O DRM já aparece em ``not_tested_reasons``; contá-lo de novo
-# quebraria o fechamento entrada = saída + perdas.
-_NOT_A_LOSS = {"functional", "not_tested", "unsupported_drm"}
+# quebraria o fechamento entrada = saída + perdas. A definição é a do
+# ``validation_outcome`` (AUD-20).
+_NOT_A_LOSS = validation_outcome.NOT_A_LOSS
 
 
 def _int(value: object) -> int:
@@ -139,6 +141,9 @@ def _validate_stage(validate: Mapping[str, Any]) -> dict[str, Any]:
         do_cache=_int(validate.get("cache_hits")),
         frescas=_int(validate.get("fresh_tested")),
         frescas_validas=_int(validate.get("fresh_valid")),
+        # AUD-20: o total de transitórios é um só, o mesmo do gate da full;
+        # ``transient_unresolved`` é a parte que foi adiada à 2ª passagem.
+        transitorias=validation_outcome.transient_total(validate),
         transitorias_nao_resolvidas=_int(validate.get("transient_unresolved")),
         segunda_passagem={
             "tentadas": _int(validate.get("deferred_retries_attempted")),
@@ -225,6 +230,7 @@ def build_funnel(
     phases: Iterable[Mapping[str, Any]] = (),
     cards: Iterable[Mapping[str, Any]] | None = None,
     titles: Iterable[tuple[str, str, str]] | None = None,
+    index_health: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     stages_in = run_report.get("stages") or {}
     stages: list[dict[str, Any]] = []
@@ -256,6 +262,11 @@ def build_funnel(
     }
     if cards is not None:
         funnel["canais"] = card_funnel(cards)
+    if index_health is not None and isinstance(stages_in.get("validate"), Mapping):
+        # AUD-20: o "ok" do índice e o do validate têm a mesma definição.
+        funnel["concordancia_ok"] = validation_outcome.ok_agreement(
+            stages_in["validate"], index_health
+        )
     if titles is not None:
         funnel["titulos"] = title_funnel(titles)
     return funnel
@@ -296,6 +307,26 @@ def load_cards(index_path: Path, run_id: str) -> list[dict[str, Any]] | None:
             {"variants": json.loads(variants or "[]")}
             for (variants,) in conn.execute("SELECT variants FROM cards")
         ]
+
+
+def load_index_health(index_path: Path, run_id: str) -> dict[str, int] | None:
+    """Saúde por URL gravada pelo índice do mesmo run (``health_urls``)."""
+    if not index_path.is_file():
+        return None
+    uri = f"file:{index_path}?mode=ro"
+    with contextlib.closing(sqlite3.connect(uri, uri=True)) as conn, conn:
+        meta = dict(conn.execute("SELECT key, value FROM meta"))
+    if meta.get("run_id") != run_id:
+        return None
+    try:
+        health = json.loads(meta.get("health_urls") or "")
+    except ValueError:
+        return None
+    return (
+        {str(k): _int(v) for k, v in health.items()}
+        if isinstance(health, dict)
+        else None
+    )
 
 
 def load_titles(vod_db: Path) -> list[tuple[str, str, str]] | None:
@@ -354,11 +385,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[erro] run-{args.run_id}.json não encontrado", file=sys.stderr)
         return 1
     report = json.loads(report_path.read_text(encoding="utf-8"))
+    index_path = args.index or args.data_dir / "channel_index.db"
     funnel = build_funnel(
         report,
         load_phases(args.data_dir, args.run_id),
-        load_cards(args.index or args.data_dir / "channel_index.db", args.run_id),
+        load_cards(index_path, args.run_id),
         load_titles(args.vod_db) if args.vod_db else None,
+        load_index_health(index_path, args.run_id),
     )
     playback = playback_stats.section_for_run(args.data_dir, args.run_id)
     if playback:

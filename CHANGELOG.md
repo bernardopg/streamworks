@@ -16,6 +16,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Implantação do host: quando o `Caddyfile` muda, o gateway é recriado. Ele
   lê o arquivo por bind mount e roda sem a API de administração, então uma
   rota nova ficava fora do ar até alguém recriar o contêiner à mão.
+- Pipeline: uma definição só do resultado da validação (`validation_outcome`).
+  O índice de canais e o funil do país dão à falha a mesma classe do validate
+  (`dead_http`, `transient`, `not_tested`...), e o total de transitórios é um
+  número só no funil e no gate da full; antes o mesmo run tinha três. A
+  histerese passa a segurar também as falhas `http_5xx`, `rate-limited` e
+  `transient`, que o validate já tratava como transitórias.
 
 ### Adicionado
 

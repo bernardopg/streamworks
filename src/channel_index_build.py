@@ -43,6 +43,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import channel_index
 import channel_reference
 import control_room_server as crs
+import validation_outcome
 from country_playlist import (
     _ALL_DAY_RE,
     _EVENT_TIME_RE,
@@ -286,7 +287,7 @@ def stream_health(
         return "nao_testado", ""
     status, detail = validation
     reason = _loss_reason(detail)
-    if reason == "cofre":
+    if reason == validation_outcome.VAULT_REASON:
         return "descansando", reason
     if status == "failed":
         return "falhou", reason
@@ -519,6 +520,9 @@ def build(
         "built_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "input": source_path.name,
         "urls": str(sum(totals.values())),
+        # AUD-20: saúde por URL, antes de juntar as cópias num card. O funil do
+        # run compara os funcionando com o publicado pelo validate.
+        "health_urls": json.dumps(dict(totals), sort_keys=True),
         "cards": str(len(cards)),
         "reference_brands": json.dumps(sorted(reference_brands), ensure_ascii=False),
         # Matriz de confusão gênero do pipeline × categoria do índice (CAT-04),

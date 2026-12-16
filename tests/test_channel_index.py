@@ -234,10 +234,16 @@ def test_stream_quality_and_health() -> None:
         "descansando",
         "cofre",
     )
+    # AUD-20: o motivo é a classe do validate (``validation_outcome``).
     failed = ("failed", "[http] failure=http_4xx")
     assert builder.stream_health("u3", functional, at_risk, failed) == (
         "falhou",
-        "http",
+        "dead_http",
+    )
+    slow = ("failed", "[http] timeout")
+    assert builder.stream_health("u3", functional, at_risk, slow) == (
+        "falhou",
+        "transient",
     )
     assert builder.stream_health("u3", functional, at_risk, ("ok", "ok")) == (
         "instavel",
