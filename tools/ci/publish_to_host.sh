@@ -96,6 +96,16 @@ mkdir -p "${DATA_DIR}/pipeline-queue/pending"
   "${HOST}:${REMOTE_ROOT}/data/pipeline-queue/pending/" "${DATA_DIR}/pipeline-queue/pending/" ||
   echo "$(stamp) não foi possível ler a fila do host" >&2
 
+# AUD-19: o host guarda o que os clientes relataram de cada reprodução. Os
+# arquivos vêm para cá e o funil de cada run ganha a seção "playback". Falha
+# aqui só deixa a seção um ciclo atrás; o host sem a pasta ainda não é erro.
+mkdir -p "${DATA_DIR}/playback-stats"
+if "${RSYNC[@]}" --no-owner --no-group --no-perms --include '*.json' --exclude '*' \
+  "${HOST}:${REMOTE_ROOT}/data/playback-stats/" "${DATA_DIR}/playback-stats/" 2>/dev/null; then
+  python3 "${REPO}/src/run_funnel.py" --refresh-playback --data-dir "$DATA_DIR" >/dev/null ||
+    echo "$(stamp) funil: seção de reprodução não atualizada" >&2
+fi
+
 pointer_run() {
   python3 -c 'import json,sys; print(json.load(sys.stdin).get("run_id", ""))' 2>/dev/null || true
 }

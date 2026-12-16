@@ -97,6 +97,12 @@ class VodCatalog:
             self._database = database
             self._manifest = manifest
 
+    def run_id(self) -> str:
+        """Run da geração VOD servida (vazio quando não há catálogo)."""
+        self._refresh()
+        with self._lock:
+            return str(self._manifest.get("run_id") or "")
+
     def _connect(self) -> sqlite3.Connection | None:
         self._refresh()
         with self._lock:

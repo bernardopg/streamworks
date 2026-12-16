@@ -18,6 +18,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 - Control Room: uma linha no log por montagem do catálogo v2, com o run, o
   escopo, o tempo e quem a disparou (a ronda ou o pedido de um aparelho).
+- Control Room: `POST /api/playback-events` recebe dos clientes se cada
+  reprodução abriu ou não, com o tempo até o primeiro quadro e a classe do
+  erro, sem URL nem título. O funil de cada run ganha a seção `playback`, com
+  a taxa de sucesso e a abertura p50 e p90 de canais e de filmes e séries.
 
 ## [1.25.1] - 2026-12-15
 

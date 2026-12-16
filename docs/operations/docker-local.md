@@ -213,6 +213,12 @@ No laptop:
   aviso "Derivados do snapshot falharam" no Telegram no mesmo run, salvo com
   `--no-notify` ou `STREAMWORKS_POST_PUBLISH_NOTIFY=0`.
   `STREAMWORKS_SKIP_POST_PUBLISH=1` pula tudo.
+- **Reprodução no funil:** os clientes relatam ao host se cada reprodução
+  abriu (`POST /api/playback-events`, em `docs/catalog-auth-v2.md`). A cada
+  ciclo o `publish_to_host.sh` traz `data/playback-stats/` do host e grava a
+  seção `playback` no funil de cada run com eventos
+  (`run_funnel.py --refresh-playback`). Falha aqui só deixa a seção um ciclo
+  atrás.
 - **Versões visíveis:** antes de cada job, `laptop_job.sh` grava checkout,
   branch, alterações locais e revisão da imagem em
   `data/run-state/compute-versions.json`; `publish_status.py` leva esse
@@ -617,6 +623,7 @@ Use o hostname `https://<maquina>.<tailnet>.ts.net` e mantenha os mesmos paths:
 /catalog/api/catalog-v2/manifest
 /catalog/api/catalog-v2/chunks/<id>
 /catalog/api/preferences          (GET/POST, bearer do aparelho)
+/catalog/api/playback-events      (POST, bearer do aparelho: a reprodução abriu ou não)
 /catalog/api/vod/*                (GET: Cinema do app)
 /catalog/api/stats                (GET: Estatísticas do app)
 /catalog/api/categories           (GET: índice de canais do app)

@@ -6,6 +6,10 @@ arquivos num ``funnel-<run_id>.json`` com URLs, canais (cards do índice) e
 títulos (VOD), as perdas de cada degrau com o motivo e o tempo por fase. É a
 régua dos benchmarks do S00: toda correção mede antes e depois por ele.
 
+O último degrau, "o usuário conseguiu assistir?", vem dos clientes: a seção
+``playback`` é gravada depois, a cada ciclo da publicação, com o que eles
+relataram (``playback_stats.py``, ``--refresh-playback``).
+
 Só lê artefatos do run; não faz rede e não toca no catálogo.
 """
 
@@ -21,6 +25,8 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+import playback_stats
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = 1
@@ -325,14 +331,24 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="run_funnel", description="funil de URLs, canais e títulos de um run"
     )
-    parser.add_argument("run_id", help="run a medir")
+    parser.add_argument("run_id", nargs="?", default="", help="run a medir")
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
     parser.add_argument(
         "--index", type=Path, default=None, help="padrão: <data>/channel_index.db"
     )
     parser.add_argument("--vod-db", type=Path, default=None, help="vod.db do run VOD")
     parser.add_argument("--stdout", action="store_true", help="só imprime, não grava")
+    parser.add_argument(
+        "--refresh-playback",
+        action="store_true",
+        help="só grava a seção playback nos funis que têm eventos dos clientes",
+    )
     args = parser.parse_args(argv)
+    if args.refresh_playback:
+        print(f"funis atualizados: {playback_stats.refresh_funnels(args.data_dir)}")
+        return 0
+    if not args.run_id:
+        parser.error("informe o run_id ou --refresh-playback")
     report_path = find_run_report(args.data_dir, args.run_id)
     if report_path is None:
         print(f"[erro] run-{args.run_id}.json não encontrado", file=sys.stderr)
@@ -344,6 +360,9 @@ def main(argv: list[str] | None = None) -> int:
         load_cards(args.index or args.data_dir / "channel_index.db", args.run_id),
         load_titles(args.vod_db) if args.vod_db else None,
     )
+    playback = playback_stats.section_for_run(args.data_dir, args.run_id)
+    if playback:
+        funnel["playback"] = playback
     if args.stdout:
         print(json.dumps(funnel, ensure_ascii=False, indent=2))
         return 0
