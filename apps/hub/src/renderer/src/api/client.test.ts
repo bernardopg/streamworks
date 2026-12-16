@@ -38,6 +38,7 @@ import {
   fetchAddonStreams,
   isServerStream,
   serverStreamUrl,
+  sendPlaybackEvents,
   saveConfig,
   startValidate,
 } from './client'
@@ -523,5 +524,29 @@ describe('api client', () => {
     expect(hlsTranscodeProxyUrl('http://x.test/live.m3u8')).toBe(
       'iptv://stream?mode=hls-transcode&url=http%3A%2F%2Fx.test%2Flive.m3u8',
     )
+  })
+})
+
+describe('sendPlaybackEvents (AUD-19)', () => {
+  it('posta o lote com o token e devolve o status', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 202 }))
+    window.electron = { controlToken: 'secret-token' } as Window['electron']
+    const events = [{ id: 'h1', kind: 'live', outcome: 'started' }]
+
+    expect(await sendPlaybackEvents(events, true)).toBe(202)
+    expect(fetchSpy).toHaveBeenCalledWith('http://127.0.0.1:8472/api/playback-events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-IPTV-Control-Token': 'secret-token' },
+      credentials: 'include',
+      body: JSON.stringify({ events }),
+      keepalive: true,
+    })
+    fetchSpy.mockRestore()
+  })
+
+  it('sem resposta devolve 0', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('offline'))
+    expect(await sendPlaybackEvents([])).toBe(0)
+    fetchSpy.mockRestore()
   })
 })

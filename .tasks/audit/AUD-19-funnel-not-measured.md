@@ -55,7 +55,13 @@ Um `funnel.json` por run, em canais (chave do índice) e títulos (`match_key` +
         id contra contagem dupla e retenção de 90 dias (`src/playback_stats.py`); o
         `publish_to_host.sh` traz os arquivos do host e grava a seção `playback` no
         funil (`run_funnel.py --refresh-playback`).
-  - [ ] Hub e PWA relatam a abertura de cada reprodução.
+  - [x] Hub e PWA relatam a abertura de cada reprodução (`lib/playbackReport.ts`):
+        uma tentativa por canal ou título aberto, ou por "Tentar novamente", que
+        atravessa a troca automática de fonte; `started` no primeiro quadro e
+        `failed` quando o Hub desiste, com a classe (`probe_http_<status>`,
+        `probe_<erro de rede>`, `sem_url`, `externo`, `dash`, `drm`, `player`).
+        Lote no `localStorage`, envio 5 s depois e ao fechar a página. O Hub
+        desktop relata ao backend embutido dele; só a PWA chega ao host.
   - [ ] Android (celular e TV) relata a abertura de cada reprodução, no fluxo de
         `docs/platforms/android-delivery.md`.
 - [x] CLI `streamworks cli funnel <run_id> [--vod-db] [--stdout]`. O card na aba Operações

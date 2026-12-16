@@ -33,6 +33,7 @@ import * as presentation from '@/lib/videoPresentation'
 import { useAppContext } from '@/context/AppContext'
 import { usePlayerKeyboard } from './usePlayerKeyboard'
 import { deferEffect } from '@/lib/deferEffect'
+import { errorClass, reportPlayback } from '@/lib/playbackReport'
 
 // Erro de keySystem do dash.js: sem CDM/licença nenhuma tentativa extra ajuda,
 // então o player pula o retry pelo proxy e avisa direto.
@@ -295,6 +296,9 @@ export default function VideoPlayer({
   // Fontes já tentadas para o canal atual, para o failover automático não
   // voltar a uma que acabou de falhar.
   const triedSourcesRef = useRef<Set<string>>(new Set())
+  // AUD-19: a tentativa atual (abrir o canal ou "Tentar novamente"). Ela
+  // atravessa a troca automática de fonte e relata uma vez: abriu ou não.
+  const attemptRef = useRef<{ start: number; reported: boolean }>({ start: 0, reported: false })
   const [status, setStatus] = useState<Status>('loading')
   const [errorMsg, setErrorMsg] = useState('')
   const [connectionNote, setConnectionNote] = useState('')
@@ -401,6 +405,7 @@ export default function VideoPlayer({
     if (!video) return
 
     const seq = ++loadSeqRef.current
+    if (fresh) attemptRef.current = { start: performance.now(), reported: false }
     destroyPlayers()
     setStatus('probing')
     setErrorMsg('')
@@ -416,7 +421,7 @@ export default function VideoPlayer({
     let proxied = proxyUrl(url)
 
     const stillCurrent = () => loadSeqRef.current === seq
-    const showError = (msg: string) => {
+    const showError = (msg: string, code = 'player') => {
       if (!stillCurrent()) return
       destroyPlayers()
 
@@ -434,6 +439,10 @@ export default function VideoPlayer({
       }
 
       setStatus('error')
+      if (!attemptRef.current.reported) {
+        attemptRef.current.reported = true
+        reportPlayback({ kind: isVod ? 'vod' : 'live', outcome: 'failed', error: code })
+      }
       setConnectionNote(kindLabel(kind))
       setErrorMsg(
         triedSourcesRef.current.size > 1
@@ -443,7 +452,7 @@ export default function VideoPlayer({
     }
 
     if (!url) {
-      showError('Canal sem URL de reprodução.')
+      showError('Canal sem URL de reprodução.', 'sem_url')
       return
     }
 
@@ -451,7 +460,7 @@ export default function VideoPlayer({
       if (mpvAvailable) {
         onSwitchMode('mpv')
       } else {
-        showError('RTMP/RTSP precisam de player externo. Instale mpv ou abra por outro player.')
+        showError('RTMP/RTSP precisam de player externo. Instale mpv ou abra por outro player.', 'externo')
       }
       return
     }
@@ -464,7 +473,10 @@ export default function VideoPlayer({
       const probe = await probeStream(url, channel.headers, { fresh })
       if (!stillCurrent()) return
       if (!probe.ok) {
-        showError(probeFailureMessage(probe, kind))
+        showError(
+          probeFailureMessage(probe, kind),
+          probe.status ? `probe_http_${probe.status}` : errorClass(`probe_${probe.errorCode || 'rede'}`),
+        )
         return
       }
 
@@ -505,12 +517,13 @@ export default function VideoPlayer({
     if (!stillCurrent()) return
     setStatus('loading')
 
-    const finalError = (reason?: string) => showError(
+    const finalError = (reason?: string, code = 'player') => showError(
       reason ?? (
         mpvAvailable
           ? `Não consegui estabilizar este ${kindLabel(effectiveKind)} no player embutido. Se a origem estiver viva, o mpv costuma lidar melhor com streams live instáveis.`
           : `Não consegui estabilizar este ${kindLabel(effectiveKind)} no player embutido. A fonte pode estar fora do ar ou exigir um player externo.`
-      )
+      ),
+      code,
     )
 
     setAutoplayMuted(false)
@@ -533,6 +546,14 @@ export default function VideoPlayer({
     const markReady = () => {
       if (!stillCurrent()) return
       setStatus('playing')
+      if (!attemptRef.current.reported) {
+        attemptRef.current.reported = true
+        reportPlayback({
+          kind: isVod ? 'vod' : 'live',
+          outcome: 'started',
+          startupMs: performance.now() - attemptRef.current.start,
+        })
+      }
       if (isVod || monitoringLive) return
       monitoringLive = true
       let position = video.currentTime
@@ -883,10 +904,12 @@ export default function VideoPlayer({
       // Muitos MPDs brasileiros usam Widevine (cbcs/pssh) — sem CDM/licença não
       // tocam em player nenhum, nem no mpv; a mensagem de erro avisa.
       const dashFail = () => finalError(
-        'DASH falhou no player embutido. Se o MPD usa DRM (Widevine/cbcs), não há como reproduzir sem licença — nem o mpv toca esses.'
+        'DASH falhou no player embutido. Se o MPD usa DRM (Widevine/cbcs), não há como reproduzir sem licença — nem o mpv toca esses.',
+        'dash',
       )
       const drmFail = () => finalError(
-        'Canal protegido por DRM (Widevine): o Electron não embarca CDM e não há licença. Nenhum player local reproduz.'
+        'Canal protegido por DRM (Widevine): o Electron não embarca CDM e não há licença. Nenhum player local reproduz.',
+        'drm',
       )
       // Retentar pelo proxy só faz sentido quando a falha foi de rede/CORS; com
       // DRM o resultado é o mesmo e o usuário esperaria ~30 s por nada.
@@ -957,6 +980,12 @@ export default function VideoPlayer({
   useEffect(() => {
     triedSourcesRef.current = new Set()
   }, [variantGroupKey])
+  // Outro canal ou título é outra tentativa; a troca de fonte do mesmo grupo
+  // não é. Canal sem variantes tem grupo vazio: o id dele marca a troca.
+  const attemptKey = variantGroupKey || channel.id
+  useEffect(() => {
+    attemptRef.current = { start: performance.now(), reported: false }
+  }, [attemptKey])
 
   const openMpv = useCallback(async () => {
     loadSeqRef.current += 1
