@@ -805,12 +805,20 @@ daily" em [`BUGS.md`](../../.tasks/testing/BUGS.md), corrigida no #197).
 
 ### Não verificado
 
-- A ronda depois de uma publicação. A caixa pediu o recorte BR às 13:42, depois
-  da última implantação; se nenhuma outra implantação reiniciar o control-room
-  antes do daily de 2026-12-16, o log precisa mostrar "v2 montado pela ronda:
-  run …, escopo BR" logo depois do aquecimento da publicação.
-- Por que o aquecimento depois de uma troca de run (91,6 s) leva mais de dez
-  vezes o de um processo recém-iniciado (8,1 s).
+- A ronda depois de uma publicação. Conferido em 2026-12-16 às 08:30, e ainda
+  sem prova: o host reiniciou sozinho às 16:47 de 2026-12-15 (o estado da ronda
+  se perdeu), a caixa pediu o recorte BR de novo às 18:42 (`v2 montado pelo
+  pedido: run c208589e, escopo BR, 1751 ms`) e uma implantação recriou o
+  control-room às 01:32 de 2026-12-16, antes do daily. No log do daily
+  `46d08b0f` (publicado às 04:56) há só `v2 montado pelo pedido: run 46d08b0f,
+  escopo completo, 5209 ms`, do aquecimento; nenhuma montagem pela ronda,
+  porque nenhum aparelho tinha pedido desde o reinício. A medição depende de a
+  lista de países sobreviver ao reinício
+  ([AUD-54](../../.tasks/audit/AUD-54-v2-round-forgets-scopes.md)).
+- Por que o aquecimento depois de uma troca de run (91,6 s; 97,5 s em
+  2026-12-16, com a montagem em 5,2 s) leva mais de dez vezes o de um processo
+  recém-iniciado (8,1 s)
+  ([AUD-53](../../.tasks/audit/AUD-53-v2-warmup-slow.md)).
 
 ## 2026-12-15 — App relata se cada reprodução abriu (AUD-19)
 

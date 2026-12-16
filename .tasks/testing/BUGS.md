@@ -663,7 +663,20 @@ documentado.
   `tests/test_ops_hardening.py`.
 - Limites: o cache vale por 7 dias; se a fonte continuar vazia depois disso,
   ela sai do catálogo e entra na quarentena como qualquer fonte fora do ar.
-  Uma queda grande de publicados no daily continua sem trava própria.
+  Uma queda grande de publicados no daily continua sem trava própria
+  ([AUD-52](../audit/AUD-52-daily-publishes-large-drop.md)).
+- Produção: o daily manual de 2026-12-15 (`c208589e`, 54.486 publicados) e o
+  daily de 2026-12-16 (`46d08b0f`, imagem no `main` `98836c1`, que contém a
+  correção) recuperaram a fonte do cache ("cache reutilizado de 2026-12-14" e
+  "… de 2026-12-15"). No daily de 2026-12-16 o normalize manteve 205.001
+  entradas e o validate publicou 54.770 de 63.793, contra 8.261 de 15.299 no
+  `909aa9a5` e 54.761 de 63.716 no `fd50a00d`.
+- Achado da conferência de 2026-12-16, ainda aberto: a janela de 7 dias não
+  expira para uma fonte que continua vazia. O arquivo recuperado é copiado
+  para o raw do dia (`_recover_failed_fetch`), e no dia seguinte
+  `_newest_cached_raw` acha essa cópia como se fosse um download de ontem. A
+  fonte vazia desde 2026-12-15 seguiria entrando no catálogo com os dados de
+  2026-12-14 indefinidamente, sem chegar à quarentena.
 
 ## Primeiro manifesto por país depois de uma publicação estourava o tempo do app
 
@@ -698,6 +711,12 @@ documentado.
   ronda no log. Detalhes em
   [`android-benchmarks.md`](../../docs/platforms/android-benchmarks.md),
   seção "Primeira sincronização depois de uma publicação".
+- Segunda e terceira tentativas (2026-12-15 e 2026-12-16): também sem prova
+  da ronda. O host reiniciou sozinho às 16:47 de 2026-12-15 e uma implantação
+  recriou o control-room às 01:32 de 2026-12-16; nos dois casos a lista de
+  países pedidos se perdeu e o daily `46d08b0f` só teve a montagem do
+  aquecimento. Enquanto essa lista viver só na memória, a ronda some a cada
+  reinício ([AUD-54](../audit/AUD-54-v2-round-forgets-scopes.md)).
 
 ## Filtro "sem país" vinha vazio nas emissoras e na playlist do índice
 
