@@ -48,6 +48,8 @@ MIN_SCORE = 0.88
 MISS_TTL_DAYS = 7
 FOUND_TTL_DAYS = 180
 SEARCH_RESULTS = 10
+#: Cortes do título tentados por série sem ficha (busca por pedaço, AUD-27).
+SPLIT_MAX_CUTS = 4
 #: Distância máxima entre o ano do título e o da ficha, a mesma da busca.
 YEAR_TOLERANCE = 3
 # AUD-25: ficha com nota do OMDb pendente vencia em 1 dia e refazia a busca
@@ -232,6 +234,75 @@ class TmdbClient:
             best = self._search(kind, query, None, year, tolerance, language=language)
             if best is not None:
                 return self._details(kind, int(best["id"]))
+        if kind == "series":
+            best = self._split_search(key, year)
+            if best is not None:
+                return self._details(kind, int(best["id"]))
+        return None
+
+    def _alternative_names(self, kind: str, tmdb_id: int) -> list[str]:
+        tv = kind == "series"
+        path = f"/tv/{tmdb_id}" if tv else f"/movie/{tmdb_id}"
+        data = self._get(f"{path}/alternative_titles") or {}
+        entries = data.get("results" if tv else "titles") or []
+        return [str(entry.get("title") or "") for entry in entries]
+
+    def _split_search(self, key: str, year: int | None) -> dict[str, Any] | None:
+        """Série com o título de duas línguas colado (AUD-27, 2026-12-16).
+
+        As novelas da fonte vêm como "Vidas Partidas Paramparca" (pt-BR e
+        turco) ou "A Promessa La Promesa", e a busca pela frase inteira não
+        acha nada. Aqui o título é cortado em duas partes, cada parte vira
+        uma busca, e um resultado só vale com prova das duas: uma parte bate
+        com o nome ou o nome original, e a outra com o outro nome ou com um
+        título alternativo do TMDB. Só séries: nos 40 filmes sem ficha mais
+        frequentes de 2026-12-16 o corte achou 1 com 274 chamadas, nas 30
+        séries achou 10 (4.632 de 12.414 episódios) com 140.
+        """
+        words = key.split()
+        tried: set[str] = set()
+        alternatives: dict[int, list[str]] = {}
+        for cut in range(len(words) - 1, 0, -1)[:SPLIT_MAX_CUTS]:
+            left, right = " ".join(words[:cut]), " ".join(words[cut:])
+            for query, other in ((left, right), (right, left)):
+                if len(_canon(query)) < 4 or query in tried:
+                    continue
+                tried.add(query)
+                search = self._get(
+                    "/search/tv",
+                    query=query,
+                    language="pt-BR",
+                    include_adult="false",
+                )
+                for result in (search or {}).get("results", [])[:SEARCH_RESULTS]:
+                    found_year = _year(result.get("first_air_date"))
+                    if year and found_year and abs(found_year - year) > YEAR_TOLERANCE:
+                        continue
+                    name = str(result.get("name") or "")
+                    original = str(result.get("original_name") or "")
+                    on_name = _name_score(query, [name])
+                    on_original = _name_score(query, [original])
+                    if max(on_name, on_original) < MIN_SCORE:
+                        continue
+                    # A outra parte tem de bater no outro nome: com nome e
+                    # original iguais, "A Promessa" não prova a outra metade.
+                    rest = original if on_name >= on_original else name
+                    if (
+                        _canon(name) != _canon(original)
+                        and _name_score(other, [rest]) >= MIN_SCORE
+                    ):
+                        return result
+                    tmdb_id = int(result["id"])
+                    if tmdb_id not in alternatives:
+                        alternatives[tmdb_id] = self._alternative_names(
+                            "series", tmdb_id
+                        )
+                    names = alternatives[tmdb_id]
+                    if names and (
+                        _name_score(other, names) >= MIN_SCORE
+                        or _name_score(key, names) >= MIN_SCORE
+                    ):
+                        return result
         return None
 
     def _search(
