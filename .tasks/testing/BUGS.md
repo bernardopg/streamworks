@@ -676,7 +676,10 @@ documentado.
   para o raw do dia (`_recover_failed_fetch`), e no dia seguinte
   `_newest_cached_raw` acha essa cópia como se fosse um download de ontem. A
   fonte vazia desde 2026-12-15 seguiria entrando no catálogo com os dados de
-  2026-12-14 indefinidamente, sem chegar à quarentena.
+  2026-12-14 indefinidamente, sem chegar à quarentena
+  ([AUD-56](../audit/AUD-56-fetch-cache-never-expires.md)). Confirmado no
+  daily manual `a5bddcb1` do mesmo dia: a fonte voltou como "cache reutilizado
+  de 2026-12-15", que já era uma cópia.
 
 ## Primeiro manifesto por país depois de uma publicação estourava o tempo do app
 
@@ -717,6 +720,11 @@ documentado.
   países pedidos se perdeu e o daily `46d08b0f` só teve a montagem do
   aquecimento. Enquanto essa lista viver só na memória, a ronda some a cada
   reinício ([AUD-54](../audit/AUD-54-v2-round-forgets-scopes.md)).
+- Quarta tentativa (2026-12-16, daily manual `a5bddcb1`): ronda provada. A
+  caixa pediu BR às 10:42, o snapshot foi publicado às 11:42 sem reinício no
+  meio, e o log mostra `v2 montado pela ronda: run a5bddcb1, escopo BR,
+  1656 ms` 2 s depois da geração completa do aquecimento, sem pedido de
+  aparelho. A ronda fica dependente da AUD-54 para sobreviver a reinícios.
 
 ## Filtro "sem país" vinha vazio nas emissoras e na playlist do índice
 

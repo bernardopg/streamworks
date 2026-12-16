@@ -84,3 +84,9 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - 2026-12-16: o monitor HTTP no uptime-kuma do host segue como passo manual (fora do
   repositório). Uma queda do próprio host (como a de 2026-12-15 às 16:47) não é coberta
   por este alarme, que roda nele; isso fica com a AUD-54 e o backlog local.
+- 2026-12-16, depois da falha provocada: o alarme não se repetiu nem disparou à toa. A
+  única entrega `freshness:*` na outbox é a das 02:32:46; durante o daily `46d08b0f`
+  (04:00–04:58) o job de publicação rodou a cada 5–7 min, e às 10:41 os quatro artefatos
+  estavam dentro do limite (publicação 0,05 h de 1 h, canais 5,8 h de 30 h, guia 3,2 h
+  de 12 h, VOD 69 h de 192 h). O alarme não manda aviso de volta ao normal; o fim do
+  incidente aparece só em `/api/freshness`.

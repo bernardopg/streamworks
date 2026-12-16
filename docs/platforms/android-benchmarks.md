@@ -803,21 +803,33 @@ aparelho. A queda de canais vem do daily de 2026-12-15, que perdeu uma fonte
 esvaziada (entrada "Fonte esvaziada derrubou 85% do catálogo publicado pelo
 daily" em [`BUGS.md`](../../.tasks/testing/BUGS.md), corrigida no #197).
 
+### Ronda depois de uma publicação (2026-12-16)
+
+Conferida no daily manual `a5bddcb1`, disparado às 10:42 de 2026-12-16 para
+ter uma publicação nova sem reinício do control-room no meio. A caixa pediu o
+recorte BR às 10:42, ainda no run `46d08b0f` (`v2 montado pelo pedido: run
+46d08b0f, escopo BR, 1174 ms`); o snapshot `a5bddcb1` foi publicado às 11:42 e
+nenhum aparelho pediu nada depois disso. Log do control-room (o mesmo processo
+desde 01:32):
+
+| Momento (-03) | Linha do log | O que montou |
+| --- | --- | --- |
+| 11:45:39 | `v2 montado pelo pedido: run a5bddcb1, escopo completo, 4146 ms` | Geração completa, pedida pelo aquecimento do `publish_to_host.sh` |
+| 11:45:41 | `v2 montado pela ronda: run a5bddcb1, escopo BR, 1656 ms` | Recorte BR, montado pela ronda 2 s depois, sem pedido de aparelho |
+
+A ronda faz o que prometia: o primeiro aparelho a pedir BR depois da
+publicação acha o recorte pronto. A geração completa nunca aparece "pela
+ronda" depois de uma publicação, porque o aquecimento a pede antes (a ronda
+roda a cada 30 s). A prova vale só enquanto o processo não reinicia: um
+reinício entre o pedido e a publicação apaga a lista de países
+([AUD-54](../../.tasks/audit/AUD-54-v2-round-forgets-scopes.md)), como nas
+tentativas de 2026-12-15 e da madrugada de 2026-12-16.
+
 ### Não verificado
 
-- A ronda depois de uma publicação. Conferido em 2026-12-16 às 08:30, e ainda
-  sem prova: o host reiniciou sozinho às 16:47 de 2026-12-15 (o estado da ronda
-  se perdeu), a caixa pediu o recorte BR de novo às 18:42 (`v2 montado pelo
-  pedido: run c208589e, escopo BR, 1751 ms`) e uma implantação recriou o
-  control-room às 01:32 de 2026-12-16, antes do daily. No log do daily
-  `46d08b0f` (publicado às 04:56) há só `v2 montado pelo pedido: run 46d08b0f,
-  escopo completo, 5209 ms`, do aquecimento; nenhuma montagem pela ronda,
-  porque nenhum aparelho tinha pedido desde o reinício. A medição depende de a
-  lista de países sobreviver ao reinício
-  ([AUD-54](../../.tasks/audit/AUD-54-v2-round-forgets-scopes.md)).
-- Por que o aquecimento depois de uma troca de run (91,6 s; 97,5 s em
-  2026-12-16, com a montagem em 5,2 s) leva mais de dez vezes o de um processo
-  recém-iniciado (8,1 s)
+- Por que o aquecimento depois de uma troca de run leva mais de dez vezes o de
+  um processo recém-iniciado (8,1 s): 91,6 s em 2026-12-15, 97,5 s (montagem
+  em 5,2 s) e 175,5 s (montagem em 4,1 s) em 2026-12-16
   ([AUD-53](../../.tasks/audit/AUD-53-v2-warmup-slow.md)).
 
 ## 2026-12-15 — App relata se cada reprodução abriu (AUD-19)
