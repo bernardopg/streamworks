@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, médio, control-room, catalogo-v2, ops]
 related_tasks: [AUD-10, AUD-12, AUD-53]
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 ---
 ## Descrição
 
@@ -54,3 +54,7 @@ Gravar os países pedidos recentemente num arquivo pequeno no diretório de dado
 ## Notas
 
 - 2026-12-15: a causa do reinício do host de publicação fica no backlog operacional local (`TODO.md`), porque envolve dado do homelab.
+- 2026-12-16: sem reinício no meio, a ronda funciona. No daily manual `a5bddcb1` a caixa
+  pediu BR antes da publicação e o log mostrou `v2 montado pela ronda: run a5bddcb1,
+  escopo BR, 1656 ms` 2 s depois do aquecimento, sem pedido de aparelho. Esta tarefa
+  continua necessária só para o caso do reinício.
