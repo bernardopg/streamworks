@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, vod, fase-1]
 related_tasks: [AUD-28, AUD-32]
-last_updated: 2026-12-11
+last_updated: 2026-12-16
 ---
 ## Descrição
 
@@ -62,3 +62,4 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - Medição de 2026-12-11 no cache de fichas da produção contra o `vod.db` do VOD `ef729713`, só leitura: 265 pares (título, ano) recebiam ficha de outro ano, a mais de 3 anos de distância (239 filmes em 207 chaves, 26 séries em 19 chaves). A auditoria contou 197 chaves por outro recorte. Com a correção, esses pares deixam de receber a ficha errada já no primeiro acesso e entram na fila do enrich: a fila de filmes vai de 5.992 para 6.231 e a de séries de 0 para 26. A meta (0) se confirma depois do VOD de 2026-12-13.
 - O status fica em `To Do` com os passos marcados: AUD-03 e AUD-24 ocupam o WIP 2.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
+- 2026-12-16, medição com o VOD `58cfffd0` (2026-12-13) e o cache de fichas da produção, só leitura, pelo `lookup_cached` do servidor: nenhum homônimo recebe ficha de outro ano. Sobram 22 pares de filme e 5 de série com ficha a mais de 3 anos do ano do título, e todos são números que fazem parte do nome ("Blade Runner 2049", "Mulher-Maravilha 1984", "Rua do Medo: 1978", "Argentina, 1985", "Koko in 1999"), achados de propósito pela passada `título ano` da busca. Meta atingida para o que ela mede.
