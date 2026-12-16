@@ -8,7 +8,7 @@ USB. Isso não comprova paridade integral com o Electron, funcionamento de todas
 as fontes ou desempenho em todos os aparelhos.
 
 A produção continua no Docker local; configuração efetiva do runner em
-`/home/bitter/.local/share/streamworks-docker/config`, dados/logs/playlists no
+`~/.local/share/streamworks-docker/config`, dados/logs/playlists no
 checkout. Após autorização para conectar o aparelho, foi publicada a imagem e
 recriado somente o Control Room. O token de controle existente foi persistido no
 `.env` ignorado, sem expor ou versionar seu valor. Não foram disparados jobs,

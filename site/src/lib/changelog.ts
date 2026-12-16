@@ -9,21 +9,36 @@ export interface Release {
 
 const RELEASE = /^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})\s*$/gm;
 const MD_LINK = /!?\[([^\]]*)\]\([^)]*\)/g;
+/** Ids de tarefa entre parênteses, como "(ADD-08)": servem ao changelog, não a quem usa. */
+const TASK_REF = /\s*\((?:[A-Z]{2,5}-\d+(?:,\s*)?)+\)/g;
 const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
 /**
- * Primeira frase do item, sem links e com crases pareadas. Dois-pontos não
- * encerram a frase: no changelog eles separam a área ("Hub, Configurações:")
- * da mudança, e só a área não diz nada.
+ * Primeira frase do item, sem links e com crases pareadas, ou `null` quando
+ * ela passa de `limit`: a página inicial mostra frases inteiras, nunca um
+ * corte com reticências. Dois-pontos não encerram a frase: no changelog eles
+ * separam a área ("Hub, Configurações:") da mudança, e só a área não diz nada.
  */
-export function firstSentence(text: string, limit = 150): string {
-  let out = text.replace(/\s+/g, " ").replace(MD_LINK, "$1").replaceAll("**", "").trim();
+export function firstSentence(text: string, limit = 170): string | null {
+  let out = text.replace(/\s+/g, " ").replace(MD_LINK, "$1").replace(TASK_REF, "").replaceAll("**", "").trim();
   const stop = /[.;]\s/.exec(out);
-  if (stop && stop.index <= limit) out = out.slice(0, stop.index);
-  else if (out.length > limit) out = `${out.slice(0, limit).replace(/\s+\S*$/, "")}…`;
+  if (stop) out = out.slice(0, stop.index);
   out = out.replace(/[.;]$/, "");
+  if (out.length > limit) return null;
   if ((out.match(/`/g) ?? []).length % 2) out = out.replaceAll("`", "");
   return out;
+}
+
+/**
+ * Itens que só interessam a quem desenvolve o projeto: bancada, CI,
+ * dependências, rotas da API e caminhos do repositório. A página inicial
+ * fala com quem usa; o changelog completo continua com tudo.
+ */
+const INTERNAL_AREA = /^(bancada|dependências|ci|testes|cobertura|documentação|tarefas|agentes|site|release|empacotamento)\b/i;
+const INTERNAL_TEXT = /`[^`]*(?:\/|\.py|\.sh|\.ts|\.kt)[^`]*`|\bPR\b|\bworkflow\b/;
+
+export function isUserFacing(sentence: string): boolean {
+  return !sentence.startsWith("`") && !INTERNAL_AREA.test(sentence) && !INTERNAL_TEXT.test(sentence);
 }
 
 function items(body: string): string[] {
@@ -53,7 +68,11 @@ export function parseReleases(changelog: string, count = 3, bullets = 4): Releas
   return matches.slice(0, count).map((m, i) => {
     const end = matches[i + 1]?.index ?? changelog.length;
     const body = changelog.slice((m.index ?? 0) + m[0].length, end);
-    return { version: m[1], date: m[2], highlights: items(body).slice(0, bullets).map((t) => firstSentence(t)) };
+    const highlights = items(body)
+      .map((t) => firstSentence(t))
+      .filter((t): t is string => t !== null && isUserFacing(t))
+      .slice(0, bullets);
+    return { version: m[1], date: m[2], highlights };
   });
 }
 

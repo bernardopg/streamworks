@@ -9,6 +9,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Site: a barra do topo ficava transparente no Chrome e no Firefox (o
+  minificador descartava o `backdrop-filter`) e o texto da página aparecia
+  por trás dos links. Cinco páginas da documentação rolavam para o lado no
+  celular por URL e código longos, e a página de cobertura mostrava nove
+  badges quebrados, bloqueados pela política de segurança. A imagem do Hub
+  desktop não promete mais Windows e macOS, a home cita mais de 4.000
+  testes e as novidades mostram só frases inteiras de mudanças para quem usa.
+  O guia do Kodi perdeu os caminhos de uma máquina específica.
 - Cinema: série cujo título vem com o nome em português colado ao original
   ("Vidas Partidas Paramparca") ganha ficha. A busca tenta pedaços do título
   e só aceita um resultado quando as duas partes batem com o nome, o nome
@@ -32,6 +40,18 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   veio, e recuperar de uma cópia mantém esse dia. Antes cada cópia virava o
   "download de ontem" do daily seguinte, e uma fonte que continuava vazia
   ficava no catálogo para sempre.
+
+### Alterado
+
+- Site: a página inicial ficou cerca de um quarto mais curta. Premissas,
+  princípios, tecnologias e qualidade viraram uma seção só, as plataformas
+  entraram em "Por que usar" e as ilustrações genéricas deram lugar às
+  capturas reais. No celular, a vitrine e as novidades deslizam para o lado,
+  o APK aparece primeiro nos downloads, e um toque abre a captura em tela
+  cheia. O changelog recolhe as versões antigas, tabelas e blocos de código
+  mostram uma sombra quando há mais conteúdo para o lado, o cinza mais fraco
+  passou a ter contraste de 5,8:1 e nenhum link ou texto fica abaixo de 24 px
+  de altura ou de 12 px de fonte.
 
 ### Adicionado
 

@@ -935,7 +935,7 @@ streamworks kodi-install-addon [--source DIR] [--list PATH] [--url URL] [--remot
 
 | Flag       | Padrão                                                         | Descrição                         |
 | ---------- | -------------------------------------------------------------- | --------------------------------- |
-| `--source` | `/home/bitter/git-clones/xbmc/addons-omega/pvr.iptvsimple`    | Dir compilado com `addon.xml`     |
+| `--source` | `~/git-clones/xbmc/addons-omega/pvr.iptvsimple` (`STREAMWORKS_KODI_BUILD_ROOT`) | Dir compilado com `addon.xml`     |
 
 ### `kodi-install-inputstreams`
 

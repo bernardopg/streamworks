@@ -35,6 +35,8 @@ const sizes = phone ? "(max-width: 700px) 70vw, 360px" : "(max-width: 1200px) 10
   <Image
     src={src}
     alt={alt}
+    class="zoomable"
+    data-zoom={phone ? "phone" : ""}
     widths={widths}
     sizes={sizes}
     loading={eager ? "eager" : "lazy"}
