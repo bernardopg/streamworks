@@ -139,7 +139,8 @@
     "webworkify-webpack": "$webworkify-webpack",
     "tar": "^8.0.4",
     "app-builder-lib": {
-      "minimatch": "^11.0.10"
+      "minimatch": "^11.0.10",
+      "semver": "^7.8.6"
     },
     "@electron/universal": {
       "minimatch": "^11.0.10"
