@@ -22,7 +22,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 ## Passos de implementação
 
 - [x] [AUD-01](AUD-01-vod-host-prefilter-sampling.md): Host-prefilter do VOD decide 62% do pool por amostra fixa
-- [ ] [AUD-02](AUD-02-vault-hides-pool.md): Cofre esconde um terço do pool linear, até na full
+- [x] [AUD-02](AUD-02-vault-hides-pool.md): Cofre esconde um terço do pool linear, até na full
 - [x] [AUD-03](AUD-03-breaker-skip-recorded-as-failure.md): Pulo do circuit breaker gravado como falha testada
 - [x] [AUD-04](AUD-04-transient-counted-invalid.md): Transitório conta como inválido e o breaker derruba host saudável
 - [x] [AUD-05](AUD-05-hls-preflight-wrong-base-url.md): Preflight HLS resolve a URL filha contra a base errada

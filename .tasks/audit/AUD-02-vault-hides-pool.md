@@ -1,7 +1,7 @@
 ---
 id: AUD-02
 title: "Cofre esconde um terço do pool linear, até na full"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, critico, pipeline, fase-1]
 related_tasks: [AUD-21, AUD-22]
-last_updated: 2026-12-16
+last_updated: 2026-12-17
 ---
 ## Descrição
 
@@ -63,12 +63,13 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Canais com variante ok no daily seguinte | 75.035 | > 75.035 | `funnel.json` (AUD-19) |
 | Duração da full | 7h16 | ≤ 9h | run-state da full |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui. Full feita (Notas); falta o daily seguinte, 2026-12-17.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui: full `38ab6dac` e daily `57be9149` (Notas).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
 - 2026-12-11: código e testes no branch `fix/aud-02-vault-full`. O benchmark sai da full de quarta, 2026-12-16; o status fica em `To Do` pelo WIP 2 enquanto AUD-03 e AUD-41 esperam medição.
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
 - 2026-12-16, full `38ab6dac` (12:00–14:55, `IPTV_STREAM_VAULT_IGNORE=1`), pool BR de 63.794 URLs: 0 URLs sem teste por cofre (linha de base 84.466 na full `2057cb55`, antes do escopo BR); os não testados foram 888 `retry_circuit` e 2 DRM. O cofre teve 7.061 URLs testadas e 208 recuperadas (2,9%): `dead_http` 164 de 3.437, `other_failure` 31 de 402, `transient` 10 de 1.632, `decoder_failure` 2 de 121, `segment_4xx` 1 de 33; `auth_required` (716), `headers_or_geo_blocked` (590), `content_invalid` (125) e `geo_blocked` (5) não devolveram nada. A estimativa [I] de 6,9% a 30% de URLs vivas escondidas não se confirmou no pool BR. Duração 2h54m (meta ≤ 9h); gate `enforcing` ok. Canais com variante ok: 25.748 na full, contra 25.801 no daily `a5bddcb1` da mesma manhã; a linha de base de 75.035 é de antes do escopo BR e não serve de comparação. O critério sai do daily de 2026-12-17, contra os 25.801.
+- 2026-12-17, daily `57be9149` (04:00–05:24): 25.908 canais com variante ok no funil, contra 25.801 no daily `a5bddcb1`, com o mesmo escopo BR (+107). Meta atingida. O código entrou no `main` pelo PR #114 com o `CI ok` verde; fechada.

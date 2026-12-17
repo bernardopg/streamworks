@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, pipeline, fetch]
 related_tasks: [AUD-52, AUD-51]
-last_updated: 2026-12-16
+last_updated: 2026-12-17
 ---
 ## Descrição
 
@@ -59,10 +59,11 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real.
 
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
 - [x] Merge no `main` com o `CI ok` verde.
-- [ ] Nos dois dailies seguintes ao merge, a cópia da fonte esvaziada ganha `.origin` e o detalhe do fetch repete o mesmo dia de origem nos dois, em vez de avançar um dia por run.
+- [ ] Nos dois dailies seguintes ao merge, a cópia da fonte esvaziada ganha `.origin` e o detalhe do fetch repete o mesmo dia de origem nos dois, em vez de avançar um dia por run. Primeiro daily conferido: 2026-12-17 (`57be9149`, origem 2026-12-16); falta o de 2026-12-18.
 
 ## Notas
 
 - 2026-12-16: achado na conferência do daily `46d08b0f`. Registro em [BUGS.md](../testing/BUGS.md), "Fonte esvaziada derrubou 85% do catálogo publicado pelo daily". Se a fonte continuar vazia, a janela real de 7 dias a partir de 2026-12-14 acaba em 2026-12-21; até a correção, ela segue no catálogo depois disso.
 - 2026-12-16: escolhida a origem ao lado da cópia (`<fonte>.m3u.origin`, só o dia). Ela não depende do manifesto do fetch de outro dia, que é reescrito a cada run do mesmo dia, nem de a pasta do download real ainda existir. O merge só lê `*.m3u` e o fetch apaga o raw do dia no início, então o arquivo não vaza para outra etapa nem sobra de um run anterior. As cópias feitas antes da correção não têm `.origin` e valem como download do dia da pasta: a fonte esvaziada conta a partir de 2026-12-16 e sai do catálogo no daily de 2026-12-24, se continuar vazia.
 - 2026-12-16: merge do PR #209 (`8f2fb71`) com o `CI ok` verde; gates locais com exit 0 (pytest completo com 4.035 testes e 99,41%, ruff, mypy, `tasks_check`, site, gitleaks). Falta só a conferência dos dailies de 2026-12-17 e 2026-12-18.
+- 2026-12-17, primeiro daily depois do merge (`57be9149`): as duas fontes recuperadas do cache (de 161 ok e 2 `recovered`) têm `<fonte>.m3u.origin` com `2026-12-16` ao lado da cópia em `data/raw/2026-12-17/`, e o `fetch.tsv` diz `cache reutilizado de 2026-12-16` nas duas. No daily de 2026-12-16 o detalhe era `cache reutilizado de 2026-12-15`: as cópias antigas, sem `.origin`, valeram pelo dia da pasta, como previsto. Falta o daily de 2026-12-18, que deve repetir `2026-12-16`.

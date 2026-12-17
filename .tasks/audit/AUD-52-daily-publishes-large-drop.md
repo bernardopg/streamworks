@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, pipeline, publicacao]
 related_tasks: [AUD-51, AUD-20, AUD-19]
-last_updated: 2026-12-16
+last_updated: 2026-12-17
 ---
 ## Descrição
 
@@ -58,3 +58,4 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real.
 
 - 2026-12-15: achado na análise do daily de `909aa9a5`. O registro do defeito da fonte vazia está em [BUGS.md](../testing/BUGS.md), "Fonte esvaziada derrubou 85% do catálogo publicado pelo daily".
 - 2026-12-16: merge do PR #210 (`b14af11`) com o `CI ok` verde. Gates locais antes do merge: pytest completo com 4.050 testes e 99,40% de cobertura, ruff, mypy, ShellCheck 0.12.0, `tasks_check`, `check_release_metadata`, site e gitleaks, todos com exit 0. O primeiro daily com a trava é o de 2026-12-17.
+- 2026-12-17, primeiro daily com a trava (`57be9149`): publicou sem segurar. `publication_guard`: `dentro_do_limite`, publicados 54.609 → 55.064 (−0,8% de queda, ou seja, alta) contra a full `38ab6dac`, pool 63.794 → 64.050, limite 30%.
