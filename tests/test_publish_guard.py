@@ -44,11 +44,11 @@ def _snapshot_dir(root: Path, published: dict[str, int], pool: dict[str, int]) -
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
-        (None, 30.0),
-        ("", 30.0),
+        (None, 10.0),
+        ("", 10.0),
         ("45", 45.0),
         ("12,5", 12.5),
-        ("lixo", 30.0),
+        ("lixo", 10.0),
         ("0", 0.0),
         ("-5", 0.0),
         ("150", 100.0),

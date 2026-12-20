@@ -312,8 +312,7 @@ if gate.get("held"):
         f"⚠️ Publicação retida: {count(gate.get('current_total'))} títulos contra "
         f"{count(gate.get('previous_total'))} no ar (-{fmt_num(gate.get('drop_pct'))}%, "
         f"limite {fmt_num(gate.get('max_drop_pct'))}%).",
-        "O Cinema segue com o snapshot anterior. Se o próximo run cair de novo,"
-        " a geração nova é publicada.",
+        "O Cinema segue com o snapshot anterior. Aguarde a recuperação ou libere manualmente.",
         "",
     ]
 elif gate.get("reason") == "confirmed_drop":

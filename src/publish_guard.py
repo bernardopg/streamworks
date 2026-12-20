@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 #: Queda de publicados (em %) acima da qual o daily não troca o ponteiro.
-DEFAULT_MAX_DROP_PCT = 30.0
+DEFAULT_MAX_DROP_PCT = 10.0
 #: Fontes listadas na mensagem, das que mais perderam entradas.
 TOP_SOURCES = 5
 #: Arquivo publicado que decide e arquivo do pool que só informa.

@@ -683,7 +683,8 @@ verificação de reprodução.
 | `IPTV_HTTP_PREFLIGHT_BATCH_DEADLINE` | `600` | Prazo por lote em segundos; itens restantes seguem para a fase ativa, sem falso negativo. |
 | `IPTV_HTTP_MAX_PER_HOST` | `8` | Orçamento inicial por host; 429 e falhas transitórias o reduzem. |
 | `IPTV_VOD_HTTP_MAX_PER_HOST` | `24` | Concorrência por host exclusiva de `streamworks vod`; não altera o pipeline linear. |
-| `IPTV_VOD_MAX_DROP_PCT` | `50` | Queda máxima de títulos contra o VOD publicado. Acima dela o snapshot anterior fica no ar e o Telegram avisa; se o run seguinte cair de novo, a geração menor é publicada. |
+| `IPTV_VOD_CACHE_TTL_VALID` | `691200` | Oito dias para positivos HTTP/HLS do VOD semanal. Tokens e hosts degradados mantêm prazos curtos. O histórico de decaimento fica separado do linear. |
+| `IPTV_VOD_MAX_DROP_PCT` | `4` | Queda máxima de títulos contra o VOD publicado. Acima dela o snapshot anterior fica no ar e o Telegram avisa. A repetição da queda mantém a retenção até recuperação ou liberação manual. |
 | `IPTV_VOD_GATE_MIN_PREVIOUS` | `1000` | Tamanho mínimo do VOD publicado para a trava de queda valer. |
 | `IPTV_VOD_FORCE_PUBLISH` | `0` | `1` publica a geração VOD mesmo com queda acima do limite. Use só numa execução manual. |
 | `IPTV_HTTP_MAX_BYTES` | `32768` | Limite de bytes para preflight, manifesto HLS e Range progressivo. |
@@ -722,7 +723,7 @@ verificação de reprodução.
 | `IPTV_STREAM_VAULT_OK_MEMORY_DAYS` | `30` | Stream que funcionou nesse período nunca vira `rejeito`, só `suspeito`. No replay de 14 runs, reduziu os streams atrasados de 945 para 438 com quase a mesma economia. |
 | `IPTV_STREAM_VAULT_PROBATION_PCT` | `5` | Porcentagem dos streams em descanso que voltam à validação a cada run, sorteada por dia e URL. `0` desliga. |
 | `IPTV_STREAM_VAULT_PROBATION_KNOWN_PCT` | `25` | A mesma fatia para canais de família do registro (`src/channel_families.json`): Premiere, SporTV, ESPN... |
-| `IPTV_PUBLISH_MAX_DROP_PCT` | `30` | Trava do daily (AUD-52): queda de publicados acima desta porcentagem, contra o snapshot de `current.json`, grava o snapshot sem trocar o ponteiro e termina o run como segurado (exit 3). `0` desliga. Medido em 30 pares de dailies: a pior queda normal foi 5,4%. |
+| `IPTV_PUBLISH_MAX_DROP_PCT` | `10` | Trava do daily (AUD-52): queda de publicados acima desta porcentagem, contra o snapshot de `current.json`, grava o snapshot sem trocar o ponteiro e termina o run como segurado (exit 3). `0` desliga. Medido em 30 pares de dailies: a pior queda normal foi 5,4%. |
 | `IPTV_PUBLISH_ALLOW_DROP` | `0` | Com `1`, o daily publica mesmo acima da trava. Para liberar um run já segurado sem refazer o daily, use `streamworks cli publish-held --run-id RUN_ID`. |
 | `IPTV_FULL_GATE_MODE` | `enforcing` | `enforcing` grava `quality-*.json` e bloqueia promoção quando o gate falha; `audit` apenas avisa. |
 | `IPTV_FULL_MAX_TRANSIENT_PCT` | `20.0` | Teto de `transient_unresolved` do full gate; valores acima bloqueiam a promoção do snapshot. |
