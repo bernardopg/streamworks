@@ -1,7 +1,7 @@
 ---
 id: AUD-43
 title: "Revive automático desfaz fontes arquivadas pelo operador"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, crítico, pipeline, fontes]
 related_tasks: [AUD-41, AUD-44]
-last_updated: 2026-12-12
+last_updated: 2026-12-19
 ---
 ## Descrição
 
@@ -56,7 +56,7 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 ### Verificação em produção
 
-- [ ] O source-health seguinte ao deploy não reativa nenhuma linha etiquetada (mensagem do Telegram e `config/sources.txt`).
+- [x] O source-health seguinte ao deploy não reativa nenhuma linha etiquetada (mensagem do Telegram e `config/sources.txt`). Evidência: source-health de 2026-12-18 (08:15–09:13, -03, rc=0) na imagem `8ad259e`, que contém `ea1df62`. Das 297 fontes sondadas, nenhuma tinha etiqueta. As 17 reativadas ("♻️ Revive: 17 fontes") vinham de quarentena comum. `config/sources.txt` ficou com 0 linhas ativas começando com `[`. As 135 etiquetadas seguem comentadas: 123 `# [br-only 2026-12-10]` e 12 de 2026-12-12. Nenhuma reativação de 2026-12-18 veio de linha etiquetada. Sem `[warn] revive recusado`, porque `suggest_revival` já pula a etiqueta antes de sondar.
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. Lista no PR #140: `ruff check`, `ruff format --check`, `mypy src`, ShellCheck 0.12.0, `tasks_check`, `check_agent_instructions`, `check_release_metadata`, pytest 3.11 com cobertura (3.666 passed, TOTAL 99%), Hub `lint`/`typecheck`/`test:coverage` (652 passed)/`build`, Playwright (30 passed), site `npm test`/`build` e gitleaks sem vazamento.
 - [x] Merge no `main` com o `CI ok` verde. PR #140, merge `ea1df62` em 2026-12-12; `CI ok` verde no PR e no `main`.
 
@@ -65,3 +65,4 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - Achado na revisão dos runs e das mensagens do Telegram de 2026-12-11.
 - Nomes e URLs das fontes afetadas ficam fora do repositório.
 - 2026-12-12: código em produção desde `ea1df62` e `config/sources.txt` restaurado (0 linhas ativas etiquetadas). Fica `To Do` até o source-health de sexta 2026-12-18 comprovar que o revive não reativa linha etiquetada.
+- 2026-12-19: conferida em produção no source-health de 2026-12-18; fechada. A mensagem do source-health sai por `notify_telegram.sh` e fica em `logs/telegram-sent.log`, não em `logs/telegram-messages.jsonl`.
