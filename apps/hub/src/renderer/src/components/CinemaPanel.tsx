@@ -9,6 +9,10 @@ import type { VodProgress } from '@/lib/library'
 import FilterDropdown from './FilterDropdown'
 import AddonShelf from './AddonShelf'
 import AddonSources from './AddonSources'
+import CinemaSections from './CinemaSections'
+import type { AddonCatalogRow } from '@/api/client'
+import { loadSectionCovers, mergeSections } from '@/lib/cinemaSections'
+import type { AddonSection } from '@/lib/cinemaSections'
 import { deferEffect } from '@/lib/deferEffect'
 import { asChannel, tmdbImage } from '@/lib/vod'
 import { peekSeries, SERIES_INTENT_EVENT, takeSeries } from '@/lib/cinemaIntent'
@@ -76,6 +80,20 @@ export default function CinemaPanel({ onPlay }: Props) {
     return () => window.removeEventListener(SERIES_INTENT_EVENT, open)
   }, [])
   const [selectedMovie, setSelectedMovie] = useState<VodItem | null>(null)
+  // ADD-23: seções do Cinema. As dos addons chegam com as fileiras; as do
+  // catálogo próprio, com o resumo. A seção escolhida filtra os dois.
+  const [addonRows, setAddonRows] = useState<AddonCatalogRow[]>([])
+  const [addonSections, setAddonSections] = useState<AddonSection[]>([])
+  const [chosenSection, setChosenSection] = useState('')
+  const [covers, setCovers] = useState<Record<string, string[]>>({})
+  const sections = useMemo(() => mergeSections(addonSections, summary.sections), [addonSections, summary.sections])
+  // Seção que sumiu (addon removido, catálogo novo) volta para "Tudo".
+  const sectionInfo = sections.find(item => item.id === chosenSection) ?? null
+  const section = sectionInfo?.id ?? ''
+  const onCatalogs = useCallback((rows: AddonCatalogRow[], found: AddonSection[]) => {
+    setAddonRows(rows)
+    setAddonSections(found)
+  }, [])
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [country, setCountry] = useState('')
@@ -91,7 +109,12 @@ export default function CinemaPanel({ onPlay }: Props) {
     [continueWatching],
   )
   // Abas sem títulos somem depois que o resumo chega ("0 programas" não ajuda).
-  const tabCounts: Record<Tab, number> = { movies: summary.movies, series: summary.series, recordings: summary.recordings }
+  // Numa seção, as abas contam só os títulos dela (programas não têm seção).
+  const tabCounts: Record<Tab, number> = sectionInfo
+    ? { movies: sectionInfo.movies, series: sectionInfo.series, recordings: 0 }
+    : { movies: summary.movies, series: summary.series, recordings: summary.recordings }
+  // Seção que só existe nos addons: o catálogo próprio não tem o que mostrar.
+  const vodHidden = sectionInfo !== null && sectionInfo.movies + sectionInfo.series === 0
   const tabVisible = (value: Tab) => summaryLoading || tabCounts[value] > 0
   const countryOptions = useMemo(() => summary.countries.map(facet => ({
     value: facet.value,
@@ -137,7 +160,7 @@ export default function CinemaPanel({ onPlay }: Props) {
       // O deslocamento é o que o servidor já entregou, não o que está em tela:
       // títulos repetidos são recolhidos na grade.
       const offset = append ? fetchedRef.current : 0
-      const options = { q: debouncedQuery, country, genre, limit: 60, offset }
+      const options = { q: debouncedQuery, country, genre: section ? '' : genre, section, limit: 60, offset }
       const response = tab === 'movies'
         ? await fetchVodMovies(options)
         : (tab === 'recordings' ? await fetchVodRecordings(options) : await fetchVodSeries(options))
@@ -163,12 +186,36 @@ export default function CinemaPanel({ onPlay }: Props) {
         setLoadingMore(false)
       }
     }
-  }, [country, debouncedQuery, genre, tab])
+  }, [country, debouncedQuery, genre, section, tab])
 
-  useEffect(() => deferEffect(() => load(false)), [tab, debouncedQuery, country, genre]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => (vodHidden ? undefined : deferEffect(() => load(false))), [tab, debouncedQuery, country, genre, section, vodHidden]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Capas dos cartões de seção: uma busca por seção. As fileiras dos addons e
+  // o resumo do catálogo chegam em momentos diferentes, e a seção pode ganhar
+  // títulos depois de já ter capas só de addon: a assinatura diz o que a
+  // seção tinha quando as capas foram pedidas, e a busca se repete se mudou.
+  const coverRequests = useRef<Record<string, string>>({})
+  const coverKey = sections.map(item => `${item.id}:${item.rows}:${item.movies}:${item.series}`).join(',')
+  useEffect(() => deferEffect(() => {
+    for (const item of sections) {
+      const signature = `${item.rows}:${item.movies}:${item.series}`
+      if (coverRequests.current[item.id] === signature) continue
+      coverRequests.current[item.id] = signature
+      const row = addonRows.find(candidate => candidate.section === item.id && !candidate.search_only)
+      void loadSectionCovers(item, row).then(found => {
+        // Resposta de um pedido antigo não passa por cima da do mais novo.
+        if (found.length > 0 && coverRequests.current[item.id] === signature) setCovers(previous => ({ ...previous, [item.id]: found }))
+      })
+    }
+  }), [coverKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const visible = tab === 'movies' ? movies.length : (tab === 'recordings' ? recordings.length : series.length)
   const title = tab === 'movies' ? 'Filmes' : (tab === 'recordings' ? 'Programas' : 'Séries')
+  // As chaves mantêm as seções e a prateleira montadas quando o resumo chega e
+  // a tela troca de forma (catálogo, sem catálogo, erro): sem elas a prateleira
+  // remontava e pedia as fileiras dos addons outra vez.
+  const sectionBar = <CinemaSections key="sections" sections={sections} value={section} onChange={setChosenSection} covers={covers} />
+  const shelf = <AddonShelf key="shelf" onPlay={onPlay} section={section} onCatalogs={onCatalogs} />
   const hero = useMemo(() => {
     const list: (VodItem | VodSeries)[] = tab === 'movies' ? movies : (tab === 'recordings' ? recordings : series)
     const backdrop = list.find(item => item.meta?.backdrop_path)
@@ -179,7 +226,7 @@ export default function CinemaPanel({ onPlay }: Props) {
 
   // Sem VOD próprio, o Cinema ainda mostra o que os addons do usuário entregam.
   if (summaryError) {
-    return <div className="min-h-full bg-[#08080d] pb-16 text-white"><ResumeRow entries={resumable} onPlay={onPlay} /><AddonShelf onPlay={onPlay} /><CinemaUnavailable error={summaryError} onRetry={() => {
+    return <div className="min-h-full bg-[#08080d] pb-16 text-white">{sectionBar}<ResumeRow entries={resumable} onPlay={onPlay} />{shelf}<CinemaUnavailable error={summaryError} onRetry={() => {
       setSummaryLoading(true)
       setSummaryError('')
       setSummaryRetry(value => value + 1)
@@ -188,7 +235,7 @@ export default function CinemaPanel({ onPlay }: Props) {
 
   if (!summaryLoading && !summary.available) {
     // Sem catálogo próprio, os títulos de addon ainda retomam de onde pararam.
-    return <div className="min-h-full bg-[#08080d] pb-16 text-white"><ResumeRow entries={resumable} onPlay={onPlay} /><AddonShelf onPlay={onPlay} /><CinemaUnavailable /></div>
+    return <div className="min-h-full bg-[#08080d] pb-16 text-white">{sectionBar}<ResumeRow entries={resumable} onPlay={onPlay} />{shelf}<CinemaUnavailable /></div>
   }
 
   return (
@@ -205,23 +252,26 @@ export default function CinemaPanel({ onPlay }: Props) {
               <Clapperboard size={18} /> StreamWorks Cinema
             </div>
             <h1 className="text-2xl font-black leading-none tracking-[-0.035em] sm:text-4xl">
-              Filmes, séries e programas
+              {sectionInfo ? sectionInfo.label : 'Filmes, séries e programas'}
             </h1>
+            {sectionInfo && <p className="mt-2 text-sm text-ink-300">{sectionInfo.description}</p>}
           </div>
           <div className="hidden flex-wrap gap-2 sm:flex">
-            {summary.movies > 0 && <Metric icon={<Film size={15} />} value={summary.movies} label="filmes" />}
-            {summary.series > 0 && <Metric icon={<Tv2 size={15} />} value={summary.series} label="séries" />}
-            {summary.episodes > 0 && <Metric icon={<Layers3 size={15} />} value={summary.episodes} label="episódios" />}
-            {summary.recordings > 0 && <Metric icon={<Play size={15} />} value={summary.recordings} label="programas" />}
+            {tabCounts.movies > 0 && <Metric icon={<Film size={15} />} value={tabCounts.movies} label="filmes" />}
+            {tabCounts.series > 0 && <Metric icon={<Tv2 size={15} />} value={tabCounts.series} label="séries" />}
+            {!sectionInfo && summary.episodes > 0 && <Metric icon={<Layers3 size={15} />} value={summary.episodes} label="episódios" />}
+            {tabCounts.recordings > 0 && <Metric icon={<Play size={15} />} value={tabCounts.recordings} label="programas" />}
           </div>
         </div>
       </section>
 
+      {sectionBar}
+
       <ResumeRow entries={resumable} onPlay={onPlay} />
 
-      <AddonShelf onPlay={onPlay} />
+      {shelf}
 
-      <section className="mx-auto max-w-[1600px] px-[var(--page-pad)] py-5 sm:py-7">
+      {!vodHidden && <section className="mx-auto max-w-[1600px] px-[var(--page-pad)] py-5 sm:py-7">
         <div className="mb-6 flex flex-col gap-4 border-b border-white/10 pb-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex rounded-xl border border-white/10 bg-black/30 p-1">
@@ -242,7 +292,8 @@ export default function CinemaPanel({ onPlay }: Props) {
             {/* Mesmo dropdown dos filtros do Ao vivo (antes, <select> nativo). */}
             <div className="flex flex-wrap gap-2" role="group" aria-label="Filtros do Cinema">
               {countryOptions.length > 0 && <FilterDropdown label="País" options={countryOptions} value={country} onChange={setCountry} />}
-              {genreOptions.length > 0 && <FilterDropdown label="Gênero" options={genreOptions} value={genre} onChange={setGenre} />}
+              {/* A seção já é um conjunto de gêneros: o filtro de gênero some nela. */}
+              {!section && genreOptions.length > 0 && <FilterDropdown label="Gênero" options={genreOptions} value={genre} onChange={setGenre} />}
             </div>
           </div>
         </div>
@@ -271,7 +322,7 @@ export default function CinemaPanel({ onPlay }: Props) {
             )}
           </>
         )}
-      </section>
+      </section>}
 
       <p className="mx-auto max-w-[1600px] px-[var(--page-pad)] text-[11px] leading-relaxed text-ink-500">
         Capas, sinopses e fichas técnicas: <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer" className="text-ink-500 underline-offset-2 hover:underline">TMDB</a>. Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.

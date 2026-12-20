@@ -3,6 +3,7 @@ import { Puzzle, Search, X } from 'lucide-react'
 import { fetchAddonCatalog, listImage, fetchAddonCatalogs, fetchAddonMeta, searchAddons } from '@/api/client'
 import type { AddonCatalogRow, AddonItem, AddonMeta, AddonVideo } from '@/api/client'
 import type { Channel, ChannelVariant } from '@/types'
+import type { AddonSection } from '@/lib/cinemaSections'
 import { deferEffect } from '@/lib/deferEffect'
 import AddonSources from './AddonSources'
 
@@ -12,14 +13,20 @@ import AddonSources from './AddonSources'
 
 interface Props {
   onPlay: (channel: Channel, variants?: ChannelVariant[]) => void
+  /** ADD-23: seção do Cinema escolhida; vazio mostra as fileiras de todas. */
+  section?: string
+  /** Avisa quais fileiras e seções os addons têm, para o Cinema montar as seções. */
+  onCatalogs?: (catalogs: AddonCatalogRow[], sections: AddonSection[]) => void
 }
 
 type Row = Pick<AddonCatalogRow, 'addon' | 'addon_name' | 'type' | 'id' | 'name'> & { paged?: boolean }
 
+// Fileiras abertas de início; o resto fica atrás de "Mostrar mais fileiras".
+// Cada fileira aberta é um pedido ao addon, e uma dúzia de addons passa de 40.
 const MAX_ROWS = 12
-const TYPE_LABEL: Record<string, string> = { movie: 'Filme', series: 'Série', channel: 'Canal', tv: 'TV' }
+const TYPE_LABEL: Record<string, string> = { movie: 'Filme', series: 'Série', channel: 'Canal', tv: 'TV', anime: 'Anime', dorama: 'Dorama', novela: 'Novela', novelinha: 'Novelinha', desenho: 'Desenho' }
 // Addons repetem o nome da fileira entre tipos ("Popular" de filmes e de séries).
-const ROW_TYPE_LABEL: Record<string, string> = { movie: 'Filmes', series: 'Séries', channel: 'Canais', tv: 'TV' }
+const ROW_TYPE_LABEL: Record<string, string> = { movie: 'Filmes', series: 'Séries', channel: 'Canais', tv: 'TV', anime: 'Animes', dorama: 'Doramas', novela: 'Novelas', novelinha: 'Novelinhas', desenho: 'Desenhos' }
 
 /** "Filmes · Cinemeta"; sem o tipo quando a fileira já se chama assim. */
 function rowOrigin(row: Row): string {
@@ -31,8 +38,16 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-export default function AddonShelf({ onPlay }: Props) {
+export default function AddonShelf({ onPlay, section = '', onCatalogs }: Props) {
   const [catalogs, setCatalogs] = useState<AddonCatalogRow[]>([])
+  const [expanded, setExpanded] = useState(false)
+  // Trocar de seção recolhe as fileiras: ajuste durante o render (padrão do
+  // React para estado derivado de props), sem efeito em cascata.
+  const [shownSection, setShownSection] = useState(section)
+  if (shownSection !== section) {
+    setShownSection(section)
+    setExpanded(false)
+  }
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<(Row & { items: AddonItem[] })[] | null>(null)
   const [searching, setSearching] = useState(false)
@@ -41,10 +56,14 @@ export default function AddonShelf({ onPlay }: Props) {
   useEffect(() => {
     const controller = new AbortController()
     fetchAddonCatalogs(controller.signal)
-      .then(res => setCatalogs(res.catalogs ?? []))
+      .then(res => {
+        setCatalogs(res.catalogs ?? [])
+        onCatalogs?.(res.catalogs ?? [], res.sections ?? [])
+      })
       .catch(() => { /* sem addons ou servidor antigo: a seção não aparece */ })
     return () => controller.abort()
-  }, [])
+    // `onCatalogs` é só o aviso da resposta: uma função nova não refaz o pedido.
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const canSearch = catalogs.some(row => row.search)
   const text = query.trim()
@@ -62,9 +81,16 @@ export default function AddonShelf({ onPlay }: Props) {
     return () => { window.clearTimeout(timer); controller.abort() }
   }, [text])
 
-  const rows = useMemo(() => catalogs.filter(row => !row.search_only).slice(0, MAX_ROWS), [catalogs])
-  if (catalogs.length === 0) return null
+  const available = useMemo(
+    () => catalogs.filter(row => !row.search_only && (!section || row.section === section)),
+    [catalogs, section],
+  )
+  const rows = expanded ? available : available.slice(0, MAX_ROWS)
+  const hidden = available.length - rows.length
   const showingSearch = text.length >= 2
+  if (catalogs.length === 0) return null
+  // Seção sem fileira de addon: só o catálogo próprio aparece.
+  if (section && available.length === 0 && !showingSearch) return null
 
   return (
     <section className="mx-auto max-w-[1600px] px-[var(--page-pad)] pt-6" aria-label="Dos seus addons">
@@ -86,7 +112,16 @@ export default function AddonShelf({ onPlay }: Props) {
           : results && results.length === 0
             ? <p className="py-6 text-sm text-ink-500">Nenhum addon encontrou “{text}”.</p>
             : (results ?? []).map(row => <ShelfRow key={`${row.addon}/${row.type}/${row.id}`} row={row} initial={row.items} onSelect={setSelected} />)
-      ) : rows.map(row => <ShelfRow key={`${row.addon}/${row.type}/${row.id}`} row={row} onSelect={setSelected} />)}
+      ) : (
+        <>
+          {rows.map(row => <ShelfRow key={`${row.addon}/${row.type}/${row.id}`} row={row} onSelect={setSelected} />)}
+          {hidden > 0 && (
+            <button onClick={() => setExpanded(true)} className="mb-5 min-h-11 rounded-xl border border-violet-300/25 bg-violet-400/10 px-5 text-sm font-black text-violet-100 transition hover:bg-violet-400/20">
+              Mostrar mais {hidden} {hidden === 1 ? 'fileira' : 'fileiras'}
+            </button>
+          )}
+        </>
+      )}
 
       {selected && <AddonTitleDrawer item={selected} onClose={() => setSelected(null)} onPlay={(channel, variants) => { setSelected(null); onPlay(channel, variants) }} />}
     </section>
@@ -173,10 +208,14 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
   const [meta, setMeta] = useState<AddonMeta | null>(null)
   const [video, setVideo] = useState<AddonVideo | null>(null)
   const [season, setSeason] = useState<number | null>(null)
-  const isSeries = item.type === 'series'
+  const [metaSettled, setMetaSettled] = useState(false)
   // Canal ao vivo; os "vídeos" de um canal são os programas que já passaram
   // (catch-up da conta Xtream), tocados pela URL de arquivo do painel.
   const isLive = item.type === 'tv' || item.type === 'channel'
+  // Título de tipo de seção (`anime`, `dorama`…) é série quando a ficha traz
+  // episódios e filme quando não traz: só a ficha diz, então ele espera por ela.
+  const bySection = !isLive && item.type !== 'movie' && item.type !== 'series'
+  const isSeries = item.type === 'series' || (bySection && (meta?.videos.length ?? 0) > 0)
   const shown = meta ?? item
 
   useEffect(() => {
@@ -198,10 +237,11 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
         if (seasons.length) setSeason(Math.min(...seasons))
       })
       .catch(() => { /* sem ficha: fica o que veio do catálogo */ })
+      .finally(() => { if (!controller.signal.aborted) setMetaSettled(true) })
     return () => controller.abort()
   }, [item])
 
-  const target = isSeries ? video?.id : isLive && video ? video.id : item.id
+  const target = isSeries ? video?.id : isLive && video ? video.id : bySection && !metaSettled ? undefined : item.id
   const pastShows = isLive ? meta?.videos ?? [] : []
 
   const seasons = useMemo(() => {
