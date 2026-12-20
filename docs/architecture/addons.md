@@ -56,7 +56,7 @@ permitem, sem transformar o app num executor de código de terceiros.
 
 | Campo | Regra |
 | --- | --- |
-| `id` | obrigatório, `[A-Za-z0-9._-]{3,128}`; identifica o addon na instalação e no cache |
+| `id` | obrigatório, `[A-Za-z0-9._\|:@+~-]{3,128}` (o `\|` e o `:` aparecem em addons publicados, como o MediaFusion hospedado); identifica o addon na instalação e no cache |
 | `version` | obrigatório, semver |
 | `name`, `description`, `logo` | texto limitado (80 / 500 caracteres); `logo` fora de `https` é descartado |
 | `resources` | lista de `catalog`, `meta`, `stream`, `subtitles`, na forma curta ou com `types` e `idPrefixes` |
