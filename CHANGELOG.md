@@ -40,6 +40,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   veio, e recuperar de uma cópia mantém esse dia. Antes cada cópia virava o
   "download de ontem" do daily seguinte, e uma fonte que continuava vazia
   ficava no catálogo para sempre.
+- Addons: o MediaFusion instala. O id dele tem uma barra vertical
+  (`stremio.addons.mediafusion|elfhosted`), e o app só aceitava letras,
+  números, ponto, hífen e sublinhado no id de um addon. Agora valem também
+  `|`, `:`, `@`, `+` e `~`, no servidor e no app Android.
 
 ### Alterado
 
