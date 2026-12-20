@@ -1,8 +1,9 @@
-import { ChevronRight, ExternalLink, Film, Heart, Play, Radio, Search, SearchX, Tv2, X } from 'lucide-react'
+import { ChevronRight, ExternalLink, Film, Heart, Play, Puzzle, Radio, Search, SearchX, Tv2, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import type { Channel, ChannelGroup, ChannelVariant, VodItem, VodSeries } from '@/types'
-import { fetchChannelGroups, fetchVodMovies, fetchVodSeries } from '@/api/client'
+import { fetchChannelGroups, fetchVodMovies, fetchVodSeries, listImage, searchAddons } from '@/api/client'
+import type { AddonItem } from '@/api/client'
 import { useAppContext } from '@/context/AppContext'
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
@@ -22,11 +23,46 @@ const SCOPES: { id: SearchScope; label: string; icon: LucideIcon; placeholder: s
   { id: 'series', label: 'Séries', icon: Tv2, placeholder: 'Buscar séries' },
 ]
 
-/** Uma linha de resultado, igual para canal, filme e série. */
+/** Uma linha de resultado, igual para canal, filme, série e título de addon. */
 type Hit =
   | { kind: 'live'; id: string; title: string; group: ChannelGroup }
   | { kind: 'movie'; id: string; title: string; item: VodItem }
   | { kind: 'series'; id: string; title: string; series: VodSeries }
+  /** Título de um addon: abre a ficha dele no Cinema, com as fontes. */
+  | { kind: 'addon'; id: string; title: string; item: AddonItem; addonName: string; rowName: string }
+
+type AddonRows = Awaited<ReturnType<typeof searchAddons>>['rows']
+
+/** A busca dos addons exige ao menos duas letras (o servidor recusa menos). */
+const ADDON_MIN_QUERY = 2
+
+/** Escopo em que um título de addon aparece, pelo tipo do item. */
+function addonScope(type: string): SearchScope {
+  if (type === 'tv' || type === 'channel') return 'live'
+  return type === 'movie' ? 'movies' : 'series'
+}
+
+const ADDON_TYPE_LABEL: Record<string, string> = { movie: 'Filme', series: 'Série', tv: 'Canal', channel: 'Canal', anime: 'Anime', dorama: 'Dorama', novela: 'Novela', novelinha: 'Novelinha', desenho: 'Desenho' }
+
+/**
+ * Os títulos que os addons acharam, no escopo pedido. O mesmo título vindo de
+ * dois addons aparece duas vezes, cada um com o nome do seu addon: é o que diz
+ * de onde ele vem. Repetição dentro do mesmo addon (a mesma busca em duas
+ * fileiras) sai uma vez só.
+ */
+function addonHitsFor(rows: AddonRows, scope: SearchScope): Hit[] {
+  const hits: Hit[] = []
+  const seen = new Set<string>()
+  for (const row of rows) {
+    for (const item of row.items) {
+      const id = `${row.addon}/${item.type}/${item.id}`
+      if (addonScope(item.type) !== scope || seen.has(id)) continue
+      seen.add(id)
+      hits.push({ kind: 'addon', id, title: item.name, item, addonName: row.addon_name, rowName: row.name })
+    }
+  }
+  return hits
+}
 
 interface Page { hits: Hit[]; total: number; fetched: number }
 
@@ -59,6 +95,8 @@ async function fetchPage(scope: SearchScope, q: string, offset: number): Promise
   }
 }
 
+const ADDON_SECTION_ID = 'search-addon-results'
+
 const FOCUSABLE_SELECTOR = [
   'a[href]',
   'button:not([disabled])',
@@ -83,14 +121,19 @@ interface Props {
   onPlay: (channel: Channel, mode?: 'inline' | 'mpv', variants?: ChannelVariant[]) => void
   /** Série escolhida: quem lista temporadas e episódios é o Cinema. */
   onOpenSeries?: (series: VodSeries) => void
+  /** Título de addon escolhido: a ficha, com episódios e fontes, é a do Cinema. */
+  onOpenAddonTitle?: (item: AddonItem) => void
 }
 
 /**
  * Busca única do Hub. Um campo e três escopos (Ao vivo, Filmes, Séries) no
  * lugar das buscas separadas da grade e do Cinema. No Ao vivo o resultado é o
  * card do canal, como na grade: várias fontes do mesmo canal numa linha só.
+ *
+ * Os addons do usuário respondem à mesma busca. O que eles acham vem depois do
+ * catálogo próprio, numa seção só, e cada linha diz de qual addon veio.
  */
-export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) {
+export default function SearchOverlay({ onClose, onPlay, onOpenSeries, onOpenAddonTitle }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<SearchScope>('live')
@@ -101,6 +144,15 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) 
   // Itens já pedidos ao servidor (base da paginação).
   const [fetched, setFetched] = useState(0)
   const [activeIndex, setActiveIndex] = useState(0)
+  // O que os addons acharam para o texto atual, em todos os escopos: trocar de
+  // escopo só filtra, sem perguntar aos addons de novo.
+  const [addonRows, setAddonRows] = useState<AddonRows>([])
+  const [addonLoading, setAddonLoading] = useState(false)
+  const addonQueryRef = useRef('')
+  const addonSeqRef = useRef(0)
+  const addonHits = useMemo(() => addonHitsFor(addonRows, scope), [addonRows, scope])
+  // Catálogo próprio primeiro, addons depois: as setas percorrem os dois.
+  const hits = useMemo(() => [...results, ...addonHits], [results, addonHits])
   const inputRef = useRef<HTMLInputElement>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const requestSeqRef = useRef(0)
@@ -114,10 +166,14 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) 
   const countLabel = results.length < total
     ? `${results.length} de ${total} resultados`
     : `${total} resultado${total !== 1 ? 's' : ''}`
-  const srStatus = loading
+  const addonLabel = `${addonHits.length} nos seus addons`
+  const busy = loading || addonLoading
+  const srStatus = busy
     ? 'Buscando…'
     : query.trim()
-      ? (total === 0 ? 'Nenhum resultado.' : `${countLabel}.`)
+      ? (hits.length === 0
+          ? 'Nenhum resultado.'
+          : [total > 0 ? countLabel : '', addonHits.length > 0 ? addonLabel : ''].filter(Boolean).join(', ') + '.')
       : ''
 
   useEffect(() => {
@@ -138,8 +194,30 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) 
     }
   }, [])
 
+  /** Pergunta aos addons uma vez por texto; o escopo só filtra a resposta. */
+  const searchInAddons = useCallback(async (text: string) => {
+    if (text === addonQueryRef.current) return
+    addonQueryRef.current = text
+    const seq = ++addonSeqRef.current
+    setAddonRows([])
+    if (text.length < ADDON_MIN_QUERY) {
+      setAddonLoading(false)
+      return
+    }
+    setAddonLoading(true)
+    try {
+      const res = await searchAddons(text)
+      if (addonSeqRef.current === seq) setAddonRows(res.ok ? res.rows ?? [] : [])
+    } catch {
+      /* sem addons, servidor antigo ou addon fora do ar: fica só o catálogo */
+    } finally {
+      if (addonSeqRef.current === seq) setAddonLoading(false)
+    }
+  }, [])
+
   const search = useCallback(async (q: string, where: SearchScope) => {
     const seq = ++requestSeqRef.current
+    void searchInAddons(q.trim())
     const clear = () => {
       setResults([])
       setTotal(0)
@@ -168,7 +246,7 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) 
     } finally {
       if (requestSeqRef.current === seq) setLoading(false)
     }
-  }, [])
+  }, [searchInAddons])
 
   const loadMore = useCallback(async () => {
     if (loading || loadingMore || fetched >= total) return
@@ -218,11 +296,13 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) 
       onPlay(named(group.primary), mode, group.variant_count > 1 ? group.variants.map(named) : undefined)
     } else if (hit.kind === 'movie') {
       onPlay(asChannel(hit.item, 'movie'), mode)
+    } else if (hit.kind === 'addon') {
+      onOpenAddonTitle?.(hit.item)
     } else {
       onOpenSeries?.(hit.series)
     }
     onClose()
-  }, [onClose, onOpenSeries, onPlay])
+  }, [onClose, onOpenAddonTitle, onOpenSeries, onPlay])
 
   // Keyboard: ESC closes; arrows navigate; Enter plays; Cmd/Ctrl+Enter opens in mpv.
   useEffect(() => {
@@ -243,9 +323,9 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) 
       }
 
       if (e.key === 'ArrowDown') {
-        if (results.length === 0) return
+        if (hits.length === 0) return
         e.preventDefault()
-        setActiveIndex((i) => (i + 1) % results.length)
+        setActiveIndex((i) => (i + 1) % hits.length)
         if (document.activeElement === inputRef.current) {
           // Keep focus in the input while navigating.
           inputRef.current?.focus()
@@ -254,9 +334,9 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) 
       }
 
       if (e.key === 'ArrowUp') {
-        if (results.length === 0) return
+        if (hits.length === 0) return
         e.preventDefault()
-        setActiveIndex((i) => (i - 1 + results.length) % results.length)
+        setActiveIndex((i) => (i - 1 + hits.length) % hits.length)
         if (document.activeElement === inputRef.current) {
           inputRef.current?.focus()
         }
@@ -273,7 +353,7 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) 
           inputRef.current?.blur()
           return
         }
-        const hit = results[activeIndex]
+        const hit = hits[activeIndex]
         if (!hit) return
         e.preventDefault()
         const wantsMpv = (e.ctrlKey || e.metaKey)
@@ -283,7 +363,7 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) 
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [activeIndex, activate, onClose, results])
+  }, [activeIndex, activate, hits, onClose])
 
   useEffect(() => {
     const el = document.getElementById(`search-result-${activeIndex}`)
@@ -302,7 +382,7 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) 
       aria-modal="true"
       aria-labelledby="search-title"
       tabIndex={-1}
-      aria-busy={loading}
+      aria-busy={busy}
       data-keyboard={inset.bottom > 0 ? 'open' : undefined}
       style={inset.bottom > 0 || inset.top > 0
         ? { top: `calc(var(--titlebar-height) + var(--safe-top) + ${inset.top}px)`, paddingBottom: inset.bottom }
@@ -381,7 +461,7 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) 
             <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10"><X size={14} aria-hidden="true" /></span>
           </button>
         )}
-        {loading && (
+        {busy && (
           <div className="h-4 w-4 flex-shrink-0 rounded-full border-2 border-violet-500 border-t-transparent animate-spin" />
         )}
         <button
@@ -431,7 +511,7 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) 
         // Tocar na lista recolhe o teclado virtual, que cobria os resultados.
         onTouchStart={() => { if (document.activeElement === inputRef.current) inputRef.current?.blur() }}
       >
-        {query.trim() && !loading && results.length === 0 && (
+        {query.trim() && !busy && hits.length === 0 && (
           <div className="text-center py-16 text-ink-500">
             <SearchX size={36} className="mx-auto mb-3" aria-hidden="true" />
             <div>Nada encontrado para "{query}" em {scopeInfo.label}</div>
@@ -440,7 +520,20 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) 
 
         {results.length > 0 && (
           <>
-            <div className="text-xs text-ink-500 mb-3 font-mono">{countLabel}</div>
+            <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-ink-500">
+              <span>{countLabel}</span>
+              {/* Com a lista do catálogo comprida, os addons ficam lá embaixo:
+                  o atalho leva até eles. */}
+              {addonHits.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => document.getElementById(ADDON_SECTION_ID)?.scrollIntoView({ block: 'start' })}
+                  className="rounded-full border border-violet-400/25 px-2.5 py-1 font-sans font-bold text-violet-200 transition hover:bg-violet-500/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/40 touch:min-h-11"
+                >
+                  {addonLabel}
+                </button>
+              )}
+            </div>
 
             <div
               id={listboxId}
@@ -475,6 +568,33 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries }: Props) 
           </>
         )}
 
+        {query.trim() && (addonHits.length > 0 || (addonLoading && !loading)) && (
+          <section id={ADDON_SECTION_ID} aria-label="Resultados dos seus addons" className={results.length > 0 ? 'mt-7' : ''}>
+            <h3 className="mb-3 flex items-center gap-2 text-xs font-black uppercase tracking-wider text-ink-200">
+              <Puzzle size={14} className="text-violet-300" aria-hidden="true" />
+              Dos seus addons
+              {addonHits.length > 0 && <span className="font-mono font-normal normal-case tracking-normal text-ink-500">{addonHits.length}</span>}
+            </h3>
+            {addonHits.length === 0
+              ? <p className="py-2 text-sm text-ink-500">Perguntando aos addons…</p>
+              : (
+                <div className="grid grid-cols-1 gap-1">
+                  {addonHits.map((hit, i) => (
+                    <SearchResult
+                      key={`${hit.kind}:${hit.id}`}
+                      id={`search-result-${results.length + i}`}
+                      hit={hit}
+                      query={query}
+                      active={results.length + i === activeIndex}
+                      onSetActive={() => setActiveIndex(results.length + i)}
+                      onActivate={activate}
+                    />
+                  ))}
+                </div>
+              )}
+          </section>
+        )}
+
         {!query.trim() && (
           <div className="text-center py-16 text-ink-500">
             <Search size={36} className="mx-auto mb-3 opacity-40" aria-hidden="true" />
@@ -505,17 +625,28 @@ function vodSubtitle(item: { year?: number | null; genre: string; country: strin
 function SearchResult({ id, hit, query, active, onSetActive, onActivate }: ResultProps) {
   const { isFavorite, toggleFavorite, mpvAvailable } = useAppContext()
   const live = hit.kind === 'live' ? hit.group : null
+  const addon = hit.kind === 'addon' ? hit : null
+  // Capa que não carrega (addon fora do ar, endereço velho) vira a inicial.
+  const [posterFailed, setPosterFailed] = useState(false)
   const fav = live ? isFavorite(live) : false
-  const playable = hit.kind !== 'series'
+  // Série e título de addon abrem a ficha no Cinema; o resto toca direto.
+  const playable = hit.kind === 'live' || hit.kind === 'movie'
   const verb = playable ? 'Reproduzir' : 'Abrir'
+  // Capa de addon em http sai pelo proxy de imagens do servidor (ADD-17),
+  // num caminho da própria origem; as do catálogo só valem em https.
   const poster = hit.kind === 'movie'
     ? tmdbImage(hit.item.meta?.poster_path, 'w92') || hit.item.logo
-    : hit.kind === 'series' ? tmdbImage(hit.series.meta?.poster_path, 'w92') || hit.series.logo : ''
+    : hit.kind === 'series'
+      ? tmdbImage(hit.series.meta?.poster_path, 'w92') || hit.series.logo
+      : hit.kind === 'addon' ? listImage(hit.item.poster) : ''
+  const showPoster = addon ? poster !== '' : poster.startsWith('https://')
   const subtitle = hit.kind === 'live'
     ? hit.group.group
     : hit.kind === 'movie'
       ? vodSubtitle(hit.item)
-      : [vodSubtitle(hit.series), `${hit.series.season_count} temp.`, `${hit.series.episode_count} ep.`].filter(Boolean).join(' · ')
+      : hit.kind === 'addon'
+        ? [ADDON_TYPE_LABEL[hit.item.type] ?? hit.item.type, hit.item.release_info, hit.item.genres[0] ?? ''].filter(Boolean).join(' · ')
+        : [vodSubtitle(hit.series), `${hit.series.season_count} temp.`, `${hit.series.episode_count} ep.`].filter(Boolean).join(' · ')
   const code = live ? countryCode(live.country ?? live.primary.catalog?.country) : null
 
   const highlight = (text: string) => {
@@ -536,7 +667,7 @@ function SearchResult({ id, hit, query, active, onSetActive, onActivate }: Resul
       id={id}
       role="button"
       tabIndex={0}
-      aria-label={`${verb} ${hit.title}`}
+      aria-label={addon ? `${verb} ${hit.title}, do addon ${addon.addonName}` : `${verb} ${hit.title}`}
       className={`flex min-h-16 items-center gap-3 rounded-xl px-3 py-3 cursor-pointer sm:gap-4
         transition-all duration-150 group border focus:outline-none focus:ring-2 focus:ring-violet-500/35
         ${active
@@ -566,8 +697,8 @@ function SearchResult({ id, hit, query, active, onSetActive, onActivate }: Resul
       ) : (
         <div className="flex h-16 w-11 flex-shrink-0 items-center justify-center overflow-hidden rounded-md border border-violet-600/15 bg-bg-elevated text-lg font-black text-white/20">
           {/* Logo em http puro é barrado pela CSP do Hub; fica a inicial. */}
-          {poster.startsWith('https://')
-            ? <img src={poster} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+          {showPoster && !posterFailed
+            ? <img src={poster} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setPosterFailed(true)} className="h-full w-full object-cover" />
             : hit.title.slice(0, 1)}
         </div>
       )}
@@ -582,8 +713,13 @@ function SearchResult({ id, hit, query, active, onSetActive, onActivate }: Resul
         >
           {highlight(hit.title)}
         </div>
-        {subtitle && (
-          <div className="text-xs text-ink-500 truncate">{live ? highlight(subtitle) : subtitle}</div>
+        {(subtitle || addon) && (
+          <div className="text-xs text-ink-500 truncate">
+            {/* Em tela estreita o selo do addon espremia o título: lá o nome
+                do addon abre esta linha. */}
+            {addon && <span className="font-bold text-violet-200 sm:hidden">{addon.addonName}{subtitle ? ' · ' : ''}</span>}
+            {live ? highlight(subtitle) : subtitle}
+          </div>
         )}
       </div>
 
@@ -603,6 +739,12 @@ function SearchResult({ id, hit, query, active, onSetActive, onActivate }: Resul
       )}
       {hit.kind === 'movie' && hit.item.quality && (
         <span className="quality-badge flex-shrink-0 border-white/20 bg-black/35 text-ink-200">{hit.item.quality}</span>
+      )}
+      {/* De qual addon o título veio; a fileira que o achou fica na dica. */}
+      {addon && (
+        <span className="hidden max-w-[40%] flex-shrink-0 truncate rounded-md border border-violet-400/25 bg-violet-500/15 px-2 py-1 text-[11px] font-bold text-violet-100 sm:inline-block" title={`${addon.addonName} · ${addon.rowName}`}>
+          {addon.addonName}
+        </span>
       )}
 
       {/* Actions */}

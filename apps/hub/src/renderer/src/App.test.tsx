@@ -3,9 +3,10 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { apiProbe, fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands, lookupChannelGroups } from '@/api/client'
+import type { AddonItem } from '@/api/client'
 import type { Category, Channel, ChannelGroup, VodSeries } from '@/types'
 import { useAppContext } from '@/context/AppContext'
-import { takeSeries } from '@/lib/cinemaIntent'
+import { takeAddonTitle, takeSeries } from '@/lib/cinemaIntent'
 import { channelToGroup } from '@/lib/groups'
 
 vi.mock('@/api/client', () => ({
@@ -110,14 +111,19 @@ vi.mock('@/components/VideoPlayer', () => ({
 }))
 
 vi.mock('@/components/SearchOverlay', () => ({
-  default: ({ onClose, onPlay, onOpenSeries }: {
+  default: ({ onClose, onPlay, onOpenSeries, onOpenAddonTitle }: {
     onClose: () => void
     onPlay: (channel: Channel) => void
     onOpenSeries?: (series: VodSeries) => void
+    onOpenAddonTitle?: (item: AddonItem) => void
   }) => (
     <div role="dialog" aria-label="Search mock">
       <button onClick={() => onPlay(channel('search', 'Busca Canal'))}>Play search</button>
       <button onClick={() => onOpenSeries?.({ id: 's1', title: 'Série Achada' } as VodSeries)}>Open series</button>
+      <button onClick={() => onOpenAddonTitle?.({
+        id: 'tt1', type: 'movie', name: 'Filme do Addon', poster: '', poster_shape: 'poster',
+        background: '', release_info: '', genres: [], description: '', imdb_rating: '', runtime: '',
+      })}>Open addon title</button>
       <button onClick={onClose}>Close search</button>
     </div>
   ),
@@ -595,6 +601,20 @@ describe('App', () => {
     expect(await screen.findByText('Cinema panel')).toBeInTheDocument()
     expect(window.location.hash).toBe('#/cinema')
     expect(takeSeries()).toEqual(expect.objectContaining({ id: 's1' }))
+  })
+
+  it('título de addon escolhido na busca abre o Cinema com ele guardado', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await waitFor(() => expect(screen.getByRole('main', { name: /biblioteca iptv/i })).toBeInTheDocument())
+    await user.keyboard('/')
+    await user.click(screen.getByRole('button', { name: 'Open addon title' }))
+
+    expect(await screen.findByText('Cinema panel')).toBeInTheDocument()
+    expect(window.location.hash).toBe('#/cinema')
+    expect(takeAddonTitle()).toEqual(expect.objectContaining({ id: 'tt1', name: 'Filme do Addon' }))
+    // Lido uma vez: a ficha não reabre sozinha na próxima visita ao Cinema.
+    expect(takeAddonTitle()).toBeNull()
   })
 
   it('no celular o menu fechado fica inerte e abre pela barra de abas', async () => {
