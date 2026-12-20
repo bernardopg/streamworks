@@ -12,10 +12,26 @@ vi.mock('@/api/client', () => ({
   fetchVodRecordings: vi.fn(),
   fetchVodSeries: vi.fn(),
   fetchVodEpisodes: vi.fn(),
+  // ADD-23: as capas dos cartões de seção vêm também da fileira do addon.
+  fetchAddonCatalog: vi.fn(),
+  listImage: (url: string) => url,
 }))
 
-// As fileiras de addons têm teste próprio (AddonShelf.test.tsx).
-vi.mock('./AddonShelf', () => ({ default: () => <div data-testid="addon-shelf" /> }))
+// As fileiras de addons têm teste próprio (AddonShelf.test.tsx). O dublê só
+// avisa o Cinema das fileiras e seções, como a prateleira real, e mostra a
+// seção que recebeu.
+const shelf = vi.hoisted(() => ({ rows: [] as unknown[], sections: [] as unknown[], mounts: 0 }))
+vi.mock('./AddonShelf', async () => {
+  const { useEffect } = await import('react')
+  function AddonShelfStub(props: { section?: string; onCatalogs?: (rows: never[], sections: never[]) => void }) {
+    useEffect(() => {
+      shelf.mounts += 1
+      props.onCatalogs?.(shelf.rows as never[], shelf.sections as never[])
+    }, []) // eslint-disable-line react-hooks/exhaustive-deps
+    return <div data-testid="addon-shelf" data-section={props.section ?? ''} />
+  }
+  return { default: AddonShelfStub }
+})
 vi.mock('./AddonSources', () => ({
   default: (props: { id: string; alt?: string[]; onPlay: (channel: unknown, variants?: unknown[]) => void; onSubtitles?: (tracks: unknown[]) => void }) => (
     <div data-testid="addon-sources" data-id={props.id} data-alt={(props.alt ?? []).join(',')}>
@@ -88,6 +104,10 @@ const tmdbMeta = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  shelf.rows = []
+  shelf.sections = []
+  shelf.mounts = 0
+  vi.mocked(api.fetchAddonCatalog).mockResolvedValue({ ok: true, items: [] })
   vi.mocked(api.fetchVodSummary).mockResolvedValue({
     ok: true,
     available: true,
@@ -422,6 +442,128 @@ describe('CinemaPanel', () => {
     // A página seguinte não repete o que já está na grade.
     const second = withoutRepeatedTitles(first, [item('5', '#comvoce: volume 2', 2021), item('6', 'Natal', null)])
     expect(second.map(entry => entry.id)).toEqual(['1', '3', '5', '6'])
+  })
+})
+
+describe('CinemaPanel - ADD-23: seções do Cinema', () => {
+  const animeRow = { addon: 'org.exemplo', addon_name: 'Addon', type: 'anime', id: 'em-alta', name: 'Em alta', search: false, search_only: false, genres: [], paged: false, section: 'anime' }
+  const text = { description: 'Descrição da seção.' }
+
+  function withSections() {
+    shelf.rows = [{ ...animeRow, id: 'busca', search_only: true }, animeRow]
+    shelf.sections = [
+      { id: 'anime', label: 'Animes', ...text, rows: 1 },
+      { id: 'dorama', label: 'Doramas', ...text, rows: 2 },
+    ]
+    vi.mocked(api.fetchVodSummary).mockResolvedValue({
+      ok: true, available: true, movies: 9, series: 5, recordings: 1, episodes: 40,
+      countries: [{ value: 'BR', count: 1 }], genres: [{ value: 'Drama', count: 1 }],
+      sections: [
+        { id: 'anime', label: 'Animes', ...text, movies: 0, series: 2 },
+        { id: 'novelinha', label: 'Novelinhas', ...text, movies: 3, series: 0 },
+      ],
+    })
+    vi.mocked(api.fetchVodSeries).mockResolvedValue({
+      ok: true, available: true, total: 1, offset: 0, limit: 60, items: [{ ...series, meta: tmdbMeta }],
+    })
+  }
+
+  it('mostra as seções dos addons e do catálogo próprio, com capas', async () => {
+    withSections()
+    vi.mocked(api.fetchAddonCatalog).mockResolvedValue({ ok: true, items: [{ poster: 'https://img.exemplo.invalid/anime.jpg' }] } as never)
+    const { container } = render(<CinemaPanel onPlay={vi.fn()} />)
+
+    const nav = await screen.findByRole('navigation', { name: 'Seções do Cinema' })
+    await waitFor(() => expect([...nav.querySelectorAll('button')].map(button => button.textContent)).toEqual([
+      'TudoFilmes, séries e addons',
+      'Animes2 títulos · 1 fileira',
+      'Doramas2 fileiras',
+      'Novelinhas3 títulos',
+    ]))
+    // Capas: as do catálogo próprio primeiro, completadas pela primeira
+    // fileira da seção que aparece no Cinema (a só de busca não serve).
+    await waitFor(() => expect(nav.querySelectorAll('img')).toHaveLength(2))
+    expect(api.fetchVodSeries).toHaveBeenCalledWith({ section: 'anime', limit: 12 })
+    expect(api.fetchVodMovies).toHaveBeenCalledWith({ section: 'novelinha', limit: 12 })
+    expect(api.fetchAddonCatalog).toHaveBeenCalledWith(animeRow)
+    expect(container.querySelector('nav img')).toHaveAttribute('src', 'https://image.tmdb.org/t/p/w342/poster.jpg')
+  })
+
+  it('a seção escolhida filtra as fileiras e o catálogo próprio', async () => {
+    withSections()
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    await screen.findByRole('button', { name: /filme teste/i })
+    // Um gênero escolhido antes não vai junto: a seção já é um conjunto deles.
+    fireEvent.click(screen.getByRole('button', { name: /^gênero/i }))
+    fireEvent.click(screen.getByRole('option', { name: /drama/i }).querySelector('button')!)
+    await waitFor(() => expect(api.fetchVodMovies).toHaveBeenLastCalledWith(expect.objectContaining({ genre: 'Drama', section: '' })))
+
+    fireEvent.click(screen.getByRole('button', { name: /^animes/i }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Animes' })).toBeInTheDocument()
+    expect(screen.getByText('Descrição da seção.')).toBeInTheDocument()
+    expect(screen.getByTestId('addon-shelf')).toHaveAttribute('data-section', 'anime')
+    // Anime só tem séries aqui: a aba Filmes some e a lista é a de séries.
+    await waitFor(() => expect(api.fetchVodSeries).toHaveBeenLastCalledWith(expect.objectContaining({ section: 'anime', genre: '', limit: 60 })))
+    expect(await screen.findByRole('button', { name: /série teste/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^filmes$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^programas$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^gênero/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^país/i })).toBeInTheDocument()
+    // Os números do topo são os da seção.
+    expect(screen.getByText('séries').previousSibling).toHaveTextContent('2')
+    expect(screen.queryByText('episódios')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^novelinhas/i }))
+    await waitFor(() => expect(api.fetchVodMovies).toHaveBeenLastCalledWith(expect.objectContaining({ section: 'novelinha', limit: 60 })))
+    expect(screen.getByRole('heading', { level: 1, name: 'Novelinhas' })).toBeInTheDocument()
+
+    // "Tudo" desfaz: volta o catálogo inteiro, com o gênero de antes.
+    fireEvent.click(screen.getByRole('button', { name: /^tudo/i }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Filmes, séries e programas' })).toBeInTheDocument()
+    expect(screen.getByTestId('addon-shelf')).toHaveAttribute('data-section', '')
+    await waitFor(() => expect(api.fetchVodMovies).toHaveBeenLastCalledWith(expect.objectContaining({ section: '', genre: 'Drama' })))
+    expect(screen.getByText('episódios')).toBeInTheDocument()
+  })
+
+  it('seção que só existe nos addons esconde o catálogo próprio e não o consulta', async () => {
+    withSections()
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    await screen.findByRole('button', { name: /filme teste/i })
+    vi.mocked(api.fetchVodMovies).mockClear()
+    vi.mocked(api.fetchVodSeries).mockClear()
+
+    fireEvent.click(screen.getByRole('button', { name: /^doramas/i }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Doramas' })).toBeInTheDocument()
+    expect(screen.getByTestId('addon-shelf')).toHaveAttribute('data-section', 'dorama')
+    expect(screen.queryByPlaceholderText(/buscar em/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /filme teste/i })).not.toBeInTheDocument()
+    await act(async () => { await Promise.resolve() })
+    expect(api.fetchVodMovies).not.toHaveBeenCalled()
+    expect(api.fetchVodSeries).not.toHaveBeenCalled()
+  })
+
+  it('sem catálogo próprio, as seções dos addons continuam valendo', async () => {
+    withSections()
+    vi.mocked(api.fetchVodSummary).mockResolvedValue({
+      ok: true, available: false, movies: 0, series: 0, recordings: 0, episodes: 0, countries: [], genres: [],
+    })
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: /^animes/i }))
+    expect(screen.getByTestId('addon-shelf')).toHaveAttribute('data-section', 'anime')
+    expect(screen.getByRole('button', { name: /^animes/i })).toHaveAttribute('aria-pressed', 'true')
+    // O resumo chegar ("sem catálogo") troca a forma da tela, mas a prateleira
+    // segue montada: remontar pedia as fileiras dos addons outra vez.
+    expect(await screen.findByText(/streamworks vod/i)).toBeInTheDocument()
+    expect(shelf.mounts).toBe(1)
+    expect(screen.getByTestId('addon-shelf')).toHaveAttribute('data-section', 'anime')
+  })
+
+  it('com a API do catálogo fora do ar, as seções dos addons aparecem junto do erro', async () => {
+    withSections()
+    vi.mocked(api.fetchVodSummary).mockRejectedValue(new Error('HTTP 500'))
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    expect(await screen.findByRole('button', { name: /^doramas/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^novelinhas/i })).not.toBeInTheDocument()
   })
 })
 

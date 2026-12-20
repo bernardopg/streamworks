@@ -369,7 +369,21 @@ def test_a_saimo_address_becomes_a_list(tmp_path: Path) -> None:
     assert BASE + "filmes-%23.txt" in download.calls
     manifest = get(lists, key, "manifest.json")
     assert manifest["description"] == "Lista do Saimo: 4 canais, 3 filmes e 2 séries."
-    assert manifest["types"] == ["tv", "movie", "series"]
+    # ADD-23: as categorias do Saimo ("Anime", "Infantil") viram seções.
+    assert manifest["types"] == ["tv", "movie", "series", "anime", "desenho"]
+    sections = {
+        catalog["type"]: [
+            (meta["type"], meta["name"])
+            for meta in get(
+                lists, key, f"catalog/{catalog['type']}/{catalog['id']}.json"
+            )["metas"]
+        ]
+        for catalog in manifest["catalogs"][3:]
+    }
+    assert sections == {
+        "anime": [("series", "Alfa (2021)")],
+        "desenho": [("movie", "Animado")],
+    }
 
     channels = get(lists, key, "catalog/tv/canais.json")["metas"]
     assert [meta["name"] for meta in channels][:2] == ["Canal Um", "Canal Dois"]

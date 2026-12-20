@@ -26,6 +26,10 @@ O catálogo VOD tem namespace próprio no Control Room: `GET /api/vod/summary`,
 `/api/vod/movies`, `/api/vod/recordings`, `/api/vod/series` e
 `/api/vod/series/<id>/episodes`. Ele nunca entra nos chunks do catálogo linear;
 o Hub navega nele pela rota `#/cinema` e entrega a URL escolhida ao mesmo player.
+O resumo traz `sections`, as seções do Cinema com títulos (`id`, `label`,
+`description`, `movies`, `series`), e as listas de filmes e de séries aceitam
+`section=<id>`. A regra está em
+[Seções do Cinema](../architecture/addons.md#seções-do-cinema).
 
 O campo `contract` viaja em todo payload e é verificado antes de qualquer uso.
 Um consumidor que receba identificador desconhecido recusa o payload e preserva

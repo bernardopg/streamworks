@@ -94,10 +94,15 @@ object AddonContract {
     const val MAX_VIDEOS = 5000
     const val MAX_STREAMS = 200
     val RESOURCES = listOf("catalog", "meta", "stream", "subtitles")
-    val TYPES = listOf("movie", "series", "channel", "tv")
+    // Tipos de seção do Cinema (ADD-23), iguais aos do servidor. `anime` é do
+    // protocolo (Kitsu, Torrentio): tipo do catálogo, com itens `series` ou
+    // `movie` dentro. Os outros são do StreamWorks e das listas do usuário.
+    val SECTION_TYPES = listOf("anime", "dorama", "novela", "novelinha", "desenho")
+    val TYPES = listOf("movie", "series", "channel", "tv") + SECTION_TYPES
     val CATALOG_EXTRAS = listOf("search", "genre", "skip")
 
-    private val idRe = Regex("^[A-Za-z0-9._-]{3,128}$")
+    // Id opaco, igual ao do servidor: o MediaFusion hospedado usa `|` no id.
+    private val idRe = Regex("^[A-Za-z0-9._|:@+~-]{3,128}$")
     private val semverRe = Regex("^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.+-]{1,64})?$")
     private val infoHashRe = Regex("^(?:[0-9a-fA-F]{40}|[A-Za-z2-7]{32})$")
     private val youtubeIdRe = Regex("^[A-Za-z0-9_-]{11}$")
@@ -118,7 +123,7 @@ object AddonContract {
         val data = loadObject(raw, MANIFEST_MAX_BYTES)
         val id = data["id"].string()
         if (id == null || !idRe.matches(id)) {
-            throw AddonContractException("manifesto com id inválido (3 a 128 letras, números, ponto, hífen ou _)")
+            throw AddonContractException("manifesto com id inválido (3 a 128 letras, números ou . _ - | : @ + ~)")
         }
         val version = data["version"].string()
         if (version == null || !semverRe.matches(version)) {

@@ -289,6 +289,48 @@ def test_vod_summary_reports_published_snapshot(monkeypatch, tmp_path: Path) -> 
     assert data["episodes"] == 1
 
 
+def test_vod_routes_filter_by_cinema_section(monkeypatch, tmp_path: Path) -> None:
+    """ADD-23: ``section`` chega aos filmes e às séries; programas o ignoram."""
+    from iptv_vod_catalog import VodCatalog
+
+    _vod_server(monkeypatch, tmp_path)
+    calls: list[tuple[str, str]] = []
+
+    def spy(name: str):
+        original = getattr(VodCatalog, name)
+
+        def call(self, **filters):
+            calls.append((name, filters.get("section", "<sem>")))
+            return original(self, **filters)
+
+        monkeypatch.setattr(VodCatalog, name, call)
+
+    for name in ("movies", "series", "recordings"):
+        spy(name)
+    with server_for() as port:
+        summary = json.loads(_get(port, "/api/vod/summary")[1])
+        results = {
+            path: json.loads(_get(port, path)[1])
+            for path in (
+                "/api/vod/movies?section=desenho",
+                "/api/vod/series?section=anime",
+                "/api/vod/series",
+                "/api/vod/recordings?section=anime",
+            )
+        }
+    # O snapshot do teste tem uma série de gênero comum: nenhuma seção.
+    assert summary["sections"] == []
+    assert calls == [
+        ("movies", "desenho"),
+        ("series", "anime"),
+        ("series", ""),
+        ("recordings", "<sem>"),
+    ]
+    assert results["/api/vod/series?section=anime"]["total"] == 0
+    assert results["/api/vod/series"]["total"] == 1
+    assert all(body["ok"] is True for body in results.values())
+
+
 def test_vod_movies_and_recordings_accept_pagination(
     monkeypatch, tmp_path: Path
 ) -> None:

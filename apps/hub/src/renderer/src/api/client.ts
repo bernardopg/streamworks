@@ -18,6 +18,7 @@ import type {
   VodSummary,
 } from '@/types'
 import { isAppleMobile } from '@/lib/media'
+import type { AddonSection } from '@/lib/cinemaSections'
 
 // No Electron o renderer roda em origem própria e fala com o backend por URL
 // absoluta; no navegador (PWA servida pelo próprio backend em /app/) tudo é
@@ -320,6 +321,8 @@ function vodListPath(kind: 'movies' | 'series' | 'recordings', opts: {
   q?: string
   country?: string
   genre?: string
+  /** ADD-23: id de uma seção do Cinema; só filmes e séries a entendem. */
+  section?: string
   limit?: number
   offset?: number
 }): string {
@@ -327,6 +330,7 @@ function vodListPath(kind: 'movies' | 'series' | 'recordings', opts: {
   if (opts.q) params.set('q', opts.q)
   if (opts.country) params.set('country', opts.country)
   if (opts.genre) params.set('genre', opts.genre)
+  if (opts.section) params.set('section', opts.section)
   if (opts.limit != null) params.set('limit', String(opts.limit))
   if (opts.offset != null) params.set('offset', String(opts.offset))
   const query = params.toString()
@@ -881,6 +885,11 @@ export interface AddonCatalogRow {
   search_only: boolean
   genres: string[]
   paged: boolean
+  /**
+   * ADD-23: estante da fileira. `movie`, `series` ou `live`, ou o id de uma
+   * seção do Cinema (`anime`, `dorama`…). Servidor antigo não manda.
+   */
+  section?: string
 }
 
 export interface AddonItem {
@@ -1034,7 +1043,7 @@ export async function configureAddon(id: string): Promise<{ ok: boolean; configu
   return post('/api/addons/configure', { id })
 }
 
-export async function fetchAddonCatalogs(signal?: AbortSignal): Promise<{ ok: boolean; catalogs: AddonCatalogRow[] }> {
+export async function fetchAddonCatalogs(signal?: AbortSignal): Promise<{ ok: boolean; catalogs: AddonCatalogRow[]; sections?: AddonSection[] }> {
   return get('/api/addons/catalogs', signal)
 }
 

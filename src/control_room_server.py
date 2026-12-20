@@ -7709,18 +7709,27 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     offset = max(0, int(query.get("offset", ["0"])[0]))
                 except (TypeError, ValueError):
                     limit, offset = 60, 0
-                list_vod = (
-                    vod_store.recordings
-                    if parsed.path.endswith("/recordings")
-                    else vod_store.movies
-                )
-                result = list_vod(
-                    query=query.get("q", [""])[0].strip(),
-                    country=query.get("country", [""])[0].strip(),
-                    genre=query.get("genre", [""])[0].strip(),
-                    limit=limit,
-                    offset=offset,
-                )
+                text = query.get("q", [""])[0].strip()
+                country = query.get("country", [""])[0].strip()
+                genre = query.get("genre", [""])[0].strip()
+                if parsed.path.endswith("/recordings"):
+                    result = vod_store.recordings(
+                        query=text,
+                        country=country,
+                        genre=genre,
+                        limit=limit,
+                        offset=offset,
+                    )
+                else:
+                    result = vod_store.movies(
+                        query=text,
+                        country=country,
+                        genre=genre,
+                        # ADD-23: restringe aos gêneros de uma seção do Cinema.
+                        section=query.get("section", [""])[0].strip(),
+                        limit=limit,
+                        offset=offset,
+                    )
                 json_response(self, {"ok": True, **result})
                 return
 
@@ -7735,6 +7744,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     query=query.get("q", [""])[0].strip(),
                     country=query.get("country", [""])[0].strip(),
                     genre=query.get("genre", [""])[0].strip(),
+                    section=query.get("section", [""])[0].strip(),
                     limit=limit,
                     offset=offset,
                 )

@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import addon_contract
 import addon_fetch
@@ -1278,6 +1279,44 @@ def test_route_handlers(hub: addon_hub.AddonHub, net: FakeNet) -> None:
     )
     assert post(hub, "/api/addons/remove", {"id": key})[0] == 404
     assert post(hub, "/api/addons/outra", {"id": key})[0] == 404
+
+
+def test_addon_id_with_pipe_installs_and_answers_by_encoded_path(
+    hub: addon_hub.AddonHub, net: FakeNet
+) -> None:
+    """Regressão: o MediaFusion hospedado usa ``|`` no id e era recusado."""
+    key = "stremio.addons.sintetico|hospedado"
+    catalog = {"metas": [{"id": "sx:1", "type": "movie", "name": "Filme Sintético"}]}
+    net.add(
+        BASE,
+        manifest(id=key),
+        **{
+            "catalog/movie/destaques.json": catalog,
+            "stream/movie/sx:1.json": {
+                "streams": [{"url": "https://cdn.exemplo.invalid/filme.mp4"}]
+            },
+        },
+    )
+    get, post = addon_hub.handle_get, addon_hub.handle_post
+
+    status, body = post(hub, "/api/addons", {"url": BASE})
+    assert status == 200 and body["addon"]["id"] == key
+    assert get(hub, "/api/addons/catalogs", {})[1]["catalogs"][0]["addon"] == key
+    # O Hub manda o id codificado no caminho (``%7C``); cru também resolve.
+    for path_key in (quote(key, safe=""), key):
+        status, body = get(hub, f"/api/addons/catalog/{path_key}/movie/destaques", {})
+        assert status == 200 and [item["name"] for item in body["items"]] == [
+            "Filme Sintético"
+        ]
+    streams = get(hub, "/api/addons/streams/movie/sx:1", {})[1]["streams"]
+    assert [stream["addon"] for stream in streams] == [key]
+    # O cache em disco não leva o id no nome: o diretório é o hash dele.
+    assert "|" not in hub.registry.cache_dir(key).name
+    assert post(hub, "/api/addons/update", {"id": key, "enabled": False})[0] == 200
+    assert post(hub, "/api/addons/remove", {"id": key}) == (
+        200,
+        {"ok": True, "id": key},
+    )
 
 
 def test_addon_that_needs_configuration_is_not_installed(

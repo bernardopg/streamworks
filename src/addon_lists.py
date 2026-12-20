@@ -54,6 +54,7 @@ import addon_fetch
 import addon_hub
 import addon_list_formats
 import addon_saimo
+import cinema_sections
 import hub_guide
 from addon_contract import AddonContractError
 from iptv_playback_headers import (
@@ -1473,6 +1474,23 @@ class ListStore:
             catalogs.append(
                 {"type": content_type, "id": catalog_id, "name": label, "extra": extra}
             )
+        # ADD-23: grupo com nome de seção ("Series | Dorama", "Animes Dublados")
+        # vira uma fileira da seção. Os títulos continuam em Filmes e Séries;
+        # o tipo do catálogo é a seção, o de cada item segue filme ou série.
+        sections = [
+            section
+            for section in cinema_sections.IDS
+            if section in self._section_groups(key)
+        ]
+        for section in sections:
+            catalogs.append(
+                {
+                    "type": section,
+                    "id": section,
+                    "name": cinema_sections.label(section),
+                    "extra": [{"name": "search"}, {"name": "skip"}],
+                }
+            )
         source = _SOURCE_NAMES.get(row["kind"], "Lista M3U")
         prefix = [f"lista:{key}:"]
         return {
@@ -1483,7 +1501,7 @@ class ListStore:
                 f"{source}: {row['live']} canais, {row['movies']} filmes e "
                 f"{row['series']} séries."
             ),
-            "types": types,
+            "types": [*types, *sections],
             "catalogs": catalogs,
             "resources": [
                 "catalog",
@@ -1496,6 +1514,8 @@ class ListStore:
     def _catalog(
         self, key: str, content_type: str, catalog_id: str, extra: dict[str, str]
     ) -> dict[str, Any] | None:
+        if content_type in cinema_sections.IDS:
+            return self._section_catalog(key, content_type, catalog_id, extra)
         kind, expected, _label = _CATALOGS.get(content_type, ("", "", ""))
         if not kind or catalog_id != expected:
             return None
@@ -1539,14 +1559,83 @@ class ListStore:
         with self._connect() as connection:
             rows = connection.execute(sql, (*params, PAGE_SIZE, skip)).fetchall()
         metas = [self._preview(key, content_type, row) for row in rows]
-        bare = [meta for meta in metas if "poster" not in meta]
-        if bare and self.artwork is not None:
-            # Só o que já está em cache: a página não espera o TMDB.
+        self._fill_posters(metas)
+        return {"metas": metas}
+
+    def _fill_posters(self, metas: list[dict[str, Any]]) -> None:
+        """Capa do TMDB para quem veio sem; só o que já está em cache."""
+        if self.artwork is None:
+            return
+        for content_type in ("movie", "series", "tv"):
+            bare = [
+                meta
+                for meta in metas
+                if meta["type"] == content_type and "poster" not in meta
+            ]
+            if not bare:
+                continue
+            # A página não espera o TMDB.
             sheets = self.artwork.sheets(content_type, [meta["name"] for meta in bare])
             for meta in bare:
                 poster = self.artwork.fields(sheets.get(meta["name"], {})).get("poster")
                 if poster:
                     meta["poster"] = poster
+
+    def _section_groups(self, key: str) -> dict[str, dict[str, list[str]]]:
+        """``seção -> {tipo no banco: grupos}`` dos filmes e séries da lista.
+
+        Canal ao vivo fica de fora: "Canais | Animes" segue sendo de canais.
+        Grupo adulto também, como nas outras fileiras.
+        """
+        found: dict[str, dict[str, list[str]]] = {}
+        for kind in ("movie", "episode"):
+            for group in self._groups(key, kind)[0]:
+                section = cinema_sections.classify(group)
+                if section:
+                    found.setdefault(section, {}).setdefault(kind, []).append(group)
+        return found
+
+    def _section_catalog(
+        self, key: str, section: str, catalog_id: str, extra: dict[str, str]
+    ) -> dict[str, Any] | None:
+        """Fileira de uma seção: séries e filmes dos grupos dela, juntos."""
+        groups = self._section_groups(key).get(section)
+        if catalog_id != section or not groups:
+            return None
+        search = _fold(extra.get("search", ""))
+        try:
+            skip = max(0, int(extra.get("skip", "0") or 0))
+        except ValueError:
+            skip = 0
+        selects: list[str] = []
+        params: list[Any] = []
+        for kind, names in groups.items():
+            where = (
+                f"list_key = ? AND kind = ? AND grp IN ({','.join('?' * len(names))})"
+            )
+            params.extend([key, kind, *names])
+            if search:
+                where += " AND name_search LIKE ?"
+                params.append(f"%{search}%")
+            if kind == "episode":
+                selects.append(
+                    "SELECT 'series' type, series_id id, series name, "
+                    "MAX(logo) logo, MAX(grp) grp, MIN(position) position "
+                    f"FROM items WHERE {where} GROUP BY series_id"
+                )
+            else:
+                selects.append(
+                    "SELECT 'movie' type, id, name, logo, grp, position "
+                    f"FROM items WHERE {where}"
+                )
+        sql = (
+            f"SELECT * FROM ({' UNION ALL '.join(selects)}) "
+            "ORDER BY position, id LIMIT ? OFFSET ?"
+        )
+        with self._connect() as connection:
+            rows = connection.execute(sql, (*params, PAGE_SIZE, skip)).fetchall()
+        metas = [self._preview(key, row["type"], row) for row in rows]
+        self._fill_posters(metas)
         return {"metas": metas}
 
     @staticmethod

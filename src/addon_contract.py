@@ -25,6 +25,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import addon_torrent
+import cinema_sections
 from iptv_playback_headers import sanitize_playback_headers
 
 MANIFEST_MAX_BYTES = 256 * 1024
@@ -38,7 +39,13 @@ MAX_VIDEOS = 5000
 MAX_URL_LENGTH = 4096
 
 RESOURCES = ("catalog", "meta", "stream", "subtitles")
-TYPES = ("movie", "series", "channel", "tv")
+#: Tipos que dizem o formato do título: filme, série e canal ao vivo.
+BASE_TYPES = ("movie", "series", "channel", "tv")
+#: Tipos que são seções do Cinema (ADD-23). ``anime`` é do protocolo: o Kitsu
+#: e o Torrentio o usam como tipo de catálogo, com itens ``series`` ou
+#: ``movie`` dentro. Os outros são do StreamWorks e das listas do usuário.
+SECTION_TYPES = cinema_sections.IDS
+TYPES = BASE_TYPES + SECTION_TYPES
 CATALOG_EXTRAS = ("search", "genre", "skip")
 STREAM_KINDS = ("url", "infoHash", "externalUrl", "ytId")
 #: Base dos addons internos (listas do usuário) e a página que eles servem.
@@ -47,7 +54,12 @@ STREAM_KINDS = ("url", "infoHash", "externalUrl", "ytId")
 INTERNAL_SCHEME = "internal://"
 INTERNAL_PAGE_SIZE = 100
 
-_ID_RE = re.compile(r"^[A-Za-z0-9._-]{3,128}$")
+#: O id é opaco para o app (chave do registro, sempre codificado em URL e com
+#: o cache em diretório por hash). Além de letras, números, ponto, hífen e _,
+#: valem os sinais que addons publicados usam como separador: o MediaFusion
+#: hospedado se identifica como ``stremio.addons.mediafusion|elfhosted``.
+#: Ficam de fora espaço, controle, barras, aspas, ``%``, ``?`` e ``#``.
+_ID_RE = re.compile(r"^[A-Za-z0-9._|:@+~-]{3,128}$")
 _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]{1,64})?$")
 _INFO_HASH_RE = re.compile(r"^(?:[0-9a-fA-F]{40}|[A-Za-z2-7]{32})$")
 _YOUTUBE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -431,7 +443,7 @@ def parse_manifest(raw: bytes | str | Mapping[str, Any]) -> dict[str, Any]:
     addon_id = data.get("id")
     if not isinstance(addon_id, str) or not _ID_RE.fullmatch(addon_id):
         raise AddonContractError(
-            "manifesto com id inválido (3 a 128 letras, números, ponto, hífen ou _)"
+            "manifesto com id inválido (3 a 128 letras, números ou . _ - | : @ + ~)"
         )
     version = data.get("version")
     if not isinstance(version, str) or not _SEMVER_RE.fullmatch(version):
