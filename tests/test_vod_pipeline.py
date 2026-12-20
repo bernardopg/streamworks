@@ -395,7 +395,7 @@ def _vod_pointer(path: Path, run_id: str, total: int) -> None:
     )
 
 
-def test_vod_publish_gate_holds_once_and_publishes_confirmed_drop(
+def test_vod_publish_gate_holds_repeated_drops_until_manual_release(
     tmp_path: Path, monkeypatch
 ) -> None:
     monkeypatch.delenv("IPTV_VOD_FORCE_PUBLISH", raising=False)
@@ -422,7 +422,7 @@ def test_vod_publish_gate_holds_once_and_publishes_confirmed_drop(
     saved = json.loads(state.read_text(encoding="utf-8"))
     assert saved["held_run_id"] == "r2" and saved["previous_run_id"] == "pub"
 
-    # Repetir o mesmo run (retentativa) continua retido; o run seguinte confirma.
+    # Repetir o mesmo run (retentativa) continua retido; outro run também fica retido.
     again = pipeline._vod_publish_gate(
         {"total": 5_544}, run_id="r2", pointer_path=pointer, state_path=state
     )
@@ -430,9 +430,27 @@ def test_vod_publish_gate_holds_once_and_publishes_confirmed_drop(
     confirmed = pipeline._vod_publish_gate(
         {"total": 4_000}, run_id="r3", pointer_path=pointer, state_path=state
     )
-    assert confirmed["held"] is False and confirmed["reason"] == "confirmed_drop"
-    assert confirmed["held_run_id"] == "r2"
-    assert not state.exists()
+    assert confirmed["held"] is True
+    assert json.loads(state.read_text())["held_run_id"] == "r3"
+
+
+def test_weekly_drop_and_cache_isolation(tmp_path, monkeypatch):
+    pointer = tmp_path / "vod-current.json"
+    _vod_pointer(pointer, "last", 562582)
+    monkeypatch.delenv("IPTV_VOD_FORCE_PUBLISH", raising=False)
+    result = pipeline._vod_publish_gate(
+        {"total": 534675},
+        run_id="new",
+        pointer_path=pointer,
+        state_path=tmp_path / "gate",
+    )
+    assert result["held"] is True
+    monkeypatch.setattr(pipeline, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(
+        pipeline, "VALIDATION_CACHE_PATH", pipeline.VOD_VALIDATION_CACHE_PATH
+    )
+    assert pipeline._cache_decay_path() == tmp_path / "vod_cache_host_decay.json"
+    assert pipeline.DEFAULT_VOD_CACHE_TTL_VALID > 7 * 86400
 
 
 def test_vod_publish_gate_recovery_clears_state_and_force_overrides(
@@ -447,10 +465,10 @@ def test_vod_publish_gate_recovery_clears_state_and_force_overrides(
     )["held"]
     # A fonte voltou: dentro do limite publica e esquece a retenção pendente.
     back = pipeline._vod_publish_gate(
-        {"total": 19_000}, run_id="r2", pointer_path=pointer, state_path=state
+        {"total": 19_200}, run_id="r2", pointer_path=pointer, state_path=state
     )
     assert back["held"] is False and back["reason"] == "ok"
-    assert back["drop_pct"] == 5.0
+    assert back["drop_pct"] == 4.0
     assert not state.exists()
 
     # Retenção contra outro snapshot não conta como confirmação.
@@ -514,10 +532,13 @@ def test_validate_vod_keeps_previous_snapshot_when_publish_is_held(
     )
     assert on_disk["publish_gate"]["reason"] == "drop_above_limit"
 
-    # Run seguinte também cai: a queda se confirma e a geração nova vai ao ar.
+    # Uma segunda falha não autoriza trocar os artefatos.
+    monkeypatch.setenv("STREAMWORKS_RUN_ID", "vod-repetido")
+    assert pipeline.validate_vod_playlist(source)["publish_gate"]["held"]
+    assert "geração publicada" in live_playlist.read_text()
+    monkeypatch.setenv("IPTV_VOD_FORCE_PUBLISH", "1")
     monkeypatch.setenv("STREAMWORKS_RUN_ID", "vod-confirmado")
     confirmed = pipeline.validate_vod_playlist(source)
-    assert confirmed["publish_gate"]["reason"] == "confirmed_drop"
+    assert confirmed["publish_gate"]["reason"] == "forced"
     assert confirmed["snapshot"]["run_id"] == "vod-confirmado"
-    assert any("queda confirmada" in line for line in logs)
     assert (project_env["current"] / "vod.db").is_file()

@@ -446,15 +446,15 @@ VOD_VALIDATION_CACHE_PATH = Path(
     )
 )
 DEFAULT_VOD_CACHE_TTL_VALID = int(
-    os.environ.get("IPTV_VOD_CACHE_TTL_VALID", str(7 * 86400))
+    os.environ.get("IPTV_VOD_CACHE_TTL_VALID", str(8 * 86400))
 )
 # Trava de publicação do VOD. Um painel Xtream concentra quase todo o catálogo
 # e oscila entre runs semanais (cerejadoce.live: 58 mil títulos em 25/10, 7 mil
 # em 01/11, 22 mil em 08/11, 3 mil em 15/11). Sem trava, uma queda pontual
 # trocava o Cinema publicado por um catálogo com 1/5 do tamanho. Acima deste
 # percentual de queda o snapshot anterior fica no ar; a geração menor só é
-# publicada quando o run seguinte confirma a queda (ver _vod_publish_gate).
-DEFAULT_VOD_MAX_DROP_PCT = float(os.environ.get("IPTV_VOD_MAX_DROP_PCT", "50"))
+# publicada com liberação explícita (ver _vod_publish_gate).
+DEFAULT_VOD_MAX_DROP_PCT = float(os.environ.get("IPTV_VOD_MAX_DROP_PCT", "4"))
 # Abaixo deste tamanho o catálogo anterior é pequeno demais para a comparação
 # significar algo (primeiro run, ambiente de teste).
 DEFAULT_VOD_GATE_MIN_PREVIOUS = int(
@@ -8626,6 +8626,8 @@ def host_valid_ttl(decay_pct: float, ceiling: int, floor: int) -> int:
 
 def _cache_decay_path() -> Path:
     """Decaimento por host medido na revalidação; segue ``DATA_DIR``."""
+    if VALIDATION_CACHE_PATH == VOD_VALIDATION_CACHE_PATH:
+        return DATA_DIR / "vod_cache_host_decay.json"
     return DATA_DIR / "cache_host_decay.json"
 
 
@@ -10880,9 +10882,11 @@ def validate_playlist(
             host_decay = update_cache_host_decay(revalidation_by_host, previous_decay)
         except OSError as exc:
             feedback(f"validate: decaimento do cache nao gravado: {exc}", level="warn")
+    # O decaimento diário encurtava quase todo o cache semanal antes da
+    # próxima execução. Hosts degradados continuam no reteste curto acima.
     ceiling = min(DEFAULT_CACHE_TTL_VALID, DEFAULT_CACHE_HOST_TTL_MAX)
     for host, value in host_decay.items():
-        if host in degraded_hosts:
+        if VALIDATION_CACHE_PATH == VOD_VALIDATION_CACHE_PATH or host in degraded_hosts:
             continue
         host_ttl = host_valid_ttl(value, ceiling, DEFAULT_CACHE_HOST_TTL_MIN)
         if host_ttl < ceiling:
@@ -11536,11 +11540,8 @@ def _vod_publish_gate(
     """Decide se a geração VOD nova pode substituir a publicada.
 
     Retém (``held``) quando o total cai mais que ``max_drop_pct`` em relação ao
-    snapshot publicado. A retenção vale uma vez: se o run seguinte também cair
-    além do limite, a queda é tratada como real e publicada — um painel que
-    morreu de vez não pode congelar o Cinema com URLs mortas para sempre. Uma
-    publicação normal limpa o estado. ``IPTV_VOD_FORCE_PUBLISH=1`` ignora a
-    trava para uma publicação manual consciente.
+    snapshot publicado. Repetições não liberam uma queda persistente.
+    Só IPTV_VOD_FORCE_PUBLISH=1 permite a promoção manual acima do limite.
     """
     limit = DEFAULT_VOD_MAX_DROP_PCT if max_drop_pct is None else max_drop_pct
     floor = DEFAULT_VOD_GATE_MIN_PREVIOUS if min_previous is None else min_previous
@@ -11565,24 +11566,11 @@ def _vod_publish_gate(
         return decision
     drop_pct = round((previous_total - current_total) * 100.0 / previous_total, 1)
     decision["drop_pct"] = drop_pct
-    if drop_pct <= limit:
+    if (previous_total - current_total) * 100 <= limit * previous_total:
         state_path.unlink(missing_ok=True)
         return decision
     if _env_flag("IPTV_VOD_FORCE_PUBLISH", False):
         decision["reason"] = "forced"
-        state_path.unlink(missing_ok=True)
-        return decision
-    state = read_json_file(state_path, {})
-    held_before = (
-        isinstance(state, dict)
-        and state.get("previous_run_id") == decision["previous_run_id"]
-        and state.get("held_run_id") not in (None, run_id)
-    )
-    if held_before:
-        # Segundo run seguido abaixo do limite contra o mesmo snapshot: a
-        # queda se confirmou, então publica e zera o estado.
-        decision["reason"] = "confirmed_drop"
-        decision["held_run_id"] = state.get("held_run_id")
         state_path.unlink(missing_ok=True)
         return decision
     decision["held"] = True
@@ -11730,16 +11718,10 @@ def validate_vod_playlist(
                 f"{publish_gate['previous_total']} publicados "
                 f"(-{publish_gate['drop_pct']}%, limite "
                 f"{publish_gate['max_drop_pct']}%). O snapshot anterior "
-                "continua no ar; o próximo run publica se a queda se repetir.",
+                "continua no ar até recuperação ou liberação manual.",
                 level="warn",
             )
         else:
-            if publish_gate["reason"] == "confirmed_drop":
-                feedback(
-                    "vod: queda confirmada em dois runs seguidos "
-                    f"(-{publish_gate['drop_pct']}%); publicando a geração nova.",
-                    level="warn",
-                )
             vod_snapshot = publish_snapshot(
                 vod_run,
                 source_dir=publish_dir,
