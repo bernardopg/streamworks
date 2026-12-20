@@ -137,6 +137,23 @@ O que conferir a cada mudança de interface do Hub: a página "Ao vivo", a
 busca com o teclado aberto nos três escopos, o player em pé (pausar, trocar
 de fonte) e o mini-player.
 
+### Conferência no simulador de iOS (2026-12-20): seções do Cinema
+
+Mesmo aparelho simulado (iPhone 17 Pro, iOS 27.2) e mesmo arranjo: backend
+local isolado, com cópia dos dados. Conferida a barra de seções do Cinema
+(ADD-23), que é toque novo na PWA em pé.
+
+| Verificação | Observado |
+| --- | --- |
+| Barra de seções | Cartão "Tudo" e os das seções com capas ao fundo, nome e contagem ("69 títulos · 5 fileiras"); cabe um cartão e meio na largura, o que mostra que a barra rola |
+| Rolar de lado | O gesto leva ao cartão seguinte e para alinhado; 60 quadros por segundo, nenhum quadro perdido em 6 s de gravação |
+| Escolher uma seção | O toque marca o cartão com a cor da seção, o título da página vira o nome dela e as fileiras dos addons passam a ser só as da seção |
+| Seção só com séries | Em Doramas a aba Filmes some, fica "Séries", a busca vira "Buscar em séries" e o filtro de gênero sai |
+
+Defeito achado e corrigido: no cartão escolhido as capas ficavam mais fortes
+e o texto da contagem sumia sobre capa clara. O véu passou a escurecer a
+metade de baixo do cartão, onde fica o texto.
+
 ### Conferência no simulador de iOS (2026-12-15)
 
 Safari de um iPhone 17 Pro com iOS 27.2 simulado, contra um backend local

@@ -42,6 +42,7 @@ nem distribui addons. Desenho em [addons.md](../../docs/architecture/addons.md).
 - [ ] [ADD-20](ADD-20-fast-direct.md): Provedores FAST direto da origem (Pluto TV, Samsung TV Plus, Plex)
 - [ ] [ADD-21](ADD-21-acestream-usenet.md): AceStream e Usenet (NZB) como tipos de stream
 - [ ] [ADD-22](ADD-22-saimo-android.md): Android: lista do Saimo e fontes alternativas no aparelho
+- [ ] [ADD-23](ADD-23-cinema-sections.md): Seções do Cinema: Animes, Doramas, Novelas, Novelinhas e Desenhos
 
 ## Critérios de aceite
 

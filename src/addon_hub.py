@@ -28,6 +28,7 @@ from urllib.parse import quote, unquote
 import addon_contract
 import addon_fetch
 import addon_torrent
+import cinema_sections
 from addon_contract import AddonContractError
 from addon_registry import Addon, AddonNeedsConfiguration, AddonNotFound, AddonRegistry
 
@@ -258,6 +259,9 @@ class AddonHub:
             if addon.circuit_open(now):
                 continue
             for catalog in addon.manifest.get("catalogs") or []:
+                section = cinema_sections.for_catalog(
+                    catalog["type"], catalog["name"], catalog["id"]
+                )
                 rows.append(
                     {
                         "addon": addon.key,
@@ -269,9 +273,18 @@ class AddonHub:
                         "search_only": "search" in catalog["required"],
                         "genres": catalog["genres"],
                         "paged": "skip" in catalog["extra"],
+                        "section": section,
                     }
                 )
-        return {"ok": True, "catalogs": rows}
+        # Fileira que só responde a busca não aparece no Cinema, então também
+        # não conta para a seção existir.
+        shown = [row["section"] for row in rows if not row["search_only"]]
+        sections = [
+            cinema_sections.public(section, rows=shown.count(section))
+            for section in cinema_sections.IDS
+            if section in shown
+        ]
+        return {"ok": True, "catalogs": rows, "sections": sections}
 
     def _declared_catalog(
         self, addon: Addon, content_type: str, catalog_id: str

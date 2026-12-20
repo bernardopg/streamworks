@@ -270,6 +270,79 @@
       }
     },
     {
+      "name": "catálogo com tipo de seção do Cinema é aceito",
+      "valid": true,
+      "manifest": {
+        "id": "org.exemplo.sintetico",
+        "version": "1.0.0",
+        "name": "Addon Sintético",
+        "description": "Catálogo de teste.",
+        "logo": "https://addon.exemplo.invalid/logo.png",
+        "resources": [
+          "catalog",
+          "meta",
+          "stream",
+          "subtitles"
+        ],
+        "types": [
+          "movie",
+          "series",
+          "anime"
+        ],
+        "catalogs": [
+          {
+            "type": "anime",
+            "id": "anime-em-alta",
+            "name": "Em alta",
+            "extra": [
+              {
+                "name": "genre",
+                "options": [
+                  "Ação"
+                ]
+              },
+              {
+                "name": "skip"
+              }
+            ]
+          },
+          {
+            "type": "dorama",
+            "id": "doramas",
+            "name": "Doramas"
+          },
+          {
+            "type": "novelinha",
+            "id": "novelinhas",
+            "name": "Novelinhas"
+          },
+          {
+            "type": "podcast",
+            "id": "podcasts",
+            "name": "Podcasts"
+          }
+        ],
+        "idPrefixes": [
+          "sx:",
+          "tt"
+        ],
+        "behaviorHints": {}
+      },
+      "expect": {
+        "id": "org.exemplo.sintetico",
+        "catalogs": 3,
+        "resources": [
+          "catalog",
+          "meta",
+          "stream",
+          "subtitles"
+        ],
+        "adult": false,
+        "p2p": false,
+        "configurable": false
+      }
+    },
+    {
       "name": "catálogo com extra obrigatório desconhecido é descartado",
       "valid": true,
       "manifest": {

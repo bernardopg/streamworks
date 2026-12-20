@@ -60,7 +60,7 @@ permitem, sem transformar o app num executor de código de terceiros.
 | `version` | obrigatório, semver |
 | `name`, `description`, `logo` | texto limitado (80 / 500 caracteres); `logo` fora de `https` é descartado |
 | `resources` | lista de `catalog`, `meta`, `stream`, `subtitles`, na forma curta ou com `types` e `idPrefixes` |
-| `types` | `movie`, `series`, `channel`, `tv`; tipo desconhecido é ignorado, não reprova |
+| `types` | `movie`, `series`, `channel`, `tv` e os tipos de seção do Cinema: `anime`, `dorama`, `novela`, `novelinha`, `desenho`. Tipo desconhecido é ignorado, não reprova. `anime` é do protocolo (Kitsu, Torrentio): é o tipo do catálogo, e os itens dentro seguem `series` ou `movie` |
 | `catalogs` | `type`, `id`, `name`, `extra` (`search`, `genre`, `skip`) |
 | `idPrefixes` | filtra para qual id o addon é consultado (`tt`, `tmdb:`, próprio) |
 | `behaviorHints` | `configurable`, `configurationRequired`, `adult`, `p2p` |
@@ -107,7 +107,7 @@ Todas atrás do bearer do aparelho quando chegam pelo gateway.
 | `GET /api/addons` → `can_manage` | diz se quem pede pode instalar e remover: token de controle, ou bearer de aparelho com o escopo `addons` |
 | `POST /api/addons/update`, `/remove`, `/refresh` | habilita, ordena, libera adulto, remove e relê o manifesto (controle). O Control Room só fala `GET` e `POST`, como em `/api/devices/revoke` |
 | `GET /api/addons/search?q=` | busca em todo catálogo que declara `search` |
-| `GET /api/addons/catalogs` | fileiras disponíveis (addon, tipo, id, nome) |
+| `GET /api/addons/catalogs` | fileiras disponíveis (addon, tipo, id, nome) e a estante de cada uma em `section`: `movie`, `series`, `live` ou uma seção do Cinema. `sections` lista as seções com fileira (`id`, `label`, `description`, `rows`). Regra em [Seções do Cinema](#seções-do-cinema) |
 | `GET /api/addons/catalog/{addon}/{type}/{id}` | uma fileira, paginada, com cache |
 | `GET /api/addons/meta/{type}/{id}` | ficha: primeiro addon que responder, na ordem do usuário |
 | `GET /api/addons/streams/{type}/{id}` | streams de todos os addons habilitados, em paralelo, com prazo por addon; cada item diz de qual addon veio |
@@ -131,6 +131,54 @@ token padrão: o dono o marca ao emitir. Pelo gateway elas chegam em
 Módulos: `src/addon_contract.py` (validação, sem rede), `src/addon_fetch.py`
 (busca com guarda de SSRF), `src/addon_registry.py` (SQLite) e
 `src/addon_hub.py` (agregador e rotas).
+
+## Seções do Cinema
+
+Filme e série dizem o formato do título. A seção diz de que estante ele é:
+**Animes**, **Doramas**, **Novelas**, **Novelinhas** (minisséries em pé, de
+episódios curtos) e **Desenhos** (ADD-23). A regra é uma só e vive em
+`src/cinema_sections.py`, um módulo puro.
+
+| De onde vem | O que é lido | Exemplo |
+| --- | --- | --- |
+| Catálogo de addon | o tipo do catálogo, quando é um tipo de seção | catálogo `anime` do Kitsu |
+| Catálogo de addon | o nome e o id do catálogo, quando o tipo é `movie` ou `series` | "Crunchyroll" é anime |
+| Lista do usuário | o grupo (`group-title`, categoria do Saimo) de filmes e séries | `Series \| Dorama` |
+| Catálogo próprio (VOD) | o gênero do título, que é o grupo declarado pela fonte | `Dramas Curtos` é novelinha |
+
+- **Só o nome da estante é lido, nunca o título da obra.** Um filme chamado
+  "A Novela" não vira novela.
+- **A ordem das regras decide o empate:** novelinha, anime, dorama, novela,
+  desenho. "Novelinhas" contém "novela", e "Dramas Curtos" não é dorama.
+- **Canal ao vivo não tem seção.** "Canais \| [24H] Animes" continua sendo
+  uma fileira de canais.
+- **Grupo e gênero adultos não entram**, como nas outras fileiras.
+- **O título não sai de Filmes e Séries.** A seção é mais uma porta para ele.
+
+Numa lista do usuário, cada seção com grupo vira um catálogo a mais no
+manifesto interno: o tipo e o id do catálogo são a seção (`anime`/`anime`), e
+os itens dentro seguem `movie` ou `series`, com o mesmo id de sempre. A ficha
+e os streams não mudam. Séries e filmes dos grupos da seção saem juntos, na
+ordem da lista, com busca e paginação.
+
+No catálogo próprio, `GET /api/vod/summary` ganha `sections` (`id`, `label`,
+`description`, `movies`, `series`), só com as seções que têm título, e
+`/api/vod/movies` e `/api/vod/series` aceitam `section=<id>`. Seção sem título
+do tipo pedido, ou desconhecida, devolve lista vazia, não o catálogo inteiro.
+A classificação dos gêneros roda uma vez por geração do catálogo: é um
+`GROUP BY genre` sobre o banco, e o resultado só muda com o snapshot.
+
+O Hub junta as duas respostas numa barra de cartões no topo do Cinema. A
+seção escolhida filtra as fileiras de addon e o catálogo próprio ao mesmo
+tempo; "Tudo" desfaz.
+
+Um addon instalado antes desta versão teve os catálogos de tipo `anime`
+descartados na instalação. Eles voltam sozinhos na releitura do manifesto
+(a cada 24 horas) ou no botão de atualizar do addon.
+
+O que fica para depois: a barra de seções no app Android e na TV, as seções
+das listas no modo sem servidor do Android, e os arquivos próprios de animes,
+doramas e novelinhas do Saimo, que o conversor ainda não lê.
 
 ## Provedores embutidos: listas do usuário
 

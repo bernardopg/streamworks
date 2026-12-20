@@ -552,3 +552,124 @@ def test_adult_genres_are_computed_once_per_database_generation(
     os.utime(database, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
     assert catalog.movies()["total"] == 1
     assert calls == ["items", "series", "items"]
+
+
+# -- seções do Cinema (ADD-23) -------------------------------------------------
+
+
+def _section_entries() -> list[Entry]:
+    def movie(number: int, title: str, genre: str) -> Entry:
+        return _entry(
+            f"https://vod.example/movie/secao-{number}.mp4",
+            title=title,
+            attrs={"iptv-vod-kind": "movie", "genre": genre},
+        )
+
+    def episode(show: str, number: int, genre: str) -> Entry:
+        return _entry(
+            f"https://vod.example/series/{show}/S01E0{number}.mp4",
+            title=f"{show} S01E0{number}",
+            attrs={"iptv-vod-kind": "series", "genre": genre},
+        )
+
+    return [
+        movie(1, "Filme Comum (2024)", "Filmes | Drama"),
+        movie(2, "Desenho Um (2023)", "Filmes | Animacao"),
+        movie(3, "Desenho Dois (2022)", "Infantil"),
+        movie(4, "Novelinha Um", "Dramas Curtos"),
+        movie(5, "Anime Reservado", "Animes XXX"),
+        episode("Anime Um", 1, "Animes Dublados"),
+        episode("Anime Um", 2, "Animes Dublados"),
+        episode("Anime Dois", 1, "Series | Crunchyroll"),
+        episode("Dorama Um", 1, "Series | Dorama"),
+        episode("Serie Comum", 1, "Series | Netflix"),
+    ]
+
+
+def _section_catalog(tmp_path: Path) -> VodCatalog:
+    database = tmp_path / "vod.db"
+    build_vod_database(_section_entries(), database, run_id="run-secoes")
+    return VodCatalog(tmp_path / "ausente.json", database)
+
+
+def test_summary_lists_the_cinema_sections_with_titles(tmp_path: Path) -> None:
+    sections = _section_catalog(tmp_path).summary()["sections"]
+    # Na ordem fixa, só as seções com título; novela não tem gênero aqui e o
+    # gênero adulto ("Animes XXX") não entra na conta.
+    assert [(item["id"], item["movies"], item["series"]) for item in sections] == [
+        ("anime", 0, 2),
+        ("dorama", 0, 1),
+        ("novelinha", 1, 0),
+        ("desenho", 2, 0),
+    ]
+    assert sections[0]["label"] == "Animes" and sections[0]["description"]
+
+
+def test_section_filters_movies_and_series_by_its_genres(tmp_path: Path) -> None:
+    catalog = _section_catalog(tmp_path)
+
+    def titles(result: dict) -> list[str]:
+        return [item["title"] for item in result["items"]]
+
+    desenhos = catalog.movies(section="desenho")
+    assert desenhos["total"] == 2
+    assert titles(desenhos) == ["Desenho Dois (2022)", "Desenho Um (2023)"]
+    assert titles(catalog.movies(section="novelinha")) == ["Novelinha Um"]
+    animes = catalog.series(section="anime")
+    assert animes["total"] == 2 and titles(animes) == ["Anime Dois", "Anime Um"]
+    assert titles(catalog.series(section="dorama")) == ["Dorama Um"]
+    # A busca soma à seção.
+    assert titles(catalog.series(section="anime", query="dois")) == ["Anime Dois"]
+    # Seção sem título do tipo pedido, ou desconhecida, não devolve o catálogo
+    # inteiro: devolve vazio.
+    for empty in (
+        catalog.movies(section="anime"),
+        catalog.series(section="desenho"),
+        catalog.movies(section="novela"),
+        catalog.series(section="outra"),
+    ):
+        assert empty["total"] == 0 and empty["items"] == []
+    # Sem seção, nada muda: tudo que não é adulto.
+    assert catalog.movies()["total"] == 4 and catalog.series()["total"] == 4
+
+
+def test_sections_are_computed_once_per_database_generation(tmp_path: Path) -> None:
+    catalog = _section_catalog(tmp_path)
+    statements: list[str] = []
+    original = catalog._connect
+
+    def traced() -> sqlite3.Connection | None:
+        connection = original()
+        assert connection is not None
+        connection.set_trace_callback(statements.append)
+        return connection
+
+    catalog._connect = traced  # type: ignore[method-assign]
+    catalog.summary()
+    catalog.movies(section="desenho")
+    catalog.series(section="anime")
+    # A classificação dos gêneros roda uma vez, na primeira leitura, e serve
+    # ao resumo e aos dois filtros.
+    grouped = [sql for sql in statements if "kind='movie' AND genre<>''" in sql]
+    assert len(grouped) == 1
+
+    # Banco novo no mesmo caminho: as seções são as da geração nova.
+    database = tmp_path / "vod.db"
+    build_vod_database(_section_entries()[:1], database, run_id="run-novo")
+    stat = database.stat()
+    os.utime(database, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+    assert catalog.summary()["sections"] == []
+    assert catalog.movies(section="desenho")["total"] == 0
+
+
+def test_sections_survive_a_database_that_cannot_be_stat(tmp_path: Path) -> None:
+    catalog = _section_catalog(tmp_path)
+    connection = catalog._connect()
+    assert connection is not None
+    try:
+        (tmp_path / "vod.db").unlink()
+        # Arquivo removido com a conexão aberta: a leitura segue, sem carimbo.
+        found = catalog._sections(connection)
+    finally:
+        connection.close()
+    assert [item["id"] for item in found["public"]][0] == "anime"

@@ -94,7 +94,11 @@ object AddonContract {
     const val MAX_VIDEOS = 5000
     const val MAX_STREAMS = 200
     val RESOURCES = listOf("catalog", "meta", "stream", "subtitles")
-    val TYPES = listOf("movie", "series", "channel", "tv")
+    // Tipos de seção do Cinema (ADD-23), iguais aos do servidor. `anime` é do
+    // protocolo (Kitsu, Torrentio): tipo do catálogo, com itens `series` ou
+    // `movie` dentro. Os outros são do StreamWorks e das listas do usuário.
+    val SECTION_TYPES = listOf("anime", "dorama", "novela", "novelinha", "desenho")
+    val TYPES = listOf("movie", "series", "channel", "tv") + SECTION_TYPES
     val CATALOG_EXTRAS = listOf("search", "genre", "skip")
 
     // Id opaco, igual ao do servidor: o MediaFusion hospedado usa `|` no id.

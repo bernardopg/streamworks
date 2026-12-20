@@ -25,6 +25,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import addon_torrent
+import cinema_sections
 from iptv_playback_headers import sanitize_playback_headers
 
 MANIFEST_MAX_BYTES = 256 * 1024
@@ -38,7 +39,13 @@ MAX_VIDEOS = 5000
 MAX_URL_LENGTH = 4096
 
 RESOURCES = ("catalog", "meta", "stream", "subtitles")
-TYPES = ("movie", "series", "channel", "tv")
+#: Tipos que dizem o formato do título: filme, série e canal ao vivo.
+BASE_TYPES = ("movie", "series", "channel", "tv")
+#: Tipos que são seções do Cinema (ADD-23). ``anime`` é do protocolo: o Kitsu
+#: e o Torrentio o usam como tipo de catálogo, com itens ``series`` ou
+#: ``movie`` dentro. Os outros são do StreamWorks e das listas do usuário.
+SECTION_TYPES = cinema_sections.IDS
+TYPES = BASE_TYPES + SECTION_TYPES
 CATALOG_EXTRAS = ("search", "genre", "skip")
 STREAM_KINDS = ("url", "infoHash", "externalUrl", "ytId")
 #: Base dos addons internos (listas do usuário) e a página que eles servem.

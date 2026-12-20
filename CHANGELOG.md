@@ -59,6 +59,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Cinema: seções de Animes, Doramas, Novelas, Novelinhas e Desenhos. Uma
+  barra de cartões no topo mostra cada seção com capas e contagem, e a
+  escolhida filtra as fileiras dos addons e o catálogo próprio. O título entra
+  na seção pelo tipo ou pelo nome do catálogo do addon, pelo grupo da lista
+  (`Series | Dorama`, `Animes Dublados`) ou pelo gênero do catálogo próprio
+  (`Dramas Curtos` é novelinha). Addons de anime, como o Anime Kitsu, passam a
+  mostrar as fileiras, que antes eram descartadas. Com muitos addons, o
+  Cinema abre doze fileiras e guarda o resto atrás de "Mostrar mais fileiras".
 - Pipeline: trava de queda no daily. Se os publicados caem mais de 30%
   (`IPTV_PUBLISH_MAX_DROP_PCT`) em relação ao snapshot no ar, o snapshot novo
   é gravado, mas o ponteiro não muda: o host segue no run anterior. O Telegram

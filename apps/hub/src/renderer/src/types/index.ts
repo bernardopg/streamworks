@@ -1,3 +1,5 @@
+import type { VodSection } from '@/lib/cinemaSections'
+
 export interface CatalogMetadata {
   channel_key?: string;
   strategy?: string;
@@ -124,6 +126,8 @@ export interface VodSummary {
   episodes: number;
   countries: VodFacet[];
   genres: VodFacet[];
+  /** ADD-23: seções do Cinema com títulos no catálogo próprio (servidor antigo não manda). */
+  sections?: VodSection[];
 }
 export interface VodListResponse<T> {
   ok: boolean;

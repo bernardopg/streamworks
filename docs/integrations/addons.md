@@ -15,6 +15,7 @@ entrega é responsabilidade de quem o instalou.
 | Instalar por URL, ordenar, habilitar, remover | Hub (desktop e PWA) e CLI |
 | Addon que pede configuração (`/configure`) e link `streamworks://addon` | Hub (desktop e PWA) e celular Android: [como funciona](#addon-que-pede-configuração) |
 | Fileiras de catálogo e busca no Cinema | Hub (desktop e PWA) |
+| Seções do Cinema: Animes, Doramas, Novelas, Novelinhas e Desenhos | Hub (desktop e PWA): [como funcionam](#seções-do-cinema). No Android e na TV as fileiras de anime aparecem na aba Addons, sem a barra de seções |
 | Ficha do título, temporadas e episódios | Hub (desktop e PWA) |
 | Tocar stream `url` (HTTP, HLS, DASH) no player do Hub | Hub (desktop e PWA) |
 | Abrir `externalUrl` e YouTube fora do app | Hub (desktop e PWA) |
@@ -117,6 +118,35 @@ addon seja adulto e esteja liberado.
 A ficha de um filme do **Cinema próprio** ganha "Mais fontes nos seus
 addons" quando o título tem ficha do TMDB: o servidor pergunta a cada addon
 pelo id que ele entende (`tt…` do IMDb ou `tmdb:…`).
+
+### Seções do Cinema
+
+No topo do Cinema há uma barra de cartões: **Tudo**, **Animes**, **Doramas**,
+**Novelas**, **Novelinhas** e **Desenhos**. Só aparece a seção que tem alguma
+coisa. O cartão mostra quantos títulos e quantas fileiras ela tem, com capas
+da própria seção ao fundo.
+
+Escolher uma seção filtra a tela inteira: as fileiras dos addons e a grade do
+catálogo próprio passam a mostrar só o que é dela. Tocar em **Tudo**, ou de
+novo na seção escolhida, volta ao Cinema completo.
+
+Um título entra numa seção por um destes caminhos:
+
+| Caminho | Exemplo |
+| --- | --- |
+| O addon publica um catálogo de anime | Anime Kitsu, o "Top seeded" de animes do Torrent Catalogs |
+| O catálogo do addon tem nome de seção | uma fileira chamada "Crunchyroll" ou "K-Drama" |
+| A sua lista tem um grupo com nome de seção | `Series \| Dorama`, `Animes Dublados`, `Novelas`, `Filmes \| Animacao` |
+| O catálogo próprio tem um gênero com nome de seção | `Dramas Curtos` e `Reels Shorts` são novelinhas |
+
+- O título continua em Filmes e em Séries. A seção é mais uma porta.
+- Canal ao vivo não entra em seção: um grupo de canais de anime segue em
+  Canais.
+- Na sua lista, cada seção vira uma fileira própria ("Animes", "Doramas"),
+  com as séries e os filmes dos grupos dela.
+- Um addon que já estava instalado ganha as fileiras de anime na próxima
+  releitura do manifesto (até 24 horas) ou no botão de atualizar, em
+  Configurações → Addons.
 
 ### Legendas
 

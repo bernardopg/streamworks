@@ -221,6 +221,102 @@ describe('AddonShelf', () => {
     expect(await screen.findByTestId('addon-sources')).toHaveAttribute('data-id', channel.id)
   })
 
+  it('ADD-23: mostra só as fileiras da seção escolhida e avisa o Cinema do que existe', async () => {
+    const anime = { ...row, type: 'anime', id: 'em-alta', name: 'Em alta', section: 'anime' }
+    const movies = { ...row, section: 'movie' }
+    const sections = [{ id: 'anime', label: 'Animes', description: 'Animação japonesa.', rows: 1 }]
+    vi.mocked(fetchAddonCatalogs).mockResolvedValue({ ok: true, catalogs: [movies, anime], sections })
+    vi.mocked(fetchAddonCatalog).mockResolvedValue({ ok: true, items: [item], has_more: false })
+    const onCatalogs = vi.fn()
+    const { rerender, container } = render(<AddonShelf onPlay={vi.fn()} onCatalogs={onCatalogs} />)
+
+    // Sem seção: as duas fileiras, cada uma com o rótulo do seu tipo.
+    expect(await screen.findByText('Animes · Addon Um')).toBeInTheDocument()
+    expect(screen.getByText('Filmes · Addon Um')).toBeInTheDocument()
+    expect(onCatalogs).toHaveBeenCalledWith([movies, anime], sections)
+
+    rerender(<AddonShelf onPlay={vi.fn()} onCatalogs={onCatalogs} section="anime" />)
+    expect(screen.getByText('Animes · Addon Um')).toBeInTheDocument()
+    expect(screen.queryByText('Filmes · Addon Um')).not.toBeInTheDocument()
+
+    // Seção que os addons não têm: a prateleira some e fica o catálogo próprio.
+    rerender(<AddonShelf onPlay={vi.fn()} onCatalogs={onCatalogs} section="novela" />)
+    expect(container).toBeEmptyDOMElement()
+    // A resposta das fileiras é avisada uma vez; trocar de seção não a repete.
+    expect(onCatalogs).toHaveBeenCalledTimes(1)
+    expect(fetchAddonCatalogs).toHaveBeenCalledTimes(1)
+  })
+
+  it('ADD-23: servidor antigo, sem seções, avisa a lista vazia', async () => {
+    ready(row)
+    const onCatalogs = vi.fn()
+    render(<AddonShelf onPlay={vi.fn()} onCatalogs={onCatalogs} />)
+    await screen.findByText('Destaques')
+    expect(onCatalogs).toHaveBeenCalledWith([row], [])
+  })
+
+  it('ADD-23: abre doze fileiras e guarda o resto atrás de "Mostrar mais"', async () => {
+    const many = Array.from({ length: 14 }, (_, index) => ({ ...row, id: `fileira-${index}`, name: `Fileira ${index}`, section: 'movie' }))
+    const anime = { ...row, type: 'anime', id: 'em-alta', name: 'Em alta', section: 'anime' }
+    vi.mocked(fetchAddonCatalogs).mockResolvedValue({ ok: true, catalogs: [...many, anime] })
+    vi.mocked(fetchAddonCatalog).mockResolvedValue({ ok: true, items: [item], has_more: false })
+    const { rerender } = render(<AddonShelf onPlay={vi.fn()} />)
+
+    await screen.findByText('Fileira 11')
+    expect(screen.queryByText('Fileira 12')).not.toBeInTheDocument()
+    // Só as fileiras abertas pedem itens ao addon.
+    await waitFor(() => expect(fetchAddonCatalog).toHaveBeenCalledTimes(12))
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar mais 3 fileiras' }))
+    expect(await screen.findByText('Fileira 13')).toBeInTheDocument()
+    expect(screen.getByText('Em alta')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /mostrar mais/i })).not.toBeInTheDocument()
+
+    // Trocar de seção recolhe: voltar a "Tudo" mostra as doze de novo.
+    rerender(<AddonShelf onPlay={vi.fn()} section="anime" />)
+    expect(screen.queryByText('Fileira 0')).not.toBeInTheDocument()
+    rerender(<AddonShelf onPlay={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Mostrar mais 3 fileiras' })).toBeInTheDocument()
+  })
+
+  it('ADD-23: com uma fileira escondida, o botão fala no singular', async () => {
+    const many = Array.from({ length: 13 }, (_, index) => ({ ...row, id: `fileira-${index}`, name: `Fileira ${index}` }))
+    ready(...many)
+    render(<AddonShelf onPlay={vi.fn()} />)
+    expect(await screen.findByRole('button', { name: 'Mostrar mais 1 fileira' })).toBeInTheDocument()
+  })
+
+  it('ADD-23: título de tipo de seção espera a ficha para ser série ou filme', async () => {
+    const anime = { ...item, id: 'kitsu:1', type: 'anime', name: 'Anime Um', poster: '' }
+    const film = { ...item, id: 'kitsu:2', type: 'anime', name: 'Anime, o Filme', poster: '' }
+    ready({ ...row, type: 'anime', section: 'anime' })
+    vi.mocked(fetchAddonCatalog).mockResolvedValue({ ok: true, items: [anime, film] })
+    let release: (value: { ok: boolean; meta: never }) => void = () => undefined
+    vi.mocked(fetchAddonMeta).mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+    render(<AddonShelf onPlay={vi.fn()} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir Anime Um' }))
+    // Sem a ficha ainda não se sabe: nem episódios, nem fontes pedidas à toa.
+    expect(screen.getByText('Anime · addon')).toBeInTheDocument()
+    expect(screen.queryByTestId('addon-sources')).not.toBeInTheDocument()
+    await act(async () => {
+      release({ ok: true, meta: { ...anime, videos: [{ id: 'kitsu:1:1', title: 'Piloto', season: 1, episode: 1, released: '', thumbnail: '' }] } as never })
+    })
+    // Com episódios é série: escolhe o episódio antes de pedir as fontes.
+    expect(await screen.findByText('Piloto')).toBeInTheDocument()
+    expect(screen.queryByTestId('addon-sources')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Piloto'))
+    expect(await screen.findByTestId('addon-sources')).toHaveAttribute('data-id', 'kitsu:1:1')
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar título' }))
+
+    // Sem episódios (ou sem ficha) é filme: as fontes são do próprio título.
+    vi.mocked(fetchAddonMeta).mockRejectedValueOnce(new Error('sem ficha'))
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir Anime, o Filme' }))
+    const sources = await screen.findByTestId('addon-sources')
+    expect(sources).toHaveAttribute('data-id', 'kitsu:2')
+    expect(sources).toHaveAttribute('data-title', 'Anime, o Filme|movie')
+    expect(screen.queryByText('Episódios')).not.toBeInTheDocument()
+  })
+
   it('airedAt mostra dia e hora locais e ignora data inválida', () => {
     expect(airedAt('2027-01-15T08:00:00Z')).toMatch(/\d{2}:\d{2}$/)
     expect(airedAt('nada')).toBe('')

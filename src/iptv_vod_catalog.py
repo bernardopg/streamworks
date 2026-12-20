@@ -11,6 +11,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+import cinema_sections
 from iptv_playback_headers import sanitize_playback_headers
 from iptv_vod_metadata import audio_flag, lookup_cached, match_key
 
@@ -76,6 +77,9 @@ class VodCatalog:
         # era um ``SELECT DISTINCT genre`` sobre o catálogo inteiro: 60% do
         # tempo de ``/api/vod/movies`` (AUD-31).
         self._hidden_genres_cache: dict[tuple[str, int, str], list[str]] = {}
+        # Seções do Cinema desta geração (ADD-23), pelo mesmo motivo: sai de um
+        # ``GROUP BY genre`` sobre o catálogo inteiro e só muda com o snapshot.
+        self._sections_cache: dict[tuple[str, int], dict[str, Any]] = {}
 
     def _refresh(self) -> None:
         try:
@@ -180,6 +184,7 @@ class VodCatalog:
                 "episodes": 0,
                 "countries": [],
                 "genres": [],
+                "sections": [],
             }
         try:
             metadata = dict(
@@ -197,6 +202,7 @@ class VodCatalog:
                 "recordings": int(metadata.get("recordings", 0)),
                 "episodes": int(metadata.get("episodes", 0)),
                 **facets,
+                "sections": self._sections(connection)["public"],
             }
         finally:
             connection.close()
@@ -250,6 +256,66 @@ class VodCatalog:
             self._hidden_genres_cache[key] = hidden
         return hidden
 
+    def _sections(self, connection: sqlite3.Connection) -> dict[str, Any]:
+        """Seções do Cinema desta geração, memorizadas enquanto o banco não muda.
+
+        ``genres`` diz quais gêneros de filme (``movie``) e de série
+        (``series``) formam cada seção; ``public`` é a lista do resumo, só com
+        as seções que têm título. O gênero é o grupo que a fonte declarou
+        ("Series | Dorama", "Animes Dublados"), e gênero adulto não entra.
+        """
+        with self._lock:
+            database = self._database
+        try:
+            stamp = database.stat().st_mtime_ns if database else 0
+        except OSError:
+            stamp = 0
+        key = (str(database), stamp)
+        with self._lock:
+            cached = self._sections_cache.get(key)
+        if cached is not None:
+            return cached
+        queries = {
+            "movie": "SELECT genre, COUNT(*) FROM items "
+            "WHERE kind='movie' AND genre<>'' GROUP BY genre",
+            "series": "SELECT genre, COUNT(*) FROM series "
+            "WHERE genre<>'' GROUP BY genre",
+        }
+        genres: dict[str, dict[str, list[str]]] = {"movie": {}, "series": {}}
+        totals: dict[str, dict[str, int]] = {"movie": {}, "series": {}}
+        for kind, sql in queries.items():
+            for genre, count in connection.execute(sql).fetchall():
+                name = str(genre)
+                section = cinema_sections.classify(name)
+                if not section or ADULT_GENRE.search(name):
+                    continue
+                genres[kind].setdefault(section, []).append(name)
+                totals[kind][section] = totals[kind].get(section, 0) + int(count)
+        result = {
+            "genres": genres,
+            "public": [
+                cinema_sections.public(
+                    section,
+                    movies=totals["movie"].get(section, 0),
+                    series=totals["series"].get(section, 0),
+                )
+                for section in cinema_sections.IDS
+                if section in totals["movie"] or section in totals["series"]
+            ],
+        }
+        with self._lock:
+            # Só a geração atual interessa: a troca de snapshot descarta o resto.
+            self._sections_cache = {key: result}
+        return result
+
+    def _section_genres(
+        self, connection: sqlite3.Connection, kind: str, section: str
+    ) -> list[str] | None:
+        """Gêneros da seção pedida; ``None`` quando não há filtro de seção."""
+        if not section:
+            return None
+        return list(self._sections(connection)["genres"][kind].get(section, ()))
+
     @staticmethod
     def _where(
         *,
@@ -258,12 +324,20 @@ class VodCatalog:
         genre: str = "",
         kind: str | None = None,
         hidden: list[str] | None = None,
+        section_genres: list[str] | None = None,
     ) -> tuple[str, list[object]]:
         clauses: list[str] = []
         params: list[object] = []
         if kind:
             clauses.append("kind=?")
             params.append(kind)
+        if section_genres is not None:
+            # Seção sem gênero nesta geração (ou desconhecida) não tem título:
+            # devolver o catálogo inteiro seria o contrário do que se pediu.
+            if not section_genres:
+                return "0", []
+            clauses.append(f"genre IN ({','.join('?' * len(section_genres))})")
+            params.extend(section_genres)
         # Conteúdo adulto só aparece quando o gênero é escolhido de propósito:
         # a lista é alfabética e os títulos adultos abriam a primeira tela do
         # Cinema, no Hub e na TV.
@@ -287,6 +361,7 @@ class VodCatalog:
         query: str = "",
         country: str = "",
         genre: str = "",
+        section: str = "",
         limit: int = 60,
         offset: int = 0,
     ) -> dict[str, Any]:
@@ -300,6 +375,7 @@ class VodCatalog:
                 genre=genre,
                 kind="movie",
                 hidden=self._hidden_genres(connection, "items"),
+                section_genres=self._section_genres(connection, "movie", section),
             )
             total = int(
                 connection.execute(
@@ -369,6 +445,7 @@ class VodCatalog:
         query: str = "",
         country: str = "",
         genre: str = "",
+        section: str = "",
         limit: int = 60,
         offset: int = 0,
     ) -> dict[str, Any]:
@@ -381,6 +458,7 @@ class VodCatalog:
                 country=country,
                 genre=genre,
                 hidden=self._hidden_genres(connection, "series"),
+                section_genres=self._section_genres(connection, "series", section),
             )
             total = int(
                 connection.execute(
