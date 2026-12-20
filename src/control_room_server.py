@@ -7438,7 +7438,7 @@ def torrent_response(
     motor nem com o enxame.
     """
     headers = getattr(handler, "headers", {})
-    ticket = path[len(addon_torrent.ROUTE) :].split("/", 1)[0]
+    ticket, _, name = path[len(addon_torrent.ROUTE) :].partition("/")
     if engine is None:
         json_response(
             handler,
@@ -7452,7 +7452,12 @@ def torrent_response(
     )
     try:
         stream = engine.open(
-            ticket, range_header=headers.get("Range", ""), device=device
+            ticket,
+            range_header=headers.get("Range", ""),
+            device=device,
+            # O nome que o addon deu ao arquivo decide qual arquivo do torrent
+            # toca: o índice do protocolo não é o do motor.
+            filename=unquote(name),
         )
     except addon_torrent.TorrentError as exc:
         json_response(handler, {"ok": False, "error": str(exc)}, status=exc.status)

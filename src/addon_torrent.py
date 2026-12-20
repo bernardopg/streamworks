@@ -16,8 +16,13 @@ Decisões:
 - **Um torrent por aparelho.** Ao abrir outro título, o anterior do mesmo
   aparelho sai do motor se ninguém mais o lê. Torrent parado sai depois de
   ``IDLE_SECONDS``; o motor larga o enxame sozinho 30 s depois do último leitor.
-- **Índices.** O protocolo de addons conta arquivos a partir de 0; o motor, a
-  partir de 1. Sem ``fileIdx``, toca o maior arquivo de vídeo.
+- **Arquivo certo.** O ``fileIdx`` do protocolo é a posição do arquivo no
+  torrent, a partir de 0. O motor numera a partir de 1 e **na ordem do nome**,
+  não na do torrent, e a API dele não devolve a ordem original. Num torrent
+  com ``www.YTS.AM.jpg`` antes do ``.mp4``, o ``fileIdx: 1`` do addon é o
+  vídeo, e o id 2 do motor é a imagem. Por isso o nome do arquivo que o addon
+  manda (``behaviorHints.filename``) decide primeiro; o índice só vale quando
+  aponta para um vídeo; no resto, toca o maior arquivo de vídeo.
 
 API do motor conferida no TorrServer MatriX.152: ``GET /echo``,
 ``POST /torrents`` (``add``, ``get``, ``drop``), ``POST /settings`` (``set``) e
@@ -58,6 +63,8 @@ METADATA_SECONDS = 45.0
 REQUEST_SECONDS = 10.0
 CHUNK = 64 * 1024
 MAX_TRACKERS = 20
+#: Tamanho do nome do arquivo no fim do caminho do stream.
+_NAME_LIMIT = 120
 _MAX_REMEMBERED = 2000
 _VIDEO_SUFFIXES = (".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v", ".ts", ".mpg")
 #: Cabeçalhos do motor que o aparelho precisa para tocar e buscar (seek).
@@ -75,6 +82,11 @@ Opener = Callable[..., Any]
 
 class _Sink(Protocol):
     def write(self, data: bytes, /) -> Any: ...
+
+
+def _file_name(path: str) -> str:
+    """Nome do arquivo sem a pasta, no tamanho que cabe no caminho do stream."""
+    return path.replace("\\", "/").rsplit("/", 1)[-1][:_NAME_LIMIT]
 
 
 class TorrentError(Exception):
@@ -278,7 +290,7 @@ class TorrentEngine:
         index = "-" if file_idx is None else str(int(file_idx))
         expires = int(self._clock()) + TICKET_SECONDS
         body = f"{info_hash}.{index}.{expires}"
-        name = quote(filename.replace("\\", "/").rsplit("/", 1)[-1][:120], safe=".-_")
+        name = quote(_file_name(filename), safe=".-_")
         return f"{ROUTE}{body}.{self._sign(body)}/{name or 'video'}"
 
     def read_ticket(self, ticket: str) -> tuple[str, int | None]:
@@ -297,27 +309,59 @@ class TorrentEngine:
     # -- stream -------------------------------------------------------------
 
     @staticmethod
-    def _pick(files: list[dict[str, Any]], file_idx: int | None) -> int:
-        """Id do arquivo no motor (a partir de 1)."""
-        ids = [item.get("id") for item in files if isinstance(item.get("id"), int)]
-        if file_idx is not None:
-            if file_idx + 1 in ids:
-                return file_idx + 1
-            raise TorrentError(404, "arquivo não existe neste torrent")
+    def _pick(
+        files: list[dict[str, Any]], file_idx: int | None, filename: str = ""
+    ) -> int:
+        """Id do arquivo no motor (a partir de 1).
+
+        O motor lista os arquivos na ordem do nome, e o ``fileIdx`` do
+        protocolo conta na ordem do torrent: as duas só coincidem quando o
+        torrent já está em ordem. A escolha vai do sinal mais seguro ao menos:
+
+        1. o arquivo com o nome que o addon mandou (``filename``);
+        2. o arquivo do índice, se for um vídeo (ou se o torrent não tiver
+           vídeo nenhum);
+        3. o maior arquivo de vídeo.
+
+        Índice além do fim da lista não é questão de ordem: o arquivo não
+        existe (404).
+        """
+
+        def is_video(item: dict[str, Any]) -> bool:
+            return str(item.get("path") or "").lower().endswith(_VIDEO_SUFFIXES)
 
         def weight(item: dict[str, Any]) -> tuple[bool, int]:
-            path = str(item.get("path") or "").lower()
             length = item.get("length")
-            return (
-                path.endswith(_VIDEO_SUFFIXES),
-                length if isinstance(length, int) else 0,
-            )
+            return (is_video(item), length if isinstance(length, int) else 0)
 
-        best = max(files, key=weight)
-        chosen = best.get("id")
-        if not isinstance(chosen, int):
-            raise TorrentError(502, "motor devolveu uma lista de arquivos inválida")
-        return chosen
+        def chosen(item: dict[str, Any]) -> int:
+            found = item.get("id")
+            if not isinstance(found, int):
+                raise TorrentError(502, "motor devolveu uma lista de arquivos inválida")
+            return found
+
+        by_id = {item["id"]: item for item in files if isinstance(item.get("id"), int)}
+        indexed = None
+        if file_idx is not None:
+            indexed = by_id.get(file_idx + 1)
+            if indexed is None:
+                raise TorrentError(404, "arquivo não existe neste torrent")
+        wanted = _file_name(filename).casefold()
+        if wanted:
+            named = [
+                item
+                for item in files
+                # O nome viaja no caminho já cortado no mesmo tamanho.
+                if _file_name(str(item.get("path") or "")).casefold() == wanted
+            ]
+            if named:
+                # Mesmo nome em duas pastas: o do índice, se for um deles.
+                return chosen(indexed if indexed in named else max(named, key=weight))
+        if indexed is not None and (
+            is_video(indexed) or not any(is_video(item) for item in files)
+        ):
+            return chosen(indexed)
+        return chosen(max(files, key=weight))
 
     def _enter(self, info_hash: str, device: str) -> None:
         """Marca o leitor e solta o torrent anterior do aparelho, se for outro."""
@@ -347,13 +391,22 @@ class TorrentEngine:
                 entry[1] = self._clock()
 
     def open(
-        self, ticket: str, *, range_header: str = "", device: str = ""
+        self,
+        ticket: str,
+        *,
+        range_header: str = "",
+        device: str = "",
+        filename: str = "",
     ) -> TorrentStream:
-        """Abre o stream do bilhete no motor. Quem chama fecha (``with``)."""
+        """Abre o stream do bilhete no motor. Quem chama fecha (``with``).
+
+        ``filename`` é o nome no fim do caminho. Ele não é assinado, e não
+        precisa: só escolhe entre os arquivos do torrent que o bilhete libera.
+        """
         info_hash, file_idx = self.read_ticket(ticket)
         if not self.available():
             raise TorrentError(503, "motor de torrent desligado")
-        index = self._pick(self._files(info_hash), file_idx)
+        index = self._pick(self._files(info_hash), file_idx, filename)
         request = urllib.request.Request(
             f"{self.base_url}/stream/video?link={info_hash}&index={index}&play"
         )

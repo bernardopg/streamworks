@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import pytest
 
@@ -312,11 +312,75 @@ def test_file_index_counts_from_zero_and_must_exist(
 ) -> None:
     engine = _engine(motor[1])
 
-    assert _read(engine, engine.path(HASH, 0))[2] == NOTE
     assert _read(engine, engine.path(HASH, 1))[2] == VIDEO
+    # Índice que cai num arquivo que não é vídeo é ordem trocada (o motor
+    # lista por nome, o protocolo pela ordem do torrent): toca o vídeo.
+    assert _read(engine, engine.path(HASH, 0))[2] == VIDEO
     with pytest.raises(addon_torrent.TorrentError) as caught:
         engine.open(_ticket(engine.path(HASH, 2)))
     assert caught.value.status == 404
+
+
+def test_the_file_name_from_the_addon_beats_the_index(
+    motor: tuple[FakeMotor, str],
+) -> None:
+    """Regressão: torrent do YTS tocava a imagem no lugar do filme.
+
+    No torrent a ordem é imagem, filme, e o addon manda ``fileIdx: 1`` com o
+    nome do filme. O motor lista por nome: filme (id 1), imagem (id 2). Somar
+    1 ao índice entregava a imagem.
+    """
+    state, base = motor
+    poster, episode = b"JPEG" * 10, VIDEO[:500]
+    state.catalog[HASH] = [
+        ("Filme (1921)/Filme.1921.1080p.mp4", VIDEO),
+        ("Filme (1921)/www.exemplo.jpg", poster),
+    ]
+    engine = _engine(base)
+
+    def play(file_idx: int | None, name: str) -> bytes:
+        path = engine.path(HASH, file_idx, filename=name)
+        ticket, _, last = path[len(addon_torrent.ROUTE) :].partition("/")
+        with engine.open(ticket, filename=unquote(last)) as stream:
+            sink = io.BytesIO()
+            stream.copy_to(sink)
+            return sink.getvalue()
+
+    assert play(1, "Filme.1921.1080p.mp4") == VIDEO
+    # Maiúsculas e a pasta do nome não atrapalham.
+    assert play(1, "outra pasta\\FILME.1921.1080P.MP4") == VIDEO
+    # Sem nome, o índice aponta a imagem e o filme toca do mesmo jeito.
+    assert play(1, "") == VIDEO
+    # Nome que não está no torrent não decide nada.
+    assert play(0, "Outro.Filme.mkv") == VIDEO
+    assert play(None, "Outro.Filme.mkv") == VIDEO
+
+    # Pacote de temporada: dois vídeos, o nome escolhe o episódio certo mesmo
+    # com o índice apontando o outro.
+    state.catalog[HASH] = [
+        ("Serie/Serie.S01E01.mkv", VIDEO),
+        ("Serie/Serie.S01E02.mkv", episode),
+        ("Serie/extras/Serie.S01E02.mkv", episode[:100]),
+    ]
+    assert play(0, "Serie.S01E02.mkv") == episode
+    # Mesmo nome em duas pastas: vale o do índice, quando é um deles.
+    assert play(2, "Serie.S01E02.mkv") == episode[:100]
+    # Sem nome, o índice de um vídeo é respeitado.
+    assert play(1, "") == episode
+    # Nome comprido chega cortado no caminho e ainda casa.
+    long_name = "Serie." + "x" * 150 + ".mkv"
+    state.catalog[HASH] = [("Serie/a.mkv", VIDEO), (f"Serie/{long_name}", episode)]
+    assert play(0, long_name) == episode
+
+
+def test_index_is_kept_when_the_torrent_has_no_video(
+    motor: tuple[FakeMotor, str],
+) -> None:
+    state, base = motor
+    state.catalog[HASH] = [("album/01.flac", NOTE), ("album/02.flac", VIDEO[:50])]
+    engine = _engine(base)
+    assert _read(engine, engine.path(HASH, 0))[2] == NOTE
+    assert _read(engine, engine.path(HASH, 1))[2] == VIDEO[:50]
 
 
 def test_torrent_without_metadata_times_out_and_is_dropped(
@@ -343,7 +407,7 @@ def test_engine_down_or_refusing_is_reported(motor: tuple[FakeMotor, str]) -> No
     # O motor aceita o torrent e depois recusa o stream.
     state.catalog[HASH] = [("filme/video.mp4", VIDEO)]
     original = engine._pick
-    engine._pick = lambda files, idx: 9  # type: ignore[method-assign]
+    engine._pick = lambda files, idx, name: 9  # type: ignore[method-assign]
     with pytest.raises(addon_torrent.TorrentError) as refused:
         engine.open(_ticket(path))
     assert refused.value.status == 404
@@ -506,6 +570,12 @@ def test_control_room_relays_the_stream_with_range(
             {"Range": "bytes=5-9", "X-Forwarded-For": "203.0.113.7, 10.0.0.1"},
         )
         assert (status, body) == (206, VIDEO[5:10])
+        # O nome no fim do caminho chega ao motor e escolhe o arquivo: aqui o
+        # índice 1 seria o vídeo, e o nome pede a nota.
+        status, _headers, body = _request(
+            port, engine.path(HASH, 1, filename="filme/leia.txt")
+        )
+        assert (status, body) == (200, NOTE)
         assert headers["Content-Range"] == f"bytes 5-9/{len(VIDEO)}"
         assert engine._devices == {"127.0.0.1": HASH, "203.0.113.7": HASH}
 

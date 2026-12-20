@@ -29,7 +29,7 @@ entrega é responsabilidade de quem o instalou.
 | Gerir addons pelo app Android (instalar por URL, habilitar, remover) | celular; a TV lista, habilita e remove. Exige o escopo `addons` no token do aparelho |
 | Addons sem servidor (standalone) | sim, no Android: [veja abaixo](#android-sem-servidor) |
 | Instalação na TV por QR ou código | ainda não ([ADD-05](../../.tasks/addons/ADD-05-android-tv.md)) |
-| Torrents (`infoHash`): motor no servidor | sim, com o motor ligado (ADD-08, desligado por padrão); sem ele, o stream aparece como indisponível |
+| Torrents (`infoHash`): motor no servidor | sim, com o motor ligado (ADD-08, desligado por padrão): [como ligar](#motor-de-torrent). Sem ele, o stream aparece como indisponível |
 | Torrents (`infoHash`): debrid | ainda não (ADD-07) |
 
 ## Instalar
@@ -157,6 +157,52 @@ vale para o próximo título que a tiver.
 
 No Android e na TV, o botão de legendas do player liga a primeira legenda do
 título (português vem na frente). Ainda não há escolha entre várias línguas.
+
+## Motor de torrent
+
+Com o motor ligado, um stream de torrent toca como qualquer outro: o servidor
+baixa o arquivo em ordem e o entrega por HTTP, com busca. Ele vem desligado.
+
+**Antes de ligar:** o endereço IP de saída da máquina do motor entra no
+enxame do torrent, visível para os outros pares. O Hub mostra esse aviso em
+cada fonte P2P. Detalhes e limites em
+[Addons: arquitetura](../architecture/addons.md#motor-de-torrent-no-servidor-add-08).
+
+No servidor em Docker, a partir de `deploy/docker`:
+
+```bash
+docker compose --profile torrent up -d torrent
+echo 'STREAMWORKS_TORRENT_URL=http://torrent:8090' >> .env
+docker compose up -d --no-deps control-room
+```
+
+No Hub desktop, o motor é um contêiner só na própria máquina, e o Hub o
+encontra pela variável de ambiente da sessão:
+
+```bash
+docker run -d --name streamworks-torrent-desktop --restart unless-stopped \
+  --security-opt no-new-privileges:true --cap-drop ALL --cpus 1 --memory 768m \
+  -e TS_PORT=8090 -e TS_DONTKILL=1 -p 127.0.0.1:18090:8090 \
+  "$(grep -o 'ghcr.io/yourok/torrserver@sha256:[0-9a-f]*' deploy/docker/compose.yml)"
+echo 'STREAMWORKS_TORRENT_URL=http://127.0.0.1:18090' \
+  > ~/.config/environment.d/60-streamworks-torrent.conf
+systemctl --user set-environment STREAMWORKS_TORRENT_URL=http://127.0.0.1:18090
+```
+
+Feche e abra o Hub para ele ler a variável. A porta fica só em `127.0.0.1`: a
+tela do motor não tem senha e não deve aparecer na rede.
+
+O que esperar:
+
+- A fonte P2P aparece depois das fontes diretas e leva o aviso do enxame.
+- O começo demora alguns segundos, enquanto o motor acha os pares.
+- O arquivo toca como está: MP4 com H.264 e AAC toca no Hub; MKV, HEVC ou
+  AC-3 dependem do aparelho.
+- Um torrent por aparelho; parado por 15 minutos, sai do motor. Nada do filme
+  vai para o disco.
+
+Para desligar, tire a variável e pare o serviço (`docker compose stop
+torrent`, ou `docker rm -f streamworks-torrent-desktop` no desktop).
 
 ## Áudio, legenda, próximo episódio e progresso
 
