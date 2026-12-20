@@ -515,9 +515,17 @@ aparelho não fala com o motor nem com o enxame. O código é
 - **Limpeza.** Um torrent por aparelho: abrir outro título tira o anterior do
   motor, se ninguém mais o lê. Torrent parado por 15 min sai do motor. O motor
   larga o enxame 30 s depois do último leitor.
-- **Índices.** `fileIdx` do protocolo conta de 0; o motor conta de 1. Sem
-  `fileIdx`, toca o maior arquivo de vídeo. Os `tracker:` de `sources` entram
-  no magnet.
+- **Arquivo certo.** O `fileIdx` do protocolo é a posição do arquivo no
+  torrent, a partir de 0. O motor numera a partir de 1 e na ordem do nome, não
+  na do torrent, e a API dele não devolve a ordem original: num torrent com
+  `www.YTS.AM.jpg` antes do `.mp4`, o `fileIdx: 1` do addon é o vídeo e o id 2
+  do motor é a imagem. Por isso a escolha vai do sinal mais seguro ao menos:
+  o arquivo com o nome que o addon mandou (`behaviorHints.filename`, que
+  viaja no fim do caminho do stream); depois o arquivo do índice, se for um
+  vídeo; por fim o maior arquivo de vídeo. Limite conhecido: num pacote com
+  vários vídeos, sem nome e com a ordem do torrent diferente da do nome, o
+  índice pode apontar o episódio errado.
+- **Trackers.** Os `tracker:` de `sources` entram no magnet.
 - **Ordem.** Stream HTTP direto vem antes do torrent pelo motor, que demora a
   começar e usa a banda de casa.
 

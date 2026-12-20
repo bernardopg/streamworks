@@ -44,6 +44,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   (`stremio.addons.mediafusion|elfhosted`), e o app só aceitava letras,
   números, ponto, hífen e sublinhado no id de um addon. Agora valem também
   `|`, `:`, `@`, `+` e `~`, no servidor e no app Android.
+- Addons: o motor de torrent toca o filme certo. Num torrent com uma imagem
+  listada antes do vídeo (o padrão do YTS), o player recebia a imagem: o motor
+  numera os arquivos pela ordem do nome, e o app somava 1 ao índice do addon,
+  que conta pela ordem do torrent. Agora o nome do arquivo que o addon manda
+  decide, o índice só vale quando aponta um vídeo, e no resto toca o maior
+  arquivo de vídeo.
 
 ### Alterado
 
