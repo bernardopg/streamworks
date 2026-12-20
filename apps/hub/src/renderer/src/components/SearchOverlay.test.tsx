@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import { makeAppContext } from '../../test/appContext'
-import { fetchChannelGroups, fetchVodMovies, fetchVodSeries } from '@/api/client'
+import { fetchChannelGroups, fetchVodMovies, fetchVodSeries, searchAddons } from '@/api/client'
+import type { AddonItem } from '@/api/client'
 import { channelToGroup } from '@/lib/groups'
 import type { Channel, ChannelGroup, VodItem, VodSeries } from '@/types'
 import SearchOverlay, { SEARCH_PAGE_SIZE } from './SearchOverlay'
@@ -11,6 +12,9 @@ vi.mock('@/api/client', () => ({
   fetchChannelGroups: vi.fn(),
   fetchVodMovies: vi.fn(),
   fetchVodSeries: vi.fn(),
+  searchAddons: vi.fn(),
+  // ADD-17: imagem `http` de lista sai pelo proxy do servidor.
+  listImage: (url: string) => (url.startsWith('http://') ? `/api/logo-proxy?url=${encodeURIComponent(url)}` : url),
   apiBase: () => '',
 }))
 
@@ -41,12 +45,13 @@ function renderSearch(overrides = {}) {
   const onClose = vi.fn()
   const onPlay = vi.fn()
   const onOpenSeries = vi.fn()
+  const onOpenAddonTitle = vi.fn()
   render(
     <AppContext.Provider value={value}>
-      <SearchOverlay onClose={onClose} onPlay={onPlay} onOpenSeries={onOpenSeries} />
+      <SearchOverlay onClose={onClose} onPlay={onPlay} onOpenSeries={onOpenSeries} onOpenAddonTitle={onOpenAddonTitle} />
     </AppContext.Provider>,
   )
-  return { value, onClose, onPlay, onOpenSeries }
+  return { value, onClose, onPlay, onOpenSeries, onOpenAddonTitle }
 }
 
 describe('SearchOverlay', () => {
@@ -507,5 +512,182 @@ describe('SearchOverlay - busca única', () => {
     } finally {
       Object.defineProperty(window, 'visualViewport', { configurable: true, value: undefined })
     }
+  })
+})
+
+describe('SearchOverlay - busca nos addons', () => {
+  function addonItem(id: string, type: string, name: string, changes: Partial<AddonItem> = {}): AddonItem {
+    return { id, type, name, poster: '', poster_shape: 'poster', background: '', release_info: '', genres: [], description: '', imdb_rating: '', runtime: '', ...changes }
+  }
+  const matrix = addonItem('tt0133093', 'movie', 'The Matrix', { release_info: '1999', genres: ['Ação', 'Ficção'], poster: 'https://img.exemplo.invalid/matrix.jpg' })
+  const matrixTmdb = addonItem('tmdb:603', 'movie', 'Matrix', { poster: 'http://painel.exemplo.invalid/matrix.jpg' })
+  const show = addonItem('tt0903747', 'series', 'Série dos Addons', { release_info: '2008-2013' })
+  const anime = addonItem('kitsu:1', 'anime', 'Anime dos Addons')
+  const channel = addonItem('lista:x:tv:1', 'tv', 'Canal dos Addons')
+  const rows = [
+    { addon: 'com.linvo.cinemeta', addon_name: 'Cinemeta', type: 'movie', id: 'top', name: 'Popular', items: [matrix] },
+    // A mesma busca em outra fileira do mesmo addon repete o título.
+    { addon: 'com.linvo.cinemeta', addon_name: 'Cinemeta', type: 'movie', id: 'year', name: 'Por ano', items: [matrix] },
+    { addon: 'tmdb-addon', addon_name: 'The Movie Database Addon', type: 'movie', id: 'tmdb.top', name: 'Em alta', items: [matrixTmdb, { ...matrix }] },
+    { addon: 'com.linvo.cinemeta', addon_name: 'Cinemeta', type: 'series', id: 'top', name: 'Popular', items: [show] },
+    { addon: 'community.anime.kitsu', addon_name: 'Anime Kitsu', type: 'anime', id: 'kitsu', name: 'Kitsu', items: [anime] },
+    { addon: 'lista.x', addon_name: 'Minha lista', type: 'tv', id: 'canais', name: 'Canais', items: [channel] },
+  ]
+  const empty = { ok: true, available: true, total: 0, offset: 0, limit: 60, items: [] }
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+    window.electron = undefined
+    vi.mocked(fetchChannelGroups).mockResolvedValue(groupsPage([]))
+    vi.mocked(fetchVodMovies).mockResolvedValue(empty)
+    vi.mocked(fetchVodSeries).mockResolvedValue(empty)
+    vi.mocked(searchAddons).mockResolvedValue({ ok: true, rows })
+  })
+
+  const input = () => screen.getByLabelText(/buscar por canal/i)
+  const section = () => screen.getByRole('region', { name: 'Resultados dos seus addons' })
+  const names = () => [...section().querySelectorAll('[role="button"]')].map(node => node.getAttribute('aria-label'))
+
+  it('mostra cada título achado nos addons, com o addon de onde veio', async () => {
+    const { onOpenAddonTitle, onPlay, onClose } = renderSearch()
+    fireEvent.click(screen.getByRole('button', { name: 'Filmes' }))
+    fireEvent.change(input(), { target: { value: ' matrix ' } })
+
+    await screen.findByRole('button', { name: 'Abrir The Matrix, do addon Cinemeta' }, { timeout: 3_000 })
+    expect(searchAddons).toHaveBeenCalledWith('matrix')
+    // O mesmo título em dois addons aparece nos dois; repetido dentro do
+    // mesmo addon, uma vez só. Série, anime e canal ficam nos outros escopos.
+    expect(names()).toEqual([
+      'Abrir The Matrix, do addon Cinemeta',
+      'Abrir Matrix, do addon The Movie Database Addon',
+      'Abrir The Matrix, do addon The Movie Database Addon',
+    ])
+    expect(screen.getByText('3 nos seus addons.')).toBeInTheDocument()
+    const first = screen.getByRole('button', { name: 'Abrir The Matrix, do addon Cinemeta' })
+    expect(first).toHaveTextContent('Filme · 1999 · Ação')
+    // O selo diz o addon; a fileira que achou o título fica na dica.
+    expect(first.querySelector('[title="Cinemeta · Popular"]')).toHaveTextContent('Cinemeta')
+    // Capa https direta; capa http pelo proxy de imagens do servidor.
+    expect(first.querySelector('img')).toHaveAttribute('src', 'https://img.exemplo.invalid/matrix.jpg')
+    expect(screen.getByRole('button', { name: 'Abrir Matrix, do addon The Movie Database Addon' }).querySelector('img'))
+      .toHaveAttribute('src', '/api/logo-proxy?url=http%3A%2F%2Fpainel.exemplo.invalid%2Fmatrix.jpg')
+
+    // Em tela estreita o nome do addon abre a linha de baixo, no lugar do selo.
+    expect(first).toHaveTextContent('Cinemeta · Filme · 1999 · Ação')
+    // Capa que não carrega vira a inicial do título.
+    fireEvent.error(first.querySelector('img')!)
+    expect(first.querySelector('img')).toBeNull()
+    expect(first).toHaveTextContent(/^T/)
+
+    // Título de addon não toca direto: abre a ficha no Cinema.
+    fireEvent.click(first)
+    expect(onOpenAddonTitle).toHaveBeenCalledWith(matrix)
+    expect(onPlay).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('trocar de escopo filtra o que os addons já acharam, sem perguntar de novo', async () => {
+    renderSearch()
+    fireEvent.change(input(), { target: { value: 'addons' } })
+    // Ao vivo: só o canal, e sem capa fica a inicial do nome.
+    const live = await screen.findByRole('button', { name: 'Abrir Canal dos Addons, do addon Minha lista' }, { timeout: 3_000 })
+    expect(live).toHaveTextContent('Canal')
+    expect(live.querySelector('img')).toBeNull()
+    expect(names()).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Séries' }))
+    // Anime (tipo de seção) fica com as séries.
+    expect(names()).toEqual([
+      'Abrir Série dos Addons, do addon Cinemeta',
+      'Abrir Anime dos Addons, do addon Anime Kitsu',
+    ])
+    expect(screen.getByRole('button', { name: 'Abrir Anime dos Addons, do addon Anime Kitsu' })).toHaveTextContent('Anime')
+    fireEvent.click(screen.getByRole('button', { name: 'Filmes' }))
+    expect(names()).toHaveLength(3)
+    expect(searchAddons).toHaveBeenCalledTimes(1)
+  })
+
+  it('junta catálogo e addons: contagem com atalho e as setas percorrem os dois', async () => {
+    vi.mocked(fetchVodMovies).mockResolvedValue({
+      ok: true, available: true, total: 1, offset: 0, limit: 60,
+      items: [{ id: 'm1', title: 'Matrix do catálogo', year: 1999, country: 'US', language: 'en', genre: 'Ação', quality: 'FHD', logo: '', url: 'http://vod.test/m1.mp4', source: 'vod' }],
+    })
+    const scrolled: string[] = []
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      value: function scroll(this: HTMLElement) { scrolled.push(this.id) },
+      configurable: true,
+    })
+    const { onOpenAddonTitle, onPlay } = renderSearch()
+    fireEvent.click(screen.getByRole('button', { name: 'Filmes' }))
+    fireEvent.change(input(), { target: { value: 'matrix' } })
+
+    await screen.findByText('1 resultado, 3 nos seus addons.', undefined, { timeout: 3_000 })
+    // O catálogo próprio vem antes da seção dos addons.
+    const own = screen.getByRole('button', { name: 'Reproduzir Matrix do catálogo' })
+    expect(own.compareDocumentPosition(section()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '3 nos seus addons' }))
+    expect(scrolled).toContain('search-addon-results')
+
+    // Setas: do filme do catálogo para o primeiro e o segundo dos addons.
+    fireEvent.keyDown(window, { key: 'ArrowDown' })
+    fireEvent.keyDown(window, { key: 'ArrowDown' })
+    fireEvent.keyDown(window, { key: 'Enter' })
+    expect(onOpenAddonTitle).toHaveBeenCalledWith(matrixTmdb)
+    expect(onPlay).not.toHaveBeenCalled()
+  })
+
+  it('enquanto os addons respondem avisa que está perguntando; sem nada, diz que não achou', async () => {
+    let release: (value: { ok: boolean; rows: never[] }) => void = () => undefined
+    vi.mocked(searchAddons).mockReturnValue(new Promise(resolve => { release = resolve }))
+    renderSearch()
+    fireEvent.click(screen.getByRole('button', { name: 'Filmes' }))
+    fireEvent.change(input(), { target: { value: 'nada' } })
+
+    expect(await screen.findByText('Perguntando aos addons…', undefined, { timeout: 3_000 })).toBeInTheDocument()
+    // Ainda perguntando: não afirma que não há nada.
+    expect(screen.queryByText(/nada encontrado/i)).not.toBeInTheDocument()
+    await act(async () => { release({ ok: true, rows: [] }) })
+    expect(await screen.findByText('Nada encontrado para "nada" em Filmes')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Resultados dos seus addons' })).not.toBeInTheDocument()
+  })
+
+  it('uma letra só não vai aos addons; falha ou resposta recusada deixam só o catálogo', async () => {
+    renderSearch()
+    fireEvent.change(input(), { target: { value: 'a' } })
+    await waitFor(() => expect(fetchChannelGroups).toHaveBeenCalled(), { timeout: 3_000 })
+    expect(searchAddons).not.toHaveBeenCalled()
+
+    vi.mocked(searchAddons).mockRejectedValueOnce(new Error('HTTP 500'))
+    fireEvent.change(input(), { target: { value: 'matrix' } })
+    await waitFor(() => expect(searchAddons).toHaveBeenCalledWith('matrix'), { timeout: 3_000 })
+    expect(await screen.findByText('Nada encontrado para "matrix" em Ao vivo')).toBeInTheDocument()
+
+    vi.mocked(searchAddons).mockResolvedValueOnce({ ok: false, rows })
+    fireEvent.change(input(), { target: { value: 'matrix 2' } })
+    await waitFor(() => expect(searchAddons).toHaveBeenCalledTimes(2), { timeout: 3_000 })
+    expect(await screen.findByText('Nada encontrado para "matrix 2" em Ao vivo')).toBeInTheDocument()
+
+    // Apagar o texto limpa também o que veio dos addons.
+    vi.mocked(searchAddons).mockResolvedValue({ ok: true, rows })
+    fireEvent.change(input(), { target: { value: 'addons' } })
+    await screen.findByRole('button', { name: /Canal dos Addons/ }, { timeout: 3_000 })
+    fireEvent.change(input(), { target: { value: '' } })
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Resultados dos seus addons' })).not.toBeInTheDocument(), { timeout: 3_000 })
+  })
+
+  it('resposta antiga dos addons não passa por cima da busca mais nova', async () => {
+    const pending: ((value: { ok: boolean; rows: typeof rows }) => void)[] = []
+    vi.mocked(searchAddons).mockImplementation(() => new Promise(resolve => { pending.push(resolve) }))
+    renderSearch()
+    fireEvent.click(screen.getByRole('button', { name: 'Séries' }))
+    fireEvent.change(input(), { target: { value: 'primeira' } })
+    await waitFor(() => expect(pending).toHaveLength(1), { timeout: 3_000 })
+    fireEvent.change(input(), { target: { value: 'segunda' } })
+    await waitFor(() => expect(pending).toHaveLength(2), { timeout: 3_000 })
+
+    await act(async () => { pending[1]({ ok: true, rows: [rows[3]] }) })
+    expect(names()).toEqual(['Abrir Série dos Addons, do addon Cinemeta'])
+    await act(async () => { pending[0]({ ok: true, rows: [rows[4]] }) })
+    expect(names()).toEqual(['Abrir Série dos Addons, do addon Cinemeta'])
   })
 })

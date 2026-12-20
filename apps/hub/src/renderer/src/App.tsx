@@ -27,7 +27,7 @@ import CinemaPanel from '@/components/CinemaPanel'
 import { customCategorySlug, useSidebarPreferences } from '@/hooks/useSidebarPreferences'
 import { deferEffect } from '@/lib/deferEffect'
 import { useMediaQuery } from '@/lib/media'
-import { openSeries } from '@/lib/cinemaIntent'
+import { openAddonTitle, openSeries } from '@/lib/cinemaIntent'
 import { CINEMA_SLUG, LIVE_SLUG, OPERATIONS_SLUG, PLAYLISTS_SLUG, parseRoute, routeHash } from '@/lib/routes'
 import type { OperationsTab } from '@/lib/routes'
 import PlaylistsPanel from '@/components/PlaylistsPanel'
@@ -779,6 +779,10 @@ export default function App() {
             onPlay={openPlayer}
             onOpenSeries={series => {
               openSeries(series)
+              selectCategory(CINEMA_SLUG)
+            }}
+            onOpenAddonTitle={item => {
+              openAddonTitle(item)
               selectCategory(CINEMA_SLUG)
             }}
           />

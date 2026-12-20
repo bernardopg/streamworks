@@ -5,6 +5,7 @@ import type { AddonCatalogRow, AddonItem, AddonMeta, AddonVideo } from '@/api/cl
 import type { Channel, ChannelVariant } from '@/types'
 import type { AddonSection } from '@/lib/cinemaSections'
 import { deferEffect } from '@/lib/deferEffect'
+import { ADDON_TITLE_INTENT_EVENT, peekAddonTitle, takeAddonTitle } from '@/lib/cinemaIntent'
 import AddonSources from './AddonSources'
 
 // ADD-04/ADD-06: o que os addons do usuário entregam aparece no Cinema como
@@ -51,7 +52,17 @@ export default function AddonShelf({ onPlay, section = '', onCatalogs }: Props) 
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<(Row & { items: AddonItem[] })[] | null>(null)
   const [searching, setSearching] = useState(false)
-  const [selected, setSelected] = useState<AddonItem | null>(null)
+  // Título escolhido na busca geral: a prateleira abre já na ficha dele.
+  const [selected, setSelected] = useState<AddonItem | null>(() => peekAddonTitle())
+  useEffect(() => {
+    takeAddonTitle()
+    const open = () => {
+      const wanted = takeAddonTitle()
+      if (wanted) setSelected(wanted)
+    }
+    window.addEventListener(ADDON_TITLE_INTENT_EVENT, open)
+    return () => window.removeEventListener(ADDON_TITLE_INTENT_EVENT, open)
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -88,9 +99,11 @@ export default function AddonShelf({ onPlay, section = '', onCatalogs }: Props) 
   const rows = expanded ? available : available.slice(0, MAX_ROWS)
   const hidden = available.length - rows.length
   const showingSearch = text.length >= 2
-  if (catalogs.length === 0) return null
-  // Seção sem fileira de addon: só o catálogo próprio aparece.
-  if (section && available.length === 0 && !showingSearch) return null
+  const drawer = selected && <AddonTitleDrawer item={selected} onClose={() => setSelected(null)} onPlay={(channel, variants) => { setSelected(null); onPlay(channel, variants) }} />
+  // Sem fileiras (ainda carregando, ou seção sem fileira de addon) a
+  // prateleira some, mas a ficha pedida pela busca geral continua abrindo.
+  if (catalogs.length === 0) return drawer || null
+  if (section && available.length === 0 && !showingSearch) return drawer || null
 
   return (
     <section className="mx-auto max-w-[1600px] px-[var(--page-pad)] pt-6" aria-label="Dos seus addons">
@@ -123,7 +136,7 @@ export default function AddonShelf({ onPlay, section = '', onCatalogs }: Props) 
         </>
       )}
 
-      {selected && <AddonTitleDrawer item={selected} onClose={() => setSelected(null)} onPlay={(channel, variants) => { setSelected(null); onPlay(channel, variants) }} />}
+      {drawer}
     </section>
   )
 }

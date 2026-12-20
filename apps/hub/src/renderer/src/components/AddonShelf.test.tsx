@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchAddonCatalog, fetchAddonCatalogs, fetchAddonMeta, searchAddons } from '@/api/client'
 import type { AddonCatalogRow, AddonItem } from '@/api/client'
 import AddonShelf, { airedAt } from './AddonShelf'
+import { openAddonTitle, peekAddonTitle } from '@/lib/cinemaIntent'
 
 vi.mock('@/api/client', () => ({
   fetchAddonCatalogs: vi.fn(),
@@ -315,6 +316,42 @@ describe('AddonShelf', () => {
     expect(sources).toHaveAttribute('data-id', 'kitsu:2')
     expect(sources).toHaveAttribute('data-title', 'Anime, o Filme|movie')
     expect(screen.queryByText('Episódios')).not.toBeInTheDocument()
+  })
+
+  it('abre a ficha do título escolhido na busca geral, antes ou depois de montar', async () => {
+    // Antes de montar, e antes de as fileiras chegarem: a ficha abre sozinha.
+    let release: (value: { ok: boolean; catalogs: AddonCatalogRow[] }) => void = () => undefined
+    vi.mocked(fetchAddonCatalogs).mockReturnValue(new Promise(resolve => { release = resolve }))
+    vi.mocked(fetchAddonCatalog).mockResolvedValue({ ok: true, items: [item], has_more: false })
+    vi.mocked(fetchAddonMeta).mockResolvedValue({ ok: false, meta: null })
+    const wanted = { ...item, id: 'tt9', name: 'Achado na Busca' }
+    openAddonTitle(wanted)
+    const onPlay = vi.fn()
+    render(<AddonShelf onPlay={onPlay} />)
+
+    expect(await screen.findByRole('dialog', { name: 'Detalhes de Achado na Busca' })).toBeInTheDocument()
+    expect(await screen.findByTestId('addon-sources')).toHaveAttribute('data-id', 'tt9')
+    // O pedido foi consumido: outra visita ao Cinema não reabre a ficha.
+    expect(peekAddonTitle()).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'stub fonte' }))
+    expect(onPlay).toHaveBeenCalledWith({ id: 'stub' }, undefined)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    // Já em tela, com as fileiras: o evento abre a ficha do novo título.
+    await act(async () => { release({ ok: true, catalogs: [row] }) })
+    await screen.findByText('Destaques')
+    act(() => { openAddonTitle({ ...item, id: 'tt10', name: 'Outro Achado' }) })
+    expect(await screen.findByRole('dialog', { name: 'Detalhes de Outro Achado' })).toBeInTheDocument()
+    expect(peekAddonTitle()).toBeNull()
+  })
+
+  it('numa seção sem fileira de addon, a ficha pedida pela busca ainda abre', async () => {
+    ready({ ...row, section: 'movie' })
+    render(<AddonShelf onPlay={vi.fn()} section="novela" />)
+    await waitFor(() => expect(fetchAddonCatalogs).toHaveBeenCalled())
+    act(() => { openAddonTitle({ ...item, id: 'tt11', name: 'Novela Achada' }) })
+    expect(await screen.findByRole('dialog', { name: 'Detalhes de Novela Achada' })).toBeInTheDocument()
+    expect(screen.queryByText('Dos seus addons')).not.toBeInTheDocument()
   })
 
   it('airedAt mostra dia e hora locais e ignora data inválida', () => {
