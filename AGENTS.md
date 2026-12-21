@@ -279,3 +279,17 @@ hierarquia roadmap → milestone → épico → tarefa.
    tarefa e rode `python tools/tasks_check.py sync && python tools/tasks_check.py check`.
 5. No resumo final, liste os comandos executados e o resultado. Não declare
    sucesso sem ter visto o exit code 0.
+
+## Endereço do site na Hostinger
+
+Em 20/12/2026, o HTML de `bebitterbebetter.com.br/streamworks/` carregava,
+mas os arquivos de `/_assets/` retornavam 404 no domínio principal.
+Mantenha o 301 em `site/public/.htaccess` e na raiz do BeBitter. A Hostinger
+pode aplicar as regras da subpasta em lugar das regras do diretório pai.
+
+Redirecione apenas GET e HEAD do domínio principal e de `www` para
+`https://streamworks.bebitterbebetter.com.br/`, retirando o prefixo da
+pasta e preservando o caminho codificado e a consulta. Mantenha os atalhos
+de download e da chave de release no subdomínio. Após o build, compare
+`site/dist/.htaccess` com a fonte. Em produção, teste as duas formas da
+URL com e sem barra, uma rota com parâmetros e os assets do Astro.
