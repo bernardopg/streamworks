@@ -1,0 +1,1 @@
+StreamWorks 1.26.0 improves playback on phones and TVs when an HLS stream redirects to MPEG-TS. When connected to a server, the app reports playback success, startup time and error category without sending the media title or URL.
