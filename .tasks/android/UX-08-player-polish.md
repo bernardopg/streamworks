@@ -54,3 +54,16 @@ recuperações e nenhuma falha do player. O log filtrado registrou
 `ACodec storeMetaDataInBuffers` com código -1010 na abertura, sem exceção
 fatal. A instrumentação de depuração mede continuidade de reprodução.
 Não mede desempenho de release nem estabilidade da conexão de rede.
+
+### TV pela rede em 2026-12-20
+
+O LiveSoakTest mediu 13 entradas sintéticas por 8 s cada na caixa física.
+Todas avançaram sem falha nem travamento medido. Só o redirecionamento de
+HLS para TS precisou de uma recuperação automática. A rede permitiu apenas
+o aparelho na porta de teste pelo tempo da instrumentação.
+
+A ROM registrou `storeMetaDataInBuffers` com erro -1010 também no MP4
+via torrent. No [ACodec do Android 7.1.2](https://android.googlesource.com/platform/frameworks/av/+/android-7.1.2_r39/media/libstagefright/ACodec.cpp#1943)
+essa tentativa de configurar buffers de saída admite falha. O vídeo abriu
+com largura 480 e avançou após o salto. O aviso do decodificador permanece
+visível nos logs. Não foi necessário desativar o codec por hardware.

@@ -204,6 +204,23 @@ O que esperar:
 Para desligar, tire a variável e pare o serviço (`docker compose stop
 torrent`, ou `docker rm -f streamworks-torrent-desktop` no desktop).
 
+### Verificar uma VPN opcional
+
+O perfil padrão não configura VPN. Se o motor compartilha a rede de um
+contêiner VPN, teste com mídia sintética em uma réplica isolada. Verifique
+a saída pelo túnel e interrompa o túnel durante uma transferência. Observe
+o tráfego recebido pela outra interface e tente também abrir uma conexão
+nova. Nos dois casos os dados da mídia devem permanecer bloqueados até
+o túnel voltar.
+
+Uma regra que permite conexões já estabelecidas pode aceitar retransmissões
+pela rota comum. Para WireGuard com IPv4 fixo, bloqueie na interface externa
+os pacotes com origem no endereço interno do túnel antes dessa regra. No
+Gluetun, as regras adicionais podem ser montadas em
+`/iptables/post-rules.txt`. Reconfira o endereço e a ordem das regras após
+recriar o contêiner ou trocar o perfil. Se houver IPv6, valide esse caminho
+separadamente.
+
 ## Áudio, legenda, próximo episódio e progresso
 
 - **Áudio preferido:** em Ajustes → Player (Hub) ou na tela Addons (Android),

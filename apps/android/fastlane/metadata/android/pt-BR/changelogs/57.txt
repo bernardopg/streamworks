@@ -1,0 +1,1 @@
+StreamWorks 1.26.0 melhora a reprodução no celular e na TV quando o endereço de uma transmissão HLS redireciona para MPEG-TS. Com um servidor configurado, o app informa se a reprodução começou, quanto tempo levou e a categoria da falha, sem enviar o título nem o endereço da mídia.

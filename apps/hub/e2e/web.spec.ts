@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { startMockBackend, type MockBackend } from './mockBackend'
 
@@ -99,4 +100,13 @@ test('Perfil personaliza o início e os atalhos, sem perder o acesso ao Menu', a
   await page.getByText('Personalizar navegação').click()
   await page.getByText('Restaurar navegação padrão').click()
   await expect(bar.getByText('Ao vivo')).toBeVisible()
+})
+
+test('Administração identifica a versão instalada do Hub', async ({ page }) => {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto(backend.baseUrl + '/app/#/admin')
+  await expect(page.getByRole('heading', { name: 'Administração' })).toBeVisible()
+  await expect(page.getByText('StreamWorks ' + version, { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
 })

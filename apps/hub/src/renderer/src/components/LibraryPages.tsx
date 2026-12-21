@@ -1,3 +1,4 @@
+import { VERSION } from './HubPanel'
 import { useState } from 'react'
 import { Bookmark, Check, ChevronRight, X } from 'lucide-react'
 import { useAppContext } from '@/context/AppContext'
@@ -81,7 +82,10 @@ export function Administration({ navigate }: Pick<Props,'navigate'>) {
     ...(window.electron ? [['__operations__','Operações','Pipeline, agendamentos e Kodi']] : []),
   ]
   return <section className="mx-auto max-w-3xl p-[var(--page-pad)]">
-    <h1 className="my-4 text-xl font-bold">Administração</h1>
+    <header className="my-4 flex flex-wrap items-baseline justify-between gap-2">
+      <h1 className="text-xl font-bold">Administração</h1>
+      <span className="text-xs tabular-nums text-ink-400">StreamWorks {VERSION}</span>
+    </header>
     {links.map(([id,label,desc])=><button key={id} className="flex w-full items-center justify-between border-b border-white/10 py-4 text-left hover:text-violet-200" onClick={()=>navigate(id)}>
       <span>{label}<small className="block text-ink-400">{desc}</small></span><ChevronRight size={18}/>
     </button>)}

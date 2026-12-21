@@ -7,20 +7,59 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.26.0] - 2026-12-20
+
 ### Adicionado
 
+- Administração mostra a versão instalada do Hub.
 - Hub e PWA ganham atalhos personalizáveis, Minha lista e páginas para
   retomar títulos, consultar o histórico e explorar o guia, esportes e rádio.
 - Em Playlists, os interruptores mostram quais listas alimentam o Ao vivo
   neste navegador. É possível combinar as listas publicadas por seção.
 - A busca identifica o addon de cada resultado e inclui Animes, Doramas,
   Novelas, Novelinhas e Desenhos.
+- Cinema: seções de Animes, Doramas, Novelas, Novelinhas e Desenhos. Uma
+  barra de cartões no topo mostra cada seção com capas e contagem, e a
+  escolhida filtra as fileiras dos addons e o catálogo próprio. O título entra
+  na seção pelo tipo ou pelo nome do catálogo do addon, pelo grupo da lista
+  (`Series | Dorama`, `Animes Dublados`) ou pelo gênero do catálogo próprio
+  (`Dramas Curtos` é novelinha). Addons de anime, como o Anime Kitsu, passam a
+  mostrar as fileiras, que antes eram descartadas. Com muitos addons, o
+  Cinema abre doze fileiras e guarda o resto atrás de "Mostrar mais fileiras".
+- Pipeline: trava de queda no daily. Se os publicados caem mais de 30%
+  (`IPTV_PUBLISH_MAX_DROP_PCT`) em relação ao snapshot no ar, o snapshot novo
+  é gravado, mas o ponteiro não muda: o host segue no run anterior. O Telegram
+  recebe as contagens e as fontes que mais perderam entradas, e
+  `streamworks cli publish-held --run-id RUN_ID` publica o run quando a queda
+  for esperada. O limite vem de 30 pares de dailies, em que a pior queda normal
+  foi de 5,4%.
+- Control Room: uma linha no log por montagem do catálogo v2, com o run, o
+  escopo, o tempo e quem a disparou (a ronda ou o pedido de um aparelho).
+- Control Room: `POST /api/playback-events` recebe dos clientes se cada
+  reprodução abriu ou não, com o tempo até o primeiro quadro e a classe do
+  erro, sem URL nem título. O funil de cada run ganha a seção `playback`, com
+  a taxa de sucesso e a abertura p50 e p90 de canais e de filmes e séries.
+- Hub e PWA: cada reprodução relata ao backend se abriu, com o tempo até o
+  primeiro quadro ou a classe do erro. A troca automática de fonte conta como
+  a mesma tentativa.
+- App Android (celular e TV): cada reprodução relata ao servidor se abriu,
+  com o tempo até o primeiro quadro ou a classe do erro do player. Sem
+  servidor configurado, nada é guardado.
 
 ### Alterado
 
 - No celular, a barra inferior ocupa menos espaço e as fileiras do Cinema
   dão prioridade às capas. O Hub carrega os painéis administrativos e os
   motores HLS e DASH sob demanda.
+- Site: a página inicial ficou cerca de um quarto mais curta. Premissas,
+  princípios, tecnologias e qualidade viraram uma seção só, as plataformas
+  entraram em "Por que usar" e as ilustrações genéricas deram lugar às
+  capturas reais. No celular, a vitrine e as novidades deslizam para o lado,
+  o APK aparece primeiro nos downloads, e um toque abre a captura em tela
+  cheia. O changelog recolhe as versões antigas, tabelas e blocos de código
+  mostram uma sombra quando há mais conteúdo para o lado, o cinza mais fraco
+  passou a ter contraste de 5,8:1 e nenhum link ou texto fica abaixo de 24 px
+  de altura ou de 12 px de fonte.
 
 ### Corrigido
 
@@ -28,7 +67,6 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   Rádio também funciona quando só a playlist geral foi publicada.
 - O player mantém a posição do filme ao avançar ou retomar uma conversão
   com FFmpeg. O Android trata redirecionamentos de transmissões ao vivo.
-
 - Site: a barra do topo ficava transparente no Chrome e no Firefox (o
   minificador descartava o `backdrop-filter`) e o texto da página aparecia
   por trás dos links. Cinco páginas da documentação rolavam para o lado no
@@ -70,48 +108,6 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   que conta pela ordem do torrent. Agora o nome do arquivo que o addon manda
   decide, o índice só vale quando aponta um vídeo, e no resto toca o maior
   arquivo de vídeo.
-
-### Alterado
-
-- Site: a página inicial ficou cerca de um quarto mais curta. Premissas,
-  princípios, tecnologias e qualidade viraram uma seção só, as plataformas
-  entraram em "Por que usar" e as ilustrações genéricas deram lugar às
-  capturas reais. No celular, a vitrine e as novidades deslizam para o lado,
-  o APK aparece primeiro nos downloads, e um toque abre a captura em tela
-  cheia. O changelog recolhe as versões antigas, tabelas e blocos de código
-  mostram uma sombra quando há mais conteúdo para o lado, o cinza mais fraco
-  passou a ter contraste de 5,8:1 e nenhum link ou texto fica abaixo de 24 px
-  de altura ou de 12 px de fonte.
-
-### Adicionado
-
-- Cinema: seções de Animes, Doramas, Novelas, Novelinhas e Desenhos. Uma
-  barra de cartões no topo mostra cada seção com capas e contagem, e a
-  escolhida filtra as fileiras dos addons e o catálogo próprio. O título entra
-  na seção pelo tipo ou pelo nome do catálogo do addon, pelo grupo da lista
-  (`Series | Dorama`, `Animes Dublados`) ou pelo gênero do catálogo próprio
-  (`Dramas Curtos` é novelinha). Addons de anime, como o Anime Kitsu, passam a
-  mostrar as fileiras, que antes eram descartadas. Com muitos addons, o
-  Cinema abre doze fileiras e guarda o resto atrás de "Mostrar mais fileiras".
-- Pipeline: trava de queda no daily. Se os publicados caem mais de 30%
-  (`IPTV_PUBLISH_MAX_DROP_PCT`) em relação ao snapshot no ar, o snapshot novo
-  é gravado, mas o ponteiro não muda: o host segue no run anterior. O Telegram
-  recebe as contagens e as fontes que mais perderam entradas, e
-  `streamworks cli publish-held --run-id RUN_ID` publica o run quando a queda
-  for esperada. O limite vem de 30 pares de dailies, em que a pior queda normal
-  foi de 5,4%.
-- Control Room: uma linha no log por montagem do catálogo v2, com o run, o
-  escopo, o tempo e quem a disparou (a ronda ou o pedido de um aparelho).
-- Control Room: `POST /api/playback-events` recebe dos clientes se cada
-  reprodução abriu ou não, com o tempo até o primeiro quadro e a classe do
-  erro, sem URL nem título. O funil de cada run ganha a seção `playback`, com
-  a taxa de sucesso e a abertura p50 e p90 de canais e de filmes e séries.
-- Hub e PWA: cada reprodução relata ao backend se abriu, com o tempo até o
-  primeiro quadro ou a classe do erro. A troca automática de fonte conta como
-  a mesma tentativa.
-- App Android (celular e TV): cada reprodução relata ao servidor se abriu,
-  com o tempo até o primeiro quadro ou a classe do erro do player. Sem
-  servidor configurado, nada é guardado.
 
 ## [1.25.1] - 2026-12-15
 
@@ -3198,7 +3194,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.25.1...main
+[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.26.0...main
+[1.26.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.26.0
 [1.25.1]: https://github.com/bernardopg/streamworks/releases/tag/v1.25.1
 [1.25.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.25.0
 [1.24.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.24.0

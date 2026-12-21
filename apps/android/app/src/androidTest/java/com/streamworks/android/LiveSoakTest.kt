@@ -37,6 +37,9 @@ class LiveSoakTest {
         val encoded = args.getString("liveChannels").orEmpty()
         assumeTrue("Execute com liveChannels para o soak de canais reais", encoded.isNotBlank())
         val soakSeconds = args.getString("soakSeconds")?.toIntOrNull() ?: 60
+        // Em VOD de teste, confirme o salto antes de medir a continuidade.
+        // Assim o avanço manual não entra em playedSeconds.
+        val seekMs = args.getString("seekMs")?.toLongOrNull()
         val channels = JSONArray(String(Base64.decode(encoded, Base64.DEFAULT)))
 
         var index by mutableStateOf(-1)
@@ -91,6 +94,23 @@ class LiveSoakTest {
                 continue
             }
             row.put("firstReadyMs", SystemClock.elapsedRealtime() - started)
+            if (seekMs != null) {
+                require(seekMs > 0)
+                onMain {
+                    val player = controller!!.localPlayer
+                    check(player.isCurrentMediaItemSeekable)
+                    player.seekTo(seekMs)
+                }
+                compose.waitUntil(30000) {
+                    var advanced = false
+                    onMain {
+                        val player = controller!!.localPlayer
+                        advanced = player.isPlaying && player.currentPosition >= seekMs + 1000
+                        if (advanced) row.put("afterSeekMs", player.currentPosition)
+                    }
+                    advanced
+                }
+            }
             var last = -1L
             var stalls = 0
             var longest = 0
@@ -136,7 +156,11 @@ class LiveSoakTest {
         // Cada canal termina tocando ou com erro explícito, nunca travado em silêncio.
         for (i in 0 until results.length()) {
             val row = results.getJSONObject(i)
-            assertTrue(row.toString(), row.has("firstReadyMs") || !row.isNull("error"))
+            assertTrue("Canal $i sem resultado", row.has("firstReadyMs") || !row.isNull("error"))
+            if (seekMs != null) {
+                assertTrue("Falha após o salto no item $i", row.isNull("error") &&
+                    row.optLong("afterSeekMs") >= seekMs + 1000 && row.optLong("playedSeconds") > 0)
+            }
         }
     }
 
@@ -148,7 +172,7 @@ class LiveSoakTest {
             .put("index", index)
             .put("failed", !row.isNull("error"))
             .put("retries", row.optJSONArray("recovered")?.length() ?: 0)
-        for (key in listOf("firstReadyMs", "playedSeconds", "stallSeconds", "width", "path")) {
+        for (key in listOf("firstReadyMs", "afterSeekMs", "playedSeconds", "stallSeconds", "width", "path")) {
             if (row.has(key)) metrics.put(key, row.get(key))
         }
         InstrumentationRegistry.getInstrumentation().sendStatus(

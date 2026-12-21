@@ -180,6 +180,7 @@ vi.mock('@/components/LivePanel', () => ({
 }))
 vi.mock('@/components/CinemaPanel', () => ({ default: () => <div>Cinema panel</div> }))
 vi.mock('@/components/HubPanel', () => ({
+  VERSION: '0.0.0',
   // Lê o favorito pelo contexto, como o ChannelCard real.
   default: function HubMock({ onNavigate, onPlay, history = [], favorites = [] }: {
     onNavigate: (slug: string) => void

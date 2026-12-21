@@ -23,6 +23,9 @@ notifica quando os serviços ficam prontos e encerra processos filhos ao sair.
 
 ## Áreas internas
 
+Para conferir qual versão está aberta, entre em **Administração**. O número
+ao lado do título identifica a interface carregada no dispositivo.
+
 Em **Perfil**, escolha a tela inicial, reorganize atalhos e defina os quatro
 botões que acompanham o Menu no celular. A Biblioteca reúne Favoritos,
 Retomar, Minha lista e Histórico.
