@@ -1,0 +1,1 @@
+StreamWorks 1.26.1 mantém a compatibilidade com as instalações anteriores. A publicação agora valida a assinatura e a estrutura do pacote Android e verifica o foco inicial dos episódios na TV.

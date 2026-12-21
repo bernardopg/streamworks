@@ -1,7 +1,7 @@
 {
   "name": "streamworks",
   "desktopName": "streamworks.desktop",
-  "version": "1.26.0",
+  "version": "1.26.1",
   "description": "StreamWorks Hub — unified desktop, web and operations launcher",
   "author": "Bernardo Pinto Gomes",
   "license": "MIT",
@@ -112,6 +112,9 @@
         "to": "streamworks-template/apps/hub/out/renderer"
       }
     ],
+    "pacman": {
+      "depends": ["alsa-lib", "ffmpeg", "gtk3", "libnotify", "libxss", "mesa", "nss", "xdg-utils"]
+    },
     "linux": {
       "syncDesktopName": true,
       "target": [

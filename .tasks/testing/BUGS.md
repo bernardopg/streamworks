@@ -955,3 +955,21 @@ não aparecia no menu do servidor e a consulta direta devolvia os dois itens.
 O ChannelStore agora separa as estações pelo mesmo classificador dos cards.
 O teste `test_legacy_radio_is_available_without_a_radio_profile` falhou com o
 canal extra antes do ajuste e passou depois. A estação tocou no aparelho.
+
+## Pacote nativo do Arch 1.26.0 não instala com dependências
+
+- Em 2026-12-21, no contêiner Arch atualizado, `pacman -U` falhou ao resolver
+  `http-parser` da lista padrão do electron-builder. O ensaio com `-Udd`
+  havia ignorado a falha. O pacote do AUR não usa essa lista.
+- A lista explícita em `apps/hub/package.json` passou na instalação e no
+  teste do backend via Xvfb. O job de metadados do Arch agora instala o
+  pacote gerado antes de publicar. A versão já publicada permanece inalterada.
+
+## Teste de JSON colorido dependia do terminal do runner
+
+- Em 2026-12-21, com Python 3.11 e `TERM=dumb`, o teste de `iptv_ops.print_json`
+  esperava ANSI mesmo sem suporte do terminal. Remover apenas `NO_COLOR` não
+  resolveu. O JSON em pipe continuava válido.
+- O teste agora configura um terminal compatível e cria um console Rich
+  independente. Os 17 testes de `test_ops_utilities.py` passaram com
+  `TERM=dumb NO_COLOR=1`. A saída de produção não mudou.

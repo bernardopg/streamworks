@@ -9,7 +9,7 @@ milestone: M2
 sprint: S04
 tags: [coverage, testing, python, mutation]
 related_tasks: [COV-05]
-last_updated: 2026-12-09
+last_updated: 2026-12-21
 ---
 ## Descrição
 
@@ -31,3 +31,8 @@ jobs — e fortalecer as asserções onde mutantes sobrevivem.
 - [ ] `src/` continua em 100% de linhas e branches no workflow `Coverage`.
 - [ ] Taxa de mutantes mortos de pelo menos 85% nos módulos de catálogo e pipeline, com os sobreviventes justificados.
 - [ ] Cada defeito achado tem teste de regressão que falha sem a correção.
+
+## Notas de regressão
+
+- 2026-12-21 — O teste de JSON colorido passou com TERM=dumb e com
+  xterm-256color após isolar o console do Rich. Ver BUGS.md.

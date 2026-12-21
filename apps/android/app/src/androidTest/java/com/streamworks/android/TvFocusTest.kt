@@ -476,14 +476,26 @@ class TvFocusTest {
         compose.runOnIdle { assertEquals(1, closed) }
     }
 
+    private fun openEpisodeList(vm: RemoteHubViewModel, state: () -> RemoteHubState) {
+        // A Activity pode estar RESUMED antes de a janela receber o foco no emulador.
+        val decor = compose.runOnUiThread { compose.activity.window.decorView }
+        compose.waitUntil(timeoutMillis = 5_000) { decor.hasWindowFocus() }
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        compose.waitUntil(timeoutMillis = 5_000) { decor.hasWindowFocus() && !decor.isInTouchMode }
+        compose.setContent { Tv { Box(Modifier.tvBackToHandlers()) { CinemaScreen(state(), vm, {}, {}) } } }
+        // A grade é lazy. Aguarde o efeito do app sem injetar foco ou teclas.
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodes(hasText("O mundo de Ana") and isFocused()).fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithText("O mundo de Ana").assertIsFocused()
+    }
+
     @Test fun cinemaDetailWithoutPlayableUrlFocusesBack() {
         val series = VodTitle("series", "Ana")
         val episode = VodTitle("episode", "Ana S01E02 - O mundo de Ana", episode = 2)
         val state = RemoteHubState(kind = "series", series = series, items = listOf(episode), total = 1)
         val vm = RemoteHubViewModel(compose.activity.application)
-        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
-        compose.setContent { Tv { Box(Modifier.tvBackToHandlers()) { CinemaScreen(state, vm, {}, {}) } } }
-        compose.onNodeWithText("O mundo de Ana").assertIsFocused()
+        openEpisodeList(vm) { state }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         // Sem URL tocável o botão principal não aceita foco: vai para "Voltar".
         compose.onNodeWithText("Indisponível").assertExists()
@@ -503,9 +515,7 @@ class TvFocusTest {
         // aceita foco; o foco do 1º episódio só é pedido na abertura. Na TV
         // esse modo não existe. O BACK passa pelo mesmo roteamento da raiz do
         // app: sem ele o Compose gasta o primeiro voltar tirando o foco.
-        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
-        compose.setContent { Tv { Box(Modifier.tvBackToHandlers()) { CinemaScreen(state, vm, {}, {}) } } }
-        compose.onNodeWithText("O mundo de Ana").assertIsFocused()
+        openEpisodeList(vm) { state }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.onNodeWithText("Temporada 1 · Episódio 2 · O mundo de Ana").assertExists()
         compose.onNodeWithText("Assistir").assertIsFocused()

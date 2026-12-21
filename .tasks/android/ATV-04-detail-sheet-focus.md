@@ -9,7 +9,7 @@ milestone: M4
 sprint: S02
 tags: [android, tv, ui, focus, bug]
 related_tasks: [ATV-03, ATV-06]
-last_updated: 2026-12-10
+last_updated: 2026-12-21
 ---
 ## Descrição
 
@@ -54,3 +54,7 @@ Reproduzido na caixa de referência (2026-12-03) e no emulador API 24
   tela do celular. Menu alinhado à direita; `TvOverlayFocusTest` 3× seguidas
   verde no emulador de celular API 37 e a suíte inteira verde no celular e na
   TV API 24 (`OK (28 tests)` em cada).
+- 2026-12-21 — Após as falhas alternadas da release 15, os dois testes do
+  Cinema esperam a janela ativa, a saída do modo de toque e o foco inicial
+  sem enviar teclas. No emulador API 34 passaram 8 rodadas de 2 testes e
+  a suíte de 33 testes. A confirmação no runner hospedado continua pendente.
