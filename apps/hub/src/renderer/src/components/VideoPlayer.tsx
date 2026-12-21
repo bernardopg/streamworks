@@ -280,6 +280,13 @@ function probeFailureMessage(probe: StreamProbeResult, kind: StreamKind): string
   return 'A fonte não respondeu de forma reproduzível.'
 }
 
+function inSeekableRange(ranges: TimeRanges, time: number) {
+  for (let i = 0; i < ranges.length; i++) {
+    if (time >= ranges.start(i) && time < ranges.end(i)) return true
+  }
+  return false
+}
+
 const PROBE_TIMEOUT_LABEL = '8s'
 
 export default function VideoPlayer({
@@ -293,6 +300,9 @@ export default function VideoPlayer({
   const mpegtsRef = useRef<mpegts.Player | null>(null)
   const dashRef = useRef<dashjs.MediaPlayerClass | null>(null)
   const loadSeqRef = useRef(0)
+  // A saída convertida começa em zero mesmo quando o arquivo começa em outro ponto.
+  const vodWindow = useRef<{ offset: number; total: number } | null>(null)
+  const initialResume = useRef(0)
   // Fontes já tentadas para o canal atual, para o failover automático não
   // voltar a uma que acabou de falhar.
   const triedSourcesRef = useRef<Set<string>>(new Set())
@@ -400,13 +410,14 @@ export default function VideoPlayer({
     }
   }, [])
 
-  const loadInline = useCallback(async (fresh = false) => {
+  const loadInline = useCallback(async (fresh = false, jump?: { offset: number; total: number }) => {
     const video = videoRef.current
     if (!video) return
 
     const seq = ++loadSeqRef.current
     if (fresh) attemptRef.current = { start: performance.now(), reported: false }
     destroyPlayers()
+    vodWindow.current = jump ?? null
     setStatus('probing')
     setErrorMsg('')
     setConnectionNote('Verificando se a origem responde antes de abrir o player...')
@@ -468,6 +479,7 @@ export default function VideoPlayer({
     // Probe: valida se a origem responde e descobre o Content-Type real.
     // No Electron via IPC (net.request); no navegador via /api/probe do backend.
     let effectiveKind: StreamKind = kind
+    let audioOnly = hasAnySuffix(url, ['.mp3', '.aac', '.m4a', '.ogg', '.opus', '.flac'])
     {
       // Cache curto de probes bons: reabrir/zapear não paga ~3 s de novo.
       const probe = await probeStream(url, channel.headers, { fresh })
@@ -490,6 +502,7 @@ export default function VideoPlayer({
       // Content-Type do servidor é mais confiável que a extensão da URL
       // Ex: URL termina em .ts mas servidor responde video/mp4 → usar player nativo
       if (probe.contentType) {
+        if (/^audio\/(mpeg|aac|mp4|ogg|opus|flac)(;|$)/i.test(probe.contentType)) audioOnly = true
         const ctKind = detectKindFromContentType(probe.contentType)
         if (ctKind && ctKind !== kind) {
           effectiveKind = ctKind
@@ -692,7 +705,7 @@ export default function VideoPlayer({
       })
     }
 
-    const tryHls = async (src: string, onFail: () => void) => {
+    const tryHls = async (src: string, onFail: () => void, onUnsupported = onFail) => {
       const Hls = await loadHls()
       if (!stillCurrent()) return
       if (!Hls.isSupported()) { onFail(); return }
@@ -705,17 +718,17 @@ export default function VideoPlayer({
           startupTimer = null
         }
       }
-      const failOnce = () => {
+      const failOnce = (fallback = onFail) => {
         if (failed || !stillCurrent()) return
         failed = true
         clearStartupTimer()
         if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null }
         for (const cleanup of loadCleanupRef.current.splice(0)) cleanup()
         recoverLive = finalError
-        onFail()
+        fallback()
       }
       // Live travado ou encerrado tenta o próximo caminho da mesma fonte.
-      recoverLive = failOnce
+      recoverLive = () => failOnce()
       const hls = new Hls({
         enableWorker: true,
         // Low-latency mantém o player na borda do buffer → trava com jitter.
@@ -738,7 +751,13 @@ export default function VideoPlayer({
       hlsRef.current = hls
       hls.loadSource(src)
       hls.attachMedia(video)
-      video.addEventListener('loadeddata', () => { clearStartupTimer(); markReady() }, { once: true })
+      const onData = () => {
+        clearStartupTimer()
+        if (isElectron() && !video.videoWidth && hls.levels?.some(level => level.videoCodec?.startsWith('hvc'))) failOnce(onUnsupported)
+        else markReady()
+      }
+      video.addEventListener('loadeddata', onData, { once: true })
+      loadCleanupRef.current.push(() => video.removeEventListener('loadeddata', onData))
       hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
         setHlsLevels(data.levels.map(l => ({ height: l.height ?? 0, bitrate: l.bitrate ?? 0 })))
         setHlsCurrentLevel(-1)
@@ -751,7 +770,11 @@ export default function VideoPlayer({
         if (level) setCurrentBitrate(level.bitrate)
       })
       hls.on(Hls.Events.ERROR, (_e, data) => {
-        if (data.fatal) failOnce()
+        // O relay TS só muda o contêiner. Um codec recusado pelo MSE
+        // precisa de conversão, inclusive se o erro vier antes de BUFFER_CODECS.
+        if (data.details === 'bufferIncompatibleCodecsError' || data.details === 'bufferAddCodecError') {
+          failOnce(onUnsupported)
+        } else if (data.fatal) failOnce()
       })
       // HEVC sem decoder no navegador (Chrome/Linux) só falharia no timeout;
       // a normalização em H.264 começa já.
@@ -759,7 +782,7 @@ export default function VideoPlayer({
         const tracks = Object.values(data) as Array<{ container?: string; codec?: string } | undefined>
         const unsupported = tracks.some(t => t?.container && t.codec
           && window.MediaSource?.isTypeSupported && !MediaSource.isTypeSupported(`${t.container}; codecs="${t.codec}"`))
-        if (unsupported) failOnce()
+        if (unsupported) failOnce(onUnsupported)
       })
     }
 
@@ -796,6 +819,10 @@ export default function VideoPlayer({
       const onMediaError = () => onErr(false)
       // Metadados não comprovam decodificação; erros posteriores ainda precisam do fallback.
       const onReady = () => {
+        if (isElectron() && noPicture && !video.videoWidth) {
+          onErr()
+          return
+        }
         ready = true
         clearStartup()
         markReady()
@@ -839,16 +866,16 @@ export default function VideoPlayer({
         player = dashjs.MediaPlayer().create()
         if (isElectron() && playbackContext) {
           // Mantém a base HTTP real do MPD; só o transporte usa iptv://.
-          player.extend('RequestModifier', () => ({
-            modifyRequestURL: (target: string) => target.startsWith('iptv:') ? target : proxyUrl(target, playbackContext),
-            modifyRequestHeader: (request: unknown) => request,
-          }), true)
+          player.addRequestInterceptor(async request => {
+            if (/^https?:/i.test(request.url)) request.url = proxyUrl(request.url, playbackContext)
+            return request
+          })
         }
         player.updateSettings({
           // dash.js loga cada falha de keySystem/robustness no console; o Hub
           // captura isso como erro do renderer e o buffer de logs vira ruído.
           // O fallback continua vindo dos eventos ERROR/PLAYBACK_ERROR.
-          debug: { logLevel: dashjs.LogLevel.LOG_LEVEL_FATAL },
+          debug: { logLevel: dashjs.Debug.LOG_LEVEL_FATAL },
           streaming: {
             // Buffer generoso para absorver jitter do relay local (igual aos outros players).
             // dash.js 5 renomeou stableBufferTime para bufferTimeDefault.
@@ -897,10 +924,51 @@ export default function VideoPlayer({
         : tryNormalizedHls(target))
     }
 
-    if (effectiveKind === 'dash') {
-      // MPDs de CDN normalmente já mandam Access-Control-Allow-Origin: *, então
-      // tentamos a URL direta primeiro (dash.js resolve segmentos relativos
-      // contra a base real). Se CORS bloquear, cai no proxy iptv://.
+    const playConverted = async () => {
+      const base = hlsTranscodeProxyUrl(url, true, playbackContext)
+      let total = jump?.total ?? 0
+      if (isVod && !jump) {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 8000)
+        loadCleanupRef.current.push(() => controller.abort())
+        try {
+          const response = await fetch(base + '&metadata=1', { signal: controller.signal })
+          if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
+            const info = await response.json()
+            if (Number.isFinite(info.duration) && info.duration > 0) total = info.duration
+          } else {
+            await response.body?.cancel()
+          }
+        } catch {
+          // Servidor anterior ou arquivo sem duração. A timeline usa a duração disponível.
+        } finally {
+          clearTimeout(timer)
+        }
+        if (!stillCurrent()) return
+      }
+      const resume = initialResume.current
+      const offset = jump?.offset ?? (isVod && resume > 0 && resume < total - 5 ? resume : 0)
+      if (isVod) vodWindow.current = { offset, total }
+      const at = offset ? base + '&startMs=' + Math.round(offset * 1000) : base
+      // Cada processo produz um fMP4 independente. Reusar a URL mistura
+      // fragmentos do cache de mídia do Chromium ao reabrir o mesmo filme.
+      const source = isElectron() ? at + '&session=' + crypto.randomUUID() : at
+      const native = () => tryNative(source, finalError, 30000)
+      if (isElectron() || preferNativeHls) native()
+      else tryHls(source, native)
+    }
+    const desktopFallback = () => {
+      if (isVod && effectiveKind === 'progressive') void playConverted()
+      else tryNative(hlsTranscodeProxyUrl(url, false, playbackContext), finalError, 25000)
+    }
+    if (jump) {
+      await playConverted()
+    } else if (audioOnly && effectiveKind !== 'hls' && effectiveKind !== 'dash') {
+      // O normalizador de vídeo exige 0:v:0, ausente em rádio.
+      tryNative(proxied, finalError)
+    } else if (effectiveKind === 'dash') {
+      // A URL original mantém a base dos segmentos relativos. Com CORS
+      // bloqueado, o FFmpeg lê o MPD aberto e busca os segmentos na origem.
       // Muitos MPDs brasileiros usam Widevine (cbcs/pssh) — sem CDM/licença não
       // tocam em player nenhum, nem no mpv; a mensagem de erro avisa.
       const dashFail = () => finalError(
@@ -911,9 +979,13 @@ export default function VideoPlayer({
         'Canal protegido por DRM (Widevine): o Electron não embarca CDM e não há licença. Nenhum player local reproduz.',
         'drm',
       )
-      // Retentar pelo proxy só faz sentido quando a falha foi de rede/CORS; com
-      // DRM o resultado é o mesmo e o usuário esperaria ~30 s por nada.
-      tryDash(url, (drm) => (drm ? drmFail() : tryDash(proxied, dashFail)))
+      // As chaves fornecidas pelo catálogo só são aplicadas pelo dash.js.
+      tryDash(url, drm => {
+        if (drm) drmFail()
+        else if (Object.keys(channel.clear_keys ?? {}).length) tryDash(proxied, dashFail)
+        else if (isElectron()) desktopFallback()
+        else tryNormalizedHls()
+      })
     } else if (effectiveKind === 'hls' && negotiatedFrom) {
       // HLS negociado: se o manifesto da origem falhar, volta ao TS original.
       const original = negotiatedFrom
@@ -925,7 +997,7 @@ export default function VideoPlayer({
       if (isElectron()) {
         // Desktop: hls.js via MSE é estável no Chromium e toca a maioria dos
         // streams direto. Fallbacks para codecs/containers exóticos.
-        tryHls(proxied, () => tryMpegTs(hlsTsProxyUrl(url, playbackContext), () => tryNative(hlsTranscodeProxyUrl(url, false, playbackContext), finalError, 25000)))
+        tryHls(proxied, () => tryMpegTs(hlsTsProxyUrl(url, playbackContext), desktopFallback), desktopFallback)
       } else {
         // Chrome pode consumir HLS genuíno da origem sem passar pelo FFmpeg.
         // Safari sem MSE preserva a normalização e o fallback nativo existentes.
@@ -954,14 +1026,18 @@ export default function VideoPlayer({
     } else if (effectiveKind === 'progressive') {
       // ADD-08: stream do próprio servidor (torrent) toca direto também no
       // navegador; o transcode só aceita origens do catálogo.
-      if (isElectron() || isServerStream(url)) {
+      if (isServerStream(url) || hasAnySuffix(url, ['.webm'])) {
         // Vídeo progressivo (MP4, WebM): o player nativo do Chromium lê direto.
         tryNative(proxied, finalError)
+      } else if (isElectron()) {
+        // O Chromium aceita Matroska com AC-3 mas descarta o áudio sem erro.
+        if (hasAnySuffix(url, ['.mkv'])) desktopFallback()
+        else tryNative(proxied, desktopFallback, 10000, 0, desktopFallback)
       } else {
         // Safari abre 5–10 Range paralelos por arquivo; na origem Xtream a
         // rajada estoura o timeout e leva o Cloudflare da CDN a bloquear o
         // host. O backend lê em uma conexão só e entrega HLS completo.
-        tryNative(hlsTranscodeProxyUrl(url, true), finalError, 30000)
+        await playConverted()
       }
     } else {
       // Kind desconhecido (URL sem extensão): IPTV costuma ser MPEG-TS ou HLS.
@@ -1072,15 +1148,18 @@ export default function VideoPlayer({
   useEffect(() => {
     const video = videoRef.current
     if (!video || !isVod) return
+    initialResume.current = resumeAt ?? 0
     let resumed = false
     const resume = () => {
-      if (resumed || !resumeAt || !Number.isFinite(video.duration) || resumeAt >= video.duration - 5) return
+      if (vodWindow.current?.total || resumed || !resumeAt || !Number.isFinite(video.duration) || resumeAt >= video.duration - 5) return
       resumed = true
       video.currentTime = resumeAt
     }
     const save = () => {
-      if (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime > 0) {
-        saveVodProgress(progressKey === channel.id ? channel : { ...channel, id: progressKey }, video.currentTime, video.duration)
+      const windowInfo = vodWindow.current
+      const duration = windowInfo?.total || video.duration
+      if (Number.isFinite(duration) && duration > 0 && video.currentTime > 0) {
+        saveVodProgress(progressKey === channel.id ? channel : { ...channel, id: progressKey }, video.currentTime + (windowInfo?.offset ?? 0), duration)
       }
     }
     video.addEventListener('loadedmetadata', resume)
@@ -1154,8 +1233,9 @@ export default function VideoPlayer({
     const onPause = () => setPaused(true)
     const onPlaying = () => setPaused(false)
     const syncTimeline = () => {
-      setPlaybackPosition(Number.isFinite(v.currentTime) ? v.currentTime : 0)
-      setPlaybackDuration(Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0)
+      const offset = vodWindow.current?.offset ?? 0
+      setPlaybackPosition(offset + (Number.isFinite(v.currentTime) ? v.currentTime : 0))
+      setPlaybackDuration(vodWindow.current?.total || (Number.isFinite(v.duration) && v.duration > 0 ? offset + v.duration : 0))
     }
     v.addEventListener('pause', onPause)
     v.addEventListener('playing', onPlaying)
@@ -1174,9 +1254,18 @@ export default function VideoPlayer({
   const handleSeek = useCallback((seconds: number) => {
     const video = videoRef.current
     if (!video || !Number.isFinite(seconds)) return
-    video.currentTime = Math.max(0, Math.min(seconds, playbackDuration || seconds))
-    setPlaybackPosition(video.currentTime)
-  }, [playbackDuration])
+    const time = Math.max(0, Math.min(seconds, playbackDuration || video.duration || seconds))
+    const info = vodWindow.current
+    const local = time - (info?.offset ?? 0)
+    if (info && !inSeekableRange(video.seekable, local)) {
+      // A saída MP4 do Electron é sequencial. HLS EVENT só conhece o trecho
+      // convertido até aqui. Reabra a origem no ponto absoluto solicitado.
+      void loadInline(false, { offset: time, total: playbackDuration })
+    } else {
+      video.currentTime = local
+    }
+    setPlaybackPosition(time)
+  }, [playbackDuration, loadInline])
 
   useEffect(() => {
     const v = videoRef.current
@@ -1201,7 +1290,9 @@ export default function VideoPlayer({
   // apps de vídeo); pausar fica no botão. Com mouse o clique alterna o play.
   const touchUi = useMediaQuery('(hover: none)')
   const seekBy = useCallback((delta: number) => {
-    handleSeek((videoRef.current?.currentTime ?? 0) + delta)
+    const video = videoRef.current
+    if (!video || (!vodWindow.current?.total && !Number.isFinite(video.duration))) return
+    handleSeek(video.currentTime + (vodWindow.current?.offset ?? 0) + delta)
     revealControls()
   }, [handleSeek, revealControls])
   const lastTapRef = useRef({ at: 0, side: 0 })
@@ -1253,7 +1344,7 @@ export default function VideoPlayer({
 
   usePlayerKeyboard({
     mode, videoRef, drawerOpen, setDrawerOpen, showShortcuts, setShowShortcuts,
-    volume, handleVolume, toggleMute, toggleFullscreen, handleClose,
+    volume, handleVolume, toggleMute, toggleFullscreen, handleClose, seekBy,
     minimized, onZap, onLastChannel,
   })
 
@@ -1783,6 +1874,7 @@ export default function VideoPlayer({
                         position={playbackPosition}
                         duration={playbackDuration}
                         onSeek={handleSeek}
+                        deferScrub={isVod && looksProgressive(channel.url) && !isServerStream(channel.url)}
                         formatTime={formatPlaybackTime}
                       />
                       <span className="w-12 font-mono text-[11px] text-ink-300">{formatPlaybackTime(playbackDuration)}</span>

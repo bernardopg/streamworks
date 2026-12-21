@@ -18,6 +18,8 @@ const CLOCK_TICK_MS = 30_000
 export const LIVE_SECTION_PREVIEW = 6
 
 interface Props {
+  guide?: boolean
+  sportsOnly?: boolean
   backendReady: boolean
   categories: Category[]
   onNavigate: (slug: string) => void
@@ -52,7 +54,7 @@ function progressOf(programme: GuideProgramme, now: number): number {
  * depois vêm as outras categorias. A grade de canais de cada categoria segue
  * a um toque, pelos atalhos do topo e pelo "Ver canais" de cada seção.
  */
-export default function LivePanel({ backendReady, categories, onNavigate, onPlay, onGroupsChange }: Props) {
+export default function LivePanel({ guide, sportsOnly, backendReady, categories, onNavigate, onPlay, onGroupsChange }: Props) {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [now, setNow] = useState(() => Date.now() / 1000)
 
@@ -128,15 +130,28 @@ export default function LivePanel({ backendReady, categories, onNavigate, onPlay
   const others = sections.filter(section => section.slug !== 'esportes')
   const empty = state.status === 'ready' && sections.length === 0
 
+  if (sportsOnly && !sports) return null
+  if (guide && sections.length > 0) return <section className="mx-auto max-w-6xl p-[var(--page-pad)]">
+    <h1 className="my-4 text-xl font-bold">Guia de programação</h1>
+    <div className="grid grid-cols-[30%_35%_35%] py-2 text-xs uppercase tracking-wide text-ink-400"><span>Canal</span><span>Agora</span><span>A seguir</span></div>
+    {sections.map(row => <div key={row.slug}>
+      <button onClick={() => onNavigate(row.slug)} className="min-h-11 font-semibold text-violet-200">{row.title} ›</button>
+      {[...new Map([...row.live,...row.upcoming].map(item => [item.group.key,item])).values()].map(item => ({ group: item.group, ...airing(item, now) })).map(({group, now, next}) =>
+        <button key={group.key} onClick={() => play(group)} className="grid min-h-14 w-full grid-cols-[30%_35%_35%] items-center border-t border-white/10 text-left text-sm hover:bg-white/5">
+          <strong className="break-words pr-2">{group.display_name}</strong>
+          {[now,next].map((item,i) => <span key={i} className="break-words p-1">{item ? <><small className="block text-violet-300">{formatClock(item.start)} – {formatClock(item.stop)}</small>{item.title}</> : '—'}</span>)}
+        </button>)}
+    </div>)}
+  </section>
   return (
     <section className="mx-auto w-full max-w-[1600px] space-y-8 px-[var(--page-pad)] py-5 sm:space-y-10 sm:py-8" aria-label="Ao vivo">
-      <header className="space-y-4">
+      {!sportsOnly && <header className="space-y-4">
         <div className="flex items-center justify-between gap-3">
           <h1 className="flex min-w-0 items-center gap-2.5 text-xl font-black tracking-tight text-white sm:text-2xl">
             <span className="relative flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-red-400/25 bg-red-500/10 text-red-300">
               <Radio size={18} aria-hidden="true" />
             </span>
-            <span className="truncate">No ar agora</span>
+            <span className="truncate">{guide ? 'Guia de programação' : 'No ar agora'}</span>
           </h1>
           <span className="flex-shrink-0 font-mono text-xs text-ink-500" aria-label={`Horário atual ${formatClock(now)}`}>
             {formatClock(now)}
@@ -157,7 +172,7 @@ export default function LivePanel({ backendReady, categories, onNavigate, onPlay
             ))}
           </nav>
         )}
-      </header>
+      </header>}
 
       {state.status === 'loading' && <LiveSkeleton />}
 
@@ -199,7 +214,7 @@ export default function LivePanel({ backendReady, categories, onNavigate, onPlay
         </section>
       )}
 
-      {others.map(section => (
+      {!sportsOnly && others.map(section => (
         <CategorySection key={section.slug} section={section} now={now} onPlay={play} onNavigate={onNavigate} />
       ))}
     </section>

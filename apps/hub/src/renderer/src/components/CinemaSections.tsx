@@ -39,8 +39,8 @@ const UNKNOWN: Look = { icon: Shapes, active: 'border-violet-300', chip: 'bg-vio
 export default function CinemaSections({ sections, value, onChange, covers = {} }: Props) {
   if (sections.length === 0) return null
   return (
-    <nav className="mx-auto max-w-[1600px] px-[var(--page-pad)] pt-5" aria-label="Seções do Cinema">
-      <div className="-m-1.5 flex snap-x gap-3 overflow-x-auto p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <nav className="mx-auto max-w-[1600px] px-[var(--page-pad)] pt-2 sm:pt-5" aria-label="Seções do Cinema">
+      <div className="-m-1.5 flex snap-x gap-2 sm:gap-3 overflow-x-auto p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <SectionCard look={ALL} label="Tudo" detail="Filmes, séries e addons" active={value === ''} onClick={() => onChange('')} />
         {sections.map(section => (
           <SectionCard
@@ -74,20 +74,20 @@ function SectionCard({ look, label, detail, title, covers, active, onClick }: { 
       onClick={onClick}
       aria-pressed={active}
       title={title}
-      className={`group relative isolate flex h-24 w-52 flex-shrink-0 snap-start items-end overflow-hidden rounded-2xl border-2 bg-[#101018] p-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 sm:h-28 sm:w-60 ${active ? look.active : 'border-white/[0.08] hover:border-white/30'}`}
+      className={`group relative isolate flex max-sm:h-11 max-sm:w-auto max-sm:items-center max-sm:rounded-full max-sm:border max-sm:px-4 max-sm:py-0 flex-shrink-0 snap-start items-end overflow-hidden rounded-2xl border-2 bg-[#101018] p-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 sm:h-28 sm:w-60 ${active ? 'max-sm:bg-white max-sm:border-white max-sm:[&_span]:text-black ' + look.active : 'border-white/[0.08] hover:border-white/30'}`}
     >
       {covers && covers.length > 0 && (
-        <span className={`absolute inset-0 -z-20 flex transition duration-300 group-hover:scale-105 ${active ? 'opacity-60' : 'opacity-40 group-hover:opacity-55'}`} aria-hidden="true">
+        <span className={`max-sm:hidden absolute inset-0 -z-20 flex transition duration-300 group-hover:scale-105 ${active ? 'opacity-60' : 'opacity-40 group-hover:opacity-55'}`} aria-hidden="true">
           {covers.slice(0, 4).map(src => <Cover key={src} src={src} />)}
         </span>
       )}
       {/* O véu escurece a metade de baixo, onde fica o texto: capa clara não o apaga. */}
-      <span className="absolute inset-0 -z-10 bg-gradient-to-t from-[#08080d] from-35% via-[#08080d]/85 via-60% to-[#08080d]/25" aria-hidden="true" />
+      <span className="max-sm:hidden absolute inset-0 -z-10 bg-gradient-to-t from-[#08080d] from-35% via-[#08080d]/85 via-60% to-[#08080d]/25" aria-hidden="true" />
       <span className="flex min-w-0 items-center gap-2.5">
-        <span className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl text-black ${look.chip}`}><Icon size={18} aria-hidden="true" /></span>
+        <span className={`max-sm:hidden flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl text-black ${look.chip}`}><Icon size={18} aria-hidden="true" /></span>
         <span className="min-w-0">
-          <span className="block truncate text-sm font-black text-white">{label}</span>
-          <span className="block truncate text-[11px] text-ink-200">{detail}</span>
+          <span className="block truncate text-sm font-semibold text-white">{label}</span>
+          <span className="max-sm:sr-only block truncate text-[11px] text-ink-200">{detail}</span>
         </span>
       </span>
     </button>

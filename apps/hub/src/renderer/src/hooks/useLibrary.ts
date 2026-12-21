@@ -9,6 +9,8 @@ import { deferEffect } from '@/lib/deferEffect'
 export const LIBRARY_SYNC_DEBOUNCE_MS = 1500
 
 export interface LibraryApi {
+  workspace?: library.LibraryState['workspace']
+  customize?: (patch: NonNullable<library.LibraryState['workspace']>) => void
   favorites: Channel[]
   favoriteEntries: library.FavoriteEntry[]
   isFavorite: (group: ChannelGroup) => boolean
@@ -110,6 +112,10 @@ export function useLibrary(syncEnabled: boolean): LibraryApi {
   }, [])
 
   return {
+    workspace: state.workspace,
+    customize: patch => setState(current => ({
+      ...current, workspace: { ...current.workspace, ...patch }, updatedAt: Math.max(Date.now(), current.updatedAt + 1),
+    })),
     favorites,
     favoriteEntries: state.favorites,
     isFavorite,

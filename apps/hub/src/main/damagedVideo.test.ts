@@ -4,6 +4,7 @@ import {
   countDamageMarkers,
   damageProbeArgs,
   isDamagedVideo,
+  needsVideoReencode,
 } from "./damagedVideo";
 
 // stderr real do Sport TV + FHD, o canal que falhava em todos os caminhos.
@@ -81,3 +82,11 @@ describe("diagnóstico de vídeo corrompido", () => {
     ]);
   });
 });
+
+describe("needsVideoReencode", () => {
+  it("recodifica HEVC sem depender de corrupção ou da extensão da URL", () => {
+    expect(needsVideoReencode("Stream #0:0[0x100](und): Video: hevc (Main), yuv420p")).toBe(true)
+    expect(needsVideoReencode("Stream #0:0: Video: h264\nStream #0:1: Video: hevc")).toBe(false)
+    expect(needsVideoReencode("")).toBe(false)
+  })
+})

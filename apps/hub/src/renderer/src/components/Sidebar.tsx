@@ -1,9 +1,13 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import type { Category, Channel } from '@/types'
-import { backendHost } from '@/api/client'
+import { fetchAddons } from '@/api/client'
+import { useAppContext } from '@/context/AppContext'
+import { livePlaylists } from '@/lib/livePlaylists'
+import { defaults, groups, destinations, pages } from '@/lib/workspace'
+import { PanelLeft, Bookmark, CalendarDays, Puzzle, Search, PlayCircle, Shield } from 'lucide-react'
 import ChannelLogo from './ChannelLogo'
 import { SIDEBAR_BRAND_STEP, visibleBrands } from '@/lib/brandList'
-import BrandMark from './BrandMark'
+
 import {
   BadgeCheck, Baby, BarChart3, Bug, ChevronRight, Church, CircleUserRound,
   Clapperboard, Clock3, Film, Globe2, Heart, Home, Languages, Layers3, ListMusic, ListVideo,
@@ -16,6 +20,7 @@ import type { LucideIcon } from 'lucide-react'
 export interface BrandEntry { brand: string; count: number; kind?: 'sport' | 'brand' }
 
 const CATEGORY_ICONS: Record<string, LucideIcon> = {
+  __guide__: CalendarDays, __addons__: Puzzle, __list__: Bookmark, __resume__: PlayCircle, __search__: Search, __admin__: Shield, radio: Radio,
   __hub__: Home,
   __operations__: Wrench,
   __stats__: BarChart3,
@@ -79,7 +84,45 @@ export default function Sidebar({
   categories, activeCategory, activeBrand, brandsByCategory = {},
   onSelectCategory, onSelectBrand, onExpandCategory, onClearHistory, nowPlaying,
 }: Props) {
-  const hasFavorites = categories.some(c => c.slug === '__favorites__')
+  const { workspace, continueWatching } = useAppContext()
+  const [compact, setCompact] = useState(() => localStorage.getItem('sw.compact') === '1')
+  const [addons, setAddons] = useState(0)
+  const editingSources = activeCategory === '__addons__' || activeCategory === '__settings__'
+  useEffect(() => {
+    const controller = new AbortController()
+    void fetchAddons(controller.signal).then(r => {
+      if (!controller.signal.aborted) setAddons(r.addons.filter(a => a.enabled).length)
+    }).catch(() => {})
+    return () => controller.abort()
+  }, [editingSources])
+  const [folded, setFolded] = useState<string[]>([])
+  const order = workspace?.order ?? destinations
+  const counts: Record<string, number> = {
+    __playlists__: livePlaylists().length, __addons__: addons, __resume__: continueWatching.length, __list__: workspace?.saved?.length ?? 0,
+  }
+  const tabs = workspace?.tabs ?? defaults
+  const group = (label: string) => {
+    const ids = groups[label]
+    const members = order.filter(id => ids.includes(id) && !workspace?.hidden?.includes(id))
+    if (!members.length) return null
+    const closed = folded.includes(label)
+    return <nav aria-label={label} className={members.every(id => tabs.includes(id)) ? "hidden md:block mb-2" : "mb-2"}>
+      <button className="flex min-h-10 w-full items-center justify-between px-3 text-[11px] font-semibold uppercase tracking-widest text-ink-400 md:hidden desktop:flex"
+        aria-expanded={!closed} onClick={() => setFolded(closed ? folded.filter(k => k !== label) : [...folded,label])}>
+        {label}<ChevronRight size={14} className={closed ? '' : 'rotate-90'} />
+      </button>
+      <div className={`${closed ? 'max-md:hidden desktop:hidden' : ''} ${label !== 'Principal' ? 'max-md:grid max-md:grid-cols-2 max-md:gap-1' : ''}`}>
+        {members.map(id => {
+          const cat = categories.find(c => c.slug === id)
+          if (cat && !id.startsWith('__')) return <div key={id} className={tabs.includes(id) ? 'hidden md:block' : ''}>{categoryItem(cat)}</div>
+          return <div key={id} className={tabs.includes(id) ? "hidden md:flex items-center" : "flex items-center"}>
+            <SidebarItem slug={id} title={pages[id]} count={counts[id] ?? cat?.count ?? 0} active={activeCategory === id} onClick={() => onSelectCategory(id)} />
+            {id === '__history__' && hasHistory && onClearHistory && <button onClick={onClearHistory} className="grid size-11 shrink-0 place-items-center text-ink-400 md:hidden desktop:grid" aria-label="Limpar histórico de reprodução"><X size={16}/></button>}
+          </div>
+        })}
+      </div>
+    </nav>
+  }
   const hasHistory = categories.some(c => c.slug === '__history__')
   const regularCats = categories.filter(c => !c.slug.startsWith('__'))
   const [expanded, setExpanded] = useState<string | null>(activeCategory)
@@ -92,119 +135,7 @@ export default function Sidebar({
     if (!activeCategory.startsWith('__')) setExpanded(activeCategory)
   }
 
-  return (
-    <aside className="flex h-full w-[min(86vw,320px)] flex-shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r border-white/10 bg-[#07070D]/95 pb-safe backdrop-blur-xl md:w-20 desktop:w-72 desktop:bg-[#07070D]/88" aria-label="Navegação da biblioteca">
-      {/* No celular a barra de título já mostra a marca. */}
-      <div className="px-4 pb-4 pt-5 max-md:hidden md:px-2 desktop:px-4">
-        <div className="mb-4 rounded-2xl border border-white/10 bg-white/[0.035] p-3 md:p-2 desktop:p-3">
-          <div className="mb-1 flex items-center gap-2 md:justify-center desktop:justify-start">
-            <BrandMark className="h-8 w-8 flex-shrink-0" />
-            <div className="min-w-0 md:hidden desktop:block">
-              <div className="text-sm font-black leading-tight tracking-tight text-white">StreamWorks</div>
-              <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-300">hub local</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <nav className="px-3 pb-3 max-md:pt-4 md:px-2 desktop:px-3" aria-label="Início">
-        <div className="space-y-1">
-          {/* No celular a barra de abas já leva a Hub, Ao vivo e Cinema. */}
-          <div className="space-y-1 max-md:hidden">
-          <SidebarItem
-            slug={HUB_SLUG}
-            title="Hub"
-            count={0}
-            active={activeCategory === HUB_SLUG}
-            onClick={() => onSelectCategory(HUB_SLUG)}
-          />
-          <SidebarItem
-            slug={LIVE_SLUG}
-            title="Ao vivo"
-            count={0}
-            active={activeCategory === LIVE_SLUG}
-            onClick={() => onSelectCategory(LIVE_SLUG)}
-          />
-          <SidebarItem
-            slug={CINEMA_SLUG}
-            title="Cinema"
-            count={0}
-            active={activeCategory === CINEMA_SLUG}
-            onClick={() => onSelectCategory(CINEMA_SLUG)}
-          />
-          </div>
-          <SidebarItem
-            slug={PLAYLISTS_SLUG}
-            title="Playlists"
-            count={0}
-            active={activeCategory === PLAYLISTS_SLUG}
-            onClick={() => onSelectCategory(PLAYLISTS_SLUG)}
-          />
-          {/* Fora do Electron não há pipeline para operar: só as estatísticas. */}
-          {window.electron ? (
-            <SidebarItem
-              slug={OPERATIONS_SLUG}
-              title="Operações"
-              count={0}
-              active={activeCategory === OPERATIONS_SLUG}
-              onClick={() => onSelectCategory(OPERATIONS_SLUG)}
-            />
-          ) : (
-            <SidebarItem
-              slug={STATS_SLUG}
-              title="Estatísticas"
-              count={0}
-              active={activeCategory === OPERATIONS_SLUG}
-              onClick={() => onSelectCategory(STATS_SLUG)}
-            />
-          )}
-        </div>
-      </nav>
-
-      {(hasFavorites || hasHistory) && (
-        <nav className="px-3 pb-3 md:px-2 desktop:px-3">
-          <SectionTitle>Pessoal</SectionTitle>
-          <div className="space-y-1">
-            {hasFavorites && (
-              <SidebarItem
-                slug="__favorites__"
-                title="Favoritos"
-                count={categories.find(c => c.slug === '__favorites__')?.count ?? 0}
-                active={activeCategory === '__favorites__'}
-                onClick={() => onSelectCategory('__favorites__')}
-              />
-            )}
-            {hasHistory && (
-              <div className="flex items-center gap-1">
-                <div className="flex-1">
-                  <SidebarItem
-                    slug="__history__"
-                    title="Recentes"
-                    count={categories.find(c => c.slug === '__history__')?.count ?? 0}
-                    active={activeCategory === '__history__'}
-                    onClick={() => onSelectCategory('__history__')}
-                  />
-                </div>
-                {onClearHistory && (
-                  <button
-                    onClick={onClearHistory}
-                    title="Limpar histórico"
-                    aria-label="Limpar histórico de reprodução"
-                    className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-ink-500 transition touch:h-11 touch:w-11 hover:bg-red-500/10 hover:text-red-400 focus:outline-none focus:ring-2 focus:ring-red-500/30 md:hidden desktop:flex"
-                  >
-                    <X size={15} aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </nav>
-      )}
-
-      <nav className="flex-1 px-3 pb-4 md:px-2 desktop:px-3">
-        <SectionTitle>Categorias</SectionTitle>
-        <div className="space-y-1">
-          {regularCats.map(cat => (
+  const categoryItem = (cat: Category) => (
             <CategoryNavItem
               key={cat.slug}
               category={cat}
@@ -220,26 +151,33 @@ export default function Sidebar({
               }}
               onSelectBrand={brand => onSelectBrand?.(cat.slug, brand)}
             />
-          ))}
-        </div>
-      </nav>
-
-      <nav className="px-3 pb-4 md:px-2 desktop:px-3">
-        <SectionTitle>Sistema</SectionTitle>
-        <div className="space-y-1">
-          {SYSTEM_ITEMS.map(item => (
-            <SidebarItem
-              key={item.slug}
-              slug={item.slug}
-              title={item.title}
-              count={0}
-              active={activeCategory === item.slug}
-              onClick={() => onSelectCategory(item.slug)}
-            />
-          ))}
-        </div>
-      </nav>
-
+  )
+  const extra = regularCats.filter(cat => !destinations.some(id => id === cat.slug))
+  const pinned = extra.filter(cat => workspace?.pins?.includes(cat.slug))
+  return (
+    <aside data-compact={compact} className="sw-nav flex h-full w-full shrink-0 flex-col border-r border-white/10 bg-[#0c0c14] transition-[width] md:w-20 desktop:w-64" aria-label="Navegação da biblioteca">
+      <div className="hidden min-h-12 items-center justify-between px-4 desktop:flex">
+        <div className="flex items-center gap-2 font-bold md:hidden desktop:flex">Navegação</div>
+        <button className="hidden size-11 place-items-center rounded-xl hover:bg-white/5 desktop:grid" aria-label={compact?'Expandir menu':'Recolher menu'} onClick={() => {
+          localStorage.setItem('sw.compact', compact ? '0':'1')
+          setCompact(!compact)
+        }}><PanelLeft size={19}/></button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 md:px-2 desktop:px-3 [scrollbar-width:thin]">
+        {group('Principal')}
+        {pinned.map(categoryItem)}
+        {group('Explorar')}
+        <details className="mb-3" open={!activeCategory.startsWith('__') && !['esportes','radio','infantil'].includes(activeCategory)}>
+          <summary className="cursor-pointer rounded-lg px-2 py-3 text-sm text-ink-300 hover:bg-white/5" title="Categorias"><span className="md:hidden desktop:inline">Categorias de TV</span><Layers3 className="hidden md:inline desktop:hidden" size={18}/></summary>
+          {extra.filter(cat => !pinned.includes(cat)).map(categoryItem)}
+        </details>
+        {group('Biblioteca')}
+        {group('Fontes')}
+        <SidebarItem slug="__admin__" title="Administração" count={0} active={['__admin__','__debug__','__operations__'].includes(activeCategory)} onClick={() => onSelectCategory('__admin__')} />
+      </div>
+      <div className="grid grid-cols-2 md:block border-t border-white/10 px-3 py-2 md:px-2 desktop:px-3">
+        {SYSTEM_ITEMS.slice(1).map(item => <SidebarItem key={item.slug} slug={item.slug} title={item.title} count={0} active={activeCategory === item.slug} onClick={() => onSelectCategory(item.slug)} />)}
+      </div>
       {nowPlaying ? (
         <div className="flex-shrink-0 border-t border-white/10 p-3 md:p-2 desktop:p-3">
           <div className="rounded-2xl border border-emerald-400/20 bg-emerald-400/10 p-2.5 md:p-1.5 desktop:p-2.5">
@@ -256,20 +194,8 @@ export default function Sidebar({
             </div>
           </div>
         </div>
-      ) : (
-        <div className="flex-shrink-0 border-t border-white/10 px-4 py-3 font-mono text-[10px] text-ink-500 md:hidden desktop:block">
-          backend {backendHost()}
-        </div>
-      )}
+      ) : null}
     </aside>
-  )
-}
-
-function SectionTitle({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="mb-2 px-2 text-[10px] font-black uppercase tracking-[0.22em] text-ink-500 md:hidden desktop:block">
-      {children}
-    </div>
   )
 }
 
@@ -303,21 +229,21 @@ function CategoryNavItem({
 
   return (
     <div>
-      <div className={`group flex min-h-11 w-full items-center gap-2 rounded-xl border pl-3 pr-1.5 transition md:justify-center md:pl-0 md:pr-0 desktop:justify-start desktop:pl-3 desktop:pr-1.5 ${
+      <div className={`group flex min-h-11 min-w-0 w-full items-center gap-2 rounded-xl border pl-3 pr-1.5 transition md:justify-center md:pl-0 md:pr-0 desktop:justify-start desktop:pl-3 desktop:pr-1.5 ${
         active
           ? 'border-violet-400/25 bg-violet-400/[0.14] text-white shadow-violet-sm'
-          : 'border-transparent text-ink-500 hover:border-white/10 hover:bg-white/[0.035] hover:text-ink-200'
+          : 'border-transparent text-ink-400 hover:border-white/10 hover:bg-white/[0.035] hover:text-ink-200'
       }`}>
         <button
           onClick={onSelect}
           aria-current={active ? 'page' : undefined}
           title={category.title}
-          className="flex min-h-11 flex-1 items-center gap-3 py-2.5 text-sm font-semibold focus:outline-none md:justify-center desktop:justify-start"
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-3 py-2.5 text-sm font-semibold focus:outline-none md:justify-center desktop:justify-start"
         >
-          <span className={`flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg border text-[10px] font-black ${
+          <span className={`flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg text-[10px] font-black ${
             active ? 'border-violet-300/30 bg-violet-300/15 text-violet-100' : 'border-white/10 bg-black/20 text-ink-500 group-hover:text-violet-300'
           }`}>
-            <Icon size={15} strokeWidth={2} aria-hidden="true" />
+            <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
           </span>
           <span className="min-w-0 flex-1 truncate text-left md:hidden desktop:inline">{category.title}</span>
           {category.count > 0 && (
@@ -333,7 +259,7 @@ function CategoryNavItem({
             onClick={onToggle}
             aria-label={open ? `Recolher ${category.title}` : `Expandir ${category.title}`}
             aria-expanded={open}
-            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-ink-500 transition hover:bg-white/10 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/35 md:hidden desktop:flex"
+            className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg text-ink-500 transition hover:bg-white/10 hover:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500/35 md:hidden desktop:flex"
           >
             <ChevronRight size={14} className={`transition-transform duration-200 ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
           </button>
@@ -378,7 +304,7 @@ function CategoryNavItem({
             <button
               type="button"
               onClick={() => setLimit(current => current + SIDEBAR_BRAND_STEP * 2)}
-              className="flex min-h-9 w-full items-center rounded-lg px-2.5 py-1.5 text-xs font-bold text-violet-300 transition hover:bg-white/[0.04] hover:text-violet-200 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
+              className="flex min-h-11 w-full items-center rounded-lg px-2.5 py-1.5 text-xs font-bold text-violet-300 transition hover:bg-white/[0.04] hover:text-violet-200 focus:outline-none focus:ring-2 focus:ring-violet-500/30"
             >
               Mostrar mais ({hidden})
             </button>
@@ -396,23 +322,25 @@ function SidebarItem({ slug, title, count, active, onClick }: SidebarItemProps) 
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
       title={title}
-      className={`group flex min-h-11 w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-violet-500/35 md:justify-center md:px-0 desktop:justify-start desktop:px-3 ${
+      className={`group flex min-h-11 min-w-0 w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-violet-500/35 md:justify-center md:px-0 desktop:justify-start desktop:px-3 ${
         active
           ? 'border-violet-400/25 bg-violet-400/[0.14] text-white shadow-violet-sm'
-          : 'border-transparent text-ink-500 hover:border-white/10 hover:bg-white/[0.035] hover:text-ink-200'
+          : 'border-transparent text-ink-400 hover:border-white/10 hover:bg-white/[0.035] hover:text-ink-200'
       }`}
     >
-      <span className={`flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg border text-[10px] font-black ${
+      <span className={`flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg text-[10px] font-black ${
         active ? 'border-violet-300/30 bg-violet-300/15 text-violet-100' : 'border-white/10 bg-black/20 text-ink-500 group-hover:text-violet-300'
       }`}>
-        <Icon size={15} strokeWidth={2} aria-hidden="true" />
+        <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
       </span>
-      <span className="min-w-0 flex-1 truncate text-left md:hidden desktop:inline">{title}</span>
+      <span className="min-w-0 flex-1 truncate text-left md:hidden desktop:inline">
+        {slug === '__resume__' ? <><span className="md:hidden">Retomar</span><span className="hidden desktop:inline">{title}</span></> : title}
+      </span>
       {count > 0 && (
         <span className={`flex-shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] md:hidden desktop:inline ${
           active ? 'bg-black/25 text-violet-100' : 'bg-white/[0.035] text-ink-500 group-hover:text-ink-500'
         }`}>
-          <span title={`${count} canais`} aria-label={`${count} canais`}>{compactCount(count)}</span>
+          <span aria-label={String(count)}>{compactCount(count)}</span>
         </span>
       )}
     </button>

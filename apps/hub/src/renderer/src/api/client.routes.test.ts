@@ -22,7 +22,7 @@ describe('rotas do cliente HTTP', () => {
   const body = (call = 0) => JSON.parse(String(init(call).body))
 
   it.each([
-    ['fetchCategoryBrands', () => client.fetchCategoryBrands('esportes & lutas'), '/api/category-brands?category=esportes%20%26%20lutas'],
+    ['fetchCategoryBrands', () => client.fetchCategoryBrands('esportes & lutas'), '/api/category-brands?category=esportes%20%26%20lutas&playlists=functional'],
     ['fetchVodSummary', () => client.fetchVodSummary(), '/api/vod/summary'],
     ['fetchVodMovies vazio', () => client.fetchVodMovies(), '/api/vod/movies'],
     ['fetchVodMovies filtros', () => client.fetchVodMovies({ q: 'a', country: 'br', genre: 'Drama', limit: 10, offset: 0 }), '/api/vod/movies?q=a&country=br&genre=Drama&limit=10&offset=0'],
@@ -111,14 +111,14 @@ describe('rotas do cliente HTTP - COV-07: filtros, configuração e addons', () 
     expect(Object.fromEntries(params)).toEqual({
       category: 'esportes', q: 'globo', brand: 'SporTV', sport: 'Futebol', country: '',
       genre: 'esportes', quality: 'FHD', format: 'HLS', health: 'all', adult: '1',
-      sort: 'country', limit: '60', offset: '120', compact: '1',
+      sort: 'country', limit: '60', offset: '120', compact: '1', playlists: 'functional',
     })
   })
 
   it('fetchChannelGroups sem filtros manda só o compacto e aceita resposta sem grupos', async () => {
     fetchMock.mockResolvedValueOnce(okJson({ ok: false }))
     const response = await client.fetchChannelGroups()
-    expect(path()).toBe('/api/channel-groups?compact=1')
+    expect(path()).toBe('/api/channel-groups?compact=1&playlists=functional')
     expect(response.groups).toBeUndefined()
   })
 

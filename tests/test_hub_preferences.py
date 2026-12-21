@@ -99,3 +99,16 @@ def test_preferences_endpoints_require_control_token(tmp_path, monkeypatch) -> N
         assert status == 400 and "objeto" in payload(data)["error"]
     saved = json.loads(hub_preferences.path_for(tmp_path).read_text(encoding="utf-8"))
     assert saved["updated_at"] == 5
+
+
+def test_workspace_survives_legacy_client(tmp_path):
+    import hub_preferences as prefs
+    import pytest
+
+    value = {"home": "__live__", "saved": []}
+    prefs.save(tmp_path, {"updated_at": 1, "workspace": value})
+    prefs.save(tmp_path, {"updated_at": 2})
+    assert prefs.load(tmp_path)["workspace"] == value
+    for bad in ([], {"huge": "x" * 400000}):
+        with pytest.raises(prefs.PreferencesError):
+            prefs.validate({"workspace": bad})

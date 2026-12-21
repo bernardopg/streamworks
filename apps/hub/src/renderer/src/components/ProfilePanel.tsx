@@ -1,3 +1,4 @@
+import NavigationEditor from './NavigationEditor'
 import { useState, useMemo, useRef, useCallback } from 'react'
 import { useAppContext } from '@/context/AppContext'
 import type { Category } from '@/types'
@@ -144,6 +145,7 @@ export default function ProfilePanel({
         <StatTile value={topGroups.length} label="Grupos vistos" />
       </div>
 
+      <NavigationEditor categories={sidebarCategories} />
       {sidebarCategories.length > 0 && (
         <div className="rounded-2xl border border-white/10 bg-[#0A0A14]/88 p-5 shadow-card backdrop-blur-2xl">
           <div className="mb-4 flex items-start gap-3">
@@ -152,7 +154,7 @@ export default function ProfilePanel({
             </div>
             <div>
               <h2 className="text-sm font-bold text-ink-100">Categorias do menu lateral</h2>
-              <p className="mt-1 text-xs leading-relaxed text-ink-500">Escolha o que aparece no menu e ajuste a ordem. As preferências ficam salvas neste dispositivo.</p>
+              <p className="mt-1 text-xs leading-relaxed text-ink-500">Escolha quais categorias aparecem e ajuste a ordem.</p>
             </div>
           </div>
 

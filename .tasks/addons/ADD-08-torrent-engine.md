@@ -28,10 +28,32 @@ Sem debrid, o servidor baixa o torrent em ordem e entrega HTTP com `Range`. Deci
 
 - [ ] Um torrent sintético servido por um tracker local toca com busca (seek) no Hub e na TV. No Hub (navegador), em 2026-12-12: vídeo H.264 de 60 s, tracker HTTP local e um semeador; tocou em 640×360 e, depois da busca para 45 s, seguiu tocando. O arquivo inteiro pela rota do Control Room teve o mesmo SHA-1 do original. Falta a TV.
 - [x] Com o serviço desligado, streams P2P aparecem desabilitados com o motivo. `test_hub_keeps_torrent_disabled_without_a_running_engine`: sem motor configurado e com motor fora do ar.
-- [ ] Memória e disco do serviço ficam dentro dos tetos num teste de 30 min.
+- [x] Memória e disco do serviço ficam dentro dos tetos num teste de 30 min na máquina de cálculo.
 
 ## Notas
 
 Desenho, decisões e limites em [addons.md](../../docs/architecture/addons.md).
 
 2026-12-20: motor ligado no homelab (profile `torrent`, `STREAMWORKS_TORRENT_URL` no `.env`) e no Hub desktop (contêiner em `127.0.0.1:18090`), a pedido do dono. O primeiro torrent real mostrou um defeito: num torrent com uma imagem antes do vídeo (padrão do YTS), o player recebia a imagem. O motor numera os arquivos pela ordem do nome e o código somava 1 ao `fileIdx` do protocolo, que conta pela ordem do torrent. Corrigido: o nome do arquivo que o addon manda decide, o índice só vale quando aponta um vídeo, e no resto toca o maior vídeo (`test_the_file_name_from_the_addon_beats_the_index`). Como ligar está em [Addons](../../docs/integrations/addons.md#motor-de-torrent).
+
+### Ensaio isolado de 2026-12-20
+
+O Chromium abriu a ficha de um addon sintético e escolheu Assistir. Só as respostas de metadados foram simuladas. A mídia percorreu o Control Room, o TorrServer e um semeador libtorrent locais, sem adaptador HTTP de teste entre player e Control Room. A rede tinha apenas loopback. O Range de 8.192 a 16.383 retornou 206 e o arquivo completo retornou 200, ambos idênticos ao original. O player avançou de 1,23 a 18,02 s com vídeo e áudio decodificado. Após fechar o player e parar o motor descartável, a próxima consulta depois do cache de saúde mostrou a opção desabilitada e o bilhete retornou 503.
+
+A troca por aparelho e o cancelamento da cópia têm testes com motor simulado. Faltam a troca entre dois enxames reais e a reprodução via bilhete na TV. O ensaio de HLS de COV-12 não mede o motor.
+
+### Consumo do motor em 2026-12-20
+
+Na máquina de cálculo, o TorrServer MatriX.152 recebeu um torrent de teste
+de 133.836.436 bytes de um semeador local. O leitor do bilhete comparou
+121.700.352 bytes com o arquivo original em 1.800,000 s, no ritmo do vídeo.
+Todas as 360 amostras, com intervalo de cerca de 5 s, registraram progresso.
+O RSS máximo observado foi de 231,3 MiB, abaixo dos 768 MiB configurados
+no serviço desktop. A CPU do processo consumiu em média 0,50% de um núcleo.
+O diretório de estado atingiu 34.555 bytes. O arquivo do semeador e os logs
+de teste ficaram fora desse diretório.
+
+O binário rodou isolado em loopback, fora do contêiner ativo. As tentativas
+de DNS externo, descoberta de IP público e DHT falharam nessa rede. O
+semeador emitiu dois avisos de API obsoleta do libtorrent. O ensaio mede
+a entrega local, sem avaliar VPN, pares externos ou consumo no homelab.

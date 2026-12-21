@@ -48,7 +48,7 @@ const h = vi.hoisted(() => ({
     emit: (ev: string, ...args: unknown[]) => void
     initialize: ReturnType<typeof import('vitest')['vi']['fn']>
     updateSettings: ReturnType<typeof import('vitest')['vi']['fn']>
-    extend: ReturnType<typeof import('vitest')['vi']['fn']>
+    addRequestInterceptor: ReturnType<typeof import('vitest')['vi']['fn']>
     setProtectionData: ReturnType<typeof import('vitest')['vi']['fn']>
     destroy: ReturnType<typeof import('vitest')['vi']['fn']>
   }>,
@@ -194,7 +194,7 @@ vi.mock('dashjs', () => {
             initialized = true
           }),
           updateSettings: vi.fn(),
-          extend: vi.fn(),
+          addRequestInterceptor: vi.fn(),
           setProtectionData: vi.fn(),
           // Fiel ao dash.js: destroy() passa por attachView(), que lança uma
           // string crua (não um Error) quando initialize() ainda não rodou. O
@@ -211,7 +211,7 @@ vi.mock('dashjs', () => {
     }),
     { events },
   )
-  return { MediaPlayer, LogLevel: { LOG_LEVEL_FATAL: 1 } }
+  return { MediaPlayer, Debug: { LOG_LEVEL_FATAL: 1 } }
 })
 
 function channel(overrides: Partial<Channel> = {}): Channel {
@@ -654,8 +654,9 @@ describe('VideoPlayer - probe e estados de erro', () => {
     const { apiProbe } = await import('@/api/client')
     vi.mocked(apiProbe).mockResolvedValueOnce({ ok: true, status: 200, contentType: 'video/mp4' })
     renderPlayer({ channel: channel({ url: 'http://example.test/movie/1.mp4' }) })
-    await waitFor(() => expect(getVideo().getAttribute('src')).toContain('&vod=1'))
-    expect(getVideo().getAttribute('src')).toContain('/stream-transcode')
+    await waitFor(() => expect(h.hlsInstances[0]?.loadSource).toHaveBeenCalledWith(
+      expect.stringMatching(/stream-transcode.*&vod=1/),
+    ))
   })
 
   it('stream do próprio servidor (torrent) toca direto no navegador, sem sonda nem transcode', async () => {
@@ -1003,12 +1004,35 @@ describe('VideoPlayer - caminho MPEG-TS e content-type override', () => {
     expect(electron.streamProbe).toHaveBeenCalledWith('https://cdn.test/manifest.mpd', headers)
     const player = h.dashPlayers[0]
     expect(player.initialize).toHaveBeenCalledWith(getVideo(), 'https://cdn.test/manifest.mpd', true)
-    const factory = player.extend.mock.calls[0][1] as () => { modifyRequestURL: (url: string) => string; modifyRequestHeader: (request: unknown) => unknown }
-    const modifier = factory()
-    expect(modifier.modifyRequestURL('https://cdn.test/segment.m4s')).toContain('&context=dash-source')
-    expect(modifier.modifyRequestURL('iptv://stream?url=a')).toBe('iptv://stream?url=a')
-    const request = {}
-    expect(modifier.modifyRequestHeader(request)).toBe(request)
+    const intercept = player.addRequestInterceptor.mock.calls[0][0]
+    expect((await intercept({ url: 'https://cdn.test/segment.m4s' })).url).toContain('&context=dash-source')
+    expect((await intercept({ url: 'iptv://stream?url=a' })).url).toBe('iptv://stream?url=a')
+  })
+
+  it('rádio por MIME não passa pelo normalizador que exige vídeo', async () => {
+    removeElectron()
+    const { apiProbe } = await import('@/api/client')
+    vi.mocked(apiProbe).mockResolvedValueOnce({ ok: true, status: 200, contentType: 'audio/mpeg' })
+    renderPlayer({ channel: channel({ url: 'http://example.test/radio' }) })
+    await waitFor(() => expect(getVideo().src).toContain('/hls-proxy'))
+    expect(h.hlsInstances).toHaveLength(0)
+  })
+
+  it('codec rejeitado pelo MSE vai direto ao FFmpeg sem repetir o codec no relay TS', async () => {
+    renderPlayer()
+    await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+    h.hlsInstances[0].emit('hlsError', 'event', { fatal: true, details: 'bufferIncompatibleCodecsError' })
+    await waitFor(() => expect(getVideo().src).toContain('mode=hls-transcode'))
+    expect(h.mpegtsPlayers).toHaveLength(0)
+  })
+
+  it('MP4 com áudio sem imagem no Electron troca uma vez para FFmpeg', async () => {
+    renderPlayer({ channel: channel({ url: 'http://example.test/movie.mp4' }) })
+    await waitFor(() => expect(getVideo().src).toContain('iptv://stream?url='))
+    fireEvent.loadedData(getVideo())
+    expect(getVideo().src).toContain('mode=hls-transcode')
+    fireEvent.error(getVideo())
+    await waitErrorPanel()
   })
 
   it('Content-Type video/mp4 sobrepõe extensão .ts e usa player nativo', async () => {
@@ -1025,6 +1049,7 @@ describe('VideoPlayer - caminho MPEG-TS e content-type override', () => {
     })
     expect(h.mpegtsPlayers.length).toBe(0)
     expect(screen.getAllByText(/detectado como Vídeo progressivo/).length).toBeGreaterThan(0)
+    Object.defineProperty(getVideo(), 'videoWidth', { value: 480 })
     fireEvent(getVideo(), new Event('canplay'))
     await waitPlaying()
   })
@@ -1085,8 +1110,8 @@ describe('VideoPlayer - caminho DASH', () => {
     await waitPlaying()
   })
 
-  it('falha na URL direta tenta o proxy; falha dupla mostra aviso de DRM', async () => {
-    renderPlayer({ channel: channel({ url: 'http://example.test/live.mpd' }) })
+  it('DASH com ClearKey preserva a chave na segunda tentativa pelo proxy', async () => {
+    renderPlayer({ channel: channel({ url: 'http://example.test/live.mpd', clear_keys: { '00000000000000000000000000000001': '00000000000000000000000000000002' } }) })
     await waitFor(() => expect(h.dashPlayers.length).toBe(1))
     h.dashPlayers[0].emit('dashError')
     await waitFor(() => expect(h.dashPlayers.length).toBe(2))
@@ -1117,10 +1142,8 @@ describe('VideoPlayer - caminho DASH', () => {
     // no topo do histórico.
     h.dashInitializeThrows = true
     renderPlayer({ channel: channel({ url: 'http://example.test/live.mpd' }) })
-    // Duas tentativas (direta e proxy) falham e a UI explica, sem travar.
-    await waitFor(() => expect(h.dashPlayers.length).toBe(2))
-    await waitErrorPanel()
-    expect(screen.getByText(/DASH falhou|DRM/)).toBeInTheDocument()
+    await waitFor(() => expect(getVideo().src).toContain('mode=hls-transcode'))
+    expect(h.dashPlayers).toHaveLength(1)
   })
 })
 
@@ -1758,6 +1781,64 @@ describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
       fireEvent.touchEnd(video, { changedTouches: [{ clientX: 100, clientY: 0 }] })  // sem início
       expect(onZap).toHaveBeenCalledTimes(2)
     })
+  })
+
+  it('descarta a retomada antiga se trocar de filme durante o probe', async () => {
+    removeElectron()
+    const old = channel({ id: 'antigo', url: 'http://example.test/antigo.mkv', catalog: { kind: 'movie' } })
+    const next = channel({ id: 'novo', url: 'http://example.test/novo.mkv', catalog: { kind: 'movie' } })
+    let resolve!: (response: Response) => void
+    const first = new Promise<Response>(done => { resolve = done })
+    const metadata = vi.fn().mockReturnValueOnce(first).mockResolvedValue(Response.json({ duration: 120 }))
+    vi.stubGlobal('fetch', metadata)
+    try {
+      const { switchChannel } = renderPlayer({
+        channel: old,
+        context: { vodProgressFor: vi.fn().mockReturnValueOnce({ channel: old, position: 64, duration: 120, updatedAt: 1 }) },
+      })
+      await waitFor(() => expect(metadata).toHaveBeenCalledTimes(1))
+      switchChannel(next)
+      await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+      expect(metadata.mock.calls[0][1].signal.aborted).toBe(true)
+      await act(async () => resolve(Response.json({ duration: 120 })))
+      expect(h.hlsInstances).toHaveLength(1)
+      const url = h.hlsInstances[0].loadSource.mock.calls[0][0]
+      expect(url).toContain('novo.mkv')
+      expect(url).not.toContain('startMs')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('retoma MKV na origem, volta fora da janela e salva o tempo absoluto', async () => {
+    removeElectron()
+    const saveVodProgress = vi.fn()
+    const movie = channel({ id: 'filme', url: 'http://example.test/filme.mkv', catalog: { kind: 'movie' } })
+    const metadata = vi.fn().mockResolvedValue(Response.json({ duration: 3600 }))
+    vi.stubGlobal('fetch', metadata)
+    try {
+      await startHls({
+        channel: movie,
+        context: {
+          vodProgressFor: vi.fn().mockReturnValue({ channel: movie, position: 600, duration: 3600, updatedAt: 1 }),
+          saveVodProgress,
+        },
+      })
+      expect(h.hlsInstances[0].loadSource).toHaveBeenCalledWith(expect.stringContaining('startMs=600000'))
+      const video = getVideo()
+      Object.defineProperty(video, 'duration', { configurable: true, value: 12 })
+      video.currentTime = 3
+      fireEvent.timeUpdate(video)
+      expect(screen.getByRole('slider', { name: 'Posição do vídeo' })).toHaveAttribute('aria-valuenow', '603')
+      fireEvent.pause(video)
+      expect(saveVodProgress).toHaveBeenCalledWith(movie, 603, 3600)
+      fireEvent.keyDown(window, { key: 'ArrowLeft' })
+      await waitFor(() => expect(h.hlsInstances[1]?.loadSource).toHaveBeenCalledWith(expect.stringContaining('startMs=593000')))
+      expect(h.hlsInstances[0].destroy).toHaveBeenCalled()
+      expect(metadata).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('retoma o VOD da posição salva e grava o progresso', async () => {

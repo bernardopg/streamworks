@@ -1,3 +1,4 @@
+import { useAppContext } from '@/context/AppContext'
 import { useMemo, useState } from 'react'
 import { Clapperboard, Clock3, Heart, Radio, Trash2 } from 'lucide-react'
 import type { Channel, ChannelGroup, ChannelVariant } from '@/types'
@@ -11,6 +12,7 @@ export const VERSION = '1.25.1'
 export const HOME_FAVORITES_PREVIEW = 12
 
 interface Props {
+  categories?: import('@/types').Category[]
   onNavigate: (slug: string) => void
   onPlay?: (channel: Channel, mode?: 'inline' | 'mpv', variants?: ChannelVariant[]) => void
   onClearHistory?: () => void
@@ -27,7 +29,7 @@ const noop = () => {}
  * backend e plataformas saíram daqui (Operações e Configurações os mostram).
  */
 export default function HubPanel({
-  onNavigate,
+  onNavigate, categories = [],
   onPlay = noop,
   onClearHistory,
   favorites = [],
@@ -36,7 +38,22 @@ export default function HubPanel({
   const [showAll, setShowAll] = useState(false)
   const onGridNav = useArrowNav('grid')
   const onRowNav = useArrowNav('row')
-  const empty = favorites.length === 0 && history.length === 0
+  const { continueWatching, workspace } = useAppContext()
+  const recommendations = useMemo(() => {
+    const counts = new Map<string, number>()
+    // O slug continua válido quando o usuário renomeia a categoria.
+    for (const item of history) {
+      for (const category of categories) {
+        if (['todos', 'destaque'].includes(category.slug)) continue
+        if (item.categories?.includes(category.slug) || category.title.toLowerCase() === item.group?.toLowerCase()) {
+          counts.set(category.slug, (counts.get(category.slug) ?? 0) + 1)
+        }
+      }
+    }
+    return categories.filter(c => counts.has(c.slug))
+      .sort((a, b) => counts.get(b.slug)! - counts.get(a.slug)!).slice(0, 4)
+  }, [history, categories])
+  const empty = favorites.length === 0 && history.length === 0 && !continueWatching.length && !workspace?.saved?.length
   // Grupos estáveis entre renders: o ChannelCard é memoizado.
   const historyGroups = useMemo(() => history.map(channelToGroup), [history])
   const shownFavorites = showAll ? favorites : favorites.slice(0, HOME_FAVORITES_PREVIEW)
@@ -49,6 +66,11 @@ export default function HubPanel({
     >
       <h1 className="sr-only">Início</h1>
 
+      <div className="flex flex-wrap gap-2">
+        {continueWatching.length > 0 && <button className="btn-violet min-h-11" onClick={() => onNavigate('__resume__')}>Continuar assistindo · {continueWatching.length}</button>}
+        {!!workspace?.saved?.length && <button className="btn-ghost min-h-11" onClick={() => onNavigate('__list__')}>Minha lista · {workspace.saved.length}</button>}
+        {recommendations.map(c => <button key={c.slug} className="btn-ghost min-h-11" onClick={() => onNavigate(c.slug)}>Mais de {c.title}</button>)}
+      </div>
       {empty && (
         <div className="mx-auto max-w-lg rounded-3xl border border-white/10 bg-white/[0.03] px-6 py-10 text-center">
           <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-violet-300/20 bg-violet-400/10 text-violet-200">

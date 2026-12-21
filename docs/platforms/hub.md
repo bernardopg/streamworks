@@ -23,12 +23,26 @@ notifica quando os serviços ficam prontos e encerra processos filhos ao sair.
 
 ## Áreas internas
 
-- Hub: continuar assistindo, recentes, favoritos e plataformas.
+Em **Perfil**, escolha a tela inicial, reorganize atalhos e defina os quatro
+botões que acompanham o Menu no celular. A Biblioteca reúne Favoritos,
+Retomar, Minha lista e Histórico.
+
+Em **Playlists**, confira o indicador **Em uso**. A lista geral vem ativa.
+Ao ligar uma lista específica, ela substitui a geral. Ligue outras para
+combinar suas fontes. Por exemplo, combine uma seleção brasileira com uma
+de esportes dos EUA quando houver canais compatíveis. A disponibilidade de cada
+transmissão depende das fontes. Ao reativar a geral, as seleções individuais
+saem de uso. Desligar todas deixa o Ao vivo vazio.
+
+A escolha fica neste navegador ou instalação do Hub. Não altera o catálogo
+publicado, os arquivos para download, o pipeline nem o Cinema.
+
+- **Explorar** reúne guia, esportes, rádio, infantil e categorias de TV.
 - **Ao vivo** (`#/live/*`): destaques, categorias, países, marcas, busca e player de canais lineares.
 - **Cinema** (`#/cinema`): filmes, séries, temporadas, episódios, países e gêneros vindos do snapshot VOD independente, com pôster, backdrop e ficha técnica do TMDB quando `vod-enrich` já rodou.
 - **Addons**: em Configurações → Addons instala-se um addon por URL (protocolo do Stremio); as fileiras e a busca dele aparecem no Cinema, em "Dos seus addons", e a ficha lista os streams por addon. Guia em [Addons](../integrations/addons.md).
-- **Seções do Cinema**: Animes, Doramas, Novelas, Novelinhas e Desenhos, numa barra de cartões no topo. A seção escolhida filtra as fileiras dos addons e o catálogo próprio. Regras em [Addons](../integrations/addons.md#seções-do-cinema).
-- Pessoal: favoritos, recentes e perfil.
+- **Seções do Cinema**: Animes, Doramas, Novelas, Novelinhas e Desenhos, na barra de filtros. A seção escolhida filtra as fileiras dos addons e o catálogo próprio. Regras em [Addons](../integrations/addons.md#seções-do-cinema).
+- **Buscar** separa canais e rádios do Cinema. Nos resultados dos addons, confira a origem antes de abrir a ficha.
 - **Operações**: visão geral (VPN, cron, integrações, últimos runs e fila),
   validação com card por preset e benchmark, pipeline, estatísticas, insights,
   histórico, Kodi, diagnóstico e configuração. Estatísticas é uma aba de

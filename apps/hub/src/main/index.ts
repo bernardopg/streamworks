@@ -42,7 +42,7 @@ import { createOriginHlsNegotiator, isReconnectableLive, reconnectingLiveBody, t
 import {
   DAMAGED_VIDEO_PROBE_SECONDS,
   damageProbeArgs,
-  isDamagedVideo,
+  needsVideoReencode,
 } from "./damagedVideo";
 import { BOOT_ID, emitEvent, setEventsRoot } from "./events";
 import { ADDON_LINK_SCHEME, findAddonLink } from "./addonLink";
@@ -545,12 +545,12 @@ async function findFfmpegPath(): Promise<string | null> {
  * Best-effort: qualquer falha responde `false` e mantém o caminho barato
  * (`-c:v copy`). Um diagnóstico que trava não pode segurar o fallback.
  */
-async function probeDamagedVideo(
+async function probeVideoReencode(
   ffmpegPath: string,
   targetUrl: string,
   headerLines: string,
   userAgent: string,
-): Promise<boolean> {
+): Promise<{ reencode: boolean; duration: number | null }> {
   return new Promise((resolve) => {
     let stderr = "";
     let settled = false;
@@ -559,7 +559,9 @@ async function probeDamagedVideo(
       settled = true;
       clearTimeout(timer);
       try { probe.kill("SIGKILL"); } catch { /* já encerrado */ }
-      resolve(damaged);
+      const match = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(stderr);
+      const duration = match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : null;
+      resolve({ reencode: damaged, duration });
     };
     const probe = spawn(
       ffmpegPath,
@@ -570,11 +572,11 @@ async function probeDamagedVideo(
     const timer = setTimeout(() => finish(false), DAMAGED_VIDEO_PROBE_SECONDS * 4000);
     probe.stderr?.on("data", (chunk: Buffer) => { stderr += chunk.toString("utf-8"); });
     probe.on("error", () => finish(false));
-    probe.on("close", () => finish(isDamagedVideo(stderr)));
+    probe.on("close", () => finish(needsVideoReencode(stderr)));
   });
 }
 
-async function createHlsTranscodeResponse(targetUrl: string, headers: PlaybackHeaders): Promise<Response> {
+async function createHlsTranscodeResponse(targetUrl: string, headers: PlaybackHeaders, startMs: number, metadata: boolean, signal: AbortSignal): Promise<Response> {
   const ffmpegPath = await findFfmpegPath();
   if (!ffmpegPath) {
     return new Response("ffmpeg não encontrado para transcodificar áudio incompatível", { status: 503 });
@@ -585,13 +587,19 @@ async function createHlsTranscodeResponse(targetUrl: string, headers: PlaybackHe
   // Este é o último recurso: hls.js e o relay TS já falharam. Se o vídeo chega
   // corrompido da origem, `-c:v copy` propaga o defeito e o Chromium devolve
   // MEDIA_ERR_DECODE — o fallback falharia pelo mesmo motivo do caminho direto.
-  const damaged = await probeDamagedVideo(ffmpegPath, targetUrl, headerLines, headers["User-Agent"]);
-  const videoArgs = damaged
+  const diagnostic = startMs ? null : await probeVideoReencode(ffmpegPath, targetUrl, headerLines, headers["User-Agent"]);
+  if (metadata) {
+    return Response.json({ duration: diagnostic?.duration }, { headers: { "Access-Control-Allow-Origin": "*" } });
+  }
+  if (signal.aborted) return new Response(null, { status: 499 });
+  // A cópia após -ss inclui o GOP anterior. Descarte-o para respeitar o destino.
+  const reencode = startMs > 0 || diagnostic?.reencode;
+  const videoArgs = reencode
     ? ["-c:v", "libx264", "-preset", "veryfast", "-b:v", "2M", "-maxrate", "2.5M",
        "-bufsize", "4M", "-profile:v", "high", "-pix_fmt", "yuv420p"]
     : ["-c:v", "copy"];
-  if (damaged) {
-    pushLog("main", `[ffmpeg] origem com vídeo corrompido; recodificando ${targetUrl}`, "warn");
+  if (reencode) {
+    pushLog("main", "[ffmpeg] convertendo vídeo para H.264", "info");
   }
 
   const child = spawn(
@@ -601,7 +609,9 @@ async function createHlsTranscodeResponse(targetUrl: string, headers: PlaybackHe
       "-loglevel", "warning",
       // Input MPEG-TS de IPTV costuma vir com PTS faltante e frames AAC
       // truncados; sem isto o re-codificador (-c:a aac) morre em exit 255.
-      "-fflags", "+discardcorrupt+genpts+igndts+ignidx",
+      // Sem o índice do MKV, -ss pode ler minutos de vídeo pela rede
+      // antes de alcançar o primeiro quadro solicitado.
+      "-fflags", startMs ? "+discardcorrupt+genpts+igndts" : "+discardcorrupt+genpts+igndts+ignidx",
       "-err_detect", "ignore_err",
       "-user_agent", headers["User-Agent"],
       "-headers", `${headerLines}\r\n`,
@@ -610,6 +620,7 @@ async function createHlsTranscodeResponse(targetUrl: string, headers: PlaybackHe
       // num arquivo (mp4/mkv) reabriria o VOD em loop infinito no fim.
       "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
       ...(/\.(ts|m2ts|mpegts)($|\?)/i.test(new URL(targetUrl).pathname) ? ["-reconnect_at_eof", "1"] : []),
+      ...(startMs ? ["-ss", (startMs / 1000).toFixed(3)] : []),
       "-i", targetUrl,
       "-map", "0:v:0",
       "-map", "0:a:0?",
@@ -714,7 +725,9 @@ function setupIptvProtocol(): void {
         return createHlsTsRelayResponse(targetUrl, headers);
       }
       if (parsed.searchParams.get("mode") === "hls-transcode") {
-        return createHlsTranscodeResponse(targetUrl, headers);
+        const start = parsed.searchParams.get("startMs") ?? "0";
+        if (!/^\d{1,8}$/.test(start) || Number(start) > 86400000) return new Response(null, { status: 400 });
+        return createHlsTranscodeResponse(targetUrl, headers, Number(start), parsed.searchParams.get("metadata") === "1", request.signal);
       }
     } catch {
       return new Response("Bad request", { status: 400 });

@@ -73,6 +73,14 @@ def validate(document: object) -> dict[str, object]:
         if len(value) > limit:
             raise PreferencesError(f"{name} excede {limit} itens")
         clean[name] = value
+    if "workspace" in document:
+        workspace = document["workspace"]
+        if (
+            not isinstance(workspace, dict)
+            or len(json.dumps(workspace).encode()) > 384 * 1024
+        ):
+            raise PreferencesError("preferencias de navegacao invalidas")
+        clean["workspace"] = workspace
     if len(json.dumps(clean, ensure_ascii=False).encode("utf-8")) > MAX_BYTES:
         raise PreferencesError("preferencias excedem 1 MiB")
     return clean
@@ -88,6 +96,9 @@ def save(data_dir: Path, document: object) -> tuple[bool, dict[str, object]]:
     current = load(data_dir)
     if float(incoming["updated_at"]) < float(current["updated_at"]):  # type: ignore[arg-type]
         return False, current
+    # Clientes anteriores só conhecem canais, histórico e progresso.
+    if "workspace" not in incoming and "workspace" in current:
+        incoming = validate({**incoming, "workspace": current["workspace"]})
     target = path_for(data_dir)
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=".hub-preferences.", dir=target.parent)

@@ -1,3 +1,4 @@
+import { workspace as normalize } from './workspace'
 import type { PreferencesDocument } from '@/api/client'
 import type { Channel, ChannelGroup } from '@/types'
 
@@ -35,6 +36,7 @@ export interface VodProgress {
 }
 
 export interface LibraryState {
+  workspace?: import('./workspace').Workspace
   updatedAt: number
   favorites: FavoriteEntry[]
   history: Channel[]
@@ -95,6 +97,7 @@ function sanitize(raw: Partial<LibraryState> | null | undefined): LibraryState {
     }
   }
   return {
+    ...(raw?.workspace ? { workspace: normalize(raw.workspace) } : {}),
     updatedAt: Number.isFinite(raw?.updatedAt) ? Number(raw?.updatedAt) : 0,
     favorites: favorites.slice(0, MAX_FAVORITES),
     history: history.slice(0, MAX_HISTORY),
@@ -127,6 +130,7 @@ export function saveLibrary(state: LibraryState): void {
 
 export function toDocument(state: LibraryState): PreferencesDocument {
   return {
+    workspace: state.workspace,
     updated_at: state.updatedAt,
     favorites: state.favorites,
     history: state.history,
@@ -136,6 +140,7 @@ export function toDocument(state: LibraryState): PreferencesDocument {
 
 export function fromDocument(document: PreferencesDocument): LibraryState {
   return sanitize({
+    workspace: document.workspace,
     updatedAt: document.updated_at,
     favorites: document.favorites as FavoriteEntry[],
     history: document.history as Channel[],

@@ -7,7 +7,27 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Hub e PWA ganham atalhos personalizáveis, Minha lista e páginas para
+  retomar títulos, consultar o histórico e explorar o guia, esportes e rádio.
+- Em Playlists, os interruptores mostram quais listas alimentam o Ao vivo
+  neste navegador. É possível combinar as listas publicadas por seção.
+- A busca identifica o addon de cada resultado e inclui Animes, Doramas,
+  Novelas, Novelinhas e Desenhos.
+
+### Alterado
+
+- No celular, a barra inferior ocupa menos espaço e as fileiras do Cinema
+  dão prioridade às capas. O Hub carrega os painéis administrativos e os
+  motores HLS e DASH sob demanda.
+
 ### Corrigido
+
+- A busca em Ao vivo separa canais e rádios dos filmes e episódios. A aba
+  Rádio também funciona quando só a playlist geral foi publicada.
+- O player mantém a posição do filme ao avançar ou retomar uma conversão
+  com FFmpeg. O Android trata redirecionamentos de transmissões ao vivo.
 
 - Site: a barra do topo ficava transparente no Chrome e no Firefox (o
   minificador descartava o `backdrop-filter`) e o texto da página aparecia

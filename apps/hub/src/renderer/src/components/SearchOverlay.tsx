@@ -1,6 +1,6 @@
 import { ChevronRight, ExternalLink, Film, Heart, Play, Puzzle, Radio, Search, SearchX, Tv2, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react'
 import type { Channel, ChannelGroup, ChannelVariant, VodItem, VodSeries } from '@/types'
 import { fetchChannelGroups, fetchVodMovies, fetchVodSeries, listImage, searchAddons } from '@/api/client'
 import type { AddonItem } from '@/api/client'
@@ -15,12 +15,15 @@ import { asChannel, tmdbImage } from '@/lib/vod'
 /** Resultados por pedido; "Carregar mais" busca a página seguinte. */
 export const SEARCH_PAGE_SIZE = 60
 
-export type SearchScope = 'live' | 'movies' | 'series'
+const SECTIONS = { anime: 'Animes', dorama: 'Doramas', novela: 'Novelas', novelinha: 'Novelinhas', desenho: 'Desenhos' } as const
+type Section = keyof typeof SECTIONS
+export type SearchScope = 'live' | 'movies' | 'series' | Section
 
 const SCOPES: { id: SearchScope; label: string; icon: LucideIcon; placeholder: string }[] = [
   { id: 'live', label: 'Ao vivo', icon: Radio, placeholder: 'Buscar canais ao vivo' },
   { id: 'movies', label: 'Filmes', icon: Film, placeholder: 'Buscar filmes' },
   { id: 'series', label: 'Séries', icon: Tv2, placeholder: 'Buscar séries' },
+  ...(Object.keys(SECTIONS) as Section[]).map(id => ({ id, label: SECTIONS[id], icon: Film, placeholder: `Buscar ${SECTIONS[id].toLowerCase()}` })),
 ]
 
 /** Uma linha de resultado, igual para canal, filme, série e título de addon. */
@@ -37,8 +40,10 @@ type AddonRows = Awaited<ReturnType<typeof searchAddons>>['rows']
 const ADDON_MIN_QUERY = 2
 
 /** Escopo em que um título de addon aparece, pelo tipo do item. */
-function addonScope(type: string): SearchScope {
-  if (type === 'tv' || type === 'channel') return 'live'
+function addonScope(type: string, section?: string): SearchScope {
+  if (Object.hasOwn(SECTIONS, type)) return type as Section
+  if (section && Object.hasOwn(SECTIONS, section) && (type === 'movie' || type === 'series')) return section as Section
+  if (type === 'tv' || type === 'channel' || type === 'radio') return 'live'
   return type === 'movie' ? 'movies' : 'series'
 }
 
@@ -56,7 +61,7 @@ function addonHitsFor(rows: AddonRows, scope: SearchScope): Hit[] {
   for (const row of rows) {
     for (const item of row.items) {
       const id = `${row.addon}/${item.type}/${item.id}`
-      if (addonScope(item.type) !== scope || seen.has(id)) continue
+      if (addonScope(item.type, row.section) !== scope || seen.has(id)) continue
       seen.add(id)
       hits.push({ kind: 'addon', id, title: item.name, item, addonName: row.addon_name, rowName: row.name })
     }
@@ -75,6 +80,22 @@ async function fetchPage(scope: SearchScope, q: string, offset: number): Promise
       hits: res.groups.map(group => ({ kind: 'live', id: group.key, title: stripFlags(group.display_name), group })),
       total: res.total,
       fetched: res.groups.length,
+    }
+  }
+  if (scope !== 'movies' && scope !== 'series') {
+    // Paginação única: primeiro filmes, depois séries. Cada página respeita o limite.
+    const movies = await fetchVodMovies({ ...options, section: scope })
+    const count = movies.available ? movies.total : 0
+    const items = movies.available ? movies.items : []
+    const series = await fetchVodSeries({ ...options, section: scope, offset: Math.max(0, offset - count), limit: Math.max(1, SEARCH_PAGE_SIZE - items.length) })
+    const shows = series.available && offset + items.length >= count ? series.items.slice(0, SEARCH_PAGE_SIZE - items.length) : []
+    return {
+      hits: [
+        ...items.map((item): Hit => ({ kind: 'movie', id: item.id, title: item.title, item })),
+        ...shows.map((item): Hit => ({ kind: 'series', id: item.id, title: item.title, series: item })),
+      ],
+      total: count + (series.available ? series.total : 0),
+      fetched: items.length + shows.length,
     }
   }
   if (scope === 'movies') {
@@ -281,6 +302,9 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries, onOpenAdd
 
   const changeScope = (next: SearchScope) => {
     if (next === scope) return
+    setResults([])
+    setTotal(0)
+    setActiveIndex(0)
     setScope(next)
     if (timerRef.current) clearTimeout(timerRef.current)
     void search(query, next)
@@ -304,8 +328,9 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries, onOpenAdd
     onClose()
   }, [onClose, onOpenAddonTitle, onOpenSeries, onPlay])
 
-  // Keyboard: ESC closes; arrows navigate; Enter plays; Cmd/Ctrl+Enter opens in mpv.
-  useEffect(() => {
+  // A tecla seguinte precisa enxergar a mesma lista e seleção já exibidas,
+  // mesmo quando catálogo e addons respondem em momentos diferentes.
+  useLayoutEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       // While an IME is composing text, let it handle arrows/enter/escape.
       if (e.isComposing || composingRef.current || e.key === 'Process') return
@@ -478,7 +503,7 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries, onOpenAdd
       <div
         role="group"
         aria-label="Onde buscar"
-        className="flex flex-shrink-0 gap-2 border-b border-violet-600/15 px-[var(--page-pad)] pb-3"
+        className="flex flex-shrink-0 flex-wrap gap-2 border-b border-violet-600/15 px-[var(--page-pad)] pb-3"
       >
         {SCOPES.map(item => {
           const Icon = item.icon
@@ -489,13 +514,13 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries, onOpenAdd
               type="button"
               aria-pressed={on}
               onClick={() => changeScope(item.id)}
-              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-sm font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/40 ${
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-2 sm:px-3.5 text-sm font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/40 ${
                 on
                   ? 'border-violet-400/40 bg-violet-500/20 text-violet-100'
                   : 'border-white/10 text-ink-400 hover:border-white/20 hover:text-ink-200'
               }`}
             >
-              <Icon size={15} aria-hidden="true" /> {item.label}
+              <Icon className="hidden sm:block" size={15} aria-hidden="true" /> {item.label}
             </button>
           )
         })}
@@ -667,6 +692,7 @@ function SearchResult({ id, hit, query, active, onSetActive, onActivate }: Resul
       id={id}
       role="button"
       tabIndex={0}
+      aria-current={active || undefined}
       aria-label={addon ? `${verb} ${hit.title}, do addon ${addon.addonName}` : `${verb} ${hit.title}`}
       className={`flex min-h-16 items-center gap-3 rounded-xl px-3 py-3 cursor-pointer sm:gap-4
         transition-all duration-150 group border focus:outline-none focus:ring-2 focus:ring-violet-500/35

@@ -23,7 +23,7 @@ test.describe('Celular com toque', () => {
   test.use({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true })
 
   test('nenhuma tela estoura a largura nem tem alvo de toque menor que 40 px', async ({ page }) => {
-    const routes = ['#/hub', '#/live', '#/live/destaque', '#/cinema', '#/playlists', '#/operations', '#/operations/settings', '#/operations/debug', '#/operations/profile']
+    const routes = ['#/hub', '#/live', '#/live/destaque', '#/guide', '#/live/esportes', '#/live/radio', '#/live/infantil', '#/list', '#/resume', '#/admin', '#/addons', '#/live/__favorites__', '#/live/__history__', '#/cinema', '#/playlists', '#/operations', '#/operations/settings', '#/operations/debug', '#/operations/profile']
     await page.goto(`${backend.baseUrl}/app/`)
     await expect(page.getByRole('main', { name: 'Biblioteca IPTV' })).toHaveAttribute('aria-busy', 'false')
     for (const route of routes) {
@@ -59,4 +59,44 @@ test.describe('Celular com toque', () => {
       expect(found.small, route).toEqual([])
     }
   })
+})
+
+test.describe('Área segura do iPhone XS', () => {
+  test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true })
+
+  test('o rodapé reserva a área de gesto uma vez, sem cobrir o Cinema', async ({ page }) => {
+    await page.goto(`${backend.baseUrl}/app/#/cinema`)
+    await page.addStyleTag({ content: ':root { --safe-top: 44px; --safe-bottom: 34px; }' })
+    const nav = page.getByRole('navigation', { name: 'Navegação principal' })
+    await expect(nav).toBeVisible()
+    const buttons = nav.getByRole('button')
+    await expect(buttons).toHaveCount(5)
+    const main = await page.getByRole('main').boundingBox()
+    const bar = await nav.boundingBox()
+    expect(bar?.height).toBe(48 + 34)
+    expect(bar?.y).toBe(812 - 82)
+    expect((main?.y ?? 0) + (main?.height ?? 0)).toBe(bar?.y)
+    for (const button of await buttons.all()) await expect(button).toHaveCSS('height', '48px')
+  })
+})
+
+test('Perfil personaliza o início e os atalhos, sem perder o acesso ao Menu', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto(`${backend.baseUrl}/app/#/operations/profile`)
+  await page.getByText('Personalizar navegação').click()
+  await page.getByLabel('Atalho 2').selectOption('radio')
+  await page.getByLabel('Página inicial').first().selectOption('__list__')
+  await page.goto(`${backend.baseUrl}/app/?reload=1`)
+  await expect(page.getByText('Abra o Cinema para salvar um título')).toBeVisible()
+  const bar = page.getByRole('navigation', { name: 'Navegação principal' })
+  await bar.getByText('Rádio').click()
+  await expect(page).toHaveURL(/#\/live\/radio$/)
+  await bar.getByText('Menu').click()
+  await page.getByText('Retomar', { exact: true }).first().click()
+  await expect(page.getByText('Nenhum título em andamento.')).toBeVisible()
+  await bar.getByText('Menu').click()
+  await page.getByRole('button', { name: 'Perfil', exact: true }).click()
+  await page.getByText('Personalizar navegação').click()
+  await page.getByText('Restaurar navegação padrão').click()
+  await expect(bar.getByText('Ao vivo')).toBeVisible()
 })

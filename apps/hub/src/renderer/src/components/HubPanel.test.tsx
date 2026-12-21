@@ -27,6 +27,14 @@ function renderHub(props: Partial<React.ComponentProps<typeof HubPanel>> = {}, c
 }
 
 describe('HubPanel', () => {
+  it('recomenda a categoria pelo histórico mesmo depois de renomeada', () => {
+    const onNavigate = vi.fn()
+    renderHub({ onNavigate, categories: [{ slug:'esportes', title:'Jogos', count:8 }],
+      history:[channel('um','Canal Um',{categories:['todos','esportes']})] })
+    fireEvent.click(screen.getByText('Mais de Jogos'))
+    expect(onNavigate).toHaveBeenCalledWith('esportes')
+  })
+
   it('mantém a versão no formato que a checagem de release lê', () => {
     expect(VERSION).toMatch(/^\d+\.\d+\.\d+$/)
   })

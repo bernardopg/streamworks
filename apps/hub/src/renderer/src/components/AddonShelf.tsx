@@ -1,3 +1,4 @@
+import { SaveButton } from './LibraryPages'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Puzzle, Search, X } from 'lucide-react'
 import { fetchAddonCatalog, listImage, fetchAddonCatalogs, fetchAddonMeta, searchAddons } from '@/api/client'
@@ -106,9 +107,9 @@ export default function AddonShelf({ onPlay, section = '', onCatalogs }: Props) 
   if (section && available.length === 0 && !showingSearch) return drawer || null
 
   return (
-    <section className="mx-auto max-w-[1600px] px-[var(--page-pad)] pt-6" aria-label="Dos seus addons">
+    <section className="mx-auto max-w-[1600px] px-[var(--page-pad)] pt-3 sm:pt-6" aria-label="Dos seus addons">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-sm font-black text-white"><Puzzle size={16} className="text-violet-300" />Dos seus addons</h2>
+        <h2 className="max-sm:sr-only flex items-center gap-2 text-sm font-black text-white"><Puzzle size={16} className="text-violet-300" />Dos seus addons</h2>
         {canSearch && (
           <label className="relative w-full sm:w-72">
             <span className="sr-only">Buscar nos addons</span>
@@ -142,10 +143,11 @@ export default function AddonShelf({ onPlay, section = '', onCatalogs }: Props) 
 }
 
 function RowSkeleton() {
-  return <div className="flex gap-3 overflow-hidden pb-4" aria-hidden="true">{Array.from({ length: 8 }, (_, index) => <div key={index} className="aspect-[2/3] w-32 flex-shrink-0 animate-pulse rounded-xl bg-white/[0.06] sm:w-36" />)}</div>
+  return <div className="flex gap-3 overflow-hidden pb-4" aria-hidden="true">{Array.from({ length: 8 }, (_, index) => <div key={index} className="aspect-[2/3] w-[29vw] flex-shrink-0 animate-pulse rounded-xl bg-white/[0.06] sm:w-36" />)}</div>
 }
 
 function ShelfRow({ row, initial, onSelect }: { row: Row; initial?: AddonItem[]; onSelect: (item: AddonItem) => void }) {
+  const [grid, setGrid] = useState(false)
   const [items, setItems] = useState<AddonItem[]>(initial ?? [])
   const [loading, setLoading] = useState(!initial)
   const [error, setError] = useState('')
@@ -158,8 +160,8 @@ function ShelfRow({ row, initial, onSelect }: { row: Row; initial?: AddonItem[];
       const res = await fetchAddonCatalog(row, { skip })
       if (!res.ok) throw new Error(res.error ?? 'O addon não respondeu')
       setItems(previous => {
-        const seen = new Set(previous.map(item => item.id))
-        return [...(skip ? previous : []), ...res.items.filter(item => skip === 0 || !seen.has(item.id))]
+        const all = skip ? [...previous, ...res.items] : res.items
+        return Array.from(new Map(all.map(item => [JSON.stringify([item.type, item.id]), item])).values())
       })
       setMore(res.has_more && res.items.length > 0 ? res.next_skip ?? null : null)
     } catch (e) {
@@ -174,19 +176,20 @@ function ShelfRow({ row, initial, onSelect }: { row: Row; initial?: AddonItem[];
   if (!loading && !error && items.length === 0) return null
   return (
     <div className="mb-5">
-      <h3 className="mb-2 flex items-baseline gap-2 text-xs font-black uppercase tracking-wider text-ink-200">
-        {row.name}
-        <span className="font-normal normal-case tracking-normal text-ink-500">{rowOrigin(row)}</span>
+      <h3 className="mb-2 flex items-baseline gap-2 text-base font-semibold text-white sm:text-xs sm:font-black sm:uppercase sm:tracking-wider">
+        {row.name.toLowerCase() === 'popular' ? 'Populares' : row.name.toLowerCase() === 'new' ? 'Novidades' : row.name}
+        <span className="text-xs font-normal normal-case tracking-normal text-ink-400">{rowOrigin(row)}</span>
+        {items.length > 0 && <button aria-expanded={grid} onClick={() => setGrid(!grid)} className="ml-auto min-h-11 shrink-0 text-xs font-medium normal-case tracking-normal text-violet-200">{grid ? 'Recolher' : 'Ver tudo'}</button>}
       </h3>
       {error
         ? <p className="flex items-center gap-3 py-3 text-xs text-amber-200/80">{error}<button onClick={() => void load(0)} className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] font-bold text-ink-100 hover:bg-white/10 touch:min-h-11">Tentar de novo</button></p>
         : loading && items.length === 0
           ? <RowSkeleton />
           : (
-            <div className="flex gap-3 overflow-x-auto pb-3 [scrollbar-width:thin]">
-              {items.map(item => <ShelfCard key={`${item.type}/${item.id}`} item={item} onClick={() => onSelect(item)} />)}
+            <div className={grid ? 'grid grid-cols-3 gap-2 sm:grid-cols-5 desktop:grid-cols-6 [&>button]:w-full' : 'flex gap-2 sm:gap-3 overflow-x-auto sm:pb-3 [scrollbar-width:none]'}>
+              {items.map(item => <ShelfCard key={`${item.type}/${item.id}`} item={item} onClick={() => onSelect(item.addon ? item : { ...item, addon: row.addon })} />)}
               {more !== null && (
-                <button onClick={() => void load(more)} disabled={loading} className="flex aspect-[2/3] w-32 flex-shrink-0 items-center justify-center rounded-xl border border-dashed border-white/15 text-xs font-black text-ink-300 transition hover:border-violet-300/50 hover:text-white disabled:opacity-50 sm:w-36">
+                <button onClick={() => void load(more)} disabled={loading} className="flex aspect-[2/3] w-[29vw] flex-shrink-0 items-center justify-center rounded-xl border border-dashed border-white/15 text-xs font-black text-ink-300 transition hover:border-violet-300/50 hover:text-white disabled:opacity-50 sm:w-36">
                   {loading ? 'Carregando…' : 'Mais'}
                 </button>
               )}
@@ -206,9 +209,9 @@ function Poster({ item }: { item: Pick<AddonItem, 'poster' | 'name'> }) {
 
 function ShelfCard({ item, onClick }: { item: AddonItem; onClick: () => void }) {
   return (
-    <button onClick={onClick} aria-label={`Abrir ${item.name}`} className="group w-32 flex-shrink-0 overflow-hidden rounded-xl border border-white/[0.08] bg-[#101018] text-left transition hover:-translate-y-0.5 hover:border-violet-300/45 focus:outline-none focus:ring-2 focus:ring-violet-300/50 sm:w-36">
+    <button onClick={onClick} aria-label={`Abrir ${item.name}`} className="group w-[29vw] flex-shrink-0 overflow-hidden rounded-xl border border-white/[0.08] bg-[#101018] text-left transition hover:-translate-y-0.5 hover:border-violet-300/45 focus:outline-none focus:ring-2 focus:ring-violet-300/50 sm:w-36">
       <div className="aspect-[2/3] overflow-hidden"><Poster item={item} /></div>
-      <div className="p-2.5">
+      <div className="max-sm:sr-only sm:p-2.5">
         <div className="line-clamp-2 text-xs font-black leading-tight">{item.name}</div>
         <div className="mt-1 text-[10px] text-ink-400">{[TYPE_LABEL[item.type] ?? item.type, item.release_info].filter(Boolean).join(' · ')}</div>
       </div>
@@ -282,11 +285,12 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
           </div>
         </div>
         <div className="space-y-6 p-5">
+          <SaveButton entry={{kind:'addon', item}}/>
           {shown.description && <p className="whitespace-pre-line text-sm leading-relaxed text-ink-300">{shown.description}</p>}
 
           {isSeries && (
             <div>
-              <h3 className="mb-2 text-xs font-black uppercase tracking-wider text-ink-200">Episódios</h3>
+              <h3 className="mb-2 text-base font-semibold text-white sm:text-xs sm:font-black sm:uppercase sm:tracking-wider">Episódios</h3>
               {!meta && <p className="text-sm text-ink-500">Carregando a ficha…</p>}
               {meta && meta.videos.length === 0 && <p className="text-sm text-ink-500">O addon não listou episódios desta série.</p>}
               {seasons.length > 1 && (
@@ -309,7 +313,7 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
 
           {pastShows.length > 0 && (
             <div>
-              <h3 className="mb-2 text-xs font-black uppercase tracking-wider text-ink-200">Programas anteriores</h3>
+              <h3 className="mb-2 text-base font-semibold text-white sm:text-xs sm:font-black sm:uppercase sm:tracking-wider">Programas anteriores</h3>
               <ul className="max-h-64 space-y-1 overflow-y-auto">
                 <li>
                   <button onClick={() => setVideo(null)} aria-pressed={video === null} className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${video === null ? 'bg-violet-400/15 text-white' : 'text-ink-300 hover:bg-white/5'}`}>
