@@ -349,7 +349,15 @@ def test_print_json_so_colore_em_terminal(
     import json
     import sys
 
+    import rich
+    from rich.console import Console
+
+    # O terminal do runner pode ser dumb, e o Rich reutiliza a primeira
+    # configuração do processo. Simule um terminal com suporte a ANSI.
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.delenv("NO_COLOR", raising=False)
     monkeypatch.setenv("FORCE_COLOR", "3")
+    monkeypatch.setattr(rich, "get_console", Console)
     iptv_ops.print_json({"a": 1})
     assert json.loads(capsys.readouterr().out) == {"a": 1}
 
