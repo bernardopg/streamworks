@@ -911,3 +911,47 @@ documentado.
   (`remoteHubStatusMessage`, teste `gatewayErrorsSayTheyPass`). Não
   reproduzido de novo na caixa.
 
+## Menu de TV ao vivo anunciava uma categoria vazia com um MP4
+
+- Em 2026-12-20, o teste Playwright do Hub com o Control Room local no Linux
+  e Python 3.11 reproduziu a falha com duas emissoras e um filme sintético.
+- Sem índice publicado, a rota de categorias contava o catálogo integral.
+  A grade aplicava a seleção de playlists e removia o MP4. A categoria
+  aparecia com um item e ficava vazia ao ser aberta.
+- [HUB-12](../hub/HUB-12-explorar.md) passou a filtrar os grupos no menu e
+  na grade com a mesma função de seleção. A contagem de canais ativos
+  preserva o total de entradas do arquivo original.
+- Regressão em `tests/test_channel_index.py` com
+  `test_legacy_menu_counts_only_selected_live_groups` e no Playwright
+  `realBackend.spec.ts`. O MP4 toca no Cinema e fica fora da busca ao vivo.
+
+## Rádio sem vídeo, HEVC sem imagem e Matroska sem áudio no Hub
+
+- Em 2026-12-20 no Linux, a origem MP3 recebeu 502 porque o normalizador exigia vídeo. O Electron avançava sem imagem em HEVC e sem áudio em Matroska com AC-3. O DASH falhava ao consultar um enum ausente no JavaScript do dash.js.
+- O Hub usa áudio direto, a API de interceptação do dash.js 5 e FFmpeg para converter trilhas incompatíveis. O navegador usa HLS via MSE quando não há preferência pelo player nativo da Apple.
+- Regressões em `e2e/audioVideo.spec.ts`, `VideoPlayer.test.tsx` e `damagedVideo.test.ts`. A matriz local de COV-12 usa mídia sintética. O Safari simulado exige validar o MP3 por toque.
+
+## Android interrompia canal que redireciona de HLS para TS
+
+- Em 2026-12-20, emulador API 37, o Media3 tentou ler os bytes MPEG-TS como manifesto por causa da extensão inicial. O controlador agora reabre o canal uma vez com o extrator de TS.
+- Reprodução com `LiveSoakTest` e origem HTTP 302 de M3U8 para TS. Antes não havia primeiro quadro. Depois houve vídeo de 480 px e quatro segundos de avanço sem travamento. A tentativa inicial ainda aparece no diagnóstico.
+- Os testes instrumentados também precisaram preservar tipos nas preferências, remover listeners na thread do player e calcular o toque após a rotação.
+
+## Filmes convertidos podem perder o avanço solicitado
+
+- Em 2026-12-20 no Linux, o player integrado abriu arquivos de 24 s pelo histórico. Em HEVC e MKV/AC-3 no Electron não chegou a 17 s após pedir o salto, mesmo repetindo o teste mais tarde. Na web o HEVC falhou no salto antecipado e passou após a conversão.
+- H.264 direto passou como controle. O teste mediu o intervalo de busca e a posição do elemento de vídeo. A causa no caminho do Cinema ainda precisa de confirmação.
+- [HUB-15](../hub/HUB-15-avanco-retomada.md) registra a correção local e os ensaios. O relógio relativo do trecho convertido também afetava as setas do teclado. No Electron, ignorar o índice impedia alcançar um ponto distante em rede lenta. Regressões em `VideoPlayer.test.tsx`, `cinemaSeek.spec.ts` e `test_control_room_transcode.py`. Falta integração no main.
+
+## Reabrir um filme HEVC no Histórico do Electron interrompia o áudio
+
+Em 2026-12-20, três execuções abriram o MP4 HEVC pelo Cinema e falharam ao voltar pelo Histórico. O Chromium informou `PIPELINE_ERROR_DECODE` no primeiro pacote de áudio do fMP4. Ao usar uma URL por conversão no Electron, duas execuções consecutivas voltaram a tocar com imagem e áudio, incluindo saltos a 17 e 5 s. A regressão em `cinemaSeek.spec.ts` reabre antes de haver progresso salvo e confere as duas trilhas. Ver HUB-15.
+
+## Rádio vazia ao publicar apenas a lista geral
+
+Em 2026-12-20, o Safari do iPhone XS mostrou Rádio vazia com um MP3 e
+um canal esportivo no catálogo sem índice. Sem perfil específico, a categoria
+não aparecia no menu do servidor e a consulta direta devolvia os dois itens.
+O ChannelStore agora separa as estações pelo mesmo classificador dos cards.
+O teste `test_legacy_radio_is_available_without_a_radio_profile` falhou com o
+canal extra antes do ajuste e passou depois. A estação tocou no aparelho.

@@ -44,7 +44,8 @@ sem telemetria.
 | **Só canais que tocam** | Cada stream passa por validação em estágios (HTTP, manifesto e decodificação real com FFmpeg). O que falha descansa e é retestado depois. |
 | **Um catálogo, todas as telas** | Hub desktop (Electron), PWA para browser e iPhone, app Android e Android TV nativo, Kodi e qualquer player que leia `.m3u`. |
 | **Organizado de verdade** | Deduplicação, identidade de canal, 150+ grupos normalizados, logos conferidos, guia de programação e playlists prontas por país, idioma e gênero. |
-| **Ao vivo e Cinema** | Canais lineares e filmes/séries têm catálogos e publicações independentes. |
+| **Ao vivo e Cinema** | Ative uma ou mais playlists no Hub. Busque canais e rádios em Ao vivo ou consulte filmes e séries por addon no Cinema. |
+| **Sua biblioteca** | Personalize os atalhos, salve títulos em Minha lista e retome a reprodução pelo [Hub](docs/platforms/hub.md). |
 | **Operação visível** | Control room com funil do catálogo, motivos de falha, ranking de fontes e histórico. Alertas e comandos pelo Telegram. |
 | **Seu, do começo ao fim** | Local-first, código aberto (MIT), releases assinadas, SBOM e atestação SLSA. |
 

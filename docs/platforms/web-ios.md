@@ -67,15 +67,15 @@ de trocar de fonte, e os probes de cada URL ficam em cache por 10 min.
 - Celular deitado: a barra de título some (`--titlebar-height` vale 0 na
   variante `squat`), e a biblioteca fica com a altura toda acima da barra de
   abas.
-- No celular o menu não repete a marca, a busca nem Hub, Ao vivo e Cinema:
-  eles estão na barra de título e na barra de abas. Fechado, o menu fica
-  inerte (fora do leitor de tela e do Tab).
+- A barra inferior reserva espaço para o indicador do iPhone. Em Perfil,
+  personalize os quatro atalhos ao lado do Menu. Fechado, o menu fica
+  fora da navegação pelo teclado e pelo leitor de tela.
 - Ao vivo (`#/live`): o que está no ar agora, lido do guia. Esportes abre a
   página com as transmissões em curso e as próximas 12 h; depois vêm as
   outras categorias. Os atalhos do topo e "Ver canais" levam à grade de cada
   categoria (`#/live/<categoria>`), inclusive "Em Destaque".
-- Início: favoritos numa grade e assistidos recentemente numa fileira, e mais
-  nada. "Continuar assistindo" (filme e série) fica no Cinema.
+- Cinema privilegia os pôsteres nas fileiras compactas. Abra a ficha para
+  consultar detalhes. A Biblioteca reúne Favoritos, Retomar, Minha lista e Histórico.
 - No navegador e no PWA o menu mostra Estatísticas no lugar de Operações: o
   pipeline não roda ali. As outras abas de Operações seguem abrindo pelo
   link direto (`#/operations/history`); o menu completo é do app desktop.
@@ -98,9 +98,9 @@ de trocar de fonte, e os probes de cada URL ficam em cache por 10 min.
 
 ### Busca
 
-- Um campo e três escopos: Ao vivo, Filmes e Séries. No Ao vivo cada linha é
-  um card de canal, com as fontes agrupadas; filme toca direto; série abre a
-  ficha no Cinema. "Carregar mais" traz a página seguinte (60 por vez).
+- Em Ao vivo, aparecem apenas canais e rádios das playlists ativas.
+  Selecione Filmes, Séries, Animes, Doramas, Novelas, Novelinhas ou Desenhos
+  para consultar o Cinema. Os resultados dos addons identificam a origem.
 - Com o teclado virtual aberto, a busca termina onde ele começa
   (`visualViewport`), para a lista não ficar atrás dele.
 - O "buscar" do teclado virtual e o toque na lista recolhem o teclado; o

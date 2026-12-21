@@ -202,6 +202,14 @@ No navegador (PWA), o caminho é:
 - O renderer usa `mpegts.js` com `iptv://stream?url=...`.
 - O proxy não chama `arrayBuffer()` em streams binários infinitos; ele lê só o primeiro chunk para sniff e continua repassando o corpo como stream.
 
+### Carregamento de HLS e DASH
+
+No build do Hub, os módulos ESM minificados de HLS e DASH saem como arquivos
+locais com hash. Cada motor é importado na primeira tentativa que o exige.
+O build verifica os limites de 195.000 e 255.000 bytes com gzip, respectivamente.
+O tamanho em disco é maior. O teste `e2e/audioVideo.spec.ts` verifica a carga
+sob demanda e a decodificação das trilhas com mídia sintética.
+
 ### DASH (`.mpd`)
 
 - O renderer tenta a URL direta primeiro.
@@ -209,6 +217,12 @@ No navegador (PWA), o caminho é:
 - Se o MPD usa DRM/Widevine sem licença, o app informa que o player embutido não consegue reproduzir.
 
 ### Vídeo progressivo
+
+Na conversão de VOD, a barra usa o tempo absoluto do título. Quando o destino
+fica fora da janela disponível, o player pede outra sessão a partir da posição
+desejada (`startMs`). O relógio do novo trecho começa perto de zero. Somar o
+deslocamento ao salvar o progresso evita retomar no ponto errado. A duração
+completa depende dos metadados da origem.
 
 - No Electron, o renderer usa o `<video>` nativo com URL proxied (`iptv://stream`,
   com `Range`).
