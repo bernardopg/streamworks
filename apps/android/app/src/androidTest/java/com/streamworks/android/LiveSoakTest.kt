@@ -1,5 +1,6 @@
 package com.streamworks.android
 
+import android.os.Bundle
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
@@ -86,7 +87,7 @@ class LiveSoakTest {
             if (failure != null) {
                 onMain { controller?.localPlayer?.removeListener(listener) }
                 results.put(row.put("error", failure).put("recovered", recovered))
-                Log.i(TAG, row.toString())
+                report(i, row)
                 continue
             }
             row.put("firstReadyMs", SystemClock.elapsedRealtime() - started)
@@ -126,7 +127,7 @@ class LiveSoakTest {
                 player.removeListener(listener)
             }
             results.put(row)
-            Log.i(TAG, row.toString())
+            report(i, row)
         }
         onMain { controller?.stopAndClear() }
         // Desmonta o StreamPlayer na main thread antes do teardown da regra.
@@ -137,6 +138,22 @@ class LiveSoakTest {
             val row = results.getJSONObject(i)
             assertTrue(row.toString(), row.has("firstReadyMs") || !row.isNull("error"))
         }
+    }
+
+    // A ROM da MXQ descarta Log.i. O runner também recebe as métricas,
+    // sem URL, host ou mensagens da origem que possam incluir credenciais.
+    private fun report(index: Int, row: JSONObject) {
+        Log.i(TAG, row.toString())
+        val metrics = JSONObject()
+            .put("index", index)
+            .put("failed", !row.isNull("error"))
+            .put("retries", row.optJSONArray("recovered")?.length() ?: 0)
+        for (key in listOf("firstReadyMs", "playedSeconds", "stallSeconds", "width", "path")) {
+            if (row.has(key)) metrics.put(key, row.get(key))
+        }
+        InstrumentationRegistry.getInstrumentation().sendStatus(
+            2, Bundle().apply { putString("liveMetrics", metrics.toString()) }
+        )
     }
 
     // ExoPlayer exige a main thread; o runOnIdle do Compose v2 roda no thread do teste.

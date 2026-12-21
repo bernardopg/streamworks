@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { startRealBackend, type RealBackend } from './realBackend'
+import { publishMovie, startRealBackend, type RealBackend } from './realBackend'
 
 // COV-12: fluxos do Hub no navegador contra o control_room_server.py real,
 // com playlist, configuração e mídia sintéticas. Confere a tela e o efeito no
@@ -39,8 +39,9 @@ test('catálogo vem do servidor: categorias no menu e canais na grade', async ({
   const sidebar = page.getByRole('complementary', { name: 'Navegação da biblioteca' })
   // Contagens vêm do servidor: um canal por grupo e "Todos" com os sem categoria.
   await expect(sidebar.getByRole('button', { name: 'Esportes 1 canais' })).toBeVisible()
+  await sidebar.getByText('Categorias de TV').click()
   await expect(sidebar.getByRole('button', { name: 'Notícias 1 canais' })).toBeVisible()
-  await expect(sidebar.getByRole('button', { name: 'Filmes e Séries 1 canais' })).toBeVisible()
+  await expect(sidebar.getByRole('button', { name: /Filmes e Séries/ })).toHaveCount(0)
 
   await sidebar.getByRole('button', { name: 'Esportes 1 canais' }).click()
   await expect(page).toHaveURL(/#\/live\/esportes$/)
@@ -73,23 +74,15 @@ test('canal HLS toca pelo proxy do servidor até a origem', async ({ page }) => 
   await expect(page.locator('video')).toHaveCount(0)
 })
 
-test('arquivo MP4 toca e o player mostra a duração', async ({ page }) => {
-  test.skip(!backend.mediaAvailable, 'sem ffmpeg para gerar a mídia')
-  await openHub(page)
-  await page.getByRole('complementary', { name: 'Navegação da biblioteca' }).getByRole('button', { name: /Filmes e Séries/ }).click()
-  await page.getByRole('button', { name: /Assistir Filme Clássico/ }).click()
-  await waitForPlayback(page)
-  expect(backend.originRequests()).toContain('GET /movie/clip.mp4')
-})
-
 test('playlists contam os canais da geração e o arquivo publicado é servido', async ({ page }) => {
   await openHub(page, '#/playlists')
   await expect(page.getByRole('heading', { name: 'Playlists' })).toBeVisible()
-  // Sem PLAYLIST_TOKEN e URL pública, o servidor não monta links: a tela explica.
-  await expect(page.getByText(/Os links aparecem quando o backend tem/)).toBeVisible()
+  // A seleção funciona mesmo sem links de exportação pública.
+  const active = page.getByRole('switch', { name: /Todos os canais validados/ })
+  await expect(active).toBeChecked()
   await expect(page.getByRole('link', { name: /Baixar/ })).toHaveCount(0)
-  const all = page.getByText('Todos os canais validados').locator('xpath=ancestor::*[contains(@class,"rounded")][1]')
-  await expect(all).toContainText('3 canais')
+  const all = page.getByRole('listitem').filter({ has: active })
+  await expect(all).toContainText('2 canais')
 
   const response = await page.request.get(`${backend.baseUrl}/playlists/current/functional.m3u`)
   expect(response.status()).toBe(200)
@@ -134,4 +127,34 @@ test('Cinema sem catálogo VOD explica a ausência em vez de quebrar', async ({ 
   await openHub(page, '#/cinema')
   await expect(page.getByRole('heading', { name: 'Cinema em preparação' })).toBeVisible()
   await expect(page.getByText('streamworks vod')).toBeVisible()
+})
+
+test('MP4 do Cinema sincroniza, toca e fica fora da busca ao vivo', async ({ page, browser }) => {
+  test.skip(!backend.mediaAvailable, 'sem ffmpeg para gerar a mídia')
+  publishMovie(backend)
+  await openHub(page, '#/cinema')
+  await page.getByRole('button', { name: /Filme Clássico/ }).first().click()
+  const dialog = page.getByRole('dialog')
+  const saved = page.waitForResponse(res =>
+    res.url().endsWith('/api/preferences') && res.request().method() === 'POST' &&
+    res.request().postDataJSON().preferences?.workspace?.saved?.length === 1)
+  await dialog.getByRole('button', { name: 'Minha lista', exact: true }).click()
+  const document = await (await saved).json()
+  expect(document.saved).toBe(true)
+  expect(document.preferences.workspace.saved[0].item).toMatchObject({ title: 'Filme Clássico', url: '' })
+
+  // Um contexto limpo não pode contar com o localStorage da primeira página.
+  const phone = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true })
+  try {
+    await openHub(phone, '#/list')
+    await phone.getByRole('button', { name: 'Filme Clássico', exact: true }).click()
+    await waitForPlayback(phone)
+  } finally {
+    await phone.close()
+  }
+  await dialog.getByRole('button', { name: /^Assistir/ }).click()
+  await waitForPlayback(page)
+  expect(backend.originRequests()).toContain('GET /movie/clip.mp4')
+  const live = await page.request.get(`${backend.baseUrl}/api/channel-groups?playlists=functional&q=Clássico`)
+  expect(await live.json()).toMatchObject({ total: 0, groups: [] })
 })

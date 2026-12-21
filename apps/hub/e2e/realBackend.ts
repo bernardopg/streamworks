@@ -37,6 +37,7 @@ export interface RealBackend {
   mediaAvailable: boolean
   /** Pedidos que a origem de mídia recebeu, na ordem (`GET /live/index.m3u8`). */
   originRequests: () => string[]
+  originRanges: () => number[]
   serverLog: () => string
   readRootFile: (relative: string) => string | null
   close: () => Promise<void>
@@ -76,9 +77,11 @@ const CONTENT_TYPES: Record<string, string> = {
   '.m3u8': 'application/vnd.apple.mpegurl',
   '.ts': 'video/mp2t',
   '.mp4': 'video/mp4',
+  '.mp3': 'audio/mpeg',
+  '.mkv': 'video/x-matroska',
 }
 
-async function startOrigin(mediaDir: string, requests: string[]): Promise<{ server: Server; url: string }> {
+async function startOrigin(mediaDir: string, requests: string[], ranges: number[]): Promise<{ server: Server; url: string }> {
   const server = createServer((req, res) => {
     const path = new URL(req.url ?? '/', 'http://origin').pathname
     requests.push(`${req.method} ${path}`)
@@ -92,6 +95,7 @@ async function startOrigin(mediaDir: string, requests: string[]): Promise<{ serv
     const type = CONTENT_TYPES[extname(file)] ?? 'application/octet-stream'
     if (range) {
       const start = Number(range[1])
+      ranges.push(start)
       const end = range[2] ? Number(range[2]) : body.length - 1
       res.writeHead(206, {
         'Content-Type': type,
@@ -146,6 +150,34 @@ function writeJson(file: string, value: unknown): void {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`)
 }
 
+/** Publica o MP4 de teste no mesmo formato SQLite que o Cinema consome. */
+export function publishMovie(backend: RealBackend, file = 'clip.mp4'): void {
+  const script = `
+from pathlib import Path
+import hashlib, json, sys
+from iptv_vod_catalog import VOD_SNAPSHOT_CONTRACT
+from iptv_pipeline import Entry
+from iptv_vod import build_vod_database
+
+entry = Entry(source="fixture", source_url="https://example.invalid/test.m3u",
+              source_group="country/br/test", source_notes="", title="Filme Clássico",
+              url=sys.argv[1], attrs={"group-title":"Filmes","iptv-vod-kind":"movie"})
+playlists = Path("../playlists").resolve()
+snapshot = playlists / "vod-snapshots" / "e2e"
+snapshot.mkdir(parents=True)
+database = snapshot / "vod.db"
+build_vod_database([entry], database, run_id="e2e")
+manifest = {"run_id":"e2e", "contract":VOD_SNAPSHOT_CONTRACT,
+            "sha256":{"vod.db":hashlib.sha256(database.read_bytes()).hexdigest()}}
+(snapshot / "manifest.json").write_text(json.dumps(manifest))
+(playlists / "vod-current.json").write_text(json.dumps({"run_id":"e2e", "snapshot":str(snapshot)}))
+`
+  const result = spawnSync(pythonBin(), ['-c', script, `${backend.originUrl}/movie/${file}`], {
+    cwd: join(backend.root, 'src'), env: { PATH: process.env.PATH }, encoding: 'utf8',
+  })
+  if (result.status !== 0) throw new Error(result.stderr)
+}
+
 export async function startRealBackend(options: RealBackendOptions = {}): Promise<RealBackend> {
   const channels = options.channels ?? DEFAULT_CHANNELS
   const root = mkdtempSync(join(tmpdir(), 'streamworks-e2e-'))
@@ -164,7 +196,8 @@ export async function startRealBackend(options: RealBackendOptions = {}): Promis
   mkdirSync(mediaDir)
   const mediaAvailable = makeMedia(mediaDir)
   const requests: string[] = []
-  const origin = await startOrigin(mediaDir, requests)
+  const ranges: number[] = []
+  const origin = await startOrigin(mediaDir, requests, ranges)
 
   const current = join(root, 'playlists', 'current')
   mkdirSync(current, { recursive: true })
@@ -246,6 +279,7 @@ export async function startRealBackend(options: RealBackendOptions = {}): Promis
     root,
     mediaAvailable,
     originRequests: () => [...requests],
+    originRanges: () => [...ranges],
     serverLog: () => log.join(''),
     readRootFile: relative => {
       const file = join(root, relative)

@@ -300,14 +300,14 @@ describe('api client', () => {
   it('fetchCategories envia GET para /api/categories', async () => {
     fetchMock.mockResolvedValue(okJson({ ok: true, categories: [] }))
     await fetchCategories()
-    expect(fetchMock).toHaveBeenCalledWith('/api/categories', { headers: {}, credentials: 'include' })
+    expect(fetchMock).toHaveBeenCalledWith('/api/categories?playlists=functional', { headers: {}, credentials: 'include' })
   })
 
   it('fetchChannelGroups monta querystring e GET para /api/channel-groups', async () => {
     fetchMock.mockResolvedValue(okJson({ ok: true, groups: [] }))
     await fetchChannelGroups({ category: 'news', limit: 10 })
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/channel-groups?category=news&limit=10&compact=1',
+      '/api/channel-groups?category=news&limit=10&compact=1&playlists=functional',
       { headers: {}, credentials: 'include' },
     )
   })

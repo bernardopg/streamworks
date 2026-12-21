@@ -1,3 +1,4 @@
+import { SaveButton } from './LibraryPages'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Clapperboard, Film, History, Layers3, Play, Search, Star, Tv2, X } from 'lucide-react'
 import { fetchVodEpisodes, fetchVodMovies, fetchVodRecordings, fetchVodSeries, fetchVodSummary } from '@/api/client'
@@ -18,6 +19,7 @@ import { asChannel, tmdbImage } from '@/lib/vod'
 import { peekSeries, SERIES_INTENT_EVENT, takeSeries } from '@/lib/cinemaIntent'
 
 interface Props {
+  kids?: boolean
   /** `variants`: as outras fontes do título (streams de addon), para o player trocar e cair na próxima. */
   onPlay: (channel: Channel, variants?: ChannelVariant[]) => void
 }
@@ -54,14 +56,15 @@ function runtimeLabel(minutes?: number | null): string {
 const AUDIO_LABEL: Record<string, string> = { legendado: 'LEG', dublado: 'DUB', dual: 'DUAL' }
 const AUDIO_TEXT: Record<string, string> = { legendado: 'Legendado', dublado: 'Dublado', dual: 'Dual áudio' }
 
-export default function CinemaPanel({ onPlay }: Props) {
+export default function CinemaPanel({ onPlay, kids }: Props) {
   const [summary, setSummary] = useState<VodSummary>(EMPTY_SUMMARY)
   const [summaryLoading, setSummaryLoading] = useState(true)
   const [summaryError, setSummaryError] = useState('')
   const [summaryRetry, setSummaryRetry] = useState(0)
   // Série escolhida na busca geral: o Cinema abre já na ficha dela.
   const [tab, setTab] = useState<Tab>(() => (peekSeries() ? 'series' : 'movies'))
-  const [movies, setMovies] = useState<VodItem[]>([])
+  const [movieSources, setMovieSources] = useState<VodItem[]>([])
+  const movies = useMemo(() => withoutRepeatedTitles([], movieSources), [movieSources])
   // Itens já pedidos ao servidor nesta lista (base da paginação).
   const fetchedRef = useRef(0)
   const [fetched, setFetched] = useState(0)
@@ -84,12 +87,13 @@ export default function CinemaPanel({ onPlay }: Props) {
   // catálogo próprio, com o resumo. A seção escolhida filtra os dois.
   const [addonRows, setAddonRows] = useState<AddonCatalogRow[]>([])
   const [addonSections, setAddonSections] = useState<AddonSection[]>([])
-  const [chosenSection, setChosenSection] = useState('')
+  const [chosenSection, setChosenSection] = useState(kids ? 'desenho' : '')
+  const [previews, setPreviews] = useState<Record<string, (VodSeries | VodItem)[]>>({})
   const [covers, setCovers] = useState<Record<string, string[]>>({})
   const sections = useMemo(() => mergeSections(addonSections, summary.sections), [addonSections, summary.sections])
   // Seção que sumiu (addon removido, catálogo novo) volta para "Tudo".
   const sectionInfo = sections.find(item => item.id === chosenSection) ?? null
-  const section = sectionInfo?.id ?? ''
+  const section = sectionInfo?.id ?? (kids && chosenSection ? 'desenho' : '')
   const onCatalogs = useCallback((rows: AddonCatalogRow[], found: AddonSection[]) => {
     setAddonRows(rows)
     setAddonSections(found)
@@ -174,7 +178,7 @@ export default function CinemaPanel({ onPlay }: Props) {
       } else {
         const next = response.items as VodItem[]
         const update = (previous: VodItem[]) => withoutRepeatedTitles(append ? previous : [], next)
-        if (tab === 'movies') setMovies(update)
+        if (tab === 'movies') setMovieSources(previous => append ? [...previous, ...next] : next)
         else setRecordings(update)
       }
       setTotal(response.total)
@@ -202,7 +206,9 @@ export default function CinemaPanel({ onPlay }: Props) {
       if (coverRequests.current[item.id] === signature) continue
       coverRequests.current[item.id] = signature
       const row = addonRows.find(candidate => candidate.section === item.id && !candidate.search_only)
-      void loadSectionCovers(item, row).then(found => {
+      void loadSectionCovers(item, row, titles => {
+        if (coverRequests.current[item.id] === signature) setPreviews(previous => ({...previous, [item.id]: titles}))
+      }).then(found => {
         // Resposta de um pedido antigo não passa por cima da do mais novo.
         if (found.length > 0 && coverRequests.current[item.id] === signature) setCovers(previous => ({ ...previous, [item.id]: found }))
       })
@@ -241,7 +247,7 @@ export default function CinemaPanel({ onPlay }: Props) {
   return (
     <div className="min-h-full bg-[#08080d] pb-16 text-white">
       {/* Hero compacto: o catálogo aparece já na primeira dobra. */}
-      <section className="relative isolate overflow-hidden border-b border-white/10 px-[var(--page-pad)] py-4 sm:py-8">
+      <section className="max-sm:sr-only relative isolate overflow-hidden border-b border-white/10 px-[var(--page-pad)] py-4 sm:py-8">
         {hero && (
           <img src={hero.src} alt="" className={`absolute inset-0 -z-20 h-full w-full object-cover ${hero.backdrop ? 'object-top opacity-25' : 'opacity-15 blur-sm scale-105'}`} />
         )}
@@ -270,9 +276,20 @@ export default function CinemaPanel({ onPlay }: Props) {
       <ResumeRow entries={resumable} onPlay={onPlay} />
 
       {shelf}
+      {!section && !debouncedQuery && !country && !genre && sections.map(info => previews[info.id]?.length ? (
+        <section key={info.id} className="mx-auto max-w-[1600px] px-[var(--page-pad)] pt-4" aria-label={info.label}>
+          <div className="flex items-center justify-between"><h2 className="font-semibold">{info.label}</h2>
+            <button className="min-h-11 text-xs text-violet-200" onClick={() => { setChosenSection(info.id); document.querySelector('main')?.scrollTo?.(0,0) }}>Ver tudo</button>
+          </div>
+          <div className="flex gap-2 overflow-x-auto [scrollbar-width:none]">{previews[info.id].map(title =>
+            <button key={title.id} aria-label={`Detalhes de ${title.title}`} className="aspect-[2/3] w-[29vw] shrink-0 overflow-hidden rounded-xl sm:w-36" onClick={() => 'url' in title ? setSelectedMovie(title) : setSelectedSeries(title)}>
+              <PosterImage logo={title.logo} title={title.title} meta={title.meta} />
+            </button>)}</div>
+        </section>
+      ) : null)}
 
-      {!vodHidden && <section className="mx-auto max-w-[1600px] px-[var(--page-pad)] py-5 sm:py-7">
-        <div className="mb-6 flex flex-col gap-4 border-b border-white/10 pb-6">
+      {!vodHidden && <section className="mx-auto max-w-[1600px] px-[var(--page-pad)] py-3 sm:py-7">
+        <div className="mb-3 flex flex-col gap-2 sm:mb-6 sm:gap-4 sm:border-b sm:border-white/10 sm:pb-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex rounded-xl border border-white/10 bg-black/30 p-1">
               {tabVisible('movies') && <TabButton active={tab === 'movies'} onClick={() => { setTab('movies'); setSelectedSeries(null) }} icon={<Film size={16} />}>Filmes</TabButton>}
@@ -328,7 +345,7 @@ export default function CinemaPanel({ onPlay }: Props) {
         Capas, sinopses e fichas técnicas: <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer" className="text-ink-500 underline-offset-2 hover:underline">TMDB</a>. Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.
       </p>
 
-      {selectedMovie && <TitleDrawer item={selectedMovie} onClose={() => setSelectedMovie(null)} onPlay={subtitles => { setSelectedMovie(null); onPlay({ ...asChannel(selectedMovie, 'movie'), subtitles }) }} onPlayChannel={(channel, variants) => { setSelectedMovie(null); onPlay(channel, variants) }} />}
+      {selectedMovie && <TitleDrawer alternatives={movieSources.filter(v => v.url !== selectedMovie.url && titleKey(v) === titleKey(selectedMovie))} item={selectedMovie} onClose={() => setSelectedMovie(null)} onPlay={subtitles => { setSelectedMovie(null); onPlay({ ...asChannel(selectedMovie, 'movie'), subtitles }) }} onPlayChannel={(channel, variants) => { setSelectedMovie(null); onPlay(channel, variants) }} />}
       {selectedSeries && <SeriesDrawer series={selectedSeries} onClose={() => setSelectedSeries(null)} onPlay={item => { setSelectedSeries(null); onPlay(asChannel(item, 'episode')) }} />}
     </div>
   )
@@ -338,7 +355,7 @@ export default function CinemaPanel({ onPlay }: Props) {
  * Continuar assistindo: cartão deitado com a capa, quanto falta e a barra de
  * progresso. O X tira o título da lista sem precisar assisti-lo até o fim.
  */
-function ResumeRow({ entries, onPlay }: { entries: VodProgress[]; onPlay: (channel: Channel) => void }) {
+export function ResumeRow({ entries, onPlay, all }: { all?: boolean; entries: VodProgress[]; onPlay: (channel: Channel) => void }) {
   const { saveVodProgress } = useAppContext()
   if (entries.length === 0) return null
   return (
@@ -349,7 +366,7 @@ function ResumeRow({ entries, onPlay }: { entries: VodProgress[]; onPlay: (chann
         <span className="font-mono text-xs font-normal text-ink-500">{entries.length}</span>
       </h2>
       <div className="-m-1.5 flex snap-x gap-3 overflow-x-auto p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {entries.slice(0, 12).map(entry => (
+        {entries.slice(0, all ? entries.length : 12).map(entry => (
           <ResumePoster
             key={entry.channel.id}
             entry={entry}
@@ -407,7 +424,13 @@ function Metric({ icon, value, label }: { icon: React.ReactNode; value: number; 
 }
 
 function TabButton({ active, onClick, icon, children }: { active: boolean; onClick: () => void; icon: React.ReactNode; children: React.ReactNode }) {
-  return <button onClick={onClick} className={`flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-black transition ${active ? 'bg-amber-300 text-black' : 'text-ink-500 hover:text-white'}`}>{icon}{children}</button>
+  return <button onClick={onClick} className={`flex min-h-11 items-center gap-1.5 rounded-lg px-2 sm:px-4 text-sm font-semibold transition ${active ? 'bg-amber-300 text-black' : 'text-ink-500 hover:text-white'}`}>{icon}{children}</button>
+}
+
+function titleKey(item: { title: string; year?: number | null; meta?: VodMeta | null }) {
+  if (item.meta?.imdb_id && /^tt\d+$/.test(item.meta.imdb_id)) return 'imdb:' + item.meta.imdb_id
+  if (item.meta?.tmdb_id) return 'tmdb:' + item.meta.tmdb_id
+  return `${(item.meta?.title || item.title).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')}|${item.year ?? item.meta?.year ?? ''}`
 }
 
 /**
@@ -416,7 +439,7 @@ function TabButton({ active, onClick, icon, children }: { active: boolean; onCli
  * continuam no servidor, só deixam de repetir a capa. Mesma regra do app Android.
  */
 export function withoutRepeatedTitles<T extends { title: string; year?: number | null; meta?: VodMeta | null }>(existing: T[], page: T[]): T[] {
-  const key = (item: T) => `${(item.meta?.title || item.title).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')}|${item.year ?? item.meta?.year ?? ''}`
+  const key = titleKey
   const seen = new Set(existing.map(key))
   const fresh = page.filter(item => {
     const itemKey = key(item)
@@ -434,7 +457,7 @@ function PosterImage({ logo, title, meta, sizes = POSTER_SIZES }: { logo: string
   const sources = [poster && tmdbImage(poster, 'w500'), logo.startsWith('https://') ? logo : ''].filter(Boolean)
   const [index, setIndex] = useState(0)
   const src = sources[index]
-  if (!src) return <div className="flex h-full items-center justify-center bg-[radial-gradient(circle_at_top,#292536,#0a0a10_68%)] text-4xl font-black text-white/15">{title.slice(0, 1)}</div>
+  if (!src) return <div className="flex h-full items-center justify-center bg-[radial-gradient(circle_at_top,#292536,#0a0a10_68%)] p-2 text-center text-xs font-semibold text-white/90 break-words">{title}</div>
   const hd = poster && index === 0
   return <img src={src} srcSet={hd ? `${tmdbImage(poster, 'w342')} 342w, ${tmdbImage(poster, 'w500')} 500w, ${tmdbImage(poster, 'w780')} 780w` : undefined} sizes={hd ? sizes : undefined} alt="" loading="lazy" decoding="async" onError={() => setIndex(value => value + 1)} className="h-full w-full object-cover" />
 }
@@ -454,8 +477,8 @@ function PosterCard({ item, onClick }: { item: VodItem; onClick: () => void }) {
   const title = item.meta?.title || item.title
   return (
     <button onClick={onClick} aria-label={item.title} className="group overflow-hidden rounded-xl border border-white/[0.08] bg-[#101018] text-left transition hover:-translate-y-1 hover:border-amber-300/40 hover:shadow-[0_18px_50px_rgba(0,0,0,.45)] focus:outline-none focus:ring-2 focus:ring-amber-300/50">
-      <div className="relative aspect-[2/3] overflow-hidden"><PosterImage logo={item.logo} title={title} meta={item.meta} /><div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent" /><span className="absolute bottom-3 left-3 flex h-11 w-11 items-center justify-center rounded-full bg-amber-300 text-black opacity-0 shadow-xl transition group-hover:opacity-100"><Play size={18} fill="currentColor" /></span>{item.quality && <span className="absolute right-2 top-2 rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">{item.quality}</span>}<PosterBadges item={item} /></div>
-      <div className="p-2 sm:p-3"><h3 className="line-clamp-2 min-h-8 text-xs font-black leading-tight sm:min-h-10 sm:text-sm">{title}</h3><div className="mt-2 flex items-center gap-1.5 text-[11px] text-ink-500"><span>{item.meta?.year ?? item.year ?? '—'}</span><span>·</span><span className="truncate">{item.meta?.genres[0] || item.genre || 'Filme'}</span></div></div>
+      <div className="relative aspect-[2/3] overflow-hidden"><PosterImage logo={item.logo} title={title} meta={item.meta} /><div className="max-sm:hidden absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent" /><span className="absolute bottom-3 left-3 flex h-11 w-11 items-center justify-center rounded-full bg-amber-300 text-black opacity-0 shadow-xl transition group-hover:opacity-100"><Play size={18} fill="currentColor" /></span>{item.quality && <span className="absolute right-2 top-2 rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">{item.quality}</span>}<PosterBadges item={item} /></div>
+      <div className="max-sm:sr-only sm:p-3"><h3 className="line-clamp-2 min-h-8 text-xs font-black leading-tight sm:min-h-10 sm:text-sm">{title}</h3><div className="mt-2 flex items-center gap-1.5 text-[11px] text-ink-500"><span>{item.meta?.year ?? item.year ?? '—'}</span><span>·</span><span className="truncate">{item.meta?.genres[0] || item.genre || 'Filme'}</span></div></div>
     </button>
   )
 }
@@ -464,8 +487,8 @@ function SeriesCard({ item, onClick }: { item: VodSeries; onClick: () => void })
   const title = item.meta?.title || item.title
   return (
     <button onClick={onClick} aria-label={item.title} className="group overflow-hidden rounded-xl border border-white/[0.08] bg-[#101018] text-left transition hover:-translate-y-1 hover:border-violet-300/40 focus:outline-none focus:ring-2 focus:ring-violet-300/50">
-      <div className="relative aspect-[2/3] overflow-hidden"><PosterImage logo={item.logo} title={title} meta={item.meta} /><div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent" /><span className="absolute bottom-3 left-3 rounded-full border border-white/15 bg-black/70 px-3 py-1.5 text-xs font-black text-white">Ver episódios</span><PosterBadges item={item} /></div>
-      <div className="p-2 sm:p-3"><h3 className="line-clamp-2 min-h-8 text-xs font-black leading-tight sm:min-h-10 sm:text-sm">{title}</h3><div className="mt-2 truncate text-[11px] text-ink-500">{item.meta?.seasons ?? item.season_count} temp. · {item.episode_count} ep.{item.meta?.genres[0] ? ` · ${item.meta.genres[0]}` : ''}</div></div>
+      <div className="relative aspect-[2/3] overflow-hidden"><PosterImage logo={item.logo} title={title} meta={item.meta} /><div className="max-sm:hidden absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent" /><span className="max-sm:hidden absolute bottom-3 left-3 rounded-full border border-white/15 bg-black/70 px-3 py-1.5 text-xs font-black text-white">Ver episódios</span><PosterBadges item={item} /></div>
+      <div className="max-sm:sr-only sm:p-3"><h3 className="line-clamp-2 min-h-8 text-xs font-black leading-tight sm:min-h-10 sm:text-sm">{title}</h3><div className="mt-2 truncate text-[11px] text-ink-500">{item.meta?.seasons ?? item.season_count} temp. · {item.episode_count} ep.{item.meta?.genres[0] ? ` · ${item.meta.genres[0]}` : ''}</div></div>
     </button>
   )
 }
@@ -531,7 +554,7 @@ function Backdrop({ meta }: { meta?: VodMeta | null }) {
   return <div className="relative aspect-video max-h-72 w-full overflow-hidden"><img src={tmdbImage(meta.backdrop_path, 'w1280')} alt="" className="h-full w-full object-cover" /><div className="absolute inset-0 bg-gradient-to-t from-[#0b0b12] via-[#0b0b12]/30 to-transparent" /></div>
 }
 
-function TitleDrawer({ item, onClose, onPlay, onPlayChannel }: { item: VodItem; onClose: () => void; onPlay: (subtitles?: SubtitleTrack[]) => void; onPlayChannel: (channel: Channel, variants?: ChannelVariant[]) => void }) {
+function TitleDrawer({ item, alternatives, onClose, onPlay, onPlayChannel }: { item: VodItem; alternatives: VodItem[]; onClose: () => void; onPlay: (subtitles?: SubtitleTrack[]) => void; onPlayChannel: (channel: Channel, variants?: ChannelVariant[]) => void }) {
   const dialogRef = useDrawer(onClose)
   const meta = item.meta
   const title = meta?.title || item.title
@@ -544,8 +567,16 @@ function TitleDrawer({ item, onClose, onPlay, onPlayChannel }: { item: VodItem; 
         <Backdrop meta={meta} />
         <div className={`relative flex items-end gap-5 px-5 ${meta?.backdrop_path ? '-mt-24' : 'pt-5'}`}><div className="aspect-[2/3] w-28 flex-shrink-0 overflow-hidden rounded-lg shadow-[0_18px_50px_rgba(0,0,0,.6)] sm:w-36"><PosterImage logo={item.logo} title={title} meta={meta} sizes="144px" /></div><div className="min-w-0 flex-1 pb-1 pr-12"><div className="text-[10px] font-black uppercase tracking-[0.22em] text-amber-300">Filme</div><h2 className="mt-1 text-2xl font-black leading-tight sm:text-3xl">{title}</h2>{meta?.original_title && meta.original_title !== title && <div className="mt-1 text-xs text-ink-500">{meta.original_title}</div>}</div></div>
         <div className="space-y-6 p-5">
+          <SaveButton entry={{kind:"movie", item}} />
           <button onClick={() => onPlay(subtitles.length ? subtitles : undefined)} className="flex min-h-12 items-center gap-2 rounded-xl bg-amber-300 px-6 text-sm font-black text-black transition hover:bg-amber-200"><Play size={18} fill="currentColor" />Assistir{item.quality && <span className="ml-1 rounded bg-black/15 px-1.5 py-0.5 font-mono text-[10px]">{item.quality}</span>}</button>
           {subtitles.length > 0 && <p className="-mt-3 text-[11px] text-ink-500">{subtitles.length === 1 ? '1 legenda dos seus addons' : `${subtitles.length} legendas dos seus addons`} no player.</p>}
+          {alternatives.length > 0 && <details>
+            <summary className="cursor-pointer py-3">Outras opções do catálogo ({alternatives.length})</summary>
+            {alternatives.map((other, index) => <button key={other.id} className="block min-h-11 text-violet-200"
+              onClick={() => onPlayChannel({ ...asChannel(other, 'movie'), subtitles })}>
+              Opção {index + 2} · {[other.quality, other.audio, other.language].filter(Boolean).join(' · ') || other.title}
+            </button>)}
+          </details>}
           <MetaDetails meta={meta} audio={item.audio} accent="amber" />
           {!meta && <p className="text-sm text-ink-500">{[item.year, item.genre].filter(Boolean).join(' · ') || 'Sem ficha técnica para este título.'}</p>}
           {meta?.imdb_id && (
@@ -610,7 +641,7 @@ function SeriesDrawer({ series, onClose, onPlay }: { series: VodSeries; onClose:
         <header className="sticky top-0 z-10 flex items-start gap-4 border-b border-white/10 bg-[#0b0b12]/95 p-5 backdrop-blur-xl"><div className="h-24 w-16 flex-shrink-0 overflow-hidden rounded-lg"><PosterImage logo={series.logo} title={title} meta={series.meta} sizes="64px" /></div><div className="min-w-0 flex-1"><div className="text-[10px] font-black uppercase tracking-[0.22em] text-violet-300">Série</div><h2 className="mt-1 text-2xl font-black leading-tight">{title}</h2><div className="mt-2 text-xs text-ink-500">{series.season_count} temporadas · {series.episode_count} episódios{series.meta?.status ? ` · ${series.meta.status}` : ''}</div></div><button onClick={onClose} aria-label="Fechar série" className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 text-ink-400 hover:text-white"><X /></button></header>
         <Backdrop meta={series.meta} />
         {(series.meta || series.audio) && <div className="border-b border-white/10 p-5"><MetaDetails meta={series.meta} audio={series.audio} accent="violet" /></div>}
-        <div className="p-5"><div className="mb-5 flex gap-2 overflow-x-auto">{seasons.map(item => <button key={item.season} onClick={() => void loadSeason(item.season)} aria-pressed={season === item.season} className={`min-h-10 flex-shrink-0 rounded-lg px-4 text-xs font-black ${season === item.season ? 'bg-violet-500 text-white' : 'border border-white/10 text-ink-400'}`}>Temporada {item.season} <span className="opacity-60">({item.episode_count})</span></button>)}</div>{loading ? <div className="py-16 text-center text-sm text-ink-500">Carregando episódios…</div> : error ? <div className="py-16 text-center" role="alert"><p className="text-sm text-red-200">{error}</p><button onClick={() => void loadSeason(season)} className="mt-4 min-h-10 rounded-lg border border-red-300/20 px-4 text-xs font-black text-red-100">Tentar novamente</button></div> : items.length === 0 ? <div className="py-16 text-center text-sm text-ink-500">Nenhum episódio encontrado nesta temporada.</div> : <div className="space-y-2">{items.map(item => <button key={item.id} onClick={() => onPlay(item)} className="group flex min-h-16 w-full items-center gap-4 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 text-left transition hover:border-violet-400/35 hover:bg-violet-500/10"><span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-violet-500/15 text-violet-300 group-hover:bg-violet-500 group-hover:text-white"><Play size={14} fill="currentColor" /></span><span className="min-w-0 flex-1"><strong className="line-clamp-1 text-sm">{item.title}</strong><span className="mt-1 block text-[11px] text-ink-500">Episódio {item.episode ?? '—'} {item.quality ? `· ${item.quality}` : ''}</span></span></button>)}</div>}</div>
+        <div className="p-5"><SaveButton entry={{kind:"series", item:series}}/><div className="my-5 flex gap-2 overflow-x-auto">{seasons.map(item => <button key={item.season} onClick={() => void loadSeason(item.season)} aria-pressed={season === item.season} className={`min-h-10 flex-shrink-0 rounded-lg px-4 text-xs font-black ${season === item.season ? 'bg-violet-500 text-white' : 'border border-white/10 text-ink-400'}`}>Temporada {item.season} <span className="opacity-60">({item.episode_count})</span></button>)}</div>{loading ? <div className="py-16 text-center text-sm text-ink-500">Carregando episódios…</div> : error ? <div className="py-16 text-center" role="alert"><p className="text-sm text-red-200">{error}</p><button onClick={() => void loadSeason(season)} className="mt-4 min-h-10 rounded-lg border border-red-300/20 px-4 text-xs font-black text-red-100">Tentar novamente</button></div> : items.length === 0 ? <div className="py-16 text-center text-sm text-ink-500">Nenhum episódio encontrado nesta temporada.</div> : <div className="space-y-2">{items.map(item => <button key={item.id} onClick={() => onPlay(item)} className="group flex min-h-16 w-full items-center gap-4 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 text-left transition hover:border-violet-400/35 hover:bg-violet-500/10"><span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-violet-500/15 text-violet-300 group-hover:bg-violet-500 group-hover:text-white"><Play size={14} fill="currentColor" /></span><span className="min-w-0 flex-1"><strong className="line-clamp-1 text-sm">{item.title}</strong><span className="mt-1 block text-[11px] text-ink-500">Episódio {item.episode ?? '—'} {item.quality ? `· ${item.quality}` : ''}</span></span></button>)}</div>}</div>
       </aside>
     </div>
   )

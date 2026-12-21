@@ -12,6 +12,7 @@ interface PlayerKeyboardOptions {
   toggleMute: () => void
   toggleFullscreen: () => void
   handleClose: () => void
+  seekBy: (seconds: number) => void
   /** Mini-player: o teclado volta para a biblioteca. */
   minimized?: boolean
   onZap?: (direction: 1 | -1) => void
@@ -29,7 +30,7 @@ const ZAP_KEYS: Record<string, 1 | -1> = {
 export function usePlayerKeyboard(options: PlayerKeyboardOptions): void {
   const {
     mode, videoRef, drawerOpen, setDrawerOpen, showShortcuts, setShowShortcuts,
-    volume, handleVolume, toggleMute, toggleFullscreen, handleClose,
+    volume, handleVolume, toggleMute, toggleFullscreen, handleClose, seekBy,
     minimized = false, onZap, onLastChannel,
   } = options
   useEffect(() => {
@@ -66,11 +67,8 @@ export function usePlayerKeyboard(options: PlayerKeyboardOptions): void {
         return
       }
       if (key === 'ArrowLeft' || key === 'ArrowRight') {
-        const video = videoRef.current
-        if (!video || !Number.isFinite(video.duration)) return
         event.preventDefault()
-        const delta = key === 'ArrowLeft' ? -10 : 10
-        video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + delta))
+        seekBy(key === 'ArrowLeft' ? -10 : 10)
         return
       }
       if (key !== ' ') return
@@ -86,6 +84,6 @@ export function usePlayerKeyboard(options: PlayerKeyboardOptions): void {
   }, [
     drawerOpen, handleClose, handleVolume, minimized, mode, onLastChannel, onZap,
     setDrawerOpen, setShowShortcuts, showShortcuts, toggleFullscreen, toggleMute,
-    videoRef, volume,
+    videoRef, volume, seekBy,
   ])
 }

@@ -1,3 +1,6 @@
+import { defaults, pages, type Destination } from '@/lib/workspace'
+import { useAppContext } from '@/context/AppContext'
+import { CalendarDays, Bookmark, Trophy, Baby, Heart, Clock, Puzzle, PlayCircle, ListMusic, Music } from 'lucide-react'
 import { Clapperboard, Home, Menu, Radio, Search } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -24,35 +27,40 @@ interface Tab {
  */
 export default function MobileTabBar({ activeCategory, onNavigate, onSearch, onMenu, menuOpen }: Props) {
   // A aba cobre a página do guia e as grades de categoria.
-  const live = !activeCategory.startsWith('__') || activeCategory === '__live__'
-  const tabs: Tab[] = [
-    { label: 'Início', icon: Home, active: activeCategory === '__hub__', onClick: () => onNavigate('__hub__') },
-    { label: 'Ao vivo', icon: Radio, active: live, onClick: () => onNavigate('__live__') },
-    { label: 'Cinema', icon: Clapperboard, active: activeCategory === '__cinema__', onClick: () => onNavigate('__cinema__') },
-    { label: 'Buscar', icon: Search, active: false, onClick: onSearch },
-    { label: 'Menu', icon: Menu, active: menuOpen, onClick: onMenu, pressed: menuOpen },
-  ]
+  const ids = useAppContext().workspace?.tabs ?? defaults
+  const icons: Record<Destination, LucideIcon> = {
+    __hub__:Home, __live__:Radio, __cinema__:Clapperboard, __search__:Search,
+    __guide__:CalendarDays, __list__:Bookmark, esportes:Trophy, infantil:Baby, radio:Music,
+    __favorites__:Heart, __history__:Clock, __addons__:Puzzle, __resume__:PlayCircle, __playlists__:ListMusic,
+  }
+  const tabs: Tab[] = ids.map(id => ({
+    label: id === '__live__' ? 'Ao vivo' : id === '__resume__' ? 'Retomar' : pages[id],
+    icon: icons[id],
+    active: (activeCategory === id || (id === '__live__' && !activeCategory.startsWith('__') && !ids.some(k => k === activeCategory))),
+    onClick: id === '__search__' ? onSearch : () => onNavigate(id),
+  }))
+  tabs.push({ label:'Menu', icon:Menu, active:menuOpen, onClick:onMenu, pressed:menuOpen })
   return (
     <nav
       aria-label="Navegação principal"
-      className="pb-safe px-safe fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#0B0B12]/95 backdrop-blur-xl md:hidden"
+      className="pb-safe relative z-40 shrink-0 bg-[#0B0B12] shadow-[0_-1px_0_rgba(255,255,255,0.08)] md:hidden"
     >
-      <ul className="grid h-14 grid-cols-5">
+      <ul className="grid h-[calc(var(--tabbar-height)-var(--safe-bottom))] grid-cols-5">
         {tabs.map(tab => {
           const Icon = tab.icon
           return (
-            <li key={tab.label} className="flex">
+            <li key={tab.label} className="flex min-w-0">
               <button
                 type="button"
                 onClick={tab.onClick}
                 aria-current={tab.active && tab.pressed === undefined ? 'page' : undefined}
                 aria-pressed={tab.pressed}
-                className={`flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition focus:outline-none focus-visible:bg-white/5 ${
+                className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition focus:outline-none focus-visible:bg-white/5 ${
                   tab.active ? 'text-violet-200' : 'text-ink-400 active:text-white'
                 }`}
               >
-                <Icon size={21} strokeWidth={tab.active ? 2.4 : 1.8} aria-hidden="true" />
-                {tab.label}
+                <Icon size={19} strokeWidth={tab.active ? 2.4 : 1.8} aria-hidden="true" />
+                <span className="max-w-full truncate">{tab.label}</span>
               </button>
             </li>
           )

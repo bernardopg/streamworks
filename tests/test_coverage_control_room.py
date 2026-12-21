@@ -63,7 +63,7 @@ def test_run_history_activation_requires_run_id_and_maps_conflict(
 
 
 def test_playlists_route_serves_payload(monkeypatch) -> None:
-    monkeypatch.setattr(crs, "_playlists_payload", lambda: {"ok": True, "n": 2})
+    monkeypatch.setattr(crs, "_playlists_payload", lambda _store: {"ok": True, "n": 2})
     with server_for() as port:
         status, body = _get(port, "/api/playlists")
     assert status == HTTPStatus.OK

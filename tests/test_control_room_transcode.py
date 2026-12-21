@@ -741,3 +741,76 @@ def test_segment_route_refuses_anything_but_a_number_or_init(tmp_path: Path, ind
     handler = Handler()
     crs.transcode_segment_response(handler, "sid", index, runtime=Runtime())
     assert handler.error == (HTTPStatus.NOT_FOUND, "segmento invalido")
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("7203.45", 7203.45),
+        ("N/A", None),
+        ("inf", None),
+        ("-1", None),
+    ],
+)
+def test_vod_duration_uses_catalog_guard_and_does_not_start_encoder(value, expected):
+    runtime = Runtime(
+        binaries={"ffprobe": "probe"}, runs=[SimpleNamespace(stdout=value)]
+    )
+    for allowed in (False, True):
+        handler = Handler()
+        crs.transcode_proxy_response(
+            handler,
+            Relay(allowed),
+            "http://fixture.test/a.mp4",
+            vod=True,
+            metadata=True,
+            runtime=runtime,
+        )
+        if not allowed:
+            assert handler.status == 403 and not runtime.commands
+        else:
+            assert json.loads(handler.wfile.getvalue()) == {"duration": expected}
+            assert runtime.commands[0][0][0] == "probe"
+    assert not crs._transcode_sessions
+    assert crs._vod_duration("a", Runtime()) is None
+
+
+@pytest.mark.parametrize("vod,start", [(False, 1), (True, -1), (True, 86400001)])
+def test_invalid_vod_offset_does_not_spawn(vod, start):
+    handler = Handler()
+    runtime = Runtime()
+    crs.transcode_proxy_response(
+        handler,
+        Relay(),
+        "http://fixture.test/a.mp4",
+        vod=vod,
+        start_ms=start,
+        runtime=runtime,
+    )
+    assert handler.status == 400 and not runtime.commands
+
+
+def test_vod_seek_replaces_encoder_and_keeps_reloads(monkeypatch):
+    monkeypatch.setattr(crs, "_probe_codecs", lambda *a, **kw: ("hevc", "aac"))
+    first = Runtime()
+    second = Runtime()
+
+    def open_at(runtime, start):
+        return crs._get_or_start_transcode_session(
+            "ff",
+            "http://fixture.test/movie.mp4",
+            vod=True,
+            hevc=True,
+            start_ms=start,
+            runtime=runtime,
+        )
+
+    initial = open_at(first, 0)
+    jumped = open_at(second, 17250)
+    assert initial != jumped and first.proc.terminated
+    assert jumped == open_at(second, 17250)
+    assert len(second.commands) == 1
+    cmd = second.commands[0][0]
+    i = cmd.index("-i")
+    assert cmd[i - 2 : i] == ["-ss", "17.250"]
+    assert "libx264" in cmd and "aac" in cmd

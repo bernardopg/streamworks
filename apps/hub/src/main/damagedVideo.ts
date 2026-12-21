@@ -59,11 +59,17 @@ export function isDamagedVideo(stderr: string): boolean {
   return countDamageMarkers(stderr) >= DAMAGED_VIDEO_THRESHOLD;
 }
 
+/** Considera só a trilha selecionada por -map 0:v:0, não capas ou variantes extras. */
+export function needsVideoReencode(stderr: string): boolean {
+  const codec = /Stream #\d+:\d+[^\n]*?Video: (\w+)/i.exec(stderr)?.[1]
+  return codec?.toLowerCase() === "hevc" || isDamagedVideo(stderr)
+}
+
 /** Argumentos do ffmpeg que decodificam a janela de diagnóstico e descartam a saída. */
 export function damageProbeArgs(targetUrl: string, headerLines: string, userAgent: string): string[] {
   return [
     "-hide_banner",
-    "-loglevel", "warning",
+    "-loglevel", "info",
     "-nostdin",
     "-fflags", "+discardcorrupt+genpts+igndts+ignidx",
     "-err_detect", "ignore_err",

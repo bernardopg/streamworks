@@ -1,3 +1,4 @@
+import { livePlaylists } from '@/lib/livePlaylists'
 import type {
   ActivateRunResponse,
   BackendStateResponse,
@@ -66,6 +67,10 @@ async function decodeResponse<T>(res: Response): Promise<T> {
 }
 
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  if (/^\/api\/(?:categories|category-brands|channel-groups|guide\/now)(?:\?|$)/.test(path)) {
+    const selection = livePlaylists().join(',') || 'none'
+    path += `${path.includes('?') ? '&' : '?'}playlists=${encodeURIComponent(selection)}`
+  }
   const res = await fetch(`${apiBase()}${path}`, {
     headers: controlHeaders(),
     credentials: 'include',
@@ -229,6 +234,7 @@ export async function fetchGuide(ids: string[], signal?: AbortSignal): Promise<G
 }
 
 export interface PreferencesDocument {
+  workspace?: import('@/lib/workspace').Workspace
   updated_at: number
   favorites: unknown[]
   history: unknown[]
@@ -384,6 +390,7 @@ export interface PublishedPlaylist {
   description: string
   section: string
   /** ``null`` quando o arquivo ainda não foi gerado. */
+  live_entries?: number
   entries: number | null
   /** ``null`` sem PLAYLIST_TOKEN ou STREAMWORKS_PUBLIC_BASE_URL no backend. */
   url: string | null
@@ -1066,7 +1073,7 @@ export async function fetchAddonCatalog(
 export async function searchAddons(
   text: string,
   signal?: AbortSignal,
-): Promise<{ ok: boolean; rows: (Pick<AddonCatalogRow, 'addon' | 'addon_name' | 'type' | 'id' | 'name'> & { items: AddonItem[] })[] }> {
+): Promise<{ ok: boolean; rows: (Pick<AddonCatalogRow, 'addon' | 'addon_name' | 'type' | 'id' | 'name' | 'section'> & { items: AddonItem[] })[] }> {
   return get(`/api/addons/search?q=${encodeURIComponent(text)}`, signal)
 }
 

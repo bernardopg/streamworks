@@ -1148,9 +1148,9 @@ def test_index_routes_answer_304_without_rebuilding(tmp_path, monkeypatch) -> No
         calls.append("groups")
         return original_groups(index, params)
 
-    def counted_categories(index):
+    def counted_categories(index, **kwargs):
         calls.append("categories")
-        return original_categories(index)
+        return original_categories(index, **kwargs)
 
     monkeypatch.setattr(crs, "_index_channel_groups", counted_groups)
     monkeypatch.setattr(crs, "_index_categories", counted_categories)
@@ -1399,3 +1399,103 @@ def test_guide_now_route_answers_over_http(tmp_path, monkeypatch) -> None:
     assert status == 200 and headers["Cache-Control"] == "no-cache"
     assert [section["slug"] for section in body["sections"]] == ["noticias"]
     assert body["sections"][0]["live"][0]["now"]["title"] == "Jornal"
+
+
+def test_playlists_live_only_and_union(tmp_path, monkeypatch):
+    monkeypatch.setattr(crs, "CURRENT_DIR", tmp_path)
+    (tmp_path / "profiles").mkdir()
+    (tmp_path / "functional.m3u").write_text(
+        '#EXTM3U\n#EXTINF:-1 tvg-type="movie",Matrix\nhttps://tv.test/movie.txt\n#EXTINF:-1 iptv-group-raw="Filmes On Demand",Batman\nhttps://tv.test/batman\n#EXTINF:-1 tvg-type="live",HBO\nhttps://tv.test/live\n'
+    )
+    (tmp_path / "profiles" / "br.m3u").write_text(
+        "https://tv.test/live\nhttps://tv.test/movie.txt\n"
+    )
+
+    def card(name, genre, *variants):
+        return ci.Card(name, name, name, genre, (), False, "", [], list(variants))
+
+    index = ci.ChannelIndex(
+        [
+            card("Matrix", "filmes", _variant("movie.txt")),
+            card("Batman", "filmes", _variant("batman")),
+            card("HBO", "filmes", _variant("live")),
+            card("Sports", "esportes", _variant("us", country="US"), _variant("br")),
+            card("NFL Channel", "esportes", _variant("nfl")),
+            card("Radio", "radio", _variant("radio")),
+        ],
+        {},
+    )
+    monkeypatch.setattr(crs, "_active_channel_index", lambda: index)
+
+    def selected(key):
+        return crs._request_index("playlists=" + key)
+
+    assert selected("functional").urls == index.urls - {
+        "https://tv.test/movie.txt",
+        "https://tv.test/batman",
+    }
+    assert selected("br").urls == {"https://tv.test/live"}
+    assert selected("us-sports").urls == {"https://tv.test/us", "https://tv.test/nfl"}
+    assert (
+        selected("br,us-sports").urls
+        == selected("br").urls | selected("us-sports").urls
+    )
+    assert not selected("none").cards
+    assert crs._index_categories(selected("none"), filtered=True)[0]["count"] == 0
+    assert not selected("../functional").cards
+    assert crs._request_index("") is index
+    assert selected("br").generation != selected("us-sports").generation
+    monkeypatch.setattr(crs, "PROFILES_PATH", tmp_path / "profiles.json")
+    crs.PROFILES_PATH.write_text('[{"slug":"br"}]')
+    rows = crs._playlists_payload()["playlists"]
+    assert rows[0]["live_entries"] == 4
+    assert rows[1]["live_entries"] == 1
+    assert rows[-1]["entries"] == 2
+
+
+def test_legacy_menu_counts_only_selected_live_groups(tmp_path, monkeypatch):
+    monkeypatch.setattr(crs, "CURRENT_DIR", tmp_path)
+    monkeypatch.setattr(crs, "PROFILES_PATH", tmp_path / "profiles.json")
+    monkeypatch.setattr(crs, "_active_channel_index", lambda: None)
+    (tmp_path / "functional.m3u").write_text(
+        "#EXTM3U\n#EXTINF:-1,Filme\nhttps://tv.test/movie.mp4\n#EXTINF:-1,NFL\nhttps://tv.test/live\n"
+    )
+    store = crs.ChannelStore()
+    monkeypatch.setattr(store, "refresh", lambda: None)
+    movie = {
+        "display_name": "Filme",
+        "variants": [{"url": "https://tv.test/movie.mp4"}],
+    }
+    sport = {
+        "display_name": "NFL",
+        "variants": [{"url": "https://tv.test/live", "categories": ["esportes"]}],
+    }
+    store._categories = [
+        {"slug": "filmes", "count": 1},
+        {"slug": "esportes", "count": 1},
+    ]
+    store._by_category_groups = {"filmes": [movie], "esportes": [sport]}
+    store._all_channel_groups = [movie, sport]
+    assert store.get_categories("functional") == [{"slug": "esportes", "count": 1}]
+    assert store.get_categories("none") == []
+    assert (
+        store.get_channel_groups(playlists="us-sports")["groups"][0]["display_name"]
+        == "NFL"
+    )
+    assert crs._playlists_payload(store)["playlists"][0]["live_entries"] == 1
+    assert len(store.get_categories()) == 2
+
+
+def test_legacy_radio_is_available_without_a_radio_profile(tmp_path, monkeypatch):
+    monkeypatch.setattr(crs, "CURRENT_DIR", tmp_path)
+    monkeypatch.setattr(crs, "PROFILES_PATH", tmp_path / "profiles.json")
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text(
+        '#EXTM3U\n#EXTINF:-1 group-title="Rádio",Rádio Teste\nhttps://tv.test/radio.mp3\n'
+        '#EXTINF:-1 group-title="Esportes",Esporte Um\nhttps://tv.test/live.m3u8\n'
+    )
+    store = crs.ChannelStore()
+    monkeypatch.setattr(store, "_playlist_path", lambda: playlist)
+    result = store.get_channel_groups(category="radio", playlists="functional")
+    assert [g["display_name"] for g in result["groups"]] == ["Rádio Teste"]
+    assert store.get_channel_groups(category="radio", playlists="none")["groups"] == []

@@ -42,10 +42,28 @@ class NativeSystemPlaybackTest {
             // Os controles somem sozinhos durante a reprodução: um toque no vídeo os
             // revela. Tocar com eles visíveis os esconderia (o botão some no buffering).
             if (!controlsShown) {
-                val metrics = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics
-                automation.executeShellCommand("input tap ${metrics.widthPixels / 2} ${metrics.heightPixels / 3}").close()
+                // A rotação pode mudar a janela sem atualizar as métricas do contexto.
+                val bounds = android.graphics.Rect()
+                automation.windows.firstOrNull {
+                    it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION
+                }?.getBoundsInScreen(bounds)
+                if (!bounds.isEmpty) {
+                    val down = android.os.SystemClock.uptimeMillis()
+                    for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                        val event = android.view.MotionEvent.obtain(
+                            down, android.os.SystemClock.uptimeMillis(), action,
+                            bounds.exactCenterX(), bounds.top + bounds.height() / 3f, 0,
+                        )
+                        event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                        try {
+                            check(automation.injectInputEvent(event, true))
+                        } finally {
+                            event.recycle()
+                        }
+                    }
+                }
             }
-            Thread.sleep(400)
+            Thread.sleep(650)
         }
         throw AssertionError("controle ausente: $label")
     }
@@ -56,7 +74,7 @@ class NativeSystemPlaybackTest {
         assumeTrue(base.isNotBlank())
         val context = ApplicationProvider.getApplicationContext<Context>()
         val preferences = context.getSharedPreferences("streamworks_user", Context.MODE_PRIVATE)
-        val original = preferences.all.mapValues { it.value as String }
+        val original = preferences.all
         var controller: PlaybackController? = null
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         try {
@@ -126,7 +144,16 @@ class NativeSystemPlaybackTest {
             // O fixture não permanece em recentes/favoritos do usuário.
             preferences.edit {
                 preferences.all.keys.filterNot { it in original }.forEach { remove(it) }
-                original.forEach { (key, value) -> putString(key, value) }
+                original.forEach { (key, value) ->
+                    when (value) {
+                        is String -> putString(key, value)
+                        is Long -> putLong(key, value)
+                        is Int -> putInt(key, value)
+                        is Float -> putFloat(key, value)
+                        is Boolean -> putBoolean(key, value)
+                        is Set<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
+                    }
+                }
             }
         }
     }

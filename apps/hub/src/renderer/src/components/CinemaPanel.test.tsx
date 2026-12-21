@@ -529,6 +529,8 @@ describe('CinemaPanel - ADD-23: seções do Cinema', () => {
     withSections()
     render(<CinemaPanel onPlay={vi.fn()} />)
     await screen.findByRole('button', { name: /filme teste/i })
+    // Aguarde também a prévia da última fileira antes de isolar o clique.
+    await waitFor(() => expect(api.fetchVodMovies).toHaveBeenCalledWith({ section: 'novelinha', limit: 12 }))
     vi.mocked(api.fetchVodMovies).mockClear()
     vi.mocked(api.fetchVodSeries).mockClear()
 
@@ -693,4 +695,10 @@ describe('CinemaPanel - COV-07: bordas', () => {
     expect(await screen.findByText(/cinema indisponível/i)).toBeInTheDocument()
     expect(screen.getByText(/502/)).toBeInTheDocument()
   })
+})
+
+it('usa identidade externa para unir traduções e separar homônimos', () => {
+  const original = { title: 'Nome', meta: { ...tmdbMeta, imdb_id: 'tt123' } }
+  const other = { title: 'Nome', meta: { ...tmdbMeta, imdb_id: 'tt456' } }
+  expect(withoutRepeatedTitles([original], [{...original, title:'Title'},other])).toEqual([original,other])
 })

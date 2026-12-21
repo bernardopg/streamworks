@@ -1,4 +1,7 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { Administration, SavedPage } from '@/components/LibraryPages'
+import { ResumeRow } from '@/components/CinemaPanel'
+import { loadLibrary } from '@/lib/library'
+import { lazy, Suspense, useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { AlertTriangle, CircleDashed, Heart, History } from 'lucide-react'
 import { fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands } from '@/api/client'
 import type { BackendStateResponse, CategoriesResponse, Category, Channel, ChannelGroup, ChannelVariant, PlayerState } from '@/types'
@@ -16,13 +19,8 @@ import VideoPlayer from '@/components/VideoPlayer'
 import SearchOverlay from '@/components/SearchOverlay'
 import TitleBar from '@/components/TitleBar'
 import MobileTabBar from '@/components/MobileTabBar'
-import OperationsPanel from '@/components/OperationsPanel'
-import DebugPanel from '@/components/DebugPanel'
-import SettingsPanel from '@/components/SettingsPanel'
-import ProfilePanel from '@/components/ProfilePanel'
 import HubPanel from '@/components/HubPanel'
 import LivePanel from '@/components/LivePanel'
-import StatsPanel from '@/components/StatsPanel'
 import CinemaPanel from '@/components/CinemaPanel'
 import { customCategorySlug, useSidebarPreferences } from '@/hooks/useSidebarPreferences'
 import { deferEffect } from '@/lib/deferEffect'
@@ -30,8 +28,15 @@ import { useMediaQuery } from '@/lib/media'
 import { openAddonTitle, openSeries } from '@/lib/cinemaIntent'
 import { CINEMA_SLUG, LIVE_SLUG, OPERATIONS_SLUG, PLAYLISTS_SLUG, parseRoute, routeHash } from '@/lib/routes'
 import type { OperationsTab } from '@/lib/routes'
-import PlaylistsPanel from '@/components/PlaylistsPanel'
 import { ADDON_SETTINGS_HASH, addonUrlFromHash, stashAddonLink } from '@/lib/addonLink'
+
+const OperationsPanel = lazy(() => import('@/components/OperationsPanel'))
+const StatsPanel = lazy(() => import('@/components/StatsPanel'))
+const SettingsPanel = lazy(() => import('@/components/SettingsPanel'))
+const DebugPanel = lazy(() => import('@/components/DebugPanel'))
+const ProfilePanel = lazy(() => import('@/components/ProfilePanel'))
+const AddonsPanel = lazy(() => import('@/components/AddonsPanel'))
+const PlaylistsPanel = lazy(() => import('@/components/PlaylistsPanel'))
 
 interface CategoryData {
   category: Category
@@ -87,9 +92,9 @@ function waitForRetry(ms: number, signal: AbortSignal): Promise<void> {
 
 export default function App() {
   const [categories, setCategories] = useState<Category[]>([])
-  const sidebarPreferences = useSidebarPreferences(categories)
-  const [activeCategory, setActiveCategory] = useState<string>(() => parseRoute(window.location.hash).slug)
+  const [activeCategory, setActiveCategory] = useState<string>(() => window.location.hash ? parseRoute(window.location.hash).slug : loadLibrary().workspace?.home ?? '__hub__')
   const [operationsTab, setOperationsTab] = useState<OperationsTab>(() => parseRoute(window.location.hash).tab)
+  const [kids, setKids] = useState(false)
   const [activeBrand, setActiveBrand] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [fullBrands, setFullBrands] = useState<Record<string, { brand: string; count: number }[]>>({})
@@ -111,6 +116,8 @@ export default function App() {
   const backendFailures = useRef(0)
   const backendRefreshInFlight = useRef<Promise<BackendRefreshResult> | null>(null)
   const library = useLibrary(backendReady)
+  const sidebarPreferences = useSidebarPreferences(categories, library.workspace?.categories,
+    library.customize ? value => library.customize?.({ categories: value }) : undefined)
   const { favorites, history, pushHistory, clearHistory } = library
   const favoriteGroups = useFavoriteGroups(
     library.favoriteEntries,
@@ -450,15 +457,15 @@ export default function App() {
   }), [isFavorite, library, mpvAvailable, player.channel, toggleFavorite])
 
   const activeData = categoryData.get(activeCategory) ?? customCategoryData.get(activeCategory)
+  const missingCategory = !activeData && !sidebarPreferences.allCategories.some(item => item.slug === activeCategory)
   const showFocusedSkeleton = backendReady
     && !activeCategory.startsWith('__')
     && activeCategory !== 'destaque'
-    && !activeData?.loaded
+    && !missingCategory && !activeData?.loaded
   const showFocusedEmpty = backendReady
     && !activeCategory.startsWith('__')
     && activeCategory !== 'destaque'
-    && activeData?.loaded
-    && activeData.groups.length === 0
+    && (missingCategory || (activeData?.loaded && activeData.groups.length === 0))
 
   // Marcas (emissoras) por categoria, derivadas dos grupos já carregados.
   // Ex: esportes -> [{brand:'ESPN', count:6}, {brand:'PREMIERE', count:5}, ...]
@@ -494,6 +501,7 @@ export default function App() {
   }, [categories, categoryData, fullBrands, sidebarPreferences.preferences.custom])
 
   const navigate = useCallback((slug: string, tab: OperationsTab = 'overview') => {
+    setKids(false)
     const route = routeHash(slug, tab)
     const parsed = parseRoute(route)
     setActiveCategory(parsed.slug)
@@ -503,7 +511,13 @@ export default function App() {
     if (window.location.hash !== route) window.history.pushState(null, '', route)
   }, [])
 
-  const selectCategory = useCallback((slug: string) => navigate(slug), [navigate])
+  const selectCategory = useCallback((slug: string) => {
+    if (slug === '__search__') { setSidebarOpen(false); setSearchOpen(true); return }
+    navigate(slug)
+  }, [navigate])
+  useEffect(() => {
+    document.querySelector('main')?.scrollTo?.({ top: 0, behavior: 'instant' })
+  }, [activeCategory])
   const selectOperationsTab = useCallback((tab: OperationsTab) => navigate(OPERATIONS_SLUG, tab), [navigate])
 
   useEffect(() => {
@@ -516,6 +530,7 @@ export default function App() {
         window.location.replace(ADDON_SETTINGS_HASH)
         return
       }
+      setKids(false)
       const route = parseRoute(window.location.hash)
       setActiveCategory(route.slug)
       setOperationsTab(route.tab)
@@ -560,9 +575,11 @@ export default function App() {
     void refreshBackendState()
   }, [refreshBackendState])
 
+  const refreshSeq = useRef(0)
   const refreshCatalog = useCallback(() => {
+    const seq = ++refreshSeq.current
     void fetchCategories().then(res => {
-      if (res.ok) applyCatalog(res)
+      if (res.ok && seq === refreshSeq.current) applyCatalog(res)
     }).catch(() => {})
   }, [applyCatalog])
 
@@ -595,7 +612,7 @@ export default function App() {
           )}
           <div
             inert={drawerNav && !sidebarOpen}
-            className={`absolute inset-y-0 bottom-[var(--tabbar-height)] left-0 z-40 transition-transform duration-200 md:static md:z-auto md:translate-x-0 ${
+            className={`absolute inset-y-0 left-0 z-40 max-md:w-full transition-transform duration-200 md:static md:z-auto md:translate-x-0 ${
               sidebarOpen ? 'translate-x-0' : '-translate-x-full'
             }`}
           >
@@ -615,17 +632,26 @@ export default function App() {
             />
           </div>
 
-          <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden scroll-smooth [scrollbar-gutter:stable] bg-black/[0.10] pb-[var(--tabbar-height)] data-[mini]:max-sm:pb-[calc(var(--tabbar-height)+5rem)]" data-mini={player.isOpen && player.minimized ? '' : undefined} aria-label="Biblioteca IPTV" data-route={activeCategory === CINEMA_SLUG ? 'cinema' : 'live'} aria-busy={!backendReady || showFocusedSkeleton}>
+          <main inert={drawerNav && sidebarOpen} className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden scroll-smooth [scrollbar-gutter:stable] bg-black/[0.10] data-[mini]:max-sm:pb-20" data-mini={player.isOpen && player.minimized ? '' : undefined} aria-label="Biblioteca IPTV" data-route={activeCategory === CINEMA_SLUG ? 'cinema' : 'live'} aria-busy={!backendReady || showFocusedSkeleton}>
+            <Suspense fallback={<p role="status" className="p-4 text-ink-400">Carregando…</p>}>
             {activeCategory === '__hub__' ? (
-              <HubPanel
+              <HubPanel categories={sidebarPreferences.visibleCategories}
                 onNavigate={selectCategory}
                 onPlay={openPlayer}
                 onClearHistory={clearHistory}
                 favorites={favoriteGroups}
                 history={history}
               />
-            ) : activeCategory === LIVE_SLUG ? (
-              <LivePanel
+            ) : activeCategory === '__admin__' ? (
+              <Administration navigate={selectCategory} />
+            ) : activeCategory === '__addons__' ? (
+              <section className="mx-auto max-w-4xl p-[var(--page-pad)]"><h1 className="my-4 text-xl font-bold">Addons</h1><AddonsPanel backendReady={backendReady}/></section>
+            ) : activeCategory === '__list__' ? (
+              <SavedPage navigate={selectCategory} play={openPlayer}/>
+            ) : activeCategory === '__resume__' ? (
+              library.continueWatching.length ? <ResumeRow all entries={library.continueWatching} onPlay={openPlayer}/> : <p className="p-6">Nenhum título em andamento.</p>
+            ) : activeCategory === LIVE_SLUG || activeCategory === '__guide__' ? (
+              <LivePanel guide={activeCategory === '__guide__'}
                 backendReady={backendReady}
                 categories={sidebarPreferences.visibleCategories}
                 onNavigate={selectCategory}
@@ -633,9 +659,9 @@ export default function App() {
                 onGroupsChange={setGridZapList}
               />
             ) : activeCategory === CINEMA_SLUG ? (
-              <CinemaPanel onPlay={(channel, variants) => openPlayer(channel, 'inline', variants)} />
+              <CinemaPanel kids={kids} onPlay={(channel, variants) => openPlayer(channel, 'inline', variants)} />
             ) : activeCategory === PLAYLISTS_SLUG ? (
-              <PlaylistsPanel backendReady={backendReady} />
+              <PlaylistsPanel backendReady={backendReady} onChange={refreshCatalog} />
             ) : activeCategory === OPERATIONS_SLUG && !window.electron
               && (operationsTab === 'overview' || operationsTab === 'stats') ? (
               // No navegador e no PWA o pipeline não roda: o menu leva só às
@@ -720,6 +746,8 @@ export default function App() {
                     />
                   )}
 
+                  {activeCategory === 'esportes' && <LivePanel sportsOnly backendReady={backendReady} categories={[]} onNavigate={selectCategory} onPlay={openPlayer} />}
+                  {activeCategory === 'infantil' && <button className="btn-violet m-3 min-h-11" onClick={() => { navigate('__cinema__'); setKids(true) }}>Abrir desenhos no Cinema</button>}
                   {/* Categoria focada: favoritos primeiro, depois países em ordem alfabética. */}
                   {!activeCategory.startsWith('__') && activeData?.loaded && activeData.groups.length > 0 && (
                     <CategoryGrid
@@ -746,6 +774,7 @@ export default function App() {
                 </div>
               </>
             )}
+            </Suspense>
           </main>
         </div>
 

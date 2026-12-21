@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Category, Channel } from '@/types'
 import Sidebar from './Sidebar'
+vi.mock('@/api/client', () => ({fetchAddons: async () => ({ addons: [] })}))
 
 const categories: Category[] = [
   { slug: '__favorites__', title: 'Favoritos', count: 2 },
@@ -27,7 +28,7 @@ describe('Sidebar', () => {
     window.electron = undefined
   })
 
-  it('fora do Electron troca Operações por Estatísticas', async () => {
+  it('fora do Electron reúne estatísticas na administração', async () => {
     const user = userEvent.setup()
     const onSelectCategory = vi.fn()
     render(
@@ -35,10 +36,10 @@ describe('Sidebar', () => {
     )
 
     expect(screen.queryByRole('button', { name: /^operações$/i })).not.toBeInTheDocument()
-    const stats = screen.getByRole('button', { name: /^estatísticas$/i })
+    const stats = screen.getByRole('button', { name: /^administração$/i })
     expect(stats).toHaveAttribute('aria-current', 'page')
     await user.click(stats)
-    expect(onSelectCategory).toHaveBeenCalledWith('__stats__')
+    expect(onSelectCategory).toHaveBeenCalledWith('__admin__')
   })
 
   it('renderiza grupos pessoais, categorias, sistema e dispara ações', async () => {
@@ -57,24 +58,25 @@ describe('Sidebar', () => {
       />,
     )
 
-    expect(screen.getByText('StreamWorks')).toBeInTheDocument()
-    const hubButton = screen.getByRole('button', { name: /^hub$/i })
-    const operationsButton = screen.getByRole('button', { name: /^operações$/i })
+    expect(screen.getByRole('navigation', { name: 'Biblioteca' })).toBeInTheDocument()
+    const hubButton = screen.getByRole('button', { name: /^início$/i })
+    const operationsButton = screen.getByRole('button', { name: /^administração$/i })
     expect(hubButton.compareDocumentPosition(operationsButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByText('Favoritos')).toBeInTheDocument()
-    expect(screen.getByText('Recentes')).toBeInTheDocument()
+    expect(screen.getByText('Histórico')).toBeInTheDocument()
+    await user.click(screen.getByText('Categorias de TV'))
     expect(screen.getByText('12k')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /esportes/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByText('Canal ao vivo')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /^operações$/i }))
+    await user.click(screen.getByRole('button', { name: /^administração$/i }))
     await user.click(screen.getByRole('button', { name: /todos/i }))
     await user.click(screen.getByRole('button', { name: /limpar histórico/i }))
-    await user.click(screen.getByRole('button', { name: /debug/i }))
+    await user.click(screen.getByRole('button', { name: /configurações/i }))
 
-    expect(onSelectCategory).toHaveBeenCalledWith('__operations__')
+    expect(onSelectCategory).toHaveBeenCalledWith('__admin__')
     expect(onSelectCategory).toHaveBeenCalledWith('todos')
-    expect(onSelectCategory).toHaveBeenCalledWith('__debug__')
+    expect(onSelectCategory).toHaveBeenCalledWith('__settings__')
     expect(onClearHistory).toHaveBeenCalledTimes(1)
   })
 

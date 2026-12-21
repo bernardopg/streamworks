@@ -221,7 +221,9 @@ describe('SearchOverlay - COV-07: bordas', () => {
     await typeAndWait('sport')
     const input = screen.getByLabelText(/buscar por canal/i)
     // Do primeiro, a seta para cima vai ao último.
+    expect(input).toHaveFocus()
     fireEvent.keyDown(input, { key: 'ArrowUp' })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reproduzir SporTV 2', exact: true })).toHaveAttribute('aria-current', 'true'))
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'sportv' }), 'inline', undefined)
   })
@@ -391,6 +393,23 @@ describe('SearchOverlay - busca única', () => {
     )
   })
 
+  it.each([
+    ['Animes', 'anime'], ['Doramas', 'dorama'], ['Novelas', 'novela'],
+    ['Novelinhas', 'novelinha'], ['Desenhos', 'desenho'],
+  ])('%s combina filmes e séries da seção e limpa ambos ao voltar ao vivo', async (label, section) => {
+    renderSearch()
+    fireEvent.change(input(), { target: { value: 'bo' } })
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    expect(await screen.findByRole('button', { name: 'Abrir Série Boa' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reproduzir Filme Bom' })).toBeInTheDocument()
+    expect(fetchVodMovies).toHaveBeenCalledWith({ q: 'bo', section, limit: 60, offset: 0 })
+    expect(fetchVodSeries).toHaveBeenCalledWith({ q: 'bo', section, limit: 59, offset: 0 })
+    fireEvent.click(screen.getByRole('button', { name: 'Ao vivo' }))
+    expect(await screen.findByRole('button', { name: 'Reproduzir ESPN HD' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Abrir Série Boa' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reproduzir Filme Bom' })).not.toBeInTheDocument()
+  })
+
   it('o escopo Filmes busca no catálogo VOD e toca o filme', async () => {
     const { onPlay, onClose } = renderSearch()
     fireEvent.change(input(), { target: { value: 'bom' } })
@@ -433,7 +452,7 @@ describe('SearchOverlay - busca única', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('catálogo VOD indisponível mantém a lista anterior e trocar para o mesmo escopo não busca de novo', async () => {
+  it('catálogo VOD indisponível limpa a lista anterior e trocar para o mesmo escopo não busca de novo', async () => {
     vi.mocked(fetchVodMovies).mockResolvedValue({ ok: true, available: false, total: 0, offset: 0, limit: 60, items: [] })
     renderSearch()
     fireEvent.change(input(), { target: { value: 'sport' } })
@@ -444,7 +463,7 @@ describe('SearchOverlay - busca única', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Filmes' }))
     await waitFor(() => expect(fetchVodMovies).toHaveBeenCalledTimes(1))
     await act(async () => {})
-    expect(screen.getByRole('button', { name: 'Reproduzir ESPN HD' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reproduzir ESPN HD' })).not.toBeInTheDocument()
   })
 
   it('"Carregar mais" pede a página seguinte e junta sem repetir', async () => {
@@ -596,15 +615,38 @@ describe('SearchOverlay - busca nos addons', () => {
     expect(names()).toHaveLength(1)
 
     fireEvent.click(screen.getByRole('button', { name: 'Séries' }))
-    // Anime (tipo de seção) fica com as séries.
-    expect(names()).toEqual([
-      'Abrir Série dos Addons, do addon Cinemeta',
-      'Abrir Anime dos Addons, do addon Anime Kitsu',
-    ])
+    expect(names()).toEqual(['Abrir Série dos Addons, do addon Cinemeta'])
+    fireEvent.click(screen.getByRole('button', { name: 'Animes' }))
+    expect(names()).toEqual(['Abrir Anime dos Addons, do addon Anime Kitsu'])
+    expect(fetchVodMovies).toHaveBeenCalledWith(expect.objectContaining({ section: 'anime' }))
     expect(screen.getByRole('button', { name: 'Abrir Anime dos Addons, do addon Anime Kitsu' })).toHaveTextContent('Anime')
     fireEvent.click(screen.getByRole('button', { name: 'Filmes' }))
     expect(names()).toHaveLength(3)
     expect(searchAddons).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['catálogo', 'addons'])('navega quando %s responde primeiro', async primeiro => {
+    let liberar!: () => void
+    const espera = new Promise<void>(resolve => { liberar = resolve })
+    vi.mocked(searchAddons).mockImplementation(async () => {
+      if (primeiro === 'catálogo') await espera
+      return { ok: true, rows }
+    })
+    vi.mocked(fetchVodMovies).mockImplementation(async () => {
+      if (primeiro === 'addons') await espera
+      return empty
+    })
+    const { onOpenAddonTitle } = renderSearch()
+    fireEvent.click(screen.getByRole('button', { name: 'Filmes' }))
+    fireEvent.change(input(), { target: { value: 'matrix' } })
+    await waitFor(() => expect(searchAddons).toHaveBeenCalledWith('matrix'))
+    await act(async () => liberar())
+    await screen.findByRole('region', { name: 'Resultados dos seus addons' })
+    act(() => input().focus())
+    fireEvent.keyDown(input(), { key: 'ArrowDown' })
+    expect(section().querySelector('[aria-current="true"]')).toHaveAccessibleName(/The Movie Database Addon/)
+    fireEvent.keyDown(input(), { key: 'Enter' })
+    expect(onOpenAddonTitle).toHaveBeenCalledWith(matrixTmdb)
   })
 
   it('junta catálogo e addons: contagem com atalho e as setas percorrem os dois', async () => {
@@ -628,10 +670,14 @@ describe('SearchOverlay - busca nos addons', () => {
     fireEvent.click(screen.getByRole('button', { name: '3 nos seus addons' }))
     expect(scrolled).toContain('search-addon-results')
 
-    // Setas: do filme do catálogo para o primeiro e o segundo dos addons.
-    fireEvent.keyDown(window, { key: 'ArrowDown' })
-    fireEvent.keyDown(window, { key: 'ArrowDown' })
-    fireEvent.keyDown(window, { key: 'Enter' })
+    // Enter pertence ao campo de busca quando o foco volta do atalho.
+    act(() => input().focus())
+    expect(input()).toHaveFocus()
+    fireEvent.keyDown(input(), { key: 'ArrowDown' })
+    fireEvent.keyDown(input(), { key: 'ArrowDown' })
+    await waitFor(() => expect(section().querySelector('[aria-current="true"]'))
+      .toHaveAccessibleName(/The Movie Database Addon/))
+    fireEvent.keyDown(input(), { key: 'Enter' })
     expect(onOpenAddonTitle).toHaveBeenCalledWith(matrixTmdb)
     expect(onPlay).not.toHaveBeenCalled()
   })

@@ -26,7 +26,7 @@ import time
 import unicodedata
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from functools import lru_cache
 from http import HTTPStatus
@@ -728,6 +728,7 @@ _CATEGORY_MAP: dict[str, str] = {
 }
 
 _CATEGORY_LABELS: dict[str, str] = {
+    "radio": "Rádio",
     "destaque": "Em Destaque",
     "esportes": "Esportes",
     "noticias": "Notícias",
@@ -3255,6 +3256,16 @@ class ChannelStore:
                 seen_titles_per_cat,
             )
 
+            # Sem índice, a aba Rádio também precisa existir sem um perfil
+            # publicado. Uma categoria ausente faria a consulta devolver toda
+            # a grade. Preserve as fontes alternativas na versão sem dedup.
+            stations = [ch for ch in channels if _channel_is_radio(ch)]
+            by_category_raw["radio"] = stations
+            first_station: dict[str, dict] = {}
+            for station in stations:
+                first_station.setdefault(station["title"].casefold(), station)
+            by_category["radio"] = list(first_station.values())
+
             # Build featured "destaque" — prefer channels with logos
             featured: list[dict] = []
             featured_seen: set[str] = set()
@@ -3350,10 +3361,20 @@ class ChannelStore:
             self._categories = categories
             self._logo_urls = self._logo_allowlist(channels)
 
-    def get_categories(self) -> list[dict]:
+    def get_categories(self, playlists: str = "") -> list[dict]:
         self.refresh()
         with self._lock:
-            return list(self._categories)
+            if not playlists:
+                return list(self._categories)
+            return [
+                {**category, "count": len(selected)}
+                for category in self._categories
+                if (
+                    selected := _selected_live_groups(
+                        self._by_category_groups[category["slug"]], playlists
+                    )
+                )
+            ]
 
     def published_run_id(self) -> str | None:
         self.refresh()
@@ -3687,6 +3708,7 @@ class ChannelStore:
         country: str = "",
         sort_by: str = "",
         sport: str = "",
+        playlists: str = "",
     ) -> dict:
         """Retorna grupos paginados, com filtros e países disponíveis.
 
@@ -3699,6 +3721,9 @@ class ChannelStore:
                 pool = self._by_category_groups[category]
             else:
                 pool = self._all_channel_groups
+
+            if playlists:
+                pool = _selected_live_groups(pool, playlists)
 
             if brand:
                 wanted = brand.strip().casefold()
@@ -4059,6 +4084,151 @@ _CHANNEL_INDEX = channel_index.IndexHolder(
 _DESTAQUE_GENRES = ("esportes", "noticias", "filmes", "infantil", "musica", "series")
 
 
+def _playlist_stamp(path: Path) -> tuple[Path, int]:
+    try:
+        return path, path.stat().st_mtime_ns
+    except OSError:
+        return path, 0
+
+
+@lru_cache(maxsize=48)
+def _playlist_urls(stamp: tuple[Path, int], vod_only: bool = False) -> frozenset[str]:
+    # O índice antigo perdeu o tvg-type. Usar o EXTINF preserva canais de
+    # cinema (HBO, Telecine) e rádios sem confundir gênero com tipo de mídia.
+    urls = set()
+    vod = False
+    try:
+        with stamp[0].open(encoding="utf-8", errors="replace") as lines:
+            for raw in lines:
+                line = raw.strip()
+                if line.startswith("#EXTINF"):
+                    vod = vod_only and bool(
+                        re.search(
+                            r"""\b(?:iptv-group(?:-raw)?|group-title)\s*=\s*["'][^"']*\b(?:on[ -]?demand|sob demanda|vod)\b""",
+                            line,
+                            re.I,
+                        )
+                        or re.search(
+                            r"""\b(?:tvg-type|iptv-vod-kind|vod-type|media-type|content-type)\s*=\s*["'](?:movies?|films?|filmes?|vod|series?|episodes?|recordings?|tvshows?)["']""",
+                            line,
+                            re.I,
+                        )
+                    )
+                elif line and not line.startswith("#"):
+                    if (
+                        not vod_only
+                        or vod
+                        or re.search(
+                            r"/(?:movie|series)/|\.(?:mp4|mkv|avi|webm|m4v)(?:[?#]|$)",
+                            line,
+                            re.I,
+                        )
+                    ):
+                        urls.add(line)
+                    vod = False
+    except OSError:
+        return frozenset()
+    return frozenset(urls)
+
+
+def _selected_live_groups(pool: list[dict], playlists: str) -> list[dict]:
+    """Sem índice, mantenha as contagens do menu iguais às variantes visíveis."""
+    excluded, allowed, sports = _live_selection(playlists)
+    selected = []
+    for group in pool:
+        variants = [
+            v
+            for v in group["variants"]
+            if v["url"] not in excluded
+            and (
+                allowed is None
+                or v["url"] in allowed
+                or (
+                    sports
+                    and "esportes" in v.get("categories", ())
+                    and (
+                        v.get("country") == "US"
+                        or re.search(
+                            r"\b(?:NFL|NBA|NHL|MLB)\b", group["display_name"], re.I
+                        )
+                    )
+                )
+            )
+        ]
+        if variants:
+            selected.append(
+                {
+                    **group,
+                    "variants": variants,
+                    "primary": variants[0],
+                    "variant_count": len(variants),
+                    "country": variants[0].get("country", ""),
+                    "countries": sorted({v.get("country") or "" for v in variants}),
+                }
+            )
+    return selected
+
+
+def _live_selection(raw: str) -> tuple[frozenset[str], frozenset[str] | None, bool]:
+    excluded = _playlist_urls(_playlist_stamp(CURRENT_DIR / "functional.m3u"), True)
+    slugs = set(raw.split(","))
+    if "functional" in slugs:
+        return excluded, None, False
+    paths = sorted(
+        slug
+        for slug in slugs
+        if re.fullmatch("[a-z0-9-]{1,80}", slug) and slug != "us-sports"
+    )
+    urls = frozenset().union(
+        *(
+            _playlist_urls(_playlist_stamp(CURRENT_DIR / "profiles" / f"{slug}.m3u"))
+            for slug in paths[:64]
+        )
+    )
+    return excluded, urls, "us-sports" in slugs
+
+
+@lru_cache(maxsize=4)
+def _live_view(
+    index: channel_index.ChannelIndex,
+    excluded: frozenset[str],
+    urls: frozenset[str] | None,
+    sports: bool,
+) -> channel_index.ChannelIndex:
+    cards = []
+    for card in index.cards:
+        variants = [
+            v
+            for v in card.variants
+            if v["url"] not in excluded
+            and (
+                urls is None
+                or v["url"] in urls
+                or (
+                    sports
+                    and card.genre == "esportes"
+                    and (
+                        v["country"] == "US"
+                        or re.search(r"\b(?:NFL|NBA|NHL|MLB)\b", card.name, re.I)
+                    )
+                )
+            )
+        ]
+        if variants:
+            cards.append(replace(card, variants=variants))
+    view = channel_index.ChannelIndex(cards, index.meta)
+    view.generation = f"{index.generation}:{hash((excluded, urls, sports))}"
+    return view
+
+
+def _request_index(query: str) -> channel_index.ChannelIndex | None:
+    index = _active_channel_index()
+    selection = parse_qs(query).get("playlists")
+    if index is None or not selection:
+        return index
+    return _live_view(index, *_live_selection(selection[0]))
+
+
 def _active_channel_index() -> channel_index.ChannelIndex | None:
     """Índice do run publicado; um índice de outro run não responde."""
     index = _CHANNEL_INDEX.get()
@@ -4263,11 +4433,21 @@ def _index_group(card: channel_index.Card, variants: list[dict]) -> dict:
     }
 
 
-def _index_categories(index: channel_index.ChannelIndex) -> list[dict]:
+def _index_categories(
+    index: channel_index.ChannelIndex, *, filtered: bool = False
+) -> list[dict]:
     """Abas = categorias com canais funcionando, mais destaque e "todos"."""
     filters = channel_index.Filters()
     counts = {item["value"]: item["count"] for item in index.facets(filters)["genre"]}
-    tabs = [{"slug": "destaque", "title": "Em Destaque", "count": 24}]
+    tabs = [
+        {
+            "slug": "destaque",
+            "title": "Em Destaque",
+            "count": len(_index_featured_groups(index, channel_index.Filters()))
+            if filtered
+            else 24,
+        }
+    ]
     tabs += [
         {"slug": slug, "title": label, "count": counts[slug]}
         for slug, label in channel_index.GENRES
@@ -6501,13 +6681,14 @@ def _get_or_start_transcode_session(
     *,
     vod: bool = False,
     hevc: bool = False,
+    start_ms: int = 0,
     runtime: ControlRoomRuntime | None = None,
 ) -> str:
     # Probes demoram: outro reload não pode abrir uma segunda conexão à fonte.
     # O lock de leitura das sessões fica livre para servir segmentos existentes.
     with _transcode_start_lock:
         return _start_transcode_session(
-            ffmpeg, url, vod=vod, hevc=hevc, runtime=runtime
+            ffmpeg, url, vod=vod, hevc=hevc, start_ms=start_ms, runtime=runtime
         )
 
 
@@ -6517,6 +6698,7 @@ def _start_transcode_session(
     *,
     vod: bool = False,
     hevc: bool = False,
+    start_ms: int = 0,
     runtime: ControlRoomRuntime | None = None,
 ) -> str:
     """Retorna o ID de uma sessão de transcode HLS para a URL dada.
@@ -6539,16 +6721,17 @@ def _start_transcode_session(
     """
     runtime = runtime or DEFAULT_CONTROL_ROOM_RUNTIME
     _gc_transcode_sessions(runtime=runtime)
-    # chave canônica por URL (estável entre requests do mesmo stream)
-    plain_key = hashlib.sha256(f"{vod}:{url}".encode()).hexdigest()[:16]
-    hevc_key = hashlib.sha256(f"{vod}:hevc:{url}".encode()).hexdigest()[:16]
+    # Dois segmentos zero em pontos distintos não pertencem à mesma timeline.
+    key_url = f"{start_ms}:{url}" if start_ms else url
+    plain_key = hashlib.sha256(f"{vod}:{key_url}".encode()).hexdigest()[:16]
+    hevc_key = hashlib.sha256(f"{vod}:hevc:{key_url}".encode()).hexdigest()[:16]
 
     with _transcode_lock:
         for sid, sess in _transcode_sessions.items():
             # Quem decodifica HEVC usa a cópia; a sessão comum só serve a ele
             # quando a origem não é HEVC (senão seria a recodificação lenta).
             reusable = sess.get("url_key") == plain_key and not (
-                hevc and sess.get("source_video") in _HEVC_CODECS
+                not start_ms and hevc and sess.get("source_video") in _HEVC_CODECS
             )
             if reusable or (hevc and sess.get("url_key") == hevc_key):
                 proc = sess.get("proc")
@@ -6595,7 +6778,9 @@ def _start_transcode_session(
     video_codec, audio_codec, damaged = _probe_transcode_input(
         ffmpeg, url, vod=vod, runtime=runtime
     )
-    hevc_copy = hevc and video_codec in _HEVC_CODECS
+    # Com cópia, -ss pode voltar ao quadro-chave anterior ao salto.
+    # Decodifique a partir dele e descarte o trecho anterior ao destino.
+    hevc_copy = not start_ms and hevc and video_codec in _HEVC_CODECS
     needs_video_transcode = not hevc_copy and (
         video_codec
         not in (
@@ -6605,8 +6790,9 @@ def _start_transcode_session(
             None,
         )
         or damaged
+        or start_ms > 0
     )
-    needs_audio_transcode = audio_codec not in ("aac", "", None)
+    needs_audio_transcode = start_ms > 0 or audio_codec not in ("aac", "", None)
 
     if hevc_copy:
         v_args = ["-c:v", "copy", "-tag:v", "hvc1"]
@@ -6661,6 +6847,8 @@ def _start_transcode_session(
         ]
     if vod:
         input_args = ["-i", url]
+        if start_ms:
+            input_args[:0] = ["-ss", f"{start_ms / 1000:.3f}"]
         hls_args = [
             "-hls_time",
             str(TRANSCODE_VOD_SEG_DURATION),
@@ -6744,6 +6932,35 @@ def _start_transcode_session(
     return sid
 
 
+def _vod_duration(url: str, runtime: ControlRoomRuntime) -> float | None:
+    """O manifesto EVENT anuncia só a parte já convertida do filme."""
+    ffprobe = runtime.find_binary("ffprobe")
+    if not ffprobe:
+        return None
+    try:
+        result = runtime.run(
+            [
+                ffprobe,
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=nw=1:nk=1",
+                "-user_agent",
+                USER_AGENT,
+                url,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=PROBE_CODEC_TIMEOUT,
+        )
+        seconds = float(result.stdout.strip())
+        return seconds if 0 < seconds <= 86400 else None
+    except (subprocess.TimeoutExpired, OSError, ValueError):
+        return None
+
+
 def transcode_proxy_response(
     handler: BaseHTTPRequestHandler,
     relay: HlsRelay,
@@ -6751,6 +6968,8 @@ def transcode_proxy_response(
     *,
     vod: bool = False,
     hevc: bool = False,
+    start_ms: int = 0,
+    metadata: bool = False,
     runtime: ControlRoomRuntime | None = None,
 ) -> None:
     """Fallback final do player web (Safari/iPad): devolve um manifest HLS
@@ -6774,6 +6993,16 @@ def transcode_proxy_response(
             status=HTTPStatus.FORBIDDEN,
         )
         return
+    if not 0 <= start_ms <= 86400000 or (not vod and (metadata or start_ms)):
+        json_response(
+            handler,
+            {"ok": False, "error": "posição VOD inválida"},
+            status=HTTPStatus.BAD_REQUEST,
+        )
+        return
+    if metadata:
+        json_response(handler, {"duration": _vod_duration(url, runtime)})
+        return
     ffmpeg = runtime.find_binary("ffmpeg")
     if not ffmpeg:
         json_response(
@@ -6784,7 +7013,7 @@ def transcode_proxy_response(
         return
 
     sid = _get_or_start_transcode_session(
-        ffmpeg, url, vod=vod, hevc=hevc, runtime=runtime
+        ffmpeg, url, vod=vod, hevc=hevc, start_ms=start_ms, runtime=runtime
     )
     with _transcode_lock:
         sess = _transcode_sessions.get(sid)
@@ -6960,7 +7189,7 @@ def _playlist_entry_count(path: Path) -> int | None:
     return count
 
 
-def _playlists_payload() -> dict:
+def _playlists_payload(store: ChannelStore | None = None) -> dict:
     """Playlists publicadas (perfis + funcional) agrupadas por seção.
 
     O link usa a mesma rota protegida do gateway
@@ -7006,6 +7235,43 @@ def _playlists_payload() -> dict:
                 "url": link(f"profiles/{quote(slug, safe='')}.m3u"),
             }
         )
+    index = _active_channel_index()
+    if index is not None:
+        live = _live_view(index, *_live_selection("functional"))
+        # Contar canais distintos depois da filtragem. O M3U também inclui
+        # filmes e várias fontes da mesma emissora.
+        working = live.query(channel_index.Filters(), limit=len(live.cards)).cards
+        by_url = {v["url"]: card.key for card, variants in working for v in variants}
+        for item in items:
+            if item["entries"] is None:
+                continue
+            slug = item["slug"]
+            if slug == "functional":
+                item["live_entries"] = len(working)
+            else:
+                urls = _playlist_urls(
+                    _playlist_stamp(CURRENT_DIR / "profiles" / f"{slug}.m3u")
+                )
+                item["live_entries"] = len(
+                    {by_url[url] for url in urls if url in by_url}
+                )
+        us = _live_view(index, *_live_selection("us-sports"))
+        items.append(
+            {
+                "slug": "us-sports",
+                "title": "Estados Unidos · Esportes",
+                "description": "Edições dos EUA e canais das ligas NFL, NBA, MLB e NHL. Os jogos dependem da programação.",
+                "section": "Países",
+                "entries": us.query(channel_index.Filters(), limit=0).total,
+                "url": None,
+            }
+        )
+    elif isinstance(store, ChannelStore):
+        for item in items:
+            if item["entries"] is not None:
+                item["live_entries"] = store.get_channel_groups(
+                    playlists=item["slug"], limit=1
+                )["total"]
     return {"ok": True, "playlists": items, "links": bool(base and token)}
 
 
@@ -7783,7 +8049,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
 
             if (
                 parsed.path == "/api/categories"
-                and (index := _active_channel_index()) is not None
+                and (index := _request_index(parsed.query)) is not None
             ):
                 categories_index = index
                 _index_route(
@@ -7794,14 +8060,22 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     lambda: {
                         "ok": True,
                         "run_id": categories_index.run_id,
-                        "categories": _index_categories(categories_index),
+                        "categories": _index_categories(
+                            categories_index,
+                            filtered="playlists" in parse_qs(parsed.query),
+                        ),
                         "source": "channel_index",
                     },
                 )
                 return
 
             if parsed.path == "/api/categories":
-                categories = store.get_categories()
+                selection = parse_qs(parsed.query).get("playlists")
+                categories = (
+                    store.get_categories(selection[0])
+                    if selection
+                    else store.get_categories()
+                )
                 json_response(
                     self,
                     {
@@ -7832,7 +8106,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
             if parsed.path == "/api/channel-groups/lookup":
                 lookup_query = parse_qs(parsed.query)
                 keys = _lookup_keys(lookup_query.get("keys", [""])[0])
-                index = _active_channel_index()
+                index = _request_index(parsed.query)
                 if index is not None:
                     # Sem ``memo``: cada pessoa pede as próprias chaves, e
                     # achar os cards custa um dicionário por chave.
@@ -7870,7 +8144,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
 
             if (
                 parsed.path == "/api/channel-groups"
-                and (index := _active_channel_index()) is not None
+                and (index := _request_index(parsed.query)) is not None
             ):
                 groups_index = index
                 params = _flat_query(parse_qs(parsed.query))
@@ -7889,7 +8163,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
 
             if (
                 parsed.path == "/api/catalog.m3u"
-                and (index := _active_channel_index()) is not None
+                and (index := _request_index(parsed.query)) is not None
             ):
                 body = _index_m3u(index, _flat_query(parse_qs(parsed.query))).encode()
                 self.send_response(HTTPStatus.OK)
@@ -7913,6 +8187,11 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 except (ValueError, IndexError):
                     limit, offset = 40, 0
                 result = store.get_channel_groups(
+                    **(
+                        {"playlists": query["playlists"][0]}
+                        if "playlists" in query
+                        else {}
+                    ),
                     category=cat,
                     query=q,
                     limit=limit,
@@ -8046,7 +8325,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
 
             if (
                 parsed.path == "/api/category-brands"
-                and (index := _active_channel_index()) is not None
+                and (index := _request_index(parsed.query)) is not None
             ):
                 brands_index = index
                 params = _flat_query(parse_qs(parsed.query))
@@ -8089,10 +8368,13 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
 
             if parsed.path == "/stream-transcode":
                 query = parse_qs(parsed.query)
+                start = query.get("startMs", ["0"])[0]
                 transcode_proxy_response(
                     self,
                     relay,
                     query.get("url", [""])[0],
+                    start_ms=int(start) if re.fullmatch(r"[0-9]{1,8}", start) else -1,
+                    metadata=query.get("metadata", [""])[0] == "1",
                     vod=query.get("vod", [""])[0] == "1",
                     hevc=query.get("hevc", [""])[0] == "1",
                 )
@@ -8125,7 +8407,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 return
 
             if parsed.path == "/api/playlists":
-                json_response(self, _playlists_payload())
+                json_response(self, _playlists_payload(store))
                 return
 
             if parsed.path == "/api/playlist-status":
@@ -8226,7 +8508,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                 json_response(
                     self,
                     _guide_now_payload(
-                        _active_channel_index(), _guide_index(store), time.time()
+                        _request_index(parsed.query), _guide_index(store), time.time()
                     ),
                     cache_control="no-cache",
                 )

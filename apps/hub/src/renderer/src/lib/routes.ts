@@ -33,6 +33,7 @@ export const OPERATIONS_SLUG = '__operations__'
 export const LEGACY_STATS_SLUG = '__stats__'
 
 /** Páginas de sistema que vivem sob `#/operations/<página>`. */
+const PERSONAL = ['guide', 'resume', 'list', 'addons', 'admin'] as const
 const SYSTEM_PAGES = ['debug', 'settings', 'profile'] as const
 
 export interface Route {
@@ -47,6 +48,7 @@ function isOperationsTab(value: string | undefined): value is OperationsTab {
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
   const [head, sub] = parts
+  if (PERSONAL.some(id => id === head)) return { slug: `__${head}__`, tab: 'overview' }
   if (head === 'cinema') return { slug: CINEMA_SLUG, tab: 'overview' }
   if (head === 'playlists') return { slug: PLAYLISTS_SLUG, tab: 'overview' }
   if (head === 'live') return { slug: sub || LIVE_SLUG, tab: 'overview' }
@@ -58,6 +60,7 @@ export function parseRoute(hash: string): Route {
 }
 
 export function routeHash(slug: string, tab: OperationsTab = 'overview'): string {
+  for (const id of PERSONAL) if (slug === `__${id}__`) return `#/${id}`
   if (slug === HUB_SLUG) return '#/hub'
   if (slug === CINEMA_SLUG) return '#/cinema'
   if (slug === LIVE_SLUG) return '#/live'

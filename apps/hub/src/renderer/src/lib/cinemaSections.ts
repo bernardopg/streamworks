@@ -90,12 +90,14 @@ const COVERS = 4
 export async function loadSectionCovers(
   section: CinemaSection,
   row?: Pick<AddonCatalogRow, 'addon' | 'type' | 'id'>,
+  onPreview?: (items: (import('@/types').VodItem | import('@/types').VodSeries)[]) => void,
 ): Promise<string[]> {
   const covers: string[] = []
   const add = (src: string) => { if (src && !covers.includes(src)) covers.push(src) }
   if (section.movies + section.series > 0) {
     const options = { section: section.id, limit: 12 }
     const page = await (section.series > 0 ? fetchVodSeries(options) : fetchVodMovies(options)).catch(() => null)
+    if (page?.items.length) onPreview?.(page.items)
     for (const item of page?.items ?? []) {
       // Logo em http é barrado pela CSP do Hub; a capa do TMDB é sempre https.
       add(item.meta?.poster_path ? tmdbImage(item.meta.poster_path, 'w342') : item.logo.startsWith('https://') ? item.logo : '')

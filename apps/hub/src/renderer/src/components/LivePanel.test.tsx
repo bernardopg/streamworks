@@ -88,6 +88,14 @@ describe('LivePanel', () => {
     vi.useRealTimers()
   })
 
+  it('o guia seleciona o canal e permite ir para a categoria', async () => {
+    const { onPlay, onNavigate } = renderLive({ guide: true })
+    fireEvent.click(await screen.findByText('Jornal 0'))
+    expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({card_name:'Jornal 0'}), 'inline', undefined)
+    fireEvent.click(screen.getByText(/Notícias ›/))
+    expect(onNavigate).toHaveBeenCalledWith('noticias')
+  })
+
   it('abre com esportes no ar, com horário, progresso e o que vem a seguir', async () => {
     const { onPlay, onGroupsChange } = renderLive()
     expect(document.querySelector('[data-live-skeleton]')).toBeInTheDocument()

@@ -11,6 +11,7 @@ import { channelToGroup } from '@/lib/groups'
 
 vi.mock('@/api/client', () => ({
   apiProbe: vi.fn().mockResolvedValue({ ok: true }),
+  isServerStream: () => false,
   fetchBackendState: vi.fn(),
   fetchCategories: vi.fn(),
   fetchChannelGroups: vi.fn(),
@@ -309,7 +310,7 @@ describe('App', () => {
 
     const sidebar = await screen.findByRole('complementary', { name: /sidebar mock/i })
     await user.click(within(sidebar).getByRole('button', { name: 'Operations' }))
-    await user.click(screen.getByRole('button', { name: /operations panel/i }))
+    await user.click(await screen.findByRole('button', { name: /operations panel/i }))
     await waitFor(() => expect(fetchCategories).toHaveBeenCalledTimes(2))
 
     // Estatísticas mora na aba de Operações; o slug antigo abre direto nela.
@@ -318,13 +319,13 @@ describe('App', () => {
     expect(window.location.hash).toBe('#/operations/stats')
 
     await user.click(within(sidebar).getByRole('button', { name: 'Debug' }))
-    expect(screen.getByText('Debug panel')).toBeInTheDocument()
+    expect(await screen.findByText('Debug panel')).toBeInTheDocument()
 
     await user.click(within(sidebar).getByRole('button', { name: 'Settings' }))
-    expect(screen.getByText('Settings panel')).toBeInTheDocument()
+    expect(await screen.findByText('Settings panel')).toBeInTheDocument()
 
     await user.click(within(sidebar).getByRole('button', { name: 'Profile' }))
-    expect(screen.getByText('Profile panel')).toBeInTheDocument()
+    expect(await screen.findByText('Profile panel')).toBeInTheDocument()
 
     await user.click(within(sidebar).getByRole('button', { name: 'Destaque' }))
   })
@@ -560,7 +561,7 @@ describe('App', () => {
       render(<App />)
       const sidebar = await screen.findByRole('complementary', { name: /sidebar mock/i })
       await user.click(within(sidebar).getByRole('button', { name: 'Stats' }))
-      expect(screen.getByText('Stats panel')).toBeInTheDocument()
+      expect(await screen.findByText('Stats panel')).toBeInTheDocument()
       expect(screen.queryByText(/Operations panel/)).not.toBeInTheDocument()
       expect(window.location.hash).toBe('#/operations/stats')
     })

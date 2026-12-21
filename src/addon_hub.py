@@ -387,6 +387,9 @@ class AddonHub:
                     "type": catalog["type"],
                     "id": catalog["id"],
                     "name": catalog["name"],
+                    "section": cinema_sections.for_catalog(
+                        catalog["type"], catalog["name"], catalog["id"]
+                    ),
                     "items": items[:60],
                 }
             )

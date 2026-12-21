@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import SeekBar from '@/components/SeekBar'
 
-function setup(opts: { paused?: boolean; currentSrc?: string } = {}) {
+function setup(opts: { paused?: boolean; deferScrub?: boolean; currentSrc?: string } = {}) {
   const video = document.createElement('video')
   Object.defineProperty(video, 'paused', { configurable: true, get: () => opts.paused ?? false })
   Object.defineProperty(video, 'currentSrc', { configurable: true, value: opts.currentSrc ?? '' })
@@ -13,7 +13,7 @@ function setup(opts: { paused?: boolean; currentSrc?: string } = {}) {
   videoRef.current = video
   const onSeek = vi.fn()
   render(
-    <SeekBar videoRef={videoRef} position={30} duration={100} onSeek={onSeek} formatTime={s => `t${Math.round(s)}`} />,
+    <SeekBar deferScrub={opts.deferScrub} videoRef={videoRef} position={30} duration={100} onSeek={onSeek} formatTime={s => `t${Math.round(s)}`} />,
   )
   const slider = screen.getByRole('slider', { name: 'Posição do vídeo' })
   // Trilha de 200px a partir de x=0: cada pixel vale 0,5 s.
@@ -22,6 +22,16 @@ function setup(opts: { paused?: boolean; currentSrc?: string } = {}) {
 }
 
 describe('SeekBar', () => {
+  it('durante a conversão só solicita o ponto final ao soltar', () => {
+    const { onSeek, slider } = setup({ deferScrub: true })
+    fireEvent.pointerDown(slider, { button: 0, clientX: 20 })
+    fireEvent.pointerMove(slider, { clientX: 140 })
+    expect(onSeek).not.toHaveBeenCalled()
+    fireEvent.pointerUp(slider, { clientX: 180 })
+    expect(onSeek).toHaveBeenCalledExactlyOnceWith(90)
+  })
+
+
   it('hover mostra o timestamp do ponto sem buscar', () => {
     const { onSeek, slider } = setup()
     fireEvent.pointerEnter(slider)

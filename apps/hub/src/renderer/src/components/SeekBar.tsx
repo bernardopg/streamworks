@@ -5,6 +5,7 @@ interface Props {
   position: number
   duration: number
   onSeek: (seconds: number) => void
+  deferScrub?: boolean
   formatTime: (seconds: number) => string
 }
 
@@ -14,7 +15,7 @@ const PREVIEW_WIDTH = 176
  * Timeline de VOD no estilo YouTube/Netflix: hover mostra timestamp e frame do
  * ponto; clicar pausa, arrastar faz scrub e soltar retoma se estava tocando.
  */
-export default function SeekBar({ videoRef, position, duration, onSeek, formatTime }: Props) {
+export default function SeekBar({ videoRef, position, duration, onSeek, deferScrub, formatTime }: Props) {
   const trackRef = useRef<HTMLDivElement>(null)
   const previewRef = useRef<HTMLVideoElement>(null)
   const resumeAfterScrubRef = useRef(false)
@@ -35,9 +36,9 @@ export default function SeekBar({ videoRef, position, duration, onSeek, formatTi
   // painéis Xtream com limite de 1 conexão podem recusar e o preview some.
   const openPreview = useCallback(() => {
     const src = videoRef.current?.currentSrc ?? ''
-    if (!src || src.startsWith('blob:') || src.includes('mode=hls-')) return
+    if (deferScrub || !src || src.startsWith('blob:') || src.includes('mode=hls-')) return
     setPreviewSrc(src)
-  }, [videoRef])
+  }, [videoRef, deferScrub])
 
   const closePreview = useCallback(() => {
     setPreviewSrc('')
@@ -76,7 +77,7 @@ export default function SeekBar({ videoRef, position, duration, onSeek, formatTi
     video?.pause()
     const time = timeAt(event.clientX)
     setScrubTime(time)
-    onSeek(time)
+    if (!deferScrub) onSeek(time)
   }
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -88,7 +89,7 @@ export default function SeekBar({ videoRef, position, duration, onSeek, formatTi
     setScrubTime(time)
     // O vídeo principal acompanha o arraste, mas sem empilhar seeks enquanto
     // o anterior ainda busca bytes; o soltar sempre confirma a posição final.
-    if (!videoRef.current?.seeking) onSeek(time)
+    if (!deferScrub && !videoRef.current?.seeking) onSeek(time)
   }
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {

@@ -9,7 +9,7 @@ export interface CustomSidebarCategory {
   sourceSlugs: string[]
 }
 
-interface StoredPreferences {
+export interface StoredPreferences {
   order: string[]
   hidden: string[]
   custom: CustomSidebarCategory[]
@@ -18,16 +18,16 @@ interface StoredPreferences {
 
 const EMPTY: StoredPreferences = { order: [], hidden: [], custom: [], renamed: {} }
 
-function readPreferences(): StoredPreferences {
+export function readPreferences(remote?: StoredPreferences): StoredPreferences {
   try {
-    const value = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '') as Partial<StoredPreferences>
+    const value = remote ?? JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '') as Partial<StoredPreferences>
     return {
       order: Array.isArray(value.order) ? value.order.filter(v => typeof v === 'string') : [],
       hidden: Array.isArray(value.hidden) ? value.hidden.filter(v => typeof v === 'string') : [],
       custom: Array.isArray(value.custom)
-        ? value.custom.filter(item => item && typeof item.id === 'string' && typeof item.title === 'string' && Array.isArray(item.sourceSlugs))
+        ? value.custom.filter(item => item && typeof item.id === 'string' && typeof item.title === 'string' && Array.isArray(item.sourceSlugs) && item.sourceSlugs.every((slug: unknown) => typeof slug === 'string'))
         : [],
-      renamed: value.renamed && typeof value.renamed === 'object' ? value.renamed : {},
+      renamed: value.renamed && typeof value.renamed === 'object' ? Object.fromEntries(Object.entries(value.renamed).filter(([,name]) => typeof name === 'string')) : {},
     }
   } catch {
     return EMPTY
@@ -38,8 +38,13 @@ export function customCategorySlug(id: string): string {
   return `custom-${id}`
 }
 
-export function useSidebarPreferences(categories: Category[]) {
-  const [preferences, setPreferences] = useState<StoredPreferences>(readPreferences)
+export function useSidebarPreferences(categories: Category[], remote?: StoredPreferences, sync?: (value: StoredPreferences) => void) {
+  const [local, setLocal] = useState<StoredPreferences>(() => readPreferences())
+  const preferences = useMemo(() => remote ? readPreferences(remote) : local, [remote, local])
+  const setPreferences = useCallback((update: (previous: StoredPreferences) => StoredPreferences) => {
+    if (sync) sync(update(preferences))
+    else setLocal(update)
+  }, [preferences, sync])
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences))
@@ -77,7 +82,7 @@ export function useSidebarPreferences(categories: Category[]) {
         ? previous.hidden.filter(item => item !== slug)
         : [...new Set([...previous.hidden, slug])],
     }))
-  }, [])
+  }, [setPreferences])
 
   const move = useCallback((slug: string, direction: -1 | 1) => {
     setPreferences(previous => {
@@ -90,7 +95,7 @@ export function useSidebarPreferences(categories: Category[]) {
       ;[order[index], order[target]] = [order[target], order[index]]
       return { ...previous, order }
     })
-  }, [allCategories])
+  }, [allCategories, setPreferences])
 
   const addCustom = useCallback((title: string, sourceSlugs: string[]) => {
     const cleanTitle = title.trim()
@@ -106,7 +111,7 @@ export function useSidebarPreferences(categories: Category[]) {
       }
     })
     return true
-  }, [allCategories])
+  }, [allCategories, setPreferences])
 
   const removeCustom = useCallback((id: string) => {
     const slug = customCategorySlug(id)
@@ -121,7 +126,7 @@ export function useSidebarPreferences(categories: Category[]) {
         renamed,
       }
     })
-  }, [])
+  }, [setPreferences])
 
   const rename = useCallback((slug: string, title: string) => {
     const cleanTitle = title.trim()
@@ -131,7 +136,7 @@ export function useSidebarPreferences(categories: Category[]) {
       renamed: { ...previous.renamed, [slug]: cleanTitle },
     }))
     return true
-  }, [])
+  }, [setPreferences])
 
   return {
     preferences,

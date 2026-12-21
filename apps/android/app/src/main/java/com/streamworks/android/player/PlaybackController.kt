@@ -247,8 +247,8 @@ class PlaybackController(context: Context) {
         if (resumable) activePlayer.seekTo(progressStore.read(currentProgressKey ?: url))
     }
 
-    private fun load(playUrl: String, metadata: MediaMetadata) {
-        val mime = when (detectKind(playUrl)) {
+    private fun load(playUrl: String, metadata: MediaMetadata, kind: Kind = detectKind(playUrl)) {
+        val mime = when (kind) {
             Kind.HLS -> MimeTypes.APPLICATION_M3U8
             Kind.DASH -> MimeTypes.APPLICATION_MPD
             Kind.MPEGTS -> MimeTypes.VIDEO_MP2T
@@ -261,7 +261,7 @@ class PlaybackController(context: Context) {
             .build()
         currentItem = item
         if (activePlayer === localPlayer) {
-            val source = localSource(playUrl, item, metadata)
+            val source = localSource(playUrl, item, metadata, kind)
             if (source != null) localPlayer.setMediaSource(source) else localPlayer.setMediaItem(item)
         } else {
             activePlayer.setMediaItem(item)
@@ -280,6 +280,16 @@ class PlaybackController(context: Context) {
             // Painel sem HLS para este canal: volta ao TS publicado.
             fallbackTsUrl = null
             load(ts, currentItem?.mediaMetadata ?: MediaMetadata.EMPTY)
+            return true
+        }
+        // Alguns painéis redirecionam a URL .m3u8 diretamente para MPEG-TS.
+        // O extrator progressivo inspeciona os bytes. O novo MIME impede um ciclo.
+        val item = currentItem
+        if (activePlayer === localPlayer && !resumable &&
+            error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED &&
+            item?.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8
+        ) {
+            load(item.localConfiguration!!.uri.toString(), item.mediaMetadata, Kind.MPEGTS)
             return true
         }
         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
@@ -301,7 +311,7 @@ class PlaybackController(context: Context) {
         load(playUrl, item.mediaMetadata)
     }
 
-    private fun localSource(url: String, item: MediaItem, metadata: MediaMetadata): MediaSource? {
+    private fun localSource(url: String, item: MediaItem, metadata: MediaMetadata, kind: Kind = detectKind(url)): MediaSource? {
         // Factory por item; cookies não atravessam redirects/segmentos para
         // outra origem, porta ou downgrade de HTTPS. Referer/UA atendem CDNs.
         val sourceClient = if ("Cookie" in currentHeaders) okHttp.newBuilder()
@@ -315,7 +325,7 @@ class PlaybackController(context: Context) {
             OkHttpDataSource.Factory(sourceClient).setUserAgent(currentHeaders["User-Agent"] ?: UA)
                 .setDefaultRequestProperties(currentHeaders),
         )
-        return withSubtitles(when (detectKind(url)) {
+        return withSubtitles(when (kind) {
             Kind.HLS -> HlsMediaSource.Factory(OriginalUriDataSource.Factory(dataSourceFactory))
                 .setAllowChunklessPreparation(true)
                 .createMediaSource(item)

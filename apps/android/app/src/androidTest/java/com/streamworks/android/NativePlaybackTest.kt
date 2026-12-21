@@ -2,7 +2,7 @@ package com.streamworks.android
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.streamworks.android.player.PlayerState
 import com.streamworks.android.player.StreamPlayer
@@ -17,6 +17,8 @@ import org.junit.Rule
 import org.junit.Test
 
 class NativePlaybackTest {
+    // A superfície do Media3 precisa compor e remover listeners na main.
+    @Suppress("DEPRECATION")
     @get:Rule val compose = createComposeRule()
     @Test
     fun nativeApiReadsPublishedServerWithoutTriggeringOperations() = kotlinx.coroutines.runBlocking {

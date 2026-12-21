@@ -195,7 +195,7 @@ def test_webui_backend_helpers_are_declared_and_detected_once() -> None:
 
 def test_videoplayer_supports_dash_internally() -> None:
     """DASH (.mpd) deve tocar no player embutido via dash.js, não exigir mpv.
-    Tenta URL direta (MPDs de CDN têm CORS aberto) e cai no proxy se falhar."""
+    Preserva ClearKey no proxy e normaliza MPDs abertos quando a rede falha."""
     source = VIDEOPLAYER_TSX.read_text(encoding="utf-8")
     pkg = json.loads(PACKAGE_JSON.read_text(encoding="utf-8"))
     assert "dashjs" in pkg.get("dependencies", {})
@@ -203,9 +203,12 @@ def test_videoplayer_supports_dash_internally() -> None:
     assert "import('dashjs')" in source
     assert "const tryDash" in source
     assert "dashjs.MediaPlayer().create()" in source
-    # dash não deve mais ser hard-fail para player externo; só erro de DRM pula
-    # o retry pelo proxy, porque nele o resultado é sempre o mesmo.
-    assert "tryDash(url, (drm) => (drm ? drmFail() : tryDash(proxied" in source
+    fallback = source.split("tryDash(url,", 1)[1].split("\n      })", 1)[0]
+    assert "if (drm) drmFail()" in fallback
+    assert "channel.clear_keys" in fallback and "tryDash(proxied, dashFail)" in fallback
+    assert "if (isElectron()) desktopFallback()" in fallback
+    assert "else tryNormalizedHls()" in fallback
+    assert "addRequestInterceptor" in source
     # dash.js lança string crua ('MediaPlayer not initialized!') se destroy() vier
     # antes de initialize() terminar. Liberar sempre pelo helper guardado — e só
     # publicar no ref depois de initialize() — mantém a exceção dentro do

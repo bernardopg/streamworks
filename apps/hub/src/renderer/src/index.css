@@ -48,6 +48,7 @@
   /* iPhone: 3 cards por linha (antes 2, ~4 canais por tela) e respiros
      menores. Tablet e desktop mantêm os valores fluidos acima. */
   @media (max-width: 639px) {
+    :root { --titlebar-height: 40px; }
     :root {
       --page-pad: 12px;
       --card-min: 100px;
@@ -72,7 +73,7 @@
 
   @media (max-width: 767px) {
     :root {
-      --tabbar-height: calc(56px + var(--safe-bottom));
+      --tabbar-height: calc(48px + var(--safe-bottom));
     }
   }
 
@@ -318,3 +319,14 @@
     font-size: 16px;
   }
 }
+
+/* Recolher a barra sem mudar a largura da grade no tablet. */
+@media (min-width: 1180px) {
+  .sw-nav[data-compact="true"] { width: 80px; }
+  .sw-nav[data-compact="true"] :is(.md\:hidden, summary span, button[aria-expanded]) { display: none; }
+  .sw-nav[data-compact="true"] :is(button.group, div.group, .sw-nav > div:first-child) { justify-content: center; padding-inline: 0; }
+  .sw-nav[data-compact="true"] summary svg { display: inline; }
+}
+.sw-nav summary { list-style: none; }
+.sw-nav summary::-webkit-details-marker { display: none; }
+.sw-nav button:focus-visible { outline: 2px solid #b69aff; outline-offset: -2px; }
