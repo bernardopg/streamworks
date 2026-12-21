@@ -163,7 +163,8 @@ jobs:
           test -n "$STREAMWORKS_STORE_PASSWORD"
           test -n "$STREAMWORKS_KEY_ALIAS"
           test -n "$STREAMWORKS_KEY_PASSWORD"
-          trap 'rm -f apps/android/streamworks-release.jks' EXIT
+          store="$GITHUB_WORKSPACE/apps/android/streamworks-release.jks"
+          trap 'rm -f "$store"' EXIT
           printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 -d > apps/android/streamworks-release.jks
           cd apps/android
           # O build.gradle.kts lê as credenciais como propriedades Gradle;
@@ -172,14 +173,21 @@ jobs:
           ORG_GRADLE_PROJECT_STREAMWORKS_KEY_ALIAS="$STREAMWORKS_KEY_ALIAS" \
           ORG_GRADLE_PROJECT_STREAMWORKS_KEY_PASSWORD="$STREAMWORKS_KEY_PASSWORD" \
             ./gradlew assembleRelease bundleRelease --no-daemon
-      - run: |
-          mkdir -p release-android
+          mkdir -p ../../release-android
+          bash ../../tools/ci/sign_android_bundle.sh app/build/outputs/bundle/release/app-release.aab \
+            "../../release-android/StreamWorks-Android-${VERSION}.aab" "$store"
+      - name: Validar APK e estrutura do bundle
+        run: |
           cp apps/android/app/build/outputs/apk/release/app-release.apk \
             "release-android/StreamWorks-Android-${VERSION}.apk"
-          cp apps/android/app/build/outputs/bundle/release/app-release.aab \
-            "release-android/StreamWorks-Android-${VERSION}.aab"
-          "$ANDROID_SDK_ROOT/build-tools/37.0.0/apksigner" verify --print-certs \
-            "release-android/StreamWorks-Android-${VERSION}.apk" | grep -m1 'SHA-256'
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          "$ANDROID_SDK_ROOT/build-tools/37.0.0/apksigner" verify --print-certs release-android/*.apk
+          url=https://github.com/google/bundletool/releases/download/1.18.3
+          curl -fsSL --retry 3 "$url/bundletool-all-1.18.3.jar" -o bundletool.jar
+          printf '%s  bundletool.jar\n' \
+            a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 | sha256sum -c -
+          java -jar bundletool.jar validate --bundle="release-android/StreamWorks-Android-${VERSION}.aab"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-android
@@ -208,6 +216,8 @@ jobs:
         with:
           name: release-linux
       - run: |
+          # Resolve dependências reais antes da publicação, inclusive no ensaio.
+          pacman -U --noconfirm release-native/*.pacman
           useradd --create-home builder
           install -d -o builder -g builder /tmp/aur-package
           cp packaging/aur/PKGBUILD packaging/aur/streamworks.desktop LICENSE /tmp/aur-package/
@@ -287,7 +297,7 @@ jobs:
           cat SHA256SUMS
       # Assinatura obrigatória: o PKGBUILD do AUR valida o .asc do AppImage via
       # validpgpkeys, então uma release sem assinatura seria inutilizável lá.
-      - name: Assinar SHA256SUMS e AppImage
+      - name: Assinar SHA256SUMS e cada distribuição
         env:
           RELEASE_GPG_PRIVATE_KEY_B64: ${{ secrets.RELEASE_GPG_PRIVATE_KEY_B64 }}
           RELEASE_GPG_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
@@ -304,10 +314,12 @@ jobs:
           gpg --batch --yes --armor --detach-sign --pinentry-mode loopback \
             --passphrase-file "$GNUPGHOME/passphrase" \
             --output SHA256SUMS.asc SHA256SUMS
-          gpg --batch --yes --armor --detach-sign --pinentry-mode loopback \
-            --passphrase-file "$GNUPGHOME/passphrase" \
-            --output "StreamWorks-Hub-${VERSION}-x86_64.AppImage.asc" \
-            "../release-native/StreamWorks-Hub-${VERSION}-x86_64.AppImage"
+          for file in ../release-native/* ../release-archives/* ../release-android/*; do
+            sig="${file##*/}.asc"
+            gpg --batch --yes --armor --detach-sign --pinentry-mode loopback \
+              --passphrase-file "$GNUPGHOME/passphrase" --output "$sig" "$file"
+            gpg --batch --verify "$sig" "$file"
+          done
           # A chave exportada precisa ser a publicada no repositório, senão o
           # validpgpkeys do PKGBUILD e a verificação dos usuários reprovam.
           gpg --batch --verify SHA256SUMS.asc SHA256SUMS

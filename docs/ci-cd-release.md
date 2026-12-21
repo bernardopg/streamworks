@@ -278,7 +278,7 @@ que uma rotina diária completa publique o primeiro estado consistente.
 | Arquivo Linux | `.tar.xz`, `.zip` | instalação e espelhamento manual |
 | Android | `.apk`, `.aab` | instalação e publicação em loja |
 | Arch Linux/AUR | `PKGBUILD`, `SRCINFO` | pacote `streamworks-bin` (o `SRCINFO` da release é o `.SRCINFO` do AUR; o GitHub não aceita asset com ponto inicial) |
-| Integridade | `SHA256SUMS`, `SHA256SUMS.asc`, `.asc` do AppImage | verificação dos downloads |
+| Integridade | `SHA256SUMS`, `SHA256SUMS.asc`, `.asc` de cada binário | verificação dos downloads |
 | Cadeia de suprimentos | SBOM CycloneDX, atestação SLSA | inventário e proveniência |
 
 Os formatos efetivamente anexados a uma release são os produzidos pelos jobs
@@ -363,6 +363,24 @@ assinatura do AppImage devem validar com
 a release, a reexecução só completa os assets que faltam (`gh release upload
 --clobber`), nunca cria outra release para a mesma tag.
 
+### Verificação das distribuições
+
+A 1.26.0 tem manifesto GPG assinado e assinatura avulsa do AppImage.
+O fluxo seguinte gera também um `.asc` por pacote, arquivo portátil, APK e AAB.
+São assinaturas externas. Os arquivos locais não constituem um repositório
+APT ou DNF. Use `tools/install_release.sh deb 1.26.0 --verify-only` no
+checkout confiável para conferir um download antes de instalar. O script
+aceita também `rpm`, `AppImage`, `apk` e `pacman`. No Arch, para a 1.26.0,
+use `streamworks-bin` do AUR. ZIP e tar.xz são portáteis.
+
+A chave de assinatura Android é autoassinada e precisa permanecer a mesma
+nas atualizações. O aviso de certificado autoassinado ao assinar é esperado.
+O job recria o ZIP do AAB sem diretórios nem permissões POSIX, pede à TSA da
+Sectigo um carimbo sobre o resumo da assinatura, verifica com o alias do
+keystore em modo estrito e valida a estrutura com o bundletool fixado por
+SHA-256. A indisponibilidade da TSA bloqueia a publicação. O AAB é para
+distribuição pela loja. Use o APK para instalar via ADB.
+
 ## Site público
 
 O `site.yml` publica `site/dist` (Astro) em
@@ -395,7 +413,7 @@ job que cite um desses secrets fora do ambiente `release`.
 | Job | Secrets | Uso |
 | --- | --- | --- |
 | `package-android` | `ANDROID_RELEASE_KEYSTORE_BASE64`, `STREAMWORKS_STORE_PASSWORD`, `STREAMWORKS_KEY_ALIAS`, `STREAMWORKS_KEY_PASSWORD` | APK/AAB assinados; as senhas chegam ao Gradle como `ORG_GRADLE_PROJECT_*`, fora da linha de comando |
-| `release-manifest` | `RELEASE_GPG_PRIVATE_KEY_B64`, `RELEASE_GPG_PASSPHRASE` | assina `SHA256SUMS` e o AppImage |
+| `release-manifest` | `RELEASE_GPG_PRIVATE_KEY_B64`, `RELEASE_GPG_PASSPHRASE` | assina `SHA256SUMS` e cada binário |
 | `publish-aur` | `AUR_SSH_PRIVATE_KEY_B64`, `AUR_SSH_KNOWN_HOSTS` | push no AUR com verificação de host |
 
 A publicação da release usa o `GITHUB_TOKEN` do próprio job (`contents:
@@ -427,7 +445,7 @@ de host nunca deve ser desativada.
 A chave de assinatura é dedicada à release (fingerprint
 `BAA02ADB0110F341143B612200142FAC7F3B52D9`, pública versionada em
 `packaging/keys/streamworks-release-key.asc`). O `PKGBUILD` do AUR declara o
-fingerprint em `validpgpkeys` e baixa o `.asc` do AppImage, então o `makepkg`
+fingerprint em `validpgpkeys` e baixa o `.asc` de cada binário, então o `makepkg`
 de qualquer usuário valida a assinatura automaticamente. O backup da chave
 privada e da passphrase fica fora do repositório, em
 `~/.streamworks-release-key/`.

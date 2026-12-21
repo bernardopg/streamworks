@@ -7,6 +7,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+- Corrigidas as dependências do pacote nativo do Arch. O ensaio da release
+  instala o pacote com resolução de dependências.
+- Instalador com verificação do manifesto assinado, assinaturas GPG individuais
+  para os binários e validação do AAB com carimbo de tempo e bundletool.
+- Os testes do Cinema aguardam o foco da janela antes da primeira tecla na TV.
+
 ## [1.26.0] - 2026-12-20
 
 ### Adicionado
