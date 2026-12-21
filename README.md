@@ -62,9 +62,10 @@ O instalador exige Bash, curl e GnuPG. Ele verifica a assinatura do manifesto
 e o SHA-256 antes de instalar. Para só conferir, acrescente `--verify-only`.
 
 ```bash
-tools/install_release.sh deb 1.26.0       # Debian e Ubuntu
-tools/install_release.sh rpm 1.26.0       # Fedora
-tools/install_release.sh AppImage 1.26.0  # ~/.local/bin/streamworks-hub
+tools/install_release.sh deb 1.26.1       # Debian e Ubuntu
+tools/install_release.sh rpm 1.26.1       # Fedora
+tools/install_release.sh pacman 1.26.1    # Arch Linux
+tools/install_release.sh AppImage 1.26.1  # ~/.local/bin/streamworks-hub
 ```
 
 No Arch, use o AUR. O pacote nativo da 1.26.0 pede `http-parser`, ausente nos
@@ -82,7 +83,7 @@ Os pacotes já trazem o runtime Python do backend.
 
 **Android e Android TV**
 
-Com um aparelho autorizado no ADB, use `tools/install_release.sh apk 1.26.0`.
+Com um aparelho autorizado no ADB, use `tools/install_release.sh apk 1.26.1`.
 Também é possível baixar o `.apk` na
 [última release](https://github.com/bernardopg/streamworks/releases/latest)
 e instalá-lo. O app funciona sozinho ou conectado ao catálogo do seu servidor.

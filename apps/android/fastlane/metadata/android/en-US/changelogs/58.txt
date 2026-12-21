@@ -1,0 +1,1 @@
+StreamWorks 1.26.1 remains compatible with existing installations. Release checks now validate Android bundle signing and structure and verify initial episode focus on TV.

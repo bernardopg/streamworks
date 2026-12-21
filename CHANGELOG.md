@@ -7,6 +7,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.26.1] - 2026-12-21
+
 - Corrigidas as dependências do pacote nativo do Arch. O ensaio da release
   instala o pacote com resolução de dependências.
 - Instalador com verificação do manifesto assinado, assinaturas GPG individuais
