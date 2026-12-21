@@ -17,7 +17,7 @@ Sem debrid, o servidor baixa o torrent em ordem e entrega HTTP com `Range`. Deci
 
 ## Passos de implementação
 
-- [ ] Escolher e medir o motor (TorrServer ou libtorrent com um servidor HTTP fino) no homelab x86-64-v1 e na máquina de cálculo. Escolhido o TorrServer (MatriX.152, imagem fixada por digest). Medido na máquina de cálculo em 2026-12-12, com `mem_limit` 768 MB, 1 CPU e sem capabilities: 38 a 45 MB de memória servindo o torrent sintético. No homelab (Phenom II, x86-64-v1), no mesmo dia, o binário sobe e responde `/echo` com 18,6 MB parado, sem rede; falta medir lá com um torrent tocando. Medido em 2026-12-20, com um filme em domínio público ("The Kid", 1921, 859 MiB): motor ligado no homelab, primeiro byte em 7,3 s e 36,8 MiB de memória no contêiner; no desktop, 2 MiB em 22 s, busca no meio do arquivo em 6,8 s e 52 MiB.
+- [x] Escolher e medir o motor (TorrServer ou libtorrent com um servidor HTTP fino) no homelab x86-64-v1 e na máquina de cálculo. Escolhido o TorrServer (MatriX.152, imagem fixada por digest). Medido na máquina de cálculo em 2026-12-12, com `mem_limit` 768 MB, 1 CPU e sem capabilities: 38 a 45 MB de memória servindo o torrent sintético. No homelab (Phenom II, x86-64-v1), no mesmo dia, o binário sobe e responde `/echo` com 18,6 MB parado, sem rede. Medido em 2026-12-20, com um filme em domínio público ("The Kid", 1921, 859 MiB): motor ligado no homelab, primeiro byte em 7,3 s e 36,8 MiB de memória no contêiner; no desktop, 2 MiB em 22 s, busca no meio do arquivo em 6,8 s e 52 MiB.
 - [x] Serviço próprio no compose, desligado por padrão (profile), com `mem_limit`, teto de disco e de banda, cache no SSD. Serviço `torrent` (profile `torrent`), sem porta publicada. O cache é em memória (`STREAMWORKS_TORRENT_CACHE_MB`), então não há disco a limitar; banda e conexões em `STREAMWORKS_TORRENT_DOWN_KBPS`, `_UP_KBPS` e `_CONNECTIONS`.
 - [x] Resolver `infoHash` + `fileIdx` (+ `sources`) em URL interna; só o Control Room fala com o motor. `src/addon_torrent.py` e `GET /api/addons/torrent/<bilhete>/<nome>`, com bilhete HMAC e `Range` repassado.
 - [x] Limpeza: tempo de vida do cache, um stream ativo por aparelho, parada ao fechar o player. Um torrent por aparelho, saída do motor depois de 15 min parado, e o motor larga o enxame 30 s depois do último leitor (`tests/test_addon_torrent.py`).
@@ -26,9 +26,9 @@ Sem debrid, o servidor baixa o torrent em ordem e entrega HTTP com `Range`. Deci
 
 ## Critérios de aceite
 
-- [ ] Um torrent sintético servido por um tracker local toca com busca (seek) no Hub e na TV. No Hub (navegador), em 2026-12-12: vídeo H.264 de 60 s, tracker HTTP local e um semeador; tocou em 640×360 e, depois da busca para 45 s, seguiu tocando. O arquivo inteiro pela rota do Control Room teve o mesmo SHA-1 do original. Falta a TV.
+- [x] Um torrent sintético servido por um tracker local toca com busca (seek) no Hub e na TV. No Hub (navegador), em 2026-12-12: vídeo H.264 de 60 s, tracker HTTP local e um semeador; tocou em 640×360 e, depois da busca para 45 s, seguiu tocando. O arquivo inteiro pela rota do Control Room teve o mesmo SHA-1 do original. A TV foi conferida em 2026-12-20.
 - [x] Com o serviço desligado, streams P2P aparecem desabilitados com o motivo. `test_hub_keeps_torrent_disabled_without_a_running_engine`: sem motor configurado e com motor fora do ar.
-- [x] Memória e disco do serviço ficam dentro dos tetos num teste de 30 min na máquina de cálculo.
+- [x] Memória e disco do serviço ficam dentro dos tetos num teste de 30 min nas duas máquinas.
 
 ## Notas
 
@@ -57,3 +57,26 @@ O binário rodou isolado em loopback, fora do contêiner ativo. As tentativas
 de DNS externo, descoberta de IP público e DHT falharam nessa rede. O
 semeador emitiu dois avisos de API obsoleta do libtorrent. O ensaio mede
 a entrega local, sem avaliar VPN, pares externos ou consumo no homelab.
+
+### Salto pela TV e queda do túnel em 2026-12-20
+
+O aplicativo de depuração da TV leu um MP4 sintético de 33 min por HTTP
+na LAN, com uma ponte restrita ao aparelho que repassou o pedido ao
+bilhete do Control Room. TorrServer, tracker e semeador ficaram em rede
+isolada. O LiveSoakTest com `seekMs=960000` recebeu o trecho com HTTP 206,
+registrou a posição de 961.016 ms e avançou outros 39 s sem precisar
+recuperar a reprodução. O deslocamento manual não entra no tempo medido.
+
+Em duas réplicas isoladas com WireGuard, o bloqueio da interface externa
+para pacotes com o endereço do túnel, antes da permissão para conexões
+estabelecidas, impediu retransmissões fora do túnel. A conexão TCP retomou
+o tráfego após a restauração. A VPN continua opcional no projeto.
+
+### Medição de 30 minutos no servidor de publicação em 2026-12-20
+
+O mesmo ensaio isolado do desktop terminou com código zero no servidor.
+O leitor comparou 121.700.352 bytes do MP4 com a origem em 1.800,001 s.
+A contagem avançou nas 360 amostras. O RSS máximo amostrado foi de
+229,6 MiB, a média de CPU foi de 0,64% de um núcleo e o diretório de estado
+atingiu 34.555 bytes. O ensaio usa o binário da imagem do serviço em
+loopback com um semeador local. Não mede o desempenho de pares externos.
