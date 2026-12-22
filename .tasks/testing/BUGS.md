@@ -728,6 +728,12 @@ documentado.
   meio, e o log mostra `v2 montado pela ronda: run a5bddcb1, escopo BR,
   1656 ms` 2 s depois da geração completa do aquecimento, sem pedido de
   aparelho. A ronda fica dependente da AUD-54 para sobreviver a reinícios.
+- Dailies agendados de 2026-12-21 (`a9794d86`) e 2026-12-22 (`d41c313f`),
+  no mesmo processo do control-room: nas duas publicações, o log mostra
+  `v2 montado pela ronda`, escopo BR, 1 a 2 s depois do aquecimento do
+  publicador, em 1250 e 1810 ms, sem pedido de aparelho depois da publicação.
+  O tempo de sincronização no app não foi medido, porque a caixa de TV estava
+  fora do ar em 2026-12-22.
 
 ## Filtro "sem país" vinha vazio nas emissoras e na playlist do índice
 

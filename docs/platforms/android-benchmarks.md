@@ -825,11 +825,39 @@ reinício entre o pedido e a publicação apaga a lista de países
 ([AUD-54](../../.tasks/audit/AUD-54-v2-round-forgets-scopes.md)), como nas
 tentativas de 2026-12-15 e da madrugada de 2026-12-16.
 
+### Ronda nos dailies agendados (2026-12-21 e 2026-12-22)
+
+Conferida no log do control-room do host de publicação e no journal do job
+`publish` da máquina de cálculo. O control-room roda o `main` em `deceff4`,
+que contém o PR #178. É o mesmo processo desde 00:28 de 2026-12-21, sem
+reinício até a medição. Um aparelho pediu o recorte BR à 01:11 de 2026-12-21
+(`v2 montado pelo pedido: run a43e616e, escopo BR, 952 ms`), e a lista de
+países da ronda nasceu desse pedido.
+
+| Daily | Run antigo → novo | Snapshot publicado (-03) | Aquecimento do `publish_to_host.sh` | Ronda |
+| --- | --- | --- | --- | --- |
+| 2026-12-21 | `a43e616e` → `a9794d86` | 05:21:28 | 182,9 s (curl), geração em 5459 ms | `escopo BR, 1250 ms`, 1 s depois |
+| 2026-12-22 | `a9794d86` → `d41c313f` | 05:41:35 | 95,2 s (curl), geração em 4482 ms | `escopo BR, 1810 ms`, 2 s depois |
+
+Nas duas publicações, a geração completa aparece "pelo pedido", e o pedido é
+o aquecimento do próprio publicador: o journal dele mostra `catálogo v2
+aquecido: HTTP 200` no mesmo segundo da linha do log. Nenhuma linha "pelo
+pedido" de aparelho aparece depois da publicação. A ronda funcionou em dois
+dailies agendados seguidos, sem daily manual, porque nenhum reinício apagou a
+lista de países entre eles
+([AUD-54](../../.tasks/audit/AUD-54-v2-round-forgets-scopes.md)).
+
+A sincronização no aparelho não foi medida: em 2026-12-22 a caixa de TV não
+respondia por USB nem pela rede (ping e porta ADB sem resposta), e o Moto G7
+ficou fora por regra.
+
 ### Não verificado
 
 - Por que o aquecimento depois de uma troca de run leva mais de dez vezes o de
   um processo recém-iniciado (8,1 s): 91,6 s em 2026-12-15, 97,5 s (montagem
-  em 5,2 s) e 175,5 s (montagem em 4,1 s) em 2026-12-16
+  em 5,2 s) e 175,5 s (montagem em 4,1 s) em 2026-12-16,
+  182,9 s (montagem em 5,5 s) em 2026-12-21 e 95,2 s (montagem em 4,5 s) em
+  2026-12-22
   ([AUD-53](../../.tasks/audit/AUD-53-v2-warmup-slow.md)).
 
 ## 2026-12-15 — App relata se cada reprodução abriu (AUD-19)
