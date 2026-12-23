@@ -979,3 +979,19 @@ canal extra antes do ajuste e passou depois. A estação tocou no aparelho.
 - O teste agora configura um terminal compatível e cria um console Rich
   independente. Os 17 testes de `test_ops_utilities.py` passaram com
   `TERM=dumb NO_COLOR=1`. A saída de produção não mudou.
+
+## Catálogo misto convertido em canal único e duplicata válida perdida
+
+Em 2026-12-23, no Linux, reproduzimos dois defeitos no pipeline com
+fixtures sintéticas. Em `_looks_like_hls_manifest`, uma diretiva HLS isolada
+bastava para substituir todos os canais pela URL da lista. O detector agora
+reconhece as durações negativas e os atributos de canal de IPTV. Em
+`merge_playlists`, a cópia com mais metadados podia vencer e ser descartada
+no normalize por um filtro de origem. O desempate e a reconstrução pelo
+catálogo agora priorizam a origem que passa pelos filtros.
+
+Os testes em `test_mixed_hls_source.py` e `test_source_recovery.py` cobrem
+os dois defeitos, além da perda de sinais de edição em identificadores
+numerados e bandeiras. Os casos novos falharam antes das correções.
+O detector lê uma amostra limitada e os metadados de país não comprovam
+o idioma do sinal.

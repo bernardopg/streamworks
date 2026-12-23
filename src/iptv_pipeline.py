@@ -367,7 +367,7 @@ _FOREIGN_EDITION = re.compile(
     r"Australia|Germany|Deutschland|Angola|UK|Canada|ESPN Deportes)\b",
     re.IGNORECASE,
 )
-_NETWORK_ID = re.compile(r"\.([a-z]{2})(?:@([^@]+))?$", re.I)
+_NETWORK_ID = re.compile(r"\.([a-z]{2})[0-9]*(?:@([^@]+))?$", re.I)
 _BR_EDITION = {"br", "brazil", "brasil"}
 _US_EDITION = {"us", "usa", "eua", "united states", "estados unidos"}
 
@@ -394,9 +394,6 @@ def _linear_edition(entry: Entry, classified: str) -> str:
         curated = channel_country(entry.title, attrs.get("tvg-id", ""), entry.source)
         if curated:
             return curated
-    # .us@Brazil identifica a edição local de uma rede americana.
-    if edition in _BR_EDITION:
-        return "br" if declared in {"", "br"} else "conflict"
     if re.match(
         r"^(?:sport\s+tv|eurosport|red bull tv|sportoutdoor\.tv)\b", entry.title, re.I
     ):
@@ -415,20 +412,30 @@ def _linear_edition(entry: Entry, classified: str) -> str:
         signals.add("us")
     if re.search(r"\b(?:Brasil|Brazil)\b", text, re.I):
         signals.add("br")
+    # Os identificadores XMLTV numerados preservam a edição (.us2, .br2).
+    # Uma bandeira explícita também precisa concordar com os outros sinais.
+    for flag in re.findall("[🇦-🇿]{2}", text):
+        signals.add("".join(chr(ord(ch) - ord("🇦") + ord("a")) for ch in flag))
     if network:
-        signals.add(network.group(1))
+        # .us@Brazil identifica a edição local, não o país da rede.
+        signals.add("br" if edition in _BR_EDITION else network.group(1))
         if edition in _US_EDITION:
             signals.add("us")
-        elif edition and edition not in {
-            "sd",
-            "hd",
-            "fhd",
-            "uhd",
-            "4k",
-            "east",
-            "west",
-            "national",
-        }:
+        elif (
+            edition
+            and edition not in _BR_EDITION
+            and edition
+            not in {
+                "sd",
+                "hd",
+                "fhd",
+                "uhd",
+                "4k",
+                "east",
+                "west",
+                "national",
+            }
+        ):
             # Uma edição regional desconhecida não equivale à sede da rede.
             return "unknown"
     signals.discard("")
@@ -5479,10 +5486,19 @@ def _looks_like_hls_manifest(path: Path, sample_bytes: int = 262_144) -> bool:
             sample = handle.read(sample_bytes).decode("utf-8", errors="ignore")
     except OSError:
         return False
-    return any(
-        line.lstrip().startswith(("#EXT-X-TARGETDURATION:", "#EXT-X-STREAM-INF:"))
-        for line in sample.splitlines()
-    )
+    # Há listas IPTV com uma diretiva HLS no meio de centenas de canais.
+    # EXTINF também descreve segmentos HLS, mas nestes a duração não é
+    # negativa e não há atributos de canal antes da vírgula.
+    hls = False
+    for raw in sample.splitlines():
+        line = raw.lstrip()
+        if line.startswith(("#EXT-X-TARGETDURATION:", "#EXT-X-STREAM-INF:")):
+            hls = True
+        elif line.startswith("#EXTINF:") and re.match(
+            r"#EXTINF:\s*(?:-\d|[^,]*\s(?:tvg-\w+|group-title)\s*=)", line, re.I
+        ):
+            return False
+    return hls
 
 
 def _looks_like_playlist_content(path: Path, sample_bytes: int = 262_144) -> bool:
@@ -6484,6 +6500,32 @@ class _VodMergeSpill:
         }
 
 
+def _filtered_origin(
+    entry: Entry, patterns: list[re.Pattern[str]], *, merged: bool
+) -> bool:
+    # No merge, avalie a mesma linha que o normalize vai receber.
+    extinf = (
+        (entry.catalog_extinf or render_extinf(entry)) if merged else entry.raw_extinf
+    )
+    text = "\n".join([entry.url, entry.title, extinf, entry.source, entry.source_group])
+    return any(p.search(text) for p in patterns) or any(
+        p.search(text) for p in BLOCK_PATTERNS
+    )
+
+
+def _prefer_origin(
+    entry: Entry, previous: Entry, better_rank: bool, patterns: list[re.Pattern[str]]
+) -> bool:
+    # Só comparar os filtros nas colisões. Manter toda a proveniência e o
+    # desempate histórico quando ambas as origens têm a mesma elegibilidade.
+    preferred, other = (entry, previous) if better_rank else (previous, entry)
+    if _filtered_origin(preferred, patterns, merged=True) and not _filtered_origin(
+        other, patterns, merged=True
+    ):
+        return not better_rank
+    return better_rank
+
+
 @pipeline_stage
 @observed_operation("merge")
 def merge_playlists(
@@ -6515,6 +6557,7 @@ def merge_playlists(
         if host.strip()
     }
     # Conserva toda origem e escolhe representante determinístico só ao final.
+    origin_filters = load_filters()
     candidates: dict[str, tuple[tuple[object, ...], Entry]] = {}
     # E4: fontes de todas as cópias de uma identidade. Só identidades com
     # duplicata ganham conjunto, para não alocar 1,6 M sets no catálogo amplo.
@@ -6595,7 +6638,9 @@ def merge_playlists(
                     entry.url,
                     ordinal,
                 )
-                if previous is None or rank < previous[0]:
+                if previous is None or _prefer_origin(
+                    entry, previous[1], rank < previous[0], origin_filters
+                ):
                     if previous is not None:
                         kept_by_source_url[previous[1].source_url] -= 1
                     candidates[identity_key] = (rank, entry)
@@ -7066,12 +7111,7 @@ def normalize_playlist(
                 entry.title.casefold().strip()
             )
             continue
-        text = "\n".join(
-            [entry.url, entry.title, entry.raw_extinf, entry.source, entry.source_group]
-        )
-        if any(p.search(text) for p in patterns) or any(
-            p.search(text) for p in BLOCK_PATTERNS
-        ):
+        if _filtered_origin(entry, patterns, merged=False):
             dropped += 1
             continue
         identity_key = canonicalize_stream_url(entry.url).cache_key
@@ -15020,6 +15060,7 @@ def _catalog_representative_entries(
     if not expected:
         raise ValueError("run_id sem validações de catálogo")
 
+    origin_filters = load_filters()
     candidates: dict[str, tuple[tuple[object, ...], Entry, str]] = {}
     for row in rows:
         fingerprint = _catalog_resolver_key(
@@ -15071,7 +15112,9 @@ def _catalog_representative_entries(
             int(row["ordinal"]),
         )
         candidate_previous = candidates.get(identity_key)
-        if candidate_previous is None or rank < candidate_previous[0]:
+        if candidate_previous is None or _prefer_origin(
+            entry, candidate_previous[1], rank < candidate_previous[0], origin_filters
+        ):
             candidates[identity_key] = (rank, entry, fingerprint)
 
     represented = {fingerprint for _rank, _entry, fingerprint in candidates.values()}

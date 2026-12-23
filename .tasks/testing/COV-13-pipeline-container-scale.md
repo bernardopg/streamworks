@@ -9,7 +9,7 @@ milestone: M3
 sprint: S12
 tags: [testing, integration, docker, pipeline, memory]
 related_tasks: [COV-12]
-last_updated: 2026-12-09
+last_updated: 2026-12-23
 ---
 ## Descrição
 
@@ -34,3 +34,10 @@ tempo, com limite que reprova regressão.
 - [ ] Run com fixture de escala de produção termina abaixo do limite de memória definido, e o teste reprova acima dele.
 - [ ] Fonte com erro ou truncada não derruba o run e aparece no relatório.
 - [ ] Cada defeito achado tem teste de regressão que falha sem a correção.
+
+## Notas
+
+Em 2026-12-23, os testes de regressão do catálogo misto e da escolha entre
+origens duplicadas passaram junto com os testes de escopo e separação do VOD
+(31 casos). Ver [BUGS.md](BUGS.md). A medição semanal com a fixture de
+escala continua pendente.
