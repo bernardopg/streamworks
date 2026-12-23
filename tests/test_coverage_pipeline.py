@@ -842,7 +842,9 @@ def test_ffmpeg_probe_without_optional_limits(monkeypatch):
     def run(command, **kwargs):
         commands.append(command)
         timeouts.append(kwargs["timeout"])
-        return SimpleNamespace(returncode=0, stderr="", stdout="")
+        return SimpleNamespace(
+            returncode=0, stderr="", stdout="out_time_us=6000000\nprogress=end"
+        )
 
     monkeypatch.setattr(pipeline.subprocess, "run", run)
     assert pipeline.validate_stream("https://example.test/live", 9, "t") == (

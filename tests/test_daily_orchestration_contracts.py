@@ -341,3 +341,17 @@ def test_daily_cli_summary_ignores_missing_snapshot_fields() -> None:
     assert summary["metrics"] == {"valid": 3}
     bare = pipeline.daily_cli_summary({"snapshot": "snap-r1", "stats": None})
     assert bare == {"run_id": "", "status": "", "metrics": {}, "snapshot": {}}
+
+
+def test_daily_checks_network_again_before_publishing(project_env, monkeypatch):
+    import daily_network
+
+    run = PipelineRun.create([])
+    _install_stage_fakes(monkeypatch, run.run_id)
+    monkeypatch.setenv("IPTV_DAILY_NETWORK_GUARD", "1")
+    monkeypatch.setattr(daily_network, "_probe", lambda url: "ok")
+    with pipeline_run(run):
+        report = _daily_refresh_in_run(run, project_env["current"])
+    samples = report["network_health"]["samples"]
+    assert [row["stage"] for row in samples] == ["start", "validate", "publish"]
+    assert report["status"] == "published"

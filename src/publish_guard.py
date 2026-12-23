@@ -36,6 +36,7 @@ TOP_SOURCES = 5
 #: Arquivo publicado que decide e arquivo do pool que só informa.
 PUBLISHED_FILE = "functional.m3u"
 POOL_FILE = "normalized.m3u"
+SCOPE_EXCLUDED_FILE = "scope_excluded.txt"
 
 _SOURCE_RE = re.compile(r'\biptv-source="([^"]*)"')
 
@@ -89,17 +90,66 @@ def _drop_pct(before: int | None, after: int | None) -> float | None:
     return round((before - after) * 100.0 / before, 1)
 
 
-def _variant_ids(path: Path) -> set[bytes]:
-    """Mesma identidade do merge. Nenhum endereço ou credencial sai daqui."""
-    identities: set[bytes] = set()
+def _scope_proof(path: Path | None, candidate_dir: Path) -> dict[str, str]:
+    """Cruza revisão privada com o descarte territorial efetivo desta rodada."""
+    proof = candidate_dir / SCOPE_EXCLUDED_FILE
+    if not path or not path.is_file() or not proof.is_file():
+        return {}
+    reviewed = {
+        line.strip()
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+        if re.fullmatch("[a-f0-9]{64}", line.strip())
+    }
+    evidence: dict[str, str] = {}
+    with proof.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            edition, _, address = line.strip().partition("|")
+            if edition in reviewed and re.fullmatch("[a-f0-9]{64}", address):
+                evidence[address] = edition
+    return evidence
+
+
+def _same_edition(line: str, url: str, edition: str) -> bool:
+    # Importação tardia pois o pipeline carrega a trava ao iniciar.
+    from iptv_pipeline import _variant_country_key, parse_extinf
+
+    attrs, title = parse_extinf(line)
+    if title and _variant_country_key(url, title) == edition:
+        return True
+    # Só desfaz o sufixo exato de build_display_name, nunca corta por vírgula
+    # ou pelo primeiro marcador (um deles pode ser parte da edição).
+    group = attrs.get("group-title")
+    if group and title.endswith(" • " + group):
+        original = title.removesuffix(" • " + group)
+        return bool(original) and _variant_country_key(url, original) == edition
+    return False
+
+
+def _variant_ids(
+    path: Path, proof: Mapping[str, str] | None = None
+) -> tuple[set[bytes], set[bytes]]:
+    """Mesma identidade do merge. Uma cópia não revisada protege o conjunto."""
+    protected: set[bytes] = set()
+    excluded: set[bytes] = set()
     if path.is_file():
         with path.open(encoding="utf-8", errors="replace") as stream:
+            info = ""
             for line in stream:
                 url = line.strip()
-                if url and not url.startswith("#"):
+                if url.startswith("#EXTINF:"):
+                    info = url
+                elif url and not url.startswith("#"):
                     key = canonicalize_stream_url(url).cache_key
-                    identities.add(hashlib.sha256(key.encode()).digest())
-    return identities
+                    identity = hashlib.sha256(key.encode()).digest()
+                    edition = proof and proof.get(
+                        hashlib.sha256(url.encode()).hexdigest()
+                    )
+                    if edition and _same_edition(info, url, edition):
+                        excluded.add(identity)
+                    else:
+                        protected.add(identity)
+                    info = ""
+    return protected | excluded, excluded - protected
 
 
 def evaluate(
@@ -108,6 +158,7 @@ def evaluate(
     *,
     limit_pct: float,
     previous_run_id: str = "",
+    exclusions_path: Path | None = None,
 ) -> dict[str, Any]:
     """Compara o candidato com o snapshot publicado e diz se segura.
 
@@ -141,8 +192,9 @@ def evaluate(
         "drop_pct": _drop_pct(pool_before, pool_after),
     }
     # Novas URLs não compensam o desaparecimento das que funcionavam.
-    old_ids = _variant_ids(previous_dir / PUBLISHED_FILE)
-    new_ids = _variant_ids(candidate_dir / PUBLISHED_FILE)
+    proof = _scope_proof(exclusions_path, candidate_dir)
+    old_ids, reviewed = _variant_ids(previous_dir / PUBLISHED_FILE, proof)
+    new_ids, _ = _variant_ids(candidate_dir / PUBLISHED_FILE)
     missing = len(old_ids - new_ids)
     result["variants"] = {
         "before": len(old_ids),
@@ -151,12 +203,26 @@ def evaluate(
         "added": len(new_ids - old_ids),
         "missing_pct": round(missing * 100 / len(old_ids), 2) if old_ids else 0.0,
     }
+    # Se a URL chegou à validação, a perda não foi territorial. Uma lista
+    # vazia ou sem pool também não pode ser liberada só por uma revisão.
+    eligible = len(old_ids)
+    if reviewed and pool_after and new_ids:
+        pool_ids, _ = _variant_ids(candidate_dir / POOL_FILE)
+        excluded = len(reviewed - new_ids - pool_ids)
+        if excluded and excluded < eligible:
+            missing -= excluded
+            eligible -= excluded
+            drop = _drop_pct(before - excluded, after) or 0.0
+            result["scope"] = {
+                "excluded": excluded,
+                "eligible": eligible,
+                "missing": missing,
+                "drop_pct": drop,
+            }
     strict = bool(previous_run_id) and previous_run_id == os.environ.get(
         "IPTV_PROTECT_SNAPSHOT"
     )
-    if drop <= limit_pct and missing * 100 <= (0 if strict else limit_pct) * len(
-        old_ids
-    ):
+    if drop <= limit_pct and missing * 100 <= (0 if strict else limit_pct) * eligible:
         result["reason"] = "dentro_do_limite"
         return result
     result["held"] = True
@@ -208,6 +274,11 @@ def message(run_id: str, guard: Mapping[str, Any]) -> str:
     if variants := guard.get("variants"):
         lines.append(
             f"Variantes ausentes: {_fmt(variants['missing'])} de {_fmt(variants['before'])} • novas: {_fmt(variants['added'])}"
+        )
+    if scope := guard.get("scope"):
+        lines.append(
+            f"Exclusões territoriais revisadas: {_fmt(scope['excluded'])} • "
+            f"perdas elegíveis: {_fmt(scope['missing'])} de {_fmt(scope['eligible'])}"
         )
     if pool.get("drop_pct") is not None:
         lines.append(

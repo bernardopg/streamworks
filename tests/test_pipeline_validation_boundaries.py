@@ -71,7 +71,9 @@ def test_validate_stream_active_ffmpeg_uses_auth_and_torsocks(monkeypatch) -> No
         commands.append(command)
         timeouts.append(kwargs["timeout"])
         envs.append(kwargs["env"])
-        return SimpleNamespace(returncode=0, stderr="", stdout="")
+        return SimpleNamespace(
+            returncode=0, stderr="", stdout="out_time_us=6000000\nprogress=end"
+        )
 
     monkeypatch.delenv("MALLOC_ARENA_MAX", raising=False)
     monkeypatch.setattr(pipeline.subprocess, "run", run)
@@ -136,7 +138,9 @@ def test_active_probe_waits_for_memory_headroom_before_spawning(monkeypatch) -> 
     monkeypatch.setattr(
         pipeline.subprocess,
         "run",
-        lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stderr="", stdout=""),
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0, stderr="", stdout="out_time_us=6000000\nprogress=end"
+        ),
     )
 
     assert pipeline.validate_stream("https://example.test/live", 5, "test") == (
@@ -163,7 +167,9 @@ def test_active_probe_never_turns_memory_pressure_into_a_verdict(monkeypatch) ->
 
     def run(command, **_kwargs):
         commands.append(command)
-        return SimpleNamespace(returncode=0, stderr="", stdout="")
+        return SimpleNamespace(
+            returncode=0, stderr="", stdout="out_time_us=6000000\nprogress=end"
+        )
 
     monkeypatch.setattr(pipeline.subprocess, "run", run)
 
@@ -186,7 +192,9 @@ def test_active_probe_has_independent_timeout_budget(monkeypatch) -> None:
 
     def run(_command, **kwargs):
         seen.append(kwargs["timeout"])
-        return SimpleNamespace(returncode=0, stderr="", stdout="")
+        return SimpleNamespace(
+            returncode=0, stderr="", stdout="out_time_us=6000000\nprogress=end"
+        )
 
     monkeypatch.setattr(pipeline.subprocess, "run", run)
 
@@ -422,7 +430,9 @@ def test_validate_stream_decodes_subprocess_output_with_replace(monkeypatch) -> 
 
     def fake_run(*args, **kwargs):
         seen.update(kwargs)
-        return SimpleNamespace(returncode=0, stderr="ok", stdout="")
+        return SimpleNamespace(
+            returncode=0, stderr="ok", stdout="out_time_us=6000000\nprogress=end"
+        )
 
     monkeypatch.setattr(pipeline.subprocess, "run", fake_run)
     ok, detail = pipeline.validate_stream(

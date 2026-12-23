@@ -119,7 +119,9 @@ def test_ffmpeg_probe_receives_per_entry_headers(monkeypatch) -> None:
 
     def fake_run(command, **_kwargs):
         captured.extend(command)
-        return SimpleNamespace(returncode=0, stderr="", stdout="")
+        return SimpleNamespace(
+            returncode=0, stderr="", stdout="out_time_us=6000000\nprogress=end"
+        )
 
     monkeypatch.setattr(iptv_pipeline.shutil, "which", fake_which)
     monkeypatch.setattr(iptv_pipeline.subprocess, "run", fake_run)
