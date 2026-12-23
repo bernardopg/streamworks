@@ -7,9 +7,10 @@ import com.streamworks.android.catalog.ChannelVariant
 /**
  * Fontes de um card: quais dá para tocar, como aparecem e qual vem depois.
  *
- * Desde 2026-12-08 um card junta as edições do canal (ESPN 2 do Brasil, da
- * Argentina, da América Latina) e as qualidades. No player do celular quem
- * assiste escolhe a edição e a qualidade, e a fonte exata é do app, que cai
+ * Cada edição do canal (ESPN 2 do Brasil, dos EUA) tem o próprio card, que
+ * junta as qualidades. O servidor anterior a 2026-12-22 ainda manda um card
+ * com várias edições. No player do celular quem assiste escolhe a edição
+ * (quando há mais de uma) e a qualidade, e a fonte exata é do app, que cai
  * para outra da mesma edição e qualidade quando a escolhida falha. Na ficha e
  * nos ajustes do player da TV (ATV-16) cada fonte tocável tem a própria linha
  * ("BR · FHD · Fonte 2"). Tudo aqui parte de [playable]: nunca uma URL vazia,
@@ -134,9 +135,13 @@ object SourceChoice {
     fun rowLabel(sources: List<ChannelVariant>, variant: ChannelVariant): String =
         rowParts(sources, variant).joinToString(" · ")
 
-    /** Rótulo para quem assiste: "Brasil · FHD" (só a qualidade se há uma edição). */
+    /** Nome da edição da fonte; nulo quando o card só tem fontes sem país. */
+    fun editionName(group: ChannelGroup, variant: ChannelVariant): String? =
+        if (variant.country.isNotBlank() || editions(group).size > 1) editionLabel(variant.country) else null
+
+    /** Rótulo para quem assiste: "Brasil · FHD" (só a qualidade se não há país). */
     fun label(group: ChannelGroup, variant: ChannelVariant): String =
-        if (editions(group).size > 1) "${editionLabel(variant.country)} · ${variant.quality}" else variant.quality
+        listOfNotNull(editionName(group, variant), variant.quality).joinToString(" · ")
 
     /**
      * Próxima fonte quando a atual falha: a seguinte da mesma edição e

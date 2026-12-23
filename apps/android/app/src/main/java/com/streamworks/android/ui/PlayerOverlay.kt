@@ -299,7 +299,7 @@ fun PlayerOverlay(
                     if (showInfo && !isInPip && error == null) ChannelInfoPanel(
                         group = group,
                         quality = variant.quality,
-                        sourceName = if (SourceChoice.editions(group).size > 1) SourceChoice.editionLabel(variant.country) else null,
+                        sourceName = SourceChoice.editionName(group, variant),
                         position = zapPosition,
                         guide = guideInfo,
                         nowSeconds = infoNow,
@@ -458,6 +458,7 @@ private fun ZapBanner(group: ChannelGroup, position: Pair<Int, Int>?, modifier: 
             Text(group.display_name, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 listOfNotNull(
+                    group.country.ifBlank { null }?.let(SourceChoice::editionLabel),
                     group.group.ifBlank { null },
                     position?.let { (index, total) -> "${index + 1} de $total" },
                 ).joinToString("  ·  "),
@@ -750,6 +751,7 @@ fun ChannelDetailSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CountryBadge(group.country)
                         QualityBadge(group.quality)
                         Text(sourcesLabel(sources.size), color = SW.TextFaint, style = MaterialTheme.typography.labelSmall)
                     }

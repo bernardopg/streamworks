@@ -282,3 +282,86 @@ def test_brazilian_edition_of_us_network_is_preserved(project_env, monkeypatch) 
         "https://kids.example/live.m3u8",
         "https://music.example/live.m3u8",
     ]
+
+
+def test_edition_survives_serialization_and_rejects_mixed_sources(
+    project_env, monkeypatch
+):
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br,us-sports")
+    monkeypatch.setattr(pipeline, "_index_country", lambda entry: "br")
+    rows = [
+        ('tvg-country="BR"', "ESPN"),
+        ('tvg-country="US"', "ESPN"),
+        ('tvg-country="BR"', "ESPN LATAM"),
+        ('tvg-country="US"', "ESPN Deportes"),
+        ('tvg-id="ESPN.us@Mexico"', "ESPN"),
+        ('tvg-country="US" group-title="Argentina"', "ESPN"),
+        ('tvg-country="US" tvg-id="ESPN.br"', "ESPN"),
+        ('tvg-country="MX"', "ESPN"),
+        ('tvg-country="US"', "Local News"),
+        ('tvg-country="BR" tvg-name="ESPN Panregional"', "ESPN"),
+        ('tvg-id="ESPN.us@BR" tvg-country="US"', "ESPN"),
+        ("", "ESPN"),
+        ('group-title="Filmes - Drama"', "Filme sem país"),
+        ('group-title="Filmes - Drama"', "ESPN"),
+        ('tvg-country="BR"', "Esporte local"),
+        ('tvg-country="BR"', "Outro canal"),
+        ('tvg-country="BR"', "Canal nacional"),
+        ('tvg-country="BR"', "TV aberta"),
+        ('tvg-country="BR"', "TV regional"),
+    ]
+    _master(
+        *(
+            f'#EXTINF:-1 iptv-source="mix" {attrs},{title}\nhttps://mix.example/{i}.m3u8\n'
+            for i, (attrs, title) in enumerate(rows)
+        )
+    )
+    pipeline.normalize_playlist(scope="linear")
+    lines = (pipeline.CURRENT_DIR / "normalized.m3u").read_text().splitlines()
+    countries = {
+        line: pipeline.parse_extinf(lines[i - 1])[0]["tvg-country"]
+        for i, line in enumerate(lines)
+        if line.startswith("https://")
+    }
+    assert countries == {
+        f"https://mix.example/{i}.m3u8": ("US" if i == 1 else "BR")
+        for i in (0, 1, 12, 14, 15, 16, 17, 18)
+    }
+
+
+def test_edition_recovers_local_networks_without_guessing_shared_brands(
+    project_env, monkeypatch
+):
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br,us-sports")
+    names = [
+        "SporTV 2",
+        "Premiere 1 HD",
+        "Combate",
+        "BandSports",
+        "ESPN",
+        "UFC",
+        "DAZN",
+        "Sport TV 2",
+        "NBA",
+    ]
+    _master(
+        *(
+            f'#EXTINF:-1 iptv-source="mix" group-title="Esportes",{name}\nhttps://sports.example/{i}.m3u8\n'
+            for i, name in enumerate(names)
+        )
+    )
+    pipeline.normalize_playlist(scope="linear")
+    assert _linear_urls() == [f"https://sports.example/{i}.m3u8" for i in range(4)]
+
+
+def test_curated_foreign_network_cannot_return_by_id_or_group(project_env, monkeypatch):
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br,us-sports")
+    monkeypatch.setattr(
+        iptv_catalog, "channel_countries", lambda: {"motorvision": "de"}
+    )
+    _master(
+        BR.format(n=1),
+        '#EXTINF:-1 tvg-id="motorvision.br" group-title="Brasil",Motorvision\nhttps://de.example/live.m3u8\n',
+    )
+    pipeline.normalize_playlist(scope="linear")
+    assert _linear_urls() == ["https://br1.example/live.m3u8"]

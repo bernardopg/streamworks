@@ -620,11 +620,20 @@ NFL, UFC, NBA, MLB, NHL, CBS Sports, Fox Sports, Paramount+ ou Prime Video.
 As duas últimas podem incluir programação geral. O filtro reconhece a marca,
 sem verificar a programação de cada horário ou a disponibilidade de um jogo.
 
-Nesse modo, quando falta o país, um `tvg-id` terminado em `.us` (também com
-sufixo de qualidade como `@HD`) tem prioridade sobre a maioria da lista.
-Edições estrangeiras identificadas no título, como ESPN Latin America, ficam
-fora da seleção americana. O VOD segue separado. Para voltar ao recorte
-anterior, use `br`. Incluir `us` libera o país inteiro.
+Nesse modo, o normalizador grava a edição em `tvg-country`. Cada canal tem
+um card por país, com as qualidades e alternativas daquela edição. A ESPN
+brasileira e a americana ficam em cards distintos, inclusive quando têm o
+mesmo nome e identificador de programação.
+
+O filtro rejeita sinais conflitantes entre país declarado, título, grupo e
+identificador, assim como edições LATAM, panregionais e ESPN Deportes.
+O sufixo `.us@Brazil` identifica uma edição brasileira de uma rede americana.
+Um canal ao vivo sem país não herda a maioria da lista. A exceção são os
+blocos de filmes do acervo linear (`Filmes - <gênero>`) de fontes
+predominantemente brasileiras. O VOD segue separado. A classificação depende
+dos metadados, sem inspeção do conteúdo audiovisual.
+
+Para voltar ao recorte anterior, use `br`. Incluir `us` libera o país inteiro.
 
 ### Rate limiting por host
 

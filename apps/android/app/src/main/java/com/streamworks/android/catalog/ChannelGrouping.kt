@@ -385,8 +385,8 @@ object ChannelGrouping {
     fun channelGroupKey(cleanTitle: String): String = groupParts(cleanTitle).second
 
     /**
-     * Edição que o título declara: país (ISO), [LATAM] ou vazio. Desde
-     * 2026-12-08 ela é da fonte, não do card: um card por canal.
+     * Edição que o título declara: país (ISO), [LATAM] ou vazio. A chave do
+     * canal não a inclui; a do card, sim ([countryCardKey]).
      */
     fun channelEdition(cleanTitle: String): String = groupParts(cleanTitle).first
 
@@ -630,27 +630,125 @@ object ChannelGrouping {
         return "$quality · $source$extra"
     }
 
-    /**
-     * Agrupa canais pela chave de grupo, preservando variantes (fonte/qualidade).
-     *
-     * `aliases` vem de [firstChannelAliases] e reúne as duas grafias do canal 1.
-     */
     private const val RADIO_KEY_PREFIX = "RADIO"
     private const val RADIO_BRAND = "RADIO"
     private val RADIO_NAME_RE = Regex("(?iu)^r[aá]dio\\b")
 
-    /**
-     * Chave do card de um canal avulso (item do histórico), pela mesma regra
-     * de [buildChannelGroups], sem os apelidos do canal 1 (ATV-16).
-     */
-    fun cardKey(title: String, group: String): String {
-        val key = channelGroupKey(title)
+    /** Sufixo do card sem país que tem homônimo brasileiro: "ESPN@ZZ". */
+    private const val UNKNOWN_EDITION = "ZZ"
+
+    /** Chave do canal, sem o país, com o prefixo que separa a rádio da TV. */
+    private fun channelKey(title: String, group: String, aliases: Map<String, String> = emptyMap()): String {
+        val raw = channelGroupKey(title)
+        val key = aliases[raw] ?: raw
         return if (ChannelFamilies.isRadio(title, group) && !key.startsWith(RADIO_KEY_PREFIX)) RADIO_KEY_PREFIX + key else key
     }
 
+    /**
+     * Edição da fonte: a gravada no canal, a do título ou a da família que só
+     * existe no Brasil (Premiere, SporTV...), como no backend.
+     */
+    private fun editionOf(title: String, country: String, key: String): String =
+        country.trim().uppercase(Locale.ROOT).ifEmpty { channelEdition(title) }.ifEmpty {
+            if (key.startsWith(RADIO_KEY_PREFIX)) "" else ChannelFamilies.familyForKey(key)?.country.orEmpty()
+        }
+
+    fun channelEdition(channel: Channel): String =
+        editionOf(channel.title, channel.country.orEmpty(), channelKey(channel.title, channel.group))
+
+    /**
+     * Chave do card de um canal num país, a mesma de `_country_card_key` do
+     * servidor: "ESPN" (Brasil), "ESPN@US" (EUA). A transmissão de cada país é
+     * outra, e a queda automática do player percorre as fontes do card. O
+     * canal sem país só leva "@ZZ" quando existe o card brasileiro.
+     */
+    private fun countryCardKey(key: String, edition: String, brazilianKeys: Set<String>): String = when {
+        edition == "BR" -> key
+        edition.isNotEmpty() -> "$key@$edition"
+        key in brazilianKeys -> "$key@$UNKNOWN_EDITION"
+        else -> key
+    }
+
+    /** Canais com edição brasileira; calcule sobre o catálogo inteiro, não sobre uma prateleira. */
+    fun brazilianKeys(channels: List<Channel>, aliases: Map<String, String> = emptyMap()): Set<String> =
+        channels.mapNotNullTo(HashSet()) { ch ->
+            channelKey(ch.title, ch.group, aliases).takeIf { editionOf(ch.title, ch.country.orEmpty(), it) == "BR" }
+        }
+
+    /**
+     * Chave do card de um canal avulso (item do histórico), pela mesma regra
+     * de [buildChannelGroups], sem os apelidos do canal 1 (ATV-16). Sem país,
+     * é a chave sem sufixo; ver [savedCardKeys].
+     */
+    fun cardKey(title: String, group: String, country: String = ""): String {
+        val key = channelKey(title, group)
+        return countryCardKey(key, editionOf(title, country, key), emptySet())
+    }
+
+    /** Edição de um item guardado: vazia é sem país; nula, desconhecida (item antigo). */
+    fun savedEdition(entry: Channel): String? =
+        channelEdition(entry).ifEmpty { if (entry.country == null) null else "" }
+
+    /**
+     * Chaves de card que podem ser as do item guardado, da exata para a de
+     * compatibilidade: a sem sufixo é a do card sem país quando não há o
+     * brasileiro, e a única do servidor que junta os países num card. Quem
+     * acha um card por ela confere a edição antes de usá-lo.
+     */
+    fun savedCardKeys(entry: Channel): List<String> {
+        val key = channelKey(entry.title, entry.group)
+        return when (val edition = savedEdition(entry)) {
+            null, "BR" -> listOf(key)
+            else -> listOf("$key@${edition.ifEmpty { UNKNOWN_EDITION }}", key)
+        }
+    }
+
+    private val NETWORK_ID_RE = Regex("""\.([a-z]{2})(?:@([^@]+))?$""", RegexOption.IGNORE_CASE)
+    private val FEED_NAMES = setOf("sd", "hd", "fhd", "uhd", "4k", "east", "west", "national")
+    /** Finais de `tvg-id` que são códigos ISO, mas nas listas querem dizer TV, SD e FM. */
+    private val NOT_COUNTRY_IDS = setOf("TV", "SD", "FM")
+    private val ISO_COUNTRIES: Set<String> by lazy { Locale.getISOCountries().toHashSet() }
+    /** Só lista oficial ou FAST é de um país só; as da comunidade misturam. */
+    private val SINGLE_COUNTRY_SOURCE_RE = Regex("^country/([a-z]{2})/(?:official|fast)$")
+
+    private fun isoCountry(value: String): String =
+        countryCode(value).ifEmpty { value.trim().uppercase(Locale.ROOT).takeIf { it in ISO_COUNTRIES }.orEmpty() }
+
+    /**
+     * País de uma entrada do catálogo montado no aparelho, do sinal mais forte
+     * ao mais fraco; vazio quando nenhum serve. Lista brasileira da comunidade
+     * não prova o país, e nela a id "ESPN.us" costuma ser a ESPN do Brasil.
+     */
+    fun entryCountry(title: String, attrs: Map<String, String>, sourceGroup: String): String {
+        splitCountryPrefix(title).first.ifEmpty { null }?.let { return it }
+        val declared = isoCountry(attrs["tvg-country"].orEmpty())
+        // BR ou US declarado vence a regra por nome, que põe todo DAZN no Brasil.
+        if (declared == "BR" || declared == "US") return declared
+        channelEdition(title).ifEmpty { declared }.ifEmpty { null }?.let { return it }
+        NETWORK_ID_RE.find(attrs["tvg-id"].orEmpty().trim())?.let { id ->
+            val feed = id.groupValues[2].lowercase(Locale.ROOT)
+            // "ESPN.us@Brazil": a rede é americana, a edição é a brasileira.
+            val network = id.groupValues[1].uppercase(Locale.ROOT)
+            // Feed regional de rede brasileira ("BandNews.br@SaoPaulo") segue BR;
+            // o de rede estrangeira pode ser de outro país e fica sem edição.
+            if (feed.isNotEmpty() && feed !in FEED_NAMES) return countryCode(feed).ifEmpty { if (network == "BR") "BR" else "" }
+            if (network == "US" && sourceGroup.startsWith("country/br/")) return ""
+            if (network !in NOT_COUNTRY_IDS) isoCountry(network).ifEmpty { null }?.let { return it }
+        }
+        return SINGLE_COUNTRY_SOURCE_RE.find(sourceGroup)?.let { isoCountry(it.groupValues[1]) }.orEmpty()
+    }
+
+    /**
+     * Agrupa canais por canal e país, preservando variantes (fonte/qualidade).
+     *
+     * `aliases` vem de [firstChannelAliases] e reúne as duas grafias do canal 1.
+     * Quem agrupa uma prateleira passa [brazilianKeys] do catálogo inteiro:
+     * senão o mesmo card teria uma chave em Esportes e outra em Todos.
+     */
     fun buildChannelGroups(
         channels: List<Channel>,
         aliases: Map<String, String> = emptyMap(),
+        brazilianKeys: Set<String> = brazilianKeys(channels, aliases),
     ): List<ChannelGroup> {
         data class Acc(
             val key: String,
@@ -665,14 +763,14 @@ object ChannelGrouping {
 
         val groups = LinkedHashMap<String, Acc>()
         for (ch in channels) {
-            val rawKey = channelGroupKey(ch.title)
-            var key = aliases[rawKey] ?: rawKey
+            val channelKey = channelKey(ch.title, ch.group, aliases)
+            val edition = editionOf(ch.title, ch.country.orEmpty(), channelKey)
+            val key = countryCardKey(channelKey, edition, brazilianKeys)
             var displayName = channelDisplayName(ch.title)
             var brand = channelBrand(ch.title)
             // Rádio tem card próprio: a rádio ESPN americana caía no card de TV
             // homônimo e a variante tocava só áudio.
             if (ChannelFamilies.isRadio(ch.title, ch.group)) {
-                if (!key.startsWith(RADIO_KEY_PREFIX)) key = RADIO_KEY_PREFIX + key
                 if (!RADIO_NAME_RE.containsMatchIn(displayName)) displayName = "Rádio $displayName"
                 brand = RADIO_BRAND
             }
@@ -699,12 +797,7 @@ object ChannelGrouping {
                     group = ch.group,
                     source = ch.source,
                     quality = ch.quality,
-                    // Edição que o título declara; o catálogo local não traz país.
-                    // Família só brasileira (Premiere, SporTV...): sem país, a
-                    // variante é a edição BR, como no backend.
-                    country = channelEdition(ch.title).ifEmpty {
-                        if (key.startsWith(RADIO_KEY_PREFIX)) "" else ChannelFamilies.familyForKey(key)?.country.orEmpty()
-                    },
+                    country = edition,
                     tvg_id = ch.tvg_id,
                     label = variantLabel(ch),
                     headers = ch.headers,
@@ -713,11 +806,8 @@ object ChannelGrouping {
         }
 
         return groups.values.map { acc ->
-            // Edição brasileira primeiro, depois a sem país; dentro dela, qualidade.
             val variants = acc.variants.sortedWith(
-                compareBy<ChannelVariant> { editionRank(it.country) }
-                    .thenBy { it.country }
-                    .thenByDescending { QUALITY_RANK[it.quality] ?: 0 }
+                compareByDescending<ChannelVariant> { QUALITY_RANK[it.quality] ?: 0 }
                     .thenBy { it.source }
                     .thenBy { it.title },
             )
@@ -732,8 +822,7 @@ object ChannelGrouping {
                 quality = qualities.firstOrNull() ?: "SD",
                 qualities = qualities,
                 country = variants.first().country,
-                countries = variants.map { it.country }.distinct()
-                    .sortedWith(compareBy<String> { editionRank(it) }.thenBy { it }),
+                countries = listOf(variants.first().country),
                 variant_count = variants.size,
                 primary = variants.first(),
                 variants = variants,

@@ -4,6 +4,7 @@ import type { Category, Channel, ChannelGroup, ChannelVariant } from '@/types'
 import { fetchChannelGroups } from '@/api/client'
 import ChannelCard from './ChannelCard'
 import { useArrowNav } from '@/hooks/useArrowNav'
+import { serverCardCount } from '@/lib/groups'
 
 interface Props {
   category: Category
@@ -21,7 +22,7 @@ export default function CategoryRow({ category, groups: initialGroups, onPlay, i
   const [groups, setGroups] = useState(initialGroups)
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(
-    !category.slug.startsWith('__') && category.count > initialGroups.length
+    !category.slug.startsWith('__') && category.count > serverCardCount(initialGroups)
   )
 
   // Props novas reiniciam a fileira durante o render (estado derivado); só o
@@ -34,7 +35,7 @@ export default function CategoryRow({ category, groups: initialGroups, onPlay, i
   ) {
     setPrevious({ slug: category.slug, count: category.count, initialGroups })
     setGroups(initialGroups)
-    setHasMore(!category.slug.startsWith('__') && category.count > initialGroups.length)
+    setHasMore(!category.slug.startsWith('__') && category.count > serverCardCount(initialGroups))
   }
 
   useEffect(() => {
@@ -50,7 +51,7 @@ export default function CategoryRow({ category, groups: initialGroups, onPlay, i
     if (loadingMore || !hasMore) return
     setLoadingMore(true)
     try {
-      const currentLength = groups.length
+      const currentLength = serverCardCount(groups)
       const res = await fetchChannelGroups({
         category: category.slug,
         limit: 40,
@@ -58,7 +59,7 @@ export default function CategoryRow({ category, groups: initialGroups, onPlay, i
       })
       if (res.ok && res.groups.length > 0) {
         setGroups(prev => [...prev, ...res.groups])
-        setHasMore(currentLength + res.groups.length < res.total)
+        setHasMore(currentLength + serverCardCount(res.groups) < res.total)
       } else {
         setHasMore(false)
       }
@@ -67,7 +68,7 @@ export default function CategoryRow({ category, groups: initialGroups, onPlay, i
     } finally {
       setLoadingMore(false)
     }
-  }, [category.slug, groups.length, hasMore, loadingMore])
+  }, [category.slug, groups, hasMore, loadingMore])
 
   // Load more when scroll reaches end
   const handleScroll = useCallback(() => {

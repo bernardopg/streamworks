@@ -380,7 +380,7 @@ describe('SearchOverlay - busca única', () => {
     const { onPlay } = renderSearch()
     fireEvent.change(input(), { target: { value: 'ufc' } })
 
-    const rows = await screen.findAllByRole('button', { name: 'Reproduzir UFC' }, { timeout: 3_000 })
+    const rows = await screen.findAllByRole('button', { name: 'Reproduzir UFC, Brasil' }, { timeout: 3_000 })
     expect(rows).toHaveLength(1)
     expect(screen.getByText('2 fontes')).toBeInTheDocument()
     expect(screen.getByTitle('Brasil')).toHaveTextContent('BR')

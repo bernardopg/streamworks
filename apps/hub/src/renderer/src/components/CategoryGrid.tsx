@@ -9,7 +9,7 @@ import type { FilterOption } from './FilterDropdown'
 import EmptyState from './EmptyState'
 import { useArrowNav } from '@/hooks/useArrowNav'
 import { useAppContext } from '@/context/AppContext'
-import { channelToGroup } from '@/lib/groups'
+import { channelCountry, channelToGroup, serverCardCount } from '@/lib/groups'
 import { countryName, preferredCountry } from '@/lib/country'
 
 const GRID_STYLE: React.CSSProperties = {
@@ -29,7 +29,7 @@ function uniqueGroups(groups: ChannelGroup[]): ChannelGroup[] {
 }
 
 function groupCountry(group: ChannelGroup): string {
-  return (group.country ?? group.primary.catalog?.country ?? '').trim().toUpperCase()
+  return group.country === undefined ? channelCountry(group.primary) : group.country.trim().toUpperCase()
 }
 
 function countryLabel(code: string): string {
@@ -101,7 +101,7 @@ export default function CategoryGrid({
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [loadingMore, setLoadingMore] = useState(Boolean(brandFilter))
-  const [hasMore, setHasMore] = useState(!brandFilter && category.count > initialGroups.length)
+  const [hasMore, setHasMore] = useState(!brandFilter && category.count > serverCardCount(initialGroups))
   const [homeCountry] = useState(preferredCountry)
 
   useEffect(() => {
@@ -156,7 +156,7 @@ export default function CategoryGrid({
       const uniqueInitialGroups = uniqueGroups(initialGroups)
       setGroups(uniqueInitialGroups)
       setCountries(initialCountries)
-      setHasMore(category.count > uniqueInitialGroups.length)
+      setHasMore(category.count > serverCardCount(uniqueInitialGroups))
     } else if (filterChanged) {
       setGroups([])
       setHasMore(false)
@@ -189,7 +189,7 @@ export default function CategoryGrid({
           setCatalogFacets(previous => ({ ...previous, ...next }))
         }
         setServerTotal(response.total)
-        setHasMore(unique.length < response.total)
+        setHasMore(serverCardCount(unique) < response.total)
       })
       .catch(() => {
         if (!cancelled) setHasMore(false)
@@ -211,7 +211,7 @@ export default function CategoryGrid({
     loadingMoreRef.current = true
     setLoadingMore(true)
     try {
-      const currentLength = groups.length
+      const currentLength = serverCardCount(groups)
       const response = await fetchChannelGroups({
         category: category.slug,
         brand: brandFilter ?? undefined,
@@ -227,7 +227,7 @@ export default function CategoryGrid({
         setGroups(previous => uniqueGroups([...previous, ...response.groups]))
         setCountries(response.countries ?? [])
         setServerTotal(response.total)
-        setHasMore(currentLength + response.groups.length < response.total)
+        setHasMore(currentLength + serverCardCount(response.groups) < response.total)
       } else {
         setHasMore(false)
       }
@@ -237,7 +237,7 @@ export default function CategoryGrid({
       loadingMoreRef.current = false
       setLoadingMore(false)
     }
-  }, [brandFilter, sport, category.slug, country, debouncedQuery, groups.length, hasMore, catalogFilters])
+  }, [brandFilter, sport, category.slug, country, debouncedQuery, groups, hasMore, catalogFilters])
 
   useEffect(() => {
     const element = sentinelRef.current
@@ -288,7 +288,7 @@ export default function CategoryGrid({
         const loaded = byKey.has(entry.key)
         const belongsToCategory = loaded || channel.categories?.includes(category.slug)
         if (!belongsToCategory) return false
-        const code = (byKey.get(entry.key)?.country ?? channel.catalog?.country ?? '').toUpperCase()
+        const code = (byKey.get(entry.key)?.country ?? channelCountry(channel)).toUpperCase()
         if (country && (country === UNKNOWN_COUNTRY ? code !== '' : code !== country)) return false
         // Favorito não carrega modalidade: só entra se o servidor o devolveu.
         if (sportValue && !loaded) return false
@@ -338,6 +338,8 @@ export default function CategoryGrid({
   useEffect(() => { onGroupsChange?.(orderedGroups) }, [onGroupsChange, orderedGroups])
 
   const visibleCount = groups.length + favoriteGroups.filter(group => !groups.some(item => item.key === group.key)).length
+  // O servidor conta canais; cada edição separada soma um card ao total.
+  const splitCards = groups.length - serverCardCount(groups)
   const filtered = Boolean(brandFilter || sport || country || debouncedQuery || catalogActive)
   const genreOptions = useMemo(() => facetOptions(catalogFacets, 'genre'), [catalogFacets])
   const qualityOptions = useMemo(() => facetOptions(catalogFacets, 'quality'), [catalogFacets])
@@ -356,8 +358,8 @@ export default function CategoryGrid({
   // Sem filtro, o total da categoria (o mesmo número da sidebar); com filtro,
   // o que já veio do servidor, com "+" enquanto houver mais páginas.
   const countLabel = filtered
-    ? (serverTotal != null ? String(serverTotal) : loadingMore && visibleCount === 0 ? '…' : `${visibleCount}${hasMore ? '+' : ''}`)
-    : String(Math.max(category.count, visibleCount))
+    ? (serverTotal != null ? String(serverTotal + splitCards) : loadingMore && visibleCount === 0 ? '…' : `${visibleCount}${hasMore ? '+' : ''}`)
+    : String(Math.max(category.count + splitCards, visibleCount))
 
   return (
     <section className="mx-auto w-full max-w-[1600px] animate-fade-in" aria-label={category.title}>

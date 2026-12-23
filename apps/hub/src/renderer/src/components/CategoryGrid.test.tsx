@@ -351,6 +351,36 @@ describe('CategoryGrid - COV-07: bordas', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: /carregar mais/i })).not.toBeInTheDocument())
   })
 
+  it('ESPN e ESPN@US do servidor contam como dois canais, na tela e na paginação', async () => {
+    vi.mocked(fetchCategoryBrands).mockResolvedValue({ ok: true, category: '', brands: [] })
+    vi.mocked(fetchChannelGroups).mockResolvedValueOnce({ ok: true, total: 3, offset: 2, limit: 60, groups: [make('c', 'Canal C', 'BR')] })
+    const groups = [{ ...make('br', 'ESPN', 'BR'), key: 'ESPN' }, { ...make('us', 'ESPN', 'US'), key: 'ESPN@US' }]
+    const { rerender } = renderGrid({ groups, category: { slug: 'esportes', title: 'Esportes', count: 2 } })
+    expect(screen.getByRole('heading', { level: 2 }).nextElementSibling).toHaveTextContent(/^2$/)
+    expect(screen.getByRole('button', { name: 'Assistir ESPN, Brasil' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Assistir ESPN, Estados Unidos' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /carregar mais/i })).not.toBeInTheDocument()
+    rerender(<></>)
+    renderGrid({ groups })
+    fireEvent.click(screen.getByRole('button', { name: 'Carregar mais canais de Esportes' }))
+    await screen.findByRole('button', { name: /assistir canal c/i })
+    expect(fetchChannelGroups).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 2 }))
+  })
+
+  it('card misto separado aqui avança a paginação como um card do servidor', async () => {
+    vi.mocked(fetchCategoryBrands).mockResolvedValue({ ok: true, category: '', brands: [] })
+    vi.mocked(fetchChannelGroups).mockResolvedValueOnce({ ok: true, total: 2, offset: 1, limit: 60, groups: [make('c', 'Canal C', 'BR')] })
+    const groups = [
+      { ...make('br', 'ESPN', 'BR'), key: 'ESPN', server_key: 'ESPN' },
+      { ...make('us', 'ESPN', 'US'), key: 'ESPN@US', server_key: 'ESPN' },
+    ]
+    renderGrid({ groups, category: { slug: 'esportes', title: 'Esportes', count: 2 } })
+    fireEvent.click(screen.getByRole('button', { name: 'Carregar mais canais de Esportes' }))
+    await screen.findByRole('button', { name: /assistir canal c/i })
+    expect(fetchChannelGroups).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 1 }))
+    expect(screen.getByRole('heading', { level: 2 }).nextElementSibling).toHaveTextContent(/^3$/)
+  })
+
   it('erro ao carregar mais esconde o botão sem perder o que já está na tela', async () => {
     vi.mocked(fetchCategoryBrands).mockResolvedValue({ ok: false } as never)
     vi.mocked(fetchChannelGroups).mockRejectedValueOnce(new Error('502'))

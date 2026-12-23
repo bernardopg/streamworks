@@ -513,7 +513,9 @@ def test_ad_session_copies_collapse_into_one_variant() -> None:
     )
 
 
-def test_home_edition_opens_before_better_quality(tmp_path, monkeypatch) -> None:
+def test_better_quality_without_country_stays_out_of_the_home_card(
+    tmp_path, monkeypatch
+) -> None:
     """ESPN 2 4K sem país não pode tirar o card da seção Brasil."""
     monkeypatch.setattr(
         crs.ChannelStore,
@@ -529,11 +531,10 @@ def test_home_edition_opens_before_better_quality(tmp_path, monkeypatch) -> None
     builder.build(playlist, playlist, None, tmp_path / "x.json", output, "run-e")
     loaded = ci.load(output)
     assert loaded is not None
-    (card,) = [c for c in loaded.cards if c.key == "ESPN2"]
-    assert [(v["country"], v["quality"]) for v in card.variants] == [
-        ("BR", "FHD"),
-        ("", "4K"),
-    ]
+    assert {
+        card.key: [(v["country"], v["quality"]) for v in card.variants]
+        for card in loaded.cards
+    } == {"ESPN2": [("BR", "FHD")], "ESPN2@ZZ": [("", "4K")]}
 
 
 def test_specific_pipeline_genre_beats_generic_profile_keyword(

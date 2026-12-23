@@ -77,6 +77,8 @@ HEALTH_RANK = {slug: rank for rank, (slug, _) in enumerate(HEALTH)}
 WORKING = validation_outcome.INDEX_WORKING
 #: País da casa: suas seções abrem a ordem por país.
 HOME_COUNTRY = "BR"
+#: Sufixo de chave do card sem país que tem homônimo brasileiro ("ESPN@ZZ").
+UNKNOWN_EDITION = "ZZ"
 
 QUALITY_ORDER = ("4K", "FHD", "HD", "SD")
 FORMATS = ("HLS", "TS", "DASH", "MP4", "RTMP", "RTSP", "Outro")
@@ -170,6 +172,12 @@ def network_brands(
     )
 
 
+def released_key(key: str) -> str:
+    """Chave que "ESPN@ZZ" usa sem homônimo brasileiro; vazia nas demais."""
+    base, _, edition = key.rpartition("@")
+    return base if edition == UNKNOWN_EDITION else ""
+
+
 def natural_key(text: str) -> tuple[Any, ...]:
     """Ordem alfabética natural: "ESPN 2" antes de "ESPN 10".
 
@@ -201,7 +209,9 @@ class Card:
     order: tuple[Any, ...] = ()
 
     def __post_init__(self) -> None:
-        self.search = fold(f"{self.name} {self.brand} {self.key}")
+        # Sem o sufixo de país: a busca "us" acharia todo card "@US".
+        base_key = self.key.partition("@")[0]
+        self.search = fold(f"{self.name} {self.brand} {base_key}")
         self.order = natural_key(self.name)
 
 
@@ -388,12 +398,20 @@ class ChannelIndex:
 
         A chave é estável entre runs; o id da fonte (do favorito antigo e do
         histórico) muda quando a URL muda. A chave vence quando os dois casam.
+
+        A chave sem sufixo nunca resolve para "@US": o favorito brasileiro
+        abriria a transmissão americana quando a edição do Brasil saísse do ar.
         """
         card = self.by_key.get(key)
         if card is not None:
             return card
         found = self.by_variant_id.get(key)
-        return found[0] if found else None
+        if found:
+            return found[0]
+        released = self.by_key.get(released_key(key))
+        if released and not any(v.get("country") for v in released.variants):
+            return released
+        return None
 
     def memo(self, key: Hashable, compute: Callable[[], Any]) -> Any:
         """Resultado guardado enquanto este índice estiver em uso (AUD-18).

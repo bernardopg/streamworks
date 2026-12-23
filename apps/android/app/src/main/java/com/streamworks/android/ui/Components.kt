@@ -41,6 +41,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -165,6 +167,25 @@ fun QualityBadge(quality: String, modifier: Modifier = Modifier) {
     }
 }
 
+/** Sigla do país do card: separa a ESPN do Brasil da ESPN dos EUA. */
+@Composable
+fun CountryBadge(country: String, modifier: Modifier = Modifier) {
+    val code = SourceChoice.editionCode(country) ?: return
+    Box(
+        modifier
+            .background(Color(0xCC06060B), RoundedCornerShape(6.dp))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+    ) {
+        Text(
+            code,
+            color = Color.White,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { contentDescription = SourceChoice.editionLabel(code) },
+        )
+    }
+}
+
 // ---- Poster card ---------------------------------------------------------
 
 private val POSTER_W = 132.dp
@@ -248,6 +269,7 @@ fun PosterCard(
                         ),
                     ),
             )
+            CountryBadge(group.country, Modifier.align(Alignment.TopStart).padding(7.dp))
             QualityBadge(
                 group.quality,
                 Modifier.align(Alignment.BottomStart).padding(7.dp),
@@ -359,6 +381,7 @@ fun SearchResultRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                CountryBadge(group.country)
                 QualityBadge(group.quality)
                 if (group.qualities.size > 1) {
                     Text(group.qualities.joinToString("/"), color = SW.TextFaint, style = MaterialTheme.typography.labelSmall)

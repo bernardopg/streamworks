@@ -79,6 +79,7 @@ from iptv_catalog import (
     publish_snapshot,
     run_metadata,
     sanitize_url,
+    title_country,
 )
 from iptv_catalog import _SENSITIVE_QUERY_KEY as _TOKEN_QUERY_KEY
 from iptv_catalog import _structured_country
@@ -352,16 +353,102 @@ def country_scope() -> frozenset[str]:
 # Algumas listas dão IDs .us também às edições da ESPN da América Latina.
 _US_SPORTS = re.compile(
     r"^(?:(?:US|USA)\s*[:|\-]\s*)?(?:NFL|UFC|(?:The )?NBA|WNBA|MLB|NHL|"
-    r"ESPN(?:[1-9]|U|NEWS| Deportes)?|CBS Sports|NBC Sports|Fox Sports|FS[12]|"
+    r"ESPN(?:[1-9]|U|NEWS)?|CBS Sports|NBC Sports|Fox Sports|FS[12]|"
     r"Paramount(?:\+| Plus)|Prime Video|Amazon Prime Video)"
     r"(?=$|[\s:(|\[+\-])",
     re.IGNORECASE,
 )
 _FOREIGN_EDITION = re.compile(
-    r"\b(?:Latin America|Latinoam[eé]rica|Argentina|Colombia|M[eé]xico|Chile|"
-    r"Per[uú]|Australia|Germany|Deutschland|Angola|UK|Canada)\b",
+    r"\b(?:latam|latin(?:o|a|os|as)?(?:[ -]?am[eé]rica)?|panregional|"
+    r"suram[eé]rica|sudam[eé]rica|centroam[eé]rica|caribe|cono sur|"
+    r"Argentina|Colombia|M[eé]xico|Chile|Per[uú]|Uruguay|Paraguay|Venezuela|"
+    r"Bolivia|Ecuador|Panam[aá]|Costa Rica|Guatemala|Dominicana|Honduras|"
+    r"Nicaragua|El Salvador|Cuba|Puerto Rico|Espa[ñn]a|Spain|Portugal|"
+    r"Australia|Germany|Deutschland|Angola|UK|Canada|ESPN Deportes)\b",
     re.IGNORECASE,
 )
+_NETWORK_ID = re.compile(r"\.([a-z]{2})(?:@([^@]+))?$", re.I)
+_BR_EDITION = {"br", "brazil", "brasil"}
+_US_EDITION = {"us", "usa", "eua", "united states", "estados unidos"}
+
+
+def _linear_edition(entry: Entry, classified: str) -> str:
+    """Resolve a edição antes do agrupamento. Uma lista mista não prova o país."""
+    attrs = entry.attrs
+    network = _NETWORK_ID.search(attrs.get("tvg-id", "").casefold())
+    edition = (network.group(2) or "") if network else ""
+    declared = (
+        (attrs.get("tvg-country") or attrs.get("country") or "").strip().casefold()
+    )
+    if declared in _BR_EDITION:
+        declared = "br"
+    elif declared in _US_EDITION:
+        declared = "us"
+    elif declared in {"all", "unknown"}:
+        declared = ""
+    group = attrs.get("iptv-group-raw") or attrs.get("group-title", "")
+    text = " ".join((entry.title, attrs.get("tvg-name", ""), group, edition))
+    # A curadoria manual também é aplicada pelo índice. Ignorá-la aqui
+    # deixaria Motorvision.br passar como BR e virar um card alemão.
+    if classified not in {"br", "us", "unknown"}:
+        curated = channel_country(entry.title, attrs.get("tvg-id", ""), entry.source)
+        if curated:
+            return curated
+    # .us@Brazil identifica a edição local de uma rede americana.
+    if edition in _BR_EDITION:
+        return "br" if declared in {"", "br"} else "conflict"
+    if re.match(
+        r"^(?:sport\s+tv|eurosport|red bull tv|sportoutdoor\.tv)\b", entry.title, re.I
+    ):
+        return "foreign"
+    if _FOREIGN_EDITION.search(text) or _FOREIGN_EDITION.search(
+        attrs.get("iptv-group", "")
+    ):
+        return "foreign"
+    signals = {
+        declared,
+        title_country(entry.title),
+        title_country(group),
+        _structured_country(group, "", ""),
+    }
+    if re.search(r"\b(?:USA|EUA|United States|Estados Unidos)\b", text, re.I):
+        signals.add("us")
+    if re.search(r"\b(?:Brasil|Brazil)\b", text, re.I):
+        signals.add("br")
+    if network:
+        signals.add(network.group(1))
+        if edition in _US_EDITION:
+            signals.add("us")
+        elif edition and edition not in {
+            "sd",
+            "hd",
+            "fhd",
+            "uhd",
+            "4k",
+            "east",
+            "west",
+            "national",
+        }:
+            # Uma edição regional desconhecida não equivale à sede da rede.
+            return "unknown"
+    signals.discard("")
+    if len(signals) > 1:
+        return "conflict"
+    if signals:
+        return signals.pop()
+    # O prefixo da fonte sozinho também pode ser de uma lista mista.
+    if (
+        classified in {"us", "br"}
+        and _structured_country("", "", entry.source) == classified
+    ):
+        classified = classify_category(
+            entry.title, attrs, source_group_raw=group
+        ).country
+    if classified == "unknown":
+        family = channel_families.family_for_title(entry.title)
+        if family and family.country == "BR" and family.id != "dazn":
+            return "br"
+    return classified
 
 
 def _in_linear_scope(country: str, title: str, scope: frozenset[str]) -> bool:
@@ -369,7 +456,6 @@ def _in_linear_scope(country: str, title: str, scope: frozenset[str]) -> bool:
         "us-sports" in scope
         and country == "us"
         and bool(_US_SPORTS.match(title.strip()))
-        and not _FOREIGN_EDITION.search(title)
     )
 
 
@@ -7092,37 +7178,41 @@ def normalize_playlist(
         kept_linear: list[Entry] = []
         for entry in normalized:
             country = entry_countries.get(id(entry), "unknown")
-            # O sufixo do ID é mais específico que a maioria da lista.
-            # Só o usamos na seleção opcional, sem mudar o modo histórico.
-            us_id = "us-sports" in scope_countries and re.search(
-                r"\.us(?:@([^@]+))?$", entry.attrs.get("tvg-id", ""), re.I
-            )
-            if us_id:
-                # O país da rede não é necessariamente o da edição.
-                edition = (us_id.group(1) or "").casefold()
-                if edition in {"br", "brazil", "brasil"}:
+            if "us-sports" in scope_countries:
+                country = _linear_edition(entry, country)
+                # Filmes do acervo linear usam grupos "Filmes - <gênero>".
+                # Preservar a herança só nesse acervo, nunca para redes de esporte.
+                if (
+                    country == "unknown"
+                    and entry.attrs.get(
+                        "iptv-group-raw", entry.attrs.get("group-title", "")
+                    )
+                    .casefold()
+                    .startswith("filmes - ")
+                    and not _US_SPORTS.match(entry.title.strip())
+                    and source_dominant.get(entry.source) == "br"
+                ):
                     country = "br"
-                elif country == "unknown":
-                    country = "us"
-            if country == "unknown" and entry.source in source_dominant:
-                country = source_dominant[entry.source]
-                country_from_source += 1
-            if _in_linear_scope(country, entry.title, scope_countries):
-                kept_linear.append(entry)
-                continue
-            # Segunda chance com o país que o índice do Hub vai dar ao canal
-            # (curadoria, catálogo de referência, edição). No daily 22af809b,
-            # 173 variantes que o índice chamava de BR saíram aqui: "TV
-            # Cultura" sem sinal de país, "band.rs" lido como Sérvia.
-            # Não resgatar uma edição dos EUA pelo homônimo BR.
-            indexed = "" if us_id and country == "us" else _index_country(entry)
-            if indexed in scope_countries or (
-                country == "unknown"
-                and _in_linear_scope(indexed, entry.title, scope_countries)
-            ):
-                kept_linear.append(entry)
-                country_from_index += 1
-                continue
+                    country_from_source += 1
+                # Não reintroduzir pela maioria da lista ou por um homônimo
+                # do índice. O país resolvido acompanha a variante até a UI.
+                if _in_linear_scope(country, entry.title, scope_countries):
+                    entry.attrs["tvg-country"] = country.upper()
+                    kept_linear.append(entry)
+                    continue
+            else:
+                if country == "unknown" and entry.source in source_dominant:
+                    country = source_dominant[entry.source]
+                    country_from_source += 1
+                if country in scope_countries:
+                    kept_linear.append(entry)
+                    continue
+                # No modo histórico, a curadoria do índice recupera títulos
+                # sem país e falsos positivos, como band.rs.
+                if _index_country(entry) in scope_countries:
+                    kept_linear.append(entry)
+                    country_from_index += 1
+                    continue
             dropped_country_scope += 1
             dropped_country_counts[country] = dropped_country_counts.get(country, 0) + 1
         normalized = kept_linear

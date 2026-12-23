@@ -232,4 +232,16 @@ class CategorizerTest {
         val brands = result.brandsByCategory["esportes"] ?: emptyList()
         assertTrue(brands.isNotEmpty())
     }
+
+    @Test
+    fun `paises do mesmo canal tem cards separados com a mesma chave em toda prateleira`() {
+        val channels = listOf("BR", "US", "").mapIndexed { i, country ->
+            Channel(id = "e$i", title = "ESPN HD", url = "http://e$i", logo = "http://l", group = "Esportes", country = country)
+        }
+        val built = Categorizer.build(channels, listOf(Profile(slug = "brasil-esportes", include = listOf("espn"))))
+        assertEquals(setOf("ESPN", "ESPN@US", "ESPN@ZZ"), built.groupsByCategory.getValue("esportes").map { it.key }.toSet())
+        for ((slug, groups) in built.groupsByCategory) for (card in groups) {
+            assertEquals("$slug ${card.key}", 1, card.variants.map { it.country }.distinct().size)
+        }
+    }
 }

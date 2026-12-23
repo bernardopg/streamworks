@@ -249,7 +249,7 @@ object Categorizer {
                 for (ch in byCategoryRaw[cat] ?: emptyList()) {
                     alreadyThematic.add(ch.id)
                     brands.add(ChannelGrouping.channelBrand(ch.title))
-                    keys.add(ChannelGrouping.channelGroupKey(ch.title))
+                    keys.add(cardKeyOf(ch))
                 }
                 brandsPerCat[cat] = brands
                 keysPerCat[cat] = keys
@@ -286,7 +286,7 @@ object Categorizer {
                     cat,
                     c.ch,
                     ChannelGrouping.channelBrand(c.ch.title),
-                    ChannelGrouping.channelGroupKey(c.ch.title),
+                    cardKeyOf(c.ch),
                 )
             }
 
@@ -305,8 +305,8 @@ object Categorizer {
             // entradas: a prateleira mostra grupos, e medir por entrada faria as
             // variantes de um canal consumirem o orçamento de outros canais.
             // Edição brasileira primeiro: canais FAST estrangeiros esgotavam o
-            // teto antes do SporTV. O catálogo local não tem país; vale o do título.
-            remaining.sortBy { ChannelGrouping.editionRank(ChannelGrouping.channelEdition(it.ch.title)) }
+            // teto antes do SporTV.
+            remaining.sortBy { ChannelGrouping.editionRank(ChannelGrouping.channelEdition(it.ch)) }
             for (p in remaining) {
                 val cap = caps[p.cat] ?: 0
                 val knownKeys = keysPerCat.getOrPut(p.cat) { HashSet() }
@@ -359,7 +359,9 @@ object Categorizer {
         if (featured.isNotEmpty()) {
             val top = featured.take(24)
             byCategory["destaque"] = top.toMutableList()
-            val featBase = top.map { ChannelGrouping.channelBaseName(it.title) }.toHashSet()
+            // Com o país: a ESPN brasileira em destaque não puxa a americana.
+            fun featuredKey(ch: Channel) = ChannelGrouping.channelBaseName(ch.title) to ChannelGrouping.channelEdition(ch)
+            val featBase = top.map(::featuredKey).toHashSet()
             val destRaw = ArrayList<Channel>()
             val destSeen = HashSet<String>()
             for (ch in top) {
@@ -368,7 +370,7 @@ object Categorizer {
             for (cat in FEATURED_POOL) {
                 for (ch in byCategoryRaw[cat] ?: emptyList()) {
                     if (ch.id !in destSeen &&
-                        ChannelGrouping.channelBaseName(ch.title) in featBase
+                        featuredKey(ch) in featBase
                     ) {
                         destRaw.add(ch); destSeen.add(ch.id)
                     }
@@ -380,11 +382,13 @@ object Categorizer {
         // Grupos por categoria. O apelido do canal 1 sai do catálogo INTEIRO: a
         // evidência da grafia "0N" pode estar numa prateleira e a do "1" noutra.
         val firstChannelAliases = ChannelGrouping.firstChannelAliases(channels)
+        val brazilianKeys = ChannelGrouping.brazilianKeys(channels, firstChannelAliases)
         val groupsByCategory = LinkedHashMap<String, List<ChannelGroup>>()
         for (cat in byCategory.keys) {
             groupsByCategory[cat] = ChannelGrouping.buildChannelGroups(
                 byCategoryRaw[cat] ?: emptyList(),
                 firstChannelAliases,
+                brazilianKeys,
             )
         }
 
@@ -423,6 +427,9 @@ object Categorizer {
             brandsByCategory = brandsByCategory,
         )
     }
+
+    /** Card do canal: o teto da prateleira conta cards, e cada país tem o seu. */
+    private fun cardKeyOf(ch: Channel) = ChannelGrouping.cardKey(ch.title, ch.group, ch.country.orEmpty())
 
     /**
      * Põe cada canal de família na prateleira da família, fora do teto, e o

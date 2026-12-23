@@ -29,7 +29,7 @@ class SourceChoiceTest {
         assertEquals(listOf("FHD", "HD"), SourceChoice.qualities(group, "BR"))
         assertEquals("Brasil · FHD", SourceChoice.label(group, variants[0]))
         val single = group.copy(variants = variants.take(3))
-        assertEquals("HD", SourceChoice.label(single, variants[2]))
+        assertEquals("Brasil · HD", SourceChoice.label(single, variants[2]))
     }
 
     @Test
@@ -48,5 +48,13 @@ class SourceChoiceTest {
         assertEquals("lat-fhd", nextVariantUrl(group, "geral-4k"))
         assertNull(nextVariantUrl(group, "ar-sd"))
         assertNull(nextVariantUrl(group, "desconhecida"))
+    }
+
+    @Test
+    fun cardOfOneCountryNamesItAndCardWithoutCountryDoesNot() {
+        val us = v("us", "US", "HD")
+        assertEquals("EUA · HD", SourceChoice.label(group.copy(primary = us, variants = listOf(us)), us))
+        val unknown = v("sem", "", "HD")
+        assertEquals("HD", SourceChoice.label(group.copy(primary = unknown, variants = listOf(unknown)), unknown))
     }
 }

@@ -77,6 +77,20 @@ describe('rotas do cliente HTTP', () => {
     expect(await client.lookupChannelGroups(['z'])).toEqual({})
   })
 
+  it('lookup manda a chave com país inteira e a grade separa o card misto', async () => {
+    fetchMock.mockResolvedValueOnce(okJson({ ok: true }))
+    await client.lookupChannelGroups(['ESPN@US', 'ESPN'])
+    expect(path()).toBe('/api/channel-groups/lookup?keys=ESPN%40US%2CESPN')
+    const source = (id: string, country: string) => ({ id, title: 'ESPN', url: id, logo: '', tvg_id: id, quality: 'HD', country })
+    const group = { key: 'ESPN', display_name: 'ESPN', variants: [source('br', 'BR'), source('us', 'US')] }
+    fetchMock.mockResolvedValueOnce(okJson({ ok: true, total: 1, groups: [group] }))
+    const page = await client.fetchChannelGroups({ category: 'esportes' })
+    expect(page.groups.map(item => [item.key, item.variants.map(variant => variant.id)])).toEqual([['ESPN', ['br']], ['ESPN@US', ['us']]])
+    fetchMock.mockResolvedValueOnce(okJson({ ok: true, sections: [{ slug: 'esportes', live: [{ group }] }] }))
+    const guide = await client.fetchGuideNow()
+    expect(guide.sections[0].live[0].group.variants.map(variant => variant.id)).toEqual(['br'])
+  })
+
   it('propaga erro HTTP com detalhe e JSON inválido', async () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 401, json: vi.fn().mockResolvedValue({ error: 'token ausente' }) })
     await expect(client.listDevices()).rejects.toThrow('token ausente')

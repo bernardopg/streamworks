@@ -38,15 +38,16 @@ internal fun isVodEntry(entry: Channel): Boolean =
  *
  * - o item não é filme, episódio nem título de addon: o filme "Viva" não é o
  *   canal Viva;
- * - a edição que o título declara é nenhuma ou é uma das do card: com o
+ * - a edição do item (a gravada ou a do título) é uma das do card. Sem país
+ *   também é edição: "ESPN@ZZ" não vira a ESPN brasileira. Só o item antigo,
+ *   que não gravou a edição, aceita o card da chave sem sufixo. Com o
  *   catálogo só do Brasil, "ESPN CO" não vira o ESPN brasileiro.
  *
  * Fora disso o item fica como está, com o título da fonte e a URL guardada.
  */
 internal fun keyFallbackAllowed(entry: Channel, card: ChannelGroup): Boolean {
     if (isVodEntry(entry)) return false
-    val edition = ChannelGrouping.channelEdition(entry.title)
-    if (edition.isEmpty()) return true
+    val edition = ChannelGrouping.savedEdition(entry) ?: return true
     return edition in card.countries || card.variants.any { it.country == edition }
 }
 
@@ -151,8 +152,7 @@ internal fun libraryLookupKeys(entries: List<Channel>): Set<String> {
     for (entry in entries) {
         if (isVodEntry(entry)) continue
         if (entry.id.isNotBlank()) keys.add(entry.id)
-        val key = ChannelGrouping.cardKey(entry.title, entry.group)
-        if (key.isNotBlank()) keys.add(key)
+        ChannelGrouping.savedCardKeys(entry).filterTo(keys) { it.isNotBlank() }
     }
     return keys
 }
@@ -174,12 +174,12 @@ private class CardMatcher(entries: List<Channel>, scan: CatalogScan, private val
 
     init {
         // O que procurar: no máximo um punhado de URLs e de chaves.
-        val keyOfUrl = HashMap<String, String>(entries.size * 2)
+        val keysOfUrl = HashMap<String, List<String>>(entries.size * 2)
         val wantedKeys = HashSet<String>(entries.size * 2)
         for (entry in entries) {
-            val key = ChannelGrouping.cardKey(entry.title, entry.group)
-            if (entry.url.isNotEmpty()) keyOfUrl[entry.url] = key
-            if (!isVodEntry(entry)) wantedKeys.add(key)
+            val keys = ChannelGrouping.savedCardKeys(entry)
+            if (entry.url.isNotEmpty()) keysOfUrl[entry.url] = keys
+            if (!isVodEntry(entry)) wantedKeys.addAll(keys)
         }
         val byKeySources = HashMap<String, Int>(entries.size * 2)
         scan.forEachCard { card ->
@@ -193,9 +193,9 @@ private class CardMatcher(entries: List<Channel>, scan: CatalogScan, private val
             val variants = card.variants
             for (i in variants.indices) {
                 val url = variants[i].url
-                val titleKey = keyOfUrl[url] ?: continue
+                val titleKeys = keysOfUrl[url] ?: continue
                 val found = byUrl[url]
-                if (found == null || (found.key != titleKey && card.key == titleKey)) byUrl[url] = card
+                if (found == null || (found.key !in titleKeys && card.key in titleKeys)) byUrl[url] = card
             }
         }
     }
@@ -209,8 +209,10 @@ private class CardMatcher(entries: List<Channel>, scan: CatalogScan, private val
         byId[entry.id]?.let { card ->
             if (card.key != entry.id || card.variants.any { it.id == entry.id }) return Match(card, byTitleOnly = false)
         }
-        val named = byKey[ChannelGrouping.cardKey(entry.title, entry.group)] ?: return null
-        return if (keyFallbackAllowed(entry, named)) Match(named, byTitleOnly = true) else null
+        val named = ChannelGrouping.savedCardKeys(entry).firstNotNullOfOrNull { key ->
+            byKey[key]?.takeIf { keyFallbackAllowed(entry, it) }
+        }
+        return named?.let { Match(it, byTitleOnly = true) }
     }
 }
 
@@ -226,7 +228,8 @@ private class CardMatcher(entries: List<Channel>, scan: CatalogScan, private val
  * chave do cartão na fileira, e chave repetida derruba a lista.
  *
  * [keepSavedSource] é dos favoritos: quando o índice só achou o canal pelo
- * nome (não conhece a fonte guardada), a fonte que a pessoa favoritou entra
+ * nome (não conhece a fonte guardada), a fonte que a pessoa favoritou, se é
+ * de uma edição do card, entra
  * no fim das fontes do card, para continuar visível e tocável. Ela não vai
  * na frente: fonte que o índice não conhece é quase sempre aposentada ou de
  * URL com token trocado, e abrir nela custaria uma falha a cada "Assistir".
@@ -281,14 +284,16 @@ internal fun libraryCards(
 private fun withSavedSources(card: ChannelGroup, saved: List<Channel>): ChannelGroup {
     if (saved.isEmpty()) return card
     val urls = card.variants.mapTo(HashSet()) { it.url }
-    // Com o país do card: sem país, a ficha ganharia uma edição "Geral" só para ela.
-    val extra = saved.filter { it.url.isNotBlank() && urls.add(it.url) }
-        .map { it.asGroup().primary.copy(country = card.country) }
+    // Só fonte de edição conhecida e que o card tem: as fontes do card são a
+    // fila de queda do player, e a de item antigo pode ser de outro país.
+    val extra = saved.mapNotNull { entry ->
+        val edition = ChannelGrouping.savedEdition(entry)?.takeIf { it in SourceChoice.editions(card) } ?: return@mapNotNull null
+        if (entry.url.isBlank() || !urls.add(entry.url)) null else entry.asGroup().primary.copy(country = edition)
+    }
     if (extra.isEmpty()) return card
     val variants = card.variants + extra
     val qualities = (card.qualities + extra.map { it.quality }).distinct()
-    val countries = if (card.country in card.countries) card.countries else card.countries + card.country
-    return card.copy(variants = variants, variant_count = variants.size, qualities = qualities, countries = countries)
+    return card.copy(variants = variants, variant_count = variants.size, qualities = qualities)
 }
 
 /** Card feito de um item guardado ([asGroup]): a chave dele é o id da própria fonte. */
