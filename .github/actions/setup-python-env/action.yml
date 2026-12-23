@@ -7,7 +7,7 @@ inputs:
       nos pacotes Linux; não troque pelo topo da matriz.
     default: "3.11"
   install:
-    description: "`dev` instala requirements-dev.txt e o pacote; `none` só o interpretador."
+    description: "`dev` instala requirements-dev.txt e o pacote, `ruff` e `yamllint` só o linter, `none` só Python."
     default: dev
 runs:
   using: composite
@@ -24,3 +24,12 @@ runs:
       run: |
         python -m pip install -r requirements-dev.txt
         python -m pip install -e .
+
+    # Jobs isolados dispensam o build editável, pytest e os demais linters.
+    - if: inputs.install == 'ruff' || inputs.install == 'yamllint'
+      shell: bash
+      env:
+        LINTER: ${{ inputs.install }}
+      run: |
+        pin=$(grep -E "^${LINTER}==[0-9]+(\.[0-9]+)+$" requirements-dev.txt)
+        python -m pip install "$pin" --constraint requirements-dev.txt
