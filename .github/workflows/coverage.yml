@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: coverage
+  group: coverage-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -79,6 +79,7 @@ jobs:
         with:
           name: coverage-python
           path: coverage/python
+          if-no-files-found: error
           retention-days: 14
 
   hub:
@@ -97,6 +98,7 @@ jobs:
         with:
           name: coverage-hub
           path: coverage/hub
+          if-no-files-found: error
           retention-days: 14
 
   android:
@@ -115,6 +117,7 @@ jobs:
         with:
           name: coverage-android
           path: coverage/android
+          if-no-files-found: error
           retention-days: 14
 
   dashboard:
@@ -138,6 +141,7 @@ jobs:
         with:
           name: coverage-dashboard
           path: coverage/dashboard/lcov.info
+          if-no-files-found: error
           retention-days: 14
 
   site:
@@ -157,6 +161,7 @@ jobs:
         with:
           name: coverage-site-src
           path: coverage/site-src
+          if-no-files-found: error
           retention-days: 14
 
   report:
@@ -194,16 +199,20 @@ jobs:
           DASHBOARD_RESULT: ${{ needs.dashboard.result }}
         run: |
           reports=()
-          [ -f coverage/coverage-python/python.lcov ] && reports+=(coverage/coverage-python/python.lcov)
-          [ -f coverage/coverage-hub/lcov.info ] && reports+=(coverage/coverage-hub/lcov.info@apps/hub)
-          [ -f coverage/coverage-android/android-unit.xml ] && reports+=(coverage/coverage-android/android-unit.xml)
-          [ -f coverage/coverage-site-src/lcov.info ] && reports+=(coverage/coverage-site-src/lcov.info@site)
-          [ -f coverage/coverage-dashboard/lcov.info ] && reports+=(coverage/coverage-dashboard/lcov.info)
+          [ -s coverage/coverage-python/python.lcov ] && reports+=(coverage/coverage-python/python.lcov)
+          [ -s coverage/coverage-hub/lcov.info ] && reports+=(coverage/coverage-hub/lcov.info@apps/hub)
+          [ -s coverage/coverage-android/android-unit.xml ] && reports+=(coverage/coverage-android/android-unit.xml)
+          [ -s coverage/coverage-site-src/lcov.info ] && reports+=(coverage/coverage-site-src/lcov.info@site)
+          [ -s coverage/coverage-dashboard/lcov.info ] && reports+=(coverage/coverage-dashboard/lcov.info)
           python3 tools/coverage/coverage_report.py coverage/site "${reports[@]}"
           complete=false
           if [ "$PYTHON_RESULT" = success ] && [ "$HUB_RESULT" = success ] \
             && [ "$ANDROID_RESULT" = success ] && [ "$SITE_RESULT" = success ] \
             && [ "$DASHBOARD_RESULT" = success ]; then
+            if [ "${#reports[@]}" -ne 5 ]; then
+              echo "::error::coletores verdes sem os cinco arquivos de cobertura completos"
+              exit 1
+            fi
             complete=true
           fi
           echo "complete=$complete" >> "$GITHUB_OUTPUT"
@@ -243,6 +252,7 @@ jobs:
         with:
           name: coverage-site
           path: coverage/site
+          if-no-files-found: error
           retention-days: 30
       - name: Artifact do Pages
         if: >-
