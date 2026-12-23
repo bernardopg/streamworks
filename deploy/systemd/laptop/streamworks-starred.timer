@@ -1,0 +1,10 @@
+[Unit]
+Description=StreamWorks — consultar a lista de estrelas antes do daily
+
+[Timer]
+OnCalendar=*-*-* 03:00
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
