@@ -1078,3 +1078,10 @@ WAV local confirma a rejeição de EOF precoce. A espera seletiva cobre
 hosts com timeouts sem amostras suficientes para estimar o percentil.
 `test_daily_network.py` verifica a interrupção por falha geral da saída
 antes de registrar um lote de negativos.
+
+### COV-13 • Declaração de filme em tvg-type
+
+O classificador ignorava a declaração explícita de filme quando o caminho
+não tinha extensão de vídeo. Sete falhas iniciais em test_vod_declared.py.
+A leitura opcional aceita a declaração e conserva casos conflitantes.
+Validar primeiro no catálogo VOD e confirmar o destino antes da migração.

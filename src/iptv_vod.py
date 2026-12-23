@@ -96,14 +96,28 @@ _GENERIC_SERIES_GROUPS = {
 }
 
 
-def _declared_kind(attrs: Mapping[str, str]) -> str:
-    for name in ("iptv-vod-kind", "vod-type", "media-type", "content-type", "type"):
+_DECLARATION_KEYS = ("iptv-vod-kind", "vod-type", "media-type", "content-type", "type")
+_LIVE_TYPES = frozenset({"live", "linear", "tv", "channel", "radio", "stream"})
+
+
+def _declared_kind(attrs: Mapping[str, str]) -> str | None:
+    """String vazia indica ausência de declaração. None preserva conflitos no linear.
+
+    Ativar IPTV_TVG_TYPE_VOD=1 primeiro na importação semanal e só depois
+    da conferência das identidades no destino também no merge linear.
+    """
+    check_tvg = (
+        bool(attrs.get("tvg-type")) and os.environ.get("IPTV_TVG_TYPE_VOD") == "1"
+    )
+    names = (*_DECLARATION_KEYS, "tvg-type") if check_tvg else _DECLARATION_KEYS
+    declared = ""
+    for name in names:
         value = str(attrs.get(name, "")).strip().casefold()
-        if value in {"episode", "episodes", "serie", "series", "tvshow", "tvshows"}:
-            return "series"
-        if value in {"film", "films", "filme", "filmes", "movie", "movies", "vod"}:
-            return "movie"
-        if value in {
+        if value in _SERIES_SEGMENTS or (check_tvg and value in {"série", "séries"}):
+            kind = "series"
+        elif value in _MOVIE_SEGMENTS or value == "vod":
+            kind = "movie"
+        elif value in {
             "program",
             "programs",
             "programa",
@@ -113,13 +127,24 @@ def _declared_kind(attrs: Mapping[str, str]) -> str:
             "catchup",
             "replay",
         }:
-            return "recording"
-    return ""
+            kind = "recording"
+        elif check_tvg and value in _LIVE_TYPES:
+            return None
+        else:
+            continue
+        if not check_tvg:
+            return kind
+        if declared and declared != kind:
+            return None
+        declared = kind
+    return declared
 
 
 def classify_vod(entry: VodEntry) -> VodClassification | None:
     """Classifica VOD somente com evidência estrutural forte."""
     declared = _declared_kind(entry.attrs)
+    if declared is None:
+        return None
     if declared:
         return VodClassification(declared, "declared")
 

@@ -436,3 +436,158 @@ def test_coverage_pages_only_publishes_a_complete_report() -> None:
     assert "refs/heads/main" in pages["if"]
     # Sem coletor nenhum o relatório nem roda.
     assert "needs.python.result == 'success'" in report["if"]
+
+
+def test_ci_only_accepts_expected_skips() -> None:
+    """Exercita o mesmo filtro jq que decide o único check obrigatório."""
+    import subprocess
+
+    script = _ci_jobs()["ci-ok"]["steps"][0]["run"]
+    for event, android, job, result, ok in [
+        ("pull_request", "false", "android-debug", "skipped", True),
+        ("pull_request", "true", "android-debug", "skipped", False),
+        ("pull_request", "false", "pytest", "skipped", False),
+        ("pull_request", "false", "coverage-diff", "skipped", False),
+        ("push", "true", "coverage-diff", "skipped", True),
+        ("push", "false", "android-debug", "skipped", False),
+        ("push", "", "pytest", "success", False),
+        ("push", "true", "pytest", "cancelled", False),
+        ("push", "true", "pytest", "failure", False),
+    ]:
+        results = {
+            "changes": {"result": "success", "outputs": {"android": android}},
+            job: {"result": result},
+        }
+        run = subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", script],
+            env={"EVENT": event, "RESULTS": json.dumps(results)},
+            capture_output=True,
+        )
+        assert run.returncode == (0 if ok else 1), (job, event, run.stderr)
+
+
+def test_release_retry_never_replaces_assets(tmp_path: Path) -> None:
+    """Repete a publicação contra um gh falso, inclusive com um digest divergente."""
+    import hashlib
+    import subprocess
+
+    job = _load(WORKFLOWS / "release.yml")["jobs"]["publish-release"]
+    step = job["steps"][-1]
+    assert "GH_TOKEN" not in job["env"]
+    assert step["env"]["GH_TOKEN"] == "${{ github.token }}"
+    files = []
+    for name in ("native", "archives", "android", "aur", "metadata"):
+        directory = tmp_path / f"release-{name}"
+        directory.mkdir()
+        (directory / name).write_text(name)
+        files.append(
+            {
+                "name": name,
+                "digest": "sha256:" + hashlib.sha256(name.encode()).hexdigest(),
+            }
+        )
+    mock = """
+    gh() {
+        case "$1 $2" in
+            'release view') return 0 ;;
+            'api repos/example/test/releases/tags/v1') echo "$RESPONSE" ;;
+            'release upload') printf '%s\\n' "$@" ;;
+            *) exit 42 ;;
+        esac
+    }
+    """
+    for assets, expected, output in [
+        (files, 0, ""),
+        (files[1:], 0, "release\nupload\nv1\nrelease-native/native\n"),
+        (
+            [*files[1:-1], {"name": "metadata", "digest": "sha256:wrong"}],
+            1,
+            "::error::",
+        ),
+        ([*files[1:], {"name": "native"}], 1, "::error::"),
+    ]:
+        run = subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", mock + step["run"]],
+            cwd=tmp_path,
+            env={
+                "GITHUB_REPOSITORY": "example/test",
+                "TAG": "v1",
+                "RESPONSE": json.dumps({"assets": assets}),
+            },
+            text=True,
+            capture_output=True,
+        )
+        assert run.returncode == expected, run.stderr
+        if expected:
+            assert run.stdout.startswith(output)
+            assert "upload" not in run.stdout
+        else:
+            assert run.stdout == output
+
+
+def test_required_artifacts_are_not_optional() -> None:
+    for name in ("coverage.yml", "release.yml"):
+        for job in _load(WORKFLOWS / name)["jobs"].values():
+            for step in job.get("steps", []):
+                if step.get("uses", "").startswith("actions/upload-artifact@"):
+                    assert step["with"]["if-no-files-found"] == "error"
+
+
+def test_android_scope_survives_large_diff(tmp_path: Path) -> None:
+    """grep -q pode fechar cedo e derrubar printf por SIGPIPE com pipefail."""
+    import subprocess
+
+    output = tmp_path / "output"
+    mock = """gh() {
+        echo 'apps/android/app/build.gradle.kts'
+        printf 'docs/%080d.md\\n' {1..5000}
+    }
+    """
+    subprocess.run(
+        [
+            "bash",
+            "-eo",
+            "pipefail",
+            "-c",
+            mock + _ci_jobs()["changes"]["steps"][0]["run"],
+        ],
+        env={"EVENT": "pull_request", "GITHUB_OUTPUT": str(output)},
+        check=True,
+    )
+    assert output.read_text() == "android=true\n"
+
+
+def test_coverage_requires_all_five_nonempty_inputs(tmp_path: Path) -> None:
+    """Status verde sem um dos arquivos não autoriza publicação no Pages."""
+    import subprocess
+
+    report = _load(WORKFLOWS / "coverage.yml")["jobs"]["report"]
+    step = next(s for s in report["steps"] if s.get("id") == "build")
+    mock = "python3() { return 0; }\n"
+    files = re.findall(r"\[ -s (coverage/\S+) \]", step["run"])
+    assert len(files) == 5
+    for name in files:
+        path = tmp_path / name
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_text("data")
+    (tmp_path / "coverage/site").mkdir()
+    (tmp_path / "coverage/site/summary.md").touch()
+    output = tmp_path / "output"
+    for valid in [True, False]:
+        if not valid:
+            output.unlink()
+            (tmp_path / files[0]).write_bytes(b"")
+        result = subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", mock + step["run"]],
+            cwd=tmp_path,
+            env={
+                **dict.fromkeys(step["env"], "success"),
+                "GITHUB_OUTPUT": str(output),
+                "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+            },
+        )
+        assert result.returncode == (0 if valid else 1)
+        if valid:
+            assert output.read_text() == "complete=true\n"
+        else:
+            assert not output.exists()
