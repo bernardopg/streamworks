@@ -7190,9 +7190,9 @@ def _retain_linear(
                     != attrs.get("tvg-state")
                 )
             ):
-                for field in ("tvg-country", "tvg-state", "iptv-retained-since"):
-                    if attrs.get(field):
-                        fresh.attrs[field] = attrs[field]
+                for attr_name in ("tvg-country", "tvg-state", "iptv-retained-since"):
+                    if attrs.get(attr_name):
+                        fresh.attrs[attr_name] = attrs[attr_name]
         yield fresh
     for retained in pending.values():
         retained.title_rendered = True
