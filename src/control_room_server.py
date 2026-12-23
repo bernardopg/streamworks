@@ -629,6 +629,7 @@ from iptv_pipeline import (
     USER_AGENT,
     VALIDATION_PRESETS,
     activate_full_run,
+    brazilian_state,
     build_stats,
     catalog_variant_fingerprint,
     full_run_history,
@@ -2367,11 +2368,21 @@ def _build_channel_groups(
         base_key = key
         if by_country:
             key = _country_card_key(key, edition)
+        state = ch.get("br_state") if edition == "BR" else ""
+        if state:
+            # Algumas siglas já saíram como país e outras ficaram no nome.
+            # A mesma UF no título ou nos metadados deve gerar a mesma chave.
+            if key.endswith(state) and re.fullmatch(
+                r"(?:REDE)?(?:GLOBO|BAND|SBT|RECORD(?:TV)?|REDETV|TVCULTURA)", key[:-2]
+            ):
+                key = base_key = key[:-2]
+            key = f"{key}@BR-{state}"
         grp = groups.get(key)
         if grp is None:
             grp = {
                 "key": key,
                 "_base_key": base_key,
+                "_state": state,
                 "display_name": display_name,
                 "_display_candidates": [],
                 "brand": brand,
@@ -2477,6 +2488,10 @@ def _build_channel_groups(
                         for logo in variant.get("logo_candidates") or []
                         if logo != canonical_logo
                     ]
+        if (state := grp["_state"]) and not re.search(
+            rf"\b{state}\b", grp["display_name"], re.I
+        ):
+            grp["display_name"] += f" {state}"
         result.append(
             {
                 "key": key,
@@ -2970,6 +2985,11 @@ def _channel_from_entry(entry, metadata: Mapping[str, dict]) -> dict | None:
         catalog["country"] = edition.casefold()
     if stated_country in ("BR", "US") and edition == stated_country:
         channel["declared_edition"] = stated_country
+    if (playlist_country == "BR" and not curated_country) or curated_country == "br":
+        if state := brazilian_state(clean, attrs):
+            channel["br_state"] = state
+            channel["declared_edition"] = "BR"
+            catalog["country"] = "br"
     if _borrowed_logo(clean, channel["logo"]):
         channel["logo"] = ""
     override = _genre_override(clean)

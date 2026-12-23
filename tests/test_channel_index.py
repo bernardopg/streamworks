@@ -1500,3 +1500,45 @@ def test_legacy_radio_is_available_without_a_radio_profile(tmp_path, monkeypatch
     result = store.get_channel_groups(category="radio", playlists="functional")
     assert [g["display_name"] for g in result["groups"]] == ["Rádio Teste"]
     assert store.get_channel_groups(category="radio", playlists="none")["groups"] == []
+
+
+def test_state_cards_keep_only_same_state_playback_variants(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        crs.ChannelStore, "_catalog_metadata", staticmethod(lambda *_: {})
+    )
+    path = tmp_path / "normalized.m3u"
+    cases = [
+        ("Globo PE HD", ""),
+        ("Globo FHD", "PE"),
+        ("Globo [ES]", ""),
+        ("Globo", "GO"),
+        ("Globo", ""),
+        ("Globo (SP)", ""),
+        ("Globo RJ HD", ""),
+        ("Globo SP FHD", ""),
+        ("Globo", "RJ"),
+    ]
+    path.write_text(
+        "#EXTM3U\n"
+        + "".join(
+            f'#EXTINF:-1 tvg-country="BR" tvg-state="{uf}" tvg-id="globo.br",{title}\nhttps://regional.example/{i}\n'
+            for i, (title, uf) in enumerate(cases)
+        )
+    )
+    output = tmp_path / "index.db"
+    builder.build(path, path, None, tmp_path / "x.json", output, "states")
+    loaded = ci.load(output)
+    assert loaded is not None
+    assert len(loaded.cards) == 6
+    assert {
+        card.name: {v["url"].split("/")[-1] for v in card.variants}
+        for card in loaded.cards
+    } == {
+        "Globo PE": {"0", "1"},
+        "Globo ES": {"2"},
+        "Globo GO": {"3"},
+        "Globo": {"4"},
+        "Globo SP": {"5", "7"},
+        "Globo RJ": {"6", "8"},
+    }
+    assert all(v["country"] == "BR" for card in loaded.cards for v in card.variants)
