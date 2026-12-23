@@ -60,3 +60,7 @@ edições homônimas, conflitos, dados inválidos e restrição esportiva dos EU
 Em 2026-12-23, 20 testes de escopo passaram incluindo o falso positivo
 geográfico em filmes. O ensaio de regressão inclui dez entradas e verifica
 que apenas as duas versões revisadas sem conflito retornam à normalização.
+
+Em 2026-12-23, o teste de normalização de UFs verificou quatro entradas
+recuperadas e seis rejeitadas. Ver [BUGS.md](BUGS.md) sobre o conflito
+entre códigos de país e siglas estaduais.

@@ -484,3 +484,36 @@ def test_reviewed_film_place_is_not_the_broadcast_country(project_env, monkeypat
     result = pipeline.normalize_playlist(scope="linear")
     assert _linear_urls() == ["https://films.example/0", "https://films.example/1"]
     assert result["country_from_variant"] == 2
+
+
+def test_reviewed_states_do_not_override_other_countries(project_env, monkeypatch):
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br,us-sports")
+    rows = [
+        ("TV Local • Brasil", 'group-title="Pe"'),
+        ("TV Brasil Local", 'group-title="Es"'),
+        ("TV Local | GO Brasil", 'tvg-country="BR" tvg-id="local.go"'),
+        ("TV Local • Brasil", 'group-title="Pe" tvg-country="PE"'),
+        ("TV Local • Brasil", 'group-title="Pe" tvg-id="local.es"'),
+        ("TV Local • Brasil", 'group-title="Pe"'),
+        ("TV Local LATAM", 'group-title="Pe"'),
+        ("Globo PE HD", 'tvg-country="BR"'),
+        ("Globo ES", 'tvg-country="ES"'),
+        ("ESPN", 'group-title="PE"'),
+    ]
+    blocks, curated = [], []
+    for i, (name, attrs) in enumerate(rows):
+        url = f"https://state.example/{i}"
+        blocks.append(f"#EXTINF:-1 {attrs},{name}\n{url}\n")
+        if i < 7 and i != 5:
+            curated.append("br|" + pipeline._variant_country_key(url, name))
+    _master(*blocks)
+    pipeline.CONFIG_DIR.mkdir(exist_ok=True, parents=True)
+    (pipeline.CONFIG_DIR / "variant_countries.txt").write_text("\n".join(curated))
+    pipeline.normalize_playlist(scope="linear")
+    entries = list(pipeline.iter_playlist_file(pipeline.CURRENT_DIR / "normalized.m3u"))
+    assert {
+        e.url: (e.attrs["tvg-country"], e.attrs.get("tvg-state")) for e in entries
+    } == {
+        f"https://state.example/{i}": ("BR", uf)
+        for i, uf in [(0, "PE"), (1, "ES"), (2, "GO"), (7, "PE")]
+    }

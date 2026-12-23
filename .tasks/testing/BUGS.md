@@ -1042,3 +1042,15 @@ mesmo com curadoria por variante. Antes da correção, nenhuma das duas
 entradas esperadas passava em `test_reviewed_film_place_is_not_the_broadcast_country`.
 A exceção exige revisão brasileira exata, grupo de filmes, marcador de
 versão e ausência de sinais conflitantes. Canais não herdam essa exceção.
+
+### 2026-12-23 — COV-13 e COV-17 — UFs confundidas com países e cards nacionais
+
+O teste `test_reviewed_states_do_not_override_other_countries` retornava
+zero das quatro variantes esperadas antes da correção. A sigla estadual
+de uma edição brasileira revisada agora é preservada em `tvg-state`.
+Uma declaração estrangeira continua impedindo a recuperação.
+
+Em `test_state_cards_keep_only_same_state_playback_variants`, a remoção
+de siglas pelo agrupador unia estados distintos. O índice gravado e
+reaberto mantém seis cards para cinco UFs e a edição nacional. A mesma
+UF grafada no título ou nos metadados reúne as qualidades no mesmo card.

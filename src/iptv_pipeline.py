@@ -401,6 +401,75 @@ def _variant_country_key(url: str, title: str) -> str:
     ).hexdigest()
 
 
+_BR_STATES = frozenset(
+    "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split()
+)
+_STATE_NETWORK = re.compile(
+    r"^(?:REDE\s+)?(?:GLOBO|BAND|SBT|RECORD(?:TV)?|REDETV!?|TV CULTURA)\s*[-|:]?\s*[(\[]?([A-Z]{2})[)\]]?(?=$|[\s²³¹])",
+    re.I,
+)
+
+
+def brazilian_state(title: str, attrs: Mapping[str, str]) -> str:
+    """UF da edição, usada só com país BR confirmado pelo catálogo."""
+    state = attrs.get("tvg-state", "").strip().upper()
+    if state in _BR_STATES:
+        return state
+    match = _STATE_NETWORK.match(title)
+    if match and match[1].upper() in _BR_STATES:
+        return match[1].upper()
+    group = (
+        (attrs.get("iptv-group-raw") or attrs.get("group-title", "")).strip().upper()
+    )
+    return group if group in _BR_STATES else ""
+
+
+def _local_state(entry: Entry, reviewed: bool) -> str:
+    """Só desambiguar sigla estadual mediante revisão ou evidência brasileira."""
+    a = entry.attrs
+    declared = (a.get("tvg-country") or a.get("country") or "").strip().casefold()
+    if declared and declared not in _BR_EDITION:
+        return ""
+    if not reviewed and declared not in _BR_EDITION:
+        return ""
+    state = brazilian_state(entry.title, a)
+    network = _NETWORK_ID.search(a.get("tvg-id", ""))
+    if not state and reviewed and network and declared in _BR_EDITION:
+        suffix = network[1].upper()
+        if suffix in _BR_STATES and re.search(
+            rf"\b{suffix}\s+Brasil\b", entry.title, re.I
+        ):
+            state = suffix
+    if not state or (
+        network and (network[2] or network[1].upper() not in {"BR", state})
+    ):
+        return ""
+    if (
+        not reviewed
+        and not _STATE_NETWORK.match(entry.title)
+        and not a.get("tvg-state")
+    ):
+        return ""
+    group = a.get("iptv-group-raw") or a.get("group-title", "")
+    text = " ".join(
+        (entry.title, a.get("tvg-name", ""), group, a.get("iptv-group", ""))
+    )
+    if _FOREIGN_EDITION.search(text) or re.search(
+        r"\b(?:US|USA|EUA|United States|Estados Unidos)\b|[🇦-🇿]", text, re.I
+    ):
+        return ""
+    if any(
+        code and code.upper() not in {"BR", state}
+        for code in (
+            title_country(entry.title),
+            title_country(group),
+            _structured_country(group, "", ""),
+        )
+    ):
+        return ""
+    return state
+
+
 def _reviewed_film_title(entry: Entry) -> bool:
     """Um lugar no título de um filme não identifica o mercado de distribuição."""
     attrs = entry.attrs
@@ -7289,16 +7358,28 @@ def normalize_playlist(
             country = entry_countries.get(id(entry), "unknown")
             if "us-sports" in scope_countries:
                 country = _linear_edition(entry, country)
+                reviewed = (
+                    variants.get(_variant_country_key(entry.url, entry.title))
+                    if variants and country != "br"
+                    else ""
+                )
+                if (
+                    country not in {"br", "foreign", "us"}
+                    and (
+                        reviewed == "br"
+                        or entry.attrs.get("tvg-country", "").casefold() in _BR_EDITION
+                    )
+                    and (state := _local_state(entry, reviewed == "br"))
+                ):
+                    country = "br"
+                    entry.attrs["tvg-state"] = state
+                    country_from_variant += int(reviewed == "br")
                 # Preencher apenas lacunas. Um novo sinal explícito tem precedência.
                 if (
                     variants
                     and country in {"unknown", "foreign"}
                     and not _NETWORK_ID.search(entry.attrs.get("tvg-id", ""))
-                    and (
-                        edition := variants.get(
-                            _variant_country_key(entry.url, entry.title)
-                        )
-                    )
+                    and (edition := reviewed)
                     and (
                         country == "unknown"
                         or (

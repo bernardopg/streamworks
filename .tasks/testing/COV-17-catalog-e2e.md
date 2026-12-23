@@ -9,7 +9,7 @@ milestone: M3
 sprint: S04
 tags: [testing, e2e, catalog, hub, electron]
 related_tasks: [COV-12, CAT-01]
-last_updated: 2026-12-09
+last_updated: 2026-12-23
 ---
 ## Descrição
 
@@ -30,3 +30,8 @@ virar teste.
 
 - [ ] O E2E reprova se a seção Brasil não vier primeiro, se um logo do índice
       responder 403 ou se o título do player mostrar o nome da fonte.
+
+Em 2026-12-23, a regressão no índice SQLite confirmou que o fallback
+de um card não inclui a mesma rede de outra UF. As nove variantes do
+teste geram cinco cards estaduais e um nacional. A prova cobre os dados
+do catálogo e não substitui o fluxo de navegação no Hub.
