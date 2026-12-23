@@ -277,7 +277,7 @@ def test_slow_start_hosts_skip_first_pass_and_use_long_timeout(
 
     report = iptv_pipeline.validate_playlist(use_cache=False, workers=1)
 
-    assert [t for url, t in calls if "lento" in url] == [24]
+    assert [t for url, t in calls if "lento" in url] == [26]
     assert [t for url, t in calls if "rapido" in url] == [3]
     assert report["slow_lane"]["slow_start_hosts"] == 1
     assert report["slow_lane"]["recovered"] == 1

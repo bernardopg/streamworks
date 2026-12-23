@@ -64,3 +64,8 @@ que apenas as duas versões revisadas sem conflito retornam à normalização.
 Em 2026-12-23, o teste de normalização de UFs verificou quatro entradas
 recuperadas e seis rejeitadas. Ver [BUGS.md](BUGS.md) sobre o conflito
 entre códigos de país e siglas estaduais.
+
+Em 2026-12-23, os testes de retenção, exclusão territorial e saúde da rede
+passaram com fontes sintéticas. A prova de mídia usa também FFmpeg e um
+servidor HTTP local. Ver os casos de regressão em [BUGS.md](BUGS.md).
+A medição completa de escala da tarefa permanece pendente.

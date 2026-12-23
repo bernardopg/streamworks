@@ -101,6 +101,7 @@ from iptv_vod_metadata import enrich_from_env
 import channel_families
 import channel_reference
 import publish_guard
+from daily_network import DailyNetwork
 from stage_resources import StageResources
 import validation_outcome
 from iptv_vault import StreamVault, VaultPolicy
@@ -7149,6 +7150,72 @@ def partition_normalized_media(
     )
 
 
+def _retain_linear(
+    incoming: Iterable[Entry], previous: Iterable[Entry], published: date, today: date
+) -> Iterator[Entry]:
+    """Reapresenta variantes funcionais por até sete dias, antes de todos os filtros."""
+    pending: dict[str, Entry] = {}
+    for old in previous:
+        country = old.attrs.get("tvg-country", "").casefold()
+        if not _in_linear_scope(country, old.title, frozenset({"br", "us-sports"})):
+            continue
+        try:
+            since = date.fromisoformat(
+                old.attrs.get("iptv-retained-since", published.isoformat())
+            )
+        except ValueError:
+            continue
+        if not 0 <= (today - since).days <= 7 or since > published:
+            continue
+        old.attrs["iptv-retained-since"] = since.isoformat()
+        pending[old.url] = old
+    for fresh in incoming:
+        old_entry = pending.pop(fresh.url, None)
+        if old_entry and not (
+            fresh.attrs.get("tvg-country") or fresh.attrs.get("country")
+        ):
+            attrs = old_entry.attrs
+            original = old_entry.title.removesuffix(
+                " • " + attrs.get("group-title", "")
+            )
+            if (
+                fresh.title.casefold()
+                in {original.casefold(), old_entry.title.casefold()}
+                and not _NETWORK_ID.search(fresh.attrs.get("tvg-id", "").casefold())
+                and _linear_edition(fresh, "unknown")
+                in {"unknown", attrs["tvg-country"].casefold()}
+                and not (
+                    brazilian_state(fresh.title, fresh.attrs)
+                    and brazilian_state(fresh.title, fresh.attrs)
+                    != attrs.get("tvg-state")
+                )
+            ):
+                for attr_name in ("tvg-country", "tvg-state", "iptv-retained-since"):
+                    if attrs.get(attr_name):
+                        fresh.attrs[attr_name] = attrs[attr_name]
+        yield fresh
+    for retained in pending.values():
+        retained.title_rendered = True
+        yield retained
+
+
+def _daily_retention(entries: Iterable[Entry], today: str) -> Iterable[Entry]:
+    pointer = read_json_file(CURRENT_SNAPSHOT_POINTER, {})
+    if not isinstance(pointer, dict) or not re.fullmatch(
+        r"[a-zA-Z0-9_-]+", str(pointer.get("run_id", ""))
+    ):
+        return entries
+    path = SNAPSHOTS_DIR / str(pointer["run_id"]) / "functional.m3u"
+    if not path.is_file():
+        return entries
+    try:
+        published = date.fromisoformat(str(pointer.get("started_at", ""))[:10])
+        day = date.fromisoformat(today)
+    except ValueError:
+        return entries
+    return _retain_linear(entries, iter_playlist_file(path), published, day)
+
+
 @pipeline_stage
 @observed_operation("normalize")
 def normalize_playlist(
@@ -7215,6 +7282,18 @@ def normalize_playlist(
     canonical_groups_applied = 0
     canonical_group_counts: dict[str, int] = {}
     scope_countries = country_scope()
+    staging = CURRENT_DIR.parent.parent.name == ".staging" and scope != "vod"
+    exclusions: list[str] = []
+    reviewed_exclusions: set[str] = set()
+    if staging and "us-sports" in scope_countries:
+        entry_iter = _daily_retention(entry_iter, today)
+        path_exclusions = CONFIG_DIR / "variant_exclusions.txt"
+        if path_exclusions.is_file():
+            reviewed_exclusions = set(
+                path_exclusions.read_text(
+                    encoding="utf-8", errors="replace"
+                ).splitlines()
+            )
     # País de cada entrada, calculado uma vez no mesmo passo do grupo canônico
     # e usado pelo filtro de país depois da partição linear/VOD.
     entry_countries: dict[int, str] = {}
@@ -7439,6 +7518,20 @@ def normalize_playlist(
                     kept_linear.append(entry)
                     country_from_index += 1
                     continue
+            if reviewed_exclusions and country not in {
+                "unknown",
+                "conflict",
+                "br",
+                "us",
+            }:
+                key_excluded = _variant_country_key(entry.url, entry.title)
+                if key_excluded in reviewed_exclusions:
+                    exclusions.append(
+                        key_excluded
+                        + "|"
+                        + hashlib.sha256(entry.url.strip().encode()).hexdigest()
+                        + "\n"
+                    )
             dropped_country_scope += 1
             dropped_country_counts[country] = dropped_country_counts.get(country, 0) + 1
         normalized = kept_linear
@@ -7447,6 +7540,10 @@ def normalize_playlist(
             f"manteve {len(normalized):,} canais lineares e descartou "
             f"{dropped_country_scope:,} ({country_from_source:,} com país herdado "
             f"da fonte, {country_from_index:,} resgatados pelo país do índice)"
+        )
+    if staging:
+        (CURRENT_DIR / publish_guard.SCOPE_EXCLUDED_FILE).write_text(
+            "".join(exclusions), encoding="utf-8"
         )
     feedback(
         f"normalize: streams={len(normalized):,} vod={len(vod_normalized):,} "
@@ -7590,6 +7687,46 @@ def normalize_playlist(
     )
     record_run_stage("normalize_vod" if scope == "vod" else "normalize", report)
     return report
+
+
+def _ffmpeg_media_complete(progress: str) -> bool:
+    """Um pipe vazio e um EOF prematuro também podem encerrar com código zero."""
+    fields = dict(line.split("=", 1) for line in progress.splitlines() if "=" in line)
+    if fields.get("progress") != "end":
+        return False
+    try:
+        # A saída de rádio não traz frame. Se houver vídeo, exija quadros.
+        return int(fields.get("out_time_us", "0")) >= 5_500_000 and (
+            "frame" not in fields or int(fields["frame"]) > 0
+        )
+    except ValueError:
+        return False
+
+
+def _ffmpeg_failure(stderr: str) -> str:
+    """Classifica antes de descartar o stderr, que pode conter URL e headers."""
+    error = stderr.casefold()
+    code = re.search(r"\b(?:http (?:error )?|server returned )([45]\d\d)\b", error)
+    if code:
+        return f"http={code[1]}"
+    for markers, label in (
+        (
+            ("failed to resolve", "name or service not known", "name resolution"),
+            "failed to resolve",
+        ),
+        (("timed out", "timeout"), "timeout"),
+        (("connection refused",), "connection refused"),
+        (
+            ("connection reset", "network is unreachable", "no route to host"),
+            "connection failed",
+        ),
+        (("tls handshake", "tls error", "ssl error"), "transient tls"),
+        (("non-existing pps",), "decoder pps"),
+        (("invalid data",), "decoder invalid data"),
+    ):
+        if any(marker in error for marker in markers):
+            return label
+    return "ffmpeg_failure"
 
 
 def validate_stream(
@@ -7736,7 +7873,10 @@ def validate_stream(
                         "-i",
                         clean_url,
                         "-t",
-                        "2",
+                        "6",
+                        "-progress",
+                        "pipe:1",
+                        "-nostats",
                         "-threads",
                         str(DEFAULT_FFMPEG_THREADS),
                         "-f",
@@ -7756,10 +7896,11 @@ def validate_stream(
                     except ValueError:
                         signal_name = f"SIG{signum}"
                     return False, f"[transient] ffmpeg_signal={signal_name}"
-                detail = (
-                    (proc.stderr or proc.stdout or "ok").strip().replace("\n", " | ")
-                )
-                return proc.returncode == 0, detail[:500]
+                if proc.returncode:
+                    return False, _ffmpeg_failure(proc.stderr or "")
+                if not _ffmpeg_media_complete(proc.stdout or ""):
+                    return False, "[transient] ffmpeg_incomplete"
+                return True, "ok"
             except subprocess.TimeoutExpired:
                 return False, "timeout"
 
@@ -9911,6 +10052,7 @@ def validate_playlist(
     *,
     include_auxiliary: bool = True,
     ignore_vault: bool | None = None,
+    network: DailyNetwork | None = None,
 ) -> dict:
     """Valida streams em paralelo com cache SQLite e rate limiter; gera `functional.m3u` e `report.html`."""
     if ignore_vault is None:
@@ -10333,6 +10475,9 @@ def validate_playlist(
             return
         if not force and len(cache_updates) < DEFAULT_CACHE_FLUSH_BATCH_SIZE:
             return
+        # Sem saída, o erro é do lote, não um novo negativo por URL.
+        if network and any(not update[1] for update in cache_updates):
+            network.check("validate.cache", force=True)
         pending = list(cache_updates)
         try:
             if DEFAULT_CACHE_BATCHED:
@@ -10424,6 +10569,8 @@ def validate_playlist(
                 batch_rounds.extend([requeue_round] * len(requeue_batches))
                 batch_total = len(batches)
                 continue
+            if network:
+                network.check("validate.preflight")
             batch = batches[batch_index]
             batch_round = batch_rounds[batch_index]
             batch_index += 1
@@ -10763,6 +10910,8 @@ def validate_playlist(
             submit_next()
 
         while future_map:
+            if network:
+                network.check("validate.probes")
             done, _pending = cf.wait(
                 future_map,
                 return_when=cf.FIRST_COMPLETED,
@@ -10888,6 +11037,12 @@ def validate_playlist(
                         f"valid={valid_seen} invalid={checked_so_far - valid_seen} "
                         f"[ativos {active_done}/{active_tests}]"
                     )
+    # O reteste de 23/12 recuperou 51 transmissões acima de 14 s (mediana
+    # 22,4 s). O teto adicional não se aplica à fila normal nem a hosts mortos.
+    slow_retry_timeout = min(26, DEFAULT_ACTIVE_ADAPTIVE_HOST_TIMEOUT_MAX)
+    if DEFAULT_ACTIVE_PROBE_TIMEOUT > 0:
+        slow_retry_timeout = min(slow_retry_timeout, DEFAULT_ACTIVE_PROBE_TIMEOUT)
+    slow_retry_urls: set[str] = set()
     deferred_retries_attempted = 0
     deferred_retries_recovered = 0
     third_pass_attempted = 0
@@ -10933,6 +11088,25 @@ def validate_playlist(
                 )
                 time.sleep(wait)
         retry_timeout = max(timeout, DEFAULT_ACTIVE_DEFERRED_RETRY_TIMEOUT)
+        # O p95 dos sucessos não aprende um host que nunca abriu no teto
+        # curto. Só ampliar timeouts de leitura com sinal prévio de vida.
+        if DEFAULT_ACTIVE_ADAPTIVE_TIMEOUT and slow_retry_timeout > retry_timeout:
+            slow_samples = {
+                entry.url: urlparse(entry.url).hostname
+                for _, entry, detail in candidates
+                if "timeout" in detail.split(" | ", 1)[0]
+                and "preflight_timeout" not in detail
+                and (
+                    entry.url in preflighted_urls
+                    or _grace_key(entry.url) in previously_published
+                )
+            }
+            sample_counts = collections.Counter(slow_samples.values())
+            slow_retry_urls = {
+                url
+                for url, host in slow_samples.items()
+                if host and sample_counts[host] >= 3
+            }
         # A retentativa também pode executar FFmpeg. Conserva o cap 32 e
         # o limite por host: a fila justa evita ocupar threads esperando
         # o mesmo host sem aumentar probes, timeout ou pressão de memória.
@@ -10999,7 +11173,9 @@ def validate_playlist(
                         url,
                         adaptive_host_timeout(
                             host_ok_latencies.get(host, ()),
-                            retry_timeout,
+                            slow_retry_timeout
+                            if url in slow_retry_urls
+                            else retry_timeout,
                             DEFAULT_ACTIVE_ADAPTIVE_HOST_TIMEOUT_MAX,
                         ),
                         USER_AGENT,
@@ -11166,7 +11342,10 @@ def validate_playlist(
                 future = lane_pool.submit(
                     concurrency.probe,
                     entry.url,
-                    lane_timeout,
+                    max(lane_timeout, slow_retry_timeout)
+                    if DEFAULT_ACTIVE_ADAPTIVE_TIMEOUT
+                    and urlparse(entry.url).hostname in slow_start_hosts
+                    else lane_timeout,
                     USER_AGENT,
                     kwargs_lane,
                 )
@@ -11204,6 +11383,8 @@ def validate_playlist(
             f"recuperados={slow_lane_recovered}/{len(slow_lane_entries)}"
         )
 
+    if network:
+        network.check("validate.results", force=True)
     resource_sampler.sample(active_probes=0, queued_probes=0, force=True)
     resource_summary = resource_sampler.summary()
     to_test.clear()
@@ -11784,6 +11965,7 @@ def validate_playlist(
         "circuit_probe_every": DEFAULT_HOST_CIRCUIT_PROBE_EVERY,
         "active_adaptive_timeout": DEFAULT_ACTIVE_ADAPTIVE_TIMEOUT,
         "active_adaptive_applied": adaptive_timeouts_applied,
+        "slow_retry_candidates": len(slow_retry_urls),
         "active_slow_host_ms": DEFAULT_ACTIVE_SLOW_HOST_MS,
         "active_slow_host_timeout": DEFAULT_ACTIVE_SLOW_HOST_TIMEOUT,
         "socks_proxy": is_socks_proxy_configured(),
@@ -14837,8 +15019,17 @@ def _daily_refresh_in_run(
     # continua datando fetch/merge/validate/build_stats com o mesmo dia, e
     # ``run.started_at`` (UTC) nunca separa as leituras das escritas.
     report_date = report_date_str()
+    network = None
+    if _env_flag(
+        "IPTV_DAILY_NETWORK_GUARD", os.environ.get("STREAMWORKS_RUN_KIND") == "daily"
+    ):
+        network = DailyNetwork(REPORTS_DIR / report_date / f"network-{run.run_id}.json")
+        network.check("start")
+        validation_kwargs["network"] = network
 
     def timed(stage: str, operation: Callable[[], Any]) -> Any:
+        if network:
+            network.check(stage, force=stage == "validate")
         started_at = datetime.now(timezone.utc)
         started = time.monotonic()
         result: Any = None
@@ -14945,6 +15136,9 @@ def _daily_refresh_in_run(
     ]
     if include_vod:
         snapshot_artifacts.insert(2, "vod-normalized.m3u")
+    if network:
+        network.check("publish", force=True)
+        report["network_health"] = network.summary()
     guard = _publication_guard(run)
     report["publication_guard"] = guard
     held = bool(guard.get("held"))
@@ -14990,6 +15184,7 @@ def _publication_guard(run: PipelineRun) -> dict[str, Any]:
         CURRENT_DIR,
         limit_pct=limit,
         previous_run_id=previous_run,
+        exclusions_path=CONFIG_DIR / "variant_exclusions.txt",
     )
     if guard["held"] and publish_guard.drop_allowed():
         guard["held"] = False

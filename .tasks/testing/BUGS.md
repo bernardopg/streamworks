@@ -1062,3 +1062,19 @@ variantes na primeira reprodução. A seleção de redes não reconhecia todos
 os nomes revisados e o índice precisava classificar o gênero como esporte.
 O caso final cobre sete entradas válidas da normalização à consulta do
 índice, com controles para homônimo, outro país, edição latina e país ausente.
+
+### 2026-12-23 — COV-13 — rotação de listas, prova de mídia e publicação
+
+Em Linux, o daily perdia variantes quando a lista trocava de conteúdo.
+Os testes em `test_rotating_daily.py` cobrem a reapresentação temporária
+à validação, o vencimento e o conflito de país. O filtro territorial
+agora registra a evidência desta execução. `test_publish_scope.py` exige
+também a revisão da edição anterior e mantém protegidas as perdas reais.
+
+Em `validate_stream`, o FFmpeg podia encerrar com sucesso sem entregar
+mídia suficiente e o detalhe com URL perdia a classe do erro. A reprodução
+inicial em `test_active_media_proof.py` falhou em 17 casos. O teste com
+WAV local confirma a rejeição de EOF precoce. A espera seletiva cobre
+hosts com timeouts sem amostras suficientes para estimar o percentil.
+`test_daily_network.py` verifica a interrupção por falha geral da saída
+antes de registrar um lote de negativos.
