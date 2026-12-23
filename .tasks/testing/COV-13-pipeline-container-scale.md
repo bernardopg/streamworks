@@ -69,3 +69,7 @@ Em 2026-12-23, os testes de retenção, exclusão territorial e saúde da rede
 passaram com fontes sintéticas. A prova de mídia usa também FFmpeg e um
 servidor HTTP local. Ver os casos de regressão em [BUGS.md](BUGS.md).
 A medição completa de escala da tarefa permanece pendente.
+
+- 2026-12-23 — Regressão de classificação em test_vod_declared.py. Os 122
+  testes de VOD passaram com o novo reconhecimento opcional e com a
+  preservação da classificação anterior por padrão.
