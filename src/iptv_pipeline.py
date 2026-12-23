@@ -12281,6 +12281,185 @@ def _vod_publish_gate(
     return decision
 
 
+def _vod_sample_key(entry: Entry) -> tuple[str, ...] | None:
+    """Nunca estender uma prova a outra conta, porta, origem ou tipo de mídia."""
+    try:
+        u = urlparse(entry.url)
+        if u.scheme not in {"https", "http"} or not u.hostname or u.port == 0:
+            return None
+    except ValueError:
+        return None
+    parts = u.path.strip("/").split("/")
+    account = (
+        "/".join(parts[:3])
+        if len(parts) >= 4 and parts[0].lower() in {"movie", "series", "live"}
+        else ""
+    )
+    kind = (
+        entry.attrs.get("iptv-vod-kind")
+        or entry.attrs.get("tvg-type")
+        or entry.attrs.get("group-title", "")
+    )
+    return (
+        u.scheme,
+        u.netloc,
+        account,
+        kind,
+        entry.attrs.get("iptv-source", entry.source),
+        entry_request_context(entry),
+        # Há painéis com um único endpoint e o filme indicado por ?id=.
+        # Preserve a rota e todos os demais parâmetros, inclusive credenciais.
+        u.path if u.query else "",
+        "&".join(part for part in u.query.split("&") if not part.startswith("id=")),
+        Path(u.path).suffix.lower(),
+    )
+
+
+def _sample_vod(
+    source: Path, generated: Path, timeout: int, workers: int, max_per_host: int
+) -> dict[str, Any]:
+    """Amostra rotativa sem gravar presunções no cache de validação."""
+    rng = random.Random(os.environ.get("STREAMWORKS_RUN_ID") or uuid.uuid4().hex)
+    groups: dict[tuple[str, ...], list[Entry]] = {}
+    counts: collections.Counter[tuple[str, ...]] = collections.Counter()
+    forced: list[Entry] = []
+    retry: set[str] = set()
+    for path in (DATA_DIR / "vod-recheck").glob("*.txt"):
+        if path.stat().st_mtime >= time.time() - 7 * 86400:
+            retry.update(path.read_text().splitlines())
+
+    def entries() -> Iterator[Entry]:
+        return iter_playlist_file(
+            source, SourceSpec("vod", str(source), "vod", "inventory")
+        )
+
+    total = 0
+    for entry in entries():
+        total += 1
+        key = _vod_sample_key(entry)
+        if key is None:
+            continue
+        if retry and hashlib.sha256(entry.url.encode()).hexdigest() in retry:
+            forced.append(entry)
+            continue
+        pool = groups.setdefault(key, [])
+        counts[key] += 1
+        # Reservatório limitado, sem carregar o catálogo inteiro na memória.
+        pos = len(pool) if len(pool) < 8 else rng.randrange(counts[key])
+        if pos < 8 and all(
+            urlsplit(e.url)._replace(fragment="")
+            != urlsplit(entry.url)._replace(fragment="")
+            for e in pool
+        ):
+            if pos == len(pool):
+                pool.append(entry)
+            else:
+                pool[pos] = entry
+    results: dict[tuple[tuple[str, ...], str], bool] = {}
+
+    failures: collections.Counter[str] = collections.Counter()
+    skipped = 0
+
+    def probe(items: Iterable[Entry]) -> None:
+        # A API HTTP devolve um mapa por URL limpa. Nunca colidir contextos.
+        batch: dict[str, tuple[Entry, str | None]] = {}
+
+        def flush() -> None:
+            nonlocal skipped
+            if not batch:
+                return
+            answers, _ = run_http_validation_batch(
+                urls=[
+                    (url, auth, entry_playback_headers(e))
+                    for url, (e, auth) in batch.items()
+                ],
+                timeout_seconds=timeout,
+                user_agent=USER_AGENT,
+                max_connections=max(1, workers),
+                max_per_host=max_per_host,
+                retries=1,
+            )
+            for url, (item, _) in batch.items():
+                group = _vod_sample_key(item)
+                assert group is not None
+                outcome = answers.get(url)
+                results[group, item.url] = bool(outcome and outcome.ok)
+                if outcome is None or outcome.failure == FailureKind.SKIPPED_HOST:
+                    skipped += 1
+                elif not outcome.ok:
+                    failures[outcome.failure.value] += 1
+            batch.clear()
+
+        for item in items:
+            clean, auth = extract_auth(item.url)
+            if clean in batch or len(batch) >= 2000:
+                flush()
+            batch[clean] = (item, auth)
+        flush()
+
+    feedback(f"vod: amostragem de {total} entradas em {len(groups)} grupos")
+    probe(itertools.chain(forced, (e for pool in groups.values() for e in pool[:2])))
+    expanded = {
+        k
+        for k, pool in groups.items()
+        if len(pool) > 2 and not all(results[k, e.url] for e in pool[:2])
+    }
+    probe(e for k in expanded for e in groups[k][2:])
+    accepted = {
+        k
+        for k, pool in groups.items()
+        if sum(results.get((k, e.url), False) for e in pool) >= 2
+    }
+    assumed = 0
+    published = 0
+
+    def selected() -> Iterator[Entry]:
+        nonlocal assumed, published
+        for item in entries():
+            group = _vod_sample_key(item)
+            if group is None:
+                continue
+            ok = results.get((group, item.url))
+            if ok is False or (ok is None and group not in accepted):
+                continue
+            assumed += int(ok is None)
+            published += 1
+            item.attrs["iptv-validation"] = "sampled" if ok is None else "verified"
+            item.catalog_extinf = ""
+            item.title_rendered = True
+            yield item
+
+    write_playlist(generated, selected(), "VOD", "Verificação por amostra")
+    valid = sum(results.values())
+    tested = len(results) - skipped
+    rate = round(100 * valid / max(1, tested), 2)
+    today = today_str()
+    _atomic_copy_file(generated, VALIDATED_DIR / today / "functional.m3u")
+    return dict(
+        today=today,
+        tested_total=tested,
+        total_checked=total,
+        valid=valid,
+        invalid=tested - valid,
+        not_tested=total - tested,
+        fresh_tested=tested,
+        fresh_valid=valid,
+        cache_hits=0,
+        cached_valid=0,
+        fresh_success_rate=rate,
+        tested_success_rate=rate,
+        published=published,
+        domain_sampling=True,
+        skipped_probes=skipped,
+        failure_counts=dict(failures),
+        sample_groups=len(groups),
+        accepted_groups=len(accepted),
+        expanded_groups=len(expanded),
+        assumed_available=assumed,
+        individual_rechecks=len(forced),
+    )
+
+
 def validate_vod_playlist(
     input_file: Path | None = None,
     timeout: int = 12,
@@ -12357,16 +12536,28 @@ def validate_vod_playlist(
             valid_hls=DEFAULT_VOD_CACHE_TTL_VALID,
         )
 
-        report = validate_playlist(
-            source,
-            timeout=timeout,
-            workers=workers,
-            limit=limit,
-            progress_every=progress_every,
-            use_cache=use_cache,
-            include_auxiliary=False,
-        )
         generated = work_current / "functional.m3u"
+        sampled = (
+            use_cache
+            and not limit
+            and not active_probe
+            and _env_flag(
+                "IPTV_VOD_DOMAIN_SAMPLE",
+                os.environ.get("STREAMWORKS_RUN_KIND") == "vod",
+            )
+        )
+        if sampled:
+            report = _sample_vod(source, generated, timeout, workers, max_per_host)
+        else:
+            report = validate_playlist(
+                source,
+                timeout=timeout,
+                workers=workers,
+                limit=limit,
+                progress_every=progress_every,
+                use_cache=use_cache,
+                include_auxiliary=False,
+            )
         if not generated.is_file():
             raise RuntimeError("validação VOD não gerou functional.m3u intermediário")
 
@@ -12475,10 +12666,13 @@ def validate_vod_playlist(
             }
         )
         report_path = vod_reports_root / today / "validation.json"
+        ensure_parent(report_path)
         try:
             on_disk = json.loads(report_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             on_disk = {}
+        if sampled or on_disk.get("domain_sampling"):
+            on_disk = dict(report)
         on_disk.update(
             {
                 key: report[key]

@@ -338,6 +338,8 @@ lines += [
     f"📊 Taxa em testes atuais: {rate(report.get('fresh_success_rate'))}",
     f"📈 Taxa incluindo cache: {rate(report.get('tested_success_rate'))}",
 ]
+if report.get("domain_sampling"):
+    lines.append(f"🔬 Por amostragem, sem teste individual: {count(report.get('assumed_available'))}")
 if snapshot.get("snapshot"):
     lines.append(f"🗂️ Snapshot: {snapshot['snapshot']}")
 if database.get("schema_version"):

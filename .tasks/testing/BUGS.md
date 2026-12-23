@@ -1085,3 +1085,12 @@ O classificador ignorava a declaração explícita de filme quando o caminho
 não tinha extensão de vídeo. Sete falhas iniciais em test_vod_declared.py.
 A leitura opcional aceita a declaração e conserva casos conflitantes.
 Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
+
+## A amostragem VOD falhava depois de dois sucessos
+
+- Em 2026-12-23, no Linux, o teste sintético `test_sampling_publish` reproduziu
+  um `KeyError` antes da publicação em uma lista com mais de duas URLs.
+- A contagem consultava também as reservas que não precisaram de teste.
+  A correção conta só aprovações individuais. O teste confere o relatório
+  e a coluna de validação no SQLite. A disponibilidade dos demais itens
+  é inferida e não garante reprodução individual.
