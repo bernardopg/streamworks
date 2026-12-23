@@ -56,3 +56,7 @@ de categoria. A identificação de uma rede compartilhada ainda exige edição.
 Em 2026-12-23, 85 casos de escopo, índice e recuperação passaram com
 curadoria por variante. O caso de regressão cobre reuso do endereço,
 edições homônimas, conflitos, dados inválidos e restrição esportiva dos EUA.
+
+Em 2026-12-23, 20 testes de escopo passaram incluindo o falso positivo
+geográfico em filmes. O ensaio de regressão inclui dez entradas e verifica
+que apenas as duas versões revisadas sem conflito retornam à normalização.

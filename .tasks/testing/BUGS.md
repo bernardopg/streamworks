@@ -1034,3 +1034,11 @@ A correção por nome afetaria homônimos. No teste
 apenas uma de três URLs esperadas passava antes do ajuste. A chave por
 endereço e título recupera as outras duas sem prevalecer sobre um país
 explícito. Um título novo exige nova verificação.
+
+### 2026-12-23 — COV-13 — lugar no título de filme confundido com edição
+
+Um nome geográfico no título eliminava versões dubladas e legendadas
+mesmo com curadoria por variante. Antes da correção, nenhuma das duas
+entradas esperadas passava em `test_reviewed_film_place_is_not_the_broadcast_country`.
+A exceção exige revisão brasileira exata, grupo de filmes, marcador de
+versão e ausência de sinais conflitantes. Canais não herdam essa exceção.

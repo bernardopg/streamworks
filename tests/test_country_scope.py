@@ -452,3 +452,35 @@ def test_variant_curated_by_url_and_title_cannot_leak_to_another_edition(
     assert {e.url: e.attrs["tvg-country"] for e in entries} == {
         f"https://tv.example/{i}": cc for i, cc in [(0, "BR"), (1, "US"), (9, "US")]
     }
+
+
+def test_reviewed_film_place_is_not_the_broadcast_country(project_env, monkeypatch):
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br,us-sports")
+    cases = [
+        ("Viagem ao Caribe (Dublado)", "Filmes - Drama", ""),
+        (
+            "Dias em Cuba (Legendado - Opção 2)",
+            "Filmes - Drama",
+            'tvg-name="Dias em Cuba"',
+        ),
+        ("Viagem ao Caribe (Dublado)", "Filmes - Drama", 'tvg-country="MX"'),
+        ("Viagem ao Caribe (Dublado)", "Filmes - Drama", 'tvg-id="Canal.mx"'),
+        ("Viagem ao Caribe (Dublado)", "Esportes", ""),
+        ("ESPN Caribe (Dublado)", "Filmes - Drama", ""),
+        ("Viagem ao Caribe (Dublado)", "Filmes - Drama", 'tvg-name="Canal LATAM"'),
+        ("Viagem ao Caribe", "Filmes - Drama", ""),
+        ("Viagem ao Caribe (Dublado)", "Filmes - Drama", ""),
+        ("Viagem ao Caribe (Dublado)", "Filmes - México", ""),
+    ]
+    blocks, rows = [], []
+    for i, (title, group, attrs) in enumerate(cases):
+        url = f"https://films.example/{i}"
+        blocks.append(f'#EXTINF:-1 group-title="{group}" {attrs},{title}\n{url}\n')
+        if i != 8:
+            rows.append("br|" + pipeline._variant_country_key(url, title))
+    _master(*blocks)
+    pipeline.CONFIG_DIR.mkdir(exist_ok=True, parents=True)
+    (pipeline.CONFIG_DIR / "variant_countries.txt").write_text("\n".join(rows))
+    result = pipeline.normalize_playlist(scope="linear")
+    assert _linear_urls() == ["https://films.example/0", "https://films.example/1"]
+    assert result["country_from_variant"] == 2
