@@ -860,7 +860,18 @@ class AsyncHttpClient:
                 headers["Range"] = f"bytes=0-{job.max_bytes - 1}"
             # A última tentativa sempre sai pelo ``break`` (``attempt >= retries``).
             attempt = 0
+            written = 0
+            validator = ""
+            total: int | None = None
+            original_url = ""
+            initial_headers = headers
             while True:
+                headers = initial_headers.copy()
+                resume = bool(written and validator)
+                if resume:
+                    headers["Range"] = f"bytes={written}-"
+                    headers["If-Range"] = validator
+                    headers["Accept-Encoding"] = "identity"
                 try:
                     async with self._session.get(
                         job.url, headers=headers, allow_redirects=True
@@ -871,8 +882,40 @@ class AsyncHttpClient:
                         detail = f"http={response.status}"
                         if failure is FailureKind.NONE:
                             job.target.parent.mkdir(parents=True, exist_ok=True)
-                            written = 0
-                            with temporary.open("wb") as handle:
+                            # Retomar apenas o mesmo objeto sem compressão. Um
+                            # 200 após If-Range é uma versão completa nova.
+                            etag = response.headers.get("ETag", "")
+                            encoding = response.headers.get(
+                                "Content-Encoding", "identity"
+                            ).casefold()
+                            append = resume and response.status == 206
+                            if append:
+                                assert total is not None
+                                if (
+                                    str(response.url) != original_url
+                                    or etag != validator
+                                    or encoding != "identity"
+                                    or response.headers.get("Content-Range")
+                                    != f"bytes {written}-{total - 1}/{total}"
+                                ):
+                                    validator = ""
+                                    raise aiohttp.ClientPayloadError(
+                                        "intervalo incompatível"
+                                    )
+                            else:
+                                written = 0
+                                total = response.content_length
+                                original_url = str(response.url)
+                                validator = (
+                                    etag
+                                    if not job.max_bytes
+                                    and response.status == 200
+                                    and total
+                                    and encoding == "identity"
+                                    and re.fullmatch(r'"[^"]*"', etag)
+                                    else ""
+                                )
+                            with temporary.open("ab" if append else "wb") as handle:
                                 # Laço explícito em vez de ``async for``: o
                                 # limite corta o último pedaço e o fim do corpo
                                 # (``b""``) encerra a leitura sem estado extra.
@@ -886,6 +929,9 @@ class AsyncHttpClient:
                                     written += len(chunk)
                                     if job.max_bytes and written >= job.max_bytes:
                                         break
+                            if append and written != total:
+                                validator = ""
+                                raise aiohttp.ClientPayloadError("intervalo incompleto")
                             temporary.replace(job.target)
                             failure = FailureKind.NONE
                             return HttpDownloadResult(
@@ -895,7 +941,14 @@ class AsyncHttpClient:
                                 written,
                                 response.headers.get("Content-Type", ""),
                             )
-                except BaseException as exc:
+                except (
+                    aiohttp.ClientPayloadError,
+                    aiohttp.ServerDisconnectedError,
+                    ConnectionResetError,
+                ) as exc:
+                    failure = FailureKind.CONNECT
+                    detail = type(exc).__name__
+                except Exception as exc:
                     failure = _failure_from_exception(exc)
                     detail = type(exc).__name__
                 if (

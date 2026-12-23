@@ -995,3 +995,20 @@ os dois defeitos, além da perda de sinais de edição em identificadores
 numerados e bandeiras. Os casos novos falharam antes das correções.
 O detector lê uma amostra limitada e os metadados de país não comprovam
 o idioma do sinal.
+
+### 2026-12-23 — COV-13 — interrupção, imagens, escopo e publicação
+
+- Uma resposta interrompida reiniciava a transferência e uma página HTML
+  podia substituir a lista útil. Em `test_fetch_interruption.py`, o servidor
+  sintético permite retomar apenas com ETag forte e intervalo consistente.
+  No caso medido, a retomada poupou 131.072 bytes.
+- Uma leitura curta gravava só parte do logo. Os casos de 64 e 9 bytes em
+  `test_logo_efficiency.py` falharam na base. A leitura agora respeita o
+  limite mesmo quando a imagem chega em fragmentos.
+- A normalização retirava grupos brasileiros de programação contínua.
+  `test_brazilian_catalogue_groups_preserve_local_programming_only` preservava
+  uma de três entradas esperadas. Grupos conhecidos do acervo em português
+  podem herdar BR sem estender a regra às redes esportivas compartilhadas.
+- O crescimento do total escondia variantes ausentes. Em
+  `test_positive_guard.py`, a troca de uma de duas URLs por duas novas
+  agora retém a publicação com limite de 10%. O alerta só apresenta contagens.

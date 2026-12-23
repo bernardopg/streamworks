@@ -20,11 +20,14 @@ mensagem, como pista.
 from __future__ import annotations
 
 import collections
+import hashlib
 import os
 import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
+
+from iptv_catalog import canonicalize_stream_url
 
 #: Queda de publicados (em %) acima da qual o daily não troca o ponteiro.
 DEFAULT_MAX_DROP_PCT = 10.0
@@ -86,6 +89,19 @@ def _drop_pct(before: int | None, after: int | None) -> float | None:
     return round((before - after) * 100.0 / before, 1)
 
 
+def _variant_ids(path: Path) -> set[bytes]:
+    """Mesma identidade do merge. Nenhum endereço ou credencial sai daqui."""
+    identities: set[bytes] = set()
+    if path.is_file():
+        with path.open(encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                url = line.strip()
+                if url and not url.startswith("#"):
+                    key = canonicalize_stream_url(url).cache_key
+                    identities.add(hashlib.sha256(key.encode()).digest())
+    return identities
+
+
 def evaluate(
     previous_dir: Path | None,
     candidate_dir: Path,
@@ -124,11 +140,29 @@ def evaluate(
         "after": pool_after,
         "drop_pct": _drop_pct(pool_before, pool_after),
     }
-    if drop <= limit_pct:
+    # Novas URLs não compensam o desaparecimento das que funcionavam.
+    old_ids = _variant_ids(previous_dir / PUBLISHED_FILE)
+    new_ids = _variant_ids(candidate_dir / PUBLISHED_FILE)
+    missing = len(old_ids - new_ids)
+    result["variants"] = {
+        "before": len(old_ids),
+        "retained": len(old_ids) - missing,
+        "missing": missing,
+        "added": len(new_ids - old_ids),
+        "missing_pct": round(missing * 100 / len(old_ids), 2) if old_ids else 0.0,
+    }
+    strict = bool(previous_run_id) and previous_run_id == os.environ.get(
+        "IPTV_PROTECT_SNAPSHOT"
+    )
+    if drop <= limit_pct and missing * 100 <= (0 if strict else limit_pct) * len(
+        old_ids
+    ):
         result["reason"] = "dentro_do_limite"
         return result
     result["held"] = True
-    result["reason"] = "queda_acima_do_limite"
+    result["reason"] = (
+        "queda_acima_do_limite" if drop > limit_pct else "perda_de_variantes"
+    )
     old = count_by_source(previous_dir / POOL_FILE)
     new = count_by_source(candidate_dir / POOL_FILE)
     losses = sorted(
@@ -144,6 +178,10 @@ def evaluate(
         for source, before_n, after_n in losses[:TOP_SOURCES]
     ]
     return result
+
+
+def _change(drop: float) -> str:
+    return ("+" if drop < 0 else "−") + _fmt(abs(drop))
 
 
 def _fmt(value: object) -> str:
@@ -163,14 +201,18 @@ def message(run_id: str, guard: Mapping[str, Any]) -> str:
         f"Publicado no ar: {str(guard.get('previous_run_id', ''))[:8] or '?'}",
         (
             f"Publicados: {_fmt(published.get('before'))} → "
-            f"{_fmt(published.get('after'))} (−{_fmt(published.get('drop_pct'))}%; "
+            f"{_fmt(published.get('after'))} ({_change(published.get('drop_pct') or 0.0)}%; "
             f"limite {_fmt(float(guard.get('limit_pct', 0)))}%)"
         ),
     ]
+    if variants := guard.get("variants"):
+        lines.append(
+            f"Variantes ausentes: {_fmt(variants['missing'])} de {_fmt(variants['before'])} • novas: {_fmt(variants['added'])}"
+        )
     if pool.get("drop_pct") is not None:
         lines.append(
             f"Pool normalizado: {_fmt(pool.get('before'))} → "
-            f"{_fmt(pool.get('after'))} (−{_fmt(pool.get('drop_pct'))}%)"
+            f"{_fmt(pool.get('after'))} ({_change(pool['drop_pct'])}%)"
         )
     sources = guard.get("sources") or []
     if sources:

@@ -41,3 +41,10 @@ Em 2026-12-23, os testes de regressão do catálogo misto e da escolha entre
 origens duplicadas passaram junto com os testes de escopo e separação do VOD
 (31 casos). Ver [BUGS.md](BUGS.md). A medição semanal com a fixture de
 escala continua pendente.
+
+Em 2026-12-23, os testes sintéticos de pressão reduziram a concorrência
+de oito para quatro sem perder nenhum dos 24 candidatos. A mediana de
+1.080 logos simulados em 12 hosts caiu de 1,065 s para 0,302 s. A coleta
+por etapa distingue o máximo amostrado do pico acumulado do container.
+Ver [BUGS.md](BUGS.md) para os casos de regressão. O ensaio não mede a
+duração do diário em produção nem substitui a fixture semanal.

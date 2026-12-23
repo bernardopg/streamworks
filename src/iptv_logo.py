@@ -12,6 +12,7 @@ import re
 import socket
 import tempfile
 import time
+from collections import deque
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -116,16 +117,19 @@ def _prune_logo_cache(cache_dir: Path | None, max_bytes: int) -> int:
     if cache_dir is None or max_bytes <= 0 or not cache_dir.exists():
         return 0
     try:
-        bodies = sorted(cache_dir.glob("*.bin"), key=lambda path: path.stat().st_mtime)
-        total = sum(path.stat().st_size for path in bodies)
+        bodies = [(path, path.stat()) for path in cache_dir.glob("*.bin")]
+        total = sum(info.st_size for _, info in bodies)
+        if total <= max_bytes:
+            return 0
+        bodies.sort(key=lambda pair: pair[1].st_mtime)
     except OSError:
         return 0
     removed = 0
-    for path in bodies:
+    for path, info in bodies:
         if total <= max_bytes:
             break
         try:
-            size = path.stat().st_size
+            size = info.st_size
             path.unlink(missing_ok=True)
             path.with_suffix(".json").unlink(missing_ok=True)
             total -= size
@@ -827,7 +831,15 @@ async def _scan_one(
                         etag=response_etag,
                         last_modified=response_last_modified,
                     )
-                body = await response.content.read(max_bytes + 1)
+                # read(n) pode devolver só o primeiro pacote. Isso gravava
+                # imagens truncadas no proxy e hashes instáveis no catálogo.
+                if hasattr(response.content, "readexactly"):
+                    try:
+                        body = await response.content.readexactly(max_bytes + 1)
+                    except asyncio.IncompleteReadError as exc:
+                        body = exc.partial
+                else:
+                    body = await response.content.read(max_bytes + 1)
                 if len(body) > max_bytes:
                     return LogoResult(
                         url,
@@ -875,6 +887,30 @@ async def _scan_one(
             error=type(exc).__name__,
             duration_ms=round((time.monotonic() - started) * 1000, 2),
         )
+
+
+def _interleave_logo_hosts(urls: Iterable[str]) -> Iterable[str]:
+    """Alterna hosts mantendo a prioridade relativa dentro de cada CDN.
+
+    Uma sequência longa do mesmo host ocupava o semáforo global inteiro,
+    mesmo quando o conector só permitia quatro transferências para ele.
+    """
+    queues: dict[str, deque[str]] = {}
+    for url in urls:
+        try:
+            host = (urlsplit(url).hostname or "").casefold()
+        except ValueError:
+            # O scanner trata a URL inválida sem derrubar o lote inteiro.
+            host = ""
+        if host not in queues:
+            queues[host] = deque()
+        queues[host].append(url)
+    pending = deque(queues.values())
+    while pending:
+        batch = pending.popleft()
+        yield batch.popleft()
+        if batch:
+            pending.append(batch)
 
 
 async def scan_logo_urls(
@@ -967,7 +1003,10 @@ async def scan_logo_urls(
                     )
                 return result
 
-        tasks = [asyncio.create_task(scan_with_slot(url)) for url in unique]
+        tasks = [
+            asyncio.create_task(scan_with_slot(url))
+            for url in _interleave_logo_hosts(unique)
+        ]
         results = []
         for completed, task in enumerate(asyncio.as_completed(tasks), 1):
             results.append(await task)

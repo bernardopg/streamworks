@@ -365,3 +365,25 @@ def test_curated_foreign_network_cannot_return_by_id_or_group(project_env, monke
     )
     pipeline.normalize_playlist(scope="linear")
     assert _linear_urls() == ["https://br1.example/live.m3u8"]
+
+
+def test_brazilian_catalogue_groups_preserve_local_programming_only(
+    project_env, monkeypatch
+):
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br,us-sports")
+    rows = [
+        ("Canais | Series [24H]", "Maratona", ""),
+        ("Canais | 24 Horas", "ESPN", ""),
+        ("Animes Dublados", "Desenhos", ""),
+        ("Canais | Filmes e Séries", "Cinema LATAM", ""),
+        ("Canais | Filmes e Séries", "Cinema", "Cinema.us@Mexico"),
+        ("Canais | Filmes e Séries", "Novelas", "Novelas.br"),
+    ]
+    _master(
+        *(
+            f'#EXTINF:-1 iptv-source="mix" tvg-id="{code}" group-title="{group}",{title}\nhttps://tv.example/{i}.m3u8\n'
+            for i, (group, title, code) in enumerate(rows)
+        )
+    )
+    pipeline.normalize_playlist(scope="linear")
+    assert set(_linear_urls()) == {f"https://tv.example/{i}.m3u8" for i in (0, 2, 5)}
