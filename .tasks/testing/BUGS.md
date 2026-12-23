@@ -1054,3 +1054,11 @@ Em `test_state_cards_keep_only_same_state_playback_variants`, a remoção
 de siglas pelo agrupador unia estados distintos. O índice gravado e
 reaberto mantém seis cards para cinco UFs e a edição nacional. A mesma
 UF grafada no título ou nos metadados reúne as qualidades no mesmo card.
+
+### 2026-12-23 — COV-17 — edição esportiva confirmada fora da seleção dos EUA
+
+O teste `test_reviewed_sports_survive_scope_and_us_view` manteve uma de seis
+variantes na primeira reprodução. A seleção de redes não reconhecia todos
+os nomes revisados e o índice precisava classificar o gênero como esporte.
+O caso final cobre sete entradas válidas da normalização à consulta do
+índice, com controles para homônimo, outro país, edição latina e país ausente.
