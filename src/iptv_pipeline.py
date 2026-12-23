@@ -581,11 +581,23 @@ def _linear_edition(entry: Entry, classified: str) -> str:
     return classified
 
 
+def us_sports_network(title: str) -> bool:
+    """Redes esportivas adicionais cuja edição americana precisa de confirmação."""
+    return bool(
+        re.match(
+            r"^(?:XFC TV|SportsGrid|Wired2Fish TV|Shooting Sports Life|Willow (?:2|Xtra)|NBA TV|Impact Wrestling)"
+            r"(?=$|[\s:(|\[+\-])",
+            title.strip(),
+            re.I,
+        )
+    )
+
+
 def _in_linear_scope(country: str, title: str, scope: frozenset[str]) -> bool:
     return country in scope or (
         "us-sports" in scope
         and country == "us"
-        and bool(_US_SPORTS.match(title.strip()))
+        and (bool(_US_SPORTS.match(title.strip())) or us_sports_network(title))
     )
 
 

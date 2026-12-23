@@ -35,3 +35,7 @@ Em 2026-12-23, a regressão no índice SQLite confirmou que o fallback
 de um card não inclui a mesma rede de outra UF. As nove variantes do
 teste geram cinco cards estaduais e um nacional. A prova cobre os dados
 do catálogo e não substitui o fluxo de navegação no Hub.
+
+Em 2026-12-23, 89 testes de índice, escopo e recuperação passaram após
+sincronizar a seleção esportiva dos EUA com o gênero do índice. A regressão
+verifica o conjunto exato de URLs retornado para a seleção do Hub.

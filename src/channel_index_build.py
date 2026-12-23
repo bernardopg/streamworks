@@ -52,7 +52,7 @@ from country_playlist import (
     entry_source,
 )
 from iptv_catalog import catalog_variant_fingerprint
-from iptv_pipeline import parse_playlist_file
+from iptv_pipeline import parse_playlist_file, us_sports_network
 
 #: Categoria da base de referência e gênero do pipeline → categoria do índice.
 _CATEGORY_GENRES: dict[str, str] = {
@@ -306,6 +306,11 @@ def channel_genre(
     """Categoria de uma URL, da evidência mais forte para a mais fraca."""
     if crs._channel_is_radio(channel):
         return "radio"
+    # A seleção de esportes dos EUA exige tanto a edição quanto o gênero.
+    if channel.get("declared_edition") == "US" and us_sports_network(
+        channel["raw_title"]
+    ):
+        return "esportes"
     family = crs._channel_family(channel)
     if family is not None and family.shelf:
         return _SHELF_GENRES.get(family.shelf, "outros")

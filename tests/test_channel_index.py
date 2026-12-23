@@ -1542,3 +1542,46 @@ def test_state_cards_keep_only_same_state_playback_variants(tmp_path, monkeypatc
         "Globo RJ": {"6", "8"},
     }
     assert all(v["country"] == "BR" for card in loaded.cards for v in card.variants)
+
+
+def test_reviewed_sports_survive_scope_and_us_view(project_env, tmp_path, monkeypatch):
+    import iptv_pipeline as pipeline
+
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br,us-sports")
+    monkeypatch.setattr(
+        crs.ChannelStore, "_catalog_metadata", staticmethod(lambda *_: {})
+    )
+    names = [
+        "XFC TV | Distro TV",
+        "SportsGrid • Esportes",
+        "Wired2Fish TV | Plex",
+        "Shooting Sports Life (720p)",
+        "Willow 2",
+        "NBA TV",
+        "Impact Wrestling",
+        "XFC TV LATAM",
+        "Willow 2",
+        "SportsGrid",
+        "Willow Creek",
+        "XFC TV",
+    ]
+    blocks, rows = [], []
+    for i, title in enumerate(names):
+        url = f"https://sport.example/{i}"
+        attrs = {8: 'tvg-country="MX"', 9: 'tvg-country="CA"'}.get(i, "")
+        blocks.append(f'#EXTINF:-1 group-title="Geral" {attrs},{title}\n{url}\n')
+        if i != 11:
+            rows.append("us|" + pipeline._variant_country_key(url, title))
+    pipeline.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    pipeline.CURRENT_DIR.mkdir(parents=True, exist_ok=True)
+    (pipeline.CONFIG_DIR / "variant_countries.txt").write_text("\n".join(rows))
+    (pipeline.CURRENT_DIR / "master.m3u").write_text("#EXTM3U\n" + "".join(blocks))
+    pipeline.normalize_playlist(scope="linear")
+    playlist = pipeline.CURRENT_DIR / "normalized.m3u"
+    expected = {f"https://sport.example/{i}" for i in range(7)}
+    assert {e.url for e in pipeline.iter_playlist_file(playlist)} == expected
+    output = tmp_path / "index.db"
+    builder.build(playlist, playlist, None, tmp_path / "empty.json", output, "sports")
+    index = ci.load(output)
+    assert index is not None
+    assert crs._live_view(index, frozenset(), frozenset(), True).urls == expected
