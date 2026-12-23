@@ -4811,7 +4811,7 @@ class HlsRelay:
         return "/hls-proxy?url=" + quote(url, safe="")
 
     def rewrite_manifest(self, raw: bytes, base_url: str) -> bytes:
-        text = raw.decode("utf-8", errors="replace")
+        text = raw.decode("utf-8-sig", errors="replace")
         output: list[str] = []
         for line in text.splitlines():
             stripped = line.strip()
@@ -6216,6 +6216,20 @@ def _is_continuous_ts(response) -> bool:
     )
 
 
+def _hls_body_hint(response: object, content_type: str) -> bool:
+    """Detecta HLS textual sem consumir bytes de segmentos ou respostas parciais."""
+    if (
+        content_type not in {"text/plain", "application/octet-stream"}
+        or getattr(response, "status", 200) != 200
+    ):
+        return False
+    peek = getattr(response, "peek", None)
+    if not callable(peek):
+        return False
+    prefix = peek(512)[:512].removeprefix(b"\xef\xbb\xbf").lstrip()
+    return prefix.startswith((b"#EXTM3U\n", b"#EXTM3U\r\n")) and b"#EXT-X-" in prefix
+
+
 def hls_proxy_response(
     handler: BaseHTTPRequestHandler, relay: HlsRelay, url: str, *, live: bool = False
 ) -> None:
@@ -6252,7 +6266,9 @@ def hls_proxy_response(
             accept_ranges = response.headers.get("Accept-Ranges")
             relay.remember(final_url)
 
-            if _looks_like_hls_manifest(final_url, content_type):
+            if _looks_like_hls_manifest(final_url, content_type) or _hls_body_hint(
+                response, content_type
+            ):
                 raw = _read_limited_response(response, PROXY_MANIFEST_LIMIT)
             else:
                 _send_upstream_stream(
@@ -6294,9 +6310,7 @@ def hls_proxy_response(
         )
         return
 
-    # Só chega aqui o que ``_looks_like_hls_manifest`` aceitou (URL .m3u8/.m3u
-    # ou Content-Type HLS), e isso já basta para ``is_hls_manifest``: o corpo
-    # lido é sempre um manifest, servido inteiro (200, sem Range) e reescrito.
+    # Só reescrever manifest reconhecido por URL, MIME ou assinatura HLS.
     raw = relay.rewrite_manifest(raw, final_url)
     try:
         handler.send_response(HTTPStatus.OK)
