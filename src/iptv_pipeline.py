@@ -379,6 +379,28 @@ _BR_EDITION = {"br", "brazil", "brasil"}
 _US_EDITION = {"us", "usa", "eua", "united states", "estados unidos"}
 
 
+def _variant_countries(path: Path) -> dict[str, str]:
+    """Curadoria local país|sha256 por transmissão. Divergência invalida a chave."""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except FileNotFoundError:
+        return {}
+    editions: dict[str, str] = {}
+    for line in lines:
+        country, _, key = line.strip().casefold().partition("|")
+        if country in {"br", "us"} and re.fullmatch("[a-f0-9]{64}", key):
+            if editions.setdefault(key, country) != country:
+                editions[key] = ""
+    return editions
+
+
+def _variant_country_key(url: str, title: str) -> str:
+    """O mesmo endereço pode ser reutilizado amanhã para outro canal."""
+    return hashlib.sha256(
+        f"{url.strip()}\n{title.strip().casefold()}".encode()
+    ).hexdigest()
+
+
 def _linear_edition(entry: Entry, classified: str) -> str:
     """Resolve a edição antes do agrupamento. Uma lista mista não prova o país."""
     attrs = entry.attrs
@@ -7226,17 +7248,38 @@ def normalize_playlist(
     dropped_country_counts: dict[str, int] = {}
     country_from_source = 0
     country_from_index = 0
+    country_from_variant = 0
     if scope_countries and normalized:
         # Entrada sem sinal de país herda o país dominante da própria fonte: o
         # canal "ESPN" de uma lista de provedor brasileiro é o feed brasileiro.
         # No daily 48dc5477, 53.845 das 101.117 entradas ``unknown`` vinham de
         # fontes com maioria BR; sem a herança, elas sairiam do escopo.
         source_dominant = _dominant_source_countries(normalized, entry_countries)
+        variants = (
+            _variant_countries(CONFIG_DIR / "variant_countries.txt")
+            if "us-sports" in scope_countries
+            else {}
+        )
         kept_linear: list[Entry] = []
         for entry in normalized:
             country = entry_countries.get(id(entry), "unknown")
             if "us-sports" in scope_countries:
                 country = _linear_edition(entry, country)
+                # Preencher apenas lacunas. Um novo sinal explícito tem precedência.
+                if (
+                    variants
+                    and country == "unknown"
+                    and not _NETWORK_ID.search(entry.attrs.get("tvg-id", ""))
+                    and (
+                        edition := variants.get(
+                            _variant_country_key(entry.url, entry.title)
+                        )
+                    )
+                ):
+                    country = edition
+                    country_from_variant += int(
+                        _in_linear_scope(country, entry.title, scope_countries)
+                    )
                 # Só os grupos conhecidos do acervo em português podem
                 # herdar BR. Nunca sobrepor uma edição XMLTV desconhecida.
                 if (
@@ -7396,6 +7439,7 @@ def normalize_playlist(
         "country_scope": sorted(scope_countries),
         "country_from_source": country_from_source,
         "country_from_index": country_from_index,
+        "country_from_variant": country_from_variant,
         "dropped_country_scope": dropped_country_scope,
         "dropped_country_counts": dict(
             sorted(dropped_country_counts.items(), key=lambda kv: (-kv[1], kv[0]))

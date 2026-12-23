@@ -1025,3 +1025,12 @@ O timeout de uma requisição gerou um ResourceWarning no teste seguinte.
 Em `test_request_closes_connection_on_timeout`, o método close não era
 chamado. O cliente de teste agora fecha a conexão inclusive em exceções,
 sem ocultar o timeout ou alterar a duração permitida.
+
+### 2026-12-23 — COV-13 — edições sem país na reimportação
+
+Uma transmissão sem país ficava de fora mesmo com curadoria específica.
+A correção por nome afetaria homônimos. No teste
+`test_variant_curated_by_url_and_title_cannot_leak_to_another_edition`,
+apenas uma de três URLs esperadas passava antes do ajuste. A chave por
+endereço e título recupera as outras duas sem prevalecer sobre um país
+explícito. Um título novo exige nova verificação.
