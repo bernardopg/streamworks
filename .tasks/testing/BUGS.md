@@ -1012,3 +1012,9 @@ o idioma do sinal.
 - O crescimento do total escondia variantes ausentes. Em
   `test_positive_guard.py`, a troca de uma de duas URLs por duas novas
   agora retém a publicação com limite de 10%. O alerta só apresenta contagens.
+
+Em 2026-12-23, `test_reimported_sports_titles_keep_edition_without_guessing`
+reproduziu zero de três canais brasileiros esperados. O marcador de
+categoria desaparecia na conversão para ASCII antes da separação do título.
+A normalização agora remove apenas o sufixo esportivo conhecido antes da
+conversão, mantendo os sinais de edição e rejeitando homônimos.

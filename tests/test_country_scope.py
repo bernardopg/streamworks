@@ -387,3 +387,25 @@ def test_brazilian_catalogue_groups_preserve_local_programming_only(
     )
     pipeline.normalize_playlist(scope="linear")
     assert set(_linear_urls()) == {f"https://tv.example/{i}.m3u8" for i in (0, 2, 5)}
+
+
+def test_reimported_sports_titles_keep_edition_without_guessing(
+    project_env, monkeypatch
+):
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br,us-sports")
+    names = [
+        "PREMIERE 2 FHD ¹ • Esportes",
+        "COMBATE HD • Esportes",
+        "Canais | PREMIERE 6 ALT",
+        "ESPN • Esportes",
+        "COMBATE • LATAM",
+        "Golden Premiere • Filmes",
+    ]
+    _master(
+        *(
+            f'#EXTINF:-1 iptv-source="mix" group-title="Esportes",{name}\nhttps://tv.example/{i}.m3u8\n'
+            for i, name in enumerate(names)
+        )
+    )
+    pipeline.normalize_playlist(scope="linear")
+    assert set(_linear_urls()) == {f"https://tv.example/{i}.m3u8" for i in (0, 1, 2)}

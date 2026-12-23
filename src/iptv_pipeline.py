@@ -459,7 +459,8 @@ def _linear_edition(entry: Entry, classified: str) -> str:
             entry.title, attrs, source_group_raw=group
         ).country
     if classified == "unknown":
-        family = channel_families.family_for_title(entry.title)
+        local_title = re.sub(r"^Canais\s*\|\s*", "", entry.title, flags=re.I)
+        family = channel_families.family_for_title(local_title)
         if family and family.country == "BR" and family.id != "dazn":
             return "br"
     return classified
