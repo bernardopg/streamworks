@@ -409,3 +409,46 @@ def test_reimported_sports_titles_keep_edition_without_guessing(
     )
     pipeline.normalize_playlist(scope="linear")
     assert set(_linear_urls()) == {f"https://tv.example/{i}.m3u8" for i in (0, 1, 2)}
+
+
+def test_variant_curated_by_url_and_title_cannot_leak_to_another_edition(
+    project_env, monkeypatch
+):
+    import hashlib
+
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br,us-sports")
+    cases = [
+        # título, dados da fonte, país curado
+        ("ESPN", "", "br"),
+        ("ESPN", "", "us"),
+        ("ESPN", "", "xx"),
+        ("ESPN", "", "br"),  # URL reaproveitada com outro título
+        ("ESPN LATAM", "", "br"),
+        ("News", "", "us"),
+        ("ESPN", 'tvg-country="MX"', "br"),
+        ("ESPN", 'tvg-id="ESPN.us@Mexico"', "br"),
+        ("ESPN", "", "br"),  # duas curadorias discordam
+        ("ESPN", 'tvg-country="US"', "br"),
+    ]
+    rows = ["malformed"]
+    blocks = []
+    for i, (name, attrs, cc) in enumerate(cases):
+        url = f"https://tv.example/{i}"
+        blocks.append(
+            f'#EXTINF:-1 iptv-source="mix" group-title="Sports" {attrs},{name}\n{url}\n'
+        )
+        title = "old" if i == 3 else name.casefold()
+        key = hashlib.sha256(f"{url}\n{title}".encode()).hexdigest()
+        rows.append(f"{cc}|{key}")
+        if i == 8:
+            rows.append(f"us|{key}")
+    _master(*blocks)
+    pipeline.CONFIG_DIR.mkdir(exist_ok=True, parents=True)
+    (pipeline.CONFIG_DIR / "variant_countries.txt").write_text("\n".join(rows))
+    result = pipeline.normalize_playlist(scope="linear")
+    assert _linear_urls() == [f"https://tv.example/{i}" for i in (0, 1, 9)]
+    assert result["country_from_variant"] == 2
+    entries = list(pipeline.iter_playlist_file(pipeline.CURRENT_DIR / "normalized.m3u"))
+    assert {e.url: e.attrs["tvg-country"] for e in entries} == {
+        f"https://tv.example/{i}": cc for i, cc in [(0, "BR"), (1, "US"), (9, "US")]
+    }
