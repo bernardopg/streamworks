@@ -68,7 +68,7 @@ for (const { desktop, hevc } of [
       await page.mouse.move(400, 300)
       await page.getByLabel('Fechar player', { exact: true }).click()
       await page.evaluate(() => { location.hash = '#/live/__history__' })
-      await page.getByRole('button', { name: 'Assistir Filme Clássico', exact: true }).first().click()
+      await page.getByRole('button', { name: 'Assistir Filme Clássico, Brasil', exact: true }).first().click()
       await playingAt(page, 0)
       const slider = page.getByRole('slider', { name: 'Posição do vídeo' })
       await expect(slider).toHaveAttribute('aria-valuemax', '120')
