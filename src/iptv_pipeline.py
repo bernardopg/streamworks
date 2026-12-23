@@ -15021,7 +15021,8 @@ def _daily_refresh_in_run(
     report_date = report_date_str()
     network = None
     if _env_flag(
-        "IPTV_DAILY_NETWORK_GUARD", os.environ.get("STREAMWORKS_RUN_KIND") == "daily"
+        "IPTV_DAILY_NETWORK_GUARD",
+        os.environ.get("STREAMWORKS_RUN_KIND") in {"daily", "full"},
     ):
         network = DailyNetwork(REPORTS_DIR / report_date / f"network-{run.run_id}.json")
         network.check("start")
