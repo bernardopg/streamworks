@@ -214,3 +214,71 @@ def test_index_country_reads_the_hub_inference() -> None:
     )
     # Entrada que o índice nem aceita (esquema sem player) não tem país.
     assert pipeline._index_country(entry("udp://239.0.0.1:1234", "Canal", {})) == ""
+
+
+def test_us_sports_is_opt_in_and_preserves_br(project_env, monkeypatch) -> None:
+    names = [
+        "NFL Channel",
+        "UFC",
+        "ESPN 2 HD",
+        "Paramount+ Picks",
+        "Prime Video",
+        "The NBA Channel",
+        "ESPN 2 Latin America Argentina",
+        "ABC News",
+        "Paramount Movie Channel",
+        "NFLix",
+        "ESPN Australia",
+    ]
+    _master(
+        BR.format(n=1),
+        AR.format(n=2).replace("Canal Argentina 2", "ESPN"),
+        *(
+            f'#EXTINF:-1 tvg-country="US" group-title="USA",{name}\nhttps://us{i}.example/live.m3u8\n'
+            for i, name in enumerate(names)
+        ),
+    )
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br")
+    pipeline.normalize_playlist(scope="linear")
+    assert _linear_urls() == ["https://br1.example/live.m3u8"]
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br,us-sports")
+    report = pipeline.normalize_playlist(scope="linear")
+    assert report["dropped_country_scope"] == 6
+    assert _linear_urls() == [
+        "https://br1.example/live.m3u8",
+        *(f"https://us{i}.example/live.m3u8" for i in range(6)),
+    ]
+
+
+def test_us_id_precedes_source_majority_and_index(project_env, monkeypatch) -> None:
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br,us-sports")
+    monkeypatch.setattr(pipeline, "_index_country", lambda entry: "br")
+    _master(
+        BR.format(n=1),
+        BR.format(n=2),
+        *(
+            f'#EXTINF:-1 iptv-source="fonte-br" tvg-id="{i}.us@HD",{title}\nhttps://id{i}.example/live.m3u8\n'
+            for i, title in enumerate(
+                ["ESPN 2 HD", "ESPN 3 Latin America", "Local News"]
+            )
+        ),
+    )
+    pipeline.normalize_playlist(scope="linear")
+    assert _linear_urls() == [
+        "https://br1.example/live.m3u8",
+        "https://br2.example/live.m3u8",
+        "https://id0.example/live.m3u8",
+    ]
+
+
+def test_brazilian_edition_of_us_network_is_preserved(project_env, monkeypatch) -> None:
+    monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br,us-sports")
+    _master(
+        '#EXTINF:-1 tvg-id="Kids.us@Brazil" group-title="Kids",Infantil\nhttps://kids.example/live.m3u8\n',
+        '#EXTINF:-1 tvg-id="Music.us@BR" group-title="Music",Music\nhttps://music.example/live.m3u8\n',
+    )
+    pipeline.normalize_playlist(scope="linear")
+    assert _linear_urls() == [
+        "https://kids.example/live.m3u8",
+        "https://music.example/live.m3u8",
+    ]
