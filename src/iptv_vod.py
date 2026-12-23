@@ -330,7 +330,7 @@ def build_vod_database(
               logo TEXT NOT NULL DEFAULT '', url TEXT NOT NULL,
               source TEXT NOT NULL DEFAULT '', source_group TEXT NOT NULL DEFAULT '',
               group_raw TEXT NOT NULL DEFAULT '', tvg_id TEXT NOT NULL DEFAULT '',
-              headers TEXT NOT NULL DEFAULT '{}'
+              headers TEXT NOT NULL DEFAULT '{}', validation TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE series (
               id TEXT PRIMARY KEY, title TEXT NOT NULL, title_search TEXT NOT NULL,
@@ -363,8 +363,8 @@ def build_vod_database(
             INSERT OR IGNORE INTO items(
               id,kind,title,title_search,series_id,series_title,series_title_search,
               season,episode,year,country,language,genre,quality,logo,url,source,
-              source_group,group_raw,tvg_id,headers
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+              source_group,group_raw,tvg_id,headers,validation
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """
         for entry in entries:
             metadata = extract_vod_metadata(entry)
@@ -403,6 +403,7 @@ def build_vod_database(
                         playback_headers(getattr(entry, "extra", ())),
                         ensure_ascii=False,
                     ),
+                    entry.attrs.get("iptv-validation", ""),
                 )
             )
             if metadata.kind == "episode":

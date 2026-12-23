@@ -7070,6 +7070,20 @@ def _vod_duration(url: str, runtime: ControlRoomRuntime) -> float | None:
         return None
 
 
+def _queue_vod_recheck(url: str) -> None:
+    """Uma falha de transcode pede teste individual, sem exportar a URL."""
+    try:
+        directory = DATA_DIR / "vod-recheck"
+        directory.mkdir(parents=True, exist_ok=True)
+        with (directory / f"{datetime.now(timezone.utc):%Y%m%d}.txt").open(
+            "a", encoding="ascii"
+        ) as out:
+            out.write(hashlib.sha256(url.encode()).hexdigest() + "\n")
+    except OSError:
+        # A telemetria nunca deve impedir o fallback do player.
+        pass
+
+
 def transcode_proxy_response(
     handler: BaseHTTPRequestHandler,
     relay: HlsRelay,
@@ -7150,6 +7164,8 @@ def transcode_proxy_response(
             s = _transcode_sessions.get(sid)
             proc = s.get("proc") if s else None
         if proc and proc.poll() is not None and not (vod and proc.returncode == 0):
+            if vod:
+                _queue_vod_recheck(url)
             json_response(
                 handler,
                 {"ok": False, "error": "ffmpeg encerrou (origem morta?)"},
@@ -7158,6 +7174,8 @@ def transcode_proxy_response(
             return
         runtime.sleep(0.5)
     else:
+        if vod:
+            _queue_vod_recheck(url)
         json_response(
             handler,
             {"ok": False, "error": "timeout aguardando transcode"},

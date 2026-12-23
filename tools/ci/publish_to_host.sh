@@ -106,6 +106,12 @@ if "${RSYNC[@]}" --no-owner --no-group --no-perms --include '*.json' --exclude '
     echo "$(stamp) funil: seção de reprodução não atualizada" >&2
 fi
 
+# Somente hashes de falhas. A ausência em hosts antigos não bloqueia o envio.
+mkdir -p "${DATA_DIR}/vod-recheck"
+"${RSYNC[@]}" --no-owner --no-group --no-perms --include '*.txt' --exclude '*' \
+  "${HOST}:${REMOTE_ROOT}/data/vod-recheck/" "${DATA_DIR}/vod-recheck/" 2>/dev/null ||
+  echo "$(stamp) fila de reteste VOD indisponível" >&2
+
 pointer_run() {
   python3 -c 'import json,sys; print(json.load(sys.stdin).get("run_id", ""))' 2>/dev/null || true
 }
