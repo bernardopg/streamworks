@@ -401,6 +401,30 @@ def _variant_country_key(url: str, title: str) -> str:
     ).hexdigest()
 
 
+def _reviewed_film_title(entry: Entry) -> bool:
+    """Um lugar no título de um filme não identifica o mercado de distribuição."""
+    attrs = entry.attrs
+    group = attrs.get("iptv-group-raw") or attrs.get("group-title", "")
+    name = attrs.get("tvg-name", "").strip()
+    return (
+        group.casefold().startswith("filmes - ")
+        and not _FOREIGN_EDITION.search(group)
+        and not _FOREIGN_EDITION.search(attrs.get("iptv-group", ""))
+        and not attrs.get("tvg-country")
+        and not attrs.get("country")
+        and not _US_SPORTS.match(entry.title.strip())
+        and not re.search(
+            r"\b(?:ESPN|UFC|NFL|NBA|LATAM|Deportes)\b|[🇦-🇿]", entry.title, re.I
+        )
+        and (not name or entry.title.startswith(name))
+        and bool(
+            re.search(
+                r"\((?:Dublado|Legendado)(?: - Opção [0-9]+)?\)$", entry.title, re.I
+            )
+        )
+    )
+
+
 def _linear_edition(entry: Entry, classified: str) -> str:
     """Resolve a edição antes do agrupamento. Uma lista mista não prova o país."""
     attrs = entry.attrs
@@ -7268,11 +7292,20 @@ def normalize_playlist(
                 # Preencher apenas lacunas. Um novo sinal explícito tem precedência.
                 if (
                     variants
-                    and country == "unknown"
+                    and country in {"unknown", "foreign"}
                     and not _NETWORK_ID.search(entry.attrs.get("tvg-id", ""))
                     and (
                         edition := variants.get(
                             _variant_country_key(entry.url, entry.title)
+                        )
+                    )
+                    and (
+                        country == "unknown"
+                        or (
+                            edition == "br"
+                            and entry_countries.get(id(entry), "unknown")
+                            in {"unknown", "br"}
+                            and _reviewed_film_title(entry)
                         )
                     )
                 ):
