@@ -9,7 +9,7 @@ milestone: M2
 sprint: S05
 tags: [coverage, testing, contracts, control-room]
 related_tasks: [COV-07, COV-09, COV-12]
-last_updated: 2026-12-09
+last_updated: 2026-12-23
 ---
 ## Descrição
 
@@ -32,3 +32,7 @@ jobs, playback) validados pelos três lados.
 - [ ] Mudar um campo de resposta no servidor sem atualizar Hub ou Android reprova algum teste.
 - [ ] Todas as rotas consumidas pelos clientes têm fixture.
 - [ ] Cada defeito achado tem teste de regressão que falha sem a correção.
+
+Em 2026-12-23, o cliente de testes passou a fechar a conexão HTTP mesmo
+quando a resposta expira. O novo caso falhava antes da correção. Os 71
+testes de contratos e país passaram com avisos tratados como erros.

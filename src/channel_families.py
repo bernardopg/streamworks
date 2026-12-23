@@ -167,8 +167,11 @@ def approx_key(title: str) -> str:
     colchetes ou parênteses, qualidade e codec, e cola o resto em maiúsculas
     ("PREMIERE 4 FHD H.265" → "PREMIERE4"). Não substitui a chave do card.
     """
+    # O marcador some na conversão ASCII. Remover antes apenas o sufixo
+    # de categoria esportiva gerado pelo pipeline, preservando outras edições.
+    title = re.sub(r"\s*•\s*Esportes\s*$", "", title, flags=re.I)
     folded = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
-    cleaned = _TITLE_NOISE_RE.sub(" ", folded.split("•")[0])
+    cleaned = _TITLE_NOISE_RE.sub(" ", folded)
     return re.sub(r"[^A-Z0-9+]", "", cleaned.upper())
 
 

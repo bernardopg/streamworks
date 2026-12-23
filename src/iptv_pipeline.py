@@ -101,6 +101,7 @@ from iptv_vod_metadata import enrich_from_env
 import channel_families
 import channel_reference
 import publish_guard
+from stage_resources import StageResources
 import validation_outcome
 from iptv_vault import StreamVault, VaultPolicy
 from iptv_logo import (
@@ -368,6 +369,12 @@ _FOREIGN_EDITION = re.compile(
     re.IGNORECASE,
 )
 _NETWORK_ID = re.compile(r"\.([a-z]{2})[0-9]*(?:@([^@]+))?$", re.I)
+_BR_CATALOGUE_GROUP = re.compile(
+    r"^(?:filmes - .+|animes dublados|filmes e séries|filmes on demand|canais 24hs|"
+    r"canais abertos e regionais|canais \| (?:s[eé]ries \[24h\]|24 horas|filmes e séries|"
+    r"variedades|documentários|abertos|desenhos 24h|telecine|religiosos|infantis|legendados))$",
+    re.I,
+)
 _BR_EDITION = {"br", "brazil", "brasil"}
 _US_EDITION = {"us", "usa", "eua", "united states", "estados unidos"}
 
@@ -452,7 +459,8 @@ def _linear_edition(entry: Entry, classified: str) -> str:
             entry.title, attrs, source_group_raw=group
         ).country
     if classified == "unknown":
-        family = channel_families.family_for_title(entry.title)
+        local_title = re.sub(r"^Canais\s*\|\s*", "", entry.title, flags=re.I)
+        family = channel_families.family_for_title(local_title)
         if family and family.country == "BR" and family.id != "dazn":
             return "br"
     return classified
@@ -731,6 +739,10 @@ DEFAULT_LOGO_MAX_BYTES = int(os.environ.get("IPTV_LOGO_MAX_BYTES", "2097152"))
 DEFAULT_LOGO_CONCURRENCY = int(os.environ.get("IPTV_LOGO_CONCURRENCY", "8"))
 DEFAULT_LOGO_MAX_PER_HOST = int(os.environ.get("IPTV_LOGO_MAX_PER_HOST", "4"))
 DEFAULT_LOGO_TTL = int(os.environ.get("IPTV_LOGO_TTL", "86400"))
+# A configuração explícita de TTL do operador continua soberana.
+DEFAULT_LOGO_STABLE_TTL = int(
+    os.environ.get("IPTV_LOGO_STABLE_TTL", os.environ.get("IPTV_LOGO_TTL", "259200"))
+)
 DEFAULT_LOGO_NEGATIVE_TTL = int(os.environ.get("IPTV_LOGO_NEGATIVE_TTL", "604800"))
 # 429/cooldown são falhas transitórias do scanner, não evidência de logo morta.
 DEFAULT_LOGO_TRANSIENT_TTL = int(os.environ.get("IPTV_LOGO_TRANSIENT_TTL", "900"))
@@ -5693,6 +5705,11 @@ def _newest_cached_raw(
                 candidate.is_file()
                 and candidate.stat().st_size > 0
                 and not _playlist_without_entries(candidate)
+                and not _looks_like_error_page(candidate)
+                and (
+                    _looks_like_playlist_content(candidate)
+                    or _looks_like_hls_manifest(candidate)
+                )
             )
         except OSError:
             continue
@@ -7220,15 +7237,15 @@ def normalize_playlist(
             country = entry_countries.get(id(entry), "unknown")
             if "us-sports" in scope_countries:
                 country = _linear_edition(entry, country)
-                # Filmes do acervo linear usam grupos "Filmes - <gênero>".
-                # Preservar a herança só nesse acervo, nunca para redes de esporte.
+                # Só os grupos conhecidos do acervo em português podem
+                # herdar BR. Nunca sobrepor uma edição XMLTV desconhecida.
                 if (
                     country == "unknown"
-                    and entry.attrs.get(
-                        "iptv-group-raw", entry.attrs.get("group-title", "")
+                    and _BR_CATALOGUE_GROUP.fullmatch(
+                        entry.attrs.get("iptv-group-raw")
+                        or entry.attrs.get("group-title", "")
                     )
-                    .casefold()
-                    .startswith("filmes - ")
+                    and not _NETWORK_ID.search(entry.attrs.get("tvg-id", ""))
                     and not _US_SPORTS.match(entry.title.strip())
                     and source_dominant.get(entry.source) == "br"
                 ):
@@ -8506,6 +8523,24 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
         and not any(row.status == "accessible" for row in host_rows.values())
         and all(_definitive_logo_failure(row) for row in host_rows.values())
     }
+    # Só estender após duas leituras positivas idênticas. Distribuir o
+    # vencimento entre metade e o teto do intervalo adicional evita que
+    # todas as logos voltem à fila no mesmo dia. Hits não renovam o prazo.
+    stable_ttls: dict[str, int] = {}
+    if 0 < DEFAULT_LOGO_TTL < DEFAULT_LOGO_STABLE_TTL:
+        extra = DEFAULT_LOGO_STABLE_TTL - DEFAULT_LOGO_TTL
+        for url, result in results.items():
+            previous = latest_by_url.get(url)
+            if (
+                url not in cached_urls
+                and result.status == "accessible"
+                and result.sha256
+                and previous is not None
+                and previous.get("status") == "accessible"
+                and result.sha256 == previous.get("sha256")
+            ):
+                spread = int(hashlib.sha256(url.encode()).hexdigest()[:8], 16)
+                stable_ttls[url] = DEFAULT_LOGO_STABLE_TTL - spread % (extra // 2 + 1)
     suppressed_observations = 0
     suppressed_hosts: set[str] = set()
     with catalog_shadow() as catalog:
@@ -8536,7 +8571,7 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
                             recorded_dead_urls.add(url)
                             if url in cached_urls:
                                 cached_dead_host_sample.add(host)
-                        ttl = DEFAULT_LOGO_TTL
+                        ttl = stable_ttls.get(url, DEFAULT_LOGO_TTL)
                         if result.status in {"rate_limited", "deferred"} or (
                             result.http_status == 429
                         ):
@@ -8624,6 +8659,8 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             "concurrency": DEFAULT_LOGO_CONCURRENCY,
             "max_per_host": DEFAULT_LOGO_MAX_PER_HOST,
             "ttl_seconds": DEFAULT_LOGO_TTL,
+            "stable_revalidations": len(stable_ttls),
+            "stable_ttl_seconds": DEFAULT_LOGO_STABLE_TTL,
             "negative_ttl_seconds": DEFAULT_LOGO_NEGATIVE_TTL,
             "transient_ttl_seconds": DEFAULT_LOGO_TRANSIENT_TTL,
             "user_agent": LOGO_USER_AGENT,
@@ -9342,6 +9379,134 @@ def _validation_resource_snapshot(
     except (ImportError, OSError, ValueError):
         pass
     return signal
+
+
+def _validation_memory_pressure(
+    proc: Path = Path("/proc"), cgroup: Path = Path("/sys/fs/cgroup")
+) -> bool:
+    """Só freia com pouca folga real. Swap usada e cache de disco não bastam."""
+    try:
+        limit = int((cgroup / "memory.max").read_text())
+        used = int((cgroup / "memory.current").read_text())
+        inactive = next(
+            (
+                int(row.split()[1])
+                for row in (cgroup / "memory.stat").read_text().splitlines()
+                if row.startswith("inactive_file ")
+            ),
+            0,
+        )
+        if limit > 0 and used - inactive >= limit * 0.90:
+            return True
+    except (OSError, ValueError, IndexError):
+        # Fora do Docker ou cgroup sem teto ("max").
+        pass
+    try:
+        available = next(
+            int(row.split()[1])
+            for row in (proc / "meminfo").read_text().splitlines()
+            if row.startswith("MemAvailable:")
+        )
+        if available < 1024**2:
+            return True
+        if available < 4 * 1024**2:
+            psi = (proc / "pressure/memory").read_text()
+            match = re.search(r"^full avg10=([\d.]+)", psi, re.M)
+            return bool(match and float(match[1]) >= 2)
+    except (OSError, ValueError, IndexError, StopIteration):
+        pass
+    return False
+
+
+class _ProbeConcurrency:
+    """Limita a admissão de sondas, sem cancelar as ativas nem descartar a fila."""
+
+    def __init__(self, workers: int) -> None:
+        self.ceiling = max(workers, 1)
+        self.limit = self.lowest = self.ceiling
+        self.running = self.peak = 0
+        self.next_check = 0.0
+        self.samples = self.failures = 0
+        self.failed_hosts: set[str] = set()
+        self.adjustments: collections.Counter[str] = collections.Counter()
+        self.condition = threading.Condition()
+        self.enabled = _env_flag("IPTV_ADAPTIVE_PROBE_CONCURRENCY", True)
+
+    def _adjust(self, now: float) -> None:
+        if not self.enabled or now < self.next_check:
+            return
+        self.next_check = now + 10
+        # Um servidor fora do ar já tem breaker próprio. Só uma onda de
+        # erros de conexão em vários destinos reduz o teto global.
+        network = (
+            self.samples >= 16
+            and self.failures * 4 >= self.samples * 3
+            and len(self.failed_hosts) >= 4
+        )
+        self.samples = self.failures = 0
+        self.failed_hosts.clear()
+        previous = self.limit
+        if _validation_memory_pressure():
+            self.limit = max(1, self.limit // 2)
+            reason = "memory"
+        elif network:
+            self.limit = min(self.limit, max(1, self.ceiling // 4, self.limit * 3 // 4))
+            reason = "network"
+        else:
+            self.limit = min(self.ceiling, self.limit + max(1, self.ceiling // 8))
+            reason = "recovery"
+        if self.limit != previous:
+            self.lowest = min(self.lowest, self.limit)
+            self.adjustments[reason] += 1
+            if self.limit > previous:
+                self.condition.notify_all()
+
+    def probe(
+        self,
+        url: str,
+        timeout: int,
+        user_agent: str,
+        kwargs: dict[str, Any],
+        *,
+        deadline: float | None = None,
+    ) -> tuple[bool, str, float]:
+        with self.condition:
+            while True:
+                now = time.monotonic()
+                if deadline is not None and now >= deadline:
+                    return False, "[retry-budget] orcamento esgotado", 0.0
+                self._adjust(now)
+                if self.running < self.limit:
+                    break
+                self.condition.wait(timeout=10)
+            self.running += 1
+            self.peak = max(self.peak, self.running)
+        ok, detail = False, ""
+        try:
+            ok, detail, latency = _validate_stream_timed_compat(
+                url, timeout, user_agent, kwargs
+            )
+            return ok, detail, latency
+        finally:
+            with self.condition:
+                self.running -= 1
+                self.condition.notify()
+                self.samples += 1
+                if not ok and _is_host_down_failure(detail):
+                    self.failures += 1
+                    with contextlib.suppress(ValueError):
+                        if host := urlsplit(url).hostname:
+                            self.failed_hosts.add(host)
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+            "ceiling": self.ceiling,
+            "minimum": self.lowest,
+            "final": self.limit,
+            "peak_active": self.peak,
+            "adjustments": dict(self.adjustments),
+        }
 
 
 class _ValidationResourceSampler:
@@ -10337,6 +10502,7 @@ def validate_playlist(
             )
     max_inflight = max(1, max(1, workers) * max(1, DEFAULT_VALIDATION_INFLIGHT_FACTOR))
     max_inflight = min(max_inflight, active_tests) if active_tests else 0
+    concurrency = _ProbeConcurrency(workers)
     resource_sampler = _ValidationResourceSampler()
     resource_sampler.sample(active_probes=0, queued_probes=active_tests, force=True)
     if active_tests > 0:
@@ -10414,7 +10580,7 @@ def validate_playlist(
             if playback_headers:
                 probe_kwargs["headers"] = playback_headers
             future = pool.submit(
-                _validate_stream_timed_compat,
+                concurrency.probe,
                 next_entry.url,
                 first_pass_timeout,
                 USER_AGENT,
@@ -10659,7 +10825,7 @@ def validate_playlist(
                         with retry_breaker_lock:
                             if host in retry_dead_hosts:
                                 return False, f"[circuit-breaker] host={host} down", 0.0
-                    ok, detail, latency = _validate_stream_timed_compat(
+                    ok, detail, latency = concurrency.probe(
                         url,
                         adaptive_host_timeout(
                             host_ok_latencies.get(host, ()),
@@ -10668,6 +10834,7 @@ def validate_playlist(
                         ),
                         USER_AGENT,
                         retry_kwargs,
+                        deadline=deadline,
                     )
                     if not breaker:
                         return ok, detail, latency
@@ -10827,7 +10994,7 @@ def validate_playlist(
                 if playback_headers:
                     kwargs_lane["headers"] = playback_headers
                 future = lane_pool.submit(
-                    _validate_stream_timed_compat,
+                    concurrency.probe,
                     entry.url,
                     lane_timeout,
                     USER_AGENT,
@@ -11394,6 +11561,7 @@ def validate_playlist(
         "validation_stages": stage_metrics,
         "adaptive_hosts": adaptive_host_stats,
         "resource_samples": resource_summary,
+        "probe_concurrency": concurrency.summary(),
         "circuit_skipped": circuit_skipped,
         "stream_vault": vault_report,
         "async_preflight_deferred": async_preflight_deferred,
@@ -14505,6 +14673,8 @@ def _daily_refresh_in_run(
         started = time.monotonic()
         result: Any = None
         status = "completed"
+        resources = StageResources()
+        resources.start()
         try:
             result = operation()
             return result
@@ -14517,6 +14687,8 @@ def _daily_refresh_in_run(
             stage_timings[stage] = _stage_timing(
                 stage, started_at, duration, result, status=status
             )
+            if metrics := resources.finish():
+                stage_timings[stage]["cgroup"] = metrics
             record_run_timing(stage, stage_timings[stage])
 
     report: dict[str, Any] = {
@@ -14819,7 +14991,7 @@ def daily_cli_summary(report: dict[str, object]) -> dict[str, object]:
     if isinstance(guard, dict):
         summary["publication_guard"] = {
             key: guard[key]
-            for key in ("held", "reason", "limit_pct", "published")
+            for key in ("held", "reason", "limit_pct", "published", "variants")
             if key in guard
         }
     return summary
