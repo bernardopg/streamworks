@@ -1094,3 +1094,10 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   A correção conta só aprovações individuais. O teste confere o relatório
   e a coluna de validação no SQLite. A disponibilidade dos demais itens
   é inferida e não garante reprodução individual.
+
+## Python 3.15 acusa conexão SQLite aberta ao encerrar o teste VOD
+
+- Em 2026-12-23, no Linux com Python 3.15.3 e avisos como erros, a versão
+  inicial de `test_sampling_publish` reproduziu o aviso da PR #240.
+  O contexto da conexão finaliza a transação e deixa o fechamento pendente.
+  Com `contextlib.closing`, os cinco testes de amostragem passaram em 3.15.3.

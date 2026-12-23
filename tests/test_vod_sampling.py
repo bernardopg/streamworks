@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from contextlib import closing
 from types import SimpleNamespace
 
 import control_room_server as server
@@ -56,7 +57,9 @@ def test_sampling_publish(project_env, tmp_path, monkeypatch):
         (data / "vod-reports" / report["today"] / "validation.json").read_text()
     )
     assert disk["fresh_tested"] == 5 and disk["cache_hits"] == 0
-    with sqlite3.connect(data / "vod-validated" / report["today"] / "vod.db") as conn:
+    with closing(
+        sqlite3.connect(data / "vod-validated" / report["today"] / "vod.db")
+    ) as conn:
         assert dict(
             conn.execute("select validation,count(*) from items group by validation")
         ) == {"verified": 5, "sampled": 22}

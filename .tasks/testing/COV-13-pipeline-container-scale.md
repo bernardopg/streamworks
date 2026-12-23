@@ -77,3 +77,5 @@ A medição completa de escala da tarefa permanece pendente.
 - 2026-12-23 — `tests/test_vod_sampling.py` reproduziu e cobriu a falha ao
   contar reservas VOD sem teste (ver BUGS.md). Os cinco testes passaram, inclusive o servidor HTTP local.
   A medição do container continua pendente.
+- 2026-12-23 — Reproduzido aviso de SQLite aberto na PR #240 e conferido o
+  fechamento explícito em Python 3.15.3 com `-W error` (ver BUGS.md).
