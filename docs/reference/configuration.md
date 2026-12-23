@@ -613,6 +613,19 @@ entrada sem nenhum sinal herda o país dominante da fonte.
 | `IPTV_COUNTRY_SCOPE` | vazio | Países aceitos, separados por vírgula, nos códigos de `classify_category` (`br`, `pt`...). Inclua `unknown` para manter entradas sem país. Vazio desliga o filtro. Lido a cada run, então o ajuste no `.env` vale sem reconstruir a imagem. |
 | `IPTV_COUNTRY_SCOPE_SOURCE_SHARE` | `0.5` | Fração mínima das entradas com país de uma fonte para que esse país seja o dominante dela. |
 
+Para manter o Brasil e acrescentar uma seleção dos Estados Unidos, use
+`IPTV_COUNTRY_SCOPE=br,us-sports`. O país precisa ser identificado como EUA
+e o título precisa corresponder a uma das redes selecionadas, como ESPN,
+NFL, UFC, NBA, MLB, NHL, CBS Sports, Fox Sports, Paramount+ ou Prime Video.
+As duas últimas podem incluir programação geral. O filtro reconhece a marca,
+sem verificar a programação de cada horário ou a disponibilidade de um jogo.
+
+Nesse modo, quando falta o país, um `tvg-id` terminado em `.us` (também com
+sufixo de qualidade como `@HD`) tem prioridade sobre a maioria da lista.
+Edições estrangeiras identificadas no título, como ESPN Latin America, ficam
+fora da seleção americana. O VOD segue separado. Para voltar ao recorte
+anterior, use `br`. Incluir `us` libera o país inteiro.
+
 ### Rate limiting por host
 
 | Variável                | Padrão | Descrição                                      |

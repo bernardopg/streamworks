@@ -348,6 +348,31 @@ def country_scope() -> frozenset[str]:
     )
 
 
+# "us-sports" é uma seleção de redes, não uma abertura do país inteiro.
+# Algumas listas dão IDs .us também às edições da ESPN da América Latina.
+_US_SPORTS = re.compile(
+    r"^(?:(?:US|USA)\s*[:|\-]\s*)?(?:NFL|UFC|(?:The )?NBA|WNBA|MLB|NHL|"
+    r"ESPN(?:[1-9]|U|NEWS| Deportes)?|CBS Sports|NBC Sports|Fox Sports|FS[12]|"
+    r"Paramount(?:\+| Plus)|Prime Video|Amazon Prime Video)"
+    r"(?=$|[\s:(|\[+\-])",
+    re.IGNORECASE,
+)
+_FOREIGN_EDITION = re.compile(
+    r"\b(?:Latin America|Latinoam[eé]rica|Argentina|Colombia|M[eé]xico|Chile|"
+    r"Per[uú]|Australia|Germany|Deutschland|Angola|UK|Canada)\b",
+    re.IGNORECASE,
+)
+
+
+def _in_linear_scope(country: str, title: str, scope: frozenset[str]) -> bool:
+    return country in scope or (
+        "us-sports" in scope
+        and country == "us"
+        and bool(_US_SPORTS.match(title.strip()))
+        and not _FOREIGN_EDITION.search(title)
+    )
+
+
 def _index_country(entry: Entry) -> str:
     """País que o índice de canais do Hub dará à entrada, em minúsculas.
 
@@ -7067,17 +7092,34 @@ def normalize_playlist(
         kept_linear: list[Entry] = []
         for entry in normalized:
             country = entry_countries.get(id(entry), "unknown")
+            # O sufixo do ID é mais específico que a maioria da lista.
+            # Só o usamos na seleção opcional, sem mudar o modo histórico.
+            us_id = "us-sports" in scope_countries and re.search(
+                r"\.us(?:@([^@]+))?$", entry.attrs.get("tvg-id", ""), re.I
+            )
+            if us_id:
+                # O país da rede não é necessariamente o da edição.
+                edition = (us_id.group(1) or "").casefold()
+                if edition in {"br", "brazil", "brasil"}:
+                    country = "br"
+                elif country == "unknown":
+                    country = "us"
             if country == "unknown" and entry.source in source_dominant:
                 country = source_dominant[entry.source]
                 country_from_source += 1
-            if country in scope_countries:
+            if _in_linear_scope(country, entry.title, scope_countries):
                 kept_linear.append(entry)
                 continue
             # Segunda chance com o país que o índice do Hub vai dar ao canal
             # (curadoria, catálogo de referência, edição). No daily 22af809b,
             # 173 variantes que o índice chamava de BR saíram aqui: "TV
             # Cultura" sem sinal de país, "band.rs" lido como Sérvia.
-            if _index_country(entry) in scope_countries:
+            # Não resgatar uma edição dos EUA pelo homônimo BR.
+            indexed = "" if us_id and country == "us" else _index_country(entry)
+            if indexed in scope_countries or (
+                country == "unknown"
+                and _in_linear_scope(indexed, entry.title, scope_countries)
+            ):
                 kept_linear.append(entry)
                 country_from_index += 1
                 continue
