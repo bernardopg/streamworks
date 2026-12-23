@@ -63,8 +63,11 @@ def test_guard_recovers_without_disclosing_targets(monkeypatch, tmp_path):
     assert json.loads(monitor.path.read_text()) == monitor.summary()
 
 
-def test_daily_stops_before_acquisition_on_confirmed_outage(project_env, monkeypatch):
-    monkeypatch.setenv("STREAMWORKS_RUN_KIND", "daily")
+@pytest.mark.parametrize("kind", ["daily", "full"])
+def test_daily_stops_before_acquisition_on_confirmed_outage(
+    project_env, monkeypatch, kind
+):
+    monkeypatch.setenv("STREAMWORKS_RUN_KIND", kind)
     monkeypatch.setattr(net, "_probe", lambda url: "tls_timeout")
     monkeypatch.setattr(net.time, "sleep", lambda _: None)
     monkeypatch.setattr(p, "fetch_sources", lambda: pytest.fail("não deveria baixar"))
