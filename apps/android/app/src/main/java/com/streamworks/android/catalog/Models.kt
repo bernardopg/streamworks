@@ -46,6 +46,12 @@ data class Channel(
     val quality: String = "SD",
     val tvg_id: String = "",
     val headers: Map<String, String> = emptyMap(),
+    /**
+     * Edição (ISO ou `LATAM`). Vazia: a fonte não tem país conhecido. Nula: o
+     * item foi guardado por versão que não gravava a edição. O Hub distingue
+     * os dois do mesmo jeito.
+     */
+    val country: String? = null,
 )
 
 /** Variante = Channel + rótulo curto para o popup de seleção. */
@@ -58,13 +64,15 @@ data class ChannelVariant(
     val group: String = "",
     val source: String = "",
     val quality: String = "SD",
-    /** Edição: país da fonte (ISO), `LATAM` ou vazio. Um card junta as edições. */
+    /** Edição: país da fonte (ISO), `LATAM` ou vazio. Cada edição tem o próprio card. */
     val country: String = "",
     val tvg_id: String = "",
     val label: String = "",
     val headers: Map<String, String> = emptyMap(),
     /** Saúde atual do índice, sem alterar a preferência salva. */
     @kotlinx.serialization.Transient val indexHealth: String = "",
+    /** Falso na cópia de um item antigo, sem edição gravada: `country` vazio aí não quer dizer "sem país". */
+    @kotlinx.serialization.Transient val countryRecorded: Boolean = true,
 )
 
 /** Grupo de canais (nome-base + variantes). Espelha /api/channel-groups. */
@@ -79,7 +87,7 @@ data class ChannelGroup(
     val qualities: List<String> = emptyList(),
     /** Edição que o card abre (a da variante principal). */
     val country: String = "",
-    /** Todas as edições do card, na ordem: Brasil, sem país, América Latina, outras. */
+    /** Edições do card: uma só, menos no servidor anterior a 2026-12-22, que juntava todas. */
     val countries: List<String> = emptyList(),
     val variant_count: Int = 1,
     val primary: ChannelVariant,

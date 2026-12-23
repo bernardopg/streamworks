@@ -459,28 +459,75 @@ class ChannelGroupingTest {
         assertEquals("ESPN", groups.getValue("ESPN").brand)
     }
 
+    private fun tv(title: String, url: String, quality: String = "HD", country: String = "") =
+        Channel(id = url, title = ChannelGrouping.cleanTitle(title), url = url, quality = quality, country = country)
+
     @Test
-    fun `um card junta edicoes e fragmentos do provedor e abre na brasileira`() {
-        fun ch(title: String, url: String, quality: String) =
-            Channel(id = url, title = ChannelGrouping.cleanTitle(title), url = url, quality = quality)
+    fun `cada pais tem o seu card e fragmentos do provedor ficam no do canal`() {
         val groups = ChannelGrouping.buildChannelGroups(
             listOf(
-                ch("ESPN 2 Latin America", "http://lat", "FHD"),
-                ch("ESPN 2", "http://sem", "HD"),
-                ch("BR: ESPN 2", "http://br", "HD"),
-                ch("3 ESPN 2._a0u 2", "http://lixo", "SD"),
-                ch("ESPN 2-IXP", "http://ixp", "SD"),
-                ch("AR: ESPN 2", "http://ar", "SD"),
+                tv("ESPN 2 Latin America", "http://lat", "FHD"),
+                tv("ESPN 2", "http://sem"),
+                tv("BR: ESPN 2", "http://br"),
+                tv("ESPN 2 FHD", "http://br2", "FHD", country = "BR"),
+                tv("US: ESPN 2", "http://us", "FHD"),
+                tv("3 ESPN 2._a0u 2", "http://lixo", "SD"),
+                tv("ESPN 2-IXP", "http://ixp", "SD"),
             ),
-        )
-        assertEquals(1, groups.size)
-        val card = groups.single()
-        assertEquals(listOf("BR", "", ChannelGrouping.LATAM, "AR"), card.countries)
-        assertEquals("BR", card.country)
-        assertEquals("http://br", card.primary.url)
+        ).associateBy { it.key }
+        assertEquals(setOf("ESPN2", "ESPN2@US", "ESPN2@LATAM", "ESPN2@ZZ"), groups.keys)
+        // A queda automática percorre as variantes: nenhuma de outro país.
+        assertEquals(listOf("http://br2", "http://br"), groups.getValue("ESPN2").variants.map { it.url })
+        assertEquals(listOf("http://us"), groups.getValue("ESPN2@US").variants.map { it.url })
+        assertEquals(3, groups.getValue("ESPN2@ZZ").variant_count)
+        for (card in groups.values) assertEquals(listOf(card.country), card.countries)
+        assertEquals("BR", groups.getValue("ESPN2").country)
+        assertEquals("US", groups.getValue("ESPN2@US").country)
         assertEquals("ESPN 2", ChannelGrouping.stripProviderNoise("3 ESPN 2._a0u 2"))
         assertEquals("5 Kids", ChannelGrouping.stripProviderNoise("5 Kids"))
         assertEquals("ESPN 5 HD", ChannelGrouping.stripProviderNoise("ESPN 5HD"))
         assertEquals(3, ChannelGrouping.editionRank("AR"))
+    }
+
+    @Test
+    fun `card sem pais so leva ZZ quando existe o brasileiro no catalogo inteiro`() {
+        val unknown = tv("ESPN 2", "http://sem")
+        val american = tv("US: ESPN 2", "http://us")
+        assertEquals(listOf("ESPN2", "ESPN2@US"), ChannelGrouping.buildChannelGroups(listOf(unknown, american)).map { it.key })
+        // Prateleira sem a edição brasileira, que está em outra.
+        val brazilian = ChannelGrouping.brazilianKeys(listOf(unknown, tv("BR: ESPN 2", "http://br")))
+        assertEquals("ESPN2@ZZ", ChannelGrouping.buildChannelGroups(listOf(unknown), brazilianKeys = brazilian).single().key)
+    }
+
+    @Test
+    fun `chave do item guardado usa o pais gravado e nao repete o sufixo`() {
+        assertEquals("ESPN", ChannelGrouping.cardKey("ESPN HD", "", "BR"))
+        assertEquals("ESPN@US", ChannelGrouping.cardKey("ESPN HD", "", "US"))
+        assertEquals("ESPN@US", ChannelGrouping.cardKey("US: ESPN HD", "", "US"))
+        assertEquals("ESPN", ChannelGrouping.cardKey("ESPN HD", ""))
+        // País declarado vence a regra que põe todo DAZN no Brasil.
+        assertEquals("DAZN@US", ChannelGrouping.cardKey("DAZN HD", "", "US"))
+        assertEquals("RADIOESPN@US", ChannelGrouping.cardKey("ESPN", "Radio · United States", "US"))
+    }
+
+    @Test
+    fun `pais da entrada local vai do sinal mais forte ao mais fraco`() {
+        fun country(title: String, id: String = "", declared: String = "", group: String = "") =
+            ChannelGrouping.entryCountry(title, mapOf("tvg-id" to id, "tvg-country" to declared), group)
+        assertEquals("US", country("US: ESPN", id = "ESPN.br"))
+        assertEquals("US", country("DAZN", declared = "US"))
+        assertEquals("BR", country("DAZN"))
+        assertEquals("FR", country("Canal", declared = "fr"))
+        assertEquals("US", country("ESPN", id = "ESPN.us@East"))
+        assertEquals("BR", country("ESPN", id = "ESPN.us@Brazil", group = "country/us/official"))
+        assertEquals("BR", country("Canal", id = "Canal.br@SaoPaulo"))
+        // Edição regional de rede americana não é a dos EUA, nem em lista dos EUA.
+        assertEquals("", country("ESPN", id = "ESPN.us@Andina", group = "country/us/official"))
+        assertEquals("", country("ESPN", id = "ESPN.us", group = "country/br/community"))
+        assertEquals("", country("ESPN", group = "country/br/community"))
+        assertEquals("US", country("ESPN", group = "country/us/fast"))
+        assertEquals("GB", country("Canal", group = "country/uk/official"))
+        assertEquals("", country("Canal", id = "canal.tv"))
+        assertEquals("", country("Canal"))
     }
 }

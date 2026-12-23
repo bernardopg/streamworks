@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import type { Channel, ChannelGroup, ChannelVariant } from '@/types'
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
+import CountryBadge from './CountryBadge'
 import { fetchChannelGroups } from '@/api/client'
 import { channelToGroup } from '@/lib/groups'
 import { useAppContext } from '@/context/AppContext'
@@ -56,6 +57,7 @@ export default function Hero({ channel: initial, onPlay }: Props) {
 
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <QualityBadge quality={channel.quality} />
+            <CountryBadge country={group.country} />
             {channel.group && (
               <span className="rounded-md border border-white/10 bg-black/20 px-2 py-1 text-xs font-semibold text-ink-300">
                 {channel.group}

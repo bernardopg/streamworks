@@ -7,6 +7,7 @@ import { stripFlags } from '@/lib/display'
 import { formatClock } from '@/lib/guide'
 import { deferEffect } from '@/lib/deferEffect'
 import ChannelLogo from './ChannelLogo'
+import CountryBadge from './CountryBadge'
 
 /** O guia muda devagar; a página se refaz a cada cinco minutos. */
 export const LIVE_REFRESH_MS = 5 * 60_000
@@ -138,7 +139,7 @@ export default function LivePanel({ guide, sportsOnly, backendReady, categories,
       <button onClick={() => onNavigate(row.slug)} className="min-h-11 font-semibold text-violet-200">{row.title} ›</button>
       {[...new Map([...row.live,...row.upcoming].map(item => [item.group.key,item])).values()].map(item => ({ group: item.group, ...airing(item, now) })).map(({group, now, next}) =>
         <button key={group.key} onClick={() => play(group)} className="grid min-h-14 w-full grid-cols-[30%_35%_35%] items-center border-t border-white/10 text-left text-sm hover:bg-white/5">
-          <strong className="break-words pr-2">{group.display_name}</strong>
+          <strong className="break-words pr-2">{group.display_name} <CountryBadge country={group.country} /></strong>
           {[now,next].map((item,i) => <span key={i} className="break-words p-1">{item ? <><small className="block text-violet-300">{formatClock(item.start)} – {formatClock(item.stop)}</small>{item.title}</> : '—'}</span>)}
         </button>)}
     </div>)}
@@ -332,6 +333,7 @@ function NowCard({ item, now, onPlay }: { item: GuideNowItem; now: number; onPla
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex items-center gap-2 text-[11px] text-ink-400">
           <span className="truncate font-bold uppercase tracking-wide">{channel}</span>
+          <CountryBadge country={item.group.country} />
           <span className="ml-auto flex-shrink-0 font-mono text-ink-500">
             {formatClock(programme.start)}–{formatClock(programme.stop)}
           </span>
@@ -386,6 +388,7 @@ function Upcoming({ items, now, onPlay }: {
                   <span className="line-clamp-2 text-sm font-bold leading-snug text-white">{programme.title}</span>
                   <span className="block truncate text-[11px] text-ink-400">{channel}</span>
                 </span>
+                <CountryBadge country={item.group.country} />
                 <ChevronRight size={16} className="flex-shrink-0 text-ink-500" aria-hidden="true" />
               </button>
             </li>

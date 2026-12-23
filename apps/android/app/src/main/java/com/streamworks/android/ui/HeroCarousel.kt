@@ -161,6 +161,7 @@ fun HeroCarousel(
                 overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CountryBadge(current.country)
                 QualityBadge(current.quality)
                 Text(
                     listOf(current.brand, sourcesLabel(remember(current) { SourceChoice.playableCount(current) }))
@@ -327,6 +328,7 @@ fun HeroCompact(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CountryBadge(current.country)
                     QualityBadge(current.quality)
                     Text(
                         listOf(current.brand, sourcesLabel(remember(current) { SourceChoice.playableCount(current) }))
@@ -484,6 +486,7 @@ fun HeroTv(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CountryBadge(current.country)
                     QualityBadge(current.quality)
                     Text(
                         listOf(current.brand, current.group, sourcesLabel(remember(current) { SourceChoice.playableCount(current) }))

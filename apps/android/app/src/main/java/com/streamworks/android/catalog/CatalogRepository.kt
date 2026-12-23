@@ -289,10 +289,11 @@ class CatalogRepository(
                 if (schemes.none { url.startsWith(it, ignoreCase = true) }) continue
                 val rawTitle = e.title.ifBlank { e.attrs["tvg-name"].orEmpty() }.ifBlank { "Canal" }.trim()
                 if (ChannelGrouping.isGarbageTitle(rawTitle)) continue
+                val title = ChannelGrouping.cleanTitle(rawTitle)
                 channels.add(
                     Channel(
                         id = ChannelGrouping.channelId(url),
-                        title = ChannelGrouping.cleanTitle(rawTitle),
+                        title = title,
                         url = url,
                         logo = e.attrs["tvg-logo"].orEmpty(),
                         group = e.attrs["group-title"].orEmpty(),
@@ -300,6 +301,7 @@ class CatalogRepository(
                         quality = ChannelGrouping.detectQuality(rawTitle),
                         tvg_id = e.attrs["tvg-id"].orEmpty(),
                         headers = e.headers,
+                        country = ChannelGrouping.entryCountry(title, e.attrs, e.sourceGroup),
                     ),
                 )
             }

@@ -7,7 +7,9 @@ import type { AddonItem } from '@/api/client'
 import { useAppContext } from '@/context/AppContext'
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
-import { countryCode, countryName } from '@/lib/country'
+import CountryBadge from './CountryBadge'
+import { countryName } from '@/lib/country'
+import { serverCardCount } from '@/lib/groups'
 import { stripFlags } from '@/lib/display'
 import { useViewportInset } from '@/lib/keyboardInset'
 import { asChannel, tmdbImage } from '@/lib/vod'
@@ -79,7 +81,7 @@ async function fetchPage(scope: SearchScope, q: string, offset: number): Promise
     return {
       hits: res.groups.map(group => ({ kind: 'live', id: group.key, title: stripFlags(group.display_name), group })),
       total: res.total,
-      fetched: res.groups.length,
+      fetched: serverCardCount(res.groups),
     }
   }
   if (scope !== 'movies' && scope !== 'series') {
@@ -184,9 +186,11 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries, onOpenAdd
   const hintId = 'search-hint'
   const listboxId = 'search-results'
   const scopeInfo = SCOPES.find(item => item.id === scope) ?? SCOPES[0]
-  const countLabel = results.length < total
-    ? `${results.length} de ${total} resultados`
-    : `${total} resultado${total !== 1 ? 's' : ''}`
+  // O servidor conta canais; cada edição separada (BR/US) soma uma linha.
+  const shownTotal = total + Math.max(0, results.length - fetched)
+  const countLabel = results.length < shownTotal
+    ? `${results.length} de ${shownTotal} resultados`
+    : `${shownTotal} resultado${shownTotal !== 1 ? 's' : ''}`
   const addonLabel = `${addonHits.length} nos seus addons`
   const busy = loading || addonLoading
   const srStatus = busy
@@ -578,7 +582,7 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries, onOpenAdd
               ))}
             </div>
 
-            {results.length < total && fetched < total && (
+            {fetched < total && (
               <div className="mt-5 flex justify-center">
                 <button
                   type="button"
@@ -672,7 +676,8 @@ function SearchResult({ id, hit, query, active, onSetActive, onActivate }: Resul
       : hit.kind === 'addon'
         ? [ADDON_TYPE_LABEL[hit.item.type] ?? hit.item.type, hit.item.release_info, hit.item.genres[0] ?? ''].filter(Boolean).join(' · ')
         : [vodSubtitle(hit.series), `${hit.series.season_count} temp.`, `${hit.series.episode_count} ep.`].filter(Boolean).join(' · ')
-  const code = live ? countryCode(live.country ?? live.primary.catalog?.country) : null
+  const country = live ? live.country ?? live.primary.catalog?.country : undefined
+  const spokenTitle = [hit.title, countryName(country)].filter(Boolean).join(', ')
 
   const highlight = (text: string) => {
     if (!query.trim()) return text
@@ -693,7 +698,7 @@ function SearchResult({ id, hit, query, active, onSetActive, onActivate }: Resul
       role="button"
       tabIndex={0}
       aria-current={active || undefined}
-      aria-label={addon ? `${verb} ${hit.title}, do addon ${addon.addonName}` : `${verb} ${hit.title}`}
+      aria-label={addon ? `${verb} ${hit.title}, do addon ${addon.addonName}` : `${verb} ${spokenTitle}`}
       className={`flex min-h-16 items-center gap-3 rounded-xl px-3 py-3 cursor-pointer sm:gap-4
         transition-all duration-150 group border focus:outline-none focus:ring-2 focus:ring-violet-500/35
         ${active
@@ -753,9 +758,7 @@ function SearchResult({ id, hit, query, active, onSetActive, onActivate }: Resul
       {live && (
         <div className="flex items-center gap-1.5 flex-shrink-0">
           <QualityBadge quality={live.quality} />
-          {code && (
-            <span className="quality-badge hidden border-white/20 bg-black/35 text-ink-200 sm:inline-flex" title={countryName(code) ?? code}>{code}</span>
-          )}
+          <CountryBadge country={country} />
           {live.variant_count > 1 && (
             <span className="hidden rounded-md border border-violet-400/25 bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] text-violet-200 sm:inline" title={`${live.variant_count} fontes`}>
               {live.variant_count} fontes

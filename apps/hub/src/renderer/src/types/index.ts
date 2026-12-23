@@ -38,6 +38,8 @@ export interface Channel {
   /** Gênero canônico detectado pela taxonomia (D11). */
   genre?: string;
   source: string;
+  /** Edição da fonte (ISO-3166 maiúsculo); vazio quando a fonte não declara país. */
+  country?: string;
   quality: "SD" | "HD" | "FHD" | "4K";
   tvg_id: string;
   /** Enriquecimento opcional do catálogo do mesmo snapshot, sem URL adicional. */
@@ -159,6 +161,8 @@ export interface ChannelVariant extends Channel {
 /** Canal agrupado: um nome-base (ex: "ESPN 2") com N variantes (fonte/qualidade). */
 export interface ChannelGroup {
   key: string;
+  /** Chave do card misto de onde esta edição foi separada (servidor antigo). */
+  server_key?: string;
   display_name: string;
   brand: string;
   logo: string;

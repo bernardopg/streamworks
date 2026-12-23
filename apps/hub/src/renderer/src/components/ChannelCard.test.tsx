@@ -179,7 +179,7 @@ describe('ChannelCard', () => {
       guide: { espn: { now: { title: 'SportsCenter', start: 0, stop: Date.now() / 1000 + 600 } } },
     })
     renderCard({ ...singleGroup, display_name: 'ESPN HD 🇧🇷', country: 'BR' }, {}, 'Esportes')
-    expect(screen.getByRole('button', { name: 'Assistir ESPN HD' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Assistir ESPN HD, Brasil' })).toBeInTheDocument()
     expect(screen.queryByText('Esportes')).not.toBeInTheDocument()
     expect(await screen.findByText('SportsCenter')).toBeInTheDocument()
   })

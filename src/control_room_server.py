@@ -25,7 +25,7 @@ import threading
 import time
 import unicodedata
 import xml.etree.ElementTree as ElementTree
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -1139,14 +1139,40 @@ _KEY_PUNCT_RE = re.compile(r"[^\w\s+&]", re.UNICODE)
 
 @lru_cache(maxsize=65536)
 def _channel_group_key(clean_title: str) -> str:
-    """Chave do card: um card por canal, de qualquer país.
+    """Chave do canal, sem o país: a mesma para "ESPN 2" do Brasil e dos EUA.
 
-    Desde 2026-12-08 o país é da FONTE, não do card: "ESPN 2" do Brasil, da
-    Argentina e sem país viram um card só, e o usuário escolhe a edição e a
-    qualidade dentro dele. Antes eram até cinco cards "ESPN 2" com logos
-    diferentes na mesma prateleira.
+    Serve para família, referência e apelidos. O card do Hub ainda separa os
+    países por cima dela (ver `_country_card_key`).
     """
     return _group_key_parts(clean_title)[1]
+
+
+def _country_card_key(key: str, edition: str) -> str:
+    """Chave do card de um canal num país: "ESPN" (Brasil), "ESPN@US" (EUA).
+
+    De 2026-12-08 a 2026-12-22 o card juntava todos os países. O dono desfez a
+    decisão: a ESPN do Brasil e a dos EUA são transmissões diferentes, e o
+    fallback do player, que percorre as variantes do card, trocava uma pela
+    outra. O Brasil fica na chave sem sufixo, a que os favoritos já gravaram.
+    Sem país é "ESPN@ZZ"; ver `_release_unknown_keys`.
+    """
+    if edition == "BR":
+        return key
+    return f"{key}@{edition or channel_index.UNKNOWN_EDITION}"
+
+
+def _release_unknown_keys(groups: list[dict], brazilian_keys: Set[str]) -> None:
+    """Tira o "@ZZ" do card sem país quando não há card brasileiro homônimo.
+
+    A maioria dos canais não declara país; manter a chave antiga neles preserva
+    os favoritos. ``brazilian_keys`` é do catálogo inteiro, não da prateleira:
+    senão o mesmo card teria uma chave em Esportes e outra em Todos.
+    """
+    suffix = f"@{channel_index.UNKNOWN_EDITION}"
+    for group in groups:
+        base = group["key"].removesuffix(suffix)
+        if base != group["key"] and base not in brazilian_keys:
+            group["key"] = base
 
 
 def _title_group_country(clean_title: str) -> str:
@@ -2284,9 +2310,17 @@ _RADIO_BRAND = "RADIO"
 
 
 def _build_channel_groups(
-    channels: list[dict], aliases: dict[str, str] | None = None
+    channels: list[dict],
+    aliases: dict[str, str] | None = None,
+    *,
+    by_country: bool = False,
+    brazilian_keys: Set[str] | None = None,
 ) -> list[dict]:
     """Agrupa canais por nome-base, preservando variantes (fonte/qualidade).
+
+    Com ``by_country`` (Hub, catálogo móvel e índice) cada país tem o seu card.
+    A playlist por país já recebe os canais recortados e não separa. Quem monta
+    só uma parte do catálogo passa ``brazilian_keys`` do catálogo inteiro.
 
     Mantém a ordem de primeira aparição dos grupos (a lista de entrada já vem
     ordenada pelo profile). Variantes ordenadas por qualidade desc e fonte.
@@ -2315,8 +2349,12 @@ def _build_channel_groups(
             brand = _RADIO_BRAND
         # O país é da fonte (edição), não do card: o que o título declara vale
         # mais que o do catálogo, que costuma ser o da lista que a publicou.
-        edition = _title_group_country(ch["title"]) or _catalog_country(
-            (ch.get("catalog") or {}).get("country")
+        # BR ou US declarado na entrada vence também a regra por nome, que
+        # punha todo DAZN no Brasil e lê "This Is Us" como edição dos EUA.
+        edition = (
+            ch.get("declared_edition")
+            or _title_group_country(ch["title"])
+            or _catalog_country((ch.get("catalog") or {}).get("country"))
         )
         if not edition and not key.startswith(_RADIO_KEY_PREFIX):
             # Família que só existe no Brasil: a variante sem país é a edição
@@ -2326,10 +2364,14 @@ def _build_channel_groups(
             if family is not None and family.country:
                 edition = family.country
         logo_candidates = ch.get("logo_candidates") or []
+        base_key = key
+        if by_country:
+            key = _country_card_key(key, edition)
         grp = groups.get(key)
         if grp is None:
             grp = {
                 "key": key,
+                "_base_key": base_key,
                 "display_name": display_name,
                 "_display_candidates": [],
                 "brand": brand,
@@ -2384,6 +2426,7 @@ def _build_channel_groups(
     result: list[dict] = []
     for key in order:
         grp = groups[key]
+        base_key = grp["_base_key"]
         # Edição brasileira primeiro (o app é em português), depois a sem país
         # declarado; dentro da edição, a melhor qualidade.
         variants = sorted(
@@ -2413,8 +2456,8 @@ def _build_channel_groups(
         )
         # As famílias padronizadas são brasileiras; o card que tem a edição
         # brasileira (ou sem país) usa a logo oficial em todas as edições.
-        canonical = _canonical_presentation(key) or (
-            _canonical_presentation(f"BR{key}")
+        canonical = _canonical_presentation(base_key) or (
+            _canonical_presentation(f"BR{base_key}")
             if countries and countries[0] in ("BR", "")
             else None
         )
@@ -2439,7 +2482,9 @@ def _build_channel_groups(
                 "key": key,
                 "display_name": grp["display_name"],
                 "brand": grp["brand"],
-                "sports": list(_sport_tags(grp["display_name"], grp["group_raw"], key)),
+                "sports": list(
+                    _sport_tags(grp["display_name"], grp["group_raw"], base_key)
+                ),
                 "logo": grp["logo"],
                 "logo_candidates": grp["logo_candidates"],
                 "group": grp["group"],
@@ -2464,9 +2509,17 @@ def _build_channel_groups(
             }
         )
     _harmonize_family_logos(result)
+    if by_country:
+        if brazilian_keys is None:
+            brazilian_keys = _brazilian_card_keys(result)
+        _release_unknown_keys(result, brazilian_keys)
     for group in result:
         group.pop("_canonical_logo", None)
     return result
+
+
+def _brazilian_card_keys(groups: list[dict]) -> frozenset[str]:
+    return frozenset(group["key"] for group in groups if group["country"] == "BR")
 
 
 def _logo_provider(url: str) -> str:
@@ -2870,6 +2923,14 @@ def _channel_from_entry(entry, metadata: Mapping[str, dict]) -> dict | None:
     curated_country = channel_country(
         raw_title, attrs.get("tvg-id", ""), entry.source or ""
     )
+    # O pipeline grava ``tvg-country`` BR ou US depois de normalizar a edição.
+    # Vale mais que a ``tvg-id``: listas brasileiras usam a id "ESPN.us".
+    playlist_country = attrs.get("tvg-country", "").strip().upper()
+    if playlist_country not in ("BR", "US"):
+        playlist_country = ""
+    stated_country = _catalog_country(
+        curated_country or declared_country or playlist_country
+    )
     if curated_country:
         catalog["country"] = curated_country
     elif declared_country:
@@ -2885,12 +2946,12 @@ def _channel_from_entry(entry, metadata: Mapping[str, dict]) -> dict | None:
         tvg_id,
         _channel_group_key(clean),
         (
-            declared_country,
+            declared_country or playlist_country,
             _catalog_country(catalog.get("country")),
             channel_reference.language_country_hint(raw_title, channel["group_raw"]),
         ),
     )
-    if reference.country and not curated_country and not declared_country:
+    if reference.country and not stated_country:
         by_id = channel_reference._id_key(tvg_id) in reference_index.by_id
         if by_id or not _catalog_country(catalog.get("country")):
             catalog["country"] = reference.country.casefold()
@@ -2907,6 +2968,8 @@ def _channel_from_entry(entry, metadata: Mapping[str, dict]) -> dict | None:
     edition = _foreign_edition_country(clean, _catalog_country(catalog.get("country")))
     if edition and edition != _catalog_country(catalog.get("country")):
         catalog["country"] = edition.casefold()
+    if stated_country in ("BR", "US") and edition == stated_country:
+        channel["declared_edition"] = stated_country
     if _borrowed_logo(clean, channel["logo"]):
         channel["logo"] = ""
     override = _genre_override(clean)
@@ -3327,10 +3390,18 @@ class ChannelStore:
                     category_memberships.get(channel["id"], set())
                 )
 
+            all_channel_groups = _build_channel_groups(
+                channels, first_channel_aliases, by_country=True
+            )
+            brazilian_keys = _brazilian_card_keys(all_channel_groups)
+
             # Pré-computa grupos por categoria (nome-base + variantes).
             by_category_groups: dict[str, list[dict]] = {
                 cat: _build_channel_groups(
-                    by_category_raw.get(cat, []), first_channel_aliases
+                    by_category_raw.get(cat, []),
+                    first_channel_aliases,
+                    by_country=True,
+                    brazilian_keys=brazilian_keys,
                 )
                 for cat in by_category
             }
@@ -3353,9 +3424,7 @@ class ChannelStore:
             ]
 
             self._channels = channels
-            self._all_channel_groups = _build_channel_groups(
-                channels, first_channel_aliases
-            )
+            self._all_channel_groups = all_channel_groups
             self._by_category = by_category
             self._by_category_groups = by_category_groups
             self._categories = categories
@@ -3831,6 +3900,12 @@ class ChannelStore:
                     if variant_id in wanted:
                         found[variant_id] = group
                         wanted.discard(variant_id)
+            # "ESPN@ZZ" volta a ser "ESPN" quando a edição brasileira some.
+            released = {channel_index.released_key(key): key for key in wanted}
+            released.pop("", None)
+            for group in self._all_channel_groups if released else ():
+                if group["key"] in released and not group["country"]:
+                    found[released[group["key"]]] = group
         return found
 
     def tvg_ids(self) -> frozenset[str]:

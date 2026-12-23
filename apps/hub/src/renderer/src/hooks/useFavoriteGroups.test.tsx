@@ -37,6 +37,22 @@ describe('useFavoriteGroups', () => {
     expect(onResolved).toHaveBeenCalledWith({ v1: fresh, v2: fresh })
   })
 
+  it('favoritos do Brasil e dos EUA ficam separados e o antigo ganha a chave da edição', async () => {
+    const group = (key: string, id: string, country: string) => ({ ...channelToGroup({ ...channel(id), country }), key })
+    const br = group('ESPN', 'novo-br', 'BR')
+    const us = group('ESPN@US', 'novo-us', 'US')
+    vi.mocked(lookupChannelGroups).mockResolvedValue({ ESPN: br, 'ESPN@US': us })
+    const saved: FavoriteEntry[] = [
+      { key: 'ESPN', channel: { ...channel('velho-us'), country: 'US' }, addedAt: 1 },
+      { key: 'ESPN2', channel: { ...channel('velho-2'), country: 'BR' }, addedAt: 1 },
+    ]
+    const onResolved = vi.fn()
+    const { result } = renderHook(() => useFavoriteGroups(saved, true, onResolved))
+    await waitFor(() => expect(result.current.map(item => item.key)).toEqual(['ESPN@US', 'ESPN2']))
+    expect(lookupChannelGroups).toHaveBeenCalledWith(['ESPN', 'ESPN2', 'ESPN@US'])
+    expect(onResolved).toHaveBeenCalledWith({ ESPN: us })
+  })
+
   it('ignora falhas e respostas depois de desmontar', async () => {
     vi.mocked(lookupChannelGroups).mockRejectedValueOnce(new Error('offline'))
     const { result } = renderHook(() => useFavoriteGroups(entries, true))

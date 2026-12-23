@@ -69,8 +69,8 @@ class LibraryCardsTest {
         val addon = Channel(id = "ad-1", title = "Título", url = "https://fixture.invalid/a.mp4", group = "Addons")
         val keys = libraryLookupKeys(listOf(saved(espnBr), saved(espnCo), film, addon, saved(doisA), saved(espnBr)))
         // Filme e título de addon não são canais; chave repetida vai uma vez.
-        assertEquals(listOf("espn-br", "ESPN", "espn-co", "dois-a", "CANALDOIS"), keys.toList())
-        assertEquals("ESPN", ChannelGrouping.cardKey(espnCo.title, ""))
+        assertEquals(listOf("espn-br", "ESPN", "espn-co", "ESPN@CO", "dois-a", "CANALDOIS@ZZ", "CANALDOIS"), keys.toList())
+        assertEquals("ESPN@CO", ChannelGrouping.cardKey(espnCo.title, ""))
         assertTrue(libraryLookupKeys(emptyList()).isEmpty())
     }
 
@@ -276,7 +276,7 @@ class LibraryCardsTest {
         val history = listOf(saved(espnCo), saved(doisA))
         val favorites = listOf(saved(espnBr), saved(espnCo))
         val lookup = libraryLookupKeys(history + favorites)
-        assertEquals(listOf("espn-co", "ESPN", "dois-a", "CANALDOIS", "espn-br"), lookup.toList())
+        assertEquals(listOf("espn-co", "ESPN@CO", "ESPN", "dois-a", "CANALDOIS@ZZ", "CANALDOIS", "espn-br"), lookup.toList())
         val full = answer(espn, canalDois)
         val recents = libraryCards(history, full, null)
         val favs = libraryCards(favorites, full, null)
@@ -349,8 +349,8 @@ class LibraryCardsTest {
         val cards = variants.map { card(ChannelGrouping.cardKey(it.title, ""), it.title, it) }
         val ans = answer(*cards.toTypedArray())
         val rail = libraryCards(favorites, ans, null)
-        assertEquals(400, lookup.size)
-        assertEquals(4, batches)
+        assertEquals(600, lookup.size)
+        assertEquals(6, batches)
         assertEquals(200, rail.cards.size)
         assertEquals(favorites.map { it.id }, keys(rail))
         assertUniqueKeys(rail)
@@ -542,8 +542,8 @@ class LibraryCardsTest {
 
     @Test
     fun favoriteFoundOnlyByTitleKeepsItsSavedSourceAfterTheServerOnes() {
-        val old = Channel(id = "velho", title = "ESPN HD", url = "https://fixture.invalid/velho.m3u8", quality = "SD")
-        val other = Channel(id = "velho-2", title = "ESPN (720p)", url = "https://fixture.invalid/velho-2.m3u8", quality = "FHD")
+        val old = Channel(id = "velho", title = "ESPN HD", url = "https://fixture.invalid/velho.m3u8", quality = "SD", country = "BR")
+        val other = Channel(id = "velho-2", title = "ESPN (720p)", url = "https://fixture.invalid/velho-2.m3u8", quality = "FHD", country = "BR")
         val working = card("ESPN", "ESPN", espnBr, espnGeral).copy(country = "BR", countries = listOf("BR", ""), qualities = listOf("FHD"))
         val ans = LibraryAnswer("run-1", mapOf("ESPN" to working), setOf("velho", "velho-2", "ESPN"))
         val shown = libraryCards(listOf(old, other), ans, null, keepSavedSource = true).cards.single()
@@ -557,7 +557,7 @@ class LibraryCardsTest {
         assertEquals("ESPN", shown.display_name)
         assertEquals("FHD", shown.quality)
         assertEquals(listOf("FHD", "SD"), shown.qualities)
-        // A guardada leva o país do card: nenhuma edição nova aparece na ficha.
+        // A guardada é da edição do card: nenhuma edição nova aparece na ficha.
         assertEquals(listOf("BR", "BR"), shown.variants.takeLast(2).map { it.country })
         assertEquals(listOf("BR", ""), shown.countries)
         assertEquals(SourceChoice.editions(working), SourceChoice.editions(shown))
@@ -682,5 +682,87 @@ class LibraryCardsTest {
         assertEquals(-1, zapIndex(zapCandidates(device, onlyOnServer), onlyOnServer))
         // Canal que também está no catálogo do aparelho continua com os vizinhos de lá.
         assertEquals(listOf("ESPN", "CANALDOIS"), zapCandidates(device, card("ESPN", "ESPN", espnBr)).map { it.key })
+    }
+
+    // ---- Um card por país -----------------------------------------------------
+
+    private val us = variant("espn-us", "ESPN HD", "US", "FHD")
+    private val brCard = card("ESPN", "ESPN", espnBr).copy(country = "BR")
+    private val usCard = card("ESPN@US", "ESPN", us).copy(country = "US")
+
+    @Test
+    fun brazilianAndAmericanFavoritesStayApart() {
+        val favorites = listOf(saved(us), saved(espnBr))
+        // O país guardado vai no pedido com o sufixo que o servidor usa.
+        assertEquals(listOf("espn-us", "ESPN@US", "ESPN", "espn-br"), libraryLookupKeys(favorites).toList())
+        for (rail in listOf(libraryCards(favorites, answer(brCard, usCard), null), libraryCards(favorites, null, scanOf(brCard, usCard)))) {
+            assertEquals(listOf("ESPN@US", "ESPN"), rail.cards.map { it.key })
+            assertEquals(listOf(saved(us)), cardFavoriteToggles(usCard, favorites, rail))
+            assertEquals(listOf(saved(espnBr)), cardFavoriteToggles(brCard, favorites, rail))
+        }
+        assertFalse(isCardFavorite(brCard, listOf(saved(us)), libraryCards(listOf(saved(us)), answer(brCard, usCard), null)))
+    }
+
+    @Test
+    fun americanFavoriteNeverBecomesTheBrazilianCard() {
+        val moved = saved(us).copy(id = "velho", url = "https://fixture.invalid/velho.m3u8")
+        val found = libraryCards(listOf(moved), LibraryAnswer("run-1", mapOf("ESPN@US" to usCard), setOf("velho", "ESPN@US")), null)
+        assertEquals("ESPN@US", found.cards.single().key)
+        val gone = LibraryAnswer("run-1", mapOf("ESPN" to brCard), setOf("velho", "ESPN@US", "ESPN"))
+        val rail = libraryCards(listOf(moved), gone, null)
+        assertEquals(moved.asGroup(), rail.cards.single())
+        assertEquals("US", rail.cards.single().country)
+    }
+
+    @Test
+    fun favoriteSavedWithoutCountryStillFindsItsCard() {
+        val legacy = saved(us).copy(country = null)
+        assertEquals("ESPN@US", libraryCards(listOf(legacy), answer(brCard, usCard), null).cards.single().key)
+        val moved = legacy.copy(id = "velho", url = "https://fixture.invalid/velho.m3u8")
+        val rail = libraryCards(listOf(moved), LibraryAnswer("run-1", mapOf("ESPN" to brCard), setOf("velho", "ESPN")), null)
+        assertEquals("ESPN", rail.cards.single().key)
+    }
+
+    @Test
+    fun favoriteWithoutKnownCountryNeverJoinsTheBrazilianCard() {
+        val unknown = variant("espn-sem", "ESPN HD")
+        val zzCard = card("ESPN@ZZ", "ESPN", unknown).copy(countries = listOf(""))
+        val moved = saved(unknown).copy(id = "velho", url = "https://fixture.invalid/velho.m3u8")
+        val keys = libraryLookupKeys(listOf(moved))
+        assertEquals(listOf("velho", "ESPN@ZZ", "ESPN"), keys.toList())
+        fun rail(vararg cards: ChannelGroup) = listOf(
+            libraryCards(listOf(moved), LibraryAnswer("run-1", cards.associateBy { it.key }, keys), null, keepSavedSource = true),
+            libraryCards(listOf(moved), null, scanOf(*cards)),
+        )
+        for (cards in rail(brCard, zzCard)) assertEquals("ESPN@ZZ", cards.cards.single().key)
+        // Só o brasileiro no ar: fica a cópia guardada, e o coração dele, vazio.
+        for (cards in rail(brCard)) {
+            assertEquals(moved.asGroup(), cards.cards.single())
+            assertFalse(isCardFavorite(brCard, listOf(moved), cards))
+        }
+        // Sem homônimo brasileiro o servidor usa a chave sem sufixo.
+        val released = zzCard.copy(key = "ESPN")
+        for (cards in rail(released)) assertEquals("ESPN", cards.cards.single().key)
+        assertEquals(listOf("espn-sem", "velho"), rail(released).first().cards.single().variants.map { it.id })
+    }
+
+    @Test
+    fun savedCountryMarkerSurvivesStorageAndReplay() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        for (country in listOf(null, "", "US")) {
+            val entry = saved(us).copy(country = country)
+            assertEquals(entry, json.decodeFromString<Channel>(json.encodeToString(entry)))
+            // Tocar a cópia guardada a regrava: o item antigo não vira "sem país".
+            assertEquals(entry, entry.asGroup().primary.toChannel())
+        }
+    }
+
+    @Test
+    fun oldFavoriteDoesNotPutItsSourceInTheBrazilianQueue() {
+        val old = Channel(id = "velho", title = "ESPN HD", url = "https://fixture.invalid/velho.m3u8")
+        val answer = LibraryAnswer("run-1", mapOf("ESPN" to brCard), setOf("velho", "ESPN"))
+        val rail = libraryCards(listOf(old), answer, null, keepSavedSource = true)
+        assertSame(brCard, rail.cards.single())
+        assertEquals(listOf(old), rail.entriesOf(brCard))
     }
 }

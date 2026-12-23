@@ -452,7 +452,7 @@ def build(
         channels.append(channel)
 
     aliases = crs._first_channel_aliases(channels)
-    groups = crs._build_channel_groups(channels, aliases)
+    groups = crs._build_channel_groups(channels, aliases, by_country=True)
     cards: list[dict[str, Any]] = []
     totals: collections.Counter[str] = collections.Counter()
     # Marcas com algum canal na base de referência: o filtro "Emissoras" as

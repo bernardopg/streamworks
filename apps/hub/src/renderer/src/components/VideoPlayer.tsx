@@ -20,6 +20,7 @@ const loadMpegts = () => import('mpegts.js').then(m => m.default)
 const loadDashjs = () => import('dashjs')
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
+import CountryBadge from './CountryBadge'
 import SeekBar from './SeekBar'
 import SubtitleControl from './SubtitleControl'
 import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiPlay, isElectron, isServerStream } from '@/api/client'
@@ -1512,6 +1513,7 @@ export default function VideoPlayer({
                 <ChannelLogo channel={group.primary} className="h-full w-full" size="sm" />
               </span>
               <span className="line-clamp-2 min-h-[2lh] text-[11px] font-bold leading-tight text-ink-200">{displayTitle(group.display_name)}</span>
+              <CountryBadge country={group.country} />
             </button>
           ))}
         </div>

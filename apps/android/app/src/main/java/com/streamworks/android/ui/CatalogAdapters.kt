@@ -114,6 +114,8 @@ fun Channel.asGroup(): ChannelGroup {
         source = source, quality = quality, tvg_id = tvg_id,
         label = "$quality · ${source.ifBlank { "fonte" }}",
         headers = headers,
+        country = country.orEmpty(),
+        countryRecorded = country != null,
     )
     return ChannelGroup(
         key = id,
@@ -125,6 +127,7 @@ fun Channel.asGroup(): ChannelGroup {
         group = group,
         quality = quality,
         qualities = listOf(quality),
+        country = country.orEmpty(),
         variant_count = 1,
         primary = v,
         variants = listOf(v),
@@ -134,4 +137,5 @@ fun Channel.asGroup(): ChannelGroup {
 fun ChannelVariant.toChannel() = Channel(
     id = id, title = title, url = url, logo = logo, group = group,
     source = source, quality = quality, tvg_id = tvg_id, headers = headers,
+    country = country.takeIf { countryRecorded || it.isNotEmpty() },
 )

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { lookupChannelGroups } from '@/api/client'
 import type { ChannelGroup } from '@/types'
 import type { FavoriteEntry } from '@/lib/library'
-import { channelToGroup } from '@/lib/groups'
+import { channelToGroup, favoriteLookupKeys, resolveFavorite } from '@/lib/groups'
 
 /**
  * Favoritos como grupos atuais do catálogo publicado. Enquanto o backend não
@@ -15,20 +15,23 @@ export function useFavoriteGroups(
   onResolved?: (groups: Record<string, ChannelGroup>) => void,
 ): ChannelGroup[] {
   const [resolved, setResolved] = useState<Record<string, ChannelGroup>>({})
-  const keys = useMemo(() => entries.map(entry => entry.key).join(','), [entries])
-
   useEffect(() => {
-    if (!enabled || !keys) return
+    if (!enabled || entries.length === 0) return
     let cancelled = false
-    lookupChannelGroups(keys.split(','))
+    lookupChannelGroups(favoriteLookupKeys(entries))
       .then(groups => {
         if (cancelled) return
-        setResolved(groups)
-        onResolved?.(groups)
+        const editions: Record<string, ChannelGroup> = {}
+        for (const entry of entries) {
+          const edition = resolveFavorite(entry, groups)
+          if (edition) editions[entry.key] = edition
+        }
+        setResolved(editions)
+        onResolved?.(editions)
       })
       .catch(() => {})
     return () => { cancelled = true }
-  }, [enabled, keys, onResolved])
+  }, [enabled, entries, onResolved])
 
   return useMemo(() => {
     const seen = new Set<string>()

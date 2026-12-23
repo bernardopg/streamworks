@@ -5,7 +5,8 @@ import type { Channel, ChannelGroup, ChannelVariant } from '@/types'
 import { useAppContext } from '@/context/AppContext'
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
-import { countryCode, countryName } from '@/lib/country'
+import CountryBadge from './CountryBadge'
+import { countryName } from '@/lib/country'
 import { friendlySourceName, sourceLabels, stripFlags } from '@/lib/display'
 import { prefetchProbe } from '@/lib/streamProbe'
 import { useGuide } from '@/lib/guide'
@@ -39,9 +40,10 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
   const fav = isFavorite(group)
   const isNowPlaying = playingVariant != null
   const country = group.country ?? active.catalog?.country
-  const code = countryCode(country)
   const countryLabel = countryName(country)
   const title = stripFlags(group.display_name)
+  // Dois cards podem ter o mesmo nome; quem ouve a tela precisa do país.
+  const spokenTitle = countryLabel ? `${title}, ${countryLabel}` : title
   const guide = useGuide(active.tvg_id || undefined)
   const groupLabel = group.group && group.group !== hideGroup ? group.group : ''
 
@@ -163,7 +165,7 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
       data-card
       role="button"
       tabIndex={0}
-      aria-label={multi ? `Assistir ${title} — ${group.variant_count} fontes` : `Assistir ${title}`}
+      aria-label={multi ? `Assistir ${spokenTitle} — ${group.variant_count} fontes` : `Assistir ${spokenTitle}`}
       className={`
         group touch-stable-card relative cursor-pointer select-none overflow-hidden rounded-xl
         border bg-[#0B0B17] shadow-card transition-all duration-200 will-change-transform
@@ -187,15 +189,7 @@ function ChannelCard({ group, onPlay, layout = 'row', hideGroup }: Props) {
 
         <div className="absolute left-1.5 top-1.5 flex items-center gap-1 roomy:left-2 roomy:top-2 roomy:gap-1.5">
           <QualityBadge quality={group.quality} />
-          {code && countryLabel && (
-            <span
-              className="quality-badge hidden border-white/20 bg-black/35 text-ink-200 roomy:inline-flex"
-              aria-label={countryLabel}
-              title={countryLabel}
-            >
-              {code}
-            </span>
-          )}
+          <CountryBadge country={country} />
           {active.catalog?.validation_status === 'ok' && (
             <span className="quality-badge hidden items-center border-sky-400/50 bg-sky-500/20 text-sky-200 roomy:inline-flex" title="Validado no snapshot publicado" aria-label="Validado no snapshot publicado">
               <Check size={11} strokeWidth={3} aria-hidden="true" />
