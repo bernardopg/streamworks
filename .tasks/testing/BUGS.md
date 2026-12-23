@@ -1018,3 +1018,10 @@ reproduziu zero de três canais brasileiros esperados. O marcador de
 categoria desaparecia na conversão para ASCII antes da separação do título.
 A normalização agora remove apenas o sufixo esportivo conhecido antes da
 conversão, mantendo os sinais de edição e rejeitando homônimos.
+
+### 2026-12-23 — COV-05 — socket aberto após timeout no teste HTTP
+
+O timeout de uma requisição gerou um ResourceWarning no teste seguinte.
+Em `test_request_closes_connection_on_timeout`, o método close não era
+chamado. O cliente de teste agora fecha a conexão inclusive em exceções,
+sem ocultar o timeout ou alterar a duração permitida.

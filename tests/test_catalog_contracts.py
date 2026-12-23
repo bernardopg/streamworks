@@ -12,7 +12,7 @@ import hashlib
 import http.client
 import json
 import threading
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import control_room_server as crs
@@ -105,12 +105,10 @@ def request(
         body = None
     if body is not None:
         headers["Content-Length"] = str(len(body))
-    connection.request(method, path, body=body, headers=headers)
-    response = connection.getresponse()
-    data = response.read()
-    result = (response.status, dict(response.getheaders()), data)
-    connection.close()
-    return result
+    with closing(connection):
+        connection.request(method, path, body=body, headers=headers)
+        with connection.getresponse() as response:
+            return response.status, dict(response.getheaders()), response.read()
 
 
 def payload(data):
@@ -699,3 +697,16 @@ class TestAddonRoutesContract:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+def test_request_closes_connection_on_timeout(monkeypatch):
+    from unittest.mock import Mock
+
+    connection = Mock()
+    connection.getresponse.side_effect = TimeoutError
+    monkeypatch.setattr(
+        http.client, "HTTPConnection", lambda *args, **kwargs: connection
+    )
+    with pytest.raises(TimeoutError):
+        request(1234, "GET", "/api/stats")
+    connection.close.assert_called_once_with()
