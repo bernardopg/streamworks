@@ -211,6 +211,12 @@ temporadas) e grava em `data/cache/vod_metadata.db`, fora do snapshot. Com
 - A busca olha os 10 primeiros resultados do TMDB, compara sem acento,
   pontuação e conectivo ("Lei e Ordem" casa com "Lei & Ordem") e, se a
   busca pt-BR falhar, tenta a grafia com "&" e depois a busca en-US (AUD-27).
+- Título que a busca não resolve ainda pode casar por outra prova: o
+  dicionário revisado, o id do IMDb no `tvg-id`, a capa do TMDB que a fonte
+  traz ou o título cortado num separador com o ano exato. A ordem e os limites
+  estão em [Visão geral](../architecture/overview.md#ficha-dos-títulos-do-vod).
+- Minisséries verticais (`Dramas Curtos`) vão para o fim da fila e são contadas
+  à parte no resumo: o TMDB quase não as cataloga.
 
 Sem `TMDB_API_TOKEN`, sai com código 2. O `streamworks vod` roda o mesmo
 enriquecimento com budget depois de publicar, e no Telegram `/enrich` o

@@ -353,12 +353,24 @@ def test_enrich_catalog_respects_cache_budget_and_errors(tmp_path: Path) -> None
         log=logs.append,  # type: ignore[arg-type]
     )
 
-    assert summary == {"found": 2, "miss": 0, "skipped": 0, "errors": 1}
+    assert summary == {
+        "found": 2,
+        "miss": 0,
+        "vertical": 0,
+        "skipped": 0,
+        "errors": 1,
+    }
     assert ("movie", "filme de acao", 2025) in client.calls
     assert "erros" in logs[-1]
 
     again = enrich_catalog(database, cache, client, budget=1, log=logs.append)  # type: ignore[arg-type]
-    assert again == {"found": 0, "miss": 0, "skipped": 2, "errors": 1}
+    assert again == {
+        "found": 0,
+        "miss": 0,
+        "vertical": 0,
+        "skipped": 2,
+        "errors": 1,
+    }
 
     refreshed = enrich_catalog(
         database,
@@ -515,7 +527,13 @@ def test_enrich_catalog_without_budget_logs_progress(tmp_path: Path) -> None:
         log=logs.append,
     )
 
-    assert summary == {"found": 250, "miss": 0, "skipped": 0, "errors": 0}
+    assert summary == {
+        "found": 250,
+        "miss": 0,
+        "vertical": 0,
+        "skipped": 0,
+        "errors": 0,
+    }
     assert "vod-enrich movie: 250/250" in logs
 
 

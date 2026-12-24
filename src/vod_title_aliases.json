@@ -1,0 +1,447 @@
+{
+  "_comment": [
+    "Correspondências revisadas entre títulos do VOD e o TMDB (src/vod_title_aliases.py).",
+    "Chave: título normalizado por match_key, com |ano quando o título tem ano.",
+    "Entra aqui só o que foi conferido por título, ano e capa; o casamento automático fica no cache.",
+    "tmdb_id é do tipo da seção: filme em movie, série em series."
+  ],
+  "movie": {
+    "41a dp inferno no bronx|1981": {
+      "tmdb_id": 23668,
+      "title": "41ª DP - Inferno no Bronx",
+      "year": 1981
+    },
+    "8 mil metros e 7 meses": {
+      "tmdb_id": 890825,
+      "title": "14 Montanhas, 8 Mil Metros e 7 Meses",
+      "year": 2021
+    },
+    "8 mil metros e 7 meses|2021": {
+      "tmdb_id": 890825,
+      "title": "14 Montanhas, 8 Mil Metros e 7 Meses",
+      "year": 2021
+    },
+    "a 2o guerra mundial vista do espaco": {
+      "tmdb_id": 232585,
+      "title": "A 2º Guerra Mundial Vista do Espaço",
+      "year": 2012
+    },
+    "a bright lawyer repack": {
+      "tmdb_id": 1251875,
+      "title": "Uma Advogada Brilhante",
+      "year": 2025
+    },
+    "a equipe ogro ataca|2010": {
+      "tmdb_id": 118301,
+      "title": "Super Onze O Filme: A Força Final, A Equipe Ogro Ataca!",
+      "year": 2010
+    },
+    "a espada do poder|1981": {
+      "tmdb_id": 11527,
+      "title": "Excalibur, a Espada do Poder",
+      "year": 1981
+    },
+    "a hora do pesadelo 7 o retorno de freddy krueger|1994": {
+      "tmdb_id": 11596,
+      "title": "A Hora do Pesadelo 7: 0 Novo Pesadelo, O Retorno de Freddy Krueger",
+      "year": 1994
+    },
+    "a profecia 4|1991": {
+      "tmdb_id": 17792,
+      "title": "A Profecia IV: O Despertar",
+      "year": 1991
+    },
+    "a qualquer hora": {
+      "tmdb_id": 1319870,
+      "title": "Em Qualquer Lugar, a Qualquer Hora",
+      "year": 2024
+    },
+    "a voz da bossa nova|2022": {
+      "tmdb_id": 1016206,
+      "title": "Miúcha, a Voz da Bossa Nova",
+      "year": 2022
+    },
+    "amor e traicao|2001": {
+      "tmdb_id": 13403,
+      "title": "Hedwig: Rock, Amor e Traição",
+      "year": 2001
+    },
+    "anjo e sedutor|1996": {
+      "tmdb_id": 2928,
+      "title": "Michael, Anjo e Sedutor",
+      "year": 1996
+    },
+    "arnaldo antunes|2018": {
+      "tmdb_id": 555430,
+      "title": "Com a Palavra, Arnaldo Antunes",
+      "year": 2018
+    },
+    "as mulheres do 6o andar|2011": {
+      "tmdb_id": 57243,
+      "title": "As Mulheres do 6º Andar",
+      "year": 2011
+    },
+    "aspirinas e urubus|2005": {
+      "tmdb_id": 43420,
+      "title": "Cinema, Aspirinas e Urubus",
+      "year": 2005
+    },
+    "atraves da minha janela 3|2024": {
+      "tmdb_id": 1139566,
+      "title": "Através da Minha Janela 3: Olhos nos Olhos",
+      "year": 2024
+    },
+    "blackkklansman o infiltrado": {
+      "tmdb_id": 487558,
+      "title": "Infiltrado Na Klan",
+      "year": 2018
+    },
+    "bono historias de": {
+      "tmdb_id": 1440718,
+      "title": "Bono: Histórias de \"Surrender\"",
+      "year": 2025
+    },
+    "boo york|2015": {
+      "tmdb_id": 360404,
+      "title": "Monster High: Boo York, Boo York",
+      "year": 2015
+    },
+    "cade voce|2000": {
+      "tmdb_id": 134,
+      "title": "E Aí, Meu Irmão, Cadê Você?",
+      "year": 2000
+    },
+    "casamento|2026": {
+      "tmdb_id": 1538273,
+      "title": "Amor, Romance, Casamento",
+      "year": 2026
+    },
+    "colheita maldita 666|1999": {
+      "tmdb_id": 25752,
+      "title": "Colheita Maldita 666: Isaac Está de Volta",
+      "year": 1999
+    },
+    "confissoes de uma ladra|1964": {
+      "tmdb_id": 506,
+      "title": "Marnie, Confissões de uma Ladra",
+      "year": 1964
+    },
+    "conheca os pickles nos bastidores de": {
+      "tmdb_id": 1447091,
+      "title": "Conheça os Pickles: Nos Bastidores de \"Ganhar ou Perder\"",
+      "year": 2025
+    },
+    "cravo e canela|1983": {
+      "tmdb_id": 42109,
+      "title": "Gabriela, Cravo e Canela",
+      "year": 1983
+    },
+    "david o menino que nasceu tres vezes": {
+      "tmdb_id": 1774357,
+      "title": "Bruce, Brenda, David: O menino que nasceu três vezes",
+      "year": 2026
+    },
+    "delivered a tale of three letters": {
+      "tmdb_id": 1302757,
+      "title": "Signed, Sealed, Delivered: A Tale of Three Letters",
+      "year": 2024
+    },
+    "descendantszombies worlds collide concert special": {
+      "tmdb_id": 1531626,
+      "title": "Descendants/ZOMBIES Worlds Collide: Concert Special",
+      "year": 2026
+    },
+    "deus nao esta morto 3": {
+      "tmdb_id": 454286,
+      "title": "Deus Não Está Morto: Uma Luz na Escuridão",
+      "year": 2018
+    },
+    "dinheiro e rituais": {
+      "tmdb_id": 1652717,
+      "title": "A Face Oculta de Varginha: Poder, Dinheiro e Rituais.",
+      "year": 2026
+    },
+    "el perro y el brujo|2024": {
+      "tmdb_id": 1195374,
+      "title": "Rapunzel, El Perro y El Brujo",
+      "year": 2024
+    },
+    "era uma vez minha 1a vez|2026": {
+      "tmdb_id": 1400119,
+      "title": "Era Uma Vez Minha 1ª Vez",
+      "year": 2026
+    },
+    "estiquei o bebe|1992": {
+      "tmdb_id": 11158,
+      "title": "Querida, Estiquei o Bebê",
+      "year": 1992
+    },
+    "eu sou uma zumbi|2012": {
+      "tmdb_id": 89247,
+      "title": "Papai, eu sou uma zumbi",
+      "year": 2012
+    },
+    "fathima": {
+      "tmdb_id": 1023165,
+      "title": "Com a Palavra, Fathima",
+      "year": 2023
+    },
+    "filha perdida lost daughter|2021": {
+      "tmdb_id": 554230,
+      "title": "A Filha Perdida",
+      "year": 2021
+    },
+    "gtoリハイハル": {
+      "tmdb_id": 1271314,
+      "title": "GTO Revival",
+      "year": 2024
+    },
+    "heroi do brasil|1998": {
+      "tmdb_id": 228396,
+      "title": "Policarpo Quaresma, Herói do Brasil",
+      "year": 1998
+    },
+    "herois unidos|2020": {
+      "tmdb_id": 755812,
+      "title": "Miraculous World: Nova Iorque, Heróis Unidos",
+      "year": 2020
+    },
+    "infeliz por voce": {
+      "tmdb_id": 1279837,
+      "title": "In/Feliz por Você",
+      "year": 2024
+    },
+    "le roman disparu de la table ronde|2023": {
+      "tmdb_id": 1206857,
+      "title": "« Le Chevalier au dragon », le roman disparu de la Table ronde",
+      "year": 2023
+    },
+    "leonard|2022": {
+      "tmdb_id": 940979,
+      "title": "Acorda, Leonard",
+      "year": 2022
+    },
+    "ligados pelo sangue bound by blood|2021": {
+      "tmdb_id": 592656,
+      "title": "Ligados Pelo Sangue",
+      "year": 2021
+    },
+    "lindas e sexies|2017": {
+      "tmdb_id": 440460,
+      "title": "Gostosas, Lindas e Sexies",
+      "year": 2017
+    },
+    "looney do pernalonga|1981": {
+      "tmdb_id": 41394,
+      "title": "O Filme Looney, Looney, Looney do Pernalonga",
+      "year": 1981
+    },
+    "loucademia de policia 2|1985": {
+      "tmdb_id": 10157,
+      "title": "Loucademia de Polícia 2: A Primeira Missão",
+      "year": 1985
+    },
+    "loucos e mais rebeldes|2016": {
+      "tmdb_id": 295699,
+      "title": "Jovens, Loucos e Mais Rebeldes",
+      "year": 2016
+    },
+    "lutar|2021": {
+      "tmdb_id": 808734,
+      "title": "Lutar, Lutar, Lutar",
+      "year": 2021
+    },
+    "mas ordinaria|1963": {
+      "tmdb_id": 248244,
+      "title": "Bonitinha, Mas Ordinária",
+      "year": 1963
+    },
+    "meninos|1987": {
+      "tmdb_id": 1786,
+      "title": "Adeus, Meninos",
+      "year": 1987
+    },
+    "mentiras e o fbi": {
+      "tmdb_id": 1390788,
+      "title": "Doce armadilha: uma história real de amor, mentiras e o FBI",
+      "year": 2024
+    },
+    "mentiras e zumba|2013": {
+      "tmdb_id": 797784,
+      "title": "Sexo, Mentiras e Zumba",
+      "year": 2013
+    },
+    "meu passado me condena|2013": {
+      "tmdb_id": 228202,
+      "title": "Meu Passado Me Condena: O Filme",
+      "year": 2013
+    },
+    "minha biografia politica": {
+      "tmdb_id": 1077683,
+      "title": "Orlando, Minha Biografia Política",
+      "year": 2023
+    },
+    "miss simone|2015": {
+      "tmdb_id": 318044,
+      "title": "What Happened, Miss Simone?",
+      "year": 2015
+    },
+    "mulheres a parte|2008": {
+      "tmdb_id": 13596,
+      "title": "Amigos, Amigos, Mulheres à Parte",
+      "year": 2008
+    },
+    "o armario|2020": {
+      "tmdb_id": 571625,
+      "title": "O Closet",
+      "year": 2020
+    },
+    "o assassino|2001": {
+      "tmdb_id": 9696,
+      "title": "Ichi, o Assassino",
+      "year": 2001
+    },
+    "o bom de cama|1979": {
+      "tmdb_id": 320618,
+      "title": "Gugu, o Bom de Cama",
+      "year": 1979
+    },
+    "o carneiro o filme|2015": {
+      "tmdb_id": 263109,
+      "title": "Shaun, o Carneiro: O Filme",
+      "year": 2015
+    },
+    "o filho do brasil|2010": {
+      "tmdb_id": 43615,
+      "title": "Lula, o Filho do Brasil",
+      "year": 2010
+    },
+    "o filme quente|1988": {
+      "tmdb_id": 38909,
+      "title": "Salsa, O Filme Quente",
+      "year": 1988
+    },
+    "o garoto problema": {
+      "tmdb_id": 1141228,
+      "title": "Untold: Jake Paul, O Garoto Problema",
+      "year": 2023
+    },
+    "o jogo de amor": {
+      "tmdb_id": 603661,
+      "title": "O Jogo de Amor – \"Odio\"",
+      "year": 2021
+    },
+    "o ultimo guerreiro|1975": {
+      "tmdb_id": 32053,
+      "title": "Guerreiro do Futuro",
+      "year": 1975
+    },
+    "pedalando ate o fim": {
+      "tmdb_id": 1148445,
+      "title": "Mark Cavendish, Pedalando Até O Fim",
+      "year": 2023
+    },
+    "polemico e fugitivo": {
+      "tmdb_id": 1005342,
+      "title": "John McAfee: Gênio, Polêmico e Fugitivo",
+      "year": 2022
+    },
+    "porky s 3 porky s contra ataca": {
+      "tmdb_id": 23919,
+      "title": "Porky's Contra-Ataca",
+      "year": 1985
+    },
+    "sincronico|2020": {
+      "tmdb_id": 549294,
+      "title": "Synchronic",
+      "year": 2020
+    },
+    "soldados nissei da 2a guerra mundial": {
+      "tmdb_id": 977332,
+      "title": "Soldados Nissei da 2ª Guerra Mundial",
+      "year": 2021
+    },
+    "texas|1998": {
+      "tmdb_id": 78373,
+      "title": "Dancer, Texas",
+      "year": 1998
+    },
+    "toni kroos": {
+      "tmdb_id": 605478,
+      "title": "Kroos",
+      "year": 2019
+    },
+    "uma proposta indecente|1993": {
+      "tmdb_id": 4478,
+      "title": "Proposta Indecente",
+      "year": 1993
+    },
+    "vai que cola 2|2019": {
+      "tmdb_id": 615275,
+      "title": "Vai que Cola 2: O Começo",
+      "year": 2019
+    },
+    "zombies 4|2025": {
+      "tmdb_id": 1243341,
+      "title": "ZOMBIES 4: A Era dos Vampiros",
+      "year": 2025
+    },
+    "ध र धर": {
+      "tmdb_id": 1291608,
+      "title": "Dhurandhar",
+      "year": 2025
+    }
+  },
+  "series": {
+    "a gaiola dourada altın kafes": {
+      "tmdb_id": 238882,
+      "title": "Altın Kafes",
+      "year": 2023
+    },
+    "encontro inesperado darısı basımıza": {
+      "tmdb_id": 80387,
+      "title": "Darısı Başımıza",
+      "year": 2018
+    },
+    "estrela distante yildizlar bana uzak": {
+      "tmdb_id": 240801,
+      "title": "Yıldızlar Bana Uzak",
+      "year": 2023
+    },
+    "eu sou a mae dela ben onun annesiyim": {
+      "tmdb_id": 301899,
+      "title": "Ben Onun Annesiyim",
+      "year": 2025
+    },
+    "flores selvagens yaban cicekleri": {
+      "tmdb_id": 240800,
+      "title": "Yaban Çiçekleri",
+      "year": 2024
+    },
+    "i ll use my appraisal skill to rise in the world": {
+      "tmdb_id": 237150,
+      "title": "As a Reincarnated Aristocrat, I'll Use My Appraisal Skill to Rise in the World",
+      "year": 2024
+    },
+    "meu mal": {
+      "tmdb_id": 44594,
+      "title": "Meu Bem, Meu Mal",
+      "year": 1990
+    },
+    "mulher moderna modern kadın": {
+      "tmdb_id": 294338,
+      "title": "Modern Kadın",
+      "year": 2025
+    },
+    "nao chore istambul sen aglama istanbul": {
+      "tmdb_id": 277856,
+      "title": "Sen Ağlama İstanbul",
+      "year": 2024
+    },
+    "organizadora de casamento darısı basımıza": {
+      "tmdb_id": 80387,
+      "title": "Darısı Başımıza",
+      "year": 2018
+    }
+  }
+}

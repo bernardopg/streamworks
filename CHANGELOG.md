@@ -7,6 +7,31 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Pipeline: dicionário revisado de correspondências entre o VOD e o TMDB
+  (`src/vod_title_aliases.json`, 87 títulos). Ele vale antes de qualquer busca
+  e não expira com o cache de fichas.
+- Pipeline: o casamento com o TMDB usa também a capa que a fonte traz, o id do
+  IMDb no `tvg-id`, o título original colado ao brasileiro e o título cortado
+  num separador. A capa nunca decide sozinha.
+- Telegram: o resumo do enrich separa as minisséries verticais dos títulos sem
+  correspondência.
+
+### Alterado
+
+- Cinema: partidas e outros eventos esportivos e comerciais de TV saem de
+  filmes e séries e vão para os programas gravados. Curta ou especial que a
+  fonte cadastra como série de um episódio vira filme, no gênero
+  "Curtas e especiais".
+
+### Corrigido
+
+- Cinema: o filme que a fonte entrega cortado na vírgula ("Cravo e Canela")
+  volta a ter o título inteiro ("Gabriela, Cravo e Canela").
+- Pipeline: título marcado sem correspondência é consultado de novo quando as
+  regras de casamento mudam, sem esperar os 7 dias.
+
 ## [1.26.1] - 2026-12-21
 
 - Corrigidas as dependências do pacote nativo do Arch. O ensaio da release

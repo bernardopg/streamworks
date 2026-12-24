@@ -97,7 +97,7 @@ from iptv_http import (
 from iptv_vod import VodClassification, build_vod_database, classify_vod
 from iptv_vod_metadata import DEFAULT_CACHE_PATH as VOD_METADATA_CACHE
 from iptv_vod_metadata import DEFAULT_STATE_PATH as VOD_ENRICH_STATE
-from iptv_vod_metadata import enrich_from_env
+from iptv_vod_metadata import enrich_from_env, title_restorer
 import channel_families
 import channel_reference
 import publish_guard
@@ -12585,6 +12585,7 @@ def validate_vod_playlist(
             publish_database,
             source_playlist=str(source),
             run_id=vod_run.run_id,
+            restore_title=title_restorer(VOD_METADATA_CACHE),
         )
         pointer_path = live_current.parent / "vod-current.json"
         publish_gate = _vod_publish_gate(
