@@ -23,6 +23,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Pipeline: com `IPTV_TVG_TYPE_VOD=1`, a trava do daily não conta como perda
+  o filme que passou ao VOD publicado, provado por endereço e título.
 - Pipeline: o VOD semanal mantém por até 28 dias os títulos de uma origem que
   sumiu das listas, desde que ela passe de novo no teste
   (`IPTV_VOD_CARRY_DAYS`). O resumo do Telegram mostra quantos foram mantidos.
@@ -36,6 +38,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Pipeline: episódio escrito como "T01E152" entra na série certa, em vez de
+  virar uma série com um episódio só. Filmes chamados "4x4" ou "10x10" deixam
+  de ser episódios, e a série "4x4 Sob Medida" recupera o nome.
 - Pipeline: daily retido pela trava dos canais entrega mesmo assim o inventário
   de VOD do dia. O job semanal lia a lista da véspera.
 - Cinema: o filme que a fonte entrega cortado na vírgula ("Cravo e Canela")

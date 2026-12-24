@@ -65,7 +65,9 @@ _SERIES_SEGMENTS = frozenset(
 )
 _MOVIE_SEGMENTS = frozenset({"film", "films", "filme", "filmes", "movie", "movies"})
 _EPISODE_RE = re.compile(
-    r"(?:\bS(?P<s1>\d{1,3})[ ._-]*E(?P<e1>\d{1,4})\b|"
+    # "T01E152" é a forma brasileira de S01E152. Sem ela, cada episódio virava
+    # uma série própria, com o "T01E152" dentro do nome.
+    r"(?:\b[ST](?P<s1>\d{1,3})[ ._-]*E(?P<e1>\d{1,4})\b|"
     r"\b(?P<s2>\d{1,3})x(?P<e2>\d{1,4})\b|"
     r"\b(?:temporada|season)[ ._-]*(?P<s3>\d{1,3}).{0,18}?"
     r"(?:ep(?:is[oó]dio)?|episode)[ ._-]*(?P<e3>\d{1,4})\b|"
@@ -166,6 +168,11 @@ def classify_vod(entry: VodEntry) -> VodClassification | None:
     declared = _declared_kind(entry.attrs)
     if declared is None:
         return None
+    if declared == "movie" and (match := _EPISODE_RE.search(entry.title)):
+        # Há lista que marca tudo como filme, inclusive anime. Só o código
+        # "S01E02" escrito no título desmente a fonte.
+        if match.group("s1"):
+            declared = "series"
     if declared:
         return VodClassification(declared, "declared")
 
@@ -334,6 +341,14 @@ def extract_vod_metadata(entry: VodEntry) -> VodMetadata:
     title = _clean_title(str(attrs.get("tvg-name", "")) or entry.title)
     declared = _declared_kind(attrs)
     episode_match = _EPISODE_RE.search(title)
+    if episode_match and episode_match.group("s2") and not episode_match.start():
+        # Sem série antes do número, "4x4" é o nome da obra: o episódio é o
+        # código que vem depois ("4x4 Sob Medida S01E02") ou não existe.
+        code = _EPISODE_RE.search(title, episode_match.end())
+        if code and code.group("s1"):
+            episode_match = code
+        elif declared == "movie":
+            episode_match = None
     kind = (
         "episode"
         if declared == "series" or episode_match
