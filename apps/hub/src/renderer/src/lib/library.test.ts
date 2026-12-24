@@ -150,10 +150,13 @@ describe('library', () => {
     const point = (id: string, position: number, updatedAt: number) => ({ channel: film(id), position, duration: 6000, updatedAt })
     const state = library.fromDocument({
       updated_at: 1,
-      favorites: [{ key: 'vod:vod_a', channel: film('vod:vod_a'), addedAt: 1 }],
-      history: [film('vod:vod_a'), channel('vod:outro')],
+      // O Hub e o Android antigo gravaram o mesmo filme, cada um do seu jeito.
+      favorites: ['vod:vod_a', 'vod_a'].map(id => ({ key: id, channel: film(id), addedAt: 1 })),
+      history: [film('vod:vod_a'), channel('vod:outro'), film('vod_a')],
       vod_progress: { 'vod:vod_a': point('vod:vod_a', 900, 5), vod_a: point('vod_a', 100, 2) },
     } as never)
+    expect(state.favorites).toHaveLength(1)
+    expect(state.history).toHaveLength(2)
     expect(state.favorites[0]).toMatchObject({ key: 'vod_a', channel: { id: 'vod_a' } })
     expect(state.history[0]).toMatchObject({ id: 'vod_a', source_ids: ['vod_b'], catalog: { kind: 'movie' } })
     expect(state.history[1]).toMatchObject({ id: 'vod:outro' })

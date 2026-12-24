@@ -91,6 +91,12 @@ function completeChannel(channel: Channel): Channel {
   return fixed
 }
 
+/** O mesmo filme gravado com e sem o prefixo do Android vira uma entrada: fica a primeira. */
+function uniqueBy<T>(items: T[], idOf: (item: T) => string): T[] {
+  const seen = new Set<string>()
+  return items.filter(item => !seen.has(idOf(item)) && seen.add(idOf(item)))
+}
+
 function sanitize(raw: Partial<LibraryState> | null | undefined): LibraryState {
   const favorites = Array.isArray(raw?.favorites)
     ? raw.favorites
@@ -112,8 +118,8 @@ function sanitize(raw: Partial<LibraryState> | null | undefined): LibraryState {
   return {
     ...(raw?.workspace ? { workspace: normalize(raw.workspace) } : {}),
     updatedAt: Number.isFinite(raw?.updatedAt) ? Number(raw?.updatedAt) : 0,
-    favorites: favorites.slice(0, MAX_FAVORITES),
-    history: history.slice(0, MAX_HISTORY),
+    favorites: uniqueBy(favorites, entry => entry.key).slice(0, MAX_FAVORITES),
+    history: uniqueBy(history, channel => channel.id).slice(0, MAX_HISTORY),
     vodProgress,
   }
 }
