@@ -206,13 +206,13 @@ def test_catalog_v2_generation_is_cached_and_bounded_by_run(monkeypatch):
 
     def fake_snapshot(self):
         snapshots.append(str(self._run_id))
-        return {"run_id": self._run_id, "groups": []}
+        return {"run_id": self._run_id, "groups": []}, []
 
     monkeypatch.setattr(crs.ChannelStore, "refresh", fake_refresh)
-    monkeypatch.setattr(crs.ChannelStore, "published_catalog_snapshot", fake_snapshot)
+    monkeypatch.setattr(crs.ChannelStore, "_mobile_catalog", fake_snapshot)
     generated: list[str] = []
 
-    def fake_generation(payload):
+    def fake_generation(payload, _omitted):
         generated.append(str(payload.get("run_id")))
         return {"run_id": payload.get("run_id"), "chunks": {"c0": b"{}"}}
 
@@ -235,9 +235,7 @@ def test_catalog_v2_generation_is_cached_and_bounded_by_run(monkeypatch):
 
 
 def test_published_catalog_v2_returns_none_without_snapshot(monkeypatch):
-    monkeypatch.setattr(
-        crs.ChannelStore, "published_catalog_snapshot", lambda _self: None
-    )
+    monkeypatch.setattr(crs.ChannelStore, "_mobile_catalog", lambda _self: None)
     assert crs.ChannelStore().published_catalog_v2() is None
 
 
@@ -334,14 +332,14 @@ def test_catalog_v2_concurrent_requests_build_once(monkeypatch):
     )
     monkeypatch.setattr(
         crs.ChannelStore,
-        "published_catalog_snapshot",
-        lambda self: {"run_id": "r1", "groups": []},
+        "_mobile_catalog",
+        lambda self: ({"run_id": "r1", "groups": []}, []),
     )
     started = threading.Event()
     release = threading.Event()
     builds: list[str] = []
 
-    def slow_generation(payload):
+    def slow_generation(payload, _omitted):
         builds.append(str(payload["run_id"]))
         started.set()
         release.wait(5)
@@ -385,8 +383,9 @@ def _group(key: str, *, variants: int = 1, quality: str = "SD", logo: str = "") 
 
 def test_mobile_budget_keeps_small_catalog_untouched():
     groups = {"noticias": [_group("a")], "todos": [_group("b"), _group("c")]}
-    budgeted, stats = crs._budget_mobile_catalog(groups, 10 * 1024 * 1024)
+    budgeted, stats, omitted = crs._budget_mobile_catalog(groups, 10 * 1024 * 1024)
     assert budgeted is groups
+    assert omitted == []
     assert stats == {
         "budget_bytes": 10 * 1024 * 1024,
         "catch_all_total": 2,
@@ -403,7 +402,7 @@ def test_mobile_budget_cuts_only_catch_all_and_keeps_the_best():
     named_bytes = crs._snapshot_json_bytes(named)
     budget = named_bytes + crs._snapshot_json_bytes(catch_all) // 3
 
-    budgeted, stats = crs._budget_mobile_catalog(groups, budget)
+    budgeted, stats, omitted = crs._budget_mobile_catalog(groups, budget)
 
     # Prateleira nomeada inteira; "todos" cortada e dentro do orçamento.
     assert budgeted["noticias"] == named
@@ -415,13 +414,16 @@ def test_mobile_budget_cuts_only_catch_all_and_keeps_the_best():
     # Mais fontes primeiro, depois qualidade; o resto em ordem de chave.
     assert [g["key"] for g in kept[:2]] == ["popular", "fhd"]
     assert [g["key"] for g in kept[2:5]] == ["t000", "t001", "t002"]
+    # O que não coube sai inteiro à parte, para o recorte por país (AUD-55).
+    assert len(omitted) == len(catch_all) - len(kept)
+    assert not {g["key"] for g in omitted} & {g["key"] for g in kept}
     # Determinístico: mesmo run, mesmo catálogo.
     assert crs._budget_mobile_catalog(groups, budget)[0]["todos"] == kept
 
 
 def test_mobile_budget_without_catch_all_category():
     groups = {"noticias": [_group("a")]}
-    budgeted, stats = crs._budget_mobile_catalog(groups, 1)
+    budgeted, stats, omitted = crs._budget_mobile_catalog(groups, 1)
     assert budgeted is groups
     assert stats["catch_all_total"] == 0
 
@@ -430,7 +432,7 @@ def test_mobile_budget_one_byte_short_keeps_every_group_that_fits():
     named = [_group("n")]
     catch_all = [_group("a"), _group("b")]
     budget = crs._snapshot_json_bytes(named) + crs._snapshot_json_bytes(catch_all) - 1
-    budgeted, stats = crs._budget_mobile_catalog(
+    budgeted, stats, omitted = crs._budget_mobile_catalog(
         {"noticias": named, "todos": catch_all}, budget
     )
     # Os colchetes da lista são o byte que falta; todos os grupos cabem.

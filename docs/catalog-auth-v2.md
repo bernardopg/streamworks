@@ -114,9 +114,14 @@ Sem `country`, manifesto, chunks e ETag são byte a byte os de antes. O recorte
 sai da geração completa já em memória e fica guardado para até dois países do
 run vigente; um terceiro tira o menos usado recentemente, e o pedido de um
 chunk de recorte que saiu do cache o monta de novo. Recorte de run anterior
-não é guardado nem servido. Ele herda o corte da prateleira "todos" do
-catálogo móvel: canal do país que ficou fora do catálogo inteiro por orçamento
-também não entra no recorte.
+não é guardado nem servido.
+
+O orçamento de bytes do catálogo móvel vale para cada recorte, e não para o
+catálogo de onde ele sai: canal do país que ficou fora da prateleira "todos" do
+catálogo inteiro volta a concorrer no recorte. Os cards cortados ficam
+comprimidos junto da geração completa e não aparecem no manifesto dela. Até
+2026-12-24 o recorte herdava o corte do mundo inteiro e perdia canais do país
+justamente nos runs com mais canais estrangeiros (AUD-55).
 
 A troca de run esvazia a geração completa e os recortes. Para o primeiro
 aparelho depois de uma publicação não pagar a carga da playlist, a geração e

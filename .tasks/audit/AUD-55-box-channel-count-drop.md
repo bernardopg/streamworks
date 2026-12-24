@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, médio, android-tv, catalogo-v2]
 related_tasks: [AUD-06, AUD-52, CAT-07]
-last_updated: 2026-12-15
+last_updated: 2026-12-24
 ---
 ## Descrição
 
@@ -37,16 +37,25 @@ Comparar, para os três runs, o recorte BR do v2 servido pelo control-room com o
 
 ## Passos de implementação
 
-- [ ] Listar os canais do recorte BR nos runs `909aa9a5` e `c208589e` e a diferença entre eles (só contagens e categorias no repositório).
-- [ ] Explicar cada grupo da diferença: agrupamento, país, dedup ou classificação.
-- [ ] Se for perda, abrir a correção com teste; se for esperado, registrar aqui o motivo.
+- [x] Medir o recorte BR e o que falta nele. Os snapshots de `909aa9a5` e `c208589e` já saíram da retenção; a medição usou o run publicado em 2026-12-24, com a mesma forma (55.110 canais, 26.637 grupos).
+- [x] Explicar cada grupo da diferença: os 502 cards ausentes foram todos cortados pelo orçamento de bytes; nenhum por agrupamento, país, dedup ou classificação.
+- [x] Se for perda, abrir a correção com teste; se for esperado, registrar aqui o motivo.
 
 ## Critérios de aceite
 
-- [ ] A diferença de canais entre os runs está explicada por grupo, com contagens.
+- [x] A diferença de canais está explicada por grupo, com contagens.
 - [ ] Correção (se houver) com teste de regressão sintético e gates do `AGENTS.md` com exit code 0.
 - [ ] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
 - 2026-12-15: achado ao abrir o app na caixa para a medição da ronda (AUD-54).
+- 2026-12-24: causa provada. O orçamento do catálogo móvel cortava a prateleira
+  "todos" do mundo inteiro (26.477 grupos, 19.199 publicados) e só depois saía
+  o recorte por país. Quanto mais canal estrangeiro o run publicava, menos
+  canal brasileiro sobrava. No run de 24/12 o Brasil tinha 2.204 cards e o
+  recorte entregava 1.702: faltavam 502. Com o orçamento aplicado ao recorte
+  saem os 2.204, em 4,6 MiB, e os cards cortados do catálogo inteiro custam
+  924 KiB comprimidos de memória no servidor.
+- 2026-12-24: a contagem da tabela é de canais, não de cards. O novo recorte
+  tem 2.718 canais.

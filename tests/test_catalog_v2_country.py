@@ -110,8 +110,12 @@ def store(monkeypatch):
     monkeypatch.setattr(crs.ChannelStore, "refresh", fake_refresh)
     monkeypatch.setattr(
         crs.ChannelStore,
-        "published_catalog_snapshot",
-        lambda self: state["payload"](str(self._run_id)),
+        "_mobile_catalog",
+        lambda self: (
+            None
+            if (payload := state["payload"](str(self._run_id))) is None
+            else (payload, [])
+        ),
     )
     instance = crs.ChannelStore()
     instance.test_state = state
@@ -313,6 +317,91 @@ def test_scoped_generation_recomputes_categories_brands_and_counts():
     again = crs._catalog_v2_scoped_generation(full, "BR")
     assert crs._json_etag(again["manifest"]) == crs._json_etag(manifest)
     assert crs._json_etag(manifest) != crs._json_etag(full["manifest"])
+
+
+def _budgeted_store(tmp_path, monkeypatch, catch_all: list[dict]):
+    """ChannelStore real com um run publicado e "todos" injetada."""
+    store = crs.ChannelStore()
+    store._run_id = "run-1"
+    store._path = tmp_path / "snapshots" / "run-1" / "functional.m3u"
+    store._mtime = 123.0
+    store._channels = [v for card in catch_all for v in card["variants"]]
+    named = _card("jornal", ["BR"], [_variant("j1", "BR", "HD")], "Jornal")
+    store._categories = [
+        {"slug": "noticias", "title": "Notícias", "count": 1},
+        {"slug": "todos", "title": "Todos", "count": len(catch_all)},
+    ]
+    store._by_category_groups = {"noticias": [named], "todos": catch_all}
+    monkeypatch.setattr(store, "refresh", lambda: None)
+    return store
+
+
+def _published_groups(generation: dict) -> list[dict]:
+    return [
+        group
+        for raw in generation["chunks"].values()
+        for group in json.loads(raw)["groups"]
+    ]
+
+
+def _published_keys(generation: dict) -> list[str]:
+    return [group["key"] for group in _published_groups(generation)]
+
+
+def test_world_budget_does_not_take_the_countrys_channels(tmp_path, monkeypatch):
+    # AUD-55: os estrangeiros têm mais fontes e enchem o teto antes dos
+    # brasileiros. O recorte do Brasil precisa sair completo mesmo assim.
+    foreign = [
+        _card(
+            f"fr-{i:03d}",
+            ["FR"],
+            [_variant(f"fr{i}-{n}", "FR", "HD", f"fonte-{n}") for n in range(3)],
+            f"Rede FR {i}",
+        )
+        for i in range(60)
+    ]
+    home = [
+        _card(f"br-{i}", ["BR"], [_variant(f"br{i}", "BR", "SD")], f"Rede BR {i}")
+        for i in range(5)
+    ]
+    only_omitted = _card("pt-1", ["PT"], [_variant("pt1", "PT", "SD")], "Rede PT")
+    store = _budgeted_store(tmp_path, monkeypatch, [*foreign, *home, only_omitted])
+    monkeypatch.setattr(
+        crs, "MOBILE_CATALOG_BUDGET_BYTES", crs._snapshot_json_bytes(foreign) // 2
+    )
+
+    full = store.published_catalog_v2()
+    assert not {key for key in _published_keys(full) if key.startswith(("br-", "pt-"))}
+
+    scoped = store.published_catalog_v2_scoped("BR")
+    assert sorted(_published_keys(scoped)) == [*(f"br-{i}" for i in range(5)), "jornal"]
+    counts = {
+        c["slug"]: c["count"] for c in scoped["manifest"]["snapshot"]["categories"]
+    }
+    assert counts == {"noticias": 1, "todos": 5}
+    # País que só existe entre os cortados também tem recorte.
+    assert _published_keys(store.published_catalog_v2_scoped("PT")) == ["pt-1"]
+    # O cliente do catálogo inteiro não recebe nem fica sabendo dos cortados.
+    assert "omitted" not in full["manifest"]
+
+
+def test_the_budget_still_bounds_the_country_slice(tmp_path, monkeypatch):
+    home = [
+        _card(f"br-{i:03d}", ["BR"], [_variant(f"br{i}", "BR", "SD")], f"Rede {i}")
+        for i in range(600)
+    ]
+    store = _budgeted_store(tmp_path, monkeypatch, home)
+    budget = crs._snapshot_json_bytes(home) // 3
+    monkeypatch.setattr(crs, "MOBILE_CATALOG_BUDGET_BYTES", budget)
+
+    scoped = store.published_catalog_v2_scoped("BR")
+    keys = _published_keys(scoped)
+
+    # Mais de uma página de cortados foi relida e o teto continua valendo.
+    assert len(store.published_catalog_v2()["omitted"]) == 2
+    assert "jornal" in keys
+    assert 100 < len(keys) < 300
+    assert crs._snapshot_json_bytes(_published_groups(scoped)) <= budget
 
 
 def test_scoped_generation_rejects_a_generation_without_manifest():
@@ -643,9 +732,7 @@ def test_scoped_generation_is_built_once_and_bounded(store, monkeypatch):
 
 
 def test_scoped_generation_none_without_published_snapshot(monkeypatch):
-    monkeypatch.setattr(
-        crs.ChannelStore, "published_catalog_snapshot", lambda _self: None
-    )
+    monkeypatch.setattr(crs.ChannelStore, "_mobile_catalog", lambda _self: None)
     instance = crs.ChannelStore()
     assert instance.published_catalog_v2_scoped("BR") is None
     assert instance.catalog_v2_chunk("run-x", "BR.abc") is None
@@ -777,9 +864,9 @@ def _count_builds(monkeypatch):
     real_full = crs._catalog_v2_generation
     real_scoped = crs._catalog_v2_scoped_generation
 
-    def counting_full(payload):
+    def counting_full(payload, omitted):
         full.append(str(payload["run_id"]))
-        return real_full(payload)
+        return real_full(payload, omitted)
 
     def counting_scoped(generation, country):
         scoped.append((str(generation["run_id"]), country))
@@ -960,7 +1047,7 @@ def test_warm_round_that_fails_gives_the_next_build_back_to_the_request(
     store.published_catalog_v2()
     store.test_state["run"] = "run-pais-2"
 
-    def broken(_payload):
+    def broken(_payload, _omitted):
         raise RuntimeError("geração quebrada")
 
     real = crs._catalog_v2_generation
