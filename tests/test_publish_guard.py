@@ -267,6 +267,35 @@ def test_daily_holds_a_large_drop_and_release_publishes_it(project_env, monkeypa
         pipeline.publish_held(held["run_id"], post_publish=False)
 
 
+def test_held_daily_still_hands_the_vod_inventory_over(project_env, monkeypatch):
+    """O job semanal de VOD tem trava própria e não pode ler a lista da véspera."""
+    monkeypatch.delenv("IPTV_PUBLISH_ALLOW_DROP", raising=False)
+    monkeypatch.delenv("IPTV_PUBLISH_MAX_DROP_PCT", raising=False)
+    monkeypatch.setenv("IPTV_DAILY_VOD", "0")
+    legacy = project_env["current"]
+
+    def install(sources, vod_titles):
+        _install_daily(monkeypatch, project_env, sources)
+        normalize = pipeline.normalize_playlist
+
+        def with_vod():
+            _playlist(pipeline.CURRENT_DIR / "vod-merged.m3u", {"filmes": vod_titles})
+            return normalize()
+
+        monkeypatch.setattr(pipeline, "normalize_playlist", with_vod)
+
+    install({"grande": 85, "media": 15}, 3)
+    assert pipeline.daily_refresh()["status"] == "published"
+    install({"media": 15}, 7)
+    assert pipeline.daily_refresh()["status"] == "held"
+
+    def count(name):
+        return (legacy / name).read_text(encoding="utf-8").count("#EXTINF")
+
+    assert count("vod-merged.m3u") == 7
+    assert count("functional.m3u") == 100
+
+
 def test_allow_drop_publishes_the_drop(project_env, monkeypatch):
     monkeypatch.delenv("IPTV_PUBLISH_MAX_DROP_PCT", raising=False)
     _install_daily(monkeypatch, project_env, {"grande": 85, "media": 15})
