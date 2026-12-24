@@ -488,6 +488,7 @@ Todas sobrescrevem os padrões do código sem alterar arquivos de config.
 | `IPTV_FETCH_RETRIES` | `1`        | Tentativas em caso de falha                     |
 | `IPTV_FETCH_LIMIT`   | `0`        | Baixar só N fontes (0 = todas)                  |
 | `IPTV_FETCH_MIRROR_MAX_AGE_DAYS` | `7` | Idade máxima do raw reaproveitado quando a fonte falha ou responde só `#EXTM3U`, sem entradas. Conta a partir do download real: a cópia grava ao lado `<fonte>.m3u.origin` com o dia de origem, e copiar uma cópia mantém esse dia. Acima do limite a fonte sai do run |
+| `IPTV_SOURCE_EMPTIED_MIN_LINES` | `2000` | Tamanho, em linhas no fetch anterior, a partir do qual uma fonte que esvaziou gera aviso no mesmo dia, mesmo quando o cache cobre a falta. O aviso diz quantos dias o cache ainda vale e fica crítico quando as fontes esvaziadas somam 20% do inventário. |
 | `IPTV_FETCH_MAX_BYTES` | `0`      | Teto de bytes por fonte (Range HTTP; 0 = ilimitado). Trunca dumps gigantes em vez de abortar |
 | `IPTV_SOURCE_MAX_ENTRIES` | `0`   | Teto de entradas por fonte no merge (0 = ilimitado)  |
 | `IPTV_MERGE_SPLIT_VOD` | `1` | O merge grava o VOD em `playlists/current/vod-merged.m3u`, com dedup por hash, em vez de mantê-lo em memória; o normalize lê esse arquivo junto do `master.m3u`. Desligado quando `IPTV_CATALOG_PERSIST_VOD=1` |
@@ -748,6 +749,8 @@ verificação de reprodução.
 | `IPTV_STREAM_VAULT_PROBATION_PCT` | `5` | Porcentagem dos streams em descanso que voltam à validação a cada run, sorteada por dia e URL. `0` desliga. |
 | `IPTV_STREAM_VAULT_PROBATION_KNOWN_PCT` | `25` | A mesma fatia para canais de família do registro (`src/channel_families.json`): Premiere, SporTV, ESPN... |
 | `IPTV_PUBLISH_MAX_DROP_PCT` | `10` | Trava do daily (AUD-52): queda de publicados acima desta porcentagem, contra o snapshot de `current.json`, grava o snapshot sem trocar o ponteiro e termina o run como segurado (exit 3). `0` desliga. Medido em 30 pares de dailies: a pior queda normal foi 5,4%. |
+| `IPTV_PUBLISH_MAX_DEAD_PCT` | `10` | Teto de mortes provadas que a trava do daily desconta. O canal no ar que reprova ganha um segundo teste no mesmo run; se os dois forem definitivos, ou se ele esgotar a carência de falhas, sai do publicado sem contar como perda. Acima do teto nada é descontado, porque morte em massa costuma ser defeito nosso ou queda de rede. `0` desliga o desconto. |
+| `IPTV_LINEAR_CARRY_DAYS` | `7` | Dias que um canal no ar continua no pool depois que a fonte dele sumiu. A validação testa cada um todo dia. |
 | `IPTV_PUBLISH_ALLOW_DROP` | `0` | Com `1`, o daily publica mesmo acima da trava. Para liberar um run já segurado sem refazer o daily, use `streamworks cli publish-held --run-id RUN_ID`. |
 | `IPTV_FULL_GATE_MODE` | `enforcing` | `enforcing` grava `quality-*.json` e bloqueia promoção quando o gate falha; `audit` apenas avisa. |
 | `IPTV_FULL_MAX_TRANSIENT_PCT` | `20.0` | Teto de `transient_unresolved` do full gate; valores acima bloqueiam a promoção do snapshot. |

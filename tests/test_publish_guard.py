@@ -287,7 +287,30 @@ def test_held_daily_still_hands_the_vod_inventory_over(project_env, monkeypatch)
     install({"grande": 85, "media": 15}, 3)
     assert pipeline.daily_refresh()["status"] == "published"
     install({"media": 15}, 7)
-    assert pipeline.daily_refresh()["status"] == "held"
+    grace = pipeline.FUNCTIONAL_GRACE_PATH
+    grace.write_text('{"published": {"no-ar": 1}}', encoding="utf-8")
+    monkeypatch.setattr(
+        pipeline,
+        "build_stats",
+        lambda *_: {
+            "today": pipeline.today_str(),
+            "source_health": {
+                "emptied_sources": [{"name": "grande", "before": 9, "after": 0}]
+            },
+        },
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "validate_playlist",
+        lambda: {"written": pipeline.FUNCTIONAL_GRACE_PATH.write_text("{}")},
+    )
+    held = pipeline.daily_refresh()
+    assert held["status"] == "held"
+    # O run retido não gasta a carência de quem segue no ar.
+    assert "no-ar" in grace.read_text(encoding="utf-8")
+    day = project_env["reports"] / pipeline.today_str()
+    message = json.loads((day / f"held-{held['run_id']}.json").read_text())["message"]
+    assert "Atenção: fontes grandes esvaziaram: grande (9 → 0 linhas)" in message
 
     def count(name):
         return (legacy / name).read_text(encoding="utf-8").count("#EXTINF")

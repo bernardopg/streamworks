@@ -19,6 +19,12 @@ mensagem, como pista.
 O filme que saiu da lista de canais porque passou ao VOD não é perda, desde que
 o VOD publicado já o sirva. A prova é individual, por endereço e título, no
 banco apontado por ``vod-current.json``; sem ela a saída conta como queda.
+
+O canal que morreu também não é perda da publicação, se a morte foi provada:
+dois testes definitivos no mesmo run ou a carência inteira de falhas. De um dia
+para o outro saem de 4% a 8% das variantes, e sem esse desconto um limite de 1%
+seguraria todo daily. Acima de ``IPTV_PUBLISH_MAX_DEAD_PCT`` o desconto não
+vale: morte em massa costuma ser defeito nosso ou queda de rede.
 """
 
 from __future__ import annotations
@@ -44,20 +50,33 @@ TOP_SOURCES = 5
 PUBLISHED_FILE = "functional.m3u"
 POOL_FILE = "normalized.m3u"
 SCOPE_EXCLUDED_FILE = "scope_excluded.txt"
+#: Identidades (hash) que estavam no ar e morreram com prova nesta rodada.
+CONFIRMED_DEAD_FILE = "confirmed_dead.txt"
+#: Teto (em %) de mortes provadas que a trava aceita descontar.
+DEFAULT_MAX_DEAD_PCT = 10.0
 
 _SOURCE_RE = re.compile(r'\biptv-source="([^"]*)"')
 
 
-def max_drop_pct(env: Mapping[str, str] | None = None) -> float:
-    """Limite de ``IPTV_PUBLISH_MAX_DROP_PCT``; 0 desliga a trava."""
-    raw = (env if env is not None else os.environ).get("IPTV_PUBLISH_MAX_DROP_PCT")
+def _pct(name: str, default: float, env: Mapping[str, str] | None) -> float:
+    raw = (env if env is not None else os.environ).get(name)
     if raw is None or not raw.strip():
-        return DEFAULT_MAX_DROP_PCT
+        return default
     try:
         value = float(raw.strip().replace(",", "."))
     except ValueError:
-        return DEFAULT_MAX_DROP_PCT
+        return default
     return max(0.0, min(value, 100.0))
+
+
+def max_drop_pct(env: Mapping[str, str] | None = None) -> float:
+    """Limite de ``IPTV_PUBLISH_MAX_DROP_PCT``; 0 desliga a trava."""
+    return _pct("IPTV_PUBLISH_MAX_DROP_PCT", DEFAULT_MAX_DROP_PCT, env)
+
+
+def max_dead_pct(env: Mapping[str, str] | None = None) -> float:
+    """Teto de ``IPTV_PUBLISH_MAX_DEAD_PCT``; 0 desliga o desconto de mortes."""
+    return _pct("IPTV_PUBLISH_MAX_DEAD_PCT", DEFAULT_MAX_DEAD_PCT, env)
 
 
 def drop_allowed(env: Mapping[str, str] | None = None) -> bool:
@@ -194,6 +213,28 @@ def _migrated_ids(path: Path, pointer: Path | None) -> set[bytes]:
         return set()
 
 
+def _identity(url: str) -> bytes:
+    return hashlib.sha256(canonicalize_stream_url(url).cache_key.encode()).digest()
+
+
+def write_confirmed_dead(directory: Path, urls: Iterable[str]) -> None:
+    """Grava a prova por hash; o endereço pode conter credencial."""
+    lines = sorted(_identity(url).hex() + "\n" for url in urls)
+    (directory / CONFIRMED_DEAD_FILE).write_text("".join(lines), encoding="utf-8")
+
+
+def _confirmed_dead(directory: Path) -> set[bytes]:
+    try:
+        text = (directory / CONFIRMED_DEAD_FILE).read_text(encoding="utf-8")
+    except OSError:
+        return set()
+    return {
+        bytes.fromhex(line)
+        for line in text.splitlines()
+        if re.fullmatch("[a-f0-9]{64}", line)
+    }
+
+
 def _variant_ids(
     path: Path, released: Callable[[str, str], bool] | None = None
 ) -> tuple[set[bytes], set[bytes]]:
@@ -208,8 +249,7 @@ def _variant_ids(
                 if url.startswith("#EXTINF:"):
                     info = url
                 elif url and not url.startswith("#"):
-                    key = canonicalize_stream_url(url).cache_key
-                    identity = hashlib.sha256(key.encode()).digest()
+                    identity = _identity(url)
                     if released is not None and released(info, url):
                         excluded.add(identity)
                     else:
@@ -297,6 +337,26 @@ def evaluate(
                     "missing": missing,
                     "drop_pct": drop,
                 }
+    # As outras categorias já descontadas nunca chegaram ao pool; quem morreu
+    # chegou e foi testado, então os conjuntos não se cruzam.
+    dead = (_confirmed_dead(candidate_dir) & old_ids) - new_ids if pool_after else set()
+    if dead and new_ids:
+        count = len(dead)
+        cap = max_dead_pct()
+        accepted = count < eligible and count * 100 <= cap * eligible
+        if accepted:
+            missing -= count
+            eligible -= count
+            before -= count
+            drop = _drop_pct(before, after) or 0.0
+        result["dead"] = {
+            "confirmed": count,
+            "limit_pct": cap,
+            "accepted": accepted,
+            "eligible": eligible,
+            "missing": missing,
+            "drop_pct": drop,
+        }
     strict = bool(previous_run_id) and previous_run_id == os.environ.get(
         "IPTV_PROTECT_SNAPSHOT"
     )
@@ -363,6 +423,16 @@ def message(run_id: str, guard: Mapping[str, Any]) -> str:
             f"Passaram ao VOD publicado: {_fmt(migration['moved'])} • "
             f"perdas elegíveis: {_fmt(migration['missing'])} de "
             f"{_fmt(migration['eligible'])}"
+        )
+    if dead := guard.get("dead"):
+        lines.append(
+            f"Mortes confirmadas por reteste: {_fmt(dead['confirmed'])}"
+            + (
+                ""
+                if dead["accepted"]
+                else f" (acima do teto de {_fmt(float(dead['limit_pct']))}%, não descontadas)"
+            )
+            + f" • perdas elegíveis: {_fmt(dead['missing'])} de {_fmt(dead['eligible'])}"
         )
     if pool.get("drop_pct") is not None:
         lines.append(
