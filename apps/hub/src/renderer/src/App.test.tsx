@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { apiProbe, fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands, lookupChannelGroups } from '@/api/client'
+import { apiProbe, fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands, fetchVodSources, lookupChannelGroups } from '@/api/client'
 import type { AddonItem } from '@/api/client'
 import type { Category, Channel, ChannelGroup, VodSeries } from '@/types'
 import { useAppContext } from '@/context/AppContext'
@@ -20,6 +20,7 @@ vi.mock('@/api/client', () => ({
   fetchPreferences: vi.fn().mockRejectedValue(new Error('sem rota')),
   savePreferences: vi.fn(),
   lookupChannelGroups: vi.fn().mockResolvedValue({}),
+  fetchVodSources: vi.fn(),
   apiBase: () => '',
 }))
 
@@ -422,6 +423,29 @@ describe('App', () => {
     window.history.replaceState(null, '', '#/live/__history__')
     window.dispatchEvent(new HashChangeEvent('hashchange'))
     expect(await screen.findByRole('region', { name: 'row __history__' })).toBeInTheDocument()
+  })
+
+  it('filme salvo toca com as fontes atuais do catálogo, não com a URL guardada', async () => {
+    const user = userEvent.setup()
+    const saved = { ...channel('vod_a', 'Filme Salvo'), catalog: { kind: 'movie' } } as Channel
+    localStorage.setItem('iptv_library_v2', JSON.stringify({
+      updatedAt: 1, favorites: [], history: [saved], vodProgress: {},
+    }))
+    vi.mocked(lookupChannelGroups).mockResolvedValue({})
+    vi.mocked(fetchVodSources).mockResolvedValue({ ok: true, items: [
+      { id: 'vod_b', title: 'Filme Salvo', url: 'http://example.test/novo.mp4', source: 'b' },
+      { id: 'vod_c', title: 'Filme Salvo', url: 'http://example.test/reserva.mp4', source: 'c' },
+    ] })
+    window.history.replaceState(null, '', '#/live/__history__')
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: 'Filme Salvo' }))
+    expect(await screen.findByRole('dialog', { name: /player mock filme salvo/i })).toBeInTheDocument()
+    expect(fetchVodSources).toHaveBeenCalledWith('vod_a', expect.any(AbortSignal))
+    // A entrada antiga dá lugar à fonte que tocou: um filme, um card.
+    await waitFor(() => {
+      const { history } = JSON.parse(localStorage.getItem('iptv_library_v2') ?? '{}') as { history: Channel[] }
+      expect(history.map(item => item.url)).toEqual(['http://example.test/novo.mp4'])
+    })
   })
 
   it('backend incompatível numa categoria mostra o estado e as ações', async () => {

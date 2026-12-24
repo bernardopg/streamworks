@@ -53,12 +53,26 @@ export interface Channel {
    * mesmo (`addon:tipo:id`) qualquer que seja o addon ou o stream que tocou.
    */
   progress_key?: string;
+  /** Áudio da fonte de VOD (`dublado`, `dual`, `legendado`); vazio quando ela não diz. */
+  audio?: string;
   /**
    * Nome do card de onde o canal foi aberto ("ESPN"). O título da fonte
    * ("ESPN 4K", "BAND SPORTS [FHD]") muda a cada troca de fonte; o player
    * mostra este nome enquanto existir.
    */
   card_name?: string;
+}
+
+/** Uma das fontes de um título do Cinema, na ordem em que o player as tenta. */
+export interface VodSource {
+  id: string;
+  title: string;
+  url: string;
+  headers?: Record<string, string>;
+  quality?: string;
+  audio?: string;
+  language?: string;
+  source: string;
 }
 
 export interface VodItem {
@@ -77,6 +91,11 @@ export interface VodItem {
   episode?: number | null;
   audio?: string;
   meta?: VodMeta | null;
+  /** Visão por título: gêneros canônicos, o principal primeiro. */
+  genres?: string[];
+  source_count?: number;
+  /** Visão por título: as fontes, a melhor primeiro (servidor antigo não manda). */
+  sources?: VodSource[];
 }
 /** Ficha do TMDB (e notas do OMDb) anexada pelo backend a filmes e séries. */
 export interface VodMeta {
@@ -113,6 +132,7 @@ export interface VodSeries {
   logo: string;
   episode_count: number;
   season_count: number;
+  genres?: string[];
   audio?: string;
   meta?: VodMeta | null;
 }
@@ -128,6 +148,8 @@ export interface VodSummary {
   episodes: number;
   countries: VodFacet[];
   genres: VodFacet[];
+  /** Visão por título: os gêneros de cada aba. Programas não têm gênero canônico. */
+  genres_by?: { movies: VodFacet[]; series: VodFacet[] };
   /** ADD-23: seções do Cinema com títulos no catálogo próprio (servidor antigo não manda). */
   sections?: VodSection[];
 }

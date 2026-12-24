@@ -207,7 +207,11 @@ export function refreshFavorites(
 }
 
 export function pushHistory(state: LibraryState, channel: Channel, now = Date.now()): LibraryState {
-  const history = [channel, ...state.history.filter(item => item.id !== channel.id)].slice(0, MAX_HISTORY)
+  // A chave do progresso é a do título: o filme que caiu em três fontes até
+  // tocar é uma entrada só, com a fonte que ficou.
+  const title = (item: Channel) => item.progress_key ?? item.id
+  const history = [channel, ...state.history.filter(item => item.id !== channel.id && title(item) !== title(channel))]
+    .slice(0, MAX_HISTORY)
   return { ...state, history, updatedAt: now }
 }
 

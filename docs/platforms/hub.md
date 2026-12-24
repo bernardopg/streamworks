@@ -42,7 +42,7 @@ publicado, os arquivos para download, o pipeline nem o Cinema.
 
 - **Explorar** reúne guia, esportes, rádio, infantil e categorias de TV.
 - **Ao vivo** (`#/live/*`): destaques, categorias, países, marcas, busca e player de canais lineares.
-- **Cinema** (`#/cinema`): filmes, séries, temporadas, episódios, países e gêneros vindos do snapshot VOD independente, com pôster, backdrop e ficha técnica do TMDB quando `vod-enrich` já rodou.
+- **Cinema** (`#/cinema`): filmes, séries, temporadas, episódios, países e gêneros vindos do snapshot VOD independente, com pôster, backdrop e ficha técnica do TMDB quando `vod-enrich` já rodou. Cada filme aparece uma vez, com todas as fontes dentro: "Assistir" toca a melhor e passa para a próxima quando uma falha, e "Escolher a fonte" na ficha deixa começar por outra.
 - **Addons**: em Configurações → Addons instala-se um addon por URL (protocolo do Stremio); as fileiras e a busca dele aparecem no Cinema, em "Dos seus addons", e a ficha lista os streams por addon. Guia em [Addons](../integrations/addons.md).
 - **Seções do Cinema**: Animes, Doramas, Novelas, Novelinhas e Desenhos, na barra de filtros. A seção escolhida filtra as fileiras dos addons e o catálogo próprio. Regras em [Addons](../integrations/addons.md#seções-do-cinema).
 - **Buscar** separa canais e rádios do Cinema. Nos resultados dos addons, confira a origem antes de abrir a ficha.

@@ -66,7 +66,10 @@ interface SourceLike {
   source?: string
   country?: string
   health?: string
+  audio?: string
 }
+
+const AUDIO_NOTES: Record<string, string> = { legendado: 'legendado', dublado: 'dublado', dual: 'dual áudio' }
 
 /**
  * Rótulo de cada fonte de um grupo. Quando várias fontes têm o mesmo nome
@@ -87,6 +90,8 @@ export function sourceLabels(sources: SourceLike[]): string[] {
     const name = names[index]
     let label = (counts.get(name) ?? 0) > 1 ? `Fonte ${index + 1} · ${name}` : name
     if (showCountry) label = `${countryCode(item.country) ?? 'Global'} · ${label}`
+    const audio = AUDIO_NOTES[item.audio ?? '']
+    if (audio) label = `${label} · ${audio}`
     const note = HEALTH_NOTES[item.health ?? '']
     return note ? `${label} · ${note}` : label
   })

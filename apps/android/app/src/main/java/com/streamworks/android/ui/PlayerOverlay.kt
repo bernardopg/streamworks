@@ -197,10 +197,12 @@ fun PlayerOverlay(
         nextVariantUrl(group, currentUrl)
     }
 
-    LaunchedEffect(error, currentUrl, reloadToken, casting) {
+    // `nextUrl` entra na chave: as fontes de um filme do histórico chegam do
+    // servidor com o player já aberto, às vezes depois da falha.
+    LaunchedEffect(error, currentUrl, reloadToken, casting, nextUrl) {
         if (error != null && !casting && !autoTried && nextUrl != null) {
-            autoTried = true
             kotlinx.coroutines.delay(1400)
+            autoTried = true
             error = null
             onPickVariant(nextUrl)
         }
@@ -254,9 +256,11 @@ fun PlayerOverlay(
                         reloadToken = reloadToken,
                         headers = variant.headers,
                         subtitles = com.streamworks.android.data.AddonSubtitleStore.forVariant(variant.id),
-                        resumePlayback = group.primary.id.startsWith("vod:") || group.key.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX),
-                        // Addon: o grupo é o título (`addon:tipo:id`), o mesmo para todas as fontes.
-                        progressKey = group.key.takeIf { it.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX) },
+                        resumePlayback = SourceChoice.isTitle(group) || group.key.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX),
+                        // Addon e Cinema: o grupo é o título, o mesmo para todas as fontes.
+                        progressKey = group.key.takeIf { SourceChoice.isTitle(group) || it.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX) },
+                        // Até a 1.26 o ponto de um filme era guardado pela URL dele.
+                        progressAliases = if (SourceChoice.isTitle(group)) group.variants.flatMap { listOf(it.id, it.url) } else emptyList(),
                         onState = { playerState = it; if (it != PlayerState.ERROR) error = null },
                         onError = { error = it },
                         modifier = Modifier.fillMaxSize(),
@@ -532,7 +536,9 @@ internal fun PlayerSettingsSheet(
             // fonte tocável, com o mesmo nome ("BR · FHD · Fonte 2"). Por
             // edição e qualidade só a primeira fonte de cada par era alcançável.
             val sources = remember(group) { SourceChoice.playable(group) }
-            if (tv && sources.size > 1) {
+            // Num filme, idioma e servidor importam mais que a qualidade: vale
+            // a lista de fontes no celular também.
+            if ((tv || SourceChoice.isTitle(group)) && sources.size > 1) {
                 SheetHeading("Fonte")
                 val rows = remember(sources) { sources.map { SourceChoice.rowParts(sources, it) } }
                 Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -623,6 +629,18 @@ private fun SourceSelector(
     modifier: Modifier = Modifier,
     onPick: (ChannelVariant) -> Unit,
 ) {
+    if (SourceChoice.isTitle(group)) {
+        val sources = remember(group) { SourceChoice.playable(group) }
+        if (sources.size > 1) Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionLabel("Fonte", SW.VioletSoft)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(sources, key = { it.url }) { source ->
+                    ChoiceChip(SourceChoice.rowLabel(sources, source), active = source.url == current.url) { onPick(source) }
+                }
+            }
+        }
+        return
+    }
     val editions = SourceChoice.editions(group)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (editions.size > 1) {

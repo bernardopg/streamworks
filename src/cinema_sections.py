@@ -60,7 +60,7 @@ _RULES = tuple(
             r"|\bshort dramas?\b|\bmicro ?dramas?\b|\breels? ?shorts?\b"
             r"|\bdramas? verticais\b|\bdrama vertical\b",
         ),
-        ("anime", r"\banimes?\b|\bdonghuas?\b|\bcrunchyroll\b|\bfunimation\b"),
+        ("anime", r"\banimes?\b|\bdonghuas?\b|\bcruncho?y?roll\b|\bfunimation\b"),
         (
             "dorama",
             r"\bdoramas?\b|\b[kcj] ?dramas?\b"

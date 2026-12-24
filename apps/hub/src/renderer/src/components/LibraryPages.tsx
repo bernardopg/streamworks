@@ -4,10 +4,9 @@ import { Bookmark, Check, ChevronRight, X } from 'lucide-react'
 import { useAppContext } from '@/context/AppContext'
 import { identity, type Saved } from '@/lib/workspace'
 import { openSeries, openAddonTitle } from '@/lib/cinemaIntent'
-import { tmdbImage } from '@/lib/vod'
-import type { Channel } from '@/types'
+import { tmdbImage, vodPlayback } from '@/lib/vod'
+import type { Channel, ChannelVariant } from '@/types'
 import { fetchVodMovies } from '@/api/client'
-import { asChannel } from '@/lib/vod'
 
 function compactMeta(meta: import('@/types').VodMeta | null | undefined) {
   return meta && { ...meta, cast: [], directors: [], overview: '', backdrop_path: '' }
@@ -23,7 +22,7 @@ export function SaveButton({ entry }: { entry: Saved }) {
     const ref: Saved = entry.kind === 'addon'
       ? { kind: 'addon', item: { ...entry.item, description: '', background: '', genres: [] } }
       : entry.kind === 'movie'
-        ? { kind: 'movie', item: { ...entry.item, url:'', headers:undefined, source:'', meta: compactMeta(entry.item.meta) } }
+        ? { kind: 'movie', item: { ...entry.item, url:'', headers:undefined, source:'', sources:undefined, meta: compactMeta(entry.item.meta) } }
         : { kind: 'series', item: { ...entry.item, meta: compactMeta(entry.item.meta) } }
     customize?.({ saved: active ? list.filter(v => identity(v) !== identity(entry)) : [ref,...list] })
   }
@@ -32,7 +31,7 @@ export function SaveButton({ entry }: { entry: Saved }) {
   </button>
 }
 
-interface Props { navigate: (slug: string) => void; play: (channel: Channel) => void }
+interface Props { navigate: (slug: string) => void; play: (channel: Channel, variants?: ChannelVariant[]) => void }
 export function SavedPage({ navigate, play }: Props) {
   const { workspace, customize } = useAppContext()
   const list = workspace?.saved ?? []
@@ -44,9 +43,9 @@ export function SavedPage({ navigate, play }: Props) {
       setError('')
       try {
         const res = await fetchVodMovies({ q: entry.item.title, limit: 100 })
-        const item = res.items.find(v => v.id === entry.item.id || identity({kind:'movie',item:v}) === identity(entry))
+        const item = res.items.find(v => v.id === entry.item.id || v.sources?.some(source => source.id === entry.item.id) || identity({kind:'movie',item:v}) === identity(entry))
         if (!item) setError('Filme indisponível no catálogo atual.')
-        else play(asChannel(item, 'movie'))
+        else play(...vodPlayback(item, 'movie'))
       } catch { setError('Não foi possível consultar o catálogo.') }
       finally { setBusy(false) }
       return

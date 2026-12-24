@@ -217,6 +217,8 @@ def test_main_initializes_and_always_closes_server(monkeypatch) -> None:
     assert crs.main() == 0
     assert events == [
         "dashboard",
+        # O catálogo VOD é conferido em segundo plano desde o começo.
+        "thread.start",
         "relay.refresh",
         "thread.start",
         "thread.start",

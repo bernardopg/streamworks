@@ -60,17 +60,19 @@ class VodSource(Protocol):
 
     def available(self) -> bool: ...
 
-    def summary(self) -> dict[str, Any]: ...
+    def summary(self, *, view: str) -> dict[str, Any]: ...
 
     def movies(
-        self, *, query: str, genre: str, limit: int, offset: int
+        self, *, query: str, genre: str, limit: int, offset: int, view: str
     ) -> dict[str, Any]: ...
 
     def series(
-        self, *, query: str, genre: str, limit: int, offset: int
+        self, *, query: str, genre: str, limit: int, offset: int, view: str
     ) -> dict[str, Any]: ...
 
     def item(self, item_id: str) -> dict[str, Any] | None: ...
+
+    def copies(self, item_id: str) -> list[dict[str, Any]]: ...
 
     def series_videos(self, series_id: str) -> dict[str, Any] | None: ...
 
@@ -231,7 +233,7 @@ class CatalogExport:
     # -- manifesto ---------------------------------------------------------
 
     def manifest(self) -> dict[str, Any]:
-        vod = self.vod.summary() if self.vod.available() else {}
+        vod = self.vod.summary(view="titles") if self.vod.available() else {}
         categories = self.live.get_categories()
         vod_genres = [
             str(row["value"])
@@ -325,7 +327,9 @@ class CatalogExport:
         # quem montar o pedido à mão.
         if ADULT_GENRE.search(genre):
             return {"metas": []}
-        page = listing(query=search, genre=genre, limit=PAGE_SIZE, offset=skip)
+        page = listing(
+            query=search, genre=genre, limit=PAGE_SIZE, offset=skip, view="titles"
+        )
         return {"metas": [_preview(item, content_type) for item in page["items"]]}
 
     def _live_page(self, search: str, genre: str, skip: int) -> list[dict[str, Any]]:
@@ -455,7 +459,7 @@ class CatalogExport:
             item = self.vod.item(own_id)
             if item is None or item.get("kind") != "movie":
                 return None
-            return {"streams": [_vod_stream(item)]}
+            return {"streams": [_vod_stream(copy) for copy in self.vod.copies(own_id)]}
         if content_type == "series" and kind == "episode":
             item = self.vod.item(own_id)
             if item is None or item.get("kind") != "episode":

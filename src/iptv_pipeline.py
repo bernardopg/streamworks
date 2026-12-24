@@ -12786,6 +12786,7 @@ def validate_vod_playlist(
             source_playlist=str(source),
             run_id=vod_run.run_id,
             restore_title=title_restorer(VOD_METADATA_CACHE),
+            metadata_cache=VOD_METADATA_CACHE,
         )
         pointer_path = live_current.parent / "vod-current.json"
         publish_gate = _vod_publish_gate(
@@ -12824,6 +12825,7 @@ def validate_vod_playlist(
                             "recordings",
                             "episodes",
                             "total",
+                            "titles",
                         )
                     },
                 },

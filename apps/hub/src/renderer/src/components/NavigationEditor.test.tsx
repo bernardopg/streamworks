@@ -93,6 +93,34 @@ describe('Abrir um título salvo', () => {
     }
   })
 
+  it('salva o filme sem URLs e toca com todas as fontes atuais', async () => {
+    const api = await import('@/api/client')
+    const source = (id: string) => ({ id, title: 'A viagem', url: `https://${id}.example.test/v`, source: id, quality: '', language: 'pt' })
+    const item = {
+      id: 'm1', title: 'A viagem', genre: 'Drama', logo: '', source: 'm1', language: 'pt', country: 'BR',
+      url: 'https://m1.example.test/v', sources: [source('m1'), source('m2')],
+    }
+    const customize = vi.fn()
+    render(<AppContext.Provider value={makeAppContext({ workspace: {}, customize })}><SaveButton entry={{ kind: 'movie', item }} /></AppContext.Provider>)
+    fireEvent.click(screen.getByRole('button'))
+    expect(JSON.stringify(customize.mock.lastCall?.[0])).not.toContain('example.test')
+
+    // Salvo pela segunda cópia: o título de hoje a contém, então ele abre.
+    const play = vi.fn()
+    const movies = vi.spyOn(api, 'fetchVodMovies').mockResolvedValue({
+      ok: true, available: true, total: 1, offset: 0, limit: 100, items: [{ ...item, title: 'A Viagem (2020)' }],
+    })
+    try {
+      const saved = [{ kind: 'movie', item: { ...item, id: 'm2', url: '', source: '', sources: undefined } }] as Saved[]
+      render(<AppContext.Provider value={makeAppContext({ workspace: { saved } })}><SavedPage navigate={vi.fn()} play={play} /></AppContext.Provider>)
+      fireEvent.click(screen.getByText('A viagem'))
+      await waitFor(() => expect(play).toHaveBeenCalled())
+      expect(play.mock.lastCall?.[1].map((v: { id: string }) => v.id)).toEqual(['m1', 'm2'])
+    } finally {
+      movies.mockRestore()
+    }
+  })
+
   it('abre as fichas de séries e addons no Cinema', async () => {
     const navigate = vi.fn()
     const { takeSeries, takeAddonTitle } = await import('@/lib/cinemaIntent')

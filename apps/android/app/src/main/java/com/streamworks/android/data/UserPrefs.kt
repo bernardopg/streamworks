@@ -89,8 +89,9 @@ class UserPrefs(context: Context) {
         touch()
     }
 
-    fun pushHistory(channel: Channel) {
-        val next = (listOf(channel) + _history.value.filterNot { it.id == channel.id })
+    /** [replaces]: outros ids do mesmo título, que saem da lista para ele não aparecer duas vezes. */
+    fun pushHistory(channel: Channel, replaces: Set<String> = emptySet()) {
+        val next = (listOf(channel) + _history.value.filterNot { it.id == channel.id || it.id in replaces })
             .take(MAX_HISTORY)
         _history.value = next
         save(KEY_HISTORY, next)

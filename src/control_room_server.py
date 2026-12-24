@@ -7745,11 +7745,12 @@ def _addon_lists() -> addon_lists.ListStore:
         return _ADDON_LISTS[1]
 
 
-def _vod_catalog() -> VodCatalog:
+def _vod_catalog(*, background: bool = False) -> VodCatalog:
     return VodCatalog(
         ROOT / "playlists" / "vod-current.json",
         CURRENT_DIR / "vod.db",
         VOD_METADATA_CACHE,
+        background=background,
     )
 
 
@@ -7869,8 +7870,13 @@ _KEEPALIVE_IDLE_SECONDS = 15
 _STREAMING_PATH_PREFIXES = ("/hls-proxy", "/stream", addon_torrent.ROUTE)
 
 
-def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
-    vod_store = _vod_catalog()
+def make_handler(
+    mpv: MpvController,
+    relay: HlsRelay,
+    store: ChannelStore,
+    vod_catalog: VodCatalog | None = None,
+):
+    vod_store = vod_catalog or _vod_catalog()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "IPTVControlRoom/1.0"
@@ -8093,9 +8099,23 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     return
 
             if parsed.path == "/api/vod/summary":
+                view = parse_qs(parsed.query).get("view", [""])[0]
                 json_response(
                     self,
-                    {"ok": True, **vod_store.summary()},
+                    {"ok": True, **vod_store.summary(view=view)},
+                    cache_control="no-cache",
+                )
+                return
+
+            if parsed.path == "/api/vod/sources":
+                # Um título salvo guarda a URL do dia em que foi salvo. O
+                # cliente troca essa URL pelas fontes atuais antes de tocar.
+                item_id = parse_qs(parsed.query).get("id", [""])[0].strip()
+                items = vod_store.copies(item_id) if item_id else []
+                json_response(
+                    self,
+                    {"ok": bool(items), "items": items},
+                    status=HTTPStatus.OK if items else HTTPStatus.NOT_FOUND,
                     cache_control="no-cache",
                 )
                 return
@@ -8127,6 +8147,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                         section=query.get("section", [""])[0].strip(),
                         limit=limit,
                         offset=offset,
+                        view=query.get("view", [""])[0],
                     )
                 json_response(self, {"ok": True, **result})
                 return
@@ -8145,6 +8166,7 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     section=query.get("section", [""])[0].strip(),
                     limit=limit,
                     offset=offset,
+                    view=query.get("view", [""])[0],
                 )
                 json_response(self, {"ok": True, **result})
                 return
@@ -8165,7 +8187,11 @@ def make_handler(mpv: MpvController, relay: HlsRelay, store: ChannelStore):
                     season = int(query["season"][0]) if "season" in query else None
                 except (TypeError, ValueError):
                     season = None
-                result = vod_store.episodes(unquote(parts[3]), season=season)
+                result = vod_store.episodes(
+                    unquote(parts[3]),
+                    season=season,
+                    view=query.get("view", [""])[0],
+                )
                 missing = result.get("available", True) and result.get("series") is None
                 json_response(
                     self,
@@ -9846,7 +9872,11 @@ def main() -> int:
     # geração anterior até o próximo pipeline local.
     print(f"[snapshot] {_ensure_active_snapshot()}", flush=True)
     relay = HlsRelay()
-    vod_lookup = _vod_catalog().has_url
+    # Um catálogo só para o relay e as rotas: cada instância confere o hash do
+    # snapshot por conta própria. A conferência começa já, fora dos pedidos.
+    vod_store = _vod_catalog(background=True)
+    vod_lookup = vod_store.has_url
+    threading.Thread(target=vod_store.warm, daemon=True, name="vod-warm").start()
 
     def catalog_lookup(url: str) -> bool:
         # URLs do índice único também tocam, mesmo fora do functional: a tela
@@ -9874,7 +9904,7 @@ def main() -> int:
         freshness.start_alert_loop(ROOT, _server_shutting_down)
     try:
         server = ControlRoomHTTPServer(
-            (args.host, args.port), make_handler(mpv, relay, store)
+            (args.host, args.port), make_handler(mpv, relay, store, vod_store)
         )
     except OSError as exc:
         if exc.errno != errno.EADDRINUSE:

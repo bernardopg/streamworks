@@ -31,6 +31,32 @@ O resumo traz `sections`, as seções do Cinema com títulos (`id`, `label`,
 `section=<id>`. A regra está em
 [Seções do Cinema](../architecture/addons.md#seções-do-cinema).
 
+### Um título, várias fontes (`view=titles`)
+
+A mesma obra chega por várias listas. A partir do schema 3 do `vod.db`, o
+servidor agrupa as cópias e responde por título quando o pedido traz
+`view=titles`:
+
+- `/api/vod/movies?view=titles` devolve um item por filme, com `sources`
+  (`id`, `title`, `url`, `headers`, `quality`, `audio`, `language`, `source`)
+  na ordem em que o player deve tentar, `source_count` e `genres`. Os campos de
+  sempre (`id`, `url`, `source`) são os da primeira fonte.
+- `/api/vod/series?view=titles` junta as grafias e as marcas de áudio da mesma
+  série, e `/api/vod/series/<id>/episodes?view=titles` devolve um item por
+  episódio, também com `sources`. O id de uma série absorvida continua abrindo
+  a série unificada.
+- `/api/vod/summary?view=titles` conta títulos e traz os gêneros canônicos em
+  português, no máximo 25. A ficha do TMDB manda; o nome da estante da fonte só
+  completa o que ela não tem.
+- `GET /api/vod/sources?id=<id>` devolve as fontes atuais do título de um item
+  salvo pelo cliente, ou 404 quando ele saiu do catálogo.
+
+A resposta em visão de títulos traz `"view": "titles"`. Sem esse campo, o
+servidor ou o snapshot é anterior ao agrupamento e a lista vem no formato
+antigo, uma linha por URL: o cliente trata cada item como título de uma fonte.
+Sem `view`, o formato antigo continua valendo para os clientes já instalados.
+As regras de agrupamento estão em `src/vod_titles.py`.
+
 O campo `contract` viaja em todo payload e é verificado antes de qualquer uso.
 Um consumidor que receba identificador desconhecido recusa o payload e preserva
 o último catálogo válido em cache; nunca degrada silenciosamente.

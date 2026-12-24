@@ -43,12 +43,13 @@ import java.util.concurrent.TimeUnit
 private const val UA =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
-private enum class Kind { HLS, DASH, MPEGTS, PROGRESSIVE, UNKNOWN }
+internal enum class Kind { HLS, DASH, MPEGTS, PROGRESSIVE, UNKNOWN }
 
-private fun detectKind(url: String): Kind {
+internal fun detectKind(url: String): Kind {
     val path = url.substringBefore('?').substringBefore('#').lowercase()
     return when {
-        path.endsWith(".m3u8") || path.endsWith(".m3u") -> Kind.HLS
+        // `.txt`: há servidor de filmes que dá esse nome ao manifesto HLS.
+        path.endsWith(".m3u8") || path.endsWith(".m3u") || path.endsWith(".txt") -> Kind.HLS
         path.endsWith(".mpd") -> Kind.DASH
         path.endsWith(".ts") || path.endsWith(".m2ts") || path.endsWith(".mpegts") -> Kind.MPEGTS
         path.endsWith(".mp4") || path.endsWith(".webm") || path.endsWith(".mkv") ||
@@ -214,6 +215,7 @@ class PlaybackController(context: Context) {
     fun setMedia(
         url: String, title: String, subtitle: String, reloadToken: Long = 0, headers: Map<String, String> = emptyMap(),
         resumePlayback: Boolean = false, subtitles: List<ExternalSubtitle> = emptyList(), progressKey: String? = null,
+        progressAliases: List<String> = emptyList(),
     ) {
         val cleanHeaders = StreamHeaders.sanitize(headers)
         if (!shouldReplaceMedia(url, reloadToken, currentUrl, currentReloadToken, activePlayer.mediaItemCount > 0) && cleanHeaders == currentHeaders) return
@@ -244,7 +246,7 @@ class PlaybackController(context: Context) {
         fallbackTsUrl = hlsCandidate?.let { url }
         load(hlsCandidate ?: url, metadata)
         appContext.startService(android.content.Intent(appContext, MediaPlaybackService::class.java))
-        if (resumable) activePlayer.seekTo(progressStore.read(currentProgressKey ?: url))
+        if (resumable) activePlayer.seekTo(currentProgressKey?.let { progressStore.claim(it, progressAliases) } ?: progressStore.read(url))
     }
 
     private fun load(playUrl: String, metadata: MediaMetadata, kind: Kind = detectKind(playUrl)) {

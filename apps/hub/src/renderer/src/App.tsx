@@ -25,6 +25,7 @@ import CinemaPanel from '@/components/CinemaPanel'
 import { customCategorySlug, useSidebarPreferences } from '@/hooks/useSidebarPreferences'
 import { deferEffect } from '@/lib/deferEffect'
 import { useMediaQuery } from '@/lib/media'
+import { resumeVod } from '@/lib/vod'
 import { openAddonTitle, openSeries } from '@/lib/cinemaIntent'
 import { CINEMA_SLUG, LIVE_SLUG, OPERATIONS_SLUG, PLAYLISTS_SLUG, parseRoute, routeHash } from '@/lib/routes'
 import type { OperationsTab } from '@/lib/routes'
@@ -324,6 +325,13 @@ export default function App() {
     setPlayer(p => ({ channel, isOpen: true, mode, variants, minimized: p.isOpen ? p.minimized : false }))
     pushHistory(channel)
   }, [pushHistory])
+
+  // Início, favoritos e recentes guardam uma fonte só. Filme salvo busca as
+  // fontes atuais antes de tocar, porque a URL guardada pode ter morrido.
+  const openSaved = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline', variants?: ChannelVariant[]) => {
+    if (variants?.length || !channel.id.startsWith('vod_')) return openPlayer(channel, mode, variants)
+    void resumeVod(channel).then(([current, sources]) => openPlayer(current, mode, sources))
+  }, [openPlayer])
 
   const closePlayer = useCallback(() => {
     setPlayer(p => ({ ...p, isOpen: false, channel: null, minimized: false }))
@@ -637,7 +645,7 @@ export default function App() {
             {activeCategory === '__hub__' ? (
               <HubPanel categories={sidebarPreferences.visibleCategories}
                 onNavigate={selectCategory}
-                onPlay={openPlayer}
+                onPlay={openSaved}
                 onClearHistory={clearHistory}
                 favorites={favoriteGroups}
                 history={history}
@@ -647,9 +655,9 @@ export default function App() {
             ) : activeCategory === '__addons__' ? (
               <section className="mx-auto max-w-4xl p-[var(--page-pad)]"><h1 className="my-4 text-xl font-bold">Addons</h1><AddonsPanel backendReady={backendReady}/></section>
             ) : activeCategory === '__list__' ? (
-              <SavedPage navigate={selectCategory} play={openPlayer}/>
+              <SavedPage navigate={selectCategory} play={(channel, variants) => openPlayer(channel, 'inline', variants)}/>
             ) : activeCategory === '__resume__' ? (
-              library.continueWatching.length ? <ResumeRow all entries={library.continueWatching} onPlay={openPlayer}/> : <p className="p-6">Nenhum título em andamento.</p>
+              library.continueWatching.length ? <ResumeRow all entries={library.continueWatching} onPlay={(channel, variants) => openPlayer(channel, 'inline', variants)}/> : <p className="p-6">Nenhum título em andamento.</p>
             ) : activeCategory === LIVE_SLUG || activeCategory === '__guide__' ? (
               <LivePanel guide={activeCategory === '__guide__'}
                 backendReady={backendReady}
@@ -713,7 +721,7 @@ export default function App() {
                     <CategoryRow
                       category={{ ...VIRTUAL_FAVORITES, count: favoriteGroups.length }}
                       groups={favoriteGroups}
-                      onPlay={openPlayer}
+                      onPlay={openSaved}
                       isActive={activeCategory === '__favorites__'}
                     />
                   )}
@@ -732,7 +740,7 @@ export default function App() {
                     <CategoryRow
                       category={{ ...VIRTUAL_HISTORY, count: history.length }}
                       groups={historyGroups}
-                      onPlay={openPlayer}
+                      onPlay={openSaved}
                       isActive={activeCategory === '__history__'}
                     />
                   )}

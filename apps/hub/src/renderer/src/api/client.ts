@@ -14,6 +14,7 @@ import type {
   RunInsights,
   VodEpisodesResponse,
   VodItem,
+  VodSource,
   VodListResponse,
   VodSeries,
   VodSummary,
@@ -322,8 +323,15 @@ export async function fetchCategoryBrands(category: string): Promise<CategoryBra
   return get(`/api/category-brands?category=${encodeURIComponent(category)}`)
 }
 
+// `view=titles`: uma linha por obra, com as fontes dentro. Servidor antigo
+// ignora o parâmetro e devolve uma linha por URL, que o Cinema também entende.
 export async function fetchVodSummary(signal?: AbortSignal): Promise<VodSummary> {
-  return get('/api/vod/summary', signal)
+  return get('/api/vod/summary?view=titles', signal)
+}
+
+/** Fontes atuais de um filme ou episódio, a partir do id de qualquer uma delas. */
+export async function fetchVodSources(id: string, signal?: AbortSignal): Promise<{ ok: boolean; items: VodSource[] }> {
+  return get(`/api/vod/sources?id=${encodeURIComponent(id)}`, signal)
 }
 
 function vodListPath(kind: 'movies' | 'series' | 'recordings', opts: {
@@ -342,6 +350,7 @@ function vodListPath(kind: 'movies' | 'series' | 'recordings', opts: {
   if (opts.section) params.set('section', opts.section)
   if (opts.limit != null) params.set('limit', String(opts.limit))
   if (opts.offset != null) params.set('offset', String(opts.offset))
+  if (kind !== 'recordings') params.set('view', 'titles')
   const query = params.toString()
   return `/api/vod/${kind}${query ? `?${query}` : ''}`
 }
@@ -365,7 +374,7 @@ export async function fetchVodSeries(
 }
 
 export async function fetchVodEpisodes(seriesId: string, season?: number): Promise<VodEpisodesResponse> {
-  const query = season == null ? '' : `?season=${season}`
+  const query = `?${season == null ? '' : `season=${season}&`}view=titles`
   return get(`/api/vod/series/${encodeURIComponent(seriesId)}/episodes${query}`)
 }
 

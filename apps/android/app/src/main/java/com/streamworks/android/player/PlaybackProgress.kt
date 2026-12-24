@@ -9,6 +9,18 @@ internal class PlaybackProgress(context: Context) {
     private val preferences = context.getSharedPreferences("streamworks_vod_progress", Context.MODE_PRIVATE)
     private fun key(url: String) = MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
     fun read(url: String): Long = preferences.getLong(key(url), 0).coerceAtLeast(0)
+    /**
+     * Posição do título [key]. Sem registro próprio, adota o de uma das
+     * fontes dele em [aliases] e o apaga lá: quem termina o filme não volta a
+     * encontrar o ponto antigo.
+     */
+    fun claim(key: String, aliases: List<String>): Long {
+        if (preferences.contains(key(key))) return read(key)
+        val alias = aliases.firstOrNull { it != key && read(it) > 0 } ?: return 0
+        val position = read(alias)
+        preferences.edit { putLong(key(key), position); remove(key(alias)) }
+        return position
+    }
     fun save(url: String, position: Long, duration: Long) {
         preferences.edit {
             putLong(key(url), resumePosition(position, duration))

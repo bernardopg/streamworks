@@ -446,6 +446,8 @@ describe('formatPlaybackTime', () => {
 describe('detectKind / detectKindFromContentType', () => {
   it('detecta HLS por extensão .m3u8 e .m3u', () => {
     expect(detectKind('http://ex.com/stream.m3u8')).toBe('hls')
+    // Servidor de filmes que dá o nome .txt ao manifesto.
+    expect(detectKind('http://ex.com/hls/master.txt')).toBe('hls')
     expect(detectKind('http://ex.com/stream.m3u')).toBe('hls')
   })
 
@@ -774,6 +776,26 @@ describe('VideoPlayer - probe e estados de erro', () => {
     fireEvent.click(altBtn)
     expect(onClose).toHaveBeenCalled()
     await waitFor(() => expect(onPlay).toHaveBeenCalledWith(alt, 'inline'))
+  })
+})
+
+describe('VideoPlayer - filme com várias fontes', () => {
+  const fontes = Array.from({ length: 9 }, (_, i) => channel({
+    id: `vod_${i}`, source: `fonte-${i}`, url: `http://example.test/filme-${i}.mp4`, catalog: { kind: 'movie' },
+  }))
+
+  it('página HTML no lugar do vídeo passa para a próxima fonte sem abrir o player', async () => {
+    installElectron({ streamProbe: vi.fn().mockResolvedValue({ ok: true, status: 200, contentType: 'text/html; charset=utf-8' }) })
+    const { onPlay } = renderPlayer({ channel: fontes[0], variants: fontes })
+    await waitFor(() => expect(onPlay).toHaveBeenCalledWith(fontes[1], 'inline', fontes))
+    expect(getVideo().getAttribute('src')).toBeNull()
+  })
+
+  it('na única fonte tenta mesmo com rótulo de página: o servidor pode só rotular mal', async () => {
+    installElectron({ streamProbe: vi.fn().mockResolvedValue({ ok: true, status: 200, contentType: 'text/html' }) })
+    const { onPlay } = renderPlayer({ channel: fontes[0] })
+    await waitFor(() => expect(getVideo().getAttribute('src')).toContain('filme-0.mp4'))
+    expect(onPlay).not.toHaveBeenCalled()
   })
 })
 

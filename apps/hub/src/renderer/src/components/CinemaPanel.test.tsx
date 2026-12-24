@@ -5,6 +5,7 @@ import * as api from '@/api/client'
 import { AppContext } from '@/context/AppContext'
 import { makeAppContext } from '../../test/appContext'
 import { openSeries, peekSeries } from '@/lib/cinemaIntent'
+import type { Channel, VodSource } from '@/types'
 
 vi.mock('@/api/client', () => ({
   fetchVodSummary: vi.fn(),
@@ -12,6 +13,7 @@ vi.mock('@/api/client', () => ({
   fetchVodRecordings: vi.fn(),
   fetchVodSeries: vi.fn(),
   fetchVodEpisodes: vi.fn(),
+  fetchVodSources: vi.fn(),
   // ADD-23: as capas dos cartões de seção vêm também da fileira do addon.
   fetchAddonCatalog: vi.fn(),
   listImage: (url: string) => url,
@@ -226,7 +228,8 @@ describe('CinemaPanel', () => {
 
     // Sem legendas, o filme próprio toca como antes.
     fireEvent.click(screen.getByRole('button', { name: /^assistir/i }))
-    expect(onPlay).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'vod_1', subtitles: undefined }))
+    expect(onPlay).toHaveBeenLastCalledWith(expect.not.objectContaining({ subtitles: expect.anything() }))
+    expect(onPlay).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'vod_1' }))
 
     fireEvent.click(await screen.findByRole('button', { name: /filme teste/i }))
     fireEvent.click(await screen.findByRole('button', { name: 'stub legendas' }))
@@ -243,6 +246,31 @@ describe('CinemaPanel', () => {
     // As outras fontes do título seguem junto, para o player trocar entre elas.
     expect(onPlay).toHaveBeenLastCalledWith({ id: 'addon:x:tt1', title: 'Do addon' }, [{ id: 'addon:x:tt1#1' }])
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('leva todas as fontes ao player e deixa escolher por onde começar', async () => {
+    const sources = [
+      { id: 'vod_1', title: 'Filme Teste', url: 'https://a.example.test/1.mp4', source: 'a', quality: 'FHD', audio: 'dublado' },
+      { id: 'vod_2', title: 'Filme Teste', url: 'https://b.example.test/1.mp4', source: 'b', quality: '', audio: '' },
+    ] as VodSource[]
+    vi.mocked(api.fetchVodMovies).mockResolvedValue({
+      ok: true, available: true, total: 1, offset: 0, limit: 60,
+      items: [{ ...movie, sources, source_count: 2, genres: ['Ficção científica'] }],
+    })
+    const onPlay = vi.fn()
+    render(<CinemaPanel onPlay={onPlay} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /filme teste/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /^assistir/i }))
+    expect(onPlay.mock.lastCall?.[0]).toMatchObject({ id: 'vod_1', url: 'https://a.example.test/1.mp4' })
+    expect(onPlay.mock.lastCall?.[1].map((v: Channel) => v.id)).toEqual(['vod_1', 'vod_2'])
+
+    fireEvent.click(await screen.findByRole('button', { name: /filme teste/i }))
+    fireEvent.click(await screen.findByText('Escolher a fonte (2)'))
+    expect(screen.getByRole('button', { name: 'Fonte 1 · Dublado · FHD' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Fonte 2 · B' }))
+    expect(onPlay.mock.lastCall?.[0]).toMatchObject({ id: 'vod_2', url: 'https://b.example.test/1.mp4', progress_key: 'vod_1' })
+    expect(onPlay.mock.lastCall?.[1]).toHaveLength(2)
   })
 
   it('mostra ficha da série com temporadas do TMDB', async () => {
@@ -382,7 +410,7 @@ describe('CinemaPanel', () => {
     )
     expect(await screen.findByText('Cinema em preparação')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Continuar Filme do addon' }))
-    expect(onPlay).toHaveBeenCalledWith(addonTitle.channel)
+    await waitFor(() => expect(onPlay).toHaveBeenCalledWith(addonTitle.channel))
   })
 
   it('esconde abas vazias, filtra por país e gênero e mostra continuar assistindo', async () => {
@@ -404,7 +432,7 @@ describe('CinemaPanel', () => {
     expect(screen.queryByText('programas')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Continuar Pela metade' }))
-    expect(onPlay).toHaveBeenCalledWith(resumed.channel)
+    await waitFor(() => expect(onPlay).toHaveBeenCalledWith(resumed.channel))
     expect(screen.getByText('Parou em 30:00')).toBeInTheDocument()
     expect(screen.getByText('Faltam 30min')).toBeInTheDocument()
     expect(screen.getByRole('progressbar', { name: '50% assistido' })).toBeInTheDocument()

@@ -122,6 +122,15 @@ describe('library', () => {
     expect(library.clearHistory(state, 101)).toMatchObject({ history: [], updatedAt: 101 })
   })
 
+  it('filme que caiu em várias fontes fica uma vez só nos recentes', () => {
+    let state = library.pushHistory(library.EMPTY_LIBRARY, channel('vod_a'), 1)
+    for (const id of ['vod_a', 'vod_b', 'vod_c']) {
+      state = library.pushHistory(state, { ...channel(id), progress_key: 'vod_a' }, 2)
+    }
+    state = library.pushHistory(state, channel('canal'), 3)
+    expect(state.history.map(item => item.id)).toEqual(['canal', 'vod_c'])
+  })
+
   it('grava, poda e remove o progresso de VOD', () => {
     const movie = channel('m')
     let state = library.saveVodProgress(library.EMPTY_LIBRARY, movie, 600, 1200, 1)

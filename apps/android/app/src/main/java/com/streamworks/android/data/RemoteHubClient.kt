@@ -21,15 +21,30 @@ data class VodMeta(
     val title: String = "", val poster_path: String = "", val backdrop_path: String = "",
     val overview: String = "", val year: Int? = null, val genres: List<String> = emptyList(),
 )
+/** Uma das cópias de um filme ou episódio, na ordem em que o servidor manda tentar. */
+@Serializable
+data class VodSource(
+    val id: String, val url: String = "", val source: String = "", val quality: String = "",
+    val audio: String = "", val headers: Map<String, String> = emptyMap(),
+)
+@Serializable
+data class VodSources(val ok: Boolean = false, val items: List<VodSource> = emptyList())
 @Serializable
 data class VodTitle(
     val id: String, val title: String, val url: String = "", val source: String = "", val logo: String = "",
     val quality: String = "", val genre: String = "", val country: String = "", val year: Int? = null,
     val headers: Map<String, String> = emptyMap(), val season: Int? = null, val episode: Int? = null,
     val episode_count: Int = 0, val season_count: Int = 0, val meta: VodMeta? = null,
+    val audio: String = "",
+    /** Gêneros canônicos do servidor; vazio no servidor anterior à 1.27.0. */
+    val genres: List<String> = emptyList(),
+    val sources: List<VodSource> = emptyList(),
 )
 @Serializable
-data class VodPage(val ok: Boolean = false, val available: Boolean = false, val total: Int = 0, val items: List<VodTitle> = emptyList())
+data class VodPage(val ok: Boolean = false, val available: Boolean = false, val total: Int = 0, val items: List<VodTitle> = emptyList(), val view: String = "") {
+    /** O servidor já juntou as cópias: cada item é um título, com as fontes dele. */
+    val grouped: Boolean get() = view == VOD_TITLES_VIEW
+}
 @Serializable
 data class VodSeason(val season: Int, val episode_count: Int = 0)
 @Serializable
@@ -39,6 +54,7 @@ data class VodEpisodes(val ok: Boolean = false, val available: Boolean = false, 
  * limitadas e cancelamento. Pelo gateway essas rotas exigem o mesmo bearer do
  * catálogo; o app não dispara operações no servidor.
  */
+private const val VOD_TITLES_VIEW = "titles"
 private const val ADDON_MAX_BYTES = 4 * 1024 * 1024
 /** ADD-08: caminho do stream que o próprio servidor entrega (torrent pelo motor). */
 private const val SERVER_STREAM_PATH = "/api/addons/torrent/"
@@ -100,11 +116,19 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
     suspend fun titles(kind: String, query: String, offset: Int): VodPage {
         require(kind in setOf("movies", "series", "recordings"))
         require(offset >= 0)
-        return json.decodeFromString(request("api/vod/$kind", mapOf("q" to query, "limit" to "40", "offset" to offset.toString())))
+        return json.decodeFromString(request("api/vod/$kind", mapOf("q" to query, "limit" to "40", "offset" to offset.toString(), "view" to VOD_TITLES_VIEW)))
     }
     suspend fun episodes(id: String, season: Int? = null): VodEpisodes {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "Identificador de série inválido" }
-        return json.decodeFromString(request("api/vod/series/$id/episodes", if (season == null) emptyMap() else mapOf("season" to season.toString())))
+        return json.decodeFromString(request("api/vod/series/$id/episodes", buildMap {
+            put("view", VOD_TITLES_VIEW)
+            if (season != null) put("season", season.toString())
+        }))
+    }
+    /** Fontes atuais de um filme ou episódio guardado; 404 quando ele saiu do catálogo. */
+    suspend fun sources(id: String): List<VodSource> {
+        require(id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "Identificador de título inválido" }
+        return json.decodeFromString<VodSources>(request("api/vod/sources", mapOf("id" to id))).items
     }
     // -- addons (ADD-05): só leitura; instalar e remover é no Hub ---------------
     private fun requireAddonPart(value: String, what: String) =

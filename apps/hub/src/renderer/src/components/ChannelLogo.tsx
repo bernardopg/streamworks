@@ -97,7 +97,9 @@ interface LoadState {
 
 export default function ChannelLogo({ channel, className = '', size = 'md', padding: paddingOverride }: Props) {
   const logos = uniqueLogos(channel).filter(logo => !logoFailed(logo))
-  const signature = `${channel.id}\u0000${logos.join('\u0000')}`
+  // Só os logos, sem o id: ao trocar de fonte a imagem é a mesma, o navegador
+  // não dispara `load` de novo e a capa ficaria presa no monograma.
+  const signature = logos.join('\u0000')
   const [state, setState] = useState<LoadState>({ signature, index: 0, loadedSrc: '' })
   const activeIndex = state.signature === signature ? state.index : 0
   const src = logos[activeIndex] ? logoSrc(logos[activeIndex]) : ''

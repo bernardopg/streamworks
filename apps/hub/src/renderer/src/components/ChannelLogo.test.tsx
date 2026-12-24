@@ -37,6 +37,19 @@ describe('ChannelLogo', () => {
     expect(screen.getByAltText('ESPN HD')).toHaveAttribute('src', ok)
   })
 
+  it('trocar de fonte com o mesmo logo mantém a imagem no lugar do monograma', async () => {
+    const view = render(<ChannelLogo channel={channel} />)
+    const image = screen.getByAltText('ESPN HD') as HTMLImageElement
+    image.decode = () => Promise.resolve()
+    fireEvent.load(image)
+    await waitFor(() => expect(image).toHaveClass('visible'))
+
+    // Mesmo `src`: o navegador não dispara `load` outra vez.
+    view.rerender(<ChannelLogo channel={{ ...channel, id: 'espn-2', source: 'outra' }} />)
+    expect(screen.getByAltText('ESPN HD')).toHaveClass('visible')
+    expect(screen.queryByRole('img', { name: 'ESPN HD', hidden: false })).toBe(image)
+  })
+
   it('a falha expira: logo que voltou ao ar é tentado de novo', () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(1_000)
     try {
