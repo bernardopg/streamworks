@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -56,7 +57,7 @@ _RULES = tuple(
         (
             "novelinha",
             r"\bnovelinhas?\b|\bmini ?novelas?\b|\bdramas? curtos?\b"
-            r"|\bshort dramas?\b|\bmicro ?dramas?\b|\breels? shorts?\b"
+            r"|\bshort dramas?\b|\bmicro ?dramas?\b|\breels? ?shorts?\b"
             r"|\bdramas? verticais\b|\bdrama vertical\b",
         ),
         ("anime", r"\banimes?\b|\bdonghuas?\b|\bcrunchyroll\b|\bfunimation\b"),
@@ -73,6 +74,11 @@ _RULES = tuple(
             r"|\bcriancas?\b|\banimac(?:ao|oes)\b|\banimations?\b",
         ),
     )
+)
+#: Grupos que as fontes usam para conteúdo adulto ("XXX_RUS", "FILMES | XXX
+#: ADULTOS", "FILMES PORNO"). Casa pelo gênero declarado, não pelo título.
+ADULT_GENRE = re.compile(
+    r"xxx|adult|porn|erotic|er[oó]tic|hentai|\+ ?18|18 ?\+", re.IGNORECASE
 )
 _NOT_WORD_RE = re.compile(r"[^a-z0-9]+")
 
@@ -95,6 +101,39 @@ def classify(*names: object) -> str:
         if pattern.search(text):
             return section
     return ""
+
+
+#: Estantes do que o TMDB não cataloga, fora adulto e novelinha.
+_UNCATALOGED = (
+    ("music", re.compile(r"\bkaraokes?\b|\bvideoke\b|\bmv\b")),
+    ("newsreel", re.compile(r"\bcinejorna(?:l|is)\b|\bnewsreels?\b")),
+)
+#: Estantes que não dizem o que o título é.
+_GENERIC_SHELVES = frozenset({"", "filme", "filmes", "movie", "movies", "vod"})
+
+
+def uncataloged(shelves: Iterable[object]) -> str:
+    """Por que as estantes de um título o deixam fora da busca de fichas.
+
+    ``adult``, ``vertical``, ``music`` ou ``newsreel``; vazio para o título
+    comum. Nesses casos o TMDB só tinha a ficha de um filme homônimo. Uma
+    estante comum com nome próprio basta para o título ser comum; "Filmes"
+    não diz nada, e as fontes repetem os dramas verticais nela.
+    """
+    reasons = set()
+    for shelf in shelves:
+        text = _fold(shelf)
+        if ADULT_GENRE.search(str(shelf)):
+            reasons.add("adult")
+        elif text in _GENERIC_SHELVES:
+            continue
+        elif classify(text) == "novelinha":
+            reasons.add("vertical")
+        else:
+            reasons.add(
+                next((name for name, rule in _UNCATALOGED if rule.search(text)), "")
+            )
+    return "" if "" in reasons else min(reasons, default="")
 
 
 def for_catalog(content_type: object, *names: object) -> str:

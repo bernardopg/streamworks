@@ -215,8 +215,12 @@ temporadas) e grava em `data/cache/vod_metadata.db`, fora do snapshot. Com
   dicionário revisado, o id do IMDb no `tvg-id`, a capa do TMDB que a fonte
   traz ou o título cortado num separador com o ano exato. A ordem e os limites
   estão em [Visão geral](../architecture/overview.md#ficha-dos-títulos-do-vod).
-- Minisséries verticais (`Dramas Curtos`) vão para o fim da fila e são contadas
-  à parte no resumo: o TMDB quase não as cataloga.
+- Minisséries verticais (`Dramas Curtos`), karaokê, clipes, cinejornais e
+  conteúdo adulto não são consultados e mantêm a capa da fonte. O resumo os
+  conta em `aside`, e as verticais também em `vertical`.
+- O estado `latest-vod-enrich.json` traz em `catalog` o total de títulos do
+  catálogo com ficha, sem ficha e fora da busca. Os números de `found` e `miss`
+  são só os da execução.
 
 Sem `TMDB_API_TOKEN`, sai com código 2. O `streamworks vod` roda o mesmo
 enriquecimento com budget depois de publicar, e no Telegram `/enrich` o

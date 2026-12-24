@@ -60,7 +60,7 @@ def test_connective_and_accent_do_not_change_the_score() -> None:
 def test_ampersand_variant_finds_the_series_without_en_us() -> None:
     routes = Routes({("pt-BR", "lei & ordem unidade de vitimas especiais"): [SVU]})
 
-    sheet = TmdbClient("t", fetch=routes).lookup(
+    sheet = TmdbClient("t", fetch=routes, aliases={}).lookup(
         "series", "lei e ordem unidade de vitimas especiais", None
     )
 
@@ -77,7 +77,7 @@ def test_right_series_below_five_homonyms_is_found() -> None:
     ]
     routes = Routes({("pt-BR", "bob esponja calca quadrada"): [*decoys, SPONGE]})
 
-    sheet = TmdbClient("t", fetch=routes).lookup(
+    sheet = TmdbClient("t", fetch=routes, aliases={}).lookup(
         "series", "bob esponja calca quadrada", None
     )
 
@@ -87,7 +87,9 @@ def test_right_series_below_five_homonyms_is_found() -> None:
 
 def test_en_us_search_runs_only_when_pt_br_fails() -> None:
     found = Routes({("pt-BR", "bob esponja calca quadrada"): [SPONGE]})
-    TmdbClient("t", fetch=found).lookup("series", "bob esponja calca quadrada", None)
+    TmdbClient("t", fetch=found, aliases={}).lookup(
+        "series", "bob esponja calca quadrada", None
+    )
     assert [language for language, _ in found.calls] == ["pt-BR"]
 
     english = {**SPONGE, "name": "SpongeBob SquarePants"}
@@ -145,7 +147,7 @@ def test_bilingual_series_title_matches_name_and_original() -> None:
     """ "Vidas Partidas Paramparca": a busca inteira não acha; as metades acham."""
     routes = SplitRoutes({("pt-BR", "vidas partidas"): [PARTIDAS]})
 
-    sheet = TmdbClient("t", fetch=routes).lookup(
+    sheet = TmdbClient("t", fetch=routes, aliases={}).lookup(
         "series", "vidas partidas paramparca", None
     )
 
@@ -156,7 +158,7 @@ def test_bilingual_series_title_matches_name_and_original() -> None:
 
 def test_original_half_can_lead_the_search() -> None:
     routes = SplitRoutes({("pt-BR", "paramparca"): [PARTIDAS]})
-    sheet = TmdbClient("t", fetch=routes).lookup(
+    sheet = TmdbClient("t", fetch=routes, aliases={}).lookup(
         "series", "vidas partidas paramparca", None
     )
     assert sheet is not None and sheet["tmdb_id"] == 81000
@@ -169,7 +171,7 @@ def test_other_half_found_in_alternative_titles() -> None:
         {("pt-BR", "forca de mulher"): [no_original]},
         {70000: ["Kadin", "Woman"]},
     )
-    sheet = TmdbClient("t", fetch=routes).lookup(
+    sheet = TmdbClient("t", fetch=routes, aliases={}).lookup(
         "series", "forca de mulher kadin", None
     )
     assert sheet is not None and sheet["tmdb_id"] == 70000
@@ -179,7 +181,9 @@ def test_other_half_found_in_alternative_titles() -> None:
 def test_one_half_alone_is_not_enough() -> None:
     """Um nome igual ao original não prova a outra metade do título."""
     routes = SplitRoutes({("pt-BR", "a promessa"): [PROMESSA_BR]}, {60000: []})
-    sheet = TmdbClient("t", fetch=routes).lookup("series", "a promessa yemin", None)
+    sheet = TmdbClient("t", fetch=routes, aliases={}).lookup(
+        "series", "a promessa yemin", None
+    )
     assert sheet is None
     # O resultado é consultado uma vez só, mesmo com dois cortes que o acham.
     assert routes.alternative_calls == [60000]
@@ -188,7 +192,7 @@ def test_one_half_alone_is_not_enough() -> None:
 def test_split_respects_the_year() -> None:
     old = {**PARTIDAS, "first_air_date": "1990-01-01"}
     routes = SplitRoutes({("pt-BR", "vidas partidas"): [old]})
-    sheet = TmdbClient("t", fetch=routes).lookup(
+    sheet = TmdbClient("t", fetch=routes, aliases={}).lookup(
         "series", "vidas partidas paramparca", 2014
     )
     assert sheet is None
@@ -197,7 +201,9 @@ def test_split_respects_the_year() -> None:
 def test_movies_never_use_the_split_search() -> None:
     routes = SplitRoutes({("pt-BR", "vidas partidas"): [PARTIDAS]})
     assert (
-        TmdbClient("t", fetch=routes).lookup("movie", "vidas partidas paramparca", None)
+        TmdbClient("t", fetch=routes, aliases={}).lookup(
+            "movie", "vidas partidas paramparca", None
+        )
         is None
     )
     assert ("pt-BR", "vidas partidas") not in routes.calls
@@ -206,7 +212,7 @@ def test_movies_never_use_the_split_search() -> None:
 def test_split_tries_at_most_four_cuts() -> None:
     routes = SplitRoutes({})
     key = "um dois tres quatro cinco seis sete oito"
-    TmdbClient("t", fetch=routes).lookup("series", key, None)
+    TmdbClient("t", fetch=routes, aliases={}).lookup("series", key, None)
     split_queries = {
         query
         for language, query in routes.calls

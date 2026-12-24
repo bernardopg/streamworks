@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import sqlite3
 import threading
 import unicodedata
@@ -16,11 +15,7 @@ from iptv_playback_headers import sanitize_playback_headers
 from iptv_vod_metadata import audio_flag, lookup_cached, match_key
 
 VOD_SNAPSHOT_CONTRACT = "streamworks_vod_snapshot_v1"
-#: Grupos que as fontes usam para conteúdo adulto ("XXX_RUS", "FILMES | XXX
-#: ADULTOS", "FILMES PORNO"). Casa pelo gênero declarado, não pelo título.
-ADULT_GENRE = re.compile(
-    r"xxx|adult|porn|erotic|er[oó]tic|hentai|\+ ?18|18 ?\+", re.IGNORECASE
-)
+ADULT_GENRE = cinema_sections.ADULT_GENRE
 
 
 def _fold(value: str) -> str:
@@ -129,7 +124,9 @@ class VodCatalog:
         )
         for item, key in zip(items, keys, strict=True):
             item["audio"] = audio_flag(str(item["title"]))
-            item["meta"] = cached.get(key)
+            # O filme comum homônimo não empresta a ficha ao conteúdo adulto.
+            adult = ADULT_GENRE.search(str(item.get("genre") or ""))
+            item["meta"] = None if adult else cached.get(key)
         return items
 
     @staticmethod

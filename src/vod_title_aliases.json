@@ -6,10 +6,45 @@
     "tmdb_id é do tipo da seção: filme em movie, série em series."
   ],
   "movie": {
+    "10 dias de um homem mau4 k": {
+      "tmdb_id": 1074262,
+      "title": "10 Dias de um Homem Mau",
+      "year": 2023
+    },
+    "20 dias em mauripol": {
+      "tmdb_id": 1058616,
+      "title": "20 Dias em Mariupol",
+      "year": 2023
+    },
+    "20 dias em mauripol|2023": {
+      "tmdb_id": 1058616,
+      "title": "20 Dias em Mariupol",
+      "year": 2023
+    },
+    "2oo mph|2011": {
+      "tmdb_id": 63297,
+      "title": "200 MPH",
+      "year": 2011
+    },
+    "3 historias de amor": {
+      "tmdb_id": 1210789,
+      "title": "Tres historias de amor",
+      "year": 1978
+    },
+    "3 o ataque dos vermes malditos 3": {
+      "tmdb_id": 10829,
+      "title": "O Ataque dos Vermes Malditos 3: De Volta à Perfeição",
+      "year": 2001
+    },
     "41a dp inferno no bronx|1981": {
       "tmdb_id": 23668,
       "title": "41ª DP - Inferno no Bronx",
       "year": 1981
+    },
+    "50 first dates mexico": {
+      "tmdb_id": 555790,
+      "title": "Como Se Fosse a Primeira Vez",
+      "year": 2019
     },
     "8 mil metros e 7 meses": {
       "tmdb_id": 890825,
@@ -21,12 +56,32 @@
       "title": "14 Montanhas, 8 Mil Metros e 7 Meses",
       "year": 2021
     },
+    "8 mulheres e 1 segredo": {
+      "tmdb_id": 402900,
+      "title": "Oito Mulheres e um Segredo",
+      "year": 2018
+    },
+    "9 cancoes|2025": {
+      "tmdb_id": 27,
+      "title": "9 Canções",
+      "year": 2004
+    },
+    "a 13o emenda": {
+      "tmdb_id": 407806,
+      "title": "A 13ª Emenda",
+      "year": 2016
+    },
     "a 2o guerra mundial vista do espaco": {
       "tmdb_id": 232585,
       "title": "A 2º Guerra Mundial Vista do Espaço",
       "year": 2012
     },
-    "a bright lawyer repack": {
+    "a batalha da ilha wallis": {
+      "tmdb_id": 1122099,
+      "title": "A Balada da Ilha Wallis",
+      "year": 2025
+    },
+    "a bright lawyer": {
       "tmdb_id": 1251875,
       "title": "Uma Advogada Brilhante",
       "year": 2025
@@ -41,10 +96,80 @@
       "title": "Excalibur, a Espada do Poder",
       "year": 1981
     },
+    "a espera dos barbaros": {
+      "tmdb_id": 505707,
+      "title": "Esperando os Bárbaros",
+      "year": 2020
+    },
+    "a espera dos barbaros|2019": {
+      "tmdb_id": 505707,
+      "title": "Esperando os Bárbaros",
+      "year": 2020
+    },
+    "a forca 2 segundo ato": {
+      "tmdb_id": 505060,
+      "title": "A Forca 2",
+      "year": 2019
+    },
+    "a forca 2 segundo ato|2019": {
+      "tmdb_id": 505060,
+      "title": "A Forca 2",
+      "year": 2019
+    },
+    "a hora do descarrego": {
+      "tmdb_id": 608994,
+      "title": "A Hora do Exorcismo",
+      "year": 2019
+    },
+    "a hora do descarrego|2019": {
+      "tmdb_id": 608994,
+      "title": "A Hora do Exorcismo",
+      "year": 2019
+    },
+    "a hora do descarrego|2020": {
+      "tmdb_id": 608994,
+      "title": "A Hora do Exorcismo",
+      "year": 2019
+    },
+    "a hora do pesadelo 7 o retorno de freddy krueger": {
+      "tmdb_id": 11596,
+      "title": "A Hora do Pesadelo 7: 0 Novo Pesadelo, O Retorno de Freddy Krueger",
+      "year": 1994
+    },
     "a hora do pesadelo 7 o retorno de freddy krueger|1994": {
       "tmdb_id": 11596,
       "title": "A Hora do Pesadelo 7: 0 Novo Pesadelo, O Retorno de Freddy Krueger",
       "year": 1994
+    },
+    "a lenda de lady dragon": {
+      "tmdb_id": 80343,
+      "title": "A Vingança de Lady Dragon",
+      "year": 1992
+    },
+    "a lenda de wild bill hickok|2017": {
+      "tmdb_id": 455675,
+      "title": "O Xerife Pistoleiro",
+      "year": 2017
+    },
+    "a odisseia de jacques": {
+      "tmdb_id": 332794,
+      "title": "A Odisséia",
+      "year": 2016
+    },
+    "a porteira": {
+      "tmdb_id": 737568,
+      "title": "A Protetora",
+      "year": 2020
+    },
+    "a porteira|2020": {
+      "tmdb_id": 737568,
+      "title": "A Protetora",
+      "year": 2020
+    },
+    "a primeira vaca da america|2019": {
+      "tmdb_id": 558582,
+      "title": "First Cow - A Primeira Vaca da América",
+      "year": 2020
     },
     "a profecia 4|1991": {
       "tmdb_id": 17792,
@@ -56,44 +181,249 @@
       "title": "Em Qualquer Lugar, a Qualquer Hora",
       "year": 2024
     },
+    "a sala da frentre": {
+      "tmdb_id": 1016848,
+      "title": "A Sala da Frente",
+      "year": 2024
+    },
+    "a sala da frentre|2024": {
+      "tmdb_id": 1016848,
+      "title": "A Sala da Frente",
+      "year": 2024
+    },
+    "a volta do mortos vivos|1985": {
+      "tmdb_id": 10925,
+      "title": "A Volta dos Mortos Vivos",
+      "year": 1985
+    },
     "a voz da bossa nova|2022": {
       "tmdb_id": 1016206,
       "title": "Miúcha, a Voz da Bossa Nova",
       "year": 2022
+    },
+    "ace ventura 1|1994": {
+      "tmdb_id": 3049,
+      "title": "Ace Ventura: Um Detetive Diferente",
+      "year": 1994
+    },
+    "agente 00 gata": {
+      "tmdb_id": 509733,
+      "title": "Agente 00-Gato",
+      "year": 2019
+    },
+    "agente 00 gata|2019": {
+      "tmdb_id": 509733,
+      "title": "Agente 00-Gato",
+      "year": 2019
+    },
+    "alem do alcance|2014": {
+      "tmdb_id": 284289,
+      "title": "Fora de Alcance",
+      "year": 2014
+    },
+    "amityville a origem da maldicao|2018": {
+      "tmdb_id": 473902,
+      "title": "Os Assassinatos de Amityville",
+      "year": 2018
+    },
+    "amor boda azar|2020": {
+      "tmdb_id": 624808,
+      "title": "Um Amor, Mil Casamentos",
+      "year": 2020
     },
     "amor e traicao|2001": {
       "tmdb_id": 13403,
       "title": "Hedwig: Rock, Amor e Traição",
       "year": 2001
     },
+    "anatomy of a murder anatomia de un asesinato otto preminger vose|1959": {
+      "tmdb_id": 93,
+      "title": "Anatomia de um Crime",
+      "year": 1959
+    },
+    "and deep": {
+      "tmdb_id": 1062528,
+      "title": "Uma Floresta Misteriosa",
+      "year": 2023
+    },
+    "and deep|2023": {
+      "tmdb_id": 1062528,
+      "title": "Uma Floresta Misteriosa",
+      "year": 2023
+    },
+    "angry bird 2": {
+      "tmdb_id": 454640,
+      "title": "Angry Birds 2: O Filme",
+      "year": 2019
+    },
     "anjo e sedutor|1996": {
       "tmdb_id": 2928,
       "title": "Michael, Anjo e Sedutor",
       "year": 1996
+    },
+    "anjos da noite 3|2004": {
+      "tmdb_id": 12437,
+      "title": "Anjos da Noite: A Rebelião",
+      "year": 2009
+    },
+    "antrum o filme mais mortal ja feito": {
+      "tmdb_id": 412546,
+      "title": "Antrum – A Cova do Demônio",
+      "year": 2018
+    },
+    "aprendiz de espian|2020": {
+      "tmdb_id": 592834,
+      "title": "Aprendiz de Espiã",
+      "year": 2020
+    },
+    "army of the dead netflix|2021": {
+      "tmdb_id": 503736,
+      "title": "Army of the Dead: Invasão em Las Vegas",
+      "year": 2021
     },
     "arnaldo antunes|2018": {
       "tmdb_id": 555430,
       "title": "Com a Palavra, Arnaldo Antunes",
       "year": 2018
     },
+    "arthur and diana|2024": {
+      "tmdb_id": 1160042,
+      "title": "Arthur & Diana",
+      "year": 2024
+    },
+    "as aventuras de robison crusoe|1954": {
+      "tmdb_id": 54979,
+      "title": "As Aventuras de Robinson Crusoé",
+      "year": 1954
+    },
     "as mulheres do 6o andar|2011": {
       "tmdb_id": 57243,
       "title": "As Mulheres do 6º Andar",
       "year": 2011
+    },
+    "as quintuplas o filme": {
+      "tmdb_id": 820067,
+      "title": "The Quintessential Quintuplets: O Filme",
+      "year": 2022
+    },
+    "as tartarugas ninja 2": {
+      "tmdb_id": 1497,
+      "title": "As Tartarugas Ninja II: O Segredo do Ooze",
+      "year": 1991
     },
     "aspirinas e urubus|2005": {
       "tmdb_id": 43420,
       "title": "Cinema, Aspirinas e Urubus",
       "year": 2005
     },
+    "at ang breadwinner ay": {
+      "tmdb_id": 1276644,
+      "title": "A Provedora da Família",
+      "year": 2025
+    },
+    "at midnight i will take your soul|1964": {
+      "tmdb_id": 30913,
+      "title": "À Meia Noite Levarei Sua Alma",
+      "year": 1964
+    },
+    "atirar para viver|1967": {
+      "tmdb_id": 144343,
+      "title": "Ringo... Era Seu Nome",
+      "year": 1967
+    },
+    "atomic blonde agente especial|2017": {
+      "tmdb_id": 341013,
+      "title": "Atômica",
+      "year": 2017
+    },
     "atraves da minha janela 3|2024": {
       "tmdb_id": 1139566,
       "title": "Através da Minha Janela 3: Olhos nos Olhos",
       "year": 2024
     },
+    "authentic games o filme no imperio desconectado|2026": {
+      "tmdb_id": 1662168,
+      "title": "Authentic Games: No Império Desconectado",
+      "year": 2026
+    },
+    "awareness a realidade e uma ilusao": {
+      "tmdb_id": 1067820,
+      "title": "Awareness",
+      "year": 2023
+    },
+    "awareness a realidade e uma ilusao|2023": {
+      "tmdb_id": 1067820,
+      "title": "Awareness",
+      "year": 2023
+    },
+    "banel and adama": {
+      "tmdb_id": 995806,
+      "title": "Banel & Adama",
+      "year": 2023
+    },
+    "banel and adama|2023": {
+      "tmdb_id": 995806,
+      "title": "Banel & Adama",
+      "year": 2023
+    },
+    "barbie y chelsea el cumpleanos perdido|2021": {
+      "tmdb_id": 812456,
+      "title": "Barbie & Chelsea: O Aniversário Perdido",
+      "year": 2021
+    },
+    "batman cliffhanger serial|1943": {
+      "tmdb_id": 125249,
+      "title": "O Morcego (Batman)",
+      "year": 1943
+    },
+    "batman o horror chega a gotham city": {
+      "tmdb_id": 1003579,
+      "title": "Batman: A Perdição Chegou a Gotham",
+      "year": 2023
+    },
+    "batman o retorno do cavaleiro das trevas": {
+      "tmdb_id": 123025,
+      "title": "Batman: O Cavaleiro das Trevas, Parte 1",
+      "year": 2012
+    },
+    "beau tem medo 4": {
+      "tmdb_id": 798286,
+      "title": "Beau Tem Medo",
+      "year": 2023
+    },
+    "big bluff|1955": {
+      "tmdb_id": 55601,
+      "title": "The Big Bluff",
+      "year": 1955
+    },
+    "big familia": {
+      "tmdb_id": 702525,
+      "title": "Big Pai, Big Filho 2",
+      "year": 2020
+    },
+    "big pai big filho big familia": {
+      "tmdb_id": 702525,
+      "title": "Big Pai, Big Filho 2",
+      "year": 2020
+    },
+    "black raven|1943": {
+      "tmdb_id": 86772,
+      "title": "The Black Raven",
+      "year": 1943
+    },
     "blackkklansman o infiltrado": {
       "tmdb_id": 487558,
       "title": "Infiltrado Na Klan",
+      "year": 2018
+    },
+    "blush appletv|2021": {
+      "tmdb_id": 818350,
+      "title": "Blush",
+      "year": 2021
+    },
+    "bobby robson mais que um treinador": {
+      "tmdb_id": 521931,
+      "title": "Bobby Robson: More Than a Manager",
       "year": 2018
     },
     "bono historias de": {
@@ -106,20 +436,705 @@
       "title": "Monster High: Boo York, Boo York",
       "year": 2015
     },
+    "booksmart the next best high school comedy": {
+      "tmdb_id": 505600,
+      "title": "Fora de Série",
+      "year": 2019
+    },
+    "boss level o ultimo nivel": {
+      "tmdb_id": 513310,
+      "title": "Mate ou Morra",
+      "year": 2021
+    },
+    "boyka o imbativel 1": {
+      "tmdb_id": 15070,
+      "title": "O Imbatível",
+      "year": 2002
+    },
+    "boyka o imbativel 2 o lutador": {
+      "tmdb_id": 15255,
+      "title": "O Imbatível 2 - O Lutador",
+      "year": 2006
+    },
+    "boyka o imbativel 3 a redencao": {
+      "tmdb_id": 38234,
+      "title": "O Imbatível III: Redenção",
+      "year": 2010
+    },
+    "brasileirissima a historia da telenovela": {
+      "tmdb_id": 968519,
+      "title": "Brasileiríssima",
+      "year": 2022
+    },
+    "brasileirissima a historia da telenovela|2022": {
+      "tmdb_id": 968519,
+      "title": "Brasileiríssima",
+      "year": 2022
+    },
+    "bratstvo": {
+      "tmdb_id": 512954,
+      "title": "Deixando o Afeganistão",
+      "year": 2019
+    },
+    "bridget jones 1": {
+      "tmdb_id": 634,
+      "title": "O Diário de Bridget Jones",
+      "year": 2001
+    },
+    "bridget jones 2": {
+      "tmdb_id": 9801,
+      "title": "Bridget Jones: No Limite da Razão",
+      "year": 2004
+    },
+    "broken stings|1940": {
+      "tmdb_id": 285011,
+      "title": "Broken Strings",
+      "year": 1940
+    },
+    "bruce lee o jogo da morte 2": {
+      "tmdb_id": 48773,
+      "title": "Jogo da Morte 2",
+      "year": 1981
+    },
+    "buster keaton s college|1927": {
+      "tmdb_id": 34847,
+      "title": "Amores de Estudante",
+      "year": 1927
+    },
+    "buster keaton s convict 13|1920": {
+      "tmdb_id": 38705,
+      "title": "Condenado 13",
+      "year": 1920
+    },
+    "buster keaton s cops|1922": {
+      "tmdb_id": 38742,
+      "title": "O Enrascado",
+      "year": 1922
+    },
+    "buster keaton s day dreams|1922": {
+      "tmdb_id": 38787,
+      "title": "Sonho e Realidade",
+      "year": 1922
+    },
+    "buster keaton s hard luck|1921": {
+      "tmdb_id": 38812,
+      "title": "Má Sorte",
+      "year": 1921
+    },
+    "buster keaton s my wife s relations|1922": {
+      "tmdb_id": 38830,
+      "title": "A Parentela da Esposa",
+      "year": 1922
+    },
+    "buster keaton s neighbors|1920": {
+      "tmdb_id": 51358,
+      "title": "Neighbors",
+      "year": 1920
+    },
+    "buster keaton s one week|1920": {
+      "tmdb_id": 23282,
+      "title": "Uma Semana",
+      "year": 1920
+    },
+    "buster keaton s the frozen north|1922": {
+      "tmdb_id": 51364,
+      "title": "O País dos Gelados",
+      "year": 1922
+    },
+    "buster keaton s the goat|1921": {
+      "tmdb_id": 51360,
+      "title": "A Cabra",
+      "year": 1921
+    },
+    "buster keaton s the haunted house|1921": {
+      "tmdb_id": 51359,
+      "title": "A Casa Maluca",
+      "year": 1921
+    },
+    "buster keaton s the high sign|1921": {
+      "tmdb_id": 46510,
+      "title": "O Sinal Alto",
+      "year": 1921
+    },
+    "buster keaton s the paleface|1922": {
+      "tmdb_id": 25770,
+      "title": "The Paleface",
+      "year": 1922
+    },
+    "buster keaton s the play house|1921": {
+      "tmdb_id": 51362,
+      "title": "O Teatro",
+      "year": 1921
+    },
+    "buster keaton s the scarecrow|1920": {
+      "tmdb_id": 51357,
+      "title": "O Espantalho",
+      "year": 1920
+    },
+    "cabelo bigode": {
+      "tmdb_id": 997023,
+      "title": "Barba, Cabelo & Bigode",
+      "year": 2022
+    },
+    "cacada jurassica": {
+      "tmdb_id": 848278,
+      "title": "Caça Jurássica",
+      "year": 2021
+    },
     "cade voce|2000": {
       "tmdb_id": 134,
       "title": "E Aí, Meu Irmão, Cadê Você?",
       "year": 2000
+    },
+    "cafe e kareem|2020": {
+      "tmdb_id": 615177,
+      "title": "Coffee & Kareem",
+      "year": 2020
+    },
+    "caixa de passaros": {
+      "tmdb_id": 405774,
+      "title": "Bird Box",
+      "year": 2018
+    },
+    "caixa de passaros|2018": {
+      "tmdb_id": 405774,
+      "title": "Bird Box",
+      "year": 2018
+    },
+    "caligula o corte final": {
+      "tmdb_id": 9453,
+      "title": "Calígula",
+      "year": 1979
+    },
+    "caligula o corte final|2024": {
+      "tmdb_id": 9453,
+      "title": "Calígula",
+      "year": 1979
+    },
+    "camille claudel sem voz": {
+      "tmdb_id": 110428,
+      "title": "Camille Claudel 1915",
+      "year": 2013
+    },
+    "caminandes 1 llama drama|2013": {
+      "tmdb_id": 253777,
+      "title": "Caminandes: Llama Drama",
+      "year": 2013
+    },
+    "camino hacia el terror 1": {
+      "tmdb_id": 9902,
+      "title": "Pânico na Floresta",
+      "year": 2003
+    },
+    "capital inicial acustico mtv": {
+      "tmdb_id": 40297,
+      "title": "Acústico MTV: Capital Inicial",
+      "year": 2000
+    },
+    "capital inicial acustico mtv|2000": {
+      "tmdb_id": 40297,
+      "title": "Acústico MTV: Capital Inicial",
+      "year": 2000
+    },
+    "capitao cueca feliz mega natal": {
+      "tmdb_id": 768509,
+      "title": "Capitão Cueca - Feliz Meganatal",
+      "year": 2020
     },
     "casamento|2026": {
       "tmdb_id": 1538273,
       "title": "Amor, Romance, Casamento",
       "year": 2026
     },
+    "chaplin makingaliving": {
+      "tmdb_id": 53368,
+      "title": "Carlitos Repórter",
+      "year": 1914
+    },
+    "charge blender open movie|2022": {
+      "tmdb_id": 1062079,
+      "title": "Charge",
+      "year": 2022
+    },
+    "charlie chaplin atrapado bajo la lluvia|1914": {
+      "tmdb_id": 53376,
+      "title": "Carlitos e a Sonâmbula",
+      "year": 1914
+    },
+    "charlie chaplin atrapados en un caberet|1914": {
+      "tmdb_id": 33300,
+      "title": "Um Vagabundo em Apuros",
+      "year": 1914
+    },
+    "charlie chaplin cara en el suelo del bar|1914": {
+      "tmdb_id": 53390,
+      "title": "Pintor Apaixonado",
+      "year": 1914
+    },
+    "charlie chaplin carrera de autos para ninos en venecia|1914": {
+      "tmdb_id": 22885,
+      "title": "Corrida de Automóveis para Meninos",
+      "year": 1914
+    },
+    "charlie chaplin charlie shanghaied|1915": {
+      "tmdb_id": 53411,
+      "title": "Carlitos Marinheiro",
+      "year": 1915
+    },
+    "charlie chaplin charlot gargon de teatro|1914": {
+      "tmdb_id": 53388,
+      "title": "Carlitos na Contra-regra",
+      "year": 1914
+    },
+    "charlie chaplin charlotte y le mannequin|1914": {
+      "tmdb_id": 53387,
+      "title": "Carlitos e Mabel se Casam",
+      "year": 1914
+    },
+    "charlie chaplin cursos auxiliares de charlotte mabel|1914": {
+      "tmdb_id": 53396,
+      "title": "Carlitos e Mabel Assistem às Corridas",
+      "year": 1914
+    },
+    "charlie chaplin el banco|1915": {
+      "tmdb_id": 53410,
+      "title": "O Banco",
+      "year": 1915
+    },
+    "charlie chaplin el bueno para nada|1914": {
+      "tmdb_id": 53392,
+      "title": "Nova Colocação de Carlitos",
+      "year": 1914
+    },
+    "charlie chaplin el campeon|1915": {
+      "tmdb_id": 43678,
+      "title": "Campeão de Boxe",
+      "year": 1915
+    },
+    "charlie chaplin el mazo fatal|1914": {
+      "tmdb_id": 22938,
+      "title": "A Maleta Fatal",
+      "year": 1914
+    },
+    "charlie chaplin el nocaut|1914": {
+      "tmdb_id": 53385,
+      "title": "Dois Heróis",
+      "year": 1914
+    },
+    "charlie chaplin en el parque|1915": {
+      "tmdb_id": 53405,
+      "title": "Carlitos no Parque",
+      "year": 1915
+    },
+    "charlie chaplin ganarse la vida|1914": {
+      "tmdb_id": 53368,
+      "title": "Carlitos Repórter",
+      "year": 1914
+    },
+    "charlie chaplin la extrana situacion de mabel|1914": {
+      "tmdb_id": 22936,
+      "title": "Carlitos no Hotel",
+      "year": 1914
+    },
+    "charlie chaplin la mascota de la casera|1914": {
+      "tmdb_id": 53372,
+      "title": "Carlitos e a Patroa",
+      "year": 1914
+    },
+    "charlie chaplin mabel al volante|1914": {
+      "tmdb_id": 53374,
+      "title": "Carlitos Banca o Tirano",
+      "year": 1914
+    },
+    "charlie chaplin masa y dinamita|1914": {
+      "tmdb_id": 22879,
+      "title": "Dinamite e Pastel",
+      "year": 1914
+    },
+    "charlie chaplin pelicula johnny|1914": {
+      "tmdb_id": 53369,
+      "title": "Joãozinho na Película",
+      "year": 1914
+    },
+    "charlie chaplin por el mar|1915": {
+      "tmdb_id": 53406,
+      "title": "Carlitos à Beira-Mar",
+      "year": 1915
+    },
+    "charlie chaplin recreacion|1914": {
+      "tmdb_id": 53391,
+      "title": "Divertimento",
+      "year": 1914
+    },
+    "charlie chaplin s a busy day|1914": {
+      "tmdb_id": 53384,
+      "title": "Carlitos Ciumento",
+      "year": 1914
+    },
+    "charlie chaplin s a day s pleasure|1919": {
+      "tmdb_id": 53425,
+      "title": "Um Dia de Prazer",
+      "year": 1919
+    },
+    "charlie chaplin s a fair exchange|1914": {
+      "tmdb_id": 53400,
+      "title": "Carlitos e Mabel em Passeio",
+      "year": 1914
+    },
+    "charlie chaplin s a jitney elopement|1915": {
+      "tmdb_id": 50775,
+      "title": "Carlitos Quer Casar",
+      "year": 1915
+    },
+    "charlie chaplin s a night in the show|1915": {
+      "tmdb_id": 53412,
+      "title": "Carlitos no Teatro",
+      "year": 1915
+    },
+    "charlie chaplin s a night out|1915": {
+      "tmdb_id": 53403,
+      "title": "Carlitos se Diverte",
+      "year": 1915
+    },
+    "charlie chaplin s a woman|1915": {
+      "tmdb_id": 53409,
+      "title": "Senhorita Carlitos",
+      "year": 1915
+    },
+    "charlie chaplin s behind the screen|1916": {
+      "tmdb_id": 53419,
+      "title": "Carlitos no Estúdio",
+      "year": 1916
+    },
+    "charlie chaplin s between showers|1914": {
+      "tmdb_id": 22858,
+      "title": "Carlitos e os Guarda-Chuvas",
+      "year": 1914
+    },
+    "charlie chaplin s by the sea|1915": {
+      "tmdb_id": 53406,
+      "title": "Carlitos à Beira-Mar",
+      "year": 1915
+    },
+    "charlie chaplin s caught in a caberet|1914": {
+      "tmdb_id": 33300,
+      "title": "Um Vagabundo em Apuros",
+      "year": 1914
+    },
+    "charlie chaplin s charlie s recreation|1914": {
+      "tmdb_id": 53391,
+      "title": "Divertimento",
+      "year": 1914
+    },
+    "charlie chaplin s charlie shanghaied|1915": {
+      "tmdb_id": 53411,
+      "title": "Carlitos Marinheiro",
+      "year": 1915
+    },
+    "charlie chaplin s charlott et le mannequin|1914": {
+      "tmdb_id": 53387,
+      "title": "Carlitos e Mabel se Casam",
+      "year": 1914
+    },
+    "charlie chaplin s charlott mabel aux courses aka gentlemen of nerve|1914": {
+      "tmdb_id": 53396,
+      "title": "Carlitos e Mabel Assistem às Corridas",
+      "year": 1914
+    },
+    "charlie chaplin s charolot gargon de theater|1914": {
+      "tmdb_id": 53388,
+      "title": "Carlitos na Contra-regra",
+      "year": 1914
+    },
+    "charlie chaplin s dough and dynamite|1914": {
+      "tmdb_id": 22879,
+      "title": "Dinamite e Pastel",
+      "year": 1914
+    },
+    "charlie chaplin s easy street|1917": {
+      "tmdb_id": 47650,
+      "title": "Rua da Paz",
+      "year": 1917
+    },
+    "charlie chaplin s face on the barroom floor|1914": {
+      "tmdb_id": 53390,
+      "title": "Pintor Apaixonado",
+      "year": 1914
+    },
+    "charlie chaplin s his favorite pasttime|1914": {
+      "tmdb_id": 53371,
+      "title": "Carlitos Entre o Bar e o Amor",
+      "year": 1914
+    },
+    "charlie chaplin s his new job|1915": {
+      "tmdb_id": 53402,
+      "title": "Seu Novo Emprego",
+      "year": 1915
+    },
+    "charlie chaplin s his prehistoric past|1914": {
+      "tmdb_id": 53401,
+      "title": "O Passado Pré-histórico",
+      "year": 1914
+    },
+    "charlie chaplin s his trysting place|1914": {
+      "tmdb_id": 53398,
+      "title": "O Engano",
+      "year": 1914
+    },
+    "charlie chaplin s in the park|1915": {
+      "tmdb_id": 53405,
+      "title": "Carlitos no Parque",
+      "year": 1915
+    },
+    "charlie chaplin s kids auto race at venice|1914": {
+      "tmdb_id": 22885,
+      "title": "Corrida de Automóveis para Meninos",
+      "year": 1914
+    },
+    "charlie chaplin s laffing gas aka laughing gas|1914": {
+      "tmdb_id": 22892,
+      "title": "Carlitos Dentista",
+      "year": 1914
+    },
+    "charlie chaplin s mabel s busy day|1914": {
+      "tmdb_id": 22895,
+      "title": "Carlitos e as Salsichas",
+      "year": 1914
+    },
+    "charlie chaplin s mabels strange predicament|1914": {
+      "tmdb_id": 22936,
+      "title": "Carlitos no Hotel",
+      "year": 1914
+    },
+    "charlie chaplin s musical tramps|1914": {
+      "tmdb_id": 53397,
+      "title": "Carregadores de Piano",
+      "year": 1914
+    },
+    "charlie chaplin s police|1916": {
+      "tmdb_id": 53414,
+      "title": "Carlitos Policial",
+      "year": 1916
+    },
+    "charlie chaplin s the adventurer|1917": {
+      "tmdb_id": 31819,
+      "title": "O Aventureiro",
+      "year": 1917
+    },
+    "charlie chaplin s the bank|1915": {
+      "tmdb_id": 53410,
+      "title": "O Banco",
+      "year": 1915
+    },
+    "charlie chaplin s the bond|1918": {
+      "tmdb_id": 53422,
+      "title": "The Bond",
+      "year": 1918
+    },
+    "charlie chaplin s the champion|1915": {
+      "tmdb_id": 43678,
+      "title": "Campeão de Boxe",
+      "year": 1915
+    },
+    "charlie chaplin s the count|1916": {
+      "tmdb_id": 2079,
+      "title": "O Conde",
+      "year": 1916
+    },
+    "charlie chaplin s the cure|1917": {
+      "tmdb_id": 53420,
+      "title": "O Balneário (Carlitos nas Termas_",
+      "year": 1917
+    },
+    "charlie chaplin s the fatal mallet|1914": {
+      "tmdb_id": 22938,
+      "title": "A Maleta Fatal",
+      "year": 1914
+    },
+    "charlie chaplin s the fireman|1916": {
+      "tmdb_id": 53417,
+      "title": "Carlitos Bombeiro",
+      "year": 1916
+    },
+    "charlie chaplin s the floorwalker|1916": {
+      "tmdb_id": 53416,
+      "title": "Carlitos no Armazém",
+      "year": 1916
+    },
+    "charlie chaplin s the good for nothing|1914": {
+      "tmdb_id": 53392,
+      "title": "Nova Colocação de Carlitos",
+      "year": 1914
+    },
+    "charlie chaplin s the immigrant|1917": {
+      "tmdb_id": 47653,
+      "title": "O Imigrante",
+      "year": 1917
+    },
+    "charlie chaplin s the knockout|1914": {
+      "tmdb_id": 53385,
+      "title": "Dois Heróis",
+      "year": 1914
+    },
+    "charlie chaplin s the landladys pet aka the star boarder|1914": {
+      "tmdb_id": 53372,
+      "title": "Carlitos e a Patroa",
+      "year": 1914
+    },
+    "charlie chaplin s the masquerader|1914": {
+      "tmdb_id": 22940,
+      "title": "Carlitos Coquete",
+      "year": 1914
+    },
+    "charlie chaplin s the pawnshop|1916": {
+      "tmdb_id": 2078,
+      "title": "Casa de Penhores",
+      "year": 1916
+    },
+    "charlie chaplin s the rink|1916": {
+      "tmdb_id": 2077,
+      "title": "Carlitos Patinador",
+      "year": 1916
+    },
+    "charlie chaplin s the rival mashers aka those love pangs|1914": {
+      "tmdb_id": 53394,
+      "title": "Carlitos Rival no Amor",
+      "year": 1914
+    },
+    "charlie chaplin s the rounders|1914": {
+      "tmdb_id": 53393,
+      "title": "Carlitos na Farra",
+      "year": 1914
+    },
+    "charlie chaplin s the tramp|1915": {
+      "tmdb_id": 30982,
+      "title": "O Vagabundo",
+      "year": 1915
+    },
+    "charlie chaplin s the vagabond|1916": {
+      "tmdb_id": 13707,
+      "title": "O Vagabundo",
+      "year": 1916
+    },
+    "charlie chaplin s tillies punctured romance|1914": {
+      "tmdb_id": 22943,
+      "title": "Carlitos - O Inesquecível",
+      "year": 1914
+    },
+    "charlie chaplin s triple trouble|1918": {
+      "tmdb_id": 53421,
+      "title": "Carlitos em Apuros",
+      "year": 1918
+    },
+    "charlie chaplin s twenty minutes of love|1914": {
+      "tmdb_id": 53375,
+      "title": "Carlitos Contra o Relógio",
+      "year": 1914
+    },
+    "charlie chaplin su lugar de cita|1914": {
+      "tmdb_id": 53398,
+      "title": "O Engano",
+      "year": 1914
+    },
+    "charlie chaplin su nuevo trabajo|1915": {
+      "tmdb_id": 53402,
+      "title": "Seu Novo Emprego",
+      "year": 1915
+    },
+    "charlie chaplin su pasado prehistorico|1914": {
+      "tmdb_id": 53401,
+      "title": "O Passado Pré-histórico",
+      "year": 1914
+    },
+    "charlie chaplin su regeneracion|1915": {
+      "tmdb_id": 53407,
+      "title": "Regeneração",
+      "year": 1915
+    },
+    "charlie chaplin tango enredos|1914": {
+      "tmdb_id": 53370,
+      "title": "Carlitos Dançarino",
+      "year": 1914
+    },
+    "charlie chaplin trabajo|1915": {
+      "tmdb_id": 53408,
+      "title": "Carlitos Limpador de Vidraças",
+      "year": 1915
+    },
+    "charlie chaplin una fuga de jitney|1915": {
+      "tmdb_id": 50775,
+      "title": "Carlitos Quer Casar",
+      "year": 1915
+    },
+    "charlie chaplin una noche en el espectaculo|1915": {
+      "tmdb_id": 53412,
+      "title": "Carlitos no Teatro",
+      "year": 1915
+    },
+    "charlie chaplin veinte minutos de amor|1914": {
+      "tmdb_id": 53375,
+      "title": "Carlitos Contra o Relógio",
+      "year": 1914
+    },
+    "charlie chaplin vida de cachorro": {
+      "tmdb_id": 36208,
+      "title": "Vida de Cachorro",
+      "year": 1918
+    },
+    "charlie chaplins a film johnnie|1914": {
+      "tmdb_id": 53369,
+      "title": "Joãozinho na Película",
+      "year": 1914
+    },
+    "cheetah uma aventura na africa": {
+      "tmdb_id": 65157,
+      "title": "Cheetah",
+      "year": 1989
+    },
+    "chucky el muneco diabolico": {
+      "tmdb_id": 10585,
+      "title": "Brinquedo Assassino",
+      "year": 1988
+    },
+    "chucky el muneco diabolico ii": {
+      "tmdb_id": 11186,
+      "title": "Brinquedo Assassino 2",
+      "year": 1990
+    },
+    "cloverfield|2018": {
+      "tmdb_id": 384521,
+      "title": "O Paradoxo Cloverfield",
+      "year": 2018
+    },
     "colheita maldita 666|1999": {
       "tmdb_id": 25752,
       "title": "Colheita Maldita 666: Isaac Está de Volta",
       "year": 1999
+    },
+    "como construir uma garota": {
+      "tmdb_id": 572299,
+      "title": "Como Se Tornar Influente",
+      "year": 2020
+    },
+    "como treinar o seu dragao homecoming": {
+      "tmdb_id": 638507,
+      "title": "Como Treinar o Seu Dragão: Volta ao Lar",
+      "year": 2019
+    },
+    "como treinar o seu dragao homecoming|2019": {
+      "tmdb_id": 638507,
+      "title": "Como Treinar o Seu Dragão: Volta ao Lar",
+      "year": 2019
+    },
+    "compre a conspiracao consumista": {
+      "tmdb_id": 1376704,
+      "title": "A Conspiração Consumista",
+      "year": 2024
+    },
+    "compre a conspiracao consumista|2024": {
+      "tmdb_id": 1376704,
+      "title": "A Conspiração Consumista",
+      "year": 2024
     },
     "confissoes de uma ladra|1964": {
       "tmdb_id": 506,
@@ -131,45 +1146,315 @@
       "title": "Conheça os Pickles: Nos Bastidores de \"Ganhar ou Perder\"",
       "year": 2025
     },
+    "cosecha oscura|2023": {
+      "tmdb_id": 675531,
+      "title": "Colheita Sombria",
+      "year": 2023
+    },
     "cravo e canela|1983": {
       "tmdb_id": 42109,
       "title": "Gabriela, Cravo e Canela",
       "year": 1983
+    },
+    "crepusculo 2 lua nova|2009": {
+      "tmdb_id": 18239,
+      "title": "A Saga Crepúsculo: Lua Nova",
+      "year": 2009
+    },
+    "crepusculo 3 eclipse": {
+      "tmdb_id": 24021,
+      "title": "A Saga Crepúsculo: Eclipse",
+      "year": 2010
+    },
+    "crepusculo 3 eclipse|2010": {
+      "tmdb_id": 24021,
+      "title": "A Saga Crepúsculo: Eclipse",
+      "year": 2010
+    },
+    "crepusculo 4 amanhecer parte 1": {
+      "tmdb_id": 50619,
+      "title": "A Saga Crepúsculo: Amanhecer - Parte 1",
+      "year": 2011
+    },
+    "crepusculo 4 amanhecer pt 1|2011": {
+      "tmdb_id": 50619,
+      "title": "A Saga Crepúsculo: Amanhecer - Parte 1",
+      "year": 2011
+    },
+    "crepusculo 5 amanhecer parte 2": {
+      "tmdb_id": 50620,
+      "title": "A Saga Crepúsculo: Amanhecer - Parte 2",
+      "year": 2012
+    },
+    "crepusculo 5 amanhecer pt 2|2012": {
+      "tmdb_id": 50620,
+      "title": "A Saga Crepúsculo: Amanhecer - Parte 2",
+      "year": 2012
+    },
+    "crepusculo eclipse": {
+      "tmdb_id": 24021,
+      "title": "A Saga Crepúsculo: Eclipse",
+      "year": 2010
+    },
+    "crime patrol|1936": {
+      "tmdb_id": 214009,
+      "title": "The Crime Patrol",
+      "year": 1936
+    },
+    "crooked circle|1932": {
+      "tmdb_id": 156420,
+      "title": "The Crooked Circle",
+      "year": 1932
+    },
+    "cryptopia bitcoin blockchains and the future of the internet": {
+      "tmdb_id": 702738,
+      "title": "Cryptopia: Bitcoin, Blockchains e o Futuro da Internet",
+      "year": 2020
+    },
+    "cuentos de la cripta el club de los vampiros|1996": {
+      "tmdb_id": 9431,
+      "title": "O Bordel de Sangue",
+      "year": 1996
+    },
+    "d p a 3 o filme uma aventura no fim do mundo": {
+      "tmdb_id": 664422,
+      "title": "Detetives do Prédio Azul 3: Uma Aventura no Fim do Mundo",
+      "year": 2022
+    },
+    "d p a 3 o filme uma aventura no fim do mundo|2022": {
+      "tmdb_id": 664422,
+      "title": "Detetives do Prédio Azul 3: Uma Aventura no Fim do Mundo",
+      "year": 2022
+    },
+    "d p a o filme 2 o misterio italiano": {
+      "tmdb_id": 558394,
+      "title": "Detetives do Prédio Azul 2: O Mistério Italiano",
+      "year": 2018
+    },
+    "d p a o filme 2 o misterio italiano|2018": {
+      "tmdb_id": 558394,
+      "title": "Detetives do Prédio Azul 2: O Mistério Italiano",
+      "year": 2018
+    },
+    "d u f f": {
+      "tmdb_id": 272693,
+      "title": "D.U.F.F. - Você Conhece, Tem ou É",
+      "year": 2015
     },
     "david o menino que nasceu tres vezes": {
       "tmdb_id": 1774357,
       "title": "Bruce, Brenda, David: O menino que nasceu três vezes",
       "year": 2026
     },
+    "dawn of the great divide|1942": {
+      "tmdb_id": 256774,
+      "title": "Dawn on the Great Divide",
+      "year": 1942
+    },
+    "dead people|1973": {
+      "tmdb_id": 24923,
+      "title": "Zumbis do Mal",
+      "year": 1975
+    },
+    "deadwood o filme": {
+      "tmdb_id": 538225,
+      "title": "Deadwood",
+      "year": 2019
+    },
+    "debi loide 1|1994": {
+      "tmdb_id": 8467,
+      "title": "Debi & Lóide: Dois Idiotas em Apuros",
+      "year": 1994
+    },
+    "deep sea monster raiga vs lava beast ohga": {
+      "tmdb_id": 702279,
+      "title": "深海獣雷牙 対 溶岩獣王牙",
+      "year": 2020
+    },
     "delivered a tale of three letters": {
       "tmdb_id": 1302757,
       "title": "Signed, Sealed, Delivered: A Tale of Three Letters",
       "year": 2024
+    },
+    "demetrio e os gladiadores": {
+      "tmdb_id": 43332,
+      "title": "Demétrio, o Gladiador",
+      "year": 1954
+    },
+    "den stoerste forbrytelsen": {
+      "tmdb_id": 598439,
+      "title": "Traídos Pela Guerra",
+      "year": 2020
+    },
+    "descendantes 3|2019": {
+      "tmdb_id": 506574,
+      "title": "Descendentes 3",
+      "year": 2019
     },
     "descendantszombies worlds collide concert special": {
       "tmdb_id": 1531626,
       "title": "Descendants/ZOMBIES Worlds Collide: Concert Special",
       "year": 2026
     },
+    "destino final 1|2000": {
+      "tmdb_id": 9532,
+      "title": "Premonição",
+      "year": 2000
+    },
+    "destino final 2|2003": {
+      "tmdb_id": 9358,
+      "title": "Premonição 2",
+      "year": 2003
+    },
+    "destino final 3|2006": {
+      "tmdb_id": 9286,
+      "title": "Premonição 3",
+      "year": 2006
+    },
+    "destinos a deriva 4 k": {
+      "tmdb_id": 1151534,
+      "title": "Destinos à Deriva",
+      "year": 2023
+    },
+    "detroit a cidade do rock|1999": {
+      "tmdb_id": 9781,
+      "title": "Detroit Rock City",
+      "year": 1999
+    },
     "deus nao esta morto 3": {
       "tmdb_id": 454286,
       "title": "Deus Não Está Morto: Uma Luz na Escuridão",
       "year": 2018
+    },
+    "devil diamond|1937": {
+      "tmdb_id": 227109,
+      "title": "The Devil Diamond",
+      "year": 1937
+    },
+    "digimon tamers filme 2 bousou digimon tokkyuu|2002": {
+      "tmdb_id": 36199,
+      "title": "Digimon Tamers: Runaway Locomon",
+      "year": 2002
     },
     "dinheiro e rituais": {
       "tmdb_id": 1652717,
       "title": "A Face Oculta de Varginha: Poder, Dinheiro e Rituais.",
       "year": 2026
     },
+    "dois desconhecidos": {
+      "tmdb_id": 787428,
+      "title": "Dois Estranhos",
+      "year": 2020
+    },
+    "double exposure ipod|1944": {
+      "tmdb_id": 127322,
+      "title": "Double Exposure",
+      "year": 1944
+    },
+    "dracula espanol|1931": {
+      "tmdb_id": 39259,
+      "title": "Drácula (Versão Espanhol)",
+      "year": 1931
+    },
+    "dragon ball z goku o super sayajin": {
+      "tmdb_id": 39102,
+      "title": "Dragon Ball Z: Goku, o Super Saiyajin",
+      "year": 1991
+    },
+    "dragon ball z goku o super sayajin|1991": {
+      "tmdb_id": 39102,
+      "title": "Dragon Ball Z: Goku, o Super Saiyajin",
+      "year": 1991
+    },
+    "drunken angel|1959": {
+      "tmdb_id": 25858,
+      "title": "O Anjo Embriagado",
+      "year": 1948
+    },
+    "dude bandit|1933": {
+      "tmdb_id": 164258,
+      "title": "The Dude Bandit",
+      "year": 1933
+    },
+    "duro de atuar 2": {
+      "tmdb_id": 1873109,
+      "title": "Die Hart 2: Die Harter",
+      "year": 2024
+    },
+    "duro de atuar 2|2024": {
+      "tmdb_id": 1873109,
+      "title": "Die Hart 2: Die Harter",
+      "year": 2024
+    },
+    "el halloween de hubie": {
+      "tmdb_id": 617505,
+      "title": "O Halloween do Hubie",
+      "year": 2020
+    },
+    "el joven manos de tijeras|1990": {
+      "tmdb_id": 162,
+      "title": "Edward Mãos de Tesoura",
+      "year": 1990
+    },
+    "el monstruo dentro de mi|2023": {
+      "tmdb_id": 1081662,
+      "title": "O Monstro que vive em Mim",
+      "year": 2023
+    },
     "el perro y el brujo|2024": {
       "tmdb_id": 1195374,
       "title": "Rapunzel, El Perro y El Brujo",
       "year": 2024
     },
+    "el regalo prometido|1996": {
+      "tmdb_id": 9279,
+      "title": "Um Herói de Brinquedo",
+      "year": 1996
+    },
+    "ellie and abbie and ellies dead aunt": {
+      "tmdb_id": 662541,
+      "title": "Ellie and Abbie (and Ellie's Dead Aunt)",
+      "year": 2020
+    },
+    "em busca do vale encantado 1": {
+      "tmdb_id": 12144,
+      "title": "Em Busca do Vale Encantado",
+      "year": 1988
+    },
+    "emblema da fe": {
+      "tmdb_id": 543515,
+      "title": "Emblema de Fé",
+      "year": 2015
+    },
+    "equipe assassina": {
+      "tmdb_id": 489245,
+      "title": "The Kill Team - Dilemas da Guerra",
+      "year": 2019
+    },
+    "equipe assassina|2019": {
+      "tmdb_id": 489245,
+      "title": "The Kill Team - Dilemas da Guerra",
+      "year": 2019
+    },
     "era uma vez minha 1a vez|2026": {
       "tmdb_id": 1400119,
       "title": "Era Uma Vez Minha 1ª Vez",
       "year": 2026
+    },
+    "escape de los angeles": {
+      "tmdb_id": 10061,
+      "title": "Fuga de Los Angeles",
+      "year": 1996
+    },
+    "espiritos 1": {
+      "tmdb_id": 17111,
+      "title": "Espíritos: A Morte Esta Ao Seu Lado",
+      "year": 2004
+    },
+    "estados unidos x billie holiday": {
+      "tmdb_id": 566076,
+      "title": "Estados Unidos vs. Billie Holiday",
+      "year": 2021
     },
     "estiquei o bebe|1992": {
       "tmdb_id": 11158,
@@ -181,20 +1466,140 @@
       "title": "Papai, eu sou uma zumbi",
       "year": 2012
     },
+    "eu te matarei querida|2017": {
+      "tmdb_id": 413998,
+      "title": "Minha Prima Raquel",
+      "year": 2017
+    },
+    "fatal fury 1|1992": {
+      "tmdb_id": 72015,
+      "title": "Fatal Fury: Rei dos Lutadores",
+      "year": 1992
+    },
+    "fatal hour|1940": {
+      "tmdb_id": 59706,
+      "title": "Noite de Terror",
+      "year": 1940
+    },
+    "father s little dividend|1941": {
+      "tmdb_id": 22968,
+      "title": "O Netinho do Papai",
+      "year": 1951
+    },
     "fathima": {
       "tmdb_id": 1023165,
       "title": "Com a Palavra, Fathima",
       "year": 2023
+    },
+    "festas": {
+      "tmdb_id": 774752,
+      "title": "Guardiões da Galáxia: Especial de Festas",
+      "year": 2022
+    },
+    "fievel um conto americano|1986": {
+      "tmdb_id": 4978,
+      "title": "Um Conto Americano",
+      "year": 1986
     },
     "filha perdida lost daughter|2021": {
       "tmdb_id": 554230,
       "title": "A Filha Perdida",
       "year": 2021
     },
+    "filme jujutsu kaisen 0|2021": {
+      "tmdb_id": 810693,
+      "title": "Jujutsu Kaisen 0: O Filme",
+      "year": 2021
+    },
+    "five minutes to live aka door to door maniac|1961": {
+      "tmdb_id": 37560,
+      "title": "Five Minutes to Live",
+      "year": 1961
+    },
+    "floresta negra|1997": {
+      "tmdb_id": 9092,
+      "title": "Branca de Neve: Um Conto de Fadas de Terror",
+      "year": 1997
+    },
+    "freddy x jason": {
+      "tmdb_id": 6466,
+      "title": "Freddy vs. Jason",
+      "year": 2003
+    },
+    "freddy x jason|2003": {
+      "tmdb_id": 6466,
+      "title": "Freddy vs. Jason",
+      "year": 2003
+    },
+    "furiosa a mad max saga black chrome edition": {
+      "tmdb_id": 786892,
+      "title": "Furiosa: Uma Saga Mad Max",
+      "year": 2024
+    },
+    "garfield fora d casa": {
+      "tmdb_id": 748783,
+      "title": "Garfield - Fora de Casa",
+      "year": 2024
+    },
+    "girl from monterey|1943": {
+      "tmdb_id": 161992,
+      "title": "The Girl from Monterrey",
+      "year": 1943
+    },
+    "gods gun 001|1976": {
+      "tmdb_id": 79194,
+      "title": "A Arma Divina",
+      "year": 1976
+    },
+    "gol 1": {
+      "tmdb_id": 9763,
+      "title": "Gol!: O Sonho Impossível",
+      "year": 2005
+    },
+    "golpe fuminante": {
+      "tmdb_id": 35854,
+      "title": "Flashpoint",
+      "year": 2007
+    },
+    "great gabbo|1929": {
+      "tmdb_id": 117531,
+      "title": "The Great Gabbo",
+      "year": 1929
+    },
     "gtoリハイハル": {
       "tmdb_id": 1271314,
       "title": "GTO Revival",
       "year": 2024
+    },
+    "half shot at sunrse|1930": {
+      "tmdb_id": 85610,
+      "title": "Gozando a Guerra",
+      "year": 1930
+    },
+    "hard hombre|1931": {
+      "tmdb_id": 130209,
+      "title": "The Hard Hombre",
+      "year": 1931
+    },
+    "hazme el favor|2023": {
+      "tmdb_id": 884605,
+      "title": "Que Horas Eu Te Pego?",
+      "year": 2023
+    },
+    "heading for heaven ipod|1947": {
+      "tmdb_id": 211926,
+      "title": "Heading for Heaven",
+      "year": 1947
+    },
+    "hell boy|2019": {
+      "tmdb_id": 456740,
+      "title": "Hellboy",
+      "year": 2019
+    },
+    "hero blender open movie|2018": {
+      "tmdb_id": 1759847,
+      "title": "Hero",
+      "year": 2018
     },
     "heroi do brasil|1998": {
       "tmdb_id": 228396,
@@ -206,20 +1611,310 @@
       "title": "Miraculous World: Nova Iorque, Heróis Unidos",
       "year": 2020
     },
+    "hipnotico": {
+      "tmdb_id": 864873,
+      "title": "Hypnotic",
+      "year": 2021
+    },
+    "his girl friday ipod|1940": {
+      "tmdb_id": 3085,
+      "title": "Jejum de Amor",
+      "year": 1940
+    },
+    "hoje consertamos o mundo": {
+      "tmdb_id": 656796,
+      "title": "Vamos Consertar o Mundo",
+      "year": 2022
+    },
+    "hoje consertamos o mundo|2022": {
+      "tmdb_id": 656796,
+      "title": "Vamos Consertar o Mundo",
+      "year": 2022
+    },
+    "hombres de negro 1|1997": {
+      "tmdb_id": 607,
+      "title": "MIB - Homens de Preto",
+      "year": 1997
+    },
+    "homem aranha 3|2021": {
+      "tmdb_id": 634649,
+      "title": "Homem-Aranha: Sem Volta Para Casa",
+      "year": 2021
+    },
+    "homens de honrra": {
+      "tmdb_id": 11978,
+      "title": "Homens de Honra",
+      "year": 2000
+    },
+    "honey 1 no ritmo dos seus sonhos|2003": {
+      "tmdb_id": 10028,
+      "title": "Honey: No Ritmo dos Seus Sonhos",
+      "year": 2003
+    },
+    "i dream of jeannie with the light brown hair|1952": {
+      "tmdb_id": 125947,
+      "title": "I Dream of Jeanie",
+      "year": 1952
+    },
+    "i eat your skin mpeg|1971": {
+      "tmdb_id": 93890,
+      "title": "I Eat Your Skin",
+      "year": 1971
+    },
     "infeliz por voce": {
       "tmdb_id": 1279837,
       "title": "In/Feliz por Você",
       "year": 2024
+    },
+    "invisible man|1933": {
+      "tmdb_id": 10787,
+      "title": "O Homem Invisível",
+      "year": 1933
+    },
+    "iron mask|1952": {
+      "tmdb_id": 79761,
+      "title": "A Máscara de Ferro",
+      "year": 1929
+    },
+    "jackas o ultimo e o melhor": {
+      "tmdb_id": 1612018,
+      "title": "Jackass: O Último é o Melhor",
+      "year": 2026
+    },
+    "jackass o filme": {
+      "tmdb_id": 9012,
+      "title": "Jackass, Cara-de-Pau: O Filme",
+      "year": 2002
+    },
+    "jane austen destruiu minha vida": {
+      "tmdb_id": 1082424,
+      "title": "Jane Austen Arruinou a Minha Vida",
+      "year": 2025
+    },
+    "jane austen destruiu minha vida|2025": {
+      "tmdb_id": 1082424,
+      "title": "Jane Austen Arruinou a Minha Vida",
+      "year": 2025
+    },
+    "jean claude van damme lionheart": {
+      "tmdb_id": 9399,
+      "title": "Leão Branco: O Lutador Sem Lei",
+      "year": 1990
+    },
+    "jhonny english 3 0": {
+      "tmdb_id": 463272,
+      "title": "Johnny English 3.0",
+      "year": 2018
+    },
+    "jigsaw viii": {
+      "tmdb_id": 298250,
+      "title": "Jogos Mortais: Jigsaw",
+      "year": 2017
+    },
+    "jogador no 1": {
+      "tmdb_id": 333339,
+      "title": "Jogador N° 1",
+      "year": 2018
+    },
+    "jorginho guinle so se vive uma vez": {
+      "tmdb_id": 588753,
+      "title": "Jorginho Guinle - $ó Se Vive uma Vez",
+      "year": 2019
+    },
+    "jornada nas estrelas 1": {
+      "tmdb_id": 152,
+      "title": "Jornada nas Estrelas: O Filme",
+      "year": 1979
+    },
+    "jornada nas estrelas 10": {
+      "tmdb_id": 201,
+      "title": "Jornada nas Estrelas: Nêmesis",
+      "year": 2002
+    },
+    "jornada nas estrelas 11": {
+      "tmdb_id": 13475,
+      "title": "Star Trek",
+      "year": 2009
+    },
+    "jornada nas estrelas 12": {
+      "tmdb_id": 54138,
+      "title": "Além da Escuridão - Star Trek",
+      "year": 2013
+    },
+    "jornada nas estrelas 13": {
+      "tmdb_id": 188927,
+      "title": "Star Trek: Sem Fronteiras",
+      "year": 2016
+    },
+    "jornada nas estrelas 5": {
+      "tmdb_id": 172,
+      "title": "Jornada nas Estrelas V: A Última Fronteira",
+      "year": 1989
+    },
+    "jornada nas estrelas 7": {
+      "tmdb_id": 193,
+      "title": "Jornada nas Estrelas: Generations",
+      "year": 1994
+    },
+    "jornada nas estrelas 8": {
+      "tmdb_id": 199,
+      "title": "Jornada nas Estrelas: Primeiro Contato",
+      "year": 1996
+    },
+    "jornada nas estrelas 9": {
+      "tmdb_id": 200,
+      "title": "Jornada nas Estrelas: Insurreição",
+      "year": 1998
+    },
+    "jumanji|2020": {
+      "tmdb_id": 512200,
+      "title": "Jumanji: Próxima Fase",
+      "year": 2019
+    },
+    "jurassic world 2 el reino caido|2018": {
+      "tmdb_id": 351286,
+      "title": "Jurassic World: Reino Ameaçado",
+      "year": 2018
+    },
+    "kevin harts black history": {
+      "tmdb_id": 580001,
+      "title": "Kevin Hart's - Guide to Black History",
+      "year": 2019
+    },
+    "kickboxer 6": {
+      "tmdb_id": 86523,
+      "title": "A Vingança de um Kickboxer 6: O Desafio Final",
+      "year": 1995
+    },
+    "kickboxer 7": {
+      "tmdb_id": 447665,
+      "title": "Kickboxer: A Retaliação",
+      "year": 2018
+    },
+    "killer shrews|1959": {
+      "tmdb_id": 43109,
+      "title": "The Killer Shrews",
+      "year": 1959
+    },
+    "kingdom reino ashin do norte": {
+      "tmdb_id": 845222,
+      "title": "Kingdom: Ashin of the North",
+      "year": 2021
+    },
+    "kiss me deadly dir robert aldrich featuring ralph meeker film noir|1955": {
+      "tmdb_id": 18030,
+      "title": "A Morte num Beijo",
+      "year": 1955
+    },
+    "ko|2025": {
+      "tmdb_id": 1450599,
+      "title": "K.O.",
+      "year": 2025
+    },
+    "la era del hielo 1|2002": {
+      "tmdb_id": 425,
+      "title": "A Era do Gelo",
+      "year": 2002
+    },
+    "la era del hielo 2|2006": {
+      "tmdb_id": 950,
+      "title": "A Era do Gelo 2",
+      "year": 2006
+    },
+    "la era del hielo 3|2009": {
+      "tmdb_id": 8355,
+      "title": "A Era do Gelo 3",
+      "year": 2009
+    },
+    "la era del hielo 4|2012": {
+      "tmdb_id": 57800,
+      "title": "A Era do Gelo 4",
+      "year": 2012
+    },
+    "la forma del agua": {
+      "tmdb_id": 399055,
+      "title": "A Forma da Água",
+      "year": 2017
+    },
+    "la maldicion del hombre lobo|2022": {
+      "tmdb_id": 788752,
+      "title": "O Lobo Viking",
+      "year": 2022
+    },
+    "la noche del demonio 1|2010": {
+      "tmdb_id": 49018,
+      "title": "Sobrenatural",
+      "year": 2011
+    },
+    "la pelea estelar netflix|2020": {
+      "tmdb_id": 637157,
+      "title": "A Grande Luta",
+      "year": 2020
+    },
+    "ladrao que engana ladrao|2025": {
+      "tmdb_id": 12183,
+      "title": "Ladrão Que Engana Ladrão",
+      "year": 2005
+    },
+    "lady says no|1952": {
+      "tmdb_id": 123432,
+      "title": "The Lady Says No",
+      "year": 1952
+    },
+    "las brujas|1990": {
+      "tmdb_id": 10166,
+      "title": "Convenção das Bruxas",
+      "year": 1990
+    },
+    "las tortugas ninja 1|1990": {
+      "tmdb_id": 1498,
+      "title": "As Tartarugas Ninja",
+      "year": 1990
+    },
+    "las tortugas ninja 2 the secret of the ooze": {
+      "tmdb_id": 1497,
+      "title": "As Tartarugas Ninja II: O Segredo do Ooze",
+      "year": 1991
+    },
+    "las tortugas ninja 3 the turtles are back in time": {
+      "tmdb_id": 1499,
+      "title": "As Tartarugas Ninja III",
+      "year": 1993
+    },
+    "last alarm|1940": {
+      "tmdb_id": 152275,
+      "title": "The Last Alarm",
+      "year": 1940
+    },
+    "laterna verde cavaleiros esmeralda|2011": {
+      "tmdb_id": 65291,
+      "title": "Lanterna Verde: Cavaleiros Esmeralda",
+      "year": 2011
+    },
+    "law of the 45s|1935": {
+      "tmdb_id": 192776,
+      "title": "The Law of 45's",
+      "year": 1935
     },
     "le roman disparu de la table ronde|2023": {
       "tmdb_id": 1206857,
       "title": "« Le Chevalier au dragon », le roman disparu de la Table ronde",
       "year": 2023
     },
+    "le sang d un poete jean cocteau|1930": {
+      "tmdb_id": 36877,
+      "title": "Sangue de um Poeta",
+      "year": 1932
+    },
     "leonard|2022": {
       "tmdb_id": 940979,
       "title": "Acorda, Leonard",
       "year": 2022
+    },
+    "liga da justica armadilha do tempo|2014": {
+      "tmdb_id": 251768,
+      "title": "Aventuras da Liga da Justiça: Armadilha do Tempo",
+      "year": 2014
     },
     "ligados pelo sangue bound by blood|2021": {
       "tmdb_id": 592656,
@@ -231,10 +1926,25 @@
       "title": "Gostosas, Lindas e Sexies",
       "year": 2017
     },
+    "lonely villa|1909": {
+      "tmdb_id": 127105,
+      "title": "A Vila Solitária",
+      "year": 1909
+    },
     "looney do pernalonga|1981": {
       "tmdb_id": 41394,
       "title": "O Filme Looney, Looney, Looney do Pernalonga",
       "year": 1981
+    },
+    "los picapiedras|1994": {
+      "tmdb_id": 888,
+      "title": "Os Flintstones",
+      "year": 1994
+    },
+    "lost in the stratosphere|1939": {
+      "tmdb_id": 182922,
+      "title": "Lost in the Stratosphere",
+      "year": 1934
     },
     "loucademia de policia 2|1985": {
       "tmdb_id": 10157,
@@ -251,10 +1961,200 @@
       "title": "Lutar, Lutar, Lutar",
       "year": 2021
     },
+    "madagascar 2 a grande escapada": {
+      "tmdb_id": 10527,
+      "title": "Madagascar 2",
+      "year": 2008
+    },
+    "madagascar 2 a grande escapada|2008": {
+      "tmdb_id": 10527,
+      "title": "Madagascar 2",
+      "year": 2008
+    },
+    "man down a guerra": {
+      "tmdb_id": 296523,
+      "title": "Man Down: O Terror da Guerra",
+      "year": 2016
+    },
+    "mark of zorro|1920": {
+      "tmdb_id": 42657,
+      "title": "A Marca do Zorro",
+      "year": 1920
+    },
     "mas ordinaria|1963": {
       "tmdb_id": 248244,
       "title": "Bonitinha, Mas Ordinária",
       "year": 1963
+    },
+    "master touch|1972": {
+      "tmdb_id": 18568,
+      "title": "Um Homem a Respeitar",
+      "year": 1972
+    },
+    "matando gunther": {
+      "tmdb_id": 412547,
+      "title": "Queremos Matar Gunther",
+      "year": 2017
+    },
+    "match divino": {
+      "tmdb_id": 14072,
+      "title": "Um Casal Divino",
+      "year": 2008
+    },
+    "maze runner 2": {
+      "tmdb_id": 294254,
+      "title": "Maze Runner: Prova de Fogo",
+      "year": 2015
+    },
+    "mazzaropi a carrocinha": {
+      "tmdb_id": 75210,
+      "title": "A Carrocinha",
+      "year": 1955
+    },
+    "mazzaropi a carrocinha|1955": {
+      "tmdb_id": 75210,
+      "title": "A Carrocinha",
+      "year": 1955
+    },
+    "mazzaropi betao ronca ferro": {
+      "tmdb_id": 224967,
+      "title": "Betão Ronca Ferro",
+      "year": 1970
+    },
+    "mazzaropi candinho": {
+      "tmdb_id": 81940,
+      "title": "Candinho",
+      "year": 1954
+    },
+    "mazzaropi candinho|1954": {
+      "tmdb_id": 81940,
+      "title": "Candinho",
+      "year": 1954
+    },
+    "mazzaropi casinha pequenina": {
+      "tmdb_id": 147613,
+      "title": "Casinha Pequenina",
+      "year": 1963
+    },
+    "mazzaropi chico fumaca": {
+      "tmdb_id": 232425,
+      "title": "Chico Fumaça",
+      "year": 1958
+    },
+    "mazzaropi chofer de praca": {
+      "tmdb_id": 232454,
+      "title": "Chofer de Praça",
+      "year": 1958
+    },
+    "mazzaropi fuzileiro do amor": {
+      "tmdb_id": 232471,
+      "title": "Fuzileiro do Amor",
+      "year": 1956
+    },
+    "mazzaropi gato de madame": {
+      "tmdb_id": 232516,
+      "title": "O Gato de Madame",
+      "year": 1957
+    },
+    "mazzaropi jeca contra o capeta": {
+      "tmdb_id": 147619,
+      "title": "Jeca Contra o Capeta",
+      "year": 1976
+    },
+    "mazzaropi jeca e seu filho preto": {
+      "tmdb_id": 144050,
+      "title": "Jeca e Seu Filho Preto",
+      "year": 1978
+    },
+    "mazzaropi jecao um fofoqueiro no ceu": {
+      "tmdb_id": 232474,
+      "title": "Jecão... Um Fofoqueiro no Céu",
+      "year": 1977
+    },
+    "mazzaropi meu japao brasileiro": {
+      "tmdb_id": 231233,
+      "title": "Meu Japão Brasileiro",
+      "year": 1964
+    },
+    "mazzaropi no paraiso das solteironas": {
+      "tmdb_id": 232485,
+      "title": "No Paraíso das Solteironas",
+      "year": 1969
+    },
+    "mazzaropi o grande xerife": {
+      "tmdb_id": 232518,
+      "title": "O Grande Xerife",
+      "year": 1972
+    },
+    "mazzaropi o grande xerife|1972": {
+      "tmdb_id": 232518,
+      "title": "O Grande Xerife",
+      "year": 1972
+    },
+    "mazzaropi o jeca e a egua milagrosa": {
+      "tmdb_id": 229882,
+      "title": "O Jeca e a Égua Milagrosa",
+      "year": 1980
+    },
+    "mazzaropi o lamparina": {
+      "tmdb_id": 184419,
+      "title": "O Lamparina",
+      "year": 1964
+    },
+    "mazzaropi o lamparina|1964": {
+      "tmdb_id": 184419,
+      "title": "O Lamparina",
+      "year": 1964
+    },
+    "mazzaropi o noivo da girafa": {
+      "tmdb_id": 144053,
+      "title": "O Noivo da Girafa",
+      "year": 1957
+    },
+    "mazzaropi o puritano da rua augusta": {
+      "tmdb_id": 192714,
+      "title": "O Puritano da Rua Augusta",
+      "year": 1965
+    },
+    "mazzaropi portugal minha saudade": {
+      "tmdb_id": 232524,
+      "title": "Portugal... Minha Saudade",
+      "year": 1973
+    },
+    "mazzaropi tristeza do jeca": {
+      "tmdb_id": 192915,
+      "title": "Tristeza do Jeca",
+      "year": 1961
+    },
+    "mazzaropi um caipira em bariloche": {
+      "tmdb_id": 147607,
+      "title": "Um Caipira em Bariloche",
+      "year": 1973
+    },
+    "mazzaropi uma pistola para djeca": {
+      "tmdb_id": 232530,
+      "title": "Uma Pistola para Djeca",
+      "year": 1969
+    },
+    "mazzaropi ze periquito": {
+      "tmdb_id": 232534,
+      "title": "Zé do Periquito",
+      "year": 1961
+    },
+    "mcfarland dos eua": {
+      "tmdb_id": 228203,
+      "title": "McFarland USA",
+      "year": 2015
+    },
+    "meet the boyfriend|1937": {
+      "tmdb_id": 242057,
+      "title": "Meet the Boy Friend",
+      "year": 1937
+    },
+    "memoria de um assassino|2017": {
+      "tmdb_id": 432836,
+      "title": "Memórias de um Assassino",
+      "year": 2017
     },
     "meninos|1987": {
       "tmdb_id": 1786,
@@ -281,15 +2181,125 @@
       "title": "Orlando, Minha Biografia Política",
       "year": 2023
     },
+    "minha mae e uma peca": {
+      "tmdb_id": 203217,
+      "title": "Minha Mãe é uma Peça: O Filme",
+      "year": 2013
+    },
     "miss simone|2015": {
       "tmdb_id": 318044,
       "title": "What Happened, Miss Simone?",
       "year": 2015
     },
+    "missao dragao sua historia": {
+      "tmdb_id": 592867,
+      "title": "Dragon Quest: Sua História",
+      "year": 2019
+    },
+    "missao dragao sua historia|2019": {
+      "tmdb_id": 592867,
+      "title": "Dragon Quest: Sua História",
+      "year": 2019
+    },
+    "missing corpse|1945": {
+      "tmdb_id": 242115,
+      "title": "The Missing Corpse",
+      "year": 1945
+    },
+    "monstrosity aka the atomic brain|1964": {
+      "tmdb_id": 37464,
+      "title": "O Cérebro Atômico",
+      "year": 1963
+    },
+    "mortal kombat legends demonios y angeles|2023": {
+      "tmdb_id": 1034062,
+      "title": "Mortal Kombat Legends: Cage Bom de Luta",
+      "year": 2023
+    },
+    "morte morte morte": {
+      "tmdb_id": 520023,
+      "title": "Morte, Morte, Morte",
+      "year": 2022
+    },
     "mulheres a parte|2008": {
       "tmdb_id": 13596,
       "title": "Amigos, Amigos, Mulheres à Parte",
       "year": 2008
+    },
+    "muppets haunted mansion disney|2021": {
+      "tmdb_id": 826914,
+      "title": "Muppets Haunted Mansion: A Festa Aterrorizante",
+      "year": 2021
+    },
+    "my favorite burnette ipod version|1947": {
+      "tmdb_id": 18649,
+      "title": "Minha Morena Linda",
+      "year": 1947
+    },
+    "nanatsu no taizai furia de edimburgo parte 1": {
+      "tmdb_id": 989937,
+      "title": "The Seven Deadly Sins: Fúria de Edimburgo – Parte 1",
+      "year": 2022
+    },
+    "nancy drew e o misterio da escada|2019": {
+      "tmdb_id": 519473,
+      "title": "Nancy Drew e a Escada Secreta",
+      "year": 2019
+    },
+    "neste lugar cinzento": {
+      "tmdb_id": 549895,
+      "title": "Encurralado",
+      "year": 2019
+    },
+    "neste lugar cinzento|2019": {
+      "tmdb_id": 549895,
+      "title": "Encurralado",
+      "year": 2019
+    },
+    "niagara henry hathaway|1953": {
+      "tmdb_id": 19997,
+      "title": "Torrentes de Paixão",
+      "year": 1953
+    },
+    "niemandsland hell on earth|1931": {
+      "tmdb_id": 38784,
+      "title": "Niemandsland",
+      "year": 1931
+    },
+    "night creatures|1962": {
+      "tmdb_id": 19201,
+      "title": "Patrulha Fantasma",
+      "year": 1962
+    },
+    "night of the living dead ipod and flash video versions|1968": {
+      "tmdb_id": 10331,
+      "title": "A Noite dos Mortos-Vivos",
+      "year": 1968
+    },
+    "nightwatch damons are forever": {
+      "tmdb_id": 1029880,
+      "title": "Vigia Noturno: O Legado",
+      "year": 2023
+    },
+    "no estas invitada a mi bat mitzvah|2023": {
+      "tmdb_id": 999644,
+      "title": "Você Não Tá Convidada pro Meu Bat Mitzvá!",
+      "year": 2023
+    },
+    "nosferatu dvd quality|1922": {
+      "tmdb_id": 653,
+      "title": "Nosferatu: Uma Sinfonia de Horror",
+      "year": 1922
+    },
+    "nove cancoes": {
+      "tmdb_id": 27,
+      "title": "9 Canções",
+      "year": 2004
+    },
+    "o 8o passageiro|1979": {
+      "tmdb_id": 348,
+      "title": "Alien: O Oitavo Passageiro",
+      "year": 1979
     },
     "o armario|2020": {
       "tmdb_id": 571625,
@@ -306,10 +2316,70 @@
       "title": "Gugu, o Bom de Cama",
       "year": 1979
     },
+    "o buraco negro|1979": {
+      "tmdb_id": 9570,
+      "title": "O Abismo Negro",
+      "year": 1979
+    },
+    "o cao do diabo|1978": {
+      "tmdb_id": 26702,
+      "title": "Cão do Diabo",
+      "year": 1978
+    },
     "o carneiro o filme|2015": {
       "tmdb_id": 263109,
       "title": "Shaun, o Carneiro: O Filme",
       "year": 2015
+    },
+    "o cavaleiro verde": {
+      "tmdb_id": 559907,
+      "title": "A Lenda do Cavaleiro Verde",
+      "year": 2021
+    },
+    "o comite de deus": {
+      "tmdb_id": 653024,
+      "title": "O Comitê da Vida",
+      "year": 2021
+    },
+    "o comite de deus|2021": {
+      "tmdb_id": 653024,
+      "title": "O Comitê da Vida",
+      "year": 2021
+    },
+    "o contra ataque|2025": {
+      "tmdb_id": 1356039,
+      "title": "Contra-Ataque",
+      "year": 2025
+    },
+    "o desfile de natal": {
+      "tmdb_id": 1180406,
+      "title": "O Trem de Natal",
+      "year": 2024
+    },
+    "o di4bo veste prad4 2": {
+      "tmdb_id": 1314481,
+      "title": "O Diabo Veste Prada 2",
+      "year": 2026
+    },
+    "o dono da festa diversao sem limites|2009": {
+      "tmdb_id": 19824,
+      "title": "O Dono da Festa 3: A Vez dos Calouros",
+      "year": 2009
+    },
+    "o enfermeiro da noite charlie cullen|2022": {
+      "tmdb_id": 1018647,
+      "title": "Em Busca do Enfermeiro da Noite",
+      "year": 2022
+    },
+    "o estuprador": {
+      "tmdb_id": 80784,
+      "title": "A Menina e o Estuprador",
+      "year": 1982
+    },
+    "o feiticeiro e a serpente branca": {
+      "tmdb_id": 75948,
+      "title": "A Lenda do Mestre Chinês",
+      "year": 2011
     },
     "o filho do brasil|2010": {
       "tmdb_id": 43615,
@@ -326,20 +2396,260 @@
       "title": "Untold: Jake Paul, O Garoto Problema",
       "year": 2023
     },
+    "o golfinho 2": {
+      "tmdb_id": 227735,
+      "title": "Winter, o Golfinho 2",
+      "year": 2014
+    },
+    "o gordo e o magro a ceia dos veteranos": {
+      "tmdb_id": 43841,
+      "title": "A Ceia dos Veteranos",
+      "year": 1938
+    },
+    "o gordo e o magro a liberdade e seus perigos": {
+      "tmdb_id": 48734,
+      "title": "Liberty",
+      "year": 1929
+    },
+    "o gordo e o magro entrega a domicilio": {
+      "tmdb_id": 44892,
+      "title": "Entrega a Domicílio",
+      "year": 1932
+    },
+    "o gordo e o magro ladrao que rouba ladrao": {
+      "tmdb_id": 71098,
+      "title": "Ladrão Que Rouba Ladrão",
+      "year": 1943
+    },
+    "o gordo e o magro o grande negocio": {
+      "tmdb_id": 48649,
+      "title": "Big Business",
+      "year": 1929
+    },
+    "o gordo e o magro orquestra maluca": {
+      "tmdb_id": 50922,
+      "title": "Orquestra maluca",
+      "year": 1928
+    },
+    "o gordo e o magro um amor de cabrita": {
+      "tmdb_id": 50855,
+      "title": "Angora Love",
+      "year": 1929
+    },
+    "o grande truque|2018": {
+      "tmdb_id": 1124,
+      "title": "O Grande Truque",
+      "year": 2006
+    },
+    "o incrivel hulk da marvel onde os monstros habitam|2016": {
+      "tmdb_id": 422153,
+      "title": "Hulk: Onde os Monstros Habitam",
+      "year": 2016
+    },
     "o jogo de amor": {
       "tmdb_id": 603661,
       "title": "O Jogo de Amor – \"Odio\"",
       "year": 2021
+    },
+    "o lago da mort e": {
+      "tmdb_id": 612882,
+      "title": "O Lago da Morte",
+      "year": 2019
+    },
+    "o lago da mort e|2019": {
+      "tmdb_id": 612882,
+      "title": "O Lago da Morte",
+      "year": 2019
+    },
+    "o legado do grande mestre": {
+      "tmdb_id": 450001,
+      "title": "Mestre Z: O Legado de Ip Man",
+      "year": 2018
+    },
+    "o legado do grande mestre|2018": {
+      "tmdb_id": 450001,
+      "title": "Mestre Z: O Legado de Ip Man",
+      "year": 2018
+    },
+    "o lobisomen|2010": {
+      "tmdb_id": 7978,
+      "title": "O Lobisomem",
+      "year": 2010
+    },
+    "o mundo ira tremer": {
+      "tmdb_id": 1419826,
+      "title": "O Mundo Vai Tremer",
+      "year": 2025
+    },
+    "o natal do mickey mouse|1983": {
+      "tmdb_id": 14813,
+      "title": "O Conto de Natal do Mickey",
+      "year": 1983
+    },
+    "o peixe pout pout": {
+      "tmdb_id": 1146058,
+      "title": "O Peixe Rabugento",
+      "year": 2026
+    },
+    "o quarto 1408": {
+      "tmdb_id": 3021,
+      "title": "1408",
+      "year": 2007
+    },
+    "o relatorio de pilecki": {
+      "tmdb_id": 1153166,
+      "title": "Um Homem de Coragem",
+      "year": 2023
+    },
+    "o retorno de mary poppins4k": {
+      "tmdb_id": 400650,
+      "title": "O Retorno de Mary Poppins",
+      "year": 2018
     },
     "o ultimo guerreiro|1975": {
       "tmdb_id": 32053,
       "title": "Guerreiro do Futuro",
       "year": 1975
     },
+    "o ultimo nivel|2020": {
+      "tmdb_id": 513310,
+      "title": "Mate ou Morra",
+      "year": 2021
+    },
+    "o verdadeiro papai noel": {
+      "tmdb_id": 150669,
+      "title": "The Real St. Nick",
+      "year": 2012
+    },
+    "o verdadeiro papai noel|2011": {
+      "tmdb_id": 150669,
+      "title": "The Real St. Nick",
+      "year": 2012
+    },
+    "oleo de sarah": {
+      "tmdb_id": 1325678,
+      "title": "O Tesouro de Sarah",
+      "year": 2025
+    },
+    "olhos famintos 3|2008": {
+      "tmdb_id": 55341,
+      "title": "Olhos Famintos 3",
+      "year": 2017
+    },
+    "ong bak 2 o comeco": {
+      "tmdb_id": 16353,
+      "title": "Ong-Bak 2: O Guerreiro Sagrado Voltou",
+      "year": 2008
+    },
+    "ong bak 2 o comeco|2008": {
+      "tmdb_id": 16353,
+      "title": "Ong-Bak 2: O Guerreiro Sagrado Voltou",
+      "year": 2008
+    },
+    "os deuses devem estar loucos 1": {
+      "tmdb_id": 8393,
+      "title": "Os Deuses Devem Estar Loucos",
+      "year": 1980
+    },
+    "os herois da ferrovia": {
+      "tmdb_id": 889227,
+      "title": "Brigada Heróica",
+      "year": 2021
+    },
+    "os herois da ferrovia|2021": {
+      "tmdb_id": 889227,
+      "title": "Brigada Heróica",
+      "year": 2021
+    },
+    "os jovens titans": {
+      "tmdb_id": 16237,
+      "title": "Os Jovens Titãs: Missão Tóquio",
+      "year": 2006
+    },
+    "os pequenos ajudantes do papai noel": {
+      "tmdb_id": 307650,
+      "title": "Tom e Jerry: Ajudantes do Papai Noel",
+      "year": 2014
+    },
+    "os pinguns do papai": {
+      "tmdb_id": 58224,
+      "title": "Os Pinguins do Papai",
+      "year": 2011
+    },
+    "os smurfs 3|2017": {
+      "tmdb_id": 137116,
+      "title": "Os Smurfs e a Vila Perdida",
+      "year": 2017
+    },
+    "outer gate|1937": {
+      "tmdb_id": 242064,
+      "title": "The Outer Gate",
+      "year": 1937
+    },
+    "overlord da operacao|2019": {
+      "tmdb_id": 438799,
+      "title": "Operação Overlord",
+      "year": 2018
+    },
+    "p s ainda te amo|2007": {
+      "tmdb_id": 6023,
+      "title": "P.S. Eu Te Amo",
+      "year": 2007
+    },
+    "pantera negra4k": {
+      "tmdb_id": 284054,
+      "title": "Pantera Negra",
+      "year": 2018
+    },
+    "panther panchali|1955": {
+      "tmdb_id": 5801,
+      "title": "A Canção da Estrada",
+      "year": 1955
+    },
+    "pecos kid|1936": {
+      "tmdb_id": 192643,
+      "title": "The Pecos Kid",
+      "year": 1935
+    },
     "pedalando ate o fim": {
       "tmdb_id": 1148445,
       "title": "Mark Cavendish, Pedalando Até O Fim",
       "year": 2023
+    },
+    "pequena mae": {
+      "tmdb_id": 749004,
+      "title": "Pequena Mamãe",
+      "year": 2021
+    },
+    "phantom cowboy|1935": {
+      "tmdb_id": 22406,
+      "title": "The Phantom Cowboy",
+      "year": 1935
+    },
+    "phantom of 42nd st|1945": {
+      "tmdb_id": 117836,
+      "title": "Fantasma da Rua 42",
+      "year": 1945
+    },
+    "phantom planet|1961": {
+      "tmdb_id": 27717,
+      "title": "The Phantom Planet",
+      "year": 1961
+    },
+    "philo vance the kennel murder case|1933": {
+      "tmdb_id": 53873,
+      "title": "O Caso de Hilda Lake",
+      "year": 1933
+    },
+    "planeta de los simios|2024": {
+      "tmdb_id": 653346,
+      "title": "Planeta dos Macacos: O Reinado",
+      "year": 2024
+    },
+    "poder e corrupcao": {
+      "tmdb_id": 10064,
+      "title": "Edison: Poder e Corrupção",
+      "year": 2005
     },
     "polemico e fugitivo": {
       "tmdb_id": 1005342,
@@ -351,40 +2661,665 @@
       "title": "Porky's Contra-Ataca",
       "year": 1985
     },
+    "pororo aventuras no castelo do draga o": {
+      "tmdb_id": 979688,
+      "title": "Pororo - Aventuras no Castelo do Dragão",
+      "year": 2022
+    },
+    "professor aloprado 2 a famila klump": {
+      "tmdb_id": 12107,
+      "title": "O Professor Aloprado 2: A Família Klump",
+      "year": 2000
+    },
+    "pushpa 2 the rule reloaded version": {
+      "tmdb_id": 857598,
+      "title": "పుష్పా 2 - The Rule",
+      "year": 2024
+    },
+    "rapunzel enrolados": {
+      "tmdb_id": 38757,
+      "title": "Enrolados",
+      "year": 2010
+    },
+    "reprisal contra ataque": {
+      "tmdb_id": 531593,
+      "title": "Contra Ataque",
+      "year": 2018
+    },
+    "riddick 2": {
+      "tmdb_id": 2789,
+      "title": "A Batalha de Riddick",
+      "year": 2004
+    },
+    "rogue city bronx|2020": {
+      "tmdb_id": 671039,
+      "title": "Bronx",
+      "year": 2020
+    },
+    "rogue s tavern|1936": {
+      "tmdb_id": 49810,
+      "title": "The Rogues' Tavern",
+      "year": 1936
+    },
+    "rogue warfare 1|2019": {
+      "tmdb_id": 627879,
+      "title": "Rogue Warfare: Ameaça Global",
+      "year": 2019
+    },
+    "ruby marinho monstro adolescente hdr": {
+      "tmdb_id": 1040148,
+      "title": "Ruby Marinho - Monstro Adolescente",
+      "year": 2023
+    },
+    "ryusoulger vs lupinranger vs patranger": {
+      "tmdb_id": 657227,
+      "title": "劇場版 騎士竜戦隊リュウソウジャーvsルパンレンジャーvsパトレンジャー",
+      "year": 2020
+    },
+    "salyut 7 missao espacial": {
+      "tmdb_id": 438740,
+      "title": "Salyut 7",
+      "year": 2017
+    },
+    "santa fe trail quality upgrade|1940": {
+      "tmdb_id": 1718,
+      "title": "A Estrada de Santa Fé",
+      "year": 1940
+    },
+    "sargento stubby um heroi americano": {
+      "tmdb_id": 433694,
+      "title": "Sargento Stubby",
+      "year": 2018
+    },
+    "scarface a forca do poder": {
+      "tmdb_id": 111,
+      "title": "Scarface",
+      "year": 1983
+    },
+    "scooby doo a ameaca do meca chorro|2013": {
+      "tmdb_id": 314387,
+      "title": "Scooby-Doo! A Ameaça do Mecachorro",
+      "year": 2013
+    },
+    "scooby doo a loucura do monstro da lua|2015": {
+      "tmdb_id": 302960,
+      "title": "Scooby-Doo! Loucura do Monstro da Lua",
+      "year": 2015
+    },
+    "scooby doo e o fantasma da bruxa": {
+      "tmdb_id": 17681,
+      "title": "Scooby-Doo e a Bruxa Fantasma",
+      "year": 1999
+    },
+    "scooby doo halloween": {
+      "tmdb_id": 721656,
+      "title": "Feliz Halloween, Scooby-Doo!",
+      "year": 2020
+    },
+    "scooby doo halloween|2020": {
+      "tmdb_id": 721656,
+      "title": "Feliz Halloween, Scooby-Doo!",
+      "year": 2020
+    },
+    "sexta feira 13 10": {
+      "tmdb_id": 11470,
+      "title": "Jason X",
+      "year": 2001
+    },
+    "sexta feira 13 11": {
+      "tmdb_id": 6466,
+      "title": "Freddy vs. Jason",
+      "year": 2003
+    },
+    "sexta feira 13 12": {
+      "tmdb_id": 13207,
+      "title": "Sexta-Feira 13",
+      "year": 2009
+    },
+    "sexta feira 13 9": {
+      "tmdb_id": 10285,
+      "title": "Jason Vai para o Inferno: A Última Sexta-Feira",
+      "year": 1993
+    },
+    "shake rattle and roll evil origins|2025": {
+      "tmdb_id": 1510795,
+      "title": "Shake, Rattle & Roll: As Origens do Mal",
+      "year": 2025
+    },
+    "shin gojira|2016": {
+      "tmdb_id": 315011,
+      "title": "Shin Godzilla",
+      "year": 2016
+    },
+    "sierra burgess e um perdedor|2018": {
+      "tmdb_id": 462919,
+      "title": "Sierra Burgess é uma Loser",
+      "year": 2018
+    },
     "sincronico|2020": {
       "tmdb_id": 549294,
       "title": "Synchronic",
       "year": 2020
+    },
+    "so this is washingtom|1943": {
+      "tmdb_id": 94207,
+      "title": "So This Is Washington",
+      "year": 1943
     },
     "soldados nissei da 2a guerra mundial": {
       "tmdb_id": 977332,
       "title": "Soldados Nissei da 2ª Guerra Mundial",
       "year": 2021
     },
+    "son como ninos 1|2010": {
+      "tmdb_id": 38365,
+      "title": "Gente Grande",
+      "year": 2010
+    },
+    "sorte": {
+      "tmdb_id": 585511,
+      "title": "Luck",
+      "year": 2022
+    },
+    "sorte|2022": {
+      "tmdb_id": 585511,
+      "title": "Luck",
+      "year": 2022
+    },
+    "sou a frankelda": {
+      "tmdb_id": 1119090,
+      "title": "Eu sou Frankelda",
+      "year": 2025
+    },
+    "spiderman 5 2 la amenaza de electro|2014": {
+      "tmdb_id": 102382,
+      "title": "O Espetacular Homem-Aranha 2: A Ameaça de Electro",
+      "year": 2014
+    },
+    "spiderman 6 3 de regreso a casa|2017": {
+      "tmdb_id": 315635,
+      "title": "Homem-Aranha: De Volta ao Lar",
+      "year": 2017
+    },
+    "spidey e homem de ferro vingadores em equipe": {
+      "tmdb_id": 1564058,
+      "title": "Spidey e Homem de Ferro: Vingadores Unidos!",
+      "year": 2025
+    },
+    "sprite fright open movie 804p|2021": {
+      "tmdb_id": 891761,
+      "title": "Sprite Fright",
+      "year": 2024
+    },
+    "struggle a vida e a arte de szukalski": {
+      "tmdb_id": 565255,
+      "title": "A Vida e Arte de Stanisław Szukalski",
+      "year": 2018
+    },
+    "struggle a vida e a arte de szukalski|2018": {
+      "tmdb_id": 565255,
+      "title": "A Vida e Arte de Stanisław Szukalski",
+      "year": 2018
+    },
+    "sundowners|1950": {
+      "tmdb_id": 43393,
+      "title": "O Renegado",
+      "year": 1950
+    },
+    "super mario bros la pelicula|1993": {
+      "tmdb_id": 9607,
+      "title": "Super Mario Bros.",
+      "year": 1993
+    },
+    "super nacho": {
+      "tmdb_id": 9353,
+      "title": "Nacho Libre: Tudo pelas Crianças",
+      "year": 2006
+    },
+    "ta todo mundo louco uma corrida de milhoe": {
+      "tmdb_id": 9896,
+      "title": "Tá Todo Mundo Louco!",
+      "year": 2001
+    },
+    "texas brooklyn and heaven|1948": {
+      "tmdb_id": 255748,
+      "title": "Texas, Brooklyn & Heaven",
+      "year": 1948
+    },
     "texas|1998": {
       "tmdb_id": 78373,
       "title": "Dancer, Texas",
       "year": 1998
+    },
+    "th angry red planet|1959": {
+      "tmdb_id": 6974,
+      "title": "Viagem ao Planeta Proibido",
+      "year": 1959
+    },
+    "that time i get reincarnated as a slime o filme": {
+      "tmdb_id": 876792,
+      "title": "That Time I Got Reincarnated as a Slime - Laços Escarlates",
+      "year": 2022
+    },
+    "the amazing adventure|1936": {
+      "tmdb_id": 35810,
+      "title": "The Amazing Quest of Ernest Bliss",
+      "year": 1936
+    },
+    "the brain that wouldn t die theatrical version|1962": {
+      "tmdb_id": 33468,
+      "title": "O Cérebro Que Não Podia Morrer",
+      "year": 1962
+    },
+    "the cheetah girls um mundo": {
+      "tmdb_id": 27621,
+      "title": "As Feras da Música 3: Um Mundo",
+      "year": 2008
+    },
+    "the drop a queda": {
+      "tmdb_id": 964822,
+      "title": "A Queda",
+      "year": 2022
+    },
+    "the file on thelma jordan|1950": {
+      "tmdb_id": 35404,
+      "title": "A Confissão de Thelma",
+      "year": 1949
+    },
+    "the ghost|1963": {
+      "tmdb_id": 28533,
+      "title": "O Demônio e o Dr. Hichcock",
+      "year": 1963
+    },
+    "the house on haunted hill|1959": {
+      "tmdb_id": 15856,
+      "title": "A Casa dos Maus Espíritos",
+      "year": 1959
+    },
+    "the lawless fontier|1934": {
+      "tmdb_id": 49640,
+      "title": "The Lawless Frontier",
+      "year": 1934
+    },
+    "the mysterious rider aka mark of the avenger|1938": {
+      "tmdb_id": 268688,
+      "title": "The Mysterious Rider",
+      "year": 1938
+    },
+    "the phantom empire|1940": {
+      "tmdb_id": 184892,
+      "title": "The Phantom Empire",
+      "year": 1935
+    },
+    "the rogue s tavern|1936": {
+      "tmdb_id": 49810,
+      "title": "The Rogues' Tavern",
+      "year": 1936
+    },
+    "the scar|1948": {
+      "tmdb_id": 25672,
+      "title": "A Cicatriz",
+      "year": 1948
+    },
+    "the ten commandments blu ray x264 mkv commentary|1923": {
+      "tmdb_id": 24805,
+      "title": "Os Dez Mandamentos",
+      "year": 1923
+    },
+    "the two faces of dr jeykll|1960": {
+      "tmdb_id": 3025,
+      "title": "O Monstro de Duas Faces",
+      "year": 1960
+    },
+    "the weekly special edition framing britney spears": {
+      "tmdb_id": 801528,
+      "title": "Framing Britney Spears: A Vida de Uma Estrela",
+      "year": 2021
+    },
+    "the wizard of oz with oliver hardy|1925": {
+      "tmdb_id": 47508,
+      "title": "The Wizard of Oz",
+      "year": 1925
+    },
+    "the yin and the yang of mr go|1970": {
+      "tmdb_id": 86196,
+      "title": "The Yin and the Yang of Mr. Go",
+      "year": 1974
+    },
+    "they made a criminal ipod|1939": {
+      "tmdb_id": 26378,
+      "title": "Tornaram-me um Criminoso",
+      "year": 1939
+    },
+    "toc toc uma comedia obsesivamente divertida": {
+      "tmdb_id": 437033,
+      "title": "Toc Toc",
+      "year": 2017
+    },
+    "todo mundo esta mentindo para voce por dinheiro|2026": {
+      "tmdb_id": 1472844,
+      "title": "Everyone Is Lying to You for Money",
+      "year": 2026
+    },
+    "tom and jerry jolly fish|1932": {
+      "tmdb_id": 161549,
+      "title": "Jolly Fish",
+      "year": 1932
     },
     "toni kroos": {
       "tmdb_id": 605478,
       "title": "Kroos",
       "year": 2019
     },
+    "torrente 1": {
+      "tmdb_id": 1283,
+      "title": "Torrente, el brazo tonto de la ley",
+      "year": 1998
+    },
+    "torrente 2": {
+      "tmdb_id": 1284,
+      "title": "Torrente 2: Missão Marbella",
+      "year": 2001
+    },
+    "torrente 3": {
+      "tmdb_id": 1285,
+      "title": "Torrente 3: El protector",
+      "year": 2005
+    },
+    "torrente 4": {
+      "tmdb_id": 59117,
+      "title": "Torrente 4: Lethal crisis",
+      "year": 2011
+    },
+    "tough to handle aka scavengers of broadway|1937": {
+      "tmdb_id": 241466,
+      "title": "Tough to Handle",
+      "year": 1937
+    },
+    "triplo x 3": {
+      "tmdb_id": 47971,
+      "title": "xXx: Reativado",
+      "year": 2017
+    },
+    "trolls 3 juntos novamente 4": {
+      "tmdb_id": 901362,
+      "title": "Trolls 3: Juntos Novamente",
+      "year": 2023
+    },
+    "tumulo dos vagalumes": {
+      "tmdb_id": 12477,
+      "title": "Túmulo dos Vagalumes",
+      "year": 1988
+    },
+    "two fisted law with tim mccoy and john wayne|1932": {
+      "tmdb_id": 84902,
+      "title": "A Lei da Coragem",
+      "year": 1932
+    },
+    "um ano inesquecivel outuno": {
+      "tmdb_id": 884535,
+      "title": "Um Ano Inesquecível - Outono",
+      "year": 2023
+    },
+    "um boa mentira|2014": {
+      "tmdb_id": 250538,
+      "title": "Uma Boa Mentira",
+      "year": 2014
+    },
+    "um salao do barulho 1": {
+      "tmdb_id": 10611,
+      "title": "Uma Turma do Barulho",
+      "year": 2002
+    },
+    "um salao do barulho 2": {
+      "tmdb_id": 21301,
+      "title": "Barbeiragem Total",
+      "year": 2004
+    },
+    "um salao do barulho 2 barbeiragem total": {
+      "tmdb_id": 21301,
+      "title": "Barbeiragem Total",
+      "year": 2004
+    },
+    "um salao do barulho 2|2004": {
+      "tmdb_id": 21301,
+      "title": "Barbeiragem Total",
+      "year": 2004
+    },
+    "um tira no jardim da infancia 1|1990": {
+      "tmdb_id": 951,
+      "title": "Um Tira no Jardim de Infância",
+      "year": 1990
+    },
+    "uma aventura no natal": {
+      "tmdb_id": 242167,
+      "title": "Bailey - O Herói do Natal",
+      "year": 2012
+    },
+    "uma aventura no natal|2012": {
+      "tmdb_id": 242167,
+      "title": "Bailey - O Herói do Natal",
+      "year": 2012
+    },
+    "uma cilada para meu avo|2020": {
+      "tmdb_id": 425001,
+      "title": "Em Guerra com o Vovô",
+      "year": 2020
+    },
+    "uma historia de cinderela starstruck": {
+      "tmdb_id": 818809,
+      "title": "A Nova Cinderela: Superstar",
+      "year": 2021
+    },
+    "uma historia de cinderela starstruck|2021": {
+      "tmdb_id": 818809,
+      "title": "A Nova Cinderela: Superstar",
+      "year": 2021
+    },
     "uma proposta indecente|1993": {
       "tmdb_id": 4478,
       "title": "Proposta Indecente",
       "year": 1993
+    },
+    "un ete pour tout changer": {
+      "tmdb_id": 1319504,
+      "title": "Acampamento de Verão",
+      "year": 2024
+    },
+    "una momia en halloween disney|2021": {
+      "tmdb_id": 763873,
+      "title": "Under Wraps: Uma Múmia no Halloween",
+      "year": 2021
+    },
+    "una verdadera familia embrujada|2023": {
+      "tmdb_id": 1146147,
+      "title": "The Loud House: Uma Verdadeira Família Assombrada",
+      "year": 2023
+    },
+    "untold the death and life of lamar odom": {
+      "tmdb_id": 1641961,
+      "title": "Untold: A Morte e a Vida de Lamar Odom",
+      "year": 2026
+    },
+    "untold the death and life of lamar odom|2026": {
+      "tmdb_id": 1641961,
+      "title": "Untold: A Morte e a Vida de Lamar Odom",
+      "year": 2026
+    },
+    "utopia|1951": {
+      "tmdb_id": 70106,
+      "title": "A Ilha da Bagunça",
+      "year": 1951
     },
     "vai que cola 2|2019": {
       "tmdb_id": 615275,
       "title": "Vai que Cola 2: O Começo",
       "year": 2019
     },
+    "velho henry": {
+      "tmdb_id": 785663,
+      "title": "Retorno da Lenda",
+      "year": 2021
+    },
+    "velozes e furiosos": {
+      "tmdb_id": 9799,
+      "title": "Velozes e Furiosos",
+      "year": 2001
+    },
+    "verao do 84": {
+      "tmdb_id": 470229,
+      "title": "Verão de 84",
+      "year": 2018
+    },
+    "verao monstruoso": {
+      "tmdb_id": 928480,
+      "title": "O Verão que Mudou Tudo",
+      "year": 2024
+    },
+    "vhsbeyond": {
+      "tmdb_id": 1190868,
+      "title": "V/H/S – Além",
+      "year": 2024
+    },
+    "vitima 319": {
+      "tmdb_id": 828264,
+      "title": "Vítima 3/19",
+      "year": 2021
+    },
+    "voldemort a origem do herdeiro": {
+      "tmdb_id": 1810441,
+      "title": "Voldemort: Origins of the Heir",
+      "year": 2018
+    },
+    "volta ao mundo em 80 dias|2004": {
+      "tmdb_id": 10204,
+      "title": "A Volta ao Mundo em 80 Dias: Uma Aposta Muito Louca",
+      "year": 2004
+    },
+    "war of the wildcats john wayne|1943": {
+      "tmdb_id": 40719,
+      "title": "Quando a Mulher Se Atreve",
+      "year": 1943
+    },
+    "waxworks|1929": {
+      "tmdb_id": 27522,
+      "title": "O Gabinete das Figuras de Cera",
+      "year": 1924
+    },
+    "why we fight the battle of russia part 2|1943": {
+      "tmdb_id": 112912,
+      "title": "Batalha da Rússia",
+      "year": 1943
+    },
+    "wrong road|1936": {
+      "tmdb_id": 217917,
+      "title": "The Wrong Road",
+      "year": 1937
+    },
+    "zero e uns": {
+      "tmdb_id": 762433,
+      "title": "Zeros e Uns",
+      "year": 2021
+    },
+    "zero e uns|2021": {
+      "tmdb_id": 762433,
+      "title": "Zeros e Uns",
+      "year": 2021
+    },
     "zombies 4|2025": {
       "tmdb_id": 1243341,
       "title": "ZOMBIES 4: A Era dos Vampiros",
       "year": 2025
+    },
+    "zoombieland 1|2009": {
+      "tmdb_id": 19908,
+      "title": "Zumbilândia",
+      "year": 2009
+    },
+    "zoombieland 2|2019": {
+      "tmdb_id": 338967,
+      "title": "Zumbilândia: Atire Duas Vezes",
+      "year": 2019
+    },
+    "zootopia 2 hdr": {
+      "tmdb_id": 1084242,
+      "title": "Zootopia 2",
+      "year": 2025
+    },
+    "zouzou aka zou zou|1934": {
+      "tmdb_id": 43603,
+      "title": "Zouzou",
+      "year": 1934
+    },
+    "μινορε": {
+      "tmdb_id": 859935,
+      "title": "O Ataque dos Monstros",
+      "year": 2024
+    },
+    "μινορε|2024": {
+      "tmdb_id": 859935,
+      "title": "O Ataque dos Monstros",
+      "year": 2024
+    },
+    "том и джерри быстрыи и бешеныи|2005": {
+      "tmdb_id": 42246,
+      "title": "Tom e Jerry: Velozes e Ferozes",
+      "year": 2005
+    },
+    "том и джерри вилли вонка и шоколадная фабрика|2017": {
+      "tmdb_id": 455411,
+      "title": "Tom e Jerry: A Fantástica Fábrica de Chocolates",
+      "year": 2017
+    },
+    "том и джерри возвращение в страну оз|2016": {
+      "tmdb_id": 403510,
+      "title": "Tom & Jerry: De Volta À Oz",
+      "year": 2016
+    },
+    "том и джерри волшебное кольцо|2002": {
+      "tmdb_id": 14787,
+      "title": "Tom e Jerry: O Anel Mágico",
+      "year": 2002
+    },
+    "том и джерри история о щелкунчике|2007": {
+      "tmdb_id": 24696,
+      "title": "Tom e Jerry: O Quebra-Nozes",
+      "year": 2007
+    },
+    "том и джерри маленькие помощники санты|2014": {
+      "tmdb_id": 307650,
+      "title": "Tom e Jerry: Ajudantes do Papai Noel",
+      "year": 2014
+    },
+    "том и джерри полет на марс|2005": {
+      "tmdb_id": 21078,
+      "title": "Tom e Jerry: Rumo à Marte",
+      "year": 2005
+    },
+    "том и джерри потерянныи дракон|2014": {
+      "tmdb_id": 287233,
+      "title": "Tom e Jerry: O Dragão Perdido",
+      "year": 2014
+    },
+    "том и джерри усатыи|2006": {
+      "tmdb_id": 60293,
+      "title": "Tom e Jerry: Na Ilha do Tesouro",
+      "year": 2006
+    },
+    "том и джерри фильм|1992": {
+      "tmdb_id": 22582,
+      "title": "Tom & Jerry: O Filme",
+      "year": 1992
+    },
+    "том и джерри шерлок холмс|2010": {
+      "tmdb_id": 43956,
+      "title": "Tom e Jerry Encontram Sherlock Holmes",
+      "year": 2010
+    },
+    "том и джерри шпион квест|2015": {
+      "tmdb_id": 343977,
+      "title": "Tom e Jerry: Aventura com Jonny Quest",
+      "year": 2015
     },
     "ध र धर": {
       "tmdb_id": 1291608,
@@ -393,29 +3328,469 @@
     }
   },
   "series": {
+    "2 garotas em apuros": {
+      "tmdb_id": 39340,
+      "title": "Duas Garotas em Apuros",
+      "year": 2011
+    },
+    "3 toneladas assalto ao banco central": {
+      "tmdb_id": 158762,
+      "title": "3 Tonelada$: Assalto ao Banco Central",
+      "year": 2022
+    },
+    "4 casamentos e um funeral": {
+      "tmdb_id": 84282,
+      "title": "Quatro Casamentos e um Funeral",
+      "year": 2019
+    },
+    "40m": {
+      "tmdb_id": 115970,
+      "title": "50M²",
+      "year": 2021
+    },
+    "40m2": {
+      "tmdb_id": 115970,
+      "title": "50M²",
+      "year": 2021
+    },
+    "50m": {
+      "tmdb_id": 115970,
+      "title": "50M²",
+      "year": 2021
+    },
+    "a aranha": {
+      "tmdb_id": 888,
+      "title": "Homem-Aranha: A Série Animada",
+      "year": 1994
+    },
     "a gaiola dourada altın kafes": {
       "tmdb_id": 238882,
       "title": "Altın Kafes",
       "year": 2023
+    },
+    "a girl and her guard dog": {
+      "tmdb_id": 212053,
+      "title": "A Girl & Her Guard Dog",
+      "year": 2023
+    },
+    "a guerra do vietna": {
+      "tmdb_id": 46434,
+      "title": "A Guerra do Vietnã: A Batalha que a Mídia Venceu",
+      "year": 2017
+    },
+    "a horda dourada": {
+      "tmdb_id": 78302,
+      "title": "Золотая Орда",
+      "year": 2018
+    },
+    "a noiva de beirute bride of beirut": {
+      "tmdb_id": 93411,
+      "title": "عروس بيروت",
+      "year": 2019
+    },
+    "a noiva gelin": {
+      "tmdb_id": 245841,
+      "title": "Gelin",
+      "year": 2024
+    },
+    "a promessa la promesa": {
+      "tmdb_id": 212907,
+      "title": "A Promessa",
+      "year": 2023
+    },
+    "a terra a noite visao noturna": {
+      "tmdb_id": 110818,
+      "title": "Noite na Terra em Cores",
+      "year": 2020
+    },
+    "abraco da serendipidade": {
+      "tmdb_id": 211065,
+      "title": "Outra chance para amar",
+      "year": 2024
+    },
+    "amar e matar": {
+      "tmdb_id": 155231,
+      "title": "Conexão: Comer, Amar e Matar",
+      "year": 2022
+    },
+    "angel flight operacao translado|2023": {
+      "tmdb_id": 220763,
+      "title": "エンジェルフライト 国際霊柩送還士",
+      "year": 2023
+    },
+    "ate o ceu": {
+      "tmdb_id": 216322,
+      "title": "Até o Céu: A Série",
+      "year": 2023
+    },
+    "badzaat badzaat": {
+      "tmdb_id": 208522,
+      "title": "Badzaat",
+      "year": 2022
+    },
+    "bitch": {
+      "tmdb_id": 99466,
+      "title": "Yarichin☆Bitch-bu",
+      "year": 2018
+    },
+    "bob esponja calca quadrada": {
+      "tmdb_id": 387,
+      "title": "Bob Esponja",
+      "year": 1999
+    },
+    "bom parceiro": {
+      "tmdb_id": 243761,
+      "title": "A Parceira Ideal",
+      "year": 2024
+    },
+    "buraco cukur": {
+      "tmdb_id": 74823,
+      "title": "Çukur",
+      "year": 2017
+    },
+    "burns and allen": {
+      "tmdb_id": 30667,
+      "title": "The George Burns and Gracie Allen Show",
+      "year": 1950
+    },
+    "buscando a lua cheia": {
+      "tmdb_id": 21918,
+      "title": "Full Moon - Buscando a Lua Cheia",
+      "year": 2002
+    },
+    "cacau cacau": {
+      "tmdb_id": 242101,
+      "title": "Cacau",
+      "year": 2024
+    },
+    "cade meu aviao": {
+      "tmdb_id": 213134,
+      "title": "Pepsi, Cadê Meu Avião?",
+      "year": 2022
+    },
+    "captain video": {
+      "tmdb_id": 963,
+      "title": "Captain Video and His Video Rangers",
+      "year": null
+    },
+    "carlo": {
+      "tmdb_id": 87829,
+      "title": "Carlo e Malik",
+      "year": 2018
+    },
+    "casa fantasma hospedeiro fantasma": {
+      "tmdb_id": 210202,
+      "title": "Hospedeiro Fantasma, Casa Fantasma",
+      "year": 2022
+    },
+    "casados": {
+      "tmdb_id": 96164,
+      "title": "O Mundo dos Casados",
+      "year": 2020
+    },
+    "charlie brown os viajantes mayflower": {
+      "tmdb_id": 12152,
+      "title": "Isto é a América, Charlie Brown",
+      "year": 1988
+    },
+    "chega de bagunca com stacey solomon": {
+      "tmdb_id": 137626,
+      "title": "Sort Your Life Out",
+      "year": 2021
+    },
+    "chuhai lips": {
+      "tmdb_id": 283884,
+      "title": "人妻の唇は缶チューハイの味がして",
+      "year": 2025
+    },
+    "cidade cruel": {
+      "tmdb_id": 88024,
+      "title": "Cruel Istambul",
+      "year": 2019
+    },
+    "cobra negra karayılan": {
+      "tmdb_id": 208688,
+      "title": "Karayılan",
+      "year": 2007
+    },
+    "colina do falcao sahin tepes falcon hill": {
+      "tmdb_id": 82555,
+      "title": "Falcon Crest",
+      "year": 2018
+    },
+    "colonel march": {
+      "tmdb_id": 21150,
+      "title": "Colonel March of Scotland Yard",
+      "year": 1956
+    },
+    "com papa francisco": {
+      "tmdb_id": 137440,
+      "title": "A Sabedoria do Tempo, com Papa Francisco",
+      "year": 2021
+    },
+    "como um sonho ruya gibi": {
+      "tmdb_id": 305996,
+      "title": "Rüya Gibi",
+      "year": 2025
+    },
+    "construindo no alasca": {
+      "tmdb_id": 74908,
+      "title": "Construções no Alasca",
+      "year": 2012
+    },
+    "da marvel": {
+      "tmdb_id": 1403,
+      "title": "Agentes da S.H.I.E.L.D. da Marvel",
+      "year": 2013
+    },
+    "dan brown o simbolo perdido": {
+      "tmdb_id": 120452,
+      "title": "O Símbolo Perdido de Dan Brown",
+      "year": 2021
+    },
+    "death robots": {
+      "tmdb_id": 86831,
+      "title": "Love, Death & Robots",
+      "year": 2019
+    },
+    "deixe a vida seguir seu curso gelsin hayat": {
+      "tmdb_id": 205770,
+      "title": "Gelsin Hayat Bildiği Gibi",
+      "year": 2022
+    },
+    "desventuras em serie": {
+      "tmdb_id": 65294,
+      "title": "Lemony Snicket: Desventuras em Série",
+      "year": 2017
+    },
+    "dicky e dawn": {
+      "tmdb_id": 61854,
+      "title": "Nicky, Ricky, Dicky e Dawn",
+      "year": 2014
+    },
+    "digimon zero two": {
+      "tmdb_id": 31654,
+      "title": "Digimon",
+      "year": 1999
+    },
+    "dinamite o bionicao": {
+      "tmdb_id": 302676,
+      "title": "Falcão Azul e Bionicão",
+      "year": 1976
+    },
+    "doce veneno genecin ucunda": {
+      "tmdb_id": 211714,
+      "title": "Doce Veneno",
+      "year": 2022
+    },
+    "domenica montero domenica montero": {
+      "tmdb_id": 307423,
+      "title": "Domênica Montero",
+      "year": 2025
+    },
+    "doutor da vila": {
+      "tmdb_id": 128883,
+      "title": "Hometown Cha-Cha-Cha",
+      "year": 2021
+    },
+    "dragon ball classico": {
+      "tmdb_id": 12609,
+      "title": "Dragon Ball",
+      "year": 1986
+    },
+    "duas semanas para viver": {
+      "tmdb_id": 91445,
+      "title": "Two Weeks to Live",
+      "year": 2020
+    },
+    "duvida": {
+      "tmdb_id": 121870,
+      "title": "Sem Dúvidas Dentro de Nós",
+      "year": 2021
+    },
+    "ele nao": {
+      "tmdb_id": 127943,
+      "title": "O Galã: A TV Mudou, Ele Não",
+      "year": 2022
+    },
+    "em tempos bons e ruins ivi gunde kotu gunde": {
+      "tmdb_id": 109535,
+      "title": "Nos Bons e nos maus Dias",
+      "year": 2020
     },
     "encontro inesperado darısı basımıza": {
       "tmdb_id": 80387,
       "title": "Darısı Başımıza",
       "year": 2018
     },
+    "entre lacos": {
+      "tmdb_id": 115304,
+      "title": "Disney Entre Laços",
+      "year": 2021
+    },
+    "escola de magia": {
+      "tmdb_id": 64432,
+      "title": "The Magicians: Escola de Magia",
+      "year": 2015
+    },
+    "esgotado por voce": {
+      "tmdb_id": 287011,
+      "title": "O Amor Não Está Esgotado",
+      "year": 2026
+    },
     "estrela distante yildizlar bana uzak": {
       "tmdb_id": 240801,
       "title": "Yıldızlar Bana Uzak",
       "year": 2023
+    },
+    "estrela do pastor coban yildiz": {
+      "tmdb_id": 71402,
+      "title": "Çoban Yıldızı",
+      "year": 2017
+    },
+    "eu danco": {
+      "tmdb_id": 75379,
+      "title": "Ela Dança, Eu Danço",
+      "year": 2018
+    },
+    "eu love arlo": {
+      "tmdb_id": 123594,
+      "title": "Eu S2 Arlo",
+      "year": 2021
+    },
+    "eu morrerei neste amor ishq mein marjawan": {
+      "tmdb_id": 75439,
+      "title": "Ishq Mein Marjawan",
+      "year": 2017
+    },
+    "eu serei o amor de alguem": {
+      "tmdb_id": 158017,
+      "title": "Algum Dia, Eu Serei o Amor de Alguém",
+      "year": 2022
     },
     "eu sou a mae dela ben onun annesiyim": {
       "tmdb_id": 301899,
       "title": "Ben Onun Annesiyim",
       "year": 2025
     },
+    "familia sakir pasa": {
+      "tmdb_id": 277590,
+      "title": "Şakir Paşa Ailesi: Mucizeler ve Skandallar",
+      "year": 2024
+    },
+    "farmacia mundo paralelo": {
+      "tmdb_id": 129195,
+      "title": "Parallel World Pharmacy",
+      "year": 2022
+    },
+    "febre d primavera": {
+      "tmdb_id": 280948,
+      "title": "Febre de Primavera",
+      "year": 2026
+    },
+    "feiticos em silencio": {
+      "tmdb_id": 281058,
+      "title": "Secrets of the Silent Witch",
+      "year": 2025
+    },
+    "feria segredos obacuros": {
+      "tmdb_id": 119105,
+      "title": "Feria: Segredos Obscuros",
+      "year": 2022
+    },
+    "fi phi fi ci": {
+      "tmdb_id": 71036,
+      "title": "Fi",
+      "year": 2017
+    },
+    "fina estampa especial": {
+      "tmdb_id": 40858,
+      "title": "Fina Estampa",
+      "year": 2011
+    },
+    "flocos de neve kardelenler": {
+      "tmdb_id": 281280,
+      "title": "Kardelenler",
+      "year": 2025
+    },
+    "flor do caribe edicao especial": {
+      "tmdb_id": 86149,
+      "title": "Flor do Caribe",
+      "year": 2013
+    },
     "flores selvagens yaban cicekleri": {
       "tmdb_id": 240800,
       "title": "Yaban Çiçekleri",
+      "year": 2024
+    },
+    "forever o imortal": {
+      "tmdb_id": 60726,
+      "title": "Forever: Uma Vida Eterna",
+      "year": 2014
+    },
+    "formula 1 dirigir para viver": {
+      "tmdb_id": 87083,
+      "title": "F1: Dirigir para Viver",
+      "year": 2019
+    },
+    "franquias": {
+      "tmdb_id": 216619,
+      "title": "A Franquia",
+      "year": 2024
+    },
+    "fritada": {
+      "tmdb_id": 250529,
+      "title": "Me frite até a lua",
+      "year": 2024
+    },
+    "garotas": {
+      "tmdb_id": 39340,
+      "title": "Duas Garotas em Apuros",
+      "year": 2011
+    },
+    "gordon ramsay do inferno ao paraiso em 24h": {
+      "tmdb_id": 79679,
+      "title": "Gordon Ramsay: Do Inferno ao Paraíso em 24h",
+      "year": 2018
+    },
+    "gudetama as aventuras de um ovinho preguicoso": {
+      "tmdb_id": 203949,
+      "title": "As Aventuras de Gudetama",
+      "year": 2022
+    },
+    "guerrero": {
+      "tmdb_id": 210071,
+      "title": "Contigo, Guerrero",
+      "year": 2022
+    },
+    "guga guns": {
+      "tmdb_id": 4068,
+      "title": "Guerra, Sombra e Água Fresca",
+      "year": 1965
+    },
+    "hakenshimasu": {
+      "tmdb_id": 100567,
+      "title": "Combatants Will Be Dispatched!",
+      "year": 2021
+    },
+    "henkyou de slow life suru koto ni shimashita": {
+      "tmdb_id": 113256,
+      "title": "Banished from the Hero's Party, I Decided to Live a Quiet Life in the Countryside",
+      "year": 2021
+    },
+    "herdeiro o chamado das raizes sucessor halef koklerin cagrisi": {
+      "tmdb_id": 298629,
+      "title": "O Herdeiro",
+      "year": 2025
+    },
+    "heroi akıncı": {
+      "tmdb_id": 115661,
+      "title": "Akıncı",
+      "year": 2021
+    },
+    "historia esportiva americana": {
+      "tmdb_id": 131141,
+      "title": "American Sports Story: Aaron Hernandez",
       "year": 2024
     },
     "i ll use my appraisal skill to rise in the world": {
@@ -423,25 +3798,840 @@
       "title": "As a Reincarnated Aristocrat, I'll Use My Appraisal Skill to Rise in the World",
       "year": 2024
     },
+    "i told susent about you": {
+      "tmdb_id": 106840,
+      "title": "Contei ao pôr do sol sobre você",
+      "year": 2020
+    },
+    "ilhados e desesperados": {
+      "tmdb_id": 139798,
+      "title": "Solteiros, Ilhados e Desesperados",
+      "year": 2021
+    },
+    "impacto carpma": {
+      "tmdb_id": 83584,
+      "title": "Colisão",
+      "year": 2018
+    },
+    "industria": {
+      "tmdb_id": 90812,
+      "title": "Industry",
+      "year": 2020
+    },
+    "inexplicavel america latina com john leguizamo": {
+      "tmdb_id": 226555,
+      "title": "Leguizamo Does America",
+      "year": 2023
+    },
+    "isekai kizoku ni tensei suru": {
+      "tmdb_id": 118821,
+      "title": "The World's Finest Assassin Gets Reincarnated in Another World as an Aristocrat",
+      "year": 2021
+    },
+    "james may o mestre cueca": {
+      "tmdb_id": 106694,
+      "title": "James May - O Mestre-Cuca!",
+      "year": 2020
+    },
+    "jiban o policial de aco": {
+      "tmdb_id": 530,
+      "title": "Jiban",
+      "year": 1989
+    },
+    "joan de arcadia": {
+      "tmdb_id": 1593,
+      "title": "Joan of Arcadia",
+      "year": 2003
+    },
+    "jornada nas estrelas subalternos": {
+      "tmdb_id": 85948,
+      "title": "Star Trek: Lower Decks",
+      "year": 2020
+    },
+    "kakegurui aposta": {
+      "tmdb_id": 72305,
+      "title": "Kakegurui",
+      "year": 2017
+    },
+    "koibito miman": {
+      "tmdb_id": 139287,
+      "title": "More than a Married Couple, but Not Lovers.",
+      "year": 2022
+    },
+    "lei e ordem uk": {
+      "tmdb_id": 7098,
+      "title": "Lei & Ordem: Reino Unido",
+      "year": 2009
+    },
+    "lembrancas de um amor ask hartila": {
+      "tmdb_id": 292516,
+      "title": "Lembranças de um Amor",
+      "year": 2025
+    },
+    "lembrete aski hatiria": {
+      "tmdb_id": 292516,
+      "title": "Lembranças de um Amor",
+      "year": 2025
+    },
+    "leyla vida amor justica leyla hayat ask adalet": {
+      "tmdb_id": 259812,
+      "title": "Leyla: Sombras do Passado",
+      "year": 2024
+    },
+    "linda de morrer": {
+      "tmdb_id": 4969,
+      "title": "Drop Dead Gorgeous",
+      "year": 2006
+    },
+    "lockerbie em busca da verdade": {
+      "tmdb_id": 244321,
+      "title": "Lockerbie: Uma Busca pela Verdade",
+      "year": 2025
+    },
+    "love live superstar a escola de idol": {
+      "tmdb_id": 106055,
+      "title": "Love Live! Superstar!!",
+      "year": 2021
+    },
+    "luis enrique voce nao sabe p nenhuma": {
+      "tmdb_id": 263062,
+      "title": "\"Você Não Sabe ***** Nenhuma!\"",
+      "year": 2024
+    },
+    "maca proibida o fruto proibido yasak elman": {
+      "tmdb_id": 52645,
+      "title": "Yasak Elma",
+      "year": 2018
+    },
+    "macgyver remake": {
+      "tmdb_id": 67133,
+      "title": "MacGyver",
+      "year": 2016
+    },
+    "mack and myer for hire": {
+      "tmdb_id": 15671,
+      "title": "Mack & Myer for Hire",
+      "year": null
+    },
+    "maior a luta": {
+      "tmdb_id": 213909,
+      "title": "Mamute: Quanto Maior o Sonho, Maior a Luta",
+      "year": 2021
+    },
+    "malhacao|1999": {
+      "tmdb_id": 14424,
+      "title": "Malhação",
+      "year": 1995
+    },
+    "malhacao|2000": {
+      "tmdb_id": 14424,
+      "title": "Malhação",
+      "year": 1995
+    },
+    "malhacao|2002": {
+      "tmdb_id": 14424,
+      "title": "Malhação",
+      "year": 1995
+    },
+    "malhacao|2003": {
+      "tmdb_id": 14424,
+      "title": "Malhação",
+      "year": 1995
+    },
+    "malhacao|2004": {
+      "tmdb_id": 14424,
+      "title": "Malhação",
+      "year": 1995
+    },
+    "malhacao|2005": {
+      "tmdb_id": 14424,
+      "title": "Malhação",
+      "year": 1995
+    },
+    "malhacao|2008": {
+      "tmdb_id": 14424,
+      "title": "Malhação",
+      "year": 1995
+    },
+    "malhacao|2009": {
+      "tmdb_id": 14424,
+      "title": "Malhação",
+      "year": 1995
+    },
+    "masterchef brasil junior": {
+      "tmdb_id": 64204,
+      "title": "MasterChef Júnior",
+      "year": 2015
+    },
+    "matchday": {
+      "tmdb_id": 95356,
+      "title": "Matchday: FC Barcelona",
+      "year": 2019
+    },
+    "me esconda": {
+      "tmdb_id": 238711,
+      "title": "Honra e Amor",
+      "year": 2023
+    },
+    "meio herois": {
+      "tmdb_id": 217328,
+      "title": "Meio-irmãos, Meio-heróis",
+      "year": 2022
+    },
+    "mergulho dip": {
+      "tmdb_id": 78152,
+      "title": "Dip",
+      "year": 2018
+    },
+    "meu doce mafioso": {
+      "tmdb_id": 215000,
+      "title": "Meu Mafioso Predileto",
+      "year": 2024
+    },
     "meu mal": {
       "tmdb_id": 44594,
       "title": "Meu Bem, Meu Mal",
       "year": 1990
+    },
+    "milagre de cem anos um seculo de milagres yuz yillik mucize": {
+      "tmdb_id": 222899,
+      "title": "Um Século de Milagres",
+      "year": 2023
+    },
+    "misericordia merhamet": {
+      "tmdb_id": 53677,
+      "title": "Merhamet",
+      "year": 2013
+    },
+    "morte e mentiras": {
+      "tmdb_id": 202886,
+      "title": "Terra de Ilusões: Internet, Morte e Mentiras",
+      "year": 2022
+    },
+    "motel melati a serie": {
+      "tmdb_id": 232886,
+      "title": "Motel Melati",
+      "year": 2023
     },
     "mulher moderna modern kadın": {
       "tmdb_id": 294338,
       "title": "Modern Kadın",
       "year": 2025
     },
+    "murabito a ni tensei suru": {
+      "tmdb_id": 120155,
+      "title": "The Greatest Demon Lord Is Reborn as a Typical Nobody",
+      "year": 2022
+    },
+    "musica e sonhos": {
+      "tmdb_id": 248833,
+      "title": "Os Runarounds: Música e Sonhos",
+      "year": 2025
+    },
+    "my dear donavan": {
+      "tmdb_id": 207829,
+      "title": "Meu Querido... Donovan",
+      "year": 2022
+    },
+    "nada vai acontecer conosco bize bisey olmaz": {
+      "tmdb_id": 314172,
+      "title": "Ficaremos Bem",
+      "year": 2026
+    },
+    "nada vai acontecer conosco nada nos acontecera bize bisey olmaz": {
+      "tmdb_id": 314172,
+      "title": "Ficaremos Bem",
+      "year": 2026
+    },
+    "nagatoro san": {
+      "tmdb_id": 105556,
+      "title": "DON'T TOY WITH ME, MISS NAGATORO",
+      "year": 2021
+    },
+    "nani ka": {
+      "tmdb_id": 70639,
+      "title": "Shuumatsu Nani Shitemasu ka? Isogashii desu ka? Sukutte Moratte Ii desu ka?",
+      "year": 2017
+    },
     "nao chore istambul sen aglama istanbul": {
       "tmdb_id": 277856,
       "title": "Sen Ağlama İstanbul",
       "year": 2024
     },
+    "new mexico": {
+      "tmdb_id": 82001,
+      "title": "Roswell, Novo México",
+      "year": 2019
+    },
+    "no no dugum": {
+      "tmdb_id": 247219,
+      "title": "Düğüm",
+      "year": 2024
+    },
+    "noivas em fuga kacak gelinler": {
+      "tmdb_id": 87572,
+      "title": "Kaçak Gelinler",
+      "year": 2014
+    },
+    "nunca": {
+      "tmdb_id": 100883,
+      "title": "Eu Nunca...",
+      "year": 2020
+    },
+    "o assassino do zodiaco": {
+      "tmdb_id": 272299,
+      "title": "Aqui Quem Fala é o Zodíaco",
+      "year": 2024
+    },
+    "o cacador de magia": {
+      "tmdb_id": 156934,
+      "title": "Daniel, o Caçador de Magia",
+      "year": 2022
+    },
+    "o carneiro": {
+      "tmdb_id": 3902,
+      "title": "Shaun, o Carneiro",
+      "year": 2007
+    },
+    "o caso do chefe uma questao de honra seref meselesi": {
+      "tmdb_id": 107075,
+      "title": "Seref Meselesi",
+      "year": 2014
+    },
+    "o cavalheiro delikanli": {
+      "tmdb_id": 314048,
+      "title": "Delikanlı",
+      "year": 2026
+    },
+    "o clube the club": {
+      "tmdb_id": 136125,
+      "title": "The Club",
+      "year": 2021
+    },
+    "o conto da raposa de nove caudas": {
+      "tmdb_id": 108284,
+      "title": "O Conto de Nove Caudas",
+      "year": 2020
+    },
+    "o documentario": {
+      "tmdb_id": 223318,
+      "title": "Xuxa, O Documentário",
+      "year": 2023
+    },
+    "o estrangulador de hillsideo estrangulador de hillside": {
+      "tmdb_id": 154388,
+      "title": "O Estrangulador em Série",
+      "year": 2021
+    },
+    "o eteimoso": {
+      "tmdb_id": 96580,
+      "title": "Resident Alien",
+      "year": 2021
+    },
+    "o gorila": {
+      "tmdb_id": 11167,
+      "title": "Maguila, o Gorila",
+      "year": 1964
+    },
+    "o juiz do inferno": {
+      "tmdb_id": 235577,
+      "title": "A Juíza do Inferno",
+      "year": 2024
+    },
+    "o legado emanet": {
+      "tmdb_id": 100868,
+      "title": "Emanet",
+      "year": 2020
+    },
+    "o melhor de mexicanicos": {
+      "tmdb_id": 79756,
+      "title": "Mexicanicos",
+      "year": 2014
+    },
+    "o melhor do chespirito": {
+      "tmdb_id": 105590,
+      "title": "Chespirito",
+      "year": 1980
+    },
+    "o misterioso mundo dos sons com david attenborough": {
+      "tmdb_id": 245782,
+      "title": "O Misterioso Mundo dos Sons",
+      "year": 2024
+    },
+    "o mundo sem filtro de any malu": {
+      "tmdb_id": 315187,
+      "title": "O Mundo [Sem Filtro] de Any Malu",
+      "year": 2026
+    },
+    "o novo papa": {
+      "tmdb_id": 88408,
+      "title": "The New Pope",
+      "year": 2020
+    },
+    "o pai de menina kız babası": {
+      "tmdb_id": 290761,
+      "title": "Kız Babası",
+      "year": 2025
+    },
+    "o principe the prince prenz": {
+      "tmdb_id": 228853,
+      "title": "The Prince (Prens)",
+      "year": 2023
+    },
+    "o que um amante nao faz seven ne yapmaz": {
+      "tmdb_id": 79169,
+      "title": "Seven Ne Yapmaz",
+      "year": 2017
+    },
+    "o show dos tubaroes babies": {
+      "tmdb_id": 114798,
+      "title": "Baby Shark: O Grande Show",
+      "year": 2021
+    },
+    "o terraqueo": {
+      "tmdb_id": 120140,
+      "title": "Elliott, O Terráqueo",
+      "year": 2021
+    },
+    "o ultimo homem na terra": {
+      "tmdb_id": 61888,
+      "title": "O Último Cara da Terra",
+      "year": 2015
+    },
+    "o ultimo verao son yas": {
+      "tmdb_id": 115464,
+      "title": "O Último Verão",
+      "year": 2021
+    },
+    "oggy e as baratas tontas e piya": {
+      "tmdb_id": 2777,
+      "title": "Oggy e as Baratas Tontas",
+      "year": 1999
+    },
+    "onda donence": {
+      "tmdb_id": 229095,
+      "title": "Dönence",
+      "year": 2023
+    },
+    "one piece": {
+      "tmdb_id": 37854,
+      "title": "One Piece",
+      "year": 1999
+    },
+    "operacao big hero": {
+      "tmdb_id": 68665,
+      "title": "Operação Big Hero: A Série",
+      "year": 2017
+    },
     "organizadora de casamento darısı basımıza": {
       "tmdb_id": 80387,
       "title": "Darısı Başımıza",
       "year": 2018
+    },
+    "origem s01 dub": {
+      "tmdb_id": 124364,
+      "title": "Origem",
+      "year": 2022
+    },
+    "origem s02 dub": {
+      "tmdb_id": 124364,
+      "title": "Origem",
+      "year": 2022
+    },
+    "origem s03 dub": {
+      "tmdb_id": 124364,
+      "title": "Origem",
+      "year": 2022
+    },
+    "os": {
+      "tmdb_id": 456,
+      "title": "Os Simpsons",
+      "year": 1989
+    },
+    "os 4 elementos da terra|2026": {
+      "tmdb_id": 287115,
+      "title": "The Earth 4 Elements",
+      "year": 2026
+    },
+    "os cavaleiros do zodiaco saga de poseidon": {
+      "tmdb_id": 42444,
+      "title": "Os Cavaleiros do Zodíaco",
+      "year": 1986
+    },
+    "os fios do passado los hilos del pasado": {
+      "tmdb_id": 300258,
+      "title": "Los hilos del pasado",
+      "year": 2025
+    },
+    "os reis de tupelo crime e conspiracao nos estados unidos": {
+      "tmdb_id": 277789,
+      "title": "Os Reis de Tupelo: Crime e Conspiração nos EUA",
+      "year": 2024
+    },
+    "ozzie and harriet": {
+      "tmdb_id": 952,
+      "title": "The Adventures of Ozzie and Harriet",
+      "year": 1952
+    },
+    "ozzie harriet": {
+      "tmdb_id": 952,
+      "title": "The Adventures of Ozzie and Harriet",
+      "year": 1952
+    },
+    "papai": {
+      "tmdb_id": 42272,
+      "title": "Pai de Primeira Viagem",
+      "year": 2012
+    },
+    "papel e tesoura": {
+      "tmdb_id": 204024,
+      "title": "Pedra, Papel e Tesoura",
+      "year": 2024
+    },
+    "passaro do amor calıkusu": {
+      "tmdb_id": 65556,
+      "title": "Çalıkuşu",
+      "year": 2013
+    },
+    "pennyworth a origem do mordomo do batman": {
+      "tmdb_id": 79588,
+      "title": "Pennyworth: A Origem de Alfred",
+      "year": 2019
+    },
+    "perdida no tempo": {
+      "tmdb_id": 2328,
+      "title": "Power Rangers",
+      "year": 1993
+    },
+    "peter nygard alem da moda": {
+      "tmdb_id": 119889,
+      "title": "Unseamly: The Investigation of Peter Nygård",
+      "year": 2021
+    },
+    "pokemon ranger guardian signs": {
+      "tmdb_id": 60572,
+      "title": "Pokémon",
+      "year": 1997
+    },
+    "ponto de virada 119 e a guerra contra o terror": {
+      "tmdb_id": 131651,
+      "title": "Ponto de Virada: 11/9 e a Guerra contra o Terror",
+      "year": 2021
+    },
+    "popeye": {
+      "tmdb_id": 8392,
+      "title": "O Marinheiro Popeye",
+      "year": 1960
+    },
+    "power rangers mighty morphin": {
+      "tmdb_id": 2328,
+      "title": "Power Rangers",
+      "year": 1993
+    },
+    "power rangers morfagem feroz": {
+      "tmdb_id": 2328,
+      "title": "Power Rangers",
+      "year": 1993
+    },
+    "power rangers super patrulha delta": {
+      "tmdb_id": 2328,
+      "title": "Power Rangers",
+      "year": 1993
+    },
+    "profundamente apaixonado tasacak bu deniz deep in love": {
+      "tmdb_id": 302063,
+      "title": "Taşacak Bu Deniz",
+      "year": 2025
+    },
+    "promessa soz": {
+      "tmdb_id": 71096,
+      "title": "Söz",
+      "year": 2017
+    },
+    "quando eu encontrar a lua": {
+      "tmdb_id": 270431,
+      "title": "Quando Eu Encontro a Lua",
+      "year": 2026
+    },
+    "quem e sakamoto": {
+      "tmdb_id": 65944,
+      "title": "坂本ですが？",
+      "year": 2016
+    },
+    "rainha perigosa|2025": {
+      "tmdb_id": 291920,
+      "title": "Dangerous Queen",
+      "year": 2025
+    },
+    "range rider": {
+      "tmdb_id": 9231,
+      "title": "The Range Rider",
+      "year": 1951
+    },
+    "rebelde brasil": {
+      "tmdb_id": 46154,
+      "title": "Rebelde",
+      "year": 2011
+    },
+    "reformando hoteis": {
+      "tmdb_id": 209650,
+      "title": "Reforma em Familia: O Desafio de Mina",
+      "year": 2022
+    },
+    "regra do 8020 do amor": {
+      "tmdb_id": 127814,
+      "title": "Regra do 80/20 do Amor",
+      "year": 2022
+    },
+    "reinos de fogo": {
+      "tmdb_id": 95133,
+      "title": "ممالك النار",
+      "year": 2019
+    },
+    "reino|2025": {
+      "tmdb_id": 283353,
+      "title": "Queendom",
+      "year": 2025
+    },
+    "rocky hudson os cowboys gays": {
+      "tmdb_id": 110472,
+      "title": "Rocky & Hudson: Os Caubóis Gays",
+      "year": 2020
+    },
+    "root": {
+      "tmdb_id": 242378,
+      "title": "RoOT - Route of OddTaxi -",
+      "year": 2024
+    },
+    "saikyoushu no nekomimi shoujo to deau": {
+      "tmdb_id": 203780,
+      "title": "Beast Tamer",
+      "year": 2022
+    },
+    "sandokan o tigre da malasia": {
+      "tmdb_id": 271855,
+      "title": "Sandokan",
+      "year": 2025
+    },
+    "sangue realeza": {
+      "tmdb_id": 214257,
+      "title": "Sexo, Sangue & Realeza",
+      "year": 2022
+    },
+    "scooby doo": {
+      "tmdb_id": 652,
+      "title": "O Que Há de Novo, Scooby-Doo?",
+      "year": 2002
+    },
+    "segredo da harmonia": {
+      "tmdb_id": 284488,
+      "title": "Harmony Secret (Segredo Da Harmonia)",
+      "year": 2025
+    },
+    "sem folego nefes nefese": {
+      "tmdb_id": 81312,
+      "title": "Nefes Nefese",
+      "year": 2018
+    },
+    "shiranai uchi ni level max ni nattemashita": {
+      "tmdb_id": 99073,
+      "title": "I've Been Killing Slimes For 300 Years And Maxed Out My Level",
+      "year": 2021
+    },
+    "show da virada|2022": {
+      "tmdb_id": 213502,
+      "title": "Show da Virada",
+      "year": 1998
+    },
+    "sindrome do amor": {
+      "tmdb_id": 216927,
+      "title": "Síndrome do Amor 3",
+      "year": 2023
+    },
+    "sky in your heart": {
+      "tmdb_id": 203325,
+      "title": "O Céu em seu Coração",
+      "year": 2022
+    },
+    "sob pressao plantao covid": {
+      "tmdb_id": 73010,
+      "title": "Sob Pressão",
+      "year": 2017
+    },
+    "star wars o lote estragado": {
+      "tmdb_id": 105971,
+      "title": "Star Wars: The Bad Batch",
+      "year": 2021
+    },
+    "state of siege": {
+      "tmdb_id": 100708,
+      "title": "Cerco ao Terror 26/11",
+      "year": 2020
+    },
+    "sua esposa e a canoa": {
+      "tmdb_id": 196412,
+      "title": "O Ladrão, Sua Esposa e a Canoa",
+      "year": 2022
+    },
+    "submundo yeralti underground": {
+      "tmdb_id": 309328,
+      "title": "Yeraltı",
+      "year": 2026
+    },
+    "submundo yeralti underground|2026": {
+      "tmdb_id": 309328,
+      "title": "Yeraltı",
+      "year": 2026
+    },
+    "super campeoes road to": {
+      "tmdb_id": 24106,
+      "title": "Super Campeões: Rumo ao Sonho",
+      "year": 2001
+    },
+    "surviving escobar": {
+      "tmdb_id": 70828,
+      "title": "Sobrevivendo a Escobar, Alias JJ",
+      "year": 2017
+    },
+    "tal filha": {
+      "tmdb_id": 4586,
+      "title": "Tal Mãe, Tal Filha",
+      "year": 2000
+    },
+    "talamasca de anne rice a ordem secreta": {
+      "tmdb_id": 256624,
+      "title": "Talamasca: A Ordem Secreta, De Anne Rice",
+      "year": 2025
+    },
+    "taxista": {
+      "tmdb_id": 119769,
+      "title": "O Taxista",
+      "year": 2021
+    },
+    "terra do coracao": {
+      "tmdb_id": 14929,
+      "title": "Heartland",
+      "year": 2007
+    },
+    "tharntype the series": {
+      "tmdb_id": 93975,
+      "title": "TharnType",
+      "year": 2019
+    },
+    "the good wife pelo direito de recomecar": {
+      "tmdb_id": 1435,
+      "title": "The Good Wife",
+      "year": 2009
+    },
+    "the idolmaster million live": {
+      "tmdb_id": 105902,
+      "title": "The iDOLM@STER Million Live!",
+      "year": 2023
+    },
+    "the space adventures of flash gordon": {
+      "tmdb_id": 15116,
+      "title": "Flash Gordon",
+      "year": 1954
+    },
+    "tinha que ser voce tenias que ser tu": {
+      "tmdb_id": 86363,
+      "title": "Tenías que ser Tú",
+      "year": 2018
+    },
+    "tom e jerry em nova iorque": {
+      "tmdb_id": 127445,
+      "title": "Tom e Jerry em Nova York",
+      "year": 2021
+    },
+    "totalmente demais especial": {
+      "tmdb_id": 84383,
+      "title": "Totalmente Demais",
+      "year": 2015
+    },
+    "tudo na panelatudo na panela": {
+      "tmdb_id": 138614,
+      "title": "Tudo na Panela",
+      "year": 2019
+    },
+    "tv quack pack o pato donald e seus sobrinhos": {
+      "tmdb_id": 1863,
+      "title": "TV Quack",
+      "year": 1996
+    },
+    "um advogado fora da lei": {
+      "tmdb_id": 78796,
+      "title": "Advogado Fora da Lei",
+      "year": 2018
+    },
+    "um belo dia": {
+      "tmdb_id": 83435,
+      "title": "Um Belo Dia para Morrer",
+      "year": 2018
+    },
+    "uma familia perdida no meio do nada": {
+      "tmdb_id": 1422,
+      "title": "The Middle: Uma Família Perdida no Meio do Nada",
+      "year": 2009
+    },
+    "unidos pelo destino purgatorio limbo arafta bound by fate": {
+      "tmdb_id": 306118,
+      "title": "Arafta",
+      "year": 2025
+    },
+    "universo ashley garcia": {
+      "tmdb_id": 99517,
+      "title": "Ashley Garcia: A de Amor",
+      "year": 2020
+    },
+    "urgente": {
+      "tmdb_id": 2468,
+      "title": "San Francisco Urgente",
+      "year": 1972
+    },
+    "vai": {
+      "tmdb_id": 117162,
+      "title": "Vai, Cachorro. Vai!",
+      "year": 2021
+    },
+    "vanderpump villa luxos e segredos": {
+      "tmdb_id": 245263,
+      "title": "Vanderpump Villa: Luxo e Segredos",
+      "year": 2024
+    },
+    "velas negras": {
+      "tmdb_id": 47665,
+      "title": "Black Sails",
+      "year": 2014
+    },
+    "vida rural da geracao z": {
+      "tmdb_id": 283300,
+      "title": "Vilões por Toda Parte",
+      "year": 2025
+    },
+    "vinte e um": {
+      "tmdb_id": 129888,
+      "title": "Vinte e Cinco, Vinte e Um",
+      "year": 2022
+    },
+    "viuvas negras vadias e trambiqueiras": {
+      "tmdb_id": 294972,
+      "title": "Viúvas Negras: V*dias e Trambiqueiras",
+      "year": 2025
+    },
+    "watari kuns is about to collapse": {
+      "tmdb_id": 285356,
+      "title": "Watari-kun's ****** Is about to Collapse",
+      "year": 2025
+    },
+    "yago um amor traido": {
+      "tmdb_id": 66517,
+      "title": "Yago",
+      "year": 2016
+    },
+    "yano kuns ordinary days": {
+      "tmdb_id": 276349,
+      "title": "Yano-kun's Ordinary Days",
+      "year": 2025
     }
   }
 }

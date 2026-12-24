@@ -8,6 +8,7 @@ suficientes, pois também descrevem canais lineares.
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import os
 import re
@@ -20,6 +21,7 @@ from pathlib import Path, PurePosixPath
 from typing import Callable, Iterable, Mapping, Protocol
 from urllib.parse import unquote, urlsplit
 
+from iptv_catalog import repair_mojibake
 from iptv_playback_headers import playback_headers
 
 VOD_CATALOG_SCHEMA_VERSION = 2
@@ -81,7 +83,9 @@ _RECORDING_LABEL_RE = re.compile(
     r"\b(?:programas?|gravados?|recordings?|catch[ ._-]*up|replay)\b",
     re.IGNORECASE,
 )
-_YEAR_RE = re.compile(r"(?:^|[ (\[._-])((?:19|20)\d{2})(?=$|[ )\]._,-])")
+_YEAR_RE = re.compile(r"(?<![^ (\[._|-])((?:19|20)\d{2})(?=$|[ )\]._,|-])")
+#: Lançamento anunciado ainda é ano; "Blade Runner 2049" e "2067" são nome.
+_YEARS_AHEAD = 2
 _QUALITY_RE = re.compile(
     r"\b(4k|uhd|fhd|full[ ._-]*hd|1080p|720p|hd|sd)\b", re.IGNORECASE
 )
@@ -211,9 +215,44 @@ def _fold(value: str) -> str:
     )
 
 
+def repair_title(value: str) -> str:
+    """Título sem o que o transporte estragou: entidades HTML, BOM e mojibake.
+
+    Há fonte que escapa o nome duas vezes ("D&amp;#039;Água"), e o Hub mostrava
+    a entidade crua.
+    """
+    value = html.unescape(html.unescape(value)).replace("\ufeff", "")
+    return repair_mojibake(value)[0]
+
+
 def _clean_title(value: str) -> str:
-    value = value.split(" • VOD ·", 1)[0].strip()
+    value = repair_title(value).split(" • VOD ·", 1)[0].strip()
     return " ".join(value.split()) or "Sem título"
+
+
+def title_year(title: str) -> tuple[int, int] | None:
+    """``(ano, posição)`` do ano de lançamento escrito no título, se houver.
+
+    Um título pode ter mais de um número com cara de ano: "2001 Maníacos
+    (2005)", "Gilda (1946) Rita Hayworth (1948)". Vale o primeiro entre
+    parênteses ou colchetes; sem ele, o último solto. O número solto que abre
+    o título é nome ("2001 Uma Odisseia no Espaço"), assim como o ano que
+    ainda não chegou ("Blade Runner 2049").
+    """
+    limit = datetime.now(timezone.utc).year + _YEARS_AHEAD
+    loose: tuple[int, int] | None = None
+    for match in _YEAR_RE.finditer(title):
+        start, year = match.start(1), int(match.group(1))
+        if year > limit:
+            continue
+        if title[:start].rstrip().endswith(("(", "[")) and title[match.end() :][:1] in {
+            ")",
+            "]",
+        }:
+            return year, start
+        if title[:start].strip():
+            loose = year, start
+    return loose
 
 
 def _country(entry: VodEntry) -> str:
@@ -334,7 +373,7 @@ def extract_vod_metadata(entry: VodEntry) -> VodMetadata:
             series_title = raw_group
         series_title = series_title or title
 
-    year_match = _YEAR_RE.search(title)
+    found_year = title_year(title)
     raw_group = str(
         attrs.get("iptv-group-raw", "") or attrs.get("iptv-group", "")
     ).strip()
@@ -362,7 +401,7 @@ def extract_vod_metadata(entry: VodEntry) -> VodMetadata:
         series_title=series_title,
         season=season,
         episode=episode,
-        year=int(year_match.group(1)) if year_match else None,
+        year=found_year[0] if found_year else None,
         country=_country(entry),
         language=str(attrs.get("tvg-language", "")).strip(),
         genre=genre,

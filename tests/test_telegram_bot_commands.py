@@ -722,9 +722,10 @@ def test_vodstatus_shows_metadata_coverage_and_last_enrich(bot, monkeypatch) -> 
         bot,
         status="completed",
         summary={"found": 5, "miss": 1, "skipped": 10, "errors": 0},
+        catalog={"movie": {"found": 1200, "missing": 30, "aside": 7}},
     )
     text = bot.cmd_vodstatus()
-    assert "Fichas TMDB: filmes 1.200 ✓ / 30 sem match · séries 80 ✓" in text
+    assert "Filmes: 1.200 com ficha · 30 sem ficha · 7 fora do TMDB" in text
     assert "Notas IMDb pendentes (cota OMDb): 4" in text
     assert "Último enrich: 5 encontrados · 1 sem correspondência" in text
 

@@ -878,31 +878,41 @@ def _budget_label(budget: object) -> str:
 
 
 def _enrich_summary(summary: dict) -> str:
-    # Minisséries verticais quase não existem no TMDB: sem separá-las, a conta
-    # de pendências parece defeito do casamento.
-    vertical = summary.get("vertical", 0)
-    detail = f" ({fmt_int(vertical)} minisséries verticais)" if vertical else ""
     return (
         f"{fmt_int(summary.get('found', 0))} encontrados · "
-        f"{fmt_int(summary.get('miss', 0))} sem correspondência{detail} · "
+        f"{fmt_int(summary.get('miss', 0))} sem correspondência · "
         f"{fmt_int(summary.get('skipped', 0))} em cache · "
         f"{fmt_int(summary.get('errors', 0))} erros"
     )
 
 
+def _catalog_lines(state: dict) -> list[str]:
+    """Títulos do catálogo com e sem ficha, contados no fim do último enrich.
+
+    O que o enrich consultou num run não é o total: sem esta linha, 462
+    consultas sem resposta pareciam ser todas as pendências do catálogo.
+    """
+    labels = {"movie": "Filmes", "series": "Séries"}
+    catalog = state.get("catalog") or {}
+    lines = []
+    for kind, label in labels.items():
+        row = catalog.get(kind)
+        if not row:
+            continue
+        aside = row.get("aside", 0)
+        # Adulto, minissérie vertical, karaokê e cinejornal não estão no TMDB.
+        detail = f" · {fmt_int(aside)} fora do TMDB" if aside else ""
+        lines.append(
+            f"🖼️ {label}: {fmt_int(row.get('found', 0))} com ficha · "
+            f"{fmt_int(row.get('missing', 0))} sem ficha{detail}"
+        )
+    return lines
+
+
 def _enrich_lines() -> list[str]:
     """Cobertura das fichas TMDB e o último vod-enrich, para /vodstatus."""
-    lines: list[str] = []
     coverage = metadata_coverage(VOD_METADATA_DB)
-    labels = {"movie": "filmes", "series": "séries"}
-    parts = [
-        f"{labels[kind]} {fmt_int(coverage[kind]['found'])} ✓ / "
-        f"{fmt_int(coverage[kind]['miss'])} sem match"
-        for kind in labels
-        if kind in coverage
-    ]
-    if parts:
-        lines.append("🖼️ Fichas TMDB: " + " · ".join(parts))
+    lines = _catalog_lines(_read_json(VOD_ENRICH_STATE))
     pending = sum(row["omdb_pending"] for row in coverage.values())
     if pending:
         lines.append(f"Notas IMDb pendentes (cota OMDb): {fmt_int(pending)}")
@@ -968,6 +978,8 @@ def maybe_notify_enrich() -> None:
             "✅ <b>Fichas do Cinema atualizadas</b>\n\n"
             f"{_enrich_summary(state.get('summary') or {})}"
         )
+        if catalog := _catalog_lines(state):
+            text += "\n\nNo catálogo inteiro:\n" + "\n".join(catalog)
         if state.get("omdb_exhausted"):
             text += (
                 "\n⚠️ Cota diária do OMDb esgotada: as notas IMDb completam "

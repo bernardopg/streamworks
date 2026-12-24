@@ -10,19 +10,25 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 ### Adicionado
 
 - Pipeline: dicionário revisado de correspondências entre o VOD e o TMDB
-  (`src/vod_title_aliases.json`, 87 títulos). Ele vale antes de qualquer busca
+  (`src/vod_title_aliases.json`, 925 títulos). Ele vale antes de qualquer busca
   e não expira com o cache de fichas.
 - Pipeline: o casamento com o TMDB usa também a capa que a fonte traz, o id do
   IMDb no `tvg-id`, o título original colado ao brasileiro e o título cortado
   num separador. A capa nunca decide sozinha.
-- Telegram: o resumo do enrich separa as minisséries verticais dos títulos sem
-  correspondência.
+- Pipeline: a sequência numerada que o TMDB chama pelo subtítulo ("Shrek 4")
+  ganha ficha pela coleção do filme.
+- Telegram: o resumo do enrich mostra quantos títulos do catálogo inteiro têm
+  ficha, quantos estão sem e quantos ficam fora da busca. Antes, os números da
+  execução pareciam o total.
 
 ### Alterado
 
 - Pipeline: o VOD semanal mantém por até 28 dias os títulos de uma origem que
   sumiu das listas, desde que ela passe de novo no teste
   (`IPTV_VOD_CARRY_DAYS`). O resumo do Telegram mostra quantos foram mantidos.
+- Cinema: karaokê, clipes, cinejornais, conteúdo adulto e minisséries verticais
+  não recebem mais ficha do TMDB e mantêm a capa da fonte. A ficha era a de um
+  filme homônimo.
 - Cinema: partidas e outros eventos esportivos e comerciais de TV saem de
   filmes e séries e vão para os programas gravados. Curta ou especial que a
   fonte cadastra como série de um episódio vira filme, no gênero
@@ -34,6 +40,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   de VOD do dia. O job semanal lia a lista da véspera.
 - Cinema: o filme que a fonte entrega cortado na vírgula ("Cravo e Canela")
   volta a ter o título inteiro ("Gabriela, Cravo e Canela").
+- Cinema: fichas de homônimos trocadas ("Dumbo" de 1941 com a do filme de 2019)
+  e de sequências com a ficha do primeiro filme são refeitas.
+- Cinema: `&#039;`, `&amp;`, texto com a codificação trocada e ano repetido saem
+  dos títulos.
 - Pipeline: título marcado sem correspondência é consultado de novo quando as
   regras de casamento mudam, sem esperar os 7 dias.
 
