@@ -20,6 +20,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Pipeline: o VOD semanal mantém por até 28 dias os títulos de uma origem que
+  sumiu das listas, desde que ela passe de novo no teste
+  (`IPTV_VOD_CARRY_DAYS`). O resumo do Telegram mostra quantos foram mantidos.
 - Cinema: partidas e outros eventos esportivos e comerciais de TV saem de
   filmes e séries e vão para os programas gravados. Curta ou especial que a
   fonte cadastra como série de um episódio vira filme, no gênero
@@ -27,6 +30,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Pipeline: daily retido pela trava dos canais entrega mesmo assim o inventário
+  de VOD do dia. O job semanal lia a lista da véspera.
 - Cinema: o filme que a fonte entrega cortado na vírgula ("Cravo e Canela")
   volta a ter o título inteiro ("Gabriela, Cravo e Canela").
 - Pipeline: título marcado sem correspondência é consultado de novo quando as

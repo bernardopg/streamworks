@@ -158,3 +158,121 @@ def test_sampling_http_range_rejects_html(tmp_path, monkeypatch):
     assert len(requests) == 10 and report["fresh_valid"] == 2
     assert report["assumed_available"] == 8 and report["published"] == 10
     assert "/bad/" not in (tmp_path / "out.m3u").read_text()
+
+
+def _published(tmp_path, *entries):
+    path = tmp_path / "vod.m3u"
+    path.write_text(
+        "#EXTM3U\n"
+        + "".join(
+            f'#EXTINF:-1 iptv-vod-kind="movie" iptv-source="{source}"{extra},{title}\n{url}\n'
+            for source, title, url, extra in entries
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def _movies(source, account, count, extra="", host="vod.example"):
+    return [
+        (source, f"Obra {i}", f"https://{host}/movie/user/{account}/{i}.mp4", extra)
+        for i in range(count)
+    ]
+
+
+def _carry_env(tmp_path, monkeypatch, blocked=""):
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "blocked_hosts.txt").write_text(blocked, encoding="utf-8")
+    monkeypatch.setattr(pipeline, "CONFIG_DIR", config)
+    monkeypatch.setattr(pipeline, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(pipeline, "VALIDATED_DIR", tmp_path / "validated")
+
+
+def test_missing_origin_is_carried_only_after_passing_the_probe(tmp_path, monkeypatch):
+    """Em 2026-12-23 uma fonte ausente levou 289 mil itens que ainda abriam."""
+    _carry_env(tmp_path, monkeypatch)
+    source = inventory(tmp_path, [("movie", "movie", "a", 4)])
+    published = _published(
+        tmp_path,
+        *_movies("ausente", "b", 5),
+        *_movies("morta", "c", 5),
+    )
+    fake_http(monkeypatch, lambda url: "/c/" not in url)
+    out = tmp_path / "out.m3u"
+
+    report = pipeline._sample_vod(source, out, 2, 3, 2, published)
+
+    text = out.read_text(encoding="utf-8")
+    assert (report["published"], report["carried_over"]) == (9, 5)
+    assert report["total_checked"] == 14
+    assert text.count("iptv-vod-carried-since=") == 5
+    assert text.count("/user/b/") == 5 and "/user/c/" not in text
+
+
+def test_present_origin_answers_for_the_titles_it_removed(tmp_path, monkeypatch):
+    _carry_env(tmp_path, monkeypatch)
+    source = inventory(tmp_path, [("movie", "movie", "a", 4)])
+    published = _published(tmp_path, *_movies("panel", "a", 9))
+    fake_http(monkeypatch, lambda url: True)
+    out = tmp_path / "out.m3u"
+
+    report = pipeline._sample_vod(source, out, 2, 3, 2, published)
+
+    assert (report["published"], report["carried_over"]) == (4, 0)
+    assert "/8.mp4" not in out.read_text(encoding="utf-8")
+
+
+def test_same_url_from_another_source_is_not_duplicated(tmp_path, monkeypatch):
+    _carry_env(tmp_path, monkeypatch)
+    source = inventory(tmp_path, [("movie", "movie", "a", 4)])
+    published = _published(tmp_path, *_movies("espelho", "a", 4))
+    fake_http(monkeypatch, lambda url: True)
+
+    report = pipeline._sample_vod(source, tmp_path / "o.m3u", 2, 3, 2, published)
+
+    assert (report["published"], report["carried_over"]) == (4, 0)
+
+
+def test_carry_over_expires_and_respects_blocked_hosts(tmp_path, monkeypatch):
+    _carry_env(tmp_path, monkeypatch, blocked="bloqueado.example\n")
+    today = pipeline.datetime.now(pipeline.timezone.utc).date()
+
+    def since(days):
+        day = today - pipeline.timedelta(days=days)
+        return f' iptv-vod-carried-since="{day.isoformat()}"'
+
+    published = _published(
+        tmp_path,
+        *_movies("nova", "n", 1, since(27)),
+        *_movies("velha", "v", 1, since(28)),
+        *_movies("torta", "t", 1, ' iptv-vod-carried-since="ontem"'),
+        *_movies("bloqueada", "x", 1, host="cdn.bloqueado.example"),
+        ("esquema", "Sem prova", "rtmp://vod.example/live/1", ""),
+    )
+
+    def carried():
+        return [
+            entry.attrs["iptv-source"]
+            for entry in pipeline._vod_carry_over(published, set(), set())
+        ]
+
+    assert carried() == ["nova"]
+    monkeypatch.setattr(pipeline, "DEFAULT_VOD_CARRY_DAYS", 0)
+    assert carried() == []
+
+
+def test_vod_job_reads_the_published_catalog(project_env, tmp_path, monkeypatch):
+    """Dois runs do job padrão: o segundo perde a origem e mantém os títulos."""
+    monkeypatch.setenv("STREAMWORKS_RUN_KIND", "vod")
+    monkeypatch.setattr(pipeline, "enrich_from_env", lambda *a, **k: None)
+    fake_http(monkeypatch, lambda url: True)
+    both = inventory(tmp_path, [("movie", "movie", "a", 6), ("movie", "movie", "b", 6)])
+    first = pipeline.validate_vod_playlist(both)
+    only = inventory(tmp_path, [("movie", "movie", "a", 6)])
+
+    second = pipeline.validate_vod_playlist(only)
+
+    assert (first["published"], first["carried_over"]) == (12, 0)
+    assert (second["published"], second["carried_over"]) == (12, 6)
+    assert second["publish_gate"]["held"] is False

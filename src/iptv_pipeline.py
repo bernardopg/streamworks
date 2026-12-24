@@ -709,6 +709,10 @@ DEFAULT_VOD_CACHE_TTL_VALID = int(
 # percentual de queda o snapshot anterior fica no ar; a geração menor só é
 # publicada com liberação explícita (ver _vod_publish_gate).
 DEFAULT_VOD_MAX_DROP_PCT = float(os.environ.get("IPTV_VOD_MAX_DROP_PCT", "4"))
+# Quatro runs semanais: tempo para a fonte voltar ou alguém trocar a lista, sem
+# manter para sempre um catálogo que nenhuma lista publica mais.
+DEFAULT_VOD_CARRY_DAYS = int(os.environ.get("IPTV_VOD_CARRY_DAYS", "28"))
+VOD_CARRIED_ATTR = "iptv-vod-carried-since"
 # Abaixo deste tamanho o catálogo anterior é pequeno demais para a comparação
 # significar algo (primeiro run, ambiente de teste).
 DEFAULT_VOD_GATE_MIN_PREVIOUS = int(
@@ -12315,8 +12319,45 @@ def _vod_sample_key(entry: Entry) -> tuple[str, ...] | None:
     )
 
 
+def _vod_carry_over(
+    published: Path, fresh_keys: set[tuple[str, ...]], fresh_urls: set[int]
+) -> Iterator[Entry]:
+    """Títulos publicados cuja origem inteira sumiu do inventário novo.
+
+    Fonte retirada por falhar nos canais, ou fora do ar no dia do merge, levava
+    junto os filmes que ainda abrem (289 mil itens de uma fonte só em
+    2026-12-23). A origem que está no inventário responde por si: título que
+    ela não lista mais não volta. A que faltou passa pelo mesmo teste das
+    outras e vale por ``IPTV_VOD_CARRY_DAYS`` desde o primeiro run sem ela.
+    """
+    if DEFAULT_VOD_CARRY_DAYS <= 0 or not published.is_file():
+        return
+    now = datetime.now(timezone.utc).date()
+    blocked = load_blocked_hosts("vod")
+    for entry in iter_playlist_file(
+        published, SourceSpec("vod", str(published), "vod", "published")
+    ):
+        key = _vod_sample_key(entry)
+        if key is None or key in fresh_keys or hash(entry.url) in fresh_urls:
+            continue
+        if is_host_blocked(urlsplit(entry.url).hostname or "", blocked):
+            continue
+        since = entry.attrs.setdefault(VOD_CARRIED_ATTR, now.isoformat())
+        try:
+            age = (now - date.fromisoformat(since)).days
+        except ValueError:
+            continue
+        if age < DEFAULT_VOD_CARRY_DAYS:
+            yield entry
+
+
 def _sample_vod(
-    source: Path, generated: Path, timeout: int, workers: int, max_per_host: int
+    source: Path,
+    generated: Path,
+    timeout: int,
+    workers: int,
+    max_per_host: int,
+    published_playlist: Path | None = None,
 ) -> dict[str, Any]:
     """Amostra rotativa sem gravar presunções no cache de validação."""
     rng = random.Random(os.environ.get("STREAMWORKS_RUN_ID") or uuid.uuid4().hex)
@@ -12328,10 +12369,20 @@ def _sample_vod(
         if path.stat().st_mtime >= time.time() - 7 * 86400:
             retry.update(path.read_text().splitlines())
 
+    fresh_keys: set[tuple[str, ...]] = set()
+    # Só o hash: 1,2 milhão de URLs como texto custaria centenas de MB.
+    fresh_urls: set[int] = set()
+
     def entries() -> Iterator[Entry]:
-        return iter_playlist_file(
+        for entry in iter_playlist_file(
             source, SourceSpec("vod", str(source), "vod", "inventory")
-        )
+        ):
+            if key := _vod_sample_key(entry):
+                fresh_keys.add(key)
+            fresh_urls.add(hash(entry.url))
+            yield entry
+        if published_playlist is not None:
+            yield from _vod_carry_over(published_playlist, fresh_keys, fresh_urls)
 
     total = 0
     for entry in entries():
@@ -12412,9 +12463,10 @@ def _sample_vod(
     }
     assumed = 0
     published = 0
+    carried = 0
 
     def selected() -> Iterator[Entry]:
-        nonlocal assumed, published
+        nonlocal assumed, published, carried
         for item in entries():
             group = _vod_sample_key(item)
             if group is None:
@@ -12424,6 +12476,7 @@ def _sample_vod(
                 continue
             assumed += int(ok is None)
             published += 1
+            carried += int(VOD_CARRIED_ATTR in item.attrs)
             item.attrs["iptv-validation"] = "sampled" if ok is None else "verified"
             item.catalog_extinf = ""
             item.title_rendered = True
@@ -12457,6 +12510,7 @@ def _sample_vod(
         expanded_groups=len(expanded),
         assumed_available=assumed,
         individual_rechecks=len(forced),
+        carried_over=carried,
     )
 
 
@@ -12547,7 +12601,9 @@ def validate_vod_playlist(
             )
         )
         if sampled:
-            report = _sample_vod(source, generated, timeout, workers, max_per_host)
+            report = _sample_vod(
+                source, generated, timeout, workers, max_per_host, target
+            )
         else:
             report = validate_playlist(
                 source,
@@ -15358,6 +15414,13 @@ def _daily_refresh_in_run(
             {**guard, "run_id": run.run_id, "status": "held", "message": text},
         )
         feedback(f"publicação segurada pela trava de queda:\n{text}", level="warn")
+        if not include_vod and (CURRENT_DIR / VOD_MERGED_NAME).is_file():
+            # A trava julga os canais. O inventário de VOD do mesmo merge segue
+            # para o job semanal, que tem trava própria: em 2026-12-23 ele leu
+            # a lista da véspera porque o daily tinha sido retido.
+            _atomic_copy_file(
+                CURRENT_DIR / VOD_MERGED_NAME, legacy_current / VOD_MERGED_NAME
+            )
         attach_run_metadata(report, status="held")
         return report
     sync_legacy_current(CURRENT_DIR, legacy_current, include_vod=include_vod)

@@ -340,6 +340,8 @@ lines += [
 ]
 if report.get("domain_sampling"):
     lines.append(f"🔬 Por amostragem, sem teste individual: {count(report.get('assumed_available'))}")
+if integer(report.get("carried_over")) > 0:
+    lines.append(f"♻️ Mantidas de origens ausentes: {count(report.get('carried_over'))}")
 if snapshot.get("snapshot"):
     lines.append(f"🗂️ Snapshot: {snapshot['snapshot']}")
 if database.get("schema_version"):

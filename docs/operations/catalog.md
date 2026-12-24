@@ -616,6 +616,13 @@ aviso no Telegram ("Publicação segurada: queda grande do catálogo") com as
 contagens e as fontes que mais perderam entradas. O mesmo texto fica em
 `data/reports/<dia>/held-<run_id>.json`.
 
+O inventário de VOD do mesmo merge (`vod-merged.m3u`) é a exceção: ele vai para
+`current/` mesmo com o daily segurado, porque o job semanal tem trava própria e
+leria a lista da véspera. Nesse job, os títulos publicados de uma origem que
+sumiu das listas continuam por até `IPTV_VOD_CARRY_DAYS` (28) dias, enquanto
+passarem no teste. Para tirar uma origem na hora, bloqueie o host em
+`blocked_hosts.txt`.
+
 Se a queda for esperada (uma fonte removida de propósito, uma mudança de
 escopo), libere o run sem refazer o daily, na máquina de cálculo:
 
