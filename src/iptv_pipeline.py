@@ -7232,12 +7232,68 @@ def _published_playlist() -> tuple[Path, dict[str, Any]] | None:
     return (path, pointer) if path.is_file() else None
 
 
-def _published_urls() -> frozenset[str]:
-    """Endereços no ar. O último run pode ter sido retido e não serve de base."""
+def _stream_identity(url: str) -> str:
+    """A mesma identidade do merge e da trava; o texto da URL pode variar."""
+    return canonicalize_stream_url(url).cache_key
+
+
+def _published_entries() -> dict[str, list[Entry]]:
+    """O que está no ar. O último run pode ter sido retido e não serve de base."""
     found = _published_playlist()
-    if found is None:
-        return frozenset()
-    return frozenset(entry.url for entry in iter_playlist_file(found[0]))
+    entries: dict[str, list[Entry]] = {}
+    for entry in iter_playlist_file(found[0]) if found else ():
+        entry.title_rendered = True
+        entries.setdefault(_stream_identity(entry.url), []).append(entry)
+    return entries
+
+
+def _raw_group(entry: Entry) -> str:
+    return entry.attrs.get("iptv-group-raw") or entry.attrs.get("group-title", "")
+
+
+def _source_title(entry: Entry) -> str:
+    """Título sem o " • grupo" que a publicação acrescenta."""
+    group = entry.attrs.get("group-title", "")
+    return entry.title.removesuffix(f" • {group}") if group else entry.title
+
+
+def _published_in_scope(entry: Entry, scope: frozenset[str]) -> bool:
+    """A cópia no ar é uma edição aceita, pelos sinais dela mesma?"""
+    category = classify_category(
+        entry.title, entry.attrs, source_group_raw=_raw_group(entry), url=entry.url
+    )
+    edition = _linear_edition(entry, category.country.casefold())
+    return _in_linear_scope(edition, _source_title(entry), scope)
+
+
+def _reviewed_keys(entry: Entry, reviewed: set[str]) -> set[str]:
+    """Chaves da revisão privada que dão a cópia no ar como estrangeira."""
+    titles = {entry.title, _source_title(entry)}
+    return {_variant_country_key(entry.url, title) for title in titles} & reviewed
+
+
+def _films_awaiting_vod(
+    films: Iterable[Entry], on_air: Mapping[str, list[Entry]]
+) -> list[Entry]:
+    """Filmes que estão na lista de canais e o VOD publicado ainda não serve.
+
+    Tirá-los antes disso apagaria um título que ainda abre. Eles seguem para a
+    validação dos canais, onde ganham reteste e prova de morte, e saem quando o
+    job de VOD os publicar.
+    """
+    found = _published_playlist()
+    waiting = [_stream_identity(film.url) for film in films]
+    waiting = [identity for identity in waiting if identity in on_air]
+    if found is None or not waiting:
+        return []
+    served = publish_guard.migrated_ids(
+        found[0], CURRENT_SNAPSHOT_POINTER.parent / "vod-current.json"
+    )
+    return [
+        on_air[identity][0]
+        for identity in waiting
+        if hashlib.sha256(identity.encode()).digest() not in served
+    ]
 
 
 def _daily_retention(entries: Iterable[Entry], today: str) -> Iterable[Entry]:
@@ -7322,9 +7378,15 @@ def normalize_playlist(
     staging = CURRENT_DIR.parent.parent.name == ".staging" and scope != "vod"
     exclusions: list[str] = []
     reviewed_exclusions: set[str] = set()
-    on_air: frozenset[str] = frozenset()
+    on_air: dict[str, list[Entry]] = {}
+    dropped_on_air: set[str] = set()
+    manual_blocks: set[str] = set()
     if staging and "us-sports" in scope_countries:
-        on_air = _published_urls()
+        on_air = _published_entries()
+        # O bloqueio automático mede o host, não o canal. Quem está no ar passa
+        # pela validação: ou responde e fica, ou sai com a morte provada. Sem
+        # isso, 238 canais sumiam sem prova e a trava segurava o daily.
+        manual_blocks = load_blocked_hosts(scope="vod")
         entry_iter = _daily_retention(entry_iter, today)
         path_exclusions = CONFIG_DIR / "variant_exclusions.txt"
         if path_exclusions.is_file():
@@ -7364,7 +7426,16 @@ def normalize_playlist(
                 entry.attrs["tvg-name"] = repaired
             repaired_titles += 1
         host = (urlparse(entry.url).hostname or "").lower().strip(".")
-        if host and blocked_hosts and is_host_blocked(host, blocked_hosts):
+        if (
+            host
+            and blocked_hosts
+            and is_host_blocked(host, blocked_hosts)
+            and not (
+                on_air
+                and not is_host_blocked(host, manual_blocks)
+                and _stream_identity(entry.url) in on_air
+            )
+        ):
             dropped += 1
             dropped_blocked_host += 1
             # AUD-23: o custo de cada bloqueio, em URLs e em canais (títulos).
@@ -7384,7 +7455,13 @@ def normalize_playlist(
         entry.attrs.setdefault("group-title", entry.source_group or "sem-grupo")
         entry.attrs.setdefault("tvg-name", entry.title)
         if DEFAULT_CANONICAL_GROUPS or scope_countries:
-            raw_group = str(entry.attrs.get("group-title", ""))
+            # A entrada reapresentada já tem o grupo da publicação; o país pode
+            # estar só no da fonte ("BR | Current Affairs").
+            raw_group = (
+                _raw_group(entry)
+                if entry.title_rendered
+                else str(entry.attrs.get("group-title", ""))
+            )
             category = classify_category(
                 entry.title,
                 entry.attrs,
@@ -7399,7 +7476,9 @@ def normalize_playlist(
             # O gênero em si não vai para o M3U: o rótulo já o codifica e o
             # catálogo o persiste. Cada atributo extra custa ~20 B × 35 mil
             # entradas no artefato que o Android baixa.
-            if label != raw_group:
+            if entry.title_rendered:
+                label = str(entry.attrs["group-title"])
+            elif label != raw_group:
                 # O grupo declarado pela fonte continua disponível para
                 # auditoria e para reverter a mudança sem reprocessar.
                 entry.attrs["iptv-group-raw"] = raw_group
@@ -7454,12 +7533,14 @@ def normalize_playlist(
             )
 
     all_normalized = normalized
+    awaiting_vod: list[Entry] = []
     normalized, vod_normalized, vod_partition = partition_normalized_media(
         all_normalized
     )
     if scope == "linear":
         # O VOD que ainda vier no master fica para o job de VOD; publicá-lo
         # aqui deixaria um inventário parcial no lugar do completo.
+        awaiting_vod = _films_awaiting_vod(vod_normalized, on_air)
         vod_normalized = []
     elif scope == "vod":
         # Lineares perdidos no arquivo de VOD já estão no master do daily.
@@ -7547,10 +7628,25 @@ def normalize_playlist(
                     continue
                 # Falta de sinal não prova que o canal é estrangeiro. Quem já
                 # está no ar segue para a validação, sem ganhar país algum.
-                if country in {"unknown", "conflict"} and entry.url in on_air:
+                identity = _stream_identity(entry.url) if on_air else ""
+                published = on_air.get(identity, [])
+                if published and country in {"unknown", "conflict", "all"}:
                     kept_linear.append(entry)
                     kept_on_air += 1
                     continue
+                # Outra fonte dá ao mesmo endereço um país de fora ("Globo ES"
+                # lida como Espanha). São dois rótulos em conflito, não uma
+                # prova: fica a cópia no ar até alguém revisar.
+                if any(
+                    _published_in_scope(old, scope_countries) for old in published
+                ) and not any(
+                    _reviewed_keys(old, reviewed_exclusions) for old in published
+                ):
+                    kept_linear.append(published[0])
+                    kept_on_air += 1
+                    continue
+                if published:
+                    dropped_on_air.add(identity)
             else:
                 if country == "unknown" and entry.source in source_dominant:
                     country = source_dominant[entry.source]
@@ -7588,7 +7684,27 @@ def normalize_playlist(
             f"da fonte, {country_from_index:,} resgatados pelo país do índice, "
             f"{kept_on_air:,} mantidos por já estarem no ar)"
         )
+    normalized.extend(awaiting_vod)
+    if awaiting_vod:
+        feedback(
+            f"normalize: {len(awaiting_vod):,} filmes seguem na lista de canais "
+            "até o VOD publicado os servir"
+        )
     if staging:
+        # A prova usa a cópia que está no ar: é ela que a trava vai procurar. A
+        # de país declarado fora do escopo nem chega a ser reapresentada.
+        for identity, copies in on_air.items() if reviewed_exclusions else ():
+            for old in copies:
+                declared = old.attrs.get("tvg-country", "").casefold()
+                if identity in dropped_on_air or (
+                    declared
+                    and not _in_linear_scope(declared, old.title, scope_countries)
+                ):
+                    address = hashlib.sha256(old.url.strip().encode()).hexdigest()
+                    exclusions.extend(
+                        f"{key}|{address}\n"
+                        for key in sorted(_reviewed_keys(old, reviewed_exclusions))
+                    )
         (CURRENT_DIR / publish_guard.SCOPE_EXCLUDED_FILE).write_text(
             "".join(exclusions), encoding="utf-8"
         )
@@ -10223,7 +10339,14 @@ def validate_playlist(
     # Classe da última falha de quem estava em descanso, para medir na full o
     # quanto cada classe volta (AUD-02).
     vault_review: dict[str, str] = {}
-    on_air = _published_urls()
+    published_now = _published_entries()
+    on_air = {old.url for copies in published_now.values() for old in copies}
+    if published_now:
+        on_air.update(
+            entry.url
+            for entry in entries_limited
+            if _stream_identity(entry.url) in published_now
+        )
     vault_enabled = DEFAULT_STREAM_VAULT
     if vault_enabled:
         try:
@@ -12464,7 +12587,7 @@ def _vod_sample_key(entry: Entry) -> tuple[str, ...] | None:
 
 
 def _vod_carry_over(
-    published: Path, fresh_keys: set[tuple[str, ...]], fresh_urls: set[int]
+    published: Iterable[Entry], fresh_keys: set[tuple[str, ...]], fresh_urls: set[int]
 ) -> Iterator[Entry]:
     """Títulos publicados cuja origem inteira sumiu do inventário novo.
 
@@ -12474,16 +12597,17 @@ def _vod_carry_over(
     ela não lista mais não volta. A que faltou passa pelo mesmo teste das
     outras e vale por ``IPTV_VOD_CARRY_DAYS`` desde o primeiro run sem ela.
     """
-    if DEFAULT_VOD_CARRY_DAYS <= 0 or not published.is_file():
+    if DEFAULT_VOD_CARRY_DAYS <= 0:
         return
     now = datetime.now(timezone.utc).date()
     blocked = load_blocked_hosts("vod")
-    for entry in iter_playlist_file(
-        published, SourceSpec("vod", str(published), "vod", "published")
-    ):
+    seen: set[int] = set()
+    for entry in published:
         key = _vod_sample_key(entry)
-        if key is None or key in fresh_keys or hash(entry.url) in fresh_urls:
+        address = hash(entry.url)
+        if key is None or key in fresh_keys or address in fresh_urls or address in seen:
             continue
+        seen.add(address)
         if is_host_blocked(urlsplit(entry.url).hostname or "", blocked):
             continue
         since = entry.attrs.setdefault(VOD_CARRIED_ATTR, now.isoformat())
@@ -12493,6 +12617,19 @@ def _vod_carry_over(
             continue
         if age < DEFAULT_VOD_CARRY_DAYS:
             yield entry
+
+
+def _films_on_air(published: Path) -> Iterator[Entry]:
+    """Filmes que ainda estão na lista de canais, prontos para o inventário VOD.
+
+    Até 2026-12-24 a retenção só olhava o VOD anterior, e 217 títulos que só
+    existiam na lista de canais nunca chegavam a ele quando a fonte esvaziava.
+    """
+    # Sem o rótulo "vod" na origem, que faria todo canal da lista virar filme.
+    for entry in iter_playlist_file(published):
+        entry.title = _source_title(entry)
+        entry.attrs["group-title"] = _raw_group(entry)
+        yield from partition_normalized_media([entry])[1]
 
 
 def _sample_vod(
@@ -12517,6 +12654,15 @@ def _sample_vod(
     # Só o hash: 1,2 milhão de URLs como texto custaria centenas de MB.
     fresh_urls: set[int] = set()
 
+    def previous() -> Iterator[Entry]:
+        if published_playlist is not None and published_playlist.is_file():
+            yield from iter_playlist_file(
+                published_playlist,
+                SourceSpec("vod", str(published_playlist), "vod", "published"),
+            )
+        if found := _published_playlist():
+            yield from _films_on_air(found[0])
+
     def entries() -> Iterator[Entry]:
         for entry in iter_playlist_file(
             source, SourceSpec("vod", str(source), "vod", "inventory")
@@ -12526,7 +12672,7 @@ def _sample_vod(
             fresh_urls.add(hash(entry.url))
             yield entry
         if published_playlist is not None:
-            yield from _vod_carry_over(published_playlist, fresh_keys, fresh_urls)
+            yield from _vod_carry_over(previous(), fresh_keys, fresh_urls)
 
     total = 0
     for entry in entries():

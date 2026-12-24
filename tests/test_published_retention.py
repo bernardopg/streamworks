@@ -6,6 +6,7 @@ falta de sinal de país e 724 por um único teste ruim. Dados sintéticos.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import date
 from pathlib import Path
@@ -86,6 +87,127 @@ def test_country_of_another_scope_is_not_carried():
     fresh = entry("b")
     assert list(p._retain_linear([fresh], [entry("b")], today, today)) == [fresh]
     assert "iptv-retained-since" not in fresh.attrs
+
+
+def test_country_from_the_source_group_survives_the_published_label(staging):
+    """O grupo da publicação ("Geral") não diz o país; o da fonte dizia."""
+    local = entry("jornal", "Jornal Sintético • Geral")
+    local.attrs |= {"group-title": "Geral", "iptv-group-raw": "BR | Current Affairs"}
+    publish([local])
+    write(staging / "master.m3u", [])
+
+    p.normalize_playlist(scope="linear")
+
+    text = (staging / "normalized.m3u").read_text()
+    assert local.url in text and 'tvg-country="BR"' in text
+    assert 'iptv-group-raw="BR | Current Affairs"' in text
+
+
+def test_another_source_calling_it_foreign_is_a_conflict_not_a_proof(staging):
+    local = entry("globo", "Globo ES", **{"group-title": "Brasil"})
+    relabeled = entry("globo", "Globo ES", **{"tvg-id": "globo-es"})
+    unlabeled = entry("natal?token=2", "TV Sintética")
+    publish([local, entry("natal?token=2#x", "TV Sintética")])
+    write(
+        staging / "master.m3u",
+        [relabeled, unlabeled, entry("x", "Radio Y", **{"tvg-country": "ES"})],
+    )
+
+    p.normalize_playlist(scope="linear")
+
+    text = (staging / "normalized.m3u").read_text()
+    # Fica a cópia que já estava no ar, com o país dela.
+    assert local.url in text and 'tvg-id="globo-es"' not in text
+    assert unlabeled.url in text
+    assert BASE + "x" not in text
+
+
+def test_auto_block_does_not_drop_a_channel_on_air_without_a_test(staging):
+    """O bloqueio automático tirava o canal antes do teste que provaria a morte."""
+    auto = p.Entry("lista", "", "", "", "http://auto.invalid/ar", "Canal BR", {})
+    manual = p.Entry("lista", "", "", "", "http://manual.invalid/ar", "Canal BR", {})
+    fresh = p.Entry("lista", "", "", "", "http://auto.invalid/novo", "Canal BR", {})
+    publish([auto, manual])
+    write(staging / "master.m3u", [auto, manual, fresh])
+    (p.CONFIG_DIR / "blocked_hosts.txt").write_text(
+        f"auto.invalid  # auto: colapso 238->9 ({p.BLOCKED_SCOPE_LIVE})\n"
+        "manual.invalid\n"
+    )
+
+    p.normalize_playlist(scope="linear")
+
+    text = (staging / "normalized.m3u").read_text()
+    assert auto.url in text
+    assert manual.url not in text and fresh.url not in text
+
+
+def test_reviewed_foreign_copy_leaves_with_proof(staging, project_env, tmp_path):
+    """A revisão usa o título que está no ar, mesmo que a fonte nova traga outro."""
+    radio = entry("radio", "Radio Record Deep • Brasil", **{"group-title": "Brasil"})
+    declared = entry("rocha", "Radio Rocha", **{"tvg-country": "GI"})
+    kept = entry("bom", "Canal Bom", **{"tvg-country": "BR"})
+    publish([radio, declared, kept])
+    write(
+        staging / "master.m3u",
+        [entry("radio", "Радио Рекорд Deep", **{"tvg-country": "RU"}), kept],
+    )
+    reviewed = p.CONFIG_DIR / "variant_exclusions.txt"
+    reviewed.write_text(
+        p._variant_country_key(radio.url, "Radio Record Deep")
+        + "\n"
+        + p._variant_country_key(declared.url, declared.title)
+        + "\n"
+    )
+
+    p.normalize_playlist(scope="linear")
+
+    text = (staging / "normalized.m3u").read_text()
+    assert radio.url not in text and declared.url not in text
+    write(staging / guard.PUBLISHED_FILE, [kept])
+    result = guard.evaluate(
+        p.SNAPSHOTS_DIR / "no-ar",
+        staging,
+        limit_pct=1,
+        exclusions_path=reviewed,
+    )
+    assert result["scope"]["excluded"] == 2
+    assert result["held"] is False
+
+
+# ── filme que ainda está na lista de canais ────────────────────────────────
+
+
+def _vod(path: str, title: str, **attrs: str) -> p.Entry:
+    return entry(path, title, **{"tvg-type": "movie", "group-title": "Geral", **attrs})
+
+
+def _serve(*films: p.Entry) -> None:
+    """Publica um VOD com estes filmes, como o job semanal faria."""
+    folder = p.CURRENT_SNAPSHOT_POINTER.parent
+    database = folder / "vod-snapshots" / "vod-1" / "vod.db"
+    database.parent.mkdir(parents=True)
+    p.build_vod_database(films, database, run_id="vod-1")
+    digest = hashlib.sha256(database.read_bytes()).hexdigest()
+    (folder / "vod-current.json").write_text(
+        json.dumps({"run_id": "vod-1", "sha256": {"vod.db": digest}})
+    )
+
+
+def test_film_stays_with_the_channels_until_the_vod_serves_it(staging, monkeypatch):
+    monkeypatch.setenv("IPTV_TVG_TYPE_VOD", "1")
+    served = _vod("1.mp4", "O Macaco Aventuras no Mar")
+    waiting = _vod("2.mp4", "Filme Sem Fonte")
+    fresh = _vod("3.mp4", "Filme Novo")
+    publish([served, waiting])
+    # O catálogo traz o título completo e com pontuação.
+    _serve(_vod("1.mp4", "George, O Macaco: Aventuras no Mar"))
+    write(staging / "master.m3u", [fresh])
+
+    p.normalize_playlist(scope="linear")
+
+    text = (staging / "normalized.m3u").read_text()
+    assert waiting.url in text
+    assert served.url not in text and fresh.url not in text
 
 
 # ── segundo teste ──────────────────────────────────────────────────────────
