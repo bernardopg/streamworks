@@ -236,7 +236,142 @@ def test_untitled_movies_are_not_merged(tmp_path: Path) -> None:
     assert catalog.movies(view=VIEW_TITLES)["total"] == 2
 
 
+def _titles(catalog: VodCatalog, **filters: str) -> dict[str, int]:
+    """Título da melhor fonte e quantas fontes ele tem."""
+    page = catalog.movies(view=VIEW_TITLES, limit=100, **filters)
+    return {item["title"]: item["source_count"] for item in page["items"]}
+
+
+@pytest.mark.parametrize(
+    ("text", "part"),
+    [
+        ("(Parte 2)", 2),
+        ("[PARTE 3 FINAL]", 3),
+        ("Kill Bill Vol. 1", 1),
+        ("Duna: Parte Dois", 2),
+        ("Sexta-Feira 13 - Parte IV", 4),
+        ("It Capítulo 2", 2),
+        ("volume xx", None),
+        ("Partida 2", None),
+        ("Shrek 2", None),
+    ],
+)
+def test_part_number_reads_digits_roman_and_words(text: str, part: int | None) -> None:
+    assert vod_titles.part_number(text) == part
+
+
+def test_parts_in_brackets_are_different_movies(tmp_path: Path) -> None:
+    sheet = _sheet(7, "Duna", "Dune", "Aventura")
+    catalog = _catalog(
+        tmp_path,
+        [
+            _movie("a.example/d1.mp4", "Duna (Parte 1)"),
+            _movie("b.example/d1.mp4", "Duna"),
+            _movie("a.example/d2.mp4", "Duna (Parte 2)"),
+            _movie("b.example/d2.mp4", "Duna [Parte 2] [L]"),
+            _movie("a.example/n1.mp4", "Ninfa [Volume 1] (2013)"),
+            _movie("a.example/n2.mp4", "Ninfa [Volume 2] (2013)"),
+            _movie("a.example/r2.mp4", "Rocky.2"),
+            _movie("a.example/r3.mp4", "Rocky.3"),
+            *(
+                _movie(f"a.example/c{number}.mp4", f"Camelot.{number}")
+                for number in range(1, 12)
+            ),
+        ],
+        {("movie", "duna"): sheet},
+    )
+    found = _titles(catalog)
+    assert sorted(found.values()) == [1, 1, 1, 1, 2, 2, 11]
+    second = catalog.movies(view=VIEW_TITLES, query="parte 2")["items"][0]
+    assert {source["title"] for source in second["sources"]} == {
+        "Duna (Parte 2)",
+        "Duna [Parte 2] [L]",
+    }
+    # A ficha é da primeira parte: a segunda não a empresta em nenhuma visão.
+    assert second["meta"] is None and second["genres"] == []
+    metas = {item["title"]: item["meta"] for item in catalog.movies(limit=100)["items"]}
+    assert metas["Duna"]["title"] == metas["Duna (Parte 1)"]["title"] == "Duna"
+    assert metas["Duna (Parte 2)"] is None
+
+
+def test_sheet_joins_translated_names_but_not_two_parts(tmp_path: Path) -> None:
+    lego = _sheet(8, "Lego: O Filme", "Lego", "Animação")
+    dune = _sheet(9, "Duna: Parte Dois", "Dune: Part Two", "Aventura")
+    catalog = _catalog(
+        tmp_path,
+        [
+            _movie("a.example/l1.mp4", "Lego Parte 1"),
+            _movie("a.example/l2.mp4", "Lego Parte 2"),
+            _movie("a.example/l.mp4", "Lego"),
+            _movie("a.example/d.mp4", "Duna Parte 2"),
+            _movie("b.example/d.mp4", "Dune Part Two"),
+            _movie("c.example/d.mp4", "Arrakis 2"),
+        ],
+        {
+            ("movie", "lego"): lego,
+            ("movie", "lego parte 1"): lego,
+            ("movie", "lego parte 2"): lego,
+            ("movie", "duna parte 2"): dune,
+            ("movie", "dune part two"): dune,
+            ("movie", "arrakis 2"): dune,
+        },
+    )
+    assert sorted(_titles(catalog).values()) == [1, 2, 3]
+    assert _titles(catalog, query="lego parte 2") == {"Lego Parte 2": 1}
+
+
+def test_a_recording_is_its_own_only_source(tmp_path: Path) -> None:
+    catalog = _catalog(
+        tmp_path,
+        [
+            _entry(f"https://a.example/g{n}.mp4", f"Jornal {n}", "recording", shelf)
+            for n, shelf in enumerate(("Programas", "Programas", "XXX ADULTOS"))
+        ],
+        {},
+    )
+    for item in catalog.recordings()["items"]:
+        assert [copy["id"] for copy in catalog.copies(item["id"])] == [item["id"]]
+
+
 # -- séries --------------------------------------------------------------------
+
+
+def test_adult_episodes_do_not_mix_with_the_homonym_series(tmp_path: Path) -> None:
+    catalog = _catalog(
+        tmp_path,
+        [
+            _episode("a.example/1.mp4", "Desejo S01E01", "Séries | Drama"),
+            _episode("b.example/1.mp4", "Desejo S01E01", "XXX ADULTOS"),
+            _episode("b.example/2.mp4", "Desejo S01E02", "XXX ADULTOS"),
+            _episode("c.example/2.mp4", "Desejo [L] S01E02", "XXX ADULTOS"),
+        ],
+        {},
+    )
+    for view in ("", VIEW_TITLES):
+        # A cópia adulta não esconde a série comum, nem entra nela.
+        (plain,) = catalog.series(view=view)["items"]
+        detail = catalog.episodes(plain["id"], view=view)
+        assert [item["url"] for item in detail["items"]] == ["https://a.example/1.mp4"]
+    (adult,) = catalog.series(view=VIEW_TITLES, genre="Adultos")["items"]
+    assert adult["id"] != plain["id"]
+    detail = catalog.episodes(adult["id"], view=VIEW_TITLES)
+    assert [item["source_count"] for item in detail["items"]] == [1, 2]
+
+
+def test_season_zero_is_not_the_first_season(tmp_path: Path) -> None:
+    catalog = _catalog(
+        tmp_path,
+        [
+            _episode("a.example/0.mp4", "Farol S00E01"),
+            _episode("a.example/1.mp4", "Farol S01E01"),
+        ],
+        {},
+    )
+    (series,) = catalog.series(view=VIEW_TITLES)["items"]
+    assert series["episode_count"] == 2
+    detail = catalog.episodes(series["id"], season=1, view=VIEW_TITLES)
+    assert [item["source_count"] for item in detail["items"]] == [1]
+    assert len(catalog.copies(detail["items"][0]["id"])) == 1
 
 
 SERIES = [
@@ -386,3 +521,20 @@ def test_new_generation_is_verified_outside_the_request(
     worker.join(10)
     assert catalog.run_id() == "run-2"
     assert catalog.movies(view=VIEW_TITLES)["items"][0]["title"] == "Segundo"
+
+
+def test_request_from_the_old_generation_does_not_answer_for_the_new(
+    tmp_path: Path,
+) -> None:
+    pointer = _publish(tmp_path, "run-1", "Primeiro", 1_000)
+    catalog = VodCatalog(pointer)
+    old = catalog._connect()
+    assert old is not None
+    with contextlib.closing(old):
+        _publish(tmp_path, "run-2", "Segundo", 2_000)
+        assert catalog.run_id() == "run-2"
+        # O pedido abriu o banco antes da troca e só agora calcula.
+        assert catalog._memo(old, "grouped", lambda: False) is False
+    page = catalog.movies(view=VIEW_TITLES)
+    assert page["view"] == VIEW_TITLES
+    assert page["items"][0]["title"] == "Segundo"

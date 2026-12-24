@@ -448,6 +448,25 @@ describe('App', () => {
     })
   })
 
+  it('resposta atrasada de um filme salvo não toma o player de outro título', async () => {
+    const user = userEvent.setup()
+    const movie = { ...channel('vod_a', 'Filme Lento'), catalog: { kind: 'movie' } } as Channel
+    localStorage.setItem('iptv_library_v2', JSON.stringify({
+      updatedAt: 1, favorites: [], history: [movie, channel('canal', 'Canal Vivo')], vodProgress: {},
+    }))
+    vi.mocked(lookupChannelGroups).mockResolvedValue({})
+    let answer: (value: Awaited<ReturnType<typeof fetchVodSources>>) => void = () => {}
+    vi.mocked(fetchVodSources).mockReturnValue(new Promise(resolve => { answer = resolve }))
+    window.history.replaceState(null, '', '#/live/__history__')
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: 'Filme Lento' }))
+    await user.click(screen.getByRole('button', { name: 'Canal Vivo' }))
+    expect(await screen.findByRole('dialog', { name: /player mock canal vivo/i })).toBeInTheDocument()
+    await act(async () => answer({ ok: true, items: [{ id: 'vod_b', title: 'Filme Lento', url: 'http://example.test/b.mp4', source: 'b' }] }))
+    expect(screen.getByRole('dialog', { name: /player mock canal vivo/i })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /player mock filme lento/i })).not.toBeInTheDocument()
+  })
+
   it('backend incompatível numa categoria mostra o estado e as ações', async () => {
     const user = userEvent.setup()
     vi.mocked(fetchBackendState).mockRejectedValue(new Error(

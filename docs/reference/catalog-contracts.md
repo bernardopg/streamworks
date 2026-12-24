@@ -49,7 +49,14 @@ servidor agrupa as cópias e responde por título quando o pedido traz
   português, no máximo 25. A ficha do TMDB manda; o nome da estante da fonte só
   completa o que ela não tem.
 - `GET /api/vod/sources?id=<id>` devolve as fontes atuais do título de um item
-  salvo pelo cliente, ou 404 quando ele saiu do catálogo.
+  salvo pelo cliente, ou 404 quando ele saiu do catálogo. O id do título é o
+  da melhor fonte e muda com ela: o cliente guarda também o da fonte que tocou
+  (`source_id`) e o usa quando o primeiro responde 404.
+
+Partes de uma obra são títulos separados ("Duna (Parte 1)" e "Duna (Parte 2)"),
+mesmo quando a ficha do TMDB é uma só, e só a primeira usa a ficha. O episódio
+que uma fonte põe em estante adulta fica numa série própria, sem se misturar à
+homônima comum. Gravação não tem cópia: `sources` dela é só ela.
 
 A resposta em visão de títulos traz `"view": "titles"`. Sem esse campo, o
 servidor ou o snapshot é anterior ao agrupamento e a lista vem no formato

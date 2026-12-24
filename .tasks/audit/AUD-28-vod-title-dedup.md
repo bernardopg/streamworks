@@ -64,7 +64,7 @@ Medido em 2026-12-24 sobre uma cópia do `vod.db` do run `c7e3abef`, antes e dep
 
 | Métrica | Antes | Depois |
 |---|---|---|
-| Linhas de filme | 171.118 | 28.794 títulos (mais 1.774 adultos, fora da lista) |
+| Linhas de filme | 171.118 | 28.841 títulos (mais 1.774 adultos, fora da lista) |
 | Séries | 11.313 | 9.825 (1.488 fragmentos unidos) |
 
 Falta repetir a medição no primeiro `vod.db` gerado pelo job em produção.

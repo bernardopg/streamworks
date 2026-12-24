@@ -131,6 +131,14 @@ describe('library', () => {
     expect(state.history.map(item => item.id)).toEqual(['canal', 'vod_c'])
   })
 
+  it('vídeo curto de outra fonte não apaga nem troca o ponto do filme', () => {
+    const state = library.saveVodProgress(library.EMPTY_LIBRARY, channel('vod_a'), 3000, 6000, 1)
+    // Aviso de "fora do ar" com 90 s: no começo, no meio e no fim.
+    for (const position of [5, 45, 90]) expect(library.saveVodProgress(state, channel('vod_a'), position, 90, 2)).toBe(state)
+    // Outro corte do mesmo filme continua valendo.
+    expect(library.saveVodProgress(state, channel('vod_a'), 3100, 5400, 2).vodProgress.vod_a.position).toBe(3100)
+  })
+
   it('grava, poda e remove o progresso de VOD', () => {
     const movie = channel('m')
     let state = library.saveVodProgress(library.EMPTY_LIBRARY, movie, 600, 1200, 1)

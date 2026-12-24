@@ -24,7 +24,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Pipeline: a fonte grande que esvazia gera aviso no Telegram no mesmo dia, com
   o prazo do cache que ainda a cobre. Antes ela só sumia quando o cache vencia.
 - Cinema: cada filme e cada série aparece uma vez, com todas as fontes dentro.
-  No catálogo de 24/12, 171.118 linhas viraram 28.794 filmes. A API ganha
+  No catálogo de 24/12, 171.118 linhas viraram 28.841 filmes. A API ganha
   `view=titles` e `/api/vod/sources`; os apps já instalados seguem com o
   formato antigo.
 - Hub, PWA e Android: quando a fonte de um filme falha, o player passa para a
@@ -58,6 +58,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 ### Corrigido
 
 - Hub e Android: playlist HLS servida como `.txt` ou `text/plain` toca.
+- Hub e Android: filme salvo num aparelho é reconhecido como filme nos outros,
+  e não como canal ao vivo com a URL do dia em que foi salvo.
+- Hub e Android: um vídeo curto no lugar do filme (aviso de "fora do ar") não
+  apaga mais o ponto em que ele estava.
+- Cinema: a segunda parte de uma obra ("[Parte 2]") não recebe mais a ficha da
+  primeira.
 - Hub: a capa não vira mais monograma ao trocar de fonte, e o mesmo filme não
   se repete em "Assistidos recentemente".
 - Pipeline: o daily retido pela trava não consome mais a carência de falhas dos

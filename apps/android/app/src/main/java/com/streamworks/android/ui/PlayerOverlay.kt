@@ -113,6 +113,13 @@ private const val PLAYBACK_BUFFER_TIMEOUT_MS = 18_000L
 internal fun nextVariantUrl(group: ChannelGroup, currentUrl: String): String? =
     SourceChoice.next(group, currentUrl)?.url
 
+/** Trocas automáticas de fonte num filme, como no Hub: cada uma pode custar 18 segundos. */
+private const val MAX_AUTO_TITLE_FALLBACKS = 3
+
+/** Fonte que o player abre sozinho; num filme, para depois de [tried] trocas e deixa a escolha com quem assiste. */
+internal fun autoNextUrl(group: ChannelGroup, currentUrl: String, tried: Int): String? =
+    if (SourceChoice.isTitle(group) && tried >= MAX_AUTO_TITLE_FALLBACKS) null else nextVariantUrl(group, currentUrl)
+
 // ---- Player overlay ------------------------------------------------------
 
 @Composable
@@ -137,6 +144,7 @@ fun PlayerOverlay(
     var error by remember(currentUrl, reloadToken) { mutableStateOf<String?>(null) }
     var playerState by remember(currentUrl, reloadToken) { mutableStateOf(PlayerState.BUFFERING) }
     var autoTried by remember(currentUrl, reloadToken) { mutableStateOf(false) }
+    var autoTries by remember(group.key) { mutableStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val casting = controller.isCasting
@@ -200,11 +208,13 @@ fun PlayerOverlay(
     // `nextUrl` entra na chave: as fontes de um filme do histórico chegam do
     // servidor com o player já aberto, às vezes depois da falha.
     LaunchedEffect(error, currentUrl, reloadToken, casting, nextUrl) {
-        if (error != null && !casting && !autoTried && nextUrl != null) {
+        val automatic = autoNextUrl(group, currentUrl, autoTries)
+        if (error != null && !casting && !autoTried && automatic != null) {
             kotlinx.coroutines.delay(1400)
             autoTried = true
+            autoTries += 1
             error = null
-            onPickVariant(nextUrl)
+            onPickVariant(automatic)
         }
     }
 

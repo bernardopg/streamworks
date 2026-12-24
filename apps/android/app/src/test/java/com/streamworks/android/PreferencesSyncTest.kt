@@ -76,6 +76,23 @@ class PreferencesSyncTest {
     }
 
     @Test
+    fun titlesUseTheCatalogIdInTheHubAndThePrefixHere() {
+        val film = Channel(id = "vod:vod_a", title = "Filme", url = "http://x/f.mp4", group = "Cinema", source_id = "vod:vod_b")
+        val built = PreferencesDocument.build(null, 1, listOf(film), listOf(film, Channel(id = "c1", title = "SBT", url = "http://x/1")))
+        val sent = built["history"]!!.jsonArray[0].jsonObject
+        assertEquals("vod_a", sent["id"]!!.jsonPrimitive.content)
+        assertEquals("vod_b", sent["source_id"]!!.jsonPrimitive.content)
+        assertEquals("movie", sent["catalog"]!!.jsonObject["kind"]!!.jsonPrimitive.content)
+        assertEquals("vod_a", built["favorites"]!!.jsonArray[0].jsonObject["key"]!!.jsonPrimitive.content)
+        assertEquals("c1", built["history"]!!.jsonArray[1].jsonObject["id"]!!.jsonPrimitive.content)
+        assertTrue("catalog" !in built["history"]!!.jsonArray[1].jsonObject)
+        // De volta, é o mesmo item; o que o Hub gravou vira título aqui também.
+        val parsed = PreferencesDocument.parse(built)
+        assertEquals(listOf(film.id, "c1"), parsed.history.map { it.id })
+        assertEquals("vod:vod_b", parsed.history[0].source_id)
+    }
+
+    @Test
     fun buildWithoutBaseCreatesEmptyVodProgressAndCapsCollections() {
         val many = (1..600).map { Channel(id = "c$it", title = "T$it", url = "http://x/$it") }
         val built = PreferencesDocument.build(null, 1L, many, many)

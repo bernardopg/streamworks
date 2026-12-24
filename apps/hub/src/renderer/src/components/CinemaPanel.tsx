@@ -16,7 +16,7 @@ import type { AddonCatalogRow } from '@/api/client'
 import { loadSectionCovers, mergeSections } from '@/lib/cinemaSections'
 import type { AddonSection } from '@/lib/cinemaSections'
 import { deferEffect } from '@/lib/deferEffect'
-import { asChannel, AUDIO_TEXT, resumeVod, tmdbImage, vodPlayback } from '@/lib/vod'
+import { asChannel, AUDIO_TEXT, tmdbImage, vodPlayback } from '@/lib/vod'
 import type { VodPlayback } from '@/lib/vod'
 import { peekSeries, SERIES_INTENT_EVENT, takeSeries } from '@/lib/cinemaIntent'
 
@@ -108,7 +108,7 @@ export default function CinemaPanel({ onPlay, kids }: Props) {
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
   const listRequestRef = useRef(0)
-  const { continueWatching, vodProgressFor } = useAppContext()
+  const { continueWatching } = useAppContext()
   const resumable = useMemo(
     () => continueWatching.filter(entry => ['movie', 'episode', 'recording'].includes(entry.channel.catalog?.kind ?? '')),
     [continueWatching],
@@ -133,7 +133,7 @@ export default function CinemaPanel({ onPlay, kids }: Props) {
   }, [summary.genres, summary.genres_by, tab])
   const activeGenre = section || (tab === 'recordings' && summary.genres_by) ? '' : genre
   const playVod = (item: VodItem, kind: 'movie' | 'episode', extra: { first?: string; subtitles?: SubtitleTrack[] } = {}) => {
-    const [channel, variants] = vodPlayback(item, kind, { first: extra.first, hasProgress: id => vodProgressFor(id) !== undefined })
+    const [channel, variants] = vodPlayback(item, kind, { first: extra.first, progress: continueWatching })
     const withSubtitles = <T extends Channel>(value: T): T => (extra.subtitles ? { ...value, subtitles: extra.subtitles } : value)
     if (variants) onPlay(withSubtitles(channel), variants.map(withSubtitles))
     else onPlay(withSubtitles(channel))
@@ -363,6 +363,7 @@ export default function CinemaPanel({ onPlay, kids }: Props) {
 /**
  * Continuar assistindo: cartão deitado com a capa, quanto falta e a barra de
  * progresso. O X tira o título da lista sem precisar assisti-lo até o fim.
+ * Entrega o título salvo: quem abre o player busca as fontes atuais.
  */
 export function ResumeRow({ entries, onPlay, all }: { all?: boolean; entries: VodProgress[]; onPlay: (...playback: VodPlayback) => void }) {
   const { saveVodProgress } = useAppContext()
@@ -379,7 +380,7 @@ export function ResumeRow({ entries, onPlay, all }: { all?: boolean; entries: Vo
           <ResumePoster
             key={entry.channel.id}
             entry={entry}
-            onPlay={() => void resumeVod(entry.channel).then(playback => onPlay(...playback))}
+            onPlay={() => onPlay(entry.channel)}
             // Posição zero cai na regra "ainda não começou" e apaga o registro.
             onRemove={() => saveVodProgress(entry.channel, 0, entry.duration)}
           />

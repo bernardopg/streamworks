@@ -1898,7 +1898,7 @@ describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
     fireEvent(video, new Event('loadedmetadata'))
     expect(video.currentTime).toBe(900)
     fireEvent(video, new Event('pause'))
-    expect(saveVodProgress).toHaveBeenCalledWith({ ...stream, id: 'addon:movie:tt9' }, 900, 3600)
+    expect(saveVodProgress).toHaveBeenCalledWith({ ...stream, id: 'addon:movie:tt9', source_id: 'addon:tt9#1' }, 900, 3600)
   })
 
   it('não retoma perto do fim nem sem duração conhecida', async () => {

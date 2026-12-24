@@ -52,6 +52,11 @@ data class Channel(
      * os dois do mesmo jeito.
      */
     val country: String? = null,
+    /**
+     * Fonte que tocou, quando `id` é o do título. O título leva o id da melhor
+     * fonte: quando ela sai do catálogo, é por esta que ele é reencontrado.
+     */
+    val source_id: String? = null,
 )
 
 /** Variante = Channel + rótulo curto para o popup de seleção. */

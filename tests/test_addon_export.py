@@ -382,6 +382,9 @@ def test_movie_catalog_lists_searches_filters_and_pages(
     assert names_for({"search": "comedia"}) == ["Comédia Nacional (2024)"]
     assert names_for({"genre": "Comédia"}) == ["Comédia Nacional (2024)"]
     assert names_for({"genre": "Adultos XXX"}) == []
+    # Manifesto antigo em cache no cliente: a estante vira o gênero único.
+    assert names_for({"genre": "Filmes | Comédia"}) == ["Comédia Nacional (2024)"]
+    assert names_for({"genre": "Estante sem gênero"}) == []
     assert names_for({"skip": "1"}) == ["Filme de Ação"]
     assert len(names_for({"skip": "abc"})) == 2
     assert names_for({"skip": "100"}) == []

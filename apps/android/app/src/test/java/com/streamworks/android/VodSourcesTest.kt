@@ -9,6 +9,7 @@ import com.streamworks.android.player.detectKind
 import com.streamworks.android.ui.RemoteHubState
 import com.streamworks.android.ui.SourceChoice
 import com.streamworks.android.ui.appendTitles
+import com.streamworks.android.ui.autoNextUrl
 import com.streamworks.android.ui.nextVariantUrl
 import com.streamworks.android.ui.subtitleLine
 import com.streamworks.android.ui.toPlaybackGroup
@@ -50,6 +51,16 @@ class VodSourcesTest {
         assertEquals("https://c.test/1.mp4", nextVariantUrl(group, "https://b.test/1.mp4"))
         assertNull(nextVariantUrl(group, "https://d.test/1.mp4"))
         assertEquals("Drama, Suspense", movie.subtitleLine())
+    }
+
+    @Test
+    fun automaticFallbackOfAMovieStopsLikeTheHub() {
+        val group = movie.toPlaybackGroup()
+        assertEquals("https://b.test/1.mp4", autoNextUrl(group, "https://a.test/1.mp4", 0))
+        assertEquals("https://b.test/1.mp4", autoNextUrl(group, "https://a.test/1.mp4", 2))
+        assertNull(autoNextUrl(group, "https://a.test/1.mp4", 3))
+        // Canal ao vivo segue até a última fonte, como sempre.
+        assertEquals("https://c.test/1.mp4", autoNextUrl(group.copy(key = "canal"), "https://a.test/1.mp4", 9))
     }
 
     @Test
@@ -114,6 +125,10 @@ class VodSourcesTest {
             assertTrue(paths[1].startsWith("/api/vod/series/serie_1/episodes?") && "view=titles" in paths[1] && "season=2" in paths[1])
             assertEquals("/api/vod/sources?id=vod_a", paths[2])
             assertTrue(runCatching { api.sources("../x") }.isFailure)
+            // O id do título saiu do catálogo: vale o da fonte que tocou.
+            assertEquals("vod_b", api.sourcesOfAny(listOf("../x", "vod_b")).single().id)
+            assertTrue(runCatching { api.sourcesOfAny(listOf("vod_b", "../x")) }.isSuccess)
+            assertTrue(runCatching { api.sourcesOfAny(listOf("../x")) }.isFailure)
         } finally { server.stop(0) }
     }
 }

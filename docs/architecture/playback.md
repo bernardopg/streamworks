@@ -248,18 +248,23 @@ outro servidor quando existe. Quando uma falha, entra a seguinte, no ponto em
 que o filme estava. Regras:
 
 - O progresso é do título, não da fonte (`progress_key` no Hub,
-  `progressAliases` no Android). Recentes guardam uma entrada por título.
+  `progressAliases` no Android). Recentes guardam uma entrada por título. O id
+  do título é o da melhor fonte e muda com ela, então o registro leva também a
+  fonte que tocou (`source_id`) e vale o mais recente entre os que casam.
+- Fonte com menos da metade da duração já salva é outro vídeo (aviso de "fora
+  do ar", trailer): não apaga nem move o ponto do filme.
 - Título salvo (recentes, Minha lista, Continuar assistindo) consulta
   `/api/vod/sources` antes de tocar, porque a URL guardada pode ter morrido.
-  Sem resposta em 2,5 s, toca a guardada.
+  Sem resposta em 2,5 s, toca a guardada. Se outro título for aberto nesse
+  meio-tempo, a resposta atrasada é descartada.
 - Arquivo removido costuma virar uma página HTML com HTTP 200. No Hub, se a
   sonda responde `text/html` e ainda há outra fonte, o player passa para ela
   sem esperar o timeout. Na última fonte ele tenta mesmo assim, porque o
   servidor pode só rotular mal.
 - Playlist HLS servida como `.txt` ou `text/plain` é HLS: o Hub confere o
   `#EXTM3U` no corpo e o Android trata a extensão como HLS.
-- O teto de trocas automáticas continua valendo; a lista de fontes do player
-  alcança as demais.
+- São no máximo três trocas automáticas por filme, no Hub e no Android; a
+  lista de fontes do player alcança as demais.
 
 ## Por que `loadeddata` é o sinal de sucesso
 

@@ -53,6 +53,11 @@ export interface Channel {
    * mesmo (`addon:tipo:id`) qualquer que seja o addon ou o stream que tocou.
    */
   progress_key?: string;
+  /**
+   * Fonte que tocou, quando `id` é o do título. O título leva o id da melhor
+   * fonte: quando ela sai do catálogo, é por esta que ele é reencontrado.
+   */
+  source_id?: string;
   /** Áudio da fonte de VOD (`dublado`, `dual`, `legendado`); vazio quando ela não diz. */
   audio?: string;
   /**

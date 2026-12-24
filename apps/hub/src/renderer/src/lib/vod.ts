@@ -1,5 +1,6 @@
 import { fetchVodSources } from '@/api/client'
 import type { Channel, ChannelVariant, VodItem, VodSource } from '@/types'
+import type { VodProgress } from './library'
 
 const TMDB_IMAGE = 'https://image.tmdb.org/t/p/'
 /** Um título salvo não espera mais que isto pelas fontes atuais. */
@@ -51,18 +52,22 @@ function sourceLabel(source: VodSource): string {
  * O que entregar ao player: a melhor fonte e as outras, para ele cair na
  * seguinte quando uma falha.
  *
- * O progresso é do título, não da fonte: trocar de fonte retoma do ponto. A
- * chave é a fonte que já tem progresso salvo, porque a melhor pode mudar de
- * uma geração do catálogo para outra.
+ * O progresso é do título, não da fonte: trocar de fonte retoma do ponto. O
+ * título leva o id da melhor fonte, que pode mudar ou sair de uma geração do
+ * catálogo para outra: vale o registro mais recente (`progress` vem nessa
+ * ordem) salvo com o id de uma das fontes ou tocado por ela.
  */
 export function vodPlayback(
   item: VodItem,
   kind: VodKind,
-  { first, hasProgress }: { first?: string; hasProgress?: (id: string) => boolean } = {},
+  { first, progress = [] }: { first?: string; progress?: VodProgress[] } = {},
 ): VodPlayback {
   const sources = item.sources ?? []
-  if (sources.length < 2) return [asChannel(item, kind)]
-  const progressKey = [item.id, ...sources.map(source => source.id)].find(id => hasProgress?.(id)) ?? item.id
+  const ids = new Set([item.id, ...sources.map(source => source.id)])
+  const progressKey = progress.find(({ channel }) => ids.has(channel.id) || ids.has(channel.source_id ?? ''))?.channel.id ?? item.id
+  if (sources.length < 2) {
+    return [{ ...asChannel(item, kind), ...(progressKey === item.id ? {} : { progress_key: progressKey }) }]
+  }
   const variants = sources.map((source): ChannelVariant => ({
     ...asChannel({ ...item, ...source, language: source.language || item.language }, kind),
     progress_key: progressKey,
@@ -70,6 +75,20 @@ export function vodPlayback(
     label: sourceLabel(source),
   }))
   return [variants.find(variant => variant.id === first) ?? variants[0], variants]
+}
+
+/** Fontes atuais do primeiro id que o catálogo ainda conhece. */
+async function currentSources(ids: string[], signal: AbortSignal): Promise<VodSource[]> {
+  for (const id of ids) {
+    try {
+      const { items } = await fetchVodSources(id, signal)
+      if (items?.length) return items
+    } catch {
+      // Fora do catálogo (404): tenta o id seguinte, se ainda houver tempo.
+      if (signal.aborted) break
+    }
+  }
+  return []
 }
 
 /**
@@ -82,8 +101,10 @@ export async function resumeVod(channel: Channel): Promise<VodPlayback> {
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), SOURCES_TIMEOUT_MS)
   try {
-    const { items } = await fetchVodSources(channel.id, controller.signal)
-    if (!items?.length) return [channel]
+    const ids = [channel.id, channel.source_id, channel.progress_key]
+      .filter((id): id is string => Boolean(id?.startsWith('vod_')))
+    const items = await currentSources([...new Set(ids)], controller.signal)
+    if (!items.length) return [channel]
     const ordered = [...items].sort((a, b) => Number(b.url === channel.url) - Number(a.url === channel.url))
     const variants = ordered.map((source): ChannelVariant => ({
       ...channel,
@@ -97,8 +118,6 @@ export async function resumeVod(channel: Channel): Promise<VodPlayback> {
       label: sourceLabel(source),
     }))
     return variants.length > 1 ? [variants[0], variants] : [variants[0]]
-  } catch {
-    return [channel]
   } finally {
     window.clearTimeout(timer)
   }

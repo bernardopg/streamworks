@@ -56,7 +56,7 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
 - [ ] Merge no `main` com o `CI ok` verde.
 
-Medido em 2026-12-24 sobre uma cópia do `vod.db` do run `c7e3abef`: 234 facetas viraram 25, e 629 dos 28.794 títulos ficam sem gênero. Falta repetir no `vod.db` gerado em produção.
+Medido em 2026-12-24 sobre uma cópia do `vod.db` do run `c7e3abef`: 234 facetas viraram 25, e 629 dos 28.841 títulos ficam sem gênero. Falta repetir no `vod.db` gerado em produção.
 
 ## Notas
 

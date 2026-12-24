@@ -1169,7 +1169,7 @@ export default function VideoPlayer({
       const windowInfo = vodWindow.current
       const duration = windowInfo?.total || video.duration
       if (Number.isFinite(duration) && duration > 0 && video.currentTime > 0) {
-        saveVodProgress(progressKey === channel.id ? channel : { ...channel, id: progressKey }, video.currentTime + (windowInfo?.offset ?? 0), duration)
+        saveVodProgress(progressKey === channel.id ? channel : { ...channel, id: progressKey, source_id: channel.id }, video.currentTime + (windowInfo?.offset ?? 0), duration)
       }
     }
     video.addEventListener('loadedmetadata', resume)

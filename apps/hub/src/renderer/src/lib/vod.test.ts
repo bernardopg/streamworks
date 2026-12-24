@@ -46,7 +46,12 @@ describe('vodPlayback', () => {
     // A fonte escolhida na ficha toca primeiro; as outras seguem de reserva.
     expect(vodPlayback(item, 'movie', { first: 'vod_c' })[0].id).toBe('vod_c')
     // Quem já tinha progresso em outra cópia continua do mesmo ponto.
-    expect(vodPlayback(item, 'movie', { hasProgress: id => id === 'vod_b' })[0].progress_key).toBe('vod_b')
+    const point = (channel: Partial<Channel>, updatedAt: number) => ({ channel: { ...saved, ...channel }, position: 60, duration: 600, updatedAt })
+    expect(vodPlayback(item, 'movie', { progress: [point({ id: 'vod_z' }, 3), point({ id: 'vod_b' }, 2), point({ id: 'vod_a' }, 1)] })[0].progress_key).toBe('vod_b')
+    // A fonte que dava id ao título saiu do catálogo; a que tocou ficou.
+    const gone = [point({ id: 'vod_velha', source_id: 'vod_c' }, 1)]
+    expect(vodPlayback(item, 'movie', { progress: gone })[0].progress_key).toBe('vod_velha')
+    expect(vodPlayback({ ...movie, id: 'vod_c' }, 'movie', { progress: gone })[0].progress_key).toBe('vod_velha')
   })
 })
 
@@ -74,6 +79,16 @@ describe('resumeVod', () => {
     const only = await resumeVod(saved)
     expect(only).toHaveLength(1)
     expect(only[0]).toMatchObject({ id: 'vod_b', url: 'https://vod_b.example.test/a.mp4', progress_key: 'vod_a' })
+  })
+
+  it('acha o título pela fonte que tocou quando o id dele saiu do catálogo', async () => {
+    vi.mocked(api.fetchVodSources)
+      .mockRejectedValueOnce(new Error('HTTP 404'))
+      .mockResolvedValueOnce({ ok: true, items: [source('vod_c'), source('vod_b')] })
+    const [first, variants] = await resumeVod({ ...saved, source_id: 'vod_b', url: source('vod_b').url })
+    expect(first).toMatchObject({ id: 'vod_b', progress_key: 'vod_a' })
+    expect(variants?.map(v => v.id)).toEqual(['vod_b', 'vod_c'])
+    expect(vi.mocked(api.fetchVodSources).mock.calls.map(([id]) => id)).toEqual(['vod_a', 'vod_b'])
   })
 
   it('toca o que estava salvo quando o servidor falha, não acha ou demora', async () => {

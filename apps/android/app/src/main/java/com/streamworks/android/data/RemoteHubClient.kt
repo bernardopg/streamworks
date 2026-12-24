@@ -130,6 +130,19 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         require(id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "Identificador de título inválido" }
         return json.decodeFromString<VodSources>(request("api/vod/sources", mapOf("id" to id))).items
     }
+    /** [sources] do primeiro id que o catálogo ainda conhece; a falha do último, se nenhum serve. */
+    suspend fun sourcesOfAny(ids: List<String>): List<VodSource> {
+        ids.dropLast(1).forEach { id ->
+            try {
+                sources(id).takeIf { it.isNotEmpty() }?.let { return it }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // Fora do catálogo: vale o id seguinte.
+            }
+        }
+        return sources(ids.last())
+    }
     // -- addons (ADD-05): só leitura; instalar e remover é no Hub ---------------
     private fun requireAddonPart(value: String, what: String) =
         require(value.isNotBlank() && value.length <= 256 && '/' !in value && value.none { it.isISOControl() }) { "$what de addon inválido" }

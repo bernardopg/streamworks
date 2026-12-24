@@ -223,6 +223,12 @@ export function clearHistory(state: LibraryState, now = Date.now()): LibraryStat
   return { ...state, history: [], updatedAt: now }
 }
 
+/**
+ * O progresso é do título, não da fonte. Uma fonte com menos da metade da
+ * duração já salva é outro vídeo (aviso de "fora do ar", trailer).
+ */
+const SAME_TITLE_MIN_RATIO = 0.5
+
 /** Grava a posição de um VOD; perto do fim ou no começo, remove o "continuar". */
 export function saveVodProgress(
   state: LibraryState,
@@ -232,6 +238,7 @@ export function saveVodProgress(
   now = Date.now(),
 ): LibraryState {
   if (!Number.isFinite(position) || !Number.isFinite(duration) || duration <= 0) return state
+  if (duration < (state.vodProgress[channel.id]?.duration ?? 0) * SAME_TITLE_MIN_RATIO) return state
   const done = position < VOD_RESUME_MIN_SECONDS || position / duration >= VOD_FINISHED_RATIO
   const vodProgress = { ...state.vodProgress }
   if (done) {

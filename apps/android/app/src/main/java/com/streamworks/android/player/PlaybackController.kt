@@ -157,12 +157,13 @@ class PlaybackController(context: Context) {
     // (`addon:tipo:id`), não pela URL: outra fonte do mesmo filme retoma do ponto.
     private var currentProgressKey: String? = null
     private fun saveProgress() {
-        val url = currentProgressKey ?: currentUrl ?: return
+        // A do título primeiro; a da fonte reencontra o ponto se o título mudar de id.
+        val keys = listOfNotNull(currentProgressKey, currentUrl).ifEmpty { return }
         // Não sobrescreve o ponto anterior com o zero transitório de outro item
         // ou do receiver enquanto o destino ainda está carregando.
         val state = activePlayer.playbackState
         if (resumable && activePlayer.duration > 0 && (state == Player.STATE_READY || state == Player.STATE_ENDED)) {
-            progressStore.save(url, activePlayer.currentPosition, activePlayer.duration)
+            progressStore.save(keys, activePlayer.currentPosition, activePlayer.duration)
         }
     }
     private val progressHandler = android.os.Handler(android.os.Looper.getMainLooper())

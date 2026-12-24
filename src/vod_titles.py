@@ -128,6 +128,22 @@ _QUALITY_ORDER = {"FHD": 0, "HD": 1, "": 2, "4K": 3, "SD": 4}
 #: O que toca direto no navegador e na TV vem antes do que exige conversão.
 _CONVERTED = (".mkv", ".avi", ".wmv", ".mov")
 _ADULT_SQL = "adult=0"
+#: Parte, volume ou capítulo: "Duna (Parte 2)" não é fonte de "Duna (Parte 1)".
+_PART_RE = re.compile(
+    r"\b(?:parte?|pt|vol(?:ume)?|cap(?:itulo)?|chapter)\b[\s.:]*"
+    r"(\d{1,2}|[ivx]+|um|dois|duas|tres|quatro|one|two|three|four|uno|dos)\b"
+)
+_NUMBERS = {
+    **dict.fromkeys(("i", "um", "one", "uno"), 1),
+    **dict.fromkeys(("ii", "dois", "duas", "two", "dos"), 2),
+    **dict.fromkeys(("iii", "tres", "three"), 3),
+    **dict.fromkeys(("iv", "quatro", "four"), 4),
+    **{"v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10},
+}
+_BRACKETS_RE = re.compile(r"[\[(][^\])]*[\])]")
+#: "Rocky.2" é continuação; "Camelot.1" a "Camelot.13" são cópias do arquivo.
+_FILE_NUMBER_RE = re.compile(r"[^\W\d_]{3,}\.(\d{1,2})\s*$")
+_FIRST_COPY_RUN = 10
 
 TitleKey = tuple[str, int | None]
 
@@ -209,6 +225,63 @@ def order_sources(rows: Iterable[Mapping[str, Any]]) -> list[str]:
     return ordered
 
 
+def part_number(text: str) -> int | None:
+    """Parte, volume ou capítulo declarado em ``text``."""
+    found = _PART_RE.search(_fold(text))
+    if not found:
+        return None
+    value = found.group(1)
+    return int(value) if value.isdigit() else _NUMBERS.get(value)
+
+
+def dropped_part(title: str) -> int | None:
+    """A parte que ``match_key`` apaga do nome, por vir entre colchetes.
+
+    A ficha achada por essa chave é da obra sem a parte: só serve à primeira.
+    """
+    for text in _BRACKETS_RE.findall(title):
+        if (part := part_number(text)) is not None:
+            return part
+    return None
+
+
+def _split_parts(
+    members: list[Any], sheet: Mapping[str, Any] | None
+) -> list[tuple[int | None, list[Any]]]:
+    """Separa as partes que a chave ou a ficha juntou.
+
+    Devolve ``(parte, fontes)``; a parte é ``None`` no grupo da própria obra.
+    Quem não declara parte fica com a da ficha ou, sem ela, com a primeira.
+    """
+    names = [str(row["title"]) for row in members]
+    files = [_FILE_NUMBER_RE.search(name) for name in names]
+    numbers = [int(found.group(1)) if found else None for found in files]
+    copies = max((n for n in numbers if n is not None), default=0) >= _FIRST_COPY_RUN
+    parts = []
+    for name, number in zip(names, numbers, strict=True):
+        part = dropped_part(name)
+        kept = part_number(name) if part is None else None
+        if part is None and kept is None and number and not copies:
+            part = number
+        parts.append((part, kept))
+    declared = {part if part is not None else kept for part, kept in parts} - {None}
+    own = next(
+        (
+            part
+            for field in ("title", "original_title")
+            if (part := part_number(str((sheet or {}).get(field) or ""))) is not None
+        ),
+        1,
+    )
+    split: dict[int | None, list[Any]] = defaultdict(list)
+    for row, (part, kept) in zip(members, parts, strict=True):
+        # A parte que ficou na chave já escolheu a ficha: só separa quando o
+        # mesmo grupo traz outra.
+        other = part if part is not None else (kept if len(declared) > 1 else None)
+        split[None if other in (None, own) else other].append(row)
+    return list(split.items())
+
+
 def _sheets(
     cache: Path | None, kind: str, keys: Iterable[TitleKey]
 ) -> dict[Any, dict[str, Any]]:
@@ -248,19 +321,26 @@ def unify_series(connection: sqlite3.Connection, cache: Path | None = None) -> i
     mesma ficha quando os dois nomes são os oficiais dela ("La Casa de Papel" e
     "Money Heist"). Só a ficha não basta: "Entrapped" recebeu a de "Trapped", e
     um episódio errado passaria por cópia.
+
+    O episódio de estante adulta vai antes para uma série própria: a homônima
+    comum não recebe as fontes dele, nem some por causa delas.
     """
+    _part_adult_series(connection)
     rows = connection.execute(
         "SELECT series_id,MIN(series_title),COUNT(*) FROM items "
         "WHERE kind='episode' AND series_id<>'' GROUP BY series_id"
     ).fetchall()
     keys = {str(row[0]): match_key(str(row[1])) for row in rows}
     sheets = _sheets(cache, "series", keys.values())
+    adult = _adult_series(connection)
     groups: dict[object, list[tuple[int, str, str]]] = defaultdict(list)
     for series_id, title, count in rows:
         key = keys[series_id]
         sheet = sheets.get(key)
         group: object = key if key[0] else series_id
-        if sheet:
+        if series_id in adult:
+            group = ("adult", group)
+        elif sheet:
             names = {
                 match_key(str(sheet.get(field) or ""))[0]
                 for field in ("title", "original_title")
@@ -287,6 +367,36 @@ def unify_series(connection: sqlite3.Connection, cache: Path | None = None) -> i
     return len(moved)
 
 
+def _adult_series(connection: sqlite3.Connection) -> set[str]:
+    """Séries com ao menos um episódio em estante adulta."""
+    return {
+        str(series_id)
+        for series_id, genre in connection.execute(
+            "SELECT DISTINCT series_id,genre FROM items "
+            "WHERE kind='episode' AND series_id<>''"
+        )
+        if cinema_sections.ADULT_GENRE.search(str(genre))
+    }
+
+
+def _part_adult_series(connection: sqlite3.Connection) -> None:
+    """Dá outro ``series_id`` aos episódios adultos de uma série mista."""
+    shelves: dict[str, set[str]] = defaultdict(set)
+    for series_id, genre in connection.execute(
+        "SELECT DISTINCT series_id,genre FROM items "
+        "WHERE kind='episode' AND series_id<>''"
+    ):
+        shelves[str(series_id)].add(str(genre))
+    moves = []
+    for series_id, genres in shelves.items():
+        adult = {g for g in genres if cinema_sections.ADULT_GENRE.search(g)}
+        if adult and adult != genres:
+            moves += [(f"{series_id}_adult", series_id, genre) for genre in adult]
+    connection.executemany(
+        "UPDATE items SET series_id=? WHERE series_id=? AND genre=?", moves
+    )
+
+
 def _fold(value: str) -> str:
     text = unicodedata.normalize("NFKD", value)
     return " ".join(
@@ -305,6 +415,14 @@ def _rank(
 
 
 def _group_movies(connection: sqlite3.Connection, cache: Path | None) -> None:
+    """Uma linha em ``titles`` por filme.
+
+    Aqui a ficha basta para unir, ao contrário das séries: a do filme foi
+    conferida por ano e capa, e é ela que junta "Batman 2" a "Batman: O
+    Retorno" e "The Devil's Bath" a "O Banho do Diabo". No catálogo de
+    2026-12-24 eram 1.494 nomes assim, e nenhum dos cerca de 180 conferidos
+    era claramente de outra obra. O que a ficha não distingue são as partes (``_split_parts``).
+    """
     rows = connection.execute(
         "SELECT rowid AS line,id,title,title_search,year,country,genre,quality,"
         "url,validation "
@@ -327,18 +445,25 @@ def _group_movies(connection: sqlite3.Connection, cache: Path | None) -> None:
         else:
             groups[key if key[0] else row["id"]].append(row)
 
+    works = []
+    for group, together in groups.items():
+        adult = isinstance(group, tuple) and group[0] == "adult"
+        sheet = None if adult else sheets.get(known[str(together[0]["title"])])
+        works += [
+            (adult, sheet if part is None else None, members)
+            for part, members in _split_parts(together, sheet)
+        ]
+
     titles, tags = [], []
     ranks: list[tuple[int, str, int]] = []
-    for group, members in groups.items():
+    for adult, sheet, members in works:
         ordered = order_sources(members)
         by_id = {str(row["id"]): row for row in members}
         best = by_id[ordered[0]]
-        sheet = sheets.get(known[str(best["title"])])
-        adult = isinstance(group, tuple) and group[0] == "adult"
         shelves = {str(row["genre"]) for row in members}
-        genres = title_genres(shelves, None if adult else sheet)
+        genres = title_genres(shelves, sheet)
         names = {str(row["title_search"]) for row in members}
-        if sheet and not adult:
+        if sheet:
             names |= {
                 _fold(str(sheet.get(field) or ""))
                 for field in ("title", "original_title")
@@ -354,7 +479,7 @@ def _group_movies(connection: sqlite3.Connection, cache: Path | None) -> None:
                 json.dumps(genres, ensure_ascii=False),
                 int(adult),
                 len(ordered),
-                sheet["tmdb_id"] if sheet and not adult else None,
+                sheet["tmdb_id"] if sheet else None,
             )
         )
         ranks.extend(
@@ -402,7 +527,12 @@ def _group_episodes(connection: sqlite3.Connection) -> None:
     ):
         numbered = row["series_id"] and row["episode"] is not None
         groups[
-            (row["series_id"], row["season"] or 1, row["episode"])
+            # A temporada 0 é a dos especiais, não a primeira.
+            (
+                row["series_id"],
+                1 if row["season"] is None else row["season"],
+                row["episode"],
+            )
             if numbered
             else row["id"]
         ].append(row)
@@ -548,6 +678,8 @@ def finish(connection: sqlite3.Connection, cache: Path | None = None) -> dict[st
     try:
         _group_movies(connection, cache)
         _group_episodes(connection)
+        # Gravação não tem cópia: sem título próprio, todas dividiriam o vazio.
+        connection.execute("UPDATE items SET title_id=id WHERE title_id=''")
         _tag_series(connection, cache)
     finally:
         connection.row_factory = factory

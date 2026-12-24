@@ -29,6 +29,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 from iptv_vod_catalog import ADULT_GENRE
 from iptv_vod_metadata import audio_flag, keys_for_imdb
+from vod_titles import GENRES, shelf_genres
 
 #: Versão do addon exportado (formato das respostas), não a do StreamWorks.
 #: O conteúdo do catálogo muda sem mexer aqui; clientes guardam o manifesto
@@ -327,6 +328,9 @@ class CatalogExport:
         # quem montar o pedido à mão.
         if ADULT_GENRE.search(genre):
             return {"metas": []}
+        if genre and genre not in GENRES:
+            # Manifesto em cache no cliente, de antes dos gêneros únicos.
+            genre = next(iter(shelf_genres(genre)), genre)
         page = listing(
             query=search, genre=genre, limit=PAGE_SIZE, offset=skip, view="titles"
         )

@@ -15,7 +15,7 @@ from typing import Any
 import cinema_sections
 from iptv_playback_headers import sanitize_playback_headers
 from iptv_vod_metadata import audio_flag, lookup_cached, match_key
-from vod_titles import item_facets, source_audio
+from vod_titles import dropped_part, item_facets, source_audio
 
 VOD_SNAPSHOT_CONTRACT = "streamworks_vod_snapshot_v1"
 ADULT_GENRE = cinema_sections.ADULT_GENRE
@@ -84,6 +84,12 @@ def _verified_snapshot(pointer_path: Path) -> tuple[Path | None, dict[str, Any]]
         return database, {**pointer, "snapshot": str(snapshot)}
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         return None, {}
+
+
+class _Connection(sqlite3.Connection):
+    """Conexão que sabe de que geração do catálogo ela lê."""
+
+    generation: tuple[str, int] = ("", 0)
 
 
 class VodCatalog:
@@ -163,13 +169,20 @@ class VodCatalog:
         with self._lock:
             return str(self._manifest.get("run_id") or "")
 
-    def _connect(self) -> sqlite3.Connection | None:
+    def _connect(self) -> _Connection | None:
         self._refresh()
         with self._lock:
             database = self._database
         if database is None:
             return None
-        connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=5)
+        try:
+            stamp = database.stat().st_mtime_ns
+        except OSError:
+            stamp = 0
+        connection = sqlite3.connect(
+            f"file:{database}?mode=ro", uri=True, timeout=5, factory=_Connection
+        )
+        connection.generation = (str(database), stamp)
         connection.row_factory = sqlite3.Row
         return connection
 
@@ -191,7 +204,9 @@ class VodCatalog:
             item["audio"] = audio_flag(str(item["title"]))
             # O filme comum homônimo não empresta a ficha ao conteúdo adulto.
             adult = ADULT_GENRE.search(str(item.get("genre") or ""))
-            item["meta"] = None if adult else cached.get(key)
+            # Nem a primeira parte empresta a dela à segunda.
+            later = kind == "movie" and (dropped_part(str(item["title"])) or 1) > 1
+            item["meta"] = None if adult or later else cached.get(key)
         return items
 
     @staticmethod
@@ -258,6 +273,7 @@ class VodCatalog:
                 **result,
                 # Gerações até a 1.26 não trazem as facetas prontas.
                 **self._memo(
+                    connection,
                     "facets",
                     lambda: (
                         json.loads(metadata["summary_items"])
@@ -270,19 +286,18 @@ class VodCatalog:
         finally:
             connection.close()
 
-    def _memo(self, name: str, compute: Callable[[], Any]) -> Any:
+    def _memo(
+        self, connection: _Connection, name: str, compute: Callable[[], Any]
+    ) -> Any:
         """``compute`` uma vez por geração: o banco publicado não muda.
 
         Recalcular a cada pedido era a maior parte do tempo das rotas do
         Cinema (AUD-31). A troca de snapshot descarta os valores antigos.
+
+        A geração é a da conexão, não a atual: o pedido que abriu o banco
+        antes da troca não pode gravar a resposta dele na geração nova.
         """
-        with self._lock:
-            database = self._database
-        try:
-            stamp = database.stat().st_mtime_ns if database else 0
-        except OSError:
-            stamp = 0
-        generation = (str(database), stamp)
+        generation = connection.generation
         with self._lock:
             if self._memo_generation == generation and name in self._memo_values:
                 return self._memo_values[name]
@@ -293,10 +308,11 @@ class VodCatalog:
             self._memo_values[name] = value
         return value
 
-    def _grouped(self, connection: sqlite3.Connection) -> bool:
+    def _grouped(self, connection: _Connection) -> bool:
         """A geração servida tem a tabela ``titles`` (contrato 3 em diante)."""
         return bool(
             self._memo(
+                connection,
                 "grouped",
                 lambda: (
                     connection.execute(
@@ -335,14 +351,16 @@ class VodCatalog:
         ).fetchall()
         return sorted(row[0] for row in rows if ADULT_GENRE.search(str(row[0])))
 
-    def _hidden_genres(self, connection: sqlite3.Connection, table: str) -> list[str]:
+    def _hidden_genres(self, connection: _Connection, table: str) -> list[str]:
         """``_adult_genres`` memorizado enquanto o arquivo do banco não muda."""
         hidden: list[str] = self._memo(
-            f"hidden:{table}", lambda: self._adult_genres(connection, table)
+            connection,
+            f"hidden:{table}",
+            lambda: self._adult_genres(connection, table),
         )
         return hidden
 
-    def _sections(self, connection: sqlite3.Connection) -> dict[str, Any]:
+    def _sections(self, connection: _Connection) -> dict[str, Any]:
         """Seções do Cinema desta geração, memorizadas enquanto o banco não muda.
 
         ``genres`` diz quais gêneros de filme (``movie``) e de série
@@ -351,7 +369,7 @@ class VodCatalog:
         ("Series | Dorama", "Animes Dublados"), e gênero adulto não entra.
         """
         result: dict[str, Any] = self._memo(
-            "sections", lambda: self._compute_sections(connection)
+            connection, "sections", lambda: self._compute_sections(connection)
         )
         return result
 
@@ -387,7 +405,7 @@ class VodCatalog:
         }
 
     def _section_genres(
-        self, connection: sqlite3.Connection, kind: str, section: str
+        self, connection: _Connection, kind: str, section: str
     ) -> list[str] | None:
         """Gêneros da seção pedida; ``None`` quando não há filtro de seção."""
         if not section:
@@ -457,7 +475,7 @@ class VodCatalog:
         return " AND ".join(clauses) or "1=1", params
 
     def _sources(
-        self, connection: sqlite3.Connection, title_ids: Iterable[str]
+        self, connection: _Connection, title_ids: Iterable[str]
     ) -> dict[str, list[dict[str, Any]]]:
         """Fontes de cada título, na ordem em que o player deve tentá-las."""
         ids = list(title_ids)
@@ -477,7 +495,7 @@ class VodCatalog:
 
     def _movie_titles(
         self,
-        connection: sqlite3.Connection,
+        connection: _Connection,
         *,
         limit: int,
         offset: int,
@@ -792,7 +810,7 @@ class VodCatalog:
 
     def _grouped_matching(
         self,
-        connection: sqlite3.Connection,
+        connection: _Connection,
         kind: str,
         key: str,
         params: list[str],
@@ -840,7 +858,7 @@ class VodCatalog:
         finally:
             connection.close()
 
-    def _canonical_series(self, connection: sqlite3.Connection, series_id: str) -> str:
+    def _canonical_series(self, connection: _Connection, series_id: str) -> str:
         """O id atual de uma série salva antes de ser unida a outra grafia."""
         if not self._grouped(connection):
             return series_id
@@ -850,7 +868,7 @@ class VodCatalog:
         return str(row[0]) if row else series_id
 
     def _episode_titles(
-        self, connection: sqlite3.Connection, series_id: str, season: int | None
+        self, connection: _Connection, series_id: str, season: int | None
     ) -> dict[str, Any]:
         """Episódios de uma temporada, um por número, cada um com as fontes."""
         series = connection.execute(

@@ -313,7 +313,10 @@ export default function App() {
     return () => cleanups.forEach(cleanup => cleanup?.())
   }, [activeCategory, backendReady, loadCategoryBrands, sidebarPreferences.preferences.custom])
 
+  // Cada abertura ou fechamento invalida a busca de fontes que ainda corre.
+  const playRequest = useRef(0)
   const openPlayer = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline', variants?: ChannelVariant[]) => {
+    playRequest.current += 1
     const previous = playerRef.current
     // "Último canal" só muda quando troca de canal, não de fonte do mesmo canal.
     if (
@@ -330,10 +333,14 @@ export default function App() {
   // fontes atuais antes de tocar, porque a URL guardada pode ter morrido.
   const openSaved = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline', variants?: ChannelVariant[]) => {
     if (variants?.length || !channel.id.startsWith('vod_')) return openPlayer(channel, mode, variants)
-    void resumeVod(channel).then(([current, sources]) => openPlayer(current, mode, sources))
+    const request = playRequest.current += 1
+    void resumeVod(channel).then(([current, sources]) => {
+      if (playRequest.current === request) openPlayer(current, mode, sources)
+    })
   }, [openPlayer])
 
   const closePlayer = useCallback(() => {
+    playRequest.current += 1
     setPlayer(p => ({ ...p, isOpen: false, channel: null, minimized: false }))
   }, [])
 
@@ -655,9 +662,9 @@ export default function App() {
             ) : activeCategory === '__addons__' ? (
               <section className="mx-auto max-w-4xl p-[var(--page-pad)]"><h1 className="my-4 text-xl font-bold">Addons</h1><AddonsPanel backendReady={backendReady}/></section>
             ) : activeCategory === '__list__' ? (
-              <SavedPage navigate={selectCategory} play={(channel, variants) => openPlayer(channel, 'inline', variants)}/>
+              <SavedPage navigate={selectCategory} play={(channel, variants) => openSaved(channel, 'inline', variants)}/>
             ) : activeCategory === '__resume__' ? (
-              library.continueWatching.length ? <ResumeRow all entries={library.continueWatching} onPlay={(channel, variants) => openPlayer(channel, 'inline', variants)}/> : <p className="p-6">Nenhum título em andamento.</p>
+              library.continueWatching.length ? <ResumeRow all entries={library.continueWatching} onPlay={(channel, variants) => openSaved(channel, 'inline', variants)}/> : <p className="p-6">Nenhum título em andamento.</p>
             ) : activeCategory === LIVE_SLUG || activeCategory === '__guide__' ? (
               <LivePanel guide={activeCategory === '__guide__'}
                 backendReady={backendReady}
