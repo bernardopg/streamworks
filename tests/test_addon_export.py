@@ -362,7 +362,8 @@ def test_movie_catalog_lists_searches_filters_and_pages(
     assert page is not None
     names = [meta["name"] for meta in page["metas"]]
     # O título adulto só apareceria com o gênero escolhido, que não é servido.
-    assert names == ["Comédia Nacional (2024)", "Filme de Ação", "Filme de Ação"]
+    # As duas cópias do "Filme de Ação" são um título só.
+    assert names == ["Comédia Nacional (2024)", "Filme de Ação"]
     with_meta = next(m for m in page["metas"] if m["name"] == "Filme de Ação")
     assert with_meta["poster"] == "https://image.tmdb.org/t/p/w342/poster.jpg"
     assert with_meta["releaseInfo"] == "2025"
@@ -381,8 +382,11 @@ def test_movie_catalog_lists_searches_filters_and_pages(
     assert names_for({"search": "comedia"}) == ["Comédia Nacional (2024)"]
     assert names_for({"genre": "Comédia"}) == ["Comédia Nacional (2024)"]
     assert names_for({"genre": "Adultos XXX"}) == []
-    assert names_for({"skip": "2"}) == ["Filme de Ação"]
-    assert len(names_for({"skip": "abc"})) == 3
+    # Manifesto antigo em cache no cliente: a estante vira o gênero único.
+    assert names_for({"genre": "Filmes | Comédia"}) == ["Comédia Nacional (2024)"]
+    assert names_for({"genre": "Estante sem gênero"}) == []
+    assert names_for({"skip": "1"}) == ["Filme de Ação"]
+    assert len(names_for({"skip": "abc"})) == 2
     assert names_for({"skip": "100"}) == []
 
 
@@ -576,6 +580,35 @@ def test_episode_streams_include_every_copy(
     ]
     one = export.streams("series", second["id"])
     assert one is not None and len(one["streams"]) == 1
+
+
+def test_season_zero_is_not_mixed_with_the_first() -> None:
+    episodes = [
+        {
+            "id": f"vod_s{season}",
+            "kind": "episode",
+            "title": f"Farol T{season}",
+            "url": f"https://vod.example/s{season}.mp4",
+            "series_id": "s",
+            "season": season,
+            "episode": 1,
+        }
+        for season in (0, 1)
+    ]
+
+    class Vod:
+        def item(self, item_id: str) -> dict[str, Any]:
+            return next(item for item in episodes if item["id"] == item_id)
+
+        def series_videos(self, _series_id: str) -> dict[str, Any]:
+            return {"series": {}, "items": episodes}
+
+    videos = addon_export.CatalogExport._videos(episodes)
+    assert [(v["season"], v["episode"]) for v in videos] == [(0, 1), (1, 1)]
+    export = addon_export.CatalogExport(Vod(), LiveStore())  # type: ignore[arg-type]
+    found = export.streams("series", "streamworks:episode:vod_s0")
+    assert found is not None
+    assert [s["url"] for s in found["streams"]] == ["https://vod.example/s0.mp4"]
 
 
 def test_episode_without_number_streams_only_itself() -> None:
@@ -789,7 +822,9 @@ def test_exported_addon_installs_in_the_aggregator(
         addon_export.CATALOG_LIVE,
     ]
     movies = hub.catalog(addon_export.ADDON_ID, "movie", addon_export.CATALOG_MOVIES)
-    assert len(movies["items"]) == 3
+    assert len(movies["items"]) == 2
+    copies = hub.streams("movie", movies["items"][1]["id"])["streams"]
+    assert len(copies) == 2
     series_id = hub.catalog(
         addon_export.ADDON_ID, "series", addon_export.CATALOG_SERIES
     )["items"][0]["id"]

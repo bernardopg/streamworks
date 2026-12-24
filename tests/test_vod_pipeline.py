@@ -268,12 +268,14 @@ def test_vod_metadata_and_sqlite_catalog_group_series(tmp_path: Path) -> None:
     database = tmp_path / "vod.db"
     report = build_vod_database([*episodes, movie], database, run_id="vod-run")
     assert report == {
-        "schema_version": 2,
+        "schema_version": 3,
         "movies": 1,
         "series": 1,
         "recordings": 0,
         "episodes": 2,
         "total": 3,
+        "titles": 1,
+        "distinct_series": 1,
         "output": str(database),
     }
 

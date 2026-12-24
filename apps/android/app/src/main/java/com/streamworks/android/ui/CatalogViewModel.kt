@@ -8,6 +8,7 @@ import com.streamworks.android.catalog.CatalogSnapshot
 import com.streamworks.android.catalog.Category
 import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.ChannelGroup
+import com.streamworks.android.catalog.ChannelVariant
 import com.streamworks.android.catalog.ChannelIndexClient
 import com.streamworks.android.catalog.IndexCapability
 import com.streamworks.android.catalog.CategoryPages
@@ -605,7 +606,9 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         // denunciadas, vale a primeira da lista.
         val best = firstSourceToPlay(group, prefs.reportedUrls.value)
         _nowPlaying.value = PlayerRequest(group = group, variant = best)
-        prefs.pushHistory(best.toChannel())
+        val otherSources = savedTitle(group)?.let { it.source_ids + listOfNotNull(it.progress_key) }.orEmpty()
+        remember(group, best)
+        refreshSavedTitle(group, otherSources)
         DiagnosticsLogger.log(
             "player",
             "play_requested",
@@ -621,7 +624,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     fun playVariant(group: ChannelGroup, variantUrl: String) {
         val v = group.variants.firstOrNull { it.url == variantUrl } ?: group.primary
         _nowPlaying.value = PlayerRequest(group = group, variant = v)
-        prefs.pushHistory(v.toChannel())
+        remember(group, v)
         DiagnosticsLogger.log(
             "player",
             "variant_selected",
@@ -632,6 +635,39 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 "url_hash" to v.url.hashCode().toString(),
             ),
         )
+    }
+
+    /** Num filme, o histórico guarda o título: trocar de fonte não cria outro cartão. */
+    private fun remember(group: ChannelGroup, variant: ChannelVariant) {
+        if (SourceChoice.isTitle(group)) {
+            prefs.pushHistory(titleEntry(group, variant, savedTitle(group)), replaces = group.variants.mapTo(HashSet()) { it.id })
+        } else prefs.pushHistory(variant.toChannel())
+    }
+
+    private fun savedTitle(group: ChannelGroup): Channel? = prefs.history.value.firstOrNull { it.id == group.key }
+
+    /**
+     * Filme retomado do histórico tem só a URL daquele dia. O player abre com
+     * ela e, em paralelo, o servidor diz quais fontes o título tem hoje; se a
+     * guardada falhar, a queda automática já tem para onde ir. Servidor fora
+     * do ar ou título fora do catálogo: fica como estava. [otherSources] acham o
+     * título quando a fonte que dava id a ele saiu do catálogo.
+     */
+    private fun refreshSavedTitle(group: ChannelGroup, otherSources: List<String>) {
+        val base = controlRoomUrl.value
+        if (base.isBlank() || !SourceChoice.isTitle(group) || group.variants.size > 1) return
+        viewModelScope.launch {
+            val current = try {
+                RemoteHubClient(base) { repo.catalogCredentials.bearerToken() }
+                    .sourcesOfAny((listOf(group.key) + otherSources).distinct().map { it.removePrefix(VOD_ID_PREFIX) })
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                DiagnosticsLogger.log("player", "title_sources_unavailable", mapOf("reason" to error.javaClass.simpleName))
+                return@launch
+            }
+            _nowPlaying.value?.takeIf { it.group === group }?.let { _nowPlaying.value = it.copy(group = group.withCurrentSources(current)) }
+        }
     }
 
     fun retryPlayer() {

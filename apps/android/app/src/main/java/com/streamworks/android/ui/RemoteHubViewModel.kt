@@ -3,6 +3,7 @@ package com.streamworks.android.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
 import com.streamworks.android.data.AddonNeedsConfiguration
@@ -10,6 +11,7 @@ import com.streamworks.android.data.AddonPreferences
 import com.streamworks.android.data.CatalogCredentialStore
 import com.streamworks.android.data.PipelineStats
 import com.streamworks.android.data.RemoteHubClient
+import com.streamworks.android.data.VodSource
 import com.streamworks.android.data.VodTitle
 import com.streamworks.android.data.VodSeason
 import com.streamworks.android.data.AddonCatalogRow
@@ -338,8 +340,51 @@ fun VodTitle.toPlaybackGroup(): ChannelGroup {
     // pôster no lugar do nome cru da fonte e das iniciais.
     val name = displayTitle()
     val poster = tmdbImage(meta?.poster_path.orEmpty(), "w185") ?: logo
-    val variant = ChannelVariant(id = "vod:$id", title = name, url = url, source = source, logo = poster, group = "Cinema", quality = quality, headers = headers)
-    return ChannelGroup(key = "vod:$id", display_name = name, brand = "", logo = poster, group = "Cinema", quality = quality, primary = variant, variants = listOf(variant), variant_count = 1)
+    val copies = sources.ifEmpty { listOf(VodSource(id = id, url = url, source = source, quality = quality, audio = audio, headers = headers)) }
+    val variants = copies.map { it.toVariant(name, poster) }
+    val primary = variants.first()
+    return ChannelGroup(key = "$VOD_ID_PREFIX$id", display_name = name, brand = "", logo = poster, group = "Cinema", quality = primary.quality, primary = primary, variants = variants, variant_count = variants.size)
+}
+
+private fun VodSource.toVariant(name: String, poster: String) = ChannelVariant(
+    id = "$VOD_ID_PREFIX$id", title = name, url = url, source = source, logo = poster, group = "Cinema",
+    quality = quality, label = audioLabel(audio), headers = headers,
+)
+
+private fun audioLabel(audio: String): String = when (audio) {
+    "dublado" -> "Dublado"
+    "legendado" -> "Legendado"
+    "dual" -> "Dual áudio"
+    else -> ""
+}
+
+/**
+ * Título do histórico com as fontes que o servidor tem hoje. A guardada fica
+ * na frente, porque é ela que está tocando; as outras são a reserva para
+ * quando a URL dela já morreu.
+ */
+internal fun ChannelGroup.withCurrentSources(current: List<VodSource>): ChannelGroup {
+    val others = current.map { it.toVariant(display_name, logo) }.filter { it.url.isNotBlank() && it.url != primary.url }
+    if (others.isEmpty()) return this
+    val all = listOf(primary) + others
+    return copy(variants = all, variant_count = all.size)
+}
+
+/** Fontes guardadas com um título do histórico: cada uma é uma chance de reencontrá-lo. */
+private const val MAX_SOURCE_IDS = 6
+
+/**
+ * O título no histórico: o id é o do título, e as fontes vão junto, a que toca
+ * na frente. Aberto do histórico, o card tem uma fonte só, com o id do título:
+ * ficam as que já estavam em [saved].
+ */
+internal fun titleEntry(group: ChannelGroup, playing: ChannelVariant, saved: Channel?): Channel {
+    val sources = listOf(playing.id) + group.variants.map { it.id } + saved?.source_ids.orEmpty()
+    return playing.toChannel().copy(
+        id = group.key,
+        source_ids = sources.distinct().filter { it != group.key }.take(MAX_SOURCE_IDS),
+        progress_key = saved?.progress_key,
+    )
 }
 
 /**

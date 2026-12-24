@@ -783,7 +783,10 @@ function setupIptvProtocol(): void {
       // content-type de mídia binária explícito.
       const extLooksHls =
         /\.m3u8?($|\?)/i.test(targetUrl) || /\.m3u8?($|\?)/i.test(responseUrl);
-      const maybeHls = !ctIsBinaryMedia && (ctIsHls || extLooksHls);
+      // Há servidor de filmes que entrega o manifesto como `text/plain`, com
+      // nome `.txt` ou sem extensão nenhuma. O sniff abaixo confirma.
+      const textBody = ctBase === "text/plain" && !range && resp.status === 200;
+      const maybeHls = !ctIsBinaryMedia && (ctIsHls || extLooksHls || textBody);
 
       if (maybeHls) {
         // Confirma por sniff dos primeiros bytes: HLS real começa com #EXTM3U.

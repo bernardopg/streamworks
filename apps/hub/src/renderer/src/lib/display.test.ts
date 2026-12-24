@@ -33,6 +33,9 @@ describe('display', () => {
       { source: 'c', health: 'falhou' },
     ])).toEqual(['BR · A', 'AR · B · instável', 'Global · C · falhou'])
     expect(sourceLabels([{ source: 'a', country: 'BR', health: 'ok' }])).toEqual(['A'])
+    expect(sourceLabels([{ source: 'a', audio: 'dublado' }, { source: 'b', audio: 'dual', health: 'falhou' }])).toEqual([
+      'A · dublado', 'B · dual áudio · falhou',
+    ])
   })
 
   it('deriva o nome legível da fonte como o servidor e o Android (HUB-09)', () => {

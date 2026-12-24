@@ -122,6 +122,49 @@ describe('library', () => {
     expect(library.clearHistory(state, 101)).toMatchObject({ history: [], updatedAt: 101 })
   })
 
+  it('filme que caiu em várias fontes fica uma vez só nos recentes', () => {
+    let state = library.pushHistory(library.EMPTY_LIBRARY, channel('vod_a'), 1)
+    for (const id of ['vod_a', 'vod_b', 'vod_c']) {
+      state = library.pushHistory(state, { ...channel(id), progress_key: 'vod_a' }, 2)
+    }
+    state = library.pushHistory(state, channel('canal'), 3)
+    expect(state.history.map(item => item.id)).toEqual(['canal', 'vod_c'])
+  })
+
+  it('vídeo curto de outra fonte não apaga nem troca o ponto do filme', () => {
+    const state = library.saveVodProgress(library.EMPTY_LIBRARY, channel('vod_a'), 3000, 6000, 1)
+    // Aviso de "fora do ar" com 90 s: no começo, no meio e no fim.
+    for (const position of [5, 45, 90]) expect(library.saveVodProgress(state, channel('vod_a'), position, 90, 2)).toBe(state)
+    // Outro corte do mesmo filme continua valendo.
+    expect(library.saveVodProgress(state, channel('vod_a'), 3100, 5400, 2).vodProgress.vod_a.position).toBe(3100)
+  })
+
+  it('duração salva errada não trava o progresso do filme', () => {
+    // Uma lista HLS que juntava os episódios salvou 20 horas.
+    const state = library.saveVodProgress(library.EMPTY_LIBRARY, channel('vod_a'), 3000, 72_000, 1)
+    expect(library.saveVodProgress(state, channel('vod_a'), 3100, 6000, 2).vodProgress.vod_a).toMatchObject({ position: 3100, duration: 6000 })
+  })
+
+  it('título gravado pelo Android antigo vira o id do catálogo e continua sendo filme', () => {
+    const film = (id: string) => ({ ...channel(id), source_ids: ['vod_b', 7] })
+    const point = (id: string, position: number, updatedAt: number) => ({ channel: film(id), position, duration: 6000, updatedAt })
+    const state = library.fromDocument({
+      updated_at: 1,
+      // O Hub e o Android antigo gravaram o mesmo filme, cada um do seu jeito.
+      favorites: ['vod:vod_a', 'vod_a'].map(id => ({ key: id, channel: film(id), addedAt: 1 })),
+      history: [film('vod:vod_a'), channel('vod:outro'), film('vod_a')],
+      vod_progress: { 'vod:vod_a': point('vod:vod_a', 900, 5), vod_a: point('vod_a', 100, 2) },
+    } as never)
+    expect(state.favorites).toHaveLength(1)
+    expect(state.history).toHaveLength(2)
+    expect(state.favorites[0]).toMatchObject({ key: 'vod_a', channel: { id: 'vod_a' } })
+    expect(state.history[0]).toMatchObject({ id: 'vod_a', source_ids: ['vod_b'], catalog: { kind: 'movie' } })
+    expect(state.history[1]).toMatchObject({ id: 'vod:outro' })
+    expect(state.history[1].catalog).toBeUndefined()
+    expect(Object.keys(state.vodProgress)).toEqual(['vod_a'])
+    expect(state.vodProgress.vod_a.position).toBe(900)
+  })
+
   it('grava, poda e remove o progresso de VOD', () => {
     const movie = channel('m')
     let state = library.saveVodProgress(library.EMPTY_LIBRARY, movie, 600, 1200, 1)

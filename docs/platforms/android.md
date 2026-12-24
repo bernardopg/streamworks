@@ -381,7 +381,9 @@ aparelho; "Testar conexão" pede o manifesto do catálogo com esse token e diz
 se o servidor liberou ou recusou o aparelho.
 Cinema oferece busca, rolagem contínua, filmes, séries, temporadas/episódios e
 programas gravados no player nativo, com pôster e sinopse do TMDB; o mesmo
-filme vindo de várias fontes aparece uma vez. Quando o servidor tem addons
+filme vindo de várias fontes aparece uma vez, com todas elas no player: se uma
+falha, entra a próxima no ponto em que o filme estava, e `MENU` (na TV) ou a
+lista de fontes (no celular) troca à mão. Quando o servidor tem addons
 instalados (no Hub, em Configurações → Addons), o Cinema ganha a aba
 **Addons**: a grade junta as fileiras dos addons, a busca consulta todos, e
 "Assistir" pede os streams ao servidor e toca o melhor, com os demais como

@@ -23,9 +23,20 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 - Pipeline: a fonte grande que esvazia gera aviso no Telegram no mesmo dia, com
   o prazo do cache que ainda a cobre. Antes ela só sumia quando o cache vencia.
+- Cinema: cada filme e cada série aparece uma vez, com todas as fontes dentro.
+  No catálogo de 24/12, 171.118 linhas viraram 28.841 filmes. A API ganha
+  `view=titles` e `/api/vod/sources`; os apps já instalados seguem com o
+  formato antigo.
+- Hub, PWA e Android: quando a fonte de um filme falha, o player passa para a
+  próxima no ponto em que ele estava. A ficha do Hub deixa escolher a fonte, e
+  o título salvo abre com as fontes atuais do catálogo.
 
 ### Alterado
 
+- Cinema: os 234 nomes de gênero das fontes viram 25 gêneros em português. A
+  ficha do TMDB manda, e o nome da estante só completa.
+- Control Room: o resumo do Cinema vem pronto no banco, e a geração nova é
+  conferida fora do pedido.
 - Pipeline: o canal que está no ar só sai da lista com prova. Quem reprova ganha
   um segundo teste no mesmo run, falta de sinal de país não tira mais o canal,
   e o que sumiu da fonte continua no pool por `IPTV_LINEAR_CARRY_DAYS`.
@@ -46,6 +57,15 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Hub e Android: playlist HLS servida como `.txt` ou `text/plain` toca.
+- Hub e Android: filme salvo num aparelho é reconhecido como filme nos outros,
+  e não como canal ao vivo com a URL do dia em que foi salvo.
+- Hub e Android: um vídeo curto no lugar do filme (aviso de "fora do ar") não
+  apaga mais o ponto em que ele estava.
+- Cinema: a segunda parte de uma obra ("[Parte 2]") não recebe mais a ficha da
+  primeira.
+- Hub: a capa não vira mais monograma ao trocar de fonte, e o mesmo filme não
+  se repete em "Assistidos recentemente".
 - Pipeline: o daily retido pela trava não consome mais a carência de falhas dos
   canais que continuam publicados.
 - Pipeline: episódio escrito como "T01E152" entra na série certa, em vez de

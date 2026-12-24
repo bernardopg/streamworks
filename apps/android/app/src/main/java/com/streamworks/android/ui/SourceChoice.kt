@@ -25,6 +25,9 @@ object SourceChoice {
         "PT" to "Portugal", "ES" to "Espanha", "GB" to "Reino Unido", "PE" to "Peru", "VE" to "Venezuela",
     )
 
+    /** Filme ou episódio do Cinema: as fontes são cópias dele, na ordem que o servidor escolheu. */
+    fun isTitle(group: ChannelGroup): Boolean = group.key.startsWith(VOD_ID_PREFIX)
+
     fun editionLabel(code: String): String = EDITION_LABELS[code] ?: code.uppercase()
 
     /** Edições do card, na ordem do servidor (Brasil primeiro). */
@@ -117,6 +120,7 @@ object SourceChoice {
     fun rowParts(sources: List<ChannelVariant>, variant: ChannelVariant): List<String> =
         listOfNotNull(
             editionCode(variant.country),
+            variant.label.takeIf { it.isNotEmpty() && variant.id.startsWith(VOD_ID_PREFIX) },
             variant.quality.trim().ifEmpty { null },
             healthLabel(variant.indexHealth),
             variantName(sources, variant),
@@ -148,6 +152,10 @@ object SourceChoice {
      * qualidade, senão a seguinte da mesma edição, senão a seguinte da lista.
      * Sempre adiante na lista de [playable], para a queda automática nunca
      * andar em círculo nem parar numa URL vazia ou repetida.
+     *
+     * Num filme, vale a ordem do servidor: ela já põe o dublado antes do
+     * legendado e alterna os servidores, e a qualidade não pode passar na
+     * frente do idioma.
      */
     fun next(group: ChannelGroup, currentUrl: String): ChannelVariant? {
         val sources = playable(group)
@@ -155,6 +163,7 @@ object SourceChoice {
         if (index < 0) return null
         val current = sources[index]
         val after = sources.drop(index + 1)
+        if (isTitle(group)) return after.firstOrNull()
         return after.firstOrNull { it.country == current.country && it.quality == current.quality }
             ?: after.firstOrNull { it.country == current.country }
             ?: after.firstOrNull()

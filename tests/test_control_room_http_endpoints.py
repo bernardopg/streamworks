@@ -289,6 +289,21 @@ def test_vod_summary_reports_published_snapshot(monkeypatch, tmp_path: Path) -> 
     assert data["episodes"] == 1
 
 
+def test_vod_sources_replace_a_saved_url(monkeypatch, tmp_path: Path) -> None:
+    _vod_server(monkeypatch, tmp_path)
+    with server_for() as port:
+        series = json.loads(_get(port, "/api/vod/series")[1])["items"][0]
+        episode = json.loads(_get(port, f"/api/vod/series/{series['id']}/episodes")[1])
+        item = episode["items"][0]
+        status, body = _get(port, f"/api/vod/sources?id={item['id']}")
+        missing, missing_body = _get(port, "/api/vod/sources?id=vod_inexistente")
+        empty, _body = _get(port, "/api/vod/sources")
+    assert status == HTTPStatus.OK
+    assert [source["url"] for source in json.loads(body)["items"]] == [item["url"]]
+    assert missing == empty == HTTPStatus.NOT_FOUND
+    assert json.loads(missing_body) == {"ok": False, "items": []}
+
+
 def test_vod_routes_filter_by_cinema_section(monkeypatch, tmp_path: Path) -> None:
     """ADD-23: ``section`` chega aos filmes e às séries; programas o ignoram."""
     from iptv_vod_catalog import VodCatalog

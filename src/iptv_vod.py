@@ -24,7 +24,7 @@ from urllib.parse import unquote, urlsplit
 from iptv_catalog import repair_mojibake
 from iptv_playback_headers import playback_headers
 
-VOD_CATALOG_SCHEMA_VERSION = 2
+VOD_CATALOG_SCHEMA_VERSION = 3
 
 
 class VodEntry(Protocol):
@@ -435,11 +435,17 @@ def build_vod_database(
     source_playlist: str = "",
     run_id: str = "",
     restore_title: Callable[[str], str] | None = None,
+    metadata_cache: Path | None = None,
 ) -> dict[str, int | str]:
     """Materializa catálogo SQLite VOD e promove o arquivo atomicamente.
 
     ``restore_title`` devolve o título inteiro de um filme que a fonte cortou.
+    ``metadata_cache`` é o cache de fichas: com ele, nomes diferentes da mesma
+    obra viram um título só e o gênero vem do TMDB.
     """
+    # ``vod_titles`` lê as fichas, e o módulo das fichas importa este.
+    import vod_titles
+
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
         prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
@@ -557,6 +563,7 @@ def build_vod_database(
         standalone = _demote_standalone(connection)
         episode_count -= standalone
         movie_count += standalone
+        vod_titles.prepare(connection, metadata_cache)
         connection.execute(
             """
             INSERT INTO series(id,title,title_search,year,country,language,genre,logo,episode_count,season_count)
@@ -578,6 +585,7 @@ def build_vod_database(
                 ("series", str(series_count)),
             ),
         )
+        grouped = vod_titles.finish(connection, metadata_cache)
         connection.commit()
         integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
         connection.close()
@@ -596,6 +604,7 @@ def build_vod_database(
             "recordings": recording_count,
             "episodes": episode_count,
             "total": movie_count + recording_count + episode_count,
+            **grouped,
             "output": str(target),
         }
     finally:

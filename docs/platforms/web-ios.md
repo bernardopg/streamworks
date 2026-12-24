@@ -117,7 +117,9 @@ documentação da própria máquina; aqui fica o que é do StreamWorks.
    máquina de cálculo para um diretório fora do repositório, com `src/` e
    `apps/hub/out/` do checkout (cópia de verdade: o servidor não segue link
    simbólico para os arquivos do Hub), e apague de lá as preferências e os
-   tokens de aparelho. Suba com
+   tokens de aparelho. Esvazie também `remote_playlist` em
+   `config/gui_settings.json`: com ele, o backend local busca no servidor de
+   produção o que faltar na cópia. Suba com
    `IPTV_CATALOG_AUTH_MODE=local-open python src/control_room_server.py --host 127.0.0.1 --port 9000`
    a partir desse diretório. Nunca a produção: tocar um canal grava um
    "assistido" nas preferências reais.
@@ -136,6 +138,28 @@ documentação da própria máquina; aqui fica o que é do StreamWorks.
 O que conferir a cada mudança de interface do Hub: a página "Ao vivo", a
 busca com o teclado aberto nos três escopos, o player em pé (pausar, trocar
 de fonte) e o mini-player.
+
+### Conferência no simulador de iOS (2026-12-24): um título, várias fontes
+
+iPhone 17 Pro simulado, iOS 27.2, backend local isolado com uma cópia do
+catálogo já agrupada. Duas fontes de um filme foram quebradas na cópia para
+provar a troca automática.
+
+| Verificação | Observado |
+| --- | --- |
+| Grade e busca do Cinema | Um card por filme; a busca que devolvia dezenas de cópias devolve 6 títulos |
+| Estantes de séries | A série que aparecia em três cards (original, dublado e legendado) aparece em um |
+| Ficha | "Assistir" e "Escolher a fonte (10)", que abre a lista das fontes |
+| Player em pé | Toca, mostra as fontes na ordem do servidor e troca ao toque |
+| Fontes mortas | Com 404 na primeira e página HTML na segunda, o player chegou sozinho à terceira |
+| Filme salvo na Início | Abre com as fontes atuais do catálogo, não só com a URL guardada |
+
+Defeitos achados e corrigidos na mesma entrega:
+
+- A capa virava monograma ao trocar de fonte, porque o navegador não dispara
+  `load` de novo para a mesma imagem.
+- Cada fonte tentada virava uma entrada em "Assistidos recentemente".
+- A página HTML com HTTP 200 segurava o player por cerca de 15 s.
 
 ### Conferência no simulador de iOS (2026-12-20): seções do Cinema
 

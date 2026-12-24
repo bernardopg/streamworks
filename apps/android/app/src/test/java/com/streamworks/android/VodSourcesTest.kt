@@ -1,0 +1,151 @@
+package com.streamworks.android
+
+import com.streamworks.android.data.RemoteHubClient
+import com.streamworks.android.data.VodPage
+import com.streamworks.android.data.VodSource
+import com.streamworks.android.data.VodTitle
+import com.streamworks.android.player.Kind
+import com.streamworks.android.player.detectKind
+import com.streamworks.android.ui.RemoteHubState
+import com.streamworks.android.ui.SourceChoice
+import com.streamworks.android.ui.appendTitles
+import com.streamworks.android.ui.autoNextUrl
+import com.streamworks.android.ui.nextVariantUrl
+import com.streamworks.android.ui.subtitleLine
+import com.streamworks.android.ui.titleEntry
+import com.streamworks.android.ui.toPlaybackGroup
+import com.streamworks.android.ui.withCurrentSources
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.net.InetSocketAddress
+
+/** Filme com várias cópias: um pôster, todas as fontes no player, uma de cada vez. */
+class VodSourcesTest {
+    private val movie = VodTitle(
+        id = "vod_a", title = "Filme", url = "https://a.test/1.mp4", quality = "HD", genre = "Drama",
+        genres = listOf("Drama", "Suspense", "Crime"),
+        sources = listOf(
+            VodSource("vod_a", "https://a.test/1.mp4", "a", "HD", "dublado"),
+            VodSource("vod_b", "https://b.test/1.mp4", "b", "FHD", "legendado", mapOf("Referer" to "https://b.test")),
+            VodSource("vod_c", "https://c.test/1.mp4", "c", "HD", "dual"),
+            VodSource("vod_d", "https://d.test/1.mp4", "d"),
+        ),
+    )
+
+    @Test
+    fun everySourceGoesToThePlayerInServerOrder() {
+        val group = movie.toPlaybackGroup()
+        assertEquals("vod:vod_a", group.key)
+        assertEquals(movie.sources.map { it.url }, group.variants.map { it.url })
+        assertEquals("https://b.test", group.variants[1].headers["Referer"])
+        assertEquals(
+            listOf("Dublado · HD · Fonte 1", "Legendado · FHD · Fonte 2", "Dual áudio · HD · Fonte 3", "Fonte 4"),
+            group.variants.map { SourceChoice.rowLabel(group.variants, it) },
+        )
+        // Para um canal valeria a mesma qualidade (c); num filme vale a ordem do servidor.
+        assertEquals("https://b.test/1.mp4", nextVariantUrl(group, "https://a.test/1.mp4"))
+        assertEquals("https://c.test/1.mp4", nextVariantUrl(group, "https://b.test/1.mp4"))
+        assertNull(nextVariantUrl(group, "https://d.test/1.mp4"))
+        assertEquals("Drama, Suspense", movie.subtitleLine())
+    }
+
+    @Test
+    fun automaticFallbackOfAMovieStopsLikeTheHub() {
+        val group = movie.toPlaybackGroup()
+        assertEquals("https://b.test/1.mp4", autoNextUrl(group, "https://a.test/1.mp4", 0))
+        assertEquals("https://b.test/1.mp4", autoNextUrl(group, "https://a.test/1.mp4", 2))
+        assertNull(autoNextUrl(group, "https://a.test/1.mp4", 3))
+        // Canal ao vivo segue até a última fonte, como sempre.
+        assertEquals("https://c.test/1.mp4", autoNextUrl(group.copy(key = "canal"), "https://a.test/1.mp4", 9))
+    }
+
+    @Test
+    fun olderServerStillPlaysItsSingleSource() {
+        val group = movie.copy(sources = emptyList(), genres = emptyList()).toPlaybackGroup()
+        assertEquals(listOf("https://a.test/1.mp4"), group.variants.map { it.url })
+        assertEquals("HD", group.quality)
+        assertNull(nextVariantUrl(group, "https://a.test/1.mp4"))
+    }
+
+    @Test
+    fun savedTitleKeepsItsUrlFirstAndGainsTheCurrentSources() {
+        val saved = movie.copy(url = "https://antiga.test/1.mp4", sources = emptyList()).toPlaybackGroup()
+        val fresh = saved.withCurrentSources(movie.sources)
+        assertEquals(listOf("https://antiga.test/1.mp4") + movie.sources.map { it.url }, fresh.variants.map { it.url })
+        assertEquals(saved.key, fresh.key)
+        assertSame(saved.primary, fresh.primary)
+        assertEquals("https://a.test/1.mp4", nextVariantUrl(fresh, "https://antiga.test/1.mp4"))
+        // A guardada ainda existe: não aparece duas vezes.
+        val same = movie.copy(sources = emptyList()).toPlaybackGroup().withCurrentSources(movie.sources)
+        assertEquals(4, same.variants.size)
+        assertSame(saved, saved.withCurrentSources(emptyList()))
+    }
+
+    @Test
+    fun historyEntryIsTheTitleWithTheOtherSourcesToFindItLater() {
+        val group = movie.toPlaybackGroup()
+        val entry = titleEntry(group, group.variants[1], saved = null)
+        assertEquals("vod:vod_a", entry.id)
+        assertEquals("https://b.test/1.mp4", entry.url)
+        assertEquals(listOf("vod:vod_b", "vod:vod_c", "vod:vod_d"), entry.source_ids)
+        // Aberto do histórico: uma fonte só, com o id do título; as guardadas ficam.
+        val reopened = movie.copy(sources = emptyList()).toPlaybackGroup()
+        val again = titleEntry(reopened, reopened.primary, entry.copy(progress_key = "vod_z"))
+        assertEquals(entry.source_ids, again.source_ids)
+        assertEquals("vod_z", again.progress_key)
+        val many = group.copy(variants = (1..12).map { group.primary.copy(id = "vod:vod_$it") })
+        assertEquals(6, titleEntry(many, many.variants[0], null).source_ids.size)
+    }
+
+    @Test
+    fun groupedPageKeepsHomonymsAndOlderPageStillJoinsCopies() {
+        val items = listOf(VodTitle("1", "Drácula", year = 1992), VodTitle("2", "Drácula"), VodTitle("1", "Drácula", year = 1992))
+        val page = VodPage(ok = true, available = true, total = 3, items = items)
+        assertEquals(listOf("1", "2"), RemoteHubState().appendTitles(page.copy(view = "titles")).items.map { it.id })
+        assertEquals(listOf("1"), RemoteHubState().appendTitles(page).items.map { it.id })
+    }
+
+    @Test
+    fun manifestNamedTxtIsHls() {
+        assertEquals(Kind.HLS, detectKind("https://a.test/hls/master.txt?x=1"))
+        assertEquals(Kind.HLS, detectKind("https://a.test/live.m3u8"))
+        assertEquals(Kind.PROGRESSIVE, detectKind("https://a.test/filme.mp4"))
+        assertEquals(Kind.UNKNOWN, detectKind("https://a.test/filme"))
+    }
+
+    @Test
+    fun clientAsksForTitlesAndForTheCurrentSources() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val paths = mutableListOf<String>()
+        server.createContext("/") { exchange ->
+            paths += exchange.requestURI.toString()
+            val payload = """{"ok":true,"available":true,"view":"titles","total":1,"seasons":[],"items":[
+                {"id":"vod_b","title":"Filme","url":"https://b.test/1.mp4","audio":"dublado","genres":["Drama"],
+                 "sources":[{"id":"vod_b","title":"Filme","url":"https://b.test/1.mp4"}]}]}""".toByteArray()
+            exchange.sendResponseHeaders(200, payload.size.toLong())
+            exchange.responseBody.use { it.write(payload) }
+        }
+        server.start()
+        try {
+            val api = RemoteHubClient("http://127.0.0.1:${server.address.port}") { "" }
+            val page = api.titles("movies", "filme", 0)
+            assertTrue(page.grouped)
+            assertEquals("https://b.test/1.mp4", page.items.single().sources.single().url)
+            api.episodes("serie_1", 2)
+            assertEquals("vod_b", api.sources("vod_a").single().id)
+            assertTrue(paths[0].contains("view=titles"))
+            assertTrue(paths[1].startsWith("/api/vod/series/serie_1/episodes?") && "view=titles" in paths[1] && "season=2" in paths[1])
+            assertEquals("/api/vod/sources?id=vod_a", paths[2])
+            assertTrue(runCatching { api.sources("../x") }.isFailure)
+            // O id do título saiu do catálogo: vale o da fonte que tocou.
+            assertEquals("vod_b", api.sourcesOfAny(listOf("../x", "vod_b")).single().id)
+            assertTrue(runCatching { api.sourcesOfAny(listOf("vod_b", "../x")) }.isSuccess)
+            assertTrue(runCatching { api.sourcesOfAny(listOf("../x")) }.isFailure)
+        } finally { server.stop(0) }
+    }
+}

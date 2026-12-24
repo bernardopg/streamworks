@@ -12,7 +12,7 @@ import { countryName } from '@/lib/country'
 import { serverCardCount } from '@/lib/groups'
 import { stripFlags } from '@/lib/display'
 import { useViewportInset } from '@/lib/keyboardInset'
-import { asChannel, tmdbImage } from '@/lib/vod'
+import { tmdbImage, vodPlayback } from '@/lib/vod'
 
 /** Resultados por pedido; "Carregar mais" busca a página seguinte. */
 export const SEARCH_PAGE_SIZE = 60
@@ -323,7 +323,9 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries, onOpenAdd
       const named = (variant: ChannelVariant): ChannelVariant => ({ ...variant, card_name: group.display_name })
       onPlay(named(group.primary), mode, group.variant_count > 1 ? group.variants.map(named) : undefined)
     } else if (hit.kind === 'movie') {
-      onPlay(asChannel(hit.item, 'movie'), mode)
+      const [channel, variants] = vodPlayback(hit.item, 'movie')
+      if (variants) onPlay(channel, mode, variants)
+      else onPlay(channel, mode)
     } else if (hit.kind === 'addon') {
       onOpenAddonTitle?.(hit.item)
     } else {

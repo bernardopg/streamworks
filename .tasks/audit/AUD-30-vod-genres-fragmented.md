@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, vod, fase-2]
 related_tasks: [AUD-28, AUD-39]
-last_updated: 2026-12-10
+last_updated: 2026-12-24
 ---
 ## Descrição
 
@@ -33,9 +33,9 @@ Gênero canônico a partir do TMDB quando há ficha, e normalização do `group-
 
 ## Passos de implementação
 
-- [ ] Tabela de gêneros canônicos (pt-BR) e mapa de sinônimos.
-- [ ] Gênero do TMDB tem precedência; `group-title` normalizado como fallback.
-- [ ] Facetas do `/api/vod/*` sobre o gênero canônico.
+- [x] Tabela de gêneros canônicos (pt-BR) e mapa de sinônimos (`src/vod_titles.py`).
+- [x] Gênero do TMDB tem precedência; `group-title` normalizado como fallback.
+- [x] Facetas do `/api/vod/*` sobre o gênero canônico, com `view=titles`.
 
 ## Critérios de aceite
 
@@ -43,8 +43,8 @@ Gênero canônico a partir do TMDB quando há ficha, e normalização do `group-
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: os três rótulos de drama viram um gênero.
-- [ ] Teste: título com ficha usa os gêneros do TMDB.
+- [x] Teste: os três rótulos de drama viram um gênero (`test_shelf_names_become_canonical_genres`).
+- [x] Teste: título com ficha usa os gêneros do TMDB (`test_sheet_genres_win_and_the_shelf_only_adds_what_tmdb_lacks`).
 
 ### Benchmark
 
@@ -55,6 +55,8 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
 - [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
 - [ ] Merge no `main` com o `CI ok` verde.
+
+Medido em 2026-12-24 sobre uma cópia do `vod.db` do run `c7e3abef`: 234 facetas viraram 25, e 629 dos 28.841 títulos ficam sem gênero. Falta repetir no `vod.db` gerado em produção.
 
 ## Notas
 

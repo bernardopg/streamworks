@@ -578,9 +578,9 @@ def _section_entries() -> list[Entry]:
         movie(3, "Desenho Dois (2022)", "Infantil"),
         movie(4, "Novelinha Um", "Dramas Curtos"),
         movie(5, "Anime Reservado", "Animes XXX"),
-        episode("Anime Um", 1, "Animes Dublados"),
-        episode("Anime Um", 2, "Animes Dublados"),
-        episode("Anime Dois", 1, "Series | Crunchyroll"),
+        episode("Lamina Um", 1, "Animes Dublados"),
+        episode("Lamina Um", 2, "Animes Dublados"),
+        episode("Lamina Dois", 1, "Series | Crunchyroll"),
         episode("Dorama Um", 1, "Series | Dorama"),
         episode("Serie Comum", 1, "Series | Netflix"),
     ]
@@ -616,10 +616,10 @@ def test_section_filters_movies_and_series_by_its_genres(tmp_path: Path) -> None
     assert titles(desenhos) == ["Desenho Dois (2022)", "Desenho Um (2023)"]
     assert titles(catalog.movies(section="novelinha")) == ["Novelinha Um"]
     animes = catalog.series(section="anime")
-    assert animes["total"] == 2 and titles(animes) == ["Anime Dois", "Anime Um"]
+    assert animes["total"] == 2 and titles(animes) == ["Lamina Dois", "Lamina Um"]
     assert titles(catalog.series(section="dorama")) == ["Dorama Um"]
     # A busca soma à seção.
-    assert titles(catalog.series(section="anime", query="dois")) == ["Anime Dois"]
+    assert titles(catalog.series(section="anime", query="dois")) == ["Lamina Dois"]
     # Seção sem título do tipo pedido, ou desconhecida, não devolve o catálogo
     # inteiro: devolve vazio.
     for empty in (

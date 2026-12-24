@@ -29,6 +29,7 @@ import { formatPlaybackClock } from '@/lib/format'
 import { displayTitle, friendlySourceName, resolutionLabel, sourceLabels } from '@/lib/display'
 import { formatClock, useGuide } from '@/lib/guide'
 import { isAppleMobile, useMediaQuery } from '@/lib/media'
+import { progressEntry } from '@/lib/vod'
 import { appleNativeShowsVideo, watchNativePicture } from '@/lib/hlsCodecs'
 import * as presentation from '@/lib/videoPresentation'
 import { useAppContext } from '@/context/AppContext'
@@ -176,7 +177,8 @@ function hasAnySuffix(url: string, suffixes: string[]): boolean {
 
 function looksHls(url: string): boolean {
   const value = url.toLowerCase()
-  return hasAnySuffix(url, ['.m3u8', '.m3u'])
+  // `.txt`: há servidor de filmes que dá esse nome ao manifesto HLS.
+  return hasAnySuffix(url, ['.m3u8', '.m3u', '.txt'])
     || /[?&](?:type|format|output)=(?:hls|m3u8?)\b/i.test(value)
     || value.includes('m3u8')
 }
@@ -503,6 +505,14 @@ export default function VideoPlayer({
       // Content-Type do servidor é mais confiável que a extensão da URL
       // Ex: URL termina em .ts mas servidor responde video/mp4 → usar player nativo
       if (probe.contentType) {
+        // Arquivo removido costuma virar uma página com HTTP 200. Esperar o
+        // player desistir dela custa uns 15 s; havendo outra fonte, passa já.
+        // Na última fonte tenta mesmo assim: o servidor pode só rotular mal.
+        if (isVod && kind === 'progressive' && /^text\/html(;|$)/i.test(probe.contentType)
+          && variants?.some(v => v.id !== channel.id && !triedSourcesRef.current.has(v.id))) {
+          showError('A origem respondeu com uma página no lugar do vídeo.', 'probe_html')
+          return
+        }
         if (/^audio\/(mpeg|aac|mp4|ogg|opus|flac)(;|$)/i.test(probe.contentType)) audioOnly = true
         const ctKind = detectKindFromContentType(probe.contentType)
         if (ctKind && ctKind !== kind) {
@@ -1160,7 +1170,7 @@ export default function VideoPlayer({
       const windowInfo = vodWindow.current
       const duration = windowInfo?.total || video.duration
       if (Number.isFinite(duration) && duration > 0 && video.currentTime > 0) {
-        saveVodProgress(progressKey === channel.id ? channel : { ...channel, id: progressKey }, video.currentTime + (windowInfo?.offset ?? 0), duration)
+        saveVodProgress(progressEntry(channel), video.currentTime + (windowInfo?.offset ?? 0), duration)
       }
     }
     video.addEventListener('loadedmetadata', resume)

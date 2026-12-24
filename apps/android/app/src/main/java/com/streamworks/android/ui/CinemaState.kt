@@ -8,13 +8,20 @@ import com.streamworks.android.data.VodTitle
 internal fun RemoteHubState.appendTitles(page: VodPage): RemoteHubState {
     val next = offset + page.items.size
     return copy(
-        items = items + withoutRepeatedTitles(items, page.items),
+        // Com as cópias já juntas no servidor, dois itens de mesmo nome são
+        // filmes diferentes: só a repetição de id entre páginas sai.
+        items = items + if (page.grouped) newTitles(items, page.items) else withoutRepeatedTitles(items, page.items),
         offset = next,
         total = if (page.items.isEmpty()) offset else page.total,
         loading = false,
         error = null,
         message = if (!page.available && items.isEmpty()) "O servidor ainda não publicou um catálogo VOD." else null,
     )
+}
+
+private fun newTitles(existing: List<VodTitle>, page: List<VodTitle>): List<VodTitle> {
+    val ids = existing.mapTo(HashSet()) { it.id }
+    return page.filter { ids.add(it.id) }
 }
 
 internal fun RemoteHubState.canLoadMore(): Boolean =

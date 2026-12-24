@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, delivery, fase-2]
 related_tasks: [CAT-06, AUD-39, AUD-31]
-last_updated: 2026-12-11
+last_updated: 2026-12-24
 ---
 ## Descrição
 
@@ -59,6 +59,7 @@ Fora, porque as páginas já cabem na meta: índice invertido, cursor, facetas s
 - [ ] Listas pré-computadas, índice invertido, paginação por cursor. Fora: páginas de 21 a 150 ms.
 - [ ] Gzip dos chunks v2 calculado uma vez. Fora: não medido como gargalo.
 - [x] `gc.freeze()` depois de carregar o índice (`IndexHolder(on_load=...)`).
+- [x] Resumo do Cinema (`/api/vod/summary`) gravado pronto no `vod.db` pelo pipeline, e geração nova conferida fora do pedido (`test_summary_of_titles_is_ready_in_the_database`, `test_new_generation_is_verified_outside_the_request`).
 - [x] Resumo das fichas do Cinema guardado até o `vod_metadata.db` mudar (regressão da AUD-07).
 
 ## Critérios de aceite
@@ -98,6 +99,8 @@ Resultado de 2026-12-11 no host, com o `main` em `a80ebf5`, o índice do daily `
 A taxa de 304 do Hub ainda não foi medida: `route_latency` não separa o status.
 - [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
 - [ ] Merge no `main` com o `CI ok` verde.
+
+Resumo do Cinema: 7.635 ms no primeiro pedido no host em 2026-12-24, antes da mudança. Falta medir o depois no host.
 
 ## Notas
 

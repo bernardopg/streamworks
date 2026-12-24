@@ -8,6 +8,8 @@ o TMDB é o ``fetch`` falso de ``test_vod_title_evidence``.
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -18,7 +20,7 @@ import cinema_sections
 import iptv_vod
 import iptv_vod_metadata as meta
 from iptv_vod import build_vod_database, extract_vod_metadata, repair_title, title_year
-from iptv_vod_catalog import VodCatalog
+from iptv_vod_catalog import VodCatalog, _Connection
 from iptv_vod_metadata import (
     MetadataCache,
     TitleHints,
@@ -403,9 +405,10 @@ def test_adult_item_does_not_borrow_the_sheet_of_a_namesake(tmp_path: Path) -> N
     cache = MetadataCache(tmp_path / "meta.db")
     cache.store("movie", "farol", {"tmdb_id": 1, "title": "Farol"})
     catalog = VodCatalog(tmp_path / "vod.db", metadata_db=cache.path)
-    rows = [{"title": "Farol", "genre": g} for g in ("XXX_RUS", "Drama")]
+    rows = [{"id": g, "title": "Farol", "genre": g} for g in ("XXX_RUS", "Drama")]
 
-    adult, common = catalog._with_meta(rows, "movie")
+    with closing(sqlite3.connect(":memory:", factory=_Connection)) as connection:
+        adult, common = catalog._with_meta(connection, rows, "movie")
 
     assert adult["meta"] is None
     assert common["meta"]["tmdb_id"] == 1

@@ -252,7 +252,7 @@ internal fun VodTitle.displayTitle(): String = meta?.title?.ifBlank { title } ?:
 /** "2021 · Ação, Drama" (ou o gênero da fonte quando não há metadados). */
 internal fun VodTitle.subtitleLine(): String {
     val year = year ?: meta?.year
-    val genres = meta?.genres.orEmpty().take(2).joinToString(", ").ifBlank { genre }
+    val genres = genres.ifEmpty { meta?.genres.orEmpty() }.take(2).joinToString(", ").ifBlank { genre }
     return listOfNotNull(year?.toString(), genres.ifBlank { null }).joinToString(" · ")
 }
 

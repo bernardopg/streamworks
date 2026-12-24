@@ -26,7 +26,7 @@ internal fun catalogScan(snapshot: CatalogSnapshot): CatalogScan = CatalogScan {
 /** Grupo que o Cinema dá ao que toca (`VodTitle.toPlaybackGroup`) e o dos addons. */
 private const val VOD_GROUP = "Cinema"
 private const val ADDON_GROUP = "Addons"
-private const val VOD_ID_PREFIX = "vod:"
+internal const val VOD_ID_PREFIX = "vod:"
 
 /** Filme, episódio ou título de addon no histórico: não é canal do catálogo. */
 internal fun isVodEntry(entry: Channel): Boolean =

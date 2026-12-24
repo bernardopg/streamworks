@@ -101,7 +101,7 @@ class NativeSystemPlaybackTest {
                 Thread.sleep(500)
                 instrumentation.runOnMainSync {
                     org.junit.Assert.assertFalse(controller!!.localPlayer.isPlaying)
-                    val saved = com.streamworks.android.player.PlaybackProgress(context).read("$base/fixture.mp4")
+                    val saved = com.streamworks.android.player.PlaybackProgress(context).read("vod:system-fixture")
                     assertTrue("pausa não gravou retomada: $saved ms", saved in 6100L..9000L)
                 }
                 clickPlaybackAction("Reproduzir")

@@ -1,20 +1,77 @@
 package com.streamworks.android.player
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import java.security.MessageDigest
 
-/** Só hash da URL e posição; nenhum segredo ou título é persistido neste histórico. */
-internal class PlaybackProgress(context: Context) {
-    private val preferences = context.getSharedPreferences("streamworks_vod_progress", Context.MODE_PRIVATE)
-    private fun key(url: String) = MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
-    fun read(url: String): Long = preferences.getLong(key(url), 0).coerceAtLeast(0)
-    fun save(url: String, position: Long, duration: Long) {
-        preferences.edit {
-            putLong(key(url), resumePosition(position, duration))
-            // Mantém o histórico limitado sem guardar URLs como chaves.
-            preferences.all.keys.filter { it != key(url) }.take((preferences.all.size - 255).coerceAtLeast(0)).forEach { remove(it) }
+/** Só hash da chave, posição, duração e data; nenhum segredo ou título é persistido neste histórico. */
+internal class PlaybackProgress(
+    private val preferences: SharedPreferences,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    constructor(context: Context) : this(context.getSharedPreferences("streamworks_vod_progress", Context.MODE_PRIVATE))
+
+    private fun hash(key: String) = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
+    private fun position(hash: String) = preferences.getLong(hash, 0).coerceAtLeast(0)
+    private fun duration(hash: String) = preferences.getLong(hash + DURATION, 0)
+    /** Zero nos registros até a 1.26, que não tinham data. */
+    private fun savedAt(hash: String) = preferences.getLong(hash + SAVED_AT, 0)
+
+    fun read(key: String): Long = position(hash(key))
+
+    /**
+     * Posição do título [key], que pode estar guardada por uma das fontes
+     * dele em [aliases]: o título leva o id da melhor fonte, e ela muda de um
+     * catálogo para outro. Vale o registro mais recente, inclusive o zero de
+     * quem terminou o filme.
+     */
+    fun claim(key: String, aliases: List<String>): Long {
+        val own = hash(key)
+        val saved = (listOf(own) + aliases.map(::hash)).distinct().filter(preferences::contains)
+        val newest = saved.maxOfOrNull(::savedAt) ?: return 0
+        val latest = saved.filter { savedAt(it) == newest }
+        // Sem data para comparar, o do título vence; entre fontes, a que tem ponto.
+        val found = latest.firstOrNull { it == own } ?: latest.firstOrNull { position(it) > 0 } ?: return 0
+        if (found != own) preferences.edit {
+            putLong(own, position(found))
+            putLong(own + DURATION, duration(found))
+            putLong(own + SAVED_AT, newest)
         }
+        return position(own)
+    }
+
+    /**
+     * Grava o ponto em todas as [keys]; a primeira é a do título. Um vídeo de
+     * poucos minutos, com menos da metade da duração já salva, é outro (aviso
+     * de "fora do ar", trailer) e não mexe no ponto do filme. Só a proporção
+     * não basta: uma duração salva errada recusaria para sempre a certa.
+     */
+    fun save(keys: List<String>, position: Long, duration: Long) {
+        val hashes = keys.map(::hash).distinct()
+        if (duration < NOTICE_MAX_MS && duration < duration(hashes.first()) / 2) return
+        val date = now()
+        preferences.edit {
+            hashes.forEach {
+                putLong(it, resumePosition(position, duration))
+                putLong(it + DURATION, duration)
+                putLong(it + SAVED_AT, date)
+            }
+            // Mantém o histórico limitado, sem guardar URLs como chaves: saem os mais antigos.
+            preferences.all.keys.filter { ':' !in it && it !in hashes }.sortedByDescending(::savedAt).drop(MAX_RECORDS - hashes.size).forEach {
+                remove(it)
+                remove(it + DURATION)
+                remove(it + SAVED_AT)
+            }
+        }
+    }
+
+    private companion object {
+        const val DURATION = ":duration"
+        const val SAVED_AT = ":at"
+        const val NOTICE_MAX_MS = 600_000L
+        /** Cada filme ocupa dois: o do título e o da fonte que tocou. */
+        const val MAX_RECORDS = 512
     }
 }
 

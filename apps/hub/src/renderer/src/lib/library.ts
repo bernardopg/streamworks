@@ -59,6 +59,11 @@ function isChannel(value: unknown): value is Channel {
     && typeof (value as Channel).id === 'string' && Boolean((value as Channel).id)
 }
 
+/** O app Android até a 1.26 salvava o filme como `vod:vod_…`; o catálogo o conhece por `vod_…`. */
+function catalogId(id: string): string {
+  return id.startsWith('vod:vod_') ? id.slice('vod:'.length) : id
+}
+
 const CHANNEL_TEXT_FIELDS = ['title', 'url', 'logo', 'group', 'source', 'tvg_id'] as const
 
 /**
@@ -76,22 +81,36 @@ function completeChannel(channel: Channel): Channel {
   }
   // O Android também omite a qualidade quando ela é a padrão dele.
   if (typeof fixed.quality !== 'string') fixed.quality = 'SD'
-  if (!Array.isArray(fixed.logo_candidates)) delete fixed.logo_candidates
-  else fixed.logo_candidates = fixed.logo_candidates.filter(item => typeof item === 'string')
+  for (const field of ['logo_candidates', 'source_ids'] as const) {
+    if (!Array.isArray(fixed[field])) delete fixed[field]
+    else fixed[field] = fixed[field].filter(item => typeof item === 'string')
+  }
+  fixed.id = catalogId(fixed.id)
+  // Sem o tipo, o player trata o filme como canal ao vivo e não o retoma.
+  if (fixed.id.startsWith('vod_') && !fixed.catalog?.kind) fixed.catalog = { ...fixed.catalog, kind: 'movie' }
   return fixed
+}
+
+/** O mesmo filme gravado com e sem o prefixo do Android vira uma entrada: fica a primeira. */
+function uniqueBy<T>(items: T[], idOf: (item: T) => string): T[] {
+  const seen = new Set<string>()
+  return items.filter(item => !seen.has(idOf(item)) && seen.add(idOf(item)))
 }
 
 function sanitize(raw: Partial<LibraryState> | null | undefined): LibraryState {
   const favorites = Array.isArray(raw?.favorites)
     ? raw.favorites
       .filter(entry => entry && typeof entry.key === 'string' && entry.key && isChannel(entry.channel))
-      .map(entry => ({ ...entry, channel: completeChannel(entry.channel) }))
+      .map(entry => ({ ...entry, key: catalogId(entry.key), channel: completeChannel(entry.channel) }))
     : []
   const history = Array.isArray(raw?.history) ? raw.history.filter(isChannel).map(completeChannel) : []
   const vodProgress: Record<string, VodProgress> = {}
   if (raw?.vodProgress && typeof raw.vodProgress === 'object') {
-    for (const [id, entry] of Object.entries(raw.vodProgress)) {
+    for (const [savedId, entry] of Object.entries(raw.vodProgress)) {
       if (entry && isChannel(entry.channel) && Number.isFinite(entry.position) && Number.isFinite(entry.duration)) {
+        const id = catalogId(savedId)
+        // O mesmo filme com e sem o prefixo: fica o ponto mais recente.
+        if ((vodProgress[id]?.updatedAt ?? 0) > (entry.updatedAt ?? 0)) continue
         vodProgress[id] = { ...entry, channel: completeChannel(entry.channel) }
       }
     }
@@ -99,8 +118,8 @@ function sanitize(raw: Partial<LibraryState> | null | undefined): LibraryState {
   return {
     ...(raw?.workspace ? { workspace: normalize(raw.workspace) } : {}),
     updatedAt: Number.isFinite(raw?.updatedAt) ? Number(raw?.updatedAt) : 0,
-    favorites: favorites.slice(0, MAX_FAVORITES),
-    history: history.slice(0, MAX_HISTORY),
+    favorites: uniqueBy(favorites, entry => entry.key).slice(0, MAX_FAVORITES),
+    history: uniqueBy(history, channel => channel.id).slice(0, MAX_HISTORY),
     vodProgress,
   }
 }
@@ -207,7 +226,11 @@ export function refreshFavorites(
 }
 
 export function pushHistory(state: LibraryState, channel: Channel, now = Date.now()): LibraryState {
-  const history = [channel, ...state.history.filter(item => item.id !== channel.id)].slice(0, MAX_HISTORY)
+  // A chave do progresso é a do título: o filme que caiu em três fontes até
+  // tocar é uma entrada só, com a fonte que ficou.
+  const title = (item: Channel) => item.progress_key ?? item.id
+  const history = [channel, ...state.history.filter(item => item.id !== channel.id && title(item) !== title(channel))]
+    .slice(0, MAX_HISTORY)
   return { ...state, history, updatedAt: now }
 }
 
@@ -219,6 +242,15 @@ export function clearHistory(state: LibraryState, now = Date.now()): LibraryStat
   return { ...state, history: [], updatedAt: now }
 }
 
+/**
+ * O progresso é do título, não da fonte. Um vídeo de poucos minutos, com menos
+ * da metade da duração já salva, é outro (aviso de "fora do ar", trailer). Só a
+ * proporção não basta: uma duração salva errada, de uma lista que juntava os
+ * episódios, recusaria para sempre a duração certa.
+ */
+const SAME_TITLE_MIN_RATIO = 0.5
+const NOTICE_MAX_SECONDS = 600
+
 /** Grava a posição de um VOD; perto do fim ou no começo, remove o "continuar". */
 export function saveVodProgress(
   state: LibraryState,
@@ -228,6 +260,8 @@ export function saveVodProgress(
   now = Date.now(),
 ): LibraryState {
   if (!Number.isFinite(position) || !Number.isFinite(duration) || duration <= 0) return state
+  const known = state.vodProgress[channel.id]?.duration ?? 0
+  if (duration < NOTICE_MAX_SECONDS && duration < known * SAME_TITLE_MIN_RATIO) return state
   const done = position < VOD_RESUME_MIN_SECONDS || position / duration >= VOD_FINISHED_RATIO
   const vodProgress = { ...state.vodProgress }
   if (done) {

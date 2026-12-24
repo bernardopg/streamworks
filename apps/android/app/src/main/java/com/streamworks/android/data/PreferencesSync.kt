@@ -55,7 +55,18 @@ object PreferencesDocument {
 
     private fun decodeChannel(element: JsonElement): Channel? = runCatching {
         json.decodeFromJsonElement<Channel>(element).takeIf { it.id.isNotBlank() && it.url.isNotBlank() }
+            ?.let { it.copy(id = localId(it.id), source_ids = it.source_ids.map(::localId)) }
     }.getOrNull()
+
+    /**
+     * Filme e episódio têm o id do catálogo (`vod_…`) no Hub e o prefixo `vod:`
+     * aqui. Sem a troca, o que um aparelho guarda o outro lê como canal ao
+     * vivo: não busca as fontes atuais e toca a URL do dia em que foi salvo.
+     */
+    private fun localId(id: String) = if (id.startsWith(CATALOG_TITLE)) LOCAL_TITLE + id else id
+    private fun hubId(id: String) = if (id.startsWith(LOCAL_TITLE + CATALOG_TITLE)) id.removePrefix(LOCAL_TITLE) else id
+    private const val CATALOG_TITLE = "vod_"
+    private const val LOCAL_TITLE = "vod:"
 
     /**
      * Canal no formato que o Hub lê. O serializador omite campo no valor
@@ -64,8 +75,10 @@ object PreferencesDocument {
      * compartilham o documento.
      */
     internal fun encodeChannel(channel: Channel): JsonObject {
-        val encoded = json.encodeToJsonElement(channel).jsonObject
+        val shared = channel.copy(id = hubId(channel.id), source_ids = channel.source_ids.map(::hubId))
+        val encoded = json.encodeToJsonElement(shared).jsonObject
         return buildJsonObject {
+            if (shared.id.startsWith(CATALOG_TITLE)) put("catalog", buildJsonObject { put("kind", "movie") })
             HUB_TEXT_FIELDS.forEach { name -> put(name, encoded[name] ?: JsonPrimitive("")) }
             put("quality", encoded["quality"] ?: JsonPrimitive(channel.quality))
             encoded.forEach { (name, value) -> if (name !in HUB_TEXT_FIELDS && name != "quality") put(name, value) }
@@ -83,9 +96,9 @@ object PreferencesDocument {
             .mapNotNull { it as? JsonObject }
             .associateBy { entry -> (entry["channel"] as? JsonObject)?.get("id")?.jsonPrimitive?.content.orEmpty() }
         val favoriteEntries = favorites.take(MAX_FAVORITES).map { channel ->
-            val known = previous[channel.id]
+            val known = previous[hubId(channel.id)] ?: previous[channel.id]
             buildJsonObject {
-                put("key", known?.get("key") ?: JsonPrimitive(channel.id))
+                put("key", known?.get("key") ?: JsonPrimitive(hubId(channel.id)))
                 put("channel", encodeChannel(channel))
                 put("addedAt", known?.get("addedAt") ?: JsonPrimitive(updatedAt))
             }
