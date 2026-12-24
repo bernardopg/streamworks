@@ -606,9 +606,9 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         // denunciadas, vale a primeira da lista.
         val best = firstSourceToPlay(group, prefs.reportedUrls.value)
         _nowPlaying.value = PlayerRequest(group = group, variant = best)
-        val lastSource = savedSource(group)
+        val otherSources = savedTitle(group)?.let { it.source_ids + listOfNotNull(it.progress_key) }.orEmpty()
         remember(group, best)
-        refreshSavedTitle(group, lastSource)
+        refreshSavedTitle(group, otherSources)
         DiagnosticsLogger.log(
             "player",
             "play_requested",
@@ -640,28 +640,26 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     /** Num filme, o histórico guarda o título: trocar de fonte não cria outro cartão. */
     private fun remember(group: ChannelGroup, variant: ChannelVariant) {
         if (SourceChoice.isTitle(group)) {
-            // Aberto do histórico, a variante tem o id do título: fica a fonte já guardada.
-            val source = variant.id.takeIf { it != group.key } ?: savedSource(group)
-            prefs.pushHistory(variant.toChannel().copy(id = group.key, source_id = source), replaces = group.variants.mapTo(HashSet()) { it.id })
+            prefs.pushHistory(titleEntry(group, variant, savedTitle(group)), replaces = group.variants.mapTo(HashSet()) { it.id })
         } else prefs.pushHistory(variant.toChannel())
     }
 
-    private fun savedSource(group: ChannelGroup): String? = prefs.history.value.firstOrNull { it.id == group.key }?.source_id
+    private fun savedTitle(group: ChannelGroup): Channel? = prefs.history.value.firstOrNull { it.id == group.key }
 
     /**
      * Filme retomado do histórico tem só a URL daquele dia. O player abre com
      * ela e, em paralelo, o servidor diz quais fontes o título tem hoje; se a
      * guardada falhar, a queda automática já tem para onde ir. Servidor fora
-     * do ar ou título fora do catálogo: fica como estava. [lastSource] acha o
+     * do ar ou título fora do catálogo: fica como estava. [otherSources] acham o
      * título quando a fonte que dava id a ele saiu do catálogo.
      */
-    private fun refreshSavedTitle(group: ChannelGroup, lastSource: String?) {
+    private fun refreshSavedTitle(group: ChannelGroup, otherSources: List<String>) {
         val base = controlRoomUrl.value
         if (base.isBlank() || !SourceChoice.isTitle(group) || group.variants.size > 1) return
         viewModelScope.launch {
             val current = try {
                 RemoteHubClient(base) { repo.catalogCredentials.bearerToken() }
-                    .sourcesOfAny(listOfNotNull(group.key, lastSource).distinct().map { it.removePrefix(VOD_ID_PREFIX) })
+                    .sourcesOfAny((listOf(group.key) + otherSources).distinct().map { it.removePrefix(VOD_ID_PREFIX) })
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {

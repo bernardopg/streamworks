@@ -29,6 +29,7 @@ import { formatPlaybackClock } from '@/lib/format'
 import { displayTitle, friendlySourceName, resolutionLabel, sourceLabels } from '@/lib/display'
 import { formatClock, useGuide } from '@/lib/guide'
 import { isAppleMobile, useMediaQuery } from '@/lib/media'
+import { progressEntry } from '@/lib/vod'
 import { appleNativeShowsVideo, watchNativePicture } from '@/lib/hlsCodecs'
 import * as presentation from '@/lib/videoPresentation'
 import { useAppContext } from '@/context/AppContext'
@@ -1169,7 +1170,7 @@ export default function VideoPlayer({
       const windowInfo = vodWindow.current
       const duration = windowInfo?.total || video.duration
       if (Number.isFinite(duration) && duration > 0 && video.currentTime > 0) {
-        saveVodProgress(progressKey === channel.id ? channel : { ...channel, id: progressKey, source_id: channel.id }, video.currentTime + (windowInfo?.offset ?? 0), duration)
+        saveVodProgress(progressEntry(channel), video.currentTime + (windowInfo?.offset ?? 0), duration)
       }
     }
     video.addEventListener('loadedmetadata', resume)

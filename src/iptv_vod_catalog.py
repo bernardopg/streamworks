@@ -15,7 +15,7 @@ from typing import Any
 import cinema_sections
 from iptv_playback_headers import sanitize_playback_headers
 from iptv_vod_metadata import audio_flag, lookup_cached, match_key
-from vod_titles import dropped_part, item_facets, source_audio
+from vod_titles import item_facets, source_audio
 
 VOD_SNAPSHOT_CONTRACT = "streamworks_vod_snapshot_v1"
 ADULT_GENRE = cinema_sections.ADULT_GENRE
@@ -186,12 +186,35 @@ class VodCatalog:
         connection.row_factory = sqlite3.Row
         return connection
 
-    def _with_meta(self, rows: list[Any], kind: str) -> list[dict[str, Any]]:
+    def _with_meta(
+        self, connection: _Connection, rows: list[Any], kind: str
+    ) -> list[dict[str, Any]]:
         """Anexa ``audio`` e a ficha do cache TMDB (``meta``) a uma página."""
-        return self._attach_meta([self._with_headers(row) for row in rows], kind)
+        items = [self._with_headers(row) for row in rows]
+        return self._attach_meta(connection, items, kind)
+
+    def _parts(
+        self, connection: _Connection, items: list[dict[str, Any]], kind: str
+    ) -> set[str]:
+        """Ids das partes separadas da obra cuja ficha a chave encontraria.
+
+        "Rocky.2" tem a chave de "Rocky". Quem decide é o agrupamento, que viu
+        a ficha: "Duna (Parte 2)" casa com a de "Duna: Parte Dois" e a mantém.
+        """
+        if kind != "movie" or not items or not self._grouped(connection):
+            return set()
+        marks = ",".join("?" * len(items))
+        return {
+            str(row[0])
+            for row in connection.execute(
+                "SELECT i.id FROM items i JOIN titles t ON t.id=i.title_id "
+                f"WHERE i.id IN ({marks}) AND t.part IS NOT NULL",
+                [item["id"] for item in items],
+            )
+        }
 
     def _attach_meta(
-        self, items: list[dict[str, Any]], kind: str
+        self, connection: _Connection, items: list[dict[str, Any]], kind: str
     ) -> list[dict[str, Any]]:
         # Chave com ano (AUD-26): homônimos de anos distantes não dividem ficha.
         keys = [match_key(str(item["title"])) for item in items]
@@ -200,13 +223,13 @@ class VodCatalog:
             if self.metadata_db and kind in {"movie", "series"}
             else {}
         )
+        parts = self._parts(connection, items, kind)
         for item, key in zip(items, keys, strict=True):
             item["audio"] = audio_flag(str(item["title"]))
             # O filme comum homônimo não empresta a ficha ao conteúdo adulto.
             adult = ADULT_GENRE.search(str(item.get("genre") or ""))
             # Nem a primeira parte empresta a dela à segunda.
-            later = kind == "movie" and (dropped_part(str(item["title"])) or 1) > 1
-            item["meta"] = None if adult or later else cached.get(key)
+            item["meta"] = None if adult or item["id"] in parts else cached.get(key)
         return items
 
     @staticmethod
@@ -525,10 +548,13 @@ class VodCatalog:
                     "sources": [_public_source(source) for source in own],
                 }
             )
-        return self._title_page("movie", items, total=total, limit=limit, offset=offset)
+        return self._title_page(
+            connection, "movie", items, total=total, limit=limit, offset=offset
+        )
 
     def _title_page(
         self,
+        connection: _Connection,
         kind: str,
         items: list[dict[str, Any]],
         *,
@@ -541,7 +567,7 @@ class VodCatalog:
             # O principal: o campo que os clientes já mostram.
             item["genre"] = item["genres"][0] if item["genres"] else ""
         audio = {item["id"]: item["audio"] for item in items if "audio" in item}
-        for item in self._attach_meta(items, kind):
+        for item in self._attach_meta(connection, items, kind):
             item["audio"] = audio.get(item["id"], item["audio"])
         return {
             "available": True,
@@ -601,7 +627,7 @@ class VodCatalog:
                 "total": total,
                 "offset": offset,
                 "limit": limit,
-                "items": self._with_meta(rows, "movie"),
+                "items": self._with_meta(connection, rows, "movie"),
             }
         finally:
             connection.close()
@@ -642,7 +668,7 @@ class VodCatalog:
                 "total": total,
                 "offset": offset,
                 "limit": limit,
-                "items": self._with_meta(rows, "recording"),
+                "items": self._with_meta(connection, rows, "recording"),
             }
         finally:
             connection.close()
@@ -679,6 +705,7 @@ class VodCatalog:
                     (*params, limit, offset),
                 ).fetchall()
                 return self._title_page(
+                    connection,
                     "series",
                     [dict(row) for row in rows],
                     total=total,
@@ -707,7 +734,7 @@ class VodCatalog:
                 "total": total,
                 "offset": offset,
                 "limit": limit,
-                "items": self._with_meta(rows, "series"),
+                "items": self._with_meta(connection, rows, "series"),
             }
         finally:
             connection.close()
@@ -731,7 +758,7 @@ class VodCatalog:
             ).fetchone()
             if row is None:
                 return None
-            return self._with_meta([row], str(row["kind"]))[0]
+            return self._with_meta(connection, [row], str(row["kind"]))[0]
         finally:
             connection.close()
 
@@ -757,7 +784,7 @@ class VodCatalog:
                 (series_id,),
             ).fetchall()
             return {
-                "series": self._with_meta([series], "series")[0],
+                "series": self._with_meta(connection, [series], "series")[0],
                 "items": [self._with_headers(row) for row in rows],
             }
         finally:
@@ -902,7 +929,9 @@ class VodCatalog:
             item["sources"].append(_public_source(source))
         for item in items.values():
             item["source_count"] = len(item["sources"])
-        page = self._title_page("series", [dict(series)], total=1, limit=1, offset=0)
+        page = self._title_page(
+            connection, "series", [dict(series)], total=1, limit=1, offset=0
+        )
         return {
             "available": True,
             "view": VIEW_TITLES,
@@ -950,7 +979,7 @@ class VodCatalog:
             ).fetchall()
             return {
                 "available": True,
-                "series": self._with_meta([series], "series")[0],
+                "series": self._with_meta(connection, [series], "series")[0],
                 "season": selected,
                 "seasons": seasons,
                 "items": [self._with_headers(row) for row in rows],

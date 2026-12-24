@@ -15,10 +15,11 @@ import pytest
 
 import iptv_vod_catalog
 import vod_titles
+from addon_export import CATALOG_MOVIES, CatalogExport
 from iptv_pipeline import Entry
 from iptv_vod import build_vod_database
 from iptv_vod_catalog import VIEW_TITLES, VOD_SNAPSHOT_CONTRACT, VodCatalog
-from iptv_vod_metadata import MetadataCache
+from iptv_vod_metadata import MetadataCache, match_key
 
 
 def _entry(url: str, title: str, kind: str, genre: str, **attrs: str) -> Entry:
@@ -254,6 +255,9 @@ def _titles(catalog: VodCatalog, **filters: str) -> dict[str, int]:
         ("volume xx", None),
         ("Partida 2", None),
         ("Shrek 2", None),
+        ("Matrix (PT 5.1)", None),
+        ("Duna (2ª Parte)", 2),
+        ("Duna (Terceira Parte)", 3),
     ],
 )
 def test_part_number_reads_digits_roman_and_words(text: str, part: int | None) -> None:
@@ -262,6 +266,11 @@ def test_part_number_reads_digits_roman_and_words(text: str, part: int | None) -
 
 def test_parts_in_brackets_are_different_movies(tmp_path: Path) -> None:
     sheet = _sheet(7, "Duna", "Dune", "Aventura")
+    rocky = _sheet(6, "Rocky: Um Lutador", "Rocky", "Drama")
+    # As chaves dos arquivos numerados acham a ficha do primeiro filme.
+    file_keys = {
+        ("movie", match_key(name)[0]): rocky for name in ("Rocky.2", "Rocky.3")
+    }
     catalog = _catalog(
         tmp_path,
         [
@@ -271,6 +280,7 @@ def test_parts_in_brackets_are_different_movies(tmp_path: Path) -> None:
             _movie("b.example/d2.mp4", "Duna [Parte 2] [L]"),
             _movie("a.example/n1.mp4", "Ninfa [Volume 1] (2013)"),
             _movie("a.example/n2.mp4", "Ninfa [Volume 2] (2013)"),
+            _movie("a.example/r1.mp4", "Rocky"),
             _movie("a.example/r2.mp4", "Rocky.2"),
             _movie("a.example/r3.mp4", "Rocky.3"),
             *(
@@ -278,10 +288,10 @@ def test_parts_in_brackets_are_different_movies(tmp_path: Path) -> None:
                 for number in range(1, 12)
             ),
         ],
-        {("movie", "duna"): sheet},
+        {("movie", "duna"): sheet, ("movie", "rocky"): rocky, **file_keys},
     )
     found = _titles(catalog)
-    assert sorted(found.values()) == [1, 1, 1, 1, 2, 2, 11]
+    assert sorted(found.values()) == [1, 1, 1, 1, 1, 2, 2, 11]
     second = catalog.movies(view=VIEW_TITLES, query="parte 2")["items"][0]
     assert {source["title"] for source in second["sources"]} == {
         "Duna (Parte 2)",
@@ -292,6 +302,14 @@ def test_parts_in_brackets_are_different_movies(tmp_path: Path) -> None:
     metas = {item["title"]: item["meta"] for item in catalog.movies(limit=100)["items"]}
     assert metas["Duna"]["title"] == metas["Duna (Parte 1)"]["title"] == "Duna"
     assert metas["Duna (Parte 2)"] is None
+    # "Rocky.2" tem a chave de "Rocky" sem dizer "parte" no nome.
+    page = catalog.movies(view=VIEW_TITLES, query="rocky")
+    assert [item["meta"] and item["meta"]["title"] for item in page["items"]] == [
+        "Rocky: Um Lutador",
+        None,
+        None,
+    ]
+    assert catalog.item(page["items"][1]["id"])["meta"] is None
 
 
 def test_sheet_joins_translated_names_but_not_two_parts(tmp_path: Path) -> None:
@@ -318,6 +336,20 @@ def test_sheet_joins_translated_names_but_not_two_parts(tmp_path: Path) -> None:
     )
     assert sorted(_titles(catalog).values()) == [1, 2, 3]
     assert _titles(catalog, query="lego parte 2") == {"Lego Parte 2": 1}
+    (second,) = catalog.movies(view=VIEW_TITLES, query="lego parte 2")["items"]
+    assert second["meta"] is None
+
+
+def test_second_part_keeps_the_sheet_that_is_its_own(tmp_path: Path) -> None:
+    catalog = _catalog(
+        tmp_path,
+        [_movie("a.example/d.mp4", "Duna (Parte 2)")],
+        {("movie", "duna"): _sheet(9, "Duna: Parte Dois", "Dune: Part Two", "Drama")},
+    )
+    (item,) = catalog.movies(view=VIEW_TITLES)["items"]
+    assert item["meta"]["title"] == "Duna: Parte Dois"
+    # Ficha que chega depois do agrupamento também aparece.
+    assert catalog.item(item["id"])["meta"]["title"] == "Duna: Parte Dois"
 
 
 def test_a_recording_is_its_own_only_source(tmp_path: Path) -> None:
@@ -356,6 +388,19 @@ def test_adult_episodes_do_not_mix_with_the_homonym_series(tmp_path: Path) -> No
     assert adult["id"] != plain["id"]
     detail = catalog.episodes(adult["id"], view=VIEW_TITLES)
     assert [item["source_count"] for item in detail["items"]] == [1, 2]
+
+
+def test_adult_swim_is_animation_and_not_adult_content(tmp_path: Path) -> None:
+    catalog = _catalog(
+        tmp_path,
+        [
+            _episode("a.example/1.mp4", "Rick S01E01", "Series | Animação"),
+            _episode("b.example/2.mp4", "Rick S01E02", "Series | Adult Swim"),
+        ],
+        {},
+    )
+    (series,) = catalog.series(view=VIEW_TITLES)["items"]
+    assert series["episode_count"] == 2
 
 
 def test_season_zero_is_not_the_first_season(tmp_path: Path) -> None:
@@ -443,6 +488,12 @@ def test_summary_of_titles_is_ready_in_the_database(tmp_path: Path) -> None:
     old = catalog.summary()
     assert old["movies"] == 6 and "view" not in old
     assert {"value": "FILMES / AÇÃO ❌", "count": 1} in old["genres"]
+
+
+def test_old_manifest_genre_still_works_on_the_old_snapshot(tmp_path: Path) -> None:
+    export = CatalogExport(_legacy(tmp_path), None)  # type: ignore[arg-type]
+    page = export.catalog("movie", CATALOG_MOVIES, {"genre": "FILMES / AÇÃO ❌"})
+    assert page is not None and len(page["metas"]) == 1
 
 
 def _legacy(tmp_path: Path) -> VodCatalog:

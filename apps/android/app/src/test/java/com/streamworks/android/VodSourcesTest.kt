@@ -12,6 +12,7 @@ import com.streamworks.android.ui.appendTitles
 import com.streamworks.android.ui.autoNextUrl
 import com.streamworks.android.ui.nextVariantUrl
 import com.streamworks.android.ui.subtitleLine
+import com.streamworks.android.ui.titleEntry
 import com.streamworks.android.ui.toPlaybackGroup
 import com.streamworks.android.ui.withCurrentSources
 import com.sun.net.httpserver.HttpServer
@@ -83,6 +84,22 @@ class VodSourcesTest {
         val same = movie.copy(sources = emptyList()).toPlaybackGroup().withCurrentSources(movie.sources)
         assertEquals(4, same.variants.size)
         assertSame(saved, saved.withCurrentSources(emptyList()))
+    }
+
+    @Test
+    fun historyEntryIsTheTitleWithTheOtherSourcesToFindItLater() {
+        val group = movie.toPlaybackGroup()
+        val entry = titleEntry(group, group.variants[1], saved = null)
+        assertEquals("vod:vod_a", entry.id)
+        assertEquals("https://b.test/1.mp4", entry.url)
+        assertEquals(listOf("vod:vod_b", "vod:vod_c", "vod:vod_d"), entry.source_ids)
+        // Aberto do histórico: uma fonte só, com o id do título; as guardadas ficam.
+        val reopened = movie.copy(sources = emptyList()).toPlaybackGroup()
+        val again = titleEntry(reopened, reopened.primary, entry.copy(progress_key = "vod_z"))
+        assertEquals(entry.source_ids, again.source_ids)
+        assertEquals("vod_z", again.progress_key)
+        val many = group.copy(variants = (1..12).map { group.primary.copy(id = "vod:vod_$it") })
+        assertEquals(6, titleEntry(many, many.variants[0], null).source_ids.size)
     }
 
     @Test

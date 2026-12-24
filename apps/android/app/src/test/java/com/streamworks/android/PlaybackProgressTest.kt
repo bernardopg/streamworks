@@ -29,6 +29,14 @@ class PlaybackProgressTest {
     }
 
     @Test
+    fun aWrongSavedDurationDoesNotLockTheTitle() {
+        // Uma lista que juntava os episódios salvou 20 horas; o filme tem uma.
+        save("vod:a", position = 600_000, duration = 20 * hour)
+        save("vod:a", position = 700_000)
+        assertEquals(700_000, progress.read("vod:a"))
+    }
+
+    @Test
     fun theMostRecentRecordWinsEvenWhenItIsZero() {
         save("vod:a", "https://a.test/1.mp4", position = 0)
         save("vod:b", "https://b.test/1.mp4", position = 900_000)

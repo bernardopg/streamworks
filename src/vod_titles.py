@@ -131,13 +131,15 @@ _ADULT_SQL = "adult=0"
 #: Parte, volume ou capítulo: "Duna (Parte 2)" não é fonte de "Duna (Parte 1)".
 _PART_RE = re.compile(
     r"\b(?:parte?|pt|vol(?:ume)?|cap(?:itulo)?|chapter)\b[\s.:]*"
-    r"(\d{1,2}|[ivx]+|um|dois|duas|tres|quatro|one|two|three|four|uno|dos)\b"
+    # "PT 5.1" é português com som 5.1, não a parte 5.
+    r"(\d{1,2}(?!\.\d\b)|[ivx]+|um|dois|duas|tres|quatro|one|two|three|four|uno|dos)\b"
+    r"|\b(\d{1,2}(?=a\s)|primeira|segunda|terceira|quarta)a?\s+parte\b"
 )
 _NUMBERS = {
-    **dict.fromkeys(("i", "um", "one", "uno"), 1),
-    **dict.fromkeys(("ii", "dois", "duas", "two", "dos"), 2),
-    **dict.fromkeys(("iii", "tres", "three"), 3),
-    **dict.fromkeys(("iv", "quatro", "four"), 4),
+    **dict.fromkeys(("i", "um", "one", "uno", "primeira"), 1),
+    **dict.fromkeys(("ii", "dois", "duas", "two", "dos", "segunda"), 2),
+    **dict.fromkeys(("iii", "tres", "three", "terceira"), 3),
+    **dict.fromkeys(("iv", "quatro", "four", "quarta"), 4),
     **{"v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10},
 }
 _BRACKETS_RE = re.compile(r"[\[(][^\])]*[\])]")
@@ -230,7 +232,7 @@ def part_number(text: str) -> int | None:
     found = _PART_RE.search(_fold(text))
     if not found:
         return None
-    value = found.group(1)
+    value = found.group(1) or found.group(2)
     return int(value) if value.isdigit() else _NUMBERS.get(value)
 
 
@@ -300,7 +302,9 @@ def _schema(connection: sqlite3.Connection) -> None:
           id TEXT PRIMARY KEY, title TEXT NOT NULL, title_search TEXT NOT NULL,
           search TEXT NOT NULL, year INTEGER, genres TEXT NOT NULL DEFAULT '[]',
           adult INTEGER NOT NULL DEFAULT 0, source_count INTEGER NOT NULL,
-          tmdb_id INTEGER
+          tmdb_id INTEGER,
+          -- Parte separada da obra que dá a ficha à mesma chave de título.
+          part INTEGER
         );
         CREATE TABLE series_aliases (
           id TEXT PRIMARY KEY, series_id TEXT NOT NULL
@@ -450,13 +454,13 @@ def _group_movies(connection: sqlite3.Connection, cache: Path | None) -> None:
         adult = isinstance(group, tuple) and group[0] == "adult"
         sheet = None if adult else sheets.get(known[str(together[0]["title"])])
         works += [
-            (adult, sheet if part is None else None, members)
+            (adult, sheet if part is None else None, part, members)
             for part, members in _split_parts(together, sheet)
         ]
 
     titles, tags = [], []
     ranks: list[tuple[int, str, int]] = []
-    for adult, sheet, members in works:
+    for adult, sheet, part, members in works:
         ordered = order_sources(members)
         by_id = {str(row["id"]): row for row in members}
         best = by_id[ordered[0]]
@@ -480,6 +484,7 @@ def _group_movies(connection: sqlite3.Connection, cache: Path | None) -> None:
                 int(adult),
                 len(ordered),
                 sheet["tmdb_id"] if sheet else None,
+                part,
             )
         )
         ranks.extend(
@@ -489,7 +494,7 @@ def _group_movies(connection: sqlite3.Connection, cache: Path | None) -> None:
         tags.extend(
             _tags("movie", ordered[0], genres, shelves, members, sections=not adult)
         )
-    connection.executemany("INSERT INTO titles VALUES(?,?,?,?,?,?,?,?,?)", titles)
+    connection.executemany("INSERT INTO titles VALUES(?,?,?,?,?,?,?,?,?,?)", titles)
     _rank(connection, ranks)
     connection.executemany("INSERT OR IGNORE INTO title_tags VALUES(?,?,?,?)", tags)
 

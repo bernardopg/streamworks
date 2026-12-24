@@ -24,6 +24,8 @@ interface Props {
   kids?: boolean
   /** `variants`: as outras fontes do título (streams de addon), para o player trocar e cair na próxima. */
   onPlay: (channel: Channel, variants?: ChannelVariant[]) => void
+  /** Título de "continuar assistindo": a URL dele pode ter morrido, quem abre busca as fontes atuais. */
+  onResume?: (channel: Channel) => void
 }
 
 type Tab = 'movies' | 'series' | 'recordings'
@@ -57,7 +59,7 @@ function runtimeLabel(minutes?: number | null): string {
 
 const AUDIO_LABEL: Record<string, string> = { legendado: 'LEG', dublado: 'DUB', dual: 'DUAL' }
 
-export default function CinemaPanel({ onPlay, kids }: Props) {
+export default function CinemaPanel({ onPlay, onResume = onPlay, kids }: Props) {
   const [summary, setSummary] = useState<VodSummary>(EMPTY_SUMMARY)
   const [summaryLoading, setSummaryLoading] = useState(true)
   const [summaryError, setSummaryError] = useState('')
@@ -133,7 +135,7 @@ export default function CinemaPanel({ onPlay, kids }: Props) {
   }, [summary.genres, summary.genres_by, tab])
   const activeGenre = section || (tab === 'recordings' && summary.genres_by) ? '' : genre
   const playVod = (item: VodItem, kind: 'movie' | 'episode', extra: { first?: string; subtitles?: SubtitleTrack[] } = {}) => {
-    const [channel, variants] = vodPlayback(item, kind, { first: extra.first, progress: continueWatching })
+    const [channel, variants] = vodPlayback(item, kind, extra.first)
     const withSubtitles = <T extends Channel>(value: T): T => (extra.subtitles ? { ...value, subtitles: extra.subtitles } : value)
     if (variants) onPlay(withSubtitles(channel), variants.map(withSubtitles))
     else onPlay(withSubtitles(channel))
@@ -241,7 +243,7 @@ export default function CinemaPanel({ onPlay, kids }: Props) {
 
   // Sem VOD próprio, o Cinema ainda mostra o que os addons do usuário entregam.
   if (summaryError) {
-    return <div className="min-h-full bg-[#08080d] pb-16 text-white">{sectionBar}<ResumeRow entries={resumable} onPlay={onPlay} />{shelf}<CinemaUnavailable error={summaryError} onRetry={() => {
+    return <div className="min-h-full bg-[#08080d] pb-16 text-white">{sectionBar}<ResumeRow entries={resumable} onPlay={onResume} />{shelf}<CinemaUnavailable error={summaryError} onRetry={() => {
       setSummaryLoading(true)
       setSummaryError('')
       setSummaryRetry(value => value + 1)
@@ -250,7 +252,7 @@ export default function CinemaPanel({ onPlay, kids }: Props) {
 
   if (!summaryLoading && !summary.available) {
     // Sem catálogo próprio, os títulos de addon ainda retomam de onde pararam.
-    return <div className="min-h-full bg-[#08080d] pb-16 text-white">{sectionBar}<ResumeRow entries={resumable} onPlay={onPlay} />{shelf}<CinemaUnavailable /></div>
+    return <div className="min-h-full bg-[#08080d] pb-16 text-white">{sectionBar}<ResumeRow entries={resumable} onPlay={onResume} />{shelf}<CinemaUnavailable /></div>
   }
 
   return (
@@ -282,7 +284,7 @@ export default function CinemaPanel({ onPlay, kids }: Props) {
 
       {sectionBar}
 
-      <ResumeRow entries={resumable} onPlay={onPlay} />
+      <ResumeRow entries={resumable} onPlay={onResume} />
 
       {shelf}
       {!section && !debouncedQuery && !country && !genre && sections.map(info => previews[info.id]?.length ? (

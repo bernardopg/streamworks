@@ -42,13 +42,14 @@ internal class PlaybackProgress(
     }
 
     /**
-     * Grava o ponto em todas as [keys]; a primeira é a do título. Uma fonte
-     * com menos da metade da duração já salva é outro vídeo (aviso de "fora
-     * do ar", trailer) e não mexe no ponto do filme.
+     * Grava o ponto em todas as [keys]; a primeira é a do título. Um vídeo de
+     * poucos minutos, com menos da metade da duração já salva, é outro (aviso
+     * de "fora do ar", trailer) e não mexe no ponto do filme. Só a proporção
+     * não basta: uma duração salva errada recusaria para sempre a certa.
      */
     fun save(keys: List<String>, position: Long, duration: Long) {
         val hashes = keys.map(::hash).distinct()
-        if (duration < duration(hashes.first()) / 2) return
+        if (duration < NOTICE_MAX_MS && duration < duration(hashes.first()) / 2) return
         val date = now()
         preferences.edit {
             hashes.forEach {
@@ -68,6 +69,7 @@ internal class PlaybackProgress(
     private companion object {
         const val DURATION = ":duration"
         const val SAVED_AT = ":at"
+        const val NOTICE_MAX_MS = 600_000L
         /** Cada filme ocupa dois: o do título e o da fonte que tocou. */
         const val MAX_RECORDS = 512
     }

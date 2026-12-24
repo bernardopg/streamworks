@@ -54,10 +54,11 @@ export interface Channel {
    */
   progress_key?: string;
   /**
-   * Fonte que tocou, quando `id` é o do título. O título leva o id da melhor
-   * fonte: quando ela sai do catálogo, é por esta que ele é reencontrado.
+   * Outras fontes do mesmo filme ou episódio, a que tocou na frente. O título
+   * leva o id de uma delas: quando essa sai do catálogo, é por estas que ele
+   * é reencontrado.
    */
-  source_id?: string;
+  source_ids?: string[];
   /** Áudio da fonte de VOD (`dublado`, `dual`, `legendado`); vazio quando ela não diz. */
   audio?: string;
   /**

@@ -249,10 +249,15 @@ que o filme estava. Regras:
 
 - O progresso é do título, não da fonte (`progress_key` no Hub,
   `progressAliases` no Android). Recentes guardam uma entrada por título. O id
-  do título é o da melhor fonte e muda com ela, então o registro leva também a
-  fonte que tocou (`source_id`) e vale o mais recente entre os que casam.
-- Fonte com menos da metade da duração já salva é outro vídeo (aviso de "fora
-  do ar", trailer): não apaga nem move o ponto do filme.
+  do título é o da melhor fonte e muda com ela, então o registro leva também
+  até seis das outras fontes, a que tocou na frente (`source_ids`), e vale o
+  mais recente entre os que têm uma fonte em comum. No Hub, quem liga o título
+  ao registro é o App ao abrir o player, qualquer que seja a tela de origem.
+- Vídeo de menos de dez minutos e com menos da metade da duração já salva é
+  outro (aviso de "fora do ar", trailer): não apaga nem move o ponto do filme.
+  Acima disso, a duração nova vale, porque a salva pode ser a errada.
+- A troca automática de fonte não conta como escolha: o filme que a pessoa
+  pediu enquanto isso continua abrindo.
 - Título salvo (recentes, Minha lista, Continuar assistindo) consulta
   `/api/vod/sources` antes de tocar, porque a URL guardada pode ter morrido.
   Sem resposta em 2,5 s, toca a guardada. Se outro título for aberto nesse

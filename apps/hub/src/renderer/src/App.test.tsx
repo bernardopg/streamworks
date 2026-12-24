@@ -2,9 +2,9 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { apiProbe, fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands, fetchVodSources, lookupChannelGroups } from '@/api/client'
+import { apiProbe, fetchAddonCatalogs, fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands, fetchVodSources, lookupChannelGroups, fetchVodMovies, fetchVodSummary } from '@/api/client'
 import type { AddonItem } from '@/api/client'
-import type { Category, Channel, ChannelGroup, VodSeries } from '@/types'
+import type { Category, Channel, ChannelGroup, ChannelVariant, VodSeries } from '@/types'
 import { useAppContext } from '@/context/AppContext'
 import { takeAddonTitle, takeSeries } from '@/lib/cinemaIntent'
 import { channelToGroup } from '@/lib/groups'
@@ -21,6 +21,11 @@ vi.mock('@/api/client', () => ({
   savePreferences: vi.fn(),
   lookupChannelGroups: vi.fn().mockResolvedValue({}),
   fetchVodSources: vi.fn(),
+  fetchVodMovies: vi.fn(),
+  fetchVodSeries: vi.fn(),
+  fetchVodRecordings: vi.fn(),
+  fetchVodSummary: vi.fn(),
+  fetchAddonCatalogs: vi.fn(),
   apiBase: () => '',
 }))
 
@@ -92,8 +97,10 @@ vi.mock('@/components/CategoryRow', () => ({
 }))
 
 vi.mock('@/components/VideoPlayer', () => ({
-  default: ({ channel, onClose, onZap, onLastChannel, onToggleMinimize, minimized, neighbours }: {
+  default: ({ channel, variants, onPlay, onClose, onZap, onLastChannel, onToggleMinimize, minimized, neighbours }: {
     channel: Channel
+    variants?: ChannelVariant[]
+    onPlay: (channel: Channel, mode?: 'inline' | 'mpv', variants?: ChannelVariant[]) => void
     neighbours?: ChannelGroup[]
     onClose: () => void
     onZap?: (direction: 1 | -1) => void
@@ -102,6 +109,8 @@ vi.mock('@/components/VideoPlayer', () => ({
     minimized?: boolean
   }) => (
     <div role="dialog" aria-label={`Player mock ${channel.title}`} data-minimized={minimized ? 'true' : 'false'}>
+      <span>Progresso {channel.progress_key}</span>
+      {variants && <button onClick={() => onPlay(variants.find(v => v.id !== channel.id)!, 'inline', variants)}>Source failed</button>}
       <button onClick={onClose}>Close player</button>
       {onZap && <button onClick={() => onZap(1)}>Zap next</button>}
       {onZap && <button onClick={() => onZap(-1)}>Zap previous</button>}
@@ -179,7 +188,14 @@ vi.mock('@/components/LivePanel', () => ({
     </div>
   ),
 }))
-vi.mock('@/components/CinemaPanel', () => ({ default: () => <div>Cinema panel</div> }))
+// Um texto marca a tela. O teste que precisa provar o que o App liga ao painel
+// pede o de verdade (`cinema.real`).
+const cinema = vi.hoisted(() => ({ real: false }))
+vi.mock('@/components/CinemaPanel', async importOriginal => {
+  const real = await importOriginal<typeof import('@/components/CinemaPanel')>()
+  const Panel = real.default
+  return { ...real, default: (props: React.ComponentProps<typeof Panel>) => cinema.real ? <Panel {...props} /> : <div>Cinema panel</div> }
+})
 vi.mock('@/components/HubPanel', () => ({
   VERSION: '0.0.0',
   // Lê o favorito pelo contexto, como o ChannelCard real.
@@ -236,6 +252,7 @@ describe('App', () => {
     }))
     vi.mocked(fetchCategoryBrands).mockResolvedValue({ ok: true, category: '', brands: [] })
     vi.mocked(apiProbe).mockResolvedValue({ ok: true })
+    cinema.real = false
   })
 
   it('carrega categorias sem hero, abre player pelo card e fecha pelo Escape', async () => {
@@ -465,6 +482,79 @@ describe('App', () => {
     await act(async () => answer({ ok: true, items: [{ id: 'vod_b', title: 'Filme Lento', url: 'http://example.test/b.mp4', source: 'b' }] }))
     expect(screen.getByRole('dialog', { name: /player mock canal vivo/i })).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: /player mock filme lento/i })).not.toBeInTheDocument()
+  })
+
+  it('continuar assistindo no Cinema também busca as fontes atuais', async () => {
+    const user = userEvent.setup()
+    const saved = { ...channel('vod_a', 'Filme Pela Metade'), catalog: { kind: 'movie' } } as Channel
+    localStorage.setItem('iptv_library_v2', JSON.stringify({
+      updatedAt: 1, favorites: [], history: [],
+      vodProgress: { vod_a: { channel: saved, position: 900, duration: 6000, updatedAt: 1 } },
+    }))
+    vi.mocked(fetchVodSources).mockResolvedValue({ ok: true, items: [
+      { id: 'vod_b', title: 'Filme Pela Metade', url: 'http://example.test/novo.mp4', source: 'b' },
+    ] })
+    vi.mocked(fetchVodSummary).mockResolvedValue({
+      ok: true, available: false, movies: 0, series: 0, recordings: 0, episodes: 0, countries: [], genres: [],
+    })
+    vi.mocked(fetchAddonCatalogs).mockResolvedValue({ ok: true, catalogs: [] })
+    cinema.real = true
+    window.history.replaceState(null, '', '#/cinema')
+    render(<App />)
+    await screen.findByText('Cinema em preparação')
+    await user.click(screen.getByRole('button', { name: 'Continuar Filme Pela Metade' }))
+    expect(await screen.findByRole('dialog', { name: /player mock filme pela metade/i })).toBeInTheDocument()
+    expect(fetchVodSources).toHaveBeenCalledWith('vod_a', expect.any(AbortSignal))
+    const { history } = JSON.parse(localStorage.getItem('iptv_library_v2') ?? '{}') as { history: Channel[] }
+    expect(history.map(item => item.url)).toEqual(['http://example.test/novo.mp4'])
+  })
+
+  it('a troca automática de fonte não cancela o filme que a pessoa acabou de pedir', async () => {
+    const user = userEvent.setup()
+    const film = (id: string, title: string) => ({ ...channel(id, title), catalog: { kind: 'movie' } }) as Channel
+    localStorage.setItem('iptv_library_v2', JSON.stringify({
+      updatedAt: 1, favorites: [], history: [film('vod_a', 'Filme Um'), film('vod_x', 'Filme Dois')],
+      // O ponto do primeiro filme foi salvo por outra fonte dele.
+      vodProgress: { vod_c: { channel: film('vod_c', 'Filme Um'), position: 900, duration: 6000, updatedAt: 1 } },
+    }))
+    vi.mocked(lookupChannelGroups).mockResolvedValue({})
+    const source = (id: string, title: string) => ({ id, title, url: `http://example.test/${id}.mp4`, source: id })
+    vi.mocked(fetchVodSources).mockResolvedValueOnce({ ok: true, items: [source('vod_b', 'Filme Um'), source('vod_c', 'Filme Um')] })
+    window.history.replaceState(null, '', '#/live/__history__')
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: 'Filme Um' }))
+    expect(await screen.findByText('Progresso vod_c')).toBeInTheDocument()
+
+    let answer: (value: Awaited<ReturnType<typeof fetchVodSources>>) => void = () => {}
+    vi.mocked(fetchVodSources).mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    await user.click(screen.getByRole('button', { name: 'Filme Dois' }))
+    await user.click(screen.getByRole('button', { name: 'Source failed' }))
+    expect(screen.getByRole('dialog', { name: /player mock filme um/i })).toBeInTheDocument()
+    await act(async () => answer({ ok: true, items: [source('vod_x', 'Filme Dois')] }))
+    expect(screen.getByRole('dialog', { name: /player mock filme dois/i })).toBeInTheDocument()
+  })
+
+  it('filme da Minha lista que demora a abrir não toma o player de outro canal', async () => {
+    const user = userEvent.setup()
+    const item = { id: 'vod_a', title: 'Filme da Lista', url: '', genre: 'Drama', logo: '', source: '', language: 'pt', country: 'BR' }
+    localStorage.setItem('iptv_library_v2', JSON.stringify({
+      updatedAt: 1, favorites: [], history: [channel('canal', 'Canal Vivo')], vodProgress: {},
+      workspace: { saved: [{ kind: 'movie', item }] },
+    }))
+    vi.mocked(lookupChannelGroups).mockResolvedValue({})
+    let answer: (value: Awaited<ReturnType<typeof fetchVodMovies>>) => void = () => {}
+    vi.mocked(fetchVodMovies).mockReturnValue(new Promise(resolve => { answer = resolve }))
+    window.history.replaceState(null, '', '#/live/__list__')
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: 'Filme da Lista' }))
+    window.history.replaceState(null, '', '#/live/__history__')
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+    await user.click(await screen.findByRole('button', { name: 'Canal Vivo' }))
+    await act(async () => answer({
+      ok: true, available: true, total: 1, offset: 0, limit: 100, items: [{ ...item, url: 'http://example.test/a.mp4' }],
+    }))
+    expect(screen.getByRole('dialog', { name: /player mock canal vivo/i })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /player mock filme da lista/i })).not.toBeInTheDocument()
   })
 
   it('backend incompatível numa categoria mostra o estado e as ações', async () => {

@@ -582,6 +582,35 @@ def test_episode_streams_include_every_copy(
     assert one is not None and len(one["streams"]) == 1
 
 
+def test_season_zero_is_not_mixed_with_the_first() -> None:
+    episodes = [
+        {
+            "id": f"vod_s{season}",
+            "kind": "episode",
+            "title": f"Farol T{season}",
+            "url": f"https://vod.example/s{season}.mp4",
+            "series_id": "s",
+            "season": season,
+            "episode": 1,
+        }
+        for season in (0, 1)
+    ]
+
+    class Vod:
+        def item(self, item_id: str) -> dict[str, Any]:
+            return next(item for item in episodes if item["id"] == item_id)
+
+        def series_videos(self, _series_id: str) -> dict[str, Any]:
+            return {"series": {}, "items": episodes}
+
+    videos = addon_export.CatalogExport._videos(episodes)
+    assert [(v["season"], v["episode"]) for v in videos] == [(0, 1), (1, 1)]
+    export = addon_export.CatalogExport(Vod(), LiveStore())  # type: ignore[arg-type]
+    found = export.streams("series", "streamworks:episode:vod_s0")
+    assert found is not None
+    assert [s["url"] for s in found["streams"]] == ["https://vod.example/s0.mp4"]
+
+
 def test_episode_without_number_streams_only_itself() -> None:
     class Vod:
         def item(self, item_id: str) -> dict[str, Any]:

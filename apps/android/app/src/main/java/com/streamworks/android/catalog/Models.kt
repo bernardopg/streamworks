@@ -53,10 +53,13 @@ data class Channel(
      */
     val country: String? = null,
     /**
-     * Fonte que tocou, quando `id` é o do título. O título leva o id da melhor
-     * fonte: quando ela sai do catálogo, é por esta que ele é reencontrado.
+     * Outras fontes do mesmo filme ou episódio, a que tocou na frente. O título
+     * leva o id de uma delas: quando essa sai do catálogo, é por estas que ele
+     * é reencontrado.
      */
-    val source_id: String? = null,
+    val source_ids: List<String> = emptyList(),
+    /** Chave do progresso no Hub; o app só a devolve como veio. */
+    val progress_key: String? = null,
 )
 
 /** Variante = Channel + rótulo curto para o popup de seleção. */

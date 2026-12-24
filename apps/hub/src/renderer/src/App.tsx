@@ -25,7 +25,7 @@ import CinemaPanel from '@/components/CinemaPanel'
 import { customCategorySlug, useSidebarPreferences } from '@/hooks/useSidebarPreferences'
 import { deferEffect } from '@/lib/deferEffect'
 import { useMediaQuery } from '@/lib/media'
-import { resumeVod } from '@/lib/vod'
+import { resumeVod, withProgress } from '@/lib/vod'
 import { openAddonTitle, openSeries } from '@/lib/cinemaIntent'
 import { CINEMA_SLUG, LIVE_SLUG, OPERATIONS_SLUG, PLAYLISTS_SLUG, parseRoute, routeHash } from '@/lib/routes'
 import type { OperationsTab } from '@/lib/routes'
@@ -313,10 +313,14 @@ export default function App() {
     return () => cleanups.forEach(cleanup => cleanup?.())
   }, [activeCategory, backendReady, loadCategoryBrands, sidebarPreferences.preferences.custom])
 
-  // Cada abertura ou fechamento invalida a busca de fontes que ainda corre.
-  const playRequest = useRef(0)
-  const openPlayer = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline', variants?: ChannelVariant[]) => {
-    playRequest.current += 1
+  // O progresso muda a cada poucos segundos: pela ref, sem recriar os callbacks.
+  const { continueWatching } = library
+  const progressRef = useRef(continueWatching)
+  useEffect(() => { progressRef.current = continueWatching }, [continueWatching])
+
+  // Todo título passa por aqui, então é aqui que ele encontra o próprio progresso.
+  const showPlayer = useCallback((opened: Channel, mode: 'inline' | 'mpv', sources?: ChannelVariant[]) => {
+    const [channel, variants] = withProgress(opened, sources, progressRef.current)
     const previous = playerRef.current
     // "Último canal" só muda quando troca de canal, não de fonte do mesmo canal.
     if (
@@ -329,15 +333,36 @@ export default function App() {
     pushHistory(channel)
   }, [pushHistory])
 
+  // Cada abertura ou fechamento invalida a busca de fontes que ainda corre.
+  const playRequest = useRef(0)
+  const openPlayer = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline', variants?: ChannelVariant[]) => {
+    playRequest.current += 1
+    showPlayer(channel, mode, variants)
+  }, [showPlayer])
+
+  // O player também troca de fonte sozinho, quando a atual falha. Isso não é
+  // uma escolha nova: o título que a pessoa acabou de pedir continua valendo.
+  const playFromPlayer = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline', variants?: ChannelVariant[]) => {
+    const current = playerRef.current.channel?.id
+    if (current && variants?.some(variant => variant.id === current)) showPlayer(channel, mode, variants)
+    else openPlayer(channel, mode, variants)
+  }, [openPlayer, showPlayer])
+
+  // Para quem ainda vai consultar o catálogo antes de tocar.
+  const beginOpening = useCallback(() => {
+    const request = playRequest.current += 1
+    return (channel: Channel, variants?: ChannelVariant[], mode: 'inline' | 'mpv' = 'inline') => {
+      if (playRequest.current === request) openPlayer(channel, mode, variants)
+    }
+  }, [openPlayer])
+
   // Início, favoritos e recentes guardam uma fonte só. Filme salvo busca as
   // fontes atuais antes de tocar, porque a URL guardada pode ter morrido.
   const openSaved = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline', variants?: ChannelVariant[]) => {
     if (variants?.length || !channel.id.startsWith('vod_')) return openPlayer(channel, mode, variants)
-    const request = playRequest.current += 1
-    void resumeVod(channel).then(([current, sources]) => {
-      if (playRequest.current === request) openPlayer(current, mode, sources)
-    })
-  }, [openPlayer])
+    const play = beginOpening()
+    void resumeVod(channel).then(([current, sources]) => play(current, sources, mode))
+  }, [beginOpening, openPlayer])
 
   const closePlayer = useCallback(() => {
     playRequest.current += 1
@@ -373,8 +398,8 @@ export default function App() {
   const zap = useCallback((direction: 1 | -1) => {
     if (!canZap) return
     const next = zapList[(zapIndex + direction + zapList.length) % zapList.length]
-    openPlayer(next.primary, 'inline', next.variant_count > 1 ? next.variants : undefined)
-  }, [canZap, openPlayer, zapIndex, zapList])
+    openSaved(next.primary, 'inline', next.variant_count > 1 ? next.variants : undefined)
+  }, [canZap, openSaved, zapIndex, zapList])
 
   const goToLastChannel = useCallback(() => {
     if (lastChannel) openPlayer(lastChannel.channel, 'inline', lastChannel.variants)
@@ -662,7 +687,7 @@ export default function App() {
             ) : activeCategory === '__addons__' ? (
               <section className="mx-auto max-w-4xl p-[var(--page-pad)]"><h1 className="my-4 text-xl font-bold">Addons</h1><AddonsPanel backendReady={backendReady}/></section>
             ) : activeCategory === '__list__' ? (
-              <SavedPage navigate={selectCategory} play={(channel, variants) => openSaved(channel, 'inline', variants)}/>
+              <SavedPage navigate={selectCategory} begin={beginOpening}/>
             ) : activeCategory === '__resume__' ? (
               library.continueWatching.length ? <ResumeRow all entries={library.continueWatching} onPlay={(channel, variants) => openSaved(channel, 'inline', variants)}/> : <p className="p-6">Nenhum título em andamento.</p>
             ) : activeCategory === LIVE_SLUG || activeCategory === '__guide__' ? (
@@ -674,7 +699,11 @@ export default function App() {
                 onGroupsChange={setGridZapList}
               />
             ) : activeCategory === CINEMA_SLUG ? (
-              <CinemaPanel kids={kids} onPlay={(channel, variants) => openPlayer(channel, 'inline', variants)} />
+              <CinemaPanel
+                kids={kids}
+                onPlay={(channel, variants) => openPlayer(channel, 'inline', variants)}
+                onResume={channel => openSaved(channel)}
+              />
             ) : activeCategory === PLAYLISTS_SLUG ? (
               <PlaylistsPanel backendReady={backendReady} onChange={refreshCatalog} />
             ) : activeCategory === OPERATIONS_SLUG && !window.electron
@@ -800,7 +829,7 @@ export default function App() {
             variants={player.variants}
             onClose={closePlayer}
             onSwitchMode={switchPlayerMode}
-            onPlay={openPlayer}
+            onPlay={playFromPlayer}
             minimized={Boolean(player.minimized)}
             onToggleMinimize={toggleMinimized}
             onZap={canZap ? zap : undefined}

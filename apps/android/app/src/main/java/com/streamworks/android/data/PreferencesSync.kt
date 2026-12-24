@@ -55,7 +55,7 @@ object PreferencesDocument {
 
     private fun decodeChannel(element: JsonElement): Channel? = runCatching {
         json.decodeFromJsonElement<Channel>(element).takeIf { it.id.isNotBlank() && it.url.isNotBlank() }
-            ?.let { it.copy(id = localId(it.id), source_id = it.source_id?.let(::localId)) }
+            ?.let { it.copy(id = localId(it.id), source_ids = it.source_ids.map(::localId)) }
     }.getOrNull()
 
     /**
@@ -75,7 +75,7 @@ object PreferencesDocument {
      * compartilham o documento.
      */
     internal fun encodeChannel(channel: Channel): JsonObject {
-        val shared = channel.copy(id = hubId(channel.id), source_id = channel.source_id?.let(::hubId))
+        val shared = channel.copy(id = hubId(channel.id), source_ids = channel.source_ids.map(::hubId))
         val encoded = json.encodeToJsonElement(shared).jsonObject
         return buildJsonObject {
             if (shared.id.startsWith(CATALOG_TITLE)) put("catalog", buildJsonObject { put("kind", "movie") })

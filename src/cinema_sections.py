@@ -78,7 +78,9 @@ _RULES = tuple(
 #: Grupos que as fontes usam para conteúdo adulto ("XXX_RUS", "FILMES | XXX
 #: ADULTOS", "FILMES PORNO"). Casa pelo gênero declarado, não pelo título.
 ADULT_GENRE = re.compile(
-    r"xxx|adult|porn|erotic|er[oó]tic|hentai|\+ ?18|18 ?\+", re.IGNORECASE
+    # "Adult Swim" é o bloco de animação do Cartoon Network, não estante +18.
+    r"xxx|adult(?!\s*swim)|porn|erotic|er[oó]tic|hentai|\+ ?18|18 ?\+",
+    re.IGNORECASE,
 )
 _NOT_WORD_RE = re.compile(r"[^a-z0-9]+")
 

@@ -212,7 +212,13 @@ def _year_fits(item_year: object, sheet_year: int | None) -> bool:
 
 
 def _same_episode(item: Mapping[str, Any], season: int, episode: int) -> bool:
-    return int(item.get("season") or 1) == season and item.get("episode") == episode
+    return _season(item) == season and item.get("episode") == episode
+
+
+def _season(item: Mapping[str, Any]) -> int:
+    """Sem temporada declarada é a primeira; a 0 é a dos especiais."""
+    season = item.get("season")
+    return 1 if season is None else int(season)
 
 
 class CatalogExport:
@@ -328,12 +334,20 @@ class CatalogExport:
         # quem montar o pedido à mão.
         if ADULT_GENRE.search(genre):
             return {"metas": []}
-        if genre and genre not in GENRES:
-            # Manifesto em cache no cliente, de antes dos gêneros únicos.
-            genre = next(iter(shelf_genres(genre)), genre)
         page = listing(
             query=search, genre=genre, limit=PAGE_SIZE, offset=skip, view="titles"
         )
+        if (
+            genre
+            and genre not in GENRES
+            and page.get("view") == "titles"
+            and (current := next(iter(shelf_genres(genre)), ""))
+        ):
+            # Manifesto em cache no cliente, de antes dos gêneros únicos. Só
+            # no banco agrupado: o anterior ainda guarda o nome da estante.
+            page = listing(
+                query=search, genre=current, limit=PAGE_SIZE, offset=skip, view="titles"
+            )
         return {"metas": [_preview(item, content_type) for item in page["items"]]}
 
     def _live_page(self, search: str, genre: str, skip: int) -> list[dict[str, Any]]:
@@ -409,7 +423,7 @@ class CatalogExport:
         seen: set[tuple[int, int]] = set()
         ordinal: dict[int, int] = {}
         for item in items:
-            season = int(item.get("season") or 1)
+            season = _season(item)
             ordinal[season] = ordinal.get(season, 0) + 1
             episode = item.get("episode")
             if episode is not None:
@@ -474,9 +488,7 @@ class CatalogExport:
                 copies = [
                     other
                     for other in (found or {"items": [item]})["items"]
-                    if _same_episode(
-                        other, int(item.get("season") or 1), item["episode"]
-                    )
+                    if _same_episode(other, _season(item), item["episode"])
                 ]
             return {"streams": [_vod_stream(copy) for copy in copies]}
         return None

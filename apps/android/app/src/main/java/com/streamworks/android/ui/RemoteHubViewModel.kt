@@ -3,6 +3,7 @@ package com.streamworks.android.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
 import com.streamworks.android.data.AddonNeedsConfiguration
@@ -367,6 +368,23 @@ internal fun ChannelGroup.withCurrentSources(current: List<VodSource>): ChannelG
     if (others.isEmpty()) return this
     val all = listOf(primary) + others
     return copy(variants = all, variant_count = all.size)
+}
+
+/** Fontes guardadas com um título do histórico: cada uma é uma chance de reencontrá-lo. */
+private const val MAX_SOURCE_IDS = 6
+
+/**
+ * O título no histórico: o id é o do título, e as fontes vão junto, a que toca
+ * na frente. Aberto do histórico, o card tem uma fonte só, com o id do título:
+ * ficam as que já estavam em [saved].
+ */
+internal fun titleEntry(group: ChannelGroup, playing: ChannelVariant, saved: Channel?): Channel {
+    val sources = listOf(playing.id) + group.variants.map { it.id } + saved?.source_ids.orEmpty()
+    return playing.toChannel().copy(
+        id = group.key,
+        source_ids = sources.distinct().filter { it != group.key }.take(MAX_SOURCE_IDS),
+        progress_key = saved?.progress_key,
+    )
 }
 
 /**

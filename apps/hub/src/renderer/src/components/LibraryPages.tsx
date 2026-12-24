@@ -31,8 +31,15 @@ export function SaveButton({ entry }: { entry: Saved }) {
   </button>
 }
 
-interface Props { navigate: (slug: string) => void; play: (channel: Channel, variants?: ChannelVariant[]) => void }
-export function SavedPage({ navigate, play }: Props) {
+interface Props {
+  navigate: (slug: string) => void
+  /**
+   * Chamada no clique, antes de consultar o catálogo. A função devolvida toca o
+   * título, a não ser que outro tenha sido aberto (ou o player fechado) enquanto isso.
+   */
+  begin: () => (channel: Channel, variants?: ChannelVariant[]) => void
+}
+export function SavedPage({ navigate, begin }: Props) {
   const { workspace, customize } = useAppContext()
   const list = workspace?.saved ?? []
   const [error, setError] = useState('')
@@ -41,6 +48,7 @@ export function SavedPage({ navigate, play }: Props) {
     if (entry.kind === 'movie') {
       setBusy(true)
       setError('')
+      const play = begin()
       try {
         const res = await fetchVodMovies({ q: entry.item.title, limit: 100 })
         const item = res.items.find(v => v.id === entry.item.id || v.sources?.some(source => source.id === entry.item.id) || identity({kind:'movie',item:v}) === identity(entry))

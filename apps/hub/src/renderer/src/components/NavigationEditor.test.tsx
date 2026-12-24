@@ -50,7 +50,7 @@ describe('Navegação pessoal', () => {
     expect(prefs.saved[0].item.url).toBe('')
     expect(JSON.stringify(prefs)).not.toContain('segredo')
     view.rerender(<AppContext.Provider value={makeAppContext({customize,workspace:prefs})}>
-      <SavedPage navigate={vi.fn()} play={vi.fn()}/><SaveButton entry={addon}/>
+      <SavedPage navigate={vi.fn()} begin={vi.fn()}/><SaveButton entry={addon}/>
     </AppContext.Provider>)
     expect(screen.getByText('Na minha lista')).toHaveAttribute('aria-pressed','true')
     fireEvent.click(screen.getByLabelText('Remover Teste'))
@@ -79,7 +79,7 @@ describe('Abrir um título salvo', () => {
       .mockResolvedValueOnce({...page,items:[{...entry.item,url:'https://example.invalid/video'}]})
     try {
       render(<AppContext.Provider value={makeAppContext({workspace:{saved:[entry]}})}>
-        <SavedPage navigate={vi.fn()} play={play}/>
+        <SavedPage navigate={vi.fn()} begin={() => play}/>
       </AppContext.Provider>)
       fireEvent.click(screen.getByText('A viagem'))
       expect(await screen.findByRole('alert')).toHaveTextContent(/indisponível/)
@@ -112,7 +112,7 @@ describe('Abrir um título salvo', () => {
     })
     try {
       const saved = [{ kind: 'movie', item: { ...item, id: 'm2', url: '', source: '', sources: undefined } }] as Saved[]
-      render(<AppContext.Provider value={makeAppContext({ workspace: { saved } })}><SavedPage navigate={vi.fn()} play={play} /></AppContext.Provider>)
+      render(<AppContext.Provider value={makeAppContext({ workspace: { saved } })}><SavedPage navigate={vi.fn()} begin={() => play} /></AppContext.Provider>)
       fireEvent.click(screen.getByText('A viagem'))
       await waitFor(() => expect(play).toHaveBeenCalled())
       expect(play.mock.lastCall?.[1].map((v: { id: string }) => v.id)).toEqual(['m1', 'm2'])
@@ -129,7 +129,7 @@ describe('Abrir um título salvo', () => {
       {kind:'series',item:{id:'s9',title:'Série salva'}},
     ] as Saved[]
     render(<AppContext.Provider value={makeAppContext({workspace:{saved}})}>
-      <SavedPage navigate={navigate} play={vi.fn()}/>
+      <SavedPage navigate={navigate} begin={vi.fn()}/>
     </AppContext.Provider>)
     fireEvent.click(screen.getByText('Filme salvo'))
     expect(takeAddonTitle()?.id).toBe('tt123')
