@@ -254,7 +254,9 @@ def test_carry_over_expires_and_respects_blocked_hosts(tmp_path, monkeypatch):
     def carried():
         return [
             entry.attrs["iptv-source"]
-            for entry in pipeline._vod_carry_over(published, set(), set())
+            for entry in pipeline._vod_carry_over(
+                pipeline.iter_playlist_file(published), set(), set()
+            )
         ]
 
     assert carried() == ["nova"]
@@ -276,3 +278,28 @@ def test_vod_job_reads_the_published_catalog(project_env, tmp_path, monkeypatch)
     assert (first["published"], first["carried_over"]) == (12, 0)
     assert (second["published"], second["carried_over"]) == (12, 6)
     assert second["publish_gate"]["held"] is False
+
+
+def test_film_left_in_the_channel_list_reaches_the_vod(tmp_path, monkeypatch):
+    """A fonte esvaziou antes de o filme passar ao VOD: só a lista de canais o tem."""
+    _carry_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("IPTV_TVG_TYPE_VOD", "1")
+    channels = tmp_path / "functional.m3u"
+    channels.write_text(
+        "#EXTM3U\n"
+        '#EXTINF:-1 tvg-type="movie" group-title="Geral" iptv-group-raw="Drama",'
+        "Filme Preso • Geral\nhttps://so-canal.example/f/1.mp4\n"
+        '#EXTINF:-1 group-title="Geral",Canal • Geral\nhttps://tv.example/live.m3u8\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(pipeline, "_published_playlist", lambda: (channels, {}))
+    source = inventory(tmp_path, [("movie", "movie", "a", 4)])
+    fake_http(monkeypatch, lambda url: True)
+    out = tmp_path / "out.m3u"
+
+    report = pipeline._sample_vod(source, out, 2, 3, 2, tmp_path / "sem-vod.m3u")
+
+    text = out.read_text(encoding="utf-8")
+    assert report["carried_over"] == 1
+    assert "Filme Preso\nhttps://so-canal.example/f/1.mp4" in text
+    assert "tv.example" not in text

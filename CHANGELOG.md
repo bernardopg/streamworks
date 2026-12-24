@@ -57,6 +57,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Pipeline: o canal que está no ar não sai mais da lista porque outra fonte dá
+  outro país ao mesmo endereço, porque o país estava só no grupo da fonte ou
+  porque o host foi bloqueado automaticamente antes do teste.
+- Pipeline: o filme que ainda está na lista de canais espera ali até o VOD
+  publicado o servir, e o job de VOD passa a buscá-lo também nessa lista.
+- Pipeline: a trava reconhece o filme que passou ao VOD mesmo quando a
+  pontuação do título mudou.
 - Hub e Android: playlist HLS servida como `.txt` ou `text/plain` toca.
 - Hub e Android: filme salvo num aparelho é reconhecido como filme nos outros,
   e não como canal ao vivo com a URL do dia em que foi salvo.

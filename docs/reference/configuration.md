@@ -750,7 +750,7 @@ verificação de reprodução.
 | `IPTV_STREAM_VAULT_PROBATION_KNOWN_PCT` | `25` | A mesma fatia para canais de família do registro (`src/channel_families.json`): Premiere, SporTV, ESPN... |
 | `IPTV_PUBLISH_MAX_DROP_PCT` | `10` | Trava do daily (AUD-52): queda de publicados acima desta porcentagem, contra o snapshot de `current.json`, grava o snapshot sem trocar o ponteiro e termina o run como segurado (exit 3). `0` desliga. Medido em 30 pares de dailies: a pior queda normal foi 5,4%. |
 | `IPTV_PUBLISH_MAX_DEAD_PCT` | `10` | Teto de mortes provadas que a trava do daily desconta. O canal no ar que reprova ganha um segundo teste no mesmo run; se os dois forem definitivos, ou se ele esgotar a carência de falhas, sai do publicado sem contar como perda. Acima do teto nada é descontado, porque morte em massa costuma ser defeito nosso ou queda de rede. `0` desliga o desconto. |
-| `IPTV_LINEAR_CARRY_DAYS` | `7` | Dias que um canal no ar continua no pool depois que a fonte dele sumiu. A validação testa cada um todo dia. |
+| `IPTV_LINEAR_CARRY_DAYS` | `7` | Dias que um canal no ar continua no pool depois que a fonte dele sumiu. A validação testa cada um todo dia. Vale também para o canal cujo host foi bloqueado automaticamente: ele passa pelo teste e só sai com a morte provada. |
 | `IPTV_PUBLISH_ALLOW_DROP` | `0` | Com `1`, o daily publica mesmo acima da trava. Para liberar um run já segurado sem refazer o daily, use `streamworks cli publish-held --run-id RUN_ID`. |
 | `IPTV_FULL_GATE_MODE` | `enforcing` | `enforcing` grava `quality-*.json` e bloqueia promoção quando o gate falha; `audit` apenas avisa. |
 | `IPTV_FULL_MAX_TRANSIENT_PCT` | `20.0` | Teto de `transient_unresolved` do full gate; valores acima bloqueiam a promoção do snapshot. |

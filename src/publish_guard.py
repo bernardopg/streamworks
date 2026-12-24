@@ -177,12 +177,13 @@ def _vod_database(pointer: Path | None) -> Path | None:
     return database if digest.hexdigest() == expected else None
 
 
-def _migrated_ids(path: Path, pointer: Path | None) -> set[bytes]:
+def migrated_ids(path: Path, pointer: Path | None) -> set[bytes]:
     """Identidades de ``path`` declaradas como VOD e já servidas pelo VOD.
 
     O título do banco pode ser mais completo que o da lista, porque o catálogo
     refaz o que a fonte cortou ("Bio-Broly" vira "Dragon Ball Z: O Combate
-    Final, Bio-Broly"); por isso basta o da lista estar contido nele.
+    Final, Bio-Broly"); por isso basta o da lista estar contido nele. A
+    pontuação não conta: "George, o Curioso" e "George o Curioso" são o mesmo.
     """
     database = _vod_database(pointer)
     if database is None:
@@ -202,15 +203,19 @@ def _migrated_ids(path: Path, pointer: Path | None) -> set[bytes]:
                 found = classify_vod(entry)
                 if found is None or found.reason != "declared":
                     return False
-                wanted = _fold(extract_vod_metadata(entry).title)
+                wanted = _words(_fold(extract_vod_metadata(entry).title))
                 rows = db.execute(
                     "SELECT title_search FROM items WHERE url=?", (url,)
                 ).fetchall()
-                return bool(wanted) and any(wanted in row[0] for row in rows)
+                return bool(wanted) and any(wanted in _words(row[0]) for row in rows)
 
             return _variant_ids(path, released)[1]
     except sqlite3.Error:
         return set()
+
+
+def _words(text: str) -> str:
+    return " ".join(re.findall(r"\w+", text))
 
 
 def _identity(url: str) -> bytes:
@@ -317,7 +322,7 @@ def evaluate(
     # Se a URL chegou à validação, a perda não foi territorial. Uma lista
     # vazia ou sem pool também não pode ser liberada só por uma revisão.
     eligible = len(old_ids)
-    migrated = _migrated_ids(previous_dir / PUBLISHED_FILE, vod_pointer)
+    migrated = migrated_ids(previous_dir / PUBLISHED_FILE, vod_pointer)
     if (reviewed or migrated) and pool_after and new_ids:
         pool_ids, _ = _variant_ids(candidate_dir / POOL_FILE)
         gone = old_ids - new_ids - pool_ids
