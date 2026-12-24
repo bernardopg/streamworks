@@ -357,6 +357,7 @@ def test_enrich_catalog_respects_cache_budget_and_errors(tmp_path: Path) -> None
         "found": 2,
         "miss": 0,
         "vertical": 0,
+        "aside": 0,
         "skipped": 0,
         "errors": 1,
     }
@@ -368,6 +369,7 @@ def test_enrich_catalog_respects_cache_budget_and_errors(tmp_path: Path) -> None
         "found": 0,
         "miss": 0,
         "vertical": 0,
+        "aside": 0,
         "skipped": 2,
         "errors": 1,
     }
@@ -531,6 +533,7 @@ def test_enrich_catalog_without_budget_logs_progress(tmp_path: Path) -> None:
         "found": 250,
         "miss": 0,
         "vertical": 0,
+        "aside": 0,
         "skipped": 0,
         "errors": 0,
     }

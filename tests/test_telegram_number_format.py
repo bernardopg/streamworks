@@ -465,10 +465,26 @@ def test_cinema_records_notification_uses_ptbr_numbers(bot) -> None:
     assert "2,269" not in text
 
 
-def test_enrich_summary_tells_vertical_miniseries_apart(bot) -> None:
-    text = bot._enrich_summary({"found": 1, "miss": 1343, "vertical": 1222})
+def test_enrich_notification_counts_the_whole_catalog(bot) -> None:
+    """O que o run consultou não é o total de títulos sem ficha."""
+    bot.VOD_ENRICH_STATE.parent.mkdir(parents=True, exist_ok=True)
+    row = {"titles": 44672, "found": 38000, "missing": 2601, "aside": 4071}
+    state = {
+        "status": "completed",
+        "finished_at": datetime.now(timezone.utc).isoformat(),
+        "summary": {"found": 12, "miss": 462},
+        "catalog": {"movie": row, "series": {**row, "missing": 604, "aside": 0}},
+    }
+    bot.VOD_ENRICH_STATE.write_text(json.dumps(state), encoding="utf-8")
 
-    assert "1.343 sem correspondência (1.222 minisséries verticais) · " in text
+    bot.maybe_notify_enrich()
+
+    outbox = bot.ROOT / "data" / "telegram-outbox"
+    text = json.loads(next(outbox.glob("*.json")).read_text())["text"]
+    assert "12 encontrados · 462 sem correspondência" in text
+    movies = "Filmes: 38.000 com ficha · 2.601 sem ficha · 4.071 fora do TMDB"
+    assert movies in text
+    assert text.splitlines()[-1].endswith("Séries: 38.000 com ficha · 604 sem ficha")
 
 
 def test_run_progress_uses_ptbr_numbers(bot, monkeypatch) -> None:

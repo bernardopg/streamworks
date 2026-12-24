@@ -257,7 +257,8 @@ def test_poster_breaks_the_tie_between_homonyms() -> None:
     tmdb = {"farol": results}
 
     assert _find(Tmdb(tmdb), "farol") == 1
-    hints = TitleHints(posters=frozenset({"capa.jpg"}))
+    cover = frozenset({"capa.jpg"})
+    hints = TitleHints(posters=cover, main_posters=cover)
     assert _find(Tmdb(tmdb), "farol", None, hints) == 2
 
 
@@ -267,14 +268,6 @@ def test_known_sheet_with_the_same_poster_is_a_candidate() -> None:
     hints = TitleHints(posters=frozenset({"capa.jpg"}), known=(known,))
 
     assert _find(Tmdb(), "cravo e canela", None, hints) == 8
-
-
-def test_vertical_miniseries_ignores_the_poster_of_the_source() -> None:
-    results = [_movie(2, "Gabriela, Cravo e Canela", 1983, poster_path="/capa.jpg")]
-    hints = TitleHints(posters=frozenset({"capa.jpg"}), vertical=True)
-
-    tmdb = Tmdb({"cravo e canela": results})
-    assert _find(tmdb, "cravo e canela", 1983, hints) is None
 
 
 # --- Títulos internacionais -------------------------------------------------
@@ -361,6 +354,7 @@ def test_cache_posters_have_the_format_of_a_search_result(tmp_path: Path) -> Non
             "original_title": "",
             "release_date": "1983",
             "poster_path": "/capa.jpg",
+            "vote_count": 0,
         }
     }
 
@@ -384,7 +378,7 @@ def test_catalog_hints_collect_every_evidence(tmp_path: Path) -> None:
         tmp_path / "vod.db",
         ("Obra (1983)", {"tvg-logo": POSTER, "tvg-id": "tt0000001"}),
         ("Obra (1983) [L]", {"tvg-logo": POSTER.replace("capa", "outra")}),
-        ("Amor de Aluguel", {"genre": "Dramas Curtos"}),
+        ("Amor Cruzado - Kesişen Aşk [L]", {}),
         ("धुरंधर [L]", {}),
         ("Sem Pista", {}),
     )
@@ -394,15 +388,17 @@ def test_catalog_hints_collect_every_evidence(tmp_path: Path) -> None:
 
     assert hints["obra", 1983] == TitleHints(
         posters=frozenset({"capa.jpg", "outra.jpg"}),
+        main_posters=frozenset({"capa.jpg", "outra.jpg"}),
         imdb_ids=frozenset({"tt0000001"}),
         known=(known["capa.jpg"],),
     )
-    assert hints["amor de aluguel", None] == TitleHints(vertical=True)
+    parts = hints["amor cruzado kesisen ask", None].parts
+    assert parts == ("amor cruzado", "kesisen ask")
     assert hints[meta.match_key("धुरंधर")].query == "धुरंधर"
     assert ("sem pista", None) not in hints
 
 
-def test_enrich_uses_hints_and_counts_vertical_misses(tmp_path: Path) -> None:
+def test_enrich_uses_hints_and_leaves_vertical_miniseries_out(tmp_path: Path) -> None:
     database = _catalog(
         tmp_path / "vod.db",
         ("Amor de Aluguel", {"genre": "Dramas Curtos"}),
@@ -430,13 +426,14 @@ def test_enrich_uses_hints_and_counts_vertical_misses(tmp_path: Path) -> None:
 
     assert summary == {
         "found": 1,
-        "miss": 2,
+        "miss": 1,
         "vertical": 1,
+        "aside": 1,
         "skipped": 0,
         "errors": 0,
     }
-    assert order[-1] == "amor de aluguel"
-    assert "2 sem correspondência (1 minisséries verticais)" in logs[-1]
+    assert order == ["cravo e canela", "zebra perdida"]
+    assert "1 sem correspondência, 1 fora da busca" in logs[-1]
 
 
 def test_enrich_replaces_a_cached_sheet_the_alias_contradicts(tmp_path: Path) -> None:
@@ -496,6 +493,24 @@ def test_title_restorer_gives_back_what_the_comma_cut(
         "Gabriela",
     ):
         assert restore(untouched) == untouched
+
+
+def test_title_restorer_leaves_the_tail_of_several_works(tmp_path: Path) -> None:
+    cache = MetadataCache(tmp_path / "meta.db")
+    for key, title in (
+        ("zeca|1967", "Viva, Zeca"),
+        ("zeca|1972", "Adeus, Zeca"),
+        ("zeca", "Viva, Zeca"),
+        ("nina|2001", "Volte, Nina"),
+        ("nina", "Volte, Nina"),
+    ):
+        cache.store("movie", key, {"tmdb_id": 1, "title": title})
+
+    restore = meta.title_restorer(cache.path)
+
+    assert restore("Zeca (1972)") == "Adeus, Zeca (1972)"
+    assert restore("Zeca") == "Zeca"
+    assert restore("Nina") == "Volte, Nina"
 
 
 @pytest.mark.parametrize("broken", [False, True])

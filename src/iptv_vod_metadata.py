@@ -19,6 +19,7 @@ import os
 import re
 import sqlite3
 import time
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -32,7 +33,7 @@ from urllib.request import Request, urlopen
 
 import cinema_sections
 import vod_title_aliases
-from iptv_vod import _QUALITY_RE, _YEAR_RE, _fold
+from iptv_vod import _QUALITY_RE, _fold, repair_title, title_year
 
 DEFAULT_CACHE_PATH = (
     Path(__file__).resolve().parents[1] / "data" / "cache" / "vod_metadata.db"
@@ -52,12 +53,19 @@ MISS_TTL_DAYS = 7
 FOUND_TTL_DAYS = 180
 #: Versão das regras de casamento. Subir o número faz todo ``miss`` antigo ser
 #: consultado de novo no enrich seguinte, sem esperar os 7 dias.
-MATCHER_VERSION = 2
+MATCHER_VERSION = 3
 #: Candidatos cujas capas são conferidas por título sem ficha (uma chamada cada).
 POSTER_MAX_CHECKS = 4
 SEARCH_RESULTS = 10
+#: Quantas vezes mais votado é o homônimo famoso que desmente a capa da fonte.
+FAMOUS_RATIO = 50
+#: Obra antiga com menos votos que isto só leva a capa depois da busca.
+OBSCURE_VOTES = 200
+OBSCURE_BEFORE = 2000
 #: Cortes do título tentados por série sem ficha (busca por pedaço, AUD-27).
 SPLIT_MAX_CUTS = 4
+#: Filmes candidatos a começo da série de uma sequência numerada ("Shrek 4").
+COLLECTION_BASES = 3
 #: Distância máxima entre o ano do título e o da ficha, a mesma da busca.
 YEAR_TOLERANCE = 3
 # AUD-25: ficha com nota do OMDb pendente vencia em 1 dia e refazia a busca
@@ -77,6 +85,21 @@ _SERIES_NOISE_RE = re.compile(
     r"^(?:serie|series|dorama|novela|anime)\s+"
     r"|\s+(?:s\d{1,2}(?:\s*e\d{1,3})?|t\d{1,2}|temporada\s+\d{1,2})$"
 )
+# Rótulo da estante na frente do nome: "Série | DOM S03", "Dorama | KARMA".
+_SHELF_PREFIX_RE = re.compile(
+    r"^\s*(?:s[eé]ries?|doramas?|reality|novelas?|animes?|filmes?)\s*\|\s*",
+    re.IGNORECASE,
+)
+# Marca de arquivo ou de versão que não é nome da obra.
+_JUNK_RE = re.compile(
+    r"\.(?:mkv|avi|mp4)\s*$|\|\s*latino\s*$|%20"
+    r"|\b(?:hybrid|hybird|colorized|kvcd|subtitulado|repack|0000|\d{2}\s?fps"
+    r"|eng(?:lish)?\s+sub(?:s|bed|titles?)?)\b",
+    re.IGNORECASE,
+)
+# Cópias numeradas do mesmo arquivo ("Cavaleiros de Camelot.27"). "Vol.2" e
+# "11.6" ficam: ali o número é da obra.
+_COPY_RE = re.compile(r"\b(?!(?:vol|parte?|cap)\.)([^\W\d_]{3,})\.\d{1,2}\s*$", re.I)
 
 Fetch = Callable[[str, dict[str, str]], Any]
 
@@ -91,13 +114,16 @@ class TitleHints:
     """
 
     posters: frozenset[str] = frozenset()
+    #: As capas mais repetidas entre as cópias do título. Só elas desempatam
+    #: homônimos: a cópia avulsa com a capa de outra obra é comum.
+    main_posters: frozenset[str] = frozenset()
     imdb_ids: frozenset[str] = frozenset()
     #: Resultados no formato da busca, das fichas em cache com a mesma capa.
     known: tuple[dict[str, Any], ...] = ()
     #: Título com acentos e pontuação, para o alfabeto que ``match_key`` mutila.
     query: str = ""
-    #: Minissérie vertical independente ("Dramas Curtos"), rara no TMDB.
-    vertical: bool = False
+    #: Pedaços do título cru entre " - ": "PT - original turco - inglês".
+    parts: tuple[str, ...] = ()
 
 
 def audio_flag(title: str) -> str:
@@ -115,17 +141,27 @@ def audio_flag(title: str) -> str:
 
 def match_key(title: str) -> tuple[str, int | None]:
     """Título dobrado sem qualidade, áudio, ano e pontuação, mais o ano achado."""
-    title = title.split(" • VOD ·", 1)[0]
-    year_match = _YEAR_RE.search(title)
-    year = int(year_match.group(1)) if year_match else None
-    cleaned = _AUDIO_RE.sub(" ", title)
-    cleaned = _QUALITY_RE.sub(" ", cleaned)
-    if year_match:
-        cleaned = cleaned.replace(year_match.group(1), " ")
-    cleaned = _NOISE_RE.sub(" ", cleaned)
-    key = _SERIES_NOISE_RE.sub(" ", _fold(cleaned)).strip()
+    title = repair_title(title).split(" • VOD ·", 1)[0]
+    found = title_year(title)
+    year = found[0] if found else None
+    if found:
+        head = title[: found[1]].rstrip(" ([")
+        if title[len(head) : found[1]].strip() and re.search(
+            r"\w", _NOISE_RE.sub(" ", head)
+        ):
+            # "Laura (1944) Dir: Otto Preminger Starring ...": acaba no ano.
+            title = head
+        else:
+            title = head + " " + title[found[1] + 4 :]
+        # "Detour 1945 Colorized (1945)": o ano repetido também sai.
+        title = re.sub(rf"(?<!\w){year}(?!\w)", " ", title)
+    cleaned = _SHELF_PREFIX_RE.sub("", _COPY_RE.sub(r"\1", title))
+    for noise in (_JUNK_RE, _AUDIO_RE, _QUALITY_RE, _NOISE_RE):
+        cleaned = noise.sub(" ", cleaned)
+    folded = " ".join(_fold(cleaned.replace("_", " ")).split())
+    key = _SERIES_NOISE_RE.sub(" ", folded).strip()
     if not key and year:
-        # "1917": o ano é o título inteiro, não um sufixo.
+        # "(1917)": o ano é o título inteiro, não um sufixo.
         return str(year), None
     return key, year
 
@@ -204,6 +240,68 @@ def _name_score(query: str, names: list[str]) -> float:
         ),
         default=0.0,
     )
+
+
+_PART_WORDS = frozenset({"parte", "part", "pt", "vol", "volume", "capitulo", "chapter"})
+_NUMERALS = {"i": 1, "v": 5, "x": 10}
+_WRITTEN = {
+    word: number
+    for number, words in enumerate(
+        ("um one uno", "dois duas two dos", "tres three", "quatro four cuatro"), 1
+    )
+    for word in words.split()
+}
+#: Maior número lido como sequência; acima disso é nome ("Área 51").
+MAX_SEQUEL = 20
+
+
+def _sequel(text: str) -> tuple[str, int | None]:
+    """``(base, número)`` de um título que termina no número da sequência."""
+    words = _canon(text).split()
+    if len(words) < 2:
+        return " ".join(words), None
+    *base, last = words
+    number = int(last) if last.isdecimal() else _NUMERALS.get(last)
+    if number is None and base[-1] in _PART_WORDS:
+        number = _WRITTEN.get(last)
+    if not number or number > MAX_SEQUEL:
+        return " ".join(words), None
+    if len(base) > 1 and base[-1] in _PART_WORDS:
+        base.pop()
+    return " ".join(base), number
+
+
+def _stated_number(name: str) -> int | None:
+    """Número da sequência no fim do nome ou antes do subtítulo ("Farol XI: X")."""
+    return _sequel(name)[1] or _sequel(name.partition(":")[0])[1]
+
+
+def _sequel_conflict(
+    query: str, names: Iterable[str], *, same_year: bool = False, tv: bool = False
+) -> bool:
+    """O número da sequência diz que é outro filme da mesma série?
+
+    "Homem-Formiga 3" se parece 97% com "Homem-Formiga", e a semelhança dava a
+    ficha do primeiro filme. Só os nomes parecidos opinam. Com o ano exato, o
+    número que falta de um lado não é conflito ("Riddick 3" é "Riddick", de
+    2013); em série, o número a mais no pedido costuma ser a temporada.
+    """
+    alike = [name for name in names if _name_score(query, [name]) >= MIN_SCORE]
+    mine = _sequel(query)[1]
+    compact = _canon(query).replace(" ", "")
+    for name in alike:
+        # Sem número no pedido, o do meio do nome não desmente: o pedido pode ter
+        # só o subtítulo.
+        theirs = _stated_number(name) if mine else _sequel(name)[1]
+        if (
+            (mine or 1) == (theirs or 1)
+            or compact == _canon(name).replace(" ", "")
+            or _title_part(query, name)
+            or (same_year and (mine is None or theirs is None))
+            or (tv and theirs is None)
+        ):
+            return False
+    return bool(alike)
 
 
 _SEGMENT_RE = re.compile(r"\s*,\s*|\s*:\s*|\s+[-–—]\s+")
@@ -296,12 +394,69 @@ def _query_variants(key: str) -> list[str]:
     )
     if spelled != key:
         variants.append(spelled)
+    if key.endswith(" the"):
+        # "Mummy Strikes The": o arquivo ordena pelo nome sem o artigo.
+        variants.append(f"the {key[:-4]}")
     return variants
 
 
 def _year(value: object) -> int | None:
     text = str(value or "")[:4]
     return int(text) if text.isdigit() else None
+
+
+_ARTICLES = frozenset({"o", "a", "os", "as", "the", "um", "uma"})
+
+
+def _same_name(query: str, names: Iterable[str]) -> bool:
+    """Mesmo nome, fora acento, pontuação, conectivo e o artigo do começo?"""
+
+    def bare(text: str) -> list[str]:
+        words = _canon(text).split()
+        return words[1:] if len(words) > 1 and words[0] in _ARTICLES else words
+
+    return any(bare(query) == bare(name) for name in names)
+
+
+def _outshone(result: Mapping[str, Any], namesakes: Iterable[Any]) -> bool:
+    """Obra antiga e quase desconhecida ao lado de um homônimo famoso e mais novo.
+
+    A fonte põe a capa do "Velozes e Furiosos" de 1954 no filme de 2001: neste
+    caso a capa é o erro. Homônimo novo e pouco votado continua valendo, porque
+    lançamento tem poucos votos.
+    """
+    year, votes = _result_year(result), int(result.get("vote_count") or 0)
+    return year is not None and any(
+        (_result_year(other) or 0) > year
+        and int(other.get("vote_count") or 0) >= FAMOUS_RATIO * max(votes, 4)
+        for other in namesakes
+    )
+
+
+def cover_owner(
+    kind: str, key: str, year: int | None, hints: TitleHints
+) -> dict[str, Any] | None:
+    """Obra do cache dona da capa da fonte e com o mesmo nome, se for uma só.
+
+    "Peter Pan" sem ano tem oito homônimos, e a popularidade escolhia um
+    enquanto a capa ao lado mostrava outro. O ano escrito vence a capa. Se uma
+    das capas principais não é conhecida, a busca decide, conferindo as imagens.
+    """
+    main = [
+        result
+        for result in hints.known
+        if str(result.get("poster_path") or "").rsplit("/", 1)[-1] in hints.main_posters
+    ]
+    if len({result["id"] for result in main}) != 1 or len(main) < len(
+        hints.main_posters
+    ):
+        return None
+    owner, found_year = main[0], _result_year(main[0])
+    if year is None and int(owner.get("vote_count") or 0) < OBSCURE_VOTES:
+        if found_year is not None and found_year < OBSCURE_BEFORE:
+            return None  # a busca confere se há um homônimo famoso
+    in_year = year is None or (found_year is not None and abs(found_year - year) <= 1)
+    return owner if in_year and _same_name(key, _result_names(owner)) else None
 
 
 class TmdbClient:
@@ -342,13 +497,148 @@ class TmdbClient:
             if sheet is not None:
                 return sheet
         hints = hints or TitleHints()
-        best = self._by_imdb(kind, key, year, hints)
+        best = cover_owner(kind, key, year, hints) or self._by_imdb(
+            kind, key, year, hints
+        )
         if best is None:
             seen: dict[int, dict[str, Any]] = {int(r["id"]): r for r in hints.known}
             best = self._by_title(kind, key, year, hints, seen)
             if best is None:
                 best = self._by_evidence(kind, key, year, hints, seen)
+            if best is None and kind == "movie":
+                best = self._by_collection(key, year, hints)
         return self._details(kind, int(best["id"])) if best is not None else None
+
+    def _by_collection(
+        self, key: str, year: int | None, hints: TitleHints
+    ) -> dict[str, Any] | None:
+        """Sequência numerada que o TMDB chama pelo subtítulo ("Shrek 4").
+
+        Acha o começo da série pelo nome sem o número e lê a coleção dele. A
+        capa ou o ano escolhem a parte. Sem os dois, vale a ordem de estreia,
+        se nenhuma parte numerada a desmente ("Star Wars 4" estreou primeiro).
+        """
+        base, number = _sequel(key)
+        if number is None:
+            return None
+        search = self._get(
+            "/search/movie", query=base, language="pt-BR", include_adult="false"
+        )
+        bases = [
+            result
+            for result in (search or {}).get("results", [])[:SEARCH_RESULTS]
+            if _name_score(base, _result_names(result)) >= MIN_SCORE
+            and not _sequel_conflict(base, _result_names(result))
+        ]
+        bases.sort(key=lambda r: -float(r.get("popularity") or 0))
+        tried: set[int] = set()
+        for first in bases[:COLLECTION_BASES]:
+            detail = self._get(f"/movie/{first['id']}", language="pt-BR") or {}
+            collection = int((detail.get("belongs_to_collection") or {}).get("id") or 0)
+            if not collection or collection in tried:
+                continue
+            tried.add(collection)
+            data = self._get(f"/collection/{collection}", language="pt-BR") or {}
+            parts = sorted(
+                (part for part in data.get("parts") or [] if part.get("release_date")),
+                key=lambda part: str(part["release_date"]),
+            )
+            part = self._collection_part(parts, first, number, year, hints)
+            if part is not None:
+                return part
+        return None
+
+    def _collection_part(
+        self,
+        parts: list[dict[str, Any]],
+        first: Mapping[str, Any],
+        number: int,
+        year: int | None,
+        hints: TitleHints,
+    ) -> dict[str, Any] | None:
+        for part in parts:
+            stated = {_stated_number(name) for name in _result_names(part)} - {None}
+            if stated and number not in stated:
+                continue  # a capa da parte XI no título "1" é erro da fonte
+            if str(part.get("poster_path") or "").rsplit("/", 1)[-1] in hints.posters:
+                return part
+        if year is not None:
+            for distance in (0, 1):
+                # Fora do ano exato, o número também tem de bater.
+                near = [
+                    part
+                    for index, part in enumerate(parts, start=1)
+                    if abs((_result_year(part) or 0) - year) <= distance
+                    and (distance == 0 or index == number)
+                ]
+                if near:
+                    return near[0] if len(near) == 1 else None
+            return None
+        ordered = all(
+            stated in (None, index)
+            for index, part in enumerate(parts, start=1)
+            for stated in map(_stated_number, _result_names(part))
+        )
+        if not ordered or number > len(parts) or parts[0]["id"] != first["id"]:
+            return None
+        return parts[number - 1]
+
+    def _by_segments(
+        self, kind: str, parts: tuple[str, ...], year: int | None
+    ) -> dict[str, Any] | None:
+        """Obra que o título cru nomeia em mais de uma língua, entre " - ".
+
+        "Amor Amargo - Acı Aşk - Bitter Love": cada pedaço é buscado sozinho,
+        e vale a obra em que dois pedaços diferentes batem, contando os
+        títulos alternativos. Em série, basta o nome original inteiro num
+        pedaço que não é o primeiro, em língua que não é português nem inglês,
+        se for de uma obra só.
+        """
+        unique = {_canon(part): part for part in parts if len(_canon(part)) >= 4}
+        if len(unique) < 2:
+            return None
+        tv = kind == "series"
+        found: dict[int, dict[str, Any]] = {}
+        hits: dict[int, set[str]] = {}
+        foreign: dict[int, dict[str, Any]] = {}
+        for position, (canon, part) in enumerate(unique.items()):
+            search = self._get(
+                "/search/tv" if tv else "/search/movie",
+                query=part,
+                language="pt-BR",
+                include_adult="false",
+            )
+            for result in (search or {}).get("results", [])[:SEARCH_RESULTS]:
+                names, tmdb_id = _result_names(result), int(result["id"])
+                found_year = _result_year(result)
+                if year and abs((found_year or 0) - year) > 1:
+                    continue
+                if _name_score(part, names) < MIN_SCORE or _sequel_conflict(
+                    part, names, tv=tv
+                ):
+                    continue
+                found[tmdb_id] = result
+                hits.setdefault(tmdb_id, set()).add(canon)
+                original = str(result.get("original_name") or "")
+                if (
+                    position
+                    and _canon(original) == canon
+                    and result.get("original_language") not in {None, "pt", "en"}
+                ):
+                    foreign[tmdb_id] = result
+        for tmdb_id in sorted(found, key=lambda i: (-len(hits[i]), i)):
+            names = _result_names(found[tmdb_id])
+            others = [
+                part for canon, part in unique.items() if canon not in hits[tmdb_id]
+            ]
+            if len({_canon(name) for name in names}) > 1 and len(hits[tmdb_id]) > 1:
+                return found[tmdb_id]
+            alternatives = self._alternative_names(kind, tmdb_id) if others else []
+            if alternatives and any(
+                _name_score(part, alternatives) >= MIN_SCORE for part in others
+            ):
+                return found[tmdb_id]
+        return next(iter(foreign.values())) if len(foreign) == 1 else None
 
     def _by_imdb(
         self, kind: str, key: str, year: int | None, hints: TitleHints
@@ -378,11 +668,8 @@ class TmdbClient:
 
         Título parcial em fronteira de separador com o ano exato, ou capa do
         TMDB com título compatível. Nos dois casos a prova tem de apontar uma
-        obra só; empate fica sem ficha. Minissérie vertical não passa por aqui:
-        a capa e o ano dela vêm de um filme parecido, escolhido pela fonte.
+        obra só; empate fica sem ficha.
         """
-        if hints.vertical:
-            return None
         candidates = [
             result
             for result in seen.values()
@@ -398,7 +685,12 @@ class TmdbClient:
             )
         )
 
+        number = _sequel(key)[1] if kind == "movie" else None
+
         def supported(result: dict[str, Any]) -> bool:
+            stated = {_stated_number(name) for name in _result_names(result)} - {None}
+            if number and stated and number not in stated:
+                return False  # a capa do "Farol XI" no "Farol 1" é erro da fonte
             return _corroborates(
                 key,
                 _result_names(result),
@@ -468,7 +760,7 @@ class TmdbClient:
                 check_year,
                 tolerance,
                 alternatives=index == len(passes) - 1,
-                posters=hints.posters,
+                posters=hints.main_posters,
                 seen=seen,
             )
             if best is not None:
@@ -481,6 +773,9 @@ class TmdbClient:
         tolerance = 3 if year else 0
         fallbacks = [(variant, "pt-BR") for variant in _query_variants(key)]
         fallbacks += [(query, "en-US") for query in [key, *_query_variants(key)]]
+        if hints.parts and hints.parts[0].isdecimal() and " " in key:
+            # "2 - Harry Potter E A Camera Secreta": ordem na lista da fonte.
+            fallbacks.append((key.split(" ", 1)[1], "pt-BR"))
         if hints.query and not key.isascii():
             # ``match_key`` tira os sinais vocálicos do devanágari e do télugo
             # ("धुरंधर" vira "ध र धर"): a busca precisa do título inteiro.
@@ -493,11 +788,14 @@ class TmdbClient:
                 year,
                 tolerance,
                 language=language,
-                posters=hints.posters,
+                posters=hints.main_posters,
                 seen=seen,
             )
             if best is not None:
                 return best
+        best = self._by_segments(kind, hints.parts, year)
+        if best is not None:
+            return best
         # Filme de duas línguas ("Filha Perdida Lost Daughter") só com ano: sem
         # ele o corte achou 1 em 40 com 274 chamadas (AUD-27).
         if kind == "series" or year:
@@ -588,6 +886,10 @@ class TmdbClient:
                         return result
                     if (
                         tv
+                        # Em espanhol só a metade da direita é o original: a
+                        # da esquerda se confunde com o português ("Vidas
+                        # Cruzadas" é outra série, da Espanha).
+                        and (query == right or result.get("original_language") != "es")
                         and _canon(query) == _canon(original) == _canon(name)
                         and len(_canon(query).split()) >= 2
                         and result.get("original_language") not in {None, "pt", "en"}
@@ -618,7 +920,7 @@ class TmdbClient:
             include_adult="false",
             **({"first_air_date_year": year_param} if tv else {"year": year_param}),
         )
-        best: tuple[float, bool, float, dict[str, Any]] | None = None
+        ranked: list[tuple[float, float, dict[str, Any]]] = []
         rejected: list[dict[str, Any]] = []
         # 10, não 5 (AUD-27): título curto ou comum ("Bob Esponja...") tinha a
         # série certa abaixo de cinco homônimos mais populares.
@@ -637,28 +939,39 @@ class TmdbClient:
             if seen is not None:
                 seen.setdefault(int(result["id"]), result)
             score = _name_score(query, names)
-            if score < MIN_SCORE:
+            same_year = check_year is not None and found_year == check_year
+            if score < MIN_SCORE or _sequel_conflict(
+                query, names, same_year=same_year, tv=tv
+            ):
                 rejected.append(result)
                 continue
-            # A capa desempata homônimos antes da popularidade.
-            poster = str(result.get("poster_path") or "").rsplit("/", 1)[-1]
-            rank = (
-                score,
-                poster in posters,
-                float(result.get("popularity") or 0),
-                result,
-            )
-            if best is None or rank[:3] > best[:3]:
-                best = rank
-        if best is None and alternatives:
+            ranked.append((score, float(result.get("popularity") or 0), result))
+        ranked.sort(key=lambda rank: rank[:2], reverse=True)
+        if not ranked and alternatives:
             for result in rejected[:3]:
                 path = f"/tv/{result['id']}" if tv else f"/movie/{result['id']}"
                 data = self._get(f"{path}/alternative_titles") or {}
                 entries = data.get("results" if tv else "titles") or []
                 names = [str(entry.get("title") or "") for entry in entries]
-                if names and _name_score(query, names) >= MIN_SCORE:
+                if _name_score(query, names) >= MIN_SCORE and not _sequel_conflict(
+                    query, names, tv=tv
+                ):
                     return result
-        return best[3] if best else None
+        if not ranked:
+            return None
+        # A capa desempata homônimos antes da popularidade. A da fonte nem
+        # sempre é a principal da obra, por isso as imagens são conferidas.
+        namesakes = [result for score, _, result in ranked if score == ranked[0][0]]
+        if posters and len(namesakes) > 1:
+            for result in namesakes[:POSTER_MAX_CHECKS]:
+                if _outshone(result, namesakes):
+                    continue
+                poster = str(result.get("poster_path") or "").rsplit("/", 1)[-1]
+                if poster in posters or posters & self._poster_names(
+                    kind, int(result["id"])
+                ):
+                    return result
+        return ranked[0][2]
 
     def _details(self, kind: str, tmdb_id: int) -> dict[str, Any] | None:
         tv = kind == "series"
@@ -847,6 +1160,28 @@ class MetadataCache:
                 ),
             )
 
+    def current_matches(self, kind: str) -> set[str]:
+        """Chaves cuja ficha foi casada com as regras de hoje."""
+        with contextlib.closing(self._connect()) as connection, connection:
+            rows = connection.execute(
+                "SELECT key FROM meta WHERE kind=? AND status='found' "
+                "AND json_extract(payload,'$.matcher')=?",
+                (kind, MATCHER_VERSION),
+            ).fetchall()
+        return {str(key) for (key,) in rows}
+
+    def forget(self, kind: str, keys: Iterable[str]) -> int:
+        """Apaga as respostas destas chaves; devolve quantas eram fichas."""
+        with contextlib.closing(self._connect()) as connection, connection:
+            rows = [
+                connection.execute(
+                    "DELETE FROM meta WHERE kind=? AND key=? RETURNING status",
+                    (kind, key),
+                ).fetchall()
+                for key in keys
+            ]
+        return sum(status == "found" for deleted in rows for (status,) in deleted)
+
     def posters(self, kind: str) -> dict[str, dict[str, Any]]:
         """``capa -> obra`` das fichas achadas, no formato da busca do TMDB."""
         with contextlib.closing(self._connect()) as connection, connection:
@@ -854,7 +1189,8 @@ class MetadataCache:
                 "SELECT json_extract(payload,'$.poster_path'),"
                 "json_extract(payload,'$.tmdb_id'),json_extract(payload,'$.title'),"
                 "json_extract(payload,'$.original_title'),"
-                "json_extract(payload,'$.year') FROM meta "
+                "json_extract(payload,'$.year'),"
+                "json_extract(payload,'$.vote_count') FROM meta "
                 "WHERE kind=? AND status='found'",
                 (kind,),
             ).fetchall()
@@ -865,8 +1201,9 @@ class MetadataCache:
                 "original_title": original or "",
                 "release_date": str(year or ""),
                 "poster_path": poster,
+                "vote_count": int(votes or 0),
             }
-            for poster, tmdb_id, title, original, year in rows
+            for poster, tmdb_id, title, original, year, votes in rows
             if poster and tmdb_id
         }
 
@@ -923,6 +1260,9 @@ def refresh_omdb(
     return summary
 
 
+#: Chaves por consulta: o SQLite recusa mais de 32.766 parâmetros.
+LOOKUP_BATCH = 5000
+
 TitleRef = str | tuple[str, int | None]
 
 
@@ -950,14 +1290,21 @@ def lookup_cached(
         with contextlib.closing(
             sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
         ) as connection:
-            rows = connection.execute(
-                f"SELECT key,payload FROM meta WHERE kind=? AND status='found' "
-                f"AND key IN ({','.join('?' * len(wanted))})",
-                (kind, *wanted),
-            ).fetchall()
+            rows = [
+                row
+                for start in range(0, len(wanted), LOOKUP_BATCH)
+                for batch in (wanted[start : start + LOOKUP_BATCH],)
+                for row in connection.execute(
+                    f"SELECT key,payload FROM meta WHERE kind=? AND status='found' "
+                    f"AND key IN ({','.join('?' * len(batch))})",
+                    (kind, *batch),
+                )
+            ]
     except sqlite3.Error:
         return {}
     sheets = {str(key): json.loads(payload) for key, payload in rows}
+    for sheet in sheets.values():
+        sheet.pop("matcher", None)  # controle do cache, não da ficha
     found: dict[TitleRef, Any] = {}
     for ref, (key, year) in refs.items():
         sheet = sheets.get(meta_key(key, year))
@@ -1001,60 +1348,76 @@ def keys_for_imdb(path: Path, kind: str, imdb_id: str) -> dict[str, int | None]:
     return found
 
 
-def _catalog_pairs(vod_db: Path, kind: str) -> set[tuple[str, int | None]]:
-    """Pares ``(chave, ano)`` distintos do catálogo; homônimos ficam separados."""
-    sql = (
-        "SELECT DISTINCT title FROM series"
-        if kind == "series"
-        else "SELECT DISTINCT title FROM items WHERE kind='movie'"
+def _catalog_shelves(vod_db: Path, kind: str) -> dict[tuple[str, int | None], set[str]]:
+    """Estantes de cada par ``(chave, ano)``; homônimos ficam separados."""
+    table, where = (
+        ("series", "") if kind == "series" else ("items", " WHERE kind='movie'")
     )
-    connection = sqlite3.connect(f"file:{vod_db}?mode=ro", uri=True)
-    try:
-        titles = [row[0] for row in connection.execute(sql)]
-    finally:
-        connection.close()
-    pairs: set[tuple[str, int | None]] = set()
-    for title in titles:
-        key, year = match_key(title)
-        if len(key) >= 2:
-            pairs.add((key, year))
-    return pairs
+    with contextlib.closing(
+        sqlite3.connect(f"file:{vod_db}?mode=ro", uri=True)
+    ) as connection:
+        columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+        genre = "genre" if "genre" in columns else "''"
+        rows = connection.execute(
+            f"SELECT DISTINCT title,{genre} FROM {table}{where}"
+        ).fetchall()
+    shelves: dict[tuple[str, int | None], set[str]] = {}
+    for title, shelf in rows:
+        pair = match_key(str(title))
+        if len(pair[0]) >= 2:
+            shelves.setdefault(pair, set()).add(str(shelf))
+    return shelves
+
+
+def _uncataloged_pairs(
+    shelves: Mapping[tuple[str, int | None], set[str]],
+    kind: str,
+    aliases: Mapping[tuple[str, str], vod_title_aliases.Alias],
+) -> dict[tuple[str, int | None], str]:
+    """Pares fora da busca e o motivo; quem está no dicionário revisado fica."""
+    reasons = {
+        pair: cinema_sections.uncataloged(names)
+        for pair, names in shelves.items()
+        if (kind, meta_key(*pair)) not in aliases
+    }
+    return {pair: reason for pair, reason in reasons.items() if reason}
 
 
 def _catalog_hints(
     vod_db: Path, kind: str, known: Mapping[str, dict[str, Any]]
 ) -> dict[tuple[str, int | None], TitleHints]:
-    """Capas, ids externos e estante de cada par do catálogo."""
+    """Capas, ids externos e pedaços do título de cada par do catálogo."""
     table = "series" if kind == "series" else "items"
     connection = sqlite3.connect(f"file:{vod_db}?mode=ro", uri=True)
     try:
         columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
         fields = ",".join(
-            name if name in columns else "''" for name in ("logo", "tvg_id", "genre")
+            name if name in columns else "''" for name in ("logo", "tvg_id")
         )
         where = "" if kind == "series" else " WHERE kind='movie'"
         rows = connection.execute(
-            f"SELECT DISTINCT title,{fields} FROM {table}{where}"
+            f"SELECT title,{fields},COUNT(*) FROM {table}{where} GROUP BY 1,2,3"
         ).fetchall()
     finally:
         connection.close()
-    posters: dict[tuple[str, int | None], set[str]] = {}
+    posters: dict[tuple[str, int | None], Counter[str]] = {}
     imdb_ids: dict[tuple[str, int | None], set[str]] = {}
     queries: dict[tuple[str, int | None], str] = {}
-    vertical: set[tuple[str, int | None]] = set()
-    for title, logo, tvg_id, genre in rows:
+    segments: dict[tuple[str, int | None], tuple[str, ...]] = {}
+    for title, logo, tvg_id, count in rows:
         pair = match_key(str(title))
         if poster := poster_name(logo):
-            posters.setdefault(pair, set()).add(poster)
+            posters.setdefault(pair, Counter())[poster] += int(count)
         if re.fullmatch(r"tt\d{7,10}", str(tvg_id or "")):
             imdb_ids.setdefault(pair, set()).add(str(tvg_id))
         if not pair[0].isascii():
             queries.setdefault(pair, re.split(r"\s*[\[(]", str(title), maxsplit=1)[0])
-        if cinema_sections.classify(genre) == "novelinha":
-            vertical.add(pair)
+        if len(parts := _title_segments(str(title))) > 1:
+            segments.setdefault(pair, parts)
     return {
         pair: TitleHints(
             posters=frozenset(posters.get(pair, ())),
+            main_posters=_most_common(posters.get(pair, Counter())),
             imdb_ids=frozenset(imdb_ids.get(pair, ())),
             known=tuple(
                 known[poster]
@@ -1062,10 +1425,59 @@ def _catalog_hints(
                 if poster in known
             ),
             query=queries.get(pair, ""),
-            vertical=pair in vertical,
+            parts=segments.get(pair, ()),
         )
-        for pair in {*posters, *imdb_ids, *queries, *vertical}
+        for pair in {*posters, *imdb_ids, *queries, *segments}
     }
+
+
+def _most_common(counts: Counter[str]) -> frozenset[str]:
+    top = max(counts.values(), default=0)
+    return frozenset(name for name, count in counts.items() if count == top)
+
+
+def _title_segments(title: str) -> tuple[str, ...]:
+    """Pedaços do título entre " - ", sem marcas nem ano."""
+    title = _SHELF_PREFIX_RE.sub("", repair_title(title))
+    parts = (match_key(part)[0] for part in re.split(r"\s+[-–—]\s+", title))
+    return tuple(part for part in parts if part)
+
+
+def _suspect_sheets(
+    cache: MetadataCache,
+    kind: str,
+    pairs: Iterable[tuple[str, int | None]],
+    hints: Mapping[tuple[str, int | None], TitleHints],
+    aliases: Mapping[tuple[str, str], vod_title_aliases.Alias],
+) -> set[tuple[str, int | None]]:
+    """Pares cuja ficha em cache as regras de hoje não dariam.
+
+    A ficha vale 180 dias; sem isto, o homônimo achado por uma regra antiga
+    ficaria no catálogo até vencer. A capa com outra dona é conferida sempre.
+    Sequência trocada e título em pedaços são conferidos uma vez por versão das regras (campo ``matcher`` da ficha).
+    """
+    wanted = [pair for pair in pairs if (kind, meta_key(*pair)) not in aliases]
+    found: dict[Any, Any] = lookup_cached(cache.path, kind, wanted)
+    current = cache.current_matches(kind)
+    suspects: set[tuple[str, int | None]] = set()
+    for pair, sheet in found.items():
+        own = hints.get(pair) or TitleHints()
+        owner = None if own.imdb_ids else cover_owner(kind, pair[0], pair[1], own)
+        if owner is not None:
+            if owner["id"] != sheet.get("tmdb_id"):
+                suspects.add(pair)
+            continue
+        if meta_key(*pair) in current:
+            continue
+        names = [str(sheet.get("title") or ""), str(sheet.get("original_title") or "")]
+        if (kind == "series" and len(own.parts) > 1) or _sequel_conflict(
+            pair[0],
+            names,
+            same_year=pair[1] is not None and pair[1] == _year(sheet.get("year")),
+            tv=kind == "series",
+        ):
+            suspects.add(pair)
+    return suspects
 
 
 def _alias_mismatches(
@@ -1118,6 +1530,16 @@ def title_restorer(cache_path: Path) -> Callable[[str], str]:
         for key, title in full.items()
         if comma_tail(key.partition("|")[0], title)
     }
+    # "Charlie Brown" sem ano é a sobra de quinze especiais: não há como saber
+    # qual, e os episódios diferentes ficariam todos com o nome de um só.
+    dated: dict[str, set[str]] = {}
+    for key, title in full.items():
+        base, _, year = key.partition("|")
+        if year:
+            dated.setdefault(base, set()).add(_canon(title))
+    for base, names in dated.items():
+        if base in full and names != {_canon(full[base])}:
+            del full[base]
 
     def restore(title: str) -> str:
         key, year = match_key(title)
@@ -1190,28 +1612,46 @@ def enrich_catalog(
     0 = todas). Até 2026-12-10 o orçamento era um só, e os filmes o consumiam
     inteiro: o run de 2026-12-07 fez 3.000 consultas de filme e 0 de série.
     """
-    summary = {"found": 0, "miss": 0, "vertical": 0, "skipped": 0, "errors": 0}
+    summary = {
+        "found": 0,
+        "miss": 0,
+        "vertical": 0,
+        "aside": 0,
+        "skipped": 0,
+        "errors": 0,
+    }
     aliases: Mapping[tuple[str, str], vod_title_aliases.Alias] = getattr(
         client, "aliases", {}
     )
     for kind in kinds:
         # Pares (chave, ano), não só a chave (AUD-26): antes, o primeiro ano
         # achado valia para todos os homônimos e a ficha ia para o errado.
-        pairs = _catalog_pairs(vod_db, kind)
+        shelves = _catalog_shelves(vod_db, kind)
+        aside = _uncataloged_pairs(shelves, kind, aliases)
+        cache.forget(kind, (meta_key(*pair) for pair in aside))
+        summary["vertical"] += sum(reason == "vertical" for reason in aside.values())
+        summary["aside"] += len(aside)
+        pairs = shelves.keys() - aside.keys()
         weights = _catalog_weights(vod_db, kind)
         hints = _catalog_hints(vod_db, kind, cache.posters(kind))
         wrong = _alias_mismatches(cache, kind, pairs, aliases)
+        wrong |= _suspect_sheets(cache, kind, pairs, hints, aliases)
         fresh = {} if refresh else cache.fresh_status(kind)
+        # "Farol (2006)" usa emprestada a ficha de "Farol": quando ela troca de
+        # obra, os títulos com ano que dependiam dela também são consultados.
+        replaced = {key for key, year in wrong if year is None}
+        wrong |= {
+            pair
+            for pair in pairs
+            if pair[0] in replaced and pair[1] and meta_key(*pair) not in fresh
+        }
         pending = sorted(
             (
                 pair
                 for pair in pairs
                 if pair in wrong or not _pair_satisfied(*pair, fresh)
             ),
-            # Minissérie vertical por último: o TMDB quase não as cataloga, e
-            # eram 222 dos 343 filmes sem ficha de 2026-12-23.
             key=lambda pair: (
-                pair in hints and hints[pair].vertical,
                 -weights.get(pair[0], 0),
                 pair[1] is None,
                 pair[0],
@@ -1248,18 +1688,48 @@ def enrich_catalog(
                 if not ok:
                     summary["errors"] += 1
                     continue
-                cache.store(kind, key, payload)
+                cache.store(
+                    kind, key, payload and {**payload, "matcher": MATCHER_VERSION}
+                )
                 summary["found" if payload else "miss"] += 1
-                if not payload and pair in hints and hints[pair].vertical:
-                    summary["vertical"] += 1
                 if done % 250 == 0:
                     log(f"vod-enrich {kind}: {done}/{len(pending)}")
     log(
-        "vod-enrich: {found} encontrados, {miss} sem correspondência "
-        "({vertical} minisséries verticais), "
+        "vod-enrich: {found} encontrados, {miss} sem correspondência, "
+        "{aside} fora da busca ({vertical} minisséries verticais), "
         "{skipped} em cache, {errors} erros".format(**summary)
     )
     return summary
+
+
+def catalog_coverage(
+    vod_db: Path,
+    cache_path: Path,
+    aliases: Mapping[tuple[str, str], vod_title_aliases.Alias] | None = None,
+) -> dict[str, dict[str, int]]:
+    """Títulos do catálogo de hoje, por tipo: total, com ficha, sem ficha e fora.
+
+    O resumo do enrich só conta o que foi consultado naquele run, e o cache
+    guarda títulos que já saíram do catálogo. Nenhum dos dois responde quantos
+    títulos estão sem ficha: em 2026-12-23 o aviso dizia 462, e eram 10.351.
+    """
+    aliases = vod_title_aliases.registry() if aliases is None else aliases
+    coverage: dict[str, dict[str, int]] = {}
+    for kind in vod_title_aliases.KINDS:
+        try:
+            shelves = _catalog_shelves(vod_db, kind)
+        except sqlite3.Error:
+            return {}  # sem catálogo legível, o enrich segue sem o total
+        aside = _uncataloged_pairs(shelves, kind, aliases)
+        pairs = shelves.keys() - aside.keys()
+        found = len(lookup_cached(cache_path, kind, pairs))
+        coverage[kind] = {
+            "titles": len(shelves),
+            "found": found,
+            "missing": len(pairs) - found,
+            "aside": len(aside),
+        }
+    return coverage
 
 
 def metadata_coverage(path: Path) -> dict[str, dict[str, int]]:
@@ -1372,6 +1842,7 @@ def enrich_from_env(
     state.update(
         status="completed",
         summary=summary,
+        catalog=catalog_coverage(vod_db, cache_path),
         omdb_exhausted=client.omdb_exhausted,
         finished_at=_now_iso(),
     )

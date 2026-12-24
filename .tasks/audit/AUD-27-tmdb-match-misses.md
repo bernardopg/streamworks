@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, vod, fase-1]
 related_tasks: [AUD-25, AUD-26]
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 ---
 ## Descrição
 
@@ -41,6 +41,8 @@ Segunda busca em en-US e pelo título original, normalização de conectivos e a
 - [x] Dicionário revisado de correspondências, que não expira com o cache (`src/vod_title_aliases.json`, 2026-12-23).
 - [x] Restaurar o título cortado na vírgula e separar partidas, comerciais e curtas de filmes e séries (2026-12-23).
 - [x] Retry de falha em 7 dias, não 30 (`MISS_TTL_DAYS`).
+- [x] Conferir as fichas já aceitas: número da sequência, homônimos pela capa, títulos em várias línguas e coleções do TMDB (2026-12-24).
+- [x] Tirar da busca o que o TMDB não cataloga e contar o catálogo inteiro no resumo (2026-12-24).
 
 ## Critérios de aceite
 
@@ -74,3 +76,7 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - 2026-12-23: 462 chaves sem ficha revisadas (343 filmes e 119 séries). 87 foram conferidas à mão por título, ano e capa e entraram no dicionário. Sem o dicionário, as regras novas acham 75 dessas 87 sozinhas, com 0 divergências, e mais 54 que a revisão tinha deixado sem ficha, lidas uma a uma. Nas 440 fichas já aceitas usadas como regressão, 424 ficaram iguais, 16 mudaram de homônimo e nenhuma sumiu.
 - 2026-12-23: 222 dos 343 filmes sem ficha são minisséries verticais, que o TMDB quase não cataloga. Aceitar nelas a capa com o ano exato gerou 5 fichas falsas (a fonte copia a capa e o ano de um filme parecido), por isso a regra não vale para elas e o resumo as conta à parte.
 - 2026-12-23: nenhum `tvg-id` do catálogo atual traz id do IMDb; 96.669 dos 171.107 filmes trazem capa do TMDB. A fonte que corta o título na vírgula já o entrega assim, então a correção é na montagem do `vod.db`, não no leitor de M3U.
+- 2026-12-24, correção de leitura: as 462 chaves da nota de 2026-12-23 eram só as da última execução do enrich, não o total. O catálogo tinha 10.351 títulos sem ficha antes da PR #241 e 6.468 depois dela.
+- 2026-12-24, ensaio com cópia do cache de produção contra o `vod.db` ativo: 3.998 títulos saem da busca (1.830 minisséries verticais; o resto é adulto, karaokê, clipe e cinejornal). Dos 40.674 filmes consultáveis, 904 seguem sem ficha (2.783 itens; eram 1.823). Das 10.045 séries, 221 (5.379 episódios; eram 593). As metas de 800 chaves e 3.000 episódios não foram atingidas; o que falta não tem prova para casar.
+- 2026-12-24, motivo do que sobrou. Filmes: 365 com título genérico, cortado ou sem prova, 160 curtas de Tom e Jerry só com número, 128 de TV e cinema de domínio público, 102 shows, lives ou eventos, 77 programas ou canções chinesas, 51 episódios avulsos e 21 dramas verticais em estante comum. Séries: 126 com título genérico, cortado ou sem prova, 80 de TV clássica e 15 shows ou eventos.
+- 2026-12-24, conferência: 1.525 fichas novas ou trocadas. As trocadas e as achadas por regra foram lidas uma a uma, e uma amostra aleatória de 200 não tinha ficha errada (1 sem prova, título de uma palavra). 838 correspondências conferidas entraram no dicionário, que tem 925.

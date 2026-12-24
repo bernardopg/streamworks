@@ -90,21 +90,32 @@ VOD preenchem o cache só quando `TMDB_API_TOKEN` existe. Uma falha de rede vira
 aviso e nunca derruba a geração. O áudio (`legendado`/`dublado`/`dual`) sai das
 marcas do título, porque nenhuma API sabe o que *este* stream carrega.
 
+Antes da busca, o título é limpo: entidade HTML (`&#039;`), texto com a
+codificação trocada, ano repetido e marcas da fonte (`latino`, `eng sub`) saem.
+Karaokê, clipe, cinejornal, conteúdo adulto e minissérie vertical ficam fora da
+busca e mantêm a capa da fonte, porque o TMDB só tem deles a ficha de um filme
+homônimo. A regra lê a estante (`cinema_sections.uncataloged`), e não o título.
+
 O casamento do título com a obra segue esta ordem, e para na primeira resposta:
 
 1. **Dicionário revisado** (`src/vod_title_aliases.json`): o id do TMDB que
    alguém conferiu, pela chave `título|ano`. Ele não expira e troca a ficha em
    cache que aponta para outra obra. Correção nova entra ali, não no cache.
-2. **Id do IMDb** no `tvg-id`, se o título e o ano não o desmentem.
-3. **Busca por título** em pt-BR e en-US, com numeral romano, conectivo,
-   títulos alternativos e título de duas línguas colado. A capa da fonte
+2. **Capa de uma obra já conhecida** com o mesmo nome. Ela separa homônimos sem
+   ano ("Peter Pan"). O ano escrito vence a capa.
+3. **Id do IMDb** no `tvg-id`, se o título e o ano não o desmentem.
+4. **Busca por título** em pt-BR e en-US, com numeral romano, conectivo,
+   títulos alternativos e título de duas ou três línguas colado. A capa da fonte
    desempata homônimos antes da popularidade.
-4. **Duas provas juntas:** capa do TMDB com título compatível, ou título
+5. **Duas provas juntas:** capa do TMDB com título compatível, ou título
    cortado num separador com o ano exato. Duas obras possíveis ficam sem ficha.
+6. **Coleção do TMDB**, para a sequência numerada que ele chama pelo subtítulo
+   ("Shrek 4").
 
-A capa nunca decide sozinha, porque as fontes repetem a capa de outra obra. Nas
-minisséries verticais (`Dramas Curtos`) ela nem é lida: a capa e o ano vêm de um
-filme parecido. Um título sem correspondência é consultado de novo em 7 dias ou
+A capa nunca decide sozinha, porque as fontes repetem a capa de outra obra.
+Duas regras a contêm: o número da sequência no nome vence a capa ("Farol 1" não
+recebe a ficha de "Farol XI"), e a capa de uma obra antiga e quase sem votos não
+vence um homônimo famoso e mais novo. Um título sem correspondência é consultado de novo em 7 dias ou
 quando `MATCHER_VERSION` muda; suba essa versão ao mudar as regras.
 
 A geração do `vod.db` separa o que não é filme nem série. Partidas e comerciais
