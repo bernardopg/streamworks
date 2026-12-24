@@ -21,9 +21,19 @@ runs:
     # aborta a configuração do projeto antes de qualquer tarefa. O JDK 27 roda o
     # Gradle e mantém o bytecode em 26 (o mesmo do gate local com
     # java-27-openjdk).
-    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+    - id: temurin
+      continue-on-error: true
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: temurin
+        java-version: "27"
+    # A API da Adoptium já respondeu 403 por horas (2026-12-24) e segurou o
+    # CodeQL, o build Android e a release. O Zulu é outro build do mesmo OpenJDK,
+    # servido por outra empresa; só entra quando o Temurin não instala.
+    - if: steps.temurin.outcome == 'failure'
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: zulu
         java-version: "27"
     - shell: bash
       run: |
