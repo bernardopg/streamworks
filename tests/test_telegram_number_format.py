@@ -465,6 +465,12 @@ def test_cinema_records_notification_uses_ptbr_numbers(bot) -> None:
     assert "2,269" not in text
 
 
+def test_enrich_summary_tells_vertical_miniseries_apart(bot) -> None:
+    text = bot._enrich_summary({"found": 1, "miss": 1343, "vertical": 1222})
+
+    assert "1.343 sem correspondência (1.222 minisséries verticais) · " in text
+
+
 def test_run_progress_uses_ptbr_numbers(bot, monkeypatch) -> None:
     log = bot.ROOT / "logs" / "pipeline-2026-12-11.log"
     # Linha de log no formato que o pipeline grava; o parse não muda.

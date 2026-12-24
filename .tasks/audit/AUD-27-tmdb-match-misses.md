@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, vod, fase-1]
 related_tasks: [AUD-25, AUD-26]
-last_updated: 2026-12-16
+last_updated: 2026-12-23
 ---
 ## Descrição
 
@@ -37,7 +37,9 @@ Segunda busca em en-US e pelo título original, normalização de conectivos e a
 - [x] Normalizar "&"/"e", acentos e pontuação antes de comparar (`_canon` no `_name_score`).
 - [x] Segunda busca em en-US e com o título original quando a primeira falha (variante com "&" em pt-BR, depois en-US; a busca olha 10 resultados em vez de 5).
 - [x] Série com título de duas línguas colado ("Vidas Partidas Paramparca"): busca por pedaço do título, aceita só com prova das duas partes (`_split_search`, 2026-12-16).
-- [ ] Usar id externo da fonte quando existir.
+- [x] Usar id externo da fonte quando existir: id do IMDb no `tvg-id` (`_by_imdb`) e capa do TMDB na lista (`_by_evidence`), sempre com o título compatível (2026-12-23).
+- [x] Dicionário revisado de correspondências, que não expira com o cache (`src/vod_title_aliases.json`, 2026-12-23).
+- [x] Restaurar o título cortado na vírgula e separar partidas, comerciais e curtas de filmes e séries (2026-12-23).
 - [x] Retry de falha em 7 dias, não 30 (`MISS_TTL_DAYS`).
 
 ## Critérios de aceite
@@ -69,3 +71,6 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - Fase 1 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
 - 2026-12-16, medição no cache de fichas da produção contra o `vod.db` do VOD `58cfffd0` (2026-12-13), só leitura, com o mesmo `lookup_cached` do servidor: 4.122 pares de filme com `miss` (7.292 itens) e 2.814 ainda não consultados; 1.077 séries com `miss` (38.969 episódios). O catálogo mudou desde a linha de base (487.725 episódios de série contra o recorte de 2026-12-10), então 2.135 e 11.247 não são comparáveis direto; a meta segue aberta.
 - 2026-12-16: das 25 séries sem ficha com mais episódios, 19 são novelas com o título pt-BR colado ao original ("Vidas Partidas Paramparca", "A Promessa La Promesa"), e "Bob Esponja Calca Quadrada" segue sem ficha porque o TMDB pt-BR agora chama a série só de "Bob Esponja" (a fixture de 2026-12-11 tinha o nome antigo). A busca por pedaço, consultada ao vivo sem gravar no cache, achou 10 das 30 séries com mais episódios (4.632 de 12.414 episódios, 236 chamadas), todas conferidas pelo nome original; as duas "A Promessa" (2019 e 2023) foram separadas certo. Nos filmes o mesmo corte achou 1 em 40 com 274 chamadas, por isso vale só para série. As fichas entram no enrich do VOD de 2026-12-20, quando os `miss` de 2026-12-11 vencem os 7 dias.
+- 2026-12-23: 462 chaves sem ficha revisadas (343 filmes e 119 séries). 87 foram conferidas à mão por título, ano e capa e entraram no dicionário. Sem o dicionário, as regras novas acham 75 dessas 87 sozinhas, com 0 divergências, e mais 54 que a revisão tinha deixado sem ficha, lidas uma a uma. Nas 440 fichas já aceitas usadas como regressão, 424 ficaram iguais, 16 mudaram de homônimo e nenhuma sumiu.
+- 2026-12-23: 222 dos 343 filmes sem ficha são minisséries verticais, que o TMDB quase não cataloga. Aceitar nelas a capa com o ano exato gerou 5 fichas falsas (a fonte copia a capa e o ano de um filme parecido), por isso a regra não vale para elas e o resumo as conta à parte.
+- 2026-12-23: nenhum `tvg-id` do catálogo atual traz id do IMDb; 96.669 dos 171.107 filmes trazem capa do TMDB. A fonte que corta o título na vírgula já o entrega assim, então a correção é na montagem do `vod.db`, não no leitor de M3U.

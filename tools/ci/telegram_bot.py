@@ -878,9 +878,13 @@ def _budget_label(budget: object) -> str:
 
 
 def _enrich_summary(summary: dict) -> str:
+    # Minisséries verticais quase não existem no TMDB: sem separá-las, a conta
+    # de pendências parece defeito do casamento.
+    vertical = summary.get("vertical", 0)
+    detail = f" ({fmt_int(vertical)} minisséries verticais)" if vertical else ""
     return (
         f"{fmt_int(summary.get('found', 0))} encontrados · "
-        f"{fmt_int(summary.get('miss', 0))} sem correspondência · "
+        f"{fmt_int(summary.get('miss', 0))} sem correspondência{detail} · "
         f"{fmt_int(summary.get('skipped', 0))} em cache · "
         f"{fmt_int(summary.get('errors', 0))} erros"
     )

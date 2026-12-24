@@ -14,10 +14,10 @@ import re
 import sqlite3
 import tempfile
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from typing import Iterable, Mapping, Protocol
+from typing import Callable, Iterable, Mapping, Protocol
 from urllib.parse import unquote, urlsplit
 
 from iptv_playback_headers import playback_headers
@@ -94,6 +94,23 @@ _GENERIC_SERIES_GROUPS = {
     "tvshows",
     "episodes",
 }
+
+
+#: Gêneros do que não é filme nem série convencional.
+COMMERCIAL_GENRE = "Comerciais"
+SHORT_GENRE = "Curtas e especiais"
+_SPORT_GROUP_RE = re.compile(
+    r"\b(?:esportes?|sports?|futebol|ufc|formula 1)\b", re.IGNORECASE
+)
+_SPORT_EVENT_RE = re.compile(
+    r"\b\d{1,2}\s?x\s?\d{1,2}\b|\s(?:x|vs\.?)\s|^(?:grande )?final\b"
+    r"|\beliminat[oó]rias\b|\bufc\b|\bformula 1\b.*\bround\s?\d",
+    re.IGNORECASE,
+)
+_COMMERCIAL_RE = re.compile(
+    r"\bclassic\b.*\bcommercial\b|\b(?:tv|toy) commercial\b|\bcommercial \d+\b",
+    re.IGNORECASE,
+)
 
 
 _DECLARATION_KEYS = ("iptv-vod-kind", "vod-type", "media-type", "content-type", "type")
@@ -223,6 +240,55 @@ def _quality(title: str) -> str:
     return "SD"
 
 
+def special_format(title: str, series_title: str, group: str) -> str:
+    """``sport`` ou ``commercial`` para o que não é filme nem série.
+
+    A partida exige as duas provas, estante de esporte e título de evento: o
+    documentário "Zico" divide a estante com as finais, e "Alien vs. Predador"
+    não é esporte. O comercial é lido no nome da obra, não no do episódio:
+    "Dragnet ... w/commercials" é um episódio normal.
+    """
+    if _SPORT_GROUP_RE.search(group) and _SPORT_EVENT_RE.search(title):
+        return "sport"
+    work = title[len(series_title) :] if series_title else title
+    if _COMMERCIAL_RE.search(series_title or title) or (
+        series_title and re.search(r"\btoy commercial$", work, re.IGNORECASE)
+    ):
+        return "commercial"
+    return ""
+
+
+def _standalone_title(series_title: str, episode_title: str) -> bool:
+    """O único episódio repete o nome da série ("Balloon Land S01E01 - Balloon Land")?"""
+    _, separator, name = episode_title.partition(" - ")
+    words = [re.sub(r"[\W_]+", " ", _fold(t)).strip() for t in (series_title, name)]
+    return bool(separator and words[0]) and words[0] == words[1]
+
+
+def _demote_standalone(connection: sqlite3.Connection) -> int:
+    """Curta ou especial que a fonte cadastrou como série de um episódio.
+
+    Vira filme com gênero próprio, com o id de sempre (é o da URL): a ficha
+    passa a ser procurada entre os filmes, onde o TMDB guarda os curtas.
+    """
+    rows = connection.execute(
+        "SELECT MIN(id),MIN(series_title),MIN(title) FROM items "
+        "WHERE kind='episode' AND series_id<>'' GROUP BY series_id "
+        "HAVING COUNT(*)=1 AND COALESCE(MIN(season),1)=1 AND MIN(episode)=1"
+    ).fetchall()
+    changes = [
+        (series_title, _fold(series_title), SHORT_GENRE, item_id)
+        for item_id, series_title, title in rows
+        if _standalone_title(series_title, title)
+    ]
+    connection.executemany(
+        "UPDATE items SET kind='movie',title=?,title_search=?,genre=?,series_id='',"
+        "series_title='',series_title_search='',season=NULL,episode=NULL WHERE id=?",
+        changes,
+    )
+    return len(changes)
+
+
 def extract_vod_metadata(entry: VodEntry) -> VodMetadata:
     """Extrai campos navegáveis sem depender da forma de uma fonte específica."""
     attrs = entry.attrs
@@ -238,6 +304,14 @@ def extract_vod_metadata(entry: VodEntry) -> VodMetadata:
     season: int | None = None
     episode: int | None = None
     series_title = ""
+    group = " ".join(
+        str(attrs.get(name, ""))
+        for name in ("iptv-group-raw", "iptv-group", "group-title")
+    )
+    if special_format(title, "", group) == "sport":
+        # "Palmeiras 2x0 Coritiba" não é a temporada 2: o placar casava com
+        # ``_EPISODE_RE`` e a partida virava série.
+        kind = "recording"
     if kind == "episode":
         if episode_match:
             groups = episode_match.groupdict()
@@ -278,6 +352,9 @@ def extract_vod_metadata(entry: VodEntry) -> VodMetadata:
             if kind == "episode"
             else ("Programas" if kind == "recording" else "Filmes")
         )
+    if special_format(title, series_title, group) == "commercial":
+        kind, genre = "recording", COMMERCIAL_GENRE
+        series_title, season, episode = "", None, None
 
     return VodMetadata(
         kind=kind,
@@ -303,8 +380,12 @@ def build_vod_database(
     *,
     source_playlist: str = "",
     run_id: str = "",
+    restore_title: Callable[[str], str] | None = None,
 ) -> dict[str, int | str]:
-    """Materializa catálogo SQLite VOD e promove o arquivo atomicamente."""
+    """Materializa catálogo SQLite VOD e promove o arquivo atomicamente.
+
+    ``restore_title`` devolve o título inteiro de um filme que a fonte cortou.
+    """
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
         prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
@@ -368,6 +449,8 @@ def build_vod_database(
         """
         for entry in entries:
             metadata = extract_vod_metadata(entry)
+            if restore_title is not None and metadata.kind == "movie":
+                metadata = replace(metadata, title=restore_title(metadata.title))
             series_id = (
                 _stable_id("series", _fold(metadata.series_title))
                 if metadata.series_title
@@ -417,6 +500,9 @@ def build_vod_database(
                 batch.clear()
         if batch:
             connection.executemany(insert_sql, batch)
+        standalone = _demote_standalone(connection)
+        episode_count -= standalone
+        movie_count += standalone
         connection.execute(
             """
             INSERT INTO series(id,title,title_search,year,country,language,genre,logo,episode_count,season_count)
