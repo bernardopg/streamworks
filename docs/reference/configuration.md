@@ -708,6 +708,7 @@ verificação de reprodução.
 | `IPTV_VOD_CACHE_TTL_VALID` | `691200` | Oito dias para positivos HTTP/HLS do VOD semanal. Tokens e hosts degradados mantêm prazos curtos. O histórico de decaimento fica separado do linear. |
 | `IPTV_VOD_MAX_DROP_PCT` | `4` | Queda máxima de títulos contra o VOD publicado. Acima dela o snapshot anterior fica no ar e o Telegram avisa. A repetição da queda mantém a retenção até recuperação ou liberação manual. |
 | `IPTV_VOD_CARRY_DAYS` | `28` | Dias que o VOD semanal mantém os títulos publicados de uma origem que sumiu do inventário novo. Eles passam pelo mesmo teste de duas mídias por grupo e saem se reprovarem. Origem presente no inventário responde por si: título que ela retirou não volta. `0` desliga. |
+| `IPTV_TVG_TYPE_VOD` | `0` | Com `1`, o merge manda ao VOD o que a fonte declara como filme ou série no `tvg-type`, mesmo sem extensão de vídeo no endereço. Vale para o daily e para o job semanal, que precisam do mesmo valor. A trava do daily (`IPTV_PUBLISH_MAX_DROP_PCT`) deixa de contar como perda só o título que o VOD publicado já serve, com o mesmo endereço e nome. Roteiro em `tools/ci/VOD_MIGRATION.md`. |
 | `IPTV_VOD_GATE_MIN_PREVIOUS` | `1000` | Tamanho mínimo do VOD publicado para a trava de queda valer. |
 | `IPTV_VOD_FORCE_PUBLISH` | `0` | `1` publica a geração VOD mesmo com queda acima do limite. Use só numa execução manual. |
 | `IPTV_HTTP_MAX_BYTES` | `32768` | Limite de bytes para preflight, manifesto HLS e Range progressivo. |

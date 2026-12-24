@@ -15,15 +15,22 @@ três quedas acima de 10% foram duas falhas (−76% e −85%) e uma mudança de
 escopo pedida (−60%). O pool normalizado caiu 36–38% em duas mudanças de
 configuração intencionais sem perder publicados, então ele só aparece na
 mensagem, como pista.
+
+O filme que saiu da lista de canais porque passou ao VOD não é perda, desde que
+o VOD publicado já o sirva. A prova é individual, por endereço e título, no
+banco apontado por ``vod-current.json``; sem ela a saída conta como queda.
 """
 
 from __future__ import annotations
 
 import collections
 import hashlib
+import json
 import os
 import re
-from collections.abc import Iterable, Mapping
+import sqlite3
+from collections.abc import Callable, Iterable, Mapping
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -125,8 +132,70 @@ def _same_edition(line: str, url: str, edition: str) -> bool:
     return False
 
 
+def _scope_test(proof: Mapping[str, str]) -> Callable[[str, str], bool]:
+    def released(info: str, url: str) -> bool:
+        edition = proof.get(hashlib.sha256(url.encode()).hexdigest())
+        return bool(edition) and _same_edition(info, url, str(edition))
+
+    return released
+
+
+def _vod_database(pointer: Path | None) -> Path | None:
+    """Banco do VOD publicado, só se o hash for o do ponteiro."""
+    if pointer is None:
+        return None
+    try:
+        payload = json.loads(pointer.read_text(encoding="utf-8"))
+        run_id = str(payload["run_id"])
+        expected = str(payload["sha256"]["vod.db"])
+        database = pointer.parent / "vod-snapshots" / run_id / "vod.db"
+        digest = hashlib.sha256()
+        with database.open("rb") as handle:
+            while chunk := handle.read(1 << 20):
+                digest.update(chunk)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return database if digest.hexdigest() == expected else None
+
+
+def _migrated_ids(path: Path, pointer: Path | None) -> set[bytes]:
+    """Identidades de ``path`` declaradas como VOD e já servidas pelo VOD.
+
+    O título do banco pode ser mais completo que o da lista, porque o catálogo
+    refaz o que a fonte cortou ("Bio-Broly" vira "Dragon Ball Z: O Combate
+    Final, Bio-Broly"); por isso basta o da lista estar contido nele.
+    """
+    database = _vod_database(pointer)
+    if database is None:
+        return set()
+    # Importação tardia pois o pipeline carrega a trava ao iniciar.
+    from iptv_pipeline import Entry, parse_extinf
+    from iptv_vod import _fold, classify_vod, extract_vod_metadata
+
+    try:
+        with closing(
+            sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)
+        ) as db:
+
+            def released(info: str, url: str) -> bool:
+                attrs, title = parse_extinf(info)
+                entry = Entry("", "", "", "", url, title, attrs=attrs)
+                found = classify_vod(entry)
+                if found is None or found.reason != "declared":
+                    return False
+                wanted = _fold(extract_vod_metadata(entry).title)
+                rows = db.execute(
+                    "SELECT title_search FROM items WHERE url=?", (url,)
+                ).fetchall()
+                return bool(wanted) and any(wanted in row[0] for row in rows)
+
+            return _variant_ids(path, released)[1]
+    except sqlite3.Error:
+        return set()
+
+
 def _variant_ids(
-    path: Path, proof: Mapping[str, str] | None = None
+    path: Path, released: Callable[[str, str], bool] | None = None
 ) -> tuple[set[bytes], set[bytes]]:
     """Mesma identidade do merge. Uma cópia não revisada protege o conjunto."""
     protected: set[bytes] = set()
@@ -141,10 +210,7 @@ def _variant_ids(
                 elif url and not url.startswith("#"):
                     key = canonicalize_stream_url(url).cache_key
                     identity = hashlib.sha256(key.encode()).digest()
-                    edition = proof and proof.get(
-                        hashlib.sha256(url.encode()).hexdigest()
-                    )
-                    if edition and _same_edition(info, url, edition):
+                    if released is not None and released(info, url):
                         excluded.add(identity)
                     else:
                         protected.add(identity)
@@ -159,8 +225,11 @@ def evaluate(
     limit_pct: float,
     previous_run_id: str = "",
     exclusions_path: Path | None = None,
+    vod_pointer: Path | None = None,
 ) -> dict[str, Any]:
     """Compara o candidato com o snapshot publicado e diz se segura.
+
+    ``vod_pointer`` liga o desconto dos filmes que passaram ao VOD publicado.
 
     Sem snapshot publicado, sem playlist publicada nele ou com a trava
     desligada (limite 0), não segura: não há base para comparar.
@@ -193,7 +262,9 @@ def evaluate(
     }
     # Novas URLs não compensam o desaparecimento das que funcionavam.
     proof = _scope_proof(exclusions_path, candidate_dir)
-    old_ids, reviewed = _variant_ids(previous_dir / PUBLISHED_FILE, proof)
+    old_ids, reviewed = _variant_ids(
+        previous_dir / PUBLISHED_FILE, _scope_test(proof) if proof else None
+    )
     new_ids, _ = _variant_ids(candidate_dir / PUBLISHED_FILE)
     missing = len(old_ids - new_ids)
     result["variants"] = {
@@ -206,19 +277,26 @@ def evaluate(
     # Se a URL chegou à validação, a perda não foi territorial. Uma lista
     # vazia ou sem pool também não pode ser liberada só por uma revisão.
     eligible = len(old_ids)
-    if reviewed and pool_after and new_ids:
+    migrated = _migrated_ids(previous_dir / PUBLISHED_FILE, vod_pointer)
+    if (reviewed or migrated) and pool_after and new_ids:
         pool_ids, _ = _variant_ids(candidate_dir / POOL_FILE)
-        excluded = len(reviewed - new_ids - pool_ids)
-        if excluded and excluded < eligible:
-            missing -= excluded
-            eligible -= excluded
-            drop = _drop_pct(before - excluded, after) or 0.0
-            result["scope"] = {
-                "excluded": excluded,
-                "eligible": eligible,
-                "missing": missing,
-                "drop_pct": drop,
-            }
+        gone = old_ids - new_ids - pool_ids
+        for key, label, ids in (
+            ("scope", "excluded", reviewed & gone),
+            ("migration", "moved", (migrated - reviewed) & gone),
+        ):
+            count = len(ids)
+            if count and count < eligible:
+                missing -= count
+                eligible -= count
+                before -= count
+                drop = _drop_pct(before, after) or 0.0
+                result[key] = {
+                    label: count,
+                    "eligible": eligible,
+                    "missing": missing,
+                    "drop_pct": drop,
+                }
     strict = bool(previous_run_id) and previous_run_id == os.environ.get(
         "IPTV_PROTECT_SNAPSHOT"
     )
@@ -279,6 +357,12 @@ def message(run_id: str, guard: Mapping[str, Any]) -> str:
         lines.append(
             f"Exclusões territoriais revisadas: {_fmt(scope['excluded'])} • "
             f"perdas elegíveis: {_fmt(scope['missing'])} de {_fmt(scope['eligible'])}"
+        )
+    if migration := guard.get("migration"):
+        lines.append(
+            f"Passaram ao VOD publicado: {_fmt(migration['moved'])} • "
+            f"perdas elegíveis: {_fmt(migration['missing'])} de "
+            f"{_fmt(migration['eligible'])}"
         )
     if pool.get("drop_pct") is not None:
         lines.append(

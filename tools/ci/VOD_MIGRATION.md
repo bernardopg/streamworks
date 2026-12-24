@@ -23,7 +23,13 @@
 6. A ferramenta retorna 0 para identidades confirmadas, 3 para retenção e
    2 para erro. O resultado mede correspondência dos registros. Não altera
    a proteção de publicação nem autoriza automaticamente a remoção linear.
-7. Compare o conjunto funcional, as edições estaduais e os favoritos. Se
+7. Com `IPTV_TVG_TYPE_VOD=1` no `.env` do cálculo, o daily manda os
+   declarados ao `vod-merged.m3u`, e o job semanal os importa. Enquanto o
+   linear publicado ainda os tiver, a trava desconta apenas os que o VOD
+   apontado por `vod-current.json` já serve (hash conferido, mesmo endereço e
+   título). A mensagem do run segurado mostra quantos passaram e quantas
+   perdas restam. As perdas de canal continuam segurando a publicação.
+8. Compare o conjunto funcional, as edições estaduais e os favoritos. Se
    houver perdas sem explicação ou mudança de ponteiro, mantenha a versão
    anterior e refaça a prova. Após a publicação confira o índice servido,
    o hash do VOD e os controles de reprodução nos clientes.

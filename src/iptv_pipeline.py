@@ -15444,6 +15444,12 @@ def _publication_guard(run: PipelineRun) -> dict[str, Any]:
         limit_pct=limit,
         previous_run_id=previous_run,
         exclusions_path=CONFIG_DIR / "variant_exclusions.txt",
+        # Só com a migração ligada um filme pode sair da lista de canais.
+        vod_pointer=(
+            CURRENT_SNAPSHOT_POINTER.parent / "vod-current.json"
+            if _env_flag("IPTV_TVG_TYPE_VOD", False)
+            else None
+        ),
     )
     if guard["held"] and publish_guard.drop_allowed():
         guard["held"] = False

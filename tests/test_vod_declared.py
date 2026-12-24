@@ -80,3 +80,71 @@ def test_declared_movie_preserves_other_linear_entries(monkeypatch):
     assert vod == [movie]
     assert "iptv-vod-kind" not in live.attrs
     assert movie.attrs["iptv-vod-kind"] == "movie"
+
+
+@pytest.mark.parametrize(
+    ("title", "season", "episode", "series"),
+    [
+        (
+            "Anime (Dublado) - T01E152 - Episódio 152 (Opção 1)",
+            1,
+            152,
+            "Anime (Dublado)",
+        ),
+        ("Anime (Legendado) - T02E05 - Episódio 05", 2, 5, "Anime (Legendado)"),
+        ("Anime S03E07", 3, 7, "Anime"),
+    ],
+)
+def test_episode_declared_as_movie_is_a_series(
+    monkeypatch, title, season, episode, series
+):
+    monkeypatch.setenv("IPTV_TVG_TYPE_VOD", "1")
+    entry = _entry(**{"tvg-type": "movie"})
+    entry.title = title
+    assert classify_vod(entry) == VodClassification("series", "declared")
+    metadata = extract_vod_metadata(entry)
+    assert (metadata.kind, metadata.season, metadata.episode) == (
+        "episode",
+        season,
+        episode,
+    )
+    assert metadata.series_title == series
+
+
+@pytest.mark.parametrize("title", ["T2 Trainspotting", "Episódio 13", "Final 2x1"])
+def test_movie_title_without_episode_code_stays_a_movie(monkeypatch, title):
+    monkeypatch.setenv("IPTV_TVG_TYPE_VOD", "1")
+    entry = _entry(**{"tvg-type": "movie"})
+    entry.title = title
+    assert classify_vod(entry) == VodClassification("movie", "declared")
+
+
+@pytest.mark.parametrize("title", ["4x4 (Dublado)", "10x10 - O Cativeiro"])
+def test_movie_named_after_a_score_is_not_an_episode(title):
+    entry = _entry(**{"iptv-vod-kind": "movie"})
+    entry.title = title
+    metadata = extract_vod_metadata(entry)
+    assert (metadata.kind, metadata.title, metadata.series_title) == (
+        "movie",
+        title,
+        "",
+    )
+
+
+def test_series_named_after_a_score_keeps_its_name():
+    entry = _entry(**{"iptv-vod-kind": "series", "iptv-group-raw": "Series | Canal"})
+    entry.title = "4x4 Sob Medida S02E03"
+    metadata = extract_vod_metadata(entry)
+    assert (metadata.series_title, metadata.season, metadata.episode) == (
+        "4x4 Sob Medida",
+        2,
+        3,
+    )
+    # Sem nome nenhum, o número segue como episódio da estante.
+    entry.title = "1x05"
+    metadata = extract_vod_metadata(entry)
+    assert (metadata.series_title, metadata.season, metadata.episode) == (
+        "Series | Canal",
+        1,
+        5,
+    )
