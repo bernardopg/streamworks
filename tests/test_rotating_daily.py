@@ -34,7 +34,7 @@ def test_metadata_requires_matching_edition():
         before = changed.attrs.copy()
         assert list(p._retain_linear([changed], [entry()], today, today)) == [changed]
         assert changed.attrs == before
-    for reject in [entry(country="US"), entry(country="FR"), entry(country="")]:
+    for reject in [entry(country="US"), entry(country="FR")]:
         assert not list(p._retain_linear([], [reject], today, today))
     assert list(p._retain_linear([], [entry("NBA TV", "US")], today, today))
 

@@ -21,8 +21,16 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   ficha, quantos estão sem e quantos ficam fora da busca. Antes, os números da
   execução pareciam o total.
 
+- Pipeline: a fonte grande que esvazia gera aviso no Telegram no mesmo dia, com
+  o prazo do cache que ainda a cobre. Antes ela só sumia quando o cache vencia.
+
 ### Alterado
 
+- Pipeline: o canal que está no ar só sai da lista com prova. Quem reprova ganha
+  um segundo teste no mesmo run, falta de sinal de país não tira mais o canal,
+  e o que sumiu da fonte continua no pool por `IPTV_LINEAR_CARRY_DAYS`.
+- Pipeline: a trava do daily não conta como perda o canal que morreu com prova,
+  até o teto de `IPTV_PUBLISH_MAX_DEAD_PCT`.
 - Pipeline: com `IPTV_TVG_TYPE_VOD=1`, a trava do daily não conta como perda
   o filme que passou ao VOD publicado, provado por endereço e título.
 - Pipeline: o VOD semanal mantém por até 28 dias os títulos de uma origem que
@@ -38,6 +46,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Pipeline: o daily retido pela trava não consome mais a carência de falhas dos
+  canais que continuam publicados.
 - Pipeline: episódio escrito como "T01E152" entra na série certa, em vez de
   virar uma série com um episódio só. Filmes chamados "4x4" ou "10x10" deixam
   de ser episódios, e a série "4x4 Sob Medida" recupera o nome.

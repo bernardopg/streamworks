@@ -30,7 +30,7 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 import zlib
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from collections.abc import Set as AbstractSet
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -1227,6 +1227,8 @@ DEFAULT_FUNCTIONAL_GRACE_RUNS = int(os.environ.get("IPTV_FUNCTIONAL_GRACE_RUNS",
 # não fique publicado para sempre: 6 runs ≈ 3 dias nas duas janelas diárias.
 DEFAULT_UNTESTED_GRACE_RUNS = int(os.environ.get("IPTV_UNTESTED_GRACE_RUNS", "6"))
 FUNCTIONAL_GRACE_PATH = DATA_DIR / "functional_grace.json"
+#: Marca, no detalhe, o segundo teste de quem está no ar e reprovou.
+PUBLISHED_RETRY_MARKER = "published_retry=1"
 
 URL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
 DISCOVERY_RE = re.compile(
@@ -7157,11 +7159,19 @@ def partition_normalized_media(
 def _retain_linear(
     incoming: Iterable[Entry], previous: Iterable[Entry], published: date, today: date
 ) -> Iterator[Entry]:
-    """Reapresenta variantes funcionais por até sete dias, antes de todos os filtros."""
+    """Reapresenta o que está no ar e sumiu da fonte, antes de todos os filtros.
+
+    O prazo é ``IPTV_LINEAR_CARRY_DAYS`` (7 dias): a fonte sumir não prova que o
+    canal morreu, e a validação do dia testa cada um de novo. Entrada sem país
+    também volta; só um país declarado fora do escopo a tira daqui.
+    """
+    limit = _linear_carry_days()
     pending: dict[str, Entry] = {}
     for old in previous:
         country = old.attrs.get("tvg-country", "").casefold()
-        if not _in_linear_scope(country, old.title, frozenset({"br", "us-sports"})):
+        if country and not _in_linear_scope(
+            country, old.title, frozenset({"br", "us-sports"})
+        ):
             continue
         try:
             since = date.fromisoformat(
@@ -7169,13 +7179,13 @@ def _retain_linear(
             )
         except ValueError:
             continue
-        if not 0 <= (today - since).days <= 7 or since > published:
+        if not 0 <= (today - since).days <= limit or since > published:
             continue
         old.attrs["iptv-retained-since"] = since.isoformat()
         pending[old.url] = old
     for fresh in incoming:
         old_entry = pending.pop(fresh.url, None)
-        if old_entry and not (
+        if (old_entry and old_entry.attrs.get("tvg-country")) and not (
             fresh.attrs.get("tvg-country") or fresh.attrs.get("country")
         ):
             attrs = old_entry.attrs
@@ -7203,15 +7213,38 @@ def _retain_linear(
         yield retained
 
 
-def _daily_retention(entries: Iterable[Entry], today: str) -> Iterable[Entry]:
+def _linear_carry_days() -> int:
+    """Dias que um canal no ar sobrevive fora da fonte; inválido volta a 7."""
+    try:
+        return max(0, int(os.environ.get("IPTV_LINEAR_CARRY_DAYS", "") or 7))
+    except ValueError:
+        return 7
+
+
+def _published_playlist() -> tuple[Path, dict[str, Any]] | None:
+    """Lista de canais no ar (a apontada por ``current.json``) e o ponteiro."""
     pointer = read_json_file(CURRENT_SNAPSHOT_POINTER, {})
     if not isinstance(pointer, dict) or not re.fullmatch(
         r"[a-zA-Z0-9_-]+", str(pointer.get("run_id", ""))
     ):
+        return None
+    path = SNAPSHOTS_DIR / str(pointer["run_id"]) / publish_guard.PUBLISHED_FILE
+    return (path, pointer) if path.is_file() else None
+
+
+def _published_urls() -> frozenset[str]:
+    """Endereços no ar. O último run pode ter sido retido e não serve de base."""
+    found = _published_playlist()
+    if found is None:
+        return frozenset()
+    return frozenset(entry.url for entry in iter_playlist_file(found[0]))
+
+
+def _daily_retention(entries: Iterable[Entry], today: str) -> Iterable[Entry]:
+    found = _published_playlist()
+    if found is None:
         return entries
-    path = SNAPSHOTS_DIR / str(pointer["run_id"]) / "functional.m3u"
-    if not path.is_file():
-        return entries
+    path, pointer = found
     try:
         published = date.fromisoformat(str(pointer.get("started_at", ""))[:10])
         day = date.fromisoformat(today)
@@ -7289,7 +7322,9 @@ def normalize_playlist(
     staging = CURRENT_DIR.parent.parent.name == ".staging" and scope != "vod"
     exclusions: list[str] = []
     reviewed_exclusions: set[str] = set()
+    on_air: frozenset[str] = frozenset()
     if staging and "us-sports" in scope_countries:
+        on_air = _published_urls()
         entry_iter = _daily_retention(entry_iter, today)
         path_exclusions = CONFIG_DIR / "variant_exclusions.txt"
         if path_exclusions.is_file():
@@ -7437,6 +7472,7 @@ def normalize_playlist(
     country_from_source = 0
     country_from_index = 0
     country_from_variant = 0
+    kept_on_air = 0
     if scope_countries and normalized:
         # Entrada sem sinal de país herda o país dominante da própria fonte: o
         # canal "ESPN" de uma lista de provedor brasileiro é o feed brasileiro.
@@ -7509,6 +7545,12 @@ def normalize_playlist(
                     entry.attrs["tvg-country"] = country.upper()
                     kept_linear.append(entry)
                     continue
+                # Falta de sinal não prova que o canal é estrangeiro. Quem já
+                # está no ar segue para a validação, sem ganhar país algum.
+                if country in {"unknown", "conflict"} and entry.url in on_air:
+                    kept_linear.append(entry)
+                    kept_on_air += 1
+                    continue
             else:
                 if country == "unknown" and entry.source in source_dominant:
                     country = source_dominant[entry.source]
@@ -7543,7 +7585,8 @@ def normalize_playlist(
             f"normalize: escopo de país {','.join(sorted(scope_countries))} "
             f"manteve {len(normalized):,} canais lineares e descartou "
             f"{dropped_country_scope:,} ({country_from_source:,} com país herdado "
-            f"da fonte, {country_from_index:,} resgatados pelo país do índice)"
+            f"da fonte, {country_from_index:,} resgatados pelo país do índice, "
+            f"{kept_on_air:,} mantidos por já estarem no ar)"
         )
     if staging:
         (CURRENT_DIR / publish_guard.SCOPE_EXCLUDED_FILE).write_text(
@@ -9362,6 +9405,8 @@ def _load_functional_grace() -> dict[str, dict[str, int]]:
 
 def _apply_functional_hysteresis(
     results: list[tuple[Entry, bool, str]],
+    on_air: Collection[str] = (),
+    confirmed_dead: set[str] | None = None,
 ) -> tuple[list[Entry], dict[str, int]]:
     """D4: segura no funcional, por até K runs, o stream que estava publicado e
     caiu por falha inconclusiva.
@@ -9370,6 +9415,10 @@ def _apply_functional_hysteresis(
     o usuário via canais sumindo e voltando. Falha definitiva (404, 403, 410,
     conteúdo inválido) continua removendo na hora — a carência só cobre ruído.
     O estado guarda hash de URL, nunca a URL com credencial.
+
+    ``on_air`` são os endereços publicados: um run retido não troca a lista no
+    ar, então o estado dele não diz o que o usuário está vendo. Quem esgota a
+    carência com testes reais entra em ``confirmed_dead``.
     """
     state = _load_functional_grace()
     previous = state["published"]
@@ -9390,11 +9439,14 @@ def _apply_functional_hysteresis(
         limit = (
             DEFAULT_UNTESTED_GRACE_RUNS if untested else DEFAULT_FUNCTIONAL_GRACE_RUNS
         )
-        if limit <= 0 or key not in previous or not _is_inconclusive_failure(detail):
+        known = key in previous or entry.url in on_air
+        if limit <= 0 or not known or not _is_inconclusive_failure(detail):
             continue
         count = misses.get(key, 0) + 1
         if count > limit:
             expired += 1
+            if confirmed_dead is not None and not untested:
+                confirmed_dead.add(entry.url)
             continue
         new_misses[key] = count
         now_published[key] = 1
@@ -10171,6 +10223,7 @@ def validate_playlist(
     # Classe da última falha de quem estava em descanso, para medir na full o
     # quanto cada classe volta (AUD-02).
     vault_review: dict[str, str] = {}
+    on_air = _published_urls()
     vault_enabled = DEFAULT_STREAM_VAULT
     if vault_enabled:
         try:
@@ -11067,7 +11120,10 @@ def validate_playlist(
         # vem vazio, e sem isso a histerese segurava sem prova 21% do
         # publicado e reprovava o gate), depois os que já funcionaram e os que
         # passaram pelo preflight HTTP; riqueza de metadados desempata.
-        previously_published = _load_functional_grace()["published"]
+        previously_published = {
+            *_load_functional_grace()["published"],
+            *map(_grace_key, on_air),
+        }
         candidates.sort(
             key=lambda item: (
                 _grace_key(item[1].url) not in previously_published,
@@ -11387,6 +11443,83 @@ def validate_playlist(
             f"recuperados={slow_lane_recovered}/{len(slow_lane_entries)}"
         )
 
+    # O que está no ar só sai com dois testes. As transitórias já passaram pela
+    # 2ª passagem; aqui entram o 404, a recusa, o resultado de cache e o cofre.
+    published_retry = [
+        (index, entry, detail)
+        for index, (entry, ok, detail) in enumerate(results)
+        if not ok
+        and entry.url in on_air
+        and "deferred_retry=" not in detail
+        and not entry_uses_drm(entry)
+        and (
+            detail.startswith(validation_outcome.VAULT_PREFIX)
+            or not _is_untested_skip(detail)
+        )
+    ]
+    published_recovered = 0
+    if published_retry:
+        published_timeout = max(timeout, DEFAULT_ACTIVE_DEFERRED_RETRY_TIMEOUT)
+        feedback(
+            f"validate: segundo teste de {len(published_retry)} streams no ar "
+            f"que reprovaram timeout={published_timeout}s"
+        )
+        with (
+            operation_phase("validate.published_retry"),
+            cf.ThreadPoolExecutor(
+                max_workers=max(1, min(workers, DEFAULT_WORKERS))
+            ) as published_pool,
+        ):
+            published_futures = {
+                published_pool.submit(
+                    concurrency.probe,
+                    entry.url,
+                    published_timeout,
+                    USER_AGENT,
+                    {
+                        "limiter": limiter,
+                        "max_retries": 0,
+                        **(
+                            {"headers": headers}
+                            if (headers := entry_playback_headers(entry))
+                            else {}
+                        ),
+                    },
+                ): (index, entry, first)
+                for index, entry, first in _host_fair_order(
+                    published_retry, lambda item: item[1].url
+                )
+            }
+            for checked, future in enumerate(cf.as_completed(published_futures), 1):
+                index, entry, first = published_futures[future]
+                try:
+                    ok, detail, retry_latency = future.result()
+                except Exception as exc:
+                    ok, detail, retry_latency = False, f"exception: {exc}", None
+                advance_run_progress(checked, len(published_retry))
+                published_recovered += int(ok)
+                final = f"{detail} | {PUBLISHED_RETRY_MARKER}"
+                if not ok:
+                    final += f"; first={first[:160]}"
+                if retry_latency is not None:
+                    latency_map[entry.url] = retry_latency
+                results[index] = (entry, ok, final)
+                if cache is not None:
+                    cache_updates.append(
+                        (
+                            entry.url,
+                            ok,
+                            final,
+                            retry_latency,
+                            cache_context_by_url.get(entry.url, ""),
+                        )
+                    )
+        flush_cache_updates(force=True)
+        feedback(
+            "validate: segundo teste dos streams no ar concluido "
+            f"recuperados={published_recovered}/{len(published_retry)}"
+        )
+
     if network:
         network.check("validate.results", force=True)
     resource_sampler.sample(active_probes=0, queued_probes=0, force=True)
@@ -11505,7 +11638,18 @@ def validate_playlist(
             )
         except (sqlite3.Error, OSError) as exc:
             feedback(f"validate: cofre nao atualizado; {exc}", level="error")
-    valid, grace_stats = _apply_functional_hysteresis(results)
+    confirmed_dead = {
+        entry.url
+        for entry, ok, detail in results
+        if not ok
+        and entry.url in on_air
+        and PUBLISHED_RETRY_MARKER in detail
+        and not _is_untested_skip(detail)
+        and not _is_inconclusive_failure(detail)
+    }
+    valid, grace_stats = _apply_functional_hysteresis(results, on_air, confirmed_dead)
+    if CURRENT_DIR.parent.parent.name == ".staging":
+        publish_guard.write_confirmed_dead(CURRENT_DIR, confirmed_dead & on_air)
     if grace_stats["held"] or grace_stats["expired"]:
         feedback(
             f"validate: histerese manteve {grace_stats['held']:,} streams no "
@@ -13339,6 +13483,25 @@ def _source_failure_kind(row: dict[str, Any]) -> str:
     return "other"
 
 
+def _emptied_sources(rows: list[dict[str, Any]], today: str) -> list[dict[str, Any]]:
+    """AUD-56: fontes grandes vazias hoje, contra o fetch do dia anterior."""
+    days = sorted(
+        path.parent.name
+        for path in REPORTS_DIR.glob("????-??-??/fetch.json")
+        if path.parent.name < today
+    )
+    if not rows or not days:
+        return []
+    previous = read_json_file(REPORTS_DIR / days[-1] / "fetch.json", [])
+    return iptv_fetch_health.emptied(
+        rows,
+        previous if isinstance(previous, list) else [],
+        load_fetch_failures(),
+        today,
+        DEFAULT_MIRROR_MAX_AGE_DAYS,
+    )
+
+
 def _source_health_summary(
     *,
     fetch_rows: list[dict[str, Any]],
@@ -13710,6 +13873,13 @@ def _performance_summary(
             f"{fmt_int(fetch_dead)} fontes com fetch morto há "
             f"{fmt_int(iptv_fetch_health.MIN_DAYS)} dias ou mais; o source-health "
             "propõe arquivar",
+        )
+    if emptied := source_health.get("emptied_sources"):
+        share = sum(float(item.get("share_pct") or 0) for item in emptied)
+        add_alert(
+            "critical" if share >= iptv_fetch_health.CRITICAL_SHARE_PCT else "warning",
+            "source_emptied",
+            iptv_fetch_health.emptied_message(emptied),
         )
     fetch_fail_pct = fetch_failed / fetch_total * 100 if fetch_total else 0.0
     if fetch_failed >= 3 and fetch_fail_pct >= 10:
@@ -14272,6 +14442,9 @@ def build_stats(report_date: str | None = None) -> dict:
         fetch_rows=stats["fetch"] if isinstance(stats["fetch"], list) else [],
         ranking=stats["validation"].get("source_ranking", []),
         previous_ranking=previous_source_ranking,
+    )
+    stats["source_health"]["emptied_sources"] = _emptied_sources(
+        stats["fetch"] if isinstance(stats["fetch"], list) else [], today
     )
     stats["performance"] = _performance_summary(
         today=today,
@@ -15409,11 +15582,16 @@ def _daily_refresh_in_run(
         # AUD-52: o snapshot fica gravado para a liberação, mas nem o ponteiro
         # nem a árvore legada mudam; o host e o guia seguem no run publicado.
         text = publish_guard.message(run.run_id, guard)
+        if emptied := stats.get("source_health", {}).get("emptied_sources"):
+            text += f"\nAtenção: {iptv_fetch_health.emptied_message(emptied)}"
         atomic_write_json(
             report_dir / f"held-{run.run_id}.json",
             {**guard, "run_id": run.run_id, "status": "held", "message": text},
         )
         feedback(f"publicação segurada pela trava de queda:\n{text}", level="warn")
+        # O run retido não foi ao ar: a carência dele não pode gastar os runs
+        # de quem continua publicado (``daily_workspace`` só copia se existir).
+        FUNCTIONAL_GRACE_PATH.unlink(missing_ok=True)
         if not include_vod and (CURRENT_DIR / VOD_MERGED_NAME).is_file():
             # A trava julga os canais. O inventário de VOD do mesmo merge segue
             # para o job semanal, que tem trava própria: em 2026-12-23 ele leu

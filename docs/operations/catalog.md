@@ -616,6 +616,12 @@ aviso no Telegram ("Publicação segurada: queda grande do catálogo") com as
 contagens e as fontes que mais perderam entradas. O mesmo texto fica em
 `data/reports/<dia>/held-<run_id>.json`.
 
+O canal que estava no ar e reprovou ganha um segundo teste no mesmo run. Só a
+morte provada (dois testes definitivos, ou a carência de falhas esgotada) sai da
+conta da trava, até `IPTV_PUBLISH_MAX_DEAD_PCT` (10%) do publicado; a prova fica
+em `confirmed_dead.txt`, por hash, no staging do run. O que sumiu sem prova conta
+como perda. Um run segurado não altera a carência de falhas dos canais no ar.
+
 O inventário de VOD do mesmo merge (`vod-merged.m3u`) é a exceção: ele vai para
 `current/` mesmo com o daily segurado, porque o job semanal tem trava própria e
 leria a lista da véspera. Nesse job, os títulos publicados de uma origem que
