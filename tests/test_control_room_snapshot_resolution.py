@@ -208,7 +208,7 @@ def test_catalog_v2_generation_is_cached_and_bounded_by_run(monkeypatch):
         snapshots.append(str(self._run_id))
         return {"run_id": self._run_id, "groups": []}, []
 
-    monkeypatch.setattr(crs.ChannelStore, "refresh", fake_refresh)
+    monkeypatch.setattr(crs.ChannelStore, "_sync", fake_refresh)
     monkeypatch.setattr(crs.ChannelStore, "_mobile_catalog", fake_snapshot)
     generated: list[str] = []
 
@@ -328,7 +328,7 @@ def test_process_rss_is_reported_in_mib(monkeypatch):
 def test_catalog_v2_concurrent_requests_build_once(monkeypatch):
     store = crs.ChannelStore()
     monkeypatch.setattr(
-        crs.ChannelStore, "refresh", lambda self: setattr(self, "_run_id", "r1")
+        crs.ChannelStore, "_sync", lambda self: setattr(self, "_run_id", "r1")
     )
     monkeypatch.setattr(
         crs.ChannelStore,

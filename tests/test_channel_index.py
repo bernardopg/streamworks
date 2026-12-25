@@ -485,7 +485,7 @@ def test_unknown_country_marker_means_no_country_on_every_index_route(
 def test_index_json_roundtrip_keeps_headers(index) -> None:
     card, variants = index.query(ci.Filters.from_query({}), limit=1).cards[0]
     assert variants[0]["headers"] == {"User-Agent": "UA"}
-    assert json.loads(json.dumps(variants[0]))["format"] == "HLS"
+    assert json.loads(json.dumps(dict(variants[0])))["format"] == "HLS"
 
 
 def test_ad_session_copies_collapse_into_one_variant() -> None:

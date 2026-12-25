@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import ctypes
 import csv
 import gzip
 import errno
@@ -11,6 +12,7 @@ import hashlib
 import ipaddress
 import json
 import mimetypes
+import multiprocessing
 import os
 import re
 import resource
@@ -26,13 +28,16 @@ import time
 import unicodedata
 import zlib
 import xml.etree.ElementTree as ElementTree
-from collections.abc import Callable, Mapping, Sequence, Set
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterator, Mapping, Sequence, Set
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import (
     ParseResult,
@@ -249,18 +254,37 @@ def _budget_mobile_catalog(
     return budgeted, stats, ranked[len(kept) :]
 
 
+class _PackedChunks(Mapping[str, bytes]):
+    """Chunks do v2 comprimidos na memória e abertos um a um."""
+
+    def __init__(self) -> None:
+        self._packed: dict[str, bytes] = {}
+
+    def add(self, chunk_id: str, raw: bytes) -> None:
+        self._packed[chunk_id] = zlib.compress(raw, 3)
+
+    def __getitem__(self, chunk_id: str) -> bytes:
+        return zlib.decompress(self._packed[chunk_id])
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._packed)
+
+    def __len__(self) -> int:
+        return len(self._packed)
+
+
 def _catalog_v2_chunks(
     run_id: str,
     groups_by_category: Mapping[str, object],
     brands: Mapping[str, object],
     id_prefix: str = "",
-) -> tuple[dict[str, bytes], list[dict[str, object]]]:
+) -> tuple[_PackedChunks, list[dict[str, object]]]:
     """Pagina os grupos de cada categoria em chunks imutáveis de 250.
 
     ``id_prefix`` distingue os chunks de um recorte por país (``BR.``) dos do
     catálogo inteiro, que ficam sem prefixo.
     """
-    chunks: dict[str, bytes] = {}
+    chunks = _PackedChunks()
     descriptors: list[dict[str, object]] = []
     for category in sorted(groups_by_category):
         groups = groups_by_category.get(category)
@@ -280,7 +304,7 @@ def _catalog_v2_chunks(
             ).encode("utf-8")
             digest = hashlib.sha256(raw).hexdigest()
             chunk_id = f"{id_prefix}{digest[:24]}"
-            chunks[chunk_id] = raw
+            chunks.add(chunk_id, raw)
             descriptors.append(
                 {
                     "id": chunk_id,
@@ -349,6 +373,8 @@ _CATALOG_COUNTRY_RE = re.compile(r"[A-Za-z]{2}")
 CATALOG_V2_SCOPED_MAX = 2
 # Intervalo da ronda que remonta o catálogo v2 depois de um run novo.
 CATALOG_V2_WARM_INTERVAL = 30.0
+#: Tempo sem uso até a loja antiga sair da memória, com o índice no ar.
+STORE_IDLE_SECONDS = 600.0
 
 
 class CatalogCountryNotAvailable(LookupError):
@@ -450,7 +476,7 @@ def _catalog_v2_scoped_generation(
     run_id = str(generation.get("run_id", ""))
     manifest = generation.get("manifest")
     source_chunks = generation.get("chunks")
-    if not isinstance(manifest, dict) or not isinstance(source_chunks, dict):
+    if not isinstance(manifest, dict) or not isinstance(source_chunks, Mapping):
         raise ValueError("geração v2 inválida para recorte por país")
     groups_by_category: dict[str, list[dict]] = {}
     for descriptor in manifest.get("chunks") or []:
@@ -2843,11 +2869,19 @@ def _snapshot_playlist_path(name: str) -> Path | None:
         expected = (manifest.get("sha256") or {}).get(name)
         if not path.is_file() or not isinstance(expected, str):
             return None
-        if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+        stat = path.stat()
+        if _file_sha256(path, stat.st_mtime_ns, stat.st_size) != expected:
             return None
         return path
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         return None
+
+
+@lru_cache(maxsize=8)
+def _file_sha256(path: Path, _mtime_ns: int, _size: int) -> str:
+    """Hash guardado até o arquivo mudar: são 29 MB lidos a cada pedido."""
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def _active_playlist_path() -> Path:
@@ -3052,6 +3086,10 @@ class ChannelStore:
         self._profiles_mtime: float = 0.0
         self._country_curation_signature: tuple[int, int] = (0, 0)
         self._path: Path | None = None
+        self._loaded = False
+        self._used_at = 0.0
+        #: Monta o catálogo v2 em outro processo (ligado por ``main``).
+        self.isolated = False
         self._run_id: str | None = None
         self._v2_build_lock = threading.Lock()
         # ATV-14: recortes por país do run vigente, por (run, país).
@@ -3135,7 +3173,8 @@ class ChannelStore:
         except Exception:
             return []
 
-    def refresh(self) -> None:
+    def _sync(self) -> None:
+        """Confere se o que está guardado ainda é do run no ar, sem carregar nada."""
         path = self._playlist_path()
         profiles_mtime = self._get_profiles_mtime()
         try:
@@ -3162,21 +3201,50 @@ class ChannelStore:
             self._country_curation_signature = country_signature
             self._v2_generations.clear()
             self._v2_scoped.clear()
+            self._run_id = (
+                self._published_run_id() if path.parent.name != "current" else None
+            )
+            self._drop_channels()
 
+    def _drop_channels(self) -> None:
+        self._loaded = False
+        self._channels = []
+        self._all_channel_groups = []
+        self._by_category = {}
+        self._by_category_groups = {}
+        self._categories = []
+        self._logo_urls = frozenset()
+
+    def release_idle(self) -> bool:
+        """Devolve a memória da loja que ninguém usa há ``STORE_IDLE_SECONDS``.
+
+        Com o índice no ar, só rotas antigas ainda a carregam. Guardá-la custava
+        509 MiB o dia inteiro no host de publicação (CAT-06).
+        """
+        with self._lock:
+            idle = time.monotonic() - self._used_at >= STORE_IDLE_SECONDS
+            if not self._loaded or not idle:
+                return False
+        if _active_channel_index() is None:
+            return False
+        with self._lock:
+            self._drop_channels()
+        _free_memory()
+        return True
+
+    def refresh(self) -> None:
+        self._sync()
+        with self._lock:
+            path = self._path
+            self._used_at = time.monotonic()
+            if self._loaded or path is None:
+                return
+            self._loaded = True
             if not path.exists():
-                self._channels = []
-                self._all_channel_groups = []
-                self._by_category = {}
-                self._by_category_groups = {}
-                self._categories = []
-                self._logo_urls = frozenset()
                 return
 
             entries = list(parse_playlist_file(path))
             profiles = self._load_profiles()
-            self._run_id = (
-                self._published_run_id() if path.parent.name != "current" else None
-            )
             metadata = self._catalog_metadata(
                 self._run_id, [entry.url for entry in entries]
             )
@@ -3491,9 +3559,10 @@ class ChannelStore:
             ]
 
     def published_run_id(self) -> str | None:
-        self.refresh()
-        with self._lock:
-            return self._run_id
+        """Run no ar. Lê só o ponteiro: a loja inteira custa 509 MiB (CAT-06)."""
+        if self._playlist_path().parent.name == "current":
+            return None
+        return self._published_run_id()
 
     def published_catalog_snapshot(self) -> dict[str, object] | None:
         """Retorna o contrato completo para clientes móveis, se for atômico.
@@ -3612,7 +3681,7 @@ class ChannelStore:
         # Geração já montada para o run vigente volta sem remontar o snapshot:
         # com 134 mil canais, só montar o payload v1 custava 5–9 s por pedido
         # do manifesto no host de publicação (2026-12-05).
-        self.refresh()
+        self._sync()
         with self._lock:
             self._v2_requested = True
             current = self._run_id
@@ -3629,12 +3698,11 @@ class ChannelStore:
                 if cached is not None:
                     return cached
             started = time.perf_counter()
-            built = self._mobile_catalog()
+            built = self._build_catalog_v2()
             if built is None:
                 return None
-            payload, omitted = built
-            run_id = str(payload.get("run_id", ""))
-            generation = _catalog_v2_generation(payload, omitted)
+            generation = built
+            run_id = str(generation.get("run_id", ""))
             self._log_v2_build(run_id, "completo", started)
         with self._lock:
             self._v2_generations[run_id] = generation
@@ -3642,6 +3710,31 @@ class ChannelStore:
             while len(self._v2_generations) > 2:
                 self._v2_generations.popitem(last=False)
         return generation
+
+    def _compose_catalog_v2(self) -> dict[str, object] | None:
+        built = self._mobile_catalog()
+        return None if built is None else _catalog_v2_generation(*built)
+
+    def _build_catalog_v2(self) -> dict[str, object] | None:
+        """Geração completa do v2, num processo à parte quando o índice responde.
+
+        A montagem ocupa cerca de 700 MiB, e o Python não os devolve ao sistema
+        nem depois de soltar tudo. O processo filho os devolve ao terminar.
+        """
+        if not self.isolated or self._loaded or _active_channel_index() is None:
+            return self._compose_catalog_v2()
+        try:
+            with ProcessPoolExecutor(
+                max_workers=1, mp_context=multiprocessing.get_context("spawn")
+            ) as pool:
+                return pool.submit(_isolated_catalog_v2).result()
+        except (BrokenProcessPool, OSError) as exc:
+            print(
+                f"[catalog] v2 no próprio processo: {type(exc).__name__}",
+                file=sys.stderr,
+                flush=True,
+            )
+            return self._compose_catalog_v2()
 
     def published_catalog_v2_scoped(self, country: str) -> dict[str, object] | None:
         """Catálogo v2 só com os cards que têm edição de ``country`` (ATV-14).
@@ -3725,9 +3818,9 @@ class ChannelStore:
         with self._lock:
             if not self._v2_requested:
                 return False
-        # Uma leitura da playlist por ronda: `refresh` confere o snapshot
+        # Uma leitura da playlist por ronda: `_sync` confere o snapshot
         # publicado inteiro, e a ronda ociosa não pode repetir isso por país.
-        self.refresh()
+        self._sync()
         with self._lock:
             run = self._run_id
             countries = tuple(self._v2_scope_recent)
@@ -3773,7 +3866,9 @@ class ChannelStore:
                 return None
             scoped_chunks = scoped.get("chunks")
             found = (
-                scoped_chunks.get(chunk_id) if isinstance(scoped_chunks, dict) else None
+                scoped_chunks.get(chunk_id)
+                if isinstance(scoped_chunks, Mapping)
+                else None
             )
             return found if isinstance(found, bytes) else None
         generation = self.published_catalog_v2()
@@ -3782,7 +3877,7 @@ class ChannelStore:
             if selected is None and generation is not None:
                 selected = generation if generation.get("run_id") == run_id else None
             chunks = selected.get("chunks", {}) if selected else {}
-            value = chunks.get(chunk_id) if isinstance(chunks, dict) else None
+            value = chunks.get(chunk_id) if isinstance(chunks, Mapping) else None
             return value if isinstance(value, bytes) else None
 
     def get_channels(
@@ -3986,9 +4081,18 @@ class ChannelStore:
             return False
         if normalized in _canonical_logo_urls():
             return True
+        if _active_channel_index() is not None:
+            # Quem responde pelas telas é o índice; aqui basta a lista no ar, sem
+            # montar a loja por causa de um logo.
+            return normalized in _playlist_logos(_playlist_stamp(self._playlist_path()))
         self.refresh()
         with self._lock:
             return normalized in self._logo_urls
+
+
+def _isolated_catalog_v2() -> dict[str, object] | None:
+    """Corpo do processo filho de ``ChannelStore._build_catalog_v2``."""
+    return ChannelStore()._compose_catalog_v2()
 
 
 @dataclass(frozen=True)
@@ -4200,14 +4304,27 @@ def _freeze_heap(_index: channel_index.ChannelIndex) -> None:
     move para a geração permanente; ``unfreeze`` e ``collect`` antes liberam o
     índice anterior e o lixo cíclico, que congelado nunca mais seria coletado.
     """
+    _free_memory()
+
+
+def _free_memory() -> None:
+    """Coleta o que ficou solto e devolve ao sistema as páginas vazias."""
     gc.unfreeze()
     gc.collect()
     gc.freeze()
+    try:
+        ctypes.CDLL(None).malloc_trim(0)
+    except (AttributeError, OSError):  # musl, macOS e Windows não têm
+        pass
 
 
 _CHANNEL_INDEX = channel_index.IndexHolder(
-    lambda: DATA_DIR / "channel_index.db", on_load=_freeze_heap
+    lambda: DATA_DIR / "channel_index.db", on_load=_freeze_heap, background=True
 )
+#: Quanto o índice anterior ainda responde depois da troca do ponteiro. O índice
+#: do run novo fica pronto minutos depois; sem isso, toda tela esperava a loja
+#: antiga carregar (um minuto e 509 MiB) a cada publicação (CAT-06).
+INDEX_HANDOVER_SECONDS = 2 * 3600
 _DESTAQUE_GENRES = ("esportes", "noticias", "filmes", "infantil", "musica", "series")
 
 
@@ -4216,6 +4333,30 @@ def _playlist_stamp(path: Path) -> tuple[Path, int]:
         return path, path.stat().st_mtime_ns
     except OSError:
         return path, 0
+
+
+_VOD_GROUP_RE = re.compile(
+    r"""\b(?:iptv-group(?:-raw)?|group-title)\s*=\s*["'][^"']*\b(?:on[ -]?demand|sob demanda|vod)\b""",
+    re.I,
+)
+_VOD_TYPE_RE = re.compile(
+    r"""\b(?:tvg-type|iptv-vod-kind|vod-type|media-type|content-type)\s*=\s*["'](?:movies?|films?|filmes?|vod|series?|episodes?|recordings?|tvshows?)["']""",
+    re.I,
+)
+_VOD_URL_RE = re.compile(
+    r"/(?:movie|series)/|\.(?:mp4|mkv|avi|webm|m4v)(?:[?#]|$)", re.I
+)
+
+
+def _is_vod_extinf(line: str) -> bool:
+    # As buscas literais descartam quase toda linha antes das regex, que custavam
+    # mais de 1 s na lista inteira.
+    folded = line.casefold()
+    typed = "-type" in folded or "vod-kind" in folded
+    if typed and _VOD_TYPE_RE.search(line):
+        return True
+    grouped = "demand" in folded or "vod" in folded
+    return grouped and bool(_VOD_GROUP_RE.search(line))
 
 
 @lru_cache(maxsize=48)
@@ -4229,33 +4370,30 @@ def _playlist_urls(stamp: tuple[Path, int], vod_only: bool = False) -> frozenset
             for raw in lines:
                 line = raw.strip()
                 if line.startswith("#EXTINF"):
-                    vod = vod_only and bool(
-                        re.search(
-                            r"""\b(?:iptv-group(?:-raw)?|group-title)\s*=\s*["'][^"']*\b(?:on[ -]?demand|sob demanda|vod)\b""",
-                            line,
-                            re.I,
-                        )
-                        or re.search(
-                            r"""\b(?:tvg-type|iptv-vod-kind|vod-type|media-type|content-type)\s*=\s*["'](?:movies?|films?|filmes?|vod|series?|episodes?|recordings?|tvshows?)["']""",
-                            line,
-                            re.I,
-                        )
-                    )
+                    vod = vod_only and _is_vod_extinf(line)
                 elif line and not line.startswith("#"):
-                    if (
-                        not vod_only
-                        or vod
-                        or re.search(
-                            r"/(?:movie|series)/|\.(?:mp4|mkv|avi|webm|m4v)(?:[?#]|$)",
-                            line,
-                            re.I,
-                        )
-                    ):
+                    if not vod_only or vod or _VOD_URL_RE.search(line):
                         urls.add(line)
                     vod = False
     except OSError:
         return frozenset()
     return frozenset(urls)
+
+
+@lru_cache(maxsize=2)
+def _playlist_logos(stamp: tuple[Path, int]) -> frozenset[str]:
+    """Logos declarados na playlist, normalizados como o proxy os recebe."""
+    try:
+        with stamp[0].open(encoding="utf-8", errors="replace") as lines:
+            found = {
+                match[1]
+                for line in lines
+                if line.startswith("#EXTINF")
+                and (match := re.search(r'\btvg-logo="([^"]+)"', line))
+            }
+    except OSError:
+        return frozenset()
+    return frozenset(url for raw in found if (url := normalize_logo_url(raw)))
 
 
 def _selected_live_groups(pool: list[dict], playlists: str) -> list[dict]:
@@ -4315,37 +4453,44 @@ def _live_selection(raw: str) -> tuple[frozenset[str], frozenset[str] | None, bo
     return excluded, urls, "us-sports" in slugs
 
 
-@lru_cache(maxsize=4)
 def _live_view(
     index: channel_index.ChannelIndex,
     excluded: frozenset[str],
     urls: frozenset[str] | None,
     sports: bool,
 ) -> channel_index.ChannelIndex:
-    cards = []
-    for card in index.cards:
-        variants = [
-            v
-            for v in card.variants
-            if v["url"] not in excluded
-            and (
-                urls is None
-                or v["url"] in urls
-                or (
-                    sports
-                    and card.genre == "esportes"
-                    and (
-                        v["country"] == "US"
-                        or re.search(r"\b(?:NFL|NBA|NHL|MLB)\b", card.name, re.I)
-                    )
+    """Recorte do índice para as listas escolhidas, guardado junto dele."""
+
+    def keep(card: channel_index.Card, variant: Mapping[str, object]) -> bool:
+        url = variant["url"]
+        return url not in excluded and (
+            urls is None
+            or url in urls
+            or (
+                sports
+                and card.genre == "esportes"
+                and (
+                    variant["country"] == "US"
+                    or bool(re.search(r"\b(?:NFL|NBA|NHL|MLB)\b", card.name, re.I))
                 )
             )
-        ]
-        if variants:
-            cards.append(replace(card, variants=variants))
-    view = channel_index.ChannelIndex(cards, index.meta)
-    view.generation = f"{index.generation}:{hash((excluded, urls, sports))}"
-    return view
+        )
+
+    def build() -> channel_index.ChannelIndex:
+        view = index.view(keep)
+        view.generation = f"{index.generation}:{hash((excluded, urls, sports))}"
+        return view
+
+    return index.memo(("live_view", excluded, urls, sports), build)
+
+
+def _warm_catalog(store: ChannelStore) -> None:
+    """Carrega no boot o que responde às telas: o índice ou, sem ele, a loja."""
+    index = _active_channel_index()
+    if index is None:
+        store.refresh()
+        return
+    _live_view(index, *_live_selection("functional")).facets(channel_index.Filters())
 
 
 def _request_index(query: str) -> channel_index.ChannelIndex | None:
@@ -4357,13 +4502,19 @@ def _request_index(query: str) -> channel_index.ChannelIndex | None:
 
 
 def _active_channel_index() -> channel_index.ChannelIndex | None:
-    """Índice do run publicado; um índice de outro run não responde."""
+    """Índice do run publicado; o anterior só responde durante a troca."""
     index = _CHANNEL_INDEX.get()
     if index is None:
         return None
     published = ChannelStore._published_run_id()
     if published and index.run_id and index.run_id != published:
-        return None
+        if _CHANNEL_INDEX.reloading:
+            return index
+        try:
+            changed = CURRENT_SNAPSHOT_POINTER.stat().st_mtime
+        except OSError:
+            return None
+        return index if time.time() - changed < INDEX_HANDOVER_SECONDS else None
     return index
 
 
@@ -4505,7 +4656,9 @@ def _index_route(
     json_response(handler, payload, etag=etag, cache_control=_INDEX_CACHE_CONTROL)
 
 
-def _index_group(card: channel_index.Card, variants: list[dict]) -> dict:
+def _index_group(
+    card: channel_index.Card, variants: Sequence[Mapping[str, Any]]
+) -> dict:
     """Card do índice no formato de ``/api/channel-groups``."""
     label = channel_index.GENRE_LABELS.get(card.genre, card.genre)
     health_labels = dict(channel_index.HEALTH)
@@ -4594,7 +4747,7 @@ def _index_featured_groups(
     index: channel_index.ChannelIndex, filters: channel_index.Filters
 ) -> list[dict]:
     """Vitrine "Em Destaque": até quatro canais com logo por gênero."""
-    picked: list[tuple[channel_index.Card, list[dict]]] = []
+    picked: list[channel_index.Match] = []
     for genre in _DESTAQUE_GENRES:
         filters.genre = frozenset({genre})
         found = index.query(filters, limit=200).cards
@@ -5846,6 +5999,20 @@ _GUIDE_LOCK = threading.Lock()
 _GUIDE_INDEX: hub_guide.GuideIndex | None = None
 
 
+def _guide_channel_ids(store: ChannelStore) -> frozenset[str]:
+    """Canais que o guia indexa: os que tocam, pelo índice ou pela loja."""
+    index = _active_channel_index()
+    if index is None:
+        return store.tvg_ids()
+    working = index.query(channel_index.Filters(adult="all"), limit=10**9).cards
+    return frozenset(
+        tvg_id
+        for _card, variants in working
+        for variant in variants
+        if (tvg_id := str(variant.get("tvg_id") or "").strip().lower())
+    )
+
+
 def _guide_index(store: ChannelStore) -> hub_guide.GuideIndex:
     """Índice único do processo, criado no 1º pedido (o boot não baixa guias)."""
     global _GUIDE_INDEX
@@ -5855,7 +6022,7 @@ def _guide_index(store: ChannelStore) -> hub_guide.GuideIndex:
 
             _GUIDE_INDEX = hub_guide.GuideIndex(
                 load_epg_urls,
-                store.tvg_ids,
+                lambda: _guide_channel_ids(store),
                 fetch=lambda url: hub_guide.download_guide(url, USER_AGENT),
                 # Índice pronto vindo da máquina de cálculo; ver hub_guide.
                 snapshot_path=DATA_DIR / "guide" / "index.json.gz",
@@ -5911,7 +6078,7 @@ def _guide_now_payload(
     if index is None:
         return {"ok": True, **status, "now": int(now), "sections": []}
     filters = channel_index.Filters.from_query({})
-    by_genre: dict[str, list[tuple[channel_index.Card, list[dict]]]] = {}
+    by_genre: dict[str, list[channel_index.Match]] = {}
     for card, variants in index.query(filters, limit=10**9).cards:
         by_genre.setdefault(card.genre, []).append((card, variants))
     sections: list[dict[str, object]] = []
@@ -6754,6 +6921,7 @@ def _catalog_v2_warm_loop(store: ChannelStore) -> None:
     while not _server_shutting_down.wait(CATALOG_V2_WARM_INTERVAL):
         try:
             store.warm_catalog_v2()
+            store.release_idle()
         except Exception as exc:
             # A ronda é otimização: um erro aqui não pode matar a thread nem
             # o servidor; o pedido do aparelho monta sob demanda como antes.
@@ -9919,7 +10087,8 @@ def main() -> int:
     relay.catalog_lookup = catalog_lookup
     relay.refresh()
     store = ChannelStore()
-    threading.Thread(target=store.refresh, daemon=True).start()
+    store.isolated = True
+    threading.Thread(target=_warm_catalog, args=(store,), daemon=True).start()
     threading.Thread(
         target=_remote_playlist_sync_loop, daemon=True, name="remote-playlist-sync"
     ).start()

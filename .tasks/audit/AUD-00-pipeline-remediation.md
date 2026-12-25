@@ -75,7 +75,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [x] [AUD-52](AUD-52-daily-publishes-large-drop.md): Daily publica queda grande do catálogo sem trava
 - [ ] [AUD-53](AUD-53-v2-warmup-slow.md): Aquecimento do catálogo v2 leva 100 s com montagem de 4 s
 - [ ] [AUD-54](AUD-54-v2-round-forgets-scopes.md): Ronda do v2 esquece os países pedidos quando o control-room reinicia
-- [ ] [AUD-55](AUD-55-box-channel-count-drop.md): Caixa de TV mostra menos canais com o catálogo cheio do que com o reduzido
+- [x] [AUD-55](AUD-55-box-channel-count-drop.md): Caixa de TV mostra menos canais com o catálogo cheio do que com o reduzido
 - [x] [AUD-56](AUD-56-fetch-cache-never-expires.md): Cache de fonte não expira para uma fonte que continua vazia
 
 ## Critérios de aceite

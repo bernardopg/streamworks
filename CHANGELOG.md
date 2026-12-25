@@ -37,6 +37,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   ficha do TMDB manda, e o nome da estante só completa.
 - Control Room: o resumo do Cinema vem pronto no banco, e a geração nova é
   conferida fora do pedido.
+- Control Room: o índice de canais ocupa cerca de metade da memória e responde
+  às consultas por bits, sem varrer os canais. A lista antiga só é carregada
+  quando uma tela a usa e sai depois de 10 minutos parada, e o catálogo do
+  Android é montado num processo à parte. Na troca de run, o índice anterior
+  responde até o novo ficar pronto.
 - Pipeline: o canal que está no ar só sai da lista com prova. Quem reprova ganha
   um segundo teste no mesmo run, falta de sinal de país não tira mais o canal,
   e o que sumiu da fonte continua no pool por `IPTV_LINEAR_CARRY_DAYS`.

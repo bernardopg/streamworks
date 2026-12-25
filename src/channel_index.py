@@ -32,10 +32,15 @@ import re
 import sqlite3
 import threading
 import unicodedata
+from array import array
+from bisect import bisect_right
 from collections import Counter
-from collections.abc import Callable, Hashable, Iterable, Mapping
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
+from copy import copy
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
+from sys import intern
 from typing import Any
 
 import channel_families
@@ -91,7 +96,6 @@ LEGACY_TABS: Mapping[str, Mapping[str, tuple[str, ...]]] = {
 }
 
 _VARIANT_DIMS = ("country", "quality", "format", "health", "source")
-_CARD_DIMS = ("genre", "sport", "brand", "adult")
 FACET_DIMS = ("genre", "country", "quality", "format", "health", "adult", "sport")
 
 
@@ -194,7 +198,69 @@ def natural_key(text: str) -> tuple[Any, ...]:
     return (0 if latin else 1, *parts)
 
 
-@dataclass
+class Variant(Mapping[str, Any]):
+    """Uma fonte do card: lê como o dicionário do índice, ocupa bem menos.
+
+    Com um ``dict`` por fonte, as 72 mil fontes do run de 24/12 custavam 186 MiB
+    no host (CAT-06). Aqui os valores ficam em campos fixos, e os que se repetem
+    (país, qualidade, rótulo) são um objeto só. Chave ausente na origem continua
+    ausente; chave que não está em ``FIELDS`` fica em ``extra``.
+    """
+
+    FIELDS = (
+        "id",
+        "title",
+        "url",
+        "headers",
+        "logo",
+        "source",
+        "tvg_id",
+        "label",
+        "country",
+        "quality",
+        "format",
+        "health",
+        "reason",
+    )
+    __slots__ = (*FIELDS, "extra")
+    #: Poucos valores distintos no índice inteiro: um objeto por valor.
+    _SHARED = frozenset(
+        {"source", "label", "country", "quality", "format", "health", "reason"}
+    )
+
+    def __init__(self, values: Mapping[str, Any]) -> None:
+        self.extra: dict[str, Any] | None = None
+        for key, value in values.items():
+            if key not in _VARIANT_FIELDS:
+                self.extra = {**(self.extra or {}), key: value}
+                continue
+            if key in self._SHARED and type(value) is str:
+                value = intern(value)
+            setattr(self, key, value)
+
+    def __getitem__(self, key: str) -> Any:
+        if key in _VARIANT_FIELDS:
+            try:
+                return getattr(self, key)
+            except AttributeError:
+                raise KeyError(key) from None
+        return (self.extra or {})[key]
+
+    def __iter__(self) -> Iterator[str]:
+        yield from (key for key in self.FIELDS if hasattr(self, key))
+        yield from self.extra or ()
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
+
+    def __repr__(self) -> str:
+        return f"Variant({dict(self)!r})"
+
+
+_VARIANT_FIELDS = frozenset(Variant.FIELDS)
+
+
+@dataclass(slots=True)
 class Card:
     key: str
     name: str
@@ -203,8 +269,8 @@ class Card:
     sports: tuple[str, ...]
     adult: bool
     logo: str
-    logo_candidates: list[str]
-    variants: list[dict[str, Any]]
+    logo_candidates: Sequence[str]
+    variants: Sequence[Mapping[str, Any]]
     search: str = ""
     order: tuple[Any, ...] = ()
 
@@ -213,6 +279,17 @@ class Card:
         base_key = self.key.partition("@")[0]
         self.search = fold(f"{self.name} {self.brand} {base_key}")
         self.order = natural_key(self.name)
+        self.variants = [
+            v if isinstance(v, Variant) else Variant(v) for v in self.variants
+        ]
+
+    def with_variants(self, variants: Sequence[Mapping[str, Any]]) -> Card:
+        """O mesmo card com parte das fontes, sem refazer a busca e a ordem."""
+        if len(variants) == len(self.variants):
+            return self
+        clone = copy(self)
+        clone.variants = variants
+        return clone
 
 
 @dataclass
@@ -279,54 +356,31 @@ class Filters:
         return clone
 
 
-def _variant_ok(variant: Mapping[str, Any], filters: Filters) -> bool:
-    if filters.health and variant["health"] not in filters.health:
-        return False
-    if filters.quality and variant["quality"] not in filters.quality:
-        return False
-    if filters.format and variant["format"] not in filters.format:
-        return False
-    if filters.source and variant["source"] not in filters.source:
-        return False
-    return True
-
-
-def _card_ok(card: Card, filters: Filters) -> bool:
-    if filters.genre and card.genre not in filters.genre:
-        return False
-    if filters.sport and not filters.sport.intersection(card.sports):
-        return False
-    # "brand" aceita emissora ou modalidade, como o filtro antigo da sidebar.
-    if filters.brand and card.brand not in filters.brand:
-        if not filters.brand.intersection(card.sports):
-            return False
-    if filters.adult == "0" and card.adult:
-        return False
-    if filters.adult == "1" and not card.adult:
-        return False
-    if filters.query and filters.query not in card.search:
-        return False
-    return True
-
-
-def _matching_variants(card: Card, filters: Filters) -> list[dict[str, Any]]:
-    variants = [v for v in card.variants if _variant_ok(v, filters)]
-    if filters.country:
-        # O país acha o card por qualquer edição; as edições pedidas vêm antes.
-        if not any(v["country"] in filters.country for v in variants):
-            return []
-        variants.sort(key=lambda v: v["country"] not in filters.country)
-    return variants
-
-
-def matching_variants(card: Card, filters: Filters) -> list[dict[str, Any]]:
+def matching_variants(card: Card, filters: Filters) -> list[Mapping[str, Any]]:
     """Fontes do card que passam nos filtros, como a grade as entrega.
 
     Vazio quando o card não entra na consulta. Com país pedido, o card entra
     por qualquer edição dele e as edições pedidas vêm antes; as outras
     continuam no card.
     """
-    return _matching_variants(card, filters)
+    variants = [
+        v
+        for v in card.variants
+        if all(
+            not wanted or v[dim] in wanted
+            for dim, wanted in (
+                ("health", filters.health),
+                ("quality", filters.quality),
+                ("format", filters.format),
+                ("source", filters.source),
+            )
+        )
+    ]
+    if filters.country:
+        if not any(v["country"] in filters.country for v in variants):
+            return []
+        variants.sort(key=lambda v: v["country"] not in filters.country)
+    return variants
 
 
 def _country_order(country: str, filters: Filters) -> tuple[int, str]:
@@ -342,46 +396,148 @@ def _country_order(country: str, filters: Filters) -> tuple[int, str]:
     return (1 if country == HOME_COUNTRY else 2, country)
 
 
+#: Card e as fontes dele que passaram nos filtros.
+Match = tuple[Card, list[Mapping[str, Any]]]
+
+
 @dataclass
 class QueryResult:
     total: int
-    cards: list[tuple[Card, list[dict[str, Any]]]]
+    cards: list[Match]
     facets: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
 
 
+def _bits(positions: Iterable[int], width: int) -> int:
+    """Inteiro com os bits ``positions`` acesos."""
+    raw = bytearray(width // 8 + 1)
+    for position in positions:
+        raw[position >> 3] |= 1 << (position & 7)
+    return int.from_bytes(raw, "little")
+
+
+#: Atributos calculados sob demanda, próprios de cada recorte.
+_DERIVED = ("cards", "urls", "networks")
+
+
 class ChannelIndex:
-    """Índice carregado em memória a partir do SQLite do run."""
+    """Índice carregado em memória a partir do SQLite do run.
+
+    Cada valor de filtro é um inteiro com um bit por fonte, na ordem dos cards,
+    e um bit de guarda no fim de cada card. Filtrar é um ``&`` de inteiros de
+    13 KB, e somar ``_low`` leva ao bit de guarda todo card com alguma fonte
+    acesa: contar cards é contar guardas. Varrer os 31 mil cards custava ~0,5 s
+    por consulta no host (CAT-06).
+    """
 
     def __init__(self, cards: list[Card], meta: Mapping[str, str]) -> None:
-        self.cards = sorted(cards, key=lambda card: card.order)
+        self._cards = sorted(cards, key=lambda card: card.order)
         self.meta = dict(meta)
-        self.urls = frozenset(v["url"] for card in cards for v in card.variants)
-        self.by_variant_id = {
-            str(v["id"]): (card, v) for card in cards for v in card.variants
-        }
-        #: Card por chave: favoritos e histórico pedem poucos cards por vez e
-        #: não podem custar uma varredura do índice a cada pedido.
-        self.by_key: dict[str, Card] = {}
-        for card in cards:
-            self.by_key.setdefault(card.key, card)
+        self._offsets = array("L")
+        position = 0
+        for card in self._cards:
+            self._offsets.append(position)
+            position += len(card.variants) + 1
+        self._width = position
+        guards = [
+            offset + len(card.variants)
+            for offset, card in zip(self._offsets, self._cards, strict=True)
+        ]
+        self._guard = _bits(guards, position)
+        self._low = ((1 << position) - 1) ^ self._guard
+        self._mask = self._low
+        self._dims = self._dimension_bits()
+        self._reset()
+
+    def _reset(self) -> None:
+        """Estado que é de cada índice e de cada recorte dele."""
         self._facet_cache: dict[tuple[Any, ...], dict[str, list[dict[str, Any]]]] = {}
         self._facet_lock = threading.Lock()
         #: Assinatura do arquivo de onde veio (``IndexHolder``); entra no ETag.
         self.generation = ""
         self._memo: dict[Hashable, Any] = {}
         self._memo_lock = threading.Lock()
+
+    def _dimension_bits(self) -> dict[str, dict[str, int]]:
+        positions: dict[str, dict[str, array[int]]] = {
+            dim: {} for dim in (*_VARIANT_DIMS, "genre", "sport", "adult")
+        }
+        for offset, card in zip(self._offsets, self._cards, strict=True):
+            own = range(offset, offset + len(card.variants))
+            for dim, values in (
+                ("genre", (card.genre,)),
+                ("sport", card.sports),
+                ("adult", ("1" if card.adult else "0",)),
+            ):
+                for value in values:
+                    positions[dim].setdefault(value, array("L")).extend(own)
+            for position, variant in zip(own, card.variants, strict=True):
+                for dim in _VARIANT_DIMS:
+                    value = str(variant.get(dim, ""))
+                    positions[dim].setdefault(value, array("L")).append(position)
+        return {
+            dim: {value: _bits(found, self._width) for value, found in values.items()}
+            for dim, values in positions.items()
+        }
+
+    def view(self, keep: Callable[[Card, Mapping[str, Any]], bool]) -> ChannelIndex:
+        """Recorte com as fontes que ``keep`` aceita; os cards são os mesmos."""
+        kept = array("L")
+        for offset, card in zip(self._offsets, self._cards, strict=True):
+            for position, variant in enumerate(card.variants, offset):
+                if keep(card, variant):
+                    kept.append(position)
+        clone = copy(self)
+        for name in _DERIVED:
+            clone.__dict__.pop(name, None)
+        clone._mask = self._mask & _bits(kept, self._width)
+        clone._reset()
+        return clone
+
+    @cached_property
+    def cards(self) -> list[Card]:
+        """Cards do índice; num recorte, só os que têm fonte, com as fontes dele."""
+        if self._mask == self._low:
+            return self._cards
+        return [
+            self._cards[number].with_variants(self._variants(number, self._mask))
+            for number in self._numbers(self._with_any(self._mask))
+        ]
+
+    @cached_property
+    def urls(self) -> frozenset[str]:
+        return frozenset(v["url"] for card in self.cards for v in card.variants)
+
+    @cached_property
+    def by_key(self) -> dict[str, int]:
+        """Posição do card por chave: favoritos e histórico pedem poucos por vez."""
+        found: dict[str, int] = {}
+        for number, card in enumerate(self._cards):
+            found.setdefault(card.key, number)
+        return found
+
+    @cached_property
+    def _by_variant_id(self) -> dict[str, int]:
+        return {
+            str(v["id"]): number
+            for number, card in enumerate(self._cards)
+            for v in card.variants
+        }
+
+    @cached_property
+    def networks(self) -> frozenset[str]:
+        """Marcas da lista de emissoras (``network_brands``)."""
         try:
             reference = json.loads(self.meta.get("reference_brands") or "[]")
         except ValueError:
             reference = []
-        self.networks = network_brands(
+        return network_brands(
             (
                 (
                     card.brand,
                     (v.get("country", "") for v in card.variants),
                     bool(card.logo),
                 )
-                for card in cards
+                for card in self.cards
             ),
             reference if isinstance(reference, list) else [],
         )
@@ -402,16 +558,25 @@ class ChannelIndex:
         A chave sem sufixo nunca resolve para "@US": o favorito brasileiro
         abriria a transmissão americana quando a edição do Brasil saísse do ar.
         """
-        card = self.by_key.get(key)
+        card = self._own(self.by_key.get(key))
         if card is not None:
             return card
-        found = self.by_variant_id.get(key)
-        if found:
-            return found[0]
-        released = self.by_key.get(released_key(key))
+        card = self._own(self._by_variant_id.get(key))
+        if card is not None and any(str(v["id"]) == key for v in card.variants):
+            return card
+        released = self._own(self.by_key.get(released_key(key)))
         if released and not any(v.get("country") for v in released.variants):
             return released
         return None
+
+    def _own(self, number: int | None) -> Card | None:
+        if number is None:
+            return None
+        variants = self._variants(number, self._mask)
+        card = self._cards[number]
+        if not variants and card.variants:
+            return None
+        return card.with_variants(variants)
 
     def memo(self, key: Hashable, compute: Callable[[], Any]) -> Any:
         """Resultado guardado enquanto este índice estiver em uso (AUD-18).
@@ -429,6 +594,81 @@ class ChannelIndex:
             self._memo[key] = value
         return value
 
+    # ── bits ────────────────────────────────────────────────────────────────
+
+    def _any_of(self, dim: str, values: Iterable[str]) -> int:
+        """Fontes com algum dos valores."""
+        known = self._dims[dim]
+        found = 0
+        for value in values:
+            found |= known.get(value, 0)
+        return found
+
+    def _cards_where(self, test: Callable[[Card], bool]) -> int:
+        """Todas as fontes dos cards que passam em ``test``."""
+        found = array("L")
+        for offset, card in zip(self._offsets, self._cards, strict=True):
+            if test(card):
+                found.extend(range(offset, offset + len(card.variants)))
+        return _bits(found, self._width)
+
+    def _matching(self, filters: Filters) -> dict[str, int]:
+        """Fontes aceitas por cada filtro ativo, menos o de país."""
+        active: dict[str, int] = {}
+        for dim in ("health", "quality", "format", "source", "genre", "sport"):
+            values = getattr(filters, dim)
+            if values:
+                active[dim] = self._any_of(dim, values)
+        if filters.adult in ("0", "1"):
+            active["adult"] = self._any_of("adult", (filters.adult,))
+        if wanted := filters.brand:
+            # "brand" aceita emissora ou modalidade, como o filtro antigo da
+            # sidebar.
+            active["brand"] = self._any_of("sport", wanted) | self._cards_where(
+                lambda card: card.brand in wanted
+            )
+        if query := filters.query:
+            active["query"] = self._cards_where(lambda card: query in card.search)
+        return active
+
+    def _intersection(self, active: Mapping[str, int], without: str = "") -> int:
+        found = self._mask
+        for dim, accepted in active.items():
+            if dim != without:
+                found &= accepted
+        return found
+
+    def _with_any(self, variants: int) -> int:
+        """Guardas dos cards com pelo menos uma das fontes."""
+        return (variants + self._low) & self._guard
+
+    def _numbers(self, guards: int) -> list[int]:
+        """Posição, em ``_cards``, de cada guarda acesa."""
+        if not guards:
+            return []
+        flags = f"{guards:0{self._width}b}"[::-1]
+        ends = (match.start() for match in re.finditer("1", flags))
+        return [bisect_right(self._offsets, end) - 1 for end in ends]
+
+    def _variants(self, number: int, accepted: int) -> list[Mapping[str, Any]]:
+        variants = self._cards[number].variants
+        own = (accepted >> self._offsets[number]) & ((1 << len(variants)) - 1)
+        return [v for position, v in enumerate(variants) if own >> position & 1]
+
+    def _sections(self, variants: int, filters: Filters) -> Iterator[int]:
+        """Guardas de cada seção de país, na ordem de ``_country_order``.
+
+        O país do card é o da primeira fonte que ele mostra: com ``_guard``
+        aceso, subtrair o primeiro bit de cada card isola a primeira acesa.
+        """
+        if filters.country:
+            variants &= self._any_of("country", filters.country)
+        first_bits = ((self._guard << 1) | 1) & self._low
+        first = variants & ~((variants | self._guard) - first_bits)
+        countries = self._dims["country"]
+        for country in sorted(countries, key=lambda c: _country_order(c, filters)):
+            yield self._with_any(first & countries[country])
+
     def query(
         self,
         filters: Filters,
@@ -438,20 +678,29 @@ class ChannelIndex:
         with_facets: bool = False,
         sort: str = "name",
     ) -> QueryResult:
-        matched: list[tuple[Card, list[dict[str, Any]]]] = []
-        for card in self.cards:
-            if not _card_ok(card, filters):
-                continue
-            variants = _matching_variants(card, filters)
-            if variants:
-                matched.append((card, variants))
-        if sort == "country":
-            matched.sort(
-                key=lambda item: _country_order(item[1][0]["country"], filters)
-            )
-        result = QueryResult(
-            total=len(matched), cards=matched[offset : offset + max(0, limit)]
+        accepted = self._intersection(self._matching(filters))
+        # O país acha o card por qualquer edição; as edições pedidas vêm antes.
+        guards = self._with_any(
+            accepted & self._any_of("country", filters.country)
+            if filters.country
+            else accepted
         )
+        end = offset + max(0, limit)
+        numbers: list[int] = []
+        if end > offset:
+            for section in (
+                self._sections(accepted, filters) if sort == "country" else (guards,)
+            ):
+                numbers += self._numbers(section)
+                if len(numbers) >= end:
+                    break
+        page = []
+        for number in numbers[offset:end]:
+            variants = self._variants(number, accepted)
+            if filters.country:
+                variants.sort(key=lambda v: v["country"] not in filters.country)
+            page.append((self._cards[number], variants))
+        result = QueryResult(total=guards.bit_count(), cards=page)
         if with_facets:
             result.facets = self.facets(filters)
         return result
@@ -459,8 +708,8 @@ class ChannelIndex:
     def facets(self, filters: Filters) -> dict[str, list[dict[str, Any]]]:
         """Contagens das facetas, guardadas por combinação de filtros.
 
-        Varrer os 135 mil cards custa ~1 s; a mesma tela pede as facetas de
-        novo a cada troca de aba, e o índice só muda com o run.
+        A mesma tela pede as facetas de novo a cada troca de aba, e o índice só
+        muda com o run.
         """
         key = tuple(
             sorted(
@@ -481,30 +730,25 @@ class ChannelIndex:
 
     def _compute_facets(self, filters: Filters) -> dict[str, list[dict[str, Any]]]:
         """Contagem de cards por valor, cada dimensão ignorando o próprio filtro."""
-        counters: dict[str, Counter[str]] = {dim: Counter() for dim in FACET_DIMS}
-        brands: Counter[str] = Counter()
-        relaxed = {dim: filters.without(dim) for dim in FACET_DIMS}
-        relaxed_brand = filters.without("brand")
-        for card in self.cards:
-            for dim in FACET_DIMS:
-                loose = relaxed[dim]
-                if not _card_ok(card, loose):
-                    continue
-                variants = _matching_variants(card, loose)
-                if not variants:
-                    continue
-                if dim in _VARIANT_DIMS:
-                    counters[dim].update({str(v[dim]) for v in variants})
-                elif dim == "genre":
-                    counters[dim][card.genre] += 1
-                elif dim == "adult":
-                    counters[dim]["1" if card.adult else "0"] += 1
-                elif dim == "sport":
-                    counters[dim].update(card.sports)
-            if _card_ok(card, relaxed_brand) and _matching_variants(
-                card, relaxed_brand
-            ):
-                brands[card.brand] += 1
+        active = self._matching(filters)
+        wanted = (
+            self._any_of("country", filters.country) if filters.country else self._mask
+        )
+        counters: dict[str, dict[str, int]] = {}
+        for dim in FACET_DIMS:
+            accepted = self._intersection(active, dim)
+            guards = self._with_any(accepted if dim == "country" else accepted & wanted)
+            counters[dim] = {
+                value: count
+                for value, bits in self._dims[dim].items()
+                if (count := (self._with_any(accepted & bits) & guards).bit_count())
+            }
+        brands = Counter(
+            self._cards[number].brand
+            for number in self._numbers(
+                self._with_any(self._intersection(active, "brand") & wanted)
+            )
+        )
         ordered: dict[str, list[dict[str, Any]]] = {}
         orders: dict[str, tuple[str, ...]] = {
             "genre": tuple(slug for slug, _ in GENRES),
@@ -651,18 +895,27 @@ def load(path: Path) -> ChannelIndex | None:
 
 
 class IndexHolder:
-    """Índice em memória, recarregado quando o arquivo muda."""
+    """Índice em memória, recarregado quando o arquivo muda.
+
+    Com ``background``, o índice anterior continua respondendo enquanto o novo
+    carrega: no host a carga leva segundos, e todo pedido esperava por ela.
+    """
 
     def __init__(
         self,
         path_fn: Any,
         on_load: Callable[[ChannelIndex], None] | None = None,
+        *,
+        background: bool = False,
     ) -> None:
         self._path_fn = path_fn
         self._on_load = on_load
+        self._background = background
         self._lock = threading.Lock()
         self._signature: tuple[str, int] = ("", -1)
         self._index: ChannelIndex | None = None
+        #: Carga em curso, com o índice anterior ainda respondendo.
+        self.reloading = False
 
     def get(self) -> ChannelIndex | None:
         path: Path = self._path_fn()
@@ -672,11 +925,31 @@ class IndexHolder:
             mtime = -1
         signature = (str(path), mtime)
         with self._lock:
-            if signature != self._signature:
-                self._index = load(path) if mtime >= 0 else None
-                self._signature = signature
-                if self._index is not None:
-                    self._index.generation = str(mtime)
-                    if self._on_load is not None:
-                        self._on_load(self._index)
+            if signature != self._signature and not self.reloading:
+                if self._background and self._index is not None and mtime >= 0:
+                    self.reloading = True
+                    threading.Thread(
+                        target=self._reload, args=(path, signature), daemon=True
+                    ).start()
+                else:
+                    self._index = self._load(path, mtime)
+                    self._signature = signature
             return self._index
+
+    def _load(self, path: Path, mtime: int) -> ChannelIndex | None:
+        index = load(path) if mtime >= 0 else None
+        if index is not None:
+            index.generation = str(mtime)
+            if self._on_load is not None:
+                self._on_load(index)
+        return index
+
+    def _reload(self, path: Path, signature: tuple[str, int]) -> None:
+        index: ChannelIndex | None = None
+        try:
+            index = self._load(path, signature[1])
+        finally:
+            with self._lock:
+                self._index = index
+                self._signature = signature
+                self.reloading = False
