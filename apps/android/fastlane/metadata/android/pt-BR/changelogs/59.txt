@@ -1,0 +1,1 @@
+StreamWorks 1.27.0 mostra cada filme e cada série uma vez, com todas as fontes dentro. Se uma fonte falha, o player passa para a próxima no mesmo ponto. O Cinema usa 25 gêneros em português, e a TV volta a receber todos os canais do país escolhido.

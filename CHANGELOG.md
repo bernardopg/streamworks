@@ -7,8 +7,16 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.27.0] - 2026-12-25
+
 ### Adicionado
 
+- Pipeline: `IPTV_COUNTRY_SCOPE=br,us-sports` publica os canais do Brasil e só
+  os esportes dos Estados Unidos, sem abrir o país inteiro.
+- Pipeline: o VOD testa duas mídias de cada grupo (conta e tipo). Se as duas
+  abrem, aceita o resto do grupo; se não, amplia o teste.
+- Pipeline: inventário privado das listas favoritas do GitHub, por revisão. Ele
+  não ativa fonte nenhuma sozinho.
 - Pipeline: dicionário revisado de correspondências entre o VOD e o TMDB
   (`src/vod_title_aliases.json`, 925 títulos). Ele vale antes de qualquer busca
   e não expira com o cache de fichas.
@@ -20,7 +28,6 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Telegram: o resumo do enrich mostra quantos títulos do catálogo inteiro têm
   ficha, quantos estão sem e quantos ficam fora da busca. Antes, os números da
   execução pareciam o total.
-
 - Pipeline: a fonte grande que esvazia gera aviso no Telegram no mesmo dia, com
   o prazo do cache que ainda a cobre. Antes ela só sumia quando o cache vencia.
 - Cinema: cada filme e cada série aparece uma vez, com todas as fontes dentro.
@@ -62,6 +69,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Hub e Android: a mesma rede em países ou estados diferentes ("ESPN" do Brasil
+  e a da Argentina) vira cards separados, e a troca de qualidade não abre mais
+  a edição de outro lugar.
+- Pipeline: o full para quando a rede da máquina cai, em vez de reprovar canais
+  vivos, e a coleta de listas grandes retoma o download interrompido.
 - Pipeline: o canal que está no ar não sai mais da lista porque outra fonte dá
   outro país ao mesmo endereço, porque o país estava só no grupo da fonte ou
   porque o host foi bloqueado automaticamente antes do teste.
