@@ -9,7 +9,7 @@ milestone: M9
 sprint: S02
 tags: [catalog, performance, control-room]
 related_tasks: [PIPE-07]
-last_updated: 2026-12-10
+last_updated: 2026-12-24
 ---
 ## Descrição
 
@@ -23,14 +23,32 @@ o dobro da medição anterior. Prioridade subiu para alta.
 
 ## Passos de implementação
 
-- [ ] Medir RSS e latência por rota com o índice de produção.
-- [ ] Consultas direto no SQLite (índices por categoria, país e saúde), com
-      cache de facetas por run.
-- [ ] Carga sem bloquear as rotas: o índice anterior responde até o novo
+- [x] Medir RSS e latência por rota com o índice de produção.
+- [x] Consultas sem varrer os cards, com cache de facetas por run. O passo
+      previa SQLite; ficou um índice por bits em memória (ver Notas).
+- [x] Carga sem bloquear as rotas: o índice anterior responde até o novo
       ficar pronto.
-- [ ] Teste de regressão de latência com índice sintético grande.
+- [x] Teste de regressão de latência com índice sintético grande.
 
 ## Critérios de aceite
 
-- [ ] RSS do Control Room com o índice abaixo de 300 MiB.
-- [ ] p95 de `/api/channel-groups` abaixo de 200 ms com filtros.
+- [x] RSS do Control Room com o índice abaixo de 300 MiB.
+- [x] p95 de `/api/channel-groups` abaixo de 200 ms com filtros.
+- [ ] As duas metas conferidas no host de publicação, com o run no ar.
+
+## Notas
+
+- 2026-12-24: medição com o índice de produção (29.498 cards) num Control Room
+  isolado, no mesmo roteiro de rotas. O RSS foi de cerca de 1,2 GB no pico para
+  269 MiB, já com o catálogo v2 completo e o recorte BR montados. Em 200
+  consultas sorteadas de `/api/channel-groups` com filtros: p50 de 21 ms, p95
+  de 54 ms e máximo de 69 ms.
+- 2026-12-24: por que não SQLite. O índice compacto ocupa 96 MiB (eram 187), e
+  a consulta por bits devolve o mesmo que a varredura antiga em cerca de um
+  quarto do tempo. O maior peso não era o índice, e sim a lista antiga
+  (`ChannelStore`, 509 MiB), que agora só entra quando uma tela a usa e sai
+  após 10 minutos parada. O catálogo v2 é montado num processo à parte, que
+  devolve a memória ao terminar.
+- 2026-12-24: na publicação, `current.json` troca minutos antes de o índice
+  novo chegar. O índice anterior responde nesse intervalo, por no máximo 2 h;
+  antes, as telas caíam na lista antiga.

@@ -1,7 +1,7 @@
 ---
 id: AUD-55
 title: "Caixa de TV mostra menos canais com o catálogo cheio do que com o reduzido"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -44,8 +44,8 @@ Comparar, para os três runs, o recorte BR do v2 servido pelo control-room com o
 ## Critérios de aceite
 
 - [x] A diferença de canais está explicada por grupo, com contagens.
-- [ ] Correção (se houver) com teste de regressão sintético e gates do `AGENTS.md` com exit code 0.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Correção (se houver) com teste de regressão sintético e gates do `AGENTS.md` com exit code 0.
+- [x] Merge no `main` com o `CI ok` verde (PR #249).
 
 ## Notas
 

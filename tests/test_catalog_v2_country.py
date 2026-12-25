@@ -107,7 +107,7 @@ def store(monkeypatch):
     def fake_refresh(self):
         self._run_id = state["run"]
 
-    monkeypatch.setattr(crs.ChannelStore, "refresh", fake_refresh)
+    monkeypatch.setattr(crs.ChannelStore, "_sync", fake_refresh)
     monkeypatch.setattr(
         crs.ChannelStore,
         "_mobile_catalog",
@@ -333,6 +333,7 @@ def _budgeted_store(tmp_path, monkeypatch, catch_all: list[dict]):
     ]
     store._by_category_groups = {"noticias": [named], "todos": catch_all}
     monkeypatch.setattr(store, "refresh", lambda: None)
+    monkeypatch.setattr(store, "_sync", lambda: None)
     return store
 
 
@@ -987,13 +988,13 @@ def test_idle_warm_round_checks_the_playlist_once_and_builds_nothing(
 
     full, scoped = _count_builds(monkeypatch)
     refreshes: list[int] = []
-    fake_refresh = crs.ChannelStore.refresh
+    fake_refresh = crs.ChannelStore._sync
 
     def counting_refresh(self):
         refreshes.append(1)
         fake_refresh(self)
 
-    monkeypatch.setattr(crs.ChannelStore, "refresh", counting_refresh)
+    monkeypatch.setattr(crs.ChannelStore, "_sync", counting_refresh)
     assert store.warm_catalog_v2() is True
     assert refreshes == [1]
     assert (full, scoped) == ([], [])
