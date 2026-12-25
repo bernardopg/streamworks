@@ -48,9 +48,9 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [x] [AUD-25](AUD-25-enrich-never-converges.md): Enrich não converge e deixa as séries de fora
 - [x] [AUD-26](AUD-26-metadata-key-without-year.md): Chave da ficha VOD ignora o ano
 - [ ] [AUD-27](AUD-27-tmdb-match-misses.md): Casamento com o TMDB falha em títulos grandes
-- [ ] [AUD-28](AUD-28-vod-title-dedup.md): Catálogo VOD sem dedup de título e com séries fragmentadas
+- [x] [AUD-28](AUD-28-vod-title-dedup.md): Catálogo VOD sem dedup de título e com séries fragmentadas
 - [ ] [AUD-29](AUD-29-vod-cadence-coupling.md): Cadência semanal do VOD e acoplamento ao daily
-- [ ] [AUD-30](AUD-30-vod-genres-fragmented.md): Gêneros de VOD fragmentados
+- [x] [AUD-30](AUD-30-vod-genres-fragmented.md): Gêneros de VOD fragmentados
 - [ ] [AUD-31](AUD-31-vod-search-like-scan.md): Busca VOD com LIKE varre 469 MB a cada tecla
 - [ ] [AUD-32](AUD-32-addons-no-playable-gain.md): Addons não acrescentam título tocável e são agregados no host
 - [x] [AUD-33](AUD-33-host-serves-stale-state.md): Host serve estado velho na aba Operações

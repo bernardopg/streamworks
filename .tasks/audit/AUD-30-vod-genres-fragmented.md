@@ -1,7 +1,7 @@
 ---
 id: AUD-30
 title: "Gêneros de VOD fragmentados"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -52,11 +52,11 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 |---|---|---|---|
 | Facetas de gênero distintas | não medido (dezenas com sinônimos) | ≤ 25 canônicas | `/api/vod/summary` |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde (PR #247).
 
-Medido em 2026-12-24 sobre uma cópia do `vod.db` do run `c7e3abef`: 234 facetas viraram 25, e 629 dos 28.841 títulos ficam sem gênero. Falta repetir no `vod.db` gerado em produção.
+Medido em 2026-12-24 sobre uma cópia do `vod.db` do run `c7e3abef`: 234 facetas viraram 25, e 629 dos 28.841 títulos ficam sem gênero. Repetido em produção no run `7b85ae41`: 25 gêneros em `/api/vod/summary?view=titles`.
 
 ## Notas
 

@@ -647,3 +647,11 @@ disc26-tamil-local|https://raw.githubusercontent.com/live-iptv/m3u_validator/mai
 disc26-yuechan-global|https://raw.githubusercontent.com/YueChan/Live/main/Global.m3u|global/community|YueChan global (84% ok, ~36 live novos, 2026-09-30)
 # disc26-alan-lista-tv|https://raw.githubusercontent.com/ALAN1714RAM/Lista/main/TV.m3u8|global/community|ALAN lista tv (68% ok, ~48 live novos, 2026-09-30) (reativado 2026-10-30: amostra 4/12 ok) (quarentena: 10% valido, cofre 6 2026-11-13)
 disc26-montegrande-michannel|https://raw.githubusercontent.com/Pibyto/montegrandeplayer/main/Michannel.m3u|country/ar/community|AR MiCanal (40% ok, ~77 live novos, 2026-09-30) (reativado 2026-10-16: amostra 3/12 ok)
+
+# ─── Listas indicadas pelo dono em 2026-12-24 ───
+br-llorchico-pluto|https://raw.githubusercontent.com/Llorchico/Pluto/refs/heads/main/pluto_br.m3u|country/br/fast|BRASIL — Llorchico Pluto TV BR (187 canais, amostra 5/5 ok 2026-12-24)
+global-llorchico-whale|https://raw.githubusercontent.com/Llorchico/Whale_TV/refs/heads/main/whaletv.m3u|global/fast|GLOBAL — Llorchico Whale TV+ FAST (164 canais, 55 abrem 2026-12-24)
+br-ramys27-vod-01|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2027/refs/heads/master/Filmes-Series.m3u8|country/br/ramys|BRASIL — Ramys 2027 filmes e séries parte 1 (mesmas URLs do br-xkzin-vod-01, com grupos)
+br-ramys27-vod-02|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2027/refs/heads/master/Filmes-Series-2.m3u8|country/br/ramys|BRASIL — Ramys 2027 filmes e séries parte 2 (41.476 entradas, amostra 24/30 ok 2026-12-24)
+br-ramys27-canais|https://raw.githubusercontent.com/Ramys/Iptv-Brasil-2027/refs/heads/master/Canais.m3u8|country/br/ramys|BRASIL — Ramys 2027 parte 3, canais e VOD (1.095 canais, amostra 3/5 ok 2026-12-24)
+br-deviana-dorama|https://raw.githubusercontent.com/DEViana97/DEVianaFlix/refs/heads/main/listas/Filmes-Series/SERIES_DORAMA.m3u|country/br/community|BRASIL — DEVianaFlix séries dorama (amostra 1/30 ok 2026-12-24)

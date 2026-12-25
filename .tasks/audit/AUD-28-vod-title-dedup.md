@@ -1,7 +1,7 @@
 ---
 id: AUD-28
 title: "Catálogo VOD sem dedup de título e com séries fragmentadas"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -56,9 +56,9 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Linhas de filme no catálogo | 118.137 | ≈ número de títulos (30,9 mil) | `vod.db` |
 | Séries fragmentadas | 1.165 | < 50 | consulta por `match_key` |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde (PR #247).
 
 Medido em 2026-12-24 sobre uma cópia do `vod.db` do run `c7e3abef`, antes e depois do agrupamento:
 
@@ -67,7 +67,8 @@ Medido em 2026-12-24 sobre uma cópia do `vod.db` do run `c7e3abef`, antes e dep
 | Linhas de filme | 171.118 | 28.841 títulos (mais 1.774 adultos, fora da lista) |
 | Séries | 11.313 | 9.825 (1.488 fragmentos unidos) |
 
-Falta repetir a medição no primeiro `vod.db` gerado pelo job em produção.
+Repetido no `vod.db` do job em produção (run `7b85ae41`, 2026-12-24): 171.160
+linhas de filme viraram 28.850 títulos, e as séries ficaram em 9.827.
 
 ## Notas
 

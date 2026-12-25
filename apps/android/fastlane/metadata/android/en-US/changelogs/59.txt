@@ -1,0 +1,1 @@
+StreamWorks 1.27.0 shows each movie and series once, with every source inside. When a source fails, the player moves to the next one at the same position. Cinema now uses 25 genres, and TVs receive every channel of the selected country again.

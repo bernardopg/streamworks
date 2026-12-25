@@ -1,7 +1,7 @@
 ---
 id: CAT-06
 title: "Índice no host com memória e carga sob controle"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: CAT-00
 priority: High
@@ -34,7 +34,9 @@ o dobro da medição anterior. Prioridade subiu para alta.
 
 - [x] RSS do Control Room com o índice abaixo de 300 MiB.
 - [x] p95 de `/api/channel-groups` abaixo de 200 ms com filtros.
-- [ ] As duas metas conferidas no host de publicação, com o run no ar.
+- [x] As duas metas conferidas no host de publicação, com o run no ar: 216 MiB
+      de memória do contêiner (eram 592 a 669 MiB, com pico de 1,37 GB) e p95
+      de 39 ms em 200 consultas com filtros, com o `main` em `7eee6d41`.
 
 ## Notas
 

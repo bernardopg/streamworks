@@ -100,7 +100,7 @@ A taxa de 304 do Hub ainda não foi medida: `route_latency` não separa o status
 - [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
 - [ ] Merge no `main` com o `CI ok` verde.
 
-Resumo do Cinema: 7.635 ms no primeiro pedido no host em 2026-12-24, antes da mudança. Falta medir o depois no host.
+Resumo do Cinema: 7.635 ms no primeiro pedido no host em 2026-12-24, antes da mudança. Depois, no mesmo host e com o `main` em `7eee6d41`: 3 ms no primeiro pedido do run `7b85ae41`. A tarefa segue aberta só pela taxa de 304, ainda sem medida.
 
 ## Notas
 
