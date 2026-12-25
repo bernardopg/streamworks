@@ -11,6 +11,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Fontes: Pluto TV Brasil e Whale TV+ (Llorchico), três listas Ramys 2027 e as
+  séries dorama do DEVianaFlix.
 - Pipeline: `IPTV_COUNTRY_SCOPE=br,us-sports` publica os canais do Brasil e só
   os esportes dos Estados Unidos, sem abrir o país inteiro.
 - Pipeline: o VOD testa duas mídias de cada grupo (conta e tipo). Se as duas
