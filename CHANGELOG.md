@@ -64,6 +64,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   publicado o servir, e o job de VOD passa a buscá-lo também nessa lista.
 - Pipeline: a trava reconhece o filme que passou ao VOD mesmo quando a
   pontuação do título mudou.
+- Android TV: o recorte por país não perde mais canais quando o run publica
+  muitos canais estrangeiros. O orçamento do catálogo cortava antes do recorte;
+  no run de 24/12, 502 dos 2.204 canais do Brasil não chegavam à TV.
 - Hub e Android: playlist HLS servida como `.txt` ou `text/plain` toca.
 - Hub e Android: filme salvo num aparelho é reconhecido como filme nos outros,
   e não como canal ao vivo com a URL do dia em que foi salvo.

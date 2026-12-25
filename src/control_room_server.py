@@ -24,8 +24,9 @@ import tempfile
 import threading
 import time
 import unicodedata
+import zlib
 import xml.etree.ElementTree as ElementTree
-from collections.abc import Callable, Mapping, Set
+from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -214,11 +215,11 @@ def _catch_all_rank(group: dict) -> tuple[int, int, int, str]:
 
 def _budget_mobile_catalog(
     groups_by_category: dict[str, list[dict]], budget_bytes: int
-) -> tuple[dict[str, list[dict]], dict[str, int]]:
+) -> tuple[dict[str, list[dict]], dict[str, int], list[dict]]:
     """Corta só a prateleira "todos" para o catálogo caber em ``budget_bytes``.
 
     Devolve as categorias (na ordem original, "todos" reordenada por
-    qualidade quando cortada) e um resumo com o que ficou de fora.
+    qualidade quando cortada), um resumo e os grupos que ficaram de fora.
     """
     catch_all = groups_by_category.get(CATCH_ALL_CATEGORY)
     named_bytes = sum(
@@ -232,10 +233,11 @@ def _budget_mobile_catalog(
         named_bytes + _snapshot_json_bytes(catch_all) <= budget_bytes
     ):
         stats["catch_all_published"] = total
-        return groups_by_category, stats
+        return groups_by_category, stats, []
     remaining = budget_bytes - named_bytes
     kept: list[dict] = []
-    for group in sorted(catch_all, key=_catch_all_rank):
+    ranked = sorted(catch_all, key=_catch_all_rank)
+    for group in ranked:
         size = _snapshot_json_bytes(group) + 1
         if size > remaining:
             break
@@ -244,7 +246,7 @@ def _budget_mobile_catalog(
     stats["catch_all_published"] = len(kept)
     budgeted = dict(groups_by_category)
     budgeted[CATCH_ALL_CATEGORY] = kept
-    return budgeted, stats
+    return budgeted, stats, ranked[len(kept) :]
 
 
 def _catalog_v2_chunks(
@@ -292,11 +294,16 @@ def _catalog_v2_chunks(
     return chunks, descriptors
 
 
-def _catalog_v2_generation(payload: dict[str, object]) -> dict[str, object]:
+def _catalog_v2_generation(
+    payload: dict[str, object], omitted: Sequence[dict] = ()
+) -> dict[str, object]:
     """Divide o snapshot v1 em chunks determinísticos e verificáveis.
 
     Chunks são páginas imutáveis por categoria. O hash é do corpo JSON
     descomprimido; assim consumidores validam o mesmo conteúdo com ou sem gzip.
+
+    ``omitted`` são os grupos de "todos" que o orçamento do catálogo inteiro
+    cortou. Ficam comprimidos ao lado, só para o recorte por país (AUD-55).
     """
     run_id = str(payload.get("run_id", ""))
     snapshot = payload.get("snapshot")
@@ -326,7 +333,13 @@ def _catalog_v2_generation(payload: dict[str, object]) -> dict[str, object]:
         "chunks": chunks,
         # ATV-14: países com pelo menos um card, para recusar o recorte de um
         # país sem canais antes de montar qualquer coisa. Não vai ao cliente.
-        "countries": _catalog_v2_countries(groups_by_category),
+        "countries": _catalog_v2_countries(
+            {**groups_by_category, "omitted": list(omitted)}
+        ),
+        "omitted": [
+            zlib.compress(json.dumps(omitted[offset : offset + 250]).encode("utf-8"))
+            for offset in range(0, len(omitted), 250)
+        ],
     }
 
 
@@ -428,6 +441,11 @@ def _catalog_v2_scoped_generation(
     Os chunks do catálogo inteiro são relidos um a um; o snapshot v1 não é
     remontado (5–9 s no host de publicação) nem fica duplicado na memória. O
     ``run_id`` é o do catálogo inteiro e o manifesto diz qual é o recorte.
+
+    O orçamento vale para o recorte, não para o catálogo de onde ele sai: o
+    que o teto do mundo inteiro cortou volta a concorrer aqui. Antes, quanto
+    mais canal estrangeiro o run publicava, menos canal do país chegava à TV
+    (AUD-55: 502 de 2.204 cards do Brasil em 2026-12-24).
     """
     run_id = str(generation.get("run_id", ""))
     manifest = generation.get("manifest")
@@ -442,9 +460,16 @@ def _catalog_v2_scoped_generation(
             scoped = _scope_group_to_country(group, country)
             if scoped is not None:
                 kept.append(scoped)
-    groups_by_category = {
-        category: groups for category, groups in groups_by_category.items() if groups
-    }
+    omitted = generation.get("omitted")
+    for page in omitted if isinstance(omitted, list) else []:
+        for group in json.loads(zlib.decompress(page)):
+            scoped = _scope_group_to_country(group, country)
+            if scoped is not None:
+                groups_by_category.setdefault(CATCH_ALL_CATEGORY, []).append(scoped)
+    groups_by_category, _stats, _left = _budget_mobile_catalog(
+        {category: groups for category, groups in groups_by_category.items() if groups},
+        MOBILE_CATALOG_BUDGET_BYTES,
+    )
     brands = {
         category: _brand_facets(groups)
         for category, groups in groups_by_category.items()
@@ -3479,6 +3504,11 @@ class ChannelStore:
         URLs de reprodução já fazem parte de ``/api/channel-groups``; este
         contrato apenas as reúne numa única leitura consistente para Android.
         """
+        built = self._mobile_catalog()
+        return built[0] if built is not None else None
+
+    def _mobile_catalog(self) -> tuple[dict[str, object], list[dict]] | None:
+        """O contrato v1 e os grupos de "todos" que o orçamento cortou dele."""
         self.refresh()
         with self._lock:
             if (
@@ -3488,7 +3518,7 @@ class ChannelStore:
             ):
                 return None
 
-            groups_by_category, budget = _budget_mobile_catalog(
+            groups_by_category, budget, omitted_groups = _budget_mobile_catalog(
                 {
                     category: [
                         _snapshot_group(group, MOBILE_CATALOG_MAX_VARIANTS)
@@ -3520,7 +3550,7 @@ class ChannelStore:
             }
             omitted = budget["catch_all_total"] - budget["catch_all_published"]
             channel_count = len(published_ids) if omitted else len(self._channels)
-            return {
+            payload: dict[str, object] = {
                 "contract": "streamworks_catalog_snapshot_v1",
                 "run_id": self._run_id,
                 "mobile_budget": budget,
@@ -3533,6 +3563,7 @@ class ChannelStore:
                     "brandsByCategory": brands_by_category,
                 },
             }
+            return payload, omitted_groups
 
     def catalog_snapshot_budget(self) -> dict[str, object]:
         """M3-SIZE-BUDGET: mede os bytes reais do snapshot contra o teto.
@@ -3598,11 +3629,12 @@ class ChannelStore:
                 if cached is not None:
                     return cached
             started = time.perf_counter()
-            payload = self.published_catalog_snapshot()
-            if payload is None:
+            built = self._mobile_catalog()
+            if built is None:
                 return None
+            payload, omitted = built
             run_id = str(payload.get("run_id", ""))
-            generation = _catalog_v2_generation(payload)
+            generation = _catalog_v2_generation(payload, omitted)
             self._log_v2_build(run_id, "completo", started)
         with self._lock:
             self._v2_generations[run_id] = generation
