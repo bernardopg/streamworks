@@ -121,11 +121,21 @@ jobs:
           retention-days: 14
 
   hostinger:
-    name: Deploy na Hostinger
+    name: Deploy na Hostinger (máquina ${{ matrix.machine }})
     needs: build
     if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # A Hostinger não responde a parte dos IPs dos runners, e a máquina que não
+    # conecta não conecta mais: insistir nela falhou todas as vezes. Cada item da
+    # matriz é uma máquina nova, com outro IP, uma depois da outra. A primeira que
+    # conecta publica e as seguintes não fazem nada. Só a falta de rota passa a
+    # vez: qualquer outra falha reprova e cancela o resto.
+    strategy:
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        machine: [1, 2, 3, 4]
     # Nunca cancelado no meio: um rsync interrompido deixaria o site misturado.
     concurrency:
       group: hostinger-site
@@ -141,13 +151,32 @@ jobs:
       BACKUPS_TO_KEEP: "5"
       SHA: ${{ github.sha }}
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # `pattern` não falha quando o artifact não existe.
+      - name: Alguma máquina já publicou?
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: site-publicado-${{ github.run_attempt }}
+          path: _publicado
+
+      - id: turn
+        run: |
+          if [ -n "$(find _publicado -name revision.txt 2>/dev/null)" ]; then
+            echo "Outra máquina já publicou; nada a fazer."
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.turn.outputs.run == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: site
           path: _site
 
       - name: Configurar SSH
+        id: ssh
+        if: steps.turn.outputs.run == 'true'
         env:
+          LAST_MACHINE: ${{ matrix.machine == 4 }}
           SSH_PRIVATE_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.HOSTINGER_KNOWN_HOSTS }}
           HOST: ${{ vars.HOSTINGER_HOST }}
@@ -176,19 +205,25 @@ jobs:
             StrictHostKeyChecking yes
             ServerAliveInterval 30
             ConnectTimeout 20
-            ConnectionAttempts 3
+            ConnectionAttempts 2
           EOF
-          # A rota runner -> Hostinger às vezes cai por alguns minutos. Nada
-          # mudou no servidor ainda, então repetir é seguro.
-          for attempt in 1 2 3 4 5; do
-            if ssh hostinger true; then exit 0; fi
-            echo "::warning::SSH indisponível (tentativa $attempt/5); nova tentativa em 30 s"
-            sleep 30
+          # Nada mudou no servidor ainda, então passar a vez é seguro.
+          for attempt in 1 2; do
+            if ssh hostinger true; then
+              echo "ready=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "SSH sem resposta (tentativa $attempt/2)"
+            sleep 5
           done
-          echo "::error::sem acesso SSH à Hostinger"
-          exit 1
+          if [ "$LAST_MACHINE" = true ]; then
+            echo "::error::nenhuma máquina conseguiu acesso SSH à Hostinger"
+            exit 1
+          fi
+          echo "::warning::esta máquina não alcança a Hostinger; a próxima tenta com outro IP"
 
       - name: Conferir a raiz remota
+        if: steps.ssh.outputs.ready == 'true'
         run: |
           set -euo pipefail
           # shellcheck disable=SC2029 # expandido no runner de propósito
@@ -198,6 +233,7 @@ jobs:
 
       - name: Backup do site no ar
         id: backup
+        if: steps.ssh.outputs.ready == 'true'
         run: |
           set -euo pipefail
           archive="$BACKUP_DIR/site-$(date -u +%Y%m%dT%H%M%SZ).tgz"
@@ -209,6 +245,7 @@ jobs:
 
       - name: rsync
         id: rsync
+        if: steps.ssh.outputs.ready == 'true'
         run: |
           set -euo pipefail
           # --delay-updates: os arquivos novos só entram no lugar no fim.
@@ -226,6 +263,7 @@ jobs:
 
       - name: Smoke test
         id: smoke
+        if: steps.ssh.outputs.ready == 'true'
         run: |
           set -euo pipefail
           check() { # <caminho> <status esperado> [texto]
@@ -251,8 +289,19 @@ jobs:
           [[ "$location" == https://* ]] || { echo "::error::HTTP não redireciona para HTTPS ($location)"; exit 1; }
           echo "ok  http -> https"
 
+      - name: Avisar as próximas máquinas
+        if: steps.smoke.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-publicado-${{ github.run_attempt }}
+          path: _site/revision.txt
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Voltar ao backup
-        if: failure() && steps.rsync.outcome != 'skipped' && steps.backup.outputs.archive != ''
+        if: >-
+          failure() && steps.smoke.outcome != 'success' &&
+          steps.rsync.outcome != 'skipped' && steps.backup.outputs.archive != ''
         env:
           ARCHIVE: ${{ steps.backup.outputs.archive }}
         run: |
@@ -263,7 +312,7 @@ jobs:
           echo "::error::o deploy falhou; o site voltou ao backup ~/$ARCHIVE"
 
       - name: Resumo
-        if: always()
+        if: always() && steps.ssh.outputs.ready == 'true'
         env:
           ARCHIVE: ${{ steps.backup.outputs.archive }}
           RSYNC: ${{ steps.rsync.outcome }}
@@ -281,5 +330,5 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Apagar a chave SSH
-        if: always()
+        if: always() && steps.turn.outputs.run == 'true'
         run: rm -f ~/.ssh/deploy_key ~/.ssh/config ~/.ssh/known_hosts

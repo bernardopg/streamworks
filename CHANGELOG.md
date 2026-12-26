@@ -7,6 +7,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.27.1] - 2026-12-26
+
 ### Corrigido
 
 - Hub, PWA e Android: canal ao vivo que cai volta sozinho em qualquer formato

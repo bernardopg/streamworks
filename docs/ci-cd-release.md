@@ -368,7 +368,7 @@ a release, a reexecução só completa os assets que faltam (`gh release upload
 A 1.26.0 tem manifesto GPG assinado e assinatura avulsa do AppImage.
 O fluxo seguinte gera também um `.asc` por pacote, arquivo portátil, APK e AAB.
 São assinaturas externas. Os arquivos locais não constituem um repositório
-APT ou DNF. Use `tools/install_release.sh deb 1.27.0 --verify-only` no
+APT ou DNF. Use `tools/install_release.sh deb 1.27.1 --verify-only` no
 checkout confiável para conferir um download antes de instalar. O script
 aceita também `rpm`, `AppImage`, `apk` e `pacman`. No Arch, para a 1.26.0,
 use `streamworks-bin` do AUR. ZIP e tar.xz são portáteis.
@@ -402,6 +402,13 @@ A raiz remota precisa existir e conter o marcador vazio
 `.streamworks-site-root`; sem ele o job recusa sincronizar. Cada deploy faz
 backup em `~/backups/streamworks-site` (guarda 5), sincroniza com
 `rsync --delete`, roda um smoke test e, se ele falhar, volta ao backup.
+
+A Hostinger não responde a parte dos IPs dos runners. Em 24 e 26/12/2026 o SSH
+expirou em todas as tentativas da mesma máquina, e a máquina seguinte conectou
+de primeira. Por isso o deploy é uma matriz de quatro máquinas, uma depois da
+outra: a que não alcança o servidor passa a vez, a primeira que conecta publica
+e as seguintes não fazem nada. O workflow só reprova por rota se as quatro
+falharem; qualquer outro erro reprova na hora.
 
 ## Secrets
 

@@ -525,6 +525,23 @@ def test_release_retry_never_replaces_assets(tmp_path: Path) -> None:
             assert run.stdout == output
 
 
+def test_site_deploy_changes_runner_when_the_host_is_unreachable() -> None:
+    """A máquina sem rota até a Hostinger nunca conecta; só outra resolve."""
+    job = _load(WORKFLOWS / "site.yml")["jobs"]["hostinger"]
+    strategy = job["strategy"]
+    machines = strategy["matrix"]["machine"]
+    assert len(machines) > 1
+    assert strategy["max-parallel"] == 1, "dois rsync juntos misturam o site"
+    assert strategy["fail-fast"] is True, "erro que não é de rota não se repete"
+
+    steps = {step.get("id") or step.get("name"): step for step in job["steps"]}
+    ssh = steps["ssh"]
+    assert ssh["env"]["LAST_MACHINE"] == f"${{{{ matrix.machine == {machines[-1]} }}}}"
+    # Sem SSH, nenhum passo que toca o servidor pode rodar.
+    for name in ("Conferir a raiz remota", "backup", "rsync", "smoke"):
+        assert steps[name]["if"] == "steps.ssh.outputs.ready == 'true'", name
+
+
 def test_required_artifacts_are_not_optional() -> None:
     for name in ("coverage.yml", "release.yml"):
         for job in _load(WORKFLOWS / name)["jobs"].values():
