@@ -125,6 +125,38 @@ O instalador cria `~/.local/bin/streamworks`, instala um único `.desktop`,
 copia todos os tamanhos hicolor, atualiza caches XDG e remove launchers antigos.
 O `.desktop` usa `Icon=streamworks` e `StartupWMClass=streamworks`.
 
+## Atualizar o Hub no Linux
+
+Em **Configurações → Desktop**, você pode desligar a consulta diária. O Hub
+empacotado consulta a última release estável no GitHub 30 segundos após abrir
+e a cada 24 horas, sem enviar identificador pessoal. Reutiliza o ETag durante
+a sessão e deixa falhas de rede para a próxima consulta. O aviso de versão
+nova não inicia download.
+
+Para pacotes do sistema, use o gerenciador que fez a instalação (por exemplo,
+`yay -S streamworks-bin` no AUR) ou a página da versão indicada no Hub.
+O Hub só oferece **Baixar e instalar** para um AppImage x86_64 dentro da
+pasta pessoal, sem links, com arquivo e diretório graváveis pelo dono e sem
+escrita para terceiros. Também precisa de `gpg` e `gpgv` em `/usr/bin`.
+O sistema de arquivos precisa aceitar links físicos para guardar a cópia.
+
+Ao confirmar, o Hub verifica a assinatura de `SHA256SUMS` com a chave pública
+incluída no aplicativo e confere o tamanho e o SHA-256 do AppImage da versão
+escolhida. O manifesto assinado vincula o nome do pacote ao conteúdo. Usar
+esse mesmo caminho do instalador dispensa outro feed e a dependência
+`electron-updater`, cujo hash no feed não verifica essa assinatura GPG.
+
+O Hub preserva as permissões e troca o arquivo pelo mesmo caminho com
+`rename`. Encerre o Hub, inclusive na bandeja, e abra novamente. O nome do
+arquivo pode continuar indicando a versão antiga. Para voltar, feche o Hub
+e restaure a cópia ao lado do executável antes da próxima atualização.
+Ajuste o caminho abaixo para o arquivo que você usa.
+
+```bash
+app="$HOME/.local/bin/streamworks-hub"
+mv -- "$app.previous" "$app"
+```
+
 ## Empacotar
 
 ```bash

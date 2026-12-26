@@ -15,6 +15,7 @@ import {
 } from "electron";
 import type { Event, IpcMainInvokeEvent, NativeImage } from "electron";
 import { join } from "path";
+import { Updates, releases } from "./updates";
 import { pathToFileURL } from "url";
 import { spawn, execFile, ChildProcess } from "child_process";
 import { cpSync, existsSync, mkdirSync, writeSync } from "fs";
@@ -1703,6 +1704,7 @@ if (!hasSingleInstanceLock) {
     // esquema apontaria o sistema para ele. O pacote (AUR, AppImage, deb)
     // registra pelo arquivo .desktop e aqui.
     if (app.isPackaged) app.setAsDefaultProtocolClient(ADDON_LINK_SCHEME);
+    if (app.isPackaged && process.platform === "linux") startUpdates();
     loadDesktopWindowPreferences();
     setupIptvProtocol();
     startPythonServer();
@@ -1797,6 +1799,47 @@ app.on("before-quit", (event) => {
 });
 
 // ── IPC handlers ───────────────────────────────────────────────────────────
+
+let updates: Updates | undefined;
+
+function startUpdates(): void {
+  const service = new Updates({
+    current: app.getVersion(),
+    file: process.arch === "x64" && process.env.APPDIR &&
+      process.execPath.startsWith(process.env.APPDIR + "/") ? process.env.APPIMAGE : undefined,
+    home: app.getPath("home"),
+    data: app.getPath("userData"),
+    key: join(process.resourcesPath, "streamworks-release-key.asc"),
+    changed: state => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("updates:changed", state);
+    },
+    notify: version => {
+      if (Notification.isSupported()) {
+        new Notification({
+          title: `StreamWorks Hub ${version} disponível`,
+          body: "Veja a atualização em Configurações → Desktop.",
+          silent: true,
+        }).show();
+      }
+    },
+  });
+  updates = service;
+  setTimeout(() => {
+    void service.check();
+    setInterval(() => void service.check(), 86_400_000).unref();
+  }, 30_000).unref();
+}
+
+handleTrustedIpc("updates:request", async (_event, action: unknown) => {
+  if (!updates) return null;
+  if (action === "release" && updates.state.version) {
+    await shell.openExternal(releases + "/tag/v" + updates.state.version);
+  }
+  if (action === "enable" || action === "disable" || action === "install") {
+    return updates.request(action);
+  }
+  return updates.state;
+});
 
 handleTrustedIpc("window:minimize", async () => {
   mainWindow?.minimize();
