@@ -110,3 +110,9 @@ def test_cursor_rule_frontmatter_is_required(
     err = capsys.readouterr().err
     assert "AGENTS.md: marcador ausente: --cov-fail-under=93" in err
     assert "streamworks.mdc: regra ausente" in err
+
+
+def test_unreadable_canonical_stops_check(fake_repo: Path):
+    (fake_repo / "AGENTS.md").unlink()
+    with pytest.raises(SystemExit, match="não foi possível ler .*AGENTS.md"):
+        checker.main()

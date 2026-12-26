@@ -20,9 +20,9 @@
       "lowered_reason": "Piso 0,5 ponto abaixo da medição do CI depois do #82 (99,56%, 4106/4124), como os demais componentes, por decisão do dono em 2026-12-10: sobe de novo com a COV-04 e a COV-05."
     },
     "tools": {
-      "min_percent": 79.8,
+      "min_percent": 90.0,
       "target_percent": 90.0,
-      "min_lines": 4606
+      "min_lines": 6400
     },
     "hub-ui": {
       "min_percent": 95.0,

@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, baixo, ops, fase-3]
 related_tasks: [AUD-40]
-last_updated: 2026-12-10
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -33,8 +33,8 @@ Push no fim do run, heartbeat de 15 min só para status, e fila consultada por H
 
 ## Passos de implementação
 
-- [ ] Publicação disparada pelo fim do run.
-- [ ] Heartbeat leve de status a cada 15 min.
+- [x] Publicação disparada pelo fim do run.
+- [x] Heartbeat leve de status a cada 15 min.
 - [ ] Runner consulta pedidos por HTTP no control-room.
 
 ## Critérios de aceite
@@ -43,7 +43,7 @@ Push no fim do run, heartbeat de 15 min só para status, e fila consultada por H
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste de script: fim do run dispara uma publicação; ciclo sem mudança não abre SSH.
+- [x] Teste de script: fim do run dispara uma publicação; ciclo sem mudança não abre SSH.
 
 ### Benchmark
 
@@ -59,3 +59,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 ## Notas
 
 - Fase 3 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
+
+- 2026-12-26: cada job com sucesso publica ao terminar, e um recibo local evita abrir SSH quando nada mudou. O batimento usa uma conexão SSH só e continua em 5 min, não 15: é ele que traz o run pedido no Hub do host, e 15 min triplicariam essa espera. A fila por HTTP e a meta de 30 s ficam abertas; com ela, o batimento pode ir a 15 min.

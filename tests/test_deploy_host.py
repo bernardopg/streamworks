@@ -1041,15 +1041,19 @@ def test_linear_waits_then_publishes_complete_snapshot(tmp_path: Path):
     import channel_index
 
     env, snap, remote = _linear_publish(tmp_path)
+    for current in (remote / "playlists/current", snap.parent.parent / "current"):
+        (current / "vod.m3u").write_text("lista do VOD")
     pointer = remote / "playlists/current.json"
-    result = _run("publish_to_host.sh", env=env)
+    result = _run("publish_to_host.sh", "--heartbeat", env=env)
     assert result.returncode == 0, result.stderr
     assert json.loads(pointer.read_text())["run_id"] == "run-a"
     _ready(snap)
-    result = _run("publish_to_host.sh", env=env)
+    result = _run("publish_to_host.sh", "--heartbeat", env=env)
     assert result.returncode == 0, result.stderr
     run = json.loads(pointer.read_text())["run_id"]
     assert run == "run-b"
+    # AUD-37: a lista do VOD não vai ao host, e a cópia antiga sai de lá.
+    assert not (remote / "playlists/current/vod.m3u").exists()
     db = remote / "playlists/snapshots" / run / "derived/channel_index.db"
     assert channel_index.read_meta(db)["run_id"] == run
     assert db.samefile(remote / "data/channel_index.db")
@@ -1075,7 +1079,7 @@ def test_linear_interrupted_before_pointer_preserves_previous_package(tmp_path: 
 def test_linear_timeout_and_late_recovery(tmp_path: Path):
     env, snap, remote = _linear_publish(tmp_path)
     os.utime(snap.parent.parent / "current.json", (1, 1))
-    result = _run("publish_to_host.sh", env=env)
+    result = _run("publish_to_host.sh", "--heartbeat", env=env)
     assert result.returncode == 0, result.stderr
     assert "sem índice" in result.stderr
     assert (
@@ -1083,7 +1087,7 @@ def test_linear_timeout_and_late_recovery(tmp_path: Path):
     )
     assert not (remote / "data/channel_index.db").exists()
     _ready(snap)
-    result = _run("publish_to_host.sh", env=env)
+    result = _run("publish_to_host.sh", "--heartbeat", env=env)
     assert result.returncode == 0, result.stderr
     assert (remote / "data/channel_index.db").samefile(
         remote / "playlists/snapshots/run-b/derived/channel_index.db"
@@ -1095,7 +1099,7 @@ def test_linear_failure_immediately_uses_functional_then_rollback(tmp_path: Path
 
     env, snap, remote = _linear_publish(tmp_path)
     (snap / ".derived-failed").touch()
-    result = _run("publish_to_host.sh", env=env)
+    result = _run("publish_to_host.sh", "--heartbeat", env=env)
     assert result.returncode == 0, result.stderr
     assert "sem índice" in result.stderr
     assert not (remote / "data/channel_index.db").exists()
@@ -1104,11 +1108,104 @@ def test_linear_failure_immediately_uses_functional_then_rollback(tmp_path: Path
     old.mkdir(mode=0o700)
     _ready(old)
     (snap.parent.parent / "current.json").write_text('{"run_id":"run-a"}')
-    result = _run("publish_to_host.sh", env=env)
+    result = _run("publish_to_host.sh", "--heartbeat", env=env)
     assert result.returncode == 0, result.stderr
     assert (
         json.loads((remote / "playlists/current.json").read_text())["run_id"] == "run-a"
     )
     assert (
         channel_index.read_meta(remote / "data/channel_index.db")["run_id"] == "run-a"
+    )
+
+
+def test_heartbeat_retries_and_collects_queue_without_republishing(tmp_path: Path):
+    env, snap, remote = _linear_publish(tmp_path)
+    _ready(snap)
+    calls = tmp_path / "calls"
+    for name in ("ssh", "rsync"):
+        tool = tmp_path / "bin" / name
+        tool.write_text(
+            tool.read_text().replace(
+                "#!/usr/bin/env bash",
+                f'#!/usr/bin/env bash\necho "{name} $*" >> "{calls}"',
+            )
+        )
+    env["BREAK_AT"] = ".current.json.incoming"
+    assert _run("publish_to_host.sh", "--if-changed", env=env).returncode == 23
+    del env["BREAK_AT"]
+    assert _run("publish_to_host.sh", "--heartbeat", env=env).returncode == 0
+    assert (
+        json.loads((remote / "playlists/current.json").read_text())["run_id"] == "run-b"
+    )
+    calls.unlink()
+    assert _run("publish_to_host.sh", "--if-changed", env=env).returncode == 0
+    assert not calls.exists()
+    pending = Path("data/pipeline-queue/pending/request.json")
+    (remote / pending).write_text('{"job":"daily"}')
+    assert _run("publish_to_host.sh", "--heartbeat", env=env).returncode == 0
+    assert not (remote / pending).exists()
+    assert (tmp_path / "local" / pending).read_text() == '{"job":"daily"}'
+    trace = calls.read_text()
+    assert "ControlMaster=auto" in trace and "ControlPersist=" in trace
+    assert len({arg for arg in trace.split() if arg.startswith("ControlPath=")}) == 1
+    assert "playlists/current.json" not in trace
+    assert "publish-source.json" in trace
+
+
+def test_laptop_publishes_only_success_and_preserves_exit(tmp_path: Path):
+    import shutil
+
+    ci = tmp_path / "tools/ci"
+    ci.mkdir(parents=True)
+    shutil.copy(CI / "laptop_job.sh", ci)
+    docker = tmp_path / "deploy/docker"
+    docker.mkdir(parents=True)
+    (docker / ".env").write_text(f"STREAMWORKS_DATA_DIR={tmp_path}/data\n")
+    (tmp_path / ".revision").write_text("test")
+    for file, body in [
+        (tmp_path / "docker", 'if [[ " $* " == *" run "* ]]; then exit "$RC"; fi'),
+        (ci / "publish_to_host.sh", 'echo "$*" >> "$TRACE"; exit 17'),
+        (tmp_path / "python3", "exit 0"),
+    ]:
+        file.write_text("#!/bin/bash\n" + body + "\n")
+        file.chmod(0o755)
+    trace = tmp_path / "calls"
+    for rc in (7, 0):
+        result = subprocess.run(
+            ["bash", str(ci / "laptop_job.sh"), "daily"],
+            env={
+                "PATH": f"{tmp_path}:/usr/bin",
+                "STREAMWORKS_FROM_MAIN": "test",
+                "TRACE": str(trace),
+                "RC": str(rc),
+            },
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == rc, result.stderr
+        if rc:
+            assert not trace.exists()
+    assert trace.read_text().splitlines() == ["--if-changed"]
+    assert "timer" in result.stderr
+
+
+def test_publish_timer_and_lock(tmp_path: Path):
+    import fcntl
+
+    timer = (REPO / "deploy/systemd/laptop/streamworks-job@publish.timer").read_text()
+    assert "OnUnitActiveSec=5min\n" in timer
+    assert "Unit=streamworks-job@heartbeat.service\n" in timer
+    env, snap, remote = _linear_publish(tmp_path)
+    _ready(snap)
+    with (tmp_path / "streamworks-publish.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        result = _run("publish_to_host.sh", "--if-changed", env=env)
+        assert result.returncode == 0 and "outra publicação" in result.stdout
+        assert (
+            json.loads((remote / "playlists/current.json").read_text())["run_id"]
+            == "run-a"
+        )
+    assert _run("publish_to_host.sh", "--heartbeat", env=env).returncode == 0
+    assert (
+        json.loads((remote / "playlists/current.json").read_text())["run_id"] == "run-b"
     )

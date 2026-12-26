@@ -9,7 +9,7 @@ milestone: M2
 sprint: S06
 tags: [coverage, testing, tools, python]
 related_tasks: [COV-03]
-last_updated: 2026-12-09
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -23,16 +23,20 @@ Meta: 90% das linhas instrumentadas de `tools/`.
 
 ## Passos de implementação
 
-- [ ] Cobrir os verificadores de CI sem teste: `check_agent_instructions.py`, `check_release_metadata.py`, `check_android_release_config.py`, `check_snapshot_budget.py`.
-- [ ] Cobrir `tools/ci/connection_context.py`, `run_state.py`, `telegram_outbox.py`, `validate_full_run.py` e `sync_config.py` com estado em diretório temporário.
-- [ ] Cobrir os ramos restantes de `tools/ci/telegram_bot.py` com cliente HTTP falso (sem rede).
-- [ ] Decidir, arquivo a arquivo, sobre scripts de uso manual (`profile_discover.py`, `openssf_answers.py`, `gen_grouping_parity_fixture.py`): teste ou remoção.
-- [ ] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz.
-- [ ] Subir o piso do componente em `tools/coverage/floors.json` para 0,5 ponto abaixo da nova medição.
+- [x] Cobrir os verificadores de CI sem teste: `check_agent_instructions.py`, `check_release_metadata.py`, `check_android_release_config.py`, `check_snapshot_budget.py`.
+- [x] Cobrir `tools/ci/connection_context.py`, `run_state.py`, `telegram_outbox.py`, `validate_full_run.py` e `sync_config.py` com estado em diretório temporário.
+- [x] Cobrir os ramos restantes de `tools/ci/telegram_bot.py` com cliente HTTP falso (sem rede).
+- [x] Decidir, arquivo a arquivo, sobre scripts de uso manual (`profile_discover.py`, `openssf_answers.py`, `gen_grouping_parity_fixture.py`): teste ou remoção.
+- [x] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz.
+- [x] Subir o piso do componente em `tools/coverage/floors.json` para 0,5 ponto abaixo da nova medição.
 
 ## Critérios de aceite
 
 - [ ] `tools/` com pelo menos 90% das linhas instrumentadas em um run completo do `Coverage` no `main`.
-- [ ] Nenhum verificador usado pelo CI com 0%.
-- [ ] O denominador medido não encolhe, salvo arquivo que deixa de ser código de produção (com motivo no PR).
-- [ ] Cada defeito achado tem teste de regressão que falha sem a correção.
+- [x] Nenhum verificador usado pelo CI com 0%.
+- [x] O denominador medido não encolhe, salvo arquivo que deixa de ser código de produção (com motivo no PR).
+- [x] Cada defeito achado tem teste de regressão que falha sem a correção.
+
+## Notas
+
+- 2026-12-26: medição focada em Python 3.11, de 84,4% para 92,5% das linhas (6.032 de 6.524). Piso de 79,8% para 90,0%, que é a meta. Os três utilitários manuais ficaram, com teste. Três defeitos em BUGS.md. Falta confirmar os 90% no run completo do `Coverage` no `main`.

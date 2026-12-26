@@ -84,9 +84,11 @@ case "$job" in
   retention) script="retention_remote.sh" ;;
   backup) script="backup_state.sh" ;;
   watchdog) script="watchdog.sh" ;;
+  # Mantenha o publish manual e os timers antigos durante a transição.
   publish) exec "${REPO}/tools/ci/publish_to_host.sh" ;;
+  heartbeat) exec "${REPO}/tools/ci/publish_to_host.sh" --heartbeat ;;
   *)
-    echo "uso: $0 <daily|full|vod|guide|source-health|host-block|retention|backup|watchdog|publish>" >&2
+    echo "uso: $0 <daily|full|vod|guide|source-health|host-block|retention|backup|watchdog|publish|heartbeat>" >&2
     exit 2
     ;;
 esac
@@ -235,8 +237,8 @@ if [ "$job" = watchdog ]; then
   fi
 fi
 
-if [ "$publish_after" -eq 1 ]; then
-  # Publicar é idempotente: sem snapshot novo, só o status vai ao host.
-  "${REPO}/tools/ci/publish_to_host.sh" || echo "publicação falhou; o timer tenta de novo" >&2
+if [ "$rc" -eq 0 ] && [ "$publish_after" -eq 1 ]; then
+  # Publicar é idempotente: o batimento cuida da fila e do status.
+  "${REPO}/tools/ci/publish_to_host.sh" --if-changed || echo "publicação falhou; o timer tenta de novo" >&2
 fi
 exit "$rc"

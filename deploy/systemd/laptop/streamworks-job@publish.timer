@@ -5,7 +5,8 @@ Description=StreamWorks: publicação no host
 [Timer]
 OnBootSec=2min
 OnUnitActiveSec=5min
-Unit=streamworks-job@publish.service
+AccuracySec=1s
+Unit=streamworks-job@heartbeat.service
 
 [Install]
 WantedBy=timers.target
