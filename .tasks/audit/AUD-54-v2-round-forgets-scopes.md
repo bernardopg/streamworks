@@ -48,8 +48,8 @@ Gravar os países pedidos recentemente num arquivo pequeno no diretório de dado
 ### Verificação em produção
 
 - [ ] Depois de um reinício do control-room e de uma publicação, o log mostra `v2 montado pela ronda … escopo BR` sem nenhum aparelho ter pedido no meio.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
@@ -62,3 +62,8 @@ Gravar os países pedidos recentemente num arquivo pequeno no diretório de dado
   países muda ou quando o horário gravado passa de quatro horas. A ronda começa
   na partida, sem esperar o primeiro intervalo. Um aparelho que chegar durante
   a montagem ainda espera por ela. Testes em `tests/test_catalog_v2_restart.py`.
+
+- 2026-12-26: a parte do reinício está provada em produção. O control-room subiu
+  às 06:20 para a implantação de `6231cf32`, e o log mostrou `v2 montado pela
+  ronda: run 271da673, escopo BR, 1055 ms` sem nenhum aparelho pedir. Falta ver
+  o mesmo depois da próxima publicação.

@@ -38,7 +38,7 @@ Medir antes de mudar: registrar no log do control-room a espera pelos locks, a c
 ## Passos de implementação
 
 - [x] Linha de log por pedido de manifesto com espera de lock, carga do snapshot, montagem e serialização, em ms.
-- [ ] Medir uma publicação real com o log novo e registrar aqui a fase que domina.
+- [x] Medir uma publicação real com o log novo e registrar aqui a fase que domina.
 - [ ] Corrigir a fase dominante e medir de novo no mesmo método.
 
 ## Critérios de aceite
@@ -64,3 +64,12 @@ Medir antes de mudar: registrar no log do control-room a espera pelos locks, a c
 - 2026-12-26: o log separa trava, snapshot, montagem e serialização de cada
   manifesto fora do cache. A leitura do código não provou de onde vêm os 97 s;
   a fase dominante sai da próxima publicação com esta versão no servidor.
+
+- 2026-12-26, publicação do run `271da673` (05:00): `locks 15239 ms, snapshot
+  57 ms, montagem 22890 ms, serialização 0 ms`, 38 s no total contra os 101,8 s
+  da linha de base. Domina a montagem do recorte completo, que leva 22 a 26 s
+  no host de publicação e 8 s na máquina de cálculo. A espera de 15 s é a mesma
+  montagem, feita pela ronda para o run anterior logo antes da troca.
+- O catálogo v3 já sai montado da máquina de cálculo. A meta de 15 s só importa
+  para aparelhos com app anterior ao v3, então a correção pode ser aposentar o
+  v2 quando eles atualizarem.

@@ -30,7 +30,7 @@ programação.
 
 ## Critérios de aceite
 
-- [ ] Na caixa, só com o controle: do início a um jogo ao vivo em ≤ 5 teclas.
+- [x] Na caixa, só com o controle: do início a um jogo ao vivo em ≤ 5 teclas.
 - [ ] PSS e quadros sem regressão frente à linha de base da bancada (ATV-13).
 - [ ] Capturas antes/depois no celular e na TV.
 - [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
@@ -39,3 +39,5 @@ programação.
 ## Notas
 
 - 2026-12-26: "Ao vivo" abre com os chips de categoria no topo e as fileiras do guia abaixo. Na primeira versão os chips ficavam no fim: quando o guia chegava, o foco puxava a tela para baixo e escondia os jogos. No emulador de TV, do início a um jogo ao vivo são 4 teclas (OK, baixo, OK, OK). Conferido com servidor sintético em TV API 24 e celular API 37. Faltam a caixa de referência, PSS e quadros.
+
+- 2026-12-26, caixa de referência: 4 teclas do início ao jogo tocando (OK, baixo, OK, OK). A primeira medição reprovou a fluidez: 55–70% de quadros lentos em "Ao vivo" contra 36–40% da 1.27.1. Depois da correção são 36%, com a mesma mediana (30–31 ms). O critério de PSS e quadros continua aberto: o p90 é de 42–44 ms contra 38 ms e o PSS de 82 MB contra 75–78 MB. As telas comparadas são diferentes (a 1.27.1 não tinha guia nos cartões). Números em [android-benchmarks.md](../../docs/platforms/android-benchmarks.md).

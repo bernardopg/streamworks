@@ -54,10 +54,13 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 - [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
 - [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
 - Fase 3 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
 
 - 2026-12-26: cada job com sucesso publica ao terminar, e um recibo local evita abrir SSH quando nada mudou. O batimento usa uma conexão SSH só e continua em 5 min, não 15: é ele que traz o run pedido no Hub do host, e 15 min triplicariam essa espera. A fila por HTTP e a meta de 30 s ficam abertas; com ela, o batimento pode ir a 15 min.
+
+- 2026-12-26, depois da implantação: a publicação do daily gravou o recibo em 13 s,
+  e os batimentos seguintes terminam em cerca de 3 s sem copiar nada.

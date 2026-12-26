@@ -922,3 +922,52 @@ Nenhuma métrica piorou além da margem de ruído. Relatório em
 - O caminho `failed` e o tipo `vod` só têm teste JVM; na caixa só abriu um
   canal ao vivo que tocou.
 - O Moto G7 não foi tocado nesta tarefa.
+
+## 2026-12-26: "Ao vivo" com guia e vídeo na caixa (ATV-17, ATV-08, UX-03)
+
+Caixa de referência (Android 7.1.2, 1 GB, Mali-400) com o teto da CPU em
+1008 MHz. Cópias release com R8 e AOT, assinadas com chave de teste, ligadas a
+um backend isolado com 7.333 canais. Roteiro: 144 teclas em 12 voltas (duas
+fileiras para baixo, quatro cartões para a direita e a volta), duas rodadas.
+
+| Medida | 1.27.1 (início) | "Ao vivo" antes | "Ao vivo" depois |
+| --- | --- | --- | --- |
+| Abertura a frio (ms) | 1.967–1.981 | 1.414–1.421 | 1.419–1.528 |
+| Quadros lentos | 36–40% | 55–70% | 36% |
+| p50 / p90 (ms) | 31 / 38 | 34–38 / 46–53 | 30–31 / 42–44 |
+| p95 / p99 (ms) | 40–42 / 48 | 48–57 / 61–81 | 48–53 / 69–73 |
+| PSS no fim (MB) | 75–78 | 78 | 82–83 |
+
+A 1.27.1 foi medida na tela inicial, que não tinha guia nos cartões; a
+comparação justa do mesmo conteúdo é entre as duas últimas colunas.
+
+O que mudou, na ordem do efeito:
+
+- O cartão focado não é mais desenhado por dentro de um recorte arredondado:
+  de 53–54% para 36% de quadros lentos.
+- As fileiras e os cartões vizinhos ficam prontos antes da tecla
+  (`cacheWindow`). Montar uma fileira na hora custava ~86 ms e dava quadros de
+  mais de 100 ms. Custa ~4 MB de PSS.
+- A barra do programa são dois retângulos, sem o indicador do Material, e o
+  fundo do cartão deixou de ser pintado duas vezes.
+- A rolagem do foco deixa o título da fileira na tela.
+
+### Vídeo
+
+Stream sintético de 30 quadros/s na rede local, duas aberturas por formato, de
+12 e 30 s, com `OMX.rk.video_decoder.avc`:
+
+| Formato | Primeiro quadro (ms) | Quadros perdidos |
+| --- | --- | --- |
+| HLS 720p | 1.131 / 1.098 | 0 |
+| HLS 1080p | 1.200 / 1.241 | 0 |
+| MPEG-TS 720p | 1.005 / 979 | 0 |
+| MPEG-TS 1080p | 1.113 / 1.102 | 0 |
+
+`tools/android_bench.sh --play` usa o APK de teste, sem R8 nem AOT, e marca
+mais: 2.227 ms no MPEG-TS 720p.
+
+### Cor de fundo do cartão
+
+2,5 ms por logo novo (p90 de 3,7–4,3 ms) e 0,1 ms em cache, fora da thread
+principal, em 60 logos de 256 px (`LogoPaletteCostTest`, APK de teste).
