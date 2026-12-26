@@ -1,0 +1,1 @@
+StreamWorks 1.27.1 brings a live channel back by itself when the stream drops, in any format. It reopens the same source at once and, if that fails, moves to another one, always at the live edge. It also works with the screen off.

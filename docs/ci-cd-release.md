@@ -368,7 +368,7 @@ a release, a reexecução só completa os assets que faltam (`gh release upload
 A 1.26.0 tem manifesto GPG assinado e assinatura avulsa do AppImage.
 O fluxo seguinte gera também um `.asc` por pacote, arquivo portátil, APK e AAB.
 São assinaturas externas. Os arquivos locais não constituem um repositório
-APT ou DNF. Use `tools/install_release.sh deb 1.27.0 --verify-only` no
+APT ou DNF. Use `tools/install_release.sh deb 1.27.1 --verify-only` no
 checkout confiável para conferir um download antes de instalar. O script
 aceita também `rpm`, `AppImage`, `apk` e `pacman`. No Arch, para a 1.26.0,
 use `streamworks-bin` do AUR. ZIP e tar.xz são portáteis.

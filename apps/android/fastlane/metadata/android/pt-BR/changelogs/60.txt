@@ -1,0 +1,1 @@
+O StreamWorks 1.27.1 faz o canal ao vivo voltar sozinho quando a transmissão cai, em qualquer formato. Ele reabre a mesma fonte na hora e, se ela não volta, passa para outra, sempre na borda do ao vivo. Também funciona com a tela apagada.
