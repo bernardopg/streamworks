@@ -1,7 +1,7 @@
 ---
 id: COV-20
 title: "Teste de setas do SearchOverlay falha às vezes no CI"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: COV-00
 priority: Medium
@@ -27,7 +27,7 @@ O erro foi `AssertionError: expected "vi.fn()" to be called with arguments: [ �
 
 - [x] O teste passa 200 vezes seguidas em repetição local.
 - [x] Nenhum aviso de `act(...)` no `SearchOverlay.test.tsx`.
-- [ ] `npm run lint`, `typecheck`, `test:coverage` e `build` com exit code 0; merge no `main` com o `CI ok` verde.
+- [x] `npm run lint`, `typecheck`, `test:coverage` e `build` com exit code 0; merge no `main` com o `CI ok` verde.
 
 ## Notas
 

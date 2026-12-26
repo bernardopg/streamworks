@@ -27,7 +27,7 @@ antes do usuário. Divisão, metas e critérios de medição em [README.md](READ
 - [ ] [COV-04](COV-04-backend-mutation.md): Backend Python: manter 100% e medir força das asserções com mutação
 - [ ] [COV-05](COV-05-control-room-contracts.md): Control Room: contratos HTTP compartilhados com Hub e Android
 - [ ] [COV-06](COV-06-tools.md): Ferramentas (tools/): de 73,5% para 90%
-- [ ] [COV-07](COV-07-hub-react.md): Hub React: 95% das linhas e 90% dos branches
+- [x] [COV-07](COV-07-hub-react.md): Hub React: 95% das linhas e 90% dos branches
 - [ ] [COV-08](COV-08-hub-electron.md): Hub Electron (main e preload): de 24,3% para 80%
 - [ ] [COV-09](COV-09-android-unit.md): Android unitário (JVM): de 22,9% para 60%
 - [ ] [COV-10](COV-10-android-instrumented.md): Android instrumentado: Compose UI e cobertura no emulador
@@ -37,10 +37,10 @@ antes do usuário. Divisão, metas e critérios de medição em [README.md](READ
 - [ ] [COV-14](COV-14-devices-simulators.md): Dispositivos e simuladores: PWA no iOS, Android e Electron empacotado
 - [x] [COV-15](COV-15-fuzzing.md): Ampliar fuzzing para EPG, HLS, URLs do proxy e configuração
 - [ ] [COV-16](COV-16-final-validation.md): Validação final do épico de cobertura
-- [ ] [COV-17](COV-17-catalog-e2e.md): E2E do catálogo indexado no navegador e no Electron
+- [x] [COV-17](COV-17-catalog-e2e.md): E2E do catálogo indexado no navegador e no Electron
 - [x] [COV-18](COV-18-site-coverage.md): Site público: cobertura do Vitest e do conferidor do build
 - [ ] [COV-19](COV-19-fuzz-python-315.md): Fuzzing no Python 3.15 quando o atheris publicar wheel cp315
-- [ ] [COV-20](COV-20-searchoverlay-flaky.md): Teste de setas do SearchOverlay falha às vezes no CI
+- [x] [COV-20](COV-20-searchoverlay-flaky.md): Teste de setas do SearchOverlay falha às vezes no CI
 
 ## Critérios de aceite
 

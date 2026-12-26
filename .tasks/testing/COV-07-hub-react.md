@@ -1,7 +1,7 @@
 ---
 id: COV-07
 title: "Hub React: 95% das linhas e 90% dos branches"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: COV-00
 priority: Medium
