@@ -4,9 +4,8 @@
 #
 # Uso: tools/coverage/coverage_hub.sh [diretório de saída]
 #
-# O `vitest.config.ts` do CI só inclui o renderer e mantém os pisos dele; aqui o
-# `include` cobre também o main e o preload, que hoje ficam fora do relatório, e
-# os pisos ficam zerados porque quem decide é `coverage_ratchet.py`.
+# O `vitest.config.ts` do CI tem pisos próprios para o renderer, o main e o
+# preload; aqui eles ficam zerados porque quem decide é `coverage_ratchet.py`.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"

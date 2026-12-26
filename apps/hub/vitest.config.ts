@@ -22,9 +22,10 @@ export default defineConfig({
       // não testados por causa do `include` abaixo, que é o substituto oficial.
       reporter: ['text', 'html', 'json-summary', 'cobertura', 'lcovonly'],
       reportsDirectory: './coverage',
-      include: ['src/renderer/src/**/*.{ts,tsx}'],
+      include: ['src/renderer/src/**/*.{ts,tsx}', 'src/main/**/*.ts', 'src/preload/**/*.ts'],
       exclude: [
-        'src/renderer/src/**/*.test.{ts,tsx}',
+        'src/**/*.test.{ts,tsx}',
+        'src/**/*.d.ts',
         'src/renderer/src/main.tsx',
         'src/renderer/src/types/**',
       ],
@@ -41,11 +42,12 @@ export default defineConfig({
       // deixar a cobertura voltar aos 84% anteriores.
       // COV-07 (2026-12-11): medido 97,01% linhas, 94,90% statements,
       // 92,72% funções e 90,38% ramos. Pisos ~2 pontos abaixo, como antes.
+      // COV-08: cada alvo tem piso próprio para que a média do Hub não
+      // esconda regressões no renderer nem na ponte pequena do preload.
       thresholds: {
-        lines: 95,
-        functions: 90,
-        branches: 88,
-        statements: 92,
+        'src/renderer/src/**': { lines: 95, functions: 90, branches: 88, statements: 92 },
+        'src/main/**': { lines: 89.1, functions: 84.9, branches: 77.4, statements: 85.7 },
+        'src/preload/**': { lines: 99.5, functions: 99.5, branches: 99.5, statements: 99.5 },
       },
     },
   },

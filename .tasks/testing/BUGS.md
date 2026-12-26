@@ -1130,3 +1130,20 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   `Content-Length` parece queda, e a reabertura com sucesso não tem espera.
 - Correção (2026-12-25): a opção ficou só para MPEG-TS. Regressão em
   `test_live_transcode_reconnects_without_looping_hls_segments`.
+
+## O fallback do desktop escolhia uma qualidade menor em alguns masters HLS
+
+- Onde: `apps/hub/src/main/iptvProtocol.ts` (antes em `index.ts`), na escolha
+  da variante de maior banda.
+- Ambiente: Hub Electron, todas as plataformas; achado em 2026-12-26 pelos
+  testes da COV-08.
+- Esperado: o conversor receber a variante de maior `BANDWIDTH`. Observado:
+  com `BANDWIDTH` como primeiro atributo do `#EXT-X-STREAM-INF`, a banda era
+  lida como ausente, e a escolha dependia da ordem do manifesto.
+- Causa confirmada: a expressão exigia início de linha ou vírgula antes do
+  nome, e o primeiro atributo vem depois de dois-pontos.
+- Correção (2026-12-26): a expressão aceita o prefixo `#EXT-X-STREAM-INF:`. O
+  teste `escolhe a maior banda mesmo quando BANDWIDTH é o primeiro atributo do
+  master` falha sem ela. `AVERAGE-BANDWIDTH` continua fora da conta.
+- Limites: a PWA não passa por esse caminho.
+
