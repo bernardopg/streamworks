@@ -22,7 +22,7 @@ metas no [design](../../docs/platforms/android-design.md). O épico de TV (ATV-0
 
 - [ ] [UX-01](UX-01-audit-baseline.md): Auditoria visual e linha de base de desempenho do app Android
 - [ ] [UX-02](UX-02-design-system-v2.md): Design system v2: tokens, densidades e componentes base
-- [ ] [UX-03](UX-03-generated-channel-art.md): Arte gerada para canais: fundo da cor do logo e placa sem recorte
+- [x] [UX-03](UX-03-generated-channel-art.md): Arte gerada para canais: fundo da cor do logo e placa sem recorte
 - [ ] [UX-04](UX-04-phone-home.md): Tela inicial do celular: herói cinematográfico e fileiras sem repetição
 - [ ] [UX-05](UX-05-navigation.md): Navegação: barra inferior no celular, trilho no tablet e operação em Configurações
 - [ ] [UX-06](UX-06-details-page.md): Página de detalhes de canal, filme e série

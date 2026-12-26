@@ -1,7 +1,7 @@
 ---
 id: UX-03
 title: "Arte gerada para canais: fundo da cor do logo e placa sem recorte"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: UX-00
 priority: High
@@ -28,8 +28,10 @@ logo, com o logo inteiro sobre uma placa, para cartões e herói.
 ## Critérios de aceite
 
 - [x] Nenhum logo cortado nem coberto por selo nas capturas.
-- [ ] Extração não roda na thread principal; custo medido por cartão.
+- [x] Extração não roda na thread principal; custo medido por cartão.
 
 ## Notas
 
 - 2026-12-26: a primeira versão punha uma placa cinza atrás de todo logo e deixava o selo de qualidade ilegível sobre fundo claro; as capturas em emulador de TV (API 24) e de celular mostraram os dois. Agora só o logo recortado de tinta escura ganha fundo claro. O país desceu para a faixa dos selos, porque na linha do nome cortava o nome do canal. A extração roda em `Dispatchers.Default`; falta medir o custo por cartão na caixa.
+
+- 2026-12-26, caixa de referência, 60 logos de 256 px: 2,5 ms por logo novo (p90 de 3,7–4,3 ms) e 0,1 ms em cache, em `Dispatchers.Default`. Medido por `LogoPaletteCostTest` no APK de teste, sem AOT; no release deve custar menos.

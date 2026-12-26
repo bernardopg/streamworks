@@ -38,12 +38,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -202,6 +204,23 @@ fun CountryBadge(country: String, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Quanto do programa já passou. Dois retângulos no lugar do indicador do
+ * Material, que desenha três traços arredondados por cartão e pesava na
+ * rolagem da caixa de TV.
+ */
+@Composable
+private fun ProgrammeBar(fraction: Float) {
+    Box(
+        Modifier.fillMaxWidth().height(3.dp)
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f) }
+            .drawBehind {
+                drawRect(SW.GlassFillStrong)
+                drawRect(SW.Violet, size = size.copy(width = size.width * fraction.coerceIn(0f, 1f)))
+            },
+    )
+}
+
 // ---- Poster card ---------------------------------------------------------
 
 private val POSTER_W = 132.dp
@@ -248,7 +267,7 @@ fun PosterCard(
         modifier
             .width(if (tv) POSTER_W_TV else POSTER_W)
             .then(if (tv) Modifier else Modifier.pressableScale(interaction))
-            .focusHalo(16)
+            .focusHalo(16, clip = false)
             .clickable(interactionSource = interaction, indication = null) { haptic(); onClick(group) }
             // TV: o contorno de foco é desenhado na borda do cartão e cortava a
             // primeira letra e a base do título.
@@ -261,7 +280,9 @@ fun PosterCard(
                 .aspectRatio(if (tv) 16f / 9f else 16f / 10f)
                 .then(if (tv) Modifier else Modifier.clip(posterShape))
                 .then(if (pressed) Modifier.neonGlow(SW.Violet, 14, 0.5f) else Modifier)
-                .background(SW.Elevated, posterShape),
+                // Na TV o fundo do logo já cobre o pôster inteiro: este era pintado
+                // por baixo, em cada cartão e em cada quadro.
+                .then(if (tv) Modifier else Modifier.background(SW.Elevated, posterShape)),
         ) {
             ChannelLogo(
                 group.logo,
@@ -344,9 +365,7 @@ fun PosterCard(
         if (guide != null) {
             if (guideTime != null && guide.now != null) {
                 val fraction = com.streamworks.android.data.programmeProgress(guide.now, guideTime)
-                androidx.compose.material3.LinearProgressIndicator(
-                    progress = { fraction }, modifier = Modifier.fillMaxWidth().height(3.dp), color = SW.Violet,
-                )
+                ProgrammeBar(fraction)
             }
             guide.now?.let {
                 Text("Agora · ${it.title}", color = SW.TextSecondary, style = MaterialTheme.typography.labelLarge,
@@ -510,12 +529,7 @@ fun CategoryRail(
                 }
             }
         }
-        LazyRow(
-            state = row,
-            modifier = if (tv) Modifier.focusRestorer() else Modifier,
-            contentPadding = PaddingValues(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        TvFocusMargin(18.dp) { CardRow(tv, row) {
             itemsIndexed(groups, key = { _, g -> itemKey(g) }) { index, g ->
                 if (onCardShown != null) LaunchedEffect(index, groups.size) { onCardShown(index) }
                 PosterCard(
@@ -528,7 +542,7 @@ fun CategoryRail(
                 )
             }
             if (loadingMore) items(3, key = { "loading-more-$it" }) { PosterPlaceholder() }
-        }
+        } }
     }
 }
 

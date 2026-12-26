@@ -9,7 +9,7 @@ milestone: M4
 sprint: S06
 tags: [android, tv, performance, memory]
 related_tasks: [ATV-05, ATV-08, UX-10]
-last_updated: 2026-12-13
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -111,3 +111,5 @@ abertura de 1,8 s para 1,5 s e a abertura no celular.
 ## Notas
 
 - 2026-12-13, caixa, release 1.24.0, três aberturas: PSS de 142–144 MB na tela inicial (heap Java de 105 MB), abertura a frio de 1,86–1,92 s (`am start -W`), p50 de 19–20 ms e p90 de 24–25 ms na sequência de teclas. O `gfxinfo` marcou 61–80% de quadros lentos, mas com ~40 quadros por rodada; o número só vale para comparar. Com o catálogo recortado para o Brasil a fluidez não mudou, então o gargalo é o desenho da tela, não o tamanho do catálogo. Tabela em [android-benchmarks.md](../../docs/platforms/android-benchmarks.md). `androidx.leanback` continua nas dependências sem uso.
+
+- 2026-12-26: o que mais pesava por quadro em "Ao vivo" na caixa: recorte arredondado do cartão focado, montagem da próxima fileira na hora da tecla (~86 ms) e do próximo cartão (~20 ms), barra de progresso do Material e fundo pintado duas vezes. Sem recorte e com as vizinhas prontas (`cacheWindow`), os quadros lentos caíram de 55–70% para 36%. Tabela em [android-benchmarks.md](../../docs/platforms/android-benchmarks.md).

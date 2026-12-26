@@ -1241,3 +1241,29 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Correção (2026-12-26): a janela do sorteio anda a cada dia, e a amostra
   pequena toda reprovada usa as falhas frescas do host para encurtar o cache.
   Regressões em `tests/test_cache_host_decay.py`.
+
+## Na TV, o título da fileira sumia e o cartão focado encostava no trilho
+
+- Onde: `apps/android`, fileiras de "Ao vivo" e do início, na caixa de
+  referência; achado em 2026-12-26 na medição da ATV-17.
+- Esperado: título visível e a folga lateral de volta no primeiro cartão.
+  Observado: a rolagem do foco parava quando o cartão cabia na tela. O título
+  ficava acima da borda e o cartão, colado ao trilho.
+- Causa: o Compose só usa a rolagem de TV em aparelho que declara `leanback`.
+  A caixa não declara, e o emulador de TV, que declara, não mostrava o defeito.
+- Correção (2026-12-26): `TvFocusMargin` deixa folga antes e depois do item em
+  qualquer TV. Regressão em `TvFocusTest`, com a rolagem da caixa simulada, e em
+  `FocusScrollTest`.
+
+## A bancada não achava o resultado do vídeo na caixa
+
+- Onde: `tools/android_bench.sh --play` e `BenchActivity`; achado em 2026-12-26.
+- Esperado: `bench.json` com o tempo do primeiro quadro. Observado: "sem
+  primeiro quadro", com o vídeo tocando.
+- Causa: a ROM guarda só avisos e erros (`persist.log.tag=W`) e a atividade
+  gravava informação. A bancada também exigia AOT do APK de teste, que a caixa
+  de 1 GB não termina de compilar em 20 minutos, e recusava o pacote `.debug`
+  porque o `dumpsys` quebra a linha do estado.
+- Correção (2026-12-26): resultado gravado como aviso; com `--play` a falta de
+  AOT vira aviso; linhas do `dumpsys` juntadas. Regressões em
+  `tests/test_android_bench.py`.

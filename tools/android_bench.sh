@@ -319,8 +319,16 @@ esac
 # pode falhar em silêncio. Confira o estado do próprio pacote antes de abrir
 # o app, para não comparar modos de execução diferentes como se fossem builds.
 if [ "$target" = tv ] && [ "$physical" = true ] && [ "$(head -n 1 "$raw/sdk.txt")" = 25 ]; then
-    grep -Fq '[compilation_filter=speed, status=kOatUpToDate]' "$raw/package.txt" ||
-        no_measure "AOT não confirmado na TV API 25. Rode cmd package compile -m speed -f $package e confira dumpsys package dexopt."
+    # O dumpsys quebra a linha comprida em qualquer ponto, até no meio da
+    # palavra; com o pacote .debug a quebra cai dentro do estado.
+    sed -e ':a' -e 'N' -e '$!ba' -e 's/\r*\n *//g' "$raw/package.txt" >"$raw/dexopt.txt"
+    if ! grep -Fq '[compilation_filter=speed, status=kOatUpToDate]' "$raw/dexopt.txt"; then
+        # --play usa o APK de teste, sem R8: compilar os 43 MB passou de 20 minutos
+        # e de 450 MB na caixa de 1 GB. O vídeo é decodificado por hardware.
+        [ -n "$play_url" ] ||
+            no_measure "AOT não confirmado na TV API 25. Rode cmd package compile -m speed -f $package e confira dumpsys package dexopt."
+        log "aviso: sem AOT, só a reprodução vale; não compare abertura nem quadros desta rodada"
+    fi
 fi
 
 # Hash do APK instalado, calculado no aparelho: distingue dois builds que o
