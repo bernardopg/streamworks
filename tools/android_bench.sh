@@ -49,13 +49,13 @@ Uso: tools/android_bench.sh <phone|tv> <rótulo> [opções]
   --runs N          rodadas de abertura a frio, de 1 a 20 (padrão: 3)
   --out DIR         destino do bench.json e das capturas (padrão:
                     ${STREAMWORKS_BENCH_DIR:-~/.local/share/streamworks/android-bench}/<rótulo>)
-  --package ID      pacote medido (padrão: com.streamworks.android, o release)
+  --package ID      pacote medido (release por padrão, debug com --play)
   --min-frames N    repete a sequência de teclas até este total de quadros,
                     no máximo 40 vezes; de 1 a 5000 (padrão: 300)
   --settle SEGUNDOS espera depois de abrir, para o catálogo carregar; de 0 a
                     600 (padrão: 45)
   --no-shots        não captura as telas
-  --play URL        modo de reprodução (pendente: grava "playback": null)
+  --play URL        stream sintético do debug (sem credenciais), por --settle segundos
 
 Rótulo: letras, números, ponto, hífen e sublinhado (ex.: antes, depois-atv-14).
 Códigos de saída: 2 uso errado; 3 nenhum aparelho responde; 4 outro processo
@@ -100,7 +100,7 @@ target=""
 label=""
 runs=3
 out=""
-package="com.streamworks.android"
+package=""
 min_frames=300
 settle=45
 shots_enabled=1
@@ -117,10 +117,16 @@ while [ $# -gt 0 ]; do
         case "$1" in
         --runs) runs=$2 ;;
         --out) out=$2 ;;
-        --package) package=$2 ;;
+        --package)
+            [ -n "$2" ] || usage_error "--package precisa de um pacote"
+            package=$2
+            ;;
         --min-frames) min_frames=$2 ;;
         --settle) settle=$2 ;;
-        --play) play_url=$2 ;;
+        --play)
+            [ -n "$2" ] || usage_error "--play precisa de uma URL"
+            play_url=$2
+            ;;
         esac
         shift 2
         ;;
@@ -150,6 +156,10 @@ case "$label" in
 '' | *[!A-Za-z0-9._-]* | .* | -*) usage_error "rótulo inválido: '$label'" ;;
 esac
 [ "${#label}" -le 60 ] || usage_error "rótulo com mais de 60 caracteres"
+if [ -z "$package" ]; then
+    package=com.streamworks.android
+    if [ -n "$play_url" ]; then package+=.debug; fi
+fi
 case "$package" in
 '' | *[!A-Za-z0-9._]*) usage_error "pacote inválido: '$package'" ;;
 esac
@@ -171,8 +181,12 @@ step_pid=""
 serial=""
 raw=""
 lock_owned=0
+playing=0
 
 cleanup() {
+    if [ "$playing" -eq 1 ]; then
+        timeout 10 "$ADB" -s "$serial" shell am force-stop "$package" >/dev/null 2>&1 || true
+    fi
     [ -z "$raw" ] || rm -rf "$raw"
     [ "$lock_owned" -eq 0 ] || "$DEVICE_SH" lock-release "$target" || true
 }
@@ -435,7 +449,7 @@ else
 fi
 
 assemble_args=(
-    --raw "$raw" --out "$out/bench.json" --label "$label" --target "$target"
+    --raw "$raw" --label "$label" --target "$target"
     --package "$package" --runs "$runs" --started-at "$started_at"
     --git-sha "$git_sha" --git-dirty "$git_dirty" --physical "$physical"
 )
@@ -446,8 +460,50 @@ if [ "${#shots[@]}" -gt 0 ]; then
     )")
 fi
 if [ -n "$play_url" ]; then
-    # A URL não é aberta nem gravada: o modo de reprodução ainda não existe.
-    log "modo de reprodução pendente (ATV-13): nada foi tocado; \"playback\" fica null"
-    assemble_args+=(--playback-pending)
+    if [ "$package" = com.streamworks.android.debug ] && device_says 'uid=' run-as "$package" id; then
+        # adb shell junta os argumentos em uma linha. Aceita só URLs sintéticas simples.
+        [[ "$play_url" =~ ^https?://[a-zA-Z0-9._:/~-]+$ ]] || usage_error "use HTTP(S) sem credenciais nem consulta"
+        sample=$(date +%s%N)
+        on_device am force-stop "$package"
+        playing=1
+        shell_to "$raw/play.txt" am start -W -n "$package/com.streamworks.android.BenchActivity" \
+            --es stream "$play_url" --es sample "$sample" || no_measure "falha ao abrir a bancada"
+        pause "$settle"
+        shell_to "$raw/video.txt" logcat -d -v raw -s SWBench:I || no_measure "sem log de vídeo"
+        on_device am force-stop "$package"
+        playing=0
+        # Valida os campos antes de publicar. O identificador descarta ensaios antigos.
+        "$PYTHON" - "$raw/video.txt" "$sample" >"$raw/play.json" <<'PYVIDEO' || no_measure "sem primeiro quadro"
+import json, re, sys
+with open(sys.argv[1], errors="replace") as log:
+    rows = re.findall(r"^" + sys.argv[2] + r" (\d+) ([\w.-]+) (\d+) (\d+) (\d+)$", log.read(), re.M)
+if not rows:
+    sys.exit(1)
+first, decoder, drops, width, height = rows[-1]
+print(json.dumps(dict(first_ready_ms=int(first), decoder=decoder, dropped_frames=int(drops),
+                      width=int(width), height=int(height))))
+PYVIDEO
+    else
+        log "modo de reprodução pendente: requer o pacote debug com run-as"
+        assemble_args+=(--playback-pending)
+    fi
 fi
-"$PYTHON" "$PARSE" assemble "${assemble_args[@]}"
+if [ -s "$raw/play.json" ]; then
+    # Só anuncia o arquivo quando o recorte de vídeo também está nele.
+    "$PYTHON" "$PARSE" assemble "${assemble_args[@]}" --out "$raw/bench.json" >/dev/null
+    "$PYTHON" - "$out/bench.json" "$raw" <<'PYVIDEO'
+import json, sys, tempfile
+from pathlib import Path
+bench, raw = map(Path, sys.argv[1:])
+data = json.loads((raw / "bench.json").read_text(encoding="utf-8"))
+data["playback"] = json.loads((raw / "play.json").read_text(encoding="utf-8"))
+bench.parent.mkdir(parents=True, exist_ok=True)
+with tempfile.NamedTemporaryFile("w", dir=bench.parent, encoding="utf-8", delete=False) as temp:
+    json.dump(data, temp, ensure_ascii=False, indent=2)
+    temp.write("\n")
+Path(temp.name).replace(bench)
+print(bench)
+PYVIDEO
+else
+    "$PYTHON" "$PARSE" assemble "${assemble_args[@]}" --out "$out/bench.json"
+fi

@@ -1,10 +1,6 @@
 package com.streamworks.android.ui
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,23 +38,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.streamworks.android.catalog.ChannelGroup
 import kotlinx.coroutines.delay
 
 /**
- * Hero cinematográfico: destaque rotativo no topo. Backdrop = logo borrado e
- * tingido como textura, gradiente do Ink subindo, nome em display, CTA assistir.
+ * O fundo usa a paleta do mesmo bitmap da placa, sem baixar outra imagem.
  */
 @Composable
 fun HeroCarousel(
@@ -88,7 +79,7 @@ fun HeroCarousel(
     }
 
     val current = pool[index]
-    val brand = SW.brandColors(current.key)
+    val tones = remember(current) { androidx.compose.runtime.mutableStateOf(SW.brandColors(current.key)) }
 
     Box(
         modifier
@@ -100,30 +91,9 @@ fun HeroCarousel(
             // alvo de foco invisível no D-pad, que o OK não acionava.
             .pressTracking(interaction),
     ) {
-        Crossfade(targetState = current, animationSpec = tween(700), label = "hero") { g ->
-            Box(Modifier.fillMaxSize()) {
-                // Backdrop tingido pela marca.
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(brand)))
-                if (profile.richBackdrop && g.logo.isNotBlank() && g.logo.startsWith("http")) {
-                    AsyncImage(
-                        model = g.logo,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().blur(profile.heroBlurRadius.dp).clip(RoundedCornerShape(0.dp)),
-                    )
-                }
-                // Escurecimento + foco inferior.
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(
-                            0f to Color(0x3306060B),
-                            0.5f to Color(0x9906060B),
-                            1f to SW.Ink,
-                        ),
-                    ),
-                )
-            }
-        }
+        Box(Modifier.fillMaxSize().logoBackground(
+            androidx.compose.ui.graphics.RectangleShape, profile.tier == DeviceTier.LOW,
+        ) { tones.value }.background(Color(0x6606060B)))
 
         // Logo nítido sobreposto (cartaz central).
         Box(
@@ -139,7 +109,7 @@ fun HeroCarousel(
                 current.display_name,
                 current.key,
                 Modifier.fillMaxSize(),
-                fallbackLogos = current.variants.map { it.logo },
+                fallbackLogos = current.variants.map { it.logo }, onPalette = { tones.value = it },
             )
         }
 
@@ -256,7 +226,7 @@ fun HeroCompact(
     }
 
     val current = pool[index]
-    val brand = SW.brandColors(current.key)
+    val tones = remember(current) { androidx.compose.runtime.mutableStateOf(SW.brandColors(current.key)) }
 
     Box(
         modifier
@@ -268,28 +238,9 @@ fun HeroCompact(
             // alvo de foco invisível no D-pad, que o OK não acionava.
             .pressTracking(interaction),
     ) {
-        Crossfade(targetState = current, animationSpec = tween(500), label = "heroCompact") { g ->
-            Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(brand)))
-                if (profile.richBackdrop && g.logo.isNotBlank() && g.logo.startsWith("http")) {
-                    AsyncImage(
-                        model = g.logo,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().blur(profile.heroBlurRadius.dp).clip(RoundedCornerShape(0.dp)),
-                    )
-                }
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(
-                            0f to Color(0x3306060B),
-                            0.4f to Color(0x9906060B),
-                            1f to SW.Ink,
-                        ),
-                    ),
-                )
-            }
-        }
+        Box(Modifier.fillMaxSize().logoBackground(
+            androidx.compose.ui.graphics.RectangleShape, profile.tier == DeviceTier.LOW,
+        ) { tones.value }.background(Color(0x6606060B)))
 
         Row(
             Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp),
@@ -305,7 +256,7 @@ fun HeroCompact(
                     current.display_name,
                     current.key,
                     Modifier.fillMaxSize(),
-                    fallbackLogos = current.variants.map { it.logo },
+                    fallbackLogos = current.variants.map { it.logo }, onPalette = { tones.value = it },
                 )
             }
 
@@ -454,7 +405,7 @@ fun HeroTv(
     }
 
     val current = pool[index.coerceIn(0, pool.lastIndex)]
-    val brand = SW.brandColors(current.key)
+    val tones = remember(current) { androidx.compose.runtime.mutableStateOf(SW.brandColors(current.key)) }
 
     Box(
         modifier
@@ -463,14 +414,9 @@ fun HeroTv(
             .clip(RoundedCornerShape(22.dp))
             .then(rotation),
     ) {
-        // No LOW não há crossfade: troca seca, sem compor duas camadas.
-        if (profile.tier == DeviceTier.LOW) {
-            HeroTvBackdrop(current, brand, profile)
-        } else {
-            Crossfade(targetState = current, animationSpec = tween(500), label = "heroTv") { g ->
-                HeroTvBackdrop(g, SW.brandColors(g.key), profile)
-            }
-        }
+        Box(Modifier.fillMaxSize().logoBackground(
+            androidx.compose.ui.graphics.RectangleShape, profile.tier == DeviceTier.LOW,
+        ) { tones.value }.background(Color(0x6606060B)))
 
         Row(
             Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 14.dp),
@@ -563,39 +509,9 @@ fun HeroTv(
                     current.display_name,
                     current.key,
                     Modifier.fillMaxSize(),
-                    fallbackLogos = current.variants.map { it.logo },
+                    fallbackLogos = current.variants.map { it.logo }, onPalette = { tones.value = it },
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun HeroTvBackdrop(g: ChannelGroup, brand: List<Color>, profile: DeviceProfile) {
-    if (!profile.richBackdrop) {
-        // LOW: superfície sólida, sem os dois degradês de tela cheia.
-        Box(Modifier.fillMaxSize().background(SW.Elevated))
-        return
-    }
-    Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(brand.reversed())))
-        if (profile.richBackdrop && g.logo.startsWith("http")) {
-            AsyncImage(
-                model = g.logo,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(profile.heroBlurRadius.dp),
-            )
-        }
-        // Texto à esquerda sobre fundo escuro; a cor da marca aparece à direita.
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(
-                    0f to SW.Ink,
-                    0.45f to Color(0xCC06060B),
-                    1f to Color(0x3306060B),
-                ),
-            ),
-        )
     }
 }

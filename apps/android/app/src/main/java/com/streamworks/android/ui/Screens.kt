@@ -7,7 +7,6 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -163,7 +162,12 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
         } }
 
         if (!isInPip) remoteDestination?.let { destination ->
-            RemoteHubScreen(controlRoomUrl, destination, vm::closeRemote, vm::play, active = nowPlaying == null && details == null)
+            val history by vm.continueWatching.collectAsStateWithLifecycle()
+            RemoteHubScreen(
+                controlRoomUrl, destination, vm::closeRemote, vm::play,
+                active = nowPlaying == null && details == null,
+                recent = remember(history) { history.recentTitles(cinema = true) },
+            )
         }
 
         if (!isInPip) details?.let { g ->
@@ -327,8 +331,16 @@ internal fun CatalogScreen(
     val columns = if (LocalFormFactor.current == FormFactor.TV) 1 else LocalDeviceProfile.current.posterColumns
     val profile = LocalDeviceProfile.current
     val tv = LocalFormFactor.current == FormFactor.TV
-    // Consumido pelo herói da TV na primeira vez que ele aparece (ATV-05).
-    val heroInitialFocus = rememberSaveable { mutableStateOf(true) }
+    val recentChannels = remember(recents) { recents.recentTitles(cinema = false) }
+    // Congela o recorte sob a ficha para devolver o foco ao mesmo cartão.
+    val liveRows = if (homeFocus == HomeFocus.LIVE && !searchOpen) {
+        androidx.compose.runtime.key(controlRoomUrl) {
+            remember(vm, controlRoomUrl, overlayOpen) {
+                if (overlayOpen) kotlinx.coroutines.flow.emptyFlow() else vm.liveRows(controlRoomUrl)
+            }
+                .collectAsStateWithLifecycle(initialValue = emptyList()).value
+        }
+    } else emptyList()
 
     // Raiz da TV (ATV-05): voltar com uma categoria aberta volta a "Todos";
     // sem nada aberto, pede um segundo voltar antes de sair do app. Os
@@ -345,7 +357,7 @@ internal fun CatalogScreen(
     BackHandler(enabled = tv && !overlayOpen && !exitArmed) {
         when {
             selectedSection != null -> vm.selectSection(null)
-            selectedCategory != null -> vm.selectCategory(null)
+            selectedCategory != null -> vm.showLive()
             else -> exitArmed = true
         }
     }
@@ -353,15 +365,17 @@ internal fun CatalogScreen(
     val selection = tvSelection(selectedCategory, homeFocus)
     val homeList = androidx.compose.foundation.lazy.rememberLazyListState()
     val searchList = androidx.compose.foundation.lazy.rememberLazyListState()
-    val chips = remember { androidx.compose.ui.focus.FocusRequester() }
     var pending by remember { mutableStateOf<TvAction?>(null) }
-    LaunchedEffect(tv) {
-        if (tv && !overlayOpen && !searchOpen && heroInitialFocus.value &&
-            (selectedCategory != null || homeFocus != null || vm.heroItems(snap).isEmpty())
-        ) {
+    fun openLive() {
+        homeList.requestScrollToItem(0)
+        vm.showLive()
+        if (tv) pending = TvAction.LIVE
+    }
+    LaunchedEffect(tv, selection) {
+        if (tv && !overlayOpen && !searchOpen && pending == null) {
             androidx.compose.runtime.withFrameNanos { }
             searchInput.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard)
-            if (rail.content.requestFocus()) heroInitialFocus.value = false
+            rail.content.requestFocus()
         }
     }
     LaunchedEffect(pending, settingsOpen, searchOpen, selectedCategory, homeFocus, overlayOpen) {
@@ -377,16 +391,10 @@ internal fun CatalogScreen(
                 rail.targets.getValue(action).requestFocus()
             }
             else -> {
-                if (selectedCategory != null || (action == TvAction.FAVORITES) != (homeFocus == HomeFocus.FAVORITES)) return@LaunchedEffect
+                if (selectedCategory != null || selection != action) return@LaunchedEffect
                 homeList.scrollToItem(0)
                 androidx.compose.runtime.withFrameNanos { }
-                if (action == TvAction.LIVE) {
-                    homeList.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "chips" }?.let {
-                        homeList.scrollToItem(it.index)
-                    }
-                }
-                val target = if (action == TvAction.LIVE) chips else rail.content
-                if (!runCatching { target.requestFocus() }.getOrDefault(false)) rail.content.requestFocus()
+                rail.content.requestFocus()
             }
         }
         pending = null
@@ -398,6 +406,7 @@ internal fun CatalogScreen(
             if (!tv) CatalogDrawer(
                 categories = snap.categories, selectedCategory = selectedCategory, homeFocus = homeFocus,
                 onHome = { navigate { vm.selectCategory(null) } },
+                onLive = { navigate(::openLive) },
                 onCategory = { slug -> navigate { vm.selectCategory(slug) } },
                 onFavorites = { navigate(vm::showFavorites) },
                 onRecents = { navigate(vm::showRecents) },
@@ -452,12 +461,12 @@ internal fun CatalogScreen(
 
             if (!searchOpen) {
                 homeContent(
-                    vm, snap, selectedCategory, selectedSection, homeFocus, favorites, recents, favoriteCards, categoryPages, syncing,
+                    vm, snap, selectedCategory, selectedSection, homeFocus, favorites, recentChannels, favoriteCards, categoryPages, syncing,
                     columns,
                     profile,
                     tv = tv,
-                    heroInitialFocus = heroInitialFocus,
-                    chipsFocus = if (tv) chips else null,
+                    liveRows = liveRows,
+                    onLive = ::openLive,
                 )
             } else {
                 searchContent(
@@ -487,7 +496,8 @@ internal fun CatalogScreen(
                     vm.showFavorites()
                     pending = action
                 }
-                TvAction.HOME, TvAction.LIVE -> {
+                TvAction.LIVE -> openLive()
+                TvAction.HOME -> {
                     vm.selectCategory(null)
                     pending = action
                 }

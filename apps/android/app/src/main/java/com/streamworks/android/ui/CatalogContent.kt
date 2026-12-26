@@ -8,7 +8,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,7 +85,7 @@ import com.streamworks.android.player.rememberPlaybackController
 
 // ---- Home content (LazyColumn scope) -------------------------------------
 
-fun LazyListScope.homeContent(
+internal fun LazyListScope.homeContent(
     vm: CatalogViewModel,
     snap: CatalogSnapshot,
     selectedCategory: String?,
@@ -103,36 +102,21 @@ fun LazyListScope.homeContent(
     columns: Int,
     profile: DeviceProfile,
     tv: Boolean = false,
-    heroInitialFocus: androidx.compose.runtime.MutableState<Boolean>? = null,
-    chipsFocus: androidx.compose.ui.focus.FocusRequester? = null,
+    liveRows: List<com.streamworks.android.data.LiveRow> = emptyList(),
+    onLive: () -> Unit,
 ) {
     val hero = vm.heroItems(snap)
-
-    // Na TV o herói abre a tela, acima de favoritos e "continue assistindo",
-    // com o foco inicial no "Assistir" (ATV-05).
-    if (tv && heroInitialFocus != null && homeFocus == null && hero.isNotEmpty() && selectedCategory == null) {
-        item(key = "hero-tv") {
-            HeroTv(
-                items = hero,
-                isFavorite = { vm.isFavorite(it) },
-                onPlay = vm::play,
-                onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
-                requestInitialFocus = heroInitialFocus,
-                modifier = Modifier.padding(horizontal = 18.dp),
-            )
-        }
-    }
-
-    // 1. Chips de categoria PRIMEIRO (mais operacional)
-    item(key = "chips") {
+    val live = homeFocus == HomeFocus.LIVE
+    // Os chips abrem a tela: quando o guia chega, as fileiras entram abaixo
+    // deles e nem o foco nem a rolagem mudam de lugar.
+    if (live || selectedCategory != null) item(key = "chips") {
         LazyRow(
-            modifier = if (chipsFocus != null) Modifier.focusRequester(chipsFocus).focusGroup() else Modifier,
             contentPadding = PaddingValues(horizontal = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             item(key = "chip-all") {
-                CategoryChip("Todos", allChannelsCount(snap), selectedCategory == null && homeFocus == null) {
-                    vm.selectCategory(null)
+                CategoryChip("Todos", allChannelsCount(snap), live) {
+                    onLive()
                 }
             }
             items(snap.categories, key = { "chip-" + it.slug }) { cat ->
@@ -144,32 +128,28 @@ fun LazyListScope.homeContent(
         }
     }
 
-    if (homeFocus != null) {
+    if (homeFocus == HomeFocus.FAVORITES || homeFocus == HomeFocus.RECENTS) {
         val title: String
         val library: LibraryCards
         val accent: Color
         val emptyMessage: String
-        when (homeFocus) {
-            HomeFocus.FAVORITES -> {
-                title = "Favoritos"
-                library = favoriteCards
-                accent = SW.Rose
-                emptyMessage = "Nenhum favorito salvo."
-            }
-            HomeFocus.RECENTS -> {
-                title = "Continue assistindo"
-                library = recents
-                accent = SW.Emerald
-                emptyMessage = "Nenhum canal reproduzido ainda."
-            }
+        if (homeFocus == HomeFocus.FAVORITES) {
+            title = "Favoritos"
+            library = favoriteCards
+            accent = SW.Rose
+            emptyMessage = "Nenhum favorito salvo."
+        } else {
+            title = "Assistidos recentemente"
+            library = recents
+            accent = SW.Emerald
+            emptyMessage = "Nenhum canal reproduzido ainda."
         }
         item(key = "focus-$homeFocus") {
             if (library.cards.isEmpty()) {
-                EmptyState(
-                    icon = androidx.compose.material.icons.Icons.Filled.FavoriteBorder,
-                    title = title,
-                    subtitle = emptyMessage,
-                )
+                Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(emptyMessage, color = SW.TextSecondary)
+                    CategoryChip("Ao vivo", 0, true, onLive)
+                }
             } else {
                 CategoryRail(
                     loadGuide = if (LocalFormFactor.current == FormFactor.TV) vm::railGuide else null,
@@ -187,8 +167,7 @@ fun LazyListScope.homeContent(
         return
     }
 
-    // 2. Favoritos / Recentes (só sem filtro de categoria) - ANTES do hero
-    if (selectedCategory == null) {
+    if (selectedCategory == null && !live) {
         if (favoriteCards.cards.isNotEmpty()) {
             item(key = "favs") {
                 CategoryRail(
@@ -209,7 +188,7 @@ fun LazyListScope.homeContent(
             item(key = "recent") {
                 CategoryRail(
                     loadGuide = if (LocalFormFactor.current == FormFactor.TV) vm::railGuide else null,
-                    title = "Continue assistindo",
+                    title = "Assistidos recentemente",
                     groups = recents.cards,
                     isFavorite = { vm.isFavorite(it) },
                     onClick = vm::openDetails,
@@ -220,9 +199,47 @@ fun LazyListScope.homeContent(
                 )
             }
         }
+        item(key = "explore") {
+            Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (favoriteCards.cards.isEmpty() && recents.cards.isEmpty()) {
+                    Text("Seus favoritos e canais recentes aparecerão aqui.", color = SW.TextSecondary)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CategoryChip("Ao vivo", 0, true, onLive)
+                    CategoryChip("Cinema", 0, false) { vm.openRemote("cinema") }
+                }
+            }
+        }
+        return
     }
 
-    // 3. Hero compacto (ou cinematográfico no HIGH/tablet)
+    // Com guia, os chips ainda dão acesso à categoria inteira e à paginação do índice.
+    if (liveRows.isNotEmpty() && live) {
+        for (row in liveRows) {
+            item(key = "now-${row.key}") {
+                CategoryRail(
+                    title = row.title, groups = row.groups,
+                    programmes = row.guide, guideTime = row.now,
+                    isFavorite = vm::isFavorite,
+                    onClick = vm::openDetails,
+                    onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
+                )
+            }
+        }
+        return
+    }
+    if (tv && live && hero.isNotEmpty()) {
+        item(key = "hero-tv") {
+            HeroTv(
+                requestInitialFocus = remember { mutableStateOf(false) },
+                items = hero,
+                isFavorite = vm::isFavorite,
+                onPlay = vm::play,
+                onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
+                modifier = Modifier.padding(horizontal = 18.dp),
+            )
+        }
+    }
     if (!tv && hero.isNotEmpty() && selectedCategory == null) {
         item(key = "hero") {
             when {
@@ -304,7 +321,7 @@ fun LazyListScope.homeContent(
             } else {
                 item(key = sectionKey) {
                     CategoryRail(
-                        loadGuide = if (LocalFormFactor.current == FormFactor.TV) vm::railGuide else null,
+                        loadGuide = if (tv && !live) vm::railGuide else null,
                         title = title,
                         groups = sectionGroups,
                         isFavorite = { vm.isFavorite(it) },

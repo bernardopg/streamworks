@@ -35,7 +35,7 @@ internal enum class TvAction(val label: String, val icon: ImageVector) {
 
 internal fun tvSelection(category: String?, library: HomeFocus?): TvAction = when {
     library == HomeFocus.FAVORITES -> TvAction.FAVORITES
-    category != null -> TvAction.LIVE
+    category != null || library == HomeFocus.LIVE -> TvAction.LIVE
     else -> TvAction.HOME
 }
 

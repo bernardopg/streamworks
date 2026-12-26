@@ -9,7 +9,7 @@ milestone: M4
 sprint: S03
 tags: [android, design, images]
 related_tasks: [UX-02, UX-04]
-last_updated: 2026-12-09
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -19,13 +19,17 @@ logo, com o logo inteiro sobre uma placa, para cartões e herói.
 
 ## Passos de implementação
 
-- [ ] Extrair cor dominante e secundária do bitmap pequeno do Coil (cálculo próprio, sem dependência nova), com cache por URL.
-- [ ] Gradiente com ruído leve como fundo; logo centralizado com margem segura; monograma quando não houver logo.
-- [ ] Selos (ao vivo, qualidade) num canto, fora do logo.
-- [ ] Versão barata no tier `LOW` (cor sólida, sem ruído).
-- [ ] Testes unitários da extração de cor (imagens sintéticas) e do cache.
+- [x] Extrair cor dominante e secundária do bitmap pequeno do Coil (cálculo próprio, sem dependência nova), com cache por URL.
+- [x] Gradiente com ruído leve como fundo; logo centralizado com margem segura; monograma quando não houver logo.
+- [x] Selos (ao vivo, qualidade) num canto, fora do logo.
+- [x] Versão barata no tier `LOW` (cor sólida, sem ruído).
+- [x] Testes unitários da extração de cor (imagens sintéticas) e do cache.
 
 ## Critérios de aceite
 
-- [ ] Nenhum logo cortado nem coberto por selo nas capturas.
+- [x] Nenhum logo cortado nem coberto por selo nas capturas.
 - [ ] Extração não roda na thread principal; custo medido por cartão.
+
+## Notas
+
+- 2026-12-26: a primeira versão punha uma placa cinza atrás de todo logo e deixava o selo de qualidade ilegível sobre fundo claro; as capturas em emulador de TV (API 24) e de celular mostraram os dois. Agora só o logo recortado de tinta escura ganha fundo claro. O país desceu para a faixa dos selos, porque na linha do nome cortava o nome do canal. A extração roda em `Dispatchers.Default`; falta medir o custo por cartão na caixa.

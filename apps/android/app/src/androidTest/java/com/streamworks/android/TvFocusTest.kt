@@ -33,6 +33,7 @@ import androidx.compose.foundation.focusGroup
 import com.streamworks.android.ui.CategoryRail
 import com.streamworks.android.data.GuideEntry
 import com.streamworks.android.data.GuideProgramme
+import com.streamworks.android.data.UserPrefs
 import com.streamworks.android.ui.CatalogScreen
 import com.streamworks.android.ui.CatalogViewModel
 import com.streamworks.android.catalog.Category
@@ -163,6 +164,9 @@ class TvFocusTest {
             compose.waitUntil(5_000) { decor.hasWindowFocus() }
             InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
         } else awaitDpad()
+        // Outro teste do mesmo processo pode ter gravado um recente, e o Início
+        // deixaria de estar vazio.
+        UserPrefs(compose.activity).adoptRemote(emptyList(), emptyList(), 0)
         val items = listOf(group("um", "Canal 1", "fixture"))
         val snap = CatalogSnapshot(
             1, 1, 1, listOf(Category("destaque", "Destaque", 1)),
@@ -188,9 +192,29 @@ class TvFocusTest {
             }
         }
         compose.waitUntil(5_000) {
-            compose.onAllNodes(hasText("Assistir") and isFocused()).fetchSemanticsNodes().size == 1
+            compose.onAllNodes(hasText("Ao vivo") and isFocused()).fetchSemanticsNodes().size == 1
         }
         return vm
+    }
+
+    @Test fun guideShowsCurrentProgrammeAndProgressWithMonogram() {
+        val channel = group("one", "Canal Um", "fixture")
+        compose.setContent {
+            Tv {
+                CategoryRail(
+                    title = "Esportes no ar", groups = listOf(channel), isFavorite = { false },
+                    onClick = {}, onToggleFavorite = {},
+                    programmes = mapOf("one" to GuideEntry(now = GuideProgramme("Final", 10, 30))),
+                    guideTime = 20,
+                )
+            }
+        }
+        compose.onNodeWithText("CU", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Agora · Final", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(androidx.compose.ui.test.SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo,
+            androidx.compose.ui.semantics.ProgressBarRangeInfo(.5f, 0f..1f),
+        ), useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test fun scrollingRailShowsTheWholeFocusedCardWithItsGuide() {
@@ -223,8 +247,20 @@ class TvFocusTest {
         assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f)
     }
 
-    @Test fun homePlaysTheDisplayedChannelWithOneKey() {
+    @Test fun emptyHomeOffersCinemaAndLiveWithDpad() {
+        val vm = catalog()
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.onNodeWithText("Cinema").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals("cinema", vm.remoteDestination.value) }
+    }
+
+    @Test fun emptyHomeOpensOfflineLiveAndPlaysTheDisplayedChannel() {
         val vm = catalog(startInTouchMode = true)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithText("Todos").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.onNodeWithText("Assistir").assertIsFocused()
         compose.onAllNodes(hasText("Canal 1"))[0].assertIsDisplayed()
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.runOnIdle { assertEquals("um", vm.nowPlaying.value?.group?.key) }
@@ -235,7 +271,7 @@ class TvFocusTest {
         key(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.onNodeWithTag("rail-HOME").assertIsFocused()
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.onNodeWithText("Assistir").assertIsFocused()
+        compose.onNodeWithText("Ao vivo").assertIsFocused()
         key(KeyEvent.KEYCODE_DPAD_LEFT)
         key(KeyEvent.KEYCODE_DPAD_DOWN, 5)
         compose.onNodeWithTag("rail-SEARCH").assertIsFocused()
@@ -651,6 +687,26 @@ class TvFocusTest {
             compose.onAllNodes(hasText("O mundo de Ana") and isFocused()).fetchSemanticsNodes().size == 1
         }
         compose.onNodeWithText("O mundo de Ana").assertIsFocused()
+    }
+
+    @Test fun cinemaResumesSavedTitleByItsOriginalKey() {
+        val vm = RemoteHubViewModel(compose.activity.application)
+        val recent = com.streamworks.android.ui.libraryCards(
+            listOf(com.streamworks.android.catalog.Channel("vod:saved", "Filme salvo", "https://fixture.invalid/film")),
+            null, null,
+        )
+        var played: String? = null
+        compose.setContent {
+            Tv {
+                CinemaScreen(
+                    RemoteHubState(items = listOf(VodTitle("new", "Novidade")), total = 1),
+                    vm, {}, { played = it.key }, recent,
+                )
+            }
+        }
+        compose.onNodeWithText("Continue assistindo").assertIsDisplayed()
+        compose.onNodeWithText("Filme salvo").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("vod:saved", played) }
     }
 
     @Test fun cinemaDetailWithoutPlayableUrlFocusesBack() {

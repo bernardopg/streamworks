@@ -1,5 +1,6 @@
 package com.streamworks.android.data
 
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -75,6 +76,7 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         segments: List<String> = emptyList(),
         body: String? = null,
         patient: Boolean = false,
+        token: String? = null,
     ): String = withContext(Dispatchers.IO) {
         val url = baseUrl.newBuilder().addPathSegments(path.removePrefix("/"))
         // Ids de addon têm ":" e outros sinais: cada um entra como um segmento codificado.
@@ -82,7 +84,7 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         params.forEach { (key, value) -> url.addQueryParameter(key, value) }
         val builder = Request.Builder().url(url.build())
         body?.let { builder.post(it.toRequestBody("application/json".toMediaType())) }
-        validatedHttpToken(catalogToken()).takeIf { it.isNotBlank() }?.let {
+        validatedHttpToken(token ?: catalogToken()).takeIf { it.isNotBlank() }?.let {
             builder.header("Authorization", "Bearer $it")
         }
         (if (patient) patientClient else client).withCancellableResponse(builder.build()) {
@@ -273,6 +275,26 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
     /** URL do proxy que entrega em WebVTT uma legenda que o servidor listou. */
     fun subtitleProxyUrl(original: String): String =
         baseUrl.newBuilder().addPathSegments("api/addons/subtitle").addQueryParameter("url", original).build().toString()
+
+    private val nowLock = kotlinx.coroutines.sync.Mutex()
+    private var nowToken = ""
+    private var nowAt = 0L
+    private var nowRows: List<LiveRow>? = null
+
+    /** Um recorte por servidor e credencial, só em memória. */
+    internal suspend fun guideNow(at: Long = android.os.SystemClock.elapsedRealtime()): List<LiveRow> =
+        withContext(Dispatchers.IO) {
+            nowLock.withLock {
+                val token = catalogToken()
+                val cached = nowRows
+                if (cached != null && token == nowToken && at - nowAt in 0 until 30_000L) return@withLock cached
+                val rows = parseGuideNow(request("api/guide/now", checkOk = false, token = token))
+                nowToken = token
+                nowAt = at
+                nowRows = rows
+                rows
+            }
+        }
 
     /** "Agora" e "a seguir" dos `tvg_id` pedidos; o servidor limita a 200 ids. */
     suspend fun guide(ids: List<String>): GuideEnvelope {

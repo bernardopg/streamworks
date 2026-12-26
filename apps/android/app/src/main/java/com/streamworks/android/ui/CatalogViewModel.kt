@@ -608,6 +608,27 @@ class CatalogViewModel internal constructor(app: Application, offline: CatalogSn
     }
 
     fun selectSection(title: String?) { _selectedSection.value = title }
+    fun showLive() {
+        selectCategory(null)
+        _homeFocus.value = HomeFocus.LIVE
+    }
+
+    internal fun liveRows(base: String) = kotlinx.coroutines.flow.flow {
+        if (base.isBlank()) return@flow
+        while (true) {
+            val rows = try {
+                guideClient(base).guideNow()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Servidor antigo, offline ou guia indisponível: ficam as categorias locais.
+                emptyList()
+            }
+            emit(rows)
+            kotlinx.coroutines.delay(30_000)
+        }
+    }.flowOn(Dispatchers.IO)
+
     fun showFavorites() {
         filterOverride.value = null
         _selectedCategory.value = null
@@ -958,4 +979,4 @@ data class PlayerRequest(
     val reloadToken: Long = 0,
 )
 
-enum class HomeFocus { FAVORITES, RECENTS }
+enum class HomeFocus { FAVORITES, RECENTS, LIVE }

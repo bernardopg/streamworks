@@ -9,6 +9,7 @@ class TvRailTest {
         assertEquals(TvAction.HOME, tvSelection(null, HomeFocus.RECENTS))
         assertEquals(TvAction.FAVORITES, tvSelection(null, HomeFocus.FAVORITES))
         assertEquals(TvAction.LIVE, tvSelection("esportes", null))
+        assertEquals(TvAction.LIVE, tvSelection(null, HomeFocus.LIVE))
         assertEquals(
             listOf("Início", "Ao vivo", "Filmes", "Séries", "Favoritos", "Buscar", "Configurações"),
             TvAction.entries.map { it.label },

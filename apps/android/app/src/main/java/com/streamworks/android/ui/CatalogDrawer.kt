@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Extension
@@ -107,6 +108,7 @@ internal fun CatalogDrawer(
     onRecents: () -> Unit, onConnection: () -> Unit, onSync: () -> Unit,
     onDiagnostics: () -> Unit,
     onCinema: () -> Unit = {}, onStats: () -> Unit = {}, onAddons: () -> Unit = {},
+    onLive: (() -> Unit)? = null,
     open: Boolean = false,
     onClose: () -> Unit = {},
     returnFocus: FocusRequester? = null,
@@ -177,6 +179,10 @@ internal fun CatalogDrawer(
                 active = selectedCategory == null && homeFocus == null,
                 modifier = Modifier.focusRequester(first),
                 onClick = onHome,
+            )
+            if (onLive != null) DrawerItem(
+                Icons.Filled.PlayArrow, "Ao vivo", focusable = open,
+                active = homeFocus == HomeFocus.LIVE || selectedCategory != null, onClick = onLive,
             )
             DrawerItem(Icons.Filled.Theaters, "Cinema", focusable = open, onClick = onCinema)
             DrawerItem(Icons.Filled.Insights, "Estatísticas", focusable = open, onClick = onStats)

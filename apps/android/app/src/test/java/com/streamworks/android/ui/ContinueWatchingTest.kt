@@ -13,6 +13,19 @@ import org.junit.Test
 
 /** ATV-16: "Continue assistindo" mostra um card por canal. Dados sintéticos. */
 class ContinueWatchingTest {
+    @Test fun recentChannelsAndCinemaKeepTheirOwnOrderAndKeys() {
+        val entries = listOf(
+            Channel("vod:movie", "Filme", "https://fixture.invalid/movie"),
+            Channel("live", "Canal", "https://fixture.invalid/live"),
+            Channel("episode", "Episódio", "https://fixture.invalid/episode", group = "Cinema"),
+        )
+        val history = libraryCards(entries, null, null)
+        val cinema = history.recentTitles(true)
+        assertEquals(listOf("vod:movie", "episode"), cinema.cards.map(cinema::itemKey))
+        assertEquals(listOf("live"), history.recentTitles(false).cards.map { it.primary.id })
+        assertTrue(LibraryCards.EMPTY.recentTitles(true).cards.isEmpty())
+    }
+
     private fun variant(id: String, title: String, country: String = "", quality: String = "HD") =
         ChannelVariant(
             id = id, title = title, url = "https://fixture.invalid/$id.m3u8",
