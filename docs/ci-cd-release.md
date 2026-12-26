@@ -34,6 +34,7 @@ removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
 | Push no `main` | `CI` completo (inclui Android e emulador), `CodeQL`, `Scorecard` e `Grafo de dependências` |
 | Tag `vMAJOR.MINOR.PATCH` | `Release`: o `CI` inteiro via `workflow_call`, pacotes, checksums assinados, GitHub Release e AUR |
 | `workflow_dispatch` de `Release` no `main` | ensaio completo da release, assinando com as chaves reais, sem publicar |
+| Domingo 02:17 (São Paulo) e `workflow_dispatch` | `Pipeline em escala` com fontes sintéticas, fora do gate de PR |
 | Toda segunda 03:00 (São Paulo) | `Auditoria`, `CodeQL` e `Scorecard` contra o `main` parado |
 | Toda noite 03:41 (São Paulo) e `workflow_dispatch` | `Coverage` no `main`, se entrou commit desde o último relatório completo |
 | Push no `main` que toca o site ou os documentos, todo dia 06:30 (São Paulo) e `workflow_dispatch` | `Site`: build do Astro e deploy na Hostinger, se o site no ar não estiver no commit atual |
@@ -192,9 +193,38 @@ de CI e desenvolvimento, nunca é distribuído.
 | Bun | `packageManager` de `apps/hub/package.json` | Instalação congelada pelo `bun.lock` e auditoria; não substitui o runtime Node dos scripts |
 | Java | 27 (Temurin, `setup-android`) | Roda o Gradle; AGP 9.5 + Kotlin 2.4 compilam com `JavaVersion.VERSION_26` |
 
-Só o Python varia entre o que a CI executa e o que o usuário executa, então é o
-único com matriz. O job `pytest` mede cobertura uma vez, no piso; a matriz
-apenas garante que a suíte passa nas duas pontas do intervalo declarado.
+O job `pytest` mede cobertura no piso. O `pytest-versions` repete a suíte
+na versão mais nova do Python.
+
+## Ensaio do pipeline em contêiner
+
+O workflow `pipeline-scale.yml` usa um runner Linux por até 60 minutos,
+com 1.000 canais e 1.240.000 entradas VOD. Para reproduzir em Linux com
+Docker, cgroup v2 com `memory.peak` e escrita em `/mnt/devcache/tmp`,
+execute o comando abaixo na raiz do checkout como usuário comum.
+
+```bash
+MEMORY_MIB=1024 tools/ci/pipeline_scale.sh --live 100 --vod 190000
+```
+
+O build usa o Dockerfile do pipeline e precisa de rede para as dependências.
+Cada etapa roda com `--network none`, sem swap e com um novo cgroup.
+Só o diretório temporário do ensaio persiste entre etapas. O servidor HTTP
+no loopback serve as playlists, o XMLTV e um vídeo MPEG-TS gerado pelo FFmpeg.
+Ajuste `--latency-ms`, `--error` (500 a 599) e `--truncate` (bytes enviados)
+para variar os erros. O XMLTV é uma fixture disponível para consumo. O job
+não executa a importação de EPG, o diário inteiro nem a publicação.
+
+O artifact `pipeline-scale` guarda `coverage/pipeline-scale.jsonl` por 14 dias.
+O tempo mede a chamada à CLI, sem build, boot ou conferência. O pico inclui
+o servidor, os subprocessos e o cache de arquivos do cgroup. O campo
+`process_peak_rss_kib` registra à parte o maior RSS de um processo filho.
+O ensaio reprova por OOM, pico acima do limite, saída
+não zero ou divergência entre os dados esperados e o manifesto, o catálogo
+SQLite, os eventos de progresso, as playlists e o relatório da validação
+de até dois canais.
+As duas falhas de origem devem aparecer no fetch sem perder as fontes boas.
+Se o contêiner cair antes de medir, consulte o código de saída da etapa.
 
 ## Android SDK
 
@@ -224,8 +254,12 @@ precisa da regra udev que libera o dispositivo ao usuário do runner, e
 `emulator -accel-check`, então o script continua utilizável em máquina sem KVM
 — apenas mais lento e instável.
 
-O job é bloqueante no `main`, em tags e em PR que toca Android ou CI: uma
-release não pode ser publicada com o smoke pulado ou tolerado.
+A linha API 34 continua obrigatória no `main`, nas tags e nos PRs que tocam
+Android ou CI. A linha experimental TV API 24 (x86, 1 GiB, D-pad) roda
+só `TvFocusTest` e tolera falha sem cancelar a API 34. Cada linha usa um
+runner por até 45 minutos, com cache do SDK e artifact de logs separados.
+Antes de tornar a TV obrigatória, medir duração e instabilidade em dez
+execuções e observar uma semana estável. Veja o [roteiro local](platforms/android.md#smoke-de-foco-no-android-tv-api-24).
 
 ## Catálogo local e cutover
 

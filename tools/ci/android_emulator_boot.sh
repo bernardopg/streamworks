@@ -27,6 +27,18 @@ cleanup_emulator() {
   adb kill-server >/dev/null 2>&1 || true
 }
 
+memory=1536
+if [[ -n "${2:-}" ]]; then
+  adb version
+  emulator -version
+  device=()
+  if [[ "$2" == *";android-tv;"* ]]; then
+    memory=1024
+    device=(--device tv_720p)
+  fi
+  echo no | avdmanager create avd --force --name streamworks-ci --package "$2" "${device[@]}"
+fi
+
 trap cleanup_emulator EXIT
 
 # Sem KVM o emulador cai em TCG, onde o system_server perde package/activity
@@ -42,7 +54,7 @@ printf '=== emulator accel: %s ===\n' "${accel_args[*]}" >> "$log_file"
 for attempt in $(seq 1 "$max_attempts"); do
   printf '=== emulator boot attempt %s/%s ===\n' "$attempt" "$max_attempts" >> "$log_file"
   emulator -avd streamworks-ci -no-window -no-audio -no-boot-anim \
-    -no-snapshot "${accel_args[@]}" -no-metrics -memory 1536 -cores 2 \
+    -no-snapshot "${accel_args[@]}" -no-metrics -memory "$memory" -cores 2 \
     -gpu swiftshader_indirect >> "$log_file" 2>&1 &
   emulator_pid=$!
 
