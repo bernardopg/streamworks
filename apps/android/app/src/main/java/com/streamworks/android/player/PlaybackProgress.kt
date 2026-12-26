@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import java.security.MessageDigest
 
+internal fun playbackHash(key: String) = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
+
 /** Só hash da chave, posição, duração e data; nenhum segredo ou título é persistido neste histórico. */
 internal class PlaybackProgress(
     private val preferences: SharedPreferences,
@@ -12,13 +14,12 @@ internal class PlaybackProgress(
 ) {
     constructor(context: Context) : this(context.getSharedPreferences("streamworks_vod_progress", Context.MODE_PRIVATE))
 
-    private fun hash(key: String) = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
     private fun position(hash: String) = preferences.getLong(hash, 0).coerceAtLeast(0)
     private fun duration(hash: String) = preferences.getLong(hash + DURATION, 0)
     /** Zero nos registros até a 1.26, que não tinham data. */
     private fun savedAt(hash: String) = preferences.getLong(hash + SAVED_AT, 0)
 
-    fun read(key: String): Long = position(hash(key))
+    fun read(key: String): Long = position(playbackHash(key))
 
     /**
      * Posição do título [key], que pode estar guardada por uma das fontes
@@ -27,8 +28,8 @@ internal class PlaybackProgress(
      * quem terminou o filme.
      */
     fun claim(key: String, aliases: List<String>): Long {
-        val own = hash(key)
-        val saved = (listOf(own) + aliases.map(::hash)).distinct().filter(preferences::contains)
+        val own = playbackHash(key)
+        val saved = (listOf(own) + aliases.map(::playbackHash)).distinct().filter(preferences::contains)
         val newest = saved.maxOfOrNull(::savedAt) ?: return 0
         val latest = saved.filter { savedAt(it) == newest }
         // Sem data para comparar, o do título vence; entre fontes, a que tem ponto.
@@ -48,7 +49,7 @@ internal class PlaybackProgress(
      * não basta: uma duração salva errada recusaria para sempre a certa.
      */
     fun save(keys: List<String>, position: Long, duration: Long) {
-        val hashes = keys.map(::hash).distinct()
+        val hashes = keys.map(::playbackHash).distinct()
         if (duration < NOTICE_MAX_MS && duration < duration(hashes.first()) / 2) return
         val date = now()
         preferences.edit {

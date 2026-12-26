@@ -106,6 +106,7 @@ import com.streamworks.android.data.DiagnosticsLogger
 import com.streamworks.android.player.PipState
 import com.streamworks.android.player.PlaybackController
 import com.streamworks.android.player.PlayerState
+import androidx.media3.common.Player
 import com.streamworks.android.player.StreamPlayer
 import com.streamworks.android.player.rememberPlaybackController
 import kotlinx.coroutines.launch
@@ -125,7 +126,7 @@ private const val MAX_AUTO_TITLE_FALLBACKS = 3
 
 /** Fonte que o player abre sozinho; num filme, para depois de [tried] trocas e deixa a escolha com quem assiste. */
 internal fun autoNextUrl(group: ChannelGroup, currentUrl: String, tried: Int): String? =
-    if (SourceChoice.isTitle(group) && tried >= MAX_AUTO_TITLE_FALLBACKS) null else nextVariantUrl(group, currentUrl)
+    if (SourceChoice.isTitle(group) && !group.allVodSourcesFailed && tried >= MAX_AUTO_TITLE_FALLBACKS) null else nextVariantUrl(group, currentUrl)
 
 // ---- Player overlay ------------------------------------------------------
 
@@ -240,7 +241,43 @@ fun PlayerOverlay(
             )
         }
     }
+    val vodHistory by remember(pipContext) { lazy { VodSourceHistory(pipContext) } }
+    // A posição inicial pode ser a retomada. Qualquer seek reinicia a medição.
+    LaunchedEffect(group.key, currentUrl, reloadToken, casting, error, controller.activePlayer) {
+        if (!SourceChoice.isTitle(group) || casting || error != null) return@LaunchedEffect
+        val player = controller.activePlayer
+        var start: Long? = null
+        val listener = object : Player.Listener {
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) { start = null }
+        }
+        player.addListener(listener)
+        try {
+            while (true) {
+                kotlinx.coroutines.delay(500)
+                if (!player.isPlaying || controller.openUrl != currentUrl) {
+                    start = null
+                    continue
+                }
+                val position = player.currentPosition
+                val previous = start
+                if (previous != null && position > previous) {
+                    vodHistory.advanced(group.key, currentUrl, previous, position)
+                    break
+                }
+                start = position
+            }
+        } finally {
+            player.removeListener(listener)
+        }
+    }
     fun playbackFailed(message: String) {
+        if (SourceChoice.isTitle(group) && !casting && controller.openUrl == currentUrl) {
+            vodHistory.failed(group.key, currentUrl, controller.canAssessVodSource())
+        }
         val now = controller.liveNow()
         if (!resumable && !casting && !controller.isRecording) {
             val failed = controller.openUrl ?: currentUrl

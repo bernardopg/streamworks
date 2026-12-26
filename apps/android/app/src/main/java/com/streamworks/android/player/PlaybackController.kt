@@ -602,6 +602,13 @@ class PlaybackController(context: Context) {
     // Na dúvida, tenta: a resposta da fonte decide.
     private fun online(): Boolean = runCatching { connectivity == null || connectivity.activeNetwork != null }.getOrDefault(true)
 
+    // Wi-Fi associado sem saída para a internet não é evidência contra a fonte.
+    internal fun canAssessVodSource(): Boolean = runCatching {
+        val manager = connectivity ?: return false
+        val caps = manager.getNetworkCapabilities(manager.activeNetwork)
+        caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }.getOrDefault(false)
+
     private fun awaitNetwork() {
         if (networkCallback != null) return
         val callback = object : android.net.ConnectivityManager.NetworkCallback() {

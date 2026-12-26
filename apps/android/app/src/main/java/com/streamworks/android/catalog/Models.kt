@@ -100,6 +100,8 @@ data class ChannelGroup(
     val variant_count: Int = 1,
     val primary: ChannelVariant,
     val variants: List<ChannelVariant>,
+    /** Só da abertura atual: com todas em descanso, percorre a lista uma vez. */
+    @kotlinx.serialization.Transient val allVodSourcesFailed: Boolean = false,
 )
 
 /** Categoria com contagem de grupos. Espelha /api/categories. */

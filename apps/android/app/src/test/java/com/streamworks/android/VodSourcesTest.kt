@@ -1,5 +1,7 @@
 package com.streamworks.android
 
+import com.streamworks.android.data.MemoryPreferences
+import com.streamworks.android.ui.VodSourceHistory
 import com.streamworks.android.data.RemoteHubClient
 import com.streamworks.android.data.VodPage
 import com.streamworks.android.data.VodSource
@@ -36,6 +38,81 @@ class VodSourcesTest {
             VodSource("vod_d", "https://d.test/1.mp4", "d"),
         ),
     )
+
+    @Test
+    fun offlineAndResumeDoNotCountAndARecoveredSourceWinsUntilExpiry() {
+        var time = 1000L
+        val history = VodSourceHistory(MemoryPreferences()) { time }
+        val group = movie.toPlaybackGroup()
+        val (a, b, c, d) = group.variants
+        history.failed(group.key, a.url, online = false)
+        history.advanced(group.key, b.url, 42000, 42000)
+        assertEquals(group, history.ordered(group))
+        history.failed(group.key, a.url, online = true)
+        assertTrue(history.needsRefresh(group))
+        assertEquals(listOf(b, c, d, a), history.ordered(group).variants)
+        assertEquals(a, history.ordered(group.copy(key = "vod:episode2")).primary)
+        time += 6 * 3600000L
+        assertEquals(group, history.ordered(group))
+        history.failed(group.key, c.url, online = true)
+        history.advanced(group.key, c.url, 0, 500)
+        assertEquals(c, history.ordered(group).primary)
+        history.advanced(group.key, b.url, 0, 500)
+        assertEquals(listOf(b, a, c, d), history.ordered(group).variants)
+        history.failed(group.key, b.url, online = true)
+        assertEquals(listOf(a, c, d, b), history.ordered(group).variants)
+        history.advanced(group.key, d.url, 0, 500)
+        time += 30 * 24 * 3600000L
+        assertEquals(group, history.ordered(group))
+    }
+
+    @Test
+    fun evenTheFifthSourceIsTriedWhenAllFailed() {
+        val history = VodSourceHistory(MemoryPreferences())
+        val group = movie.copy(sources = movie.sources + VodSource("e", "https://e.test", "e")).toPlaybackGroup()
+        group.variants.forEach { history.failed(group.key, it.url, true) }
+        val ordered = history.ordered(group)
+        assertEquals(group.variants, ordered.variants)
+        assertEquals("https://e.test", autoNextUrl(ordered, group.variants[3].url, 3))
+        assertNull(autoNextUrl(ordered, "https://e.test", 4))
+    }
+
+    @Test
+    fun storageEvictsOldestAndPrunesExpiredFailures() {
+        var time = 1L
+        val prefs = MemoryPreferences()
+        val history = VodSourceHistory(prefs) { time++ }
+        val group = movie.toPlaybackGroup()
+        history.failed(group.key, group.primary.url, true)
+        repeat(256) { history.failed("vod:$it", group.primary.url, true) }
+        assertEquals(256, prefs.values.size)
+        assertEquals(group, history.ordered(group))
+        time += 6 * 3600000L
+        history.advanced(group.key, group.primary.url, 0, 1000)
+        assertEquals(1, prefs.values.size)
+    }
+
+    @Test
+    fun reopeningAfterTwoDeadSourcesStartsWithTheOneThatPlayed() {
+        val prefs = MemoryPreferences()
+        val history = VodSourceHistory(prefs)
+        val group = movie.toPlaybackGroup()
+        val (a, b, c, d) = group.variants
+        history.failed(group.key, a.url, online = true)
+        history.failed(group.key, b.url, online = true)
+        history.advanced(group.key, c.url, 42000, 43000)
+        val restored = VodSourceHistory(prefs)
+        val saved = movie.copy(sources = movie.sources.take(1)).toPlaybackGroup()
+        assertTrue(restored.needsRefresh(saved))
+        val reopened = restored.ordered(saved.withCurrentSources(movie.sources))
+        assertEquals(c, reopened.primary)
+        assertEquals(reopened.variants.map { it.url }, restored.ordered(group).variants.map { it.url })
+        assertTrue(!restored.needsRefresh(reopened))
+        assertEquals(listOf(c, d, a, b), reopened.variants)
+        assertEquals(d.url, autoNextUrl(reopened, c.url, 0))
+        assertEquals(group.key, reopened.key)
+        assertTrue(prefs.values.toString().contains("https://").not())
+    }
 
     @Test
     fun everySourceGoesToThePlayerInServerOrder() {

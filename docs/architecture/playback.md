@@ -318,8 +318,8 @@ completa depende dos metadados da origem.
 
 #### Troca de fonte em filmes e episódios
 
-O título do Cinema leva ao player todas as fontes, na ordem do servidor:
-validadas antes das incertas, dublado antes de legendado, e a segunda sempre de
+O título do Cinema leva ao player todas as fontes. A ordem inicial é a do servidor, com
+as validadas antes das incertas, dublado antes de legendado, e a segunda sempre de
 outro servidor quando existe. Quando uma falha, entra a seguinte, no ponto em
 que o filme estava. Regras:
 
@@ -334,10 +334,20 @@ que o filme estava. Regras:
   Acima disso, a duração nova vale, porque a salva pode ser a errada.
 - A troca automática de fonte não conta como escolha: o filme que a pessoa
   pediu enquanto isso continua abrindo.
-- Título salvo (recentes, Minha lista, Continuar assistindo) consulta
+- No Android, a última fonte local cuja posição avançou durante a reprodução
+  vem primeiro por até 30 dias. Abrir, retomar ou avançar manualmente não
+  basta. Falhas com conexão validada pelo Android vão para o fim por seis horas, tempo para
+  evitar repetições na mesma sessão e tentar de novo no dia seguinte.
+  A ordem relativa do servidor é preservada em cada faixa. Voltar a tocar
+  limpa a falha. O aparelho guarda até 256 pares de hashes de título e URL
+  com horário, separados do progresso. A escolha manual continua disponível.
+- No Hub, um título salvo (recentes, Minha lista, Continuar assistindo) consulta
   `/api/vod/sources` antes de tocar, porque a URL guardada pode ter morrido.
   Sem resposta em 2,5 s, toca a guardada. Se outro título for aberto nesse
-  meio-tempo, a resposta atrasada é descartada.
+  meio-tempo, a resposta atrasada é descartada. No Android, a consulta
+  ocorre em paralelo à abertura, salvo quando a fonte guardada falhou
+  recentemente ou outra tocou depois. Nesses casos, o Android também
+  espera até 2,5 s antes de escolher a fonte.
 - Arquivo removido costuma virar uma página HTML com HTTP 200. No Hub, se a
   sonda responde `text/html` e ainda há outra fonte, o player passa para ela
   sem esperar o timeout. Na última fonte ele tenta mesmo assim, porque o
@@ -345,7 +355,8 @@ que o filme estava. Regras:
 - Playlist HLS servida como `.txt` ou `text/plain` é HLS: o Hub confere o
   `#EXTM3U` no corpo e o Android trata a extensão como HLS.
 - São no máximo três trocas automáticas por filme, no Hub e no Android; a
-  lista de fontes do player alcança as demais.
+  lista de fontes do player alcança as demais. Se todas já estavam marcadas
+  como falhas ao abrir, o Android percorre a lista inteira uma vez.
 
 ## Por que `loadeddata` é o sinal de sucesso
 
