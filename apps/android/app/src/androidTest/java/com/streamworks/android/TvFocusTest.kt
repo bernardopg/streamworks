@@ -4,6 +4,8 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -30,7 +33,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.focusGroup
+import com.streamworks.android.ui.CatalogList
 import com.streamworks.android.ui.CategoryRail
+import com.streamworks.android.ui.TvFocusMargin
+import androidx.compose.ui.test.getBoundsInRoot
 import com.streamworks.android.data.GuideEntry
 import com.streamworks.android.data.GuideProgramme
 import com.streamworks.android.data.UserPrefs
@@ -245,6 +251,41 @@ class TvFocusTest {
         val node = card.fetchSemanticsNode()
         assertEquals(node.size.width.toFloat(), node.boundsInRoot.width, 1f)
         assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+    }
+
+    /** Na caixa, o título da fileira focada sumia e o cartão encostava no trilho lateral. */
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    @Test fun focusedRailKeepsItsTitleAndTheGapOfTheFirstCard() {
+        val rails = List(4) { rail -> List(8) { group("r$rail-c$it", "Canal $rail-$it", "fixture") } }
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(960.dp, 540.dp))) {
+                Tv {
+                    // Só quem declara leanback ganha a rolagem de TV do Compose; a caixa
+                    // de referência não declara e fica com a de celular, repetida aqui.
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides object : BringIntoViewSpec {}) {
+                        TvFocusMargin(before = 52.dp, after = 18.dp) {
+                            CatalogList(true, Modifier.fillMaxSize(), rememberLazyListState()) {
+                                items(rails.size) { rail ->
+                                    CategoryRail("Fileira $rail", rails[rail], { false }, {}, {})
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        enterFromTop()
+        fun assertGap(rail: Int) {
+            compose.onNodeWithText("Fileira $rail").assertIsDisplayed()
+            val card = compose.onNode(isFocused()).assert(hasText("Canal $rail-0")).getBoundsInRoot()
+            assertTrue("cartão em ${card.left}", card.left >= 17.dp)
+        }
+        assertGap(0)
+        for (rail in 1..3) { key(KeyEvent.KEYCODE_DPAD_DOWN); assertGap(rail) }
+        key(KeyEvent.KEYCODE_DPAD_RIGHT, 5)
+        key(KeyEvent.KEYCODE_DPAD_LEFT, 5)
+        assertGap(3)
+        for (rail in 2 downTo 0) { key(KeyEvent.KEYCODE_DPAD_UP); assertGap(rail) }
     }
 
     @Test fun emptyHomeOffersCinemaAndLiveWithDpad() {

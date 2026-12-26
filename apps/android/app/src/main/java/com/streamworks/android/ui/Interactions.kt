@@ -4,11 +4,32 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
 import android.view.HapticFeedbackConstants
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -112,7 +133,7 @@ fun Modifier.pressableScale(
  * saber onde se está. `radius` deve ser o mesmo do `clip` do componente: o
  * `border` desenha por dentro dos limites e acompanha os cantos.
  */
-fun Modifier.focusHalo(radius: Int = 14): Modifier = composed {
+fun Modifier.focusHalo(radius: Int = 14, clip: Boolean = true): Modifier = composed {
     val focused = remember { mutableStateOf(false) }
     val tv = LocalFormFactor.current == FormFactor.TV
     // Dentro de um OverlayFocusHost, o item lembra que foi o último focado,
@@ -138,7 +159,7 @@ fun Modifier.focusHalo(radius: Int = 14): Modifier = composed {
                 val radiusPx = radius.dp.toPx()
                 // O realce do `clickable` é retangular: sem o recorte, sobram
                 // cantos cinza fora do contorno arredondado. Só o item com foco
-                // paga por ele.
+                // paga por ele, e quem não tem realce (`indication = null`) dispensa.
                 val shape = androidx.compose.ui.graphics.Path().apply {
                     addRoundRect(
                         androidx.compose.ui.geometry.RoundRect(
@@ -152,7 +173,7 @@ fun Modifier.focusHalo(radius: Int = 14): Modifier = composed {
                         drawContent()
                         return@onDrawWithContent
                     }
-                    clipPath(shape) { this@onDrawWithContent.drawContent() }
+                    if (clip) clipPath(shape) { this@onDrawWithContent.drawContent() } else drawContent()
                     drawRoundRect(
                         color = androidx.compose.ui.graphics.Color.White,
                         topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
@@ -164,6 +185,95 @@ fun Modifier.focusHalo(radius: Int = 14): Modifier = composed {
             } else if (focused.value) Modifier.border(1.5.dp, SW.VioletSoft, RoundedCornerShape(radius.dp))
             else Modifier,
         )
+}
+
+/**
+ * Rolagem que segue o foco na TV. O padrão rola só até o item caber: o cartão
+ * focado encostava na borda, em cima do trilho lateral, e o título da fileira
+ * saía da tela. Aqui sobra [before] antes do item e [after] depois dele.
+ *
+ * O Compose só troca essa rolagem em aparelho que declara `leanback`, e a caixa
+ * de referência não declara.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun TvFocusMargin(before: Dp, after: Dp = before, content: @Composable () -> Unit) {
+    if (LocalFormFactor.current != FormFactor.TV) return content()
+    val density = LocalDensity.current
+    val spec = remember(density, before, after) {
+        val beforePx = with(density) { before.toPx() }
+        val afterPx = with(density) { after.toPx() }
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) =
+                focusScroll(offset, size, containerSize, beforePx, afterPx)
+        }
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
+}
+
+/** Quanto rolar para o item caber com folga antes e depois; se não couber, o começo dele vence. */
+internal fun focusScroll(offset: Float, size: Float, container: Float, before: Float, after: Float): Float {
+    val toStart = offset - before
+    val toEnd = offset + size + after - container
+    return when {
+        toStart < 0f -> toStart
+        toEnd > 0f -> minOf(toEnd, toStart)
+        else -> 0f
+    }
+}
+
+/**
+ * Fileiras e cartões vizinhos prontos antes da tecla. Na caixa de TV montar uma
+ * fileira leva perto de 90 ms e um cartão, 20 ms; feito só quando aparecem,
+ * trava o passo do foco.
+ */
+private val TvRowsCache = LazyLayoutCacheWindow(
+    aheadFraction = 0.6f, behindFraction = 0.6f, isNonScrollCachingEnabled = true,
+)
+private val TvCardsCache = LazyLayoutCacheWindow(
+    aheadFraction = 0.35f, behindFraction = 0.35f, isNonScrollCachingEnabled = true,
+)
+
+/** Cartões de uma fileira; na TV o foco volta ao último cartão usado. */
+@Composable
+internal fun CardRow(tv: Boolean, state: LazyListState, content: LazyListScope.() -> Unit) {
+    val padding = PaddingValues(horizontal = 18.dp)
+    val spacing = Arrangement.spacedBy(12.dp)
+    if (tv) {
+        LazyRow(
+            Modifier.focusRestorer(), state, padding,
+            horizontalArrangement = spacing, cacheWindow = TvCardsCache, content = content,
+        )
+    } else {
+        LazyRow(state = state, contentPadding = padding, horizontalArrangement = spacing, content = content)
+    }
+}
+
+@Composable
+internal fun CatalogList(tv: Boolean, modifier: Modifier, state: LazyListState, content: LazyListScope.() -> Unit) {
+    val padding = PaddingValues(bottom = 28.dp)
+    val spacing = Arrangement.spacedBy(22.dp)
+    if (tv) {
+        LazyColumn(modifier, state, padding, verticalArrangement = spacing, cacheWindow = TvRowsCache, content = content)
+    } else {
+        LazyColumn(modifier, state, padding, verticalArrangement = spacing, content = content)
+    }
+}
+
+/**
+ * Atualizar puxando a lista só existe com toque. Na TV a rolagem do foco que
+ * passa do topo contava como puxão e deixava o indicador parado pela metade.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RefreshBox(refreshing: Boolean, onRefresh: () -> Unit, tv: Boolean, content: @Composable () -> Unit) {
+    val state = rememberPullToRefreshState()
+    Box(Modifier.fillMaxSize().pullToRefresh(refreshing, state, enabled = !tv, onRefresh = onRefresh)) {
+        content()
+        if (!tv || refreshing) {
+            PullToRefreshDefaults.Indicator(state, refreshing, Modifier.align(Alignment.TopCenter))
+        }
+    }
 }
 
 @Composable

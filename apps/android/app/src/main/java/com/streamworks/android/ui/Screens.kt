@@ -425,17 +425,12 @@ internal fun CatalogScreen(
     ) {
     Box(Modifier.fillMaxSize()) {
         BackHandler(enabled = !overlayOpen && homeFocus != null) { vm.selectCategory(null) }
-        PullToRefreshBox(
-            isRefreshing = syncing,
-            onRefresh = vm::sync,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-        LazyColumn(
+        RefreshBox(syncing, vm::sync, tv) {
+        // Antes: a altura do título da fileira mais o espaço até os cartões.
+        TvFocusMargin(before = 52.dp, after = 18.dp) { CatalogList(tv,
             Modifier.fillMaxSize().safeAreaPadding()
                 .then(if (tv && !searchOpen) Modifier.padding(start = TV_RAIL_ICON).tvCatalogFocus(rail, selection) else Modifier),
             state = if (tv && searchOpen) searchList else homeList,
-            contentPadding = PaddingValues(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             // Top bar; com a busca aberta a SearchBar ocupa o mesmo lugar.
             if (!tv || searchOpen) item {
@@ -476,7 +471,7 @@ internal fun CatalogScreen(
                     scopeFocus = searchScopeFocus,
                 )
             }
-        }
+        } }
         }
 
         if (tv && !searchOpen) TvRail(rail, selection, active = !overlayOpen && !settingsOpen) { action ->

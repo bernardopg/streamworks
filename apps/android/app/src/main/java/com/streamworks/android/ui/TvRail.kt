@@ -94,7 +94,8 @@ internal fun TvRail(
             val current = action == selection
             Row(
                 Modifier.fillMaxWidth().height(TV_RAIL_ICON)
-                    .background(if (current) SW.Violet else SW.Surface, RoundedCornerShape(12.dp))
+                    // Os outros já estão sobre o fundo do trilho.
+                    .then(if (current) Modifier.background(SW.Violet, RoundedCornerShape(12.dp)) else Modifier)
                     .testTag("rail-${action.name}")
                     .semantics { selected = current }
                     .focusRequester(rail.targets.getValue(action))
