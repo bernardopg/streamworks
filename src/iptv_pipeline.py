@@ -17966,7 +17966,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
-    if args.cmd == "sources":
+    if getattr(args, "cmd", None) == "sources":
         try:
             report = args.func(args)
         except ValueError as exc:

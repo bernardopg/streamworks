@@ -1,6 +1,7 @@
 """Proveniência do merge com retenção limitada ao arquivo em curso."""
 
 import json
+import contextlib
 import sqlite3
 import weakref
 
@@ -45,7 +46,7 @@ def test_merge_releases_duplicates_and_preserves_ambiguity(project_env, monkeypa
     assert result["literal_duplicates"] == 178
     assert result["entries"] == 2
     assert max(live) <= 34
-    with sqlite3.connect(pipeline.DATA_DIR / "catalog.db") as db:
+    with contextlib.closing(sqlite3.connect(pipeline.DATA_DIR / "catalog.db")) as db:
         assert db.execute("SELECT COUNT(*) FROM stream_origins").fetchone() == (180,)
         assert (
             db.execute("SELECT strategy FROM channel_resolutions").fetchall()
@@ -72,5 +73,5 @@ def test_merge_rejects_replaced_source_with_same_count(project_env, monkeypatch)
     report = pipeline.merge_playlists()
     assert "catalog_ingest" not in report
     assert "Original" in (pipeline.CURRENT_DIR / "master.m3u").read_text()
-    with sqlite3.connect(pipeline.DATA_DIR / "catalog.db") as db:
+    with contextlib.closing(sqlite3.connect(pipeline.DATA_DIR / "catalog.db")) as db:
         assert db.execute("SELECT COUNT(*) FROM stream_origins").fetchone() == (0,)
