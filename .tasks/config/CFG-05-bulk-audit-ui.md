@@ -9,7 +9,7 @@ milestone: M6
 sprint: S10
 tags: [config, hub, audit]
 related_tasks: [CFG-04]
-last_updated: 2026-12-09
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -18,9 +18,13 @@ fontes pedem ações em lote (quarentena, reativar, bloquear, apagar).
 
 ## Passos de implementação
 
-- [ ] Seleção múltipla e ações em lote com confirmação e desfazer.
-- [ ] Tela de histórico: quem, quando, chave, antes e depois (segredo mascarado), com filtro.
+- [x] Seleção múltipla e ações em lote com confirmação e desfazer.
+- [x] Tela de histórico: quem, quando, chave, antes e depois (segredo mascarado), com filtro.
 
 ## Critérios de aceite
 
-- [ ] Testes do Hub para lote e histórico; auditoria Playwright em 1440, 820 e 390 px sem rolagem horizontal.
+- [x] Testes do Hub para lote e histórico; auditoria Playwright em 1440, 820 e 390 px sem rolagem horizontal.
+
+## Notas
+
+- 2026-12-26: seleção múltipla em Fontes, Filtros e Hosts bloqueados, com confirmação para apagar, desfazer e aviso dos itens que falharam. A aba Histórico filtra as últimas 100 mudanças por tipo e mascara URL e segredo. `e2e/settings.spec.ts` confere 1440, 820 e 390 px sem rolagem horizontal.

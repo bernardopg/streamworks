@@ -2161,6 +2161,26 @@ describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
       expect(h.hlsInstances).toHaveLength(0)
     })
 
+    it('passa do HLS nativo pelo proxy e hls.js até o aviso de normalização e o erro final', async () => {
+      asIphone(AVC)
+      const url = 'https://cascade.test/live.m3u8'
+      const proxy = `/hls-proxy?url=${encodeURIComponent(url)}`
+      renderPlayer({ channel: channel({ url }) })
+      await waitFor(() => expect(getVideo().src).toBe(url))
+      fireEvent.error(getVideo())
+      await waitFor(() => expect(getVideo()).toHaveAttribute('src', proxy))
+      fireEvent.error(getVideo())
+      await waitFor(() => expect(h.hlsInstances[0]?.loadSource).toHaveBeenCalledWith(proxy))
+      act(() => h.hlsInstances[0].emit('hlsError', 'event', { fatal: true }))
+      expect((await screen.findAllByText(/reprodução normalizada em HLS/))[0]).toBeVisible()
+      expect(getVideo().src).toContain('/stream-transcode')
+      fireEvent.error(getVideo())
+      await waitFor(() => expect(h.hlsInstances[1]?.loadSource).toHaveBeenCalledWith(expect.stringContaining('/stream-transcode')))
+      act(() => h.hlsInstances[1].emit('hlsError', 'event', { fatal: true }))
+      await waitErrorPanel()
+      expect(screen.getByText('Fonte indisponível')).toBeVisible()
+    })
+
     it('H.264 segue no player nativo pela origem', async () => {
       asIphone(AVC)
       renderPlayer()

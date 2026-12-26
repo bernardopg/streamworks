@@ -2,9 +2,10 @@ import { ChevronDown } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getRuntimeSettings, saveRuntimeSettings } from '@/api/client'
 import type { RuntimeSetting, RuntimeSettingsResponse } from '@/api/client'
+import { applyLabel } from '@/lib/configItems'
 import { deferEffect } from '@/lib/deferEffect'
 
-const inputClass = 'w-full touch:min-h-11 rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-ink-200 outline-none focus:border-violet-400/40'
+const inputClass = 'min-w-0 w-full touch:min-h-11 rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-ink-200 outline-none focus:border-violet-400/40'
 
 function isTrue(value: string | undefined): boolean {
   return value != null && ['1', 'true', 'yes', 'on'].includes(value.toLowerCase())
@@ -28,11 +29,13 @@ function Field({ setting, value, base, onChange }: {
   onChange: (value: string) => void
 }) {
   const id = `rs-${setting.key}`
+  const inherited = base || String(setting.default ?? '')
+  const placeholder = base ? `.env: ${base}` : setting.placeholder || inherited || 'padrão do código'
   const overridden = value !== ''
   const error = fieldError(setting, value)
   let control
   if (setting.kind === 'bool') {
-    const checked = overridden ? isTrue(value) : isTrue(base)
+    const checked = overridden ? isTrue(value) : isTrue(inherited)
     control = (
       <label className={`relative inline-flex h-7 w-12 flex-shrink-0 cursor-pointer items-center rounded-full transition ${checked ? 'bg-violet-500' : 'bg-white/10'}`}>
         <input id={id} type="checkbox" role="switch" checked={checked} className="sr-only"
@@ -43,7 +46,7 @@ function Field({ setting, value, base, onChange }: {
   } else if (setting.kind === 'choice') {
     control = (
       <select id={id} value={value} onChange={e => onChange(e.target.value)} className={inputClass}>
-        <option value="">{base ? `.env: ${base}` : 'padrão do código'}</option>
+        <option value="">{placeholder}</option>
         {setting.choices.map(choice => <option key={choice} value={choice}>{choice}</option>)}
       </select>
     )
@@ -52,7 +55,7 @@ function Field({ setting, value, base, onChange }: {
       <input id={id} type="number" inputMode="decimal" value={value}
         step={setting.kind === 'int' ? 1 : 'any'}
         min={setting.minimum ?? undefined} max={setting.maximum ?? undefined}
-        placeholder={base ? `.env: ${base}` : 'padrão do código'}
+        placeholder={placeholder}
         onChange={e => onChange(e.target.value)} className={inputClass} aria-invalid={error != null} />
     )
   }
@@ -71,9 +74,12 @@ function Field({ setting, value, base, onChange }: {
             : base ? `Herdado do .env: ${base}.` : 'Sem ajuste: vale o padrão do código.'}
           {setting.minimum != null && setting.maximum != null && ` Entre ${setting.minimum} e ${setting.maximum}.`}
         </p>
+        {(setting.apply || !!setting.consumers?.length) && <p className="mt-1 text-xs text-violet-200">
+          {[setting.consumers?.join(', '), setting.apply && applyLabel[setting.apply]].filter(Boolean).join(' · ')}
+        </p>}
         {error && <p className="mt-1 text-xs text-red-300">{error}</p>}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         {control}
         {overridden && (
           <button type="button" onClick={() => onChange('')} className="btn-ghost min-h-11 text-xs" title="Voltar ao valor do .env">
@@ -127,9 +133,11 @@ export default function RuntimeSettingsForm({ backendReady }: { backendReady: bo
       const env = Object.fromEntries(Object.entries(draft).filter(([, v]) => v !== ''))
       const res = await saveRuntimeSettings(env)
       if (!res.ok) throw new Error(res.error ?? 'Falha ao salvar')
-      setData(prev => prev && { ...prev, values: res.env ?? env })
-      setDraft(res.env ?? env)
-      setMsg({ text: 'Salvo. Vale a partir do próximo run, sem recriar contêineres.', ok: true })
+      // O POST antigo só devolve env. Releia o carimbo sem perder o sucesso da gravação.
+      const fresh = data?.version == null ? null : await getRuntimeSettings().catch(() => null)
+      setData(prev => prev && (fresh ?? { ...prev, version: undefined, values: res.env ?? env }))
+      setDraft(fresh?.values ?? res.env ?? env)
+      setMsg({ text: data?.settings.some(s => s.apply) ? 'Salvo. Confira quando cada ajuste passa a valer.' : 'Salvo. Vale a partir do próximo run, sem recriar contêineres.', ok: true })
     } catch (e) {
       setMsg({ text: e instanceof Error ? e.message : String(e), ok: false })
     } finally {
@@ -144,10 +152,15 @@ export default function RuntimeSettingsForm({ backendReady }: { backendReady: bo
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 [overflow-wrap:anywhere]">
+      {data.version != null && data.version !== '' && <p className="text-xs text-violet-200">
+        Versão {data.version}{data.updated_at && ` · ${new Date(data.updated_at).toLocaleString('pt-BR')}`} ·{' '}
+        {data.run_version == null || data.run_version === '' ? 'Último run sem versão registrada'
+          : data.version === data.run_version ? 'Último run usou esta versão' : `Último run usou outra versão (${data.run_version})`}
+      </p>}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="max-w-2xl text-xs text-ink-500">
-          Gravado em <span className="font-mono">config/runtime_settings.json</span>. Campos vazios herdam o <span className="font-mono">.env</span>; segredos e caminhos continuam só lá.
+          Gravado em <span className="font-mono">config/runtime_settings.json</span>. Campos vazios herdam o <span className="font-mono">.env</span> ou o padrão do código.
         </p>
         <div className="flex gap-2">
           <button onClick={() => void load()} className="btn-ghost text-xs" disabled={saving}>Recarregar</button>

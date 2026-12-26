@@ -762,7 +762,50 @@ export async function getConfig(name: ConfigName): Promise<ConfigResponse> {
   return get(`/api/config/${name}`)
 }
 
+export type ApplyTime = 'immediate' | 'next_run' | 'restart'
+
+export interface SecretInfo {
+  key: string
+  label: string
+  help: string
+  defined: boolean
+  source: 'ui' | 'env' | ''
+  updated_at: string
+  revocable: boolean
+  apply: ApplyTime
+}
+
+export async function getSecrets(): Promise<SecretInfo[]> {
+  const res = await fetch(`${apiBase()}/api/secrets`, { headers: controlHeaders(), credentials: 'include' })
+  if (res.status === 404) return []
+  return (await decodeResponse<{ secrets: SecretInfo[] }>(res)).secrets
+}
+
+export function changeSecret(payload: { action: 'set'; key: string; value: string } | { action: 'revoke'; key: string }) {
+  return post<{ ok: true; secret: SecretInfo } | { ok: false; error: string }>('/api/secrets', payload)
+}
+
+export interface AuditChange {
+  id?: string
+  key?: string
+  at: string
+  actor: string
+  action: string
+  before: unknown
+  after: unknown
+}
+
+export type AuditKind = ConfigItemKind | 'runtime-settings' | 'secrets'
+
+export function getAudit(kind: AuditKind) {
+  return get<{ changes: AuditChange[] }>(`/api/config-items?kind=${kind}&audit=1`)
+}
+
 export interface RuntimeSetting {
+  default?: string | number | boolean | null
+  placeholder?: string
+  consumers?: string[]
+  apply?: ApplyTime
   key: string
   group: string
   label: string
@@ -774,6 +817,9 @@ export interface RuntimeSetting {
 }
 
 export interface RuntimeSettingsResponse {
+  version?: string | number
+  run_version?: string | number | null
+  updated_at?: string
   ok: boolean
   settings: RuntimeSetting[]
   /** Ajustes salvos pela UI; vencem o .env no próximo run. */

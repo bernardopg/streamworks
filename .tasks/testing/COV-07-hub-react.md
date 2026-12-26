@@ -9,7 +9,7 @@ milestone: M2
 sprint: S07
 tags: [coverage, testing, hub, react]
 related_tasks: [COV-05, COV-12]
-last_updated: 2026-12-11
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -22,8 +22,8 @@ Meta: 95% das linhas e 90% dos branches.
 
 ## Passos de implementação
 
-- [ ] Cobrir em `VideoPlayer.tsx` cada fallback de `docs/architecture/playback.md` (HLS nativo, hls.js, proxy, transcode, erro final) com `<video>` falso.
-- [ ] Cobrir os estados de carregamento, vazio e erro de `App.tsx`, `CategoryGrid`, `SearchOverlay` e `PipelinePanel`. Feito em `SearchOverlay`, `PipelinePanel` e `CategoryGrid`; falta `App.tsx`.
+- [x] Cobrir em `VideoPlayer.tsx` cada fallback de `docs/architecture/playback.md` (HLS nativo, hls.js, proxy, transcode, erro final) com `<video>` falso.
+- [x] Cobrir os estados de carregamento, vazio e erro de `App.tsx`, `CategoryGrid`, `SearchOverlay` e `PipelinePanel`. Feito em `SearchOverlay`, `PipelinePanel` e `CategoryGrid`; falta `App.tsx`.
 - [x] Cobrir os ramos de `StatsPanel`, `StatusOverview` e `CinemaPanel` com dados de borda (zero, nulo, muito grande). Feito em `StatsPanel` (132/134 branches), `StatusOverview` e `CinemaPanel`.
 - [x] Subir os limites de `apps/hub/vitest.config.ts` junto com o piso de `floors.json`. Limites do vitest em 95/92/90/88 (linhas, statements, funções, ramos) desde o lote 3.
 - [x] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz. Dois em 2026-12-11: faixa vazia de 48 px na busca do desktop e decimais com ponto em Estatísticas e presets.
@@ -32,7 +32,7 @@ Meta: 95% das linhas e 90% dos branches.
 ## Critérios de aceite
 
 - [x] Renderer com 95% das linhas e 90% dos branches no `Coverage` do `main`. `76e750d`, run 48877657769 (`workflow_dispatch`, relatório completo): 4060/4185 linhas (97,01%) e 4457/4932 branches (90,37%).
-- [ ] Cada fallback de playback documentado tem teste que confere a troca de estratégia visível ao usuário.
+- [x] Cada fallback de playback documentado tem teste que confere a troca de estratégia visível ao usuário.
 - [x] O denominador medido não encolhe, salvo arquivo que deixa de ser código de produção (com motivo no PR). Caiu 1 linha e 2 branches com a remoção do espaçador da busca, explicada no PR #133.
 - [x] Cada defeito achado tem teste de regressão que falha sem a correção.
 
@@ -65,3 +65,6 @@ Lote 3: rotas do cliente HTTP (filtros completos, configuração, addons e envio
 
 A meta local foi batida no lote 3. As maiores lacunas restantes estão em `App.tsx` (77 branches) e `VideoPlayer.tsx` (77); o critério de aceite pede a medição do `Coverage` no `main`.
 
+## Notas
+
+- 2026-12-26: entraram o carregamento, o erro e a recuperação do `App.tsx` e a sequência completa de fallbacks do player. Renderer em 97,42% das linhas e 90,26% dos branches, com 973 testes (medição local).

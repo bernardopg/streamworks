@@ -2,6 +2,8 @@ import { DesktopUpdates } from './DesktopUpdates'
 import { useState, useEffect, useCallback } from 'react'
 import { getConfig, saveConfig } from '@/api/client'
 import type { ConfigName } from '@/api/client'
+import AuditPanel from './AuditPanel'
+import SecretsPanel from './SecretsPanel'
 import RuntimeSettingsForm from './RuntimeSettingsForm'
 import ConfigListPanel from './ConfigListPanel'
 import type { ConfigItemKind } from '@/api/client'
@@ -16,10 +18,11 @@ interface Props {
   backendReady: boolean
 }
 
-type Tab = 'ajustes' | 'geral' | 'fontes' | 'filtros' | 'bloqueados' | 'player' | 'desktop' | 'aparelhos' | 'addons'
+type Tab = 'historico' | 'ajustes' | 'geral' | 'fontes' | 'filtros' | 'bloqueados' | 'player' | 'desktop' | 'aparelhos' | 'addons'
 
 const TABS: { id: Tab; label: string; config?: ConfigName; format: 'json' | 'text' }[] = [
   { id: 'ajustes', label: 'Ajustes', format: 'json' },
+  { id: 'historico', label: 'Histórico', format: 'text' },
   { id: 'geral', label: 'Pipeline', config: 'gui_settings', format: 'json' },
   { id: 'fontes', label: 'Fontes', config: 'sources', format: 'text' },
   { id: 'filtros', label: 'Filtros', config: 'filters', format: 'text' },
@@ -296,11 +299,11 @@ export default function SettingsPanel({ backendReady }: Props) {
     <section className="mx-[var(--page-pad)] my-5 space-y-5 desktop:my-7">
       <header>
         <h1 className="text-xl font-black tracking-tight text-ink-50">Configurações</h1>
-        <p className="text-sm text-ink-500">Ajustes do pipeline, fontes, filtros e hosts bloqueados. As mudanças valem no próximo run, sem deploy, e cada arquivo guarda um backup.</p>
+        <p className="text-sm text-ink-500">Ajustes do pipeline, fontes, filtros e hosts bloqueados. Consulte o histórico para conferir as alterações.</p>
       </header>
 
       <div className="rounded-2xl border border-white/10 bg-[#0A0A14]/88 shadow-card backdrop-blur-2xl">
-        <div className="flex items-center gap-0.5 overflow-x-auto border-b border-white/8 px-3 pt-2 [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] desktop:[mask-image:none] [&::-webkit-scrollbar]:hidden">
+        <div className="flex flex-wrap items-center gap-0.5 border-b border-white/8 px-3 pt-2">
           {TABS.map(t => (
             <button
               key={t.id}
@@ -315,7 +318,12 @@ export default function SettingsPanel({ backendReady }: Props) {
         </div>
         <div className="p-3 sm:p-4">
           {tab === 'ajustes'
-            ? <RuntimeSettingsForm backendReady={backendReady} />
+            ? <div className="space-y-4">
+              <SecretsPanel backendReady={backendReady} />
+              <RuntimeSettingsForm backendReady={backendReady} />
+            </div>
+            : tab === 'historico'
+            ? <AuditPanel backendReady={backendReady} />
             : tab === 'player'
             ? <PlayerSettings />
             : tab === 'desktop'

@@ -229,7 +229,8 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
   const [editing, setEditing] = useState<ConfigItem | 'new' | null>(null)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<{ text: string; undo?: ConfigItem } | null>(null)
+  const [selected, setSelected] = useState<string[]>([])
+  const [notice, setNotice] = useState<{ text: string; undo?: ConfigItemAction[] } | null>(null)
 
   const load = useCallback(async () => {
     if (!backendReady) return
@@ -245,7 +246,47 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
 
   useEffect(() => deferEffect(load), [load])
 
-  const run = useCallback(async (actions: ConfigItemAction[], done: string, undo?: ConfigItem) => {
+  function restore(item: ConfigItem): ConfigItemAction {
+    return { action: 'add', fields: fieldsOf(spec, item), state: item.state, reason: item.state === 'quarantine' ? item.reason : item.note ?? '' }
+  }
+
+  async function batch(actions: ConfigItemAction[], originals?: ConfigItem[]) {
+    if (actions[0]?.action === 'delete' && !window.confirm(`Apagar a seleção (${actions.length})? Os itens restaurados voltarão ao fim da lista.`)) return
+    setBusy(true)
+    setActionError(null)
+    setNotice(null)
+    const passed: string[] = []
+    const failed: string[] = []
+    const undo: ConfigItemAction[] = []
+    // Cada POST regrava o mesmo arquivo. Não disputar o próximo com o anterior.
+    for (const [index, action] of actions.entries()) {
+      const item = originals?.[index]
+      const label = item ? itemLabel(kind, item) : action.id ?? action.fields?.[spec.primary] ?? 'Item'
+      try {
+        const res = await applyConfigItem(kind, action)
+        if (!res.ok) throw new Error(res.error ?? 'Falha ao salvar')
+        passed.push(label)
+        if (item) undo.push(action.action === 'delete' ? restore(item) : {
+          action: 'state', id: item.id, state: item.state,
+          ...(item.state === 'quarantine' && { reason: item.reason }),
+        })
+      } catch (e) {
+        failed.push(`${label}: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
+    setSelected([])
+    if (passed.length) {
+      const text = actions.length === 1 && actions[0].action === 'add'
+        ? 'Item restaurado no fim da lista.'
+        : `${originals ? 'Concluído' : 'Restaurado'} (${passed.length}): ${passed.join(', ')}`
+      setNotice({ text, undo })
+    }
+    if (failed.length) setActionError(`Falha (${failed.length}): ${failed.join(' · ')}`)
+    await load()
+    setBusy(false)
+  }
+
+  const run = useCallback(async (actions: ConfigItemAction[], done: string, undo?: ConfigItemAction[]) => {
     setBusy(true)
     setActionError(null)
     try {
@@ -253,6 +294,7 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
         const res = await applyConfigItem(kind, action)
         if (!res.ok) throw new Error(res.error ?? 'Falha ao salvar')
       }
+      setSelected([])
       setEditing(null)
       setNotice({ text: done, undo })
       await load()
@@ -284,27 +326,28 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
   }
 
   const page = visible.slice(0, limit)
+  const picked = page.filter(item => selected.includes(item.id))
   const hasRate = kind === 'sources'
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 [overflow-wrap:anywhere]">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="max-w-2xl">
           <p className="text-sm text-ink-300">{spec.intro}</p>
           <p className="mt-1 text-xs text-ink-500">{spec.applies}</p>
         </div>
-        <button type="button" onClick={() => { setActionError(null); setEditing('new') }} className={primaryButton}>
+        <button type="button" disabled={busy} onClick={() => { setActionError(null); setEditing('new') }} className={primaryButton}>
           Adicionar {spec.singular}
         </button>
       </div>
 
       <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por estado">
-        <button type="button" onClick={() => { setStateFilter(''); setLimit(PAGE) }} aria-pressed={stateFilter === ''}
+        <button type="button" onClick={() => { setStateFilter(''); setLimit(PAGE); setSelected([]) }} aria-pressed={stateFilter === ''}
           className={`min-h-11 rounded-full border px-3 text-xs font-bold transition ${stateFilter === '' ? 'border-violet-400/40 bg-violet-400/15 text-violet-100' : 'border-white/10 text-ink-400 hover:text-ink-100'}`}>
           Todos <span className="ml-1 font-mono text-ink-500">{data.total.toLocaleString('pt-BR')}</span>
         </button>
         {data.states.map(key => (
-          <button key={key} type="button" onClick={() => { setStateFilter(key); setLimit(PAGE) }} aria-pressed={stateFilter === key}
+          <button key={key} type="button" onClick={() => { setStateFilter(key); setLimit(PAGE); setSelected([]) }} aria-pressed={stateFilter === key}
             className={`min-h-11 rounded-full border px-3 text-xs font-bold transition ${stateFilter === key ? 'border-violet-400/40 bg-violet-400/15 text-violet-100' : 'border-white/10 text-ink-400 hover:text-ink-100'}`}>
             {spec.states[key]?.label ?? key} <span className="ml-1 font-mono text-ink-500">{(data.counts[key] ?? 0).toLocaleString('pt-BR')}</span>
           </button>
@@ -312,7 +355,7 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
       </div>
 
       <div className="flex flex-col gap-2 sm:flex-row">
-        <input type="search" value={query} onChange={event => { setQuery(event.target.value); setLimit(PAGE) }}
+        <input type="search" value={query} onChange={event => { setQuery(event.target.value); setLimit(PAGE); setSelected([]) }}
           placeholder={`Buscar em ${spec.title.toLowerCase()}`} aria-label={`Buscar em ${spec.title.toLowerCase()}`} className={`${inputClass} min-h-11`} />
         <select value={sort} onChange={event => setSort(event.target.value as SortKey)} aria-label="Ordenar"
           className={`${inputClass} min-h-11 sm:w-56`}>
@@ -323,15 +366,33 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
         </select>
       </div>
 
+      {page.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-300">
+          <label className="flex min-h-11 items-center gap-2 px-2">
+            <input type="checkbox" disabled={busy} aria-label="Selecionar página" checked={picked.length === page.length}
+              onChange={e => setSelected(e.target.checked ? page.map(item => item.id) : [])} />
+            Selecionar página ({picked.length}/{page.length})
+          </label>
+          {picked.length > 0 && <>
+            {Object.entries({ quarantine: 'Pôr em quarentena', active: 'Reativar seleção', blocked: 'Bloquear seleção', ignored: 'Liberar seleção', disabled: 'Desligar seleção' })
+              .filter(([state]) => data.states.includes(state))
+              .map(([state, label]) => {
+                const targets = picked.filter(item => item.state !== state)
+                return <button key={state} className="btn-ghost min-h-11 text-xs" disabled={busy || !targets.length}
+                  onClick={() => void batch(targets.map(({ id }) => ({ action: 'state', id, state })), targets)}>{label}</button>
+              })}
+            <button className="btn-ghost min-h-11 text-xs text-red-300" disabled={busy}
+              onClick={() => void batch(picked.map(({ id }) => ({ action: 'delete', id })), picked)}>Apagar seleção</button>
+          </>}
+        </div>
+      )}
+      {loadError && <p role="alert" className="text-sm text-red-300">{loadError}</p>}
       {notice && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.06] px-3 py-2 text-sm text-emerald-200">
           <span>{notice.text}</span>
-          {notice.undo && (
+          {!!notice.undo?.length && (
             <button type="button" className="btn-ghost min-h-11 text-xs" disabled={busy}
-              onClick={() => {
-                const undo = notice.undo!
-                void run([{ action: 'add', fields: fieldsOf(spec, undo), state: undo.state, reason: undo.state === 'quarantine' ? undo.reason : undo.note ?? '' }], 'Item restaurado no fim da lista.')
-              }}>
+              onClick={() => void batch(notice.undo!)}>
               Desfazer
             </button>
           )}
@@ -359,7 +420,11 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
             const secondary = kind === 'sources' ? [item.group, item.notes].filter(Boolean).join(' · ') : kind === 'blocked_hosts' ? item.note : ''
             return (
               <li key={`${item.id}:${item.line}`} className="flex items-stretch">
-                <button type="button" onClick={() => { setActionError(null); setEditing(item) }}
+                <label className="flex min-w-11 items-center justify-center">
+                  <input type="checkbox" disabled={busy} aria-label={`Selecionar ${itemLabel(kind, item)}`} checked={selected.includes(item.id)}
+                    onChange={e => setSelected(e.target.checked ? [...selected, item.id] : selected.filter(id => id !== item.id))} />
+                </label>
+                <button type="button" disabled={busy} onClick={() => { setActionError(null); setEditing(item) }}
                   className="grid min-w-0 flex-1 gap-1 px-3 py-3 text-left transition hover:bg-white/[0.04] focus-visible:bg-white/[0.06] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4"
                   aria-label={`Editar ${itemLabel(kind, item)}`}>
                   <span className="min-w-0">
@@ -413,7 +478,7 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
           error={actionError}
           onClose={() => { setEditing(null); setActionError(null) }}
           onSubmit={actions => void run(actions, editing === 'new' ? 'Item adicionado.' : 'Alterações salvas.')}
-          onDelete={item => void run([{ action: 'delete', id: item.id }], `${itemLabel(kind, item)} apagado.`, item)}
+          onDelete={item => void run([{ action: 'delete', id: item.id }], `${itemLabel(kind, item)} apagado.`, [restore(item)])}
         />
       )}
     </div>
