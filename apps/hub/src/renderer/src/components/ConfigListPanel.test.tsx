@@ -136,3 +136,53 @@ describe('ConfigListPanel', () => {
     expect(screen.getByLabelText('Carregando filtros')).toBeInTheDocument()
   })
 })
+
+it('confirma o lote, continua após falha e restaura somente os apagados', async () => {
+  const user = userEvent.setup()
+  api.getConfigItems.mockResolvedValue(response(sources))
+  api.applyConfigItem.mockReset().mockRejectedValueOnce(new Error('conflito')).mockResolvedValue({ ok: true })
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+  render(<ConfigListPanel kind="sources" backendReady />)
+  await user.click(await screen.findByLabelText('Selecionar página'))
+  await user.click(screen.getByText('Apagar seleção'))
+  expect(api.applyConfigItem).not.toHaveBeenCalled()
+  await user.click(screen.getByText('Apagar seleção'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('br-pluto: conflito')
+  expect(screen.getByRole('status')).toHaveTextContent('br-ruim')
+  await user.click(screen.getByText('Desfazer'))
+  expect(api.applyConfigItem).toHaveBeenCalledTimes(3)
+  expect(api.applyConfigItem.mock.calls[2][1]).toMatchObject({ action: 'add', state: 'quarantine', fields: { name: 'br-ruim' } })
+  confirm.mockRestore()
+})
+
+it('limita o lote ao filtro e permite desfazer a quarentena', async () => {
+  const user = userEvent.setup()
+  api.getConfigItems.mockResolvedValue(response(sources))
+  api.applyConfigItem.mockReset().mockResolvedValue({ ok: true })
+  render(<ConfigListPanel kind="sources" backendReady />)
+  await user.click(await screen.findByLabelText('Selecionar página'))
+  await user.type(screen.getByRole('searchbox'), 'pluto')
+  expect(screen.queryByText('Apagar seleção')).toBeNull()
+  await user.click(screen.getByLabelText('Selecionar br-pluto'))
+  await user.click(screen.getByText('Pôr em quarentena'))
+  await user.click(await screen.findByText('Desfazer'))
+  expect(api.applyConfigItem.mock.calls.map(call => call[1])).toEqual([
+    { action: 'state', id: 'br-pluto', state: 'quarantine' },
+    { action: 'state', id: 'br-pluto', state: 'active' },
+  ])
+})
+
+it('bloqueia somente os hosts liberados e não oferece ações de fonte', async () => {
+  const user = userEvent.setup()
+  const host = { ...base, id: 'local.invalid', host: 'local.invalid', state: 'ignored' }
+  api.getConfigItems.mockResolvedValue({ ...response([host]), kind: 'blocked_hosts', states: ['blocked', 'ignored'] })
+  api.applyConfigItem.mockReset().mockResolvedValue({ ok: true })
+  render(<ConfigListPanel kind="blocked_hosts" backendReady />)
+  await user.click(await screen.findByLabelText('Selecionar página'))
+  expect(screen.queryByText('Pôr em quarentena')).toBeNull()
+  expect(screen.getByText('Liberar seleção')).toBeDisabled()
+  await user.click(screen.getByText('Bloquear seleção'))
+  expect(api.applyConfigItem).toHaveBeenCalledWith('blocked_hosts', { action: 'state', id: host.id, state: 'blocked' })
+  await user.click(await screen.findByText('Desfazer'))
+  expect(api.applyConfigItem).toHaveBeenLastCalledWith('blocked_hosts', { action: 'state', id: host.id, state: 'ignored' })
+})

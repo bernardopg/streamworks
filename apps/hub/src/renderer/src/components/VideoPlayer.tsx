@@ -110,6 +110,8 @@ const LIVE_GAP_JUMP_MAX_S = 5
 // Atraso extra tolerado depois de uma travada antes de voltar à borda.
 const LIVE_CATCHUP_SLACK_S = 8
 const RECONNECT_NOTE = ' · reconectando ao vivo'
+/** Espera por dados antes de avisar que o vídeo parou para carregar. */
+const BUFFERING_NOTICE_MS = 400
 
 function destroyMpegts(player: mpegts.Player): void {
   try {
@@ -240,7 +242,7 @@ function kindLabel(kind: StreamKind): string {
 const formatPlaybackTime = formatPlaybackClock
 
 /** Pill de estado do playback no topo do painel lateral. */
-function StatusPill({ status, vod = false }: { status: Status; vod?: boolean }) {
+function StatusPill({ status, vod = false, waiting = false }: { status: Status; vod?: boolean; waiting?: boolean }) {
   const map: Record<Status, { label: string; cls: string; dot: string; pulse?: boolean }> = {
     probing: { label: 'Verificando', cls: 'border-amber-400/25 bg-amber-400/10 text-amber-200', dot: 'bg-amber-300', pulse: true },
     loading: { label: 'Conectando', cls: 'border-violet-400/25 bg-violet-400/10 text-violet-200', dot: 'bg-violet-300', pulse: true },
@@ -248,7 +250,7 @@ function StatusPill({ status, vod = false }: { status: Status; vod?: boolean }) 
     error: { label: 'Falha', cls: 'border-red-400/25 bg-red-400/10 text-red-300', dot: 'bg-red-400' },
     mpv: { label: 'No mpv', cls: 'border-sky-400/25 bg-sky-400/10 text-sky-200', dot: 'bg-sky-300' },
   }
-  const s = map[status]
+  const s = status === 'playing' && waiting ? { ...map.loading, label: 'Carregando' } : map[status]
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-[0.22em] ${s.cls}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${s.dot} ${s.pulse ? 'animate-pulse' : ''}`} />
@@ -351,6 +353,8 @@ export default function VideoPlayer({
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [paused, setPaused] = useState(false)
+  // O motor já abriu, mas o vídeo está parado à espera de dados.
+  const [buffering, setBuffering] = useState(false)
   const [playbackPosition, setPlaybackPosition] = useState(0)
   const [playbackDuration, setPlaybackDuration] = useState(0)
   const [streamNote, setStreamNote] = useState('')
@@ -1590,19 +1594,35 @@ export default function VideoPlayer({
     if (!v) return
     setPlaybackPosition(0)
     setPlaybackDuration(0)
-    const onPause = () => setPaused(true)
-    const onPlaying = () => setPaused(false)
+    // O Safari dispara `loadeddata` com o primeiro quadro e pode levar segundos
+    // até andar. `waiting` e `playing` dizem se a imagem anda de fato; a espera
+    // curta de um salto não chega a mostrar o aviso.
+    let waitTimer: number | undefined
+    let waitedAt = 0
+    const endWait = () => { window.clearTimeout(waitTimer); setBuffering(false) }
+    const onWaiting = () => {
+      waitedAt = v.currentTime
+      window.clearTimeout(waitTimer)
+      waitTimer = window.setTimeout(() => setBuffering(true), BUFFERING_NOTICE_MS)
+    }
+    const onPause = () => { setPaused(true); endWait() }
+    const onPlaying = () => { setPaused(false); endWait() }
     const syncTimeline = () => {
+      if (v.currentTime > waitedAt + 0.1 && !v.seeking) endWait()
       const offset = vodWindow.current?.offset ?? 0
       setPlaybackPosition(offset + (Number.isFinite(v.currentTime) ? v.currentTime : 0))
       setPlaybackDuration(vodWindow.current?.total || (Number.isFinite(v.duration) && v.duration > 0 ? offset + v.duration : 0))
     }
+    setBuffering(false)
+    v.addEventListener('waiting', onWaiting)
     v.addEventListener('pause', onPause)
     v.addEventListener('playing', onPlaying)
     v.addEventListener('timeupdate', syncTimeline)
     v.addEventListener('durationchange', syncTimeline)
     v.addEventListener('loadedmetadata', syncTimeline)
     return () => {
+      window.clearTimeout(waitTimer)
+      v.removeEventListener('waiting', onWaiting)
       v.removeEventListener('pause', onPause)
       v.removeEventListener('playing', onPlaying)
       v.removeEventListener('timeupdate', syncTimeline)
@@ -1951,7 +1971,7 @@ export default function VideoPlayer({
         hidden={minimized || stage}
       >
         <div className="mb-5 flex items-center justify-between">
-          <StatusPill status={status} vod={isVod} />
+          <StatusPill status={status} vod={isVod} waiting={buffering} />
           <button
             onClick={() => setDrawerOpen(false)}
             className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 text-ink-400 transition hover:border-white/25 hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/40"
@@ -2091,12 +2111,18 @@ export default function VideoPlayer({
                 playsInline
                 muted={muted}
                 aria-label={`Vídeo — ${channel.title}`}
-                onPlay={() => setStatus('playing')}
                 onClick={onVideoClick}
                 onTouchStart={onVideoTouchStart}
                 onTouchEnd={onVideoTouchEnd}
                 style={swipeZap ? { touchAction: 'none' } : undefined}
               />
+
+              {status === 'playing' && buffering && !paused && (
+                <div role="status" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+                  <span className={`rounded-full border-2 border-violet-400 border-t-transparent animate-spin ${dock ? 'h-5 w-5' : 'h-20 w-20'}`} />
+                  <span className="sr-only">Carregando vídeo</span>
+                </div>
+              )}
 
               {/* Toque: pausar e pular ficam no centro, ao alcance do polegar. */}
               {status === 'playing' && !minimized && touchUi && !paused && (
@@ -2352,7 +2378,7 @@ export default function VideoPlayer({
           <button onClick={onToggleMinimize} aria-label="Expandir player" className="flex h-full min-w-0 flex-1 flex-col justify-center text-left focus:outline-none">
             <span className="truncate text-sm font-bold text-white">{title}</span>
             <span className="truncate text-[11px] text-ink-400">
-              {status === 'error' ? 'Fonte indisponível' : status === 'playing' ? headerSubtitle : 'Abrindo…'}
+              {status === 'error' ? 'Fonte indisponível' : status !== 'playing' ? 'Abrindo…' : buffering ? 'Carregando…' : headerSubtitle}
             </span>
           </button>
           {status === 'playing' && (
@@ -2377,7 +2403,7 @@ export default function VideoPlayer({
               <h2 className="truncate text-base font-black leading-tight text-white">{title}</h2>
               <div className="truncate text-xs text-ink-400">{headerSubtitle}</div>
             </div>
-            <StatusPill status={status} vod={isVod} />
+            <StatusPill status={status} vod={isVod} waiting={buffering} />
           </div>
           {channelInfo}
           </div>

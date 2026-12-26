@@ -38,6 +38,8 @@ from telegram_outbox import record_message
 
 ROOT = Path(os.environ.get("STREAMWORKS_ROOT", "/opt/streamworks"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+import runtime_settings  # noqa: E402
+import secret_store  # noqa: E402
 from iptv_presets import (  # noqa: E402
     DEFAULT_FULL_PRESET,
     DEFAULT_PIPELINE_PRESET,
@@ -152,14 +154,29 @@ def load_env() -> dict[str, str]:
 
 
 ENV = load_env()
-TOKEN = ENV["TELEGRAM_BOT_TOKEN"]
+
+
+def _bot_token() -> str:
+    return secret_store.get(
+        ROOT / "config", "TELEGRAM_BOT_TOKEN", ENV.get("TELEGRAM_BOT_TOKEN", "")
+    )
+
+
+def _daily_preset() -> str:
+    name = runtime_settings.get(
+        ROOT / "config",
+        "STREAMWORKS_PIPELINE_PRESET",
+        ENV.get("STREAMWORKS_PIPELINE_PRESET", DEFAULT_PIPELINE_PRESET),
+    )
+    return name if name in PRESETS else DEFAULT_PIPELINE_PRESET
+
+
 CHAT_ID = int(ENV["TELEGRAM_CHAT_ID"])
-API = f"https://api.telegram.org/bot{TOKEN}"
 
 
 def api_call(method: str, payload: dict, timeout: int = 60) -> dict:
     req = urllib.request.Request(
-        f"{API}/{method}",
+        f"https://api.telegram.org/bot{_bot_token()}/{method}",
         data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
     )
@@ -937,7 +954,9 @@ def cmd_enrich(arg: str = "") -> str:
             budget = int(field)
         else:
             return "⚠️ Uso: /enrich [n|all] [movie|series]"
-    if not (os.environ.get("TMDB_API_TOKEN") or ENV.get("TMDB_API_TOKEN")):
+    if not secret_store.get(
+        ROOT / "config", "TMDB_API_TOKEN", ENV.get("TMDB_API_TOKEN", "")
+    ):
         return "⚠️ TMDB_API_TOKEN ausente no .env; o vod-enrich não tem como rodar."
     if pipeline_running():
         return f"⚠️ Já existe uma execução ativa.\n\n{_run_progress()[0]}"
@@ -1155,11 +1174,19 @@ def _preset_or_error(arg: str, default: str) -> tuple[str, str | None]:
 def _workers_label(preset: str, kind: str) -> str:
     """Workers efetivos: a full com VPN usa IPTV_PRESET_WORKERS_VPN no runner."""
     workers, timeout = PRESETS[preset]
+    workers = (
+        runtime_settings.get(
+            ROOT / "config", "IPTV_PRESET_WORKERS", ENV.get("IPTV_PRESET_WORKERS", "")
+        )
+        or workers
+    )
     label = f"{workers} workers, {timeout}s"
     vpn_workers = (
-        os.environ.get("IPTV_PRESET_WORKERS_VPN")
-        or ENV.get("IPTV_PRESET_WORKERS_VPN")
-        or ""
+        runtime_settings.get(
+            ROOT / "config",
+            "IPTV_PRESET_WORKERS_VPN",
+            ENV.get("IPTV_PRESET_WORKERS_VPN", ""),
+        )
     ).strip()
     if kind == "full" and vpn_workers.isdigit():
         label += f"; {vpn_workers} workers com VPN"
@@ -1168,7 +1195,7 @@ def _workers_label(preset: str, kind: str) -> str:
 
 def preset_menu(kind: str) -> tuple[str, list]:
     """Teclado de presets para /trigger e /full sem argumento."""
-    default = DEFAULT_FULL_PRESET if kind == "full" else DEFAULT_PIPELINE_PRESET
+    default = DEFAULT_FULL_PRESET if kind == "full" else _daily_preset()
     names = [default, *(name for name in PRESETS if name != default)]
     buttons = [
         {
@@ -1195,7 +1222,7 @@ def preset_menu(kind: str) -> tuple[str, list]:
 
 
 def cmd_trigger(arg: str = "") -> str:
-    preset, error = _preset_or_error(arg, DEFAULT_PIPELINE_PRESET)
+    preset, error = _preset_or_error(arg, _daily_preset())
     if error:
         return error
     if pipeline_running():
@@ -2048,7 +2075,7 @@ def main() -> None:
         try:
             # Delivery and heartbeat failures must not starve incoming commands.
             try:
-                drain_outbox(ROOT, TOKEN, str(CHAT_ID))
+                drain_outbox(ROOT, _bot_token(), str(CHAT_ID))
                 maybe_send_progress_update()
                 maybe_notify_enrich()
                 maybe_notify_interrupted()

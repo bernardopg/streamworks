@@ -32,13 +32,25 @@ conferência dele com o primeiro run do CI estão em
 |---|---|---:|---:|---:|---:|---:|
 | Pipeline, CLI e catálogo | `src/` | **99,6%** (16.213/16.275) | 99,2% (5.361/5.402) | 0/39 | 99,1% | 100% |
 | Control Room | `src/control_room_*` | **99,6%** (4.106/4.124) | 98,6% (1.452/1.472) | 0/2 | 99,0% | 100% |
-| Ferramentas | `tools/` | **80,3%** (4.198/5.227) | 75,9% (1.340/1.766) | 7/36 | 79,8% | 90% |
+| Ferramentas | `tools/` | **92,5%** (6.032/6.524) | 87,4% | — | 90,0% | 90% |
 | Hub React | `apps/hub/src/renderer/` | **93,5%** (3.870/4.137) | 85,0% (4.098/4.823) | 0/65 | 93,0% | 95% |
-| Hub Electron | `apps/hub/src/main/`, `src/preload/` | **25,2%** (308/1.223) | 32,2% (256/795) | 2/11 | 24,6% | 80% |
-| Android (JVM) | `apps/android/app/src/main/` | **33,8%** (2.939/8.686) | 35,9% (2.281/6.352) | 22/71 | 33,3% | 60% |
+| Hub Electron | `apps/hub/src/main/`, `src/preload/` | **89,8%** (1.258/1.401) | 78,0% (771/989) | 0/18 | 89,3% | 90% |
+| Android (JVM) | `apps/android/app/src/main/` | **44,5%** (5.460/12.271) | 42,9% (4.327/10.084) | 18/87 | 44,0% | 60% |
 | Relatório estático | `src/reporting/dashboard/` | **90,9%** (1.078/1.186), no Chromium | sem medição | 0/1 | 90,4% | 95% |
 | Site público | `site/src/`, `site/scripts/` | **24,3%** (154/633), `.astro` estimado | 46,9% (122/260) | 11/21 | 23,8% | 80% |
 | **Total medido** | | **77,4%** (31.634/40.858) | | | | |
+
+A linha do Android vem da coleta local de 2026-12-26 com JaCoCo e JDK 27.0.1.1.
+A COV-09 partiu de 5.149/12.163 linhas (42,33% em `503c32a0`). A medição com
+as alterações de AUD-15 e COV-09 sobre `ea020018` cobre os testes JVM.
+A linha das ferramentas também é local, de 2026-12-26 (COV-06, Python 3.11, com
+os testes que exercitam `tools/`); o run anterior do CI dava 80,3%.
+A confirmação no CI e a meta de 60% continuam pendentes.
+
+A linha do Electron vem da medição local da COV-08 em 2026-12-26 (Linux,
+Node 24.24.0, Vitest 5.1.2 com V8), ainda sem confirmação no `main`. O Hub
+passou de 443/1.398 linhas do Electron para 1.233/1.376 no processo principal
+e 25/25 no preload. O total histórico da tabela continua sendo o do CI.
 
 A linha do relatório estático vem do run 48595617501 do `Coverage` no
 branch da COV-11 (commit `e05b7d15e33f`); com ela e o site o total do run
@@ -96,13 +108,13 @@ Pisos e catraca:
   pontos faltam.
 - Linhas de produção alteradas precisam de pelo menos 80% de cobertura nos
   componentes de `changed_production_lines.components` (pipeline, Control
-  Room, ferramentas, Hub React, site e relatório estático). Android e
-  Electron ficam fora até COV-08/09/10, com o motivo em
-  `changed_production_lines.excluded`; os pisos deles continuam valendo.
+  Room, ferramentas, Hub React, Electron, site e relatório estático). Android
+  fica fora até COV-09/10, com o motivo em `changed_production_lines.excluded`.
+  O piso do Android continua valendo.
   Arquivo sem instrumentação no run (estimado) não entra na conta.
 - No PR, o job "Cobertura das linhas alteradas" do `ci.yml` confere as linhas
   do diff com o LCOV que o pytest e o Vitest do próprio run gravam: mede
-  `src/` e o renderer do Hub, sem rodar a suíte de novo. `tools/` fica com o
+  `src/` e o Hub (renderer, main e preload) sem repetir a suíte. `tools/` fica com o
   workflow noturno, que confere as linhas alteradas desde o último run que
   chegou ao fim (verde ou vermelho), para que um dia reprovado não congele a
   janela.
@@ -126,9 +138,9 @@ Gate do PR (`ci.yml`), que este relatório não substitui:
 
 - `pytest` com `--cov=src --cov-branch --cov-fail-under=93`, no Python 3.11.
 - `npm run test:coverage` no Hub, com os limites de `apps/hub/vitest.config.ts`
-  sobre o renderer.
+  separados para renderer, main e preload.
 - "Cobertura das linhas alteradas": 80% das linhas do diff em `src/` e no
-  renderer, e a guarda dos pisos.
+  Hub (renderer, main e preload), e a guarda dos pisos.
 
 ## O que ainda não é medido
 

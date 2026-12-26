@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, baixo, vod, fase-3]
 related_tasks: [PIPE-01, AUD-01]
-last_updated: 2026-12-10
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -60,3 +60,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 ## Notas
 
 - Fase 3 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
+
+- 2026-12-26: medido que `vod.m3u` não pode ser refeito a partir do `vod.db`: o banco guarda uma linha por URL, títulos tratados e só parte dos atributos. A lista continua na máquina de cálculo. O snapshot do VOD já ia ao host só com banco e manifesto; a cópia que sobrava era a do espelho `playlists/current/`, com 496 MB, que nenhum cliente lê.

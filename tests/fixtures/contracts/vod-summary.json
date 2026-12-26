@@ -1,0 +1,24 @@
+{
+  "available": true,
+  "built_at": "2023-11-14T22:13:20+00:00",
+  "countries": [
+    {
+      "count": 2,
+      "value": "BR"
+    }
+  ],
+  "episodes": 1,
+  "genres": [],
+  "genres_by": {
+    "movies": [],
+    "series": []
+  },
+  "movie_sources": 1,
+  "movies": 1,
+  "ok": true,
+  "recordings": 1,
+  "run_id": "run-http",
+  "sections": [],
+  "series": 1,
+  "view": "titles"
+}

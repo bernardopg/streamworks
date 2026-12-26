@@ -15,6 +15,10 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import com.streamworks.android.ui.DeviceTier
+import com.streamworks.android.ui.resolveDeviceProfile
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
@@ -77,12 +81,12 @@ class PlaybackController(context: Context) {
     /**
      * Os decoders `c2.goldfish.*` do emulador falharam no meio de lives H.264
      * reais (2026-10-15, mesmo com -gpu host); o de software `c2.android.*`
-     * decodifica. Em aparelho real esses nomes não existem e a ordem não muda.
+     * decodifica. Fora desse caso, priorizamos hardware para vídeo.
      */
-    private val emulatorDecodersLast = androidx.media3.exoplayer.mediacodec.MediaCodecSelector { mimeType, secure, tunneling ->
+    private val preferredDecoders = androidx.media3.exoplayer.mediacodec.MediaCodecSelector { mimeType, secure, tunneling ->
         androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
             .getDecoderInfos(mimeType, secure, tunneling)
-            .sortedBy { it.name.startsWith("c2.goldfish.") }
+            .sortedBy { decoderPriority(it.name, it.hardwareAccelerated, mimeType.startsWith("video/")) }
     }
 
     private val okHttp = OkHttpClient.Builder()
@@ -104,8 +108,17 @@ class PlaybackController(context: Context) {
         appContext,
         DefaultRenderersFactory(appContext)
             .setEnableDecoderFallback(true)
-            .setMediaCodecSelector(emulatorDecodersLast),
+            .setMediaCodecSelector(preferredDecoders),
     )
+        .apply {
+            streamingWindow(resolveDeviceProfile(appContext, 0).tier == DeviceTier.LOW)?.let { (min, max) ->
+                // Mantém os limiares de partida e retomada do Media3.
+                setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMsForStreaming(
+                    min, max, DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                    DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                ).build())
+            }
+        }
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
         .setAudioAttributes(
             AudioAttributes.Builder()
@@ -118,6 +131,27 @@ class PlaybackController(context: Context) {
         .apply {
             playWhenReady = true
             setHandleAudioBecomingNoisy(true)
+            // Entre variantes adaptativas, sem impedir TS de resolução única.
+            val display = androidx.media3.common.util.Util.getCurrentDisplayModeSize(appContext)
+            val (width, height) = videoBounds(display.x, display.y)
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setViewportSizeToPhysicalDisplaySize(true)
+                .setMaxVideoSize(width, height)
+                .build()
+            addAnalyticsListener(object : AnalyticsListener {
+                override fun onVideoDecoderInitialized(
+                    eventTime: AnalyticsListener.EventTime, decoderName: String,
+                    initializedTimestampMs: Long, initializationDurationMs: Long,
+                ) {
+                    DiagnosticsLogger.log("player", "video_decoder", mapOf("decoder" to decoderName))
+                }
+
+                override fun onVideoSizeChanged(eventTime: AnalyticsListener.EventTime, videoSize: androidx.media3.common.VideoSize) {
+                    if (videoSize.width > 0) DiagnosticsLogger.log("player", "video_size", mapOf(
+                        "width" to videoSize.width.toString(), "height" to videoSize.height.toString(),
+                    ))
+                }
+            })
         }
 
     private val playServicesAvailable = runCatching {
@@ -410,12 +444,7 @@ class PlaybackController(context: Context) {
             load(item.localConfiguration!!.uri.toString(), item.mediaMetadata, Kind.MPEGTS)
             return true
         }
-        if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-            // Live HLS ficou para trás da janela: volta para a borda.
-            activePlayer.seekToDefaultPosition()
-            activePlayer.prepare()
-            return true
-        }
+        if (recoverLiveWindow(activePlayer, error.errorCode)) return true
         if (!recoverable() || !live.hasPlayed) return false
         val step = liveFailed()
         if (step is LiveStep.Reopen) apply(step) else recoveringState.value = false
@@ -738,11 +767,7 @@ class PlaybackController(context: Context) {
             } else {
                 target.setMediaItem(item)
             }
-            target.prepare()
-            if (position > 0 && target.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
-                target.seekTo(position)
-            }
-            target.playWhenReady = play
+            resumeOnTarget(target, position, play)
         }
     }
 
@@ -783,7 +808,41 @@ class PlaybackController(context: Context) {
         localPlayer.removeListener(progressListener)
         castPlayer?.removeListener(progressListener)
         mediaSession.release()
-        castPlayer?.release()
-        localPlayer.release()
+        releasePlayers(castPlayer, localPlayer)
     }
 }
+
+/** Retoma a posição só quando o destino permite seek, inclusive na troca para Cast. */
+internal fun resumeOnTarget(target: Player, position: Long, play: Boolean) {
+    target.prepare()
+    if (position > 0 && target.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
+        target.seekTo(position)
+    }
+    target.playWhenReady = play
+}
+
+internal fun recoverLiveWindow(player: Player, errorCode: Int): Boolean {
+    if (errorCode != PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) return false
+    player.seekToDefaultPosition()
+    player.prepare()
+    return true
+}
+
+internal fun releasePlayers(cast: Player?, local: Player) {
+    try {
+        cast?.release()
+    } finally {
+        local.release()
+    }
+}
+
+internal fun decoderPriority(name: String, hardware: Boolean, video: Boolean): Int = when {
+    name.startsWith("c2.goldfish.") -> 2
+    video && hardware -> 0
+    else -> 1
+}
+
+internal fun streamingWindow(low: Boolean) = if (low) 15_000 to 30_000 else null
+
+// A tela do celular pode estar em pé quando a sessão de vídeo é criada.
+internal fun videoBounds(x: Int, y: Int) = maxOf(x, y) to minOf(x, y)

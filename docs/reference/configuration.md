@@ -12,11 +12,68 @@ config/
   epgs.txt              → guias XMLTV/EPG
   profiles.json         → perfis temáticos
   gui_settings.json     → parâmetros persistidos pela GUI
+  runtime_settings.json → ajustes validados, versão e data da gravação
+  runtime_run.json      → versão da última exportação para um job
 ```
 
 Altere pela GUI (`streamworks desktop → Configurações`) ou diretamente no editor. Após mudança manual, rode o comando correspondente (ver tabela ao final).
 
 ---
+
+## Ajustes e credenciais em execução
+
+`GET /api/runtime-settings` lista os ajustes editáveis. Cada entrada inclui tipo,
+limites, escolhas, grupo, ajuda, padrão (`default`), sugestão de preenchimento
+(`placeholder`), consumidores e momento de aplicação. Um padrão vazio depende
+do preset ou do tipo do job. `base` mostra as chaves do catálogo presentes no
+ambiente da Control Room. `values` contém apenas as substituições da interface.
+`POST /api/runtime-settings` substitui o conjunto `env` inteiro. Omitir a chave
+ou enviar um valor vazio restaura a base.
+
+Cada gravação gera uma `version` e uma data UTC em `updated_at`. Compare a versão
+com `run_version`, registrada quando um job prepara o ambiente. Essa marca
+indica a última exportação, sem garantir que a execução terminou. Arquivos
+antigos sem metadados continuam válidos e recebem versão ao salvar.
+
+- `immediate` vale no próximo uso, como o registro HTTP na Control Room ou a
+  próxima chamada do bot ao Telegram.
+- `next_run` mantém os valores de um job em curso. O bot já consulta o preset
+  diário e os workers ao preparar o próximo comando. As cadências entram na
+  próxima leitura pelo reconciliador de timers.
+- `restart` depende do serviço indicado na ajuda da chave.
+
+O teste `tests/test_runtime_inventory.py` percorre a AST de `src/`. Uma leitura
+literal nova precisa de uma entrada em `src/runtime_settings.py` ou de uma
+exceção nominal agrupada por motivo no teste. Caminhos, parâmetros internos
+e credenciais ficam fora do formulário de ajustes.
+
+### Trocar e revogar segredos
+
+`GET /api/secrets` informa presença, origem (`ui`, `env` ou vazia), última
+alteração local e possibilidade de revogação. Para trocar, envie `action=set`,
+`key` e `value` por JSON em `POST /api/secrets`. Para revogar, envie
+`action=revoke` e `key`. As escritas exigem a mesma origem e autenticação de
+controle das demais alterações. A resposta contém apenas metadados.
+
+O arquivo local `data/runtime_secrets.json` contém valores em claro com modo
+`0600` e substituição atômica. Restrinja também o acesso aos backups. Revogar
+remove a substituição local. Se o ambiente ainda contém a chave, a origem volta
+a `env`. A API só permite trocar o token de controle. A troca invalida o token
+antigo e o navegador recebe um novo cookie de sessão. Para o catálogo, separe
+os tokens por vírgulas. A rotação não altera o modo de autenticação.
+
+No Hub desktop o token de controle não é trocável: o Electron sorteia um a
+cada início e o entrega ao backend embutido.
+
+`/api/playlists` é a exceção à regra dos metadados: "Copiar link" precisa do
+endereço completo do gateway, com o `PLAYLIST_TOKEN` do ambiente. Esse
+endpoint só existe na Control Room e não sai pelo gateway. Gravar a credencial
+de playlist pela interface não altera o gateway nem esses links: atualize o
+ambiente por canal privado e recrie o serviço.
+
+Consulte `/api/config-items?kind=runtime-settings&audit=1` ou
+`/api/config-items?kind=secrets&audit=1`. A auditoria de credenciais registra
+somente “definido” ou “ausente” antes e depois de cada operação.
 
 ## Edição pela interface
 
@@ -702,7 +759,9 @@ verificação de reprodução.
 | `STREAMWORKS_SOURCE_FETCH_ARCHIVE` | `0` | Com `1`, o source-health comenta no `sources.txt` as fontes com fetch morto, com a etiqueta de operador `# [fetch <motivo> <data>]` (o revive não desfaz; a volta é por `vault unretire`). Com `0`, só propõe na mensagem. |
 | `STREAMWORKS_LIST_TMDB_DAILY_BUDGET` | `300` | Consultas novas ao TMDB por dia para títulos de lista do usuário sem ficha em cache (ADD-17). Só ao abrir a ficha de um título; `0` deixa só a leitura do cache. Sem `TMDB_API_TOKEN` nada é consultado. |
 | `IPTV_HTTP_MAX_CONNECTIONS` | `IPTV_WORKERS` | Máximo de conexões na fase ativa/downloads. |
-| `IPTV_HTTP_PREFLIGHT_MAX_CONNECTIONS` | `64` | Teto só do preflight (sem ffmpeg concorrente): puro I/O com requests de 4s; limiar de HTTP puro medido em 64 conns. |
+| `IPTV_HTTP_PREFLIGHT_MAX_CONNECTIONS` | `64` | Teto de conexões HTTP do preflight. A janela deslizante reserva parte do orçamento para o ffmpeg. |
+| `IPTV_HTTP_PREFLIGHT_STREAM` | `0` | Com `1`, encaminha respostas HTTP válidas ao probe ativo assim que chegam. Requer preflight assíncrono e probe ativo. Volte a `0` para aguardar todos os lotes. |
+| `IPTV_HTTP_PREFLIGHT_BATCH_SIZE` | `10000` | Máximo de itens por lote, com distribuição por host. |
 | `IPTV_HTTP_PREFLIGHT_BATCH_DEADLINE` | `600` | Prazo por lote em segundos; itens restantes seguem para a fase ativa, sem falso negativo. |
 | `IPTV_HTTP_MAX_PER_HOST` | `8` | Orçamento inicial por host; 429 e falhas transitórias o reduzem. |
 | `IPTV_VOD_HTTP_MAX_PER_HOST` | `24` | Concorrência por host exclusiva de `streamworks vod`; não altera o pipeline linear. |
@@ -766,6 +825,25 @@ verificação de reprodução.
 | `IPTV_SLOW_START_LANE` | `1` | Lane de início lento: hosts **válidos** cujo primeiro frame passa do timeout do 1º passe (FAST com SSAI: wurl, amagi, cloudfront) pulam o 1º passe e vão direto ao passe tardio de timeout longo. Decide pelo full mais recente em que o host teve amostra suficiente, dentro das últimas `IPTV_SLOW_LANE_RUNS` fulls. Só atua com `IPTV_ACTIVE_DEFERRED_RETRIES=1`. `0` desliga. |
 | `IPTV_SLOW_START_MIN_VALID` | `3` | Válidos frescos mínimos do host no full para decidir. |
 | `IPTV_SLOW_START_MIN_AVG_SECONDS` | `IPTV_ACTIVE_FIRST_PASS_TIMEOUT` | Latência média dos válidos (s) a partir da qual o host entra na lane. |
+
+Com a janela ligada, até `P = min(workers, 32)` sondas rodam durante o HTTP.
+O HTTP usa até `min(64 − P, IPTV_HTTP_PREFLIGHT_MAX_CONNECTIONS, workers × IPTV_VALIDATION_INFLIGHT_FACTOR)`
+produtores. Cada um espera vaga com no máximo uma resposta pronta. O limite por
+host das sondas é o menor entre `IPTV_HTTP_MAX_PER_HOST` e `IPTV_HOST_CONCURRENCY`.
+O AIMD desconta essa reserva de seu teto, mantendo pelo menos uma conexão HTTP.
+Após o HTTP, o restante volta ao limite normal de workers. A duração do lote
+inclui espera por vaga. Um prazo vencido preserva sondas já admitidas.
+
+Com 48 a 64 workers e valores padrão, são até 32 sockets HTTP em uso e 32
+sondas simultâneas. O cliente fecha sockets ociosos nessa modalidade. Para
+estimar FDs do pai, some aos descritores de base os 32 sockets HTTP e dois
+pipes por ffmpeg (stdout e stderr), cerca de 96 FDs adicionais em regime
+estável. Criação dos processos, DNS, TLS, arquivos e sockets dos filhos precisam
+de margem. O teto de 64 operações não limita o total de FDs do sistema.
+O cliente respeita `Retry-After` de 429 e 503 antes de repetir o GET ou sondar
+o host. Se a espera restante exceder o prazo de um lote na fase ativa, a URL
+fica sem teste e sem cache negativo. Confira `async_http.stream_probes`,
+`stream_http_limit` e `stream_probe_limit` em `validation.json` antes de ampliar o uso.
 
 `ranking.csv` e `validation.json.source_ranking` expõem contribuição válida única,
 estabilidade e churn aproximado de status em 30 dias, tempo desperdiçado e custo

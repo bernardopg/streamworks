@@ -316,11 +316,13 @@ def audit_full_run(root: Path, requested_run_id: str | None = None) -> dict[str,
 def audit_published_snapshot(
     root: Path, requested_run_id: str | None = None
 ) -> dict[str, Any]:
-    pointer = _read_json(root / "playlists" / "current.json")
-    run_id = requested_run_id or str(pointer.get("run_id", ""))
-    if not run_id:
-        return {"ok": False, "run_id": "", "failures": ["ponteiro sem run_id"]}
+    run_id = requested_run_id or ""
     try:
+        if not run_id:
+            pointer = _read_json(root / "playlists" / "current.json")
+            if not isinstance(pointer, dict) or not pointer.get("run_id"):
+                raise RuntimeError("ponteiro sem run_id")
+            run_id = str(pointer["run_id"])
         report_dir = _matching_report_dir(root, run_id)
         daily = _read_json(report_dir / "daily.json")
         snapshot = root / "playlists" / "snapshots" / run_id

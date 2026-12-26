@@ -242,10 +242,12 @@ def _deliver(item: dict, token: str, chat_id: str) -> dict:
         with urllib.request.urlopen(request, timeout=15) as response:
             return json.load(response)
     except urllib.error.HTTPError as exc:
-        try:
-            return json.load(exc)
-        except (ValueError, OSError):
-            return {"ok": False}
+        # O erro carrega a conexão aberta: feche-a como a resposta normal.
+        with exc:
+            try:
+                return json.load(exc)
+            except (ValueError, OSError):
+                return {"ok": False}
 
 
 def drain(root: Path, token: str, chat_id: str, *, limit: int = 2) -> int:

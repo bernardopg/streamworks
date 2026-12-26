@@ -1,0 +1,36 @@
+{
+  "addons": [
+    {
+      "count": 1,
+      "id": "org.invalid.cinema",
+      "message": "",
+      "name": "Cinema",
+      "status": "ok"
+    }
+  ],
+  "hidden_adult": 0,
+  "ok": true,
+  "streams": [
+    {
+      "addon": "org.invalid.cinema",
+      "addon_name": "Cinema",
+      "audio": "",
+      "binge_group": "",
+      "clear_keys": {},
+      "drm": "",
+      "filename": "",
+      "headers": {},
+      "kind": "url",
+      "name": "",
+      "not_web_ready": false,
+      "playable": true,
+      "quality": "",
+      "reason": "",
+      "size": null,
+      "subtitles": [],
+      "title": "Lua",
+      "url": "https://video.invalid/lua.mp4",
+      "web_ready": true
+    }
+  ]
+}

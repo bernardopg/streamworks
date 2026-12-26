@@ -130,6 +130,7 @@ async function freePort(): Promise<number> {
 
 export interface RealBackendOptions {
   channels?: SyntheticChannel[]
+  indexedCatalog?: boolean
   /** O Electron só reaproveita backend na 8472; o navegador usa porta livre. */
   port?: number
   /** AUD-42: cada item vira `data/run-state/run-<run_id>.json`. */
@@ -174,6 +175,40 @@ manifest = {"run_id":"e2e", "contract":VOD_SNAPSHOT_CONTRACT,
 `
   const result = spawnSync(pythonBin(), ['-c', script, `${backend.originUrl}/movie/${file}`], {
     cwd: join(backend.root, 'src'), env: { PATH: process.env.PATH }, encoding: 'utf8',
+  })
+  if (result.status !== 0) throw new Error(result.stderr)
+}
+
+// O logo só existe no índice e no cache. O proxy precisa autorizá-lo antes
+// de ler o cache, sem consultar DNS nem usar uma imagem externa.
+function writeCatalog(root: string, origin: string) {
+  const script = `
+import sys
+from pathlib import Path
+import channel_index
+from control_room_server import _write_logo_proxy_cache
+
+cards = []
+for key, name, country, health, adult, paths in [
+    ("arena-ar", "Arena Sul", "AR", "ok", False, ["ar"]),
+    ("arena-br", "Arena Brasil", "BR", "ok", False, ["live", "news"]),
+    ("reserva", "Arena Reserva", "BR", "falhou", False, ["reserva"]),
+    ("restrito", "Arena Restrita", "BR", "ok", True, ["restrito"]),
+]:
+    logo = f"http://logos.invalid/{key}.svg"
+    _write_logo_proxy_cache(logo, b'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="15" fill="blue"/></svg>', "image/svg+xml")
+    variants = [
+        dict(id=path, title=f"BRUTO | {name} [1080p] {path}", url=f"{sys.argv[1]}/{path}/index.m3u8",
+             source=path, logo=logo, tvg_id="", label=path, country=country,
+             quality="HD", format="HLS", health=health, reason="")
+        for path in paths
+    ]
+    cards.append(dict(key=key, name=name, brand="Arena", genre="esportes",
+                      sports=[], adult=adult, logo=logo, logo_candidates=[], variants=variants))
+channel_index.write(Path("../data/channel_index.db"), cards, {"run_id":"e2e", "cards":str(len(cards))})
+`
+  const result = spawnSync(pythonBin(), ['-c', script, origin], {
+    cwd: join(root, 'src'), env: { PATH: process.env.PATH, HOME: join(root, 'home') }, encoding: 'utf8',
   })
   if (result.status !== 0) throw new Error(result.stderr)
 }
@@ -251,6 +286,7 @@ export async function startRealBackend(options: RealBackendOptions = {}): Promis
     PYTHONUNBUFFERED: '1',
   }
   mkdirSync(env.HOME)
+  if (options.indexedCatalog) writeCatalog(root, origin.url)
   const child: ChildProcess = spawn(pythonBin(), [join(root, 'src', 'control_room_server.py'), '--port', String(port)], {
     cwd: root,
     env,

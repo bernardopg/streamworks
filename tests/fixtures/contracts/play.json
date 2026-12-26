@@ -1,0 +1,9 @@
+{
+  "mpv": {
+    "live": true,
+    "path": "https://tv.test/news",
+    "running": true,
+    "title": "Jornal"
+  },
+  "ok": true
+}

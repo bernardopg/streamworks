@@ -3,7 +3,11 @@
 #
 # Desde 2026-12-05 o pipeline roda no laptop e o homelab só serve (control-room,
 # gateway). Este script é idempotente e roda depois de cada job que muda o
-# catálogo e por timer, a cada poucos minutos:
+# catálogo e por timer, a cada 5 minutos: é o batimento que traz o run pedido
+# no Hub do host, então o intervalo é a espera máxima desse pedido.
+# --if-changed (fim de job) sai antes do SSH se o recibo local confere.
+# --heartbeat também busca pedidos e envia o status sem mudança de catálogo.
+# Sem argumentos, reconcilia tudo, inclusive após restauração do host.
 #
 # 1. gera o pipeline-status.json local (tools/ci/publish_status.py, só stdlib);
 # 2. se o snapshot apontado por playlists/current.json não está no host, copia a
@@ -13,18 +17,17 @@
 #    recentes, performance_history.json e a configuração mutável;
 # 4. troca o ponteiro current.json por último, com rename atômico;
 # 5. mantém no host só os N snapshots mais novos, nunca o apontado;
-# 5c. em toda chamada, publica o snapshot do VOD quando ele mudou: manifesto e
+# 5c. publica o snapshot do VOD quando ele mudou: manifesto e
 #    vod.db para vod-snapshots/<run_id> e só então o ponteiro vod-current.json;
-# 5d. em toda chamada, publica as fichas do Cinema (data/cache/vod_metadata.db)
+# 5d. publica as fichas do Cinema (data/cache/vod_metadata.db)
 #    quando mudaram, por cópia online do SQLite e rename no host;
-# 6. em toda chamada, envia o dashboard (status, stats), o estado da fila, o
-#    índice do guia de programação (data/guide/index.json.gz) e os relatórios
-#    da raiz que não pertencem ao pacote do snapshot;
-# 7. em toda chamada, implanta o origin/main no host quando a revisão do
+# 6. envia o dashboard e o estado da fila em cada batimento. O índice do guia
+#    e os relatórios da raiz acompanham as mudanças de catálogo;
+# 7. implanta o origin/main no host quando a revisão do
 #    control-room de lá ficou para trás (tools/ci/deploy_host.sh, OPS-01).
 #
 # Fila de runs: o Hub e o control-room do host enfileiram pedidos em
-# data/pipeline-queue/pending/. A cada chamada eles vêm para cá (e saem de lá),
+# data/pipeline-queue/pending/. A cada batimento vêm para cá (e saem de lá),
 # onde o pipeline-runner os executa; current.json e history/ voltam ao host
 # para a página Operações mostrar o run real.
 #
@@ -72,8 +75,6 @@ if ! [[ "$KEEP" =~ ^[1-9][0-9]*$ ]]; then
 fi
 
 LOCAL_ROOT="$(dirname "$DATA_DIR")"
-SSH=(ssh -o BatchMode=yes -o ConnectTimeout=10)
-RSYNC=(rsync -a --partial -e "ssh -o BatchMode=yes -o ConnectTimeout=10 -c aes128-gcm@openssh.com")
 LOCK="${XDG_RUNTIME_DIR:-/tmp}/streamworks-publish.lock"
 
 exec 9>"$LOCK"
@@ -83,6 +84,57 @@ if ! flock -n 9; then
 fi
 
 stamp() { date '+%Y-%m-%d %H:%M:%S'; }
+
+pointer_run() {
+  python3 -c 'import json,sys; print(json.load(sys.stdin).get("run_id", ""))' 2>/dev/null || true
+}
+
+# AUD-38: só confirme a versão observada ANTES do envio. Assim uma troca
+# durante o rsync ou uma falha volta a ser tentada no próximo batimento.
+work="$(mktemp -d /tmp/streamworks-publish.XXXXXXXX)"
+cleanup() {
+  if [ -S "$work/ssh" ]; then
+    ssh -o "ControlPath=$work/ssh" -O exit "$HOST" 2>/dev/null || true
+  fi
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
+export STREAMWORKS_PUBLISH_SOCKET="$work/ssh"
+SSH=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=auto -o ControlPersist=60 -o "ControlPath=$work/ssh")
+RSYNC=(rsync -a --partial -e "${SSH[*]} -c aes128-gcm@openssh.com")
+receipt="$DATA_DIR/.publish-receipt"
+META_DB="${DATA_DIR}/cache/vod_metadata.db"
+META_STAMP="${DATA_DIR}/cache/.vod_metadata.published"
+{
+  printf '%s\n' "$HOST" "$REMOTE_ROOT" "$REMOTE_CONFIG"
+  for path in "$PLAYLISTS_DIR/current.json" "$PLAYLISTS_DIR/vod-current.json" "$DATA_DIR/guide/index.json.gz"; do
+    if [ -f "$path" ]; then
+      stat -c '%n %i %s %y' "$path"
+      if [[ "$path" == *.json ]]; then sha256sum "$path"; fi
+    fi
+  done
+  if [ -f "$PLAYLISTS_DIR/current.json" ]; then
+    run="$(pointer_run <"$PLAYLISTS_DIR/current.json")"
+    if [[ "$run" =~ ^[A-Za-z0-9-]+$ ]] && [ -d "$PLAYLISTS_DIR/snapshots/$run/derived" ]; then
+      stat -c '%i %y' "$PLAYLISTS_DIR/snapshots/$run/derived"
+    fi
+  fi
+  # Saúde das fontes e outros jobs gravam relatório sem trocar o catálogo.
+  if [ -d "$DATA_DIR/reports" ]; then
+    find "$DATA_DIR/reports" -maxdepth 1 -type f -printf '%p %s %T@\n' | sort
+  fi
+} >"$work/version"
+changed=1
+if cmp -s "$work/version" "$receipt" && ! [ "$META_DB" -nt "$META_STAMP" ] &&
+  ! { [ -s "$META_DB-wal" ] && [ "$META_DB-wal" -nt "$META_STAMP" ]; }; then
+  case "${1:-}" in
+    --if-changed) exit 0 ;;
+    --heartbeat) changed=0 ;;
+  esac
+fi
+# Invalidar antes do envio cobre também A → B parcial → rollback para A.
+if [ "$changed" = 1 ]; then rm -f "$receipt"; fi
+complete=1
 
 # 1. Status local (lê /proc, run-state e logs da raiz local).
 if [ -d "${LOCAL_ROOT}/data" ] && [ -d "${LOCAL_ROOT}/logs" ]; then
@@ -101,7 +153,8 @@ mkdir -p "${DATA_DIR}/pipeline-queue/pending"
 # aqui só deixa a seção um ciclo atrás; o host sem a pasta ainda não é erro.
 mkdir -p "${DATA_DIR}/playback-stats"
 if "${RSYNC[@]}" --no-owner --no-group --no-perms --include '*.json' --exclude '*' \
-  "${HOST}:${REMOTE_ROOT}/data/playback-stats/" "${DATA_DIR}/playback-stats/" 2>/dev/null; then
+  --out-format='%i' "${HOST}:${REMOTE_ROOT}/data/playback-stats/" "${DATA_DIR}/playback-stats/" \
+  >"$work/playback-changes" 2>/dev/null && { [ "$changed" = 1 ] || [ -s "$work/playback-changes" ]; }; then
   python3 "${REPO}/src/run_funnel.py" --refresh-playback --data-dir "$DATA_DIR" >/dev/null ||
     echo "$(stamp) funil: seção de reprodução não atualizada" >&2
 fi
@@ -118,14 +171,10 @@ mkdir -p "${DATA_DIR}/vod-recheck"
   "${HOST}:${REMOTE_ROOT}/data/vod-recheck/" "${DATA_DIR}/vod-recheck/" 2>/dev/null ||
   echo "$(stamp) fila de reteste VOD indisponível" >&2
 
-pointer_run() {
-  python3 -c 'import json,sys; print(json.load(sys.stdin).get("run_id", ""))' 2>/dev/null || true
-}
-
+# O batimento sem alteração pula o catálogo, os relatórios e o guia.
+if [ "$changed" = 1 ]; then
 # Fixe o conteúdo e o mtime juntos: um rollback durante o rsync não pode
 # enviar o ponteiro de outro pacote. O lock também protege a retomada.
-work="$(mktemp -d)"
-trap 'rm -rf -- "$work"' EXIT
 LOCAL_RUN=""
 if [ -f "${PLAYLISTS_DIR}/current.json" ]; then
   cp -p "${PLAYLISTS_DIR}/current.json" "$work/current.json"
@@ -146,10 +195,11 @@ if [ -n "$LOCAL_RUN" ] && [ "$LOCAL_RUN" != "$REMOTE_RUN" ]; then
   fi
   publish=1
   if [ ! -d "$SNAP_LOCAL/derived" ]; then
-    # O timer tenta de novo em cinco minutos. Não segure VOD, fila ou deploy.
+    # O timer tenta de novo no próximo batimento. Não segure VOD, fila ou deploy.
     if [ ! -f "$SNAP_LOCAL/.derived-failed" ] &&
       (( $(date +%s) - $(stat -c %Y "$work/current.json") < 1800 )); then
       echo "$(stamp) aguardando derivados de $LOCAL_RUN"
+      complete=0
       publish=0
     else
       echo "$(stamp) post-publish falhou ou excedeu 30 min: publicando $LOCAL_RUN sem índice (functional)" >&2
@@ -179,9 +229,12 @@ if [ "$publish" = 1 ]; then
   # 3. Arquivos legados que o control-room lê. Os grandes que ele não usa
   # (master, inventários VOD brutos) ficam no laptop.
   "${RSYNC[@]}" --delay-updates --delete \
-    --exclude 'master.m3u' --exclude 'vod-merged.m3u' --exclude 'vod-normalized.m3u' \
+    --exclude 'master.m3u' --exclude 'vod-merged.m3u' --exclude 'vod-normalized.m3u' --exclude 'vod.m3u' \
     --exclude 'brasil-completa.m3u' --exclude 'pais-*.m3u' --exclude '.*' \
     "${PLAYLISTS_DIR}/current/" "${HOST}:${REMOTE_ROOT}/playlists/current/"
+  # AUD-37: a lista do VOD (quase 500 MB) fica só no cálculo; nenhum cliente a
+  # lê no host. O --delete não apaga arquivo excluído, e a cópia antiga ficaria.
+  "${SSH[@]}" "$HOST" "rm -f '${REMOTE_ROOT}/playlists/current/vod.m3u'"
   # Relatórios: os dois dias mais recentes e os arquivos da raiz (adoção etc.).
   mapfile -t recent < <(find "${DATA_DIR}/reports" -mindepth 1 -maxdepth 1 -type d -name '20*' -printf '%f\n' | sort | tail -n 2)
   for day in "${recent[@]}"; do
@@ -289,8 +342,10 @@ if [ -f "$VOD_POINTER" ]; then
   VOD_LOCAL="${PLAYLISTS_DIR}/vod-snapshots/${LOCAL_VOD}"
   REMOTE_VODS="${REMOTE_ROOT}/playlists/vod-snapshots"
   if ! [[ "$LOCAL_VOD" =~ ^[A-Za-z0-9-]+$ ]]; then
+    complete=0
     echo "$(stamp) ponteiro do VOD sem run_id válido; VOD não publicado" >&2
   elif [ ! -f "${VOD_LOCAL}/vod.db" ] || [ ! -f "${VOD_LOCAL}/manifest.json" ]; then
+    complete=0
     echo "$(stamp) snapshot VOD ${LOCAL_VOD} incompleto em ${VOD_LOCAL}; VOD não publicado" >&2
   elif [ "$LOCAL_VOD" != "$REMOTE_VOD" ] ||
     ! "${SSH[@]}" "$HOST" "test -f '${REMOTE_VODS}/${LOCAL_VOD}/vod.db'"; then
@@ -316,8 +371,6 @@ fi
 # 19.620 aqui). Vai quando muda, por cópia online do SQLite (o enrich pode estar
 # escrevendo) e com rename no host, para o control-room nunca ler meio banco.
 # O carimbo guarda o mtime copiado: mudança durante a cópia sai no ciclo seguinte.
-META_DB="${DATA_DIR}/cache/vod_metadata.db"
-META_STAMP="${DATA_DIR}/cache/.vod_metadata.published"
 # Em WAL a escrita cai primeiro no -wal: vale o mais novo dos dois. Só o -wal
 # com conteúdo conta: a própria cópia somente leitura cria um -wal vazio, que
 # fazia o banco ser copiado de novo a cada ciclo sem mudança alguma.
@@ -353,10 +406,6 @@ PY
   rm -rf "$META_TMP"
 fi
 
-# 6. Dashboard, status e estado da fila: pequenos, vão sempre.
-if [ -d "${DATA_DIR}/dashboard" ]; then
-  "${RSYNC[@]}" "${DATA_DIR}/dashboard/" "${HOST}:${REMOTE_ROOT}/data/dashboard/"
-fi
 # Índice do guia de programação, montado aqui pelo job "guide": o rsync troca
 # o arquivo por rename, então o control-room nunca lê meio índice.
 if [ -f "${DATA_DIR}/guide/index.json.gz" ]; then
@@ -375,6 +424,12 @@ fi
 if [ -n "$LOCAL_RUN" ] && [ -d "$DATA_DIR/reports" ]; then
   find "${DATA_DIR}/reports" -maxdepth 1 -type f ! -name classification-audit.json -print0 |
     xargs -0 -r -I{} "${RSYNC[@]}" {} "${HOST}:${REMOTE_ROOT}/data/reports/"
+fi
+fi
+
+# 6. Dashboard, status e estado da fila: pequenos, vão sempre.
+if [ -d "${DATA_DIR}/dashboard" ]; then
+  "${RSYNC[@]}" "${DATA_DIR}/dashboard/" "${HOST}:${REMOTE_ROOT}/data/dashboard/"
 fi
 # AUD-33: estado dos runs para a aba Operações do host (último run de cada tipo,
 # agenda dos timers, versões, deploy e jobs auxiliares). Pequeno, vai sempre;
@@ -410,6 +465,10 @@ printf '%s' "$PUBLISH_SOURCE" | "${SSH[@]}" "$HOST" \
 if [ -d "${DATA_DIR}/pipeline-queue" ]; then
   "${RSYNC[@]}" --exclude 'pending/' --exclude 'running/' \
     "${DATA_DIR}/pipeline-queue/" "${HOST}:${REMOTE_ROOT}/data/pipeline-queue/"
+fi
+
+if [ "$changed" = 1 ] && [ "$complete" = 1 ]; then
+  mv "$work/version" "$receipt"
 fi
 
 # 7. Código do host acompanha o main: um merge chega ao host em até um ciclo

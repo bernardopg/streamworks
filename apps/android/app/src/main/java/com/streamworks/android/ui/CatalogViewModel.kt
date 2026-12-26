@@ -30,6 +30,7 @@ import com.streamworks.android.data.deliveredCatalogScope
 import com.streamworks.android.data.shouldSyncForScope
 import com.streamworks.android.catalog.ScopeFallback
 import com.streamworks.android.data.GuideInfo
+import com.streamworks.android.data.GuideEntry
 import com.streamworks.android.data.RemoteHubClient
 import com.streamworks.android.data.guideIds
 import com.streamworks.android.data.pickGuide
@@ -64,7 +65,9 @@ import kotlinx.coroutines.launch
 import java.text.Normalizer
 import java.util.Locale
 
-class CatalogViewModel(app: Application) : AndroidViewModel(app) {
+class CatalogViewModel internal constructor(app: Application, offline: CatalogSnapshot?) : AndroidViewModel(app) {
+    constructor(app: Application) : this(app, null)
+
 
     val prefs = UserPrefs(app)
     private val vodHistory = VodSourceHistory(app)
@@ -160,11 +163,11 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val _scopeSync = MutableStateFlow(ScopeSync.NONE)
     val scopeSync: StateFlow<ScopeSync> = _scopeSync.asStateFlow()
 
-    val snapshot: StateFlow<CatalogSnapshot?> = repo.snapshot
+    val snapshot: StateFlow<CatalogSnapshot?> = if (offline == null) repo.snapshot else MutableStateFlow(offline)
     val progress: StateFlow<SyncProgress> = repo.progress
 
     /** M2-ENDPOINT: URL do Control Room configurada, ou vazio se standalone. */
-    val controlRoomUrl: StateFlow<String> = repo.controlRoom.url
+    val controlRoomUrl: StateFlow<String> = if (offline == null) repo.controlRoom.url else MutableStateFlow("")
     val catalogTokenConfigured: StateFlow<Boolean> = repo.catalogCredentials.configured
 
     private val _endpointError = MutableStateFlow<String?>(null)
@@ -290,6 +293,35 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             throw error
         } catch (error: Exception) {
             GuideInfo.Failed(error.message ?: "Não foi possível carregar o guia")
+        }
+    }
+
+    // Um pool por servidor, não um novo cliente HTTP por fileira e por minuto.
+    private var railClient: Pair<String, RemoteHubClient>? = null
+
+    @Synchronized
+    private fun guideClient(base: String): RemoteHubClient {
+        railClient?.takeIf { it.first == base }?.let { return it.second }
+        return RemoteHubClient(base) { repo.catalogCredentials.bearerToken() }.also { railClient = base to it }
+    }
+
+    /** Doze cartões × oito ids por canal ficam abaixo do limite de 200 do guia. */
+    internal suspend fun railGuide(groups: List<ChannelGroup>): Map<String, GuideEntry> = kotlinx.coroutines.withContext(Dispatchers.Default) {
+        val base = controlRoomUrl.value
+        if (base.isBlank()) return@withContext emptyMap()
+        val byChannel = groups.associate { it.key to guideIds(it) }
+        val ids = byChannel.values.flatten().distinct()
+        if (ids.isEmpty()) return@withContext emptyMap()
+        try {
+            val guide = guideClient(base).guide(ids)
+            byChannel.mapNotNull { (key, alternatives) ->
+                (pickGuide(guide, alternatives) as? GuideInfo.Found)?.let { key to it.entry }
+            }.toMap()
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // O guia é opcional. A fileira continua navegável sem rede.
+            emptyMap()
         }
     }
 
@@ -544,7 +576,9 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private var syncJob: Job? = null
 
     init {
-        syncJob = viewModelScope.launch {
+        // O catálogo injetado no teste de navegação é fechado e não deve
+        // disparar a sincronização de fontes ou consultar o servidor do aparelho.
+        if (offline == null) syncJob = viewModelScope.launch {
             // O cache não depende da credencial: lido em paralelo com o
             // Keystore, que no Android 7 da caixa MXQ atrasava a tela inicial.
             val cached = async { repo.loadCached() }
@@ -574,6 +608,27 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectSection(title: String?) { _selectedSection.value = title }
+    fun showLive() {
+        selectCategory(null)
+        _homeFocus.value = HomeFocus.LIVE
+    }
+
+    internal fun liveRows(base: String) = kotlinx.coroutines.flow.flow {
+        if (base.isBlank()) return@flow
+        while (true) {
+            val rows = try {
+                guideClient(base).guideNow()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Servidor antigo, offline ou guia indisponível: ficam as categorias locais.
+                emptyList()
+            }
+            emit(rows)
+            kotlinx.coroutines.delay(30_000)
+        }
+    }.flowOn(Dispatchers.IO)
+
     fun showFavorites() {
         filterOverride.value = null
         _selectedCategory.value = null
@@ -720,6 +775,19 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         cardFavoriteToggles(card, prefs.favorites.value, favoriteCards.value, known).forEach(::toggleFavorite)
     }
 
+    private val results = CatalogResults()
+    fun searchGroups(index: SearchIndex, q: String, quality: String?) = results.searchGroups(index, q, quality)
+    fun sectionsFor(slug: String, groups: List<ChannelGroup>) = results.sectionsFor(slug, groups)
+
+    val isSyncing: Boolean
+        get() = progress.value.phase == SyncPhase.FETCHING || progress.value.phase == SyncPhase.BUILDING
+}
+
+/** Curto para não parecer atraso, longo para absorver a rajada de teclas. */
+private const val SEARCH_DEBOUNCE_MS = 120L
+
+/** Busca e seções do ViewModel, independentes da Application e do ciclo de vida. */
+internal class CatalogResults {
     fun searchGroups(index: SearchIndex, q: String, quality: String?): List<ChannelGroup> {
         val needle = normalizeText(q)
         if (needle.isBlank()) return emptyList()
@@ -800,9 +868,6 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private data class SectionRule(val title: String, val keywords: List<String>)
 
     private companion object {
-        /** Curto o bastante para não parecer atraso, longo o bastante para engolir a rajada de teclas. */
-        const val SEARCH_DEBOUNCE_MS = 120L
-
         val SECTION_RULES: Map<String, List<SectionRule>> = mapOf(
             "esportes" to listOf(
                 SectionRule("ESPN", listOf("espn")),
@@ -845,9 +910,6 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun normalizeText(s: String): String = normalizeForSearch(s)
-
-    val isSyncing: Boolean
-        get() = progress.value.phase == SyncPhase.FETCHING || progress.value.phase == SyncPhase.BUILDING
 }
 
 /** Compilada uma vez: recompilar por chamada dominava o custo da busca. */
@@ -917,4 +979,4 @@ data class PlayerRequest(
     val reloadToken: Long = 0,
 )
 
-enum class HomeFocus { FAVORITES, RECENTS }
+enum class HomeFocus { FAVORITES, RECENTS, LIVE }

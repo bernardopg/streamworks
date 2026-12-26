@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.streamworks.android.data.CrashLogger
@@ -26,7 +27,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         installSplashScreen()
         CrashLogger.install(applicationContext)
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // O app é sempre escuro. No modo automático, o tema claro do aparelho
+        // deixava o relógio e os ícones do sistema pretos sobre o fundo preto.
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(bars, bars)
         // Android 17 passa a exigir autorização também para LAN e Cast.
         if (Build.VERSION.SDK_INT >= 37 &&
             checkSelfPermission(android.Manifest.permission.ACCESS_LOCAL_NETWORK) != android.content.pm.PackageManager.PERMISSION_GRANTED

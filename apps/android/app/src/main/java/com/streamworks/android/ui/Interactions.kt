@@ -16,9 +16,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.mutableStateOf
@@ -130,13 +132,43 @@ fun Modifier.focusHalo(radius: Int = 14): Modifier = composed {
             }
         }
         .then(
-            when {
-                !focused.value -> Modifier
-                tv -> Modifier.border(3.dp, androidx.compose.ui.graphics.Color.White, RoundedCornerShape(radius.dp))
-                else -> Modifier.border(1.5.dp, SW.VioletSoft, RoundedCornerShape(radius.dp))
-            },
+            if (tv) Modifier.drawWithCache {
+                val stroke = 3.dp.toPx()
+                val inset = stroke / 2
+                val radiusPx = radius.dp.toPx()
+                // O realce do `clickable` é retangular: sem o recorte, sobram
+                // cantos cinza fora do contorno arredondado. Só o item com foco
+                // paga por ele.
+                val shape = androidx.compose.ui.graphics.Path().apply {
+                    addRoundRect(
+                        androidx.compose.ui.geometry.RoundRect(
+                            0f, 0f, size.width, size.height,
+                            androidx.compose.ui.geometry.CornerRadius(radiusPx),
+                        ),
+                    )
+                }
+                onDrawWithContent {
+                    if (!focused.value) {
+                        drawContent()
+                        return@onDrawWithContent
+                    }
+                    clipPath(shape) { this@onDrawWithContent.drawContent() }
+                    drawRoundRect(
+                        color = androidx.compose.ui.graphics.Color.White,
+                        topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                        size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius((radiusPx - inset).coerceAtLeast(0f)),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(stroke),
+                    )
+                }
+            } else if (focused.value) Modifier.border(1.5.dp, SW.VioletSoft, RoundedCornerShape(radius.dp))
+            else Modifier,
         )
 }
+
+@Composable
+internal fun Modifier.tvFocusHalo(radius: Int): Modifier =
+    if (LocalFormFactor.current == FormFactor.TV) focusHalo(radius) else this
 
 /**
  * Emite `PressInteraction` para `interaction` ao tocar, **sem** tornar o

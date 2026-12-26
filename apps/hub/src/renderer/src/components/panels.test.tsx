@@ -49,6 +49,7 @@ vi.mock('@/api/client', () => ({
   }),
   applyConfigItem: vi.fn().mockResolvedValue({ ok: true }),
   saveConfig: vi.fn().mockResolvedValue({ ok: true, name: 'filters', bytes: 10 }),
+  getSecrets: vi.fn().mockResolvedValue([]),
   getRuntimeSettings: vi.fn().mockResolvedValue({
     ok: true,
     settings: [

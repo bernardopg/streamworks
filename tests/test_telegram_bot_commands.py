@@ -1577,3 +1577,27 @@ def test_scheduled_run_keeps_preset_and_elapsed_without_log_header(bot) -> None:
     assert bot._running_pointer(vod_log)["run_id"] == "v1"
     full_log = bot.ROOT / "logs" / "full-validation-runner-x.log"
     assert bot._running_pointer(full_log) == {}
+
+
+def test_runtime_workers_reload(bot, monkeypatch):
+    import runtime_settings
+
+    monkeypatch.setenv("IPTV_PRESET_WORKERS_VPN", "19")
+    assert "19 workers com VPN" in bot._workers_label("sweet-full", "full")
+    runtime_settings.save(bot.ROOT / "config", {"IPTV_PRESET_WORKERS_VPN": "29"})
+    assert "29 workers com VPN" in bot._workers_label("sweet-full", "full")
+
+
+def test_bot_rotates_and_reverts(bot, monkeypatch):
+    import runtime_settings
+    import secret_store
+
+    config = bot.ROOT / "config"
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "synthetic-base")
+    runtime_settings.save(config, {"STREAMWORKS_PIPELINE_PRESET": "fast"})
+    assert bot._daily_preset() == "fast"
+    key = "TELEGRAM_BOT_TOKEN"
+    secret_store.change(config, dict(action="set", key=key, value="synthetic-new"))
+    assert bot._bot_token() == "synthetic-new"
+    secret_store.change(config, dict(action="revoke", key=key))
+    assert bot._bot_token() == "synthetic-base"

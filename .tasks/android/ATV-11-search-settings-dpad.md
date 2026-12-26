@@ -9,7 +9,7 @@ milestone: M4
 sprint: S03
 tags: [android, tv, ui]
 related_tasks: [ATV-03, ATV-10]
-last_updated: 2026-12-15
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -20,14 +20,14 @@ precisam de foco previsível e não pode haver alvo pequeno sem foco.
 ## Passos de implementação
 
 - [ ] Busca: campo focável abre o teclado do sistema; resultados em fileiras; voz só quando `RecognizerIntent` existir. Mudou em 2026-12-06: na TV a busca do catálogo e a do Cinema usam o teclado do próprio app (`TvKeyboard`), porque o teclado do sistema da caixa não se navega pelo D-pad. Falta conferir num aparelho; voz não foi feita.
-- [ ] "Conectar servidor": URL e token digitáveis pelo controle, com colar via celular fora do escopo.
-- [ ] Configurações e diagnóstico navegáveis em lista, com foco inicial e voltar hierárquico.
-- [ ] Auditoria de alvos sem foco (ícones sem `clickable`/`focusable`).
+- [x] "Conectar servidor": URL e token digitáveis pelo controle, com colar via celular fora do escopo.
+- [x] Configurações e diagnóstico navegáveis em lista, com foco inicial e voltar hierárquico.
+- [x] Auditoria de alvos sem foco (ícones sem `clickable`/`focusable`).
 
 ## Critérios de aceite
 
 - [ ] Buscar um canal, conectar um servidor e mudar um ajuste só com o controle no emulador TV.
-- [ ] Nenhum elemento acionável sem foco visível.
+- [x] Nenhum elemento acionável sem foco visível.
 
 Andamento (2026-12-05): a tela "Conexões" passou a receber o foco ao abrir
 e a prender o D-pad, com contorno de foco nos campos e botões. Com isso, a
@@ -64,3 +64,11 @@ código (ADD-05) é o caminho para não digitar token no controle.
   carrega e o foco que saía da tela ao segurar a seta na grade do Cinema.
 - 2026-12-15: a mensagem do Cinema para HTTP 502, 503 e 504 diz que o
   servidor está reiniciando e pede nova tentativa.
+
+## Notas
+
+- 2026-12-26, emulador API 24: endereço e token são digitados no teclado do
+  app, com o token mascarado; "Conexões" virou lista com foco inicial, e o
+  voltar fecha uma camada por vez. `TvActionAuditTest` reprova ação sem
+  contorno de foco; achou oito, já corrigidas. Falta repetir na caixa. Busca por
+  voz continua fora.

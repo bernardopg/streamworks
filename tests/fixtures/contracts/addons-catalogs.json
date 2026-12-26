@@ -1,0 +1,18 @@
+{
+  "catalogs": [
+    {
+      "addon": "org.invalid.cinema",
+      "addon_name": "Cinema",
+      "genres": [],
+      "id": "filmes",
+      "name": "Filmes",
+      "paged": false,
+      "search": true,
+      "search_only": false,
+      "section": "movie",
+      "type": "movie"
+    }
+  ],
+  "ok": true,
+  "sections": []
+}

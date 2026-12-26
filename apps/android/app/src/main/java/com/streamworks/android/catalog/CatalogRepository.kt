@@ -173,11 +173,8 @@ class CatalogRepository(
         withContext(Dispatchers.IO) {
             val effectiveConcurrency = (concurrency ?: defaultConcurrency()).coerceIn(1, 6)
             cancellationAware {
-            fetchPublishedSnapshot()?.let { snap ->
-                // HTTP 304 devolve o próprio snapshot da tela: regravar os 41 MiB
-                // a cada abertura disputava a CPU da caixa com a rolagem.
-                if (snap !== _snapshot.value) writeCached(snap)
-                _snapshot.value = snap
+            syncPublished(publishedClient, _snapshot, ::writeCached)?.let { snap ->
+                _scopeFallback.value = publishedClient.scopeFallback
                 _progress.value = SyncProgress(
                     phase = SyncPhase.DONE,
                     total = 1,
@@ -194,13 +191,6 @@ class CatalogRepository(
                     ),
                 )
                 return@cancellationAware snap
-            }
-            // ATV-07: com servidor configurado e fora do ar, o catálogo que já
-            // está na tela continua valendo. Reconstruir das fontes embarcadas
-            // aqui levava minutos (e ~200 MB numa caixa de 1 GB) com o
-            // indicador girando, sem nunca dizer que o servidor falhou.
-            publishedClient.lastFailure?.let { reason ->
-                if (_snapshot.value != null) throw ServerUnavailableException(reason)
             }
             val sources = SourcesLoader.loadSources(context)
             val profiles = SourcesLoader.loadProfiles(context)
@@ -480,13 +470,6 @@ class CatalogRepository(
         countryScope = countryScope,
     )
 
-    /** Busca somente um snapshot completo e limitado; qualquer falha preserva o fallback. */
-    private suspend fun fetchPublishedSnapshot(): CatalogSnapshot? =
-        publishedClient.fetch().also { snapshot ->
-            // Falha de rede não diz nada sobre o recorte: o aviso anterior fica.
-            if (snapshot != null) _scopeFallback.value = publishedClient.scopeFallback
-        }
-
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private fun writeCached(snapshot: CatalogSnapshot) {
         // O recorte sai antes e volta depois do completo: se a gravação parar
@@ -582,3 +565,21 @@ internal fun homeSliceOf(snapshot: CatalogSnapshot): CatalogSnapshot =
         partial = false,
     )
 
+
+/** ATV-07: em caso de falha, só recorre às fontes se ainda não havia catálogo. */
+internal suspend fun syncPublished(
+    client: PublishedCatalogClient,
+    current: MutableStateFlow<CatalogSnapshot?>,
+    write: (CatalogSnapshot) -> Unit,
+): CatalogSnapshot? {
+    val next = client.fetch()
+    if (next == null) {
+        client.lastFailure?.let { if (current.value != null) throw ServerUnavailableException(it) }
+        return null
+    }
+    // O 304 devolve o próprio snapshot da tela. Evita regravar o catálogo inteiro.
+    if (next !== current.value) write(next)
+    current.value = next
+    client.committed()
+    return next
+}

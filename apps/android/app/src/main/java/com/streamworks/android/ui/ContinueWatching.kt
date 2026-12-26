@@ -97,6 +97,9 @@ class LibraryCards private constructor(private val rows: List<Row>) {
 
     val cards: List<ChannelGroup> = rows.map { it.card }
 
+    /** Mantém a identidade de cada linha, inclusive os ids de retomada. */
+    internal fun recentTitles(cinema: Boolean) = of(rows.filter { isVodEntry(it.entries.first()) == cinema })
+
     private val byCard by lazy {
         java.util.IdentityHashMap<ChannelGroup, Row>(rows.size * 2).apply { rows.forEach { put(it.card, it) } }
     }

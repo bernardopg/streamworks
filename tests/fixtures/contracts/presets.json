@@ -1,0 +1,127 @@
+{
+  "default": "fast",
+  "ok": true,
+  "presets": [
+    {
+      "benchmark": null,
+      "description": "Checagem rápida da lista atual. Timeout curto: servidores lentos saem como inválidos.",
+      "estimate_basis": null,
+      "estimate_seconds": null,
+      "hint": "64w · 5s",
+      "id": "fast",
+      "label": "Rápido",
+      "timeout": 5,
+      "workers": 64
+    },
+    {
+      "benchmark": null,
+      "description": "Mais paralelismo que o rápido. Bom com banda sobrando e poucos hosts lentos.",
+      "estimate_basis": null,
+      "estimate_seconds": null,
+      "hint": "96w · 4s",
+      "id": "turbo",
+      "label": "Turbo",
+      "timeout": 4,
+      "workers": 96
+    },
+    {
+      "benchmark": null,
+      "description": "Paralelismo máximo. Pode saturar DNS e roteador; use só em rede forte.",
+      "estimate_basis": null,
+      "estimate_seconds": null,
+      "hint": "128w · 4s",
+      "id": "max",
+      "label": "Máximo",
+      "timeout": 4,
+      "workers": 128
+    },
+    {
+      "benchmark": null,
+      "description": "Perfil pesado das fulls antigas: muita concorrência e timeout médio.",
+      "estimate_basis": null,
+      "estimate_seconds": null,
+      "hint": "56w · 12s",
+      "id": "overpowered",
+      "label": "Overpowered",
+      "timeout": 12,
+      "workers": 56
+    },
+    {
+      "benchmark": null,
+      "description": "Meio-termo entre velocidade e tolerância a servidores lentos.",
+      "estimate_basis": null,
+      "estimate_seconds": null,
+      "hint": "32w · 15s",
+      "id": "moderate",
+      "label": "Moderado",
+      "timeout": 15,
+      "workers": 32
+    },
+    {
+      "benchmark": null,
+      "description": "Pouca concorrência e timeout folgado. Poupa a rede às custas de tempo.",
+      "estimate_basis": null,
+      "estimate_seconds": null,
+      "hint": "12w · 20s",
+      "id": "balanced",
+      "label": "Equilibrado",
+      "timeout": 20,
+      "workers": 12
+    },
+    {
+      "benchmark": null,
+      "description": "Validação cuidadosa: recupera streams lentos, mas demora mais.",
+      "estimate_basis": null,
+      "estimate_seconds": null,
+      "hint": "16w · 30s",
+      "id": "thorough",
+      "label": "Completo",
+      "timeout": 30,
+      "workers": 16
+    },
+    {
+      "benchmark": null,
+      "description": "Para rodar de madrugada: timeout longo e baixa concorrência.",
+      "estimate_basis": null,
+      "estimate_seconds": null,
+      "hint": "8w · 60s",
+      "id": "overnight",
+      "label": "Overnight",
+      "timeout": 60,
+      "workers": 8
+    },
+    {
+      "benchmark": null,
+      "description": "Valida pelo proxy SOCKS do Tor configurado em Configurações. Lento por natureza.",
+      "estimate_basis": null,
+      "estimate_seconds": null,
+      "hint": "8w · 30s",
+      "id": "tor",
+      "label": "Tor",
+      "timeout": 30,
+      "workers": 8
+    },
+    {
+      "benchmark": null,
+      "description": "Padrão do daily, do /trigger e da full semanal: melhor relação válidos/tempo medida.",
+      "estimate_basis": null,
+      "estimate_seconds": null,
+      "hint": "56w · 14s",
+      "id": "sweet-full",
+      "label": "Sweet Full",
+      "timeout": 14,
+      "workers": 56
+    },
+    {
+      "benchmark": null,
+      "description": "Versão leve do sweet-full: menos workers e timeout maior, segura a cauda de timeouts da tarde.",
+      "estimate_basis": null,
+      "estimate_seconds": null,
+      "hint": "16w · 18s",
+      "id": "sweet-daily",
+      "label": "Sweet Daily",
+      "timeout": 18,
+      "workers": 16
+    }
+  ]
+}

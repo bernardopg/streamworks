@@ -614,3 +614,30 @@ def test_enrich_from_env_records_state(
     failed = json.loads(state_path.read_text(encoding="utf-8"))
     assert failed["status"] == "failed"
     assert "unable to open database file" in failed["error"]
+
+
+def test_vod_enrich_freezes_secret_at_job_start(tmp_path, monkeypatch):
+    import os
+    import argparse
+    import iptv_ops
+    import secret_store
+
+    monkeypatch.setattr(iptv_ops, "ROOT", tmp_path)
+    current = tmp_path / "playlists" / "current"
+    current.mkdir(parents=True)
+    _build_database(current)
+    monkeypatch.delenv("STREAMWORKS_SETTINGS_VERSION", raising=False)
+    key = "TMDB_API_TOKEN"
+    monkeypatch.delenv(key, raising=False)
+    secret_store.change(
+        tmp_path / "config", dict(action="set", key=key, value="synthetic-new")
+    )
+    monkeypatch.setattr(iptv_ops, "enrich_from_env", lambda *a, **kw: os.environ[key])
+    args = argparse.Namespace(kind="all", budget=10, workers=1, refresh=False)
+    assert iptv_ops._run_vod_enrich(args) == "synthetic-new"
+    assert key not in os.environ
+    monkeypatch.setenv(key, "synthetic-base")
+    assert iptv_ops._run_vod_enrich(args) == "synthetic-new"
+    assert os.environ[key] == "synthetic-base"
+    monkeypatch.setenv("STREAMWORKS_SETTINGS_VERSION", "frozen")
+    assert iptv_ops._run_vod_enrich(args) == "synthetic-base"

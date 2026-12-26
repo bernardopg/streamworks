@@ -1,0 +1,45 @@
+{
+  "api_version": 3,
+  "backend_mode": "local-process",
+  "capabilities": [
+    "scoped_job_control",
+    "operations_page",
+    "published_catalog_snapshot",
+    "catalog_snapshot_budget",
+    "catalog_snapshot_v2",
+    "catalog_snapshot_v3",
+    "device_tokens",
+    "catalog_read_auth",
+    "run_history",
+    "vod_catalog",
+    "published_playlists"
+  ],
+  "dashboard": "synthetic/index.html",
+  "hls_proxy": true,
+  "mpv": {
+    "running": false
+  },
+  "mpv_available": false,
+  "ok": true,
+  "versions": {
+    "code_revision": "synthetic",
+    "compute": null,
+    "derivatives": null,
+    "index": {
+      "built_at": null,
+      "cards": 1,
+      "matches_published": true,
+      "run_id": "run-1",
+      "urls": null
+    },
+    "metadata": {
+      "available": false
+    },
+    "published_run_id": "run-1",
+    "status": "warn",
+    "warnings": [
+      "Fichas do Cinema ausentes no host: filmes e séries aparecem sem pôster, sinopse e nota."
+    ]
+  },
+  "web_app": false
+}

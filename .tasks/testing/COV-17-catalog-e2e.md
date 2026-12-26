@@ -9,7 +9,7 @@ milestone: M3
 sprint: S04
 tags: [testing, e2e, catalog, hub, electron]
 related_tasks: [COV-12, CAT-01]
-last_updated: 2026-12-23
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -20,15 +20,15 @@ virar teste.
 
 ## Passos de implementação
 
-- [ ] Fixture sintética de índice (sem dado real) e backend de teste.
-- [ ] Playwright no navegador (desktop e viewport de celular): Esportes +
+- [x] Fixture sintética de índice (sem dado real) e backend de teste.
+- [x] Playwright no navegador (desktop e viewport de celular): Esportes +
       Brasil, Saúde "Todas", +18, seletor de fontes, título do player.
-- [ ] O mesmo roteiro no Electron com `_electron` e `xvfb-run`.
-- [ ] Job no CI.
+- [x] O mesmo roteiro no Electron com `_electron` e `xvfb-run`.
+- [x] Job no CI.
 
 ## Critérios de aceite
 
-- [ ] O E2E reprova se a seção Brasil não vier primeiro, se um logo do índice
+- [x] O E2E reprova se a seção Brasil não vier primeiro, se um logo do índice
       responder 403 ou se o título do player mostrar o nome da fonte.
 
 Em 2026-12-23, a regressão no índice SQLite confirmou que o fallback
@@ -39,3 +39,7 @@ do catálogo e não substitui o fluxo de navegação no Hub.
 Em 2026-12-23, 89 testes de índice, escopo e recuperação passaram após
 sincronizar a seleção esportiva dos EUA com o gênero do índice. A regressão
 verifica o conjunto exato de URLs retornado para a seleção do Hub.
+
+## Notas
+
+- 2026-12-26: `e2e/indexedCatalog.spec.ts` cria um `channel_index.db` sintético e percorre a tela no navegador (1440 e 390 px) e no Electron: Brasil primeiro, logo pelo proxy, Saúde, +18, seletor de fontes e título do player. Roda no job de E2E que já existia.

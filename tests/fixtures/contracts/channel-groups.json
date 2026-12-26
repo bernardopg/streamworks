@@ -1,0 +1,138 @@
+{
+  "countries": [
+    {
+      "count": 1,
+      "country": "BR"
+    }
+  ],
+  "facets": {
+    "adult": [
+      {
+        "count": 1,
+        "label": "Livre",
+        "value": "0"
+      }
+    ],
+    "brand": [],
+    "country": [
+      {
+        "count": 1,
+        "label": "BR",
+        "value": "BR"
+      }
+    ],
+    "format": [
+      {
+        "count": 1,
+        "label": "HLS",
+        "value": "HLS"
+      }
+    ],
+    "genre": [
+      {
+        "count": 1,
+        "label": "Notícias",
+        "value": "noticias"
+      }
+    ],
+    "health": [
+      {
+        "count": 1,
+        "label": "Funcionando",
+        "value": "ok"
+      }
+    ],
+    "quality": [
+      {
+        "count": 1,
+        "label": "HD",
+        "value": "HD"
+      }
+    ],
+    "sport": []
+  },
+  "groups": [
+    {
+      "adult": false,
+      "brand": "NEWS",
+      "catalog": {},
+      "categories": [
+        "noticias"
+      ],
+      "countries": [
+        "BR"
+      ],
+      "country": "BR",
+      "display_name": "Jornal",
+      "formats": [
+        "HLS"
+      ],
+      "genre": "noticias",
+      "group": "Notícias",
+      "health": "ok",
+      "key": "NEWS",
+      "logo": "",
+      "logo_candidates": [],
+      "primary": {
+        "catalog": {
+          "country": "br"
+        },
+        "country": "BR",
+        "format": "HLS",
+        "genre": "noticias",
+        "group": "Notícias",
+        "headers": {
+          "User-Agent": "UA"
+        },
+        "health": "ok",
+        "id": "news",
+        "label": "HD · br-a",
+        "logo": "",
+        "logo_candidates": [],
+        "quality": "HD",
+        "reason": "",
+        "source": "br-a",
+        "title": "news",
+        "tvg_id": "news.br",
+        "url": "https://tv.test/news"
+      },
+      "qualities": [
+        "HD"
+      ],
+      "quality": "HD",
+      "sports": [],
+      "variant_count": 1,
+      "variants": [
+        {
+          "catalog": {
+            "country": "br"
+          },
+          "country": "BR",
+          "format": "HLS",
+          "genre": "noticias",
+          "group": "Notícias",
+          "headers": {
+            "User-Agent": "UA"
+          },
+          "health": "ok",
+          "id": "news",
+          "label": "HD · br-a",
+          "logo": "",
+          "logo_candidates": [],
+          "quality": "HD",
+          "reason": "",
+          "source": "br-a",
+          "title": "news",
+          "tvg_id": "news.br",
+          "url": "https://tv.test/news"
+        }
+      ]
+    }
+  ],
+  "limit": 40,
+  "offset": 0,
+  "ok": true,
+  "run_id": "run-1",
+  "source": "channel_index",
+  "total": 1
+}

@@ -1130,3 +1130,88 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   `Content-Length` parece queda, e a reabertura com sucesso não tem espera.
 - Correção (2026-12-25): a opção ficou só para MPEG-TS. Regressão em
   `test_live_transcode_reconnects_without_looping_hls_segments`.
+
+## O fallback do desktop escolhia uma qualidade menor em alguns masters HLS
+
+- Onde: `apps/hub/src/main/iptvProtocol.ts` (antes em `index.ts`), na escolha
+  da variante de maior banda.
+- Ambiente: Hub Electron, todas as plataformas; achado em 2026-12-26 pelos
+  testes da COV-08.
+- Esperado: o conversor receber a variante de maior `BANDWIDTH`. Observado:
+  com `BANDWIDTH` como primeiro atributo do `#EXT-X-STREAM-INF`, a banda era
+  lida como ausente, e a escolha dependia da ordem do manifesto.
+- Causa confirmada: a expressão exigia início de linha ou vírgula antes do
+  nome, e o primeiro atributo vem depois de dois-pontos.
+- Correção (2026-12-26): a expressão aceita o prefixo `#EXT-X-STREAM-INF:`. O
+  teste `escolhe a maior banda mesmo quando BANDWIDTH é o primeiro atributo do
+  master` falha sem ela. `AVERAGE-BANDWIDTH` continua fora da conta.
+- Limites: a PWA não passa por esse caminho.
+
+## O player dizia "Ao vivo" com a tela ainda preta
+
+- Onde: `apps/hub/src/renderer/src/components/VideoPlayer.tsx`.
+- Ambiente: PWA no Safari do iOS 27.2 (simulador), HLS nativo; achado em
+  2026-12-26 na conferência da HUB-01. O caminho é comum aos outros motores.
+- Esperado: "Abrindo stream" até o vídeo andar. Observado: selo "Ao vivo" e
+  tela preta por três segundos ou mais, com `currentTime` parado em zero.
+- Causa confirmada: o evento `play`, que chega no pedido e não na reprodução,
+  marcava o player no ar; o `loadeddata` fazia o mesmo com o primeiro quadro
+  parado, e nenhuma espera por dados aparecia na tela.
+- Correção (2026-12-26): o `play` não muda mais o estado, e `waiting` e
+  `playing` controlam um aviso de carregamento no vídeo e no selo. O teste
+  `só diz "Ao vivo" quando o vídeo anda, não no primeiro quadro nem no play`
+  falha sem ela.
+
+## O app Android aceitava um catálogo v2 vazio
+
+- Onde: `PublishedCatalogClient.kt`, na leitura do manifesto v2.
+- Ambiente: todos os aparelhos; achado em 2026-12-26 pelos testes da COV-09.
+- Esperado: um catálogo sem canais ser recusado, com o anterior na tela.
+  Observado: o vazio passava por válido e substituía o catálogo gravado.
+- Causa confirmada: só a quantidade de chunks era conferida, não a de canais.
+- Correção (2026-12-26): manifesto sem canais ou grupos vira falha do servidor.
+  O teste `emptyV2CannotReplaceCurrentCatalog` falha sem ela.
+
+## O registro de diagnóstico do Android guardava credencial dentro da URL
+
+- Onde: `DiagnosticsLogger.kt`, na função `redact`.
+- Ambiente: todos os aparelhos; achado em 2026-12-26 pelos testes da COV-09.
+- Esperado: nenhuma credencial no arquivo que a pessoa pode compartilhar.
+  Observado: só `token=`, `password=`, `key=`, `secret=` e `Authorization`
+  eram mascarados; usuário e senha no caminho ou antes do `@` ficavam.
+- Correção (2026-12-26): o endereço inteiro vira `[URL]`. O arquivo já gravado
+  no aparelho só perde as linhas antigas na rotação.
+
+## A verificação do full quebrava sem o ponteiro do snapshot
+
+- Onde: `tools/ci/validate_full_run.py`, em `audit_published_snapshot`.
+- Ambiente: máquina de cálculo; achado em 2026-12-26 pelos testes da COV-06.
+- Esperado: JSON com a falha e exit 2. Observado: exceção sem `current.json`,
+  até quando o run vinha por `--run-id` e o ponteiro nem era necessário.
+- Correção (2026-12-26): o identificador explícito dispensa o ponteiro, e a
+  falta dele vira falha descrita. Teste em `tests/test_tools_operations.py`.
+
+## Um contexto atrasado trocava o último run da aba Operações
+
+- Onde: `tools/ci/run_state.py`, em `record_connection`.
+- Ambiente: máquina de cálculo; achado em 2026-12-26 pelos testes da COV-06.
+- Esperado: a aba mostrar o run mais novo de cada tipo. Observado: gravar a
+  rede de um run antigo mudava `updated_at` e reescrevia o ponteiro.
+- Correção (2026-12-26): o ponteiro só muda se já for daquele run.
+
+## A fila do Telegram deixava a conexão aberta em resposta de erro
+
+- Onde: `tools/ci/telegram_outbox.py`, no tratamento de `HTTPError`.
+- Ambiente: Python 3.13 ou mais novo com `-W error`; achado em 2026-12-26.
+- Esperado: conexão fechada em todo caminho. Observado: o corpo do erro era
+  lido e a conexão ficava para o coletor de lixo.
+- Correção (2026-12-26): o erro é usado como contexto e fecha ao sair.
+
+## Um addon com redirecionamento malformado respondia HTTP 500
+
+- Onde: `src/addon_fetch.py`, em `_get`.
+- Ambiente: Control Room; achado em 2026-12-26 pelos testes da ADD-14.
+- Esperado: recusa com 400, como nos outros endereços bloqueados. Observado:
+  `urljoin` levantava `ValueError` antes da conferência do destino.
+- Correção (2026-12-26): o erro vira recusa. Duas regressões em
+  `tests/test_addon_defenses.py` falham sem ela.

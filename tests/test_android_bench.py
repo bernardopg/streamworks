@@ -808,6 +808,9 @@ def test_signal_stops_the_bench_promptly_without_writing(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        # Um pytest iniciado com "&" herda SIGINT ignorado, e o shell não
+        # consegue armar trap para sinal ignorado na entrada.
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
     ) as bench:
         _wait_for(Path(env["FAKE_ADB_DIR"]) / "hung")
         started = time.monotonic()

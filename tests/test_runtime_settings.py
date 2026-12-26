@@ -115,6 +115,7 @@ def test_cli_export_is_sourceable_by_bash(tmp_path: Path) -> None:
 
 def test_runtime_settings_http_endpoints(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(crs, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path / "data")
     with server_for() as (port, _store):
         got = payload(request(port, "GET", "/api/runtime-settings")[2])
         assert got["ok"] is True and got["values"] == {}
@@ -141,3 +142,272 @@ def test_runtime_settings_http_endpoints(monkeypatch, tmp_path: Path) -> None:
         )
         assert status == 400 and "IPTV_LOGO_SCAN" in payload(body)["errors"]
     assert rs.load(tmp_path) == {"IPTV_LOGO_SCAN": "1"}
+
+
+def test_runtime_generation_and_compose(tmp_path, monkeypatch):
+    key = "IPTV_LOG_REQUESTS"
+    monkeypatch.setattr(crs, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setenv(key, "0")
+    assert not crs._log_requests_enabled()
+    with server_for() as (port, _):
+        assert (
+            payload(request(port, "GET", "/api/runtime-settings")[2])["version"] == ""
+        )
+        saved = payload(
+            request(
+                port, "POST", "/api/runtime-settings", {"env": {key: "1"}}, token=True
+            )[2]
+        )
+        assert crs._log_requests_enabled()
+        first = rs.shell_exports(tmp_path)
+        assert saved["env"] == {key: "1"}
+        version = rs.payload(tmp_path, {})["version"]
+        assert version and version in first and f"export {key}=1" in first
+        rs.save(tmp_path, {key: "0"})
+        info = payload(request(port, "GET", "/api/runtime-settings")[2])
+        assert info["version"] != info["run_version"] == version
+        assert info["updated_at"] and not crs._log_requests_enabled()
+        assert f"export {key}=0" in rs.shell_exports(tmp_path)
+        audit = payload(
+            request(port, "GET", "/api/config-items?kind=runtime-settings&audit=1")[2]
+        )
+        assert audit["changes"][0]["id"] == key
+
+
+def test_private_config(tmp_path, monkeypatch, caplog, capsys):
+    monkeypatch.setattr(crs, "CONFIG_DIR", tmp_path / "config")
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(crs, "DASHBOARD_FILE", tmp_path / "index.html")
+    crs.DASHBOARD_FILE.write_text("<html>teste</html>")
+    key = "TMDB_API_TOKEN"
+    monkeypatch.setenv(key, "synthetic-env-value")
+    monkeypatch.setenv("IPTV_LOG_REQUESTS", "1")
+    for name in crs.secret_store.SECRETS:
+        if name != key:
+            monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("STREAMWORKS_PUBLIC_BASE_URL", "https://gateway.example")
+    monkeypatch.setenv("PLAYLIST_TOKEN", "synthetic-playlist-base")
+    values = ["synthetic-env-value", "synthetic-playlist-base"]
+    responses = []
+    with server_for() as (port, _):
+
+        def call(method, path, data=None, expected=200):
+            status, headers, body = request(port, method, path, data, token=True)
+            responses.append(repr((headers, body)))
+            assert status == expected
+            if path == "/api/playlists":
+                # Exceção de propósito: "Copiar link" leva o endereço do
+                # gateway, com o token do ambiente e nunca o da interface.
+                responses[-1] = responses[-1].replace("/p/synthetic-playlist-base/", "")
+            return payload(body) if path != "/" else body
+
+        assert request(port, "POST", "/api/secrets", {})[0] == 401
+        call("POST", "/api/secrets", {}, 400)
+        call("POST", "/api/secrets", {"action": "set", "key": key, "value": " "}, 400)
+        call(
+            "POST",
+            "/api/secrets",
+            {"action": "revoke", "key": "IPTV_CONTROL_TOKEN"},
+            400,
+        )
+        assert (
+            call("POST", "/api/secrets", {"action": "revoke", "key": key})["secret"][
+                "source"
+            ]
+            == "env"
+        )
+        for row in call("GET", "/api/secrets")["secrets"]:
+            name = row["key"]
+            value = f"synthetic-private-{name}"
+            values.append(value)
+            saved = call(
+                "POST", "/api/secrets", {"action": "set", "key": name, "value": value}
+            )["secret"]
+            assert saved["defined"] and saved["source"] == "ui" and saved["updated_at"]
+            call("GET", "/api/secrets")
+            call("GET", "/api/runtime-settings")
+            call("GET", "/api/playlists")
+            call("GET", "/")
+            if name == "IPTV_CONTROL_TOKEN":
+                assert not saved["revocable"]
+                break
+            if name == key:
+                assert value in rs.shell_exports(crs.CONFIG_DIR)
+            result = call("POST", "/api/secrets", {"action": "revoke", "key": name})[
+                "secret"
+            ]
+            assert result["source"] == (
+                "env" if name in {key, "PLAYLIST_TOKEN"} else ""
+            )
+        assert (
+            tmp_path / "data" / "runtime_secrets.json"
+        ).stat().st_mode & 0o777 == 0o600
+        call("GET", "/api/secrets")
+        call("GET", "/api/runtime-settings")
+        call("GET", "/api/playlists")
+        call("GET", "/")
+        audit = call("GET", "/api/config-items?kind=secrets&audit=1")
+        assert audit["changes"][0]["after"]["value"] == "definido"
+        assert request(port, "POST", "/api/secrets", {}, token=True)[0] == 401
+    logs = str(capsys.readouterr())
+    assert all(value not in str(responses) + caplog.text + logs for value in values)
+
+
+def test_job_loader_and_frozen_run(tmp_path):
+    from test_container_env import _load, render
+
+    key = "IPTV_PRESET_WORKERS"
+    (tmp_path / ".env").write_text(f"{key}=56\n")
+    snapshot = tmp_path / "container-env.sh"
+    snapshot.write_text(render({key: "24"}))
+    base = _load(tmp_path, snapshot, key)
+    assert base[key] == "24"
+    config = tmp_path / "config"
+    rs.save(config, {key: 12})
+    first = base | rs.job_environment(config)
+    rs.save(config, {key: 13})
+    second = base | rs.job_environment(config)
+    assert first[key] == "12" and second[key] == "13"
+    assert (
+        first["STREAMWORKS_SETTINGS_VERSION"] != second["STREAMWORKS_SETTINGS_VERSION"]
+    )
+    assert rs.payload(config, base)["base"][key] == "24"
+
+
+def test_secret_rotation_session_and_catalog(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(crs, "CONFIG_DIR", tmp_path / "config")
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(crs, "CATALOG_AUTH_MODE", "required")
+    monkeypatch.setattr(crs, "CATALOG_READ_TOKENS", ("synthetic-old",))
+    with server_for() as (port, store):
+        store.snapshot = {
+            "contract": "streamworks_catalog_snapshot_v1",
+            "run_id": "r",
+            "snapshot": {"groupsByCategory": {}, "brandsByCategory": {}},
+        }
+        assert (
+            request(
+                port,
+                "POST",
+                "/api/secrets",
+                {
+                    "key": "IPTV_CATALOG_READ_TOKENS",
+                    "action": "set",
+                    "value": "synthetic-first,synthetic-second",
+                },
+                token=True,
+            )[0]
+            == 200
+        )
+        assert (
+            request(port, "GET", "/api/catalog-snapshot", bearer="synthetic-old")[0]
+            == 401
+        )
+        assert (
+            request(port, "GET", "/api/catalog-snapshot", bearer="synthetic-second")[0]
+            == 200
+        )
+        status, headers, _ = request(
+            port,
+            "POST",
+            "/api/secrets",
+            {
+                "action": "set",
+                "key": "IPTV_CONTROL_TOKEN",
+                "value": "synthetic-new-control",
+            },
+            token=True,
+        )
+        assert status == 200
+        handler = SimpleNamespace(headers={"Cookie": headers["Set-Cookie"]})
+        assert crs._authorized_control(handler)
+        assert crs._control_token() == "synthetic-new-control"
+        assert crs._authorized_control(
+            SimpleNamespace(headers={crs.CONTROL_TOKEN_HEADER: "synthetic-new-control"})
+        )
+
+
+def test_failed_secret_save_preserves_existing(tmp_path, monkeypatch):
+    config = tmp_path / "config"
+    monkeypatch.setattr(crs, "CONFIG_DIR", config)
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path / "data")
+    store = crs.secret_store.path_for(config)
+    store.parent.mkdir()
+    store.write_text("[]")
+    with server_for() as (port, _):
+        assert (
+            request(port, "POST", "/api/secrets", ["unexpected"], token=True)[0] == 400
+        )
+        assert (
+            request(
+                port,
+                "POST",
+                "/api/secrets",
+                {"key": "PLAYLIST_TOKEN", "action": "set", "value": "synthetic"},
+                token=True,
+            )[0]
+            == 400
+        )
+        assert store.read_text() == "[]"
+    assert not crs.secret_store.change(
+        config, {"key": "PLAYLIST_TOKEN", "action": "bad"}
+    )["ok"]
+
+
+def test_reloads_atomically_and_keeps_valid_values_on_marker_failure(
+    tmp_path, monkeypatch
+):
+    import os
+    import runtime_config
+
+    key = "IPTV_LOG_REQUESTS"
+    config = tmp_path / "config"
+    rs.save(config, {key: "0"})
+    path = rs.settings_path(config)
+    stamp = path.stat().st_mtime_ns
+    assert rs.get(config, key) == "0"
+    rs.save(config, {key: "1"})
+    os.utime(path, ns=(stamp, stamp))
+    assert rs.get(config, key) == "1"
+
+    def fail(*args):
+        raise PermissionError
+
+    monkeypatch.setattr(runtime_config, "write", fail)
+    assert rs.job_environment(config)[key] == "1"
+    path.write_text(json.dumps({"env": {key: "invalid"}}))
+    monkeypatch.setenv(key, "0")
+    assert rs.get(config, key) == "0"
+
+
+def test_job_excludes_non_pipeline_secrets_and_invalid_numbers(tmp_path):
+    config = tmp_path / "config"
+    for key in ("IPTV_CONTROL_TOKEN", "IPTV_CATALOG_READ_TOKENS", "PLAYLIST_TOKEN"):
+        assert crs.secret_store.change(
+            config, {"action": "set", "key": key, "value": "synthetic-private"}
+        )["ok"]
+    assert "synthetic-private" not in rs.shell_exports(config)
+    invalid = rs.save(config, {"IPTV_PRESET_WORKERS": "1e999"})
+    assert invalid["errors"] == {"IPTV_PRESET_WORKERS": "esperado número finito"}
+    assert not rs.settings_path(config).exists()
+
+
+def test_hub_desktop_keeps_its_own_control_token(tmp_path, monkeypatch):
+    """O Electron sorteia o token a cada início; um valor salvo o trancaria fora."""
+    config = tmp_path / "config"
+    monkeypatch.setattr(crs, "CONFIG_DIR", config)
+    change = {"action": "set", "key": "IPTV_CONTROL_TOKEN", "value": "synthetic-saved"}
+    monkeypatch.delenv("IPTV_BOOT_ID", raising=False)
+    assert crs.secret_store.change(config, change)["ok"]
+    assert crs._control_token() == "synthetic-saved"
+
+    monkeypatch.setenv("IPTV_BOOT_ID", "hub")
+    assert crs._control_token() == crs.CONTROL_TOKEN
+    refused = crs.secret_store.change(config, change)
+    assert not refused["ok"] and "Hub desktop" in refused["error"]
+    with server_for() as (port, _):
+        rows = payload(request(port, "GET", "/api/secrets", token=True)[2])["secrets"]
+    assert "IPTV_CONTROL_TOKEN" not in {row["key"] for row in rows}

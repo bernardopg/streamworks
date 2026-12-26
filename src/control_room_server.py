@@ -9,6 +9,7 @@ import gzip
 import errno
 import gc
 import hashlib
+import hmac
 import ipaddress
 import json
 import mimetypes
@@ -724,6 +725,8 @@ import playback_stats  # noqa: E402
 import config_entities  # noqa: E402
 import hub_preferences  # noqa: E402
 import runtime_settings  # noqa: E402
+import runtime_config  # noqa: E402
+import secret_store  # noqa: E402
 from control_room_overview import (  # noqa: E402
     code_revision,
     operations_overview,
@@ -5451,7 +5454,11 @@ def _write_binary_response(
 
 
 def _log_requests_enabled() -> bool:
-    return os.environ.get("IPTV_LOG_REQUESTS", "").lower() in {"1", "true", "yes"}
+    return runtime_settings.get(CONFIG_DIR, "IPTV_LOG_REQUESTS").lower() in {
+        "1",
+        "true",
+        "yes",
+    }
 
 
 def _safe_log_value(value: object, limit: int = 220) -> str:
@@ -5555,6 +5562,7 @@ _MUTATING_PATHS = {
     "/api/config/save",
     "/api/config-items",
     "/api/runtime-settings",
+    "/api/secrets",
     "/api/run-history/activate",
     "/api/preferences",
     "/api/devices",
@@ -5651,6 +5659,18 @@ def _send_cors_headers(handler: BaseHTTPRequestHandler) -> None:
         handler.send_header("Access-Control-Allow-Credentials", "true")
 
 
+_COOKIE_KEY = secrets.token_bytes(32)
+
+
+def _control_token() -> str:
+    return secret_store.overrides(CONFIG_DIR).get(secret_store.CONTROL, CONTROL_TOKEN)
+
+
+def _session_token() -> str:
+    # A sessão local muda na rotação sem expor o token de controle no cabeçalho.
+    return hmac.digest(_COOKIE_KEY, _control_token().encode(), "sha256").hex()
+
+
 def _set_control_cookie(handler: BaseHTTPRequestHandler) -> None:
     # O cookie é da PWA servida por este servidor. Pedido que veio pelo
     # gateway é de aparelho ou de cliente de fora: até 2026-12-08 o 401 do
@@ -5659,7 +5679,7 @@ def _set_control_cookie(handler: BaseHTTPRequestHandler) -> None:
         return
     handler.send_header(
         "Set-Cookie",
-        f"{CONTROL_TOKEN_COOKIE}={CONTROL_TOKEN}; Path=/; SameSite=Lax; HttpOnly",
+        f"{CONTROL_TOKEN_COOKIE}={_session_token()}; Path=/; SameSite=Lax; HttpOnly",
     )
 
 
@@ -5668,6 +5688,8 @@ def _cookie_token(handler: BaseHTTPRequestHandler) -> str:
     for part in raw.split(";"):
         name, sep, value = part.strip().partition("=")
         if sep and name == CONTROL_TOKEN_COOKIE:
+            if value.isascii() and secrets.compare_digest(value, _session_token()):
+                return _control_token()
             return value
     return ""
 
@@ -5713,7 +5735,7 @@ def _can_manage_addons(handler: BaseHTTPRequestHandler) -> bool:
     if not _is_local_origin(headers.get("Origin", "")):
         return False
     return any(
-        token and secrets.compare_digest(token, CONTROL_TOKEN)
+        token and token.isascii() and secrets.compare_digest(token, _control_token())
         for token in (headers.get(CONTROL_TOKEN_HEADER, ""), _cookie_token(handler))
     )
 
@@ -5732,7 +5754,7 @@ def _authorized_control(handler: BaseHTTPRequestHandler) -> bool:
         _cookie_token(handler),
     )
     if not any(
-        token and secrets.compare_digest(token, CONTROL_TOKEN)
+        token and token.isascii() and secrets.compare_digest(token, _control_token())
         for token in presented_tokens
     ):
         json_response(
@@ -5783,8 +5805,12 @@ def _authorized_catalog_read(handler: BaseHTTPRequestHandler, path: str) -> bool
         return True
     if CATALOG_AUTH_MODE == "required" and _device_authorized(handler, "catalog"):
         return True
+    saved = secret_store.overrides(CONFIG_DIR).get(secret_store.CATALOG)
+    tokens = (
+        tuple(t.strip() for t in saved.split(",")) if saved else CATALOG_READ_TOKENS
+    )
     if CATALOG_AUTH_MODE != "required" or not (
-        CATALOG_READ_TOKENS or device_tokens.path_for(DATA_DIR).exists()
+        tokens or device_tokens.path_for(DATA_DIR).exists()
     ):
         json_response(
             handler,
@@ -5795,8 +5821,7 @@ def _authorized_catalog_read(handler: BaseHTTPRequestHandler, path: str) -> bool
     raw = getattr(handler, "headers", {}).get(CATALOG_TOKEN_HEADER, "")
     scheme, _, token = raw.partition(" ")
     authorized = scheme.lower() == "bearer" and any(
-        token and secrets.compare_digest(token, expected)
-        for expected in CATALOG_READ_TOKENS
+        token and secrets.compare_digest(token, expected) for expected in tokens
     )
     if not authorized:
         json_response(
@@ -7923,6 +7948,11 @@ def _playlists_payload(store: ChannelStore | None = None) -> dict:
     (``/p/<PLAYLIST_TOKEN>/playlists/...``). Este endpoint só existe na
     control-room, que no Docker escuta em 127.0.0.1: o token nunca sai pelo
     gateway. Sem token ou sem URL pública configurados, o link fica ``None``.
+
+    É a única resposta que carrega um segredo, de propósito: "Copiar link"
+    existe para colar em player externo, que não alcança o caminho local. O
+    token vem só do ambiente, que é o que o gateway usa; o valor trocado pela
+    interface ainda não vale lá, e um link com ele daria 404.
     """
     base = os.environ.get("STREAMWORKS_PUBLIC_BASE_URL", "").strip().rstrip("/")
     token = os.environ.get("PLAYLIST_TOKEN", "").strip()
@@ -8134,6 +8164,7 @@ def _start_pipeline_cmd(
         )
 
     env = os.environ.copy()
+    env.update(runtime_settings.job_environment(CONFIG_DIR))
     env.update(
         {
             "PYTHONUNBUFFERED": "1",
@@ -8658,7 +8689,10 @@ def make_handler(
                 json_response(
                     self,
                     {
-                        **operations_overview(ROOT),
+                        **operations_overview(
+                            ROOT,
+                            env={**os.environ, **secret_store.overrides(CONFIG_DIR)},
+                        ),
                         "versions": _versions_payload(),
                         "latency": _latency_payload(),
                     },
@@ -9225,8 +9259,22 @@ def make_handler(
                 json_response(self, stats_payload)
                 return
 
+            if parsed.path == "/api/secrets":
+                items = [
+                    secret_store.describe(CONFIG_DIR, key)
+                    for key in secret_store.SECRETS
+                    if key != secret_store.CONTROL
+                    or not secret_store.hub_owns_control()
+                ]
+                json_response(
+                    self, {"ok": True, "secrets": items}, cache_control="no-store"
+                )
+                return
+
             if parsed.path == "/api/runtime-settings":
-                json_response(self, runtime_settings.payload(CONFIG_DIR))
+                json_response(
+                    self, runtime_settings.payload(CONFIG_DIR), cache_control="no-store"
+                )
                 return
 
             if parsed.path == "/api/addons/subtitle":
@@ -9689,9 +9737,21 @@ def make_handler(
                     )
                     return
 
-                if parsed.path == "/api/runtime-settings":
-                    result = runtime_settings.save(CONFIG_DIR, payload.get("env"))
-                    json_response(self, result, status=200 if result["ok"] else 400)
+                if parsed.path in ("/api/runtime-settings", "/api/secrets"):
+                    try:
+                        with runtime_config.write_lock:
+                            result = _save_runtime(parsed.path, payload)
+                    except (OSError, ValueError):
+                        result = {
+                            "ok": False,
+                            "error": "Falha na gravação ou auditoria da configuração.",
+                        }
+                    json_response(
+                        self,
+                        result,
+                        status=200 if result["ok"] else 400,
+                        cache_control="no-store",
+                    )
                     return
 
                 if parsed.path == "/api/config-items":
@@ -9792,6 +9852,53 @@ def _source_run_stats() -> dict[str, dict[str, object]]:
             entry = result.setdefault(str(row["name"]), {})
             entry["fetch_status"] = row.get("status")
             entry["lines"] = row.get("lines")
+    return result
+
+
+def _save_runtime(path: str, data: dict) -> dict:
+    if not isinstance(data, dict):
+        return {"ok": False, "error": "Esperado objeto JSON."}
+    kind = path.removeprefix("/api/")
+    if kind == "secrets":
+        key = data.get("key")
+        if not isinstance(key, str) or key not in secret_store.SECRETS:
+            return {"ok": False, "error": "Credencial desconhecida."}
+        before = secret_store.describe(CONFIG_DIR, key)
+        result = secret_store.change(CONFIG_DIR, data)
+        if result["ok"]:
+            config_entities._audit(
+                DATA_DIR,
+                dict(
+                    kind=kind,
+                    id=key,
+                    actor="ui",
+                    action=data["action"],
+                    before={"value": "definido" if before["defined"] else "ausente"},
+                    after={
+                        "value": "definido"
+                        if result["secret"]["defined"]
+                        else "ausente"
+                    },
+                ),
+            )
+        return result
+    old = runtime_settings.load(CONFIG_DIR)
+    result = runtime_settings.save(CONFIG_DIR, data.get("env"))
+    if result["ok"]:
+        new = result["env"]
+        for key in sorted(old.keys() | new.keys()):
+            if old.get(key) != new.get(key):
+                config_entities._audit(
+                    DATA_DIR,
+                    dict(
+                        kind=kind,
+                        id=key,
+                        actor="ui",
+                        action="set" if key in new else "revoke",
+                        before={"value": old.get(key, "")},
+                        after={"value": new.get(key, "")},
+                    ),
+                )
     return result
 
 

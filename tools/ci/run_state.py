@@ -291,11 +291,9 @@ def record_connection(
     if not payload:
         raise FileNotFoundError(f"run sem estado inicial: {run_id}")
     payload["connection"] = connection
-    payload["updated_at"] = now_iso()
+    # latest() ordena por updated_at. Contexto tardio não é transição do run.
     _atomic_write(path, payload)
-    _atomic_write(
-        _state_dir(root) / f"latest-{payload.get('kind', 'full')}.json", payload
-    )
+    _write_latest_if_matching(root, payload)
     return payload
 
 

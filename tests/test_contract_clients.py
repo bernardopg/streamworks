@@ -1,0 +1,426 @@
+"""Contratos de resposta. Para regenerar: UPDATE_CONTRACTS=1 pytest tests/test_contract_clients.py."""
+
+import gzip
+import hashlib
+import http.client
+import json
+import os
+import re
+from contextlib import closing
+from pathlib import Path
+
+import addon_fetch
+import addon_hub
+import catalog_v3
+import channel_index
+import control_room_server as crs
+import pytest
+from addon_registry import AddonRegistry
+from support.addon_server import addon_server
+from test_channel_index import _FakeGuide, _guide_cards, _programme
+from test_control_room_http_contracts import Store, server_for
+from iptv_pipeline import Entry
+from iptv_vod import build_vod_database
+from iptv_vod_catalog import VOD_SNAPSHOT_CONTRACT
+from test_playback_stats import event
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests/fixtures/contracts"
+
+
+def compare(expected, actual, path="$"):
+    assert type(expected) is type(actual), (
+        f"{path}: esperado {type(expected).__name__}, recebido {type(actual).__name__}"
+    )
+    if isinstance(expected, dict):
+        for key, value in expected.items():
+            assert key in actual, f"{path}.{key}: campo ausente"
+            compare(value, actual[key], f"{path}.{key}")
+    elif isinstance(expected, list):
+        assert len(actual) >= len(expected), f"{path}: faltam itens"
+        for i, value in enumerate(expected):
+            compare(value, actual[i], f"{path}[{i}]")
+
+
+def test_contract_rejects_mutation():
+    expected = json.loads(
+        (FIXTURES / "channel-groups.json").read_text(encoding="utf-8")
+    )
+    for key, value in (("key", None), ("variant_count", True)):
+        actual = json.loads(json.dumps(expected))
+        if value is None:
+            del actual["groups"][0][key]
+        else:
+            actual["groups"][0][key] = value
+        with pytest.raises(AssertionError, match=rf"groups\[0\]\.{key}"):
+            compare(expected, actual)
+
+
+class Catalog(Store):
+    def __init__(self, card):
+        super().__init__()
+        self.live = crs.ChannelStore()
+        self.live._channels = [{**card["variants"][0], "group": "Notícias"}]
+        self.live.refresh = lambda: None
+        self.snapshot = {
+            "contract": "streamworks_catalog_snapshot_v1",
+            "run_id": "run-1",
+            "snapshot": {
+                "builtAt": 1,
+                "sourceCount": 1,
+                "channelCount": 1,
+                "categories": [{"slug": "todos", "title": "Todos", "count": 1}],
+                "groupsByCategory": {
+                    "todos": [
+                        {
+                            "key": card["key"],
+                            "display_name": card["name"],
+                            "brand": card["brand"],
+                            "primary": card["variants"][0],
+                            "variants": card["variants"],
+                        }
+                    ]
+                },
+                "brandsByCategory": {"todos": [{"brand": "NEWS", "count": 1}]},
+            },
+        }
+
+    def get_channels(self, **kwargs):
+        return self.live.get_channels(**kwargs)
+
+
+def publish_vod(root):
+    folder = root / "playlists/vod-snapshots/run-http"
+    folder.mkdir(parents=True)
+    entries = [
+        Entry(
+            source="fixture",
+            source_url="https://source.example/list.m3u",
+            source_group="country/br/test",
+            source_notes="",
+            url=f"https://vod.example/{path}.mp4",
+            title=title,
+            attrs={"iptv-vod-kind": kind, "tvg-country": "BR"},
+        )
+        for kind, path, title in [
+            ("series", "series/show/S01E01", "Minha Série S01E01"),
+            ("movie", "movie/lua", "Lua"),
+            ("recording", "recording/jornal", "Jornal"),
+        ]
+    ]
+    db = folder / "vod.db"
+    build_vod_database(entries, db, run_id="run-http")
+    pointer = {"run_id": "run-http", "snapshot": str(folder)}
+    manifest = {
+        "run_id": "run-http",
+        "contract": VOD_SNAPSHOT_CONTRACT,
+        "sha256": {"vod.db": hashlib.sha256(db.read_bytes()).hexdigest()},
+    }
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+    (root / "playlists/vod-current.json").write_text(json.dumps(pointer))
+
+
+def test_real_responses(tmp_path, monkeypatch):
+    publish_vod(tmp_path)
+    monkeypatch.setattr(crs, "ROOT", tmp_path)
+    monkeypatch.setattr(crs, "CURRENT_DIR", tmp_path / "current")
+    monkeypatch.setattr(crs.runtime_config, "now", lambda: "2023-11-14T22:13:20+00:00")
+    monkeypatch.setattr(
+        crs, "_streamworks_command", lambda label: ["streamworks", label]
+    )
+    monkeypatch.setattr(crs, "WEB_APP_DIR", tmp_path / "web")
+    monkeypatch.setattr(crs, "BACKEND_MODE", "local-process")
+    monkeypatch.setattr(crs, "_start_validate", lambda preset: (True, preset, "job-1"))
+    monkeypatch.setattr(crs, "_cancel_current_job", lambda job_id: (True, job_id, 200))
+    monkeypatch.setattr(
+        crs, "_start_pipeline_cmd", lambda command, label: (True, label, "job-2")
+    )
+    monkeypatch.setattr(crs, "CONFIG_DIR", tmp_path / "config")
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(crs, "LATEST_STATS_FILE", tmp_path / "stats.json")
+    crs.LATEST_STATS_FILE.write_text('{"metrics":{"live_channels":1}}')
+    monkeypatch.setattr(crs, "DASHBOARD_FILE", Path("synthetic/index.html"))
+    monkeypatch.setattr(crs, "shutil_which", lambda _: None)
+    monkeypatch.setattr(crs, "code_revision", lambda _: "synthetic")
+    monkeypatch.setattr(
+        crs,
+        "_update_state",
+        {
+            **crs._update_state,
+            "running": True,
+            "job_id": "job-1",
+            "kind": "validate",
+            "preset": "fast",
+            "log": ["Início"],
+        },
+    )
+    for setting in crs.runtime_settings.SETTINGS:
+        monkeypatch.delenv(setting.key, raising=False)
+    for key in crs.secret_store.SECRETS:
+        monkeypatch.delenv(key, raising=False)
+    card = next(c for c in _guide_cards() if c["key"] == "NEWS")
+    index = crs.SNAPSHOTS_DIR / "run-1/derived/channel_index.db"
+    index.parent.mkdir(parents=True)
+    channel_index.write(index, [card], {"run_id": "run-1", "cards": "1"})
+    assert catalog_v3.main(["--index", str(index)]) == 0
+    monkeypatch.setattr(
+        crs.ChannelStore, "_published_run_id", staticmethod(lambda: "run-1")
+    )
+    monkeypatch.setattr(crs, "_CHANNEL_INDEX", channel_index.IndexHolder(lambda: index))
+    monkeypatch.setattr(
+        crs,
+        "_GUIDE_INDEX",
+        _FakeGuide({"news.br": {"now": _programme("Jornal", 0, 4000000000)}}),
+    )
+
+    with addon_server() as (base, _), server_for(Catalog(card)) as (port, _store):
+
+        def fetch(url, **kwargs):
+            assert url.startswith("https://cinema.invalid/")
+            return addon_fetch.fetch(
+                base + "/ok/" + url.removeprefix("https://cinema.invalid/"),
+                allowed=frozenset({"127.0.0.1"}),
+                **kwargs,
+            )
+
+        def clock():
+            return 1700000000.0
+
+        registry = AddonRegistry(tmp_path, fetch=fetch, clock=clock)
+        hub = addon_hub.AddonHub(
+            registry, fetch=fetch, clock=clock, stream_guard=lambda _: True
+        )
+        monkeypatch.setattr(crs, "_ADDON_HUB", (tmp_path, hub))
+        seen = set()
+
+        def request(route, body=None):
+            headers = {
+                crs.CONTROL_TOKEN_HEADER: crs.CONTROL_TOKEN,
+                "Accept-Encoding": "gzip",
+                "Content-Type": "application/json",
+            }
+            with closing(
+                http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            ) as conn:
+                conn.request(
+                    "GET" if body is None else "POST",
+                    "/api/" + route,
+                    json.dumps(body) if body is not None else None,
+                    headers,
+                )
+                with conn.getresponse() as response:
+                    raw = response.read()
+                    assert response.status == 200, (route, response.status, raw[:150])
+                    if response.getheader("Content-Encoding") == "gzip":
+                        raw = gzip.decompress(raw)
+            return raw
+
+        def capture(route, body=None, *, name=None):
+            raw = request(route, body)
+            result = json.loads(raw)
+            # Os dois relógios são voláteis. Preserve o tipo na comparação.
+            if os.getenv("UPDATE_CONTRACTS") == "1":
+                if route == "guide/now" and type(result.get("now")) is int:
+                    result["now"] = 1700000000
+                if route.startswith("vod/summary") and isinstance(
+                    result.get("built_at"), str
+                ):
+                    result["built_at"] = "2023-11-14T22:13:20+00:00"
+            stem = name or route.split("?")[0].replace("/", "-")
+            path = FIXTURES / (stem + ".json")
+            seen.add(path)
+            if os.getenv("UPDATE_CONTRACTS") == "1":
+                if stem in {"catalog-v2-chunks", "catalog-v3-parts"}:
+                    path.write_bytes(raw)
+                else:
+                    path.write_text(
+                        json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True)
+                        + "\n",
+                        encoding="utf-8",
+                    )
+            compare(json.loads(path.read_text(encoding="utf-8")), result, stem)
+            return result
+
+        with closing(hub):
+            for route in (
+                "categories",
+                "channels?q=news",
+                "category-brands?category=noticias",
+                "channel-groups?category=noticias&q=Jornal&compact=1",
+                "channel-groups/lookup?keys=NEWS",
+                "guide?ids=news.br",
+                "guide/now",
+                "catalog-snapshot",
+                "state",
+                "stats",
+                "validate/status",
+                "runtime-settings",
+                "vod/summary?view=titles",
+                "vod/movies?view=titles",
+                "vod/recordings",
+            ):
+                capture(route)
+            capture(
+                "runtime-settings",
+                {"env": {"IPTV_LOGO_SCAN": "1"}},
+                name="runtime-settings-save",
+            )
+            revoked = capture(
+                "secrets",
+                {"action": "revoke", "key": "TMDB_API_TOKEN"},
+                name="secrets-revoke",
+            )
+            # A lista repete, por chave, o formato do item revogado. Compare com
+            # ele e não versione um arquivo com nome de cofre de segredos.
+            listed = json.loads(request("secrets"))["secrets"]
+            assert revoked["secret"]["key"] in {item["key"] for item in listed}
+            for item in listed:
+                compare(revoked["secret"], item, "secrets")
+            manifest = capture("catalog-v2/manifest")
+            capture(
+                manifest["chunks"][0]["path"].removeprefix("/api/"),
+                name="catalog-v2-chunks",
+            )
+            v3 = capture("catalog-v3/manifest")
+            capture(
+                "catalog-v3/parts/" + v3["parts"][0]["sha256"], name="catalog-v3-parts"
+            )
+            series = capture("vod/series?view=titles")["items"][0]
+            episodes = capture(
+                f"vod/series/{series['id']}/episodes?view=titles",
+                name="vod-series-episodes",
+            )
+            capture("vod/sources?id=" + episodes["items"][0]["id"])
+            capture(
+                "preferences",
+                {
+                    "preferences": {
+                        "updated_at": 5,
+                        "favorites": [
+                            {
+                                "key": "NEWS",
+                                "addedAt": 1,
+                                "channel": card["variants"][0],
+                            }
+                        ],
+                    }
+                },
+                name="preferences-save",
+            )
+            capture("preferences")
+            assert (
+                capture(
+                    "playback-events",
+                    {"events": [event(1, kind="live", run_id="synthetic-run")]},
+                )["accepted"]
+                == 1
+            )
+            capture(
+                "play", {"url": "https://tv.test/news", "title": "Jornal", "live": True}
+            )
+            capture("stop", {})
+            capture("presets")
+            capture("validate", {"preset": "fast"})
+            capture("cancel", {"job_id": "job-1"})
+            for job in (
+                "update",
+                "fetch",
+                "merge",
+                "normalize",
+                "profiles",
+                "archive",
+                "dashboard",
+            ):
+                capture(job, {})
+            key = capture(
+                "addons", {"url": "https://cinema.invalid"}, name="addons-install"
+            )["addon"]["id"]
+            capture("addons")
+            capture("addons/catalogs")
+            capture(f"addons/catalog/{key}/movie/filmes", name="addons-catalog")
+            capture("addons/search?q=Lua")
+            for resource in ("meta", "streams", "subtitles"):
+                capture(f"addons/{resource}/movie/tt1234567", name="addons-" + resource)
+            capture("addons/update", {"id": key, "enabled": False})
+            capture("addons/refresh", {"id": key})
+            capture("addons/remove", {"id": key})
+        assert seen == set(FIXTURES.glob("*.json"))
+
+
+# Cada exceção identifica uma rota, sem liberar famílias inteiras por prefixo.
+EXCEPTIONS = {
+    "secrets": "conferida ao vivo contra o item de secrets-revoke.json",
+    "logo-proxy": "imagem binária",
+    "addons/torrent": "fluxo binário de mídia",
+    "addons/subtitle": "legenda WebVTT",
+    "addons/configure": "URL privada do addon configurável",
+    "addons/lists": "importação assíncrona de lista ou conta",
+    "addons/lists/upload": "upload binário de playlist",
+    "devices": "pareamento emite uma credencial descartável",
+    "devices/revoke": "depende do pareamento de um aparelho",
+    "probe": "sonda de mídia externa",
+    "kodi/status": "depende da instalação local do Kodi",
+    "kodi/setup": "abre o Kodi do host",
+    "kodi/install-addon": "instala extensão no host",
+    "kodi/install-inputstreams": "instala extensão no host",
+    "config": "conteúdo de arquivo do operador",
+    "config/save": "grava arquivo do operador",
+    "config-items": "itens e auditoria da configuração do operador",
+    "operations/overview": "telemetria do host e dos processos locais",
+    "run-history": "histórico operacional dos snapshots",
+    "run-history/activate": "substitui a publicação ativa",
+    "run-insights": "relatório histórico do pipeline",
+    "playlist-status": "estado da playlist configurada no host",
+    "playlists": "seleção local de listas publicadas",
+    "remote-status": "conectividade do servidor remoto",
+}
+
+
+def client_routes(source):
+    # Literais Kotlin/TS, inclusive templates com prefixo de origem.
+    routes = set()
+    for token in re.findall(r"""(?:["'`]|/)api/([a-z0-9/-]+)""", source):
+        routes.add(token.rstrip("/"))
+    routes.update(
+        "addons/" + name for name in re.findall(r"addonPath\(['\"]([a-z-]+)", source)
+    )
+    if "vod/$" in source:
+        routes.discard("vod")
+        routes.update(
+            "vod/" + kind for kind in re.findall(r"vodListPath\(['\"]([a-z-]+)", source)
+        )
+        if 'request("api/vod/$kind"' in source:
+            routes.update({"vod/movies", "vod/series", "vod/recordings"})
+    if "vod/series/" in source and "/episodes" in source:
+        routes.add("vod/series/episodes")
+    if "catalog-v3" in routes:
+        routes.remove("catalog-v3")
+        routes.update(
+            "catalog-v3/" + part
+            for part in re.findall(r'"\$base/([a-z-]+)', source)
+            if part != "api"
+        )
+    return routes
+
+
+def test_client_routes_have_examples():
+    hub = ROOT / "apps/hub/src/renderer/src/api/client.ts"
+    android = ROOT / "apps/android/app/src/main/java"
+    assert android.is_dir()
+    routes = set()
+    for path in (hub, *android.rglob("*.kt")):
+        source = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
+        routes.update(client_routes(re.sub(r"(?m)^\s*//.*", "", source)))
+    assert {
+        "channel-groups",
+        "addons/streams",
+        "catalog-v3/manifest",
+        "vod/series/episodes",
+    } <= routes
+    missing = {
+        r
+        for r in routes
+        if not EXCEPTIONS.get(r)
+        and not (FIXTURES / (r.replace("/", "-") + ".json")).is_file()
+    }
+    assert not missing, f"Rotas sem exemplo ou justificativa: {sorted(missing)}"

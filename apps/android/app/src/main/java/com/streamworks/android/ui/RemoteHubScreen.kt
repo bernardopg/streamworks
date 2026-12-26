@@ -90,6 +90,7 @@ internal fun RemoteHubScreen(
     onClose: () -> Unit,
     onPlay: (ChannelGroup) -> Unit,
     active: Boolean = true,
+    recent: LibraryCards = LibraryCards.EMPTY,
 ) {
     val vm: RemoteHubViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
@@ -109,7 +110,7 @@ internal fun RemoteHubScreen(
                 BackHandler(enabled = active, onBack = onClose)
                 AddonsScreen(state, vm, onClose = onClose, backFocus = statsBack)
             } else {
-                CinemaScreen(state, vm, onClose, onPlay)
+                CinemaScreen(state, vm, onClose, onPlay, recent)
             }
         }
     }
@@ -260,7 +261,14 @@ private val CINEMA_TABS = listOf("movies" to "Filmes", "series" to "Séries", "r
 private val ADDONS_TAB = "addons" to "Addons"
 
 @Composable
-internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose: () -> Unit, onPlay: (ChannelGroup) -> Unit) {
+internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose: () -> Unit, onPlay: (ChannelGroup) -> Unit) =
+    CinemaScreen(state, vm, onClose, onPlay, LibraryCards.EMPTY)
+
+@Composable
+internal fun CinemaScreen(
+    state: RemoteHubState, vm: RemoteHubViewModel, onClose: () -> Unit,
+    onPlay: (ChannelGroup) -> Unit, recent: LibraryCards,
+) {
     var detail by remember { mutableStateOf<VodTitle?>(null) }
     // Ao fechar a ficha, o foco volta ao pôster que a abriu (senão a grade
     // fica sem nada focado e o controle "some" na TV).
@@ -328,7 +336,9 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
             else -> onClose()
         }
     }
-    LaunchedEffect(state.standalone) {
+    // No acesso direto a Séries, focar Filmes faria OK trocar de aba.
+    val entryTab = if (tvSearch && tabs.any { it.first == state.kind }) state.kind else tabs.first().first
+    LaunchedEffect(state.standalone, entryTab) {
         if (!keyboardFocus) return@LaunchedEffect
         repeat(FOCUS_TRAP_FRAMES) {
             withFrameNanos { }
@@ -375,8 +385,8 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                 LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-                items(tabs) { (kind, title) ->
-                    SelectChip(title, kind == state.kind, { vm.load(kind, query) }, if (kind == tabs.first().first) Modifier.focusRequester(firstTab) else Modifier)
+                items(tabs, key = { it.first }) { (kind, title) ->
+                    SelectChip(title, kind == state.kind, { vm.load(kind, query) }, if (kind == entryTab) Modifier.focusRequester(firstTab) else Modifier)
                 }
             }
         } else {
@@ -384,6 +394,14 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
             if (state.seasons.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
                 items(state.seasons) { season ->
                     SelectChip("Temporada ${season.season}", state.season == season.season, { vm.episodes(series, season.season) })
+                }
+            }
+        }
+        if (series == null && !searchOpen && state.query.isBlank() && recent.cards.isNotEmpty()) {
+            Text("Continue assistindo", color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                items(recent.cards, key = recent::itemKey) { title ->
+                    SelectChip(title.display_name, false, { onPlay(title) })
                 }
             }
         }

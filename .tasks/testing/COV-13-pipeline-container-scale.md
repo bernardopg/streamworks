@@ -9,7 +9,7 @@ milestone: M3
 sprint: S12
 tags: [testing, integration, docker, pipeline, memory]
 related_tasks: [COV-12]
-last_updated: 2026-12-23
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -21,18 +21,18 @@ tempo, com limite que reprova regressão.
 
 ## Passos de implementação
 
-- [ ] Gerador de fontes sintéticas (M3U live e VOD, EPG XMLTV) com tamanho configurável e conteúdo determinístico.
-- [ ] Servidor HTTP local que serve as fontes com latência, erros 5xx e respostas truncadas configuráveis.
+- [x] Gerador de fontes sintéticas (M3U live e VOD, EPG XMLTV) com tamanho configurável e conteúdo determinístico.
+- [x] Servidor HTTP local que serve as fontes com latência, erros 5xx e respostas truncadas configuráveis.
 - [ ] Rodar o `compose.yml` com limite de memória igual ao do homelab e coletar pico de RSS (cgroup) e duração por etapa.
-- [ ] Conferir as saídas: playlists, banco, relatório e eventos batem com o esperado para a entrada sintética.
+- [x] Conferir as saídas: playlists, banco, relatório e eventos batem com o esperado para a entrada sintética.
 - [ ] Exercitar os scripts shell do container (entrypoint, `tools/docker/*.sh`) nesse fluxo.
-- [ ] Job semanal/manual no GHA com o relatório de memória como artifact.
+- [x] Job semanal/manual no GHA com o relatório de memória como artifact.
 - [ ] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz.
 
 ## Critérios de aceite
 
 - [ ] Run com fixture de escala de produção termina abaixo do limite de memória definido, e o teste reprova acima dele.
-- [ ] Fonte com erro ou truncada não derruba o run e aparece no relatório.
+- [x] Fonte com erro ou truncada não derruba o run e aparece no relatório.
 - [ ] Cada defeito achado tem teste de regressão que falha sem a correção.
 
 ## Notas
@@ -79,3 +79,5 @@ A medição completa de escala da tarefa permanece pendente.
   A medição do container continua pendente.
 - 2026-12-23 — Reproduzido aviso de SQLite aberto na PR #240 e conferido o
   fechamento explícito em Python 3.15.3 com `-W error` (ver BUGS.md).
+
+- 2026-12-26: `tools/ci/pipeline_scale.sh` roda fetch, merge, normalize, VOD e validação com a imagem do pipeline, um cgroup por etapa, sem rede externa nem swap. Com 100 canais, 190 mil VOD e 1 GiB: 114 s somados, pico de 504 MiB no VOD, nenhum OOM. O workflow `pipeline-scale.yml` repete aos domingos com 1,24 milhão de VOD; a primeira execução nessa escala ainda não aconteceu. Usa `docker run` com o limite, não o `compose.yml`, e não passa pelo entrypoint nem pelos scripts de `tools/docker/`.

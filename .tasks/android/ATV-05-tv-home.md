@@ -9,7 +9,7 @@ milestone: M4
 sprint: S04
 tags: [android, tv, ui, design]
 related_tasks: [ATV-03, ATV-09, UX-02, UX-04, UX-05]
-last_updated: 2026-12-13
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -21,19 +21,19 @@ completo (trilho, overscan, escala por largura, tipografia) no [plano](../../doc
 ## Passos de implementação
 
 - [ ] Usar os componentes e tokens do design system v2 ([UX-02](UX-02-design-system-v2.md)) na densidade `tv`; nada de componente exclusivo da TV sem motivo.
-- [ ] Trilho de navegação lateral na TV (Início, Ao vivo, Filmes, Séries, Favoritos, Buscar, Configurações), recolhido em ícones e expandido com foco.
+- [x] Trilho de navegação lateral na TV (Início, Ao vivo, Filmes, Séries, Favoritos, Buscar, Configurações), recolhido em ícones e expandido com foco.
 - [x] Área segura: 48 dp nas laterais e 27 dp em cima e embaixo, aplicada no `safeAreaPadding` só na TV.
-- [ ] Escala de medidas e tipografia derivada da largura (960 dp e 1280 dp com o mesmo enquadramento).
+- [x] Escala de medidas e tipografia derivada da largura (960 dp e 1280 dp com o mesmo enquadramento).
 - [x] Herói em layout de TV (`HeroTv`): logo à direita, texto e ações à esquerda, no topo da tela. O auto-avanço pausa com foco e fica desligado no tier `LOW`, onde também não há crossfade (`heroAutoAdvance`).
-- [ ] Fileiras horizontais (`LazyRow`) de cartões 16:9 com "agora/a seguir" quando houver EPG; cartão focado sempre inteiro na tela.
+- [x] Fileiras horizontais (`LazyRow`) de cartões 16:9 com "agora/a seguir" quando houver EPG; cartão focado sempre inteiro na tela.
 - [x] Foco inicial no "Assistir" do herói; cada fileira lembra o último item (`focusRestorer`). O foco inicial vai ao "Assistir", uma vez por sessão, sem roubar o foco quando a lista rola. Conferido na caixa em 2026-12-05: descer para Esportes, andar três cartões e subir devolve o foco ao cartão de antes em "Em Destaque".
 - [x] Voltar na raiz pede confirmação ("Aperte voltar de novo para sair", 3 s). Com uma categoria aberta, o voltar volta a "Todos".
-- [ ] Capturas antes/depois em 960×540 e 1280×720 dp.
+- [x] Capturas antes/depois em 960×540 e 1280×720 dp.
 
 ## Critérios de aceite
 
 - [ ] Do herói ao canal tocando em ≤ 5 teclas, gravado no emulador e na caixa.
-- [ ] Herói parado enquanto focado; OK abre o canal mostrado.
+- [x] Herói parado enquanto focado; OK abre o canal mostrado.
 - [ ] Nenhuma tela do celular muda (snapshots).
 
 Andamento (2026-12-04, na ATV-03): o herói já pausa enquanto há foco dentro dele e o D-pad chega direto ao "Assistir". Falta o layout de TV e desligar o auto-avanço no tier `LOW`.
@@ -68,3 +68,9 @@ Moto G7 não estava conectado).
 ## Notas
 
 - 2026-12-13, caixa, release 1.24.0: a tela inicial da TV ainda é a do celular (menu hambúrguer, chips de categoria, ficha em folha inferior), sem trilho lateral nem programação nos cards. Capturas em [android-benchmarks.md](../../docs/platforms/android-benchmarks.md). Os defeitos pontuais foram para a [ATV-16](ATV-16-tv-home-defects.md); a programação e o destino "Ao vivo" para a [ATV-17](ATV-17-hub-parity-live-home.md).
+
+- 2026-12-26, emulador API 24: trilho lateral de sete destinos (ícones, abre
+  com foco), cartões 16:9 com "Agora" e "A seguir" quando há guia e escala
+  pela largura, conferidos em 960×540 e 1280×720 dp. Um OK no herói abre o
+  canal. O realce do foco deixou de sobrar em cantos quadrados fora do
+  contorno. `TvFocusTest`: 17 casos. Falta a gravação na caixa.

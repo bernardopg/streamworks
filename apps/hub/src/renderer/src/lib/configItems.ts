@@ -172,3 +172,5 @@ export function validateFields(kind: ConfigItemKind, fields: Record<string, stri
   }
   return errors
 }
+
+export const applyLabel = { immediate: 'Vale já', next_run: 'No próximo run', restart: 'Ao reiniciar' }

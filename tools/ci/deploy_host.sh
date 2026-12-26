@@ -2,7 +2,7 @@
 # Implantação contínua do host de publicação (OPS-01).
 #
 # Roda na máquina de cálculo, chamado por tools/ci/publish_to_host.sh a cada
-# publicação (timer de poucos minutos). Quando a revisão do control-room do
+# publicação (batimento de 5 minutos). Quando a revisão do control-room do
 # host difere do origin/main:
 #
 # 1. exporta o origin/main (tools/ci/export_main.sh) e monta o renderer do Hub
@@ -15,7 +15,7 @@
 #
 # O resultado vai para data/run-state/host-deploy.json. Uma revisão que falhou
 # só é tentada de novo depois de STREAMWORKS_HOST_DEPLOY_RETRY_SECONDS
-# (padrão 1 h), para o host não reconstruir a cada 5 minutos.
+# (padrão 1 h), para o host não reconstruir a cada batimento.
 #
 # Uso: deploy_host.sh            implanta se preciso
 #      deploy_host.sh --check    só informa as revisões (exit 0 em dia, 3 atrás)
@@ -54,6 +54,10 @@ WORK="${STREAMWORKS_DEPLOY_WORKDIR:-${LOCAL_ROOT}/deploy/main}"
 STATE="${DATA_DIR}/run-state/host-deploy.json"
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=10)
 RSYNC_SSH="ssh -o BatchMode=yes -o ConnectTimeout=10"
+if [ -n "${STREAMWORKS_PUBLISH_SOCKET:-}" ]; then
+  SSH+=(-o "ControlPath=$STREAMWORKS_PUBLISH_SOCKET")
+  RSYNC_SSH="${SSH[*]}"
+fi
 HUB_BUILD="${STREAMWORKS_DEPLOY_HUB_BUILD:-bun install --frozen-lockfile && npm run build}"
 
 stamp() { date '+%Y-%m-%d %H:%M:%S'; }

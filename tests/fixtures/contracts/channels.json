@@ -1,0 +1,27 @@
+{
+  "channels": [
+    {
+      "country": "BR",
+      "format": "HLS",
+      "group": "Notícias",
+      "headers": {
+        "User-Agent": "UA"
+      },
+      "health": "ok",
+      "id": "news",
+      "label": "HD · br-a",
+      "logo": "",
+      "quality": "HD",
+      "reason": "",
+      "source": "br-a",
+      "title": "news",
+      "tvg_id": "news.br",
+      "url": "https://tv.test/news"
+    }
+  ],
+  "limit": 50,
+  "offset": 0,
+  "ok": true,
+  "run_id": "run-1",
+  "total": 1
+}

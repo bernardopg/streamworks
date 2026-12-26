@@ -85,3 +85,16 @@ describe('RuntimeSettingsForm', () => {
     expect(await screen.findByText('sem backend')).toBeInTheDocument()
   })
 })
+
+it('mostra o padrão, o consumidor e a versão que o último run usou', async () => {
+  const user = userEvent.setup()
+  const info = { ...data, settings: [setting({ default: 0, consumers: ['scheduler'], apply: 'immediate' })], values: {}, version: 'a', run_version: 'a' }
+  api.getRuntimeSettings.mockResolvedValueOnce(info).mockResolvedValueOnce({ ...info, values: { K: '4' }, version: 'b' })
+  api.saveRuntimeSettings.mockResolvedValueOnce({ ok: true })
+  render(<RuntimeSettingsForm backendReady />)
+  expect(await screen.findByText(/Último run usou esta versão/)).toBeVisible()
+  expect(screen.getByText('scheduler · Vale já')).toBeVisible()
+  await user.type(screen.getByPlaceholderText('0'), '4')
+  await user.click(screen.getByText('Salvar'))
+  expect(await screen.findByText(/Versão b · Último run usou outra versão \(a\)/)).toBeVisible()
+})

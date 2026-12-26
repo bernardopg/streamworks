@@ -1,0 +1,84 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import * as api from './client'
+
+// Intercepte só o transporte. A expansão dos grupos compactos e a verificação
+// da versão do backend continuam passando pelo mesmo cliente usado pela tela.
+beforeEach(() => {
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+    const route = new URL(input, 'https://hub.invalid').pathname.slice('/api/'.length)
+    const write = init.method === 'POST' && ({ secrets: 'secrets-revoke', 'runtime-settings': 'runtime-settings-save' } as Record<string, string>)[route]
+    // GET /api/secrets devolve uma lista de itens iguais ao da revogação.
+    const list = route === 'secrets' && !write
+    const name = write || (list ? 'secrets-revoke' : route)
+      .replace(/^vod\/series\/[^/]+\/episodes$/, 'vod-series-episodes')
+      .replace(/^addons\/(catalog|meta|streams|subtitles)\/.+$/, 'addons-$1')
+      .replaceAll('/', '-')
+    const file = resolve(__dirname, '../../../../../../tests/fixtures/contracts', name + '.json')
+    let text = readFileSync(file, 'utf8')
+    if (list) text = JSON.stringify({ ok: true, secrets: [JSON.parse(text).secret] })
+    if (route === 'playback-events') expect(init.method).toBe('POST')
+    return new Response(text, { headers: { 'Content-Type': 'application/json' } })
+  })
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('reencontra o mesmo canal na busca, nos favoritos e no guia compacto', async () => {
+  expect((await api.fetchCategories()).categories).toContainEqual(
+    expect.objectContaining({ slug: 'noticias', count: 1 }),
+  )
+  const [group] = (await api.fetchChannelGroups({ category: 'noticias', q: 'Jornal' })).groups
+  expect(group.primary.id).toBe('news')
+  expect((await api.lookupChannelGroups(['NEWS'])).NEWS.primary.url).toBe(group.primary.url)
+  expect((await api.fetchPreferences()).preferences.favorites).toMatchObject([{ key: 'NEWS', channel: { id: 'news' } }])
+  const [live] = (await api.fetchGuideNow()).sections[0].live
+  expect(live.group.primary.tvg_id).toBe('news.br')
+  expect(live.now?.title).toBe('Jornal')
+  expect((await api.fetchGuide(['news.br'])).guide['news.br'].now).toEqual(live.now)
+})
+
+it('resolve a fonte do episódio pelo id publicado', async () => {
+  expect((await api.fetchVodMovies()).items[0].title).toBe('Lua')
+  expect((await api.fetchVodRecordings()).items[0].title).toBe('Jornal')
+  const [series] = (await api.fetchVodSeries()).items
+  expect(series.title).toBe('Minha Série')
+  const episodes = await api.fetchVodEpisodes(series.id)
+  expect(episodes.series?.id).toBe(series.id)
+  const [episode] = episodes.items
+  expect(episode.episode).toBe(1)
+  const [source] = (await api.fetchVodSources(episode.id)).items
+  expect(source.url).toBe('https://vod.example/series/show/S01E01.mp4')
+  expect(episode.sources?.[0].url).toBe(source.url)
+})
+
+it('liga catálogo, busca, ficha, reprodução e legenda do addon', async () => {
+  const [row] = (await api.fetchAddonCatalogs()).catalogs
+  expect(row.addon).toBe('org.invalid.cinema')
+  const [item] = (await api.fetchAddonCatalog(row)).items
+  expect(item.name).toBe('Lua')
+  expect((await api.searchAddons('Lua')).rows[0].items[0].id).toBe(item.id)
+  expect((await api.fetchAddonMeta(item.type, item.id)).meta?.name).toBe(item.name)
+  expect((await api.fetchAddonStreams(item.type, item.id)).streams[0].url).toBe('https://video.invalid/lua.mp4')
+  expect((await api.fetchAddonSubtitles(item.type, item.id)).subtitles[0].lang).toBe('pt')
+  expect(await api.sendPlaybackEvents([])).toBe(200)
+})
+
+it('reconhece o backend, o job e os ajustes sem expor valores de segredo', async () => {
+  expect((await api.fetchBackendState()).capabilities).toContain('scoped_job_control')
+  const job = await api.startValidate()
+  expect(job.job_id).toBe('job-1')
+  expect((await api.fetchValidateStatus()).job_id).toBe(job.job_id)
+  expect((await api.getRuntimeSettings()).settings[0].key).toEqual(expect.any(String))
+  expect((await api.saveRuntimeSettings({ IPTV_LOGO_SCAN: '1' })).env?.IPTV_LOGO_SCAN).toBe('1')
+  expect(await api.changeSecret({ action: 'revoke', key: 'TMDB_API_TOKEN' })).toMatchObject({
+    ok: true, secret: { defined: false, key: 'TMDB_API_TOKEN' },
+  })
+  const secrets = await api.getSecrets()
+  expect(secrets.length).toBeGreaterThan(0)
+  for (const secret of secrets) {
+    expect(secret.defined).toBe(false)
+    expect(secret).not.toHaveProperty('value')
+  }
+})

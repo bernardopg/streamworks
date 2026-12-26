@@ -137,6 +137,8 @@ data class CatalogSnapshot(
      */
     @kotlinx.serialization.Transient
     val partial: Boolean = false,
+    /** Só é enviado com o catálogo v3 gravado na mesma troca atômica. */
+    val v3Etag: String = "",
 )
 
 @Serializable

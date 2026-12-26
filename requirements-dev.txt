@@ -12,3 +12,5 @@ rich-argparse==1.8.0
 yamllint==1.38.0
 # Os testes dos workflows (tests/test_ci_workflows.py) leem o YAML.
 PyYAML==6.0.4
+# Fuzz dos documentos de addon (tests/test_addon_contract_fuzz.py).
+hypothesis==6.179.0

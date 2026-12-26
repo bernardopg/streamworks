@@ -246,6 +246,10 @@ def catalog_variant_fingerprint(
         if authorization_fingerprint is not None
         else (identity.authorization_fingerprint or "")
     )
+    return _variant_fingerprint(identity, auth)
+
+
+def _variant_fingerprint(identity: UrlIdentity, auth: str) -> str:
     return _fingerprint(f"variant={identity.raw_url}|auth={auth}")
 
 
@@ -386,6 +390,12 @@ class PipelineRun:
         )
 
 
+def file_sha256(path: Path) -> str:
+    """SHA-256 em fluxo: o inventário de VOD passa de 600 MB."""
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
 def _fsync_file(path: Path) -> None:
     with path.open("rb") as handle:
         os.fsync(handle.fileno())
@@ -470,9 +480,7 @@ def publish_snapshot(
                         _fsync_file(child)
                 copied.append(f"{name}/")
         hashes = {
-            str(path.relative_to(tmp_dir)): hashlib.sha256(
-                path.read_bytes()
-            ).hexdigest()
+            str(path.relative_to(tmp_dir)): file_sha256(path)
             for path in sorted(tmp_dir.rglob("*"))
             if path.is_file()
         }
@@ -1231,28 +1239,47 @@ def classify_category(
     )
 
 
-def ambiguous_tvg_ids(entries: Iterable[object]) -> set[str]:
-    """IDs que apontam para títulos distintos; nunca são chave global isolada."""
-    titles_by_id: dict[str, set[str]] = {}
-    for entry in entries:
+class TvgTitles:
+    """Acumula somente títulos compactos até detectar ambiguidade global."""
+
+    def __init__(self) -> None:
+        self.titles: dict[str, str | set[str]] = {}
+        self.ambiguous: set[str] = set()
+
+    def add(self, entry: object) -> None:
         attrs = getattr(entry, "attrs", {}) or {}
         tvg_id = str(attrs.get("tvg-id", "")).strip().casefold()
-        title = normalize_channel_title(str(getattr(entry, "title", "")))
-        if tvg_id and title:
-            titles_by_id.setdefault(tvg_id, set()).add(title)
-    ambiguous: set[str] = set()
-    for tvg_id, titles in titles_by_id.items():
-        compact = {value.replace(" ", "") for value in titles}
+        if not tvg_id or tvg_id in self.ambiguous:
+            return
+        title = normalize_channel_title(str(getattr(entry, "title", ""))).replace(
+            " ", ""
+        )
+        if not title:
+            return
+        previous = self.titles.get(tvg_id)
+        if previous is None:
+            self.titles[tvg_id] = title
+            return
+        if previous == title:
+            return
+        compact = {previous} if isinstance(previous, str) else previous
         # Títulos que só acrescentam descrição editorial ("Ao vivo Futebol")
         # não são materialmente distintos do nome-base. Regiões/nome próprio
         # diferentes não satisfazem esta relação e permanecem ambíguos.
-        if any(
-            not (left in right or right in left)
-            for left in compact
-            for right in compact
-        ):
-            ambiguous.add(tvg_id)
-    return ambiguous
+        if any(title not in other and other not in title for other in compact):
+            self.ambiguous.add(tvg_id)
+            del self.titles[tvg_id]
+        else:
+            compact.add(title)
+            self.titles[tvg_id] = compact
+
+
+def ambiguous_tvg_ids(entries: Iterable[object]) -> set[str]:
+    """IDs que apontam para títulos distintos; nunca são chave global isolada."""
+    titles = TvgTitles()
+    for entry in entries:
+        titles.add(entry)
+    return titles.ambiguous
 
 
 def resolve_channel_identity(
@@ -1262,11 +1289,11 @@ def resolve_channel_identity(
     source_group_raw: str = "",
     source: str = "",
     ambiguous_ids: set[str] | None = None,
+    category: Category | None = None,
 ) -> ChannelIdentity:
     """Resolve uma chave de canal com evidências, confiança e motivo explícitos."""
     normalized = normalize_channel_title(title)
     tvg_id = _attr(attrs, "tvg-id").casefold()
-    category = classify_category(title, attrs, source_group_raw, source)
     ambiguous_ids = ambiguous_ids or set()
     if tvg_id and tvg_id not in ambiguous_ids and normalized:
         return ChannelIdentity(
@@ -1276,6 +1303,8 @@ def resolve_channel_identity(
             normalized,
             "tvg-id unique in batch + normalized title",
         )
+    # A URL afeta apenas o gênero, que não participa da chave composta.
+    category = category or classify_category(title, attrs, source_group_raw, source)
     evidence = (
         f"{normalized}|{category.country}|{category.language}|{category.content_kind}"
     )
@@ -1938,15 +1967,11 @@ class CatalogStore:
         # A referência exportável é sempre saneada. O segredo necessário para
         # reidratá-la é apenas uma HMAC local, nunca a URL ou a credencial.
         auth = identity.authorization_fingerprint or ""
-        export_url_ref = catalog_export_url_ref(
-            identity.raw_url, authorization_fingerprint=auth
-        )
-        secret = catalog_variant_fingerprint(
-            identity.raw_url, authorization_fingerprint=auth
-        )
+        secret = _variant_fingerprint(identity, auth)
         cached = self._variant_ids.get(secret)
         if cached is not None:
             return cached
+        export_url_ref = f"{identity.sanitized_url}#catalog-ref={secret}"
         parsed = urlsplit(identity.canonical_url)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         stream_key = catalog_url_key(identity.canonical_url)
@@ -2075,6 +2100,7 @@ class CatalogStore:
             source_group_raw=group,
             source=source,
             ambiguous_ids=ambiguous_ids,
+            category=category,
         )
         self.connection.execute(
             """INSERT INTO channel_resolutions(run_id,variant_id,channel_key,strategy,confidence,title_normalized,country,language,kind,genre,quality,reason)

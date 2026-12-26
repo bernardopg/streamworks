@@ -263,7 +263,11 @@ def _get(
             if response.status in {301, 302, 303, 307, 308}:
                 # O destino é conferido no próximo giro como qualquer URL:
                 # https, DNS público e conexão no endereço conferido.
-                current = urljoin(current, response.getheader("Location") or "")
+                try:
+                    current = urljoin(current, response.getheader("Location") or "")
+                except ValueError as exc:
+                    # Location malformado pode falhar antes de checked_address.
+                    raise AddonFetchError("blocked") from exc
                 continue
             if response.status != 200:
                 raise AddonFetchError(f"http_{response.status}")

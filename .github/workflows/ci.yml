@@ -57,7 +57,10 @@ jobs:
             echo "android=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          files="$(gh pr diff "$PR" --repo "$REPO" --name-only)"
+          # `gh pr diff` responde 406 acima de 20 mil linhas; a lista de
+          # arquivos é paginada e não tem esse limite.
+          files="$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)')"
           if grep -Eq '^(apps/android/|\.github/|tools/ci/android_)' <<< "$files"; then
             echo "android=true" >> "$GITHUB_OUTPUT"
           else
@@ -534,7 +537,21 @@ jobs:
           if-no-files-found: ignore
 
   android-emulator-smoke:
-    name: Android emulador (instrumentação)
+    name: Android emulador (${{ matrix.profile }})
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: api34
+            image: system-images;android-34;default;x86_64
+            experimental: false
+          - profile: tv24
+            image: system-images;android-24;android-tv;x86
+            experimental: true
+    env:
+      AVD_IMAGE: ${{ matrix.image }}
+      AVD_PROFILE: ${{ matrix.profile }}
     needs: [changes, android-debug]
     if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
@@ -567,29 +584,26 @@ jobs:
             libxdamage1 libxext6 libxfixes3 libxi6 libxkbcommon0 \
             libxkbcommon-x11-0 libxkbfile1 libxrandr2 libxrender1 libxshmfence1 \
             libxtst6
-      # API 34 é a imagem com boot provado sob KVM; API 35 continua coberta no
-      # aparelho físico. Trocar a imagem exige repetir a medição.
       - uses: ./.github/actions/setup-android
         with:
-          cache-key: android-sdk-emulator
-          sdk-packages: emulator system-images;android-34;default;x86_64
-      - run: |
-          adb version
-          emulator -version
-          echo no | avdmanager create avd --force --name streamworks-ci \
-            --package "system-images;android-34;default;x86_64"
+          cache-key: android-sdk-emulator-${{ matrix.profile }}
+          sdk-packages: emulator ${{ matrix.image }}
       # Compila antes do AVD: Gradle e emulador simultâneos deixavam o shell
       # Android sem resposta e o ddmlib perdia até o nível de API do aparelho.
       - working-directory: apps/android
         run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon
-      - run: tools/ci/android_emulator_boot.sh emulator.log
+      - run: tools/ci/android_emulator_boot.sh emulator.log "$AVD_IMAGE"
       # Executa o runner de instrumentação sem UTP: o coletor do Gradle tenta
       # montar /sdcard e é instável no AVD.
       - run: |
           adb install -r -t apps/android/app/build/outputs/apk/debug/app-debug.apk
           adb install -r -t \
             apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          adb shell am instrument -w \
+          filters=()
+          if [[ "$AVD_PROFILE" == tv24 ]]; then
+            filters=(-e class com.streamworks.android.TvFocusTest)
+          fi
+          adb shell am instrument -w "${filters[@]}" \
             com.streamworks.android.debug.test/androidx.test.runner.AndroidJUnitRunner |
             tee instrumentation.log
           # `am instrument` sai 0 mesmo com teste reprovado, então o resultado
@@ -601,7 +615,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-emulator-smoke
+          name: android-emulator-smoke-${{ matrix.profile }}
           path: |
             emulator.log
             instrumentation.log

@@ -1,0 +1,22 @@
+{
+  "categories": [
+    {
+      "count": 24,
+      "slug": "destaque",
+      "title": "Em Destaque"
+    },
+    {
+      "count": 1,
+      "slug": "noticias",
+      "title": "Notícias"
+    },
+    {
+      "count": 1,
+      "slug": "todos",
+      "title": "Todos os Canais"
+    }
+  ],
+  "ok": true,
+  "run_id": "run-1",
+  "source": "channel_index"
+}

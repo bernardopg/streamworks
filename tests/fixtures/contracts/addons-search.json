@@ -1,0 +1,30 @@
+{
+  "ok": true,
+  "query": "Lua",
+  "rows": [
+    {
+      "addon": "org.invalid.cinema",
+      "addon_name": "Cinema",
+      "id": "filmes",
+      "items": [
+        {
+          "addon": "org.invalid.cinema",
+          "background": "",
+          "description": "",
+          "genres": [],
+          "id": "tt1234567",
+          "imdb_rating": "",
+          "name": "Lua",
+          "poster": "",
+          "poster_shape": "poster",
+          "release_info": "",
+          "runtime": "",
+          "type": "movie"
+        }
+      ],
+      "name": "Filmes",
+      "section": "movie",
+      "type": "movie"
+    }
+  ]
+}

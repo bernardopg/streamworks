@@ -11,6 +11,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -175,12 +178,22 @@ internal fun ControlRoomPanel(
     var draft by remember(url) { mutableStateOf(url) }
     var tokenDraft by remember { mutableStateOf("") }
     var allowCleartext by remember(url) { mutableStateOf(url.startsWith("http://")) }
+    val toggle = remember { androidx.compose.ui.focus.FocusRequester() }
+    if (LocalFormFactor.current == FormFactor.TV && !initiallyExpanded) {
+        val input = androidx.compose.ui.platform.LocalInputModeManager.current
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            input.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard)
+            toggle.requestFocus()
+        }
+    }
     val connected = url.isNotBlank() // Configuração, não prova de conectividade.
 
     Row(
         Modifier
             .clip(RoundedCornerShape(12.dp))
             .background(SW.GlassFill, RoundedCornerShape(12.dp))
+            .then(if (LocalFormFactor.current == FormFactor.TV) Modifier.fillMaxWidth() else Modifier)
+            .focusRequester(toggle)
             .focusHalo(12)
             .clickable { expanded = !expanded }
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -213,64 +226,75 @@ internal fun ControlRoomPanel(
                 style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(12.dp))
-            BasicTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = SW.TextPrimary),
-                cursorBrush = SolidColor(SW.VioletSoft),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(onDone = { onSave(draft, allowCleartext, tokenDraft) }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(SW.appBackground, RoundedCornerShape(10.dp))
-                    // Campo focado pelo D-pad precisa aparecer (ATV-11).
-                    .focusHalo(10)
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-            )
-            Spacer(Modifier.height(10.dp))
-            BasicTextField(
-                value = tokenDraft,
-                onValueChange = { tokenDraft = it },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = SW.TextPrimary),
-                cursorBrush = SolidColor(SW.VioletSoft),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = { onSave(draft, allowCleartext, tokenDraft) }
-                ),
-                decorationBox = { inner ->
-                    if (tokenDraft.isEmpty()) {
-                        Text(
-                            if (tokenConfigured) "Token protegido configurado (deixe vazio para manter)"
-                            else "Token de catálogo (opcional na LAN)",
-                            color = SW.TextMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    inner()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(SW.appBackground, RoundedCornerShape(10.dp))
-                    // Campo focado pelo D-pad precisa aparecer (ATV-11).
-                    .focusHalo(10)
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-            )
-            Spacer(Modifier.height(10.dp))
+            if (LocalFormFactor.current == FormFactor.TV) {
+                TvServerField("Endereço do servidor", draft) { draft = it }
+                TvServerField(
+                    if (tokenConfigured) "Token (vazio mantém o atual)" else "Token de catálogo",
+                    tokenDraft, secret = true,
+                ) { tokenDraft = it }
+            } else {
+                BasicTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = SW.TextPrimary),
+                    cursorBrush = SolidColor(SW.VioletSoft),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { onSave(draft, allowCleartext, tokenDraft) }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SW.appBackground, RoundedCornerShape(10.dp))
+                        // Campo focado pelo D-pad precisa aparecer (ATV-11).
+                        .focusHalo(10)
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                )
+                Spacer(Modifier.height(10.dp))
+                BasicTextField(
+                    value = tokenDraft,
+                    onValueChange = { tokenDraft = it },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = SW.TextPrimary),
+                    cursorBrush = SolidColor(SW.VioletSoft),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { onSave(draft, allowCleartext, tokenDraft) }
+                    ),
+                    decorationBox = { inner ->
+                        if (tokenDraft.isEmpty()) {
+                            Text(
+                                if (tokenConfigured) "Token protegido configurado (deixe vazio para manter)"
+                                else "Token de catálogo (opcional na LAN)",
+                                color = SW.TextMuted,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        inner()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SW.appBackground, RoundedCornerShape(10.dp))
+                        // Campo focado pelo D-pad precisa aparecer (ATV-11).
+                        .focusHalo(10)
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                )
+                Spacer(Modifier.height(10.dp))
+            }
             Row(
                 Modifier
                     .fillMaxWidth()
                     .focusHalo(6)
+                    .then(if (LocalFormFactor.current == FormFactor.TV) Modifier.semantics {
+                        toggleableState = androidx.compose.ui.state.ToggleableState(allowCleartext)
+                    } else Modifier)
                     .clickable { allowCleartext = !allowCleartext },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

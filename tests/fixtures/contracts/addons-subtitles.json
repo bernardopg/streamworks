@@ -1,0 +1,22 @@
+{
+  "addons": [
+    {
+      "count": 1,
+      "id": "org.invalid.cinema",
+      "message": "",
+      "name": "Cinema",
+      "status": "ok"
+    }
+  ],
+  "ok": true,
+  "subtitles": [
+    {
+      "addon": "org.invalid.cinema",
+      "id": "https://video.invalid/lua.srt",
+      "label": "Português",
+      "lang": "pt",
+      "track": "/api/addons/subtitle?url=https%3A%2F%2Fvideo.invalid%2Flua.srt",
+      "url": "https://video.invalid/lua.srt"
+    }
+  ]
+}

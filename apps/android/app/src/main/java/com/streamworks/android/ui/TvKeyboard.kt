@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -118,33 +119,78 @@ internal fun TvKeyboard(
         }
     }
     Column(modifier.testTag("tv-keyboard"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        tvKeyboardRows(layout, shifted, symbols).forEachIndexed { rowIndex, row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-                row.forEachIndexed { index, key ->
-                    val wide = key !is TvKey.Text
-                    val active = (key == TvKey.Shift && shifted) || (key == TvKey.Symbols && symbols)
-                    Box(
-                        Modifier
-                            .weight(if (key == TvKey.Space) 3f else if (wide) 1.6f else 1f)
-                            .height(40.dp)
-                            .then(if (rowIndex == 0 && index == 0) Modifier.focusRequester(first) else Modifier)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) SW.Violet else SW.GlassFill, RoundedCornerShape(10.dp))
-                            .focusHalo(10)
-                            .semantics { contentDescription = tvKeyDescription(key, symbols) }
-                            .clickable {
-                                when (key) {
-                                    TvKey.Shift -> shifted = !shifted
-                                    TvKey.Symbols -> symbols = !symbols
-                                    else -> onTextChange(applyTvKey(current, key))
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(tvKeyLabel(key, symbols), color = SW.TextPrimary, style = if (wide) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium, maxLines = 1)
+        val rows = remember(layout, shifted, symbols) { tvKeyboardRows(layout, shifted, symbols) }
+        rows.forEachIndexed { rowIndex, row ->
+            // A página de símbolos tem uma linha a menos. A linha de ações
+            // mantém a identidade e o foco no botão que mudou a página.
+            androidx.compose.runtime.key(if (rowIndex == rows.lastIndex) -1 else rowIndex) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+                    row.forEachIndexed { index, key ->
+                        val wide = key !is TvKey.Text
+                        val active = (key == TvKey.Shift && shifted) || (key == TvKey.Symbols && symbols)
+                        Box(
+                            Modifier
+                                .weight(if (key == TvKey.Space) 3f else if (wide) 1.6f else 1f)
+                                .height(40.dp)
+                                .then(if (rowIndex == 0 && index == 0) Modifier.focusRequester(first) else Modifier)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (active) SW.Violet else SW.GlassFill, RoundedCornerShape(10.dp))
+                                .focusHalo(10)
+                                .semantics { contentDescription = tvKeyDescription(key, symbols) }
+                                .clickable {
+                                    when (key) {
+                                        TvKey.Shift -> shifted = !shifted
+                                        TvKey.Symbols -> symbols = !symbols
+                                        else -> onTextChange(applyTvKey(current, key))
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(tvKeyLabel(key, symbols), color = SW.TextPrimary, style = if (wide) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium, maxLines = 1)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/** O token nunca vira texto da árvore de acessibilidade nem estado salvo. */
+@Composable
+internal fun TvServerField(label: String, value: String, secret: Boolean = false, onChange: (String) -> Unit) {
+    var editing by remember { mutableStateOf(false) }
+    val field = remember { FocusRequester() }
+    var returning by remember { mutableStateOf(false) }
+    LaunchedEffect(editing) {
+        if (editing) returning = true
+        else if (returning) {
+            androidx.compose.runtime.withFrameNanos { }
+            field.requestFocus()
+            returning = false
+        }
+    }
+    val visible = if (secret) "•".repeat(value.length) else value
+    Text(
+        if (visible.isEmpty()) label else "$label · $visible",
+        Modifier.fillMaxWidth().focusRequester(field).focusHalo(10)
+            .clickable { editing = true }.padding(12.dp),
+        color = SW.TextPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+    )
+    if (editing) {
+        // Janela própria: Voltar fecha apenas o teclado, mesmo dentro de Conexões.
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { editing = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Column(
+                Modifier.fillMaxWidth(0.85f).background(SW.Surface, RoundedCornerShape(16.dp)).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(visible.takeLast(60).ifEmpty { label }, color = SW.TextPrimary, maxLines = 1)
+                TvKeyboard(value, onChange, layout = TvKeyboardLayout.FULL)
+                TvSettingsAction("Concluir") { editing = false }
+            }
+        }
+
     }
 }

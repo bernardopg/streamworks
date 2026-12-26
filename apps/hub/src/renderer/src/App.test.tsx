@@ -255,6 +255,28 @@ describe('App', () => {
     cinema.real = false
   })
 
+  it('mantém a biblioteca ocupada até o boot e recupera do erro para a lista vazia na web', async () => {
+    const user = userEvent.setup()
+    delete window.electron
+    window.history.replaceState(null, '', '#/live/__favorites__')
+    let reject!: (error: Error) => void
+    vi.mocked(fetchBackendState).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+    render(<App />)
+    const main = screen.getByRole('main', { name: 'Biblioteca IPTV' })
+    await waitFor(() => expect(fetchBackendState).toHaveBeenCalledOnce())
+    expect(main).toHaveAttribute('aria-busy', 'true')
+    expect(screen.queryByText('Nenhum favorito ainda')).toBeNull()
+    await act(async () => reject(new Error('Backend incompatível: versão de teste')))
+    expect(await screen.findByText('Backend indisponível')).toBeVisible()
+    expect(screen.queryByText('Abrir Operações')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Tentar novamente' }))
+    expect(await screen.findByText('Nenhum favorito ainda')).toBeVisible()
+    expect(main).toHaveAttribute('aria-busy', 'false')
+    expect(screen.queryByText('Backend indisponível')).toBeNull()
+    await user.click(screen.getByText('Explorar canais'))
+    expect(window.location.hash).toBe('#/live/destaque')
+  })
+
   it('carrega categorias sem hero, abre player pelo card e fecha pelo Escape', async () => {
     const user = userEvent.setup()
     render(<App />)

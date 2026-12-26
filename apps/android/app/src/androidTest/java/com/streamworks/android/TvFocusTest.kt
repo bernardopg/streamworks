@@ -18,14 +18,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusGroup
+import com.streamworks.android.ui.CategoryRail
+import com.streamworks.android.data.GuideEntry
+import com.streamworks.android.data.GuideProgramme
+import com.streamworks.android.data.UserPrefs
+import com.streamworks.android.ui.CatalogScreen
+import com.streamworks.android.ui.CatalogViewModel
+import com.streamworks.android.catalog.Category
+import com.streamworks.android.catalog.CatalogSnapshot
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -34,7 +51,10 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.streamworks.android.catalog.ChannelGroup
@@ -71,11 +91,40 @@ import org.junit.runner.RunWith
 class TvFocusTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    private fun awaitDpad() {
+        val decor = compose.runOnUiThread { compose.activity.window.decorView }
+        compose.waitUntil(timeoutMillis = 5_000) { decor.hasWindowFocus() }
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        // API 24: setInTouchMode altera o WindowManager, mas a ViewRoot da
+        // janela já aberta ainda pode continuar em modo de toque.
+        compose.runOnUiThread { if (decor.isInTouchMode) decor.requestFocusFromTouch() }
+        compose.waitUntil(timeoutMillis = 5_000) { decor.hasWindowFocus() && !decor.isInTouchMode }
+    }
+
     private fun key(code: Int, times: Int = 1) {
+        // O diálogo do teclado tem janela própria. Aguarde a janela do alvo,
+        // não a Activity que está atrás dela.
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
         repeat(times) {
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(code)
+            instrumentation.setInTouchMode(false)
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(isRoot()).fetchSemanticsNodes().any { node ->
+                    val view = node.root as? android.view.View
+                    if (view != null && view.hasWindowFocus() && view.isInTouchMode) {
+                        compose.runOnUiThread { view.requestFocusFromTouch() }
+                    }
+                    view != null && view.hasWindowFocus() && !view.isInTouchMode
+                }
+            }
+            instrumentation.sendKeyDownUpSync(code)
             compose.waitForIdle()
         }
+    }
+
+    private fun enterFromTop() {
+        // No API 24, ao sair do toque a janela pode já focar o primeiro botão.
+        awaitDpad()
+        if (compose.onAllNodes(isFocused()).fetchSemanticsNodes().isEmpty()) key(KeyEvent.KEYCODE_DPAD_DOWN)
     }
 
     private fun variant(id: String, source: String) =
@@ -109,6 +158,159 @@ class TvFocusTest {
         Text(label, Modifier.padding(8.dp).focusHalo(8).clickable(onClick = onClick).padding(8.dp))
     }
 
+    private fun catalog(startInTouchMode: Boolean = false): CatalogViewModel {
+        if (startInTouchMode) {
+            val decor = compose.runOnUiThread { compose.activity.window.decorView }
+            compose.waitUntil(5_000) { decor.hasWindowFocus() }
+            InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        } else awaitDpad()
+        // Outro teste do mesmo processo pode ter gravado um recente, e o Início
+        // deixaria de estar vazio.
+        UserPrefs(compose.activity).adoptRemote(emptyList(), emptyList(), 0)
+        val items = listOf(group("um", "Canal 1", "fixture"))
+        val snap = CatalogSnapshot(
+            1, 1, 1, listOf(Category("destaque", "Destaque", 1)),
+            mapOf("destaque" to items), emptyMap(),
+        )
+        val vm = compose.runOnUiThread {
+            CatalogViewModel(compose.activity.application, snap)
+        }
+        // A TV não tem barras de sistema; as do celular cortariam a trilha.
+        compose.runOnUiThread {
+            val window = compose.activity.window
+            WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.systemBars())
+        }
+        compose.setContent {
+            // A suíte também roda na AVD de celular (320 dp de largura), onde a
+            // tela inteira da TV não cabe. O tamanho forçado reduz a densidade.
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(960.dp, 540.dp))) {
+                Tv {
+                    Box(Modifier.tvBackToHandlers()) {
+                        OverlayFocusHost(false) { CatalogScreen(vm, snap, "", false, null) }
+                    }
+                }
+            }
+        }
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("Ao vivo") and isFocused()).fetchSemanticsNodes().size == 1
+        }
+        return vm
+    }
+
+    @Test fun guideShowsCurrentProgrammeAndProgressWithMonogram() {
+        val channel = group("one", "Canal Um", "fixture")
+        compose.setContent {
+            Tv {
+                CategoryRail(
+                    title = "Esportes no ar", groups = listOf(channel), isFavorite = { false },
+                    onClick = {}, onToggleFavorite = {},
+                    programmes = mapOf("one" to GuideEntry(now = GuideProgramme("Final", 10, 30))),
+                    guideTime = 20,
+                )
+            }
+        }
+        compose.onNodeWithText("CU", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Agora · Final", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(androidx.compose.ui.test.SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo,
+            androidx.compose.ui.semantics.ProgressBarRangeInfo(.5f, 0f..1f),
+        ), useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun scrollingRailShowsTheWholeFocusedCardWithItsGuide() {
+        awaitDpad()
+        val row = FocusRequester()
+        val groups = (1..12).map { group("c$it", "Canal $it", "fixture") }
+        compose.setContent {
+            Tv {
+                Box(Modifier.width(620.dp).focusRequester(row).focusGroup()) {
+                    CategoryRail(
+                        title = "Ao vivo", groups = groups, isFavorite = { false },
+                        onClick = {}, onToggleFavorite = {},
+                        loadGuide = { window ->
+                            window.associate { channel ->
+                                channel.key to GuideEntry(GuideProgramme("Jornal"), GuideProgramme("Filme"))
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        compose.runOnIdle { row.requestFocus() }
+        key(KeyEvent.KEYCODE_DPAD_RIGHT, 7)
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(isFocused() and hasText("Agora · Jornal")).fetchSemanticsNodes().size == 1
+        }
+        val card = compose.onNode(isFocused()).assert(hasText("Canal 8")).assert(hasText("A seguir · Filme"))
+        val node = card.fetchSemanticsNode()
+        assertEquals(node.size.width.toFloat(), node.boundsInRoot.width, 1f)
+        assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+    }
+
+    @Test fun emptyHomeOffersCinemaAndLiveWithDpad() {
+        val vm = catalog()
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.onNodeWithText("Cinema").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals("cinema", vm.remoteDestination.value) }
+    }
+
+    @Test fun emptyHomeOpensOfflineLiveAndPlaysTheDisplayedChannel() {
+        val vm = catalog(startInTouchMode = true)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithText("Todos").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.onNodeWithText("Assistir").assertIsFocused()
+        compose.onAllNodes(hasText("Canal 1"))[0].assertIsDisplayed()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals("um", vm.nowPlaying.value?.group?.key) }
+    }
+
+    @Test fun leftRightSearchAndBackRestoreTheActivator() {
+        val vm = catalog()
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        compose.onNodeWithTag("rail-HOME").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.onNodeWithText("Ao vivo").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        key(KeyEvent.KEYCODE_DPAD_DOWN, 5)
+        compose.onNodeWithTag("rail-SEARCH").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithContentDescription("1").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.waitUntil(5_000) { vm.searchResults.value.groups.singleOrNull()?.key == "um" }
+        key(KeyEvent.KEYCODE_DPAD_DOWN, 6)
+        compose.onNodeWithText("Canal 1").assertIsDisplayed()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals("um", vm.details.value?.key) }
+        key(KeyEvent.KEYCODE_BACK)
+        compose.onNodeWithTag("rail-SEARCH").assertIsFocused()
+    }
+
+    @Test fun connectionsEditServerAndMaskedTokenAndReturnToSettings() {
+        catalog()
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        key(KeyEvent.KEYCODE_DPAD_DOWN, 6)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithContentDescription("Fechar configuracoes").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_DOWN, 2)
+        compose.onNodeWithText("Endereço do servidor").assertIsFocused()
+        for (expected in listOf("Endereço do servidor · 1", "Token de catálogo · •")) {
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            compose.onNodeWithContentDescription("1").assertIsFocused()
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            key(KeyEvent.KEYCODE_BACK)
+            compose.onNodeWithText(expected).assertIsFocused()
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+        }
+        val http = compose.onNodeWithText("Permitir http:// (rede local sem TLS)")
+        http.assertIsFocused().assertIsOff()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        http.assertIsOn()
+        key(KeyEvent.KEYCODE_BACK)
+        compose.onNodeWithTag("rail-SETTINGS").assertIsFocused()
+    }
+
     // ---- Herói --------------------------------------------------------------
 
     @Test
@@ -123,7 +325,7 @@ class TvFocusTest {
                 }
             }
         }
-        key(KeyEvent.KEYCODE_DPAD_DOWN) // entra no foco (Topo)
+        enterFromTop()
         compose.onNodeWithText("Topo").assertIsFocused()
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         // Regressão: antes o foco parava no contêiner do herói (clickable vazio),
@@ -442,7 +644,7 @@ class TvFocusTest {
                 }
             }
         }
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        enterFromTop()
         compose.onNodeWithText("Fora").assertIsFocused()
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.runOnIdle { assertTrue(open) }
@@ -478,16 +680,33 @@ class TvFocusTest {
 
     private fun openEpisodeList(vm: RemoteHubViewModel, state: () -> RemoteHubState) {
         // A Activity pode estar RESUMED antes de a janela receber o foco no emulador.
-        val decor = compose.runOnUiThread { compose.activity.window.decorView }
-        compose.waitUntil(timeoutMillis = 5_000) { decor.hasWindowFocus() }
-        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
-        compose.waitUntil(timeoutMillis = 5_000) { decor.hasWindowFocus() && !decor.isInTouchMode }
+        awaitDpad()
         compose.setContent { Tv { Box(Modifier.tvBackToHandlers()) { CinemaScreen(state(), vm, {}, {}) } } }
         // A grade é lazy. Aguarde o efeito do app sem injetar foco ou teclas.
         compose.waitUntil(timeoutMillis = 5_000) {
             compose.onAllNodes(hasText("O mundo de Ana") and isFocused()).fetchSemanticsNodes().size == 1
         }
         compose.onNodeWithText("O mundo de Ana").assertIsFocused()
+    }
+
+    @Test fun cinemaResumesSavedTitleByItsOriginalKey() {
+        val vm = RemoteHubViewModel(compose.activity.application)
+        val recent = com.streamworks.android.ui.libraryCards(
+            listOf(com.streamworks.android.catalog.Channel("vod:saved", "Filme salvo", "https://fixture.invalid/film")),
+            null, null,
+        )
+        var played: String? = null
+        compose.setContent {
+            Tv {
+                CinemaScreen(
+                    RemoteHubState(items = listOf(VodTitle("new", "Novidade")), total = 1),
+                    vm, {}, { played = it.key }, recent,
+                )
+            }
+        }
+        compose.onNodeWithText("Continue assistindo").assertIsDisplayed()
+        compose.onNodeWithText("Filme salvo").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("vod:saved", played) }
     }
 
     @Test fun cinemaDetailWithoutPlayableUrlFocusesBack() {

@@ -17,6 +17,8 @@ coverage/
 *.env.development
 *.env.test
 config/gui_settings.json
+config/runtime_settings.json
+config/runtime_run.json
 
 # Local operator overrides (credentialed/personal sources & EPGs)
 config/*.local.txt
@@ -31,6 +33,7 @@ __pycache__/
 /python.lcov
 .mypy_cache/
 .pytest_cache/
+.hypothesis/
 *.egg-info/
 .eggs/
 *.egg

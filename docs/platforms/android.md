@@ -530,6 +530,37 @@ Dev") e convive com o release (`com.streamworks.android`) no mesmo aparelho.
 Cada um tem os próprios dados e o próprio token de aparelho. O APK de testes
 instrumentados é `com.streamworks.android.debug.test`.
 
+### Smoke de foco no Android TV API 24
+
+O CI usa a classe `TvFocusTest`, com catálogo sintético e navegação por
+D-pad. Para reproduzir em Linux com KVM, SDK no PATH e JDK do projeto,
+reserve o emulador e deixe o ADB sem aparelhos conectados. O script recria
+o AVD `streamworks-ci` e pode reiniciar o servidor ADB se o boot falhar.
+Compile antes de abrir o AVD. O exemplo usa um diretório temporário para
+preservar os AVDs pessoais.
+
+```bash
+(
+  set -euo pipefail
+  image='system-images;android-24;android-tv;x86'
+  sdkmanager emulator "$image"
+  (cd apps/android && ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon)
+  ANDROID_AVD_HOME=$(mktemp -d)
+  export ANDROID_AVD_HOME
+  trap 'rm -rf -- "$ANDROID_AVD_HOME"' EXIT
+  tools/ci/android_emulator_boot.sh emulator.log "$image"
+  trap 'adb emu kill || true; rm -rf -- "$ANDROID_AVD_HOME"' EXIT
+  adb install -r -t apps/android/app/build/outputs/apk/debug/app-debug.apk
+  adb install -r -t apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+  adb shell am instrument -w -e class com.streamworks.android.TvFocusTest \
+    com.streamworks.android.debug.test/androidx.test.runner.AndroidJUnitRunner | tee instrumentation.log
+  grep -Eq '^OK \([1-9][0-9]* tests?\)$' instrumentation.log
+)
+```
+
+O resultado precisa mostrar pelo menos um teste aprovado. O comando
+`am instrument` pode devolver zero mesmo se o processo do teste cair.
+
 ### Emulador local
 
 O SDK fica em `~/Android/Sdk` (ou `$ANDROID_HOME`), fora do git.

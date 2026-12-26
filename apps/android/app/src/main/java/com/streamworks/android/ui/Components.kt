@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -41,18 +42,32 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.BitmapImage
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import coil3.compose.AsyncImagePainter
 import com.streamworks.android.catalog.ChannelGroup
+import com.streamworks.android.data.GuideEntry
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 
 // ---- Logo / fallback -----------------------------------------------------
 
@@ -78,7 +93,7 @@ private val TV_PLACEHOLDER = LogoPlaceholderStyle(listOf(SW.PlaceholderFill, SW.
 /**
  * Placa do cartão sem logo. Na TV é a superfície neutra do tema com iniciais
  * discretas (ATV-16): a placa magenta saturada dominava a fileira na caixa.
- * No celular continua a cor de marca, até a arte gerada da UX-03.
+ * No celular mantém a cor da categoria quando não há imagem.
  */
 internal fun logoPlaceholderStyle(tv: Boolean, fallbackKey: String): LogoPlaceholderStyle =
     if (tv) TV_PLACEHOLDER else BRAND_PLACEHOLDERS[SW.brandIndex(fallbackKey)]
@@ -98,6 +113,7 @@ fun ChannelLogo(
     shape: androidx.compose.ui.graphics.Shape = androidx.compose.ui.graphics.RectangleShape,
     imagePadding: PaddingValues = PaddingValues(10.dp),
     tv: Boolean = LocalFormFactor.current == FormFactor.TV,
+    onPalette: (List<Color>) -> Unit = {},
 ) {
     val placeholder = logoPlaceholderStyle(tv, fallbackKey)
     val colors = placeholder.background
@@ -107,43 +123,40 @@ fun ChannelLogo(
     val activeLogo = logos.getOrNull(activeIndex)
     val hasLogo = activeLogo != null
     var logoLoaded by remember(activeLogo) { mutableStateOf(false) }
-    Box(modifier, contentAlignment = Alignment.Center) {
-        // Camada de fallback: gradiente de marca + iniciais — some assim que a logo real carrega.
-        // O estado é lido só no desenho: cada logo que chegava recompunha o
-        // cartão, dezenas de vezes por fileira nova na caixa de 1 GB.
-        run {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .drawWithContent { if (!hasLogo || !logoLoaded) drawContent() }
-                    .then(
-                        // Na TV o fundo é de uma cor só: nada de degradê para pintar.
-                        if (rich && !tv) Modifier.background(Brush.linearGradient(colors), shape)
-                        else Modifier.background(colors.first(), shape),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                // No LOW as iniciais só entram quando não há logo para tentar:
-                // medir o texto custava ~1,8 ms por cartão na caixa MXQ, gasto
-                // em cada cartão novo só para sumir quando o logo chegava.
-                if (rich || !hasLogo) Text(
-                    initials(name),
-                    color = placeholder.initials,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
-        if (activeLogo != null) {
+    val low = LocalDeviceProfile.current.tier == DeviceTier.LOW
+    val palette = remember(activeLogo, colors) { mutableStateOf(colors) }
+    Box(modifier.logoBackground(shape, low) { palette.value }, contentAlignment = Alignment.Center) {
+        if (rich || !hasLogo) Text(
+            initials(name), color = placeholder.initials,
+            style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(imagePadding).drawWithContent { if (!logoLoaded) drawContent() },
+            maxLines = 1,
+        )
+        if (activeLogo != null) androidx.compose.runtime.key(activeLogo) {
+            val scope = rememberCoroutineScope()
+            val context = LocalContext.current
             AsyncImage(
-                model = activeLogo,
+                model = remember(activeLogo, context) {
+                    ImageRequest.Builder(context).data(activeLogo).allowHardware(false).build()
+                },
                 contentDescription = name,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(imagePadding),
+                    .padding(imagePadding)
+                    .drawWithContent { if (logoLoaded) drawContent() },
                 onState = { state ->
                     logoLoaded = state is AsyncImagePainter.State.Success
+                    if (state is AsyncImagePainter.State.Success) {
+                        val bitmap = (state.result.image as? BitmapImage)?.bitmap
+                        if (bitmap != null) scope.launch {
+                            val found = withContext(Dispatchers.Default) { paletteFor(activeLogo, bitmap) }
+                            if (found != null) {
+                                palette.value = found.plate()
+                                onPalette(found.backdrop())
+                            }
+                        }
+                    }
                     if (state is AsyncImagePainter.State.Error) activeIndex += 1
                 },
             )
@@ -153,6 +166,8 @@ fun ChannelLogo(
 
 // ---- Badges --------------------------------------------------------------
 
+private val QUALITY_FILL = SW.Emerald.copy(alpha = 0.16f).compositeOver(SW.Ink)
+
 @Composable
 fun QualityBadge(quality: String, modifier: Modifier = Modifier) {
     // Sem qualidade conhecida (títulos do Cinema), a pílula verde ficava vazia.
@@ -160,7 +175,8 @@ fun QualityBadge(quality: String, modifier: Modifier = Modifier) {
     Box(
         modifier
             // Forma no fundo, sem recorte: o texto nunca toca os cantos.
-            .background(SW.Emerald.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
+            // Tinta escura por baixo: o fundo do cartão pode ser claro.
+            .background(QUALITY_FILL, RoundedCornerShape(6.dp))
             .padding(horizontal = 7.dp, vertical = 3.dp),
     ) {
         Text(quality, color = SW.Emerald, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
@@ -208,6 +224,8 @@ fun PosterCard(
     onClick: (ChannelGroup) -> Unit,
     onToggleFavorite: (ChannelGroup) -> Unit,
     modifier: Modifier = Modifier,
+    guide: GuideEntry? = null,
+    guideTime: Long? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val haptic = rememberHaptics()
@@ -240,7 +258,7 @@ fun PosterCard(
         Box(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 10f)
+                .aspectRatio(if (tv) 16f / 9f else 16f / 10f)
                 .then(if (tv) Modifier else Modifier.clip(posterShape))
                 .then(if (pressed) Modifier.neonGlow(SW.Violet, 14, 0.5f) else Modifier)
                 .background(SW.Elevated, posterShape),
@@ -248,7 +266,7 @@ fun PosterCard(
             ChannelLogo(
                 group.logo,
                 group.display_name,
-                group.key,
+                group.group.ifBlank { group.key },
                 Modifier.fillMaxSize(),
                 fallbackLogos = remember(group.variants) { group.variants.map { it.logo } },
                 shape = posterShape,
@@ -257,49 +275,57 @@ fun PosterCard(
                 imagePadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = POSTER_BADGE_BAND),
                 tv = tv,
             )
-            // Véu inferior para legibilidade dos badges. No LOW os badges já
-            // têm fundo próprio e o véu era um degradê a mais por cartão.
-            if (LocalDeviceProfile.current.richBackdrop) Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.55f to Color.Transparent,
-                            1f to Color(0xCC06060B),
-                        ),
-                    ),
-            )
-            CountryBadge(group.country, Modifier.align(Alignment.TopStart).padding(7.dp))
-            QualityBadge(
-                group.quality,
+            // O país fica com os selos: na linha do nome, cortava o nome do canal.
+            Row(
                 Modifier.align(Alignment.BottomStart).padding(7.dp),
-            )
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                QualityBadge(group.quality)
+                CountryBadge(group.country)
+            }
             if (multi) {
                 Box(
                     Modifier
                         .align(Alignment.BottomEnd)
                         .padding(7.dp)
-                        .then(
-                            if (tv) Modifier.background(SW.GlassFillStrong, RoundedCornerShape(6.dp))
-                            else Modifier.clip(RoundedCornerShape(6.dp)).glassSurface(6),
-                        )
+                        .background(Color(0xCC06060B), RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                 ) {
-                    Text(sourcesLabel(sourceCount), color = SW.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                    if (tv) {
+                        Text(sourcesLabel(sourceCount), color = SW.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                    } else {
+                        // No cartão de 132 dp o texto inteiro cobria o selo do país.
+                        val label = sourcesLabel(sourceCount)
+                        Row(
+                            Modifier.clearAndSetSemantics { contentDescription = label },
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.Layers, null, Modifier.size(11.dp), tint = SW.TextSecondary)
+                            Text("$sourceCount", color = SW.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                 }
             }
-            // Favorito (ação secundária, canto superior).
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                group.display_name,
+                modifier = Modifier.weight(1f).padding(end = 4.dp),
+                color = SW.TextPrimary,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (tv) {
                 if (isFavorite) Icon(
                     Icons.Filled.Favorite,
                     contentDescription = "Favorito",
                     tint = SW.Rose,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(16.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             } else Box(
                 Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
                     .size(28.dp)
                     .clip(CircleShape)
                     .background(Color(0x6606060B))
@@ -315,18 +341,28 @@ fun PosterCard(
                 )
             }
         }
-        Text(
-            group.display_name,
-            color = SW.TextPrimary,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (guide != null) {
+            if (guideTime != null && guide.now != null) {
+                val fraction = com.streamworks.android.data.programmeProgress(guide.now, guideTime)
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { fraction }, modifier = Modifier.fillMaxWidth().height(3.dp), color = SW.Violet,
+                )
+            }
+            guide.now?.let {
+                Text("Agora · ${it.title}", color = SW.TextSecondary, style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            guide.next?.let {
+                val prefix = if (guideTime != null) com.streamworks.android.data.formatClock(it.start) else "A seguir"
+                Text("$prefix · ${it.title}", color = SW.TextMuted, style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
         // TV: a segunda linha repetia o nome em maiúsculas ("SBT NEWS") ou
         // mostrava o id técnico da fonte ("br-m3u-cl"). Na tela de 3 metros é
         // ruído, custa uma chamada de desenho por cartão e corta o título do
         // cartão focado na última fileira visível.
-        if (!tv) Text(
+        if (!tv && guide == null) Text(
             group.brand.ifBlank { group.group }.ifBlank { "StreamWorks" },
             color = SW.TextMuted,
             style = MaterialTheme.typography.labelMedium,
@@ -443,6 +479,9 @@ fun CategoryRail(
     onCardShown: ((Int) -> Unit)? = null,
     /** Há mais cartões chegando: marcadores sem foco no fim da fileira. */
     loadingMore: Boolean = false,
+    programmes: Map<String, GuideEntry> = emptyMap(),
+    guideTime: Long? = null,
+    loadGuide: (suspend (List<ChannelGroup>) -> Map<String, GuideEntry>)? = null,
 ) {
     if (groups.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -457,7 +496,22 @@ fun CategoryRail(
         // Na TV, voltar a uma fileira pelo D-pad devolve o foco ao último
         // cartão dela, não ao que estiver mais perto na vertical.
         val tv = LocalFormFactor.current == FormFactor.TV
+        val row = rememberLazyListState()
+        val guide = remember(groups, loadGuide) { mutableStateOf(emptyMap<String, GuideEntry>()) }
+        if (tv && loadGuide != null) LaunchedEffect(row, groups, loadGuide) {
+            // Uma janela por lote, sem recompor por pixel nem abrir uma conexão por cartão.
+            snapshotFlow { row.firstVisibleItemIndex / 6 }.collectLatest { page ->
+                kotlinx.coroutines.delay(250)
+                val start = (page * 6).coerceAtMost(groups.size)
+                val window = groups.subList(start, minOf(start + 12, groups.size))
+                while (true) {
+                    guide.value = loadGuide(window)
+                    kotlinx.coroutines.delay(60_000)
+                }
+            }
+        }
         LazyRow(
+            state = row,
             modifier = if (tv) Modifier.focusRestorer() else Modifier,
             contentPadding = PaddingValues(horizontal = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -466,6 +520,8 @@ fun CategoryRail(
                 if (onCardShown != null) LaunchedEffect(index, groups.size) { onCardShown(index) }
                 PosterCard(
                     group = g,
+                    guide = programmes[g.key] ?: guide.value[g.key],
+                    guideTime = guideTime,
                     isFavorite = isCardFavorite?.invoke(g) ?: isFavorite(g.primary.id),
                     onClick = onClick,
                     onToggleFavorite = onToggleFavorite,
@@ -589,7 +645,7 @@ fun CategoryChip(label: String, count: Int, selected: Boolean, onClick: () -> Un
     Box(
         Modifier
             .clip(RoundedCornerShape(10.dp))
-            .then(if (selected) Modifier.neonGlow(SW.Violet, 10, 0.35f) else Modifier)
+            .then(if (selected && !(LocalFormFactor.current == FormFactor.TV && LocalDeviceProfile.current.tier == DeviceTier.LOW)) Modifier.neonGlow(SW.Violet, 10, 0.35f) else Modifier)
             .background(bg, RoundedCornerShape(10.dp))
             .then(if (selected) Modifier else Modifier.glassSurface(10))
             .focusHalo(10)

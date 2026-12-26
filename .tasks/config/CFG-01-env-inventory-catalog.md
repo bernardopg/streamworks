@@ -9,7 +9,7 @@ milestone: M6
 sprint: S09
 tags: [config, backend]
 related_tasks: [CFG-02]
-last_updated: 2026-12-09
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -20,11 +20,15 @@ grupo, rótulo, ajuda, consumidores e modo de aplicação.
 
 ## Passos de implementação
 
-- [ ] Inventário automático (AST) das leituras de ambiente em `src/`, com teste que falha quando surge leitura nova fora do catálogo ou da lista de exceções.
-- [ ] Catálogo com tipo, padrão, limites, escolhas, grupo, rótulo, ajuda, placeholder, consumidores e modo (imediato, próximo run, reinício).
-- [ ] Exceções (caminho interno, constante de teste) com motivo escrito.
+- [x] Inventário automático (AST) das leituras de ambiente em `src/`, com teste que falha quando surge leitura nova fora do catálogo ou da lista de exceções.
+- [x] Catálogo com tipo, padrão, limites, escolhas, grupo, rótulo, ajuda, placeholder, consumidores e modo (imediato, próximo run, reinício).
+- [x] Exceções (caminho interno, constante de teste) com motivo escrito.
 
 ## Critérios de aceite
 
-- [ ] Toda leitura de ambiente em `src/` está no catálogo ou na lista de exceções com motivo.
+- [x] Toda leitura de ambiente em `src/` está no catálogo ou na lista de exceções com motivo.
 - [ ] Cobertura de `src/` ≥ 93%.
+
+## Notas
+
+- 2026-12-26: `tests/test_runtime_inventory.py` percorre a AST de `src/`: 345 leituras de 291 chaves, 21 no catálogo e 270 em exceções agrupadas por motivo. O catálogo tem 33 ajustes, porque alguns são lidos só pelos scripts dos jobs. Chave nova sem decisão reprova o teste.
