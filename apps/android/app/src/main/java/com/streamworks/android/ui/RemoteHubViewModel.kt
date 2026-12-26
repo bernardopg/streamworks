@@ -203,7 +203,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
         posters = null
         addonMeta = null
         clearNotice()
-        mutable.value = state.value.copy(kind = kind, query = query, offset = offset, season = null, message = null, series = null, seasons = emptyList(), items = emptyList(), total = 0, loading = true, error = null, notice = null)
+        mutable.value = state.value.loadingTitles(kind, query, offset)
         job = viewModelScope.launch {
             try {
                 if (kind == "addons") {
@@ -214,8 +214,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
                             else "Os addons do servidor não responderam agora.")
                     return@launch
                 }
-                val page = (client ?: return@launch).titles(kind, query, offset)
-                mutable.value = state.value.appendTitles(page)
+                mutable.fetchTitles(client ?: return@launch)
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) { failed(error) }
         }
@@ -225,15 +224,8 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
         val api = client ?: return
         val current = state.value
         if (!current.canLoadMore()) return
-        val offset = current.offset
         mutable.value = current.copy(loading = true, error = null)
-        job = viewModelScope.launch {
-            try {
-                val page = api.titles(current.kind, current.query, offset)
-                mutable.value = state.value.appendTitles(page)
-            } catch (error: CancellationException) { throw error }
-            catch (error: Exception) { failed(error) }
-        }
+        job = viewModelScope.launch { mutable.fetchTitles(api) }
     }
     /** Fileiras dos addons numa grade só; com busca, o que cada addon achou. */
     private suspend fun addonTitles(api: AddonBackend, query: String): List<VodTitle> = kotlinx.coroutines.coroutineScope {
@@ -331,9 +323,35 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     private fun failed(error: Throwable) {
-        mutable.value = state.value.copy(loading = false, error = if (error is kotlinx.serialization.SerializationException) "Resposta do servidor incompatível" else error.message ?: "Não foi possível consultar o servidor")
+        mutable.value = state.value.failedRequest(error)
     }
 }
+
+internal fun RemoteHubState.loadingTitles(kind: String, query: String, offset: Int) =
+    copy(
+        kind = kind, query = query, offset = offset, season = null, message = null, series = null,
+        seasons = emptyList(), items = emptyList(), total = 0, loading = true, error = null, notice = null,
+    )
+
+internal suspend fun MutableStateFlow<RemoteHubState>.fetchTitles(api: RemoteHubClient) {
+    val request = value
+    try {
+        val page = api.titles(request.kind, request.query, request.offset)
+        // A descoberta de addons pode ter completado durante o pedido.
+        value = value.appendTitles(page)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        value = value.failedRequest(error)
+    }
+}
+
+private fun RemoteHubState.failedRequest(error: Throwable) =
+    copy(
+        loading = false,
+        error = if (error is kotlinx.serialization.SerializationException) "Resposta do servidor incompatível"
+            else error.message ?: "Não foi possível consultar o servidor",
+    )
 
 fun VodTitle.toPlaybackGroup(): ChannelGroup {
     // O histórico ("Continue assistindo") guarda a variante: título traduzido e

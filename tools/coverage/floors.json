@@ -35,9 +35,9 @@
       "min_lines": 1401
     },
     "android": {
-      "min_percent": 33.3,
+      "min_percent": 44.0,
       "target_percent": 60.0,
-      "min_lines": 5396
+      "min_lines": 12271
     },
     "site": {
       "min_percent": 23.8,

@@ -1,17 +1,13 @@
 package com.streamworks.android.catalog
 
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import mockwebserver3.SocketEffect
 import okhttp3.OkHttpClient
-import okio.Buffer
-import okio.GzipSink
-import okio.buffer
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,8 +33,7 @@ import javax.net.ssl.SSLHandshakeException
  * T3-REPO: o cliente do catálogo publicado contra um servidor HTTP local.
  *
  * Cobre o caminho v2 (manifesto + chunks com SHA-256), ETag/304, cache de
- * chunks e poda por run, prefixo de path do gateway, fallback para v1 só sem
- * v2 e em stream, e a recusa de credencial (401/403) sem fallback silencioso.
+ * chunks e poda por run, prefixo de path do gateway, recusa do v1, e a recusa de credencial (401/403) sem fallback silencioso.
  */
 class PublishedCatalogClientTest {
     @get:Rule
@@ -64,17 +59,21 @@ class PublishedCatalogClientTest {
 
     private fun client(
         base: String = server.url("/").toString().trimEnd('/'),
-        v1MaxBytes: Int = PublishedCatalogClient.PUBLISHED_SNAPSHOT_MAX_BYTES,
         snapshot: () -> CatalogSnapshot? = { current },
     ) =
         PublishedCatalogClient(
-            httpClient = OkHttpClient(),
+            // Servidor legado. Os roteiros abaixo contam só os pedidos do v2.
+            httpClient = OkHttpClient.Builder().addInterceptor { chain ->
+                if (chain.request().url.encodedPath.endsWith("/api/catalog-v3/manifest")) {
+                    okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(404).message("ausente").body("".toResponseBody()).build()
+                } else chain.proceed(chain.request())
+            }.build(),
             filesDir = tmp.root,
             baseUrl = { base },
             bearerToken = { token },
             currentSnapshot = snapshot,
             onProgress = { progress += it },
-            v1MaxBytes = v1MaxBytes,
             countryScope = { scope },
         )
 
@@ -89,7 +88,7 @@ class PublishedCatalogClientTest {
 
     private fun chunk(category: String, page: Int, runId: String = run): String =
         """{"contract":"${PublishedCatalogClient.V2_CHUNK_CONTRACT}","run_id":"$runId",""" +
-            """"category":"$category","page":$page,"groups":[],""" +
+            """"category":"$category","page":$page,"groups":[${group(category)}],""" +
             """"brands":[{"brand":"$category-brand","count":1}]}"""
 
     private fun descriptor(
@@ -133,14 +132,13 @@ class PublishedCatalogClientTest {
 
     /**
      * Servidor de um run, como o Control Room: 304 quando o `If-None-Match`
-     * é o ETag vigente, manifesto e chunks do run, e o v1 só se [v1] vier.
+     * é o ETag vigente, manifesto e chunks do run, sem v3.
      * Cada pedido fica em [seen] para os testes contarem downloads.
      */
     private fun serve(
         runId: String,
         etag: String?,
         parts: List<Part>,
-        v1: MockResponse? = null,
         failing: Set<String> = emptySet(),
     ) {
         val body = manifest(
@@ -157,19 +155,11 @@ class PublishedCatalogClientTest {
                     path == "/api/catalog-v2/manifest" && etag != null && ifNoneMatch == etag -> status(304)
                     path == "/api/catalog-v2/manifest" && etag != null -> ok(body, "ETag" to etag)
                     path == "/api/catalog-v2/manifest" -> ok(body)
-                    path == "/api/catalog-snapshot" -> v1 ?: status(404)
                     path in failing -> status(500)
                     else -> bodies[path]?.let { ok(it) } ?: status(404)
                 }
             }
         }
-    }
-
-    private fun v1Envelope(): String {
-        var dir: File? = File("").absoluteFile
-        while (dir != null && !File(dir, "tests/fixtures").isDirectory) dir = dir.parentFile
-        val fixture = File(requireNotNull(dir), "tests/fixtures/catalog_v1_baseline.json")
-        return Json.parseToJsonElement(fixture.readText()).jsonObject.getValue("typical").toString()
     }
 
     @Test
@@ -234,7 +224,7 @@ class PublishedCatalogClientTest {
     @Test
     fun v2_unreadableLocalCacheRefetchesV2WithoutEtagAndNeverAsksV1() = runBlocking {
         val parts = listOf(Part("news", 0, chunk("news", 0)), Part("sports", 0, chunk("sports", 0)))
-        serve(run, "\"e1\"", parts, v1 = ok(v1Envelope()))
+        serve(run, "\"e1\"", parts)
         val first = requireNotNull(client().fetch())
         // catalog.json truncado: a abertura fica só com o recorte da tela
         // inicial, e o ETag guardado ainda faria o servidor responder 304.
@@ -265,14 +255,10 @@ class PublishedCatalogClientTest {
     }
 
     @Test
-    fun v2_unavailableFallsBackToV1() = runBlocking {
+    fun v2_unavailableDoesNotRequestV1() = runBlocking {
         server.enqueue(status(404))
-        server.enqueue(ok(v1Envelope()))
-        val snapshot = client().fetch()
-        assertEquals("published", snapshot?.origin)
-        assertTrue(snapshot!!.channelCount > 0)
-        server.takeRequest()
-        assertEquals("/api/catalog-snapshot", server.takeRequest().url.encodedPath)
+        assertNull(client().fetch())
+        assertEquals(1, server.requestCount)
     }
 
     @Test
@@ -343,32 +329,6 @@ class PublishedCatalogClientTest {
             client().fetch()
             fail("chunk 401 deveria propagar")
         } catch (_: CatalogAuthenticationException) {
-        }
-        server.enqueue(status(404))
-        server.enqueue(status(403))
-        try {
-            client().fetch()
-            fail("v1 403 deveria propagar")
-        } catch (_: CatalogAuthenticationException) {
-        }
-    }
-
-    @Test
-    fun v1_rejectsInvalidEnvelopesAndEndpoints() = runBlocking {
-        assertNull(client("").fetch())
-        assertNull(client("ftp://host.example").fetchPublishedSnapshotV1())
-        assertNull(client("http://").fetchPublishedSnapshotV1())
-        assertEquals(0, server.requestCount)
-        val envelope = Json.parseToJsonElement(v1Envelope()).jsonObject
-        val variants = listOf(
-            envelope.toString().replace("\"ok\":true", "\"ok\":false"),
-            envelope.toString().replace(PublishedCatalogClient.PUBLISHED_SNAPSHOT_CONTRACT, "outro"),
-            """{"ok":true,"contract":"${PublishedCatalogClient.PUBLISHED_SNAPSHOT_CONTRACT}","run_id":"r"}""",
-            """{"ok":true,"contract":"${PublishedCatalogClient.PUBLISHED_SNAPSHOT_CONTRACT}","run_id":""}""",
-        )
-        for (body in variants) {
-            server.enqueue(ok(body))
-            assertNull(client().fetchPublishedSnapshotV1())
         }
     }
 
@@ -444,8 +404,7 @@ class PublishedCatalogClientTest {
 
         val new = listOf(Part("news", 0, chunk("news", 0, "run-b")), Part("sports", 0, chunk("sports", 0, "run-b")))
         // O segundo chunk do run novo falha no meio da sincronização.
-        // O v1 responderia, mas falha no meio do v2 não é "servidor sem v2".
-        serve("run-b", "\"eb\"", new, v1 = ok(v1Envelope()), failing = setOf(chunkPaths("run-b", new)[1]))
+        serve("run-b", "\"eb\"", new, failing = setOf(chunkPaths("run-b", new)[1]))
         seen.clear()
         val broken = client()
         assertNull(broken.fetch())
@@ -511,12 +470,11 @@ class PublishedCatalogClientTest {
     @Test
     fun v2_304WithoutUsableSnapshotRetriesOnceWithoutEtag() = runBlocking {
         val parts = listOf(Part("news", 0, chunk("news", 0)))
-        serve(run, "\"e1\"", parts, v1 = ok(v1Envelope()))
+        serve(run, "\"e1\"", parts)
         val first = requireNotNull(client().fetch())
         seen.clear()
         // O snapshot some entre montar o pedido e chegar o 304.
-        var reads = 0
-        val racing = client(snapshot = { if (reads++ == 0) first else null })
+        val racing = client(snapshot = { if (seen.isEmpty()) first else null })
 
         val again = racing.fetch()
 
@@ -554,13 +512,12 @@ class PublishedCatalogClientTest {
     @Test
     fun v2_304ForAnotherRunThanTheOneInMemoryRetriesWithoutEtag() = runBlocking {
         val parts = listOf(Part("news", 0, chunk("news", 0)))
-        serve(run, "\"e1\"", parts, v1 = ok(v1Envelope()))
+        serve(run, "\"e1\"", parts)
         val first = requireNotNull(client().fetch())
         seen.clear()
         // Entre o pedido e o 304, a tela passou a ter o snapshot de outro run.
         val other = first.copy(runId = "run-outro")
-        var reads = 0
-        val racing = client(snapshot = { if (reads++ == 0) first else other })
+        val racing = client(snapshot = { if (seen.isEmpty()) first else other })
 
         val again = requireNotNull(racing.fetch())
 
@@ -578,7 +535,7 @@ class PublishedCatalogClientTest {
         chunkDir.mkdirs()
         val stale = File(chunkDir, "${"a".repeat(64)}.json").apply { writeText("{}") }
         val parts = listOf(Part("news", 0, chunk("news", 0)))
-        serve(run, "\"e1\"", parts, v1 = ok(v1Envelope()))
+        serve(run, "\"e1\"", parts)
 
         val client = client()
         val snapshot = client.fetch()
@@ -595,7 +552,7 @@ class PublishedCatalogClientTest {
     fun v2_rejectsRunIdThatLeavesTheChunksPath() = runBlocking {
         for (runId in listOf("../x", "a/b", "a..b", ".oculto", "a%2e%2e", "r".repeat(129))) {
             val parts = listOf(Part("news", 0, chunk("news", 0, runId)))
-            serve(runId, null, parts, v1 = ok(v1Envelope()))
+            serve(runId, null, parts)
             seen.clear()
             val client = client()
             assertNull("run_id $runId", client.fetch())
@@ -605,10 +562,6 @@ class PublishedCatalogClientTest {
         }
         assertFalse(chunkDir.exists())
     }
-
-    // ---- ATV-15: v1 em stream, só para servidor sem v2 --------------------
-
-    private val sizeLimitMessage = "O catálogo do servidor passa do limite de tamanho do app."
 
     // ---- ATV-14: recorte por país ----------------------------------------
 
@@ -906,7 +859,7 @@ class PublishedCatalogClientTest {
             val published = client()
             assertNull(published.fetch())
             assertEquals(
-                listOf("/api/catalog-v2/manifest?country=BR", "/api/catalog-snapshot"),
+                listOf("/api/catalog-v2/manifest?country=BR"),
                 seen.map { it.path },
             )
         }
@@ -937,90 +890,6 @@ class PublishedCatalogClientTest {
         // O ETag do outro escopo saiu e o do manifesto recusado não entrou.
         assertFalse(etagFile.exists())
     }
-
-    @Test
-    fun scope_v1FallbackIsTheFullCatalogAndFlagged() = runBlocking {
-        scope = "BR"
-        server.enqueue(status(404))
-        server.enqueue(ok(v1Envelope()))
-        val published = client()
-
-        val snapshot = requireNotNull(published.fetch())
-
-        assertEquals("", snapshot.scope)
-        assertTrue(published.scopeIgnoredByServer)
-        assertEquals(ScopeFallback.SERVER_WITHOUT_SCOPE, published.scopeFallback)
-        assertEquals("country=BR", server.takeRequest().url.encodedQuery)
-        assertNull(server.takeRequest().url.encodedQuery)
-    }
-
-    private fun gzip(text: String): Buffer {
-        val buffer = Buffer()
-        GzipSink(buffer).buffer().use { it.writeUtf8(text) }
-        return buffer
-    }
-
-    @Test
-    fun v1_refusesDeclaredLengthAboveTheLimit() = runBlocking {
-        // Corpo válido, um byte acima do limite: sem a recusa ele viraria catálogo.
-        val body = v1Envelope()
-        val size = body.toByteArray().size
-        server.enqueue(status(404))
-        server.enqueue(ok(body))
-        val refused = client(v1MaxBytes = size - 1)
-        assertNull(refused.fetch())
-        assertEquals(sizeLimitMessage, refused.lastFailure)
-
-        server.enqueue(status(404))
-        server.enqueue(ok(body))
-        val accepted = client(v1MaxBytes = size)
-        assertEquals("published", accepted.fetch()?.origin)
-        assertNull(accepted.lastFailure)
-    }
-
-    @Test
-    fun v1_refusesBodyAboveTheLimitMidStreamWithoutContentLength() = runBlocking {
-        val body = v1Envelope()
-        val size = body.toByteArray().size
-        server.enqueue(status(404))
-        server.enqueue(MockResponse.Builder().code(200).chunkedBody(body, 256).build())
-        val refused = client(v1MaxBytes = size - 1)
-        assertNull(refused.fetch())
-        assertEquals(sizeLimitMessage, refused.lastFailure)
-
-        // O mesmo corpo, sem Content-Length, dentro do limite: é lido em stream.
-        server.enqueue(status(404))
-        server.enqueue(MockResponse.Builder().code(200).chunkedBody(body, 256).build())
-        val accepted = client(v1MaxBytes = size)
-        assertTrue(accepted.fetch()!!.channelCount > 0)
-    }
-
-    @Test
-    fun v1_gzipBodyIsDecodedAndTheLimitCountsDecompressedBytes() = runBlocking {
-        val body = v1Envelope()
-        val size = body.toByteArray().size
-        val compressed = gzip(body).size
-        assertTrue("$compressed bytes comprimidos para $size", compressed < size - 1)
-
-        server.enqueue(status(404))
-        server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Encoding", "gzip").body(gzip(body)).build())
-        val snapshot = client().fetch()
-        assertEquals("published", snapshot?.origin)
-        assertTrue(snapshot!!.channelCount > 0)
-        server.takeRequest()
-        val v1Request = server.takeRequest()
-        assertEquals("/api/catalog-snapshot", v1Request.url.encodedPath)
-        assertEquals("gzip", v1Request.headers["Accept-Encoding"])
-
-        // Comprimido cabe no limite; descomprimido, não.
-        server.enqueue(status(404))
-        server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Encoding", "gzip").body(gzip(body)).build())
-        val refused = client(v1MaxBytes = size - 1)
-        assertNull(refused.fetch())
-        assertEquals(sizeLimitMessage, refused.lastFailure)
-    }
-
-    // ---- ATV-07: servidor que não responde -------------------------------
 
     @Test
     fun silentServerFailsFastWithReasonAndSkipsV1() = runBlocking {

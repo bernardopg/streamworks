@@ -754,6 +754,19 @@ class CatalogViewModel internal constructor(app: Application, offline: CatalogSn
         cardFavoriteToggles(card, prefs.favorites.value, favoriteCards.value, known).forEach(::toggleFavorite)
     }
 
+    private val results = CatalogResults()
+    fun searchGroups(index: SearchIndex, q: String, quality: String?) = results.searchGroups(index, q, quality)
+    fun sectionsFor(slug: String, groups: List<ChannelGroup>) = results.sectionsFor(slug, groups)
+
+    val isSyncing: Boolean
+        get() = progress.value.phase == SyncPhase.FETCHING || progress.value.phase == SyncPhase.BUILDING
+}
+
+/** Curto para não parecer atraso, longo para absorver a rajada de teclas. */
+private const val SEARCH_DEBOUNCE_MS = 120L
+
+/** Busca e seções do ViewModel, independentes da Application e do ciclo de vida. */
+internal class CatalogResults {
     fun searchGroups(index: SearchIndex, q: String, quality: String?): List<ChannelGroup> {
         val needle = normalizeText(q)
         if (needle.isBlank()) return emptyList()
@@ -834,9 +847,6 @@ class CatalogViewModel internal constructor(app: Application, offline: CatalogSn
     private data class SectionRule(val title: String, val keywords: List<String>)
 
     private companion object {
-        /** Curto o bastante para não parecer atraso, longo o bastante para engolir a rajada de teclas. */
-        const val SEARCH_DEBOUNCE_MS = 120L
-
         val SECTION_RULES: Map<String, List<SectionRule>> = mapOf(
             "esportes" to listOf(
                 SectionRule("ESPN", listOf("espn")),
@@ -879,9 +889,6 @@ class CatalogViewModel internal constructor(app: Application, offline: CatalogSn
     }
 
     private fun normalizeText(s: String): String = normalizeForSearch(s)
-
-    val isSyncing: Boolean
-        get() = progress.value.phase == SyncPhase.FETCHING || progress.value.phase == SyncPhase.BUILDING
 }
 
 /** Compilada uma vez: recompilar por chamada dominava o custo da busca. */

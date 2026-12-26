@@ -410,12 +410,7 @@ class PlaybackController(context: Context) {
             load(item.localConfiguration!!.uri.toString(), item.mediaMetadata, Kind.MPEGTS)
             return true
         }
-        if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-            // Live HLS ficou para trás da janela: volta para a borda.
-            activePlayer.seekToDefaultPosition()
-            activePlayer.prepare()
-            return true
-        }
+        if (recoverLiveWindow(activePlayer, error.errorCode)) return true
         if (!recoverable() || !live.hasPlayed) return false
         val step = liveFailed()
         if (step is LiveStep.Reopen) apply(step) else recoveringState.value = false
@@ -738,11 +733,7 @@ class PlaybackController(context: Context) {
             } else {
                 target.setMediaItem(item)
             }
-            target.prepare()
-            if (position > 0 && target.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
-                target.seekTo(position)
-            }
-            target.playWhenReady = play
+            resumeOnTarget(target, position, play)
         }
     }
 
@@ -783,7 +774,30 @@ class PlaybackController(context: Context) {
         localPlayer.removeListener(progressListener)
         castPlayer?.removeListener(progressListener)
         mediaSession.release()
-        castPlayer?.release()
-        localPlayer.release()
+        releasePlayers(castPlayer, localPlayer)
+    }
+}
+
+/** Retoma a posição só quando o destino permite seek, inclusive na troca para Cast. */
+internal fun resumeOnTarget(target: Player, position: Long, play: Boolean) {
+    target.prepare()
+    if (position > 0 && target.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
+        target.seekTo(position)
+    }
+    target.playWhenReady = play
+}
+
+internal fun recoverLiveWindow(player: Player, errorCode: Int): Boolean {
+    if (errorCode != PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) return false
+    player.seekToDefaultPosition()
+    player.prepare()
+    return true
+}
+
+internal fun releasePlayers(cast: Player?, local: Player) {
+    try {
+        cast?.release()
+    } finally {
+        local.release()
     }
 }

@@ -100,7 +100,7 @@ object DiagnosticsLogger {
         ) { (key, value) -> "\"${escape(key)}\":\"${escape(value)}\"" }
     }
 
-    private fun trimEvents(file: File) {
+    internal fun trimEvents(file: File) {
         if (!file.exists() || file.length() < MAX_EVENT_BYTES) return
         val lines = file.readLines().takeLast(MAX_EVENTS)
         file.writeText(lines.joinToString(separator = "\n", postfix = "\n"))
@@ -155,8 +155,9 @@ object DiagnosticsLogger {
             ?.forEach { it.delete() }
     }
 
-    private fun redact(value: String): String =
+    internal fun redact(value: String): String =
         value
+            .replace(Regex("""(?i)https?://[^\s]+"""), "[URL]")
             .replace(Regex("(?i)(token|password|key|secret)=([^&\\s]+)"), "$1=[REDACTED]")
             .replace(Regex("(?i)(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+"), "$1 [REDACTED]")
 

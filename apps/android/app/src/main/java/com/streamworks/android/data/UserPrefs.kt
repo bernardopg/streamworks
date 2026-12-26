@@ -12,9 +12,9 @@ import kotlinx.serialization.json.Json
  * Favoritos + histórico locais, espelhando os hooks do app desktop
  * (useFavorites/useHistory). Persistência simples via SharedPreferences (JSON).
  */
-class UserPrefs(context: Context) {
+class UserPrefs internal constructor(private val prefs: android.content.SharedPreferences) {
 
-    private val prefs = context.getSharedPreferences("streamworks_user", Context.MODE_PRIVATE)
+    constructor(context: Context) : this(context.getSharedPreferences("streamworks_user", Context.MODE_PRIVATE))
     private val json = Json { ignoreUnknownKeys = true }
 
     private val _favorites = MutableStateFlow(load(KEY_FAVORITES))
