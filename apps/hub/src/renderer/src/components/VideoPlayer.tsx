@@ -315,6 +315,10 @@ export default function VideoPlayer({
   const mpegtsRef = useRef<mpegts.Player | null>(null)
   const dashRef = useRef<dashjs.MediaPlayerClass | null>(null)
   const loadSeqRef = useRef(0)
+  // A mesma instância substitui sua sessão ao zapear, sem afetar outra aba.
+  // getRandomValues também funciona no HTTP da rede local.
+  const [clientId] = useState(() => Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2, '0')).join(''))
   // A saída convertida começa em zero mesmo quando o arquivo começa em outro ponto.
   const vodWindow = useRef<{ offset: number; total: number } | null>(null)
   const initialResume = useRef(0)
@@ -919,7 +923,7 @@ export default function VideoPlayer({
       })
     }
 
-    const tryHls = async (src: string, onFail: () => void, onUnsupported = onFail, relay?: string) => {
+    const tryHls = async (src: string, onFail: () => void, onUnsupported = onFail, relay?: string, repeated = false) => {
       const Hls = await loadHls()
       if (!stillCurrent()) return
       if (!Hls.isSupported()) { onFail(); return }
@@ -952,6 +956,7 @@ export default function VideoPlayer({
         if (!relay) { failOnce(); return }
         failOnce(() => viaProxy(src, 'mse', () => { void tryHls(relay, onFail, onUnsupported) }))
       }
+      const webTranscode = converted && !isElectron() && src.includes(`&clientId=${clientId}`)
       const hls = new Hls({
         enableWorker: true,
         // Low-latency mantém o player na borda do buffer → trava com jitter.
@@ -967,7 +972,14 @@ export default function VideoPlayer({
         maxLiveSyncPlaybackRate: 1.05,
         // Retries maiores: segmentos pelo relay local podem demorar; não desistir no 1º erro.
         // Reabrindo, o ritmo é o da recuperação, não a espera dobrada do hls.js.
-        manifestLoadingMaxRetry: reopening || relay ? 0 : 4,
+        // Só o 504 de sessão viva admite outra abertura. O retry automático
+        // do loader repetiria inclusive um 502 antes de nos entregar o erro.
+        ...(webTranscode ? {
+          manifestLoadPolicy: { default: {
+            maxTimeToFirstByteMs: Infinity, maxLoadTimeMs: isVod ? 30000 : 25000,
+            timeoutRetry: null, errorRetry: null,
+          } },
+        } : { manifestLoadingMaxRetry: reopening || relay ? 0 : 4 }),
         levelLoadingMaxRetry: relay ? 0 : 4,
         fragLoadingMaxRetry: relay ? 0 : 6,
         xhrSetup: (xhr) => { xhr.withCredentials = false },
@@ -1009,6 +1021,21 @@ export default function VideoPlayer({
       })
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (failed || hlsRef.current !== hls) return
+        if (webTranscode && data.details === 'manifestLoadError'
+          && data.networkDetails && 'responseText' in data.networkDetails) {
+          // O loader XHR do hls.js deixa o corpo de erro em networkDetails.
+          // Uma página de erro do gateway segue os fallbacks normais.
+          let code: unknown
+          try { code = JSON.parse(data.networkDetails.responseText).errorCode } catch { /* sem JSON */ }
+          if (data.response?.code === 504 && code === 'segment_timeout') {
+            failOnce(repeated ? finalError : () => { void tryHls(src, onFail, onUnsupported, relay, true) })
+            return
+          }
+          if (data.response?.code === 502 && (code === 'ffmpeg_start' || code === 'ffmpeg_exit' || code === 'session_closed')) {
+            failOnce(finalError)
+            return
+          }
+        }
         if (relay && data.type === Hls.ErrorTypes.NETWORK_ERROR) {
           networkFailure()
           return
@@ -1072,9 +1099,8 @@ export default function VideoPlayer({
           viaProxy(src, 'native', () => tryNative(relay, onFail, timeoutMs, retries, noPicture))
           return
         }
-        // Cold start do /stream-transcode (dois ffprobe + 1º segmento) às vezes
-        // passa do prazo; a sessão segue viva e a 2ª tentativa abre na hora.
-        // Só o prazo esgotado repete; erro de mídia vai direto ao fallback.
+        // O vídeo nativo não expõe status nem JSON. Só o prazo local
+        // esgotado repete a abertura, erro de mídia vai ao fallback.
         if (timedOut && retries > 0 && !ready) {
           setConnectionNote(prev => `${prev} · aguardando a normalização`)
           tryNative(src, onFail, timeoutMs, retries - 1, noPicture)
@@ -1212,8 +1238,12 @@ export default function VideoPlayer({
       }
     }
 
+    const transcodeUrl = (target: string, vod = false) => {
+      const base = hlsTranscodeProxyUrl(target, vod, playbackContext)
+      return isElectron() ? base : `${base}&clientId=${clientId}`
+    }
     const tryNormalizedHls = (target = url) => {
-      const src = hlsTranscodeProxyUrl(target, false, playbackContext)
+      const src = transcodeUrl(target)
       setConnectionNote(prev => `${prev} · reprodução normalizada em HLS`)
       if (preferNativeHls) tryNative(src, () => tryHls(src, finalError), 25000, 1)
       else tryHls(src, () => tryNative(src, finalError, 25000, 1))
@@ -1227,7 +1257,7 @@ export default function VideoPlayer({
       const liveUrl = isVod ? proxy : `${proxy}&live=1`
       const useOrigin = direct(target, 'mse')
       tryMpegTs(useOrigin ? target : liveUrl, () => isElectron()
-        ? tryNative(hlsTranscodeProxyUrl(target, false, playbackContext), finalError, 25000)
+        ? tryNative(transcodeUrl(target), finalError, 25000)
         : tryNormalizedHls(target), useOrigin ? liveUrl : undefined)
     }
 
@@ -1241,7 +1271,7 @@ export default function VideoPlayer({
     }
 
     const playConverted = async () => {
-      const base = hlsTranscodeProxyUrl(url, true, playbackContext)
+      const base = transcodeUrl(url, true)
       let total = jump?.total ?? 0
       if (isVod && !jump) {
         const controller = new AbortController()
@@ -1275,7 +1305,7 @@ export default function VideoPlayer({
     }
     const desktopFallback = () => {
       if (isVod && effectiveKind === 'progressive') void playConverted()
-      else tryNative(hlsTranscodeProxyUrl(url, false, playbackContext), finalError, 25000)
+      else tryNative(transcodeUrl(url), finalError, 25000)
     }
     if (jump) {
       await playConverted()
@@ -1376,7 +1406,7 @@ export default function VideoPlayer({
         tryNormalizedHls()
       }
     }
-  }, [channel.url, channel.id, channel.source, channel.headers, channel.clear_keys, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod])
+  }, [clientId, channel.url, channel.id, channel.source, channel.headers, channel.clear_keys, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod])
 
   // Trocar de canal (outro grupo de variantes) zera o histórico de tentativas;
   // alternar entre fontes do mesmo grupo preserva.

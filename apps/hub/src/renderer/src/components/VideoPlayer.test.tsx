@@ -24,6 +24,7 @@ import VideoPlayer, {
 const h = vi.hoisted(() => ({
   hlsSupported: true,
   hlsInstances: [] as Array<{
+    config: unknown
     handlers: Map<string, Array<(...args: unknown[]) => void>>
     emit: (ev: string, ...args: unknown[]) => void
     loadSource: ReturnType<typeof import('vitest')['vi']['fn']>
@@ -131,7 +132,9 @@ vi.mock('hls.js', () => {
     levels: Array<{ height: number; bitrate: number }> = []
     currentLevel = -1
 
-    constructor(_config: unknown) {
+    config: unknown
+    constructor(config: unknown) {
+      this.config = config
       const em = makeEmitter()
       this.handlers = em.handlers
       this.on = em.on
@@ -1126,6 +1129,69 @@ describe('VideoPlayer - probe e estados de erro', () => {
     await waitFor(() => expect(getVideo().getAttribute('src')).toBe(url))
   })
 
+  function manifestError(code: number, errorCode: string) {
+    return {
+      fatal: true, type: 'networkError', details: 'manifestLoadError',
+      response: { code }, networkDetails: { responseText: JSON.stringify({ errorCode }) },
+    }
+  }
+
+  it('segment_timeout repete o manifesto uma vez sem gastar a recuperação ao vivo', async () => {
+    removeElectron()
+    const retry = vi.spyOn(LiveSession.prototype, 'retry')
+    onTestFinished(() => { retry.mockRestore() })
+    const { onPlay } = renderPlayer({ channel: channel({ url: 'http://example.test/live.ts' }) })
+    await waitFor(() => expect(h.mpegtsPlayers).toHaveLength(1))
+    h.mpegtsPlayers[0].emit('mpegtsError')
+    await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+    const first = h.hlsInstances[0]
+    const src = first.loadSource.mock.calls[0][0]
+    const timeout = manifestError(504, 'segment_timeout')
+    first.emit('hlsError', null, timeout)
+    await waitFor(() => expect(h.hlsInstances).toHaveLength(2))
+    expect(first.config).toMatchObject({ manifestLoadPolicy: { default: { errorRetry: null, timeoutRetry: null } } })
+    expect(h.hlsInstances[1].loadSource).toHaveBeenCalledWith(src)
+    expect(retry).not.toHaveBeenCalled()
+    expect(onPlay).not.toHaveBeenCalled()
+    h.hlsInstances[1].emit('hlsError', null, timeout)
+    expect(screen.getByText('Fonte indisponível')).toBeInTheDocument()
+    expect(h.hlsInstances).toHaveLength(2)
+    expect(getVideo().src).not.toContain('/stream-transcode')
+  })
+
+  it.each(['ffmpeg_start', 'ffmpeg_exit', 'session_closed'])('502 %s passa à próxima fonte', async errorCode => {
+    removeElectron()
+    const ch = channel({ url: 'http://example.test/live.ts' })
+    const variants = [{ ...ch, label: 'A' }, { ...channel({ id: 'b', url: 'http://example.test/b.ts' }), label: 'B' }]
+    const { onPlay } = renderPlayer({ channel: ch, variants })
+    await waitFor(() => expect(h.mpegtsPlayers).toHaveLength(1))
+    h.mpegtsPlayers[0].emit('mpegtsError')
+    await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+    h.hlsInstances[0].emit('hlsError', null, manifestError(502, errorCode))
+    expect(onPlay).toHaveBeenCalledWith(variants[1], 'inline', variants)
+    expect(getVideo().src).not.toContain('/stream-transcode')
+  })
+
+  it('clientId acompanha as trocas de canal e muda ao remontar o player', async () => {
+    removeElectron()
+    const first = channel({ url: 'http://example.test/live.ts' })
+    const { switchChannel, unmount } = renderPlayer({ channel: first })
+    const readId = async (index: number) => {
+      await waitFor(() => expect(h.mpegtsPlayers).toHaveLength(index + 1))
+      h.mpegtsPlayers[index].emit('mpegtsError')
+      await waitFor(() => expect(h.hlsInstances).toHaveLength(index + 1))
+      const src = h.hlsInstances[index].loadSource.mock.calls[0][0]
+      return new URL(src, location.href).searchParams.get('clientId')
+    }
+    const id = await readId(0)
+    expect(id).toMatch(/^[A-Za-z0-9_-]{16,64}$/)
+    switchChannel(channel({ id: 'b', url: 'http://example.test/b.ts' }))
+    expect(await readId(1)).toBe(id)
+    unmount()
+    renderPlayer({ channel: first })
+    expect(await readId(2)).not.toBe(id)
+  })
+
   it('Chrome web tenta MPEG-TS direto antes de gerar HLS no backend', async () => {
     removeElectron()
     renderPlayer({ channel: channel({ url: 'http://example.test/live.ts' }) })
@@ -1135,8 +1201,11 @@ describe('VideoPlayer - probe e estados de erro', () => {
     h.mpegtsPlayers[0].emit('mpegtsError')
     await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
     expect(h.hlsInstances[0].loadSource).toHaveBeenCalledWith(expect.stringContaining('/stream-transcode'))
-    h.hlsInstances[0].emit('hlsError', 'event', { fatal: true })
-    await waitFor(() => expect(getVideo().getAttribute('src')).toContain('/stream-transcode'))
+    const src = h.hlsInstances[0].loadSource.mock.calls[0][0]
+    h.hlsInstances[0].emit('hlsError', 'event', {
+      ...manifestError(504, 'segment_timeout'), networkDetails: { responseText: '<html>Gateway Timeout</html>' },
+    })
+    await waitFor(() => expect(getVideo().getAttribute('src')).toBe(src))
   })
 
   it.each(['manifestLoadError', 'fragLoadError', 'keyLoadError'])('PWA reabre a lista inteira no proxy em %s', async details => {
@@ -2397,6 +2466,12 @@ describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
       await waitFor(() => expect(h.hlsInstances[1]?.loadSource).toHaveBeenCalledWith(expect.stringContaining('startMs=593000')))
       expect(h.hlsInstances[0].destroy).toHaveBeenCalled()
       expect(metadata).toHaveBeenCalledTimes(1)
+      const params = new URL(metadata.mock.calls[0][0], location.href).searchParams
+      expect(params.get('metadata')).toBe('1')
+      expect(params.get('clientId')).toMatch(/^[A-Za-z0-9_-]{16,64}$/)
+      for (const hls of h.hlsInstances) {
+        expect(new URL(hls.loadSource.mock.calls[0][0], location.href).searchParams.get('clientId')).toBe(params.get('clientId'))
+      }
     } finally {
       vi.unstubAllGlobals()
     }

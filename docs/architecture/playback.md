@@ -159,6 +159,25 @@ ou o decode falhar, permanece o fallback `/stream-transcode`, consumido por
 `hls.js`/MSE onde há suporte e pelo HLS nativo no Safari/iOS. Um live que termina ou deixa de avançar também pode
 acionar esse fallback, antes de abandonar a fonte.
 
+Na web, cada montagem do player gera um `clientId` aleatório de 128 bits
+em memória. Ele acompanha os pedidos a `/stream-transcode`, inclusive
+`metadata=1` e `startMs` no VOD. Ao trocar de canal, o servidor pode
+encerrar a conversão anterior desse player sem interromper outra aba.
+
+Na abertura do manifesto de transcode, o player desativa as repetições
+automáticas do hls.js e lê o JSON de erro pelo XHR. Com HTTP 504 e
+`segment_timeout`, a sessão segue viva. O player pede o mesmo manifesto
+mais uma vez sem consumir tentativa da recuperação ao vivo. Um segundo
+timeout desse tipo ou HTTP 502 com `ffmpeg_start`, `ffmpeg_exit` ou
+`session_closed` aciona a troca de fonte. Erros sem esse diagnóstico
+mantêm os fallbacks de reprodução.
+
+O HLS nativo do Safari só informa o erro de mídia ao elemento `<video>`.
+Ele não entrega o status HTTP nem o corpo da resposta ao player. Na
+primeira abertura do ao vivo convertido, o player repete uma vez se o
+prazo local de 25 s vencer antes de o vídeo ficar pronto. Um evento
+`error` segue para o fallback sem presumir que a sessão está viva.
+
 O relay TS usa `/hls-proxy?url=...&live=1`: o backend entrega os bytes assim
 que chegam (`read1`), com timeout de leitura de até 8 s. Em TS sem tamanho,
 sem Range e HTTP 200, EOF/queda reabre a URL original mantendo a resposta ao
