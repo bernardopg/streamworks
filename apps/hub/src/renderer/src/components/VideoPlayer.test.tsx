@@ -3,6 +3,7 @@ import { vi, describe, it, onTestFinished, expect, beforeEach, afterEach } from 
 import { AppContext } from '@/context/AppContext'
 import type { AppContextValue } from '@/context/AppContext'
 import { fetchGuide } from '@/api/client'
+import { LiveSession } from '@/lib/liveRecovery'
 import { resetGuideCache } from '@/lib/guide'
 import { makeAppContext } from '../../test/appContext'
 import { fetchChannels } from '@/api/client'
@@ -411,6 +412,30 @@ describe('VideoPlayer - recuperação após iniciar', () => {
     Object.defineProperty(video, 'paused', { configurable: true, value: paused })
     fireEvent(video, new Event(paused ? 'pause' : 'play'))
   }
+
+  it('CORS no ar troca de transporte sem gastar tentativa e a próxima queda reabre o proxy', async () => {
+    removeElectron()
+    const url = 'https://stable.test/live.m3u8'
+    const retry = vi.spyOn(LiveSession.prototype, 'retry')
+    onTestFinished(() => retry.mockRestore())
+    renderPlayer({ channel: channel({ url }) })
+    await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+    vi.useFakeTimers()
+    const video = getVideo()
+    setPaused(video, false)
+    fireEvent.loadedData(video)
+    playFor(video, 11)
+    h.hlsInstances[0].emit('hlsError', 'event', { fatal: true, type: 'networkError' })
+    await act(() => vi.dynamicImportSettled())
+    expect(retry).not.toHaveBeenCalled()
+    expect(h.hlsInstances[1].loadSource).toHaveBeenCalledWith(`/hls-proxy?url=${encodeURIComponent(url)}`)
+    fireEvent.loadedData(video)
+    playFor(video, 11)
+    fireEvent.ended(video)
+    await act(() => vi.dynamicImportSettled())
+    expect(retry).toHaveBeenCalledTimes(1)
+    expect(h.hlsInstances[2].loadSource).toHaveBeenCalledWith(`/hls-proxy?url=${encodeURIComponent(url)}`)
+  })
 
   it('canal no ar que termina reabre o mesmo HLS na hora, sem descer para o relay', async () => {
     const { video, onPlay } = await startLive()
@@ -1114,6 +1139,67 @@ describe('VideoPlayer - probe e estados de erro', () => {
     await waitFor(() => expect(getVideo().getAttribute('src')).toContain('/stream-transcode'))
   })
 
+  it.each(['manifestLoadError', 'fragLoadError', 'keyLoadError'])('PWA reabre a lista inteira no proxy em %s', async details => {
+    removeElectron()
+    const url = `https://${details}.test/live.m3u8`
+    const { onPlay, unmount } = renderPlayer({ channel: channel({ url }) })
+    await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+    expect(h.hlsInstances[0].loadSource).toHaveBeenCalledWith(url)
+    if (details === 'fragLoadError') fireEvent.loadedData(getVideo())
+    h.hlsInstances[0].emit('hlsError', 'event', { details, type: 'networkError', fatal: false })
+    await waitFor(() => expect(h.hlsInstances).toHaveLength(2))
+    expect(h.hlsInstances[0].destroy).toHaveBeenCalled()
+    expect(h.hlsInstances[1].loadSource).toHaveBeenCalledWith(`/hls-proxy?url=${encodeURIComponent(url)}`)
+    expect(onPlay).not.toHaveBeenCalled()
+    unmount()
+    const next = url.replace('live', 'outro')
+    renderPlayer({ channel: channel({ url: next }) })
+    await waitFor(() => expect(h.hlsInstances).toHaveLength(3))
+    expect(h.hlsInstances[2].loadSource).toHaveBeenCalledWith(`/hls-proxy?url=${encodeURIComponent(next)}`)
+  })
+
+  it('DASH aberto com proxy obrigatório não envia segmentos à origem', async () => {
+    removeElectron()
+    localStorage.setItem('iptv_force_proxy', '1')
+    renderPlayer({ channel: channel({ url: 'https://dash.test/live.mpd' }) })
+    await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+    expect(h.hlsInstances[0].loadSource).toHaveBeenCalledWith(expect.stringContaining('/stream-transcode'))
+    expect(h.dashPlayers).toHaveLength(0)
+  })
+
+  it('MP4 HTTPS tenta o vídeo nativo, o proxy e por último a conversão', async () => {
+    removeElectron()
+    const url = 'https://movie.test/title.mp4'
+    renderPlayer({ channel: channel({ url }) })
+    await waitFor(() => expect(getVideo().src).toBe(url))
+    fireEvent.error(getVideo())
+    expect(getVideo().getAttribute('src')).toBe(`/hls-proxy?url=${encodeURIComponent(url)}`)
+    fireEvent.error(getVideo())
+    await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+    expect(h.hlsInstances[0].loadSource).toHaveBeenCalledWith(expect.stringContaining('/stream-transcode'))
+  })
+
+  it('TS direto com erro de rede volta ao relay antes de converter', async () => {
+    removeElectron()
+    const url = 'https://ts.test/live.ts'
+    renderPlayer({ channel: channel({ url }) })
+    await waitFor(() => expect(h.mpegtsPlayers).toHaveLength(1))
+    expect(h.mpegtsPlayers[0].url).toBe(url)
+    h.mpegtsPlayers[0].emit('mpegtsError', 'NetworkError')
+    await waitFor(() => expect(h.mpegtsPlayers).toHaveLength(2))
+    expect(h.mpegtsPlayers[1].url).toContain(`/hls-proxy?url=${encodeURIComponent(url)}&live=1`)
+    expect(h.hlsInstances).toHaveLength(0)
+  })
+
+  it.each(['headers', 'preferência', 'http'])('PWA usa proxy desde o início com %s', async reason => {
+    removeElectron()
+    if (reason === 'preferência') localStorage.setItem('iptv_force_proxy', '1')
+    const url = (reason === 'http' ? 'http' : 'https') + '://privado.test/live.m3u8'
+    renderPlayer({ channel: channel({ url, headers: reason === 'headers' ? { Referer: 'https://example.test' } : {} }) })
+    await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+    expect(h.hlsInstances[0].loadSource).toHaveBeenCalledWith(`/hls-proxy?url=${encodeURIComponent(url)}`)
+  })
+
   it('prefere HLS verificado na origem e dispensa TS e FFmpeg', async () => {
     removeElectron()
     const { apiProbe } = await import('@/api/client')
@@ -1121,7 +1207,7 @@ describe('VideoPlayer - probe e estados de erro', () => {
     vi.mocked(apiProbe).mockResolvedValueOnce({ ok: true, status: 200, contentType: 'application/x-mpegurl', playbackUrl })
     renderPlayer({ channel: channel({ url: 'https://provider.test/user/pass/42.ts' }) })
     await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
-    expect(h.hlsInstances[0].loadSource).toHaveBeenCalledWith(`/hls-proxy?url=${encodeURIComponent(playbackUrl)}`)
+    expect(h.hlsInstances[0].loadSource).toHaveBeenCalledWith(playbackUrl)
     expect(h.mpegtsPlayers).toHaveLength(0)
     expect(getVideo().dataset.streamEngine).toBe('hls')
   })
@@ -1153,7 +1239,7 @@ describe('VideoPlayer - probe e estados de erro', () => {
     await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
     h.hlsInstances[0].emit('hlsError', 'event', { fatal: true })
     await waitFor(() => expect(h.mpegtsPlayers).toHaveLength(1))
-    expect(h.mpegtsPlayers[0].url).toBe(new URL(`/hls-proxy?url=${encodeURIComponent(original)}&live=1`, window.location.href).href)
+    expect(h.mpegtsPlayers[0].url).toBe(original)
     expect(onPlay).not.toHaveBeenCalled()
   })
 
@@ -1945,6 +2031,27 @@ describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
       renderPlayer()
       await waitFor(() => expect(getVideo().getAttribute('src')).toContain('/stream-transcode'))
       expect(fetchMock).toHaveBeenCalledWith(proxied, expect.anything())
+      expect(h.hlsInstances).toHaveLength(0)
+    })
+
+    it('sonda sem CORS repete só a inspeção no servidor e deixa o vídeo nativo direto', async () => {
+      const fetchMock = asIphone(AVC)
+      fetchMock.mockRejectedValueOnce(new TypeError('CORS'))
+      const url = 'https://safari.test/live.m3u8'
+      renderPlayer({ channel: channel({ url }) })
+      await waitFor(() => expect(getVideo().src).toBe(url))
+      expect(fetchMock).toHaveBeenNthCalledWith(1, url, expect.objectContaining({ credentials: 'same-origin', referrerPolicy: 'no-referrer' }))
+      expect(fetchMock).toHaveBeenNthCalledWith(2, `/hls-proxy?url=${encodeURIComponent(url)}`, expect.anything())
+    })
+
+    it('HLS nativo não força CORS e repete pelo proxy antes do MSE', async () => {
+      asIphone(AVC)
+      const url = 'https://apple.test/live.m3u8'
+      renderPlayer({ channel: channel({ url }) })
+      await waitFor(() => expect(getVideo().src).toBe(url))
+      expect(getVideo()).not.toHaveAttribute('crossorigin')
+      fireEvent.error(getVideo())
+      await waitFor(() => expect(getVideo().getAttribute('src')).toBe(`/hls-proxy?url=${encodeURIComponent(url)}`))
       expect(h.hlsInstances).toHaveLength(0)
     })
 

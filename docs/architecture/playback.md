@@ -126,6 +126,32 @@ Falha/timeout/manifesto inválido preserva o TS original. Nas duas origens ESPN
 testadas, essa negociação obteve HLS genuíno: o Chrome usa `hls.js` diretamente,
 sem FFmpeg nem concatenação manual de respostas TS encerradas pelo painel.
 
+### Transporte da PWA
+
+Depois do probe do catálogo, a PWA tenta HLS, MPEG-TS, rádio e WebM direto
+por HTTPS sem cabeçalhos de origem. HTTP fica no servidor mesmo numa página
+HTTP para não enviar caminhos e tokens em claro pela rede local do aparelho.
+O DASH já usava a origem como base dos segmentos e conserva HTTP em página
+HTTP. Em página HTTPS com MPD HTTP, com cabeçalhos ou com proxy obrigatório,
+o servidor lê o DASH aberto via FFmpeg. O proxy não reescreve MPD e as chaves
+ClearKey só funcionam no cliente, então esse caso restrito falha sem contato
+direto. O Electron conserva o protocolo próprio.
+
+Erro de rede ou CORS, inclusive em variante, segmento ou chave, reinicia o
+HLS inteiro pelo `/hls-proxy`. O TS repete pelo relay. A troca de transporte
+não consome tentativa da recuperação ao vivo. O cache em memória guarda
+apenas recusas por origem (esquema, host e porta) e tipo de acesso, por cinco
+minutos, até 128 entradas. Sucesso continua direto sem pedido de teste.
+Logos HTTPS tentam a origem, depois `/api/logo-proxy` e só então o próximo
+candidato. O service worker ignora outras origens e só grava respostas
+`basic` bem-sucedidas.
+
+A origem vê o IP do aparelho. O Hub solicita `no-referrer` nas imagens, no
+fetch e no MPEG-TS, e aplica a política ao documento para XHR e vídeo nativo.
+Para manter esses pedidos no servidor, defina
+`localStorage.setItem('iptv_force_proxy', '1')` na origem da PWA e recarregue.
+Para voltar ao automático, remova a chave e recarregue.
+
 No navegador, MPEG-TS também tenta `mpegts.js` antes do FFmpeg. A biblioteca
 transmuxa os pacotes em MP4 para o MediaSource do navegador, sem recodificar
 vídeo/áudio nem esperar a criação de segmentos HLS. Se não houver suporte MSE
@@ -133,7 +159,7 @@ ou o decode falhar, permanece o fallback `/stream-transcode`, consumido por
 `hls.js`/MSE onde há suporte e pelo HLS nativo no Safari/iOS. Um live que termina ou deixa de avançar também pode
 acionar esse fallback, antes de abandonar a fonte.
 
-Esse caminho usa `/hls-proxy?url=...&live=1`: o backend entrega os bytes assim
+O relay TS usa `/hls-proxy?url=...&live=1`: o backend entrega os bytes assim
 que chegam (`read1`), com timeout de leitura de até 8 s. Em TS sem tamanho,
 sem Range e HTTP 200, EOF/queda reabre a URL original mantendo a resposta ao
 player aberta. Pacotes TS de 188/192/204 bytes são repassados inteiros; a cauda
@@ -173,7 +199,7 @@ exigem recodificação.
 | MPEG-TS (`.ts`, `.m2ts`, `.mpegts`) | Pacotes contínuos de áudio/vídeo, comuns em TV ao vivo | `mpegts.js`/MSE; fallback FFmpeg/HLS |
 | HLS (`.m3u8`, `.m3u`) | Playlist HTTP que aponta para segmentos TS ou MP4 | `hls.js` direto; web pode normalizar em FFmpeg/HLS e usar fallback nativo; desktop também tem relay HLS→TS |
 | DASH (`.mpd`) | Manifest HTTP com segmentos e qualidades adaptativas | `dash.js`, depois proxy; DRM exige suporte/licença próprios |
-| MP4/M4V, WebM, MOV, MKV, AVI, MPG/MPEG, 3GP | Arquivos progressivos; nem todo codec/container é nativo no navegador | Desktop: vídeo nativo; web: FFmpeg/HLS EVENT para permitir seek sem conexões Range à origem |
+| MP4/M4V, WebM, MOV, MKV, AVI, MPG/MPEG, 3GP | Arquivos progressivos; nem todo codec/container é nativo no navegador | Desktop: vídeo nativo; web: nativo quando elegível ou FFmpeg/HLS EVENT para evitar Range na origem |
 | RTMP / RTSP | Protocolos de streaming que o navegador não abre diretamente | Player externo `mpv` |
 | Sem extensão / desconhecida | A URL não revela o formato | Probe HTTP refina por Content-Type/redirect; conserva os fallbacks existentes |
 
@@ -249,7 +275,12 @@ Recodificar para H.264 não serve de saída no host de publicação (1080p rodou
 
 No navegador (PWA), o caminho é:
 
-1. Antes do HLS nativo, `lib/hlsCodecs.ts` lê o manifesto pelo `/hls-proxy`.
+1. Antes do HLS nativo, `lib/hlsCodecs.ts` lê o manifesto direto quando
+elegível. Sem CORS, repete só a sondagem pelo `/hls-proxy` no mesmo prazo.
+O vídeo nativo continua sem `crossorigin`, com áudio do próprio elemento
+e legendas externas servidas pelo Hub. Isso não libera captura de quadros
+em canvas nem extração de áudio entre origens. Erro do vídeo repete no
+nativo pelo proxy antes do hls.js.
    Com `CODECS` no mestre: só variantes HEVC, `hev1` vai direto ao servidor;
    `hvc1` segue no nativo apenas se a variante tiver `#EXT-X-MAP` (fMP4); com
    variante H.264 o nativo escolhe sozinho. Sem `CODECS` (playlist de mídia
@@ -302,7 +333,9 @@ completa depende dos metadados da origem.
 
 - No Electron, o renderer usa o `<video>` nativo com URL proxied (`iptv://stream`,
   com `Range`).
-- No navegador (PWA, Safari/iOS), o renderer usa `/stream-transcode?vod=1`. O
+- Na PWA fora do Safari, MP4/M4V HTTPS elegível tenta o player nativo e
+depois o proxy antes da conversão. No Safari e nos demais caminhos que
+exigem conversão, o renderer usa `/stream-transcode?vod=1`. O
   Safari abre 5–10 `Range` paralelos por arquivo; nas origens Xtream cada um
   refaz a cadeia de 302 até a CDN, estoura o timeout e já levou o Cloudflare da
   CDN a bloquear o IP do host. O backend lê o arquivo por uma conexão sequencial

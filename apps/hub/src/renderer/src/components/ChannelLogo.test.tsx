@@ -26,7 +26,7 @@ describe('ChannelLogo', () => {
       logo: 'http://morto.example/espn.png',
       logo_candidates: ['http://morto.example/espn.png', 'https://cdn.example/ok.png'],
     }
-    const ok = '/api/logo-proxy?url=https%3A%2F%2Fcdn.example%2Fok.png'
+    const ok = 'https://cdn.example/ok.png'
     const first = render(<ChannelLogo channel={withCandidates} />)
     fireEvent.error(screen.getByAltText('ESPN HD'))
     expect(screen.getByAltText('ESPN HD')).toHaveAttribute('src', ok)
@@ -55,6 +55,7 @@ describe('ChannelLogo', () => {
     try {
       const first = render(<ChannelLogo channel={channel} />)
       fireEvent.error(screen.getByAltText('ESPN HD'))
+      fireEvent.error(screen.getByAltText('ESPN HD'))
       expect(screen.queryByAltText('ESPN HD')).not.toBeInTheDocument()
       first.unmount()
 
@@ -66,13 +67,29 @@ describe('ChannelLogo', () => {
     }
   })
 
-  it('usa proxy de logo relativo no navegador para funcionar via IP/LAN', () => {
+  it('tenta HTTPS direto e cai no proxy de logo relativo no navegador para funcionar via IP/LAN', () => {
     render(<ChannelLogo channel={channel} />)
 
+    const image = screen.getByAltText('ESPN HD')
+    expect(image).toHaveAttribute('src', channel.logo)
+    expect(image).toHaveAttribute('referrerpolicy', 'no-referrer')
+    fireEvent.error(image)
     expect(screen.getByAltText('ESPN HD')).toHaveAttribute(
       'src',
       '/api/logo-proxy?url=https%3A%2F%2Fcdn.example%2Fespn.png',
     )
+  })
+
+  it('forçar o servidor também cobre logos HTTPS', () => {
+    localStorage.setItem('iptv_force_proxy', '1')
+    try {
+      render(<ChannelLogo channel={channel} />)
+      expect(screen.getByAltText('ESPN HD')).toHaveAttribute('src', '/api/logo-proxy?url=' + encodeURIComponent(channel.logo))
+      fireEvent.error(screen.getByAltText('ESPN HD'))
+      expect(screen.queryByAltText('ESPN HD')).not.toBeInTheDocument()
+    } finally {
+      localStorage.removeItem('iptv_force_proxy')
+    }
   })
 
   it('mantem URL absoluta do backend no Electron', () => {
@@ -104,7 +121,7 @@ describe('ChannelLogo', () => {
           ...channel,
           logo_candidates: [
             'https://cdn.example/espn.png',
-            'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/brazil/espn-br.png',
+            'https://other.test/espn.png',
           ],
         }}
       />,
@@ -112,15 +129,16 @@ describe('ChannelLogo', () => {
 
     const img = screen.getByAltText('ESPN HD')
     fireEvent.error(img)
+    fireEvent.error(img)
 
     expect(img).toHaveAttribute(
       'src',
-      '/api/logo-proxy?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftv-logo%2Ftv-logos%2Fmain%2Fcountries%2Fbrazil%2Fespn-br.png',
+      'https://other.test/espn.png',
     )
   })
 
   it.each([
-    ['//cdn.example/x.png', '/api/logo-proxy?url=https%3A%2F%2Fcdn.example%2Fx.png'],
+    ['//cdn.example/x.png', 'https://cdn.example/x.png'],
     ['data:image/png;base64,AAA', 'data:image/png;base64,AAA'],
     ['assets/local.png', 'assets/local.png'],
   ])('resolve %s para a origem certa', (logo, expected) => {

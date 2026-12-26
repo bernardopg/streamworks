@@ -1,3 +1,5 @@
+import { canOpenDirect, rememberBlock } from './directMedia'
+
 /**
  * O player HLS da Apple (iPhone, iPad) só mostra HEVC em fMP4 com a tag
  * `hvc1`. HEVC em MPEG-TS, ou anunciado como `hev1`, toca só o áudio e o
@@ -48,14 +50,14 @@ export function readMasterVideo(manifest: string): MasterVideo | null {
 }
 
 async function fetchText(url: string, signal: AbortSignal): Promise<string> {
-  const res = await fetch(url, { credentials: 'include', signal })
+  const res = await fetch(url, { credentials: 'same-origin', referrerPolicy: 'no-referrer', signal })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   return await res.text()
 }
 
 /** Primeiros `limit` bytes de um recurso; a leitura para ali, sem baixar o resto. */
 async function fetchHead(url: string, signal: AbortSignal, limit: number): Promise<Uint8Array> {
-  const res = await fetch(url, { credentials: 'include', signal })
+  const res = await fetch(url, { credentials: 'same-origin', referrerPolicy: 'no-referrer', signal })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const reader = res.body?.getReader()
   if (!reader) return new Uint8Array(await res.arrayBuffer()).subarray(0, limit)
@@ -153,11 +155,11 @@ async function mediaShowsVideo(manifest: string, base: string, signal: AbortSign
  * Na dúvida (rede, prazo, segmento cifrado) responde `true`: o caminho
  * nativo segue valendo e o vigia de quadros do player cobre o resto.
  */
-export async function appleNativeShowsVideo(src: string, timeoutMs = 4000): Promise<boolean> {
+export async function appleNativeShowsVideo(src: string, timeoutMs = 4000, proxy?: string): Promise<boolean> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   const { signal } = controller
-  try {
+  const inspect = async (src: string) => {
     const manifest = await fetchText(src, signal)
     if (!manifest.includes('#EXT-X-STREAM-INF:')) return await mediaShowsVideo(manifest, src, signal)
     const master = readMasterVideo(manifest)
@@ -170,6 +172,18 @@ export async function appleNativeShowsVideo(src: string, timeoutMs = 4000): Prom
     const media = await fetchText(variant, signal)
     if (master?.hevc && !media.includes('#EXT-X-MAP:')) return false
     return await mediaShowsVideo(media, variant, signal)
+  }
+  try {
+    // O fetch da sonda exige CORS, o player da Apple não. Preserva o
+    // orçamento único de quatro segundos e a decisão do player nativo.
+    if (!proxy) return await inspect(src)
+    if (!canOpenDirect(src, 'probe')) return await inspect(proxy)
+    try { return await inspect(src) }
+    catch {
+      if (navigator.onLine !== false) rememberBlock(src, 'probe')
+      if (signal.aborted) return true
+      return await inspect(proxy)
+    }
   } catch {
     return true
   } finally {
