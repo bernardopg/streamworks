@@ -543,4 +543,96 @@ def test_validate_vod_keeps_previous_snapshot_when_publish_is_held(
     confirmed = pipeline.validate_vod_playlist(source)
     assert confirmed["publish_gate"]["reason"] == "forced"
     assert confirmed["snapshot"]["run_id"] == "vod-confirmado"
+    counts = json.loads(pointer.read_text())["counts"]
+    assert counts["distinct_series"] == 0
+    assert counts["distinct_titles"] == counts["titles"] == 1
+    assert any("URLs" in line and "títulos" in line for line in logs)
     assert (project_env["current"] / "vod.db").is_file()
+
+
+def test_vod_gate_legacy_snapshot_counts_titles_and_warns_about_copies(
+    tmp_path, monkeypatch
+):
+    monkeypatch.delenv("IPTV_VOD_FORCE_PUBLISH", raising=False)
+    snapshot = tmp_path / "vod-snapshots" / "old"
+    snapshot.mkdir(parents=True)
+    database = snapshot / "vod.db"
+    movies = [
+        _entry(f"https://vod.example/movie/{i}.mp4", title="Filme Azul (2025)")
+        for i in range(2)
+    ]
+    episodes = [
+        _entry(
+            f"https://vod.example/series/show/S01E0{i}.mp4",
+            title=f"Minha Série S01E0{i}",
+            group="SERIE",
+        )
+        for i in (1, 2)
+    ]
+    old = build_vod_database(movies + episodes, database, run_id="old")
+    pointer = tmp_path / "vod-current.json"
+    pointer.write_text(
+        json.dumps(
+            {
+                "run_id": "old",
+                "counts": {"total": old["total"], "titles": old["titles"]},
+            }
+        )
+    )
+    new = build_vod_database(
+        [movies[0], episodes[0]], tmp_path / "new.db", run_id="new"
+    )
+
+    def gate():
+        return pipeline._vod_publish_gate(
+            new,
+            run_id="new",
+            pointer_path=pointer,
+            state_path=tmp_path / "gate",
+            min_previous=4,
+        )
+
+    result = gate()
+    assert not result["held"]
+    assert result["previous_titles"] == result["current_titles"] == 2
+    assert result["url_drop_pct"] == 50
+    assert "redundância" in result["warning"]
+    database.write_bytes(b"ilegivel")
+    fallback = gate()
+    assert fallback["held"] and fallback["metric"] == "urls"
+    assert fallback["previous_titles"] is None
+    database.unlink()
+    assert gate()["held"]
+    assert not database.exists()
+
+
+def test_vod_gate_protects_each_kind_and_allows_manual_release(tmp_path, monkeypatch):
+    monkeypatch.delenv("IPTV_VOD_FORCE_PUBLISH", raising=False)
+    pointer = tmp_path / "vod-current.json"
+    pointer.write_text(
+        json.dumps(
+            {
+                "run_id": "old",
+                "counts": {"total": 2000, "titles": 900, "distinct_series": 100},
+            }
+        )
+    )
+
+    def gate(movies, series):
+        return pipeline._vod_publish_gate(
+            {"total": 2000, "titles": movies, "distinct_series": series},
+            run_id="new",
+            pointer_path=pointer,
+            state_path=tmp_path / "gate",
+            max_drop_pct=4,
+        )
+
+    assert not gate(864, 96)["held"]
+    assert gate(850, 100)["held"]
+    loss = gate(905, 95)
+    assert loss["held"] and loss["metric"] == "series"
+    assert loss["drop_pct"] == 5 and loss["url_drop_pct"] == 0
+    monkeypatch.setenv("IPTV_VOD_FORCE_PUBLISH", "1")
+    forced = gate(905, 95)
+    assert not forced["held"] and forced["reason"] == "forced"
+    assert not (tmp_path / "gate").exists()

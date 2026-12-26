@@ -1061,3 +1061,66 @@ def test_warm_round_that_fails_gives_the_next_build_back_to_the_request(
     assert _build_lines(capsys) == [
         "[catalog] v2 montado pelo pedido: run run-pais, escopo completo",
     ]
+
+
+def test_manifest_miss_logs_exclusive_phases_once(store, monkeypatch, capsys):
+    now = [0.0]
+    monkeypatch.setattr(crs.time, "perf_counter", lambda: now[0])
+
+    def delayed(fn, seconds):
+        def call(*args, **kwargs):
+            now[0] += seconds
+            return fn(*args, **kwargs)
+
+        return call
+
+    class SlowLock:
+        def __enter__(self):
+            now[0] += 0.125
+
+        def __exit__(self, *args):
+            pass
+
+    store._v2_build_lock = SlowLock()
+    monkeypatch.setattr(store, "_sync", delayed(store._sync, 0.25))
+    monkeypatch.setattr(
+        store, "_build_catalog_v2", delayed(store._build_catalog_v2, 0.5)
+    )
+    monkeypatch.setattr(
+        crs,
+        "_catalog_v2_scoped_generation",
+        delayed(crs._catalog_v2_scoped_generation, 0.25),
+    )
+    monkeypatch.setattr(crs, "_json_etag", delayed(crs._json_etag, 0.125))
+    with _server(store) as port:
+        for _ in range(2):
+            assert _get(port, "/api/catalog-v2/manifest?country=BR")[0] == 200
+    assert [
+        line for line in capsys.readouterr().err.splitlines() if "manifesto v2" in line
+    ] == [
+        "[catalog] manifesto v2: locks 250 ms, snapshot 250 ms, montagem 750 ms, serialização 125 ms"
+    ]
+
+
+def test_manifest_waiting_for_another_builder_logs_only_wait(
+    store, monkeypatch, capsys
+):
+    now = [0.0]
+    monkeypatch.setattr(crs.time, "perf_counter", lambda: now[0])
+
+    class FinishBuild:
+        def __enter__(self):
+            now[0] += 1
+            store._v2_generations["run-pais-1"] = {"manifest": {"ready": True}}
+
+        def __exit__(self, *args):
+            pass
+
+    store._v2_build_lock = FinishBuild()
+    with _server(store) as port:
+        status, _, raw = _get(port, "/api/catalog-v2/manifest")
+    assert status == 200 and json.loads(raw) == {"ready": True}
+    assert (
+        "manifesto v2: locks 1000 ms, snapshot 0 ms, montagem 0 ms, serialização 0 ms"
+        in capsys.readouterr().err
+    )

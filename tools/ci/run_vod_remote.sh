@@ -306,12 +306,16 @@ def rate(value: object) -> str:
 database = report.get("database") if isinstance(report.get("database"), dict) else {}
 snapshot = report.get("snapshot") if isinstance(report.get("snapshot"), dict) else {}
 gate = report.get("publish_gate") if isinstance(report.get("publish_gate"), dict) else {}
+# AUD-29: a trava compara títulos; URLs só quando não há contagem de títulos.
+label, key = {"movies": ("filmes", "movies"), "series": ("séries", "series")}.get(
+    str(gate.get("metric")), ("endereços", "total")
+)
 lines = []
 if gate.get("held"):
     lines += [
-        f"⚠️ Publicação retida: {count(gate.get('current_total'))} títulos contra "
-        f"{count(gate.get('previous_total'))} no ar (-{fmt_num(gate.get('drop_pct'))}%, "
-        f"limite {fmt_num(gate.get('max_drop_pct'))}%).",
+        f"⚠️ Publicação retida: queda de {fmt_num(gate.get('drop_pct'))}% em {label} "
+        f"({count(gate.get(f'current_{key}'))} contra {count(gate.get(f'previous_{key}'))} "
+        f"no ar, limite {fmt_num(gate.get('max_drop_pct'))}%).",
         "O Cinema segue com o snapshot anterior. Aguarde a recuperação ou libere manualmente.",
         "",
     ]
@@ -319,6 +323,12 @@ elif gate.get("reason") == "confirmed_drop":
     lines += [
         f"⚠️ Queda confirmada em dois runs (-{fmt_num(gate.get('drop_pct'))}%): "
         "geração nova publicada.",
+        "",
+    ]
+if gate.get("warning"):
+    lines += [
+        f"⚠️ Menos cópias por título: {fmt_num(gate.get('url_drop_pct'))}% dos "
+        "endereços saíram. Nenhuma retenção por isso.",
         "",
     ]
 lines += [

@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, ops, fase-2]
 related_tasks: [OPS-02, AUD-40]
-last_updated: 2026-12-10
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -34,9 +34,9 @@ Gerar índice e derivados dentro do pacote do run, antes de trocar o ponteiro. O
 
 ## Passos de implementação
 
-- [ ] Post-publish escreve no diretório do snapshot, não em caminhos soltos.
-- [ ] Publicação só troca o ponteiro depois de copiar o pacote inteiro.
-- [ ] Control Room lê índice e derivados a partir do snapshot apontado.
+- [x] Post-publish escreve no diretório do snapshot, não em caminhos soltos.
+- [x] Publicação só troca o ponteiro depois de copiar o pacote inteiro.
+- [x] Control Room lê índice e derivados a partir do snapshot apontado.
 
 ## Critérios de aceite
 
@@ -44,8 +44,8 @@ Gerar índice e derivados dentro do pacote do run, antes de trocar o ponteiro. O
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: publicação simulada em diretórios locais nunca deixa ponteiro e índice de runs diferentes.
-- [ ] Teste: falha no meio mantém o pacote anterior inteiro.
+- [x] Teste: publicação simulada em diretórios locais nunca deixa ponteiro e índice de runs diferentes.
+- [x] Teste: falha no meio mantém o pacote anterior inteiro.
 
 ### Benchmark
 
@@ -60,3 +60,8 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 ## Notas
 
 - Fase 2 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
+- 2026-12-26: índice, playlists por país e auditoria nascem em
+  `playlists/snapshots/<run>/derived/`. O ponteiro do servidor espera o pacote
+  por até 30 minutos; falha ou atraso publica sem índice e avisa. Os caminhos
+  antigos continuam gravados. A aba Operações ainda lê a cópia antiga da
+  auditoria. Falta medir a janela no servidor depois de um daily.

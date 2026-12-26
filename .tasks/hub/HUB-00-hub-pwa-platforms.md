@@ -26,13 +26,13 @@ TypeScript 7).
 - [ ] [HUB-05](HUB-05-flatpak.md): Publicar o Hub em Flatpak/Flathub
 - [ ] [HUB-06](HUB-06-windows-macos.md): Avaliar Hub para Windows e macOS
 - [x] [HUB-07](HUB-07-typescript-7.md): TypeScript 7 e remedição da toolchain do Hub
-- [ ] [HUB-08](HUB-08-ios-autoplay-tap.md): Toque extra para tocar no Safari do iPhone
+- [x] [HUB-08](HUB-08-ios-autoplay-tap.md): Toque extra para tocar no Safari do iPhone
 - [x] [HUB-09](HUB-09-friendly-source-labels.md): Rótulo de fonte amigável no seletor de fontes
 - [ ] [HUB-10](HUB-10-pwa-touch-ui.md): PWA no toque: player em pé, gestos, busca e navegação no celular e no tablet
-- [ ] [HUB-11](HUB-11-navegacao.md) Navegação adaptativa e administração
-- [ ] [HUB-12](HUB-12-explorar.md) Explorar canais, programação e fontes
-- [ ] [HUB-13](HUB-13-biblioteca.md) Biblioteca e descoberta no Cinema
-- [ ] [HUB-14](HUB-14-personalizacao.md) Preferências e recomendações do perfil
+- [x] [HUB-11](HUB-11-navegacao.md) Navegação adaptativa e administração
+- [x] [HUB-12](HUB-12-explorar.md) Explorar canais, programação e fontes
+- [x] [HUB-13](HUB-13-biblioteca.md) Biblioteca e descoberta no Cinema
+- [x] [HUB-14](HUB-14-personalizacao.md) Preferências e recomendações do perfil
 - [ ] [HUB-15](HUB-15-avanco-retomada.md) Avanço e retomada em filmes convertidos
 
 ## Critérios de aceite

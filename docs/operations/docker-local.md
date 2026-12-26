@@ -205,14 +205,31 @@ No laptop:
 - **Derivados do snapshot em todo run:** daily e full-validation chamam
   `tools/ci/post_publish.sh` quando publicam, qualquer que seja o gatilho
   (timer, cron do host ou fila do bot). Ele gera a playlist completa do Brasil
-  com o funil do país e monta o índice único de canais
-  (`data/channel_index.db`), que a publicação leva ao host. A playlist do
-  país, o índice e os relatórios da raiz (`classification-audit.json`) ficam
-  prontos minutos depois do ponteiro; o `publish_to_host.sh` os envia em toda
-  chamada, e não só quando o run muda. Depois confere que o índice gravado é
-  do run publicado (`channel_index_build.py --verify`), mede o funil de URLs e
-  canais do run (`src/run_funnel.py`, só com `run_id`) e audita a
-  classificação. Os passos gravados no run-state são `country-playlist`,
+  com o funil do país, monta o índice, confere o run com
+  `channel_index_build.py --verify`, mede o funil de URLs e canais
+  (`src/run_funnel.py`, só com `run_id`) e audita a classificação.
+  A pasta temporária vira `playlists/snapshots/<run>/derived/` de uma vez.
+  Ela contém `channel_index.db`, `brasil-completa.m3u` e
+  `classification-audit.json`. As playlists `pais-xx.m3u` já configuradas
+  em `current/` são regeneradas com os dados desse snapshot. O manifesto
+  continua cobrindo os arquivos originais. O rollback confere os mesmos hashes e reutiliza os derivados
+  daquele run. O servidor prefere o índice do snapshot e aceita o legado
+  em `data/` apenas quando o run confere. Enquanto carrega em segundo plano
+  o índice existente do snapshot apontado, termina de atender com o anterior
+  para evitar carregar a loja inteira. Sem índice novo não há essa espera.
+  Os espelhos legados usam hardlinks quando possível e cópia entre volumes.
+  A retenção leva junto um índice por snapshot (três no host e dez no
+  cálculo por padrão, além dos protegidos no cálculo).
+- **Espera dos derivados:** o timer deixa o ponteiro remoto intacto por até
+  30 minutos desde a troca local, sem atrasar VOD ou fila. O prazo dá folga
+  sobre os 22 minutos observados em 10/12/2026. Com `.derived-failed` ou
+  prazo vencido, o publicador avisa no log e libera o `functional` no
+  próximo ciclo. Se o pacote chegar depois, o timer completa o mesmo run.
+  No host, Python 3 com SQLite confere o índice e prepara os espelhos
+  antes do rename de `current.json`. Para validar, compare o `run_id`
+  do ponteiro com `SELECT value FROM meta WHERE key='run_id'` no índice
+  de `derived/` e confira o log do timer.
+- **Diagnóstico:** os passos gravados no run-state são `country-playlist`,
   `channel-index`, `index-check`, `funnel` e `classification-audit`; passo
   novo no script entra também em `POST_PUBLISH_STEPS` de
   `tools/ci/run_state.py`, senão o registro falha a cada run. Falha num passo não reprova o run (o Hub segue no

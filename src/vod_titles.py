@@ -24,6 +24,7 @@ import sqlite3
 import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -701,3 +702,36 @@ def finish(connection: sqlite3.Connection, cache: Path | None = None) -> dict[st
         ),
     )
     return {"titles": int(summary["movies"]), "distinct_series": int(summary["series"])}
+
+
+def published_counts(
+    pointer_path: Path, pointer: Mapping[str, Any]
+) -> tuple[int, int] | None:
+    """Recupera a visão por título da própria geração, sem reagrupar as URLs."""
+    run_id = pointer.get("run_id")
+    if (
+        not isinstance(run_id, str)
+        or not run_id
+        or Path(run_id).name != run_id
+        or run_id == ".."
+    ):
+        return None
+    database = pointer_path.parent / "vod-snapshots" / run_id / "vod.db"
+    if not database.is_file() and pointer.get("snapshot"):
+        database = Path(str(pointer["snapshot"])) / "vod.db"
+    try:
+        with closing(
+            sqlite3.connect(database.absolute().as_uri() + "?mode=ro", uri=True)
+        ) as conn:
+            if conn.execute(
+                "SELECT value FROM metadata WHERE key='run_id'"
+            ).fetchone() != (run_id,):
+                return None
+            # Mesmos grupos e filtro da visão publicada em _title_summary.
+            movies, series = conn.execute(
+                f"SELECT (SELECT COUNT(*) FROM titles WHERE {_ADULT_SQL}), "
+                f"(SELECT COUNT(*) FROM series WHERE {_ADULT_SQL})"
+            ).fetchone()
+            return movies, series
+    except (sqlite3.Error, OSError, ValueError):
+        return None

@@ -57,19 +57,19 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M4 — App Android premium: Android 7+, TV e celular | 9 | 7 | 15 | 29% |
 | M5 — Pipeline em memória limitada | 2 | 0 | 7 | 22% |
 | M6 — Configuração ao vivo | 0 | 1 | 7 | 0% |
-| M7 — Hub e PWA: plataforma e distribuição | 3 | 2 | 12 | 18% |
+| M7 — Hub e PWA: plataforma e distribuição | 8 | 2 | 7 | 47% |
 | M8 — Addons, provedores do usuário e servidores remotos | 10 | 4 | 10 | 42% |
 | M9 — Catálogo único classificado e em produção | 8 | 1 | 1 | 80% |
 | M10 — Operação contínua e observável | 4 | 1 | 1 | 67% |
 | M11 — App nativo para iOS por sideload | 0 | 0 | 6 | 0% |
 | M12 — StreamWorks na TV Samsung (Tizen) | 0 | 0 | 7 | 0% |
-| M13 — Saneamento dos pipelines | 34 | 0 | 23 | 60% |
+| M13 — Saneamento dos pipelines | 35 | 0 | 22 | 61% |
 
 | Sprint | Datas | Done | In Progress | Progresso |
 |---|---|---|---|---|
-| [S00](sprints/S00.md) | 2026-12-11 a 2026-12-24 | 34/58 | 1 | 59% |
+| [S00](sprints/S00.md) | 2026-12-11 a 2026-12-24 | 35/58 | 1 | 60% |
 | [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | 12/13 | 1 | 92% |
-| [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | 8/20 | 4 | 40% |
+| [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | 13/20 | 4 | 65% |
 | [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | 0/7 | 3 | 0% |
 | [S04](sprints/S04.md) | 2027-01-14 a 2027-01-27 | 2/10 | 3 | 20% |
 | [S05](sprints/S05.md) | 2027-01-28 a 2027-02-10 | 3/12 | 2 | 25% |

@@ -67,6 +67,8 @@ import java.util.Locale
 class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     val prefs = UserPrefs(app)
+    private val vodHistory = VodSourceHistory(app)
+    private var pendingTitle: kotlinx.coroutines.Job? = null
 
     /**
      * ATV-14: escopo do catálogo no modo conectado. Quem nunca escolheu fica
@@ -602,13 +604,50 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun play(group: ChannelGroup) {
+        pendingTitle?.cancel()
+        val base = controlRoomUrl.value
+        if (base.isBlank() || !SourceChoice.isTitle(group) || group.variants.size > 1) {
+            startPlayback(vodHistory.ordered(group))
+            return
+        }
+
+        val saved = savedTitle(group)
+        val ids = (listOf(group.key) + saved?.source_ids.orEmpty() + listOfNotNull(saved?.progress_key))
+            .distinct().map { it.removePrefix(VOD_ID_PREFIX) }
+        // No caso comum, a fonte salva já é a boa: abrir sem esperar a rede.
+        val waitForSources = vodHistory.needsRefresh(group)
+        if (!waitForSources) startPlayback(group)
+        pendingTitle = viewModelScope.launch {
+            val current = try {
+                kotlinx.coroutines.withTimeoutOrNull(2500L) {
+                    RemoteHubClient(base) { repo.catalogCredentials.bearerToken() }.sourcesOfAny(ids)
+                }.orEmpty()
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                DiagnosticsLogger.log("player", "title_sources_unavailable", mapOf("reason" to error.javaClass.simpleName))
+                emptyList()
+            }
+            val updated = vodHistory.ordered(group.withCurrentSources(current))
+            if (waitForSources) {
+                startPlayback(updated)
+            } else {
+                // A reprodução já começou. Mesmo que tenha falhado durante a consulta,
+                // a fonte aberta precisa ficar antes das reservas para a troca avançar.
+                _nowPlaying.value?.takeIf { it.group === group }?.let { request ->
+                    val variants = listOf(request.variant) + updated.variants.filter { it.url != request.variant.url }
+                    _nowPlaying.value = request.copy(group = updated.copy(primary = request.variant, variants = variants))
+                }
+            }
+        }
+    }
+
+    private fun startPlayback(group: ChannelGroup) {
         // Só fontes tocáveis (ATV-16): nunca uma URL vazia. Com todas
         // denunciadas, vale a primeira da lista.
         val best = firstSourceToPlay(group, prefs.reportedUrls.value)
         _nowPlaying.value = PlayerRequest(group = group, variant = best)
-        val otherSources = savedTitle(group)?.let { it.source_ids + listOfNotNull(it.progress_key) }.orEmpty()
         remember(group, best)
-        refreshSavedTitle(group, otherSources)
         DiagnosticsLogger.log(
             "player",
             "play_requested",
@@ -622,6 +661,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun playVariant(group: ChannelGroup, variantUrl: String) {
+        pendingTitle?.cancel()
         val v = group.variants.firstOrNull { it.url == variantUrl } ?: group.primary
         _nowPlaying.value = PlayerRequest(group = group, variant = v)
         remember(group, v)
@@ -646,30 +686,6 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun savedTitle(group: ChannelGroup): Channel? = prefs.history.value.firstOrNull { it.id == group.key }
 
-    /**
-     * Filme retomado do histórico tem só a URL daquele dia. O player abre com
-     * ela e, em paralelo, o servidor diz quais fontes o título tem hoje; se a
-     * guardada falhar, a queda automática já tem para onde ir. Servidor fora
-     * do ar ou título fora do catálogo: fica como estava. [otherSources] acham o
-     * título quando a fonte que dava id a ele saiu do catálogo.
-     */
-    private fun refreshSavedTitle(group: ChannelGroup, otherSources: List<String>) {
-        val base = controlRoomUrl.value
-        if (base.isBlank() || !SourceChoice.isTitle(group) || group.variants.size > 1) return
-        viewModelScope.launch {
-            val current = try {
-                RemoteHubClient(base) { repo.catalogCredentials.bearerToken() }
-                    .sourcesOfAny((listOf(group.key) + otherSources).distinct().map { it.removePrefix(VOD_ID_PREFIX) })
-            } catch (error: kotlinx.coroutines.CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                DiagnosticsLogger.log("player", "title_sources_unavailable", mapOf("reason" to error.javaClass.simpleName))
-                return@launch
-            }
-            _nowPlaying.value?.takeIf { it.group === group }?.let { _nowPlaying.value = it.copy(group = group.withCurrentSources(current)) }
-        }
-    }
-
     fun retryPlayer() {
         val current = _nowPlaying.value ?: return
         _nowPlaying.value = current.copy(reloadToken = current.reloadToken + 1)
@@ -677,6 +693,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closePlayer() {
+        pendingTitle?.cancel()
         _nowPlaying.value = null
         DiagnosticsLogger.log("player", "closed")
     }

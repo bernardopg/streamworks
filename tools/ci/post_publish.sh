@@ -92,21 +92,96 @@ if [ "${STREAMWORKS_SKIP_POST_PUBLISH:-0}" = "1" ]; then
   exit 0
 fi
 
-step country-playlist "playlist do Brasil" \
-  "$PYTHON" "${ROOT}/src/country_playlist.py" --pais BR --refresh-reference
+# O ponteiro local já existe quando o timer dispara. Só o rename de derived/
+# libera a cópia. Use entradas do snapshot inclusive na liberação de retidos.
+POINTER="${ROOT}/playlists/current.json"
+published_run() {
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["run_id"])' <"$POINTER"
+}
+country_args=()
+index_args=()
+verify_args=()
+funnel_args=()
+index="${ROOT}/data/channel_index.db"
+audit="${ROOT}/data/reports/classification-audit.json"
+stage=""
+if [ -f "$POINTER" ]; then
+  active="$(published_run)" || exit 1
+  if ! [[ "$active" =~ ^[A-Za-z0-9-]+$ ]] || [ "${RUN_ID:-$active}" != "$active" ]; then
+    log "run não publicado; derivados ignorados"
+    exit 0
+  fi
+  snap="${ROOT}/playlists/snapshots/${active}"
+  if [ -d "$snap/derived" ]; then
+    log "derivados já publicados para $active"
+    exit 0
+  fi
+  stage="$(mktemp -d "$snap/.derived.XXXXXXXX")" || exit 1
+  trap 'rm -rf -- "$stage"' EXIT
+  index="$stage/channel_index.db"
+  audit="$stage/classification-audit.json"
+  country_args=(--playlist "$snap/functional.m3u" --normalized "$snap/normalized.m3u" --output "$stage/brasil-completa.m3u")
+  verify_args=(--output "$index" --run-id "$active")
+  index_args=("${verify_args[@]}" --functional "$snap/functional.m3u" --normalized "$snap/normalized.m3u" --at-risk "$snap/at_risk.m3u")
+  funnel_args=(--index "$index")
+fi
+
+# step executa a função via "$@" para registrar o conjunto como uma etapa.
+# shellcheck disable=SC2329
+build_countries() {
+  local file country
+  "$PYTHON" "${ROOT}/src/country_playlist.py" --pais BR --refresh-reference "${country_args[@]}" || return $?
+  [ -n "$stage" ] || return 0
+  # Dos arquivos legados aproveite só os códigos, nunca o conteúdo de outro run.
+  for file in "$ROOT"/playlists/current/pais-[a-z][a-z].m3u; do
+    [ -f "$file" ] || continue
+    country="${file##*/pais-}"
+    country="${country%.m3u}"
+    "$PYTHON" "${ROOT}/src/country_playlist.py" --pais "${country^^}" \
+      --playlist "$snap/functional.m3u" --normalized "$snap/normalized.m3u" \
+      --output "$stage/${file##*/}" || return $?
+  done
+}
+step country-playlist "playlist do Brasil" build_countries
 step channel-index "índice de canais" \
-  "$PYTHON" "${ROOT}/src/channel_index_build.py"
+  "$PYTHON" "${ROOT}/src/channel_index_build.py" "${index_args[@]}"
 step index-check "conferência do índice" \
-  "$PYTHON" "${ROOT}/src/channel_index_build.py" --verify
+  "$PYTHON" "${ROOT}/src/channel_index_build.py" --verify "${verify_args[@]}"
 # AUD-19: funil de URLs e canais do run (régua dos benchmarks do S00). Depende
 # do índice deste run; sem run_id (execução manual) não há o que medir.
 if [ -n "$RUN_ID" ]; then
   step funnel "funil do run" \
-    "$PYTHON" "${ROOT}/src/run_funnel.py" "$RUN_ID" --data-dir "${ROOT}/data"
+    "$PYTHON" "${ROOT}/src/run_funnel.py" "$RUN_ID" --data-dir "${ROOT}/data" "${funnel_args[@]}"
 fi
 step classification-audit "auditoria da classificação" \
   "$PYTHON" "${ROOT}/tools/audit_channel_classification.py" \
-  --index "${ROOT}/data/channel_index.db" --profiles "${ROOT}/config/profiles.json" \
-  --limit 10 --json "${ROOT}/data/reports/classification-audit.json"
+  --index "$index" --profiles "${ROOT}/config/profiles.json" \
+  --limit 10 --json "$audit"
+# Entre mounts, o hardlink pode falhar (EXDEV). Copie para um temporário
+# no destino e troque por rename sem sobrescrever o inode de outro snapshot.
+mirror() {
+  local src="$1" dst="$2" tmp
+  tmp="$(mktemp -d "${dst%/*}/.mirror.XXXXXXXX")" || return 1
+  if ! (ln "$src" "$tmp/file" 2>/dev/null || cp -p "$src" "$tmp/file") ||
+    ! mv -f "$tmp/file" "$dst"; then
+    log "falha ao atualizar $dst"
+  fi
+  rm -rf "$tmp"
+}
+if [ -n "$stage" ] && [ "$(published_run)" = "$active" ]; then
+  if [ "${#FAILED[@]}" -eq 0 ] && mv -T "$stage" "$snap/derived"; then
+    mirror "$snap/derived/channel_index.db" "${ROOT}/data/channel_index.db"
+    mirror "$snap/derived/brasil-completa.m3u" "${ROOT}/playlists/current/brasil-completa.m3u"
+    for file in "$snap"/derived/pais-*.m3u; do
+      [ -f "$file" ] || continue
+      mirror "$file" "$ROOT/playlists/current/${file##*/}"
+    done
+    mirror "$snap/derived/classification-audit.json" "${ROOT}/data/reports/classification-audit.json"
+    rm -f "$snap/.derived-failed"
+  else
+    touch "$snap/.derived-failed"
+    FAILED+=("pacote de derivados")
+  fi
+fi
 notify_failures
 exit 0

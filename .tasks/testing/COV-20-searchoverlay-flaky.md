@@ -9,7 +9,7 @@ milestone: M3
 sprint: S00
 tags: [testing, hub, flaky]
 related_tasks: [COV-07, HUB-10]
-last_updated: 2026-12-20
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -19,7 +19,7 @@ O erro foi `AssertionError: expected "vi.fn()" to be called with arguments: [ �
 
 ## Passos de implementação
 
-- [ ] Reproduzir com o arquivo em repetição (`vitest --repeat`) e carga de CPU, como no runner.
+- [x] Reproduzir com o arquivo em repetição (`vitest --repeat`) e carga de CPU, como no runner.
 - [x] Esperar o estado que o teste afirma (resultado em foco) antes de mandar as teclas, em vez de depender da ordem das atualizações.
 - [x] Eliminar os avisos de `act(...)` do arquivo.
 
@@ -40,3 +40,7 @@ do catálogo e dos addons em ordens diferentes. Conferir o foco e o item
 selecionado antes do Enter, sem aumentar timeouts para esconder a falha.
 
 Em 2026-12-20, o resultado ativo passou a expor `aria-current` e o listener de teclado acompanha a seleção no mesmo commit do React. Os dois testes verificam o foco e a seleção antes de Enter. Passaram as 200 execuções de cada caso (`--repeats=199`, 130,85 s), sem aviso de act. Mais dois testes alternam a ordem de resposta das fontes. A suíte completa passou sem avisos de act. A causa exata da falha intermitente do CI não foi isolada.
+
+Em 2026-12-26, com seis processos ocupando a CPU, cada um dos dois casos
+passou mais 61 vezes seguidas e o arquivo inteiro passou quatro vezes. A falha
+não se repetiu depois da correção.

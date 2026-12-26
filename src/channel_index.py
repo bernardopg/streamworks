@@ -916,6 +916,7 @@ class IndexHolder:
         self._index: ChannelIndex | None = None
         #: Carga em curso, com o índice anterior ainda respondendo.
         self.reloading = False
+        self.loading_path: Path | None = None
 
     def get(self) -> ChannelIndex | None:
         path: Path = self._path_fn()
@@ -927,6 +928,7 @@ class IndexHolder:
         with self._lock:
             if signature != self._signature and not self.reloading:
                 if self._background and self._index is not None and mtime >= 0:
+                    self.loading_path = path
                     self.reloading = True
                     threading.Thread(
                         target=self._reload, args=(path, signature), daemon=True
@@ -952,4 +954,5 @@ class IndexHolder:
             with self._lock:
                 self._index = index
                 self._signature = signature
+                self.loading_path = None
                 self.reloading = False

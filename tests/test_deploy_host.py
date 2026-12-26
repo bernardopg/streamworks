@@ -990,3 +990,125 @@ def test_publish_marks_host_even_without_local_run_state(tmp_path: Path) -> None
     assert not (
         remote / "data" / "run-state" / ".publish-source.json.incoming"
     ).exists()
+
+
+def _linear_publish(tmp_path: Path):
+    import channel_index
+
+    env, data, remote = _publish_env(tmp_path)
+    binaries = tmp_path / "bin"
+    # O destino de um ponteiro é arquivo, não diretório. Não aqueça o serviço real.
+    (binaries / "rsync").write_text(
+        FAKE_RSYNC.replace(
+            'mkdir -p "${args[-1]}"',
+            '[[ "${args[-1]}" != *"$BREAK_AT"* || -z "$BREAK_AT" ]] || exit 23\n'
+            'if [[ "${args[-1]}" == */ ]]; then mkdir -p "${args[-1]}"; fi',
+        )
+    )
+    (binaries / "ssh").write_text(
+        (binaries / "ssh")
+        .read_text()
+        .replace("exec bash", '[[ "$*" != *curl* ]] || exit 0\nexec bash')
+    )
+    local = data.parent / "playlists"
+    (data / "reports").mkdir()
+    (remote / "data/reports").mkdir()
+    (remote / "playlists/current").mkdir()
+    old = remote / "playlists/snapshots/run-a/derived"
+    old.mkdir(parents=True)
+    channel_index.write(old / "channel_index.db", [], {"run_id": "run-a"})
+    os.link(old / "channel_index.db", remote / "data/channel_index.db")
+    (remote / "playlists/current/brasil-completa.m3u").write_text("A")
+    (local / "current/brasil-completa.m3u").write_text("obsoleto")
+    snap = local / "snapshots/run-b"
+    snap.mkdir(parents=True, mode=0o700)
+    (snap / "functional.m3u").write_text("B")
+    (local / "current.json").write_text('{"run_id":"run-b"}')
+    return env, snap, remote
+
+
+def _ready(snap: Path):
+    import channel_index
+
+    derived = snap / "derived"
+    derived.mkdir()
+    channel_index.write(derived / "channel_index.db", [], {"run_id": snap.name})
+    (derived / "brasil-completa.m3u").write_text("B")
+    (derived / "classification-audit.json").write_text("{}")
+
+
+def test_linear_waits_then_publishes_complete_snapshot(tmp_path: Path):
+    import channel_index
+
+    env, snap, remote = _linear_publish(tmp_path)
+    pointer = remote / "playlists/current.json"
+    result = _run("publish_to_host.sh", env=env)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(pointer.read_text())["run_id"] == "run-a"
+    _ready(snap)
+    result = _run("publish_to_host.sh", env=env)
+    assert result.returncode == 0, result.stderr
+    run = json.loads(pointer.read_text())["run_id"]
+    assert run == "run-b"
+    db = remote / "playlists/snapshots" / run / "derived/channel_index.db"
+    assert channel_index.read_meta(db)["run_id"] == run
+    assert db.samefile(remote / "data/channel_index.db")
+    assert (remote / "playlists/current/brasil-completa.m3u").read_text() == "B"
+
+
+def test_linear_interrupted_before_pointer_preserves_previous_package(tmp_path: Path):
+    env, snap, remote = _linear_publish(tmp_path)
+    _ready(snap)
+    result = _run(
+        "publish_to_host.sh", env={**env, "BREAK_AT": ".current.json.incoming"}
+    )
+    assert result.returncode == 23, result.stderr
+    assert (
+        json.loads((remote / "playlists/current.json").read_text())["run_id"] == "run-a"
+    )
+    assert (remote / "data/channel_index.db").samefile(
+        remote / "playlists/snapshots/run-a/derived/channel_index.db"
+    )
+    assert (remote / "playlists/current/brasil-completa.m3u").read_text() == "A"
+
+
+def test_linear_timeout_and_late_recovery(tmp_path: Path):
+    env, snap, remote = _linear_publish(tmp_path)
+    os.utime(snap.parent.parent / "current.json", (1, 1))
+    result = _run("publish_to_host.sh", env=env)
+    assert result.returncode == 0, result.stderr
+    assert "sem índice" in result.stderr
+    assert (
+        json.loads((remote / "playlists/current.json").read_text())["run_id"] == "run-b"
+    )
+    assert not (remote / "data/channel_index.db").exists()
+    _ready(snap)
+    result = _run("publish_to_host.sh", env=env)
+    assert result.returncode == 0, result.stderr
+    assert (remote / "data/channel_index.db").samefile(
+        remote / "playlists/snapshots/run-b/derived/channel_index.db"
+    )
+
+
+def test_linear_failure_immediately_uses_functional_then_rollback(tmp_path: Path):
+    import channel_index
+
+    env, snap, remote = _linear_publish(tmp_path)
+    (snap / ".derived-failed").touch()
+    result = _run("publish_to_host.sh", env=env)
+    assert result.returncode == 0, result.stderr
+    assert "sem índice" in result.stderr
+    assert not (remote / "data/channel_index.db").exists()
+    assert not (remote / "playlists/current/brasil-completa.m3u").exists()
+    old = snap.parent / "run-a"
+    old.mkdir(mode=0o700)
+    _ready(old)
+    (snap.parent.parent / "current.json").write_text('{"run_id":"run-a"}')
+    result = _run("publish_to_host.sh", env=env)
+    assert result.returncode == 0, result.stderr
+    assert (
+        json.loads((remote / "playlists/current.json").read_text())["run_id"] == "run-a"
+    )
+    assert (
+        channel_index.read_meta(remote / "data/channel_index.db")["run_id"] == "run-a"
+    )

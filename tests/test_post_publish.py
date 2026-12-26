@@ -252,3 +252,46 @@ def test_every_step_of_the_script_is_accepted_by_run_state(tmp_path: Path) -> No
         assert result.returncode == 0, (name, result.stderr)
     state = run_state._read(root / "data" / "run-state" / "run-run-aud45.json")
     assert set(state["post_publish"]["steps"]) == set(steps)
+
+
+def test_post_publish_seals_only_verified_package(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    snap = root / "playlists/snapshots/run-b"
+    snap.mkdir(parents=True, mode=0o700)
+    (root / "playlists/current").mkdir()
+    (root / "data/reports").mkdir(parents=True)
+    (root / "playlists/current.json").write_text('{"run_id":"run-b"}')
+    (snap / "manifest.json").write_text('{"sha256":{}}')
+    (snap / "functional.m3u").write_text("B")
+    (root / "playlists/current/pais-pt.m3u").write_text("antigo")
+    python = tmp_path / "python"
+    python.write_text("""#!/usr/bin/env bash
+case "$*" in
+  *--verify*) exit "$VERIFY" ;;
+esac
+args="$*"
+while [ "$#" -gt 1 ]; do
+  case "$1" in
+    --output|--json) echo "$args" > "$2" ;;
+  esac
+  shift
+done
+exit 0
+""")
+    python.chmod(0o755)
+    env = {"STREAMWORKS_ROOT": str(root), "STREAMWORKS_POST_PUBLISH_NOTIFY": "0"}
+    assert _run(tmp_path, python, VERIFY="2", **env).returncode == 0
+    assert not (snap / "derived").exists()
+    assert (snap / ".derived-failed").exists()
+    assert _run(tmp_path, python, VERIFY="0", **env).returncode == 0
+    assert not (snap / ".derived-failed").exists()
+    index = snap / "derived/channel_index.db"
+    assert "--pais PT" in (snap / "derived/pais-pt.m3u").read_text()
+    assert index.samefile(root / "data/channel_index.db")
+    assert "--run-id run-b" in index.read_text()
+    assert str(snap / "functional.m3u") in index.read_text()
+    assert (
+        str(snap / "functional.m3u")
+        in (snap / "derived/brasil-completa.m3u").read_text()
+    )
+    assert (snap / "manifest.json").read_text() == '{"sha256":{}}'

@@ -55,6 +55,9 @@ def _control_room_state_is_disposable(tmp_path_factory, monkeypatch):
     # O catálogo de referência sai do cache do pipeline em DATA_DIR/cache; o
     # teste parte sem ele e injeta o seu quando precisa.
     monkeypatch.setattr(crs, "DATA_DIR", root / "data")
+    monkeypatch.setattr(
+        crs, "CATALOG_V2_STATE_PATH", root / "data" / "catalog_v2_state.json"
+    )
     # Fichas do Cinema (AUD-07): o card "Versões" lê o cache; nunca o real.
     monkeypatch.setattr(
         crs, "VOD_METADATA_CACHE", root / "data" / "cache" / "vod_metadata.db"
