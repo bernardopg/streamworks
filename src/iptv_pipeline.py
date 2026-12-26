@@ -30,7 +30,7 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 import zlib
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Container, Sequence
 from collections.abc import Set as AbstractSet
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -75,6 +75,7 @@ from iptv_catalog import (
     channel_country,
     channel_countries,
     classify_category,
+    file_sha256,
     normalize_channel_title,
     publish_snapshot,
     run_metadata,
@@ -6382,7 +6383,7 @@ def _save_ingest_state(path: Path, state: dict[str, Any]) -> None:
 def _persist_ingest_batch(
     catalog: CatalogStore,
     run: PipelineRun,
-    entries: list[tuple[Entry, int]],
+    entries: list[tuple[Entry, int]] | _NormalizedOrigins,
     key: str,
     *,
     ambiguous_ids: set[str] | None = None,
@@ -6411,7 +6412,7 @@ def _persist_ingest_batch(
         else ""
     )
     digest = _ingest_fingerprint(entries) if enabled else ""
-    ref = sanitize_url(entries[0][0].source_url)
+    ref = sanitize_url(next(iter(entries))[0].source_url)
     names = sorted({entry.source for entry, _ in entries})
     cached = read_json_file(path, {}) if enabled else {}
     if (
@@ -6451,7 +6452,7 @@ def _persist_ingest_batch(
     return False
 
 
-def _write_vod_inventory(path: Path, entries: list[Entry]) -> bool:
+def _write_vod_inventory(path: Path, entries: _VodInventory | list[Entry]) -> bool:
     """VOD só muda de inventário quando conteúdo/configuração/semântica mudam."""
     run = current_pipeline_run()
     enabled = run is not None and _env_flag("IPTV_INCREMENTAL_INGEST", True)
@@ -6590,26 +6591,112 @@ def load_source_aliases(
 VOD_MERGED_NAME = "vod-merged.m3u"
 
 
+@contextlib.contextmanager
+def _vod_scratch() -> Iterator[sqlite3.Connection]:
+    """Área privada no volume de dados, inclusive para URLs com credenciais."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=DATA_DIR, prefix=".vod-") as root:
+        with contextlib.closing(sqlite3.connect(Path(root) / "spill.db")) as db:
+            # Só intermediários descartáveis. Nunca aplicar ao catálogo publicado.
+            db.executescript("""
+                PRAGMA journal_mode=OFF;
+                PRAGMA synchronous=OFF;
+                PRAGMA temp_store=FILE;
+                PRAGMA cache_size=-8192;
+                CREATE TABLE seen (id INTEGER PRIMARY KEY);
+            """)
+            yield db
+
+
+def _first_url(db: sqlite3.Connection, key: str) -> bool:
+    digest = hashlib.blake2b(
+        key.encode("utf-8", "surrogatepass"), digest_size=8
+    ).digest()
+    return (
+        db.execute(
+            "INSERT OR IGNORE INTO seen VALUES (?)",
+            (int.from_bytes(digest, "big", signed=True),),
+        ).rowcount
+        == 1
+    )
+
+
+def _pack_entry(entry: Entry) -> str:
+    return json.dumps(
+        {name: getattr(entry, name) for name in Entry.__slots__},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+
+class _VodInventory:
+    """Ordem Python preservada pelo índice BINARY e pelo rowid no empate."""
+
+    def __init__(self, db: sqlite3.Connection):
+        self.db = db
+        self.count = 0
+        db.execute("CREATE TABLE inventory (grp, source, title, url, payload)")
+        db.execute("CREATE INDEX ordering ON inventory(grp, source, title, url)")
+
+    def append(self, entry: Entry) -> None:
+        self.db.execute(
+            "INSERT INTO inventory VALUES (?,?,?,?,?)",
+            (
+                entry.source_group,
+                entry.source,
+                entry.title.lower(),
+                entry.url,
+                _pack_entry(entry),
+            ),
+        )
+        self.count += 1
+
+    def __iter__(self) -> Iterator[Entry]:
+        for (payload,) in self.db.execute(
+            "SELECT payload FROM inventory ORDER BY grp, source, title, url, rowid"
+        ):
+            yield Entry(**json.loads(payload))
+
+    def __len__(self) -> int:
+        return self.count
+
+
+@dataclass
+class _NormalizedOrigins:
+    """Permite recalcular o digest e persistir sem copiar o inventário."""
+
+    entries: list[Entry] | _VodInventory
+    source_url: str
+
+    def __iter__(self) -> Iterator[tuple[Entry, int]]:
+        for ordinal, entry in enumerate(self.entries, 1):
+            yield replace(entry, source_url=self.source_url), ordinal
+
+    def __len__(self) -> int:
+        return len(self.entries)
+
+
 class _VodMergeSpill:
     """VOD do merge em disco: dedup por hash e escrita na ordem de chegada.
 
     O representante VOD é o primeiro visto (o linear segue o ranking por
-    completude). Nada de VOD fica em memória além de 8 bytes por identidade:
-    ~200 MB para 4 M de entradas, contra ~1,7 KB por entrada no caminho linear.
+    completude). O índice de hashes de 8 bytes fica no disco.
     """
 
     def __init__(self, path: Path) -> None:
         self.path = path
         self._tmp = path.with_name(path.name + ".tmp")
         ensure_parent(self._tmp)
-        self._handle = self._tmp.open("w", encoding="utf-8")
-        _write_playlist_header(
-            self._handle,
-            "IPTV Master VOD",
-            "VOD separado no merge; o normalize o lê junto do master",
-        )
+        with contextlib.ExitStack() as stack:
+            self._db = stack.enter_context(_vod_scratch())
+            self._handle = stack.enter_context(self._tmp.open("w", encoding="utf-8"))
+            _write_playlist_header(
+                self._handle,
+                "IPTV Master VOD",
+                "VOD separado no merge; o normalize o lê junto do master",
+            )
+            self._stack = stack.pop_all()
         self._section: str | None = None
-        self._seen: set[bytes] = set()
         self.entries_in = 0
         self.kept = 0
         self.duplicates = 0
@@ -6617,13 +6704,9 @@ class _VodMergeSpill:
     def offer(self, entry: Entry, identity_key: str) -> bool:
         """Grava a entrada se a identidade é nova; ``False`` para duplicata."""
         self.entries_in += 1
-        key = hashlib.blake2b(
-            identity_key.encode("utf-8", "surrogatepass"), digest_size=8
-        ).digest()
-        if key in self._seen:
+        if not _first_url(self._db, identity_key):
             self.duplicates += 1
             return False
-        self._seen.add(key)
         self._section = _write_playlist_entry(
             self._handle, entry, rich_titles=False, current_section=self._section
         )
@@ -6632,8 +6715,7 @@ class _VodMergeSpill:
 
     def close(self) -> None:
         """Fecha o arquivo temporário e libera os hashes; idempotente."""
-        self._handle.close()
-        self._seen.clear()
+        self._stack.close()
 
     def commit(self) -> None:
         self.close()
@@ -7129,31 +7211,41 @@ def partition_normalized_media(
     by_kind: collections.Counter[str] = collections.Counter()
     by_reason: collections.Counter[str] = collections.Counter()
     for entry in entries:
-        classification: VodClassification | None = classify_vod(entry)
-        if classification is None:
+        if _partition_entry(entry, by_kind, by_reason):
+            vod.append(entry)
+        else:
             streams.append(entry)
-            continue
-        raw_group = str(entry.attrs.get("group-title", "")).strip()
-        if raw_group:
-            entry.attrs.setdefault("iptv-group-raw", raw_group)
-        entry.attrs["group-title"] = {
-            "series": "VOD · Séries",
-            "recording": "VOD · Programas",
-        }.get(classification.kind, "VOD · Filmes")
-        entry.attrs["iptv-content-kind"] = "vod"
-        entry.attrs["iptv-vod-kind"] = classification.kind
-        vod.append(entry)
-        by_kind[classification.kind] += 1
-        by_reason[classification.reason] += 1
-    return (
-        streams,
-        vod,
-        {
-            "total": len(vod),
-            "by_kind": dict(sorted(by_kind.items())),
-            "by_reason": dict(sorted(by_reason.items())),
-        },
-    )
+    return streams, vod, _partition_stats(by_kind, by_reason)
+
+
+def _partition_entry(
+    entry: Entry, by_kind: collections.Counter[str], by_reason: collections.Counter[str]
+) -> bool:
+    classification: VodClassification | None = classify_vod(entry)
+    if classification is None:
+        return False
+    raw_group = str(entry.attrs.get("group-title", "")).strip()
+    if raw_group:
+        entry.attrs.setdefault("iptv-group-raw", raw_group)
+    entry.attrs["group-title"] = {
+        "series": "VOD · Séries",
+        "recording": "VOD · Programas",
+    }.get(classification.kind, "VOD · Filmes")
+    entry.attrs["iptv-content-kind"] = "vod"
+    entry.attrs["iptv-vod-kind"] = classification.kind
+    by_kind[classification.kind] += 1
+    by_reason[classification.reason] += 1
+    return True
+
+
+def _partition_stats(
+    by_kind: collections.Counter[str], by_reason: collections.Counter[str]
+) -> dict[str, Any]:
+    return {
+        "total": sum(by_kind.values()),
+        "by_kind": dict(sorted(by_kind.items())),
+        "by_reason": dict(sorted(by_reason.items())),
+    }
 
 
 def _retain_linear(
@@ -7282,9 +7374,12 @@ def _films_awaiting_vod(
     job de VOD os publicar.
     """
     found = _published_playlist()
-    waiting = [_stream_identity(film.url) for film in films]
-    waiting = [identity for identity in waiting if identity in on_air]
-    if found is None or not waiting:
+    if found is None or not on_air:
+        return []
+    waiting = [
+        identity for film in films if (identity := _stream_identity(film.url)) in on_air
+    ]
+    if not waiting:
         return []
     served = publish_guard.migrated_ids(
         found[0], CURRENT_SNAPSHOT_POINTER.parent / "vod-current.json"
@@ -7320,6 +7415,13 @@ def normalize_playlist(
     não grava ``vod-normalized.m3u``) ou ``"vod"`` (lê ``vod-merged.m3u`` e só
     grava ``vod-normalized.m3u``). Sem valor, segue ``daily_includes_vod()``.
     """
+    with _vod_scratch() as db:
+        return _normalize_inventory(input_file, scope, db)
+
+
+def _normalize_inventory(
+    input_file: Path | None, scope: str | None, db: sqlite3.Connection
+) -> dict:
     if scope is None:
         scope = "all" if daily_includes_vod() else "linear"
     if scope not in {"all", "linear", "vod"}:
@@ -7361,13 +7463,18 @@ def normalize_playlist(
             ),
         )
     feedback("normalize: aplicando filtros em streaming...")
-    seen: set[str] = set()
+    vod_normalized = _VodInventory(db)
+    by_kind: collections.Counter[str] = collections.Counter()
+    by_reason: collections.Counter[str] = collections.Counter()
     normalized: list[Entry] = []
+    kept = 0
     total_in = 0
     dropped = 0
     dropped_blocked_host = 0
     blocked_by_host: dict[str, int] = {}
-    blocked_titles_by_host: dict[str, set[str]] = {}
+    db.execute(
+        "CREATE TABLE blocked (host, title, PRIMARY KEY(host,title)) WITHOUT ROWID"
+    )
     dropped_non_stream = 0
     dropped_garbage_title = 0
     repaired_titles = 0
@@ -7440,18 +7547,19 @@ def normalize_playlist(
             dropped_blocked_host += 1
             # AUD-23: o custo de cada bloqueio, em URLs e em canais (títulos).
             blocked_by_host[host] = blocked_by_host.get(host, 0) + 1
-            blocked_titles_by_host.setdefault(host, set()).add(
-                entry.title.casefold().strip()
+            db.execute(
+                "INSERT OR IGNORE INTO blocked VALUES (?,?)",
+                (host, entry.title.casefold().strip()),
             )
             continue
         if _filtered_origin(entry, patterns, merged=False):
             dropped += 1
             continue
         identity_key = canonicalize_stream_url(entry.url).cache_key
-        if identity_key in seen:
+        if not _first_url(db, identity_key):
             dropped += 1
             continue
-        seen.add(identity_key)
+        kept += 1
         entry.attrs.setdefault("group-title", entry.source_group or "sem-grupo")
         entry.attrs.setdefault("tvg-name", entry.title)
         if DEFAULT_CANONICAL_GROUPS or scope_countries:
@@ -7498,28 +7606,7 @@ def normalize_playlist(
             for m in entry.extra
             if m.startswith("#EXTVLCOPT") or m.startswith("#KODIPROP")
         ]
-        normalized.append(entry)
-        # ``>=``: a entrada exata do marco pode ter sido descartada antes daqui,
-        # e com ``==`` todo o progresso restante sumia do log.
-        if i >= _norm_milestone:
-            feedback(
-                f"normalize: {i:,} entradas processadas, mantidas={len(normalized):,} descartadas={dropped:,}"
-            )
-            _norm_milestone += _NORMALIZE_PROGRESS_EVERY
-
-    feedback(
-        f"normalize: {len(normalized):,} entradas mantidas, {dropped:,} descartadas "
-        f"(blocked_hosts={dropped_blocked_host:,} "
-        f"nao_stream={dropped_non_stream:,} titulo_invalido={dropped_garbage_title:,})"
-    )
-    with operation_phase("normalize.sort"):
-        normalized.sort(
-            key=lambda e: (e.source_group, e.source, e.title.lower(), e.url)
-        )
-    # ``render_extinf`` gera tvg-id para entradas que não o declaram. Faça a
-    # mesma materialização antes de registrar a proveniência, ou o catálogo
-    # ficaria sem um atributo presente no M3U publicado.
-    for entry in normalized:
+        # Como no M3U, materialize o tvg-id antes de classificar e persistir.
         base_title = (
             entry.title.strip()
             or urlparse(entry.url).path.rsplit("/", 1)[-1]
@@ -7532,19 +7619,36 @@ def normalize_playlist(
                 f"{entry.source}-{base_title}-{entry.source_group}"
             )
 
-    all_normalized = normalized
-    awaiting_vod: list[Entry] = []
-    normalized, vod_normalized, vod_partition = partition_normalized_media(
-        all_normalized
+        if _partition_entry(entry, by_kind, by_reason):
+            entry_countries.pop(id(entry), None)
+            if scope != "linear" or on_air:
+                vod_normalized.append(entry)
+        elif scope != "vod":
+            normalized.append(entry)
+        else:
+            entry_countries.pop(id(entry), None)
+        # ``>=``: a entrada exata do marco pode ter sido descartada antes daqui,
+        # e com ``==`` todo o progresso restante sumia do log.
+        if i >= _norm_milestone:
+            feedback(
+                f"normalize: {i:,} entradas processadas, mantidas={kept:,} descartadas={dropped:,}"
+            )
+            _norm_milestone += _NORMALIZE_PROGRESS_EVERY
+
+    feedback(
+        f"normalize: {kept:,} entradas mantidas, {dropped:,} descartadas "
+        f"(blocked_hosts={dropped_blocked_host:,} "
+        f"nao_stream={dropped_non_stream:,} titulo_invalido={dropped_garbage_title:,})"
     )
+    with operation_phase("normalize.sort"):
+        normalized.sort(
+            key=lambda e: (e.source_group, e.source, e.title.lower(), e.url)
+        )
+    vod_partition = _partition_stats(by_kind, by_reason)
+    awaiting_vod: list[Entry] = []
     if scope == "linear":
-        # O VOD que ainda vier no master fica para o job de VOD; publicá-lo
-        # aqui deixaria um inventário parcial no lugar do completo.
         awaiting_vod = _films_awaiting_vod(vod_normalized, on_air)
-        vod_normalized = []
-    elif scope == "vod":
-        # Lineares perdidos no arquivo de VOD já estão no master do daily.
-        normalized = []
+    vod_count = 0 if scope == "linear" else len(vod_normalized)
     # AUD-41: com ``IPTV_COUNTRY_SCOPE`` (ex.: ``br``), só canais lineares dos
     # países aceitos seguem para a validação. O VOD não tem país confiável e
     # fica intacto. Depois da partição, para nunca tirar filme do VOD.
@@ -7709,7 +7813,7 @@ def normalize_playlist(
             "".join(exclusions), encoding="utf-8"
         )
     feedback(
-        f"normalize: streams={len(normalized):,} vod={len(vod_normalized):,} "
+        f"normalize: streams={len(normalized):,} vod={vod_count:,} "
         f"(filmes={vod_partition['by_kind'].get('movie', 0):,} "
         f"series={vod_partition['by_kind'].get('series', 0):,})"
     )
@@ -7726,23 +7830,16 @@ def normalize_playlist(
                     catalog.transaction(),
                     operation_phase("normalize.catalog_persist"),
                 ):
-                    populations: list[tuple[str, list[Entry]]] = []
+                    populations: list[tuple[str, list[Entry] | _VodInventory]] = []
                     if scope != "vod":
                         populations.append(("linear", normalized))
                     if DEFAULT_CATALOG_PERSIST_VOD and scope != "linear":
                         populations.append(("vod", vod_normalized))
                     for kind, population in populations:
                         suffix = "/vod" if kind == "vod" else ""
-                        selected = [
-                            (
-                                replace(
-                                    entry,
-                                    source_url=f"catalog-normalized://{run.run_id}{suffix}",
-                                ),
-                                ordinal,
-                            )
-                            for ordinal, entry in enumerate(population, 1)
-                        ]
+                        selected = _NormalizedOrigins(
+                            population, f"catalog-normalized://{run.run_id}{suffix}"
+                        )
                         _persist_ingest_batch(
                             catalog, run, selected, f"normalize:{kind}"
                         )
@@ -7790,7 +7887,7 @@ def normalize_playlist(
             "StreamWorks VOD Normalized",
             "Filmes e séries separados do pipeline de canais lineares",
             rich_titles=True,
-            extra_comments=[f"INPUT: {input_file}", f"VOD: {len(vod_normalized)}"],
+            extra_comments=[f"INPUT: {input_file}", f"VOD: {vod_count}"],
         )
 
     report = {
@@ -7801,10 +7898,10 @@ def normalize_playlist(
         "output": str(normalized_current),
         "entries_in": total_in,
         "entries_out": len(normalized),
-        "entries_out_total": len(all_normalized),
+        "entries_out_total": kept,
         "vod_output": str(vod_normalized_current),
-        "vod_entries": len(vod_normalized),
-        "vod_ingest": {"reused": vod_reused, "entries": len(vod_normalized)},
+        "vod_entries": vod_count,
+        "vod_ingest": {"reused": vod_reused, "entries": vod_count},
         "vod_partition": vod_partition,
         "dropped": dropped,
         "dropped_blocked_host": dropped_blocked_host,
@@ -7812,7 +7909,9 @@ def normalize_playlist(
             {
                 "host": host,
                 "urls": count,
-                "canais": len(blocked_titles_by_host.get(host, ())),
+                "canais": db.execute(
+                    "SELECT count(*) FROM blocked WHERE host=?", (host,)
+                ).fetchone()[0],
             }
             for host, count in sorted(
                 blocked_by_host.items(), key=lambda item: (-item[1], item[0])
@@ -7832,8 +7931,8 @@ def normalize_playlist(
         ),
         "invalid_logos_removed": invalid_logos_removed,
         "blocked_hosts_count": len(blocked_hosts),
-        "unique_urls": len(seen),
-        "canonical_unique_urls": len(seen),
+        "unique_urls": kept,
+        "canonical_unique_urls": kept,
         "canonical_groups": DEFAULT_CANONICAL_GROUPS,
         "canonical_groups_applied": canonical_groups_applied,
         "canonical_group_counts": dict(
@@ -12627,8 +12726,34 @@ def _vod_sample_key(entry: Entry) -> tuple[str, ...] | None:
     )
 
 
+class _VodKeys:
+    """Conjuntos da amostragem isolados por finalidade no banco temporário."""
+
+    def __init__(self, db: sqlite3.Connection, name: str):
+        self.db = db
+        self.name = name
+
+    def __contains__(self, key: object) -> bool:
+        return (
+            self.db.execute(
+                "SELECT 1 FROM keys WHERE kind=? AND value=?",
+                (self.name, json.dumps(key)),
+            ).fetchone()
+            is not None
+        )
+
+    def add(self, key: object) -> None:
+        self.db.execute(
+            "INSERT OR IGNORE INTO keys VALUES (?,?)", (self.name, json.dumps(key))
+        )
+
+
 def _vod_carry_over(
-    published: Iterable[Entry], fresh_keys: set[tuple[str, ...]], fresh_urls: set[int]
+    published: Iterable[Entry],
+    fresh_keys: Container[tuple[str, ...]],
+    fresh_urls: Container[int],
+    *,
+    seen: set[int] | _VodKeys | None = None,
 ) -> Iterator[Entry]:
     """Títulos publicados cuja origem inteira sumiu do inventário novo.
 
@@ -12642,7 +12767,8 @@ def _vod_carry_over(
         return
     now = datetime.now(timezone.utc).date()
     blocked = load_blocked_hosts("vod")
-    seen: set[int] = set()
+    if seen is None:
+        seen = set()
     for entry in published:
         key = _vod_sample_key(entry)
         address = hash(entry.url)
@@ -12682,18 +12808,44 @@ def _sample_vod(
     published_playlist: Path | None = None,
 ) -> dict[str, Any]:
     """Amostra rotativa sem gravar presunções no cache de validação."""
+    with _vod_scratch() as db:
+        return _sample_inventory(
+            db, source, generated, timeout, workers, max_per_host, published_playlist
+        )
+
+
+def _sample_inventory(
+    db: sqlite3.Connection,
+    source: Path,
+    generated: Path,
+    timeout: int,
+    workers: int,
+    max_per_host: int,
+    published_playlist: Path | None,
+) -> dict[str, Any]:
     rng = random.Random(os.environ.get("STREAMWORKS_RUN_ID") or uuid.uuid4().hex)
-    groups: dict[tuple[str, ...], list[Entry]] = {}
-    counts: collections.Counter[tuple[str, ...]] = collections.Counter()
-    forced: list[Entry] = []
-    retry: set[str] = set()
+    # Uma conta ou query por URL pode criar tantos grupos quanto títulos.
+    # O reservatório limita cada grupo, o SQLite limita o conjunto deles.
+    db.executescript("""
+        CREATE TABLE keys(kind, value, PRIMARY KEY(kind,value)) WITHOUT ROWID;
+        CREATE TABLE groups(id INTEGER PRIMARY KEY, name UNIQUE, n DEFAULT 1,
+                            size DEFAULT 0, expanded DEFAULT 0, accepted DEFAULT 0);
+        CREATE TABLE pool(gid, pos, clean, url, payload,
+                          PRIMARY KEY(gid,pos), UNIQUE(gid,clean)) WITHOUT ROWID;
+        CREATE TABLE forced(payload);
+        CREATE TABLE results(name,url,ok, PRIMARY KEY(name,url)) WITHOUT ROWID;
+    """)
+    retry = _VodKeys(db, "retry")
+    has_retry = False
     for path in (DATA_DIR / "vod-recheck").glob("*.txt"):
         if path.stat().st_mtime >= time.time() - 7 * 86400:
-            retry.update(path.read_text().splitlines())
+            with path.open() as handle:
+                for line in handle:
+                    retry.add(line.rstrip("\n"))
+                    has_retry = True
 
-    fresh_keys: set[tuple[str, ...]] = set()
-    # Só o hash: 1,2 milhão de URLs como texto custaria centenas de MB.
-    fresh_urls: set[int] = set()
+    fresh_keys = _VodKeys(db, "fresh")
+    fresh_urls = _VodKeys(db, "url")
 
     def previous() -> Iterator[Entry]:
         if published_playlist is not None and published_playlist.is_file():
@@ -12704,40 +12856,51 @@ def _sample_vod(
         if found := _published_playlist():
             yield from _films_on_air(found[0])
 
-    def entries() -> Iterator[Entry]:
+    def entries(*, collect: bool = False) -> Iterator[Entry]:
         for entry in iter_playlist_file(
             source, SourceSpec("vod", str(source), "vod", "inventory")
         ):
-            if key := _vod_sample_key(entry):
-                fresh_keys.add(key)
-            fresh_urls.add(hash(entry.url))
+            if collect and published_playlist is not None:
+                if key := _vod_sample_key(entry):
+                    fresh_keys.add(key)
+                fresh_urls.add(hash(entry.url))
             yield entry
         if published_playlist is not None:
-            yield from _vod_carry_over(previous(), fresh_keys, fresh_urls)
+            db.execute("DELETE FROM keys WHERE kind='carry'")
+            yield from _vod_carry_over(
+                previous(), fresh_keys, fresh_urls, seen=_VodKeys(db, "carry")
+            )
 
     total = 0
-    for entry in entries():
+    for entry in entries(collect=True):
         total += 1
         key = _vod_sample_key(entry)
         if key is None:
             continue
-        if retry and hashlib.sha256(entry.url.encode()).hexdigest() in retry:
-            forced.append(entry)
+        if has_retry and hashlib.sha256(entry.url.encode()).hexdigest() in retry:
+            db.execute("INSERT INTO forced VALUES (?)", (_pack_entry(entry),))
             continue
-        pool = groups.setdefault(key, [])
-        counts[key] += 1
-        # Reservatório limitado, sem carregar o catálogo inteiro na memória.
-        pos = len(pool) if len(pool) < 8 else rng.randrange(counts[key])
-        if pos < 8 and all(
-            urlsplit(e.url)._replace(fragment="")
-            != urlsplit(entry.url)._replace(fragment="")
-            for e in pool
-        ):
-            if pos == len(pool):
-                pool.append(entry)
-            else:
-                pool[pos] = entry
-    results: dict[tuple[tuple[str, ...], str], bool] = {}
+        gid, n, size = db.execute(
+            """
+            INSERT INTO groups(name) VALUES (?) ON CONFLICT(name)
+            DO UPDATE SET n=n+1 RETURNING id,n,size
+        """,
+            (json.dumps(key),),
+        ).fetchone()
+        pos = size if size < 8 else rng.randrange(n)
+        if pos >= 8:
+            continue
+        clean_url = urlsplit(entry.url)._replace(fragment="").geturl()
+        if db.execute(
+            "SELECT 1 FROM pool WHERE gid=? AND clean=?", (gid, clean_url)
+        ).fetchone():
+            continue
+        db.execute(
+            "INSERT OR REPLACE INTO pool VALUES (?,?,?,?,?)",
+            (gid, pos, clean_url, entry.url, _pack_entry(entry)),
+        )
+        if pos == size:
+            db.execute("UPDATE groups SET size=size+1 WHERE id=?", (gid,))
 
     failures: collections.Counter[str] = collections.Counter()
     skipped = 0
@@ -12765,7 +12928,10 @@ def _sample_vod(
                 group = _vod_sample_key(item)
                 assert group is not None
                 outcome = answers.get(url)
-                results[group, item.url] = bool(outcome and outcome.ok)
+                db.execute(
+                    "INSERT OR REPLACE INTO results VALUES (?,?,?)",
+                    (json.dumps(group), item.url, bool(outcome and outcome.ok)),
+                )
                 if outcome is None or outcome.failure == FailureKind.SKIPPED_HOST:
                     skipped += 1
                 elif not outcome.ok:
@@ -12779,19 +12945,31 @@ def _sample_vod(
             batch[clean] = (item, auth)
         flush()
 
-    feedback(f"vod: amostragem de {total} entradas em {len(groups)} grupos")
-    probe(itertools.chain(forced, (e for pool in groups.values() for e in pool[:2])))
-    expanded = {
-        k
-        for k, pool in groups.items()
-        if len(pool) > 2 and not all(results[k, e.url] for e in pool[:2])
-    }
-    probe(e for k in expanded for e in groups[k][2:])
-    accepted = {
-        k
-        for k, pool in groups.items()
-        if sum(results.get((k, e.url), False) for e in pool) >= 2
-    }
+    def samples(query: str) -> Iterator[Entry]:
+        for (payload,) in db.execute(query):
+            yield Entry(**json.loads(payload))
+
+    groups = db.execute("SELECT count(*) FROM groups").fetchone()[0]
+    feedback(f"vod: amostragem de {total} entradas em {groups} grupos")
+    probe(
+        itertools.chain(
+            samples("SELECT payload FROM forced ORDER BY rowid"),
+            samples("SELECT payload FROM pool WHERE pos<2 ORDER BY gid,pos"),
+        )
+    )
+    # Rechecagens individuais nunca contam para as duas provas do grupo.
+    successes = """SELECT count(*) FROM pool p JOIN results r
+                   ON r.name=groups.name AND r.url=p.url
+                   WHERE p.gid=groups.id AND r.ok=1"""
+    db.execute(f"UPDATE groups SET expanded=(size>2 AND ({successes})<2)")
+    probe(
+        samples("""SELECT payload FROM pool JOIN groups ON gid=id
+                     WHERE expanded AND pos>=2 ORDER BY gid,pos""")
+    )
+    db.execute(f"UPDATE groups SET accepted=(({successes})>=2)")
+    accepted, expanded = db.execute(
+        "SELECT total(accepted),total(expanded) FROM groups"
+    ).fetchone()
     assumed = 0
     published = 0
     carried = 0
@@ -12802,8 +12980,17 @@ def _sample_vod(
             group = _vod_sample_key(item)
             if group is None:
                 continue
-            ok = results.get((group, item.url))
-            if ok is False or (ok is None and group not in accepted):
+            name = json.dumps(group)
+            row = db.execute(
+                "SELECT ok FROM results WHERE name=? AND url=?", (name, item.url)
+            ).fetchone()
+            ok = bool(row[0]) if row else None
+            if ok is False or (
+                ok is None
+                and not db.execute(
+                    "SELECT 1 FROM groups WHERE name=? AND accepted", (name,)
+                ).fetchone()
+            ):
                 continue
             assumed += int(ok is None)
             published += 1
@@ -12814,8 +13001,10 @@ def _sample_vod(
             yield item
 
     write_playlist(generated, selected(), "VOD", "Verificação por amostra")
-    valid = sum(results.values())
-    tested = len(results) - skipped
+    valid, tests = db.execute(
+        "SELECT coalesce(sum(ok),0),count(*) FROM results"
+    ).fetchone()
+    tested = tests - skipped
     rate = round(100 * valid / max(1, tested), 2)
     today = today_str()
     _atomic_copy_file(generated, VALIDATED_DIR / today / "functional.m3u")
@@ -12836,11 +13025,11 @@ def _sample_vod(
         domain_sampling=True,
         skipped_probes=skipped,
         failure_counts=dict(failures),
-        sample_groups=len(groups),
-        accepted_groups=len(accepted),
-        expanded_groups=len(expanded),
+        sample_groups=groups,
+        accepted_groups=int(accepted),
+        expanded_groups=int(expanded),
         assumed_available=assumed,
-        individual_rechecks=len(forced),
+        individual_rechecks=db.execute("SELECT count(*) FROM forced").fetchone()[0],
         carried_over=carried,
     )
 
@@ -15151,7 +15340,7 @@ def snapshot_rollback(run_id: str = "", apply: bool = False) -> dict[str, object
             if not path.is_file():
                 problems.append(f"{relative}: ausente")
                 continue
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            digest = file_sha256(path)
             if digest != expected:
                 problems.append(f"{relative}: hash divergente")
         return manifest, problems
@@ -16368,7 +16557,7 @@ def catalog_export_candidate(
         "validated_variants": len(expected),
         "entries": len(entries),
         "exporter": "catalog-direct-v3",
-        "sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
+        "sha256": file_sha256(output),
     }
     atomic_write_json(output_dir / "manifest.json", manifest)
     return manifest

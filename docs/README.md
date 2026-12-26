@@ -27,6 +27,7 @@ contém somente instalação, visão geral e comandos de entrada.
 - [Ícones](reference/icons.md) — mestres SVG, pipeline por plataforma e adaptive icons.
 - [Catálogo e snapshots](operations/catalog.md) — integridade, retenção, cutover e recuperação.
 - [Stack Docker](operations/docker-local.md) — máquina de cálculo e host de publicação, timers, publicação, HTTPS e limpeza.
+- [Inventário de VOD em disco](operations/vod-streaming.md) — SQLite temporário do merge e do normalize, espaço exigido e plano das fontes separadas.
 - [Dashboard do control-room](operations/control-room.md) — seções, modo offline, payload e testes de browser.
 - [Observabilidade](operations/observability.md) — Telegram, watchdog, métricas e diagnóstico.
 - [Kodi](integrations/kodi.md) — IPTV Simple e inputstreams.

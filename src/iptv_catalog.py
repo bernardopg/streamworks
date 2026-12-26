@@ -386,6 +386,12 @@ class PipelineRun:
         )
 
 
+def file_sha256(path: Path) -> str:
+    """SHA-256 em fluxo: o inventário de VOD passa de 600 MB."""
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
 def _fsync_file(path: Path) -> None:
     with path.open("rb") as handle:
         os.fsync(handle.fileno())
@@ -470,9 +476,7 @@ def publish_snapshot(
                         _fsync_file(child)
                 copied.append(f"{name}/")
         hashes = {
-            str(path.relative_to(tmp_dir)): hashlib.sha256(
-                path.read_bytes()
-            ).hexdigest()
+            str(path.relative_to(tmp_dir)): file_sha256(path)
             for path in sorted(tmp_dir.rglob("*"))
             if path.is_file()
         }
