@@ -18,6 +18,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.onNodeWithTag
@@ -48,7 +50,10 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.streamworks.android.catalog.ChannelGroup
@@ -166,10 +171,19 @@ class TvFocusTest {
         val vm = compose.runOnUiThread {
             CatalogViewModel(compose.activity.application, snap)
         }
+        // A TV não tem barras de sistema; as do celular cortariam a trilha.
+        compose.runOnUiThread {
+            val window = compose.activity.window
+            WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.systemBars())
+        }
         compose.setContent {
-            Tv {
-                Box(Modifier.tvBackToHandlers()) {
-                    OverlayFocusHost(false) { CatalogScreen(vm, snap, "", false, null) }
+            // A suíte também roda na AVD de celular (320 dp de largura), onde a
+            // tela inteira da TV não cabe. O tamanho forçado reduz a densidade.
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(960.dp, 540.dp))) {
+                Tv {
+                    Box(Modifier.tvBackToHandlers()) {
+                        OverlayFocusHost(false) { CatalogScreen(vm, snap, "", false, null) }
+                    }
                 }
             }
         }
