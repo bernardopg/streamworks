@@ -72,7 +72,8 @@ class BenchActivity : Activity(), AnalyticsListener {
             current?.ensureUpdated()
             val total = completedDrops + (current?.droppedBufferCount ?: 0)
             val size = playback.localPlayer.videoSize
-            Log.i("SWBench", "$sample $first $decoder $total ${size.width} ${size.height}")
+            // Aviso, não informação: a ROM da caixa de referência descarta o nível I.
+            Log.w("SWBench", "$sample $first $decoder $total ${size.width} ${size.height}")
             surface.postDelayed(this, 1000)
         }
     }

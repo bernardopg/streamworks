@@ -501,6 +501,10 @@ case "$*" in
         cat "$dir/start.txt"
     fi
     ;;
+"logcat -d -v raw -s SWBench"*)
+    sample=$(sed -n 's/.*--es sample \([0-9]*\).*/\1/p' "$dir/calls.log" | tail -n 1)
+    printf '%s 1100 OMX.fixture.avc 2 1280 720\r\n' "$sample"
+    ;;
 "logcat -d "*) cat "$dir/logcat.txt" ;;
 "dumpsys meminfo "*)
     if [ "$mode" = crash ]; then
@@ -646,6 +650,49 @@ def test_tv_bench_rejects_unverified_aot_before_launch(
         "am start" in call or "force-stop" in call for call in _calls(bench_env)
     )
     _no_leftovers(bench_env)
+
+
+@needs_flock
+def test_tv_playback_runs_without_aot_and_says_the_frames_do_not_count(
+    bench_env: dict[str, str], tmp_path: Path
+) -> None:
+    raw = Path(bench_env["FAKE_ADB_DIR"]) / "package.txt"
+    raw.write_text(
+        PACKAGE_DUMP.replace(
+            "speed, status=kOatUpToDate", "interpret-only, status=kOatUpToDate"
+        )
+    )
+    out = tmp_path / "video"
+    result = _bench(
+        bench_env,
+        *("tv", "video", "--runs", "1", "--settle", "0", "--no-shots"),
+        *("--play", "http://stream-sintetico.invalid/ao-vivo.ts", "--out", str(out)),
+    )
+    assert result.returncode == 0, result.stderr
+    assert "sem AOT, só a reprodução vale" in result.stderr
+    bench = json.loads((out / "bench.json").read_text(encoding="utf-8"))
+    assert bench["playback"] == {
+        "first_ready_ms": 1100,
+        "decoder": "OMX.fixture.avc",
+        "dropped_frames": 2,
+        "width": 1280,
+        "height": 720,
+    }
+
+
+@needs_flock
+def test_tv_bench_accepts_the_state_split_by_dumpsys(
+    bench_env: dict[str, str], tmp_path: Path
+) -> None:
+    """O dumpsys quebra a linha comprida: com ``.debug`` o estado vem partido."""
+    raw = Path(bench_env["FAKE_ADB_DIR"]) / "package.txt"
+    raw.write_text(PACKAGE_DUMP.replace("kOatUpToDate]", "kOatUpToDate\n      ]"))
+    out = tmp_path / "partida"
+    result = _bench(
+        bench_env, "tv", "antes", "--runs", "1", "--settle", "0", "--out", str(out)
+    )
+    assert result.returncode == 0, result.stderr
+    assert (out / "bench.json").exists()
 
 
 @needs_flock
