@@ -1,7 +1,7 @@
 ---
 id: HUB-08
 title: "Toque extra para tocar no Safari do iPhone"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: HUB-00
 priority: Medium
@@ -9,7 +9,7 @@ milestone: M7
 sprint: S02
 tags: [hub, pwa, ios, player]
 related_tasks: [HUB-01, HUB-02]
-last_updated: 2026-12-20
+last_updated: 2026-12-26
 ---
 ## Descrição
 

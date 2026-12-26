@@ -1,7 +1,7 @@
 ---
 id: HUB-14
 title: "Preferências e recomendações do perfil"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: HUB-00
 priority: Medium
@@ -9,7 +9,7 @@ milestone: M7
 sprint: S02
 tags: [hub, pwa, ux]
 related_tasks: [HUB-13]
-last_updated: 2026-12-20
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -25,7 +25,7 @@ Preferências e recomendações do perfil no desktop e na PWA, preservando a bib
 
 - [x] Validar os fluxos com dados isolados e testes de regressão.
 - [x] Conferir a navegação em tela estreita e larga.
-- [ ] Integrar no main com CI ok.
+- [x] Integrar no main com CI ok. PR #221, publicada na 1.26.0.
 
 ## Notas
 

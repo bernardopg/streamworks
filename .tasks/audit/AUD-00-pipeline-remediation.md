@@ -47,7 +47,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [ ] [AUD-24](AUD-24-wasted-stage-time.md): Tempo gasto à toa em merge, normalize e perfis
 - [x] [AUD-25](AUD-25-enrich-never-converges.md): Enrich não converge e deixa as séries de fora
 - [x] [AUD-26](AUD-26-metadata-key-without-year.md): Chave da ficha VOD ignora o ano
-- [ ] [AUD-27](AUD-27-tmdb-match-misses.md): Casamento com o TMDB falha em títulos grandes
+- [x] [AUD-27](AUD-27-tmdb-match-misses.md): Casamento com o TMDB falha em títulos grandes
 - [x] [AUD-28](AUD-28-vod-title-dedup.md): Catálogo VOD sem dedup de título e com séries fragmentadas
 - [ ] [AUD-29](AUD-29-vod-cadence-coupling.md): Cadência semanal do VOD e acoplamento ao daily
 - [x] [AUD-30](AUD-30-vod-genres-fragmented.md): Gêneros de VOD fragmentados

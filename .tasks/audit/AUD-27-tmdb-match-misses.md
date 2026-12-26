@@ -1,7 +1,7 @@
 ---
 id: AUD-27
 title: "Casamento com o TMDB falha em títulos grandes"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, vod, fase-1]
 related_tasks: [AUD-25, AUD-26]
-last_updated: 2026-12-24
+last_updated: 2026-12-26
 ---
 ## Descrição
 

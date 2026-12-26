@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, médio, control-room, catalogo-v2, ops]
 related_tasks: [AUD-10, AUD-12, AUD-53]
-last_updated: 2026-12-16
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -33,17 +33,17 @@ Gravar os países pedidos recentemente num arquivo pequeno no diretório de dado
 
 ## Passos de implementação
 
-- [ ] Persistir `_v2_requested` e `_v2_scope_recent` com escrita atômica a cada mudança.
-- [ ] Ler o estado na subida do `ChannelStore`; arquivo ausente ou corrompido vira estado vazio, sem erro.
-- [ ] Expirar países sem pedido há mais de N dias (padrão 7).
+- [x] Persistir `_v2_requested` e `_v2_scope_recent` com escrita atômica a cada mudança.
+- [x] Ler o estado na subida do `ChannelStore`; arquivo ausente ou corrompido vira estado vazio, sem erro.
+- [x] Expirar países sem pedido há mais de N dias (padrão 7).
 
 ## Critérios de aceite
 
 ### Testes
 
-- [ ] Teste: um `ChannelStore` novo, sobre o mesmo diretório de dados, faz a ronda remontar o país pedido antes do reinício.
-- [ ] Teste: arquivo corrompido não derruba a subida.
-- [ ] Teste: país sem pedido há mais de N dias não é remontado.
+- [x] Teste: um `ChannelStore` novo, sobre o mesmo diretório de dados, faz a ronda remontar o país pedido antes do reinício.
+- [x] Teste: arquivo corrompido não derruba a subida.
+- [x] Teste: país sem pedido há mais de N dias não é remontado.
 
 ### Verificação em produção
 
@@ -58,3 +58,7 @@ Gravar os países pedidos recentemente num arquivo pequeno no diretório de dado
   pediu BR antes da publicação e o log mostrou `v2 montado pela ronda: run a5bddcb1,
   escopo BR, 1656 ms` 2 s depois do aquecimento, sem pedido de aparelho. Esta tarefa
   continua necessária só para o caso do reinício.
+- 2026-12-26: estado em `data/catalog_v2_state.json`, gravado quando a lista de
+  países muda ou quando o horário gravado passa de quatro horas. A ronda começa
+  na partida, sem esperar o primeiro intervalo. Um aparelho que chegar durante
+  a montagem ainda espera por ela. Testes em `tests/test_catalog_v2_restart.py`.

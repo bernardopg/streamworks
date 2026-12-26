@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, médio, control-room, catalogo-v2]
 related_tasks: [AUD-14, AUD-18, AUD-54]
-last_updated: 2026-12-15
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -37,7 +37,7 @@ Medir antes de mudar: registrar no log do control-room a espera pelos locks, a c
 
 ## Passos de implementação
 
-- [ ] Linha de log por pedido de manifesto com espera de lock, carga do snapshot, montagem e serialização, em ms.
+- [x] Linha de log por pedido de manifesto com espera de lock, carga do snapshot, montagem e serialização, em ms.
 - [ ] Medir uma publicação real com o log novo e registrar aqui a fase que domina.
 - [ ] Corrigir a fase dominante e medir de novo no mesmo método.
 
@@ -45,7 +45,7 @@ Medir antes de mudar: registrar no log do control-room a espera pelos locks, a c
 
 ### Testes
 
-- [ ] Teste: a linha de log separa as fases com tempos controlados (`time.perf_counter` simulado).
+- [x] Teste: a linha de log separa as fases com tempos controlados (`time.perf_counter` simulado).
 - [ ] Teste de regressão para a correção da fase dominante.
 
 ### Benchmark
@@ -61,3 +61,6 @@ Medir antes de mudar: registrar no log do control-room a espera pelos locks, a c
 ## Notas
 
 - 2026-12-15: achado na medição da ronda do v2 ([android-benchmarks.md](../../docs/platforms/android-benchmarks.md), "Primeira sincronização depois de uma publicação").
+- 2026-12-26: o log separa trava, snapshot, montagem e serialização de cada
+  manifesto fora do cache. A leitura do código não provou de onde vêm os 97 s;
+  a fase dominante sai da próxima publicação com esta versão no servidor.

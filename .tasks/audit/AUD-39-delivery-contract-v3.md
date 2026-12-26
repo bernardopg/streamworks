@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, critico, delivery, fase-2]
 related_tasks: [AUD-06, AUD-14, AUD-15, AUD-17, AUD-18, CAT-02, CAT-06]
-last_updated: 2026-12-10
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -36,7 +36,7 @@ Snapshot gerado no cálculo, dentro do pacote do run, servido pelo Caddy como ar
 
 ## Passos de implementação
 
-- [ ] ADR em `docs/architecture/` com o schema `streamworks_catalog_v3` (manifesto, cards, variants, logos, vod_titles).
+- [x] ADR em `docs/architecture/` com o schema `streamworks_catalog_v3` (manifesto, cards, variants, logos, vod_titles).
 - [ ] Gerador no cálculo (`channel_index_build` emite `catalog-v3/`) com testes de schema.
 - [ ] Publicação no pacote do run e `file_server { precompressed gzip }` no Caddy em `/catalog/v3/*`, protegido por token.
 - [ ] Vetores de contrato compartilhados (fixtures) lidos pelos testes de Python, TS e Kotlin.
@@ -49,9 +49,9 @@ Snapshot gerado no cálculo, dentro do pacote do run, servido pelo Caddy como ar
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste de schema do manifesto e das partes com o índice sintético.
-- [ ] Teste: mudar um canal muda exatamente um bucket de cards e um de variants.
-- [ ] Teste: hash do arquivo confere com o manifesto; arquivo imutável não é reescrito.
+- [x] Teste de schema do manifesto e das partes com o índice sintético.
+- [x] Teste: mudar um canal muda exatamente um bucket de cards e um de variants.
+- [x] Teste: hash do arquivo confere com o manifesto; arquivo imutável não é reescrito.
 - [ ] Teste de contrato nos três clientes com os mesmos vetores.
 
 ### Benchmark
@@ -70,3 +70,7 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 ## Notas
 
 - Fase 2 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
+- 2026-12-26: decisão em [catalog-v3.md](../../docs/architecture/catalog-v3.md).
+  Com 7.310 cards, o catálogo completo tem 1,5 MB e a mudança de um canal 92 KB.
+  Por isso o formato usa um só tipo de parte, em 16 arquivos, em vez de quatro
+  tipos e 64 partes. Gerador em `src/catalog_v3.py`.
