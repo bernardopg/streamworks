@@ -499,17 +499,145 @@ describe('VideoPlayer - recuperação após iniciar', () => {
     await onAir(
       { channel: channel({ url: 'http://example.test/live.mpd' }) },
       () => expect(h.dashPlayers).toHaveLength(1),
-      () => { h.dashPlayers[0].emit('dashPlaybackMetadataLoaded') },
+      () => { fireEvent(getVideo(), new Event('loadeddata')) },
     )
     h.dashPlayers[0].emit('dashPlaybackError')
     await act(() => vi.dynamicImportSettled())
     expect(h.dashPlayers).toHaveLength(2)
     expect(h.dashPlayers[1].initialize).toHaveBeenCalledWith(expect.anything(), 'http://example.test/live.mpd', true)
-    act(() => { h.dashPlayers[1].emit('dashPlaybackMetadataLoaded') })
+    fireEvent(getVideo(), new Event('loadeddata'))
     playFor(getVideo(), 11)
     h.dashPlayers[1].emit('dashError', { error: { message: 'Key system access denied!' } })
     await act(() => vi.dynamicImportSettled())
     expect(h.dashPlayers).toHaveLength(2)
+  })
+
+  it('DASH que abre o manifesto e nunca mostra imagem falha no prazo, sem contar como no ar', async () => {
+    const next = channel({ id: 'next', url: 'http://example.test/next.m3u8' })
+    const current = channel({ url: 'http://example.test/live.mpd', clear_keys: { '00000000000000000000000000000001': '00000000000000000000000000000002' } })
+    const { onPlay } = renderPlayer({ channel: current, variants: [current, next] })
+    await waitFor(() => expect(h.dashPlayers).toHaveLength(1))
+    vi.useFakeTimers()
+    h.dashPlayers[0].emit('dashStreamInitialized')
+    h.dashPlayers[0].emit('dashError', { error: { message: 'Key system access denied!' } })
+    await act(() => vi.dynamicImportSettled())
+    // Nunca esteve no ar: troca de fonte comum, sem reconexão.
+    expect(h.dashPlayers).toHaveLength(1)
+    expect(onPlay).toHaveBeenCalledExactlyOnceWith(next, 'inline', [current, next])
+  })
+
+  it('DASH mudo depois do manifesto passa ao caminho seguinte em 15 segundos', async () => {
+    // A primeira montagem só carrega o módulo; o prazo corre no relógio falso.
+    const first = renderPlayer({ channel: channel({ url: 'http://example.test/live.mpd' }) })
+    await waitFor(() => expect(h.dashPlayers).toHaveLength(1))
+    vi.useFakeTimers()
+    first.unmount()
+    renderPlayer({ channel: channel({ url: 'http://example.test/live.mpd' }) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    await act(() => vi.dynamicImportSettled())
+    const player = h.dashPlayers.at(-1)!
+    player.emit('dashStreamInitialized')
+    await act(async () => { await vi.advanceTimersByTimeAsync(14_000) })
+    expect(player.destroy).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+    expect(player.destroy).toHaveBeenCalled()
+    expect(getVideo().src).toContain('mode=hls-transcode')
+  })
+
+  it('pausa no DASH desliga a perseguição da borda', async () => {
+    const { video } = await onAir(
+      { channel: channel({ url: 'http://example.test/live.mpd' }) },
+      () => expect(h.dashPlayers).toHaveLength(1),
+      () => { fireEvent(getVideo(), new Event('loadeddata')) },
+    )
+    fireEvent(video, new Event('pause'))
+    expect(h.dashPlayers[0].updateSettings).toHaveBeenLastCalledWith({ streaming: { liveCatchup: { enabled: false } } })
+  })
+
+  it('canal que cai durante a pausa só reabre no play', async () => {
+    const { video } = await startLive()
+    playFor(video, 11)
+    fireEvent(video, new Event('pause'))
+    for (let i = 0; i < 2; i++) h.hlsInstances[0].emit('hlsError', 'hlsError', { fatal: true })
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(1)
+    fireEvent(video, new Event('play'))
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(2)
+  })
+
+  it('erro no meio de programa gravado não vira queda de canal', async () => {
+    const { video } = await startLive()
+    Object.defineProperty(video, 'duration', { configurable: true, value: 3000 })
+    playFor(video, 11)
+    h.hlsInstances[0].emit('hlsError', 'hlsError', { fatal: true })
+    await act(() => vi.dynamicImportSettled())
+    // Segue para o relay da mesma fonte, como qualquer falha de arquivo.
+    expect(h.hlsInstances).toHaveLength(1)
+    expect(h.mpegtsPlayers).toHaveLength(1)
+  })
+
+  it('origem muda dá lugar à outra fonte em duas tentativas de 5 segundos', async () => {
+    const { video, next, variants, onPlay } = await startLive()
+    playFor(video, 11)
+    await act(async () => { await vi.advanceTimersByTimeAsync(8_000) })
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(2)
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_500) })
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(3)
+    expect(onPlay).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(onPlay).toHaveBeenCalledExactlyOnceWith(next, 'inline', variants)
+  })
+
+  it('FFmpeg do desktop com duração finita não é confundido com transmissão encerrada', async () => {
+    const { video, onPlay } = await startLive()
+    h.hlsInstances[0].emit('hlsLevelLoaded', 'hlsLevelLoaded', { details: { live: true } })
+    // Queda antes de estabilizar desce pelos caminhos da mesma fonte.
+    h.hlsInstances[0].emit('hlsError', 'hlsError', { fatal: true })
+    await act(() => vi.dynamicImportSettled())
+    h.mpegtsPlayers[0].emit('mpegtsError')
+    await act(() => vi.dynamicImportSettled())
+    expect(video.getAttribute('src')).toContain('mode=hls-transcode')
+    Object.defineProperty(video, 'videoWidth', { configurable: true, value: 1280 })
+    Object.defineProperty(video, 'duration', { configurable: true, value: 12 })
+    fireEvent(video, new Event('loadeddata'))
+    expect(video.getAttribute('src')).toContain('mode=hls-transcode')
+    expect(onPlay).not.toHaveBeenCalled()
+  })
+
+  it('no player da Apple, voltar no tempo é escolha e não é desfeito', async () => {
+    removeElectron()
+    h.mpegtsSupported = false
+    h.hlsSupported = false
+    const range = { end: 100 }
+    const { video } = await onAir(
+      { channel: channel({ url: 'http://example.test/live.ts' }) },
+      () => expect(getVideo().getAttribute('src')).toContain('/stream-transcode'),
+      () => {
+        Object.defineProperty(getVideo(), 'seekable', { configurable: true, value: { length: 1, start: () => 0, end: () => range.end } })
+        getVideo().currentTime = 90
+        fireEvent(getVideo(), new Event('loadeddata'))
+      },
+    )
+    const stallThenMove = () => {
+      act(() => vi.advanceTimersByTime(4_000))
+      video.currentTime += 1
+      act(() => vi.advanceTimersByTime(1_000))
+    }
+    // Travada: volta à distância normal da borda.
+    range.end = 140
+    stallThenMove()
+    expect(video.currentTime).toBe(130)
+    act(() => { fireEvent(video, new Event('seeking')); vi.advanceTimersByTime(1_000) })
+    // Quem assiste volta um minuto: a travada seguinte não o traz de volta.
+    video.currentTime = 70
+    fireEvent(video, new Event('seeking'))
+    act(() => vi.advanceTimersByTime(1_000))
+    stallThenMove()
+    expect(video.currentTime).toBe(71)
   })
 
   it('player nativo (iPhone, iPad) que cai no ar recarrega o mesmo endereço', async () => {
@@ -1313,7 +1441,7 @@ describe('VideoPlayer - caminho MPEG-TS e content-type override', () => {
 })
 
 describe('VideoPlayer - caminho DASH', () => {
-  it('STREAM_INITIALIZED marca playing usando a URL direta primeiro', async () => {
+  it('o primeiro quadro marca playing, com a URL direta primeiro', async () => {
     renderPlayer({ channel: channel({ url: 'http://example.test/live.mpd' }) })
     await waitFor(() => expect(h.dashPlayers.length).toBe(1))
     const player = h.dashPlayers[0]
@@ -1337,6 +1465,7 @@ describe('VideoPlayer - caminho DASH', () => {
       }),
     )
     player.emit('dashStreamInitialized')
+    fireEvent(getVideo(), new Event('loadeddata'))
     await waitPlaying()
   })
 

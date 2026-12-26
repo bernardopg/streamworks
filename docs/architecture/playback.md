@@ -49,9 +49,20 @@ player nativo. A lógica pura fica em `lib/liveRecovery.ts` e em
 2. **Trocar de fonte.** Com outra fonte no card, troca depois de três
    tentativas ou 8 s de imagem parada. Prefere a mesma qualidade, depois a
    melhor da mesma edição, depois outra edição. A fonte que caiu descansa 60 s.
+   Uma travada só se confirma depois de 8 s (12 s com relay ou FFmpeg) e ainda
+   garante duas tentativas de 5 s: origem muda leva cerca de 20 s para trocar.
+   No Android, com a tela apagada ou o app em segundo plano, não há troca: quem
+   troca é a tela do player, então o áudio insiste na mesma fonte.
 3. **Dar a volta na lista.** Com todas caídas, tenta a que caiu há mais tempo a
    cada 5 s, sem tela de erro, por até 10 min.
-4. **Sem rede**, espera a rede voltar sem gastar tentativa.
+4. **Sem rede**, espera a rede voltar sem gastar tentativa nem prazo.
+5. **Pausado**, espera o play. O canal que cai durante a pausa não volta a tocar
+   sozinho.
+
+Só vídeo estável renova o prazo de 10 min. A fonte que mostra um quadro e cai
+não prende o canal em reconexão sem fim. No DASH, o manifesto aberto não conta
+como canal no ar: vale o primeiro quadro. Com o Cast ativo a recuperação é do
+receptor.
 
 Canal que nunca abriu mantém o fluxo antigo: os caminhos da mesma fonte e, na
 falha, a próxima fonte ou a tela de erro.
@@ -61,7 +72,8 @@ Detalhes que não são óbvios:
 - **Lista encerrada não é tocada de novo.** Uma fonte que era ao vivo e volta com
   `#EXT-X-ENDLIST` continua encerrada na origem. Abri-la repetiria os últimos
   segundos a cada tentativa. Lista que sempre teve fim (canal em laço) reabre do
-  começo, e arquivo de 10 min ou mais pode terminar: é programa gravado.
+  começo, e arquivo de 10 min ou mais pode terminar: é programa gravado, e erro
+  nele segue o fluxo antigo.
 - **Imagem parada com a origem recusando** (HLS no Hub) vira queda em 2 s, não
   nos 8 s de um travamento sem explicação. Com relay ou FFmpeg o prazo é 12 s.
 - **Atraso.** Reabrir já começa na borda. Travada curta soma atraso: o `hls.js`,
@@ -80,11 +92,12 @@ Medição de 2026-12-25 contra a origem sintética `apps/hub/e2e/liveOrigin.ts`
 
 | Queda | Hub web | Android (Moto G7) |
 | --- | --- | --- |
-| HLS encerrado (`ENDLIST`), volta após a origem | 3,4 s (antes: não voltava em 40 s) | 1,8 s |
-| HLS recusado (503), volta após a origem | 2,2 s | 5,9 s |
-| MPEG-TS fechado, volta após a origem | 1,6 s | 4,8 s |
-| MPEG-TS mudo, volta após a origem | 5,5 s | 2,4 s |
-| Fonte morta, outra fonte no ar | 4,3 s | 4,4 s |
+| HLS encerrado (`ENDLIST`), volta após a origem | 3,1 s (antes: não voltava em 40 s) | 2,9 s |
+| HLS recusado (503), volta após a origem | 2,2 s | 3,8 s |
+| MPEG-TS fechado, volta após a origem | 2,8 s | 2,8 s |
+| MPEG-TS mudo, volta após a origem | 6,8 s | 2,4 s |
+| Fonte morta, outra fonte no ar | 4,1 s | 3,4 s |
+| HLS recusado com o app em segundo plano | — | 2,0 s |
 
 O teste do Hub é `e2e/liveRecovery.spec.ts`; o do Android é
 `LiveRecoveryDeviceTest`, que roda com o argumento `liveOrigin`.

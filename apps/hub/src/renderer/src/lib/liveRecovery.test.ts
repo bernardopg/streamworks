@@ -63,6 +63,33 @@ describe('LiveSession', () => {
     expect(s.next(list, 'pt', 1_000 + LIVE_SOURCE_REST_MS)).toEqual({ id: '4k-2', delayMs: 0 })
   })
 
+  it('fonte que só mostra um quadro e cai não renova o prazo geral', () => {
+    const s = new LiveSession()
+    s.ready(0)
+    for (let now = 5_000; now < LIVE_RECOVERY_LIMIT_MS; now += 5_000) {
+      expect(s.next(undefined, 'só', now)).not.toBeNull()
+      s.ready(now + 1_000)
+    }
+    expect(s.next(undefined, 'só', LIVE_RECOVERY_LIMIT_MS)).toBeNull()
+  })
+
+  it('o relógio dos prazos para enquanto não há o que tentar', () => {
+    vi.useFakeTimers({ now: 1_000 })
+    try {
+      const s = new LiveSession()
+      s.hold()
+      vi.advanceTimersByTime(5_000)
+      s.hold()
+      expect(s.now()).toBe(1_000)
+      s.release()
+      s.release()
+      vi.advanceTimersByTime(2_000)
+      expect(s.now()).toBe(3_000)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('canal de uma fonte insiste nela até o prazo', () => {
     const s = new LiveSession()
     s.ready(0)

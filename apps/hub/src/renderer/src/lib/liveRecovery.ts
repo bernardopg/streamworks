@@ -11,6 +11,8 @@ export const LIVE_STABLE_MS = 10_000
 /** Insistência no caminho que tocava antes de ir para outra fonte: três tentativas ou este prazo. */
 export const LIVE_SWITCH_AFTER_MS = 8_000
 const SWITCH_AFTER_ATTEMPTS = 3
+/** Prazo de cada reabertura havendo outra fonte: origem muda não pode gastar o prazo cheio duas vezes. */
+export const LIVE_REOPEN_TIMEOUT_MS = 5_000
 /** Sem outra fonte, insiste nele por mais tempo antes de refazer tudo. */
 export const LIVE_ONLY_SOURCE_MS = 120_000
 const RETRY_DELAYS_MS = [0, 500, 1_500, 3_000]
@@ -31,21 +33,33 @@ export class LiveSession {
   private failedAt = new Map<string, number>()
   private downAt: number | null = null
   private attempts = 0
+  private heldAt: number | null = null
+  private heldFor = 0
   /** Fontes que já se mostraram ao vivo: uma lista com fim é a transmissão encerrada. */
   readonly live = new Set<string>()
 
   /** O canal já esteve no ar: a queda não deve terminar em tela de erro. */
   get wasOnAir(): boolean { return this.onAirAt !== null }
 
+  /** Relógio dos prazos. Para enquanto não há o que tentar: sem rede, ou com o vídeo pausado. */
+  now(): number { return (this.heldAt ?? Date.now()) - this.heldFor }
+  hold(): void { this.heldAt ??= Date.now() }
+  release(): void {
+    if (this.heldAt === null) return
+    this.heldFor += Date.now() - this.heldAt
+    this.heldAt = null
+  }
+
   ready(now: number): void {
-    this.onAirAt = now
+    this.onAirAt ??= now
     this.readyAt = now
   }
 
   /** Queda com o canal no ar, com a imagem parada desde `stoppedAt`. Verdadeiro: insistir no mesmo caminho. */
   dropped(now: number, stoppedAt = now): boolean {
     const played = this.readyAt === null ? 0 : now - this.readyAt
-    if (this.readyAt !== null) this.onAirAt = now
+    // Fonte que só mostra um quadro e cai não renova o prazo geral.
+    if (played >= LIVE_STABLE_MS) this.onAirAt = now
     this.readyAt = null
     this.drops = [...this.drops.filter(at => now - at <= FLAP_WINDOW_MS), now]
     if (this.drops.length > MAX_FLAPS) this.downAt = null

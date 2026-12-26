@@ -25,7 +25,7 @@ import SeekBar from './SeekBar'
 import SubtitleControl from './SubtitleControl'
 import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiPlay, isElectron, isServerStream } from '@/api/client'
 import { probeStream } from '@/lib/streamProbe'
-import { LiveSession, whenOnline } from '@/lib/liveRecovery'
+import { LIVE_REOPEN_TIMEOUT_MS, LiveSession, whenOnline } from '@/lib/liveRecovery'
 import { formatPlaybackClock } from '@/lib/format'
 import { displayTitle, friendlySourceName, resolutionLabel, sourceLabels } from '@/lib/display'
 import { formatClock, useGuide } from '@/lib/guide'
@@ -99,6 +99,8 @@ const MAX_AUTO_SOURCE_FALLBACKS = 3
 const LIVE_STALL_TIMEOUT_MS = 12000
 // HLS e DASH direto da origem não têm relay reconectando por trás.
 const DIRECT_STALL_TIMEOUT_MS = 8000
+/** MPD, licença e primeiro segmento, com as repetições do dash.js. */
+const DASH_OPEN_TIMEOUT_MS = 15000
 // Imagem parada e origem recusando os pedidos: não há o que esperar.
 const REFUSED_STALL_TIMEOUT_MS = 2000
 // Programa gravado publicado como canal: chegar ao fim é normal.
@@ -447,23 +449,34 @@ export default function VideoPlayer({
     let proxied = proxyUrl(url)
 
     const stillCurrent = () => loadSeqRef.current === seq
+    const session = liveSessionRef.current
+    // Programa gravado publicado como canal: pode terminar e não entra na volta ao ar.
+    let recording = false
+    // Sem rede nenhuma fonte abre: a espera não gasta o prazo da recuperação.
+    const afterNetwork = (run: () => void, delayMs: number) => {
+      if (navigator.onLine === false) session.hold()
+      const cancel = whenOnline(() => {
+        session.release()
+        if (stillCurrent()) run()
+      }, delayMs)
+      loadCleanupRef.current.push(() => { cancel(); session.release() })
+    }
     const showError = (msg: string, code = 'player') => {
       if (!stillCurrent()) return
       destroyPlayers()
 
       // Canal que já esteve no ar: volta sozinho, na melhor fonte disponível,
       // sem tela de erro. O teto de tentativas abaixo é da primeira abertura.
-      if (!isVod && liveSessionRef.current.wasOnAir) {
-        const target = liveSessionRef.current.next(variants, channel.id, Date.now())
+      if (!isVod && !recording && session.wasOnAir) {
+        const target = session.next(variants, channel.id, session.now())
         if (target) {
           const variant = variants?.find(v => v.id === target.id)
           setStatus('loading')
           setConnectionNote(navigator.onLine === false ? 'Sem rede; o canal volta com ela…' : 'A transmissão caiu; reconectando ao vivo…')
-          loadCleanupRef.current.push(whenOnline(() => {
-            if (!stillCurrent()) return
+          afterNetwork(() => {
             if (variant && variant.id !== channel.id) onPlay(variant, 'inline', variants)
             else reloadRef.current()
-          }, target.delayMs))
+          }, target.delayMs)
           return
         }
       }
@@ -602,33 +615,54 @@ export default function VideoPlayer({
     let stallTimeoutMs = LIVE_STALL_TIMEOUT_MS
     let originRefusing = false
     let recorded = () => false
+    // Quem assiste pausou ou voltou no tempo: o atraso é escolha, não defeito.
+    let pausedByUser = false
+    let held = false
+    let onHeld: ((held: boolean) => void) | null = null
+    const setHeld = (value: boolean) => { if (held !== value) { held = value; onHeld?.(value) } }
+    const hasAlternative = () => (variants?.length ?? 0) > 1
+    const openTimeout = (usualMs: number) => reopening && hasAlternative() ? LIVE_REOPEN_TIMEOUT_MS : usualMs
     // Queda com o canal no ar. A origem que reinicia volta em segundos: reabrir
     // o mesmo caminho é mais rápido que descer para o relay ou o FFmpeg, e não
     // deixa o canal preso num caminho pior.
+    let dropWaiting = false
     const lost = (reason?: string, stoppedAt?: number) => {
       if (!stillCurrent()) return
-      if (reopenPath && liveSessionRef.current.dropped(Date.now(), stoppedAt)) insist(reopenPath, reason)
+      if (recorded()) recording = true
+      // Caiu durante a pausa: reabre no play, senão o canal voltaria a tocar sozinho.
+      if (pausedByUser) {
+        if (dropWaiting) return
+        dropWaiting = true
+        session.hold()
+        const resume = () => { session.release(); dropWaiting = false; pausedByUser = false; lost(reason, stoppedAt) }
+        video.addEventListener('play', resume, { once: true })
+        loadCleanupRef.current.push(() => { video.removeEventListener('play', resume); session.release(); dropWaiting = false })
+        return
+      }
+      if (!recording && reopenPath && session.dropped(session.now(), stoppedAt)) insist(reopenPath, reason)
       else recoverLive(reason)
     }
     const insist = (again: (onFail: () => void) => void, reason?: string) => {
       if (!stillCurrent()) return
       destroyPlayers(false)
       recoverLive = finalError
-      const delay = liveSessionRef.current.retry(Date.now(), (variants?.length ?? 0) > 1)
+      const delay = session.retry(session.now(), hasAlternative())
       if (delay === null) {
         finalError(reason)
         return
       }
       reopening = true
       originRefusing = false
+      pausedByUser = false
+      held = false
       setStatus('loading')
       setConnectionNote(prev => prev.endsWith(RECONNECT_NOTE) ? prev : prev + RECONNECT_NOTE)
-      loadCleanupRef.current.push(whenOnline(() => { if (stillCurrent()) again(() => insist(again, reason)) }, delay))
+      afterNetwork(() => again(() => insist(again, reason)), delay)
     }
     // Fonte que era ao vivo e voltou com fim marcado: a transmissão continua
     // encerrada. Tocá-la repetiria os últimos segundos.
-    const endedAtOrigin = () => !isVod && !monitoringLive && liveSessionRef.current.live.has(channel.id)
-    const isRecording = () => !liveSessionRef.current.live.has(channel.id)
+    const endedAtOrigin = () => !isVod && !monitoringLive && session.live.has(channel.id)
+    const isRecording = () => !session.live.has(channel.id)
       && Number.isFinite(video.duration) && video.duration >= RECORDED_MIN_SECONDS
     const markReady = () => {
       if (!stillCurrent()) return
@@ -644,27 +678,35 @@ export default function VideoPlayer({
       }
       if (isVod || monitoringLive) return
       monitoringLive = true
-      liveSessionRef.current.ready(Date.now())
+      if (recorded()) recording = true
+      if (!recording) session.ready(session.now())
       // Distância normal até a borda; travadas somam atraso a ela.
       const edgeLag = () => video.seekable.length ? video.seekable.end(video.seekable.length - 1) - video.currentTime : 0
       const usualLag = edgeLag()
-      let userPaused = false
-      const onPause = () => { if (!video.ended) userPaused = true }
-      video.addEventListener('pause', onPause)
       let position = video.currentTime
-      let lastProgress = Date.now()
+      let lastProgress = session.now()
+      let ownSeek = false
+      const jumpTo = (time: number) => { ownSeek = true; video.currentTime = time }
+      const onPause = () => { if (!video.ended) { pausedByUser = true; setHeld(true) } }
+      const onPlaying = () => { pausedByUser = false }
+      // Só para trás: os players também saltam sozinhos, sempre para a frente.
+      const onSeeking = () => {
+        if (!ownSeek && video.currentTime < position - 1) setHeld(true)
+        ownSeek = false
+      }
       const onEnded = () => { if (!recorded()) lost('A transmissão ao vivo terminou inesperadamente.') }
-      video.addEventListener('ended', onEnded)
+      const listeners = { pause: onPause, play: onPlaying, seeking: onSeeking, ended: onEnded }
+      for (const [name, run] of Object.entries(listeners)) video.addEventListener(name, run)
       const timer = window.setInterval(() => {
         if (!stillCurrent()) return
-        const now = Date.now()
+        const now = session.now()
         if (video.paused || video.seeking || Math.abs(video.currentTime - position) > 0.05) {
           // O hls.js e o mpegts.js já voltam à borda; o player da Apple não.
-          if (!video.paused && now - lastProgress > 2500 && !userPaused
+          if (!video.paused && now - lastProgress > 2500 && !held
             && video.dataset.streamEngine?.startsWith('native') && Number.isFinite(usualLag)
             && edgeLag() > usualLag + LIVE_CATCHUP_SLACK_S) {
-            video.currentTime = video.seekable.end(video.seekable.length - 1) - usualLag
-          }
+            jumpTo(video.seekable.end(video.seekable.length - 1) - usualLag)
+          } else if (held && !video.paused && !video.seeking && edgeLag() <= usualLag + 0.5) setHeld(false)
           position = video.currentTime
           lastProgress = now
           return
@@ -674,7 +716,7 @@ export default function VideoPlayer({
         for (let i = 0; i < video.buffered.length; i++) {
           const start = video.buffered.start(i)
           if (start > video.currentTime && start - video.currentTime < LIVE_GAP_JUMP_MAX_S) {
-            video.currentTime = start + 0.05
+            jumpTo(start + 0.05)
             return
           }
         }
@@ -687,8 +729,7 @@ export default function VideoPlayer({
       }, 1000)
       loadCleanupRef.current.push(() => {
         window.clearInterval(timer)
-        video.removeEventListener('ended', onEnded)
-        video.removeEventListener('pause', onPause)
+        for (const [name, run] of Object.entries(listeners)) video.removeEventListener(name, run)
         monitoringLive = false
       })
     }
@@ -790,7 +831,7 @@ export default function VideoPlayer({
       video.addEventListener('loadeddata', onLoadedData, { once: true })
       video.addEventListener('error', onMediaError)
       loadCleanupRef.current.push(() => video.removeEventListener('error', onMediaError))
-      startupTimer = window.setTimeout(failOnce, 8000)
+      startupTimer = window.setTimeout(failOnce, openTimeout(8000))
       player.load()
       video.play().catch((err) => {
         if (!stillCurrent()) return
@@ -850,10 +891,13 @@ export default function VideoPlayer({
       hlsRef.current = hls
       hls.on(Hls.Events.LEVEL_LOADED, (_e, data) => {
         originRefusing = false
-        if (data.details.live) liveSessionRef.current.live.add(channel.id)
+        if (data.details.live) session.live.add(channel.id)
         else if (endedAtOrigin()) failOnce(reopening ? onFail : finalError)
       })
       recorded = isRecording
+      // Origem muda nem entrega o manifesto. O FFmpeg tem partida lenta e
+      // continua com o prazo contado do manifesto.
+      if (reopening && !src.includes('/stream-transcode?')) startupTimer = window.setTimeout(failOnce, openTimeout(8000))
       hls.loadSource(src)
       hls.attachMedia(video)
       const onData = () => {
@@ -867,7 +911,7 @@ export default function VideoPlayer({
         setHlsLevels(data.levels.map(l => ({ height: l.height ?? 0, bitrate: l.bitrate ?? 0 })))
         setHlsCurrentLevel(-1)
         startPlayback()
-        startupTimer = window.setTimeout(failOnce, 8000)
+        startupTimer ??= window.setTimeout(failOnce, 8000)
       })
       hls.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => {
         setHlsCurrentLevel(data.level)
@@ -897,7 +941,13 @@ export default function VideoPlayer({
     const tryNative = (src: string, onFail: () => void, timeoutMs = 10000, retries = 0, noPicture?: () => void) => {
       let failed = false
       let ready = false
-      let startupTimer: number | null = window.setTimeout(() => onErr(true), timeoutMs)
+      // O fMP4 do FFmpeg no desktop pode ter duração finita sem que a transmissão
+      // tenha fim; só a lista HLS diz se ela acabou ou se é um arquivo.
+      const converted = src.includes('mode=hls-transcode')
+      const playlist = !converted && (src.includes('/stream-transcode?') || effectiveKind === 'hls')
+      let startupTimer: number | null = window.setTimeout(
+        () => onErr(true), converted || src.includes('/stream-transcode?') ? timeoutMs : openTimeout(timeoutMs),
+      )
       const clearStartup = () => {
         if (startupTimer != null) {
           window.clearTimeout(startupTimer)
@@ -917,7 +967,7 @@ export default function VideoPlayer({
         onErr()
       }
       stallTimeoutMs = LIVE_STALL_TIMEOUT_MS
-      recorded = isRecording
+      recorded = converted ? () => false : isRecording
       const onErr = (timedOut = false) => {
         if (failed || !stillCurrent()) return
         failed = true
@@ -939,8 +989,8 @@ export default function VideoPlayer({
           onErr()
           return
         }
-        if (video.duration === Infinity) liveSessionRef.current.live.add(channel.id)
-        else if (endedAtOrigin()) {
+        if (video.duration === Infinity) session.live.add(channel.id)
+        else if (playlist && endedAtOrigin()) {
           failed = true
           cleanup()
           if (reopening) onFail()
@@ -978,9 +1028,15 @@ export default function VideoPlayer({
       // deixaria a instância viva emitindo eventos sobre o <video> do canal
       // seguinte.
       let player: dashjs.MediaPlayerClass | null = null
+      let startupTimer: number | null = null
+      const clearStartupTimer = () => {
+        if (startupTimer != null) window.clearTimeout(startupTimer)
+        startupTimer = null
+      }
       const failOnce = (drm = false) => {
         if (failed || !stillCurrent()) return
         failed = true
+        clearStartupTimer()
         for (const cleanup of loadCleanupRef.current.splice(0)) cleanup()
         recoverLive = finalError
         if (dashRef.current === player) dashRef.current = null
@@ -1019,20 +1075,24 @@ export default function VideoPlayer({
             retryAttempts: { MPD: 4, MediaSegment: 6, InitializationSegment: 4 },
           },
         })
-        const onReady = () => {
-          if (player?.isDynamic?.()) liveSessionRef.current.live.add(channel.id)
+        // Pausa e volta no tempo são de quem assiste; o dash.js as desfaria.
+        onHeld = value => player?.updateSettings({ streaming: { liveCatchup: { enabled: !isVod && !value } } })
+        loadCleanupRef.current.push(clearStartupTimer, () => { onHeld = null })
+        player.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, () => {
+          if (player?.isDynamic?.()) session.live.add(channel.id)
           else if (endedAtOrigin()) {
             if (reopening) failOnce()
             else finalError()
             return
           }
-          markReady()
-        }
-        player.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, () => {
-          onReady()
           video.play().catch(() => {})
         })
-        player.on(dashjs.MediaPlayer.events.PLAYBACK_METADATA_LOADED, onReady)
+        // O manifesto aberto não prova nada: licença e segmentos ainda podem
+        // falhar. No ar é o primeiro quadro.
+        const onData = () => { clearStartupTimer(); markReady() }
+        video.addEventListener('loadeddata', onData, { once: true })
+        loadCleanupRef.current.push(() => video.removeEventListener('loadeddata', onData))
+        startupTimer = window.setTimeout(() => failOnce(), openTimeout(DASH_OPEN_TIMEOUT_MS))
         player.on(dashjs.MediaPlayer.events.ERROR, (event) => {
           if (monitoringLive && !isDrmError(event)) lost()
           else failOnce(isDrmError(event))

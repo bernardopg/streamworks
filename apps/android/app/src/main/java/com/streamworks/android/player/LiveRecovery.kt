@@ -54,7 +54,8 @@ internal class LiveRecovery {
         private set
 
     // Arquivo com fim no catálogo ao vivo (programa gravado): terminar é normal.
-    private var finite = false
+    var finite = false
+        private set
     private var kindKnown = false
     private var sawLive = false
     /** Quedas seguidas sem [STABLE_MS] de vídeo entre elas. */

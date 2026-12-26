@@ -2,11 +2,13 @@ package com.streamworks.android
 
 import android.os.Bundle
 import android.os.SystemClock
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
@@ -34,7 +36,7 @@ import java.net.URL
  * Sem `liveOrigin` o teste é pulado.
  */
 class LiveRecoveryDeviceTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val origin = InstrumentationRegistry.getArguments().getString("liveOrigin").orEmpty()
     private var controller: PlaybackController? = null
@@ -58,6 +60,41 @@ class LiveRecoveryDeviceTest {
         val took = waitFor(playing = true, 20_000)
         report("outra fonte: parou após $held ms, tocou em $took ms")
         assertEquals("$origin/b/index.m3u8", url)
+        assertTrue("levou $took ms", took < 9_000)
+        close()
+    }
+
+    /** Com a tela apagada ninguém troca de fonte: o player insiste na mesma. */
+    @Test
+    fun backgroundAudioComesBackWithoutTheScreen() {
+        open("fundo/index.m3u8", "reserva/index.m3u8")
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        set("fundo", "down")
+        waitFor(playing = false, 30_000)
+        // Mais que os 8 s que, com a tela aberta, levariam à outra fonte.
+        SystemClock.sleep(14_000)
+        set("fundo", "on")
+        val took = waitFor(playing = true, 20_000)
+        report("segundo plano: voltou $took ms depois da origem")
+        assertEquals("$origin/fundo/index.m3u8", url)
+        assertTrue("levou $took ms", took < 9_000)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        close()
+    }
+
+    /** Queda durante a pausa espera o play, e o play reabre o canal. */
+    @Test
+    fun dropDuringPauseWaitsForPlay() {
+        open("pausa/live.ts")
+        onMain { controller!!.localPlayer.pause() }
+        set("pausa", "ended")
+        SystemClock.sleep(5_000)
+        set("pausa", "on")
+        SystemClock.sleep(10_000)
+        assertEquals("tocou sem o play", -1L, position())
+        onMain { controller!!.localPlayer.play() }
+        val took = waitFor(playing = true, 20_000)
+        report("pausa: tocou $took ms depois do play")
         assertTrue("levou $took ms", took < 9_000)
         close()
     }
@@ -119,7 +156,7 @@ class LiveRecoveryDeviceTest {
         while (streak < 3) {
             val elapsed = SystemClock.elapsedRealtime() - start
             assertTrue("o vídeo não ${if (playing) "voltou" else "parou"} em $timeout ms", elapsed < timeout)
-            compose.waitForIdle()
+            if (compose.activityRule.scenario.state == Lifecycle.State.RESUMED) compose.waitForIdle()
             SystemClock.sleep(200)
             val now = position()
             streak = if ((now - last in 50..1_000) == playing) streak + 1 else 0

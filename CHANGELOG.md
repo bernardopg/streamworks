@@ -14,6 +14,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   se ela não volta, passa para outra e dá a volta na lista por até 10 minutos,
   sem tela de erro. Antes, o HLS encerrado pela origem ficava parado no último
   quadro.
+- Hub, PWA e Android: a volta automática respeita a pausa, o salto para trás e a
+  fonte escolhida à mão. No Android ela também funciona com a tela apagada.
 - Hub, PWA e Android: o atraso acumulado em travadas é recuperado aos poucos, e
   o canal reabre sempre na borda do ao vivo.
 - Hub e servidor: o FFmpeg pedia sem pausa a lista HLS que chega sem

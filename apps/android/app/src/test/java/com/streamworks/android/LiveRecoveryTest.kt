@@ -41,6 +41,8 @@ class LiveRecoveryTest {
     @Test
     fun recordedFileInTheLiveCatalogMayEnd() {
         val live = onAir(ts(duration = 40 * 60_000L))
+        assertTrue(live.finite)
+        assertFalse(onAir().finite)
         assertEquals(LiveStep.None, live.failed(60_000, hasAlternative = true))
         assertEquals(LiveStep.None, live.tick(90_000, ts(buffering = true), true))
     }

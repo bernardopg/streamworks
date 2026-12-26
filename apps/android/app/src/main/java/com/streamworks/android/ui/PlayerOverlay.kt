@@ -102,6 +102,7 @@ import com.streamworks.android.catalog.ChannelVariant
 import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
 import com.streamworks.android.data.DiagnosticsLogger
+import com.streamworks.android.player.LiveRecovery
 import com.streamworks.android.player.PipState
 import com.streamworks.android.player.PlaybackController
 import com.streamworks.android.player.PlayerState
@@ -214,18 +215,29 @@ fun PlayerOverlay(
     val resumable = SourceChoice.isTitle(group) || group.key.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX)
     val failedAt = remember(group.key) { mutableMapOf<String, Long>() }
     var lastOnAirMs by remember(group.key) { mutableStateOf<Long?>(null) }
-    var liveSwitch by remember(group.key) { mutableStateOf<LiveFallback?>(null) }
+    var playingSinceMs by remember(currentUrl, reloadToken) { mutableStateOf<Long?>(null) }
+    // Só vídeo estável renova o prazo geral: a fonte que mostra um quadro e cai
+    // deixaria o canal reconectando para sempre.
+    fun leftAir() {
+        val now = controller.liveNow()
+        val since = playingSinceMs ?: return
+        playingSinceMs = null
+        if (!controller.isRecording && (lastOnAirMs == null || now - since >= LiveRecovery.STABLE_MS)) lastOnAirMs = now
+    }
+    // Presa à fonte que caiu: a escolhida à mão durante a espera prevalece.
+    var liveSwitch by remember(group.key, currentUrl, reloadToken, casting) { mutableStateOf<LiveFallback?>(null) }
     LaunchedEffect(liveSwitch) {
         val target = liveSwitch ?: return@LaunchedEffect
         kotlinx.coroutines.delay(target.delayMs)
+        controller.awaitLiveSwitch()
         liveSwitch = null
         if (target.url == currentUrl) onRetry() else onPickVariant(target.url)
     }
     fun playbackFailed(message: String) {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (!resumable && !casting) {
+        val now = controller.liveNow()
+        if (!resumable && !casting && !controller.isRecording) {
             failedAt[currentUrl] = now
-            if (playerState == PlayerState.PLAYING || controller.liveHasPlayed) lastOnAirMs = now
+            leftAir()
             val target = lastOnAirMs?.takeIf { now - it < LIVE_RECOVERY_LIMIT_MS }?.let { liveFallback(group, currentUrl, failedAt, now) }
             if (target != null) {
                 playerState = PlayerState.BUFFERING
@@ -237,10 +249,14 @@ fun PlayerOverlay(
     }
     val currentVariantUrl by rememberUpdatedState(currentUrl)
     val currentGroup by rememberUpdatedState(group)
-    DisposableEffect(controller, group.key) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(controller, group.key, lifecycle) {
         controller.hasAlternativeSource = {
-            val resting = failedAt.filterValues { android.os.SystemClock.elapsedRealtime() - it < LIVE_SOURCE_REST_MS }.keys
-            SourceChoice.nextLive(currentGroup, currentVariantUrl, resting) != null
+            val resting = failedAt.filterValues { controller.liveNow() - it < LIVE_SOURCE_REST_MS }.keys
+            // Quem troca de fonte é esta tela, e em segundo plano ela não roda:
+            // o áudio ficaria mudo até o app voltar. Lá o player insiste na fonte.
+            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                SourceChoice.nextLive(currentGroup, currentVariantUrl, resting) != null
         }
         onDispose { controller.hasAlternativeSource = { false } }
     }
@@ -316,8 +332,9 @@ fun PlayerOverlay(
                         // Até a 1.26 o ponto de um filme era guardado pela URL dele.
                         progressAliases = if (SourceChoice.isTitle(group)) group.variants.flatMap { listOf(it.id, it.url) } else emptyList(),
                         onState = {
-                            if (playerState == PlayerState.PLAYING && it != PlayerState.PLAYING && !resumable) {
-                                lastOnAirMs = android.os.SystemClock.elapsedRealtime()
+                            if (!resumable) {
+                                if (it != PlayerState.PLAYING) leftAir()
+                                else if (playingSinceMs == null) playingSinceMs = controller.liveNow()
                             }
                             playerState = it
                             if (it != PlayerState.ERROR) error = null
