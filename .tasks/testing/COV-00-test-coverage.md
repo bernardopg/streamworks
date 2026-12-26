@@ -26,7 +26,7 @@ antes do usuário. Divisão, metas e critérios de medição em [README.md](READ
 - [x] [COV-03](COV-03-floors-and-ratchet.md): Pisos por componente e catraca de linhas alteradas
 - [ ] [COV-04](COV-04-backend-mutation.md): Backend Python: manter 100% e medir força das asserções com mutação
 - [ ] [COV-05](COV-05-control-room-contracts.md): Control Room: contratos HTTP compartilhados com Hub e Android
-- [ ] [COV-06](COV-06-tools.md): Ferramentas (tools/): de 73,5% para 90%
+- [x] [COV-06](COV-06-tools.md): Ferramentas (tools/): de 73,5% para 90%
 - [x] [COV-07](COV-07-hub-react.md): Hub React: 95% das linhas e 90% dos branches
 - [ ] [COV-08](COV-08-hub-electron.md): Hub Electron (main e preload): de 24,3% para 80%
 - [ ] [COV-09](COV-09-android-unit.md): Android unitário (JVM): de 22,9% para 60%
