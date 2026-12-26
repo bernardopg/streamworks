@@ -5348,8 +5348,14 @@ _IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
 
 
 def _accepts_gzip(handler: BaseHTTPRequestHandler) -> bool:
+    """``gzip`` presente e sem ``q=0``. Sem regex: o texto vem do cliente."""
     headers = getattr(handler, "headers", None) or {}
-    return "gzip" in str(headers.get("Accept-Encoding", "")).lower()
+    for item in str(headers.get("Accept-Encoding", "")).lower().split(","):
+        name, _, params = item.partition(";")
+        if name.strip() == "gzip":
+            key, _, weight = params.partition("=")
+            return key.strip() != "q" or bool(weight.strip().strip("0."))
+    return False
 
 
 @lru_cache(maxsize=64)
@@ -6322,17 +6328,6 @@ def _catalog_v3_files(run: str, country: str, name: str) -> Iterator[Path]:
                 yield snap / "derived/catalog-v3" / country / name
 
 
-def _accepts_gzip(header: str) -> bool:
-    """``gzip`` presente e sem ``q=0``. Sem regex: o texto vem do cliente."""
-    for item in header.lower().split(","):
-        name, _, params = item.partition(";")
-        if name.strip() != "gzip":
-            continue
-        key, _, weight = params.partition("=")
-        return key.strip() != "q" or bool(weight.strip().strip("0."))
-    return False
-
-
 def _serve_catalog_v3(handler: BaseHTTPRequestHandler, path: str, query: str) -> None:
     params = parse_qs(query, keep_blank_values=True)
     country = _catalog_scope_country(params["country"]) if "country" in params else ""
@@ -6369,7 +6364,7 @@ def _serve_catalog_v3(handler: BaseHTTPRequestHandler, path: str, query: str) ->
 
     if match:
         # A parte já está comprimida. Não gaste CPU do host para adaptá-la.
-        if not _accepts_gzip(handler.headers.get("Accept-Encoding", "")):
+        if not _accepts_gzip(handler):
             json_response(
                 handler,
                 {"ok": False, "error": "gzip_required"},
