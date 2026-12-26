@@ -238,6 +238,8 @@ def test_host_fair_order_preserves_candidates_and_per_host_priority():
         "filter",
         "country",
         "environment",
+        "egress",
+        "schema",
         "code",
         "ambiguous",
         "corrupt",
@@ -265,6 +267,10 @@ def test_ingest_cache_invalidates_without_losing_entries(
         monkeypatch.setattr(pipeline, "channel_countries", lambda: {"fixture": "BR"})
     elif change == "environment":
         monkeypatch.setenv("IPTV_UNSAFE_PREFILTER", "1")
+    elif change == "egress":
+        monkeypatch.setenv("STREAMWORKS_EGRESS_ID", "fixture-other")
+    elif change == "schema":
+        monkeypatch.setattr(pipeline, "CATALOG_SCHEMA_VERSION", "fixture-other")
     elif change == "code":
         monkeypatch.setattr(pipeline, "_ingest_code_signature", lambda: "changed")
     elif change == "ambiguous":

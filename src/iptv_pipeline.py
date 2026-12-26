@@ -43,7 +43,7 @@ from iptv_presets import VALIDATION_PRESETS
 from iptv_run_progress import advance as advance_run_progress
 from iptv_run_progress import observe_phase
 from iptv_quality import full_candidate_gate, full_quality_gate
-from iptv_report_archive import read_report_json
+from iptv_report_archive import available_report_days, read_report_json
 from typing import (
     Any,
     Callable,
@@ -66,7 +66,7 @@ from iptv_catalog import (
     CatalogStore,
     Category,
     PipelineRun,
-    ambiguous_tvg_ids,
+    TvgTitles,
     atomic_write_json,
     canonical_group_label,
     canonicalize_stream_url,
@@ -6334,6 +6334,7 @@ def _ingest_signature(run: PipelineRun) -> str:
     policy = {
         "config": run.config_hash,
         "effective_config": config.hexdigest(),
+        "egress": os.environ.get("STREAMWORKS_EGRESS_ID", "").strip() or "unknown",
         "code": _ingest_code_signature(),
         "schema": CATALOG_SCHEMA_VERSION,
         "canonical_groups": DEFAULT_CANONICAL_GROUPS,
@@ -6759,6 +6760,12 @@ def _prefer_origin(
     return better_rank
 
 
+def _merge_file_version(path: Path) -> tuple[int, int, int, int]:
+    """Não misture a identidade do primeiro passe com outra versão da fonte."""
+    info = path.stat()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
 @pipeline_stage
 @observed_operation("merge")
 def merge_playlists(
@@ -6796,12 +6803,15 @@ def merge_playlists(
     # duplicata ganham conjunto, para não alocar 1,6 M sets no catálogo amplo.
     source_aliases: dict[str, set[str]] = {}
     kept_by_source_url: collections.Counter[str] = collections.Counter()
-    origins: list[tuple[Entry, int]] = []
-    seen_literal: set[str] = set()
+    titles = TvgTitles()
+    track_titles = current_pipeline_run() is not None and catalog_mode() != "off"
+    origin_counts: list[int] = []
+    versions: dict[Path, tuple[int, int, int, int]] = {}
+    seen_literal: set[bytes] = set()
     canonical_duplicates = 0
     literal_duplicates = 0
     duplicates_by_host: dict[str, int] = {}
-    query_endpoints: dict[str, set[str]] = {}
+    query_endpoints: dict[str, str | set[str]] = {}
     file_stats: list[dict[str, object]] = []
     vod_sidecar = CURRENT_DIR / VOD_MERGED_NAME
     spill = (
@@ -6813,10 +6823,13 @@ def merge_playlists(
     feedback(f"merge: {len(files)} arquivos em {input_root}")
     try:
         for i, file in enumerate(files, 1):
+            if track_titles:
+                versions[file] = _merge_file_version(file)
             source = SourceSpec(
                 file.stem, str(file), file.parent.name, "raw download", "fetch"
             )
             parsed_count = 0
+            vod_count = 0
             capped = False
             for ordinal, entry in enumerate(
                 iter_playlist_file(
@@ -6842,16 +6855,25 @@ def merge_playlists(
                 identity_key = (
                     identity.cache_key if collapse_allowed else f"literal:{entry.url}"
                 )
-                if spill is not None and classify_vod(entry) is not None:
+                is_vod = classify_vod(entry) is not None
+                if is_vod:
+                    vod_count += 1
+                if spill is not None and is_vod:
                     if spill.offer(entry, identity_key):
                         kept_by_source_url[entry.source_url] += 1
                     continue
-                origins.append((entry, ordinal))
-                if entry.url in seen_literal:
+                if track_titles:
+                    titles.add(entry)
+                literal = hashlib.blake2b(entry.url.encode(), digest_size=8).digest()
+                if literal in seen_literal:
                     literal_duplicates += 1
-                seen_literal.add(entry.url)
+                seen_literal.add(literal)
                 endpoint = identity.canonical_url.split("?", 1)[0]
-                query_endpoints.setdefault(endpoint, set()).add(identity.canonical_url)
+                variant = query_endpoints.setdefault(endpoint, identity.canonical_url)
+                if isinstance(variant, set):
+                    variant.add(identity.canonical_url)
+                elif variant != identity.canonical_url:
+                    query_endpoints[endpoint] = {variant, identity.canonical_url}
                 previous = candidates.get(identity_key)
                 if previous is not None:
                     aliases = source_aliases.setdefault(
@@ -6885,9 +6907,14 @@ def merge_playlists(
                 "file": str(file),
                 "parsed": parsed_count,
                 "kept": kept,
+                "linear": parsed_count - vod_count,
+                "vod": vod_count,
             }
             if capped:
                 stat["capped_at"] = DEFAULT_SOURCE_MAX_ENTRIES
+            origin_counts.append(
+                parsed_count - vod_count if spill is not None else parsed_count
+            )
             file_stats.append(stat)
             advance_run_progress(i, len(files))
             if i == 1 or i % 100 == 0 or i == len(files):
@@ -6904,6 +6931,7 @@ def merge_playlists(
         spill.close()
 
     entries = [entry for _rank, entry in candidates.values()]
+    del seen_literal
     with operation_phase("merge.sort"):
         entries.sort(key=lambda e: (e.source_group, e.source, e.title.lower(), e.url))
     master_current = CURRENT_DIR / "master.m3u"
@@ -6945,6 +6973,7 @@ def merge_playlists(
             ),
         )
 
+    del candidates, source_aliases
     report = {
         "today": today,
         "files": len(files),
@@ -6974,12 +7003,13 @@ def merge_playlists(
             "decision": "review_only_query_preserved",
         }
         for endpoint, variants in query_endpoints.items()
-        if len(variants) > 1
+        if isinstance(variants, set)
     ]
+    del query_endpoints
     dedup_report = attach_run_metadata(
         {
             "schema": "iptv-dedup/v1",
-            "input_entries": len(origins)
+            "input_entries": sum(origin_counts)
             + (spill.entries_in if spill is not None else 0),
             "vod": spill.report() if spill is not None else None,
             "literal_duplicates": literal_duplicates,
@@ -7005,7 +7035,8 @@ def merge_playlists(
         run = current_pipeline_run()
         if catalog is not None and run is not None:
             with operation_phase("merge.catalog_identity"):
-                ids = ambiguous_tvg_ids(entry for entry, _ordinal in origins)
+                ids = titles.ambiguous
+                del titles
             try:
                 with catalog.transaction(), operation_phase("merge.catalog_persist"):
                     # O digest de cada lote cobre a entrada já enriquecida e a
@@ -7013,14 +7044,37 @@ def merge_playlists(
                     # alterada invalida o próprio lote (e qualquer lote cuja
                     # identidade global mudou), sem descartar o cache das fontes
                     # anteriores que permaneceram byte-equivalentes.
-                    grouped: dict[str, list[tuple[Entry, int]]] = {}
-                    for entry, ordinal in origins:
-                        grouped.setdefault(entry.source_url, []).append(
-                            (entry, ordinal)
-                        )
                     reused_entries = 0
-                    for source_url, batch in grouped.items():
-                        file = Path(source_url)
+                    for file, count, stat in zip(
+                        files, origin_counts, file_stats, strict=True
+                    ):
+                        if not count:
+                            continue
+                        source = SourceSpec(
+                            file.stem,
+                            str(file),
+                            file.parent.name,
+                            "raw download",
+                            "fetch",
+                        )
+                        # O corte vem antes do filtro VOD e a posição original
+                        # conta também as linhas desviadas para o inventário.
+                        rows = itertools.islice(
+                            iter_playlist_file(file, source),
+                            DEFAULT_SOURCE_MAX_ENTRIES or None,
+                        )
+                        batch = [
+                            (item, position)
+                            for position, item in enumerate(rows, 1)
+                            if spill is None
+                            or not stat["vod"]
+                            or classify_vod(item) is None
+                        ]
+                        if (
+                            len(batch) != count
+                            or _merge_file_version(file) != versions[file]
+                        ):
+                            raise ValueError("fonte mudou durante o merge")
                         reused = _persist_ingest_batch(
                             catalog,
                             run,
@@ -7032,9 +7086,10 @@ def merge_playlists(
                         )
                         if reused:
                             reused_entries += len(batch)
+                        del batch
                     report["catalog_ingest"] = {
                         "reused_entries": reused_entries,
-                        "entries": len(origins),
+                        "entries": sum(origin_counts),
                     }
             except Exception as exc:
                 feedback(
@@ -17371,9 +17426,77 @@ def catalog_cutover_status(required_runs: int = 7) -> dict[str, object]:
     }
 
 
+def classify_sources(*, as_json: bool) -> dict[str, Any] | str:
+    """Lê o último merge disponível, sem reabrir playlists nem criar um run."""
+    for day in reversed(available_report_days(REPORTS_DIR)):
+        report = read_report_json(REPORTS_DIR, day, "merge.json")
+        if report is None:
+            # O daily arquiva o merge anterior antes de iniciar o próximo.
+            previous = (REPORTS_DIR / day / "runs").glob("*/merge.json")
+            latest = max(
+                previous, key=lambda path: path.stat().st_mtime_ns, default=None
+            )
+            if latest is not None:
+                report = read_json_file(latest, {})
+        if isinstance(report, dict) and isinstance(report.get("source_files"), list):
+            break
+    else:
+        raise ValueError("nenhum relatório de merge disponível")
+
+    labels = {
+        "vod": "VOD (≥ 90%)",
+        "mixed": "Mistas",
+        "linear": "Lineares",
+        "unknown": "Sem dados",
+    }
+    groups: dict[str, list[dict[str, Any]]] = {key: [] for key in labels}
+    for row in report["source_files"]:
+        if not isinstance(row, dict) or not row.get("file"):
+            continue
+        item: dict[str, Any] = {"source": Path(row["file"]).stem}
+        linear, vod = row.get("linear"), row.get("vod")
+        if not (
+            isinstance(linear, int)
+            and isinstance(vod, int)
+            and linear >= 0
+            and vod >= 0
+            and linear + vod
+        ):
+            groups["unknown"].append(item)
+            continue
+        item.update(linear=linear, vod=vod)
+        kind = "vod" if vod >= 9 * linear else "mixed" if vod else "linear"
+        groups[kind].append(item)
+    if as_json:
+        return {"date": day, **groups}
+    lines = [f"Merge de {day}"]
+    for key, label in labels.items():
+        lines.append(f"{label} ({len(groups[key])})")
+        for item in groups[key]:
+            counts = (
+                ""
+                if key == "unknown"
+                else f" — {item['linear']} linear, {item['vod']} VOD"
+            )
+            lines.append(f"  {item['source']}{counts}")
+    return "\n".join(lines)
+
+
+def configure_sources_parser(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="action", required=True)
+    classify = sub.add_parser(
+        "classify", help="classifica fontes pelo último merge local"
+    )
+    classify.add_argument(
+        "--json", action="store_true", help="imprime o relatório em JSON"
+    )
+    classify.set_defaults(func=lambda args: classify_sources(as_json=args.json))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Streamworks pipeline")
     sub = parser.add_subparsers(dest="cmd", required=True)
+    configure_sources_parser(sub.add_parser("sources", help="relatórios de fontes"))
     preset_names = "|".join(VALIDATION_PRESETS)
     preset_help = (
         f"aplica preset de workers/timeout ({preset_names}); "
@@ -17699,6 +17822,14 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
+    if args.cmd == "sources":
+        try:
+            report = args.func(args)
+        except ValueError as exc:
+            feedback(str(exc), level="error")
+            return 1
+        print(json.dumps(report, ensure_ascii=False, indent=2) if args.json else report)
+        return 0
     # Todo comando operacional recebe um run_id. Chamadas internas preservam o
     # contexto já ativo; comandos puramente de leitura também são inofensivos.
     with pipeline_run():

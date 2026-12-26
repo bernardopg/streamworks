@@ -9,7 +9,7 @@ milestone: M5
 sprint: S08
 tags: [pipeline, performance, catalog]
 related_tasks: [PIPE-01, PIPE-02]
-last_updated: 2026-12-09
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -19,10 +19,19 @@ invalidação antes de mexer em workers.
 
 ## Passos de implementação
 
-- [ ] Replay equivalente cold e warm com fixture sintética.
+- [x] Replay equivalente cold e warm com fixture sintética.
 - [ ] Streaming/cache por conteúdo, configuração e schema; índices revistos.
-- [ ] Testes de invalidação (config, egress, schema).
+- [x] Testes de invalidação (config, egress, schema).
 
 ## Critérios de aceite
 
 - [ ] Ganho reproduzível com memória limitada, sem mudar dedup, metadados nem publicação.
+
+## Notas
+
+- 2026-12-26: o perfil apontou identidade, fingerprint e categoria calculados
+  duas vezes por entrada. Sem a repetição, o replay frio caiu de 1,26 s para
+  0,99 s; o quente não teve ganho provado. O cache de ingestão agora também
+  cai quando muda a saída de rede. Índices e schema ficaram como estavam: o
+  perfil não os apontou.
+- Falta confirmar o ganho no daily de produção.

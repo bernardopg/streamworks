@@ -111,6 +111,7 @@ from iptv_pipeline import (  # noqa: E402
     catalog_stats,
     catalog_verify,
     compare_validations,
+    configure_sources_parser,
     compress_old_data,
     daily_refresh,
     daily_cli_summary,
@@ -2030,6 +2031,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=_HelpFormatter,
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
+    configure_sources_parser(sub.add_parser("sources", help="relatórios de fontes"))
     preset_names = "|".join(VALIDATION_PRESETS)
     preset_help = (
         f"aplica preset de workers/timeout ({preset_names}); "

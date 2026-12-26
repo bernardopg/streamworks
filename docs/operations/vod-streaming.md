@@ -20,14 +20,27 @@ URLs de reprodução e são removidos ao sair da etapa. Depois de um SIGKILL,
 confirme que nenhum job está usando o diretório antes de remover uma sobra.
 Não copie esses arquivos para relatórios.
 
+## Classificação local das fontes
+
+Use `streamworks sources classify` ou `streamworks sources classify --json`.
+O comando lê o último relatório de merge disponível. O nome exibido é o
+do arquivo sem extensão. A contagem considera as entradas lidas antes da
+deduplicação, até o limite configurado por fonte, mesmo com a separação
+de VOD desativada.
+
+Arquivos com pelo menos 90% de VOD ficam em `vod`. Os demais com algum VOD
+ficam em `mixed` e os que só têm canais ficam em `linear`. Arquivos vazios
+ou sem contagens em relatórios antigos ficam em `unknown`. O relatório é
+local e pode conter nomes privados. O comando não altera configurações,
+não faz downloads e não aceita `--apply`.
+
 ## Plano de migração das fontes (PIPE-03, ainda sem ativação)
 
-1. Contar `linear` e `vod` em cada arquivo antes da deduplicação. Relacionar
-   o arquivo ao identificador da linha no manifesto de fetch, com hash da
+1. Relacionar o arquivo ao identificador da linha no manifesto de fetch, com hash da
    configuração e da origem. Recusar correspondência ambígua, amostra
    truncada, vazia, antiga ou recuperada de cache. A primeira coleta de
    uma descoberta gera a mesma medição. Nome e grupo não decidem a mudança.
-2. Registrar `sources classify` nos dois parsers. O relatório propõe mover
+2. O relatório identifica fontes com predominância de VOD
    quando `10 * vod >= 9 * (linear + vod)`. Antes de aplicar, conferir outra
    vez a revisão dos dois arquivos sob o lock dos jobs. Gravar backups
    privados, preservar linhas e comentários, gravar primeiro o destino

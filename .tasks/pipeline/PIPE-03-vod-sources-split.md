@@ -9,7 +9,7 @@ milestone: M5
 sprint: S07
 tags: [pipeline, sources, vod, hub]
 related_tasks: [PIPE-01, PIPE-04, CFG-04]
-last_updated: 2026-12-09
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -19,7 +19,7 @@ cadência, limites e quarentena próprios.
 
 ## Passos de implementação
 
-- [ ] Contar por arquivo `linear` e `vod` em `source_files` no merge.
+- [x] Contar por arquivo `linear` e `vod` em `source_files` no merge.
 - [ ] `streamworks sources classify` (relatório) e `--apply` (move as linhas, com backup), no padrão de `apply_quarantine`: ≥ 90% VOD vira fonte VOD.
 - [ ] `config/sources-vod.txt` no mesmo formato de `sources.txt`; o daily/full baixa só `sources.txt`, o job de VOD só `sources-vod.txt`.
 - [ ] Saúde e quarentena do VOD pelas taxas de `vod-validated`, com limites próprios em `suggest_quarantine*`.
@@ -31,3 +31,10 @@ cadência, limites e quarentena próprios.
 - [ ] Run linear não baixa fonte classificada como VOD; job de VOD não baixa fonte linear.
 - [ ] Classificação reproduzível com fixture sintética; `--apply` idempotente com backup.
 - [ ] Gates Python e Hub verdes.
+
+## Notas
+
+- 2026-12-26: `streamworks sources classify [--json]` lista fontes de VOD
+  (≥ 90%), mistas e lineares pelo último merge, sem mudar configuração. O
+  `--apply` e o `sources-vod.txt` seguem o plano de
+  [vod-streaming.md](../../docs/operations/vod-streaming.md).
