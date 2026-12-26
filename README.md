@@ -76,7 +76,11 @@ gpg --import packaging/keys/streamworks-release-key.asc
 yay -S streamworks-bin
 ```
 
-Os pacotes já trazem o runtime Python do backend.
+Os pacotes já trazem o runtime Python do backend. Use `streamworks-hub --version`
+ou `streamworks-hub --help` mesmo sem sessão gráfica. No AUR, `streamworks`
+também abre o Hub e aceita as mesmas opções. Para comandos operacionais como
+`doctor`, use `./streamworks doctor` na raiz do projeto após a instalação de
+desenvolvimento.
 
 </td>
 <td width="50%" valign="top">

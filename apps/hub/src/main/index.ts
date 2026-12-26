@@ -17,7 +17,7 @@ import type { Event, IpcMainInvokeEvent, NativeImage } from "electron";
 import { join } from "path";
 import { pathToFileURL } from "url";
 import { spawn, execFile, ChildProcess } from "child_process";
-import { cpSync, existsSync, mkdirSync } from "fs";
+import { cpSync, existsSync, mkdirSync, writeSync } from "fs";
 import { randomBytes } from "crypto";
 import { Readable } from "node:stream";
 import {
@@ -45,6 +45,7 @@ import {
   needsVideoReencode,
 } from "./damagedVideo";
 import { BOOT_ID, emitEvent, setEventsRoot } from "./events";
+import { launcherReply } from "./launcher";
 import { ADDON_LINK_SCHEME, findAddonLink } from "./addonLink";
 import {
   initialWindowBounds,
@@ -53,6 +54,14 @@ import {
   saveWindowPreferences,
   type WindowPreferences,
 } from "./windowPreferences";
+
+// Antes do tema, da inicialização gráfica e da trava de instância única.
+// A escrita síncrona evita perder a resposta em pipes ao encerrar o processo.
+const reply = launcherReply(process.argv, app.isPackaged, app.getVersion());
+if (reply) {
+  writeSync(reply.code === 0 ? 1 : 2, reply.text + "\n");
+  process.exit(reply.code);
+}
 
 // `__dirname` vem do electron-vite 6, que o injeta no ESM do processo main
 // (`import.meta.dirname`); declará-lo aqui duplicava o identificador.
