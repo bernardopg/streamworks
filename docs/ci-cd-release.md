@@ -410,6 +410,11 @@ outra: a que não alcança o servidor passa a vez, a primeira que conecta public
 e as seguintes não fazem nada. O workflow só reprova por rota se as quatro
 falharem; qualquer outro erro reprova na hora.
 
+O smoke test baixa também cada arquivo de `/_assets/` e `/fonts/` que a página
+inicial cita. Depois dele, o job confere que `/streamworks` no domínio principal
+e em `www` chega ao subdomínio. Esse redirecionamento depende também do `.htaccess` da
+raiz do domínio, então a falha dele reprova o job sem desfazer o deploy.
+
 ## Secrets
 
 Os secrets vivem no ambiente `release` do repositório (Settings →

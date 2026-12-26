@@ -285,6 +285,12 @@ jobs:
           check /sitemap-index.xml 200
           check "/$MARKER" 403
           check /esta-pagina-nao-existe/ 404 "Este canal saiu do ar"
+          # A página pode abrir sem estilo nem imagem: em 20/12/2026 o HTML
+          # respondia 200 e os arquivos dela, 404.
+          mapfile -t assets < <(grep -oE '(src|href)="/(_assets|fonts)/[^"]+"' _site/index.html \
+            | cut -d'"' -f2 | sort -u)
+          [ "${#assets[@]}" -gt 0 ] || { echo "::error::a página inicial não cita nenhum arquivo"; exit 1; }
+          for asset in "${assets[@]}"; do check "$asset" 200; done
           location=$(curl -s -o /dev/null -w '%{redirect_url}' "${SITE_URL/https:/http:}/")
           [[ "$location" == https://* ]] || { echo "::error::HTTP não redireciona para HTTPS ($location)"; exit 1; }
           echo "ok  http -> https"
@@ -297,6 +303,31 @@ jobs:
           path: _site/revision.txt
           if-no-files-found: error
           retention-days: 1
+
+      # Depende também do .htaccess da raiz do domínio, que não é deste
+      # repositório: reprova o job, mas não desfaz o deploy.
+      - name: Redirecionamento do domínio principal
+        if: steps.smoke.outcome == 'success'
+        run: |
+          set -euo pipefail
+          domain=${REMOTE_PATH#*/domains/}
+          domain=${domain%%/*}
+          failed=0
+          for host in "$domain" "www.$domain"; do
+            for path in "" "/" "/docs/hub/?a=1%20b"; do
+              # Destino final: `www` sem a barra chega lá em dois saltos.
+              location=$(curl -sL --max-redirs 3 -o /dev/null --max-time 20 --retry 3 --retry-all-errors \
+                -w '%{http_code} %{url_effective}' "https://$host/streamworks$path")
+              expected="200 $SITE_URL${path:-/}"
+              if [ "$location" = "$expected" ]; then
+                echo "ok  $host/streamworks$path"
+              else
+                echo "::error::$host/streamworks$path levou a '$location', esperado '$expected'"
+                failed=1
+              fi
+            done
+          done
+          exit "$failed"
 
       - name: Voltar ao backup
         if: >-
