@@ -10848,8 +10848,31 @@ def validate_playlist(
         and validate_stream is _DEFAULT_VALIDATE_STREAM
         and validate_stream_timed is _DEFAULT_VALIDATE_STREAM_TIMED
     )
+    import asyncio
+
     preflight_controller: AdaptiveHostController | None = None
-    if use_async_http and to_test:
+    streaming = (
+        use_async_http
+        and DEFAULT_ACTIVE_PROBE
+        and _env_flag("IPTV_HTTP_PREFLIGHT_STREAM", False)
+    )
+    max_inflight = max(1, max(1, workers) * max(1, DEFAULT_VALIDATION_INFLIGHT_FACTOR))
+    http_limit = max(1, min(DEFAULT_HTTP_PREFLIGHT_MAX_CONNECTIONS, max_inflight))
+    # O teto de 64 foi medido sem ffmpeg. Na sobreposição dividimos o
+    # orçamento entre sockets HTTP e sondas, sem keep-alive ocioso.
+    stream_limit = min(max(1, workers), 32) if streaming else 0
+    per_host = max(1, min(DEFAULT_HTTP_MAX_PER_HOST, DEFAULT_HOST_CONCURRENCY))
+    http_host_limit = max(1, DEFAULT_HTTP_PREFLIGHT_MAX_PER_HOST)
+    if streaming:
+        http_limit = min(http_limit, 64 - stream_limit)
+        http_host_limit = max(1, http_host_limit - per_host)
+    streamed: set[str] = set()
+    callback_failed = False
+
+    def preflight() -> None:
+        nonlocal to_test, preflight_controller, checked_so_far, valid_seen
+        nonlocal preflight_skip_requeued, preflight_deadline_deferred
+        nonlocal async_preflight_deferred, async_http_batches
         http_remaining: list[Entry] = []
         batch_size = DEFAULT_HTTP_PREFLIGHT_BATCH_SIZE
         batches = list(_host_balanced_batches(to_test, batch_size))
@@ -10864,8 +10887,8 @@ def validate_playlist(
         # por URL. Cooldowns são temporais com meia-abertura, então host
         # recuperado volta a ser sondado normalmente.
         preflight_controller = AdaptiveHostController(
-            initial_limit=max(1, DEFAULT_HTTP_MAX_PER_HOST),
-            max_limit=max(1, DEFAULT_HTTP_PREFLIGHT_MAX_PER_HOST),
+            initial_limit=max(1, min(DEFAULT_HTTP_MAX_PER_HOST, http_host_limit)),
+            max_limit=http_host_limit,
             failure_threshold=max(1, DEFAULT_HOST_CIRCUIT_THRESHOLD),
             retry_budget_per_host=max(0, DEFAULT_HTTP_RETRY_BUDGET_PER_HOST),
         )
@@ -10939,6 +10962,17 @@ def validate_playlist(
             # contagens somadas (successes/failures/trips/...) seriam
             # contadas uma vez por lote.
             stats_before = preflight_controller.stats()
+            by_url = {item.url: item for item in http_entries} if streaming else {}
+
+            async def on_live(outcome: HttpValidationResult) -> None:
+                nonlocal callback_failed
+                try:
+                    await admit_live(by_url[outcome.url], outcome)
+                except Exception:
+                    # Erros de cache/rede do consumidor não são fallback HTTP.
+                    callback_failed = True
+                    raise
+
             try:
                 http_results, batch_host_stats = _observed_http_preflight_batch(
                     urls=pairs,
@@ -10946,17 +10980,11 @@ def validate_playlist(
                         1, min(timeout, DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE)
                     ),
                     user_agent=USER_AGENT,
-                    max_connections=max(
-                        1,
-                        min(
-                            DEFAULT_HTTP_PREFLIGHT_MAX_CONNECTIONS,
-                            max(1, workers)
-                            * max(1, DEFAULT_VALIDATION_INFLIGHT_FACTOR),
-                        ),
-                    ),
+                    max_connections=http_limit,
+                    **({"on_live": on_live} if streaming else {}),
                     # O conector só fixa o teto; quem decide a concorrência
                     # real por host é o AIMD do ``preflight_controller``.
-                    max_per_host=max(1, DEFAULT_HTTP_PREFLIGHT_MAX_PER_HOST),
+                    max_per_host=http_host_limit,
                     max_bytes=max(1024, DEFAULT_HTTP_MAX_BYTES),
                     retries=max(0, DEFAULT_HTTP_RETRIES),
                     retry_budget_per_host=max(0, DEFAULT_HTTP_RETRY_BUDGET_PER_HOST),
@@ -10969,6 +10997,8 @@ def validate_playlist(
                 )
                 async_http_batches += 1
             except Exception as exc:
+                if callback_failed:
+                    raise
                 duration_seconds = round(time.monotonic() - batch_started, 2)
                 async_http_batch_timings.append(
                     {
@@ -10987,7 +11017,10 @@ def validate_playlist(
                     level="warn",
                 )
                 continue
-            batch_missing = len({entry.url for entry in batch} - http_results.keys())
+            batch_missing = len(
+                {entry.url for entry in (http_entries if streaming else batch)}
+                - http_results.keys()
+            )
             preflight_deadline_deferred += batch_missing
             for host, host_stats in batch_host_stats.items():
                 aggregate = adaptive_host_stats.setdefault(host, {})
@@ -11073,7 +11106,8 @@ def validate_playlist(
                     continue
                 preflighted_urls.add(entry.url)
                 preflight_details[entry.url] = outcome.detail
-                latency_map[entry.url] = outcome.latency_ms
+                if entry.url not in streamed:
+                    latency_map[entry.url] = outcome.latency_ms
                 if DEFAULT_ACTIVE_PROBE:
                     http_remaining.append(entry)
                 else:
@@ -11100,6 +11134,9 @@ def validate_playlist(
                 batch_timing["deadline_deferred"] = batch_missing
             async_http_batch_timings.append(batch_timing)
             processed += len(batch) - requeued_in_batch
+            if streaming:
+                consume([f for f in future_map if f.done()], refill=False)
+                checked_so_far = len(results)
             flush_cache_updates(force=True)
             requeue_note = (
                 f" reenfileiradas={requeued_in_batch}" if requeued_in_batch else ""
@@ -11138,37 +11175,12 @@ def validate_playlist(
     half_open_probes = 0
     half_open_recoveries = 0
     adaptive_timeouts_applied = 0
-    if DEFAULT_HOST_CIRCUIT_BREAKER and preflight_controller is not None:
-        # Propaga trips do preflight: hosts com circuito aberto agora pulam a
-        # fase ativa sem gastar timeouts de ffmpeg. Host recuperado (cooldown
-        # vencido) não é propagado; as sondas de meia-abertura da fase ativa
-        # continuam reavaliando. Full-validation (breaker off) não herda nada.
-        # ``tripped_hosts`` ainda está vazio aqui e ``open_hosts`` não repete
-        # hosts, então tudo que vier do preflight é herança nova.
-        tripped_hosts.update(preflight_controller.open_hosts())
-        if tripped_hosts:
-            feedback(
-                f"validate: circuit-breaker herdou {len(tripped_hosts)} hosts com "
-                "circuito aberto do preflight"
-            )
-    max_inflight = max(1, max(1, workers) * max(1, DEFAULT_VALIDATION_INFLIGHT_FACTOR))
-    max_inflight = min(max_inflight, active_tests) if active_tests else 0
     concurrency = _ProbeConcurrency(workers)
     resource_sampler = _ValidationResourceSampler()
-    resource_sampler.sample(active_probes=0, queued_probes=active_tests, force=True)
-    if active_tests > 0:
-        feedback(
-            f"validate: iniciando {active_tests} testes ativos "
-            f"(workers={workers} timeout={timeout}s max_inflight={max_inflight})"
-        )
-    with (
-        operation_phase("validate.probes"),
-        cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool,
-    ):
-        pending_iter = iter(next(_host_balanced_batches(to_test, len(to_test)), []))
+    with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         future_map: dict[cf.Future[tuple[bool, str, float]], Entry] = {}
 
-        def submit_next() -> bool:
+        def submit_next(pending_iter: Iterator[Entry], *, live: bool = False) -> bool:
             nonlocal circuit_skipped, half_open_probes, adaptive_timeouts_applied
             while True:
                 try:
@@ -11238,21 +11250,20 @@ def validate_playlist(
                 probe_kwargs,
             )
             future_map[future] = next_entry
+            if live:
+                loop = asyncio.get_running_loop()
+                future.add_done_callback(lambda _: loop.call_soon_threadsafe(ready.set))
             return True
 
-        for _ in range(max_inflight):
-            submit_next()
-
-        while future_map:
-            if network:
-                network.check("validate.probes")
-            done, _pending = cf.wait(
-                future_map,
-                return_when=cf.FIRST_COMPLETED,
-            )
+        def consume(
+            done: Iterable[cf.Future[tuple[bool, str, float]]], *, refill: bool
+        ) -> None:
+            nonlocal valid_seen, checked_so_far, active_done, last_transient_at
+            nonlocal healthy_holds, healthy_trips, half_open_recoveries
             for fut in done:
                 entry = future_map.pop(fut)
-                submit_next()
+                if refill:
+                    submit_next(pending_iter)
                 latency_ms: float | None
                 try:
                     ok, detail, latency_ms = fut.result()
@@ -11353,22 +11364,145 @@ def validate_playlist(
                                     level="warn",
                                 )
                 results.append((entry, ok, detail))
-                checked_so_far += 1
+                checked_so_far = len(results) if streaming else checked_so_far + 1
                 active_done += 1
-                advance_run_progress(active_done, active_tests)
+                if refill:
+                    advance_run_progress(active_done, active_tests)
                 resource_sampler.sample(
                     active_probes=len(future_map),
                     queued_probes=max(0, active_tests - active_done - len(future_map)),
                 )
-                if progress_every > 0 and (
-                    active_done == 1
-                    or active_done % progress_every == 0
-                    or active_done == active_tests
+                if (
+                    progress_every > 0
+                    and (not streaming or len(results) < total_entries)
+                    and (
+                        active_done == 1
+                        or active_done % progress_every == 0
+                        or active_done == active_tests
+                    )
                 ):
                     pct = round((checked_so_far / max(1, total_entries)) * 100, 2)
                     feedback(
                         f"validate: {checked_so_far}/{total_entries} ({pct}%) "
                         f"valid={valid_seen} invalid={checked_so_far - valid_seen} "
+                        f"[ativos {active_done}/{active_tests}]"
+                    )
+
+        ready = asyncio.Event()
+
+        async def admit_live(entry: Entry, outcome: HttpValidationResult) -> None:
+            # Cada produtor retém no máximo uma resposta enquanto espera.
+            # Só a thread do loop altera o mapa, o cache e os contadores.
+            host = urlparse(entry.url).hostname or ""
+            while True:
+                # Vários produtores podem acordar no mesmo giro do loop,
+                # antes que gather propague a exceção e cancele os demais.
+                if callback_failed:
+                    return
+                ready.clear()
+                consume([f for f in future_map if f.done()], refill=False)
+                if entry.url in streamed or preflight_controller is None:
+                    return
+                if preflight_controller.retry_delay(
+                    host
+                ) or preflight_controller.seconds_until_closed([host]):
+                    return
+                if (
+                    len(future_map) < stream_limit
+                    and sum(
+                        urlparse(item.url).hostname == host
+                        for item in future_map.values()
+                    )
+                    < per_host
+                ):
+                    break
+                await ready.wait()
+            if network:
+                network.check("validate.probes")
+            preflighted_urls.add(entry.url)
+            preflight_details[entry.url] = outcome.detail
+            latency_map[entry.url] = outcome.latency_ms
+            streamed.add(entry.url)
+            submit_next(iter((entry,)), live=True)
+
+        if use_async_http and to_test:
+            preflight()
+        active_tests = len(to_test)
+        max_inflight = min(max_inflight, active_tests)
+        if DEFAULT_HOST_CIRCUIT_BREAKER and preflight_controller is not None:
+            # Propaga trips do preflight: hosts com circuito aberto agora pulam a
+            # fase ativa sem gastar timeouts de ffmpeg. Host recuperado (cooldown
+            # vencido) não é propagado; as sondas de meia-abertura da fase ativa
+            # continuam reavaliando. Full-validation (breaker off) não herda nada.
+            tripped_hosts.update(preflight_controller.open_hosts())
+            if tripped_hosts:
+                feedback(
+                    f"validate: circuit-breaker herdou {len(tripped_hosts)} hosts com "
+                    "circuito aberto do preflight"
+                )
+        resource_sampler.sample(
+            active_probes=len(future_map),
+            queued_probes=max(0, active_tests - active_done - len(future_map)),
+            force=True,
+        )
+        if active_tests > 0:
+            feedback(
+                f"validate: iniciando {active_tests} testes ativos "
+                f"(workers={workers} timeout={timeout}s max_inflight={max_inflight})"
+            )
+
+        def pending_probes() -> Iterator[Entry]:
+            nonlocal circuit_skipped
+            remaining = (
+                [item for item in to_test if item.url not in streamed]
+                if streaming
+                else to_test
+            )
+            delayed: list[tuple[float, Entry]] = []
+            for item in next(_host_balanced_batches(remaining, len(remaining)), []):
+                if streaming and preflight_controller is not None:
+                    delay = preflight_controller.retry_delay(
+                        urlparse(item.url).hostname or ""
+                    )
+                    if delay:
+                        delayed.append((time.monotonic() + delay, item))
+                        continue
+                yield item
+            # Uma resposta 429 não pode antecipar o próximo GET via ffmpeg.
+            # Não deixar um prazo arbitrário do servidor paralisar o run.
+            for until, item in sorted(delayed, key=lambda pair: pair[0]):
+                delay = until - time.monotonic()
+                if delay > DEFAULT_HTTP_PREFLIGHT_BATCH_DEADLINE:
+                    circuit_skipped += 1
+                    results.append((item, False, "[circuit-breaker] Retry-After"))
+                    continue
+                if delay > 0:
+                    time.sleep(delay)
+                yield item
+
+        pending_iter = pending_probes()
+        with operation_phase("validate.probes"):
+            for _ in range(max_inflight - len(future_map)):
+                submit_next(pending_iter)
+
+            while future_map:
+                if network:
+                    network.check("validate.probes")
+                done, _pending = cf.wait(
+                    future_map,
+                    return_when=cf.FIRST_COMPLETED,
+                )
+                consume(done, refill=True)
+            if streaming:
+                advance_run_progress(active_done + circuit_skipped, active_tests)
+                if (
+                    progress_every > 0
+                    and total_entries
+                    and len(results) == total_entries
+                ):
+                    feedback(
+                        f"validate: {len(results)}/{total_entries} (100.0%) "
+                        f"valid={valid_seen} invalid={len(results) - valid_seen} "
                         f"[ativos {active_done}/{active_tests}]"
                     )
     # O reteste de 23/12 recuperou 51 transmissões acima de 14 s (mediana
@@ -12322,6 +12456,16 @@ def validate_playlist(
             else "legacy_or_monkeypatched",
             "max_connections": DEFAULT_HTTP_MAX_CONNECTIONS,
             "preflight_max_connections": DEFAULT_HTTP_PREFLIGHT_MAX_CONNECTIONS,
+            **(
+                {
+                    "stream": True,
+                    "stream_probes": len(streamed),
+                    "stream_http_limit": http_limit,
+                    "stream_probe_limit": stream_limit,
+                }
+                if streaming
+                else {}
+            ),
             "batch_size": DEFAULT_HTTP_PREFLIGHT_BATCH_SIZE,
             "batch_deadline_seconds": DEFAULT_HTTP_PREFLIGHT_BATCH_DEADLINE,
             "deadline_deferred": preflight_deadline_deferred,

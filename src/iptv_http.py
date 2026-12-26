@@ -10,6 +10,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from contextvars import ContextVar
+from email.utils import parsedate_to_datetime
+from collections.abc import Awaitable, Callable
 import json
 import os
 from pathlib import Path
@@ -184,6 +186,7 @@ class HostState:
     trips: int = 0
     probes: int = 0
     recoveries: int = 0
+    retry_until: float = 0.0
 
 
 class AdaptiveHostController:
@@ -315,6 +318,10 @@ class AdaptiveHostController:
             for host, state in sorted(self._states.items())
         }
 
+    def retry_delay(self, host: str) -> float:
+        state = self._states.get(host)
+        return max(0.0, state.retry_until - time.monotonic()) if state else 0.0
+
     def host_successes(self, host: str) -> int:
         state = self._states.get(host)
         return state.successes if state else 0
@@ -428,6 +435,9 @@ def _is_hls(url: str, content_type: str, body: bytes) -> bool:
 # URL final de cada GET da tarefa atual (depois dos redirects). ContextVar e
 # não retorno: a assinatura de ``get_limited`` é usada por retries e testes, e
 # cada validação roda na própria tarefa asyncio.
+_REQUEST_STATE: ContextVar[HostState | None] = ContextVar(
+    "http_request_state", default=None
+)
 _RESPONSE_URL: ContextVar[str] = ContextVar("streamworks_http_response_url", default="")
 _MAX_REFERENCE_URL = 8192
 
@@ -494,6 +504,16 @@ def _keepalive_seconds() -> float:
     return max(0.0, value)
 
 
+def _retry_delay(value: str) -> float:
+    """Retry-After admite segundos inteiros ou data HTTP absoluta."""
+    try:
+        if value.isascii() and value.isdecimal():
+            return float(value)
+        return max(0.0, parsedate_to_datetime(value).timestamp() - time.time())
+    except (ValueError, TypeError, OverflowError, OSError):
+        return 0.0
+
+
 class AsyncHttpClient:
     """Uma ``ClientSession`` por execução com limites explícitos e ``trust_env``."""
 
@@ -506,7 +526,9 @@ class AsyncHttpClient:
         max_per_host: int = 8,
         max_bytes: int = 32_768,
         retries: int = 1,
+        streaming: bool = False,
     ) -> None:
+        self.streaming = streaming
         self.timeout_seconds = max(1.0, timeout_seconds)
         self.user_agent = user_agent
         self.max_connections = max(1, max_connections)
@@ -527,7 +549,7 @@ class AsyncHttpClient:
             loop.set_exception_handler(_drop_orphan_dns_errors)
         # Python 3.13 corrigiu no asyncio o vazamento que esta opção contornava;
         # mantê-la nessas versões só produz DeprecationWarning no aiohttp.
-        keepalive = _keepalive_seconds()
+        keepalive = 0.0 if self.streaming else _keepalive_seconds()
         connector_options: dict[str, Any] = {
             "limit": self.max_connections,
             "limit_per_host": self.max_per_host,
@@ -576,6 +598,13 @@ class AsyncHttpClient:
         async with self._session.get(
             url, headers=request_headers, allow_redirects=True
         ) as response:
+            if self.streaming and response.status in {429, 503}:
+                state = _REQUEST_STATE.get()
+                if state is not None:
+                    delay = _retry_delay(
+                        response.headers.get("Retry-After", "").strip()
+                    )
+                    state.retry_until = max(state.retry_until, time.monotonic() + delay)
             body = await response.content.read(self.max_bytes)
             _RESPONSE_URL.set(str(response.url))
             return (
@@ -596,6 +625,10 @@ class AsyncHttpClient:
         """Repete somente GET transitório, com jitter curto e orçamento do host."""
         for attempt in range(self.retries + 1):
             try:
+                if self.streaming:
+                    while (delay := state.retry_until - time.monotonic()) > 0:
+                        await asyncio.sleep(delay)
+                    _REQUEST_STATE.set(state)
                 result = await self.get_limited(url, headers=headers)
             except BaseException as exc:
                 failure = _failure_from_exception(exc)
@@ -654,6 +687,10 @@ class AsyncHttpClient:
                 )
                 manifest_url = _RESPONSE_URL.get() or url
             except BaseException as exc:
+                # No modo legado mantemos a classificação anterior. Na janela
+                # o cancelamento precisa chegar ao dono do prazo do lote.
+                if self.streaming and not isinstance(exc, Exception):
+                    raise
                 failure = _failure_from_exception(exc)
                 stages.append(
                     StageResult("dns_connect", False, 0.0, failure, type(exc).__name__)
@@ -757,6 +794,8 @@ class AsyncHttpClient:
                             headers=headers,
                         )
                     except BaseException as exc:
+                        if self.streaming and not isinstance(exc, Exception):
+                            raise
                         failure = _failure_from_exception(exc)
                         stages.append(
                             StageResult(
@@ -1032,6 +1071,7 @@ async def validate_http_urls(
     failure_threshold: int = 12,
     controller: AdaptiveHostController | None = None,
     batch_deadline_seconds: float | None = None,
+    on_live: Callable[[HttpValidationResult], Awaitable[None]] | None = None,
 ) -> tuple[dict[str, HttpValidationResult], dict[str, dict[str, int | float]]]:
     """Valida URLs HTTP em lote compartilhando sessão, DNS cache e conexões.
 
@@ -1054,6 +1094,7 @@ async def validate_http_urls(
         max_per_host=max_per_host,
         max_bytes=max_bytes,
         retries=retries,
+        streaming=on_live is not None,
     ) as client:
         pairs = list(urls)
         # Não criar uma Task por URL. Em listas reais isso pode significar dezenas
@@ -1076,26 +1117,34 @@ async def validate_http_urls(
                 }
                 if request_headers:
                     validate_kwargs["request_headers"] = request_headers
-                responses.append(
-                    await client.validate_url(
-                        url,
-                        controller,
-                        **validate_kwargs,  # type: ignore[arg-type]
-                    )
+                result = await client.validate_url(
+                    url,
+                    controller,
+                    **validate_kwargs,  # type: ignore[arg-type]
                 )
+                # Registra antes da espera: se o prazo vencer na fila, o
+                # chamador ainda pode sondar a URL sem repetir o GET.
+                responses.append(result)
+                if on_live is not None and result.ok:
+                    await on_live(result)
 
         workers = [
             asyncio.create_task(worker())
             for _ in range(min(max_connections, len(pairs)))
         ]
         if workers:
+            deadline = None
             try:
                 if batch_deadline_seconds is None:
                     await asyncio.gather(*workers)
                 else:
-                    async with asyncio.timeout(max(0.001, batch_deadline_seconds)):
+                    async with asyncio.timeout(
+                        max(0.001, batch_deadline_seconds)
+                    ) as deadline:
                         await asyncio.gather(*workers)
             except TimeoutError:
+                if on_live is not None and (deadline is None or not deadline.expired()):
+                    raise
                 # Resultados concluídos continuam úteis; o chamador encaminha
                 # URLs ausentes à validação ativa sem bloquear o lote inteiro.
                 pass
