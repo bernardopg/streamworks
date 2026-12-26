@@ -34,7 +34,7 @@ conferência dele com o primeiro run do CI estão em
 | Control Room | `src/control_room_*` | **99,6%** (4.106/4.124) | 98,6% (1.452/1.472) | 0/2 | 99,0% | 100% |
 | Ferramentas | `tools/` | **80,3%** (4.198/5.227) | 75,9% (1.340/1.766) | 7/36 | 79,8% | 90% |
 | Hub React | `apps/hub/src/renderer/` | **93,5%** (3.870/4.137) | 85,0% (4.098/4.823) | 0/65 | 93,0% | 95% |
-| Hub Electron | `apps/hub/src/main/`, `src/preload/` | **89,8%** (1.258/1.401) | 78,0% (771/989) | 0/18 | 89,3% | 80% |
+| Hub Electron | `apps/hub/src/main/`, `src/preload/` | **89,8%** (1.258/1.401) | 78,0% (771/989) | 0/18 | 89,3% | 90% |
 | Android (JVM) | `apps/android/app/src/main/` | **33,8%** (2.939/8.686) | 35,9% (2.281/6.352) | 22/71 | 33,3% | 60% |
 | Relatório estático | `src/reporting/dashboard/` | **90,9%** (1.078/1.186), no Chromium | sem medição | 0/1 | 90,4% | 95% |
 | Site público | `site/src/`, `site/scripts/` | **24,3%** (154/633), `.astro` estimado | 46,9% (122/260) | 11/21 | 23,8% | 80% |
