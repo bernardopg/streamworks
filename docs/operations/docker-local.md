@@ -97,6 +97,20 @@ do `.env`, e `tools/ci/load_env.sh` as reaplica depois do `.env`. Consequências
   `docker compose restart`: o restart regrava o snapshot com o ambiente antigo
   do contêiner, e as chaves editadas passariam a contar como sobrescritas.
 
+A Control Room e o bot conferem a data de modificação, o tamanho e o inode do
+arquivo antes de reutilizar a leitura em memória. Cada job recebe os ajustes
+e `STREAMWORKS_SETTINGS_VERSION` ao preparar seu ambiente. Uma gravação
+posterior vale para o próximo job. A exportação pode conter credenciais do
+Telegram e do TMDB. Não imprima a saída de `runtime_settings.py --export`,
+não habilite rastreamento do shell e evite registrar o ambiente inteiro.
+
+Essa precedência vale para processos que compartilham os volumes. Com cálculo
+e publicação em máquinas distintas, a publicação copia `config/` do cálculo
+para o host. Alterações no host não voltam automaticamente ao cálculo e uma
+nova cópia pode substituí-las. O arquivo `data/runtime_secrets.json` fica
+fora dessa cópia. Configure as credenciais na máquina consumidora. O gateway
+lê a credencial de playlist do próprio ambiente ao iniciar.
+
 Para conferir o que um job enxerga:
 
 ```bash

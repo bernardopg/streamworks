@@ -76,6 +76,7 @@ from iptv_vod_metadata import (  # noqa: E402
 from iptv_vod_metadata import (  # noqa: E402
     DEFAULT_STATE_PATH as VOD_ENRICH_STATE,
 )
+import secret_store  # noqa: E402
 from iptv_vod_metadata import enrich_from_env, omdb_refresh_from_env  # noqa: E402
 from iptv_source_triage import format_summary, run_source_triage  # noqa: E402
 import iptv_source_policy  # noqa: E402
@@ -1832,16 +1833,32 @@ def _run_vod_enrich(args: argparse.Namespace) -> object:
     database = database or playlists / "current" / "vod.db"
     if not database.is_file():
         raise RuntimeError("catálogo VOD ausente; rode `streamworks vod` antes")
-    summary = enrich_from_env(
-        database,
-        VOD_METADATA_CACHE,
-        state_path=VOD_ENRICH_STATE,
-        kinds=("movie", "series") if args.kind == "all" else (args.kind,),
-        budget=args.budget,
-        workers=args.workers,
-        refresh=args.refresh,
-        log=feedback,
-    )
+    # O job avulso da fila não passa pelo export dos wrappers. Dentro de
+    # um run, mantenha a credencial congelada no início, mesmo se revogada.
+    key = "TMDB_API_TOKEN"
+    previous = os.environ.get(key)
+    override = None
+    if "STREAMWORKS_SETTINGS_VERSION" not in os.environ:
+        override = secret_store.overrides(ROOT / "config").get(key)
+    if override:
+        os.environ[key] = override
+    try:
+        summary = enrich_from_env(
+            database,
+            VOD_METADATA_CACHE,
+            state_path=VOD_ENRICH_STATE,
+            kinds=("movie", "series") if args.kind == "all" else (args.kind,),
+            budget=args.budget,
+            workers=args.workers,
+            refresh=args.refresh,
+            log=feedback,
+        )
+    finally:
+        if override:
+            if previous is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = previous
     if summary is None:
         raise RuntimeError(
             "defina TMDB_API_TOKEN (API Read Access Token em "

@@ -3,22 +3,22 @@
 O `.env` do compose só é relido quando o contêiner é recriado. Estes ajustes
 ficam em `config/runtime_settings.json` (mesmo bind mount de `sources.txt`) e
 os scripts de execução os aplicam por cima do `.env` no início de cada run.
-Só chaves do catálogo abaixo são aceitas: segredos e caminhos continuam no
-`.env`, fora do alcance da UI.
+Apenas chaves do catálogo entram no arquivo. Credenciais ficam em outro volume.
 """
 
 from __future__ import annotations
 
-import json
 import math
 import os
+import secrets
 import shlex
 import sys
-import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from iptv_presets import VALIDATION_PRESETS
+import runtime_config
+import secret_store
+from iptv_presets import DEFAULT_PIPELINE_PRESET, VALIDATION_PRESETS
 
 FILE_NAME = "runtime_settings.json"
 
@@ -92,7 +92,7 @@ SETTINGS: tuple[Setting, ...] = (
         "IPTV_ACTIVE_TRANSIENT_RETRIES",
         "Validação",
         "Retentativas de falha transitória",
-        "",
+        "Quantas vezes repetir uma sondagem após uma falha temporária.",
         "int",
         0,
         5,
@@ -101,7 +101,7 @@ SETTINGS: tuple[Setting, ...] = (
         "IPTV_ACTIVE_DEFERRED_RETRIES",
         "Validação",
         "Passagens adiadas",
-        "",
+        "Zero desliga a segunda passagem. Qualquer valor positivo a habilita.",
         "int",
         0,
         5,
@@ -110,7 +110,7 @@ SETTINGS: tuple[Setting, ...] = (
         "IPTV_ACTIVE_DEFERRED_RETRY_LIMIT",
         "Validação",
         "Teto de streams na 2ª passagem",
-        "",
+        "Limita os itens adiados quando o job não define seu próprio teto.",
         "int",
         0,
         100000,
@@ -119,7 +119,7 @@ SETTINGS: tuple[Setting, ...] = (
         "STREAMWORKS_DAILY_DEFERRED_RETRY_LIMIT",
         "Validação",
         "Teto da 2ª passagem (daily)",
-        "",
+        "Substitui o limite geral na validação diária do preset sweet-full.",
         "int",
         0,
         100000,
@@ -128,7 +128,7 @@ SETTINGS: tuple[Setting, ...] = (
         "STREAMWORKS_FULL_DEFERRED_RETRY_LIMIT",
         "Validação",
         "Teto da 2ª passagem (full)",
-        "",
+        "Substitui o limite geral na validação completa.",
         "int",
         0,
         100000,
@@ -145,7 +145,7 @@ SETTINGS: tuple[Setting, ...] = (
         "IPTV_FULL_MAX_TRANSIENT_PCT",
         "Qualidade",
         "Teto de transitórios (%)",
-        "",
+        "Acima deste percentual, o modo enforcing impede a publicação.",
         "float",
         0,
         100,
@@ -154,7 +154,7 @@ SETTINGS: tuple[Setting, ...] = (
         "IPTV_HEALTH_VALID_WARN_PCT",
         "Qualidade",
         "Queda de válidos para aviso (%)",
-        "",
+        "Dispara aviso quando a quantidade de canais válidos cai além deste percentual.",
         "float",
         0,
         100,
@@ -163,7 +163,7 @@ SETTINGS: tuple[Setting, ...] = (
         "IPTV_HEALTH_VALID_CRITICAL_PCT",
         "Qualidade",
         "Queda de válidos crítica (%)",
-        "",
+        "Eleva o alerta para crítico quando a queda ultrapassa este percentual.",
         "float",
         0,
         100,
@@ -186,7 +186,7 @@ SETTINGS: tuple[Setting, ...] = (
         "IPTV_HOST_CIRCUIT_PROBE_EVERY",
         "Hosts",
         "Sondagem de host aberto a cada N",
-        "",
+        "Com o circuito aberto, testa um em cada N itens para detectar recuperação.",
         "int",
         1,
         10000,
@@ -195,14 +195,14 @@ SETTINGS: tuple[Setting, ...] = (
         "IPTV_AUTO_QUARANTINE_TRANSIENT_HOSTS",
         "Hosts",
         "Quarentena de hosts transitórios",
-        "",
+        "Isola hosts com falhas temporárias recorrentes. O padrão depende do job.",
         "bool",
     ),
     Setting(
         "IPTV_SOURCE_FAILURE_STREAK",
         "Fontes",
         "Falhas seguidas para degradar",
-        "",
+        "Após esta sequência, a verificação de fontes degrada a fonte ativa.",
         "int",
         1,
         30,
@@ -211,7 +211,7 @@ SETTINGS: tuple[Setting, ...] = (
         "IPTV_SOURCE_RECOVERY_STREAK",
         "Fontes",
         "Sucessos seguidos para recuperar",
-        "",
+        "Quantidade de verificações bem-sucedidas para recuperar uma fonte degradada.",
         "int",
         1,
         30,
@@ -220,7 +220,7 @@ SETTINGS: tuple[Setting, ...] = (
         "IPTV_QUARANTINE_REVIVAL_STREAK",
         "Fontes",
         "Sucessos para sair da quarentena",
-        "",
+        "Quantidade de verificações bem-sucedidas antes de reativar uma fonte isolada.",
         "int",
         1,
         30,
@@ -229,7 +229,7 @@ SETTINGS: tuple[Setting, ...] = (
         "IPTV_FFMPEG_MEMORY_LIMIT_MIB",
         "Recursos",
         "Memória por ffmpeg (MiB)",
-        "",
+        "Limita a memória de cada processo de sondagem, em MiB.",
         "int",
         64,
         8192,
@@ -238,7 +238,7 @@ SETTINGS: tuple[Setting, ...] = (
         "IPTV_FFMPEG_THREADS",
         "Recursos",
         "Threads por ffmpeg",
-        "",
+        "Controla o paralelismo interno de cada processo de sondagem.",
         "int",
         1,
         16,
@@ -256,7 +256,7 @@ SETTINGS: tuple[Setting, ...] = (
         "IPTV_CACHE_REVALIDATE_SAMPLE_PCT",
         "Cache",
         "Amostra revalidada do cache (%)",
-        "",
+        "Percentual das entradas em cache que voltam à validação.",
         "float",
         0,
         100,
@@ -265,7 +265,7 @@ SETTINGS: tuple[Setting, ...] = (
         "IPTV_CACHE_ADAPTIVE_VALID_TTL",
         "Cache",
         "TTL adaptativo de válidos (s)",
-        "",
+        "Tempo de validade de uma confirmação adaptativa, em segundos.",
         "int",
         0,
         604800,
@@ -297,12 +297,25 @@ SETTINGS: tuple[Setting, ...] = (
         "choice",
         choices=("weekly", "twice-weekly"),
     ),
-    Setting("IPTV_LOGO_SCAN", "Logos", "Varredura de logos", "", "bool"),
+    Setting(
+        "IPTV_LOG_REQUESTS",
+        "Control Room",
+        "Registrar pedidos",
+        "Ativa o log HTTP no próximo pedido.",
+        "bool",
+    ),
+    Setting(
+        "IPTV_LOGO_SCAN",
+        "Logos",
+        "Varredura de logos",
+        "Verifica as imagens dos canais.",
+        "bool",
+    ),
     Setting(
         "IPTV_LOGO_CONCURRENCY",
         "Logos",
         "Concorrência de logos",
-        "",
+        "Limita as verificações simultâneas de imagens.",
         "int",
         1,
         128,
@@ -405,19 +418,86 @@ def validate(values: object) -> tuple[dict[str, str], dict[str, str]]:
             continue
         try:
             clean[setting.key] = _normalize(setting, value)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             errors[setting.key] = str(exc)
     return clean, errors
 
 
+_DEFAULTS = {
+    "STREAMWORKS_PIPELINE_PRESET": DEFAULT_PIPELINE_PRESET,
+    "STREAMWORKS_DISCOVERY_SCHEDULE": "daily",
+    "IPTV_PRESET_WORKERS": "",
+    "IPTV_PRESET_WORKERS_VPN": "56",
+    "IPTV_HTTP_MAX_CONNECTIONS": "",
+    "IPTV_ACTIVE_FIRST_PASS_TIMEOUT": "8",
+    "IPTV_ACTIVE_TRANSIENT_RETRIES": "1",
+    "IPTV_ACTIVE_DEFERRED_RETRIES": "1",
+    "IPTV_ACTIVE_DEFERRED_RETRY_LIMIT": "0",
+    "STREAMWORKS_DAILY_DEFERRED_RETRY_LIMIT": "0",
+    "STREAMWORKS_FULL_DEFERRED_RETRY_LIMIT": "0",
+    "IPTV_FULL_GATE_MODE": "enforcing",
+    "IPTV_FULL_MAX_TRANSIENT_PCT": "20",
+    "IPTV_HEALTH_VALID_WARN_PCT": "8",
+    "IPTV_HEALTH_VALID_CRITICAL_PCT": "15",
+    "IPTV_HOST_CIRCUIT_BREAKER": "1",
+    "IPTV_HOST_CIRCUIT_BREAKER_DAILY": "1",
+    "IPTV_HOST_CIRCUIT_PROBE_EVERY": "50",
+    "IPTV_AUTO_QUARANTINE_TRANSIENT_HOSTS": "",
+    "IPTV_SOURCE_FAILURE_STREAK": "2",
+    "IPTV_SOURCE_RECOVERY_STREAK": "2",
+    "IPTV_QUARANTINE_REVIVAL_STREAK": "3",
+    "IPTV_FFMPEG_MEMORY_LIMIT_MIB": "640",
+    "IPTV_FFMPEG_THREADS": "1",
+    "IPTV_FFMPEG_MIN_AVAILABLE_MIB": "512",
+    "IPTV_CACHE_REVALIDATE_SAMPLE_PCT": "5",
+    "IPTV_CACHE_ADAPTIVE_VALID_TTL": "3600",
+    "IPTV_LOGO_SCAN": "1",
+    "IPTV_LOGO_CONCURRENCY": "8",
+    "IPTV_LOG_REQUESTS": "0",
+    **{key: row[1] for key, row in JOB_CADENCES.items()},
+}
+
+
+def _schema(setting: Setting) -> dict:
+    key = setting.key
+    consumers = ["pipeline"]
+    if key in JOB_CADENCES:
+        consumers = ["scheduler"]
+    elif key == "IPTV_LOG_REQUESTS":
+        consumers = ["control-room"]
+    elif key in {
+        "IPTV_PRESET_WORKERS_VPN",
+        "IPTV_PRESET_WORKERS",
+        "STREAMWORKS_PIPELINE_PRESET",
+    }:
+        consumers.append("bot")
+    default = _DEFAULTS[key]
+    return dict(
+        asdict(setting),
+        default=default,
+        placeholder=default or "Automático conforme o run",
+        consumers=consumers,
+        apply="immediate" if consumers == ["control-room"] else "next_run",
+    )
+
+
+def _values(raw: dict) -> dict[str, str]:
+    return validate(raw.get("env"))[0]
+
+
 def load(config_dir: Path) -> dict[str, str]:
-    """Overrides válidos gravados; arquivo ausente ou corrompido não derruba o run."""
-    try:
-        raw = json.loads(settings_path(config_dir).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    clean, _ = validate(raw.get("env") if isinstance(raw, dict) else None)
-    return clean
+    return _values(runtime_config.read(settings_path(config_dir)))
+
+
+def get(config_dir: Path, key: str, fallback: str = "") -> str:
+    env = runtime_config.read(settings_path(config_dir)).get("env")
+    value = env.get(key) if isinstance(env, dict) else None
+    if value is not None and key in BY_KEY:
+        try:
+            return _normalize(BY_KEY[key], value)
+        except (TypeError, ValueError, OverflowError):
+            pass
+    return os.environ.get(key, fallback)
 
 
 def save(config_dir: Path, values: object) -> dict:
@@ -425,32 +505,53 @@ def save(config_dir: Path, values: object) -> dict:
     if errors:
         summary = "; ".join(f"{key}: {msg}" for key, msg in errors.items())
         return {"ok": False, "errors": errors, "error": summary}
-    path = settings_path(config_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps({"env": clean}, ensure_ascii=False, indent=2, sort_keys=True)
-    # Escrita atômica: um run que começa no meio do save lê o arquivo antigo.
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".runtime_settings.")
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(text + "\n")
-    os.replace(tmp, path)
+    record = {
+        "env": clean,
+        "version": secrets.token_hex(8),
+        "updated_at": runtime_config.now(),
+    }
+    runtime_config.write(settings_path(config_dir), record)
     return {"ok": True, "env": clean}
 
 
 def payload(config_dir: Path, environ: dict[str, str] | None = None) -> dict:
-    """Schema + valores salvos + o que o `.env` define, para a UI comparar."""
     env = os.environ if environ is None else environ
+    raw = runtime_config.read(settings_path(config_dir))
     return {
         "ok": True,
-        "settings": [asdict(setting) for setting in SETTINGS],
-        "values": load(config_dir),
+        "settings": [_schema(setting) for setting in SETTINGS],
+        "values": _values(raw),
         "base": {s.key: env[s.key] for s in SETTINGS if s.key in env},
+        "version": raw.get("version", ""),
+        "updated_at": raw.get("updated_at", ""),
+        "run_version": runtime_config.read(config_dir / "runtime_run.json").get(
+            "version", ""
+        ),
     }
+
+
+def job_environment(config_dir: Path) -> dict[str, str]:
+    raw = runtime_config.read(settings_path(config_dir))
+    values = _values(raw)
+    # Só o runner consome estas duas chaves. Nunca exportar tokens de controle.
+    for key, value in secret_store.overrides(config_dir).items():
+        if key in {"TMDB_API_TOKEN", "TELEGRAM_BOT_TOKEN"}:
+            values[key] = value
+    version = raw.get("version", "")
+    values["STREAMWORKS_SETTINGS_VERSION"] = version if isinstance(version, str) else ""
+    if version or (config_dir / "runtime_run.json").exists():
+        try:
+            runtime_config.write(config_dir / "runtime_run.json", {"version": version})
+        except OSError:
+            # Uma montagem somente leitura não pode descartar os ajustes do job.
+            print("Registro da versão indisponível", file=sys.stderr)
+    return values
 
 
 def shell_exports(config_dir: Path) -> str:
     return "".join(
         f"export {key}={shlex.quote(value)}\n"
-        for key, value in load(config_dir).items()
+        for key, value in job_environment(config_dir).items()
     )
 
 

@@ -12,11 +12,68 @@ config/
   epgs.txt              → guias XMLTV/EPG
   profiles.json         → perfis temáticos
   gui_settings.json     → parâmetros persistidos pela GUI
+  runtime_settings.json → ajustes validados, versão e data da gravação
+  runtime_run.json      → versão da última exportação para um job
 ```
 
 Altere pela GUI (`streamworks desktop → Configurações`) ou diretamente no editor. Após mudança manual, rode o comando correspondente (ver tabela ao final).
 
 ---
+
+## Ajustes e credenciais em execução
+
+`GET /api/runtime-settings` lista os ajustes editáveis. Cada entrada inclui tipo,
+limites, escolhas, grupo, ajuda, padrão (`default`), sugestão de preenchimento
+(`placeholder`), consumidores e momento de aplicação. Um padrão vazio depende
+do preset ou do tipo do job. `base` mostra as chaves do catálogo presentes no
+ambiente da Control Room. `values` contém apenas as substituições da interface.
+`POST /api/runtime-settings` substitui o conjunto `env` inteiro. Omitir a chave
+ou enviar um valor vazio restaura a base.
+
+Cada gravação gera uma `version` e uma data UTC em `updated_at`. Compare a versão
+com `run_version`, registrada quando um job prepara o ambiente. Essa marca
+indica a última exportação, sem garantir que a execução terminou. Arquivos
+antigos sem metadados continuam válidos e recebem versão ao salvar.
+
+- `immediate` vale no próximo uso, como o registro HTTP na Control Room ou a
+  próxima chamada do bot ao Telegram.
+- `next_run` mantém os valores de um job em curso. O bot já consulta o preset
+  diário e os workers ao preparar o próximo comando. As cadências entram na
+  próxima leitura pelo reconciliador de timers.
+- `restart` depende do serviço indicado na ajuda da chave.
+
+O teste `tests/test_runtime_inventory.py` percorre a AST de `src/`. Uma leitura
+literal nova precisa de uma entrada em `src/runtime_settings.py` ou de uma
+exceção nominal agrupada por motivo no teste. Caminhos, parâmetros internos
+e credenciais ficam fora do formulário de ajustes.
+
+### Trocar e revogar segredos
+
+`GET /api/secrets` informa presença, origem (`ui`, `env` ou vazia), última
+alteração local e possibilidade de revogação. Para trocar, envie `action=set`,
+`key` e `value` por JSON em `POST /api/secrets`. Para revogar, envie
+`action=revoke` e `key`. As escritas exigem a mesma origem e autenticação de
+controle das demais alterações. A resposta contém apenas metadados.
+
+O arquivo local `data/runtime_secrets.json` contém valores em claro com modo
+`0600` e substituição atômica. Restrinja também o acesso aos backups. Revogar
+remove a substituição local. Se o ambiente ainda contém a chave, a origem volta
+a `env`. A API só permite trocar o token de controle. A troca invalida o token
+antigo e o navegador recebe um novo cookie de sessão. Para o catálogo, separe
+os tokens por vírgulas. A rotação não altera o modo de autenticação.
+
+No Hub desktop o token de controle não é trocável: o Electron sorteia um a
+cada início e o entrega ao backend embutido.
+
+`/api/playlists` é a exceção à regra dos metadados: "Copiar link" precisa do
+endereço completo do gateway, com o `PLAYLIST_TOKEN` do ambiente. Esse
+endpoint só existe na Control Room e não sai pelo gateway. Gravar a credencial
+de playlist pela interface não altera o gateway nem esses links: atualize o
+ambiente por canal privado e recrie o serviço.
+
+Consulte `/api/config-items?kind=runtime-settings&audit=1` ou
+`/api/config-items?kind=secrets&audit=1`. A auditoria de credenciais registra
+somente “definido” ou “ausente” antes e depois de cada operação.
 
 ## Edição pela interface
 
