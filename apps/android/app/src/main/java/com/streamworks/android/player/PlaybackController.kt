@@ -164,7 +164,9 @@ class PlaybackController(context: Context) {
     val liveHasPlayed: Boolean get() = !resumable && live.hasPlayed
     /** Programa gravado publicado como canal: erro nele não é queda da transmissão. */
     val isRecording: Boolean get() = !resumable && live.finite
-    /** A tela diz se há outra fonte pronta; sem tela (áudio em segundo plano), não há troca. */
+    /** URL publicada da fonte aberta, inclusive a que foi aberta com o app em segundo plano. */
+    val openUrl: String? get() = currentUrl
+    /** A tela diz se há outra fonte pronta. */
     var hasAlternativeSource: () -> Boolean = { false }
     /** A fonte não voltou a tempo; quem escuta troca de fonte ou mostra o erro. */
     var onLiveLost: (() -> Unit)? = null
@@ -246,7 +248,7 @@ class PlaybackController(context: Context) {
             if (!recoverable()) return
             if (!playWhenReady) live.hold()
             // Caiu durante a pausa: o canal volta no play, na borda.
-            else if (dropWaiting) {
+            else if (dropWaitingState.value) {
                 recoveringState.value = true
                 reopenLive.run()
             }
@@ -281,6 +283,12 @@ class PlaybackController(context: Context) {
         progressAliases: List<String> = emptyList(),
     ) {
         val cleanHeaders = StreamHeaders.sanitize(headers)
+        val opened = openedBehindScreen && url == currentUrl && cleanHeaders == currentHeaders && activePlayer.mediaItemCount > 0
+        openedBehindScreen = false
+        if (opened) {
+            currentReloadToken = reloadToken
+            return
+        }
         if (!shouldReplaceMedia(url, reloadToken, currentUrl, currentReloadToken, activePlayer.mediaItemCount > 0) && cleanHeaders == currentHeaders) return
         saveProgress()
         if (isCasting && cleanHeaders.isNotEmpty()) {
@@ -309,8 +317,22 @@ class PlaybackController(context: Context) {
         val hlsCandidate = if (resumable || cleanHeaders.isNotEmpty()) null else xtreamHlsCandidate(url)
         fallbackTsUrl = hlsCandidate?.let { url }
         load(hlsCandidate ?: url, metadata)
-        appContext.startService(android.content.Intent(appContext, MediaPlaybackService::class.java))
+        // Em segundo plano o Android pode recusar; o serviço que já roda continua.
+        runCatching { appContext.startService(android.content.Intent(appContext, MediaPlaybackService::class.java)) }
+            .onFailure { DiagnosticsLogger.log("player", "service_start_refused", mapOf("reason" to it.javaClass.simpleName)) }
         if (resumable) activePlayer.seekTo(currentProgressKey?.let { progressStore.claim(it, progressAliases) } ?: progressStore.read(url))
+    }
+
+    private var openedBehindScreen = false
+
+    /**
+     * Abre a fonte de reserva com o app em segundo plano. A tela não se
+     * recompõe ali; quando ela volta, o [setMedia] dela adota o que já toca.
+     */
+    fun openBehindScreen(url: String, title: String, subtitle: String, headers: Map<String, String>) {
+        openedBehindScreen = false
+        setMedia(url, title, subtitle, reloadToken = currentReloadToken + 1, headers = headers)
+        openedBehindScreen = true
     }
 
     private fun load(playUrl: String, metadata: MediaMetadata, kind: Kind = detectKind(playUrl)) {
@@ -336,7 +358,7 @@ class PlaybackController(context: Context) {
         }
         activePlayer.prepare()
         activePlayer.playWhenReady = true
-        dropWaiting = false
+        dropWaitingState.value = false
     }
 
     /**
@@ -428,7 +450,9 @@ class PlaybackController(context: Context) {
     /** O receptor Cast tem a própria recuperação; aqui só o player deste aparelho. */
     private fun recoverable() = !resumable && currentItem != null && activePlayer === localPlayer
 
-    private var dropWaiting = false
+    /** O canal caiu durante a pausa e reabre no play. */
+    val isWaitingForPlay: Boolean get() = dropWaitingState.value
+    private val dropWaitingState = androidx.compose.runtime.mutableStateOf(false)
 
     /** O fim de um canal ao vivo é queda em qualquer formato: painel fecha o TS com EOF limpo, e o HLS com ENDLIST. */
     private fun recoverEnded() {
@@ -482,11 +506,11 @@ class PlaybackController(context: Context) {
         // Pausado no meio da queda: o play de quem assiste reabre.
         if (!activePlayer.playWhenReady) {
             recoveringState.value = false
-            dropWaiting = true
+            dropWaitingState.value = true
             holdClock()
             return@Runnable
         }
-        dropWaiting = false
+        dropWaitingState.value = false
         // Sem rede nenhuma fonte abre: espera ela voltar, sem gastar tentativa.
         if (!online()) {
             holdClock()
@@ -560,7 +584,7 @@ class PlaybackController(context: Context) {
         dropNetworkCallback()
         recoveringState.value = false
         reopening = false
-        dropWaiting = false
+        dropWaitingState.value = false
         releaseClock()
     }
 

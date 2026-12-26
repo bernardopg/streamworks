@@ -217,7 +217,8 @@ internal fun PlayerControls(
     }
 
     fun togglePlay() {
-        if (player.isPlaying) player.pause() else {
+        // Carregando ou reconectando, o botão mostra "Pausar" e tem de pausar.
+        if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause() else {
             if (player.playbackState == Player.STATE_IDLE) player.prepare()
             if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
             player.play()

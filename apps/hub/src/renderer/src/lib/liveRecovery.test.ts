@@ -51,6 +51,16 @@ describe('LiveSession', () => {
     expect([0, 1, 2].map(() => s.retry(420_000 + LIVE_ONLY_SOURCE_MS, false))).toEqual([0, 500, null])
   })
 
+  it('caminho lento garante uma tentativa só, e com outra fonte', () => {
+    const s = new LiveSession()
+    for (const [at, alternative, expected] of [[0, true, [0, null]], [400_000, false, [0, 500]]] as const) {
+      s.ready(at)
+      const now = at + LIVE_STABLE_MS + LIVE_ONLY_SOURCE_MS
+      s.dropped(now, at + LIVE_STABLE_MS)
+      expect([0, 1].map(() => s.retry(now, alternative, true))).toEqual(expected)
+    }
+  })
+
   it('dá a volta na lista: mesma qualidade, depois a melhor da edição, depois outra edição', () => {
     const s = new LiveSession()
     s.ready(0)

@@ -5,6 +5,7 @@ import {
   decodedFrames,
   readMasterVideo,
   readTsStreamTypes,
+  sourcePlaylistState,
   watchNativePicture,
 } from './hlsCodecs'
 
@@ -242,5 +243,30 @@ describe('watchNativePicture', () => {
     stop()
     advance(30)
     expect(onNoPicture).not.toHaveBeenCalled()
+  })
+})
+
+describe('sourcePlaylistState', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const list = (segments: number, end = '') => `#EXTM3U\n${'#EXTINF:10,\nseg.ts\n'.repeat(segments)}${end}`
+  const serve = (files: Record<string, string>) => vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const body = files[String(input).split('/').at(-1)!]
+    return body === undefined ? new Response('', { status: 503 }) : new Response(body)
+  }))
+
+  it('distingue ao vivo, encerrada e gravada, também pelo manifesto mestre', async () => {
+    serve({
+      'live.m3u8': list(5), 'end.m3u8': list(5, '#EXT-X-ENDLIST'), 'vod.m3u8': list(60, '#EXT-X-ENDLIST'),
+      'master.m3u8': '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nvod.m3u8\n',
+    })
+    const states = await Promise.all(['live', 'end', 'vod', 'master'].map(n => sourcePlaylistState(`http://o.test/${n}.m3u8`)))
+    expect(states).toEqual(['live', 'ended', 'recorded', 'recorded'])
+  })
+
+  it('sem lista legível não afirma nada', async () => {
+    serve({ 'pagina.m3u8': '<html>', 'vazio.m3u8': '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n' })
+    for (const name of ['pagina', 'vazio', 'ausente']) {
+      expect(await sourcePlaylistState(`http://o.test/${name}.m3u8`)).toBeNull()
+    }
   })
 })

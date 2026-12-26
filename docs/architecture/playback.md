@@ -51,13 +51,13 @@ player nativo. A lógica pura fica em `lib/liveRecovery.ts` e em
    melhor da mesma edição, depois outra edição. A fonte que caiu descansa 60 s.
    Uma travada só se confirma depois de 8 s (12 s com relay ou FFmpeg) e ainda
    garante duas tentativas de 5 s: origem muda leva cerca de 20 s para trocar.
-   No Android, com a tela apagada ou o app em segundo plano, não há troca: quem
-   troca é a tela do player, então o áudio insiste na mesma fonte.
+   Pelo FFmpeg é uma tentativa só, de 12 s, e a troca leva cerca de 25 s.
+   No Android vale também com a tela apagada ou o app em segundo plano.
 3. **Dar a volta na lista.** Com todas caídas, tenta a que caiu há mais tempo a
    cada 5 s, sem tela de erro, por até 10 min.
 4. **Sem rede**, espera a rede voltar sem gastar tentativa nem prazo.
 5. **Pausado**, espera o play. O canal que cai durante a pausa não volta a tocar
-   sozinho.
+   sozinho, e a pausa durante a reabertura também vale.
 
 Só vídeo estável renova o prazo de 10 min. A fonte que mostra um quadro e cai
 não prende o canal em reconexão sem fim. No DASH, o manifesto aberto não conta
@@ -74,6 +74,10 @@ Detalhes que não são óbvios:
   segundos a cada tentativa. Lista que sempre teve fim (canal em laço) reabre do
   começo, e arquivo de 10 min ou mais pode terminar: é programa gravado, e erro
   nele segue o fluxo antigo.
+- **O FFmpeg esconde o fim da lista.** A saída dele parece ao vivo mesmo com a
+  origem encerrada ou com um programa gravado. Nesse caminho o Hub lê a lista da
+  origem: gravado termina, e canal encerrado só reabre quando ela volta a ser ao
+  vivo.
 - **Imagem parada com a origem recusando** (HLS no Hub) vira queda em 2 s, não
   nos 8 s de um travamento sem explicação. Com relay ou FFmpeg o prazo é 12 s.
 - **Atraso.** Reabrir já começa na borda. Travada curta soma atraso: o `hls.js`,
@@ -97,10 +101,11 @@ Medição de 2026-12-25 contra a origem sintética `apps/hub/e2e/liveOrigin.ts`
 | MPEG-TS fechado, volta após a origem | 2,8 s | 2,8 s |
 | MPEG-TS mudo, volta após a origem | 6,8 s | 2,4 s |
 | Fonte morta, outra fonte no ar | 4,1 s | 3,4 s |
-| HLS recusado com o app em segundo plano | — | 2,0 s |
+| Fonte morta com o app em segundo plano, outra fonte no ar | — | 4,1 s |
 
 O teste do Hub é `e2e/liveRecovery.spec.ts`; o do Android é
-`LiveRecoveryDeviceTest`, que roda com o argumento `liveOrigin`.
+`LiveRecoveryDeviceTest`, com `LiveRecoveryBackgroundTest` no mesmo arquivo, que
+rodam com o argumento `liveOrigin`.
 
 ## Reprodução web e continuidade ao vivo
 

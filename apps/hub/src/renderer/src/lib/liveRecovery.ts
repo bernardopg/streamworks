@@ -13,6 +13,8 @@ export const LIVE_SWITCH_AFTER_MS = 8_000
 const SWITCH_AFTER_ATTEMPTS = 3
 /** Prazo de cada reabertura havendo outra fonte: origem muda não pode gastar o prazo cheio duas vezes. */
 export const LIVE_REOPEN_TIMEOUT_MS = 5_000
+/** O mesmo prazo pelo FFmpeg, que abre em alguns segundos; ali cabe uma tentativa só. */
+export const LIVE_REOPEN_CONVERTED_MS = 12_000
 /** Sem outra fonte, insiste nele por mais tempo antes de refazer tudo. */
 export const LIVE_ONLY_SOURCE_MS = 120_000
 const RETRY_DELAYS_MS = [0, 500, 1_500, 3_000]
@@ -71,11 +73,13 @@ export class LiveSession {
   }
 
   /** Espera até a próxima tentativa no mesmo caminho; nulo: é hora de sair dele. */
-  retry(now: number, hasAlternative: boolean): number | null {
+  retry(now: number, hasAlternative: boolean, slowPath = false): number | null {
     const limit = hasAlternative ? LIVE_SWITCH_AFTER_MS : LIVE_ONLY_SOURCE_MS
-    // Travada só se confirma depois de segundos: duas tentativas são garantidas.
+    // Travada só se confirma depois de segundos: duas tentativas são garantidas,
+    // ou uma quando o caminho demora a abrir.
+    const guaranteed = slowPath && hasAlternative ? 1 : 2
     if (this.downAt === null || (hasAlternative && this.attempts >= SWITCH_AFTER_ATTEMPTS)
-      || (this.attempts >= 2 && now - this.downAt >= limit)) {
+      || (this.attempts >= guaranteed && now - this.downAt >= limit)) {
       this.downAt = null
       return null
     }

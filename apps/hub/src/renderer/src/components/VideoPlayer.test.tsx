@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { vi, describe, it, onTestFinished, expect, beforeEach, afterEach } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import type { AppContextValue } from '@/context/AppContext'
 import { fetchGuide } from '@/api/client'
@@ -407,6 +407,11 @@ describe('VideoPlayer - recuperação após iniciar', () => {
     }
   }
 
+  const setPaused = (video: HTMLVideoElement, paused: boolean) => {
+    Object.defineProperty(video, 'paused', { configurable: true, value: paused })
+    fireEvent(video, new Event(paused ? 'pause' : 'play'))
+  }
+
   it('canal no ar que termina reabre o mesmo HLS na hora, sem descer para o relay', async () => {
     const { video, onPlay } = await startLive()
     playFor(video, 11)
@@ -550,21 +555,101 @@ describe('VideoPlayer - recuperação após iniciar', () => {
       () => expect(h.dashPlayers).toHaveLength(1),
       () => { fireEvent(getVideo(), new Event('loadeddata')) },
     )
-    fireEvent(video, new Event('pause'))
+    setPaused(video, true)
     expect(h.dashPlayers[0].updateSettings).toHaveBeenLastCalledWith({ streaming: { liveCatchup: { enabled: false } } })
   })
 
   it('canal que cai durante a pausa só reabre no play', async () => {
     const { video } = await startLive()
     playFor(video, 11)
-    fireEvent(video, new Event('pause'))
+    setPaused(video, true)
     for (let i = 0; i < 2; i++) h.hlsInstances[0].emit('hlsError', 'hlsError', { fatal: true })
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
     await act(() => vi.dynamicImportSettled())
     expect(h.hlsInstances).toHaveLength(1)
-    fireEvent(video, new Event('play'))
+    setPaused(video, false)
     await act(() => vi.dynamicImportSettled())
     expect(h.hlsInstances).toHaveLength(2)
+  })
+
+  it('pausa durante a reabertura também espera o play', async () => {
+    const { video } = await startLive()
+    playFor(video, 11)
+    await failReopen(0)
+    expect(h.hlsInstances).toHaveLength(2)
+    // A pausa que o próprio player fez ao desmontar não conta.
+    setPaused(video, false)
+    setPaused(video, true)
+    await failReopen(30_000)
+    expect(h.hlsInstances).toHaveLength(2)
+    setPaused(video, false)
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(3)
+  })
+
+  it('pausa em elemento com erro libera o elemento, para o play voltar a valer', async () => {
+    const { video } = await startLive()
+    playFor(video, 11)
+    setPaused(video, true)
+    Object.defineProperty(video, 'error', { configurable: true, value: { code: 4 } })
+    h.hlsInstances[0].emit('hlsError', 'hlsError', { fatal: true })
+    expect(h.hlsInstances[0].destroy).toHaveBeenCalled()
+    setPaused(video, false)
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(2)
+  })
+
+  /** Canal HLS cujo codec o MSE recusa: no desktop ele toca pelo FFmpeg. */
+  async function onAirThroughFfmpeg(list: () => string, other?: Channel) {
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(list())))
+    const current = channel()
+    const utils = renderPlayer({ channel: current, variants: other ? [current, other] : undefined })
+    await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+    const video = getVideo()
+    Object.defineProperty(video, 'videoWidth', { configurable: true, value: 1280 })
+    vi.useFakeTimers()
+    h.hlsInstances[0].emit('hlsError', 'hlsError', { details: 'bufferAddCodecError' })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    Object.defineProperty(video, 'paused', { configurable: true, value: false })
+    fireEvent(video, new Event('loadeddata'))
+    const opened = vi.spyOn(video, 'src', 'set')
+    playFor(video, 11)
+    return { ...utils, video, opened, current }
+  }
+  const mediaList = (segments: number, ended: boolean) =>
+    ['#EXTM3U', ...Array.from({ length: segments }, (_, i) => `#EXTINF:10,\n${i}.ts`), ended ? '#EXT-X-ENDLIST' : ''].join('\n')
+
+  it('programa gravado tocado pelo FFmpeg termina sem recomeçar', async () => {
+    const { video, opened, onPlay } = await onAirThroughFfmpeg(() => mediaList(360, true))
+    fireEvent(video, new Event('ended'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(opened).not.toHaveBeenCalled()
+    expect(onPlay).not.toHaveBeenCalled()
+  })
+
+  it('canal pelo FFmpeg só reabre quando a lista da origem volta a ser ao vivo', async () => {
+    let ended = false
+    const { video, opened } = await onAirThroughFfmpeg(() => mediaList(5, ended))
+    ended = true
+    fireEvent(video, new Event('ended'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(4_000) })
+    expect(opened).not.toHaveBeenCalled()
+    ended = false
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
+    expect(opened).toHaveBeenCalledWith(expect.stringContaining('mode=hls-transcode'))
+  })
+
+  it('origem muda pelo FFmpeg dá lugar à outra fonte depois de uma tentativa', async () => {
+    const next = channel({ id: 'next', url: 'http://example.test/next.m3u8' })
+    const { opened, onPlay, current } = await onAirThroughFfmpeg(() => mediaList(5, false), next)
+    await act(async () => { await vi.advanceTimersByTimeAsync(12_000) })
+    expect(opened).toHaveBeenCalledTimes(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(11_000) })
+    expect(onPlay).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+    expect(onPlay).toHaveBeenCalledExactlyOnceWith(next, 'inline', [current, next])
   })
 
   it('erro no meio de programa gravado não vira queda de canal', async () => {
