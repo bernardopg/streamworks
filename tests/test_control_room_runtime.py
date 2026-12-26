@@ -174,6 +174,13 @@ def test_mpv_play_stop_and_state_contract(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(controller, "socket_alive", lambda: True)
     state = controller.play("https://stream.test/live", "Canal")
     assert state["running"] is True and state["title"] == "Canal"
+    loop = ["set_property", "loop-playlist"]
+    assert [c[2] for c in calls if list(c[:2]) == loop] == ["no"]
+    # O laço precisa estar definido antes de o canal carregar.
+    calls.clear()
+    controller.play("https://stream.test/live", "Canal", live=True)
+    load = ["loadfile", "https://stream.test/live", "replace"]
+    assert calls.index([*loop, "inf"]) < calls.index(load)
     assert controller.stop()["running"] is True
 
     monkeypatch.setattr(controller, "socket_alive", lambda: False)

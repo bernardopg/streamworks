@@ -105,7 +105,7 @@ describe('api client', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ url: 'http://stream.test/live.m3u8', title: 'Canal Teste' }),
+        body: JSON.stringify({ url: 'http://stream.test/live.m3u8', title: 'Canal Teste', live: false }),
       },
     )
     expect(fetchMock).toHaveBeenNthCalledWith(

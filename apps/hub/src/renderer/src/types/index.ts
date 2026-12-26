@@ -644,6 +644,7 @@ declare global {
         url: string,
         title: string,
         headers?: Record<string, string>,
+        live?: boolean,
       ) => Promise<{ ok: boolean; error?: string }>;
       mpvCheck: () => Promise<{ available: boolean }>;
       shellOpen: (url: string) => Promise<{ ok: boolean; error?: string }>;

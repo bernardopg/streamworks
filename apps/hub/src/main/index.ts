@@ -34,7 +34,7 @@ import {
   TRUSTED_IPC_CHANNELS,
 } from "./securityPolicy";
 import { PlaybackContexts, UPSTREAM_HEADERS, upstreamHeaders, sanitizePlaybackHeaders,
-  rewriteHlsManifest, resolveSegmentUrl, ffmpegHeaderLines, mpvHeaderArgs,
+  rewriteHlsManifest, resolveSegmentUrl, ffmpegHeaderLines, mpvHeaderArgs, mpvLiveArgs,
 } from "./playbackHeaders";
 import type { PlaybackHeaders } from "./playbackHeaders";
 import { createStreamGate } from "./streamGate";
@@ -618,8 +618,10 @@ async function createHlsTranscodeResponse(targetUrl: string, headers: PlaybackHe
       // Origem live que fecha a conexão não pode encerrar o fMP4 do player.
       // reconnect_at_eof só vale para TS live: em HLS refaria cada segmento e
       // num arquivo (mp4/mkv) reabriria o VOD em loop infinito no fim.
-      "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
-      ...(/\.(ts|m2ts|mpegts)($|\?)/i.test(new URL(targetUrl).pathname) ? ["-reconnect_at_eof", "1"] : []),
+      // reconnect_streamed segue a mesma regra: em lista HLS sem Content-Length
+      // o FFmpeg a pediria de novo sem pausa.
+      "-reconnect", "1", "-reconnect_delay_max", "5",
+      ...(/\.(ts|m2ts|mpegts)($|\?)/i.test(new URL(targetUrl).pathname) ? ["-reconnect_streamed", "1", "-reconnect_at_eof", "1"] : []),
       ...(startMs ? ["-ss", (startMs / 1000).toFixed(3)] : []),
       "-i", targetUrl,
       "-map", "0:v:0",
@@ -1812,7 +1814,7 @@ handleTrustedIpc("window:set-minimize-to-tray", async (_event, enabled: unknown)
   return setMinimizeToTray(enabled);
 });
 
-handleTrustedIpc("mpv:play", async (_event, url: string, title: string, headers: unknown) => {
+handleTrustedIpc("mpv:play", async (_event, url: string, title: string, headers: unknown, live: unknown) => {
   const playbackUrl = safePlaybackUrl(url);
   if (!playbackUrl) {
     return { ok: false, error: "protocolo de playback bloqueado" };
@@ -1827,7 +1829,7 @@ handleTrustedIpc("mpv:play", async (_event, url: string, title: string, headers:
   try {
     const child = spawn(
       mpvPath,
-      ["--title=" + title, "--force-media-title=" + title, ...mpvHeaderArgs(headers), playbackUrl],
+      ["--title=" + title, "--force-media-title=" + title, ...mpvHeaderArgs(headers), ...mpvLiveArgs(live, playbackUrl), playbackUrl],
       {
         detached: true,
         stdio: "ignore",

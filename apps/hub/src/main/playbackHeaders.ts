@@ -81,3 +81,15 @@ export function mpvHeaderArgs(input: unknown): string[] {
     key === 'User-Agent' ? `--user-agent=${value}` : `--http-header-fields-append=${key}: ${value}`,
   )
 }
+
+/**
+ * Canal ao vivo no mpv: reabre quando a origem encerra a transmissão. `inf`, e
+ * não `force`: com a origem recusando, `force` repete o pedido sem pausa.
+ * `reconnect_streamed` só em MPEG-TS: em lista HLS sem Content-Length o FFmpeg
+ * confunde o fim da lista com queda e a pede de novo sem pausa.
+ */
+export function mpvLiveArgs(live: unknown, url: string): string[] {
+  if (live !== true) return []
+  const ts = /\.(ts|m2ts|mpegts)($|[?#])/i.test(url)
+  return ['--loop-playlist=inf', ...(ts ? ['--stream-lavf-o-append=reconnect_streamed=1'] : [])]
+}

@@ -438,8 +438,8 @@ export async function activateRun(runId: string): Promise<ActivateRunResponse> {
   return post('/api/run-history/activate', { run_id: runId })
 }
 
-export async function apiPlay(url: string, title: string): Promise<void> {
-  await post('/api/play', { url, title })
+export async function apiPlay(url: string, title: string, live = false): Promise<void> {
+  await post('/api/play', { url, title, live })
 }
 
 export async function apiStop(): Promise<void> {

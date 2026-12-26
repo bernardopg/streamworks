@@ -7,6 +7,20 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- Hub, PWA e Android: canal ao vivo que cai volta sozinho em qualquer formato
+  (HLS, DASH, MPEG-TS e player nativo). O player reabre a mesma fonte na hora;
+  se ela não volta, passa para outra e dá a volta na lista por até 10 minutos,
+  sem tela de erro. Antes, o HLS encerrado pela origem ficava parado no último
+  quadro.
+- Hub, PWA e Android: o atraso acumulado em travadas é recuperado aos poucos, e
+  o canal reabre sempre na borda do ao vivo.
+- Hub e servidor: o FFmpeg pedia sem pausa a lista HLS que chega sem
+  `Content-Length` (milhares de pedidos por segundo à origem, com risco de
+  bloqueio) e o canal não abria por esse caminho.
+- mpv: canal ao vivo encerrado pela origem reabre em vez de fechar.
+
 ## [1.27.0] - 2026-12-25
 
 ### Adicionado

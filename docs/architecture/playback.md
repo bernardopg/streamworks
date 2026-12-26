@@ -5,10 +5,12 @@ Este documento descreve a arquitetura de reprodução do app desktop (`streamwor
 O player nativo só confirma a inicialização em `loadeddata`/`canplay`.
 `loadedmetadata` pode vir imediatamente antes de um erro de demux; o listener
 de erro permanece ativo durante toda a carga e é removido ao trocar de canal.
-Nos canais live, fim inesperado ou 12 segundos sem avanço de `currentTime`
-acionam primeiro o próximo caminho da mesma fonte (relay, `mpegts.js` ou
-normalização FFmpeg) e só depois a troca de fonte. Os 12 s cobrem as seis
-reconexões do relay (~10 s de espera somada). Pausa, seek e VOD ficam fora dessa
+Canal live que abriu e parou antes de 10 s de vídeo contínuo (fim inesperado, ou
+sem avanço de `currentTime` por 8 s em HLS e DASH diretos e 12 s com relay ou
+FFmpeg) passa ao próximo caminho da mesma fonte (relay, `mpegts.js` ou
+normalização FFmpeg) e só depois troca de fonte. Os 12 s cobrem as seis
+reconexões do relay (~10 s de espera somada). Quem já estava no ar segue
+[outra regra](#queda-de-um-canal-que-já-estava-no-ar). Pausa, seek e VOD ficam fora dessa
 detecção; ter HTTP 200 ou metadados não comprova reprodução contínua.
 
 Painéis Xtream encerram a conexão live com EOF limpo após poucos segundos
@@ -30,8 +32,62 @@ próxima conexão. O demuxer do `mpegts.js` procura o sync uma única vez; sem e
 alinhamento um corte no meio do pacote congelava o vídeo. Sem sync em 64 KiB a
 resposta não é TS e passa sem alinhamento. O relay HLS→TS tolera falhas transitórias
 de playlist e segmento, e o ffmpeg do transcode usa `-reconnect` (com
-`-reconnect_at_eof` só fora de HLS). O buraco curto que a reconexão deixa no
+`-reconnect_streamed` e `-reconnect_at_eof` só em MPEG-TS). O buraco curto que a reconexão deixa no
 buffer MSE é saltado pelo monitor de live no renderer.
+
+## Queda de um canal que já estava no ar
+
+Regra única no Hub (desktop, web, PWA) e no Android, para HLS, DASH, MPEG-TS e
+player nativo. A lógica pura fica em `lib/liveRecovery.ts` e em
+`LiveRecovery.kt`.
+
+1. **Reabrir o que tocava.** Fim da transmissão, erro ou travamento reabre a
+   mesma fonte pelo mesmo caminho, com esperas de 0, 0,5, 1,5 e 3 s. Origem que
+   reinicia volta em segundos; descer para o relay ou o FFmpeg demora mais e
+   deixa o canal preso num caminho pior. Vale para quem tocou 10 s seguidos no
+   Hub e em qualquer canal que já mostrou vídeo no Android.
+2. **Trocar de fonte.** Com outra fonte no card, troca depois de três
+   tentativas ou 8 s de imagem parada. Prefere a mesma qualidade, depois a
+   melhor da mesma edição, depois outra edição. A fonte que caiu descansa 60 s.
+3. **Dar a volta na lista.** Com todas caídas, tenta a que caiu há mais tempo a
+   cada 5 s, sem tela de erro, por até 10 min.
+4. **Sem rede**, espera a rede voltar sem gastar tentativa.
+
+Canal que nunca abriu mantém o fluxo antigo: os caminhos da mesma fonte e, na
+falha, a próxima fonte ou a tela de erro.
+
+Detalhes que não são óbvios:
+
+- **Lista encerrada não é tocada de novo.** Uma fonte que era ao vivo e volta com
+  `#EXT-X-ENDLIST` continua encerrada na origem. Abri-la repetiria os últimos
+  segundos a cada tentativa. Lista que sempre teve fim (canal em laço) reabre do
+  começo, e arquivo de 10 min ou mais pode terminar: é programa gravado.
+- **Imagem parada com a origem recusando** (HLS no Hub) vira queda em 2 s, não
+  nos 8 s de um travamento sem explicação. Com relay ou FFmpeg o prazo é 12 s.
+- **Atraso.** Reabrir já começa na borda. Travada curta soma atraso: o `hls.js`,
+  o `dash.js` e o Android gastam o excesso com até 1,05x, e o player da Apple e o
+  Android saltam para a borda depois da travada. Pausa e salto de quem assiste
+  não são corrigidos.
+- **mpv**: o ao vivo abre com `loop-playlist=inf`. `force` repete sem pausa
+  contra uma origem que recusa.
+- **FFmpeg e `reconnect_streamed`**: em lista HLS sem `Content-Length`, o FFmpeg
+  toma o fim da lista por queda e a pede de novo sem pausa. Medido em
+  2026-12-25: cerca de 14 mil pedidos em 6 s, no 7.1 com resposta encerrada pela
+  conexão e no 9.1 também com `chunked`. Por isso a opção só entra em MPEG-TS.
+
+Medição de 2026-12-25 contra a origem sintética `apps/hub/e2e/liveOrigin.ts`
+(segmentos de 1 s; o canal fica 5 a 6 s fora do ar):
+
+| Queda | Hub web | Android (Moto G7) |
+| --- | --- | --- |
+| HLS encerrado (`ENDLIST`), volta após a origem | 3,4 s (antes: não voltava em 40 s) | 1,8 s |
+| HLS recusado (503), volta após a origem | 2,2 s | 5,9 s |
+| MPEG-TS fechado, volta após a origem | 1,6 s | 4,8 s |
+| MPEG-TS mudo, volta após a origem | 5,5 s | 2,4 s |
+| Fonte morta, outra fonte no ar | 4,3 s | 4,4 s |
+
+O teste do Hub é `e2e/liveRecovery.spec.ts`; o do Android é
+`LiveRecoveryDeviceTest`, que roda com o argumento `liveOrigin`.
 
 ## Reprodução web e continuidade ao vivo
 
@@ -82,8 +138,8 @@ Desktop e web usam a mesma latência no `hls.js`: três segmentos da borda e, ac
 de seis, correção suave de velocidade limitada a 1,05x. O alvo fixo de 6 s
 ficava dentro de um único segmento de 5–10 s e provocava rebuffer. O buffer local não é o atraso do evento.
 
-O fallback FFmpeg web também reconecta. `reconnect_at_eof` fica fora de entradas
-HLS, pois o fim de cada segmento é normal. Se o processo terminar, a sessão live
+O fallback FFmpeg web também reconecta. `reconnect_streamed` e `reconnect_at_eof`
+ficam fora de entradas HLS, pois o fim de cada lista e segmento é normal. Se o processo terminar, a sessão live
 reutiliza comando, diretório e playlist com `append_list`, preservando os números
 dos segmentos e sinalizando descontinuidade, sem refazer probes de codecs. Como cada reload da playlist pode reiniciar o
 processo, os reinícios têm backoff (1, 2, 4… até 30 s) e limite de seis
@@ -121,8 +177,10 @@ decodifica HEVC por hardware e não chega a esse fallback.
 O cliente nativo segue a mesma ordem sem depender do backend. Live Xtream
 `.ts` sem headers privados abre primeiro o `.m3u8` equivalente no
 `HlsMediaSource`; erro nesse caminho volta ao TS publicado sem mostrar falha.
-Um TS live que termina (EOF do painel) é reaberto até seis vezes seguidas sem
-voltar a tocar, e `BEHIND_LIVE_WINDOW` volta para a borda do live. Recargas da playlist HLS usam a URL pedida, não o destino do redirect
+Canal que cai depois de tocar, em qualquer formato, segue a regra de
+[queda de um canal que já estava no ar](#queda-de-um-canal-que-já-estava-no-ar),
+inclusive com só o áudio em segundo plano, e `BEHIND_LIVE_WINDOW` volta para a
+borda do live. Recargas da playlist HLS usam a URL pedida, não o destino do redirect
 (`OriginalUriDataSource`): o painel redireciona o `.m3u8` para um endereço com
 token que devolve `404` assim que outra sessão da conta abre, e o Media3
 recarregava por esse token, caindo no TS. O `/hls-proxy` do Hub já recarregava

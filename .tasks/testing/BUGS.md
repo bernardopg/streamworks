@@ -1101,3 +1101,32 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   inicial de `test_sampling_publish` reproduziu o aviso da PR #240.
   O contexto da conexão finaliza a transação e deixa o fechamento pendente.
   Com `contextlib.closing`, os cinco testes de amostragem passaram em 3.15.3.
+
+## Canal HLS encerrado pela origem não voltava sozinho
+
+- Onde: `apps/hub/src/renderer/src/components/VideoPlayer.tsx` (`markReady` e os
+  caminhos `try*`) e `PlaybackController.kt` (`reopenEndedLiveTs`).
+- Ambiente: caixa MXQ Pro (Android 7.1.2, app 1.27.0) em uso real, Chromium e
+  Safari do iOS 27.2 contra origem sintética.
+- Esperado: o canal volta quando a transmissão recomeça. Observado: o Android
+  ficava em `STATE_ENDED` no último quadro. O Hub repetia os últimos segundos da
+  lista encerrada, descia para o FFmpeg e não voltava em 40 s.
+- Causa confirmada: a reabertura só cobria MPEG-TS no Android. No Hub, a lista
+  com `#EXT-X-ENDLIST` era tocada de novo e contava como queda instável.
+- Correção (2026-12-25): `LiveRecovery.kt` e `lib/liveRecovery.ts`. Regressão em
+  `LiveRecoveryTest`, `LiveRecoveryDeviceTest`, `liveRecovery.test.ts`,
+  `VideoPlayer.test.tsx` e `e2e/liveRecovery.spec.ts`.
+- Limites que continuam: DASH conferido só com dublê do `dash.js`.
+
+## FFmpeg pedia a lista HLS sem pausa à origem
+
+- Onde: `_start_transcode_session` em `src/control_room_server.py` e
+  `createHlsTranscodeResponse` em `apps/hub/src/main/index.ts`.
+- Ambiente: FFmpeg 7.1.6 (imagem Docker) com resposta encerrada pela conexão e
+  9.1 (desktop) também com `Transfer-Encoding: chunked`.
+- Esperado: um pedido por lista. Observado: cerca de 14 mil pedidos em 6 s, sem
+  abrir o vídeo, com risco de a origem bloquear o endereço.
+- Causa confirmada: com `-reconnect_streamed 1`, o fim de uma lista sem
+  `Content-Length` parece queda, e a reabertura com sucesso não tem espera.
+- Correção (2026-12-25): a opção ficou só para MPEG-TS. Regressão em
+  `test_live_transcode_reconnects_without_looping_hls_segments`.

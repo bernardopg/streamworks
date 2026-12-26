@@ -137,7 +137,7 @@ fun StreamPlayer(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                if (controller.recoverFrom(error)) {
+                if (controller.isRecovered(error)) {
                     DiagnosticsLogger.log(
                         "player",
                         "playback_recovered",
@@ -156,12 +156,22 @@ fun StreamPlayer(
                 currentOnError.value(playbackErrorMessage(error))
             }
         }
+        // Fim ou travamento que não gerou erro do player, e a fonte não voltou.
+        val lost = {
+            currentOnState.value(PlayerState.ERROR)
+            DiagnosticsLogger.log("player", "live_lost", mapOf("url_hash" to currentUrl.value.hashCode().toString()))
+            currentOnError.value("A transmissão desta fonte caiu e não voltou. Tente outra fonte.")
+        }
+        controller.onLiveLost = lost
         activePlayer.addListener(listener)
         // A troca local/Cast pode ocorrer depois do evento READY do destino.
         listener.onPlaybackStateChanged(activePlayer.playbackState)
         listener.onIsPlayingChanged(activePlayer.isPlaying)
         activePlayer.playerError?.let(listener::onPlayerError)
-        onDispose { activePlayer.removeListener(listener) }
+        onDispose {
+            if (controller.onLiveLost === lost) controller.onLiveLost = null
+            activePlayer.removeListener(listener)
+        }
     }
 
     NativePlayerSurface(activePlayer, modifier)

@@ -168,6 +168,45 @@ object SourceChoice {
             ?: after.firstOrNull { it.country == current.country }
             ?: after.firstOrNull()
     }
+
+    /**
+     * Próxima fonte de um canal que estava no ar e caiu. Dá a volta na lista:
+     * a primeira pode já ter voltado, e na mesma edição e qualidade ela vale
+     * mais que a seguinte pior. [resting] são as que caíram há pouco.
+     */
+    fun nextLive(group: ChannelGroup, currentUrl: String, resting: Set<String>): ChannelVariant? {
+        val sources = playable(group)
+        val index = sources.indexOfFirst { it.url == currentUrl }
+        if (index < 0) return sources.firstOrNull { it.url !in resting }
+        val current = sources[index]
+        val others = (sources.drop(index + 1) + sources.take(index)).filter { it.url !in resting }
+        return others.firstOrNull { it.country == current.country && it.quality == current.quality }
+            ?: others.filter { it.country == current.country }.maxByOrNull { QUALITY_RANK[it.quality] ?: 0 }
+            ?: others.firstOrNull()
+    }
+}
+
+/** Fonte que caiu descansa um minuto antes de ser tentada de novo. */
+internal const val LIVE_SOURCE_REST_MS = 60_000L
+
+/** Com todas as fontes caídas, a espera entre uma tentativa e outra. */
+internal const val LIVE_ROUND_DELAY_MS = 5_000L
+
+/** Sem nenhuma fonte de volta neste prazo, a tela mostra o erro. */
+internal const val LIVE_RECOVERY_LIMIT_MS = 10 * 60_000L
+
+internal data class LiveFallback(val url: String, val delayMs: Long)
+
+/**
+ * Para onde vai um canal que estava no ar: a próxima fonte que não caiu há
+ * pouco, já; com todas caídas, a que caiu há mais tempo, depois de uma pausa.
+ * [failedAt] guarda quando cada URL caiu, inclusive a atual.
+ */
+internal fun liveFallback(group: ChannelGroup, currentUrl: String, failedAt: Map<String, Long>, now: Long): LiveFallback? {
+    val resting = failedAt.filterValues { now - it < LIVE_SOURCE_REST_MS }.keys
+    SourceChoice.nextLive(group, currentUrl, resting)?.takeIf { it.url.isNotBlank() }?.let { return LiveFallback(it.url, 0) }
+    return SourceChoice.playable(group).filter { it.url.isNotBlank() }
+        .minByOrNull { failedAt[it.url] ?: 0 }?.let { LiveFallback(it.url, LIVE_ROUND_DELAY_MS) }
 }
 
 /** Fonte que "Assistir" abre: a primeira tocável não denunciada; com todas denunciadas, a primeira. */

@@ -78,6 +78,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -108,6 +109,9 @@ import com.streamworks.android.player.StreamPlayer
 import com.streamworks.android.player.rememberPlaybackController
 
 private const val PLAYBACK_BUFFER_TIMEOUT_MS = 18_000L
+
+/** Prazo da fonte reserva quando o canal já estava no ar: a próxima vale mais que a espera. */
+private const val LIVE_SWITCH_TIMEOUT_MS = 10_000L
 
 /** Próxima fonte na queda automática: mesma edição e qualidade primeiro. */
 internal fun nextVariantUrl(group: ChannelGroup, currentUrl: String): String? =
@@ -205,12 +209,49 @@ fun PlayerOverlay(
         nextVariantUrl(group, currentUrl)
     }
 
+    // Canal ao vivo que já esteve no ar: a queda troca de fonte sem tela de
+    // erro e dá a volta na lista até uma delas voltar.
+    val resumable = SourceChoice.isTitle(group) || group.key.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX)
+    val failedAt = remember(group.key) { mutableMapOf<String, Long>() }
+    var lastOnAirMs by remember(group.key) { mutableStateOf<Long?>(null) }
+    var liveSwitch by remember(group.key) { mutableStateOf<LiveFallback?>(null) }
+    LaunchedEffect(liveSwitch) {
+        val target = liveSwitch ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(target.delayMs)
+        liveSwitch = null
+        if (target.url == currentUrl) onRetry() else onPickVariant(target.url)
+    }
+    fun playbackFailed(message: String) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!resumable && !casting) {
+            failedAt[currentUrl] = now
+            if (playerState == PlayerState.PLAYING || controller.liveHasPlayed) lastOnAirMs = now
+            val target = lastOnAirMs?.takeIf { now - it < LIVE_RECOVERY_LIMIT_MS }?.let { liveFallback(group, currentUrl, failedAt, now) }
+            if (target != null) {
+                playerState = PlayerState.BUFFERING
+                liveSwitch = target
+                return
+            }
+        }
+        error = message
+    }
+    val currentVariantUrl by rememberUpdatedState(currentUrl)
+    val currentGroup by rememberUpdatedState(group)
+    DisposableEffect(controller, group.key) {
+        controller.hasAlternativeSource = {
+            val resting = failedAt.filterValues { android.os.SystemClock.elapsedRealtime() - it < LIVE_SOURCE_REST_MS }.keys
+            SourceChoice.nextLive(currentGroup, currentVariantUrl, resting) != null
+        }
+        onDispose { controller.hasAlternativeSource = { false } }
+    }
+
     // `nextUrl` entra na chave: as fontes de um filme do histórico chegam do
     // servidor com o player já aberto, às vezes depois da falha.
     LaunchedEffect(error, currentUrl, reloadToken, casting, nextUrl) {
         val automatic = autoNextUrl(group, currentUrl, autoTries)
         if (error != null && !casting && !autoTried && automatic != null) {
-            kotlinx.coroutines.delay(1400)
+            // Filme mostra o motivo antes de trocar; ao vivo, cada segundo é programa perdido.
+            kotlinx.coroutines.delay(if (resumable) 1400 else 300)
             autoTried = true
             autoTries += 1
             error = null
@@ -218,9 +259,12 @@ fun PlayerOverlay(
         }
     }
 
-    LaunchedEffect(currentUrl, reloadToken, playerState, casting) {
-        if (playerState != PlayerState.BUFFERING || controller.isCasting) return@LaunchedEffect
-        kotlinx.coroutines.delay(PLAYBACK_BUFFER_TIMEOUT_MS)
+    val recovering = controller.isRecovering
+    LaunchedEffect(currentUrl, reloadToken, playerState, casting, recovering, liveSwitch) {
+        // Na queda de um canal no ar o prazo é do PlaybackController.
+        if (playerState != PlayerState.BUFFERING || controller.isCasting || recovering || liveSwitch != null) return@LaunchedEffect
+        val timeoutMs = if (lastOnAirMs != null && !controller.liveHasPlayed) LIVE_SWITCH_TIMEOUT_MS else PLAYBACK_BUFFER_TIMEOUT_MS
+        kotlinx.coroutines.delay(timeoutMs)
         if (playerState == PlayerState.BUFFERING && error == null && !controller.isCasting) {
             controller.stopCurrent()
             playerState = PlayerState.ERROR
@@ -228,11 +272,11 @@ fun PlayerOverlay(
                 "player",
                 "buffer_timeout",
                 mapOf(
-                    "timeout_ms" to PLAYBACK_BUFFER_TIMEOUT_MS.toString(),
+                    "timeout_ms" to timeoutMs.toString(),
                     "url_hash" to currentUrl.hashCode().toString(),
                 ),
             )
-            error = "A fonte não iniciou em 18 segundos. Tente outra fonte."
+            playbackFailed("A fonte não iniciou em ${timeoutMs / 1000} segundos. Tente outra fonte.")
         }
     }
 
@@ -271,13 +315,25 @@ fun PlayerOverlay(
                         progressKey = group.key.takeIf { SourceChoice.isTitle(group) || it.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX) },
                         // Até a 1.26 o ponto de um filme era guardado pela URL dele.
                         progressAliases = if (SourceChoice.isTitle(group)) group.variants.flatMap { listOf(it.id, it.url) } else emptyList(),
-                        onState = { playerState = it; if (it != PlayerState.ERROR) error = null },
-                        onError = { error = it },
+                        onState = {
+                            if (playerState == PlayerState.PLAYING && it != PlayerState.PLAYING && !resumable) {
+                                lastOnAirMs = android.os.SystemClock.elapsedRealtime()
+                            }
+                            playerState = it
+                            if (it != PlayerState.ERROR) error = null
+                        },
+                        onError = { playbackFailed(it) },
                         modifier = Modifier.fillMaxSize(),
                     )
 
                     if (playerState == PlayerState.BUFFERING && error == null && !casting) {
-                        CircularProgressIndicator(color = SW.VioletSoft, strokeWidth = 3.dp, modifier = Modifier.size(44.dp))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = SW.VioletSoft, strokeWidth = 3.dp, modifier = Modifier.size(44.dp))
+                            if (recovering || liveSwitch != null || (lastOnAirMs != null && !controller.liveHasPlayed)) {
+                                Spacer(Modifier.height(10.dp))
+                                Text("Reconectando ao vivo…", color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
                     }
 
                     if (casting) {
