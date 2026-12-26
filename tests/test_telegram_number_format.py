@@ -235,6 +235,26 @@ def test_vod_held_publication_uses_ptbr_numbers(tmp_path: Path) -> None:
     report = _vod_report(recordings=0)
     report["publish_gate"] = {
         "held": True,
+        "metric": "series",
+        "current_series": 61200,
+        "previous_series": 99000,
+        "drop_pct": 38.2,
+        "max_drop_pct": 25,
+    }
+
+    summary = _vod_summary(tmp_path, report)
+
+    assert (
+        "⚠️ Publicação retida: queda de 38,2% em séries "
+        "(61.200 contra 99.000 no ar, limite 25%)." in summary
+    )
+
+
+def test_vod_held_without_title_counts_names_the_addresses(tmp_path: Path) -> None:
+    report = _vod_report(recordings=0)
+    report["publish_gate"] = {
+        "held": True,
+        "metric": "urls",
         "current_total": 61200,
         "previous_total": 99000,
         "drop_pct": 38.2,
@@ -243,10 +263,22 @@ def test_vod_held_publication_uses_ptbr_numbers(tmp_path: Path) -> None:
 
     summary = _vod_summary(tmp_path, report)
 
-    assert (
-        "⚠️ Publicação retida: 61.200 títulos contra 99.000 no ar (-38,2%, limite 25%)."
-        in summary
-    )
+    assert "38,2% em endereços (61.200 contra 99.000 no ar" in summary
+
+
+def test_vod_summary_warns_about_lost_copies_without_holding(tmp_path: Path) -> None:
+    report = _vod_report(recordings=0)
+    report["publish_gate"] = {
+        "held": False,
+        "reason": "ok",
+        "url_drop_pct": 50.0,
+        "warning": "Possível perda de redundância",
+    }
+
+    summary = _vod_summary(tmp_path, report)
+
+    assert "⚠️ Menos cópias por título: 50,0% dos endereços saíram." in summary
+    assert "Publicação retida" not in summary
 
 
 def test_vod_confirmed_drop_uses_ptbr_numbers(tmp_path: Path) -> None:

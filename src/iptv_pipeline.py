@@ -12491,6 +12491,14 @@ def validate_playlist(
     return report
 
 
+def _vod_title_counts(counts: Mapping[str, object]) -> tuple[int, int] | None:
+    # "titles" já existia no ponteiro e conta exclusivamente filmes.
+    movies, series = counts.get("titles"), counts.get("distinct_series")
+    if type(movies) is int and type(series) is int and min(movies, series) >= 0:
+        return movies, series
+    return None
+
+
 def _vod_publish_gate(
     current: Mapping[str, object],
     *,
@@ -12500,12 +12508,9 @@ def _vod_publish_gate(
     max_drop_pct: float | None = None,
     min_previous: int | None = None,
 ) -> dict[str, object]:
-    """Decide se a geração VOD nova pode substituir a publicada.
+    """Protege filmes e séries separadamente. O piso continua em URLs."""
+    from vod_titles import published_counts
 
-    Retém (``held``) quando o total cai mais que ``max_drop_pct`` em relação ao
-    snapshot publicado. Repetições não liberam uma queda persistente.
-    Só IPTV_VOD_FORCE_PUBLISH=1 permite a promoção manual acima do limite.
-    """
     limit = DEFAULT_VOD_MAX_DROP_PCT if max_drop_pct is None else max_drop_pct
     floor = DEFAULT_VOD_GATE_MIN_PREVIOUS if min_previous is None else min_previous
     raw_total = current.get("total")
@@ -12513,7 +12518,41 @@ def _vod_publish_gate(
     pointer = read_json_file(pointer_path, {})
     counts = pointer.get("counts") if isinstance(pointer, dict) else None
     previous_total = int(counts.get("total") or 0) if isinstance(counts, dict) else 0
+    previous = _vod_title_counts(counts) if isinstance(counts, dict) else None
+    candidate = _vod_title_counts(current)
+    if previous is None and isinstance(pointer, dict) and candidate is not None:
+        previous = published_counts(pointer_path, pointer)
+    comparisons = {"urls": (previous_total, current_total)}
+    if previous and candidate and sum(previous):
+        comparisons = {
+            "movies": (previous[0], candidate[0]),
+            "series": (previous[1], candidate[1]),
+        }
+    # A maior queda decide. Ganhos em uma categoria não compensam a outra.
+    metric = max(
+        (key for key, (before, _) in comparisons.items() if before),
+        key=lambda key: 1 - comparisons[key][1] / comparisons[key][0],
+        default="urls",
+    )
+    before, after = comparisons.get(metric, (previous_total, current_total))
+    url_drop = (previous_total - current_total) * 100
+    url_pct = round(url_drop / previous_total, 1) if previous_total else None
+    measures = (
+        f"{current_total} URLs contra {previous_total}, "
+        f"{sum(candidate) if candidate else '?'} títulos contra {sum(previous) if previous else '?'}"
+    )
+    if previous and candidate:
+        measures += f" (filmes {candidate[0]} contra {previous[0]}, séries {candidate[1]} contra {previous[1]})"
     decision: dict[str, object] = {
+        "metric": metric,
+        "url_drop_pct": url_pct,
+        "current_titles": sum(candidate) if candidate else None,
+        "previous_titles": sum(previous) if previous else None,
+        "current_movies": candidate[0] if candidate else None,
+        "previous_movies": previous[0] if previous else None,
+        "current_series": candidate[1] if candidate else None,
+        "previous_series": previous[1] if previous else None,
+        "measures": measures,
         "held": False,
         "reason": "ok",
         "current_total": current_total,
@@ -12527,9 +12566,13 @@ def _vod_publish_gate(
     if previous_total < max(floor, 1):
         decision["reason"] = "no_baseline"
         return decision
-    drop_pct = round((previous_total - current_total) * 100.0 / previous_total, 1)
+    drop_pct = round((before - after) * 100 / before, 1)
     decision["drop_pct"] = drop_pct
-    if (previous_total - current_total) * 100 <= limit * previous_total:
+    if metric != "urls" and url_drop > limit * previous_total:
+        decision["warning"] = (
+            f"Possível perda de redundância (-{url_pct}% de URLs). {measures}."
+        )
+    if (before - after) * 100 <= limit * before:
         state_path.unlink(missing_ok=True)
         return decision
     if _env_flag("IPTV_VOD_FORCE_PUBLISH", False):
@@ -12541,11 +12584,9 @@ def _vod_publish_gate(
     atomic_write_json(
         state_path,
         {
+            **decision,
             "held_run_id": run_id,
             "held_total": current_total,
-            "previous_run_id": decision["previous_run_id"],
-            "previous_total": previous_total,
-            "drop_pct": drop_pct,
             "held_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         },
     )
@@ -12942,13 +12983,16 @@ def validate_vod_playlist(
             state_path=VOD_PUBLISH_GATE_PATH,
         )
         vod_snapshot: dict[str, object] | None = None
+        if warning := publish_gate.get("warning"):
+            feedback(f"vod: {warning}", level="warn")
         if publish_gate["held"]:
+            label = {"movies": "filmes", "series": "séries", "urls": "URLs"}[
+                str(publish_gate["metric"])
+            ]
             feedback(
                 "vod: publicação RETIDA — "
-                f"{publish_gate['current_total']} títulos contra "
-                f"{publish_gate['previous_total']} publicados "
-                f"(-{publish_gate['drop_pct']}%, limite "
-                f"{publish_gate['max_drop_pct']}%). O snapshot anterior "
+                f"{publish_gate['measures']}. Queda de {publish_gate['drop_pct']}% "
+                f"em {label} (limite {publish_gate['max_drop_pct']}%). O snapshot anterior "
                 "continua no ar até recuperação ou liberação manual.",
                 level="warn",
             )
@@ -12964,15 +13008,14 @@ def validate_vod_playlist(
                     "contract": "streamworks_vod_snapshot_v1",
                     "database_schema": database["schema_version"],
                     "counts": {
-                        key: database[key]
-                        for key in (
-                            "movies",
-                            "series",
-                            "recordings",
-                            "episodes",
-                            "total",
-                            "titles",
-                        )
+                        "movies": database["movies"],
+                        "series": database["series"],
+                        "recordings": database["recordings"],
+                        "episodes": database["episodes"],
+                        "total": database["total"],
+                        "titles": database["titles"],
+                        "distinct_series": database["distinct_series"],
+                        "distinct_titles": publish_gate["current_titles"],
                     },
                 },
             )
