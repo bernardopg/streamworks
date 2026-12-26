@@ -1182,6 +1182,17 @@ def test_catalog_v3_http(tmp_path, monkeypatch, store):
         scoped = part + "?country=BR"
         assert head(scoped, auth)[1]["Content-Length"] == str(len(data))
         assert _get(port, scoped, auth | {"Accept-Encoding": "gzip;q=0"})[0] == 406
+        for value in ("br, GZIP ; q=0.5", "gzip;q=1.0", "deflate,gzip"):
+            assert crs._accepts_gzip(value)
+        for value in (
+            "",
+            "br",
+            "gzip;q=0.000",
+            "gzip;q=",
+            "x-gzip",
+            "gzip" + " " * 9 + "x",
+        ):
+            assert not crs._accepts_gzip(value)
         pointer.write_text('{"run_id":"b"}')
         assert _get(port, manifest, auth | conditional)[0] == 404
         status, headers, body = _get(port, scoped, auth)

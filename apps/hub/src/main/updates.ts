@@ -39,29 +39,32 @@ export async function imageIdentity(file: string | undefined, home: string, uid 
   try {
     if ((await realpath(file)) !== file || !file.startsWith((await realpath(home)) + sep)) return null
     const dir = dirname(file)
-    const [image, parent] = await Promise.all([lstat(file), lstat(dir)])
-    if (
-      !image.isFile() ||
-      image.nlink !== 1 ||
-      image.uid !== uid ||
-      parent.uid !== uid ||
-      image.mode & 0o7022 ||
-      parent.mode & 0o022 ||
-      (image.mode & 0o700) !== 0o700 ||
-      (parent.mode & 0o300) !== 0o300
-    )
-      return null
-    await Promise.all([file, dir].map((path) => access(path, constants.W_OK | constants.X_OK)))
-    // AppImage tipo 2 (ELF com marcador AI). Não confie só no ambiente herdado.
-    const fd = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW)
+    // Abre primeiro e confere o descritor: o arquivo conferido é o mesmo que
+    // foi lido, mesmo que alguém troque o nome no meio. O_NONBLOCK evita que
+    // um FIFO no lugar do arquivo prenda a consulta.
+    const fd = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     try {
+      const [image, parent] = await Promise.all([fd.stat(), lstat(dir)])
+      if (
+        !image.isFile() ||
+        image.nlink !== 1 ||
+        image.uid !== uid ||
+        parent.uid !== uid ||
+        image.mode & 0o7022 ||
+        parent.mode & 0o022 ||
+        (image.mode & 0o700) !== 0o700 ||
+        (parent.mode & 0o300) !== 0o300
+      )
+        return null
+      await Promise.all([file, dir].map((path) => access(path, constants.W_OK | constants.X_OK)))
+      // AppImage tipo 2 (ELF com marcador AI). Não confie só no ambiente herdado.
       const header = Buffer.alloc(11)
       await fd.read(header, 0, header.length, 0)
       if (header.readUInt32BE(0) !== 0x7f454c46 || header.readUIntBE(8, 3) !== 0x414902) return null
+      return { ino: image.ino, dev: image.dev, mode: image.mode & 0o777, ctime: image.ctimeMs }
     } finally {
       await fd.close()
     }
-    return { ino: image.ino, dev: image.dev, mode: image.mode & 0o777, ctime: image.ctimeMs }
   } catch {
     return null
   }

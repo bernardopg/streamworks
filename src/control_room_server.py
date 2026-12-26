@@ -6322,6 +6322,17 @@ def _catalog_v3_files(run: str, country: str, name: str) -> Iterator[Path]:
                 yield snap / "derived/catalog-v3" / country / name
 
 
+def _accepts_gzip(header: str) -> bool:
+    """``gzip`` presente e sem ``q=0``. Sem regex: o texto vem do cliente."""
+    for item in header.lower().split(","):
+        name, _, params = item.partition(";")
+        if name.strip() != "gzip":
+            continue
+        key, _, weight = params.partition("=")
+        return key.strip() != "q" or bool(weight.strip().strip("0."))
+    return False
+
+
 def _serve_catalog_v3(handler: BaseHTTPRequestHandler, path: str, query: str) -> None:
     params = parse_qs(query, keep_blank_values=True)
     country = _catalog_scope_country(params["country"]) if "country" in params else ""
@@ -6358,11 +6369,7 @@ def _serve_catalog_v3(handler: BaseHTTPRequestHandler, path: str, query: str) ->
 
     if match:
         # A parte já está comprimida. Não gaste CPU do host para adaptá-la.
-        encodings = handler.headers.get("Accept-Encoding", "").lower().split(",")
-        if not any(
-            re.fullmatch(r"\s*gzip\s*(?:;\s*q=(?:1(?:\.0*)?|0\.\d*[1-9]\d*))?\s*", item)
-            for item in encodings
-        ):
+        if not _accepts_gzip(handler.headers.get("Accept-Encoding", "")):
             json_response(
                 handler,
                 {"ok": False, "error": "gzip_required"},

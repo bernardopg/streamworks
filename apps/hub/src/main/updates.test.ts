@@ -2,10 +2,21 @@ import { expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
-import { mkdtemp, chmod, readFile, writeFile, rm, rename, stat, symlink, readdir } from 'node:fs/promises'
+import { mkdtemp, chmod, readFile, writeFile, rm, rename, open, symlink, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { imageIdentity, newer, Updates } from './updates'
+
+// Pelo descritor: o arquivo olhado é o que está no nome naquele instante.
+async function identity(path: string) {
+  const fd = await open(path)
+  try {
+    const { ino, mode } = await fd.stat()
+    return { ino, mode }
+  } finally {
+    await fd.close()
+  }
+}
 
 const oldImage = Buffer.from('\x7fELFxxxxAI\x02antiga')
 
@@ -98,7 +109,7 @@ it('atualiza pelo HTTP local com GPG real e permite voltar ao inode anterior', a
     await writeFile(join(dir, 'sums'), manifest)
     signature = gpg('--armor', '--output', '-', '--detach-sign', join(dir, 'sums'))
     await writeFile(file, oldImage, { mode: 0o750 })
-    const old = await stat(file)
+    const old = await identity(file)
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const address = server.address()
     if (!address || typeof address === 'string') throw Error()
@@ -132,7 +143,7 @@ it('atualiza pelo HTTP local com GPG real e permite voltar ao inode anterior', a
     for (fault of ['signature', 'short', 'hash', 'space']) {
       await updates.request('install')
       expect(updates.state.phase).toBe('error')
-      expect((await stat(file)).ino).toBe(old.ino)
+      expect((await identity(file)).ino).toBe(old.ino)
       expect(await readFile(file)).toEqual(oldImage)
       expect(await readdir(dir)).not.toContain('hub.previous')
     }
@@ -140,8 +151,8 @@ it('atualiza pelo HTTP local com GPG real e permite voltar ao inode anterior', a
     await updates.request('install')
     expect(updates.state.phase).toBe('restart')
     expect(await readFile(file)).toEqual(body)
-    expect((await stat(file)).mode).toBe(old.mode)
-    expect((await stat(file + '.previous')).ino).toBe(old.ino)
+    expect((await identity(file)).mode).toBe(old.mode)
+    expect((await identity(file + '.previous')).ino).toBe(old.ino)
     await rename(file + '.previous', file)
     expect(await readFile(file)).toEqual(oldImage)
     await new Updates(options).request('disable')
