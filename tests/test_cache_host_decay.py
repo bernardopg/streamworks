@@ -151,3 +151,61 @@ def test_hot_host_gets_a_bigger_revalidation_sample(project_env, monkeypatch) ->
     hot = sum("quente" in url for url in probed)
     cold = sum("frio" in url for url in probed)
     assert hot > 2 * cold > 0
+
+
+def _sampled_run(monkeypatch, day: int, answer) -> tuple[list[str], dict]:
+    """Uma validação no dia pedido; devolve as URLs testadas e o relatório."""
+    probed: list[str] = []
+
+    def probe(url, _timeout, _user_agent, _kwargs):
+        probed.append(url)
+        ok = answer(url)
+        return ok, "ffprobe ok" if ok else "http=404", 5.0
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pipeline, "socks_proxy_configured", lambda: False)
+        patch.setattr(pipeline, "DEFAULT_HTTP_PREFLIGHT", False)
+        patch.setattr(pipeline, "DEFAULT_HOST_PREFILTER", False)
+        patch.setattr(pipeline, "DEFAULT_CACHE_REVALIDATE_SAMPLE_PCT", 5.0)
+        patch.setattr(pipeline, "_validate_stream_timed_compat", probe)
+        patch.setattr(pipeline, "_cache_sample_day", lambda: day)
+        report = pipeline.validate_playlist(workers=1, timeout=5, use_cache=True)
+    return probed, report
+
+
+def test_revalidation_sample_moves_every_day(project_env, monkeypatch) -> None:
+    """Com janela fixa, quem não era sorteado no 1º dia nunca era conferido."""
+    urls = [f"https://estavel.exemplo.test/c{i}.ts" for i in range(400)]
+    (project_env["current"] / "normalized.m3u").write_text(
+        make_m3u(*[(f"id{i}", f"Canal {i}", u) for i, u in enumerate(urls)]),
+        encoding="utf-8",
+    )
+    _seed_cache(urls)
+    first, _ = _sampled_run(monkeypatch, 740_000, lambda _url: True)
+    again, _ = _sampled_run(monkeypatch, 740_000, lambda _url: True)
+    second, _ = _sampled_run(monkeypatch, 740_001, lambda _url: True)
+    assert first and second
+    assert sorted(first) == sorted(again)
+    assert not set(first) & set(second)
+
+
+def test_dead_medium_host_loses_its_cached_channels(project_env, monkeypatch) -> None:
+    """Amostra pequena toda reprovada: as falhas frescas completam a prova."""
+    cached = [f"https://caiu.exemplo.test/c{i}.ts" for i in range(120)]
+    fresh = [f"https://caiu.exemplo.test/novo{i}.ts" for i in range(30)]
+    alive = [f"https://vivo.exemplo.test/c{i}.ts" for i in range(120)]
+    broken = [f"https://vivo.exemplo.test/novo{i}.ts" for i in range(30)]
+    urls = cached + fresh + alive + broken
+    (project_env["current"] / "normalized.m3u").write_text(
+        make_m3u(*[(f"id{i}", f"Canal {i}", u) for i, u in enumerate(urls)]),
+        encoding="utf-8",
+    )
+    _seed_cache(cached + alive)
+    probed, report = _sampled_run(monkeypatch, 740_000, lambda url: url in alive)
+    sampled = [url for url in probed if url in cached]
+    # Sozinha, a amostra não chega ao mínimo de 20 exigido.
+    assert 0 < len(sampled) < pipeline.DEFAULT_CACHE_ADAPTIVE_MIN_SAMPLES
+    adaptation = report["cache_adaptation"]
+    # O host vivo tem as mesmas 30 falhas novas, mas a amostra dele respondeu.
+    assert adaptation["degraded_hosts"] == ["caiu.exemplo.test"]
+    assert adaptation["stale_cache_invalidations"] == len(cached) - len(set(sampled))
