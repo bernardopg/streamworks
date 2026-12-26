@@ -148,6 +148,22 @@ class LiveRecoveryBackgroundTest {
         assertTrue("reabriu ao voltar: $before -> ${channel.position()}", channel.position() > before)
         channel.stop()
     }
+
+    /** Reserva que aceita a conexão e não envia nada tem prazo também sem a tela. */
+    @Test
+    fun silentSpareGivesWayWithoutTheScreen() {
+        channel.prepare("morta/index.m3u8", "muda/live.ts", "viva/index.m3u8")
+        channel.set("muda", "stall")
+        activity.scenario.onActivity { it.setContent { channel.Content() } }
+        channel.settle()
+        activity.scenario.moveToState(Lifecycle.State.CREATED)
+        channel.set("morta", "down")
+        channel.waitFor(playing = false, 30_000)
+        val took = channel.waitFor(playing = true, 30_000)
+        channel.report("segundo plano: passou pela reserva muda em $took ms")
+        assertEquals("${channel.origin}/viva/index.m3u8", channel.url)
+        channel.stop()
+    }
 }
 
 /** Canal sintético na tela do player, com as fontes na ordem pedida. */

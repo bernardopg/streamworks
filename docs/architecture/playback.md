@@ -51,7 +51,7 @@ player nativo. A lógica pura fica em `lib/liveRecovery.ts` e em
    melhor da mesma edição, depois outra edição. A fonte que caiu descansa 60 s.
    Uma travada só se confirma depois de 8 s (12 s com relay ou FFmpeg) e ainda
    garante duas tentativas de 5 s: origem muda leva cerca de 20 s para trocar.
-   Pelo FFmpeg é uma tentativa só, de 12 s, e a troca leva cerca de 25 s.
+   Pelo FFmpeg é uma tentativa só, de 12 s, e a troca leva de 25 a 28 s.
    No Android vale também com a tela apagada ou o app em segundo plano.
 3. **Dar a volta na lista.** Com todas caídas, tenta a que caiu há mais tempo a
    cada 5 s, sem tela de erro, por até 10 min.

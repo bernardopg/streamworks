@@ -216,13 +216,15 @@ internal fun PlayerControls(
         seekFlash = (delta > 0) to ((if (sameSide) previous!!.second else 0) + (delta / 1000).toInt().let { kotlin.math.abs(it) })
     }
 
+    fun resume() {
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
+        player.play()
+    }
+
     fun togglePlay() {
         // Carregando ou reconectando, o botão mostra "Pausar" e tem de pausar.
-        if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause() else {
-            if (player.playbackState == Player.STATE_IDLE) player.prepare()
-            if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
-            player.play()
-        }
+        if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause() else resume()
     }
 
     fun showControls() {
@@ -251,7 +253,7 @@ internal fun PlayerControls(
                 when (action) {
                     PlayerKeyAction.SHOW_CONTROLS -> showControls()
                     PlayerKeyAction.TOGGLE_PLAY -> { togglePlay(); visible = true; poke() }
-                    PlayerKeyAction.PLAY -> { if (!player.isPlaying) togglePlay(); poke() }
+                    PlayerKeyAction.PLAY -> { if (!player.isPlaying) resume(); poke() }
                     PlayerKeyAction.PAUSE -> { player.pause(); visible = true; poke() }
                     PlayerKeyAction.SEEK_BACK -> seekBy(-seekStepMs(repeat))
                     PlayerKeyAction.SEEK_FORWARD -> seekBy(seekStepMs(repeat))

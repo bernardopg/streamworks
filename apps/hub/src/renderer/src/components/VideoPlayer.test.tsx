@@ -459,6 +459,16 @@ describe('VideoPlayer - recuperação após iniciar', () => {
     expect(h.hlsInstances).toHaveLength(2)
   })
 
+  it('janela longa que era ao vivo e fecha com fim marcado reabre', async () => {
+    const { video } = await startLive()
+    h.hlsInstances[0].emit('hlsLevelLoaded', 'hlsLevelLoaded', { details: { live: true, totalduration: 1800 } })
+    playFor(video, 11)
+    h.hlsInstances[0].emit('hlsLevelLoaded', 'hlsLevelLoaded', { details: { live: false, totalduration: 1800 } })
+    fireEvent(video, new Event('ended'))
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(2)
+  })
+
   it('sem rede espera ela voltar em vez de gastar tentativas', async () => {
     const { video } = await startLive()
     playFor(video, 11)

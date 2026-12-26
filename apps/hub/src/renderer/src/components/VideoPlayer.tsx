@@ -657,8 +657,11 @@ export default function VideoPlayer({
     // O FFmpeg esconde se a lista da origem é ao vivo, encerrada ou gravada.
     const isConverted = (src: string) => src.includes('mode=hls-transcode') || src.includes('/stream-transcode?')
     let slowPath = false
-    const readSourceList = () => {
-      if (isVod || reopening || effectiveKind !== 'hls') return
+    // Convertido a partir da lista HLS; o TS de reserva da mesma fonte não tem lista.
+    let fromList = false
+    const readSourceList = (src: string) => {
+      fromList = effectiveKind === 'hls' && src.includes(encodeURIComponent(url))
+      if (isVod || reopening || !fromList) return
       void sourcePlaylistState(proxied).then(state => {
         if (!stillCurrent()) return
         if (state === 'live') session.live.add(channel.id)
@@ -698,7 +701,7 @@ export default function VideoPlayer({
       afterNetwork(async () => {
         // Pelo FFmpeg, uma lista ainda encerrada tocaria de novo os últimos
         // segundos, com cara de canal no ar.
-        if (slowPath && effectiveKind === 'hls' && session.live.has(channel.id)) {
+        if (slowPath && fromList && session.live.has(channel.id)) {
           const state = await sourcePlaylistState(proxied)
           if (!stillCurrent()) return
           if (state === 'ended' || state === 'recorded') { insist(again, reason); return }
@@ -917,7 +920,7 @@ export default function VideoPlayer({
       reopenPath = fail => { void tryHls(src, fail, onUnsupported) }
       const converted = isConverted(src)
       slowPath = converted
-      if (converted) readSourceList()
+      if (converted) readSourceList(src)
       stallTimeoutMs = converted ? LIVE_STALL_TIMEOUT_MS : DIRECT_STALL_TIMEOUT_MS
       const hls = new Hls({
         enableWorker: true,
@@ -945,7 +948,7 @@ export default function VideoPlayer({
         if (converted) return
         if (data.details.live) session.live.add(channel.id)
         else if (endedAtOrigin()) failOnce(reopening ? onFail : finalError)
-        else if (data.details.totalduration >= RECORDED_MIN_SECONDS) recording = true
+        else if (!session.live.has(channel.id) && data.details.totalduration >= RECORDED_MIN_SECONDS) recording = true
       })
       recorded = converted ? () => false : isRecording
       // Origem muda nem entrega o manifesto. O FFmpeg tem partida lenta: sem
@@ -1000,7 +1003,7 @@ export default function VideoPlayer({
       // se ela acabou ou se é um arquivo.
       const converted = isConverted(src)
       slowPath = converted
-      if (converted) readSourceList()
+      if (converted) readSourceList(src)
       let startupTimer: number | null = window.setTimeout(
         () => onErr(true), openTimeout(timeoutMs, converted ? LIVE_REOPEN_CONVERTED_MS : undefined),
       )

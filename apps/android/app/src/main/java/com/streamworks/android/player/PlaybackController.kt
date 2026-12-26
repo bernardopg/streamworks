@@ -47,6 +47,9 @@ private const val UA =
 private const val LIVE_TICK_MS = 1_000L
 private const val OFFLINE_RETRY_MS = 3_000L
 private const val SWITCH_POLL_MS = 250L
+private const val BEHIND_OPEN_MS = 10_000L
+private const val ADOPT_WINDOW_MS = 3_000L
+private const val AWAKE_MS = 15_000L
 
 internal enum class Kind { HLS, DASH, MPEGTS, PROGRESSIVE, UNKNOWN }
 
@@ -168,6 +171,10 @@ class PlaybackController(context: Context) {
     val openUrl: String? get() = currentUrl
     /** A tela diz se há outra fonte pronta. */
     var hasAlternativeSource: () -> Boolean = { false }
+    /** Outra fonte que não caiu há pouco. */
+    var hasFreshSource: () -> Boolean = { false }
+    /** O canal saiu do ar; a tela conta o prazo geral a partir daí. */
+    internal var onLiveDropped: ((LiveDrop) -> Unit)? = null
     /** A fonte não voltou a tempo; quem escuta troca de fonte ou mostra o erro. */
     var onLiveLost: (() -> Unit)? = null
     private var ownSeek = false
@@ -283,8 +290,10 @@ class PlaybackController(context: Context) {
         progressAliases: List<String> = emptyList(),
     ) {
         val cleanHeaders = StreamHeaders.sanitize(headers)
-        val opened = openedBehindScreen && url == currentUrl && cleanHeaders == currentHeaders && activePlayer.mediaItemCount > 0
+        val opened = openedBehindScreen && url == currentUrl && cleanHeaders == currentHeaders &&
+            activePlayer.mediaItemCount > 0 && (activePlayer.playbackState != Player.STATE_IDLE || isRecovering || isWaitingForPlay)
         openedBehindScreen = false
+        progressHandler.removeCallbacks(behindTimeout)
         if (opened) {
             currentReloadToken = reloadToken
             return
@@ -324,6 +333,26 @@ class PlaybackController(context: Context) {
     }
 
     private var openedBehindScreen = false
+    private val forgetBehind = Runnable { openedBehindScreen = false }
+    // O prazo de abertura da tela não corre em segundo plano, e uma reserva que
+    // aceita a conexão e não envia nada seguraria o áudio mudo por minutos.
+    private val behindTimeout: Runnable = object : Runnable {
+        override fun run() {
+            if (live.hasPlayed || activePlayer.playbackState != Player.STATE_BUFFERING) return
+            if (!activePlayer.playWhenReady) {
+                progressHandler.postDelayed(this, BEHIND_OPEN_MS)
+                return
+            }
+            stopCurrent()
+            onLiveLost?.invoke()
+        }
+    }
+
+    /** A tela voltou. Ela adota em seguida o que foi aberto sem ela; depois, um novo pedido é de quem assiste. */
+    fun screenReturned() {
+        progressHandler.removeCallbacks(forgetBehind)
+        if (openedBehindScreen) progressHandler.postDelayed(forgetBehind, ADOPT_WINDOW_MS)
+    }
 
     /**
      * Abre a fonte de reserva com o app em segundo plano. A tela não se
@@ -333,6 +362,8 @@ class PlaybackController(context: Context) {
         openedBehindScreen = false
         setMedia(url, title, subtitle, reloadToken = currentReloadToken + 1, headers = headers)
         openedBehindScreen = true
+        progressHandler.removeCallbacks(forgetBehind)
+        progressHandler.postDelayed(behindTimeout, BEHIND_OPEN_MS)
     }
 
     private fun load(playUrl: String, metadata: MediaMetadata, kind: Kind = detectKind(playUrl)) {
@@ -392,12 +423,27 @@ class PlaybackController(context: Context) {
     }
 
     /** Sem outra fonte e com o HLS insistindo em cair, o TS da mesma fonte é o que resta. */
-    private fun liveFailed(): LiveStep {
-        val step = live.failed(liveNow(), hasAlternativeSource())
-        tsNext = step is LiveStep.Reopen && fallbackTsUrl != null &&
-            live.failures > LiveRecovery.MAX_FAILURES && !hasAlternativeSource()
-        return step
+    private fun liveFailed(): LiveStep = afterFailure(live.failed(liveNow(), hasAlternativeSource()))
+
+    private fun afterFailure(step: LiveStep): LiveStep {
+        if (step !is LiveStep.Reopen && step != LiveStep.GiveUp) return step
+        live.drop?.let { onLiveDropped?.invoke(it) }
+        stayAwake()
+        // Sem fonte descansada, o TS desta vem antes de voltar a uma que caiu há pouco.
+        tsNext = fallbackTsUrl != null && !hasFreshSource() &&
+            (step == LiveStep.GiveUp || step is LiveStep.Reopen && live.failures > LiveRecovery.MAX_FAILURES)
+        return if (tsNext && step == LiveStep.GiveUp) LiveStep.Reopen(0) else step
     }
+
+    // O player só segura o processador carregando ou tocando. Entre uma tentativa e
+    // outra, com a tela apagada, o aparelho dormiria com o canal fora do ar.
+    private val awake = runCatching {
+        (appContext.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "streamworks:live-recovery")
+            .apply { setReferenceCounted(false) }
+    }.getOrNull()
+
+    private fun stayAwake() { runCatching { awake?.acquire(AWAKE_MS) } }
 
     /** Troca o HLS negociado pelo TS da mesma fonte, uma vez por canal aberto. */
     private fun returnToPublishedTs(): Boolean {
@@ -437,6 +483,7 @@ class PlaybackController(context: Context) {
      * troca feita com o canal pausado voltaria a tocar sozinha.
      */
     suspend fun awaitLiveSwitch() {
+        stayAwake()
         try {
             while (!activePlayer.playWhenReady || !online()) {
                 holdClock()
@@ -537,7 +584,7 @@ class PlaybackController(context: Context) {
             if (!recoverable()) return
             val state = activePlayer.playbackState
             if (state == Player.STATE_READY || state == Player.STATE_BUFFERING) {
-                apply(live.tick(liveNow(), sample(), hasAlternativeSource()))
+                apply(afterFailure(live.tick(liveNow(), sample(), hasAlternativeSource())))
             }
             if (currentItem != null) progressHandler.postDelayed(this, LIVE_TICK_MS)
         }
@@ -582,6 +629,7 @@ class PlaybackController(context: Context) {
         progressHandler.removeCallbacks(reopenLive)
         progressHandler.removeCallbacks(liveTick)
         dropNetworkCallback()
+        progressHandler.removeCallbacks(behindTimeout)
         recoveringState.value = false
         reopening = false
         dropWaitingState.value = false
