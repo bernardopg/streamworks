@@ -208,6 +208,14 @@ No laptop:
   com o funil do país, monta o índice, confere o run com
   `channel_index_build.py --verify`, mede o funil de URLs e canais
   (`src/run_funnel.py`, só com `run_id`) e audita a classificação.
+  Depois, gera e confere com `--verify` o `catalog-v3/` global e até dois
+  países recentes do v2 (últimos sete dias). O timer traz o estado do host
+  para `data/catalog_v2_host.json`. Sem ele, vale o estado local. País sem
+  cards fica de fora. Se o passo `catalog-v3` falhar, o run-state registra
+  a falha e o restante segue sem v3. No cálculo, as partes idênticas usam
+  hardlinks quando possível. Em dois pacotes sintéticos iguais de 100 cards
+  (global e BR), 32 partes compartilharam 13.170 dos 17.662 bytes de arquivos,
+  poupando 128 KiB alocados. O rsync para o host copia o pacote inteiro.
   A pasta temporária vira `playlists/snapshots/<run>/derived/` de uma vez.
   Ela contém `channel_index.db`, `brasil-completa.m3u` e
   `classification-audit.json`. As playlists `pais-xx.m3u` já configuradas

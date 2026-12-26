@@ -57,7 +57,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M4 — App Android premium: Android 7+, TV e celular | 9 | 7 | 15 | 29% |
 | M5 — Pipeline em memória limitada | 2 | 0 | 7 | 22% |
 | M6 — Configuração ao vivo | 0 | 1 | 7 | 0% |
-| M7 — Hub e PWA: plataforma e distribuição | 8 | 3 | 6 | 47% |
+| M7 — Hub e PWA: plataforma e distribuição | 8 | 4 | 5 | 47% |
 | M8 — Addons, provedores do usuário e servidores remotos | 10 | 4 | 10 | 42% |
 | M9 — Catálogo único classificado e em produção | 8 | 1 | 1 | 80% |
 | M10 — Operação contínua e observável | 4 | 1 | 1 | 67% |
@@ -77,7 +77,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | [S07](sprints/S07.md) | 2027-02-25 a 2027-03-10 | 0/6 | 1 | 0% |
 | [S08](sprints/S08.md) | 2027-03-11 a 2027-03-24 | 3/8 | 0 | 38% |
 | [S09](sprints/S09.md) | 2027-03-25 a 2027-04-07 | 2/7 | 1 | 29% |
-| [S10](sprints/S10.md) | 2027-04-08 a 2027-04-21 | 0/6 | 0 | 0% |
+| [S10](sprints/S10.md) | 2027-04-08 a 2027-04-21 | 0/6 | 1 | 0% |
 | [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | 0/6 | 2 | 0% |
 | [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 2/11 | 1 | 18% |
 | [S13](sprints/S13.md) | 2027-05-20 a 2027-06-02 | 0/5 | 0 | 0% |

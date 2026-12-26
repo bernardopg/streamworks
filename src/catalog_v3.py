@@ -142,6 +142,10 @@ def _tabs(counts: Counter[str]) -> list[dict[str, Any]]:
     ]
 
 
+class EmptyCatalog(ValueError):
+    """Um recorte recente pode desaparecer entre dois runs."""
+
+
 def build(
     index: Path, output: Path, *, country: str = "", verify: bool = False
 ) -> dict[str, Any]:
@@ -179,7 +183,7 @@ def build(
             if cards:
                 parts.append(_part(output, number, cards, verify))
     if not parts:
-        raise ValueError("índice vazio ou país indisponível")
+        raise EmptyCatalog("índice vazio ou país indisponível")
     manifest = {
         "contract": CONTRACT,
         "run_id": meta["run_id"],
@@ -206,12 +210,50 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, help="diretório exclusivo do escopo")
     parser.add_argument("--country", default="")
     parser.add_argument("--verify", action="store_true")
+    parser.add_argument(
+        "--warm-state", type=Path, help="estado recente do v2 mais o global"
+    )
+    parser.add_argument("--reuse", type=Path, help="catálogo do snapshot anterior")
     args = parser.parse_args(argv)
+    if args.warm_state and args.country:
+        parser.error("--warm-state não aceita --country")
     output = args.output or args.index.parent / "catalog-v3"
     if args.country and not args.output:
         output = output / args.country.upper()
     try:
-        doc = build(args.index, output, country=args.country, verify=args.verify)
+        countries = [args.country]
+        if args.warm_state:
+            # Só a publicação consulta a demanda. O gerador avulso continua leve.
+            from control_room_server import _read_v2_state
+
+            countries.extend(_read_v2_state(args.warm_state)[1])
+        for code in countries:
+            target = output / code if args.warm_state else output
+            try:
+                doc = build(args.index, target, country=code, verify=args.verify)
+            except EmptyCatalog:
+                if args.warm_state and code:
+                    continue
+                raise
+            reused = 0
+            if args.reuse and not args.verify:
+                for item in doc["parts"]:
+                    path = target / (item["sha256"] + ".json.gz")
+                    previous = args.reuse / code / path.name
+                    link = path.with_suffix(".link")
+                    try:
+                        if previous.read_bytes() == path.read_bytes():
+                            link.hardlink_to(previous)
+                            link.replace(path)
+                            reused += path.stat().st_size
+                    except OSError:
+                        # Sem o anterior ou em volumes distintos, basta a cópia nova.
+                        continue
+                    finally:
+                        link.unlink(missing_ok=True)
+            print(
+                f"Catálogo v3 {code or 'global'}: {len(doc['parts'])} partes, {reused} B reutilizados"
+            )
     except (
         OSError,
         sqlite3.Error,
@@ -225,7 +267,6 @@ def main(argv: list[str] | None = None) -> int:
             "Índice ou catálogo v3 ausente, inválido ou inacessível.", file=sys.stderr
         )
         return 2
-    print(f"Catálogo v3: {len(doc['parts'])} partes")
     return 0
 
 

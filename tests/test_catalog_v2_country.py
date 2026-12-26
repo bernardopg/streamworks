@@ -1124,3 +1124,71 @@ def test_manifest_waiting_for_another_builder_logs_only_wait(
         "manifesto v2: locks 1000 ms, snapshot 0 ms, montagem 0 ms, serialização 0 ms"
         in capsys.readouterr().err
     )
+
+
+def test_catalog_v3_http(tmp_path, monkeypatch, store):
+    import gzip
+
+    pointer = tmp_path / "current.json"
+    monkeypatch.setattr(crs, "CURRENT_SNAPSHOT_POINTER", pointer)
+    monkeypatch.setattr(crs, "SNAPSHOTS_DIR", tmp_path)
+    monkeypatch.setattr(crs, "CATALOG_AUTH_MODE", "required")
+    monkeypatch.setattr(crs, "CATALOG_READ_TOKENS", ())
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    _, token = crs.device_tokens.create(tmp_path, "tv", ("catalog",))
+    _, prefs = crs.device_tokens.create(tmp_path, "outro", ("preferences",))
+    pointer.write_text('{"run_id":"a"}')
+    base = tmp_path / "a/derived/catalog-v3"
+    (base / "BR").mkdir(parents=True)
+    data = gzip.compress(b"{}", mtime=1)
+    digest = hashlib.sha256(b"{}").hexdigest()
+    (base / "BR" / f"{digest}.json.gz").write_bytes(data)
+    (base / "BR/manifest.json").write_bytes(b'{"country":"BR"}')
+    (base / "manifest.json").write_bytes(b'{"country":""}')
+    manifest = "/api/catalog-v3/manifest"
+    part = "/api/catalog-v3/parts/" + digest
+    auth = {crs.CATALOG_TOKEN_HEADER: f"Bearer {token}", "Accept-Encoding": "gzip"}
+    with _server(store) as port:
+
+        def head(path, headers):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                conn.request("HEAD", path, headers=headers)
+                response = conn.getresponse()
+                assert response.read() == b""
+                return response.status, dict(response.getheaders())
+            finally:
+                conn.close()
+
+        assert _get(port, manifest)[0] == head(part, {})[0] == 401
+        assert head(manifest, {crs.CATALOG_TOKEN_HEADER: f"Bearer {prefs}"})[0] == 401
+        status, headers, body = _get(port, manifest, auth)
+        assert status == 200 and body == b'{"country":""}'
+        tag = headers["ETag"]
+        assert tag == '"' + hashlib.sha256(body).hexdigest() + '"'
+        assert head(manifest, auth)[1]["ETag"] == tag
+        conditional = {"If-None-Match": tag}
+        assert head(manifest, auth | conditional)[0] == 304
+        assert _get(port, manifest, conditional)[0] == 401
+        status, headers, body = _get(port, manifest, auth | conditional)
+        assert (status, headers["ETag"], body) == (304, tag, b"")
+        assert (
+            _get(port, manifest + "?country=br", auth | conditional)[2]
+            == b'{"country":"BR"}'
+        )
+        assert _get(port, manifest + "?country=../", auth)[0] == 400
+        assert _get(port, part, auth)[0] == 404
+        assert _get(port, part + "/../manifest", auth)[0] == 400
+        scoped = part + "?country=BR"
+        assert head(scoped, auth)[1]["Content-Length"] == str(len(data))
+        assert _get(port, scoped, auth | {"Accept-Encoding": "gzip;q=0"})[0] == 406
+        pointer.write_text('{"run_id":"b"}')
+        assert _get(port, manifest, auth | conditional)[0] == 404
+        status, headers, body = _get(port, scoped, auth)
+        assert status == 200 and body == data
+        assert headers["Content-Encoding"] == "gzip"
+        assert "immutable" in headers["Cache-Control"]
+        assert (
+            "catalog_snapshot_v3"
+            in json.loads(_get(port, "/api/state")[2])["capabilities"]
+        )

@@ -29,9 +29,9 @@ import unicodedata
 import zlib
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Iterator, Mapping, Sequence, Set
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -608,6 +608,7 @@ CONTROL_API_CAPABILITIES = (
     "published_catalog_snapshot",
     "catalog_snapshot_budget",
     "catalog_snapshot_v2",
+    "catalog_snapshot_v3",
     "device_tokens",
     "catalog_read_auth",
     "run_history",
@@ -3074,10 +3075,12 @@ _V2_SCOPE_TTL = 7 * 86400
 _V2_SAVE_INTERVAL = 4 * 3600
 
 
-def _read_v2_state() -> tuple[bool, collections.OrderedDict[str, float]]:
+def _read_v2_state(
+    path: Path | None = None,
+) -> tuple[bool, collections.OrderedDict[str, float]]:
     recent: collections.OrderedDict[str, float] = collections.OrderedDict()
     try:
-        state = json.loads(CATALOG_V2_STATE_PATH.read_text(encoding="utf-8"))
+        state = json.loads((path or CATALOG_V2_STATE_PATH).read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         return False, recent
     if not isinstance(state, dict) or state.get("requested") is not True:
@@ -5755,7 +5758,9 @@ GATEWAY_PROTECTED_PREFIXES = (
 
 
 def _catalog_read_protected(handler: BaseHTTPRequestHandler, path: str) -> bool:
-    if path.startswith(("/api/catalog-snapshot", "/api/catalog-v2/")):
+    if path.startswith(
+        ("/api/catalog-snapshot", "/api/catalog-v2/", "/api/catalog-v3/")
+    ):
         return True
     if path.startswith(addon_torrent.ROUTE):
         # O player não manda o bearer; o bilhete assinado no caminho, que só
@@ -6308,6 +6313,84 @@ def not_modified_response(
     return True
 
 
+def _catalog_v3_files(run: str, country: str, name: str) -> Iterator[Path]:
+    yield SNAPSHOTS_DIR / run / "derived/catalog-v3" / country / name
+    if name != "manifest.json":
+        # O ponteiro pode virar entre o manifesto e a última parte do cliente.
+        for snap in SNAPSHOTS_DIR.glob("*"):
+            if snap.name != run and re.fullmatch("[A-Za-z0-9-]+", snap.name):
+                yield snap / "derived/catalog-v3" / country / name
+
+
+def _serve_catalog_v3(handler: BaseHTTPRequestHandler, path: str, query: str) -> None:
+    params = parse_qs(query, keep_blank_values=True)
+    country = _catalog_scope_country(params["country"]) if "country" in params else ""
+    match = re.fullmatch(r"/api/catalog-v3/parts/([a-f0-9]{64})", path)
+    if country is None or (not match and path != "/api/catalog-v3/manifest"):
+        json_response(handler, {"ok": False, "error": "invalid_catalog_request"}, 400)
+        return
+    name = match[1] + ".json.gz" if match else "manifest.json"
+    run = ChannelStore._published_run_id()
+    if run and re.fullmatch("[A-Za-z0-9-]+", run):
+        for candidate in _catalog_v3_files(run, country, name):
+            try:
+                body = candidate.read_bytes()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                json_response(
+                    handler, {"ok": False, "error": "catalog_read_failed"}, 503
+                )
+                return
+            break
+        else:
+            body = None
+    else:
+        body = None
+    if body is None:
+        json_response(
+            handler,
+            {"ok": False, "error": "catalog_v3_unavailable"},
+            404,
+            cache_control="no-store",
+        )
+        return
+
+    if match:
+        # A parte já está comprimida. Não gaste CPU do host para adaptá-la.
+        encodings = handler.headers.get("Accept-Encoding", "").lower().split(",")
+        if not any(
+            re.fullmatch(r"\s*gzip\s*(?:;\s*q=(?:1(?:\.0*)?|0\.\d*[1-9]\d*))?\s*", item)
+            for item in encodings
+        ):
+            json_response(
+                handler,
+                {"ok": False, "error": "gzip_required"},
+                406,
+                cache_control="no-store",
+            )
+            return
+        cache = "private, max-age=31536000, immutable"
+    else:
+        cache = "private, no-cache"
+        etag = '"' + hashlib.sha256(body).hexdigest() + '"'
+        if not_modified_response(handler, etag, cache):
+            return
+    handler.send_response(200)
+    handler.send_header("Content-Type", "application/json")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.send_header("Cache-Control", cache)
+    if match:
+        handler.send_header("Content-Encoding", "gzip")
+        handler.send_header("Vary", "Accept-Encoding")
+    else:
+        handler.send_header("ETag", etag)
+    _send_cors_headers(handler)
+    handler.end_headers()
+    if handler.command != "HEAD":
+        handler.wfile.write(body)
+
+
 def json_response(
     handler: BaseHTTPRequestHandler,
     payload: dict[str, object],
@@ -6342,7 +6425,8 @@ def json_response(
     _set_control_cookie(handler)
     try:
         handler.end_headers()
-        handler.wfile.write(raw)
+        if getattr(handler, "command", "GET") != "HEAD":
+            handler.wfile.write(raw)
     except (BrokenPipeError, ConnectionResetError):
         # Client disconnected after headers were prepared (for example a short
         # health check that closes the socket early).
@@ -6879,44 +6963,46 @@ def _probe_codecs(
     ffprobe = runtime.find_binary("ffprobe")
     if not ffprobe:
         return "", ""
-    common = [
-        "-v",
-        "error",
-        "-show_entries",
-        "stream=codec_name",
-        "-of",
-        "csv=p=0",
-        "-user_agent",
-        USER_AGENT,
-        "-rw_timeout",
-        str(PROBE_CODEC_TIMEOUT * 1_000_000),
-        url,
-    ]
-    vcodec = ""
-    acodec = ""
+    # Uma conexão entrega os dois primeiros streams, inclusive no MPEG-TS
+    # (o CSV pode duplicar codecs entre programa e streams).
+    timeout = min(PROBE_CODEC_TIMEOUT, 5)
     try:
         result = runtime.run(
-            [ffprobe, "-select_streams", "v:0", *common],
+            [
+                ffprobe,
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,codec_name",
+                "-of",
+                "json",
+                "-user_agent",
+                USER_AGENT,
+                "-rw_timeout",
+                str(timeout * 1_000_000),
+                url,
+            ],
             capture_output=True,
             text=True,
-            timeout=PROBE_CODEC_TIMEOUT,
+            timeout=timeout,
         )
-        out = result.stdout.strip()
-        vcodec = out.splitlines()[0].lower() if out else ""
-    except (subprocess.TimeoutExpired, OSError, IndexError):
-        pass
-    try:
-        result = runtime.run(
-            [ffprobe, "-select_streams", "a:0", *common],
-            capture_output=True,
-            text=True,
-            timeout=PROBE_CODEC_TIMEOUT,
-        )
-        out = result.stdout.strip()
-        acodec = out.splitlines()[0].lower() if out else ""
-    except (subprocess.TimeoutExpired, OSError, IndexError):
-        pass
-    return vcodec, acodec
+        if result.returncode:
+            return "", ""
+        codecs: dict[str, str] = {}
+        for stream in json.loads(result.stdout)["streams"]:
+            codecs.setdefault(
+                stream["codec_type"], stream.get("codec_name", "").lower()
+            )
+        return codecs.get("video", ""), codecs.get("audio", "")
+    except (
+        subprocess.TimeoutExpired,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+    ):
+        return "", ""
 
 
 #: Marcas que o decodificador H.264 do ffmpeg emite quando o bitstream chega
@@ -6985,7 +7071,7 @@ def _video_bitstream_is_damaged(
             ],
             capture_output=True,
             text=True,
-            timeout=DAMAGED_VIDEO_PROBE_SECONDS * 4,
+            timeout=DAMAGED_VIDEO_PROBE_SECONDS + 3,
         )
     except (subprocess.TimeoutExpired, OSError):
         return False
@@ -7022,17 +7108,30 @@ def _count_damage_markers(stderr: str) -> int:
 
 _transcode_sessions: dict[str, dict] = {}
 _transcode_lock = threading.Lock()
-_transcode_start_lock = threading.Lock()
+# Uma abertura lenta não deve bloquear todas as outras origens.
+_transcode_start_locks = [threading.Lock() for _ in range(64)]
+_transcode_client_locks = [threading.Lock() for _ in range(64)]
 # Reinícios seguidos de um live que morre antes de 60 s; depois disso a
 # playlist para de crescer e o player troca de caminho/fonte.
 _TRANSCODE_MAX_RESTARTS = 6
 # Resultado dos ffprobe por URL. Abrir o mesmo canal de novo (outro aparelho,
 # zapping de volta) refazia dois probes contra a origem antes do 1º segmento:
 # era o "cold start" que estourava o prazo do player no iPhone (IOS3).
-_TRANSCODE_PROBE_TTL = 600
+_TRANSCODE_PROBE_TTL = 120
+_TRANSCODE_PROBE_MAX = 256
 _HEVC_CODECS = ("hevc", "h265")
 _TRANSCODE_INIT_NAME = "init.mp4"
-_transcode_probe_cache: dict[str, tuple[float, str | None, str | None, bool]] = {}
+_ProbeResult = tuple[str | None, str | None, bool]
+_transcode_probe_cache: collections.OrderedDict[
+    tuple[str, bool], tuple[float, _ProbeResult]
+] = collections.OrderedDict()
+_probe_pending: dict[tuple[str, bool], Future[_ProbeResult]] = {}
+_probe_lock = threading.Lock()
+
+
+def _forget_probe(url: str, vod: bool) -> None:
+    with _probe_lock:
+        _transcode_probe_cache.pop((url, vod), None)
 
 
 def _gc_transcode_sessions(*, runtime: ControlRoomRuntime | None = None) -> None:
@@ -7090,7 +7189,7 @@ def _capture_transcode_errors(pipe, errors: collections.deque) -> None:
     try:
         for raw in pipe:
             line = re.sub(
-                r"https?://\S+", "<URL>", raw.decode(errors="replace")
+                r"(?i)https?://\S+", "<URL>", raw.decode(errors="replace")
             ).strip()[:512]
             if line:
                 errors.append(line)
@@ -7105,9 +7204,21 @@ def _start_transcode_process(cmd: list[str], runtime, errors: collections.deque)
     )
     pipe = getattr(proc, "stderr", None)
     if pipe is not None:
-        threading.Thread(
-            target=_capture_transcode_errors, args=(pipe, errors), daemon=True
-        ).start()
+
+        def drain(pipe, errors):
+            _capture_transcode_errors(pipe, errors)
+            # Somente a cauda sanitizada da sessão. Um live com erros recorrentes
+            # não pode encher o disco e o GC pode ter removido o diretório.
+            if Path(cmd[-1]).name == "stream.m3u8":
+                code = proc.wait()
+                try:
+                    Path(cmd[-1]).with_name("ffmpeg.log").write_text(
+                        "\n".join([*errors, f"returncode={code}", ""]), encoding="utf-8"
+                    )
+                except OSError:
+                    pass
+
+        threading.Thread(target=drain, args=(pipe, errors), daemon=True).start()
     return proc
 
 
@@ -7115,26 +7226,41 @@ def _probe_transcode_input(
     ffmpeg: str, url: str, *, vod: bool, runtime: ControlRoomRuntime
 ) -> tuple[str | None, str | None, bool]:
     """Codecs e defeito de bitstream da origem, com cache curto por URL."""
-    cached = _transcode_probe_cache.get(url)
-    now = runtime.now()
-    if cached and now - cached[0] < _TRANSCODE_PROBE_TTL:
-        return cached[1], cached[2], cached[3]
-    video_codec, audio_codec = _probe_codecs(ffmpeg, url, runtime=runtime)
-    # Codec incompatível exige recodificar; bitstream H.264 corrompido também,
-    # porque copiar preserva o defeito que já derrubou o caminho direto.
-    # O detector de bitstream lê MPEG-TS ao vivo; em VOD seria mais uma
-    # conexão à origem para um defeito que arquivo MP4 não tem.
-    damaged = (
-        not vod
-        and video_codec in ("h264", "avc", "", None)
-        and _video_bitstream_is_damaged(ffmpeg, url, runtime=runtime)
-    )
-    # Probe vazio (origem fora) não entra no cache: a próxima tentativa refaz.
-    if video_codec or audio_codec:
-        if len(_transcode_probe_cache) > 256:
-            _transcode_probe_cache.clear()
-        _transcode_probe_cache[url] = (now, video_codec, audio_codec, damaged)
-    return video_codec, audio_codec, damaged
+    key = (url, vod)
+    with _probe_lock:
+        cached = _transcode_probe_cache.get(key)
+        if cached and 0 <= runtime.now() - cached[0] < _TRANSCODE_PROBE_TTL:
+            _transcode_probe_cache.move_to_end(key)
+            return cached[1]
+        _transcode_probe_cache.pop(key, None)
+        pending = _probe_pending.get(key)
+        if pending is None:
+            future: Future[_ProbeResult] = Future()
+            _probe_pending[key] = future
+    if pending is not None:
+        return pending.result()
+    try:
+        video, audio = _probe_codecs(ffmpeg, url, runtime=runtime)
+        # Copiar H.264 preserva corrupção. VOD não precisa dessa conexão extra.
+        damaged = (
+            not vod
+            and video in ("h264", "avc", "", None)
+            and _video_bitstream_is_damaged(ffmpeg, url, runtime=runtime)
+        )
+        result = (video, audio, damaged)
+        if video or audio:
+            with _probe_lock:
+                _transcode_probe_cache[key] = (runtime.now(), result)
+                while len(_transcode_probe_cache) > _TRANSCODE_PROBE_MAX:
+                    _transcode_probe_cache.popitem(last=False)
+        future.set_result(result)
+        return result
+    except BaseException as exc:
+        future.set_exception(exc)
+        raise
+    finally:
+        with _probe_lock:
+            del _probe_pending[key]
 
 
 def _get_or_start_transcode_session(
@@ -7144,14 +7270,42 @@ def _get_or_start_transcode_session(
     vod: bool = False,
     hevc: bool = False,
     start_ms: int = 0,
+    client_id: str = "",
     runtime: ControlRoomRuntime | None = None,
 ) -> str:
-    # Probes demoram: outro reload não pode abrir uma segunda conexão à fonte.
-    # O lock de leitura das sessões fica livre para servir segmentos existentes.
-    with _transcode_start_lock:
+    # Serialize trocas do mesmo player e aberturas da mesma origem, sempre
+    # nessa ordem. Nenhum desses locks impede a leitura de segmentos.
+    client_lock = (
+        _transcode_client_locks[hash(client_id) % len(_transcode_client_locks)]
+        if client_id
+        else nullcontext()
+    )
+    with client_lock, _transcode_start_locks[hash(url) % len(_transcode_start_locks)]:
         return _start_transcode_session(
-            ffmpeg, url, vod=vod, hevc=hevc, start_ms=start_ms, runtime=runtime
+            ffmpeg,
+            url,
+            vod=vod,
+            hevc=hevc,
+            start_ms=start_ms,
+            runtime=runtime,
+            client_id=client_id,
         )
+
+
+def _switch_transcode_client(client_id: str, sid: str) -> None:
+    """Com _transcode_lock tomado, solte só a participação deste player."""
+    if not client_id:
+        return
+    for old_id, old in list(_transcode_sessions.items()):
+        if old_id == sid or client_id not in old.get("clients", ()):
+            continue
+        old["clients"].remove(client_id)
+        if not old["clients"]:
+            proc = old["proc"]
+            if proc.poll() is None:
+                proc.terminate()
+            del _transcode_sessions[old_id]
+            shutil.rmtree(old["dir"], ignore_errors=True)
 
 
 def _start_transcode_session(
@@ -7161,6 +7315,7 @@ def _start_transcode_session(
     vod: bool = False,
     hevc: bool = False,
     start_ms: int = 0,
+    client_id: str = "",
     runtime: ControlRoomRuntime | None = None,
 ) -> str:
     """Retorna o ID de uma sessão de transcode HLS para a URL dada.
@@ -7200,11 +7355,16 @@ def _start_transcode_session(
                 # Reusa apenas se o ffmpeg ainda está rodando.
                 if proc is not None and proc.poll() is None:
                     sess["last_access"] = runtime.now()
+                    sess.setdefault("clients", set()).add(client_id)
+                    _switch_transcode_client(client_id, sid)
                     return sid
                 # VOD terminado continua servível até o TTL.
                 if vod and proc is not None and proc.returncode == 0:
                     sess["last_access"] = runtime.now()
+                    sess.setdefault("clients", set()).add(client_id)
+                    _switch_transcode_client(client_id, sid)
                     return sid
+                _forget_probe(url, vod)
                 if not vod:
                     # append_list relê a playlist existente e marca a descontinuidade;
                     # outra sessão aqui faria MEDIA-SEQUENCE voltar a zero.
@@ -7222,14 +7382,24 @@ def _start_transcode_session(
                         )
                         sess["restarts"] = restarts + 1
                         sess["restarted_at"] = now
+                    sess.setdefault("clients", set()).add(client_id)
+                    _switch_transcode_client(client_id, sid)
                     return sid
-        if vod:
-            # ponytail: um espectador de VOD por vez. Contas Xtream limitam
+        # Libere a conexão anterior antes do probe. Algumas origens recusam
+        # uma segunda conexão enquanto o canal anterior estiver aberto.
+        _switch_transcode_client(client_id, "")
+        if vod and not client_id:
+            # Legado sem ID, um espectador de VOD por vez. Contas Xtream limitam
             # conexões; o filme anterior não pode seguir baixando. Com vários
             # espectadores simultâneos, trocar por limite por cliente.
             for sess in _transcode_sessions.values():
                 proc = sess.get("proc")
-                if sess.get("vod") and proc is not None and proc.poll() is None:
+                if (
+                    sess.get("vod")
+                    and not any(sess.get("clients", ()))
+                    and proc is not None
+                    and proc.poll() is None
+                ):
                     proc.terminate()
 
     # Nova sessão
@@ -7237,9 +7407,12 @@ def _start_transcode_session(
     sess_dir = TRANSCODE_HLS_DIR / sid
     sess_dir.mkdir(parents=True, exist_ok=True)
 
+    probe_started = time.monotonic()
     video_codec, audio_codec, damaged = _probe_transcode_input(
         ffmpeg, url, vod=vod, runtime=runtime
     )
+    probe_ms = round((time.monotonic() - probe_started) * 1000)
+    print(f"[transcode] sid={sid} probe_ms={probe_ms}", file=sys.stderr)
     # Com cópia, -ss pode voltar ao quadro-chave anterior ao salto.
     # Decodifique a partir dele e descarte o trecho anterior ao destino.
     hevc_copy = not start_ms and hevc and video_codec in _HEVC_CODECS
@@ -7376,7 +7549,12 @@ def _start_transcode_session(
         str(playlist),
     ]
     errors: collections.deque[str] = collections.deque(maxlen=8)
-    proc = _start_transcode_process(cmd, runtime, errors)
+    try:
+        proc = _start_transcode_process(cmd, runtime, errors)
+    except OSError:
+        _forget_probe(url, vod)
+        shutil.rmtree(sess_dir, ignore_errors=True)
+        raise
     with _transcode_lock:
         _transcode_sessions[sid] = {
             "url": url,
@@ -7387,6 +7565,8 @@ def _start_transcode_session(
             "errors": errors,
             "dir": sess_dir,
             "playlist": playlist,
+            "clients": {client_id},
+            "probe_ms": probe_ms,
             "started": runtime.now(),
             "last_access": runtime.now(),
             "vod": vod,
@@ -7447,6 +7627,7 @@ def transcode_proxy_response(
     hevc: bool = False,
     start_ms: int = 0,
     metadata: bool = False,
+    client_id: str = "",
     runtime: ControlRoomRuntime | None = None,
 ) -> None:
     """Fallback final do player web (Safari/iPad): devolve um manifest HLS
@@ -7477,6 +7658,9 @@ def transcode_proxy_response(
             status=HTTPStatus.BAD_REQUEST,
         )
         return
+    if client_id and not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", client_id):
+        json_response(handler, {"ok": False, "error": "clientId inválido"}, 400)
+        return
     if metadata:
         json_response(handler, {"duration": _vod_duration(url, runtime)})
         return
@@ -7489,9 +7673,27 @@ def transcode_proxy_response(
         )
         return
 
-    sid = _get_or_start_transcode_session(
-        ffmpeg, url, vod=vod, hevc=hevc, start_ms=start_ms, runtime=runtime
-    )
+    try:
+        sid = _get_or_start_transcode_session(
+            ffmpeg,
+            url,
+            vod=vod,
+            hevc=hevc,
+            start_ms=start_ms,
+            runtime=runtime,
+            client_id=client_id,
+        )
+    except OSError:
+        json_response(
+            handler,
+            {
+                "ok": False,
+                "error": "falha ao iniciar ffmpeg",
+                "errorCode": "ffmpeg_start",
+            },
+            502,
+        )
+        return
     with _transcode_lock:
         sess = _transcode_sessions.get(sid)
         if sess:
@@ -7502,58 +7704,100 @@ def transcode_proxy_response(
     if not playlist_path:
         json_response(
             handler,
-            {"ok": False, "error": "sessao de transcode perdida"},
-            status=HTTPStatus.INTERNAL_SERVER_ERROR,
-        )
-        return
-
-    # Espera o ffmpeg produzir o primeiro segmento (até ~20s).
-    deadline = runtime.now() + 20
-    while runtime.now() < deadline:
-        if playlist_path.exists():
-            content = playlist_path.read_bytes()
-            if b"#EXTINF" in content:
-                break
-        with _transcode_lock:
-            s = _transcode_sessions.get(sid)
-            proc = s.get("proc") if s else None
-        if proc and proc.poll() is not None and not (vod and proc.returncode == 0):
-            if vod:
-                _queue_vod_recheck(url)
-            json_response(
-                handler,
-                {"ok": False, "error": "ffmpeg encerrou (origem morta?)"},
-                status=HTTPStatus.BAD_GATEWAY,
-            )
-            return
-        runtime.sleep(0.5)
-    else:
-        if vod:
-            _queue_vod_recheck(url)
-        json_response(
-            handler,
-            {"ok": False, "error": "timeout aguardando transcode"},
-            status=HTTPStatus.GATEWAY_TIMEOUT,
-        )
-        return
-
-    # Live sem ffmpeg e sem reinícios restantes: a playlist parou de crescer.
-    # Servi-la faria o Safari esperar para sempre numa tela preta; o 502 faz o
-    # <video> disparar `error` e o player tentar outra fonte.
-    with _transcode_lock:
-        s = _transcode_sessions.get(sid) or {}
-        proc = s.get("proc")
-        exhausted = s.get("restarts", 0) >= _TRANSCODE_MAX_RESTARTS
-    if not vod and exhausted and proc is not None and proc.poll() is not None:
-        json_response(
-            handler,
-            {"ok": False, "error": "ffmpeg encerrou e nao reinicia mais"},
+            {"ok": False, "error": "sessão encerrada", "errorCode": "session_closed"},
             status=HTTPStatus.BAD_GATEWAY,
         )
         return
 
-    # Reescreve o manifest: segmentos viram /stream-seg?id=<sid>&i=<n>
-    raw = playlist_path.read_text()
+    # Reserve margem no prazo de 25 s do player após os probes (5 + 7 s).
+    deadline = runtime.now() + (20 if vod else 11)
+    while runtime.now() < deadline:
+        with _transcode_lock:
+            s = _transcode_sessions.get(sid)
+            proc = s.get("proc") if s else None
+            exhausted = bool(s and s.get("restarts", 0) >= _TRANSCODE_MAX_RESTARTS)
+        if not s or proc is None:
+            json_response(
+                handler,
+                {
+                    "ok": False,
+                    "error": "sessão encerrada",
+                    "errorCode": "session_closed",
+                },
+                502,
+            )
+            return
+        dead = proc.poll() is not None and not (vod and proc.returncode == 0)
+        if dead:
+            _forget_probe(url, vod)
+        # Durante o backoff ainda há segmentos úteis. Com os reinícios
+        # esgotados, servir a lista congelada prenderia o player para sempre.
+        if not (dead and (vod or exhausted)):
+            try:
+                raw = playlist_path.read_text()
+                segment = re.search(r"^seg_\d+\.(ts|m4s)\s*$", raw, re.MULTILINE)
+                if (
+                    segment
+                    and "#EXTINF" in raw
+                    and (playlist_path.parent / segment[0].strip()).stat().st_size
+                    and (
+                        segment[1] == "ts"
+                        or (playlist_path.parent / _TRANSCODE_INIT_NAME).stat().st_size
+                    )
+                ):
+                    with _transcode_lock:
+                        if "first_segment_ms" not in s:
+                            now = runtime.now()
+                            elapsed = round((now - s.get("started", now)) * 1000)
+                            s["first_segment_ms"] = elapsed
+                            print(
+                                f"[transcode] sid={sid} first_segment_ms={elapsed}",
+                                file=sys.stderr,
+                            )
+                    break
+            except FileNotFoundError:
+                pass
+        if dead:
+            if vod:
+                _queue_vod_recheck(url)
+            json_response(
+                handler,
+                {"ok": False, "error": "ffmpeg encerrou", "errorCode": "ffmpeg_exit"},
+                502,
+            )
+            return
+        runtime.sleep(0.05)
+    else:
+        _forget_probe(url, vod)
+        if vod:
+            _queue_vod_recheck(url)
+        with _transcode_lock:
+            current = _transcode_sessions.get(sid)
+            alive = bool(current and current["proc"].poll() is None)
+        if not alive:
+            json_response(
+                handler,
+                {
+                    "ok": False,
+                    "error": "sessão encerrada",
+                    "errorCode": "session_closed",
+                },
+                502,
+            )
+            return
+        json_response(
+            handler,
+            {
+                "ok": False,
+                "error": "timeout aguardando transcode",
+                "errorCode": "segment_timeout",
+                "sessionId": sid,
+            },
+            504,
+        )
+        return
+
+    # Reescreva exatamente o manifesto cuja primeira parte foi conferida.
     lines = raw.splitlines()
     out = []
     for line in lines:
@@ -8370,6 +8614,12 @@ def make_handler(
             self.send_cors_headers()
             self.end_headers()
 
+        def do_HEAD(self) -> None:
+            if urlparse(self.path).path.startswith("/api/catalog-v3/"):
+                self.do_GET()
+            else:
+                self.send_error(HTTPStatus.NOT_IMPLEMENTED)
+
         def do_GET(self) -> None:
             if not _request_host_allowed(self):
                 _log_http_event(self, "forbidden", method="GET", reason="host")
@@ -8742,6 +8992,10 @@ def make_handler(
                 json_response(self, {"ok": True, **store.catalog_snapshot_budget()})
                 return
 
+            if parsed.path.startswith("/api/catalog-v3/"):
+                _serve_catalog_v3(self, parsed.path, parsed.query)
+                return
+
             if parsed.path == "/api/catalog-v2/manifest":
                 with _measure_manifest():
                     # ATV-14: `?country=XX` pede o recorte de um país; sem o
@@ -8887,6 +9141,7 @@ def make_handler(
                     query.get("url", [""])[0],
                     start_ms=int(start) if re.fullmatch(r"[0-9]{1,8}", start) else -1,
                     metadata=query.get("metadata", [""])[0] == "1",
+                    client_id=query.get("clientId", [""])[0],
                     vod=query.get("vod", [""])[0] == "1",
                     hevc=query.get("hevc", [""])[0] == "1",
                 )

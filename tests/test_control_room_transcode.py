@@ -275,12 +275,32 @@ def test_probe_codecs_missing_success_and_partial_failure() -> None:
     assert crs._probe_codecs("ffmpeg", "url", runtime=Runtime()) == ("", "")
     runtime = Runtime(
         binaries={"ffprobe": "/bin/ffprobe"},
-        runs=[SimpleNamespace(stdout="HEVC\n"), SimpleNamespace(stdout="AAC\n")],
+        runs=[
+            SimpleNamespace(
+                returncode=0,
+                stdout=json.dumps(
+                    {
+                        "streams": [
+                            {"codec_type": "video", "codec_name": "HEVC"},
+                            {"codec_type": "audio", "codec_name": "AAC"},
+                        ]
+                    }
+                ),
+            )
+        ],
     )
     assert crs._probe_codecs("ffmpeg", "url", runtime=runtime) == ("hevc", "aac")
+    assert len(runtime.commands) == 1
     runtime = Runtime(
         binaries={"ffprobe": "/bin/ffprobe"},
-        runs=[OSError("video"), SimpleNamespace(stdout="MP3\n")],
+        runs=[
+            SimpleNamespace(
+                returncode=0,
+                stdout=json.dumps(
+                    {"streams": [{"codec_type": "audio", "codec_name": "MP3"}]}
+                ),
+            )
+        ],
     )
     assert crs._probe_codecs("ffmpeg", "url", runtime=runtime) == ("", "mp3")
 
@@ -455,6 +475,7 @@ def test_transcode_session_vod_playlist_completa_e_conexao_unica(
     playlist.write_text(
         "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXTINF:6,\nseg_00000.ts\n"
     )
+    (tmp_path / "seg_00000.ts").write_bytes(b"ts")
     crs._transcode_sessions[sid]["playlist"] = playlist
     monkeypatch.setattr(crs, "_get_or_start_transcode_session", lambda *_a, **_k: sid)
     handler = Handler()
@@ -486,7 +507,8 @@ def test_transcode_proxy_missing_ffmpeg_lost_dead_success_and_timeout(
     )
     handler = Handler()
     crs.transcode_proxy_response(handler, Relay(), "url", runtime=runtime)
-    assert handler.status == HTTPStatus.INTERNAL_SERVER_ERROR
+    assert handler.status == HTTPStatus.BAD_GATEWAY
+    assert json.loads(handler.wfile.getvalue())["errorCode"] == "session_closed"
 
     playlist = tmp_path / "stream.m3u8"
     proc = Proc(returncode=1)
@@ -504,6 +526,8 @@ def test_transcode_proxy_missing_ffmpeg_lost_dead_success_and_timeout(
         "#EXTM3U\n#EXTINF:2,\nseg_00001.ts\nother.ts\n", encoding="utf-8"
     )
 
+    (tmp_path / "seg_00001.ts").write_bytes(b"ts")
+
     def live_session(*_args, **_kwargs):
         crs._transcode_sessions["live"] = {"playlist": playlist, "proc": Proc()}
         return "live"
@@ -520,6 +544,7 @@ def test_transcode_proxy_missing_ffmpeg_lost_dead_success_and_timeout(
     handler = Handler()
     crs.transcode_proxy_response(handler, Relay(), "url", runtime=runtime)
     assert handler.status == HTTPStatus.GATEWAY_TIMEOUT
+    assert json.loads(handler.wfile.getvalue())["errorCode"] == "segment_timeout"
 
 
 def test_transcode_segment_missing_unavailable_and_success(tmp_path: Path) -> None:
@@ -578,11 +603,13 @@ def test_transcode_probe_is_cached_per_url(monkeypatch):
     runtime.clock += crs._TRANSCODE_PROBE_TTL + 1
     crs._probe_transcode_input("ff", "https://x/vivo", vod=True, runtime=runtime)
     assert calls[-1] == "https://x/vivo"
-    assert crs._transcode_probe_cache["https://x/vivo"][3] is False
-    for index in range(260):
-        crs._transcode_probe_cache[f"k{index}"] = (runtime.clock, "h264", "", False)
+    assert crs._transcode_probe_cache[("https://x/vivo", True)][1][2] is False
+    monkeypatch.setattr(crs, "_TRANSCODE_PROBE_MAX", 2)
     crs._probe_transcode_input("ff", "https://x/novo-vivo", vod=False, runtime=runtime)
-    assert list(crs._transcode_probe_cache) == ["https://x/novo-vivo"]
+    assert list(crs._transcode_probe_cache) == [
+        ("https://x/vivo", True),
+        ("https://x/novo-vivo", False),
+    ]
 
 
 def test_exhausted_live_session_answers_bad_gateway(monkeypatch, tmp_path: Path):
@@ -590,6 +617,8 @@ def test_exhausted_live_session_answers_bad_gateway(monkeypatch, tmp_path: Path)
     playlist = tmp_path / "stream.m3u8"
     playlist.write_text("#EXTM3U\n#EXTINF:3,\nseg_00001.ts\n", encoding="utf-8")
     proc = Proc(returncode=1)
+
+    (tmp_path / "seg_00001.ts").write_bytes(b"ts")
 
     def exhausted(*_args, **_kwargs):
         crs._transcode_sessions["old"] = {
@@ -694,6 +723,8 @@ def test_hevc_copy_reencodes_only_unsupported_audio(monkeypatch):
 def test_fmp4_manifest_and_segments_go_through_the_segment_route(tmp_path: Path):
     session_dir = tmp_path / "sessao"
     session_dir.mkdir()
+    (session_dir / "init.mp4").write_bytes(b"ftyp")
+    (session_dir / "seg_00002.m4s").write_bytes(b"moof")
     playlist = session_dir / "stream.m3u8"
     playlist.write_text(
         '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MAP:URI="init.mp4"\n'
@@ -725,8 +756,6 @@ def test_fmp4_manifest_and_segments_go_through_the_segment_route(tmp_path: Path)
     assert "/stream-seg?id=sid&i=00002\n" in manifest
     assert "init.mp4" not in manifest and ".m4s" not in manifest
 
-    (session_dir / "init.mp4").write_bytes(b"ftyp")
-    (session_dir / "seg_00002.m4s").write_bytes(b"moof")
     for index, body in (("init", b"ftyp"), ("00002", b"moof")):
         handler = Handler()
         crs.transcode_segment_response(handler, "sid", index, runtime=Runtime())
@@ -814,3 +843,115 @@ def test_vod_seek_replaces_encoder_and_keeps_reloads(monkeypatch):
     i = cmd.index("-i")
     assert cmd[i - 2 : i] == ["-ss", "17.250"]
     assert "libx264" in cmd and "aac" in cmd
+
+
+def test_live_client_switch_preserves_other_viewer(monkeypatch):
+    monkeypatch.setattr(crs, "_probe_codecs", lambda *a, **kw: ("vp9", "aac"))
+    a, b, c = Runtime(), Runtime(), Runtime()
+
+    def watch(runtime, client, channel):
+        return crs._get_or_start_transcode_session(
+            "ff", f"https://stream.test/{channel}.ts", client_id=client, runtime=runtime
+        )
+
+    first = watch(a, "a" * 32, 1)
+    assert first == watch(b, "b" * 32, 1)
+    second = watch(b, "b" * 32, 2)
+    assert not a.proc.terminated and first in crs._transcode_sessions
+    watch(c, "a" * 32, 3)
+    assert a.proc.terminated and first not in crs._transcode_sessions
+    assert not b.proc.terminated and second in crs._transcode_sessions
+
+
+def test_simultaneous_input_probe_and_expiry(monkeypatch):
+    runtime = Runtime()
+    calls = []
+
+    def probe(*args, **kwargs):
+        calls.append(1)
+        time.sleep(0.05)
+        return "vp9", "aac"
+
+    monkeypatch.setattr(crs, "_probe_codecs", probe)
+
+    def read():
+        return crs._probe_transcode_input("ff", "live", vod=False, runtime=runtime)
+
+    with ThreadPoolExecutor(2) as pool:
+        futures = [pool.submit(read) for _ in range(2)]
+        assert [f.result(2) for f in futures] == [("vp9", "aac", False)] * 2
+    assert len(calls) == 1
+    runtime.clock += crs._TRANSCODE_PROBE_TTL + 1
+    read()
+    assert len(calls) == 2
+
+
+def test_dead_input_invalidates_probe_and_redacts_log(monkeypatch, capsys):
+    calls = []
+
+    def probe(*args, **kwargs):
+        calls.append(1)
+        return "vp9", "aac"
+
+    monkeypatch.setattr(crs, "_probe_codecs", probe)
+    runtime = Runtime(binaries={"ffmpeg": "ff"}, proc=Proc(17))
+    url = "https://stream.test/secret.ts"
+    h = Handler()
+    crs.transcode_proxy_response(h, Relay(), url, runtime=runtime)
+    assert (
+        h.status == 502 and json.loads(h.wfile.getvalue())["errorCode"] == "ffmpeg_exit"
+    )
+    crs._probe_transcode_input("ff", url, vod=False, runtime=runtime)
+    assert len(calls) == 2
+    log = capsys.readouterr().err
+    assert "probe_ms=" in log and "secret" not in log
+
+
+def test_waits_for_nonempty_segment_logs_once(monkeypatch, tmp_path, capsys):
+    playlist = tmp_path / "stream.m3u8"
+    playlist.write_text("#EXTM3U\n#EXTINF:2,\nseg_00001.ts\n")
+    segment = tmp_path / "seg_00001.ts"
+    segment.touch()
+    crs._transcode_sessions["sid"] = {
+        "playlist": playlist,
+        "proc": Proc(),
+        "started": 99,
+    }
+    monkeypatch.setattr(crs, "_get_or_start_transcode_session", lambda *a, **kw: "sid")
+    sleeps = []
+
+    class Slow(Runtime):
+        def sleep(self, seconds):
+            sleeps.append(seconds)
+            segment.write_bytes(b"ts")
+
+    runtime = Slow(binaries={"ffmpeg": "ff"})
+    for _ in range(2):
+        handler = Handler()
+        crs.transcode_proxy_response(
+            handler, Relay(), "https://stream.test/secret", runtime=runtime
+        )
+        assert handler.status == 200
+    assert len(sleeps) == 1 and sleeps[0] <= 0.1
+    log = capsys.readouterr().err
+    assert log.count("first_segment_ms=") == 1 and "secret" not in log
+
+
+def test_invalid_player_and_spawn_failure(monkeypatch):
+    runtime = Runtime(binaries={"ffmpeg": "ff"})
+    h = Handler()
+    crs.transcode_proxy_response(h, Relay(), "url", client_id="../", runtime=runtime)
+    assert h.status == 400 and not runtime.commands
+
+    def fail(*args, **kwargs):
+        raise OSError("secret")
+
+    monkeypatch.setattr(crs, "_probe_codecs", lambda *args, **kwargs: ("vp9", "aac"))
+    monkeypatch.setattr(runtime, "popen", fail)
+    h = Handler()
+    crs.transcode_proxy_response(h, Relay(), "url", client_id="a" * 32, runtime=runtime)
+    assert (
+        h.status == 502
+        and json.loads(h.wfile.getvalue())["errorCode"] == "ffmpeg_start"
+    )
+    assert not crs._transcode_probe_cache and not crs._transcode_sessions

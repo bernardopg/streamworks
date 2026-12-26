@@ -28,6 +28,8 @@ def test_caddy_only_proxies_catalog_read_contract() -> None:
     assert "/catalog/api/catalog-snapshot" in config
     assert "/catalog/api/catalog-v2/manifest" in config
     assert "/catalog/api/catalog-v2/chunks/*" in config
+    assert "/catalog/api/catalog-v3/manifest" in config
+    assert "/catalog/api/catalog-v3/parts/*" in config
     assert "uri strip_prefix /catalog" in config
     assert "reverse_proxy 127.0.0.1:8472" in config
     assert "header_up Host 127.0.0.1:8472" in config
@@ -36,6 +38,9 @@ def test_caddy_only_proxies_catalog_read_contract() -> None:
 
 def test_docker_gateway_marks_app_reads_and_drops_control_credentials() -> None:
     config = (ROOT / "deploy/docker/Caddyfile").read_text(encoding="utf-8")
+    # AUD-39: o cliente de fora só lê o v3 se as duas rotas passarem.
+    assert "/catalog/api/catalog-v3/manifest" in config
+    assert "/catalog/api/catalog-v3/parts/*" in config
     start = config.index("@app_read {")
     block = config[start : config.index("handle /healthz", start)]
     assert "path /catalog/api/vod/* /catalog/api/stats /catalog/api/guide" in block

@@ -22,7 +22,9 @@
 	@catalog_read path \
  /catalog/api/catalog-snapshot \
  /catalog/api/catalog-v2/manifest \
- /catalog/api/catalog-v2/chunks/*
+ /catalog/api/catalog-v2/chunks/* \
+ /catalog/api/catalog-v3/manifest \
+ /catalog/api/catalog-v3/parts/*
 	handle @catalog_read {
 		uri strip_prefix /catalog
 		reverse_proxy control-room:8472 {
