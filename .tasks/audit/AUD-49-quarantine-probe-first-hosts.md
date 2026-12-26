@@ -1,7 +1,7 @@
 ---
 id: AUD-49
 title: "Vigia de quarentena julga a fonte pelos três primeiros hosts da lista"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, médio, ops, fontes]
 related_tasks: [AUD-43]
-last_updated: 2026-12-12
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -46,12 +46,13 @@ Amostra espalhada pela lista (sorteio com semente estável por fonte e dia, para
 
 ### Verificação em produção
 
-- [ ] O watchdog seguinte ao deploy traz "N/M hosts respondem" para fontes em quarentena, sem o aviso falso da fonte de 2026-12-12.
+- [x] O watchdog seguinte ao deploy traz "N/M hosts respondem" para fontes em quarentena, sem o aviso falso da fonte de 2026-12-12.
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `ruff check`, `ruff format --check`, `mypy src`, pytest 3.11 com cobertura (3.690 passed, TOTAL 99%), site `npm test`/`build`, `tasks_check`, `check_release_metadata`.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
 - Achado na conferência manual dos alertas do watchdog de 2026-12-12.
 - Nomes e URLs das fontes ficam fora do repositório.
 - 2026-12-12: com a correção, a sonda da mesma fonte do alarme falso deu "4/8 hosts da amostra respondem" (viva), a partir da máquina de cálculo.
+- 2026-12-26: conferido em produção. Os watchdogs de 2026-12-25 e 2026-12-26 trazem "N/8 hosts da amostra respondem" em todos os avisos de quarentena.

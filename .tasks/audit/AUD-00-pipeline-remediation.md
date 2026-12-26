@@ -69,9 +69,9 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [x] [AUD-46](AUD-46-watchdog-progress-line-as-alert.md): Watchdog manda linha de progresso no lugar do alerta
 - [x] [AUD-47](AUD-47-telegram-number-format.md): Mensagens do Telegram com números em três formatos
 - [x] [AUD-48](AUD-48-telegram-audit-log-truncated.md): Registro do Telegram guarda só 240 caracteres por mensagem
-- [ ] [AUD-49](AUD-49-quarantine-probe-first-hosts.md): Vigia de quarentena julga a fonte pelos três primeiros hosts da lista
-- [ ] [AUD-50](AUD-50-telegram-message-leftovers.md): Mensagens do Telegram: duração com ponto de milhar, taxa contra a mediana antiga e aspas escapadas
-- [ ] [AUD-51](AUD-51-dead-sources-keep-degrading.md): Fonte morta de vez continua no fetch e deixa todo daily degradado
+- [x] [AUD-49](AUD-49-quarantine-probe-first-hosts.md): Vigia de quarentena julga a fonte pelos três primeiros hosts da lista
+- [x] [AUD-50](AUD-50-telegram-message-leftovers.md): Mensagens do Telegram: duração com ponto de milhar, taxa contra a mediana antiga e aspas escapadas
+- [x] [AUD-51](AUD-51-dead-sources-keep-degrading.md): Fonte morta de vez continua no fetch e deixa todo daily degradado
 - [x] [AUD-52](AUD-52-daily-publishes-large-drop.md): Daily publica queda grande do catálogo sem trava
 - [ ] [AUD-53](AUD-53-v2-warmup-slow.md): Aquecimento do catálogo v2 leva 100 s com montagem de 4 s
 - [ ] [AUD-54](AUD-54-v2-round-forgets-scopes.md): Ronda do v2 esquece os países pedidos quando o control-room reinicia

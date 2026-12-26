@@ -75,3 +75,4 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
   Por isso o formato usa um só tipo de parte, em 16 arquivos, em vez de quatro
   tipos e 64 partes. Gerador em `src/catalog_v3.py`.
 - 2026-12-26 (fase 2): o pós-publicação gera e confere o v3 global e de até dois países recentes; o Control Room serve `/api/catalog-v3/manifest` e `/parts/<sha256>` com ETag, 304 e gzip já pronto, e o gateway libera as duas rotas para o bearer do aparelho. Falha no v3 não derruba o resto da publicação. Falta a adoção no Hub e no Android.
+- 2026-12-26: o Hub não vai adotar o v3. Ele já usa páginas de 8 a 60 grupos do índice e baixa zero bytes de v1 e v2; o v3 acrescentaria 1,5 MB. A adoção que resta é a do Android (AUD-15).

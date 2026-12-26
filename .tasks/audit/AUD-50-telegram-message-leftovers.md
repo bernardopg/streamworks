@@ -1,7 +1,7 @@
 ---
 id: AUD-50
 title: "Mensagens do Telegram: duração com ponto de milhar, taxa contra a mediana antiga e aspas escapadas"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Low
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, baixo, ops, observabilidade]
 related_tasks: [AUD-44, AUD-47]
-last_updated: 2026-12-12
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -44,10 +44,11 @@ Leitura errada de um número e ruído visual; nenhuma decisão automática depen
 
 ### Verificação em produção
 
-- [ ] Daily e watchdog seguintes ao deploy saem com os três pontos corrigidos.
+- [x] Daily e watchdog seguintes ao deploy saem com os três pontos corrigidos.
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `ruff check`, `ruff format --check`, `mypy src`, ShellCheck 0.12.0, pytest 3.11 com cobertura (3.698 passed, TOTAL 99%), site `npm test`/`build`, `tasks_check`.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
 - Achado na verificação em produção do PR #140, em 2026-12-12.
+- 2026-12-26: conferido em produção. Os dailies de 2026-12-25 mostram "validate (14m29s)" e "validate (17m10s)", e nenhuma mensagem do período tem `&#x27;`.

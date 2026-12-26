@@ -33,3 +33,4 @@ contra o prazo de 25 s do `tryNative`.
 ## Notas
 
 - 2026-12-26 (servidor): um `ffprobe` por origem em vez de dois, cache de 120 s compartilhado e espera de 50 ms pelo primeiro segmento. Com FFmpeg real e origem sintética, uma execução por cenário: HLS frio de 2,33 s para 1,51 s, MPEG-TS de 1,80 s para 1,72 s, origem parada até o 504 de 36,2 s para 18,1 s. Falta o player enviar `clientId` e repetir uma vez no 504, e a prova no Safari.
+- 2026-12-26 (player): cada montagem do player envia um `clientId` aleatório; no hls.js, o 504 `segment_timeout` repete uma vez sem gastar a recuperação ao vivo, e os 502 conhecidos trocam de fonte. O HLS nativo do Safari não expõe o corpo do erro: lá só o prazo local repete. Falta a prova no iPhone.
