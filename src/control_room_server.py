@@ -31,6 +31,8 @@ import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -3067,6 +3069,105 @@ def _channel_from_entry(entry, metadata: Mapping[str, dict]) -> dict | None:
     return channel
 
 
+CATALOG_V2_STATE_PATH = DATA_DIR / "catalog_v2_state.json"
+_V2_SCOPE_TTL = 7 * 86400
+_V2_SAVE_INTERVAL = 4 * 3600
+
+
+def _read_v2_state() -> tuple[bool, collections.OrderedDict[str, float]]:
+    recent: collections.OrderedDict[str, float] = collections.OrderedDict()
+    try:
+        state = json.loads(CATALOG_V2_STATE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return False, recent
+    if not isinstance(state, dict) or state.get("requested") is not True:
+        return False, recent
+    countries = state.get("countries", {})
+    if not isinstance(countries, dict):
+        return False, recent
+    now = time.time()
+    valid = [
+        (country.upper(), stamp)
+        for country, stamp in countries.items()
+        if _CATALOG_COUNTRY_RE.fullmatch(country)
+        and type(stamp) in (int, float)
+        and now - _V2_SCOPE_TTL <= stamp <= now
+    ]
+    for country, stamp in sorted(valid, key=lambda item: item[1]):
+        recent[country] = stamp
+        recent.move_to_end(country)
+        if len(recent) > CATALOG_V2_SCOPED_MAX:
+            recent.popitem(last=False)
+    return True, recent
+
+
+@dataclass
+class _ManifestTiming:
+    locks: float = 0
+    snapshot: float = 0
+    build: float = 0
+    serialization: float = 0
+    miss: bool = False
+
+
+_manifest_timing: ContextVar[_ManifestTiming | None] = ContextVar(
+    "manifest_timing", default=None
+)
+
+
+@contextmanager
+def _measure_manifest() -> Iterator[None]:
+    timing = _ManifestTiming()
+    token = _manifest_timing.set(timing)
+    try:
+        yield
+    finally:
+        _manifest_timing.reset(token)
+        if timing.miss:
+            print(
+                f"[catalog] manifesto v2: locks {round(timing.locks * 1000)} ms, "
+                f"snapshot {round(timing.snapshot * 1000)} ms, "
+                f"montagem {round(timing.build * 1000)} ms, "
+                f"serialização {round(timing.serialization * 1000)} ms",
+                file=sys.stderr,
+                flush=True,
+            )
+
+
+@contextmanager
+def _v2_lock(lock: threading.Lock) -> Iterator[None]:
+    timing = _manifest_timing.get()
+    started = time.perf_counter() if timing else 0
+    with lock:
+        if timing:
+            timing.locks += time.perf_counter() - started
+        yield
+
+
+@contextmanager
+def _v2_phase(phase: str) -> Iterator[None]:
+    timing = _manifest_timing.get()
+    if not timing:
+        yield
+        return
+    # A montagem local também chama refresh → _sync. Desconte os tempos
+    # internos para a espera não entrar de novo no snapshot ou na montagem.
+    nested = timing.locks + timing.snapshot
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        elapsed = (
+            time.perf_counter() - started - (timing.locks + timing.snapshot - nested)
+        )
+        if phase == "snapshot":
+            timing.snapshot += elapsed
+        elif phase == "build":
+            timing.build += elapsed
+        else:
+            timing.serialization += elapsed
+
+
 class ChannelStore:
     """Thread-safe in-memory channel catalog backed by functional.m3u / normalized.m3u."""
 
@@ -3099,13 +3200,11 @@ class ChannelStore:
         self._v2_generations: collections.OrderedDict[str, dict[str, object]] = (
             collections.OrderedDict()
         )
-        # O que os aparelhos já pediram neste processo. Sobrevive à troca de
-        # run (os caches acima não) e diz à ronda `warm_catalog_v2` o que
-        # remontar: nada enquanto ninguém pediu o v2, e só os países pedidos.
-        self._v2_requested = False
-        self._v2_scope_recent: collections.OrderedDict[str, None] = (
-            collections.OrderedDict()
-        )
+        # A gravação atômica pode esperar pelo disco. Nunca segure a trava
+        # da loja nesse intervalo nem permita que uma gravação ultrapasse outra.
+        self._v2_state_lock = threading.Lock()
+        self._v2_requested, self._v2_scope_recent = _read_v2_state()
+        self._v2_saved = dict(self._v2_scope_recent) if self._v2_requested else None
         # Quem disparou a montagem em curso nesta thread: a ronda ou o pedido
         # de um aparelho. Vai para a linha de log de cada montagem, que é o
         # que permite conferir a ronda sem aparelho (2026-12-15).
@@ -3187,7 +3286,7 @@ class ChannelStore:
         except OSError:
             mtime = 0.0
 
-        with self._lock:
+        with _v2_lock(self._lock):
             if (
                 self._path == path
                 and self._mtime == mtime
@@ -3233,8 +3332,9 @@ class ChannelStore:
         return True
 
     def refresh(self) -> None:
-        self._sync()
-        with self._lock:
+        with _v2_phase("snapshot"):
+            self._sync()
+        with _v2_lock(self._lock):
             path = self._path
             self._used_at = time.monotonic()
             if self._loaded or path is None:
@@ -3579,7 +3679,7 @@ class ChannelStore:
     def _mobile_catalog(self) -> tuple[dict[str, object], list[dict]] | None:
         """O contrato v1 e os grupos de "todos" que o orçamento cortou dele."""
         self.refresh()
-        with self._lock:
+        with _v2_lock(self._lock):
             if (
                 not self._run_id
                 or self._path is None
@@ -3677,13 +3777,45 @@ class ChannelStore:
             else 0,
         }
 
+    def _remember_v2(self, country: str | None = None) -> None:
+        if getattr(self._v2_build_origin, "round", False):
+            return
+        with _v2_lock(self._v2_state_lock):
+            self._v2_requested = True
+            recent = self._v2_scope_recent
+            if country is not None:
+                recent[country] = time.time()
+                recent.move_to_end(country)
+                while len(recent) > CATALOG_V2_SCOPED_MAX:
+                    recent.popitem(last=False)
+            saved = self._v2_saved
+            if (
+                saved is not None
+                and saved.keys() == recent.keys()
+                and all(
+                    stamp - saved[code] < _V2_SAVE_INTERVAL
+                    for code, stamp in recent.items()
+                )
+            ):
+                return
+            try:
+                atomic_write_json(
+                    CATALOG_V2_STATE_PATH,
+                    {"requested": True, "countries": dict(recent)},
+                )
+            except OSError:
+                # O próximo pedido tenta de novo sem perder a demanda em memória.
+                return
+            self._v2_saved = dict(recent)
+
     def published_catalog_v2(self) -> dict[str, object] | None:
         # Geração já montada para o run vigente volta sem remontar o snapshot:
         # com 134 mil canais, só montar o payload v1 custava 5–9 s por pedido
         # do manifesto no host de publicação (2026-12-05).
-        self._sync()
-        with self._lock:
-            self._v2_requested = True
+        self._remember_v2()
+        with _v2_phase("snapshot"):
+            self._sync()
+        with _v2_lock(self._lock):
             current = self._run_id
             cached = self._v2_generations.get(current) if current else None
             if current and cached is not None:
@@ -3691,24 +3823,27 @@ class ChannelStore:
                 return cached
         # Uma montagem por vez: aparelhos que pedem juntos esperam a primeira
         # em vez de montar o mesmo catálogo em paralelo (CPU e RAM dobrados).
-        with self._v2_build_lock:
-            with self._lock:
+        if timing := _manifest_timing.get():
+            timing.miss = True
+        with _v2_lock(self._v2_build_lock):
+            with _v2_lock(self._lock):
                 current = self._run_id
                 cached = self._v2_generations.get(current) if current else None
                 if cached is not None:
                     return cached
             started = time.perf_counter()
-            built = self._build_catalog_v2()
+            with _v2_phase("build"):
+                built = self._build_catalog_v2()
             if built is None:
                 return None
             generation = built
             run_id = str(generation.get("run_id", ""))
             self._log_v2_build(run_id, "completo", started)
-        with self._lock:
-            self._v2_generations[run_id] = generation
-            self._v2_generations.move_to_end(run_id)
-            while len(self._v2_generations) > 2:
-                self._v2_generations.popitem(last=False)
+            with _v2_lock(self._lock):
+                self._v2_generations[run_id] = generation
+                self._v2_generations.move_to_end(run_id)
+                while len(self._v2_generations) > 2:
+                    self._v2_generations.popitem(last=False)
         return generation
 
     def _compose_catalog_v2(self) -> dict[str, object] | None:
@@ -3751,34 +3886,36 @@ class ChannelStore:
         if not isinstance(present, frozenset) or country not in present:
             raise CatalogCountryNotAvailable(country)
         key = (str(base.get("run_id", "")), country)
-        with self._lock:
-            self._v2_scope_recent[country] = None
-            self._v2_scope_recent.move_to_end(country)
-            while len(self._v2_scope_recent) > CATALOG_V2_SCOPED_MAX:
-                self._v2_scope_recent.popitem(last=False)
+        self._remember_v2(country)
+        with _v2_lock(self._lock):
             cached = self._v2_scoped.get(key)
             if cached is not None:
                 self._v2_scoped.move_to_end(key)
                 return cached
         # Mesma trava da geração completa: uma montagem por vez no host.
-        with self._v2_build_lock:
-            with self._lock:
+        if timing := _manifest_timing.get():
+            timing.miss = True
+        with _v2_lock(self._v2_build_lock):
+            with _v2_lock(self._lock):
                 cached = self._v2_scoped.get(key)
             if cached is not None:
                 return cached
             started = time.perf_counter()
-            generation = _catalog_v2_scoped_generation(base, country)
+            with _v2_phase("build"):
+                generation = _catalog_v2_scoped_generation(base, country)
             self._log_v2_build(key[0], country, started)
-        with self._lock:
-            # O run pode ter trocado durante a montagem: recorte de run
-            # antigo não entra no cache nem tira o de um run mais novo.
-            if self._run_id == key[0]:
-                for stale in [item for item in self._v2_scoped if item[0] != key[0]]:
-                    del self._v2_scoped[stale]
-                self._v2_scoped[key] = generation
-                self._v2_scoped.move_to_end(key)
-                while len(self._v2_scoped) > CATALOG_V2_SCOPED_MAX:
-                    self._v2_scoped.popitem(last=False)
+            with _v2_lock(self._lock):
+                # O run pode ter trocado durante a montagem: recorte de run
+                # antigo não entra no cache nem tira o de um run mais novo.
+                if self._run_id == key[0]:
+                    for stale in [
+                        item for item in self._v2_scoped if item[0] != key[0]
+                    ]:
+                        del self._v2_scoped[stale]
+                    self._v2_scoped[key] = generation
+                    self._v2_scoped.move_to_end(key)
+                    while len(self._v2_scoped) > CATALOG_V2_SCOPED_MAX:
+                        self._v2_scoped.popitem(last=False)
         return generation
 
     def _log_v2_build(self, run_id: str, scope: str, started: float) -> None:
@@ -3804,7 +3941,7 @@ class ChannelStore:
         manifesto logo depois esperava a carga da playlist, a geração e o
         recorte no mesmo pedido, e o app Android desistia aos 12 s de leitura
         (visto na caixa de TV em 2026-12-14). A ronda refaz só o que já foi
-        pedido neste processo: num backend que nunca serviu o v2 (o Hub de
+        pedido, mesmo antes de reiniciar: num backend que nunca serviu o v2 (o Hub de
         mesa) ela não monta nada, e país que ninguém pediu continua sob
         demanda. Volta ``True`` quando a geração completa ficou pronta.
         """
@@ -3815,15 +3952,19 @@ class ChannelStore:
             self._v2_build_origin.round = False
 
     def _warm_catalog_v2(self) -> bool:
-        with self._lock:
+        with self._v2_state_lock:
             if not self._v2_requested:
                 return False
+            cutoff = time.time() - _V2_SCOPE_TTL
+            for code, stamp in list(self._v2_scope_recent.items()):
+                if stamp < cutoff:
+                    del self._v2_scope_recent[code]
+            countries = tuple(self._v2_scope_recent)
         # Uma leitura da playlist por ronda: `_sync` confere o snapshot
         # publicado inteiro, e a ronda ociosa não pode repetir isso por país.
         self._sync()
         with self._lock:
             run = self._run_id
-            countries = tuple(self._v2_scope_recent)
             base = self._v2_generations.get(run) if run else None
             if base is not None:
                 present = base.get("countries")
@@ -4321,13 +4462,18 @@ def _free_memory() -> None:
         pass
 
 
+def _channel_index_path() -> Path:
+    run = ChannelStore._published_run_id()
+    if run and re.fullmatch(r"[A-Za-z0-9-]+", run):
+        path = SNAPSHOTS_DIR / run / "derived" / "channel_index.db"
+        if path.is_file():
+            return path
+    return DATA_DIR / "channel_index.db"
+
+
 _CHANNEL_INDEX = channel_index.IndexHolder(
-    lambda: DATA_DIR / "channel_index.db", on_load=_freeze_heap, background=True
+    _channel_index_path, on_load=_freeze_heap, background=True
 )
-#: Quanto o índice anterior ainda responde depois da troca do ponteiro. O índice
-#: do run novo fica pronto minutos depois; sem isso, toda tela esperava a loja
-#: antiga carregar (um minuto e 509 MiB) a cada publicação (CAT-06).
-INDEX_HANDOVER_SECONDS = 2 * 3600
 _DESTAQUE_GENRES = ("esportes", "noticias", "filmes", "infantil", "musica", "series")
 
 
@@ -4505,19 +4651,20 @@ def _request_index(query: str) -> channel_index.ChannelIndex | None:
 
 
 def _active_channel_index() -> channel_index.ChannelIndex | None:
-    """Índice do run publicado; o anterior só responde durante a troca."""
+    """Confira após a carga: o ponteiro pode mudar até durante a recarga."""
     index = _CHANNEL_INDEX.get()
-    if index is None:
-        return None
     published = ChannelStore._published_run_id()
-    if published and index.run_id and index.run_id != published:
-        if _CHANNEL_INDEX.reloading:
+    if published and index is not None and index.run_id != published:
+        # CAT-06: evite carregar a loja inteira durante os segundos de troca.
+        # Um rollback pode ter mudado o destino enquanto a thread trabalhava.
+        loading = _CHANNEL_INDEX.loading_path
+        if (
+            loading is not None
+            and loading == SNAPSHOTS_DIR / published / "derived" / "channel_index.db"
+            and loading.is_file()
+        ):
             return index
-        try:
-            changed = CURRENT_SNAPSHOT_POINTER.stat().st_mtime
-        except OSError:
-            return None
-        return index if time.time() - changed < INDEX_HANDOVER_SECONDS else None
+        return None
     return index
 
 
@@ -4541,7 +4688,7 @@ def _versions_payload() -> dict[str, object]:
     Lê só os metadados do índice (sem carregar os cards) e o
     ``pipeline-status.json`` que o cálculo publica no dashboard.
     """
-    meta = channel_index.read_meta(DATA_DIR / "channel_index.db")
+    meta = channel_index.read_meta(_channel_index_path())
     if meta is not None and meta.get("schema") != str(channel_index.SCHEMA_VERSION):
         meta = None
     try:
@@ -6169,7 +6316,8 @@ def json_response(
     etag: str | None = None,
     cache_control: str | None = None,
 ) -> None:
-    raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    with _v2_phase("serialization"):
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     if (
         status == HTTPStatus.OK
         and etag
@@ -6921,7 +7069,7 @@ def _catalog_v2_warm_loop(store: ChannelStore) -> None:
     Sem a ronda, o primeiro aparelho a sincronizar depois de um run novo paga
     a montagem inteira dentro do tempo de leitura dele.
     """
-    while not _server_shutting_down.wait(CATALOG_V2_WARM_INTERVAL):
+    while not _server_shutting_down.is_set():
         try:
             store.warm_catalog_v2()
             store.release_idle()
@@ -6933,6 +7081,8 @@ def _catalog_v2_warm_loop(store: ChannelStore) -> None:
                 file=sys.stderr,
                 flush=True,
             )
+        if _server_shutting_down.wait(CATALOG_V2_WARM_INTERVAL):
+            break
 
 
 def _capture_transcode_errors(pipe, errors: collections.deque) -> None:
@@ -8593,66 +8743,71 @@ def make_handler(
                 return
 
             if parsed.path == "/api/catalog-v2/manifest":
-                # ATV-14: `?country=XX` pede o recorte de um país; sem o
-                # parâmetro a resposta é a de sempre, byte a byte.
-                scope_query = parse_qs(parsed.query, keep_blank_values=True)
-                if "country" in scope_query:
-                    scope_country = _catalog_scope_country(scope_query["country"])
-                    if scope_country is None:
+                with _measure_manifest():
+                    # ATV-14: `?country=XX` pede o recorte de um país; sem o
+                    # parâmetro a resposta é a de sempre, byte a byte.
+                    scope_query = parse_qs(parsed.query, keep_blank_values=True)
+                    if "country" in scope_query:
+                        scope_country = _catalog_scope_country(scope_query["country"])
+                        if scope_country is None:
+                            json_response(
+                                self,
+                                {
+                                    "ok": False,
+                                    "error": "country deve ser um código de duas letras",
+                                },
+                                status=HTTPStatus.BAD_REQUEST,
+                            )
+                            return
+                        build_scoped = getattr(
+                            store, "published_catalog_v2_scoped", None
+                        )
+                        try:
+                            generation = (
+                                build_scoped(scope_country)
+                                if callable(build_scoped)
+                                else None
+                            )
+                        except CatalogCountryNotAvailable:
+                            # País bem formado sem nenhum card: o cliente pede o
+                            # catálogo inteiro em vez de receber um recorte vazio.
+                            json_response(
+                                self,
+                                {
+                                    "ok": False,
+                                    "error": "country_not_available",
+                                    "country": scope_country,
+                                },
+                                status=HTTPStatus.NOT_FOUND,
+                            )
+                            return
+                    else:
+                        build = getattr(store, "published_catalog_v2", None)
+                        generation = build() if callable(build) else None
+                    if generation is None:
                         json_response(
                             self,
-                            {
-                                "ok": False,
-                                "error": "country deve ser um código de duas letras",
-                            },
-                            status=HTTPStatus.BAD_REQUEST,
-                        )
-                        return
-                    build_scoped = getattr(store, "published_catalog_v2_scoped", None)
-                    try:
-                        generation = (
-                            build_scoped(scope_country)
-                            if callable(build_scoped)
-                            else None
-                        )
-                    except CatalogCountryNotAvailable:
-                        # País bem formado sem nenhum card: o cliente pede o
-                        # catálogo inteiro em vez de receber um recorte vazio.
-                        json_response(
-                            self,
-                            {
-                                "ok": False,
-                                "error": "country_not_available",
-                                "country": scope_country,
-                            },
-                            status=HTTPStatus.NOT_FOUND,
-                        )
-                        return
-                else:
-                    build = getattr(store, "published_catalog_v2", None)
-                    generation = build() if callable(build) else None
-                if generation is None:
-                    json_response(
-                        self,
-                        {"ok": False, "error": "catálogo v2 indisponível"},
-                        status=HTTPStatus.SERVICE_UNAVAILABLE,
-                    )
-                else:
-                    manifest = generation.get("manifest")
-                    if not isinstance(manifest, dict):
-                        json_response(
-                            self,
-                            {"ok": False, "error": "manifesto v2 inválido"},
-                            status=HTTPStatus.INTERNAL_SERVER_ERROR,
+                            {"ok": False, "error": "catálogo v2 indisponível"},
+                            status=HTTPStatus.SERVICE_UNAVAILABLE,
                         )
                     else:
-                        json_response(
-                            self,
-                            manifest,
-                            etag=_json_etag(manifest),
-                            cache_control="no-cache",
-                        )
-                return
+                        manifest = generation.get("manifest")
+                        if not isinstance(manifest, dict):
+                            json_response(
+                                self,
+                                {"ok": False, "error": "manifesto v2 inválido"},
+                                status=HTTPStatus.INTERNAL_SERVER_ERROR,
+                            )
+                        else:
+                            with _v2_phase("serialization"):
+                                etag = _json_etag(manifest)
+                            json_response(
+                                self,
+                                manifest,
+                                etag=etag,
+                                cache_control="no-cache",
+                            )
+                    return
 
             if parsed.path.startswith("/api/catalog-v2/chunks/"):
                 parts = parsed.path.split("/")

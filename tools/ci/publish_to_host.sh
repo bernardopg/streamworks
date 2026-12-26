@@ -18,8 +18,8 @@
 # 5d. em toda chamada, publica as fichas do Cinema (data/cache/vod_metadata.db)
 #    quando mudaram, por cópia online do SQLite e rename no host;
 # 6. em toda chamada, envia o dashboard (status, stats), o estado da fila, o
-#    índice do guia de programação (data/guide/index.json.gz) e os derivados
-#    do post_publish.sh (playlist por país, relatórios da raiz);
+#    índice do guia de programação (data/guide/index.json.gz) e os relatórios
+#    da raiz que não pertencem ao pacote do snapshot;
 # 7. em toda chamada, implanta o origin/main no host quando a revisão do
 #    control-room de lá ficou para trás (tools/ci/deploy_host.sh, OPS-01).
 #
@@ -116,39 +116,72 @@ pointer_run() {
   python3 -c 'import json,sys; print(json.load(sys.stdin).get("run_id", ""))' 2>/dev/null || true
 }
 
-LOCAL_RUN="$(pointer_run <"${PLAYLISTS_DIR}/current.json")"
-REMOTE_RUN="$("${SSH[@]}" "$HOST" "cat '${REMOTE_ROOT}/playlists/current.json' 2>/dev/null" | pointer_run)"
-
+# Fixe o conteúdo e o mtime juntos: um rollback durante o rsync não pode
+# enviar o ponteiro de outro pacote. O lock também protege a retomada.
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+LOCAL_RUN=""
+if [ -f "${PLAYLISTS_DIR}/current.json" ]; then
+  cp -p "${PLAYLISTS_DIR}/current.json" "$work/current.json"
+  LOCAL_RUN="$(pointer_run <"$work/current.json")"
+fi
+REMOTE_RUN="$("${SSH[@]}" "$HOST" "cat '${REMOTE_ROOT}/playlists/current.json' 2>/dev/null || true" | pointer_run)"
+if [ -n "$LOCAL_RUN" ] && ! [[ "$LOCAL_RUN" =~ ^[A-Za-z0-9-]+$ ]]; then
+  echo "publish_to_host: run_id inesperado no ponteiro: ${LOCAL_RUN}" >&2
+  exit 1
+fi
+SNAP_LOCAL="${PLAYLISTS_DIR}/snapshots/${LOCAL_RUN}"
+REMOTE_SNAPS="${REMOTE_ROOT}/playlists/snapshots"
+publish=0
 if [ -n "$LOCAL_RUN" ] && [ "$LOCAL_RUN" != "$REMOTE_RUN" ]; then
-  if ! [[ "$LOCAL_RUN" =~ ^[A-Za-z0-9-]+$ ]]; then
-    echo "publish_to_host: run_id inesperado no ponteiro: ${LOCAL_RUN}" >&2
-    exit 1
-  fi
-  SNAP_LOCAL="${PLAYLISTS_DIR}/snapshots/${LOCAL_RUN}"
   if [ ! -d "$SNAP_LOCAL" ]; then
     echo "publish_to_host: snapshot ${LOCAL_RUN} apontado mas ausente em ${SNAP_LOCAL}" >&2
     exit 1
   fi
-  REMOTE_SNAPS="${REMOTE_ROOT}/playlists/snapshots"
+  publish=1
+  if [ ! -d "$SNAP_LOCAL/derived" ]; then
+    # O timer tenta de novo em cinco minutos. Não segure VOD, fila ou deploy.
+    if [ ! -f "$SNAP_LOCAL/.derived-failed" ] &&
+      (( $(date +%s) - $(stat -c %Y "$work/current.json") < 1800 )); then
+      echo "$(stamp) aguardando derivados de $LOCAL_RUN"
+      publish=0
+    else
+      echo "$(stamp) post-publish falhou ou excedeu 30 min: publicando $LOCAL_RUN sem índice (functional)" >&2
+    fi
+  fi
+elif [ -n "$LOCAL_RUN" ] && [ -d "$SNAP_LOCAL/derived" ]; then
+  # Post-publish terminou depois do prazo ou o host recebeu o pacote antigo.
+  if ! "${SSH[@]}" "$HOST" "test -f '${REMOTE_SNAPS}/${LOCAL_RUN}/derived/channel_index.db' && test -f '${REMOTE_ROOT}/data/channel_index.db'"; then
+    publish=1
+  fi
+fi
+
+if [ "$publish" = 1 ]; then
   echo "$(stamp) publicando snapshot ${LOCAL_RUN} (host tinha ${REMOTE_RUN:-nenhum})"
-
-  # 2. Snapshot imutável: pasta temporária e rename.
-  "${SSH[@]}" "$HOST" "mkdir -p '${REMOTE_SNAPS}'"
-  "${RSYNC[@]}" --delete "${SNAP_LOCAL}/" "${HOST}:${REMOTE_SNAPS}/.incoming-${LOCAL_RUN}/"
-  "${SSH[@]}" "$HOST" "cd '${REMOTE_SNAPS}' && if [ -d '${LOCAL_RUN}' ]; then rm -rf '.incoming-${LOCAL_RUN}'; else mv '.incoming-${LOCAL_RUN}' '${LOCAL_RUN}'; fi"
-
+  # Nunca reutilize um parcial por tamanho/mtime após uma queda de conexão.
+  incoming="${REMOTE_SNAPS}/.incoming-${LOCAL_RUN}"
+  "${SSH[@]}" "$HOST" "mkdir -p '${REMOTE_SNAPS}' && rm -rf '$incoming' && mkdir -m 700 '$incoming'"
+  "${RSYNC[@]}" --exclude '/.derived*' "${SNAP_LOCAL}/" "${HOST}:$incoming/"
+  "${SSH[@]}" "$HOST" "cd '${REMOTE_SNAPS}' && if [ ! -d '${LOCAL_RUN}' ]; then
+    mv '.incoming-${LOCAL_RUN}' '${LOCAL_RUN}'
+  else
+    if [ -d '.incoming-${LOCAL_RUN}/derived' ] && [ ! -d '${LOCAL_RUN}/derived' ]; then
+      mv '.incoming-${LOCAL_RUN}/derived' '${LOCAL_RUN}/derived' || exit 1
+    fi
+    rm -rf '.incoming-${LOCAL_RUN}'
+  fi"
   # 3. Arquivos legados que o control-room lê. Os grandes que ele não usa
   # (master, inventários VOD brutos) ficam no laptop.
   "${RSYNC[@]}" --delay-updates --delete \
     --exclude 'master.m3u' --exclude 'vod-merged.m3u' --exclude 'vod-normalized.m3u' \
-    --exclude '.*' \
+    --exclude 'brasil-completa.m3u' --exclude 'pais-*.m3u' --exclude '.*' \
     "${PLAYLISTS_DIR}/current/" "${HOST}:${REMOTE_ROOT}/playlists/current/"
   # Relatórios: os dois dias mais recentes e os arquivos da raiz (adoção etc.).
   mapfile -t recent < <(find "${DATA_DIR}/reports" -mindepth 1 -maxdepth 1 -type d -name '20*' -printf '%f\n' | sort | tail -n 2)
   for day in "${recent[@]}"; do
     "${RSYNC[@]}" "${DATA_DIR}/reports/${day}/" "${HOST}:${REMOTE_ROOT}/data/reports/${day}/"
   done
-  find "${DATA_DIR}/reports" -maxdepth 1 -type f -print0 |
+  find "${DATA_DIR}/reports" -maxdepth 1 -type f ! -name classification-audit.json -print0 |
     xargs -0 -r -I{} "${RSYNC[@]}" {} "${HOST}:${REMOTE_ROOT}/data/reports/"
   if [ -f "${DATA_DIR}/performance_history.json" ]; then
     "${RSYNC[@]}" "${DATA_DIR}/performance_history.json" "${HOST}:${REMOTE_ROOT}/data/"
@@ -157,9 +190,70 @@ if [ -n "$LOCAL_RUN" ] && [ "$LOCAL_RUN" != "$REMOTE_RUN" ]; then
     "${RSYNC[@]}" --exclude '*.bak*' "${CONFIG_DIR}/" "${HOST}:${REMOTE_CONFIG}/"
   fi
 
-  # 4. Ponteiro por último, atômico.
-  "${RSYNC[@]}" "${PLAYLISTS_DIR}/current.json" "${HOST}:${REMOTE_ROOT}/playlists/.current.json.incoming"
-  "${SSH[@]}" "$HOST" "mv '${REMOTE_ROOT}/playlists/.current.json.incoming' '${REMOTE_ROOT}/playlists/current.json'"
+  # 4. Prepare os espelhos legados no mesmo filesystem de cada destino.
+  # A origem de todos é o pacote já copiado, inclusive no rollback.
+  cmp -s "$work/current.json" "${PLAYLISTS_DIR}/current.json" || {
+    echo "$(stamp) ponteiro local mudou durante a publicação; tente de novo" >&2
+    exit 1
+  }
+  "${RSYNC[@]}" --ignore-times "$work/current.json" "${HOST}:${REMOTE_ROOT}/playlists/.current.json.incoming"
+  "${SSH[@]}" "$HOST" "cd '${REMOTE_ROOT}' && python3 - '${LOCAL_RUN}'" <<'PY'
+import json
+import os
+import shutil
+import sqlite3
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from contextlib import ExitStack
+
+run = sys.argv[1]
+base = Path("playlists")
+pointer = base / ".current.json.incoming"
+if json.loads(pointer.read_text())["run_id"] != run:
+    raise SystemExit("ponteiro divergente")
+derived = base / "snapshots" / run / "derived"
+current = base / "current"
+db = derived / "channel_index.db"
+if derived.is_dir():
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    if conn.execute("SELECT value FROM meta WHERE key='run_id'").fetchone() != (run,):
+        raise SystemExit("índice divergente")
+    conn.close()
+targets = [Path("data/channel_index.db"), Path("data/reports/classification-audit.json"),
+           current / "brasil-completa.m3u"]
+targets.extend(set(current.glob("pais-*.m3u")) | {current / p.name for p in derived.glob("pais-*.m3u")})
+with ExitStack() as stack:
+    prepared = []
+    for dst in targets:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = Path(stack.enter_context(TemporaryDirectory(dir=dst.parent)))
+        if dst.exists():
+            os.link(dst, tmp / "old")
+        src = derived / dst.name
+        if src.is_file():
+            try:
+                os.link(src, tmp / "new")
+            except OSError:
+                shutil.copy2(src, tmp / "new")
+        prepared.append((dst, tmp))
+    changed = []
+    try:
+        for dst, tmp in prepared:
+            if (tmp / "new").exists():
+                (tmp / "new").replace(dst)
+            elif dst.exists():
+                dst.unlink()
+            changed.append((dst, tmp))
+        pointer.replace(base / "current.json")
+    except OSError:
+        for dst, tmp in reversed(changed):
+            if (tmp / "old").exists():
+                (tmp / "old").replace(dst)
+            elif dst.exists():
+                dst.unlink()
+        raise
+PY
 
   # 5. Retenção no host: os KEEP mais novos, nunca o apontado.
   "${SSH[@]}" "$HOST" "cd '${REMOTE_SNAPS}' && ls -1t | grep -v '^\\.' | grep -vx '${LOCAL_RUN}' | tail -n +${KEEP} | xargs -r rm -rf --"
@@ -263,28 +357,18 @@ if [ -f "${DATA_DIR}/guide/index.json.gz" ]; then
   "${SSH[@]}" "$HOST" "mkdir -p '${REMOTE_ROOT}/data/guide'"
   "${RSYNC[@]}" "${DATA_DIR}/guide/index.json.gz" "${HOST}:${REMOTE_ROOT}/data/guide/"
 fi
-# Índice único de canais (channel_index_build.py): o rsync troca por rename e
-# o control-room o relê quando o mtime muda. Índice de outro run não responde.
-if [ -f "${DATA_DIR}/channel_index.db" ]; then
-  "${RSYNC[@]}" "${DATA_DIR}/channel_index.db" "${HOST}:${REMOTE_ROOT}/data/"
+# Instalações antigas sem diretório de snapshot ainda geram arquivos soltos.
+if [ -n "$LOCAL_RUN" ] && [ "$LOCAL_RUN" = "$REMOTE_RUN" ] && [ ! -d "$SNAP_LOCAL" ]; then
+  find "${PLAYLISTS_DIR}/current" -maxdepth 1 -type f \
+    \( -name 'brasil-completa.m3u' -o -name 'pais-*.m3u' \) -print0 |
+    xargs -0 -r -I{} "${RSYNC[@]}" {} "${HOST}:${REMOTE_ROOT}/playlists/current/"
+  if [ -f "$DATA_DIR/reports/classification-audit.json" ]; then
+    "${RSYNC[@]}" "$DATA_DIR/reports/classification-audit.json" "${HOST}:${REMOTE_ROOT}/data/reports/"
+  fi
 fi
-# 6b. Derivados do post_publish.sh: playlist por país e relatórios da raiz
-# (auditoria de classificação). Eles ficam prontos minutos depois do ponteiro,
-# e o publish que viu o snapshot novo já passou pelo bloco 3, que só roda
-# quando o run muda: em 2026-12-10 a brasil-completa.m3u e o
-# classification-audit.json do run publicado ficaram só na máquina de
-# cálculo. Aqui o host já aponta o run local (o bloco 3 publicou ou o run não
-# mudou), e o rsync pula o que não mudou.
-if [ -n "$LOCAL_RUN" ]; then
-  if [ -d "${PLAYLISTS_DIR}/current" ]; then
-    find "${PLAYLISTS_DIR}/current" -maxdepth 1 -type f \
-      \( -name 'brasil-completa.m3u' -o -name 'pais-*.m3u' \) -print0 |
-      xargs -0 -r -I{} "${RSYNC[@]}" {} "${HOST}:${REMOTE_ROOT}/playlists/current/"
-  fi
-  if [ -d "${DATA_DIR}/reports" ]; then
-    find "${DATA_DIR}/reports" -maxdepth 1 -type f -print0 |
-      xargs -0 -r -I{} "${RSYNC[@]}" {} "${HOST}:${REMOTE_ROOT}/data/reports/"
-  fi
+if [ -n "$LOCAL_RUN" ] && [ -d "$DATA_DIR/reports" ]; then
+  find "${DATA_DIR}/reports" -maxdepth 1 -type f ! -name classification-audit.json -print0 |
+    xargs -0 -r -I{} "${RSYNC[@]}" {} "${HOST}:${REMOTE_ROOT}/data/reports/"
 fi
 # AUD-33: estado dos runs para a aba Operações do host (último run de cada tipo,
 # agenda dos timers, versões, deploy e jobs auxiliares). Pequeno, vai sempre;

@@ -280,25 +280,44 @@ def test_previous_index_answers_while_the_new_one_loads(tmp_path: Path) -> None:
     assert holder.get() is None
 
 
-def test_previous_index_covers_only_the_handover(tmp_path, monkeypatch) -> None:
-    """O índice do run novo chega minutos depois do ponteiro."""
+def test_previous_index_only_during_reload_of_published_package(
+    tmp_path, monkeypatch
+) -> None:
     pointer = tmp_path / "current.json"
-    pointer.write_text("{}")
-    index = ci.ChannelIndex([], {"run_id": "run-1"})
-    holder = type("H", (), {"get": lambda _s: index, "reloading": False})()
-    monkeypatch.setattr(crs, "_CHANNEL_INDEX", holder)
+    pointer.write_text('{"run_id":"run-2"}')
     monkeypatch.setattr(crs, "CURRENT_SNAPSHOT_POINTER", pointer)
-    monkeypatch.setattr(
-        crs.ChannelStore, "_published_run_id", staticmethod(lambda: "run-2")
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(crs, "SNAPSHOTS_DIR", tmp_path / "snapshots")
+    gate = threading.Event()
+    gate.set()
+    holder = ci.IndexHolder(
+        crs._channel_index_path, on_load=lambda _index: gate.wait(10), background=True
     )
-    assert crs._active_channel_index() is index
-    old = time.time() - crs.INDEX_HANDOVER_SECONDS - 60
-    os.utime(pointer, (old, old))
+    monkeypatch.setattr(crs, "_CHANNEL_INDEX", holder)
+    ci.write(tmp_path / "channel_index.db", [], {"run_id": "run-1"})
+    # Partida com pacote antigo e índice legado de outro run.
     assert crs._active_channel_index() is None
-    holder.reloading = True
-    assert crs._active_channel_index() is index
-    holder.reloading = False
-    pointer.unlink()
+    pointer.write_text('{"run_id":"run-1"}')
+    previous = crs._active_channel_index()
+    assert previous.run_id == "run-1"
+    derived = tmp_path / "snapshots/run-2/derived"
+    derived.mkdir(parents=True)
+    ci.write(derived / "channel_index.db", [], {"run_id": "run-2"})
+    pointer.write_text('{"run_id":"run-2"}')
+    gate.clear()
+    try:
+        assert crs._active_channel_index() is previous and holder.reloading
+        pointer.write_text('{"run_id":"run-3"}')
+        assert crs._active_channel_index() is None
+    finally:
+        gate.set()
+        _wait_reload(holder)
+    pointer.write_text('{"run_id":"run-2"}')
+    assert crs._active_channel_index().run_id == "run-2"
+    # Processo novo com pacote pronto: carrega direto do snapshot.
+    monkeypatch.setattr(crs, "_CHANNEL_INDEX", ci.IndexHolder(crs._channel_index_path))
+    assert crs._active_channel_index().run_id == "run-2"
+    pointer.write_text('{"run_id":"run-3"}')
     assert crs._active_channel_index() is None
 
 
