@@ -31,6 +31,7 @@ import androidx.media3.extractor.text.SubtitleExtractor
 import com.streamworks.android.data.AddonClearKeyStore
 import com.streamworks.android.data.CatalogCredentialStore
 import com.streamworks.android.data.ControlRoomEndpoint
+import com.streamworks.android.data.DiagnosticsLogger
 import com.streamworks.android.data.ExternalSubtitle
 import com.streamworks.android.addons.LocalAddonBackend
 import com.streamworks.android.data.validatedHttpToken
@@ -42,6 +43,9 @@ import java.util.concurrent.TimeUnit
 
 private const val UA =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+
+private const val LIVE_TICK_MS = 1_000L
+private const val OFFLINE_RETRY_MS = 3_000L
 
 internal enum class Kind { HLS, DASH, MPEGTS, PROGRESSIVE, UNKNOWN }
 
@@ -150,7 +154,30 @@ class PlaybackController(context: Context) {
     private var currentSubtitles: List<ExternalSubtitle> = emptyList()
     // TS original enquanto o HLS negociado da mesma origem ainda é tentado.
     private var fallbackTsUrl: String? = null
-    private var liveTsReopens = 0
+    private var currentKind = Kind.UNKNOWN
+    private val live = LiveRecovery()
+    /** Queda em curso num canal ao vivo: a tela espera em vez de mostrar erro. */
+    private val recoveringState = androidx.compose.runtime.mutableStateOf(false)
+    val isRecovering: Boolean get() = recoveringState.value
+    /** O canal atual já mostrou vídeo nesta fonte. */
+    val liveHasPlayed: Boolean get() = !resumable && live.hasPlayed
+    /** A tela diz se há outra fonte pronta; sem tela (áudio em segundo plano), não há troca. */
+    var hasAlternativeSource: () -> Boolean = { false }
+    /** A fonte não voltou a tempo; quem escuta troca de fonte ou mostra o erro. */
+    var onLiveLost: (() -> Unit)? = null
+    private var ownSeek = false
+    private var lostAt = 0L
+    private var tsNext = false
+    @Volatile private var reopening = false
+    // O Media3 repete cada pedido recusado por ~3 s antes de avisar. Reabrindo
+    // um canal caído, o ritmo é o de LiveRecovery; tocando, vale o padrão.
+    private val loadErrors = object : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
+        override fun getMinimumLoadableRetryCount(dataType: Int): Int =
+            if (reopening) 0 else super.getMinimumLoadableRetryCount(dataType)
+    }
+    private var recoveredError: PlaybackException? = null
+    /** Falha que o controlador já está tratando: a tela não mostra erro. */
+    fun isRecovered(error: PlaybackException): Boolean = recoveredError === error
     private val progressStore = PlaybackProgress(appContext)
     private var resumable = false
     // ADD-06: título de addon guarda o progresso pela chave do título
@@ -182,14 +209,41 @@ class PlaybackController(context: Context) {
             else saveProgress()
         }
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK && !ownSeek) live.hold()
             saveProgress()
         }
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_READY) liveTsReopens = 0
+            if (playbackState == Player.STATE_READY && !resumable && currentItem != null) {
+                reopening = false
+                val back = recoveringState.value
+                apply(live.ready(now(), sample()))
+                recoveringState.value = false
+                if (back) DiagnosticsLogger.log(
+                    "player", "live_recovered",
+                    mapOf("url_hash" to currentUrl.hashCode().toString(), "ms" to (now() - lostAt).toString()),
+                )
+                startLiveTick()
+            }
             if (playbackState == Player.STATE_ENDED) {
                 saveProgress()
-                reopenEndedLiveTs()
+                recoverEnded()
             }
+        }
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            if (resumable || currentItem == null || !live.endedAtOrigin(sample())) return
+            // Para já: a espera até a próxima tentativa não pode tocar o trecho velho.
+            activePlayer.stop()
+            apply(liveFailed())
+        }
+        // Aqui, e não na superfície: o áudio em segundo plano não tem tela.
+        override fun onPlayerError(error: PlaybackException) {
+            recoveredError = error.takeIf(::recoverFrom)
+        }
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (resumable) return
+            if (!playWhenReady) live.hold()
+            // A transmissão terminou durante a pausa: o play reabre o canal.
+            else if (activePlayer.playbackState == Player.STATE_ENDED) recoverEnded()
         }
     }
     private val castNoticeState = androidx.compose.runtime.mutableStateOf<String?>(null)
@@ -241,7 +295,8 @@ class PlaybackController(context: Context) {
             .setTitle(title)
             .setArtist(subtitle)
             .build()
-        liveTsReopens = 0
+        cancelRecovery()
+        live.begin()
         // Headers privados podem não valer no caminho HLS; mantém a URL publicada.
         val hlsCandidate = if (resumable || cleanHeaders.isNotEmpty()) null else xtreamHlsCandidate(url)
         fallbackTsUrl = hlsCandidate?.let { url }
@@ -257,6 +312,8 @@ class PlaybackController(context: Context) {
             Kind.MPEGTS -> MimeTypes.VIDEO_MP2T
             else -> null
         }
+        currentKind = kind
+        if (activePlayer === localPlayer && localPlayer.playbackParameters.speed != 1f) localPlayer.setPlaybackSpeed(1f)
         val item = MediaItem.Builder()
             .setUri(playUrl)
             .setMimeType(mime)
@@ -277,18 +334,14 @@ class PlaybackController(context: Context) {
      * Recupera erros que têm caminho conhecido na mesma fonte. Retorna true
      * quando a falha foi tratada e a UI não deve mostrar erro.
      */
-    fun recoverFrom(error: PlaybackException): Boolean {
-        val ts = fallbackTsUrl
-        if (ts != null) {
-            // Painel sem HLS para este canal: volta ao TS publicado.
-            fallbackTsUrl = null
-            load(ts, currentItem?.mediaMetadata ?: MediaMetadata.EMPTY)
-            return true
-        }
+    private fun recoverFrom(error: PlaybackException): Boolean {
+        // Painel sem HLS para este canal: volta ao TS publicado. Se o HLS já
+        // tocou, a queda é da transmissão, e reabrir o próprio HLS vem antes.
+        if (!live.hasPlayed && returnToPublishedTs()) return true
         // Alguns painéis redirecionam a URL .m3u8 diretamente para MPEG-TS.
         // O extrator progressivo inspeciona os bytes. O novo MIME impede um ciclo.
         val item = currentItem
-        if (activePlayer === localPlayer && !resumable &&
+        if (activePlayer === localPlayer && !resumable && !live.hasPlayed &&
             error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED &&
             item?.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8
         ) {
@@ -301,17 +354,158 @@ class PlaybackController(context: Context) {
             activePlayer.prepare()
             return true
         }
-        return false
+        if (resumable || item == null || !live.hasPlayed) return false
+        val step = liveFailed()
+        if (step is LiveStep.Reopen) apply(step) else recoveringState.value = false
+        return step is LiveStep.Reopen
     }
 
-    /** Painel Xtream fecha o TS live com EOF limpo; reabre como mpv/VLC. */
-    private fun reopenEndedLiveTs() {
-        val item = currentItem ?: return
-        val playUrl = item.localConfiguration?.uri?.toString().orEmpty()
-        if (resumable || activePlayer !== localPlayer || detectKind(playUrl) != Kind.MPEGTS) return
-        if (liveTsReopens >= MAX_LIVE_TS_REOPENS) return
-        liveTsReopens += 1
-        load(playUrl, item.mediaMetadata)
+    /** Sem outra fonte e com o HLS insistindo em cair, o TS da mesma fonte é o que resta. */
+    private fun liveFailed(): LiveStep {
+        val step = live.failed(now(), hasAlternativeSource())
+        tsNext = step is LiveStep.Reopen && fallbackTsUrl != null &&
+            live.failures > LiveRecovery.MAX_FAILURES && !hasAlternativeSource()
+        return step
+    }
+
+    /** Troca o HLS negociado pelo TS da mesma fonte, uma vez por canal aberto. */
+    private fun returnToPublishedTs(): Boolean {
+        val ts = fallbackTsUrl ?: return false
+        fallbackTsUrl = null
+        live.begin()
+        load(ts, currentItem?.mediaMetadata ?: MediaMetadata.EMPTY)
+        return true
+    }
+
+    // ---- Continuidade do ao vivo ------------------------------------------
+
+    private fun now() = android.os.SystemClock.elapsedRealtime()
+
+    /** O fim de um canal ao vivo é queda em qualquer formato: painel fecha o TS com EOF limpo, e o HLS com ENDLIST. */
+    private fun recoverEnded() {
+        if (resumable || currentItem == null || !activePlayer.playWhenReady) return
+        apply(liveFailed())
+    }
+
+    private fun sample(): LiveSample {
+        val player = activePlayer
+        val timeline = player.currentTimeline
+        val window = if (timeline.isEmpty) null else timeline.getWindow(player.currentMediaItemIndex, androidx.media3.common.Timeline.Window())
+        fun known(ms: Long?) = ms?.takeIf { it != C.TIME_UNSET } ?: LiveSample.UNKNOWN
+        return LiveSample(
+            buffering = player.playbackState == Player.STATE_BUFFERING,
+            playWhenReady = player.playWhenReady,
+            positionMs = player.currentPosition,
+            bufferedMs = player.totalBufferedDuration,
+            liveWindow = window?.isLive == true,
+            durationMs = known(window?.durationMs),
+            defaultPositionMs = known(window?.defaultPositionMs),
+        )
+    }
+
+    private fun apply(step: LiveStep) {
+        when (step) {
+            LiveStep.None -> Unit
+            is LiveStep.Reopen -> {
+                if (!recoveringState.value) lostAt = now()
+                recoveringState.value = true
+                progressHandler.removeCallbacks(reopenLive)
+                progressHandler.postDelayed(reopenLive, step.delayMs)
+            }
+            LiveStep.ToLiveEdge -> {
+                ownSeek = true
+                activePlayer.seekToDefaultPosition()
+                ownSeek = false
+            }
+            // O receptor Cast cuida da própria velocidade.
+            is LiveStep.Speed -> if (activePlayer === localPlayer) localPlayer.setPlaybackSpeed(step.value)
+            LiveStep.GiveUp -> {
+                recoveringState.value = false
+                cancelRecovery()
+                activePlayer.stop()
+                onLiveLost?.invoke()
+            }
+        }
+    }
+
+    private val reopenLive: Runnable = Runnable {
+        val item = currentItem ?: return@Runnable
+        // Pausado no meio da queda: o play de quem assiste reabre.
+        if (!activePlayer.playWhenReady) {
+            recoveringState.value = false
+            return@Runnable
+        }
+        // Sem rede nenhuma fonte abre: espera ela voltar, sem gastar tentativa.
+        if (!online()) {
+            awaitNetwork()
+            return@Runnable
+        }
+        DiagnosticsLogger.log(
+            "player", "live_reopened", mapOf("url_hash" to currentUrl.hashCode().toString(), "kind" to currentKind.name),
+        )
+        if (tsNext) {
+            tsNext = false
+            returnToPublishedTs()
+            return@Runnable
+        }
+        live.reopened()
+        reopening = true
+        load(item.localConfiguration?.uri?.toString().orEmpty(), item.mediaMetadata, currentKind)
+        startLiveTick()
+    }
+
+    private val liveTick = object : Runnable {
+        override fun run() {
+            if (resumable || currentItem == null) return
+            val state = activePlayer.playbackState
+            if (state == Player.STATE_READY || state == Player.STATE_BUFFERING) {
+                apply(live.tick(now(), sample(), hasAlternativeSource()))
+            }
+            if (currentItem != null) progressHandler.postDelayed(this, LIVE_TICK_MS)
+        }
+    }
+
+    private fun startLiveTick() {
+        progressHandler.removeCallbacks(liveTick)
+        progressHandler.postDelayed(liveTick, LIVE_TICK_MS)
+    }
+
+    private val connectivity =
+        appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+    private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
+
+    // Na dúvida, tenta: a resposta da fonte decide.
+    private fun online(): Boolean = runCatching { connectivity == null || connectivity.activeNetwork != null }.getOrDefault(true)
+
+    private fun awaitNetwork() {
+        if (networkCallback != null) return
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                progressHandler.post {
+                    if (networkCallback == null) return@post
+                    dropNetworkCallback()
+                    reopenLive.run()
+                }
+            }
+        }
+        networkCallback = callback
+        runCatching { connectivity?.registerDefaultNetworkCallback(callback) }.onFailure {
+            networkCallback = null
+            progressHandler.postDelayed(reopenLive, OFFLINE_RETRY_MS)
+        }
+    }
+
+    private fun dropNetworkCallback() {
+        networkCallback?.let { callback -> runCatching { connectivity?.unregisterNetworkCallback(callback) } }
+        networkCallback = null
+    }
+
+    private fun cancelRecovery() {
+        progressHandler.removeCallbacks(reopenLive)
+        progressHandler.removeCallbacks(liveTick)
+        dropNetworkCallback()
+        recoveringState.value = false
+        reopening = false
     }
 
     private fun localSource(url: String, item: MediaItem, metadata: MediaMetadata, kind: Kind = detectKind(url)): MediaSource? {
@@ -331,9 +525,10 @@ class PlaybackController(context: Context) {
         return withSubtitles(when (kind) {
             Kind.HLS -> HlsMediaSource.Factory(OriginalUriDataSource.Factory(dataSourceFactory))
                 .setAllowChunklessPreparation(true)
+                .setLoadErrorHandlingPolicy(loadErrors)
                 .createMediaSource(item)
             Kind.DASH -> {
-                val factory = DashMediaSource.Factory(dataSourceFactory)
+                val factory = DashMediaSource.Factory(dataSourceFactory).setLoadErrorHandlingPolicy(loadErrors)
                 // ADD-18: fluxo DASH com ClearKey. A chave veio com o stream
                 // (lista do Saimo, `license_key` do Kodi); não há servidor de
                 // licença, então o pedido de chave é respondido localmente.
@@ -346,12 +541,12 @@ class PlaybackController(context: Context) {
                 }
                 factory.createMediaSource(item)
             }
-            Kind.PROGRESSIVE -> ProgressiveMediaSource.Factory(dataSourceFactory).createMediaSource(item)
-            Kind.MPEGTS -> ProgressiveMediaSource.Factory(dataSourceFactory).createMediaSource(
+            Kind.PROGRESSIVE -> ProgressiveMediaSource.Factory(dataSourceFactory).setLoadErrorHandlingPolicy(loadErrors).createMediaSource(item)
+            Kind.MPEGTS -> ProgressiveMediaSource.Factory(dataSourceFactory).setLoadErrorHandlingPolicy(loadErrors).createMediaSource(
                 MediaItem.Builder().setUri(url).setMimeType(MimeTypes.VIDEO_MP2T)
                     .setMediaMetadata(metadata).build(),
             )
-            Kind.UNKNOWN -> DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(item)
+            Kind.UNKNOWN -> DefaultMediaSourceFactory(dataSourceFactory).setLoadErrorHandlingPolicy(loadErrors).createMediaSource(item)
         })
     }
 
@@ -415,6 +610,7 @@ class PlaybackController(context: Context) {
 
     /** Interrompe uma tentativa travada preservando o item para retry/fallback. */
     fun stopCurrent() {
+        cancelRecovery()
         activePlayer.stop()
     }
 
@@ -422,6 +618,7 @@ class PlaybackController(context: Context) {
     fun stopAndClear() {
         saveProgress()
         resumable = false
+        cancelRecovery()
         currentProgressKey = null
         currentItem = null
         currentUrl = null
@@ -444,6 +641,7 @@ class PlaybackController(context: Context) {
     fun release() {
         saveProgress()
         progressHandler.removeCallbacks(progressTick)
+        cancelRecovery()
         localPlayer.removeListener(progressListener)
         castPlayer?.removeListener(progressListener)
         mediaSession.release()

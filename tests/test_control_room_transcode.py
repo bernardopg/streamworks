@@ -327,7 +327,7 @@ def test_live_transcode_reconnects_without_looping_hls_segments(monkeypatch, suf
     )
     cmd = runtime.commands[0][0]
     assert cmd[cmd.index("-reconnect") + 1] == "1"
-    assert cmd[cmd.index("-reconnect_streamed") + 1] == "1"
+    assert ("-reconnect_streamed" in cmd) == suffix.endswith(".ts")
     assert ("-reconnect_at_eof" in cmd) == suffix.endswith(".ts")
     assert cmd.index("-reconnect") < cmd.index("-i")
     assert runtime.commands[0][1]["stderr"] == subprocess.PIPE

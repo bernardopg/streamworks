@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   PlaybackContexts, sanitizePlaybackHeaders, upstreamHeaders, rewriteHlsManifest,
-  ffmpegHeaderLines, mpvHeaderArgs,
+  ffmpegHeaderLines, mpvHeaderArgs, mpvLiveArgs,
 } from './playbackHeaders'
 
 describe('contexto HTTP por fonte', () => {
@@ -54,5 +54,16 @@ describe('contexto HTTP por fonte', () => {
     expect(lines).not.toContain('Connection:')
     expect(mpvHeaderArgs(headers)).toContain('--user-agent=Source UA')
     expect(mpvHeaderArgs(headers)).toContain('--http-header-fields-append=Cookie: sid=a,b')
+  })
+})
+
+describe('mpvLiveArgs', () => {
+  it('reabre só o canal ao vivo e nunca repete sem pausa', () => {
+    const ts = 'http://example.test/canal.ts?token=1'
+    expect(mpvLiveArgs(true, ts)).toEqual(['--loop-playlist=inf', '--stream-lavf-o-append=reconnect_streamed=1'])
+    // HLS com reconnect_streamed pediria a lista sem pausa.
+    expect(mpvLiveArgs(true, 'http://example.test/canal.m3u8')).toEqual(['--loop-playlist=inf'])
+    expect(mpvLiveArgs(false, ts)).toEqual([])
+    expect(mpvLiveArgs('true', ts)).toEqual([])
   })
 })

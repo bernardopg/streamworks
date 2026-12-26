@@ -51,8 +51,8 @@ class Mpv:
     def state(self):
         return {"running": False}
 
-    def play(self, url, title):
-        return {"running": True, "path": url, "title": title}
+    def play(self, url, title, live=False):
+        return {"running": True, "path": url, "title": title, "live": live}
 
     def stop(self):
         return {"running": False}
@@ -383,6 +383,11 @@ def test_post_play_stop_invalid_json_errors_and_unknown() -> None:
             )[2]
         )
         assert played["mpv"]["title"] == "Canal"
+        # Só o booleano liga o laço do ao vivo; texto vindo do cliente não.
+        for sent, expected in ((None, False), ("true", False), (True, True)):
+            body = {"url": "https://stream.test", "title": "Canal", "live": sent}
+            reply = request(port, "POST", "/api/play", body, token=True)[2]
+            assert payload(reply)["mpv"]["live"] is expected
         for bad in ("--script=/tmp/x.lua", "/etc/passwd", "file:///etc/passwd"):
             status, _, data = request(
                 port, "POST", "/api/play", {"url": bad}, token=True
@@ -397,7 +402,7 @@ def test_post_play_stop_invalid_json_errors_and_unknown() -> None:
         )
 
     class BrokenMpv(Mpv):
-        def play(self, _url, _title):
+        def play(self, _url, _title, live=False):
             raise RuntimeError("mpv falhou")
 
     with server_for(mpv=BrokenMpv()) as (port, _store):

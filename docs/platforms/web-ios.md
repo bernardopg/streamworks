@@ -139,6 +139,17 @@ O que conferir a cada mudança de interface do Hub: a página "Ao vivo", a
 busca com o teclado aberto nos três escopos, o player em pé (pausar, trocar
 de fonte) e o mini-player.
 
+### Conferência no simulador de iOS (2026-12-25): canal que cai e volta
+
+iPhone 17 Pro simulado, iOS 27.2, backend local e a origem sintética
+`apps/hub/e2e/liveOrigin.ts`; nenhuma fonte real.
+
+| Verificação | Observado |
+| --- | --- |
+| HLS no player da Apple, encerrado por 11 s | "Conectando" durante a queda, sem tela de erro; imagem de volta cerca de 3 s depois da origem |
+| MPEG-TS pelo FFmpeg do servidor, 5 s fora | A imagem não para: o buffer cobre a queda |
+| MPEG-TS pelo FFmpeg do servidor, 14 s fora | Último quadro na tela; volta cerca de 7 s depois da origem |
+
 ### Conferência no simulador de iOS (2026-12-24): um título, várias fontes
 
 iPhone 17 Pro simulado, iOS 27.2, backend local isolado com uma cópia do

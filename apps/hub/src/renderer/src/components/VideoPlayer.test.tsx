@@ -117,7 +117,9 @@ vi.mock('hls.js', () => {
       LEVEL_SWITCHED: 'hlsLevelSwitched',
       ERROR: 'hlsError',
       BUFFER_CODECS: 'hlsBufferCodecs',
+      LEVEL_LOADED: 'hlsLevelLoaded',
     }
+    static ErrorTypes = { NETWORK_ERROR: 'networkError' }
 
     handlers: Map<string, Array<(...args: unknown[]) => void>>
     emit: (ev: string, ...args: unknown[]) => void
@@ -384,9 +386,9 @@ describe('VideoPlayer - recuperação após iniciar', () => {
     expect(h.mpegtsPlayers).toHaveLength(1)
   })
 
-  it('live sem avanço por 12 segundos recorre uma única vez', async () => {
+  it('live que abriu e não avança por 8 segundos passa ao relay uma única vez', async () => {
     const { onPlay } = await startLive()
-    act(() => vi.advanceTimersByTime(11000))
+    act(() => vi.advanceTimersByTime(7000))
     expect(h.mpegtsPlayers).toHaveLength(0)
     act(() => vi.advanceTimersByTime(2000))
     await act(() => vi.dynamicImportSettled())
@@ -395,6 +397,212 @@ describe('VideoPlayer - recuperação após iniciar', () => {
     await act(() => vi.dynamicImportSettled())
     expect(h.mpegtsPlayers).toHaveLength(1)
     expect(onPlay).not.toHaveBeenCalled()
+  })
+
+  /** Vídeo avançando de segundo em segundo. */
+  const playFor = (video: HTMLVideoElement, seconds: number) => {
+    for (let i = 0; i < seconds; i++) {
+      video.currentTime += 1
+      act(() => vi.advanceTimersByTime(1000))
+    }
+  }
+
+  it('canal no ar que termina reabre o mesmo HLS na hora, sem descer para o relay', async () => {
+    const { video, onPlay } = await startLive()
+    playFor(video, 11)
+    fireEvent(video, new Event('ended'))
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(2)
+    expect(h.hlsInstances[0].destroy).toHaveBeenCalled()
+    expect(h.mpegtsPlayers).toHaveLength(0)
+    expect(onPlay).not.toHaveBeenCalled()
+    expect(screen.queryByText('Fonte indisponível')).not.toBeInTheDocument()
+  })
+
+  it('erro fatal e travamento no ar também reabrem o mesmo caminho', async () => {
+    const { video } = await startLive()
+    playFor(video, 11)
+    h.hlsInstances[0].emit('hlsError', 'hlsError', { fatal: true, details: 'levelLoadError' })
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(2)
+    fireEvent(video, new Event('loadeddata'))
+    playFor(video, 11)
+    act(() => vi.advanceTimersByTime(9000))
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(3)
+    expect(h.mpegtsPlayers).toHaveLength(0)
+  })
+
+  it('programa gravado publicado como canal pode terminar', async () => {
+    const { video, onPlay } = await startLive()
+    Object.defineProperty(video, 'duration', { configurable: true, value: 3000 })
+    playFor(video, 11)
+    fireEvent(video, new Event('ended'))
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(1)
+    expect(h.mpegtsPlayers).toHaveLength(0)
+    expect(onPlay).not.toHaveBeenCalled()
+  })
+
+  it('janela longa de HLS ao vivo não é confundida com programa gravado', async () => {
+    const { video } = await startLive()
+    h.hlsInstances[0].emit('hlsLevelLoaded', 'hlsLevelLoaded', { details: { live: true } })
+    Object.defineProperty(video, 'duration', { configurable: true, value: 3000 })
+    playFor(video, 11)
+    fireEvent(video, new Event('ended'))
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(2)
+  })
+
+  it('sem rede espera ela voltar em vez de gastar tentativas', async () => {
+    const { video } = await startLive()
+    playFor(video, 11)
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    fireEvent(video, new Event('ended'))
+    act(() => vi.advanceTimersByTime(60000))
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(1)
+    online.mockReturnValue(true)
+    act(() => { window.dispatchEvent(new Event('online')); vi.advanceTimersByTime(0) })
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(2)
+    online.mockRestore()
+  })
+
+  /** Abre um canal, deixa o relógio falso e toca 11 s. */
+  async function onAir(opts: Parameters<typeof renderPlayer>[0], opened: () => void, start: () => void) {
+    const utils = renderPlayer(opts)
+    await waitFor(opened)
+    const video = getVideo()
+    Object.defineProperty(video, 'paused', { configurable: true, value: false })
+    vi.useFakeTimers()
+    act(start)
+    playFor(video, 11)
+    return { ...utils, video }
+  }
+
+  it('MPEG-TS que perde a conexão no ar reabre a mesma origem', async () => {
+    const { onPlay } = await onAir(
+      { channel: channel({ url: 'http://example.test/canal.ts' }) },
+      () => expect(h.mpegtsPlayers).toHaveLength(1),
+      () => { fireEvent(getVideo(), new Event('loadeddata')) },
+    )
+    h.mpegtsPlayers[0].emit('mpegtsError')
+    await act(() => vi.dynamicImportSettled())
+    expect(h.mpegtsPlayers).toHaveLength(2)
+    expect(h.mpegtsPlayers[1].url).toBe(h.mpegtsPlayers[0].url)
+    expect(h.mpegtsPlayers[0].teardownCalls).toContain('destroy')
+    expect(onPlay).not.toHaveBeenCalled()
+  })
+
+  it('DASH que cai no ar reabre direto; DRM recusado não insiste', async () => {
+    await onAir(
+      { channel: channel({ url: 'http://example.test/live.mpd' }) },
+      () => expect(h.dashPlayers).toHaveLength(1),
+      () => { h.dashPlayers[0].emit('dashPlaybackMetadataLoaded') },
+    )
+    h.dashPlayers[0].emit('dashPlaybackError')
+    await act(() => vi.dynamicImportSettled())
+    expect(h.dashPlayers).toHaveLength(2)
+    expect(h.dashPlayers[1].initialize).toHaveBeenCalledWith(expect.anything(), 'http://example.test/live.mpd', true)
+    act(() => { h.dashPlayers[1].emit('dashPlaybackMetadataLoaded') })
+    playFor(getVideo(), 11)
+    h.dashPlayers[1].emit('dashError', { error: { message: 'Key system access denied!' } })
+    await act(() => vi.dynamicImportSettled())
+    expect(h.dashPlayers).toHaveLength(2)
+  })
+
+  it('player nativo (iPhone, iPad) que cai no ar recarrega o mesmo endereço', async () => {
+    removeElectron()
+    h.mpegtsSupported = false
+    h.hlsSupported = false
+    const { video, onPlay } = await onAir(
+      { channel: channel({ url: 'http://example.test/live.ts' }) },
+      () => expect(getVideo().getAttribute('src')).toContain('/stream-transcode'),
+      () => { fireEvent(getVideo(), new Event('loadeddata')) },
+    )
+    const src = video.getAttribute('src')
+    const opened = vi.spyOn(video, 'src', 'set')
+    fireEvent(video, new Event('error'))
+    await act(() => vi.dynamicImportSettled())
+    expect(opened).toHaveBeenLastCalledWith(src)
+    expect(onPlay).not.toHaveBeenCalled()
+    expect(screen.queryByText('Fonte indisponível')).not.toBeInTheDocument()
+  })
+
+  /** Falha a última abertura do hls.js e espera a próxima, se houver. */
+  const failReopen = async (waitMs: number) => {
+    h.hlsInstances.at(-1)!.emit('hlsError', 'hlsError', { fatal: true })
+    await act(async () => { await vi.advanceTimersByTimeAsync(waitMs) })
+    await act(() => vi.dynamicImportSettled())
+  }
+
+  it('fonte que não volta em três tentativas dá lugar à próxima, sem tela de erro', async () => {
+    const { video, next, variants, onPlay } = await startLive()
+    playFor(video, 11)
+    await failReopen(0)
+    expect(h.hlsInstances).toHaveLength(2)
+    for (const wait of [500, 1500]) await failReopen(wait)
+    expect(h.hlsInstances).toHaveLength(4)
+    expect(onPlay).not.toHaveBeenCalled()
+    await failReopen(0)
+    expect(onPlay).toHaveBeenCalledExactlyOnceWith(next, 'inline', variants)
+    // O caminho que tocava é o certo: relay e FFmpeg não entram na conta.
+    expect(h.mpegtsPlayers).toHaveLength(0)
+    expect(screen.queryByText('Fonte indisponível')).not.toBeInTheDocument()
+  })
+
+  it('canal de fonte única continua insistindo e depois recomeça do zero', async () => {
+    const { onPlay } = await onAir(
+      {},
+      () => expect(h.hlsInstances).toHaveLength(1),
+      () => { fireEvent(getVideo(), new Event('loadeddata')) },
+    )
+    await failReopen(0)
+    let elapsed = 0
+    while (elapsed < 119_000) {
+      const before = h.hlsInstances.length
+      await failReopen(3000)
+      expect(h.hlsInstances.length).toBe(before + 1)
+      elapsed += 3000
+    }
+    await failReopen(3000)
+    await failReopen(0)
+    expect(screen.getAllByText('A transmissão caiu; reconectando ao vivo…').length).toBeGreaterThan(0)
+    const before = h.hlsInstances.length
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances.length).toBe(before + 1)
+    expect(onPlay).not.toHaveBeenCalled()
+    expect(screen.queryByText('Fonte indisponível')).not.toBeInTheDocument()
+  })
+
+  it('origem recusando e imagem parada reabre em 2 segundos, sem esperar os 8', async () => {
+    const { video } = await startLive()
+    playFor(video, 11)
+    h.hlsInstances[0].emit('hlsError', 'hlsError', { fatal: false, type: 'networkError' })
+    playFor(video, 2)
+    expect(h.hlsInstances).toHaveLength(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(2)
+  })
+
+  it('lista que volta ainda encerrada não repete os últimos segundos', async () => {
+    const { video } = await startLive()
+    h.hlsInstances[0].emit('hlsLevelLoaded', 'hlsLevelLoaded', { details: { live: true } })
+    playFor(video, 11)
+    // Fim marcado com o canal ainda no ar: toca o que já está no buffer.
+    h.hlsInstances[0].emit('hlsLevelLoaded', 'hlsLevelLoaded', { details: { live: false } })
+    expect(h.hlsInstances[0].destroy).not.toHaveBeenCalled()
+    fireEvent(video, new Event('ended'))
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(2)
+    h.hlsInstances[1].emit('hlsLevelLoaded', 'hlsLevelLoaded', { details: { live: false } })
+    expect(h.hlsInstances[1].destroy).toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(3)
   })
 
   it('avanço real, pausa e seek não são tratados como travamento', async () => {
@@ -1173,7 +1381,7 @@ describe('VideoPlayer - modo mpv', () => {
   it('entrega o stream ao mpv e mostra estado dedicado', async () => {
     const electron = installElectron()
     renderPlayer({ mode: 'mpv' })
-    await waitFor(() => expect(electron.mpvPlay).toHaveBeenCalledWith('http://example.test/globo.m3u8', 'Globo HD'))
+    await waitFor(() => expect(electron.mpvPlay).toHaveBeenCalledWith('http://example.test/globo.m3u8', 'Globo HD', undefined, true))
     expect(await screen.findByText('Reproduzindo no mpv')).toBeInTheDocument()
     expect(screen.getAllByText('mpv abriu em uma janela externa').length).toBeGreaterThan(0)
   })
@@ -1195,7 +1403,7 @@ describe('VideoPlayer - modo mpv', () => {
       resolvePlay = resolve
     }))
     renderPlayer({ mode: 'mpv' })
-    await waitFor(() => expect(vi.mocked(apiPlay)).toHaveBeenCalledWith('http://example.test/globo.m3u8', 'Globo HD'))
+    await waitFor(() => expect(vi.mocked(apiPlay)).toHaveBeenCalledWith('http://example.test/globo.m3u8', 'Globo HD', true))
     await act(async () => {
       resolvePlay()
     })

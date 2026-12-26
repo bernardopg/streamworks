@@ -4227,9 +4227,12 @@ class MpvController:
             self.runtime.sleep(0.1)
         raise RuntimeError("mpv nao abriu o socket IPC a tempo")
 
-    def play(self, url: str, title: str) -> dict[str, object]:
+    def play(self, url: str, title: str, live: bool = False) -> dict[str, object]:
         url = validate_playable_url(url)
         self.ensure_started(url, title)
+        # Canal ao vivo encerrado pela origem reabre; `force` repetiria sem pausa
+        # contra uma origem que recusa.
+        self.command(["set_property", "loop-playlist", "inf" if live else "no"])
         self.command(["loadfile", url, "replace"])
         self.command(["set_property", "force-media-title", title])
         self.command(["set_property", "pause", False])
@@ -7170,14 +7173,15 @@ def _start_transcode_session(
         input_args = [
             "-reconnect",
             "1",
-            "-reconnect_streamed",
-            "1",
             "-reconnect_delay_max",
             "5",
             # EOF de TS contínuo exige reabertura; em HLS o fim de cada segmento
             # é normal e num arquivo (mp4/mkv) reabriria o conteúdo em loop.
+            # `reconnect_streamed` também fica só no TS: com lista HLS sem
+            # Content-Length o FFmpeg toma o fim da lista por queda e a pede de
+            # novo sem pausa (~2 mil pedidos por segundo à origem).
             *(
-                ["-reconnect_at_eof", "1"]
+                ["-reconnect_streamed", "1", "-reconnect_at_eof", "1"]
                 if urlparse(url).path.lower().endswith((".ts", ".m2ts", ".mpegts"))
                 else []
             ),
@@ -9053,7 +9057,7 @@ def make_handler(
                             self, {"ok": False, "error": str(exc)}, status=400
                         )
                         return
-                    state = mpv.play(url, title)
+                    state = mpv.play(url, title, live=payload.get("live") is True)
                     json_response(self, {"ok": True, "mpv": state})
                     return
 

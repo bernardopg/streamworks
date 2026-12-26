@@ -2,8 +2,8 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { IpcRendererEvent } from "electron";
 
 contextBridge.exposeInMainWorld("electron", {
-  mpvPlay: (url: string, title: string, headers?: Record<string, string>) =>
-    ipcRenderer.invoke("mpv:play", url, title, headers),
+  mpvPlay: (url: string, title: string, headers?: Record<string, string>, live?: boolean) =>
+    ipcRenderer.invoke("mpv:play", url, title, headers, live),
   mpvCheck: () => ipcRenderer.invoke("mpv:check"),
   shellOpen: (url: string) => ipcRenderer.invoke("shell:open", url),
   streamProbe: (url: string, headers?: Record<string, string>) => ipcRenderer.invoke("stream:probe", url, headers),

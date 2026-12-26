@@ -20,6 +20,3 @@ internal fun xtreamHlsCandidate(url: String): String? {
     return java.net.URI(uri.scheme, uri.rawAuthority, null, null, null).toString() +
         path.dropLast(3) + ".m3u8" + (uri.rawQuery?.let { "?$it" } ?: "")
 }
-
-/** Reaberturas seguidas de um TS live que termina sem nunca voltar a tocar. */
-internal const val MAX_LIVE_TS_REOPENS = 6
