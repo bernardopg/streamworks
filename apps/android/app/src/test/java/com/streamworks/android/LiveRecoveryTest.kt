@@ -2,6 +2,7 @@ package com.streamworks.android
 
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
+import com.streamworks.android.player.LiveDrop
 import com.streamworks.android.player.LiveRecovery
 import com.streamworks.android.player.LiveSample
 import com.streamworks.android.player.LiveStep
@@ -41,6 +42,8 @@ class LiveRecoveryTest {
     @Test
     fun recordedFileInTheLiveCatalogMayEnd() {
         val live = onAir(ts(duration = 40 * 60_000L))
+        assertTrue(live.finite)
+        assertFalse(onAir().finite)
         assertEquals(LiveStep.None, live.failed(60_000, hasAlternative = true))
         assertEquals(LiveStep.None, live.tick(90_000, ts(buffering = true), true))
     }
@@ -106,6 +109,19 @@ class LiveRecoveryTest {
             live.ready(now, ts())
         }
         assertEquals(LiveStep.GiveUp, live.failed(now + LiveRecovery.STABLE_MS, true))
+    }
+
+    /** Quadro seguido de silêncio não é vídeo estável, mesmo com a espera da travada. */
+    @Test
+    fun stallTimeDoesNotCountAsVideoOnAir() {
+        val live = onAir()
+        live.tick(10_000, ts(position = 10_000), false)
+        live.tick(11_000, ts(position = 10_000, buffering = true), false)
+        assertTrue(live.tick(19_000, ts(position = 10_000, buffering = true), false) is LiveStep.Reopen)
+        assertEquals(LiveDrop(11_000, stable = false), live.drop)
+        live.failed(20_000, false)
+        assertNull(live.drop)
+        assertEquals(true, onAir().apply { failed(LiveRecovery.STABLE_MS, false) }.drop?.stable)
     }
 
     @Test

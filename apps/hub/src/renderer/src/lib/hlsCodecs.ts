@@ -177,6 +177,36 @@ export async function appleNativeShowsVideo(src: string, timeoutMs = 4000): Prom
   }
 }
 
+const RECORDED_MIN_SECONDS = 600
+
+/**
+ * O que a lista HLS da origem diz de si: `live` sem fim marcado, `recorded`
+ * com fim e 10 min ou mais, `ended` com fim e menos que isso (transmissão
+ * encerrada ou canal em laço). `null` quando não deu para ler. O FFmpeg esconde
+ * essa informação: a saída dele parece ao vivo nos três casos.
+ */
+export async function sourcePlaylistState(src: string, timeoutMs = 4000): Promise<'live' | 'ended' | 'recorded' | null> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    let text = await fetchText(src, controller.signal)
+    if (text.includes('#EXT-X-STREAM-INF:')) {
+      const lines = text.split(/\r?\n/)
+      const uri = firstUri(lines, lines.findIndex(l => l.trim().startsWith('#EXT-X-STREAM-INF:')) + 1)
+      if (!uri) return null
+      text = await fetchText(new URL(uri, new URL(src, window.location.href)).href, controller.signal)
+    }
+    if (!text.includes('#EXTINF:')) return null
+    if (!text.includes('#EXT-X-ENDLIST')) return 'live'
+    const seconds = [...text.matchAll(/#EXTINF:([\d.]+)/g)].reduce((sum, m) => sum + Number(m[1]), 0)
+    return seconds >= RECORDED_MIN_SECONDS ? 'recorded' : 'ended'
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Marca, por aparelho, que o contador de quadros do `<video>` nativo funciona. */
 export const FRAME_COUNTER_KEY = 'iptv_native_frame_counter'
 

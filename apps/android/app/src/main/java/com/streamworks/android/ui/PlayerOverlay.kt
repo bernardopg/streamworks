@@ -78,6 +78,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
@@ -107,11 +108,13 @@ import com.streamworks.android.player.PlaybackController
 import com.streamworks.android.player.PlayerState
 import com.streamworks.android.player.StreamPlayer
 import com.streamworks.android.player.rememberPlaybackController
+import kotlinx.coroutines.launch
 
 private const val PLAYBACK_BUFFER_TIMEOUT_MS = 18_000L
 
 /** Prazo da fonte reserva quando o canal já estava no ar: a próxima vale mais que a espera. */
 private const val LIVE_SWITCH_TIMEOUT_MS = 10_000L
+private const val TIMEOUT_STEP_MS = 250L
 
 /** Próxima fonte na queda automática: mesma edição e qualidade primeiro. */
 internal fun nextVariantUrl(group: ChannelGroup, currentUrl: String): String? =
@@ -214,22 +217,38 @@ fun PlayerOverlay(
     val resumable = SourceChoice.isTitle(group) || group.key.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX)
     val failedAt = remember(group.key) { mutableMapOf<String, Long>() }
     var lastOnAirMs by remember(group.key) { mutableStateOf<Long?>(null) }
-    var liveSwitch by remember(group.key) { mutableStateOf<LiveFallback?>(null) }
-    LaunchedEffect(liveSwitch) {
-        val target = liveSwitch ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(target.delayMs)
-        liveSwitch = null
-        if (target.url == currentUrl) onRetry() else onPickVariant(target.url)
+    // Presa à fonte que caiu: a escolhida à mão durante a espera prevalece.
+    var liveSwitch by remember(group.key, currentUrl, reloadToken, casting) { mutableStateOf<LiveFallback?>(null) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val switchScope = rememberCoroutineScope()
+    val switchJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+    DisposableEffect(group.key, currentUrl, reloadToken, casting) { onDispose { switchJob[0]?.cancel() } }
+    // Corrotina, e não efeito: com a tela apagada nada se recompõe, e o áudio
+    // ficaria mudo até o app voltar.
+    fun switchTo(target: LiveFallback) {
+        liveSwitch = target
+        switchJob[0]?.cancel()
+        switchJob[0] = switchScope.launch {
+            kotlinx.coroutines.delay(target.delayMs)
+            controller.awaitLiveSwitch()
+            liveSwitch = null
+            val behind = !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            if (target.url == (controller.openUrl ?: currentUrl)) onRetry() else onPickVariant(target.url)
+            if (behind) controller.openBehindScreen(
+                target.url, group.display_name, group.group.ifBlank { group.brand },
+                group.variants.firstOrNull { it.url == target.url }?.headers.orEmpty(),
+            )
+        }
     }
     fun playbackFailed(message: String) {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (!resumable && !casting) {
-            failedAt[currentUrl] = now
-            if (playerState == PlayerState.PLAYING || controller.liveHasPlayed) lastOnAirMs = now
-            val target = lastOnAirMs?.takeIf { now - it < LIVE_RECOVERY_LIMIT_MS }?.let { liveFallback(group, currentUrl, failedAt, now) }
+        val now = controller.liveNow()
+        if (!resumable && !casting && !controller.isRecording) {
+            val failed = controller.openUrl ?: currentUrl
+            failedAt[failed] = now
+            val target = lastOnAirMs?.takeIf { now - it < LIVE_RECOVERY_LIMIT_MS }?.let { liveFallback(group, failed, failedAt, now) }
             if (target != null) {
                 playerState = PlayerState.BUFFERING
-                liveSwitch = target
+                switchTo(target)
                 return
             }
         }
@@ -237,12 +256,31 @@ fun PlayerOverlay(
     }
     val currentVariantUrl by rememberUpdatedState(currentUrl)
     val currentGroup by rememberUpdatedState(group)
-    DisposableEffect(controller, group.key) {
-        controller.hasAlternativeSource = {
-            val resting = failedAt.filterValues { android.os.SystemClock.elapsedRealtime() - it < LIVE_SOURCE_REST_MS }.keys
-            SourceChoice.nextLive(currentGroup, currentVariantUrl, resting) != null
+    DisposableEffect(controller, lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) controller.screenReturned()
         }
-        onDispose { controller.hasAlternativeSource = { false } }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(controller, group.key) {
+        // Só vídeo estável renova o prazo geral: a fonte que mostra um quadro e
+        // cai deixaria o canal reconectando para sempre.
+        controller.onLiveDropped = { if (lastOnAirMs == null || it.stable) lastOnAirMs = it.atMs }
+        controller.hasFreshSource = {
+            val resting = failedAt.filterValues { controller.liveNow() - it < LIVE_SOURCE_REST_MS }.keys
+            SourceChoice.nextLive(currentGroup, controller.openUrl ?: currentVariantUrl, resting) != null
+        }
+        controller.hasAlternativeSource = {
+            // Mesmo as que descansam contam: com todas caídas, a volta na lista
+            // acha a que voltou antes de insistir um minuto nesta.
+            SourceChoice.nextLive(currentGroup, controller.openUrl ?: currentVariantUrl, emptySet()) != null
+        }
+        onDispose {
+            controller.hasAlternativeSource = { false }
+            controller.hasFreshSource = { false }
+            controller.onLiveDropped = null
+        }
     }
 
     // `nextUrl` entra na chave: as fontes de um filme do histórico chegam do
@@ -259,12 +297,17 @@ fun PlayerOverlay(
         }
     }
 
-    val recovering = controller.isRecovering
+    // Na queda de um canal no ar o prazo é do PlaybackController; pausado, não há prazo.
+    val recovering = controller.isRecovering || controller.isWaitingForPlay
     LaunchedEffect(currentUrl, reloadToken, playerState, casting, recovering, liveSwitch) {
-        // Na queda de um canal no ar o prazo é do PlaybackController.
         if (playerState != PlayerState.BUFFERING || controller.isCasting || recovering || liveSwitch != null) return@LaunchedEffect
         val timeoutMs = if (lastOnAirMs != null && !controller.liveHasPlayed) LIVE_SWITCH_TIMEOUT_MS else PLAYBACK_BUFFER_TIMEOUT_MS
-        kotlinx.coroutines.delay(timeoutMs)
+        // Pausado, o prazo não corre: a outra fonte começaria a tocar sozinha.
+        var left = timeoutMs
+        while (left > 0) {
+            kotlinx.coroutines.delay(TIMEOUT_STEP_MS)
+            if (controller.activePlayer.playWhenReady) left -= TIMEOUT_STEP_MS
+        }
         if (playerState == PlayerState.BUFFERING && error == null && !controller.isCasting) {
             controller.stopCurrent()
             playerState = PlayerState.ERROR
@@ -316,9 +359,6 @@ fun PlayerOverlay(
                         // Até a 1.26 o ponto de um filme era guardado pela URL dele.
                         progressAliases = if (SourceChoice.isTitle(group)) group.variants.flatMap { listOf(it.id, it.url) } else emptyList(),
                         onState = {
-                            if (playerState == PlayerState.PLAYING && it != PlayerState.PLAYING && !resumable) {
-                                lastOnAirMs = android.os.SystemClock.elapsedRealtime()
-                            }
                             playerState = it
                             if (it != PlayerState.ERROR) error = null
                         },

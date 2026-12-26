@@ -51,6 +51,16 @@ describe('LiveSession', () => {
     expect([0, 1, 2].map(() => s.retry(420_000 + LIVE_ONLY_SOURCE_MS, false))).toEqual([0, 500, null])
   })
 
+  it('caminho lento garante uma tentativa só, e com outra fonte', () => {
+    const s = new LiveSession()
+    for (const [at, alternative, expected] of [[0, true, [0, null]], [400_000, false, [0, 500]]] as const) {
+      s.ready(at)
+      const now = at + LIVE_STABLE_MS + LIVE_ONLY_SOURCE_MS
+      s.dropped(now, at + LIVE_STABLE_MS)
+      expect([0, 1].map(() => s.retry(now, alternative, true))).toEqual(expected)
+    }
+  })
+
   it('dá a volta na lista: mesma qualidade, depois a melhor da edição, depois outra edição', () => {
     const s = new LiveSession()
     s.ready(0)
@@ -61,6 +71,33 @@ describe('LiveSession', () => {
     // Todas caídas: a que caiu há mais tempo, com pausa.
     expect(s.next(list, 'pt', 5_000)).toEqual({ id: '4k-2', delayMs: LIVE_ROUND_DELAY_MS })
     expect(s.next(list, 'pt', 1_000 + LIVE_SOURCE_REST_MS)).toEqual({ id: '4k-2', delayMs: 0 })
+  })
+
+  it('fonte que só mostra um quadro e cai não renova o prazo geral', () => {
+    const s = new LiveSession()
+    s.ready(0)
+    for (let now = 5_000; now < LIVE_RECOVERY_LIMIT_MS; now += 5_000) {
+      expect(s.next(undefined, 'só', now)).not.toBeNull()
+      s.ready(now + 1_000)
+    }
+    expect(s.next(undefined, 'só', LIVE_RECOVERY_LIMIT_MS)).toBeNull()
+  })
+
+  it('o relógio dos prazos para enquanto não há o que tentar', () => {
+    vi.useFakeTimers({ now: 1_000 })
+    try {
+      const s = new LiveSession()
+      s.hold()
+      vi.advanceTimersByTime(5_000)
+      s.hold()
+      expect(s.now()).toBe(1_000)
+      s.release()
+      s.release()
+      vi.advanceTimersByTime(2_000)
+      expect(s.now()).toBe(3_000)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('canal de uma fonte insiste nela até o prazo', () => {

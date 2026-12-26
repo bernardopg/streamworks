@@ -33,6 +33,9 @@ internal data class LiveSample(
     companion object { const val UNKNOWN = -1L }
 }
 
+/** Canal que saiu do ar: quando a imagem parou e se antes ela durou o bastante. */
+internal data class LiveDrop(val atMs: Long, val stable: Boolean)
+
 /**
  * Decide como um canal ao vivo volta depois de uma queda, para qualquer formato
  * (HLS, DASH, MPEG-TS, progressivo). Sem Android nem Media3: o
@@ -54,9 +57,14 @@ internal class LiveRecovery {
         private set
 
     // Arquivo com fim no catálogo ao vivo (programa gravado): terminar é normal.
-    private var finite = false
+    var finite = false
+        private set
     private var kindKnown = false
     private var sawLive = false
+    /** A última chamada a [failed] tirou o canal do ar; nulo se ele já estava fora. */
+    var drop: LiveDrop? = null
+        private set
+
     /** Quedas seguidas sem [STABLE_MS] de vídeo entre elas. */
     var failures = 0
         private set
@@ -121,10 +129,12 @@ internal class LiveRecovery {
         return if (rebuffered && !held && behind(sample) > JUMP_BEHIND_MS) LiveStep.ToLiveEdge else LiveStep.None
     }
 
-    /** Fim da transmissão, erro ou travamento. */
-    fun failed(now: Long, hasAlternative: Boolean): LiveStep {
+    /** Fim da transmissão, erro ou travamento, com a imagem parada desde [stoppedAt]. */
+    fun failed(now: Long, hasAlternative: Boolean, stoppedAt: Long = now): LiveStep {
+        drop = null
         if (finite) return LiveStep.None
-        if (playingSince != NEVER && now - playingSince >= STABLE_MS) {
+        if (playingSince != NEVER) drop = LiveDrop(stoppedAt, stoppedAt - playingSince >= STABLE_MS)
+        if (drop?.stable == true) {
             failures = 0
             downSince = NEVER
         }
@@ -163,14 +173,14 @@ internal class LiveRecovery {
             // A primeira abertura tem o prazo próprio da tela do player.
             if (!hasPlayed && !recovering) return LiveStep.None
             val limit = if (recovering && !hasAlternative) SLOW_REOPEN_MS else STALL_MS
-            return if (now - bufferingSince >= limit) failed(now, hasAlternative) else LiveStep.None
+            return if (now - bufferingSince >= limit) failed(now, hasAlternative, bufferingSince) else LiveStep.None
         }
         bufferingSince = NEVER
         if (sample.positionMs != lastPosition || lastAdvance == NEVER) {
             lastPosition = sample.positionMs
             lastAdvance = now
         } else if (now - lastAdvance >= STALL_MS) {
-            return failed(now, hasAlternative)
+            return failed(now, hasAlternative, lastAdvance)
         }
         return chase(sample)
     }

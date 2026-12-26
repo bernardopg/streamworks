@@ -86,6 +86,16 @@ def _control_room_state_is_disposable(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_torrent_engine(monkeypatch):
+    """O shell de quem desenvolve aponta para o motor de torrent de verdade.
+
+    Com a variável herdada, o teste das rotas de addons lia os ajustes do motor
+    real e estourava o prazo quando ele demorava.
+    """
+    monkeypatch.delenv("STREAMWORKS_TORRENT_URL", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _pipeline_state_is_disposable(tmp_path_factory, monkeypatch):
     """Mesma proteção para o estado de produção lido pelo ``iptv_pipeline``.
 

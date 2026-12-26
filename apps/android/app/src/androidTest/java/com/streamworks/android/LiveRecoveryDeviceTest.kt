@@ -2,11 +2,16 @@ package com.streamworks.android
 
 import android.os.Bundle
 import android.os.SystemClock
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.lifecycle.Lifecycle
+import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
@@ -36,11 +41,7 @@ import java.net.URL
 class LiveRecoveryDeviceTest {
     @get:Rule val compose = createComposeRule()
 
-    private val origin = InstrumentationRegistry.getArguments().getString("liveOrigin").orEmpty()
-    private var controller: PlaybackController? = null
-    private var url by mutableStateOf("")
-    private var token by mutableStateOf(0L)
-    private var shown by mutableStateOf(true)
+    private val channel = LiveChannelUnderTest { compose.waitForIdle() }
 
     @Test fun endedPlaylistComesBack() = comesBack("um/index.m3u8", "ended", 9_000)
 
@@ -56,70 +57,173 @@ class LiveRecoveryDeviceTest {
         set("a", "down")
         val held = waitFor(playing = false, 30_000)
         val took = waitFor(playing = true, 20_000)
-        report("outra fonte: parou após $held ms, tocou em $took ms")
-        assertEquals("$origin/b/index.m3u8", url)
+        channel.report("outra fonte: parou após $held ms, tocou em $took ms")
+        assertEquals("${channel.origin}/b/index.m3u8", channel.url)
+        assertTrue("levou $took ms", took < 9_000)
+        close()
+    }
+
+    /** Queda durante a pausa espera o play, e o play reabre o canal. */
+    @Test
+    fun dropDuringPauseWaitsForPlay() {
+        open("pausa/live.ts")
+        channel.onMain { channel.controller!!.localPlayer.pause() }
+        set("pausa", "ended")
+        SystemClock.sleep(5_000)
+        set("pausa", "on")
+        SystemClock.sleep(10_000)
+        assertEquals("tocou sem o play", -1L, channel.position())
+        channel.onMain { channel.controller!!.localPlayer.play() }
+        val took = waitFor(playing = true, 20_000)
+        channel.report("pausa: tocou $took ms depois do play")
         assertTrue("levou $took ms", took < 9_000)
         close()
     }
 
     private fun comesBack(path: String, mode: String, limit: Long) {
-        val channel = path.substringBefore('/')
+        val name = path.substringBefore('/')
         open(path)
-        set(channel, mode)
+        set(name, mode)
         val held = waitFor(playing = false, 30_000)
         SystemClock.sleep(6_000)
         compose.onAllNodesWithText("Tentar", substring = true).fetchSemanticsNodes().let {
             assertTrue("tela de erro durante a queda", it.isEmpty())
         }
-        set(channel, "on")
+        set(name, "on")
         val took = waitFor(playing = true, 40_000)
-        report("$path $mode: parou após $held ms, voltou $took ms depois da origem")
+        channel.report("$path $mode: parou após $held ms, voltou $took ms depois da origem")
         assertTrue("levou $took ms", took < limit)
         close()
     }
 
     private fun open(vararg paths: String) {
+        channel.prepare(*paths)
+        compose.setContent { channel.Content() }
+        channel.settle()
+    }
+
+    private fun set(name: String, mode: String) = channel.set(name, mode)
+    private fun waitFor(playing: Boolean, timeout: Long) = channel.waitFor(playing, timeout)
+
+    /** Desmonta a tela na main thread antes do encerramento da regra do Compose. */
+    private fun close() {
+        channel.stop()
+        compose.runOnIdle { channel.shown = false }
+        compose.waitForIdle()
+    }
+}
+
+/**
+ * O mesmo canal numa atividade comum. A regra do Compose usa um relógio de teste
+ * que só anda com a tela em uso, e aqui o app está em segundo plano.
+ */
+class LiveRecoveryBackgroundTest {
+    @get:Rule val activity = ActivityScenarioRule(ComponentActivity::class.java)
+
+    private val channel = LiveChannelUnderTest()
+
+    /** Com a tela apagada nada se recompõe, e a troca de fonte tem de acontecer assim mesmo. */
+    @Test
+    fun changesSourceWithoutTheScreen() {
+        channel.prepare("fundo/index.m3u8", "reserva/index.m3u8")
+        activity.scenario.onActivity { it.setContent { channel.Content() } }
+        channel.settle()
+        activity.scenario.moveToState(Lifecycle.State.CREATED)
+        channel.set("fundo", "down")
+        channel.waitFor(playing = false, 30_000)
+        val took = channel.waitFor(playing = true, 20_000)
+        assertEquals("${channel.origin}/reserva/index.m3u8", channel.url)
+        // A reserva também cai: volta à primeira, que já está no ar.
+        channel.set("fundo", "on")
+        channel.set("reserva", "down")
+        channel.waitFor(playing = false, 30_000)
+        val back = channel.waitFor(playing = true, 40_000)
+        assertEquals("${channel.origin}/fundo/index.m3u8", channel.url)
+        channel.report("segundo plano: outra fonte em $took ms; com as duas caídas, voltou em $back ms")
+        assertTrue("levou $took ms", took < 9_000)
+        // A tela que volta adota o que toca, sem reabrir.
+        val before = channel.position()
+        activity.scenario.moveToState(Lifecycle.State.RESUMED)
+        SystemClock.sleep(3_000)
+        assertTrue("reabriu ao voltar: $before -> ${channel.position()}", channel.position() > before)
+        channel.stop()
+    }
+
+    /** Reserva que aceita a conexão e não envia nada tem prazo também sem a tela. */
+    @Test
+    fun silentSpareGivesWayWithoutTheScreen() {
+        channel.prepare("morta/index.m3u8", "muda/live.ts", "viva/index.m3u8")
+        channel.set("muda", "stall")
+        activity.scenario.onActivity { it.setContent { channel.Content() } }
+        channel.settle()
+        activity.scenario.moveToState(Lifecycle.State.CREATED)
+        channel.set("morta", "down")
+        channel.waitFor(playing = false, 30_000)
+        val took = channel.waitFor(playing = true, 30_000)
+        channel.report("segundo plano: passou pela reserva muda em $took ms")
+        assertEquals("${channel.origin}/viva/index.m3u8", channel.url)
+        channel.stop()
+    }
+}
+
+/** Canal sintético na tela do player, com as fontes na ordem pedida. */
+private class LiveChannelUnderTest(private val idle: () -> Unit = {}) {
+    val origin = InstrumentationRegistry.getArguments().getString("liveOrigin").orEmpty()
+    var controller: PlaybackController? = null
+    var url by mutableStateOf("")
+    var token by mutableStateOf(0L)
+    var shown by mutableStateOf(true)
+    private lateinit var group: ChannelGroup
+
+    fun prepare(vararg paths: String) {
         assumeTrue("Execute com liveOrigin", origin.isNotBlank())
         paths.forEach { set(it.substringBefore('/'), "on") }
         val variants = paths.mapIndexed { i, path ->
             ChannelVariant(id = "v$i", title = "Canal", url = "$origin/$path", source = "fonte-$i", quality = "HD", country = "BR")
         }
-        val group = ChannelGroup(
+        group = ChannelGroup(
             key = "canal", display_name = "Canal", brand = "Canal", variant_count = variants.size,
             primary = variants.first(), variants = variants,
         )
         url = variants.first().url
-        compose.setContent {
-            StreamworksTheme {
-                val active = rememberPlaybackController().require()
-                controller = active
-                if (shown) PlayerOverlay(
-                    controller = active, group = group, currentUrl = url, reloadToken = token,
-                    onPickVariant = { url = it; token++ }, onRetry = { token++ },
-                    onReportBadSource = {}, onClose = {},
-                )
-            }
+    }
+
+    @Composable
+    fun Content() {
+        StreamworksTheme {
+            val active = rememberPlaybackController().require()
+            controller = active
+            if (shown) PlayerOverlay(
+                controller = active, group = group, currentUrl = url, reloadToken = token,
+                onPickVariant = { url = it; token++ }, onRetry = { token++ },
+                onReportBadSource = {}, onClose = {},
+            )
         }
+    }
+
+    fun stop() = onMain { controller?.stopAndClear() }
+
+    /** Espera tocar por tempo bastante para o canal contar como estável. */
+    fun settle() {
         waitFor(playing = true, 30_000)
-        // Tempo bastante para o canal contar como estável.
         SystemClock.sleep(16_000)
     }
 
-    private fun set(channel: String, mode: String) {
-        val connection = URL("$origin/ctl/$channel/$mode").openConnection() as HttpURLConnection
+    fun set(name: String, mode: String) {
+        val connection = URL("$origin/ctl/$name/$mode").openConnection() as HttpURLConnection
         assertEquals(204, connection.responseCode)
         connection.disconnect()
     }
 
     /** Espera a posição avançar (ou parar) em três leituras seguidas. */
-    private fun waitFor(playing: Boolean, timeout: Long): Long {
+    fun waitFor(playing: Boolean, timeout: Long): Long {
         val start = SystemClock.elapsedRealtime()
         var last = position()
         var streak = 0
         while (streak < 3) {
             val elapsed = SystemClock.elapsedRealtime() - start
             assertTrue("o vídeo não ${if (playing) "voltou" else "parou"} em $timeout ms", elapsed < timeout)
-            compose.waitForIdle()
+            idle()
             SystemClock.sleep(200)
             val now = position()
             streak = if ((now - last in 50..1_000) == playing) streak + 1 else 0
@@ -128,22 +232,15 @@ class LiveRecoveryDeviceTest {
         return SystemClock.elapsedRealtime() - start
     }
 
-    private fun position(): Long {
+    fun position(): Long {
         var value = -1L
         onMain { value = controller?.localPlayer?.takeIf { it.isPlaying }?.currentPosition ?: -1L }
         return value
     }
 
-    /** Desmonta a tela na main thread antes do encerramento da regra do Compose. */
-    private fun close() {
-        onMain { controller?.stopAndClear() }
-        compose.runOnIdle { shown = false }
-        compose.waitForIdle()
-    }
-
-    private fun report(text: String) = InstrumentationRegistry.getInstrumentation().sendStatus(
+    fun report(text: String) = InstrumentationRegistry.getInstrumentation().sendStatus(
         2, Bundle().apply { putString("liveRecovery", text) },
     )
 
-    private fun onMain(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
+    fun onMain(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
 }

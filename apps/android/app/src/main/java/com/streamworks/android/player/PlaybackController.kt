@@ -46,6 +46,10 @@ private const val UA =
 
 private const val LIVE_TICK_MS = 1_000L
 private const val OFFLINE_RETRY_MS = 3_000L
+private const val SWITCH_POLL_MS = 250L
+private const val BEHIND_OPEN_MS = 10_000L
+private const val ADOPT_WINDOW_MS = 3_000L
+private const val AWAKE_MS = 15_000L
 
 internal enum class Kind { HLS, DASH, MPEGTS, PROGRESSIVE, UNKNOWN }
 
@@ -161,8 +165,16 @@ class PlaybackController(context: Context) {
     val isRecovering: Boolean get() = recoveringState.value
     /** O canal atual já mostrou vídeo nesta fonte. */
     val liveHasPlayed: Boolean get() = !resumable && live.hasPlayed
-    /** A tela diz se há outra fonte pronta; sem tela (áudio em segundo plano), não há troca. */
+    /** Programa gravado publicado como canal: erro nele não é queda da transmissão. */
+    val isRecording: Boolean get() = !resumable && live.finite
+    /** URL publicada da fonte aberta, inclusive a que foi aberta com o app em segundo plano. */
+    val openUrl: String? get() = currentUrl
+    /** A tela diz se há outra fonte pronta. */
     var hasAlternativeSource: () -> Boolean = { false }
+    /** Outra fonte que não caiu há pouco. */
+    var hasFreshSource: () -> Boolean = { false }
+    /** O canal saiu do ar; a tela conta o prazo geral a partir daí. */
+    internal var onLiveDropped: ((LiveDrop) -> Unit)? = null
     /** A fonte não voltou a tempo; quem escuta troca de fonte ou mostra o erro. */
     var onLiveLost: (() -> Unit)? = null
     private var ownSeek = false
@@ -213,14 +225,14 @@ class PlaybackController(context: Context) {
             saveProgress()
         }
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_READY && !resumable && currentItem != null) {
+            if (playbackState == Player.STATE_READY && recoverable()) {
                 reopening = false
                 val back = recoveringState.value
-                apply(live.ready(now(), sample()))
+                apply(live.ready(liveNow(), sample()))
                 recoveringState.value = false
                 if (back) DiagnosticsLogger.log(
                     "player", "live_recovered",
-                    mapOf("url_hash" to currentUrl.hashCode().toString(), "ms" to (now() - lostAt).toString()),
+                    mapOf("url_hash" to currentUrl.hashCode().toString(), "ms" to (liveNow() - lostAt).toString()),
                 )
                 startLiveTick()
             }
@@ -230,7 +242,7 @@ class PlaybackController(context: Context) {
             }
         }
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
-            if (resumable || currentItem == null || !live.endedAtOrigin(sample())) return
+            if (!recoverable() || !live.endedAtOrigin(sample())) return
             // Para já: a espera até a próxima tentativa não pode tocar o trecho velho.
             activePlayer.stop()
             apply(liveFailed())
@@ -240,8 +252,13 @@ class PlaybackController(context: Context) {
             recoveredError = error.takeIf(::recoverFrom)
         }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (resumable) return
+            if (!recoverable()) return
             if (!playWhenReady) live.hold()
+            // Caiu durante a pausa: o canal volta no play, na borda.
+            else if (dropWaitingState.value) {
+                recoveringState.value = true
+                reopenLive.run()
+            }
             // A transmissão terminou durante a pausa: o play reabre o canal.
             else if (activePlayer.playbackState == Player.STATE_ENDED) recoverEnded()
         }
@@ -273,6 +290,14 @@ class PlaybackController(context: Context) {
         progressAliases: List<String> = emptyList(),
     ) {
         val cleanHeaders = StreamHeaders.sanitize(headers)
+        val opened = openedBehindScreen && url == currentUrl && cleanHeaders == currentHeaders &&
+            activePlayer.mediaItemCount > 0 && (activePlayer.playbackState != Player.STATE_IDLE || isRecovering || isWaitingForPlay)
+        openedBehindScreen = false
+        progressHandler.removeCallbacks(behindTimeout)
+        if (opened) {
+            currentReloadToken = reloadToken
+            return
+        }
         if (!shouldReplaceMedia(url, reloadToken, currentUrl, currentReloadToken, activePlayer.mediaItemCount > 0) && cleanHeaders == currentHeaders) return
         saveProgress()
         if (isCasting && cleanHeaders.isNotEmpty()) {
@@ -301,8 +326,44 @@ class PlaybackController(context: Context) {
         val hlsCandidate = if (resumable || cleanHeaders.isNotEmpty()) null else xtreamHlsCandidate(url)
         fallbackTsUrl = hlsCandidate?.let { url }
         load(hlsCandidate ?: url, metadata)
-        appContext.startService(android.content.Intent(appContext, MediaPlaybackService::class.java))
+        // Em segundo plano o Android pode recusar; o serviço que já roda continua.
+        runCatching { appContext.startService(android.content.Intent(appContext, MediaPlaybackService::class.java)) }
+            .onFailure { DiagnosticsLogger.log("player", "service_start_refused", mapOf("reason" to it.javaClass.simpleName)) }
         if (resumable) activePlayer.seekTo(currentProgressKey?.let { progressStore.claim(it, progressAliases) } ?: progressStore.read(url))
+    }
+
+    private var openedBehindScreen = false
+    private val forgetBehind = Runnable { openedBehindScreen = false }
+    // O prazo de abertura da tela não corre em segundo plano, e uma reserva que
+    // aceita a conexão e não envia nada seguraria o áudio mudo por minutos.
+    private val behindTimeout: Runnable = object : Runnable {
+        override fun run() {
+            if (live.hasPlayed || activePlayer.playbackState != Player.STATE_BUFFERING) return
+            if (!activePlayer.playWhenReady) {
+                progressHandler.postDelayed(this, BEHIND_OPEN_MS)
+                return
+            }
+            stopCurrent()
+            onLiveLost?.invoke()
+        }
+    }
+
+    /** A tela voltou. Ela adota em seguida o que foi aberto sem ela; depois, um novo pedido é de quem assiste. */
+    fun screenReturned() {
+        progressHandler.removeCallbacks(forgetBehind)
+        if (openedBehindScreen) progressHandler.postDelayed(forgetBehind, ADOPT_WINDOW_MS)
+    }
+
+    /**
+     * Abre a fonte de reserva com o app em segundo plano. A tela não se
+     * recompõe ali; quando ela volta, o [setMedia] dela adota o que já toca.
+     */
+    fun openBehindScreen(url: String, title: String, subtitle: String, headers: Map<String, String>) {
+        openedBehindScreen = false
+        setMedia(url, title, subtitle, reloadToken = currentReloadToken + 1, headers = headers)
+        openedBehindScreen = true
+        progressHandler.removeCallbacks(forgetBehind)
+        progressHandler.postDelayed(behindTimeout, BEHIND_OPEN_MS)
     }
 
     private fun load(playUrl: String, metadata: MediaMetadata, kind: Kind = detectKind(playUrl)) {
@@ -328,6 +389,7 @@ class PlaybackController(context: Context) {
         }
         activePlayer.prepare()
         activePlayer.playWhenReady = true
+        dropWaitingState.value = false
     }
 
     /**
@@ -354,36 +416,94 @@ class PlaybackController(context: Context) {
             activePlayer.prepare()
             return true
         }
-        if (resumable || item == null || !live.hasPlayed) return false
+        if (!recoverable() || !live.hasPlayed) return false
         val step = liveFailed()
         if (step is LiveStep.Reopen) apply(step) else recoveringState.value = false
         return step is LiveStep.Reopen
     }
 
     /** Sem outra fonte e com o HLS insistindo em cair, o TS da mesma fonte é o que resta. */
-    private fun liveFailed(): LiveStep {
-        val step = live.failed(now(), hasAlternativeSource())
-        tsNext = step is LiveStep.Reopen && fallbackTsUrl != null &&
-            live.failures > LiveRecovery.MAX_FAILURES && !hasAlternativeSource()
-        return step
+    private fun liveFailed(): LiveStep = afterFailure(live.failed(liveNow(), hasAlternativeSource()))
+
+    private fun afterFailure(step: LiveStep): LiveStep {
+        if (step !is LiveStep.Reopen && step != LiveStep.GiveUp) return step
+        live.drop?.let { onLiveDropped?.invoke(it) }
+        stayAwake()
+        // Sem fonte descansada, o TS desta vem antes de voltar a uma que caiu há pouco.
+        tsNext = fallbackTsUrl != null && !hasFreshSource() &&
+            (step == LiveStep.GiveUp || step is LiveStep.Reopen && live.failures > LiveRecovery.MAX_FAILURES)
+        return if (tsNext && step == LiveStep.GiveUp) LiveStep.Reopen(0) else step
     }
+
+    // O player só segura o processador carregando ou tocando. Entre uma tentativa e
+    // outra, com a tela apagada, o aparelho dormiria com o canal fora do ar.
+    private val awake = runCatching {
+        (appContext.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "streamworks:live-recovery")
+            .apply { setReferenceCounted(false) }
+    }.getOrNull()
+
+    private fun stayAwake() { runCatching { awake?.acquire(AWAKE_MS) } }
 
     /** Troca o HLS negociado pelo TS da mesma fonte, uma vez por canal aberto. */
     private fun returnToPublishedTs(): Boolean {
         val ts = fallbackTsUrl ?: return false
         fallbackTsUrl = null
-        live.begin()
+        // Canal que estava no ar continua em recuperação, com o mesmo prazo.
+        if (live.hasPlayed) {
+            live.reopened()
+            reopening = true
+            startLiveTick()
+        } else live.begin()
         load(ts, currentItem?.mediaMetadata ?: MediaMetadata.EMPTY)
         return true
     }
 
     // ---- Continuidade do ao vivo ------------------------------------------
 
-    private fun now() = android.os.SystemClock.elapsedRealtime()
+    /**
+     * Relógio dos prazos da recuperação, também da tela. Para enquanto não há o
+     * que tentar: sem rede, ou com o canal pausado depois de cair.
+     */
+    fun liveNow(): Long = (heldAt ?: android.os.SystemClock.elapsedRealtime()) - heldFor
+    private var heldAt: Long? = null
+    private var heldFor = 0L
+
+    private fun holdClock() {
+        if (heldAt == null) heldAt = android.os.SystemClock.elapsedRealtime()
+    }
+
+    private fun releaseClock() {
+        heldAt?.let { heldFor += android.os.SystemClock.elapsedRealtime() - it }
+        heldAt = null
+    }
+
+    /**
+     * Antes de a tela abrir outra fonte: espera a rede e respeita a pausa. A
+     * troca feita com o canal pausado voltaria a tocar sozinha.
+     */
+    suspend fun awaitLiveSwitch() {
+        stayAwake()
+        try {
+            while (!activePlayer.playWhenReady || !online()) {
+                holdClock()
+                kotlinx.coroutines.delay(SWITCH_POLL_MS)
+            }
+        } finally {
+            releaseClock()
+        }
+    }
+
+    /** O receptor Cast tem a própria recuperação; aqui só o player deste aparelho. */
+    private fun recoverable() = !resumable && currentItem != null && activePlayer === localPlayer
+
+    /** O canal caiu durante a pausa e reabre no play. */
+    val isWaitingForPlay: Boolean get() = dropWaitingState.value
+    private val dropWaitingState = androidx.compose.runtime.mutableStateOf(false)
 
     /** O fim de um canal ao vivo é queda em qualquer formato: painel fecha o TS com EOF limpo, e o HLS com ENDLIST. */
     private fun recoverEnded() {
-        if (resumable || currentItem == null || !activePlayer.playWhenReady) return
+        if (!recoverable() || !activePlayer.playWhenReady) return
         apply(liveFailed())
     }
 
@@ -407,7 +527,7 @@ class PlaybackController(context: Context) {
         when (step) {
             LiveStep.None -> Unit
             is LiveStep.Reopen -> {
-                if (!recoveringState.value) lostAt = now()
+                if (!recoveringState.value) lostAt = liveNow()
                 recoveringState.value = true
                 progressHandler.removeCallbacks(reopenLive)
                 progressHandler.postDelayed(reopenLive, step.delayMs)
@@ -429,17 +549,22 @@ class PlaybackController(context: Context) {
     }
 
     private val reopenLive: Runnable = Runnable {
-        val item = currentItem ?: return@Runnable
+        val item = currentItem?.takeIf { recoverable() } ?: return@Runnable
         // Pausado no meio da queda: o play de quem assiste reabre.
         if (!activePlayer.playWhenReady) {
             recoveringState.value = false
+            dropWaitingState.value = true
+            holdClock()
             return@Runnable
         }
+        dropWaitingState.value = false
         // Sem rede nenhuma fonte abre: espera ela voltar, sem gastar tentativa.
         if (!online()) {
+            holdClock()
             awaitNetwork()
             return@Runnable
         }
+        releaseClock()
         DiagnosticsLogger.log(
             "player", "live_reopened", mapOf("url_hash" to currentUrl.hashCode().toString(), "kind" to currentKind.name),
         )
@@ -456,10 +581,10 @@ class PlaybackController(context: Context) {
 
     private val liveTick = object : Runnable {
         override fun run() {
-            if (resumable || currentItem == null) return
+            if (!recoverable()) return
             val state = activePlayer.playbackState
             if (state == Player.STATE_READY || state == Player.STATE_BUFFERING) {
-                apply(live.tick(now(), sample(), hasAlternativeSource()))
+                apply(afterFailure(live.tick(liveNow(), sample(), hasAlternativeSource())))
             }
             if (currentItem != null) progressHandler.postDelayed(this, LIVE_TICK_MS)
         }
@@ -504,8 +629,11 @@ class PlaybackController(context: Context) {
         progressHandler.removeCallbacks(reopenLive)
         progressHandler.removeCallbacks(liveTick)
         dropNetworkCallback()
+        progressHandler.removeCallbacks(behindTimeout)
         recoveringState.value = false
         reopening = false
+        dropWaitingState.value = false
+        releaseClock()
     }
 
     private fun localSource(url: String, item: MediaItem, metadata: MediaMetadata, kind: Kind = detectKind(url)): MediaSource? {
@@ -588,7 +716,10 @@ class PlaybackController(context: Context) {
         val item = currentItem
         val position = activePlayer.currentPosition.coerceAtLeast(0)
         val play = activePlayer.playWhenReady
+        // A reabertura agendada era do player que está saindo.
+        if (item != null) cancelRecovery()
         activePlayer.pause()
+        live.reopened()
         activePlayerState.value = target
         castingState.value = target === castPlayer
         mediaSession.setPlayer(target)
