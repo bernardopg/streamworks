@@ -1,7 +1,7 @@
 ---
 id: CFG-03
 title: "Segredos fora de texto cru: definido/ausente, trocar e revogar"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: CFG-00
 priority: High

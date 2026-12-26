@@ -1215,3 +1215,29 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   `urljoin` levantava `ValueError` antes da conferência do destino.
 - Correção (2026-12-26): o erro vira recusa. Duas regressões em
   `tests/test_addon_defenses.py` falham sem ela.
+
+## Host morto grande nunca entrava no bloqueio automático
+
+- Onde: `src/iptv_pipeline.py`, em `suggest_blocked_hosts`.
+- Ambiente: máquina de cálculo; achado em 2026-12-26 numa validação completa
+  recusada com 25,6% de falhas transitórias (limite: 20%).
+- Esperado: bloquear host sem nenhum canal válido em três runs. Observado: o
+  critério pedia 100 canais testados, e o circuito corta o host morto depois
+  de cerca de 14. Dois hosts (920 e 413 canais) escapavam sempre e somavam 8,5
+  pontos percentuais de "transitórias" em cada validação completa.
+- Correção (2026-12-26): o canal pulado pelo circuito conta para o tamanho do
+  host, e a prova continua sendo falha testada em cada run. Regressões em
+  `tests/test_ops_hardening.py`.
+
+## A reamostra do cache conferia sempre os mesmos canais
+
+- Onde: `src/iptv_pipeline.py`, em `validate_playlist`.
+- Ambiente: máquina de cálculo; achado em 2026-12-26 ao comparar a validação
+  completa com os dailies.
+- Esperado: a amostra diária de 5% descobrir o host que caiu. Observado: o
+  sorteio dependia só da URL. Os sorteados que morriam saíam do cache e os
+  outros nunca eram conferidos: 267 canais de um host ficaram no ar até o
+  prazo de 7 dias, com 0 de 130 aprovados nos testes frescos do mesmo host.
+- Correção (2026-12-26): a janela do sorteio anda a cada dia, e a amostra
+  pequena toda reprovada usa as falhas frescas do host para encurtar o cache.
+  Regressões em `tests/test_cache_host_decay.py`.

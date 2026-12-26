@@ -1,7 +1,7 @@
 ---
 id: PIPE-02
 title: "Dieta de memória do merge linear"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: PIPE-00
 priority: Medium

@@ -31,7 +31,7 @@ tempo, com limite que reprova regressão.
 
 ## Critérios de aceite
 
-- [ ] Run com fixture de escala de produção termina abaixo do limite de memória definido, e o teste reprova acima dele.
+- [x] Run com fixture de escala de produção termina abaixo do limite de memória definido, e o teste reprova acima dele.
 - [x] Fonte com erro ou truncada não derruba o run e aparece no relatório.
 - [ ] Cada defeito achado tem teste de regressão que falha sem a correção.
 
@@ -81,3 +81,5 @@ A medição completa de escala da tarefa permanece pendente.
   fechamento explícito em Python 3.15.3 com `-W error` (ver BUGS.md).
 
 - 2026-12-26: `tools/ci/pipeline_scale.sh` roda fetch, merge, normalize, VOD e validação com a imagem do pipeline, um cgroup por etapa, sem rede externa nem swap. Com 100 canais, 190 mil VOD e 1 GiB: 114 s somados, pico de 504 MiB no VOD, nenhum OOM. O workflow `pipeline-scale.yml` repete aos domingos com 1,24 milhão de VOD; a primeira execução nessa escala ainda não aconteceu. Usa `docker run` com o limite, não o `compose.yml`, e não passa pelo entrypoint nem pelos scripts de `tools/docker/`.
+
+- 2026-12-26: primeiro ensaio com 1,24 milhão de itens de VOD no GitHub Actions, com limite de 1 GiB por etapa e sem nenhum OOM. Merge: 43 s e pico de 371 MiB. Normalize do VOD: 167 s; o cgroup encostou no limite por causa do cache de arquivos, com 186 MiB de RSS no processo. O kernel encerra a etapa que passar do limite, e o ensaio reprova. Falta o limite igual ao do host e o caminho pelos scripts do container.

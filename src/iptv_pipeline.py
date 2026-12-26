@@ -3313,16 +3313,26 @@ def suggest_quarantine_trend(
     return _attach_source_lines(by_slug)
 
 
+# Variantes distintas com falha testada para dar um host como morto. O circuito
+# abre com cerca de 14 falhas por run.
+DEAD_HOST_MIN_TESTED = 10
+
+
 def suggest_blocked_hosts(
     runs: int = 3, min_streams: int = 100
 ) -> list[dict[str, object]]:
     """Sugere hosts 100% mortos para ``config/blocked_hosts.txt``.
 
-    Um host é candidato quando acumula pelo menos ``min_streams`` variantes
-    validadas nos últimos ``runs`` runs completos do catálogo e nenhuma delas
-    respondeu ``ok`` em nenhum desses runs. Hosts já bloqueados são omitidos.
-    Só resultados testados contam: stream em descanso no cofre ou pulado pelo
-    circuit breaker (``skipped``) não é evidência, a mesma regra do cofre.
+    Um host é candidato quando soma pelo menos ``min_streams`` variantes nos
+    últimos ``runs`` runs completos do catálogo e nenhuma respondeu ``ok`` em
+    nenhum deles. Hosts já bloqueados são omitidos.
+
+    O que o circuit breaker pulou conta para o **tamanho** do host, nunca como
+    prova de morte: a prova são falhas testadas em cada um dos ``runs`` e, no
+    total, em pelo menos ``DEAD_HOST_MIN_TESTED`` variantes. Sem isso o host
+    morto de 920 canais nunca somava 100 testados (o circuito abre com ~14),
+    escapava do bloqueio e pesava como transitório em toda validação completa
+    (2026-12-26). Descanso no cofre continua fora das duas contas.
     """
     path = DATA_DIR / "catalog.db"
     if not path.exists():
@@ -3343,16 +3353,22 @@ def suggest_blocked_hosts(
                 )
                 SELECT s.host,
                        COUNT(DISTINCT vr.variant_id) AS streams,
-                       COUNT(DISTINCT vr.run_id) AS runs_seen
+                       COUNT(DISTINCT CASE WHEN vr.status != 'skipped'
+                                           THEN vr.run_id END) AS runs_seen,
+                       COUNT(DISTINCT CASE WHEN vr.status != 'skipped'
+                                           THEN vr.variant_id END) AS tested
                 FROM validation_results vr
                 JOIN recent r ON r.run_id = vr.run_id
                 JOIN stream_variants v ON v.variant_id = vr.variant_id
                 JOIN streams s ON s.stream_id = v.stream_id
                 WHERE s.host IS NOT NULL AND s.host != ''
-                  AND vr.status IN ('ok', 'failed')
+                  AND (vr.status IN ('ok', 'failed')
+                       OR (vr.status = 'skipped'
+                           AND vr.detail_sanitized LIKE '[circuit-breaker]%'))
                 GROUP BY s.host
                 HAVING streams >= ?
                    AND runs_seen >= ?
+                   AND tested >= ?
                    AND SUM(CASE WHEN vr.status='ok' THEN 1 ELSE 0 END) = 0
                 ORDER BY streams DESC
                 """,
@@ -3361,6 +3377,7 @@ def suggest_blocked_hosts(
                     max(1, runs),
                     max(1, min_streams),
                     max(1, runs),
+                    min(max(1, min_streams), DEAD_HOST_MIN_TESTED),
                 ),
             ).fetchall()
         ]
@@ -9449,6 +9466,11 @@ def adaptive_host_timeout(
     return max(floor, min(max(floor, ceiling), wanted))
 
 
+def _cache_sample_day() -> int:
+    """Dia que desloca a janela da reamostra do cache."""
+    return datetime.now().toordinal()
+
+
 def host_valid_ttl(decay_pct: float, ceiling: int, floor: int) -> int:
     """TTL do válido em cache para um host com *decay_pct* de mortas (AUD-22).
 
@@ -10478,6 +10500,7 @@ def validate_playlist(
             )
             cache = None
     revalidate_threshold = int(DEFAULT_CACHE_REVALIDATE_SAMPLE_PCT * 100)
+    sample_day = _cache_sample_day()
     revalidation_priority_urls: set[str] = set()
     # AUD-22: hosts que decaem acima da média ganham amostra triplicada.
     previous_decay = load_cache_host_decay()
@@ -10548,7 +10571,9 @@ def validate_playlist(
             to_test.append(entry)
             continue
         # A escolha usa a identidade da URL, não a ordem da playlist: a amostra
-        # permanece comparável entre runs e não concentra sempre no seu início.
+        # não concentra sempre no início. A janela anda a cada dia; com a janela
+        # fixa, os sorteados que morriam saíam do cache e o resto do host nunca
+        # mais era conferido (267 canais mortos no ar em 2026-12-26).
         bucket = (
             int(hashlib.sha256(entry.url.encode("utf-8")).hexdigest()[:8], 16) % 10_000
         )
@@ -10561,7 +10586,7 @@ def validate_playlist(
         threshold = min(
             10_000, revalidate_threshold * (3 if priority else 1) * (3 if hot else 1)
         )
-        if bucket < threshold:
+        if (bucket - sample_day * threshold) % 10_000 < threshold:
             cache_revalidation_selected.add(entry.url)
             if priority:
                 revalidation_priority_urls.add(entry.url)
@@ -12112,12 +12137,21 @@ def validate_playlist(
             host = urlparse(entry.url).hostname or ""
             if host:
                 revalidation_by_host.setdefault(host, []).append(ok)
-    degraded_hosts = {
-        host
-        for host, outcomes in revalidation_by_host.items()
-        if len(outcomes) >= DEFAULT_CACHE_ADAPTIVE_MIN_SAMPLES
-        and (sum(outcomes) / len(outcomes) * 100) < DEFAULT_CACHE_ADAPTIVE_CONFIRM_PCT
-    }
+    # Host médio não junta a amostra mínima com 5% do cache. Se ninguém da
+    # amostra respondeu, os testes frescos do mesmo host completam a prova.
+    fresh_by_host: dict[str, list[bool]] = {}
+    for entry, ok, detail in results:
+        if detail.startswith("[cache]") or _is_untested_skip(detail):
+            continue
+        fresh_by_host.setdefault(urlparse(entry.url).hostname or "", []).append(ok)
+    degraded_hosts = set()
+    for host, outcomes in revalidation_by_host.items():
+        evidence = outcomes if any(outcomes) else fresh_by_host[host]
+        if (
+            len(evidence) >= DEFAULT_CACHE_ADAPTIVE_MIN_SAMPLES
+            and sum(evidence) / len(evidence) * 100 < DEFAULT_CACHE_ADAPTIVE_CONFIRM_PCT
+        ):
+            degraded_hosts.add(host)
     shortened_cache_entries = 0
     if cache is not None and degraded_hosts:
         shortened_cache_entries = cache.shorten_valid_hosts(

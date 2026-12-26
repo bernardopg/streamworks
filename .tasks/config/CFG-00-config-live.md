@@ -20,11 +20,11 @@ Ajustes) já está no `main`.
 
 ## Passos de implementação
 
-- [ ] [CFG-01](CFG-01-env-inventory-catalog.md): Inventário das leituras de ambiente e catálogo único de configurações
-- [ ] [CFG-02](CFG-02-live-reload.md): Acessor comum e recarga ao vivo na Control Room, scheduler e Telegram
-- [ ] [CFG-03](CFG-03-secrets.md): Segredos fora de texto cru: definido/ausente, trocar e revogar
+- [x] [CFG-01](CFG-01-env-inventory-catalog.md): Inventário das leituras de ambiente e catálogo único de configurações
+- [x] [CFG-02](CFG-02-live-reload.md): Acessor comum e recarga ao vivo na Control Room, scheduler e Telegram
+- [x] [CFG-03](CFG-03-secrets.md): Segredos fora de texto cru: definido/ausente, trocar e revogar
 - [ ] [CFG-04](CFG-04-list-entities.md): Listas como entidades: aliases de logo, EPGs e seeds de descoberta
-- [ ] [CFG-05](CFG-05-bulk-audit-ui.md): Ações em lote e tela do histórico de auditoria
+- [x] [CFG-05](CFG-05-bulk-audit-ui.md): Ações em lote e tela do histórico de auditoria
 - [ ] [CFG-06](CFG-06-settings-tabs.md): Abas Pipeline, Player, Desktop e Aparelhos no padrão novo de formulário
 - [ ] [CFG-07](CFG-07-docs-e2e-demo.md): Documentação, E2E e demonstração da configuração ao vivo
 

@@ -1,7 +1,7 @@
 ---
 id: CFG-01
 title: "Inventário das leituras de ambiente e catálogo único de configurações"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: CFG-00
 priority: High
@@ -27,7 +27,7 @@ grupo, rótulo, ajuda, consumidores e modo de aplicação.
 ## Critérios de aceite
 
 - [x] Toda leitura de ambiente em `src/` está no catálogo ou na lista de exceções com motivo.
-- [ ] Cobertura de `src/` ≥ 93%.
+- [x] Cobertura de `src/` ≥ 93%.
 
 ## Notas
 

@@ -1,7 +1,7 @@
 ---
 id: COV-17
 title: "E2E do catálogo indexado no navegador e no Electron"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: COV-00
 priority: High

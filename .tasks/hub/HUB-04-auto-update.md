@@ -1,7 +1,7 @@
 ---
 id: HUB-04
 title: "Atualização automática do Hub desktop"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: HUB-00
 priority: Low

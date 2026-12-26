@@ -192,6 +192,48 @@ def test_blocked_and_collapsed_hosts_ignore_untested_skips(project_env):
     )
 
 
+def _seed_tripped_host(data_dir, host, failed_by_run, total=120):
+    """Host com circuito aberto: poucas falhas testadas, o resto pulado."""
+    with CatalogStore(data_dir / "catalog.db") as catalog:
+        with catalog.transaction():
+            for offset, failed in enumerate(failed_by_run, 1):
+                run = PipelineRun(
+                    f"run-{offset}", f"2026-07-{10 + offset:02d}T00:00:00", "cfg"
+                )
+                catalog.upsert_run(run, status="completed", finished_at=run.started_at)
+                for i in range(total):
+                    tested = i < failed
+                    catalog.record_validation(
+                        run,
+                        SimpleNamespace(url=f"https://{host}/{i}.ts"),
+                        False,
+                        "timeout" if tested else f"[circuit-breaker] host={host} down",
+                        None,
+                        False,
+                        tested=tested,
+                    )
+
+
+def test_dead_host_cut_by_the_circuit_is_still_blocked(project_env):
+    """O circuito abre com ~14 falhas: o host nunca somava 100 testados."""
+    _seed_tripped_host(project_env["data"], "morto.example", (14, 13, 14))
+    assert iptv_pipeline.suggest_blocked_hosts(runs=3, min_streams=100) == [
+        {"host": "morto.example", "streams": 120, "runs": 3}
+    ]
+
+
+@pytest.mark.parametrize(
+    "failed_by_run",
+    [
+        pytest.param((14, 0, 14), id="um-run-sem-teste"),
+        pytest.param((2, 3, 2), id="falhas-testadas-de-menos"),
+    ],
+)
+def test_circuit_skips_are_not_proof_of_a_dead_host(project_env, failed_by_run):
+    _seed_tripped_host(project_env["data"], "talvez.example", failed_by_run)
+    assert iptv_pipeline.suggest_blocked_hosts(runs=3, min_streams=100) == []
+
+
 def test_run_windows_ignore_completed_runs_without_validation(project_env):
     results = []
     for offset in (1, 2):

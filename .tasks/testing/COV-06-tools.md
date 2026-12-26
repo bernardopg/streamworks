@@ -1,7 +1,7 @@
 ---
 id: COV-06
 title: "Ferramentas (tools/): de 73,5% para 90%"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: COV-00
 priority: Medium
@@ -32,7 +32,7 @@ Meta: 90% das linhas instrumentadas de `tools/`.
 
 ## Critérios de aceite
 
-- [ ] `tools/` com pelo menos 90% das linhas instrumentadas em um run completo do `Coverage` no `main`.
+- [x] `tools/` com pelo menos 90% das linhas instrumentadas em um run completo do `Coverage` no `main`.
 - [x] Nenhum verificador usado pelo CI com 0%.
 - [x] O denominador medido não encolhe, salvo arquivo que deixa de ser código de produção (com motivo no PR).
 - [x] Cada defeito achado tem teste de regressão que falha sem a correção.
@@ -40,3 +40,5 @@ Meta: 90% das linhas instrumentadas de `tools/`.
 ## Notas
 
 - 2026-12-26: medição focada em Python 3.11, de 84,4% para 92,5% das linhas (6.032 de 6.524). Piso de 79,8% para 90,0%, que é a meta. Os três utilitários manuais ficaram, com teste. Três defeitos em BUGS.md. Falta confirmar os 90% no run completo do `Coverage` no `main`.
+
+- 2026-12-26: run completo do `Coverage` no `main` (`002c26e`): `tools/` com 92,5% (6.033 de 6.525 linhas), acima do piso de 90%.

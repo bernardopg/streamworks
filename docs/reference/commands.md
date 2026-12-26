@@ -736,6 +736,10 @@ Sugere (ou aplica) bloqueio de hosts que pararam de responder. No modo padrão
 pega hosts que zeraram na janela; com `--collapse` pega hosts que despencaram
 sem zerar, gravando um TTL para reavaliação.
 
+O canal pulado pelo circuito aberto conta só para o tamanho do host. Para dar
+um host como morto é preciso falha testada em cada run da janela, em pelo
+menos 10 canais distintos, e nenhum canal válido.
+
 ```bash
 streamworks hosts-block [--runs 3] [--min-streams 100] [--apply]
 streamworks hosts-block --collapse [--floor 50] [--drop-pct 90] [--ttl-days 14] [--apply]
@@ -745,7 +749,7 @@ streamworks hosts-block --host exemplo.tld --apply
 | Flag             | Padrão  | Descrição                                                     |
 | ---------------- | ------- | ------------------------------------------------------------- |
 | `--runs`         | `3`     | Janela de runs do catálogo                                    |
-| `--min-streams`  | `100`   | Mínimo de streams do host na janela para ele ser considerado  |
+| `--min-streams`  | `100`   | Tamanho mínimo do host, contando o que o circuito aberto pulou |
 | `--collapse`     | `false` | Pega hosts que colapsaram (não zeraram) em runs consecutivos  |
 | `--floor`        | `50`    | Teto absoluto de streams ok por run no modo `--collapse`      |
 | `--drop-pct`     | `90`    | Queda mínima frente ao pico no modo `--collapse`              |

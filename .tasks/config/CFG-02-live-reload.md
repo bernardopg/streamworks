@@ -1,7 +1,7 @@
 ---
 id: CFG-02
 title: "Acessor comum e recarga ao vivo na Control Room, scheduler e Telegram"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: CFG-00
 priority: High

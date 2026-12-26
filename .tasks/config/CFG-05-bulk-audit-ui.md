@@ -1,7 +1,7 @@
 ---
 id: CFG-05
 title: "Ações em lote e tela do histórico de auditoria"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: CFG-00
 priority: Medium
