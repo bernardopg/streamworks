@@ -1147,3 +1147,37 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   master` falha sem ela. `AVERAGE-BANDWIDTH` continua fora da conta.
 - Limites: a PWA não passa por esse caminho.
 
+## O player dizia "Ao vivo" com a tela ainda preta
+
+- Onde: `apps/hub/src/renderer/src/components/VideoPlayer.tsx`.
+- Ambiente: PWA no Safari do iOS 27.2 (simulador), HLS nativo; achado em
+  2026-12-26 na conferência da HUB-01. O caminho é comum aos outros motores.
+- Esperado: "Abrindo stream" até o vídeo andar. Observado: selo "Ao vivo" e
+  tela preta por três segundos ou mais, com `currentTime` parado em zero.
+- Causa confirmada: o evento `play`, que chega no pedido e não na reprodução,
+  marcava o player no ar; o `loadeddata` fazia o mesmo com o primeiro quadro
+  parado, e nenhuma espera por dados aparecia na tela.
+- Correção (2026-12-26): o `play` não muda mais o estado, e `waiting` e
+  `playing` controlam um aviso de carregamento no vídeo e no selo. O teste
+  `só diz "Ao vivo" quando o vídeo anda, não no primeiro quadro nem no play`
+  falha sem ela.
+
+## O app Android aceitava um catálogo v2 vazio
+
+- Onde: `PublishedCatalogClient.kt`, na leitura do manifesto v2.
+- Ambiente: todos os aparelhos; achado em 2026-12-26 pelos testes da COV-09.
+- Esperado: um catálogo sem canais ser recusado, com o anterior na tela.
+  Observado: o vazio passava por válido e substituía o catálogo gravado.
+- Causa confirmada: só a quantidade de chunks era conferida, não a de canais.
+- Correção (2026-12-26): manifesto sem canais ou grupos vira falha do servidor.
+  O teste `emptyV2CannotReplaceCurrentCatalog` falha sem ela.
+
+## O registro de diagnóstico do Android guardava credencial dentro da URL
+
+- Onde: `DiagnosticsLogger.kt`, na função `redact`.
+- Ambiente: todos os aparelhos; achado em 2026-12-26 pelos testes da COV-09.
+- Esperado: nenhuma credencial no arquivo que a pessoa pode compartilhar.
+  Observado: só `token=`, `password=`, `key=`, `secret=` e `Authorization`
+  eram mascarados; usuário e senha no caminho ou antes do `@` ficavam.
+- Correção (2026-12-26): o endereço inteiro vira `[URL]`. O arquivo já gravado
+  no aparelho só perde as linhas antigas na rotação.

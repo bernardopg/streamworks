@@ -139,6 +139,34 @@ O que conferir a cada mudança de interface do Hub: a página "Ao vivo", a
 busca com o teclado aberto nos três escopos, o player em pé (pausar, trocar
 de fonte) e o mini-player.
 
+### Conferência no simulador de iOS (2026-12-26): direto da origem
+
+iPhone 17 Pro simulado, iOS 27.2, com o backend sintético dos testes
+(`apps/hub/e2e/realBackend.ts`) e um HLS público de demonstração.
+
+| Verificação | Observado |
+| --- | --- |
+| Canal com origem HTTPS | Toca em 720p; a conexão com a origem é do Safari, e o servidor não abre nenhuma |
+| Canal com origem HTTP | Toca pelo proxy do servidor, como antes |
+| Trocar de um para o outro no player em pé | Um toque, sem tela de erro |
+
+A volta ao proxy quando a origem recusa o acesso direto só foi conferida nos
+testes automáticos: o simulador precisaria de uma origem HTTPS válida que
+bloqueasse o Safari.
+
+### Conferência no simulador de iOS (2026-12-26): primeira abertura do ao vivo
+
+Mesmo aparelho e backend, com dois canais MPEG-TS sintéticos contínuos.
+
+| Verificação | Observado |
+| --- | --- |
+| Abrir o canal pela primeira vez | Toca sem recarregar; probe de 182 a 380 ms e primeiro segmento de 100 a 159 ms no servidor |
+| Enquanto abre | "Conectando" e "Abrindo stream" até o tempo do vídeo andar; antes o selo dizia "Ao vivo" sobre a tela preta |
+| Abrir pelo endereço, sem toque | O Safari bloqueia o som automático e o player mostra o botão de tocar |
+
+O tempo total de abertura no simulador depende da carga da máquina (até 20 s
+com ela ocupada) e não vale como medida do iPhone.
+
 ### Conferência no simulador de iOS (2026-12-25): canal que cai e volta
 
 iPhone 17 Pro simulado, iOS 27.2, backend local e a origem sintética

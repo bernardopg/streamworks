@@ -1410,6 +1410,42 @@ describe('VideoPlayer - caminho HLS', () => {
     expect(screen.getAllByText(/HTTP 200/).length).toBeGreaterThan(0)
   })
 
+  it('só diz "Ao vivo" quando o vídeo anda, não no primeiro quadro nem no play', async () => {
+    renderPlayer()
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    const video = getVideo()
+    Object.defineProperty(video, 'paused', { configurable: true, value: false })
+    const advanceTo = (time: number) => {
+      Object.defineProperty(video, 'currentTime', { configurable: true, value: time, writable: true })
+      fireEvent(video, new Event('timeupdate'))
+    }
+
+    // O play() foi pedido, mas nada carregou ainda.
+    fireEvent(video, new Event('play'))
+    fireEvent(video, new Event('waiting'))
+    expect(screen.getByText('Abrindo stream')).toBeInTheDocument()
+
+    // Primeiro quadro pronto, tempo parado em zero.
+    fireEvent(video, new Event('loadeddata'))
+    expect(await screen.findByText('Carregando vídeo')).toBeInTheDocument()
+    // O subtítulo diz o tipo do canal; quem afirma que está no ar é o selo.
+    const pills = (label: string) => screen.queryAllByText(label).filter(el => el.classList.contains('uppercase'))
+    expect(pills('Carregando').length).toBeGreaterThan(0)
+    expect(pills('Ao vivo')).toHaveLength(0)
+    advanceTo(0)
+    expect(screen.getByText('Carregando vídeo')).toBeInTheDocument()
+
+    advanceTo(0.5)
+    expect(screen.queryByText('Carregando vídeo')).not.toBeInTheDocument()
+    expect(pills('Ao vivo').length).toBeGreaterThan(0)
+
+    // Travada no meio: avisa, e a pausa de quem assiste retira o aviso.
+    fireEvent(video, new Event('waiting'))
+    expect(await screen.findByText('Carregando vídeo')).toBeInTheDocument()
+    fireEvent(video, new Event('pause'))
+    expect(screen.queryByText('Carregando vídeo')).not.toBeInTheDocument()
+  })
+
   it('LEVEL_SWITCHED atualiza bitrate e seletor de qualidade troca o nível', async () => {
     renderPlayer()
     await waitFor(() => expect(h.hlsInstances.length).toBe(1))
@@ -1656,7 +1692,8 @@ describe('VideoPlayer - caminho MPEG-TS e content-type override', () => {
       expect(getVideo().getAttribute('src')).toContain('iptv://stream')
     })
     expect(h.mpegtsPlayers.length).toBe(0)
-    expect(screen.getAllByText(/detectado como Vídeo progressivo/).length).toBeGreaterThan(0)
+    // O endereço entra no <video> antes de o React desenhar a nota.
+    expect((await screen.findAllByText(/detectado como Vídeo progressivo/)).length).toBeGreaterThan(0)
     Object.defineProperty(getVideo(), 'videoWidth', { value: 480 })
     fireEvent(getVideo(), new Event('canplay'))
     await waitPlaying()
