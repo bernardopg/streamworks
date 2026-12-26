@@ -1,3 +1,4 @@
+import { DesktopUpdates } from './DesktopUpdates'
 import { useState, useEffect, useCallback } from 'react'
 import { getConfig, saveConfig } from '@/api/client'
 import type { ConfigName } from '@/api/client'
@@ -230,6 +231,7 @@ function DesktopSettings() {
 
   return (
     <div className="max-w-xl space-y-3">
+      <DesktopUpdates />
       <div className="rounded-xl border border-white/10 bg-white/[0.025] p-4">
         <div className="flex items-start justify-between gap-5">
           <div>

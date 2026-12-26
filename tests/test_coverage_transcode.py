@@ -33,7 +33,9 @@ def test_gc_drops_expired_sessions_without_killing_finished_processes(
     assert not (tmp_path / "transcode" / "acabou").exists()
 
 
-def test_transcode_process_stderr_is_drained_in_background(monkeypatch) -> None:
+def test_transcode_process_stderr_is_drained_in_background(
+    monkeypatch, tmp_path
+) -> None:
     started: list[str] = []
 
     class SyncThread:
@@ -49,15 +51,22 @@ def test_transcode_process_stderr_is_drained_in_background(monkeypatch) -> None:
     pipe = io.BytesIO(b"aviso https://origem.test/segredo.ts\n")
     proc = Proc()
     proc.stderr = pipe
+    proc.wait = lambda: 9
     runtime = Runtime(proc=proc)
     errors = crs.collections.deque(maxlen=4)
     monkeypatch.setattr(crs.threading, "Thread", SyncThread)
 
-    assert crs._start_transcode_process(["ffmpeg"], runtime, errors) is proc
+    assert (
+        crs._start_transcode_process(
+            ["ffmpeg", str(tmp_path / "stream.m3u8")], runtime, errors
+        )
+        is proc
+    )
 
     assert started == ["start"]
     assert list(errors) == ["aviso <URL>"]
     assert pipe.closed
+    assert (tmp_path / "ffmpeg.log").read_text() == "aviso <URL>\nreturncode=9\n"
 
 
 def test_failed_vod_session_is_replaced_and_not_terminated_again(monkeypatch) -> None:
@@ -104,6 +113,7 @@ def test_manifest_waits_for_first_segment_and_tolerates_client_gone(
     class SlowRuntime(Runtime):
         def sleep(self, seconds):
             naps.append(seconds)
+            (tmp_path / "seg_00001.ts").write_bytes(b"ts")
             playlist.write_text("#EXTM3U\n#EXTINF:2,\nseg_00001.ts\n", encoding="utf-8")
 
     def session(*_args, **_kwargs):
@@ -121,6 +131,6 @@ def test_manifest_waits_for_first_segment_and_tolerates_client_gone(
         runtime=SlowRuntime(binaries={"ffmpeg": "/bin/ffmpeg"}),
     )
 
-    assert naps == [0.5]
+    assert naps == [0.05]
     assert handler.status == HTTPStatus.OK
     assert ("Content-Type", "application/vnd.apple.mpegurl") in handler.sent_headers

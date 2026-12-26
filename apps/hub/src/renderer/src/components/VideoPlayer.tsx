@@ -1,3 +1,4 @@
+import { canOpenDirect, forceProxy, omitMediaReferrer, rememberBlock } from '@/lib/directMedia'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import {
   Play, Pause, Volume2, Volume1, VolumeX, Menu, X, Maximize, Minimize, Keyboard, ChevronRight,
@@ -314,6 +315,10 @@ export default function VideoPlayer({
   const mpegtsRef = useRef<mpegts.Player | null>(null)
   const dashRef = useRef<dashjs.MediaPlayerClass | null>(null)
   const loadSeqRef = useRef(0)
+  // A mesma instância substitui sua sessão ao zapear, sem afetar outra aba.
+  // getRandomValues também funciona no HTTP da rede local.
+  const [clientId] = useState(() => Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2, '0')).join(''))
   // A saída convertida começa em zero mesmo quando o arquivo começa em outro ponto.
   const vodWindow = useRef<{ offset: number; total: number } | null>(null)
   const initialResume = useRef(0)
@@ -706,7 +711,9 @@ export default function VideoPlayer({
           if (!stillCurrent()) return
           if (state === 'ended' || state === 'recorded') { insist(again, reason); return }
         }
-        again(() => insist(again, reason))
+        // Durante a abertura o motor pode ter migrado da origem ao proxy.
+        // Uma nova tentativa deve conservar esse último transporte.
+        again(() => insist(reopenPath ?? again, reason))
       }, delay)
     }
     // Fonte que era ao vivo e voltou com fim marcado: a transmissão continua
@@ -784,7 +791,25 @@ export default function VideoPlayer({
       })
     }
 
-    const tryMpegTs = async (src: string, onFail: () => void) => {
+    const privateHeaders = Boolean(playbackContext || Object.keys(channel.headers ?? {}).length)
+    const direct = (target: string, engine: 'native' | 'mse') => {
+      if (privateHeaders || isServerStream(target) || !canOpenDirect(target, engine)) return false
+      omitMediaReferrer()
+      return true
+    }
+    // Troca só o transporte, sem passar por lost()/session.retry(). Uma
+    // pausa ou a rede desligada continuam valendo durante a troca.
+    const viaProxy = (target: string, engine: 'native' | 'mse', open: () => void) => {
+      if (navigator.onLine !== false) rememberBlock(target, engine)
+      playRequested = false
+      originRefusing = false
+      whenPlaying(() => {
+        if (navigator.onLine === false) afterNetwork(open, 0)
+        else open()
+      })
+    }
+
+    const tryMpegTs = async (src: string, onFail: () => void, relay?: string) => {
       const mpegts = await loadMpegts()
       if (!stillCurrent()) return
       if (!mpegts.isSupported()) {
@@ -798,7 +823,7 @@ export default function VideoPlayer({
           startupTimer = null
         }
       }
-      const failOnce = () => {
+      const failOnce = (network = false) => {
         if (failed || !stillCurrent()) return
         failed = true
         clearStartupTimer()
@@ -806,10 +831,11 @@ export default function VideoPlayer({
         for (const cleanup of loadCleanupRef.current.splice(0)) cleanup()
         if (mpegtsRef.current) { destroyMpegts(mpegtsRef.current); mpegtsRef.current = null }
         recoverLive = finalError
-        onFail()
+        if (network && relay) viaProxy(src, 'mse', () => { void tryMpegTs(relay, onFail) })
+        else onFail()
       }
-      recoverLive = failOnce
-      reopenPath = fail => { void tryMpegTs(src, fail) }
+      recoverLive = () => failOnce()
+      reopenPath = fail => { void tryMpegTs(src, fail, relay) }
       stallTimeoutMs = LIVE_STALL_TIMEOUT_MS
       slowPath = false
       recorded = () => false
@@ -861,6 +887,7 @@ export default function VideoPlayer({
           liveBufferLatencyMinRemain: 3,
           lazyLoad: false,
           reuseRedirectedURL: true,
+          ...(relay ? { referrerPolicy: 'no-referrer' as const } : {}),
           autoCleanupSourceBuffer: true,
           // Buffer maior absorve jitter do relay local (net.fetch single-pass).
           stashInitialSize: 1024 * 384,
@@ -875,14 +902,17 @@ export default function VideoPlayer({
       // para que o worker do transmuxer já nasça reemitindo os logs.
       mpegts.LoggingControl.addLogListener(onMpegtsLog)
       loadCleanupRef.current.push(() => mpegts.LoggingControl.removeLogListener(onMpegtsLog))
-      player.on(mpegts.Events.ERROR, () => {
+      loadCleanupRef.current.push(clearStartupTimer)
+      player.on(mpegts.Events.ERROR, (type: string) => {
+        if (failed || mpegtsRef.current !== player) return
         video.removeEventListener('loadeddata', onLoadedData)
-        dropOrFail()
+        if (relay && type === 'NetworkError') failOnce(true)
+        else dropOrFail()
       })
       video.addEventListener('loadeddata', onLoadedData, { once: true })
       video.addEventListener('error', onMediaError)
       loadCleanupRef.current.push(() => video.removeEventListener('error', onMediaError))
-      startupTimer = window.setTimeout(failOnce, openTimeout(8000))
+      startupTimer = window.setTimeout(() => failOnce(true), openTimeout(8000))
       player.load()
       video.play().catch((err) => {
         if (!stillCurrent()) return
@@ -893,7 +923,7 @@ export default function VideoPlayer({
       })
     }
 
-    const tryHls = async (src: string, onFail: () => void, onUnsupported = onFail) => {
+    const tryHls = async (src: string, onFail: () => void, onUnsupported = onFail, relay?: string, repeated = false) => {
       const Hls = await loadHls()
       if (!stillCurrent()) return
       if (!Hls.isSupported()) { onFail(); return }
@@ -917,11 +947,16 @@ export default function VideoPlayer({
       }
       // Live travado ou encerrado tenta o próximo caminho da mesma fonte.
       recoverLive = () => failOnce()
-      reopenPath = fail => { void tryHls(src, fail, onUnsupported) }
+      reopenPath = fail => { void tryHls(src, fail, onUnsupported, relay) }
       const converted = isConverted(src)
       slowPath = converted
       if (converted) readSourceList(src)
       stallTimeoutMs = converted ? LIVE_STALL_TIMEOUT_MS : DIRECT_STALL_TIMEOUT_MS
+      const networkFailure = () => {
+        if (!relay) { failOnce(); return }
+        failOnce(() => viaProxy(src, 'mse', () => { void tryHls(relay, onFail, onUnsupported) }))
+      }
+      const webTranscode = converted && !isElectron() && src.includes(`&clientId=${clientId}`)
       const hls = new Hls({
         enableWorker: true,
         // Low-latency mantém o player na borda do buffer → trava com jitter.
@@ -937,12 +972,20 @@ export default function VideoPlayer({
         maxLiveSyncPlaybackRate: 1.05,
         // Retries maiores: segmentos pelo relay local podem demorar; não desistir no 1º erro.
         // Reabrindo, o ritmo é o da recuperação, não a espera dobrada do hls.js.
-        manifestLoadingMaxRetry: reopening ? 0 : 4,
-        levelLoadingMaxRetry: 4,
-        fragLoadingMaxRetry: 6,
+        // Só o 504 de sessão viva admite outra abertura. O retry automático
+        // do loader repetiria inclusive um 502 antes de nos entregar o erro.
+        ...(webTranscode ? {
+          manifestLoadPolicy: { default: {
+            maxTimeToFirstByteMs: Infinity, maxLoadTimeMs: isVod ? 30000 : 25000,
+            timeoutRetry: null, errorRetry: null,
+          } },
+        } : { manifestLoadingMaxRetry: reopening || relay ? 0 : 4 }),
+        levelLoadingMaxRetry: relay ? 0 : 4,
+        fragLoadingMaxRetry: relay ? 0 : 6,
         xhrSetup: (xhr) => { xhr.withCredentials = false },
       })
       hlsRef.current = hls
+      loadCleanupRef.current.push(clearStartupTimer)
       hls.on(Hls.Events.LEVEL_LOADED, (_e, data) => {
         originRefusing = false
         if (converted) return
@@ -953,8 +996,8 @@ export default function VideoPlayer({
       recorded = converted ? () => false : isRecording
       // Origem muda nem entrega o manifesto. O FFmpeg tem partida lenta: sem
       // outra fonte, o prazo dele continua contado do manifesto.
-      if (reopening && (!converted || hasAlternative())) {
-        startupTimer = window.setTimeout(failOnce, openTimeout(8000, converted ? LIVE_REOPEN_CONVERTED_MS : undefined))
+      if (relay || (reopening && (!converted || hasAlternative()))) {
+        startupTimer = window.setTimeout(networkFailure, openTimeout(8000, converted ? LIVE_REOPEN_CONVERTED_MS : undefined))
       }
       hls.loadSource(src)
       hls.attachMedia(video)
@@ -977,6 +1020,26 @@ export default function VideoPlayer({
         if (level) setCurrentBitrate(level.bitrate)
       })
       hls.on(Hls.Events.ERROR, (_e, data) => {
+        if (failed || hlsRef.current !== hls) return
+        if (webTranscode && data.details === 'manifestLoadError'
+          && data.networkDetails && 'responseText' in data.networkDetails) {
+          // O loader XHR do hls.js deixa o corpo de erro em networkDetails.
+          // Uma página de erro do gateway segue os fallbacks normais.
+          let code: unknown
+          try { code = JSON.parse(data.networkDetails.responseText).errorCode } catch { /* sem JSON */ }
+          if (data.response?.code === 504 && code === 'segment_timeout') {
+            failOnce(repeated ? finalError : () => { void tryHls(src, onFail, onUnsupported, relay, true) })
+            return
+          }
+          if (data.response?.code === 502 && (code === 'ffmpeg_start' || code === 'ffmpeg_exit' || code === 'session_closed')) {
+            failOnce(finalError)
+            return
+          }
+        }
+        if (relay && data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          networkFailure()
+          return
+        }
         // O relay TS só muda o contêiner. Um codec recusado pelo MSE
         // precisa de conversão, inclusive se o erro vier antes de BUFFER_CODECS.
         if (data.details === 'bufferIncompatibleCodecsError' || data.details === 'bufferAddCodecError') {
@@ -996,7 +1059,7 @@ export default function VideoPlayer({
       })
     }
 
-    const tryNative = (src: string, onFail: () => void, timeoutMs = 10000, retries = 0, noPicture?: () => void) => {
+    const tryNative = (src: string, onFail: () => void, timeoutMs = 10000, retries = 0, noPicture?: () => void, relay?: string) => {
       let failed = false
       let ready = false
       // A duração da saída do FFmpeg nada diz da transmissão; só a lista HLS diz
@@ -1019,7 +1082,7 @@ export default function VideoPlayer({
         clearStartup()
         video.removeEventListener('error', onMediaError)
       }
-      reopenPath = fail => tryNative(src, fail, timeoutMs, 0, noPicture)
+      reopenPath = fail => tryNative(src, fail, timeoutMs, 0, noPicture, relay)
       recoverLive = () => {
         if (failed || !stillCurrent()) return
         for (const done of loadCleanupRef.current.splice(0)) done()
@@ -1031,9 +1094,13 @@ export default function VideoPlayer({
         if (failed || !stillCurrent()) return
         failed = true
         cleanup()
-        // Cold start do /stream-transcode (dois ffprobe + 1º segmento) às vezes
-        // passa do prazo; a sessão segue viva e a 2ª tentativa abre na hora.
-        // Só o prazo esgotado repete; erro de mídia vai direto ao fallback.
+        if (relay) {
+          for (const done of loadCleanupRef.current.splice(0)) done()
+          viaProxy(src, 'native', () => tryNative(relay, onFail, timeoutMs, retries, noPicture))
+          return
+        }
+        // O vídeo nativo não expõe status nem JSON. Só o prazo local
+        // esgotado repete a abertura, erro de mídia vai ao fallback.
         if (timedOut && retries > 0 && !ready) {
           setConnectionNote(prev => `${prev} · aguardando a normalização`)
           tryNative(src, onFail, timeoutMs, retries - 1, noPicture)
@@ -1041,7 +1108,7 @@ export default function VideoPlayer({
         }
         onFail()
       }
-      const onMediaError = () => { if (monitoringLive) lost(); else onErr(false) }
+      const onMediaError = () => { if (monitoringLive && !relay) lost(); else onErr(false) }
       // Metadados não comprovam decodificação; erros posteriores ainda precisam do fallback.
       const onReady = () => {
         if (isElectron() && noPicture && !video.videoWidth) {
@@ -1171,26 +1238,40 @@ export default function VideoPlayer({
       }
     }
 
+    const transcodeUrl = (target: string, vod = false) => {
+      const base = hlsTranscodeProxyUrl(target, vod, playbackContext)
+      return isElectron() ? base : `${base}&clientId=${clientId}`
+    }
     const tryNormalizedHls = (target = url) => {
-      const src = hlsTranscodeProxyUrl(target, false, playbackContext)
+      const src = transcodeUrl(target)
       setConnectionNote(prev => `${prev} · reprodução normalizada em HLS`)
       if (preferNativeHls) tryNative(src, () => tryHls(src, finalError), 25000, 1)
       else tryHls(src, () => tryNative(src, finalError, 25000, 1))
     }
 
     const playMpegTs = (target: string) => {
-      const direct = proxyUrl(target, playbackContext)
+      const proxy = proxyUrl(target, playbackContext)
       // Chrome/Firefox também transmuxam TS via MSE, sem FFmpeg/segmentação.
       // Safari sem suporte e codecs incompatíveis preservam o fallback HLS.
       // live=1 libera a reconexão só para o stream principal (main e /hls-proxy).
-      const liveUrl = isVod ? direct : `${direct}&live=1`
-      tryMpegTs(liveUrl, () => isElectron()
-        ? tryNative(hlsTranscodeProxyUrl(target, false, playbackContext), finalError, 25000)
-        : tryNormalizedHls(target))
+      const liveUrl = isVod ? proxy : `${proxy}&live=1`
+      const useOrigin = direct(target, 'mse')
+      tryMpegTs(useOrigin ? target : liveUrl, () => isElectron()
+        ? tryNative(transcodeUrl(target), finalError, 25000)
+        : tryNormalizedHls(target), useOrigin ? liveUrl : undefined)
+    }
+
+    const playHls = (fallback: () => void) => {
+      if (direct(url, 'mse')) void tryHls(url, fallback, fallback, proxied)
+      else void tryHls(proxied, fallback)
+    }
+    const playNative = (fallback: () => void, timeout = 10000, noPicture?: () => void) => {
+      if (direct(url, 'native')) tryNative(url, fallback, timeout, 0, noPicture, proxied)
+      else tryNative(proxied, fallback, timeout, 0, noPicture)
     }
 
     const playConverted = async () => {
-      const base = hlsTranscodeProxyUrl(url, true, playbackContext)
+      const base = transcodeUrl(url, true)
       let total = jump?.total ?? 0
       if (isVod && !jump) {
         const controller = new AbortController()
@@ -1224,13 +1305,13 @@ export default function VideoPlayer({
     }
     const desktopFallback = () => {
       if (isVod && effectiveKind === 'progressive') void playConverted()
-      else tryNative(hlsTranscodeProxyUrl(url, false, playbackContext), finalError, 25000)
+      else tryNative(transcodeUrl(url), finalError, 25000)
     }
     if (jump) {
       await playConverted()
     } else if (audioOnly && effectiveKind !== 'hls' && effectiveKind !== 'dash') {
       // O normalizador de vídeo exige 0:v:0, ausente em rádio.
-      tryNative(proxied, finalError)
+      playNative(finalError)
     } else if (effectiveKind === 'dash') {
       // A URL original mantém a base dos segmentos relativos. Com CORS
       // bloqueado, o FFmpeg lê o MPD aberto e busca os segmentos na origem.
@@ -1245,6 +1326,14 @@ export default function VideoPlayer({
         'drm',
       )
       // As chaves fornecidas pelo catálogo só são aplicadas pelo dash.js.
+      // O proxy reescreve HLS, mas não os segmentos de um MPD. Para
+      // DASH aberto restrito, o servidor precisa ler a lista inteira.
+      if (!isElectron() && (privateHeaders || forceProxy() || (location.protocol === 'https:' && /^http:/i.test(url)))) {
+        if (Object.keys(channel.clear_keys ?? {}).length) dashFail()
+        else tryNormalizedHls()
+        return
+      }
+      omitMediaReferrer()
       tryDash(url, drm => {
         if (drm) drmFail()
         else if (Object.keys(channel.clear_keys ?? {}).length) tryDash(proxied, dashFail)
@@ -1254,7 +1343,7 @@ export default function VideoPlayer({
     } else if (effectiveKind === 'hls' && negotiatedFrom) {
       // HLS negociado: se o manifesto da origem falhar, volta ao TS original.
       const original = negotiatedFrom
-      tryHls(proxied, () => {
+      playHls(() => {
         setConnectionNote(prev => `${prev} · HLS falhou, voltando ao MPEG-TS`)
         playMpegTs(original)
       })
@@ -1271,10 +1360,12 @@ export default function VideoPlayer({
           // erro. O manifesto, ou o primeiro segmento quando o manifesto não
           // declara codec, diz antes; o servidor então copia o HEVC para fMP4
           // `hvc1`, que o iPhone decodifica.
-          const showsVideo = await appleNativeShowsVideo(proxied)
+          const showsVideo = direct(url, 'native')
+            ? await appleNativeShowsVideo(url, 4000, proxied)
+            : await appleNativeShowsVideo(proxied)
           if (!stillCurrent()) return
           if (showsVideo) {
-            tryNative(proxied, () => tryHls(proxied, tryNormalizedHls), 12000, 0, () => {
+            playNative(() => tryHls(proxied, tryNormalizedHls), 12000, () => {
               setConnectionNote(prev => `${prev} · sem imagem no player nativo`)
               tryNormalizedHls()
             })
@@ -1283,7 +1374,7 @@ export default function VideoPlayer({
             tryNormalizedHls()
           }
         } else {
-          tryHls(proxied, tryNormalizedHls)
+          playHls(tryNormalizedHls)
         }
       }
     } else if (effectiveKind === 'mpegts') {
@@ -1293,11 +1384,13 @@ export default function VideoPlayer({
       // navegador; o transcode só aceita origens do catálogo.
       if (isServerStream(url) || hasAnySuffix(url, ['.webm'])) {
         // Vídeo progressivo (MP4, WebM): o player nativo do Chromium lê direto.
-        tryNative(proxied, finalError)
+        playNative(finalError)
       } else if (isElectron()) {
         // O Chromium aceita Matroska com AC-3 mas descarta o áudio sem erro.
         if (hasAnySuffix(url, ['.mkv'])) desktopFallback()
         else tryNative(proxied, desktopFallback, 10000, 0, desktopFallback)
+      } else if (!preferNativeHls && !/Version\/.*Safari/i.test(navigator.userAgent) && hasAnySuffix(url, ['.mp4', '.m4v']) && direct(url, 'native')) {
+        tryNative(url, () => { void playConverted() }, 10000, 0, undefined, proxied)
       } else {
         // Safari abre 5–10 Range paralelos por arquivo; na origem Xtream a
         // rajada estoura o timeout e leva o Cloudflare da CDN a bloquear o
@@ -1313,7 +1406,7 @@ export default function VideoPlayer({
         tryNormalizedHls()
       }
     }
-  }, [channel.url, channel.id, channel.source, channel.headers, channel.clear_keys, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod])
+  }, [clientId, channel.url, channel.id, channel.source, channel.headers, channel.clear_keys, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod])
 
   // Trocar de canal (outro grupo de variantes) zera o histórico de tentativas;
   // alternar entre fontes do mesmo grupo preserva.

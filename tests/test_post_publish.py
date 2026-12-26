@@ -267,6 +267,11 @@ def test_post_publish_seals_only_verified_package(tmp_path: Path) -> None:
     python = tmp_path / "python"
     python.write_text("""#!/usr/bin/env bash
 case "$*" in
+  *catalog_v3.py*)
+    mkdir -p "$(dirname "$3")/catalog-v3"
+    echo partial > "$(dirname "$3")/catalog-v3/manifest.json"
+    case "$*" in *--verify*) exit 5 ;; esac
+    exit 0 ;;
   *--verify*) exit "$VERIFY" ;;
 esac
 args="$*"
@@ -295,3 +300,5 @@ exit 0
         in (snap / "derived/brasil-completa.m3u").read_text()
     )
     assert (snap / "manifest.json").read_text() == '{"sha256":{}}'
+    assert "catálogo v3 falhou (rc=5)" in (tmp_path / "run.log").read_text()
+    assert not (snap / "derived/catalog-v3").exists()

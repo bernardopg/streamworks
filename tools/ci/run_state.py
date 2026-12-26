@@ -41,6 +41,7 @@ POST_PUBLISH_STEPS = {
     "country-playlist",
     "channel-index",
     "index-check",
+    "catalog-v3",
     "funnel",
     "classification-audit",
 }

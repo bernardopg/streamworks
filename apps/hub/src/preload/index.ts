@@ -1,3 +1,4 @@
+import type { UpdateBridge } from "./updates";
 import { contextBridge, ipcRenderer } from "electron";
 import type { IpcRendererEvent } from "electron";
 
@@ -32,3 +33,13 @@ contextBridge.exposeInMainWorld("electron", {
   controlToken: process.env.IPTV_CONTROL_TOKEN ?? "",
   platform: process.platform,
 });
+
+const updates: UpdateBridge = {
+  request: action => ipcRenderer.invoke("updates:request", action),
+  subscribe: listener => {
+    const receive = (_event: IpcRendererEvent, state: Parameters<typeof listener>[0]) => listener(state);
+    ipcRenderer.on("updates:changed", receive);
+    return () => { ipcRenderer.removeListener("updates:changed", receive); };
+  },
+};
+contextBridge.exposeInMainWorld("streamworksUpdates", updates);

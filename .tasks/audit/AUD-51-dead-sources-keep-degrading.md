@@ -1,7 +1,7 @@
 ---
 id: AUD-51
 title: "Fonte morta de vez continua no fetch e deixa todo daily degradado"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, médio, ops, fontes]
 related_tasks: [AUD-41, AUD-43, AUD-44]
-last_updated: 2026-12-12
+last_updated: 2026-12-26
 ---
 ## Descrição
 
@@ -49,11 +49,12 @@ O source-health classifica a falha de fetch: permanente (404, 410, 451, corpo va
 
 ### Verificação em produção
 
-- [ ] O source-health seguinte ao deploy lista as propostas com o motivo, sem nome de fonte no repositório.
+- [x] O source-health seguinte ao deploy lista as propostas com o motivo, sem nome de fonte no repositório.
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `ruff check`, `ruff format --check`, `mypy src`, ShellCheck 0.12.0, pytest 3.11 com cobertura (3.720 passed, TOTAL 99%; `iptv_fetch_health.py` em 100%), site `npm test`/`build`, `tasks_check`.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
 - Limpeza manual de 2026-12-12: 12 fontes arquivadas, 1 URL corrigida e 3 fontes novas; 93 fontes ativas configuradas. Backup do arquivo anterior ao lado do `sources.txt` de produção.
 - Nomes e URLs das fontes ficam fora do repositório.
+- 2026-12-26: conferido em produção. O source-health de 2026-12-25 propôs arquivar duas fontes, com o motivo (HTTP 404 e resposta sem playlist, 11 dias cada); só propõe, porque `STREAMWORKS_SOURCE_FETCH_ARCHIVE` está em 0.

@@ -1,8 +1,7 @@
 # ADR · Entrega v3 do catálogo linear
 
 Proposta de 26/12/2026 para [AUD-39](../../.tasks/audit/AUD-39-delivery-contract-v3.md).
-Esta etapa define o formato, o gerador e os vetores. A publicação e os consumidores
-continuam nas versões atuais.
+O servidor anuncia `catalog_snapshot_v3` em `/api/state` e mantém os contratos anteriores.
 
 ## Decisão e evidência
 
@@ -154,8 +153,14 @@ e sai com 2 diante de erro. Os [vetores](../../tests/fixtures/catalog_v3/)
 guardam o manifesto e JSONs descomprimidos por número de bucket para testes
 nas três linguagens. O teste Python compara os bytes com uma geração nova.
 
-Na integração futura, verificar o pacote antes de promovê-lo. Servir por
-HTTPS em `/catalog/v3/` com token de aparelho em Authorization, inclusive
+O Control Room atende GET e HEAD em `/api/catalog-v3/manifest` e
+`/api/catalog-v3/parts/<sha256>`. Repetir `?country=XX` em ambas as rotas.
+Sem manifesto do run ou do país, 404 permite voltar ao v2. Só as partes
+também são procuradas nos snapshots retidos do mesmo escopo. Se uma parte
+já expirou, buscar de novo o manifesto sem condição. Enviar explicitamente
+`Accept-Encoding: gzip` nas partes ou o servidor responde 406.
+A capacidade indica suporte no servidor, sem garantir pacote ou rota no gateway.
+Acesso externo requer HTTPS com token de aparelho em Authorization, inclusive
 para partes e respostas condicionais. Restringir leitura ao serviço, sem
 listagem nem logs de URLs de origem ou cabeçalhos. Garantir que o perfil
 possa receber todo o escopo, inclusive conteúdo adulto, antes de liberá-lo.

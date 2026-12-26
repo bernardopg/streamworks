@@ -168,8 +168,35 @@ mirror() {
   fi
   rm -rf "$tmp"
 }
+# Invocada indiretamente por step.
+# shellcheck disable=SC2329
+build_v3() {
+  local previous state="$ROOT/data/catalog_v2_host.json"
+  local -a reuse=()
+  [ -f "$state" ] || state="$ROOT/data/catalog_v2_state.json"
+  # Fixe a demanda nas duas passagens mesmo que o timer receba outro estado.
+  if [ -f "$state" ]; then
+    cp "$state" "$stage/.v2-state" || return $?
+  fi
+  state="$stage/.v2-state"
+  previous="$(find "$ROOT/playlists/snapshots" -mindepth 3 -maxdepth 3 -type d -name catalog-v3 -path '*/derived/catalog-v3' -printf '%T@ %p\n' | sort -rn | head -1)"
+  [ -z "$previous" ] || reuse=(--reuse "${previous#* }")
+  "$PYTHON" "$ROOT/src/catalog_v3.py" --index "$index" --warm-state "$state" "${reuse[@]}" || return $?
+  "$PYTHON" "$ROOT/src/catalog_v3.py" --index "$index" --warm-state "$state" --verify || return $?
+  du -sh "$stage/catalog-v3"
+}
+
 if [ -n "$stage" ] && [ "$(published_run)" = "$active" ]; then
-  if [ "${#FAILED[@]}" -eq 0 ] && mv -T "$stage" "$snap/derived"; then
+  # V3 é opcional. Nunca promova partes de uma geração que falhou na conferência.
+  required_failures=${#FAILED[@]}
+  if [ "$required_failures" -eq 0 ]; then
+    step catalog-v3 "catálogo v3" build_v3
+    rm -f "$stage/.v2-state" || exit 1
+    if [ "${#FAILED[@]}" -gt 0 ]; then
+      rm -rf -- "$stage/catalog-v3" || exit 1
+    fi
+  fi
+  if [ "$required_failures" -eq 0 ] && [ "$(published_run)" = "$active" ] && mv -T "$stage" "$snap/derived"; then
     mirror "$snap/derived/channel_index.db" "${ROOT}/data/channel_index.db"
     mirror "$snap/derived/brasil-completa.m3u" "${ROOT}/playlists/current/brasil-completa.m3u"
     for file in "$snap"/derived/pais-*.m3u; do

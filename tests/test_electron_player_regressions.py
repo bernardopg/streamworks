@@ -13,7 +13,7 @@ import json
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_TSX = ROOT / "apps" / "hub" / "src" / "renderer" / "src" / "App.tsx"
-MAIN_TS = ROOT / "apps" / "hub" / "src" / "main" / "index.ts"
+MAIN_DIR = ROOT / "apps" / "hub" / "src" / "main"
 SECURITY_POLICY_TS = ROOT / "apps" / "hub" / "src" / "main" / "securityPolicy.ts"
 ELECTRON_VITE_CONFIG = ROOT / "apps" / "hub" / "electron.vite.config.ts"
 STATUS_OVERVIEW_TSX = (
@@ -43,6 +43,15 @@ VIDEOPLAYER_TSX = (
 )
 
 
+def _main_source() -> str:
+    """Código do processo principal inteiro: o contrato vale em qualquer módulo."""
+    return "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in sorted(MAIN_DIR.glob("*.ts"))
+        if not path.name.endswith((".test.ts", ".d.ts"))
+    )
+
+
 def test_app_uses_stable_player_mode_switch_callback() -> None:
     source = APP_TSX.read_text(encoding="utf-8")
 
@@ -52,7 +61,7 @@ def test_app_uses_stable_player_mode_switch_callback() -> None:
 
 
 def test_main_preload_path_supports_sandboxed_commonjs_output() -> None:
-    source = MAIN_TS.read_text(encoding="utf-8")
+    source = _main_source()
     vite_config = ELECTRON_VITE_CONFIG.read_text(encoding="utf-8")
 
     assert "getPreloadPath" in source
@@ -62,7 +71,7 @@ def test_main_preload_path_supports_sandboxed_commonjs_output() -> None:
 
 
 def test_hls_manifest_rewrite_uses_response_url_after_redirects() -> None:
-    source = MAIN_TS.read_text(encoding="utf-8")
+    source = _main_source()
 
     assert "const responseUrl = resp.url || targetUrl" in source
     # O rewrite usa baseUrl, que parte de responseUrl mas é corrigido via
@@ -74,7 +83,7 @@ def test_hls_manifest_rewrite_uses_response_url_after_redirects() -> None:
 
 
 def test_main_keeps_electron_security_preferences_enabled() -> None:
-    source = MAIN_TS.read_text(encoding="utf-8")
+    source = _main_source()
     policy = SECURITY_POLICY_TS.read_text(encoding="utf-8")
 
     assert "bypassCSP" not in source
@@ -88,7 +97,7 @@ def test_main_resolves_final_url_for_redirected_hls() -> None:
     segmentos com path absoluto (/hls/seg.ts) num manifest redirecionado vão
     para o host de origem → 403 → tela preta. resolveFinalUrl (net.request)
     obtém o host final pós-redirect para servir de base ao rewrite."""
-    source = MAIN_TS.read_text(encoding="utf-8")
+    source = _main_source()
     assert "function resolveFinalUrl" in source
     assert "net.request" in source
     assert 'activeReq.on("redirect"' in source
@@ -106,7 +115,7 @@ def test_main_enables_sandbox_with_commonjs_preload() -> None:
 
 def test_main_bridges_server_logs_to_renderer() -> None:
     """O painel Debug depende do ring buffer + IPC de logs."""
-    source = MAIN_TS.read_text(encoding="utf-8")
+    source = _main_source()
     preload = (ROOT / "apps" / "hub" / "src" / "preload" / "index.ts").read_text(
         encoding="utf-8"
     )
@@ -118,7 +127,7 @@ def test_main_bridges_server_logs_to_renderer() -> None:
 
 
 def test_main_validates_external_and_protocol_urls() -> None:
-    source = MAIN_TS.read_text(encoding="utf-8")
+    source = _main_source()
 
     assert "function safeHttpUrl" in source
     assert "function safePlaybackUrl" in source
@@ -154,7 +163,7 @@ def test_iptv_proto_prioritizes_binary_content_type_over_extension() -> None:
     """Streams MPEG-TS crus servidos numa URL .m3u8 (shorteners que
     redirecionam para video/mp2t) não podem ser reescritos como manifest —
     isso corrompe os bytes binários e causa tela preta no player."""
-    source = MAIN_TS.read_text(encoding="utf-8")
+    source = _main_source()
 
     assert "video/mp2t" in source
     assert "ctIsBinaryMedia" in source

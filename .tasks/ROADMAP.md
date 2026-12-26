@@ -57,17 +57,17 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M4 — App Android premium: Android 7+, TV e celular | 9 | 7 | 15 | 29% |
 | M5 — Pipeline em memória limitada | 2 | 0 | 7 | 22% |
 | M6 — Configuração ao vivo | 0 | 1 | 7 | 0% |
-| M7 — Hub e PWA: plataforma e distribuição | 8 | 2 | 7 | 47% |
+| M7 — Hub e PWA: plataforma e distribuição | 8 | 4 | 5 | 47% |
 | M8 — Addons, provedores do usuário e servidores remotos | 10 | 4 | 10 | 42% |
 | M9 — Catálogo único classificado e em produção | 8 | 1 | 1 | 80% |
 | M10 — Operação contínua e observável | 4 | 1 | 1 | 67% |
 | M11 — App nativo para iOS por sideload | 0 | 0 | 6 | 0% |
 | M12 — StreamWorks na TV Samsung (Tizen) | 0 | 0 | 7 | 0% |
-| M13 — Saneamento dos pipelines | 35 | 0 | 22 | 61% |
+| M13 — Saneamento dos pipelines | 38 | 1 | 18 | 67% |
 
 | Sprint | Datas | Done | In Progress | Progresso |
 |---|---|---|---|---|
-| [S00](sprints/S00.md) | 2026-12-11 a 2026-12-24 | 35/58 | 1 | 60% |
+| [S00](sprints/S00.md) | 2026-12-11 a 2026-12-24 | 38/58 | 2 | 66% |
 | [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | 12/13 | 1 | 92% |
 | [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | 13/20 | 4 | 65% |
 | [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | 0/7 | 3 | 0% |
@@ -77,8 +77,8 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | [S07](sprints/S07.md) | 2027-02-25 a 2027-03-10 | 0/6 | 1 | 0% |
 | [S08](sprints/S08.md) | 2027-03-11 a 2027-03-24 | 3/8 | 0 | 38% |
 | [S09](sprints/S09.md) | 2027-03-25 a 2027-04-07 | 2/7 | 1 | 29% |
-| [S10](sprints/S10.md) | 2027-04-08 a 2027-04-21 | 0/6 | 0 | 0% |
-| [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | 0/6 | 1 | 0% |
+| [S10](sprints/S10.md) | 2027-04-08 a 2027-04-21 | 0/6 | 1 | 0% |
+| [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | 0/6 | 2 | 0% |
 | [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 2/11 | 1 | 18% |
 | [S13](sprints/S13.md) | 2027-05-20 a 2027-06-02 | 0/5 | 0 | 0% |
 | [S14](sprints/S14.md) | 2027-06-03 a 2027-06-16 | 0/8 | 0 | 0% |

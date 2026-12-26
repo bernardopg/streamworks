@@ -242,3 +242,33 @@ def test_interrupted_second_part(tmp_path, monkeypatch):
             == d["sha256"]
         )
     assert len(list(out.iterdir())) == 4
+
+
+def test_warm_scopes_and_reuse(tmp_path, capsys):
+    import time
+
+    state = tmp_path / "state.json"
+    now = time.time()
+    state.write_text(
+        json.dumps(
+            {
+                "requested": True,
+                "countries": {"BR": now, "PT": now, "US": now - 8 * 86400},
+            }
+        )
+    )
+    index = tmp_path / "input.db"
+    write(index, [card(str(i)) for i in range(100)])
+    args = ["--index", str(index), "--warm-state", str(state)]
+    assert v3.main(args) == 0
+    old = tmp_path / "old"
+    out = tmp_path / "catalog-v3"
+    out.rename(old)
+    assert v3.main(args + ["--reuse", str(old)]) == 0
+    assert v3.main(args + ["--verify"]) == 0
+    assert (out / "BR/manifest.json").is_file()
+    assert not (out / "US").exists() and not (out / "PT").exists()
+    parts = list(out.rglob("*.json.gz"))
+    assert parts and all(p.samefile(old / p.relative_to(out)) for p in parts)
+    assert not (out / "manifest.json").samefile(old / "manifest.json")
+    assert "reutilizados" in capsys.readouterr().out

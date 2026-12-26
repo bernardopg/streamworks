@@ -1,3 +1,4 @@
+import { canOpenDirect, clearLogoBlocks, rememberBlock } from '@/lib/directMedia'
 import { useState } from 'react'
 import type { SyntheticEvent } from 'react'
 import type { Channel } from '@/types'
@@ -87,6 +88,7 @@ function logoFailed(logo: string): boolean {
 /** Só para testes. */
 export function forgetFailedLogos(): void {
   failedLogos.clear()
+  clearLogoBlocks()
 }
 
 interface LoadState {
@@ -102,7 +104,11 @@ export default function ChannelLogo({ channel, className = '', size = 'md', padd
   const signature = logos.join('\u0000')
   const [state, setState] = useState<LoadState>({ signature, index: 0, loadedSrc: '' })
   const activeIndex = state.signature === signature ? state.index : 0
-  const src = logos[activeIndex] ? logoSrc(logos[activeIndex]) : ''
+  const logo = logos[activeIndex] ?? ''
+  const origin = logo.startsWith('//') ? 'https:' + logo : logo
+  // Uma falha em outro card não deve trocar uma imagem já decodificada.
+  const src = state.signature === signature && state.loadedSrc
+    ? state.loadedSrc : canOpenDirect(origin, 'logo') ? origin : logoSrc(logo)
   const loaded = state.signature === signature && state.loadedSrc === src && Boolean(src)
   const background = gradientFor(channel.id)
   const fontSize = size === 'sm' ? 'text-xs' : size === 'lg' ? 'text-2xl' : 'text-base'
@@ -116,6 +122,7 @@ export default function ChannelLogo({ channel, className = '', size = 'md', padd
     } catch {
       if (!image.complete || image.naturalWidth === 0) return
     }
+    if (!image.isConnected || image.getAttribute('src') !== src) return
     setState(current => {
       const currentIndex = current.signature === signature ? current.index : 0
       if (currentIndex !== activeIndex) return current
@@ -127,7 +134,8 @@ export default function ChannelLogo({ channel, className = '', size = 'md', padd
   // mesmo índice.
   const tryNextLogo = () => {
     const failed = logos[activeIndex]
-    if (failed) failedLogos.set(failed, Date.now())
+    if (failed && src === origin && /^https:/i.test(origin)) rememberBlock(origin, 'logo')
+    else if (failed) failedLogos.set(failed, Date.now())
     setState({ signature: '', index: 0, loadedSrc: '' })
   }
 

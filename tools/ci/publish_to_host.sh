@@ -106,6 +106,12 @@ if "${RSYNC[@]}" --no-owner --no-group --no-perms --include '*.json' --exclude '
     echo "$(stamp) funil: seção de reprodução não atualizada" >&2
 fi
 
+# O cálculo usa os países recentes do v2 do host no próximo pacote v3.
+# Sem estado (host antigo), segue com o global. A validade é conferida na leitura.
+"${RSYNC[@]}" --no-owner --no-group --no-perms --ignore-missing-args \
+  "${HOST}:${REMOTE_ROOT}/data/catalog_v2_state.json" "${DATA_DIR}/catalog_v2_host.json" ||
+  echo "$(stamp) demanda do catálogo v2 indisponível" >&2
+
 # Somente hashes de falhas. A ausência em hosts antigos não bloqueia o envio.
 mkdir -p "${DATA_DIR}/vod-recheck"
 "${RSYNC[@]}" --no-owner --no-group --no-perms --include '*.txt' --exclude '*' \

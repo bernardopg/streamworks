@@ -12,6 +12,7 @@ Complementa `docs/catalog-auth-v2.md`, que descreve autenticação e transporte.
 | `streamworks_catalog_manifest_v2` | `GET /api/catalog-v2/manifest` | `control_room_server.py` | Hub, Android |
 | `streamworks_catalog_chunk_v2` | `GET /api/catalog-v2/chunks/<run_id>/<chunk_id>` | `control_room_server.py` | Hub, Android |
 | `streamworks_catalog_manifest_v2` (recorte) | `GET /api/catalog-v2/manifest?country=XX` | `control_room_server.py` | Android |
+| `streamworks_catalog_v3` | `GET /api/catalog-v3/manifest` e `GET /api/catalog-v3/parts/<sha256>` (`?country=XX` opcional) | `catalog_v3.py` | nenhum ainda ([ADR](../architecture/catalog-v3.md)) |
 | `streamworks_vod_snapshot_v1` | `playlists/vod-current.json` | `streamworks vod` | Control Room |
 
 O recorte por país usa os mesmos dois contratos: o manifesto ganha o campo

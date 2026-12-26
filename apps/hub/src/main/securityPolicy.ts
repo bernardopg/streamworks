@@ -8,6 +8,7 @@ export const TRUSTED_IPC_CHANNELS = [
   'mpv:play',
   'shell:open',
   'stream:probe',
+  'updates:request',
   'window:get-preferences',
   'window:set-minimize-to-tray',
   'window:minimize',

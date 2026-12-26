@@ -48,6 +48,7 @@ describe('securityPolicy', () => {
       'mpv:play',
       'shell:open',
       'stream:probe',
+      'updates:request',
       'window:get-preferences',
       'window:set-minimize-to-tray',
       'window:minimize',
