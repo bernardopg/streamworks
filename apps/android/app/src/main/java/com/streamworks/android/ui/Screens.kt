@@ -142,7 +142,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
     ) {
         val snap = snapshot
         // Ficha ou player abertos por cima: ao fechar, o foco volta ao cartão.
-        if (!isInPip) OverlayFocusHost(overlayOpen = details != null || nowPlaying != null) { when (snap) {
+        if (!isInPip) OverlayFocusHost(overlayOpen = details != null || nowPlaying != null || (tvRoot && remoteDestination != null)) { when (snap) {
             null -> SyncScreen(
                 progress,
                 onRetry = vm::sync,
@@ -266,7 +266,7 @@ private fun ConnectionSection(
 }
 
 @Composable
-private fun CatalogScreen(
+internal fun CatalogScreen(
     vm: CatalogViewModel,
     snap: CatalogSnapshot,
     controlRoomUrl: String,
@@ -324,7 +324,7 @@ private fun CatalogScreen(
     }
 
     val syncing = progress.phase == SyncPhase.FETCHING || progress.phase == SyncPhase.BUILDING
-    val columns = LocalDeviceProfile.current.posterColumns
+    val columns = if (LocalFormFactor.current == FormFactor.TV) 1 else LocalDeviceProfile.current.posterColumns
     val profile = LocalDeviceProfile.current
     val tv = LocalFormFactor.current == FormFactor.TV
     // Consumido pelo herói da TV na primeira vez que ele aparece (ATV-05).
@@ -343,13 +343,59 @@ private fun CatalogScreen(
         }
     }
     BackHandler(enabled = tv && !overlayOpen && !exitArmed) {
-        if (selectedCategory != null) vm.selectCategory(null) else exitArmed = true
+        when {
+            selectedSection != null -> vm.selectSection(null)
+            selectedCategory != null -> vm.selectCategory(null)
+            else -> exitArmed = true
+        }
+    }
+    val rail = remember { TvRailFocus() }
+    val selection = tvSelection(selectedCategory, homeFocus)
+    val homeList = androidx.compose.foundation.lazy.rememberLazyListState()
+    val searchList = androidx.compose.foundation.lazy.rememberLazyListState()
+    val chips = remember { androidx.compose.ui.focus.FocusRequester() }
+    var pending by remember { mutableStateOf<TvAction?>(null) }
+    LaunchedEffect(tv) {
+        if (tv && !overlayOpen && !searchOpen && heroInitialFocus.value &&
+            (selectedCategory != null || homeFocus != null || vm.heroItems(snap).isEmpty())
+        ) {
+            androidx.compose.runtime.withFrameNanos { }
+            searchInput.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard)
+            if (rail.content.requestFocus()) heroInitialFocus.value = false
+        }
+    }
+    LaunchedEffect(pending, settingsOpen, searchOpen, selectedCategory, homeFocus, overlayOpen) {
+        if (tv && searchOpen) {
+            pending = TvAction.SEARCH
+            return@LaunchedEffect
+        }
+        val action = pending ?: return@LaunchedEffect
+        if (settingsOpen || searchOpen || overlayOpen) return@LaunchedEffect
+        when (action) {
+            TvAction.SEARCH, TvAction.SETTINGS -> {
+                androidx.compose.runtime.withFrameNanos { }
+                rail.targets.getValue(action).requestFocus()
+            }
+            else -> {
+                if (selectedCategory != null || (action == TvAction.FAVORITES) != (homeFocus == HomeFocus.FAVORITES)) return@LaunchedEffect
+                homeList.scrollToItem(0)
+                androidx.compose.runtime.withFrameNanos { }
+                if (action == TvAction.LIVE) {
+                    homeList.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "chips" }?.let {
+                        homeList.scrollToItem(it.index)
+                    }
+                }
+                val target = if (action == TvAction.LIVE) chips else rail.content
+                if (!runCatching { target.requestFocus() }.getOrDefault(false)) rail.content.requestFocus()
+            }
+        }
+        pending = null
     }
     ModalNavigationDrawer(
         drawerState = drawer,
-        gesturesEnabled = !searchOpen && !settingsOpen,
+        gesturesEnabled = !tv && !searchOpen && !settingsOpen,
         drawerContent = {
-            CatalogDrawer(
+            if (!tv) CatalogDrawer(
                 categories = snap.categories, selectedCategory = selectedCategory, homeFocus = homeFocus,
                 onHome = { navigate { vm.selectCategory(null) } },
                 onCategory = { slug -> navigate { vm.selectCategory(slug) } },
@@ -376,12 +422,14 @@ private fun CatalogScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
         LazyColumn(
-            Modifier.fillMaxSize().safeAreaPadding(),
+            Modifier.fillMaxSize().safeAreaPadding()
+                .then(if (tv && !searchOpen) Modifier.padding(start = TV_RAIL_ICON).tvCatalogFocus(rail, selection) else Modifier),
+            state = if (tv && searchOpen) searchList else homeList,
             contentPadding = PaddingValues(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             // Top bar; com a busca aberta a SearchBar ocupa o mesmo lugar.
-            item {
+            if (!tv || searchOpen) item {
                 if (searchOpen) Spacer(Modifier.height(56.dp)) else TopBar(
                     title = "StreamWorks",
                     subtitle = topBarSubtitle(tv, snap),
@@ -409,6 +457,7 @@ private fun CatalogScreen(
                     profile,
                     tv = tv,
                     heroInitialFocus = heroInitialFocus,
+                    chipsFocus = if (tv) chips else null,
                 )
             } else {
                 searchContent(
@@ -421,11 +470,35 @@ private fun CatalogScreen(
         }
         }
 
+        if (tv && !searchOpen) TvRail(rail, selection, active = !overlayOpen && !settingsOpen) { action ->
+            exitArmed = false
+            when (action) {
+                TvAction.MOVIES -> vm.openRemote("cinema")
+                TvAction.SERIES -> vm.openRemote("series")
+                TvAction.SEARCH -> {
+                    searchList.requestScrollToItem(0)
+                    vm.openSearch()
+                }
+                TvAction.SETTINGS -> {
+                    settingsOpen = true
+                    pending = action
+                }
+                TvAction.FAVORITES -> {
+                    vm.showFavorites()
+                    pending = action
+                }
+                TvAction.HOME, TvAction.LIVE -> {
+                    vm.selectCategory(null)
+                    pending = action
+                }
+            }
+        }
+
         // Overlay de busca (cobre o topo quando aberto).
         AnimatedVisibility(
             visible = searchOpen,
             enter = fadeIn() + slideInVertically { -it / 4 },
-            exit = fadeOut() + slideOutVertically { -it / 4 },
+            exit = if (tv) androidx.compose.animation.ExitTransition.None else fadeOut() + slideOutVertically { -it / 4 },
         ) {
             SearchBar(
                 query = query,
@@ -440,7 +513,7 @@ private fun CatalogScreen(
         AnimatedVisibility(
             visible = settingsOpen,
             enter = fadeIn() + slideInVertically { it / 4 },
-            exit = fadeOut() + slideOutVertically { it / 4 },
+            exit = if (tv) androidx.compose.animation.ExitTransition.None else fadeOut() + slideOutVertically { it / 4 },
         ) {
             // ATV-11: a tela de conexões é desenhada sobre o catálogo. Sem
             // pedir o foco e sem prendê-lo, as setas andavam pelos cartões
@@ -459,7 +532,7 @@ private fun CatalogScreen(
                     .background(SW.Ink)
                     .safeAreaPadding()
                     .imePadding()
-                    .focusProperties { onExit = { cancelFocusChange() } }
+                    .focusProperties { onExit = { if (settingsOpen && !overlayOpen) cancelFocusChange() } }
                     .focusGroup()
                     .verticalScroll(rememberScrollState())
                     .padding(24.dp),
@@ -500,8 +573,24 @@ private fun CatalogScreen(
                         }
                     }
                     Spacer(Modifier.height(22.dp))
+                    if (tv) {
+                        ControlRoomPanel(
+                            url = controlRoomUrl,
+                            tokenConfigured = catalogTokenConfigured,
+                            error = endpointError,
+                            onSave = vm::saveControlRoomUrl,
+                            onClear = vm::clearControlRoomUrl,
+                            initiallyExpanded = true,
+                        )
+                        Spacer(Modifier.height(22.dp))
+                        TvSettingsAction("Compartilhar diagnóstico", vm::exportDiagnostics)
+                        TvSettingsAction("Atualizar fontes", vm::sync)
+                        TvSettingsAction("Estatísticas") { vm.openRemote("stats") }
+                        TvSettingsAction("Addons") { vm.openRemote("addons") }
+                        Spacer(Modifier.height(22.dp))
+                    }
                     ConnectionSection(vm, controlRoomUrl, snap, progress, preferencesSync, onCinema = {
-                        settingsOpen = false
+                        if (!tv) settingsOpen = false
                         vm.openRemote("cinema")
                     })
                     // ATV-14: o escopo só existe no modo conectado.
@@ -517,7 +606,7 @@ private fun CatalogScreen(
                         )
                     }
                     Spacer(Modifier.height(22.dp))
-                    ControlRoomPanel(
+                    if (!tv) ControlRoomPanel(
                         url = controlRoomUrl,
                         tokenConfigured = catalogTokenConfigured,
                         error = endpointError,

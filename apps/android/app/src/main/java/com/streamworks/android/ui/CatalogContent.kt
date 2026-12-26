@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,6 +104,7 @@ fun LazyListScope.homeContent(
     profile: DeviceProfile,
     tv: Boolean = false,
     heroInitialFocus: androidx.compose.runtime.MutableState<Boolean>? = null,
+    chipsFocus: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     val hero = vm.heroItems(snap)
 
@@ -124,6 +126,7 @@ fun LazyListScope.homeContent(
     // 1. Chips de categoria PRIMEIRO (mais operacional)
     item(key = "chips") {
         LazyRow(
+            modifier = if (chipsFocus != null) Modifier.focusRequester(chipsFocus).focusGroup() else Modifier,
             contentPadding = PaddingValues(horizontal = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
@@ -169,6 +172,7 @@ fun LazyListScope.homeContent(
                 )
             } else {
                 CategoryRail(
+                    loadGuide = if (LocalFormFactor.current == FormFactor.TV) vm::railGuide else null,
                     title = title,
                     groups = library.cards,
                     isFavorite = { vm.isFavorite(it) },
@@ -188,6 +192,7 @@ fun LazyListScope.homeContent(
         if (favoriteCards.cards.isNotEmpty()) {
             item(key = "favs") {
                 CategoryRail(
+                    loadGuide = if (LocalFormFactor.current == FormFactor.TV) vm::railGuide else null,
                     title = "Favoritos",
                     groups = favoriteCards.cards,
                     isFavorite = { vm.isFavorite(it) },
@@ -203,6 +208,7 @@ fun LazyListScope.homeContent(
         if (recents.cards.isNotEmpty()) {
             item(key = "recent") {
                 CategoryRail(
+                    loadGuide = if (LocalFormFactor.current == FormFactor.TV) vm::railGuide else null,
                     title = "Continue assistindo",
                     groups = recents.cards,
                     isFavorite = { vm.isFavorite(it) },
@@ -298,6 +304,7 @@ fun LazyListScope.homeContent(
             } else {
                 item(key = sectionKey) {
                     CategoryRail(
+                        loadGuide = if (LocalFormFactor.current == FormFactor.TV) vm::railGuide else null,
                         title = title,
                         groups = sectionGroups,
                         isFavorite = { vm.isFavorite(it) },
@@ -336,6 +343,7 @@ private fun LazyListScope.pagedCategory(
     } else {
         item(key = sectionKey) {
             CategoryRail(
+                loadGuide = if (LocalFormFactor.current == FormFactor.TV) vm::railGuide else null,
                 title = cat.title,
                 groups = view.cards,
                 isFavorite = { vm.isFavorite(it) },
@@ -433,7 +441,7 @@ fun LazyListScope.searchContent(
                         "Limpar",
                         color = SW.VioletSoft,
                         style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.clickable { vm.clearSearchHistory() }.padding(6.dp),
+                        modifier = Modifier.tvFocusHalo(8).clickable { vm.clearSearchHistory() }.padding(6.dp),
                     )
                 }
             }

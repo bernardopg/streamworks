@@ -328,7 +328,9 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
             else -> onClose()
         }
     }
-    LaunchedEffect(state.standalone) {
+    // No acesso direto a Séries, focar Filmes faria OK trocar de aba.
+    val entryTab = if (tvSearch && tabs.any { it.first == state.kind }) state.kind else tabs.first().first
+    LaunchedEffect(state.standalone, entryTab) {
         if (!keyboardFocus) return@LaunchedEffect
         repeat(FOCUS_TRAP_FRAMES) {
             withFrameNanos { }
@@ -375,8 +377,8 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                 LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-                items(tabs) { (kind, title) ->
-                    SelectChip(title, kind == state.kind, { vm.load(kind, query) }, if (kind == tabs.first().first) Modifier.focusRequester(firstTab) else Modifier)
+                items(tabs, key = { it.first }) { (kind, title) ->
+                    SelectChip(title, kind == state.kind, { vm.load(kind, query) }, if (kind == entryTab) Modifier.focusRequester(firstTab) else Modifier)
                 }
             }
         } else {

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -423,23 +424,32 @@ fun HeroTv(
     val profile = LocalDeviceProfile.current
     val pool = remember(items) { items.take(5) }
     var index by remember(pool) { mutableIntStateOf(0) }
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    var focusInside by remember { mutableStateOf(false) }
     val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-
-    LaunchedEffect(pool, pressed, focusInside, profile.tier) {
-        if (!heroAutoAdvance(profile.tier, pool.size, focusInside, pressed)) return@LaunchedEffect
-        while (true) {
-            delay(7000)
-            index = (index + 1) % pool.size
+    val rotation = if (profile.tier == DeviceTier.LOW || pool.size < 2) Modifier else {
+        val interaction = remember { MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
+        var focusInside by remember { mutableStateOf(false) }
+        LaunchedEffect(pool, pressed, focusInside) {
+            if (!heroAutoAdvance(profile.tier, pool.size, focusInside, pressed)) return@LaunchedEffect
+            while (true) {
+                delay(7000)
+                index = (index + 1) % pool.size
+            }
         }
+        Modifier.onFocusChanged { focusInside = it.hasFocus }.pressTracking(interaction)
     }
+    val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
     LaunchedEffect(Unit) {
-        if (requestInitialFocus.value) {
-            requestInitialFocus.value = false
+        if (!requestInitialFocus.value) return@LaunchedEffect
+        // O launcher pode devolver a TV em modo de toque. Nesse estado o
+        // clickable recusa o foco e o primeiro OK selecionaria outro alvo.
+        inputMode.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard)
+        repeat(FOCUS_TRAP_FRAMES) {
             androidx.compose.runtime.withFrameNanos { }
-            runCatching { playFocus.requestFocus() }
+            if (playFocus.requestFocus()) {
+                requestInitialFocus.value = false
+                return@LaunchedEffect
+            }
         }
     }
 
@@ -449,10 +459,9 @@ fun HeroTv(
     Box(
         modifier
             .fillMaxWidth()
-            .aspectRatio(TV_HERO_ASPECT)
+            .heightIn(min = 224.dp).aspectRatio(TV_HERO_ASPECT)
             .clip(RoundedCornerShape(22.dp))
-            .onFocusChanged { focusInside = it.hasFocus }
-            .pressTracking(interaction),
+            .then(rotation),
     ) {
         // No LOW não há crossfade: troca seca, sem compor duas camadas.
         if (profile.tier == DeviceTier.LOW) {
@@ -464,13 +473,13 @@ fun HeroTv(
         }
 
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp),
+            Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(32.dp),
         ) {
             Column(
                 Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     "EM DESTAQUE",
@@ -481,11 +490,11 @@ fun HeroTv(
                 Text(
                     current.display_name,
                     color = SW.TextPrimary,
-                    style = MaterialTheme.typography.displaySmall,
+                    style = MaterialTheme.typography.headlineLarge,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     CountryBadge(current.country)
                     QualityBadge(current.quality)
                     Text(

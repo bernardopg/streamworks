@@ -53,7 +53,16 @@ fun StreamworksApp(
                         startup == "addons" -> vm.openRemote("addons")
                     }
                 }
-                StreamworksRoot(vm, isInPip)
+                if (formFactor == FormFactor.TV && !isInPip) {
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    val scale = com.streamworks.android.ui.tvScale(maxWidth.value)
+                    val tvDensity = remember(density, scale) {
+                        androidx.compose.ui.unit.Density(density.density * scale, density.fontScale)
+                    }
+                    CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides tvDensity) {
+                        StreamworksRoot(vm, isInPip)
+                    }
+                } else StreamworksRoot(vm, isInPip)
             }
         }
     }

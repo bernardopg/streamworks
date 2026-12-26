@@ -109,7 +109,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
         when (destination) {
             "stats" -> loadStats()
             "addons" -> loadAddons()
-            else -> { load(); discoverAddons() }
+            else -> { load(if (destination == "series") "series" else "movies"); discoverAddons() }
         }
     }
 

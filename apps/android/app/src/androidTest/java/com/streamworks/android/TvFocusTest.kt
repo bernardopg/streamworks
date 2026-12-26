@@ -22,10 +22,24 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusGroup
+import com.streamworks.android.ui.CategoryRail
+import com.streamworks.android.data.GuideEntry
+import com.streamworks.android.data.GuideProgramme
+import com.streamworks.android.ui.CatalogScreen
+import com.streamworks.android.ui.CatalogViewModel
+import com.streamworks.android.catalog.Category
+import com.streamworks.android.catalog.CatalogSnapshot
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -71,11 +85,40 @@ import org.junit.runner.RunWith
 class TvFocusTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    private fun awaitDpad() {
+        val decor = compose.runOnUiThread { compose.activity.window.decorView }
+        compose.waitUntil(timeoutMillis = 5_000) { decor.hasWindowFocus() }
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        // API 24: setInTouchMode altera o WindowManager, mas a ViewRoot da
+        // janela já aberta ainda pode continuar em modo de toque.
+        compose.runOnUiThread { if (decor.isInTouchMode) decor.requestFocusFromTouch() }
+        compose.waitUntil(timeoutMillis = 5_000) { decor.hasWindowFocus() && !decor.isInTouchMode }
+    }
+
     private fun key(code: Int, times: Int = 1) {
+        // O diálogo do teclado tem janela própria. Aguarde a janela do alvo,
+        // não a Activity que está atrás dela.
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
         repeat(times) {
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(code)
+            instrumentation.setInTouchMode(false)
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(isRoot()).fetchSemanticsNodes().any { node ->
+                    val view = node.root as? android.view.View
+                    if (view != null && view.hasWindowFocus() && view.isInTouchMode) {
+                        compose.runOnUiThread { view.requestFocusFromTouch() }
+                    }
+                    view != null && view.hasWindowFocus() && !view.isInTouchMode
+                }
+            }
+            instrumentation.sendKeyDownUpSync(code)
             compose.waitForIdle()
         }
+    }
+
+    private fun enterFromTop() {
+        // No API 24, ao sair do toque a janela pode já focar o primeiro botão.
+        awaitDpad()
+        if (compose.onAllNodes(isFocused()).fetchSemanticsNodes().isEmpty()) key(KeyEvent.KEYCODE_DPAD_DOWN)
     }
 
     private fun variant(id: String, source: String) =
@@ -109,6 +152,115 @@ class TvFocusTest {
         Text(label, Modifier.padding(8.dp).focusHalo(8).clickable(onClick = onClick).padding(8.dp))
     }
 
+    private fun catalog(startInTouchMode: Boolean = false): CatalogViewModel {
+        if (startInTouchMode) {
+            val decor = compose.runOnUiThread { compose.activity.window.decorView }
+            compose.waitUntil(5_000) { decor.hasWindowFocus() }
+            InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        } else awaitDpad()
+        val items = listOf(group("um", "Canal 1", "fixture"))
+        val snap = CatalogSnapshot(
+            1, 1, 1, listOf(Category("destaque", "Destaque", 1)),
+            mapOf("destaque" to items), emptyMap(),
+        )
+        val vm = compose.runOnUiThread {
+            CatalogViewModel(compose.activity.application, snap)
+        }
+        compose.setContent {
+            Tv {
+                Box(Modifier.tvBackToHandlers()) {
+                    OverlayFocusHost(false) { CatalogScreen(vm, snap, "", false, null) }
+                }
+            }
+        }
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("Assistir") and isFocused()).fetchSemanticsNodes().size == 1
+        }
+        return vm
+    }
+
+    @Test fun scrollingRailShowsTheWholeFocusedCardWithItsGuide() {
+        awaitDpad()
+        val row = FocusRequester()
+        val groups = (1..12).map { group("c$it", "Canal $it", "fixture") }
+        compose.setContent {
+            Tv {
+                Box(Modifier.width(620.dp).focusRequester(row).focusGroup()) {
+                    CategoryRail(
+                        title = "Ao vivo", groups = groups, isFavorite = { false },
+                        onClick = {}, onToggleFavorite = {},
+                        loadGuide = { window ->
+                            window.associate { channel ->
+                                channel.key to GuideEntry(GuideProgramme("Jornal"), GuideProgramme("Filme"))
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        compose.runOnIdle { row.requestFocus() }
+        key(KeyEvent.KEYCODE_DPAD_RIGHT, 7)
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(isFocused() and hasText("Agora · Jornal")).fetchSemanticsNodes().size == 1
+        }
+        val card = compose.onNode(isFocused()).assert(hasText("Canal 8")).assert(hasText("A seguir · Filme"))
+        val node = card.fetchSemanticsNode()
+        assertEquals(node.size.width.toFloat(), node.boundsInRoot.width, 1f)
+        assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+    }
+
+    @Test fun homePlaysTheDisplayedChannelWithOneKey() {
+        val vm = catalog(startInTouchMode = true)
+        compose.onAllNodes(hasText("Canal 1"))[0].assertIsDisplayed()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals("um", vm.nowPlaying.value?.group?.key) }
+    }
+
+    @Test fun leftRightSearchAndBackRestoreTheActivator() {
+        val vm = catalog()
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        compose.onNodeWithTag("rail-HOME").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.onNodeWithText("Assistir").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        key(KeyEvent.KEYCODE_DPAD_DOWN, 5)
+        compose.onNodeWithTag("rail-SEARCH").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithContentDescription("1").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.waitUntil(5_000) { vm.searchResults.value.groups.singleOrNull()?.key == "um" }
+        key(KeyEvent.KEYCODE_DPAD_DOWN, 6)
+        compose.onNodeWithText("Canal 1").assertIsDisplayed()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals("um", vm.details.value?.key) }
+        key(KeyEvent.KEYCODE_BACK)
+        compose.onNodeWithTag("rail-SEARCH").assertIsFocused()
+    }
+
+    @Test fun connectionsEditServerAndMaskedTokenAndReturnToSettings() {
+        catalog()
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        key(KeyEvent.KEYCODE_DPAD_DOWN, 6)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithContentDescription("Fechar configuracoes").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_DOWN, 2)
+        compose.onNodeWithText("Endereço do servidor").assertIsFocused()
+        for (expected in listOf("Endereço do servidor · 1", "Token de catálogo · •")) {
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            compose.onNodeWithContentDescription("1").assertIsFocused()
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            key(KeyEvent.KEYCODE_BACK)
+            compose.onNodeWithText(expected).assertIsFocused()
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+        }
+        val http = compose.onNodeWithText("Permitir http:// (rede local sem TLS)")
+        http.assertIsFocused().assertIsOff()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        http.assertIsOn()
+        key(KeyEvent.KEYCODE_BACK)
+        compose.onNodeWithTag("rail-SETTINGS").assertIsFocused()
+    }
+
     // ---- Herói --------------------------------------------------------------
 
     @Test
@@ -123,7 +275,7 @@ class TvFocusTest {
                 }
             }
         }
-        key(KeyEvent.KEYCODE_DPAD_DOWN) // entra no foco (Topo)
+        enterFromTop()
         compose.onNodeWithText("Topo").assertIsFocused()
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         // Regressão: antes o foco parava no contêiner do herói (clickable vazio),
@@ -442,7 +594,7 @@ class TvFocusTest {
                 }
             }
         }
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        enterFromTop()
         compose.onNodeWithText("Fora").assertIsFocused()
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.runOnIdle { assertTrue(open) }
@@ -478,10 +630,7 @@ class TvFocusTest {
 
     private fun openEpisodeList(vm: RemoteHubViewModel, state: () -> RemoteHubState) {
         // A Activity pode estar RESUMED antes de a janela receber o foco no emulador.
-        val decor = compose.runOnUiThread { compose.activity.window.decorView }
-        compose.waitUntil(timeoutMillis = 5_000) { decor.hasWindowFocus() }
-        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
-        compose.waitUntil(timeoutMillis = 5_000) { decor.hasWindowFocus() && !decor.isInTouchMode }
+        awaitDpad()
         compose.setContent { Tv { Box(Modifier.tvBackToHandlers()) { CinemaScreen(state(), vm, {}, {}) } } }
         // A grade é lazy. Aguarde o efeito do app sem injetar foco ou teclas.
         compose.waitUntil(timeoutMillis = 5_000) {

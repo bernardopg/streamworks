@@ -68,7 +68,7 @@ fun PlayerActionPill(
         Modifier
             .size(48.dp)
             .clip(androidx.compose.foundation.shape.CircleShape)
-            .glassSurface(24)
+            .glassSurface(24).tvFocusHalo(24)
             .clickable { haptic(); onClick() },
         contentAlignment = Alignment.Center,
     ) {

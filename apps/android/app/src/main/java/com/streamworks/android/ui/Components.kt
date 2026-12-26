@@ -53,6 +53,10 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import com.streamworks.android.catalog.ChannelGroup
+import com.streamworks.android.data.GuideEntry
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 
 // ---- Logo / fallback -----------------------------------------------------
 
@@ -208,6 +212,7 @@ fun PosterCard(
     onClick: (ChannelGroup) -> Unit,
     onToggleFavorite: (ChannelGroup) -> Unit,
     modifier: Modifier = Modifier,
+    guide: GuideEntry? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val haptic = rememberHaptics()
@@ -240,7 +245,7 @@ fun PosterCard(
         Box(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 10f)
+                .aspectRatio(if (tv) 16f / 9f else 16f / 10f)
                 .then(if (tv) Modifier else Modifier.clip(posterShape))
                 .then(if (pressed) Modifier.neonGlow(SW.Violet, 14, 0.5f) else Modifier)
                 .background(SW.Elevated, posterShape),
@@ -322,6 +327,10 @@ fun PosterCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (tv && guide != null) {
+            guide.now?.let { Text("Agora · ${it.title}", color = SW.TextSecondary, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            guide.next?.let { Text("A seguir · ${it.title}", color = SW.TextMuted, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
         // TV: a segunda linha repetia o nome em maiúsculas ("SBT NEWS") ou
         // mostrava o id técnico da fonte ("br-m3u-cl"). Na tela de 3 metros é
         // ruído, custa uma chamada de desenho por cartão e corta o título do
@@ -443,6 +452,7 @@ fun CategoryRail(
     onCardShown: ((Int) -> Unit)? = null,
     /** Há mais cartões chegando: marcadores sem foco no fim da fileira. */
     loadingMore: Boolean = false,
+    loadGuide: (suspend (List<ChannelGroup>) -> Map<String, GuideEntry>)? = null,
 ) {
     if (groups.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -457,7 +467,22 @@ fun CategoryRail(
         // Na TV, voltar a uma fileira pelo D-pad devolve o foco ao último
         // cartão dela, não ao que estiver mais perto na vertical.
         val tv = LocalFormFactor.current == FormFactor.TV
+        val row = rememberLazyListState()
+        val guide = remember(groups, loadGuide) { mutableStateOf(emptyMap<String, GuideEntry>()) }
+        if (tv && loadGuide != null) LaunchedEffect(row, groups, loadGuide) {
+            // Uma janela por lote, sem recompor por pixel nem abrir uma conexão por cartão.
+            snapshotFlow { row.firstVisibleItemIndex / 6 }.collectLatest { page ->
+                kotlinx.coroutines.delay(250)
+                val start = (page * 6).coerceAtMost(groups.size)
+                val window = groups.subList(start, minOf(start + 12, groups.size))
+                while (true) {
+                    guide.value = loadGuide(window)
+                    kotlinx.coroutines.delay(60_000)
+                }
+            }
+        }
         LazyRow(
+            state = row,
             modifier = if (tv) Modifier.focusRestorer() else Modifier,
             contentPadding = PaddingValues(horizontal = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -466,6 +491,7 @@ fun CategoryRail(
                 if (onCardShown != null) LaunchedEffect(index, groups.size) { onCardShown(index) }
                 PosterCard(
                     group = g,
+                    guide = if (tv) guide.value[g.key] else null,
                     isFavorite = isCardFavorite?.invoke(g) ?: isFavorite(g.primary.id),
                     onClick = onClick,
                     onToggleFavorite = onToggleFavorite,
@@ -589,7 +615,7 @@ fun CategoryChip(label: String, count: Int, selected: Boolean, onClick: () -> Un
     Box(
         Modifier
             .clip(RoundedCornerShape(10.dp))
-            .then(if (selected) Modifier.neonGlow(SW.Violet, 10, 0.35f) else Modifier)
+            .then(if (selected && !(LocalFormFactor.current == FormFactor.TV && LocalDeviceProfile.current.tier == DeviceTier.LOW)) Modifier.neonGlow(SW.Violet, 10, 0.35f) else Modifier)
             .background(bg, RoundedCornerShape(10.dp))
             .then(if (selected) Modifier else Modifier.glassSurface(10))
             .focusHalo(10)

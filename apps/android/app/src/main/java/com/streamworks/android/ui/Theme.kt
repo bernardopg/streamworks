@@ -180,3 +180,8 @@ fun BrandMark(size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) 
 fun Modifier.appBackground(): Modifier =
     if (LocalDeviceProfile.current.richBackdrop) background(SW.appBackground) else background(SW.Ink)
 
+
+// Base 10-foot. A densidade local escala dp e sp juntos, mantendo fontScale.
+internal val TV_RAIL_ICON = 48.dp
+internal val TV_RAIL_OPEN = 192.dp
+internal fun tvScale(widthDp: Float): Float = (widthDp / 960f).coerceIn(0.75f, 2f)

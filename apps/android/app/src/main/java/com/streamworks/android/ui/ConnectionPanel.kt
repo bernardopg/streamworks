@@ -72,28 +72,28 @@ internal fun ConnectionPanel(
                 "Cast exige que a TV também alcance a URL do vídeo; a VPN do celular não é compartilhada com a TV.",
             color = SW.TextMuted, style = MaterialTheme.typography.bodySmall,
         )
-        OutlinedButton(onClick = {
+        OutlinedButton(modifier = Modifier.tvFocusHalo(24), onClick = {
             openExternal(context, context.packageManager.getLaunchIntentForPackage("com.tailscale.ipn")
                 ?: Intent(Settings.ACTION_VPN_SETTINGS))
         }) { Text("Abrir Tailscale / configurações de VPN") }
         if (base.isNotBlank()) {
-            OutlinedButton(onClick = { checking = true }, enabled = !checking) {
+            OutlinedButton(modifier = Modifier.tvFocusHalo(24), onClick = { checking = true }, enabled = !checking || LocalFormFactor.current == FormFactor.TV) {
                 Text(if (checking) "Testando conexão…" else "Testar conexão com a máquina")
             }
             serverResult?.let { Text("Último teste: $it", color = SW.TextSecondary, style = MaterialTheme.typography.bodySmall) }
             IndexStatus(indexCapability, indexCategories, indexProbing, onRetryIndex)
-            OutlinedButton(onClick = onSyncPreferences) { Text("Sincronizar favoritos com o Hub") }
+            OutlinedButton(modifier = Modifier.tvFocusHalo(24), onClick = onSyncPreferences) { Text("Sincronizar favoritos com o Hub") }
             preferencesSync?.let {
                 Text("Favoritos: $it", color = SW.TextSecondary, style = MaterialTheme.typography.bodySmall)
             }
             // O Cinema abre a tela do app. Antes este botão abria o Hub no
             // navegador: na TV isso caía no seletor "Abrir com" do Android.
             if (onCinema != null) {
-                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = onCinema) { Text(CINEMA_BUTTON) }
+                OutlinedButton(modifier = Modifier.fillMaxWidth().tvFocusHalo(24), onClick = onCinema) { Text(CINEMA_BUTTON) }
             }
             Text("Hub no navegador · autenticação própria do servidor", color = SW.TextMuted, style = MaterialTheme.typography.labelMedium)
             for ((route, label) in connectionBrowserLinks(nativeCinema = onCinema != null)) {
-                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                OutlinedButton(modifier = Modifier.fillMaxWidth().tvFocusHalo(24), onClick = {
                     remoteHubUrl(base, route)?.let { openExternal(context, Intent(Intent.ACTION_VIEW, it.toUri())) }
                 }) { Text(label) }
             }
@@ -117,7 +117,7 @@ internal fun IndexStatus(capability: IndexCapability?, categories: Int, probing:
             style = MaterialTheme.typography.bodySmall,
         )
     }
-    OutlinedButton(onClick = onRetry) { Text(INDEX_RETRY_LABEL) }
+    OutlinedButton(modifier = Modifier.tvFocusHalo(24), onClick = onRetry) { Text(INDEX_RETRY_LABEL) }
 }
 
 internal const val INDEX_RETRY_LABEL = "Verificar o índice de canais"

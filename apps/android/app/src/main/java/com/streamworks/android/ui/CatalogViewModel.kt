@@ -30,6 +30,7 @@ import com.streamworks.android.data.deliveredCatalogScope
 import com.streamworks.android.data.shouldSyncForScope
 import com.streamworks.android.catalog.ScopeFallback
 import com.streamworks.android.data.GuideInfo
+import com.streamworks.android.data.GuideEntry
 import com.streamworks.android.data.RemoteHubClient
 import com.streamworks.android.data.guideIds
 import com.streamworks.android.data.pickGuide
@@ -64,7 +65,9 @@ import kotlinx.coroutines.launch
 import java.text.Normalizer
 import java.util.Locale
 
-class CatalogViewModel(app: Application) : AndroidViewModel(app) {
+class CatalogViewModel internal constructor(app: Application, offline: CatalogSnapshot?) : AndroidViewModel(app) {
+    constructor(app: Application) : this(app, null)
+
 
     val prefs = UserPrefs(app)
     private val vodHistory = VodSourceHistory(app)
@@ -160,11 +163,11 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val _scopeSync = MutableStateFlow(ScopeSync.NONE)
     val scopeSync: StateFlow<ScopeSync> = _scopeSync.asStateFlow()
 
-    val snapshot: StateFlow<CatalogSnapshot?> = repo.snapshot
+    val snapshot: StateFlow<CatalogSnapshot?> = if (offline == null) repo.snapshot else MutableStateFlow(offline)
     val progress: StateFlow<SyncProgress> = repo.progress
 
     /** M2-ENDPOINT: URL do Control Room configurada, ou vazio se standalone. */
-    val controlRoomUrl: StateFlow<String> = repo.controlRoom.url
+    val controlRoomUrl: StateFlow<String> = if (offline == null) repo.controlRoom.url else MutableStateFlow("")
     val catalogTokenConfigured: StateFlow<Boolean> = repo.catalogCredentials.configured
 
     private val _endpointError = MutableStateFlow<String?>(null)
@@ -290,6 +293,35 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             throw error
         } catch (error: Exception) {
             GuideInfo.Failed(error.message ?: "Não foi possível carregar o guia")
+        }
+    }
+
+    // Um pool por servidor, não um novo cliente HTTP por fileira e por minuto.
+    private var railClient: Pair<String, RemoteHubClient>? = null
+
+    @Synchronized
+    private fun guideClient(base: String): RemoteHubClient {
+        railClient?.takeIf { it.first == base }?.let { return it.second }
+        return RemoteHubClient(base) { repo.catalogCredentials.bearerToken() }.also { railClient = base to it }
+    }
+
+    /** Doze cartões × oito ids por canal ficam abaixo do limite de 200 do guia. */
+    internal suspend fun railGuide(groups: List<ChannelGroup>): Map<String, GuideEntry> = kotlinx.coroutines.withContext(Dispatchers.Default) {
+        val base = controlRoomUrl.value
+        if (base.isBlank()) return@withContext emptyMap()
+        val byChannel = groups.associate { it.key to guideIds(it) }
+        val ids = byChannel.values.flatten().distinct()
+        if (ids.isEmpty()) return@withContext emptyMap()
+        try {
+            val guide = guideClient(base).guide(ids)
+            byChannel.mapNotNull { (key, alternatives) ->
+                (pickGuide(guide, alternatives) as? GuideInfo.Found)?.let { key to it.entry }
+            }.toMap()
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // O guia é opcional. A fileira continua navegável sem rede.
+            emptyMap()
         }
     }
 
@@ -544,7 +576,9 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private var syncJob: Job? = null
 
     init {
-        syncJob = viewModelScope.launch {
+        // O catálogo injetado no teste de navegação é fechado e não deve
+        // disparar a sincronização de fontes ou consultar o servidor do aparelho.
+        if (offline == null) syncJob = viewModelScope.launch {
             // O cache não depende da credencial: lido em paralelo com o
             // Keystore, que no Android 7 da caixa MXQ atrasava a tela inicial.
             val cached = async { repo.loadCached() }
