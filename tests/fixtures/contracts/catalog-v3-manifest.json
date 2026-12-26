@@ -1,0 +1,47 @@
+{
+  "contract": "streamworks_catalog_v3",
+  "country": "",
+  "health": {
+    "descansando": "Descansando no cofre",
+    "falhou": "Falhou",
+    "instavel": "Instável",
+    "nao_testado": "Não testado",
+    "ok": "Funcionando"
+  },
+  "parts": [
+    {
+      "bucket": 14,
+      "bytes": 383,
+      "cards": 1,
+      "sha256": "350471ca661e2e78aa9272e520e29bea49b4528a2ea977825509e3e3aa1c4a5e"
+    }
+  ],
+  "qualities": [
+    "4K",
+    "FHD",
+    "HD",
+    "SD"
+  ],
+  "run_id": "run-1",
+  "tabs": [
+    {
+      "count": 24,
+      "slug": "destaque",
+      "title": "Em Destaque"
+    },
+    {
+      "count": 1,
+      "slug": "noticias",
+      "title": "Notícias"
+    },
+    {
+      "count": 1,
+      "slug": "todos",
+      "title": "Todos os Canais"
+    }
+  ],
+  "working": [
+    "instavel",
+    "ok"
+  ]
+}

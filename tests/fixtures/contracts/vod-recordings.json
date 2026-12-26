@@ -1,0 +1,24 @@
+{
+  "available": true,
+  "items": [
+    {
+      "audio": "",
+      "country": "BR",
+      "genre": "",
+      "headers": {},
+      "id": "vod_a2e7bc81227d1f1dea92",
+      "language": "",
+      "logo": "",
+      "meta": null,
+      "quality": "",
+      "source": "fixture",
+      "title": "Jornal",
+      "url": "https://vod.example/recording/jornal.mp4",
+      "year": null
+    }
+  ],
+  "limit": 60,
+  "offset": 0,
+  "ok": true,
+  "total": 1
+}

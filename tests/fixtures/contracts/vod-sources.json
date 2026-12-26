@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "audio": "",
+      "country": "BR",
+      "genre": "",
+      "headers": {},
+      "id": "vod_108c7117f553e8b0753b",
+      "language": "",
+      "logo": "",
+      "quality": "",
+      "source": "fixture",
+      "title": "Minha Série S01E01",
+      "url": "https://vod.example/series/show/S01E01.mp4",
+      "year": null
+    }
+  ],
+  "ok": true
+}

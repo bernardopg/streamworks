@@ -1,0 +1,572 @@
+{
+  "base": {},
+  "ok": true,
+  "run_version": "",
+  "settings": [
+    {
+      "apply": "next_run",
+      "choices": [
+        "fast",
+        "turbo",
+        "max",
+        "overpowered",
+        "moderate",
+        "balanced",
+        "thorough",
+        "overnight",
+        "tor",
+        "sweet-full",
+        "sweet-daily"
+      ],
+      "consumers": [
+        "pipeline",
+        "bot"
+      ],
+      "default": "sweet-full",
+      "group": "Execução",
+      "help": "Preset usado pelo daily agendado e pelos disparos da UI.",
+      "key": "STREAMWORKS_PIPELINE_PRESET",
+      "kind": "choice",
+      "label": "Preset do pipeline",
+      "maximum": null,
+      "minimum": null,
+      "placeholder": "sweet-full"
+    },
+    {
+      "apply": "next_run",
+      "choices": [
+        "daily",
+        "weekly",
+        "always",
+        "off"
+      ],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "daily",
+      "group": "Execução",
+      "help": "daily: todo run da madrugada; weekly: só no de sábado; always/off.",
+      "key": "STREAMWORKS_DISCOVERY_SCHEDULE",
+      "kind": "choice",
+      "label": "Agenda do discovery",
+      "maximum": null,
+      "minimum": null,
+      "placeholder": "daily"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline",
+        "bot"
+      ],
+      "default": "",
+      "group": "Validação",
+      "help": "Sobrescreve os workers do preset escolhido.",
+      "key": "IPTV_PRESET_WORKERS",
+      "kind": "int",
+      "label": "Workers do preset",
+      "maximum": 256,
+      "minimum": 1,
+      "placeholder": "Automático conforme o run"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline",
+        "bot"
+      ],
+      "default": "56",
+      "group": "Validação",
+      "help": "Workers usados quando o egress passa pela VPN.",
+      "key": "IPTV_PRESET_WORKERS_VPN",
+      "kind": "int",
+      "label": "Workers com VPN ativa",
+      "maximum": 256,
+      "minimum": 1,
+      "placeholder": "56"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "",
+      "group": "Validação",
+      "help": "Teto global do cliente aiohttp na validação.",
+      "key": "IPTV_HTTP_MAX_CONNECTIONS",
+      "kind": "int",
+      "label": "Conexões HTTP simultâneas",
+      "maximum": 512,
+      "minimum": 1,
+      "placeholder": "Automático conforme o run"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "8",
+      "group": "Validação",
+      "help": "Tempo do ffmpeg antes de adiar o stream para a 2ª passagem.",
+      "key": "IPTV_ACTIVE_FIRST_PASS_TIMEOUT",
+      "kind": "float",
+      "label": "Timeout da 1ª passagem (s)",
+      "maximum": 60,
+      "minimum": 2,
+      "placeholder": "8"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "1",
+      "group": "Validação",
+      "help": "Quantas vezes repetir uma sondagem após uma falha temporária.",
+      "key": "IPTV_ACTIVE_TRANSIENT_RETRIES",
+      "kind": "int",
+      "label": "Retentativas de falha transitória",
+      "maximum": 5,
+      "minimum": 0,
+      "placeholder": "1"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "1",
+      "group": "Validação",
+      "help": "Zero desliga a segunda passagem. Qualquer valor positivo a habilita.",
+      "key": "IPTV_ACTIVE_DEFERRED_RETRIES",
+      "kind": "int",
+      "label": "Passagens adiadas",
+      "maximum": 5,
+      "minimum": 0,
+      "placeholder": "1"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "0",
+      "group": "Validação",
+      "help": "Limita os itens adiados quando o job não define seu próprio teto.",
+      "key": "IPTV_ACTIVE_DEFERRED_RETRY_LIMIT",
+      "kind": "int",
+      "label": "Teto de streams na 2ª passagem",
+      "maximum": 100000,
+      "minimum": 0,
+      "placeholder": "0"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "0",
+      "group": "Validação",
+      "help": "Substitui o limite geral na validação diária do preset sweet-full.",
+      "key": "STREAMWORKS_DAILY_DEFERRED_RETRY_LIMIT",
+      "kind": "int",
+      "label": "Teto da 2ª passagem (daily)",
+      "maximum": 100000,
+      "minimum": 0,
+      "placeholder": "0"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "0",
+      "group": "Validação",
+      "help": "Substitui o limite geral na validação completa.",
+      "key": "STREAMWORKS_FULL_DEFERRED_RETRY_LIMIT",
+      "kind": "int",
+      "label": "Teto da 2ª passagem (full)",
+      "maximum": 100000,
+      "minimum": 0,
+      "placeholder": "0"
+    },
+    {
+      "apply": "next_run",
+      "choices": [
+        "enforcing",
+        "audit"
+      ],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "enforcing",
+      "group": "Qualidade",
+      "help": "enforcing reprova o run acima do teto; audit só registra.",
+      "key": "IPTV_FULL_GATE_MODE",
+      "kind": "choice",
+      "label": "Modo do full gate",
+      "maximum": null,
+      "minimum": null,
+      "placeholder": "enforcing"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "20",
+      "group": "Qualidade",
+      "help": "Acima deste percentual, o modo enforcing impede a publicação.",
+      "key": "IPTV_FULL_MAX_TRANSIENT_PCT",
+      "kind": "float",
+      "label": "Teto de transitórios (%)",
+      "maximum": 100,
+      "minimum": 0,
+      "placeholder": "20"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "8",
+      "group": "Qualidade",
+      "help": "Dispara aviso quando a quantidade de canais válidos cai além deste percentual.",
+      "key": "IPTV_HEALTH_VALID_WARN_PCT",
+      "kind": "float",
+      "label": "Queda de válidos para aviso (%)",
+      "maximum": 100,
+      "minimum": 0,
+      "placeholder": "8"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "15",
+      "group": "Qualidade",
+      "help": "Eleva o alerta para crítico quando a queda ultrapassa este percentual.",
+      "key": "IPTV_HEALTH_VALID_CRITICAL_PCT",
+      "kind": "float",
+      "label": "Queda de válidos crítica (%)",
+      "maximum": 100,
+      "minimum": 0,
+      "placeholder": "15"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "1",
+      "group": "Hosts",
+      "help": "Para de testar um host após falhas seguidas no run.",
+      "key": "IPTV_HOST_CIRCUIT_BREAKER",
+      "kind": "bool",
+      "label": "Circuit breaker por host",
+      "maximum": null,
+      "minimum": null,
+      "placeholder": "1"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "1",
+      "group": "Hosts",
+      "help": "No daily com sweet-full este valor substitui o geral.",
+      "key": "IPTV_HOST_CIRCUIT_BREAKER_DAILY",
+      "kind": "bool",
+      "label": "Circuit breaker no daily",
+      "maximum": null,
+      "minimum": null,
+      "placeholder": "1"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "50",
+      "group": "Hosts",
+      "help": "Com o circuito aberto, testa um em cada N itens para detectar recuperação.",
+      "key": "IPTV_HOST_CIRCUIT_PROBE_EVERY",
+      "kind": "int",
+      "label": "Sondagem de host aberto a cada N",
+      "maximum": 10000,
+      "minimum": 1,
+      "placeholder": "50"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "",
+      "group": "Hosts",
+      "help": "Isola hosts com falhas temporárias recorrentes. O padrão depende do job.",
+      "key": "IPTV_AUTO_QUARANTINE_TRANSIENT_HOSTS",
+      "kind": "bool",
+      "label": "Quarentena de hosts transitórios",
+      "maximum": null,
+      "minimum": null,
+      "placeholder": "Automático conforme o run"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "2",
+      "group": "Fontes",
+      "help": "Após esta sequência, a verificação de fontes degrada a fonte ativa.",
+      "key": "IPTV_SOURCE_FAILURE_STREAK",
+      "kind": "int",
+      "label": "Falhas seguidas para degradar",
+      "maximum": 30,
+      "minimum": 1,
+      "placeholder": "2"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "2",
+      "group": "Fontes",
+      "help": "Quantidade de verificações bem-sucedidas para recuperar uma fonte degradada.",
+      "key": "IPTV_SOURCE_RECOVERY_STREAK",
+      "kind": "int",
+      "label": "Sucessos seguidos para recuperar",
+      "maximum": 30,
+      "minimum": 1,
+      "placeholder": "2"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "3",
+      "group": "Fontes",
+      "help": "Quantidade de verificações bem-sucedidas antes de reativar uma fonte isolada.",
+      "key": "IPTV_QUARANTINE_REVIVAL_STREAK",
+      "kind": "int",
+      "label": "Sucessos para sair da quarentena",
+      "maximum": 30,
+      "minimum": 1,
+      "placeholder": "3"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "640",
+      "group": "Recursos",
+      "help": "Limita a memória de cada processo de sondagem, em MiB.",
+      "key": "IPTV_FFMPEG_MEMORY_LIMIT_MIB",
+      "kind": "int",
+      "label": "Memória por ffmpeg (MiB)",
+      "maximum": 8192,
+      "minimum": 64,
+      "placeholder": "640"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "1",
+      "group": "Recursos",
+      "help": "Controla o paralelismo interno de cada processo de sondagem.",
+      "key": "IPTV_FFMPEG_THREADS",
+      "kind": "int",
+      "label": "Threads por ffmpeg",
+      "maximum": 16,
+      "minimum": 1,
+      "placeholder": "1"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "512",
+      "group": "Recursos",
+      "help": "Abaixo disto novos ffmpeg esperam.",
+      "key": "IPTV_FFMPEG_MIN_AVAILABLE_MIB",
+      "kind": "int",
+      "label": "Memória livre mínima (MiB)",
+      "maximum": 65536,
+      "minimum": 0,
+      "placeholder": "512"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "5",
+      "group": "Cache",
+      "help": "Percentual das entradas em cache que voltam à validação.",
+      "key": "IPTV_CACHE_REVALIDATE_SAMPLE_PCT",
+      "kind": "float",
+      "label": "Amostra revalidada do cache (%)",
+      "maximum": 100,
+      "minimum": 0,
+      "placeholder": "5"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "3600",
+      "group": "Cache",
+      "help": "Tempo de validade de uma confirmação adaptativa, em segundos.",
+      "key": "IPTV_CACHE_ADAPTIVE_VALID_TTL",
+      "kind": "int",
+      "label": "TTL adaptativo de válidos (s)",
+      "maximum": 604800,
+      "minimum": 0,
+      "placeholder": "3600"
+    },
+    {
+      "apply": "next_run",
+      "choices": [
+        "24h",
+        "12h",
+        "8h",
+        "6h"
+      ],
+      "consumers": [
+        "scheduler"
+      ],
+      "default": "24h",
+      "group": "Agenda",
+      "help": "24h: todo dia às 04:00; 12h, 8h e 6h repetem a partir das 04:00.",
+      "key": "STREAMWORKS_CADENCE_DAILY",
+      "kind": "choice",
+      "label": "Cadência do daily linear",
+      "maximum": null,
+      "minimum": null,
+      "placeholder": "24h"
+    },
+    {
+      "apply": "next_run",
+      "choices": [
+        "weekly",
+        "twice-weekly"
+      ],
+      "consumers": [
+        "scheduler"
+      ],
+      "default": "weekly",
+      "group": "Agenda",
+      "help": "weekly: quarta às 12:00; twice-weekly: quarta e sábado às 12:00.",
+      "key": "STREAMWORKS_CADENCE_FULL",
+      "kind": "choice",
+      "label": "Cadência da full-validation",
+      "maximum": null,
+      "minimum": null,
+      "placeholder": "weekly"
+    },
+    {
+      "apply": "next_run",
+      "choices": [
+        "weekly",
+        "twice-weekly"
+      ],
+      "consumers": [
+        "scheduler"
+      ],
+      "default": "weekly",
+      "group": "Agenda",
+      "help": "weekly: domingo às 12:00; twice-weekly: domingo e quinta às 12:00.",
+      "key": "STREAMWORKS_CADENCE_VOD",
+      "kind": "choice",
+      "label": "Cadência do VOD",
+      "maximum": null,
+      "minimum": null,
+      "placeholder": "weekly"
+    },
+    {
+      "apply": "immediate",
+      "choices": [],
+      "consumers": [
+        "control-room"
+      ],
+      "default": "0",
+      "group": "Control Room",
+      "help": "Ativa o log HTTP no próximo pedido.",
+      "key": "IPTV_LOG_REQUESTS",
+      "kind": "bool",
+      "label": "Registrar pedidos",
+      "maximum": null,
+      "minimum": null,
+      "placeholder": "0"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "1",
+      "group": "Logos",
+      "help": "Verifica as imagens dos canais.",
+      "key": "IPTV_LOGO_SCAN",
+      "kind": "bool",
+      "label": "Varredura de logos",
+      "maximum": null,
+      "minimum": null,
+      "placeholder": "1"
+    },
+    {
+      "apply": "next_run",
+      "choices": [],
+      "consumers": [
+        "pipeline"
+      ],
+      "default": "8",
+      "group": "Logos",
+      "help": "Limita as verificações simultâneas de imagens.",
+      "key": "IPTV_LOGO_CONCURRENCY",
+      "kind": "int",
+      "label": "Concorrência de logos",
+      "maximum": 128,
+      "minimum": 1,
+      "placeholder": "8"
+    }
+  ],
+  "updated_at": "",
+  "values": {},
+  "version": ""
+}

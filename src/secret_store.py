@@ -41,7 +41,7 @@ def path_for(config_dir: Path) -> Path:
     return config_dir.parent / "data" / FILE_NAME
 
 
-def _hub_owns_control() -> bool:
+def hub_owns_control() -> bool:
     """O Hub desktop sorteia o token a cada início e o passa ao backend.
 
     Um token gravado aqui venceria o do Electron no próximo início e trancaria
@@ -52,7 +52,7 @@ def _hub_owns_control() -> bool:
 
 def overrides(config_dir: Path) -> dict[str, str]:
     raw = runtime_config.read(path_for(config_dir))
-    ignored = {CONTROL} if _hub_owns_control() else set()
+    ignored = {CONTROL} if hub_owns_control() else set()
     return {
         key: item["value"]
         for key, item in raw.items()
@@ -104,7 +104,7 @@ def change(config_dir: Path, data: dict) -> dict:
             "ok": False,
             "error": "Para preservar o acesso, troque o token de controle em vez de revogá-lo.",
         }
-    if key == CONTROL and _hub_owns_control():
+    if key == CONTROL and hub_owns_control():
         return {
             "ok": False,
             "error": "O Hub desktop gera o token de controle a cada início; não há o que trocar.",

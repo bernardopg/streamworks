@@ -1,0 +1,24 @@
+{
+  "available": true,
+  "items": [
+    {
+      "audio": "",
+      "country": "BR",
+      "episode_count": 1,
+      "genre": "",
+      "genres": [],
+      "id": "series_358771498bcb5680fb9e",
+      "language": "",
+      "logo": "",
+      "meta": null,
+      "season_count": 1,
+      "title": "Minha Série",
+      "year": null
+    }
+  ],
+  "limit": 60,
+  "offset": 0,
+  "ok": true,
+  "total": 1,
+  "view": "titles"
+}

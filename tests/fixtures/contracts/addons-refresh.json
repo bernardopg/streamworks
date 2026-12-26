@@ -1,0 +1,32 @@
+{
+  "addon": {
+    "adult": false,
+    "adult_allowed": false,
+    "catalogs": 1,
+    "checked_at": 1700000000,
+    "configurable": false,
+    "description": "",
+    "enabled": false,
+    "failures": 0,
+    "health": "ok",
+    "id": "org.invalid.cinema",
+    "installed_at": 1700000000,
+    "last_error": "",
+    "last_error_message": "",
+    "logo": "",
+    "name": "Cinema",
+    "p2p": false,
+    "position": 0,
+    "resources": [
+      "catalog",
+      "meta",
+      "stream",
+      "subtitles"
+    ],
+    "types": [
+      "movie"
+    ],
+    "version": "1.0.0"
+  },
+  "ok": true
+}

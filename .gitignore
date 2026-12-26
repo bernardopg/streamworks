@@ -33,6 +33,7 @@ __pycache__/
 /python.lcov
 .mypy_cache/
 .pytest_cache/
+.hypothesis/
 *.egg-info/
 .eggs/
 *.egg

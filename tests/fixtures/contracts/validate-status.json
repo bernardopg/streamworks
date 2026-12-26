@@ -1,0 +1,14 @@
+{
+  "cancelled": false,
+  "command": null,
+  "exitcode": null,
+  "job_id": "job-1",
+  "kind": "validate",
+  "log": [
+    "Início"
+  ],
+  "ok": true,
+  "preset": "fast",
+  "running": true,
+  "started": null
+}

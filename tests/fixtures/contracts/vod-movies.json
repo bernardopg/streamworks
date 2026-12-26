@@ -1,0 +1,39 @@
+{
+  "available": true,
+  "items": [
+    {
+      "audio": "",
+      "country": "BR",
+      "genre": "",
+      "genres": [],
+      "headers": {},
+      "id": "vod_cd621d00287c0fca3f0f",
+      "language": "",
+      "logo": "",
+      "meta": null,
+      "quality": "",
+      "source": "fixture",
+      "source_count": 1,
+      "sources": [
+        {
+          "audio": "",
+          "headers": {},
+          "id": "vod_cd621d00287c0fca3f0f",
+          "language": "",
+          "quality": "",
+          "source": "fixture",
+          "title": "Lua",
+          "url": "https://vod.example/movie/lua.mp4"
+        }
+      ],
+      "title": "Lua",
+      "url": "https://vod.example/movie/lua.mp4",
+      "year": null
+    }
+  ],
+  "limit": 60,
+  "offset": 0,
+  "ok": true,
+  "total": 1,
+  "view": "titles"
+}

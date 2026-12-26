@@ -1181,3 +1181,37 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   eram mascarados; usuário e senha no caminho ou antes do `@` ficavam.
 - Correção (2026-12-26): o endereço inteiro vira `[URL]`. O arquivo já gravado
   no aparelho só perde as linhas antigas na rotação.
+
+## A verificação do full quebrava sem o ponteiro do snapshot
+
+- Onde: `tools/ci/validate_full_run.py`, em `audit_published_snapshot`.
+- Ambiente: máquina de cálculo; achado em 2026-12-26 pelos testes da COV-06.
+- Esperado: JSON com a falha e exit 2. Observado: exceção sem `current.json`,
+  até quando o run vinha por `--run-id` e o ponteiro nem era necessário.
+- Correção (2026-12-26): o identificador explícito dispensa o ponteiro, e a
+  falta dele vira falha descrita. Teste em `tests/test_tools_operations.py`.
+
+## Um contexto atrasado trocava o último run da aba Operações
+
+- Onde: `tools/ci/run_state.py`, em `record_connection`.
+- Ambiente: máquina de cálculo; achado em 2026-12-26 pelos testes da COV-06.
+- Esperado: a aba mostrar o run mais novo de cada tipo. Observado: gravar a
+  rede de um run antigo mudava `updated_at` e reescrevia o ponteiro.
+- Correção (2026-12-26): o ponteiro só muda se já for daquele run.
+
+## A fila do Telegram deixava a conexão aberta em resposta de erro
+
+- Onde: `tools/ci/telegram_outbox.py`, no tratamento de `HTTPError`.
+- Ambiente: Python 3.13 ou mais novo com `-W error`; achado em 2026-12-26.
+- Esperado: conexão fechada em todo caminho. Observado: o corpo do erro era
+  lido e a conexão ficava para o coletor de lixo.
+- Correção (2026-12-26): o erro é usado como contexto e fecha ao sair.
+
+## Um addon com redirecionamento malformado respondia HTTP 500
+
+- Onde: `src/addon_fetch.py`, em `_get`.
+- Ambiente: Control Room; achado em 2026-12-26 pelos testes da ADD-14.
+- Esperado: recusa com 400, como nos outros endereços bloqueados. Observado:
+  `urljoin` levantava `ValueError` antes da conferência do destino.
+- Correção (2026-12-26): o erro vira recusa. Duas regressões em
+  `tests/test_addon_defenses.py` falham sem ela.

@@ -408,3 +408,6 @@ def test_hub_desktop_keeps_its_own_control_token(tmp_path, monkeypatch):
     assert crs._control_token() == crs.CONTROL_TOKEN
     refused = crs.secret_store.change(config, change)
     assert not refused["ok"] and "Hub desktop" in refused["error"]
+    with server_for() as (port, _):
+        rows = payload(request(port, "GET", "/api/secrets", token=True)[2])["secrets"]
+    assert "IPTV_CONTROL_TOKEN" not in {row["key"] for row in rows}

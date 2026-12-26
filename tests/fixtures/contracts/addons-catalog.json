@@ -1,0 +1,28 @@
+{
+  "addon": {
+    "count": 1,
+    "id": "org.invalid.cinema",
+    "message": "",
+    "name": "Cinema",
+    "status": "ok"
+  },
+  "has_more": false,
+  "items": [
+    {
+      "addon": "org.invalid.cinema",
+      "background": "",
+      "description": "",
+      "genres": [],
+      "id": "tt1234567",
+      "imdb_rating": "",
+      "name": "Lua",
+      "poster": "",
+      "poster_shape": "poster",
+      "release_info": "",
+      "runtime": "",
+      "type": "movie"
+    }
+  ],
+  "next_skip": 1,
+  "ok": true
+}

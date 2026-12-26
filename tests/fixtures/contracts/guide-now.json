@@ -1,0 +1,77 @@
+{
+  "built_at": 1,
+  "channels": 3,
+  "loading": false,
+  "now": 1700000000,
+  "ok": true,
+  "ready": true,
+  "sections": [
+    {
+      "live": [
+        {
+          "group": {
+            "adult": false,
+            "brand": "NEWS",
+            "catalog": {},
+            "categories": [
+              "noticias"
+            ],
+            "countries": [
+              "BR"
+            ],
+            "country": "BR",
+            "display_name": "Jornal",
+            "formats": [
+              "HLS"
+            ],
+            "genre": "noticias",
+            "group": "Notícias",
+            "health": "ok",
+            "key": "NEWS",
+            "logo": "",
+            "qualities": [
+              "HD"
+            ],
+            "quality": "HD",
+            "sports": [],
+            "variant_count": 1,
+            "variants": [
+              {
+                "catalog": {
+                  "country": "br"
+                },
+                "country": "BR",
+                "format": "HLS",
+                "genre": "noticias",
+                "group": "Notícias",
+                "headers": {
+                  "User-Agent": "UA"
+                },
+                "health": "ok",
+                "id": "news",
+                "label": "HD · br-a",
+                "logo": "",
+                "logo_candidates": [],
+                "quality": "HD",
+                "reason": "",
+                "source": "br-a",
+                "title": "news",
+                "tvg_id": "news.br",
+                "url": "https://tv.test/news"
+              }
+            ]
+          },
+          "now": {
+            "start": 0,
+            "stop": 4000000000,
+            "title": "Jornal"
+          }
+        }
+      ],
+      "slug": "noticias",
+      "title": "Notícias",
+      "total": 1,
+      "upcoming": []
+    }
+  ]
+}

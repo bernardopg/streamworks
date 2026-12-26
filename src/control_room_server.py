@@ -9263,6 +9263,8 @@ def make_handler(
                 items = [
                     secret_store.describe(CONFIG_DIR, key)
                     for key in secret_store.SECRETS
+                    if key != secret_store.CONTROL
+                    or not secret_store.hub_owns_control()
                 ]
                 json_response(
                     self, {"ok": True, "secrets": items}, cache_control="no-store"

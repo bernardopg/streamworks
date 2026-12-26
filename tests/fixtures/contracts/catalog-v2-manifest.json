@@ -1,0 +1,27 @@
+{
+  "chunks": [
+    {
+      "bytes": 664,
+      "category": "todos",
+      "id": "7140bb1727d3af627cef8ef2",
+      "page": 0,
+      "path": "/api/catalog-v2/chunks/run-1/7140bb1727d3af627cef8ef2",
+      "sha256": "7140bb1727d3af627cef8ef291d39cb2348a517ad66a02253d158a97bd80d907"
+    }
+  ],
+  "contract": "streamworks_catalog_manifest_v2",
+  "ok": true,
+  "run_id": "run-1",
+  "snapshot": {
+    "builtAt": 1,
+    "categories": [
+      {
+        "count": 1,
+        "slug": "todos",
+        "title": "Todos"
+      }
+    ],
+    "channelCount": 1,
+    "sourceCount": 1
+  }
+}

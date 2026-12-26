@@ -1,0 +1,51 @@
+{
+  "brands": [],
+  "category": "noticias",
+  "facets": {
+    "adult": [
+      {
+        "count": 1,
+        "label": "Livre",
+        "value": "0"
+      }
+    ],
+    "brand": [],
+    "country": [
+      {
+        "count": 1,
+        "label": "BR",
+        "value": "BR"
+      }
+    ],
+    "format": [
+      {
+        "count": 1,
+        "label": "HLS",
+        "value": "HLS"
+      }
+    ],
+    "genre": [
+      {
+        "count": 1,
+        "label": "Notícias",
+        "value": "noticias"
+      }
+    ],
+    "health": [
+      {
+        "count": 1,
+        "label": "Funcionando",
+        "value": "ok"
+      }
+    ],
+    "quality": [
+      {
+        "count": 1,
+        "label": "HD",
+        "value": "HD"
+      }
+    ],
+    "sport": []
+  },
+  "ok": true
+}

@@ -1,0 +1,70 @@
+{
+  "contract": "streamworks_catalog_snapshot_v1",
+  "ok": true,
+  "run_id": "run-1",
+  "snapshot": {
+    "brandsByCategory": {
+      "todos": [
+        {
+          "brand": "NEWS",
+          "count": 1
+        }
+      ]
+    },
+    "builtAt": 1,
+    "categories": [
+      {
+        "count": 1,
+        "slug": "todos",
+        "title": "Todos"
+      }
+    ],
+    "channelCount": 1,
+    "groupsByCategory": {
+      "todos": [
+        {
+          "brand": "NEWS",
+          "display_name": "Jornal",
+          "key": "NEWS",
+          "primary": {
+            "country": "BR",
+            "format": "HLS",
+            "headers": {
+              "User-Agent": "UA"
+            },
+            "health": "ok",
+            "id": "news",
+            "label": "HD · br-a",
+            "logo": "",
+            "quality": "HD",
+            "reason": "",
+            "source": "br-a",
+            "title": "news",
+            "tvg_id": "news.br",
+            "url": "https://tv.test/news"
+          },
+          "variants": [
+            {
+              "country": "BR",
+              "format": "HLS",
+              "headers": {
+                "User-Agent": "UA"
+              },
+              "health": "ok",
+              "id": "news",
+              "label": "HD · br-a",
+              "logo": "",
+              "quality": "HD",
+              "reason": "",
+              "source": "br-a",
+              "title": "news",
+              "tvg_id": "news.br",
+              "url": "https://tv.test/news"
+            }
+          ]
+        }
+      ]
+    },
+    "sourceCount": 1
+  }
+}
