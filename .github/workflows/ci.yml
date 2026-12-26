@@ -57,7 +57,10 @@ jobs:
             echo "android=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          files="$(gh pr diff "$PR" --repo "$REPO" --name-only)"
+          # `gh pr diff` responde 406 acima de 20 mil linhas; a lista de
+          # arquivos é paginada e não tem esse limite.
+          files="$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)')"
           if grep -Eq '^(apps/android/|\.github/|tools/ci/android_)' <<< "$files"; then
             echo "android=true" >> "$GITHUB_OUTPUT"
           else
