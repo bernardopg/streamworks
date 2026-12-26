@@ -182,7 +182,9 @@ def test_interrupt_resume(project_env, monkeypatch, origin):
         project_env, monkeypatch, origin, paths, True, workers=1, cache=True
     )
     assert report["valid"] == report["total_checked"] == len(paths)
-    assert report["cache_hits"] >= len(first) - 1 > 0
+    # Quantos resultados estavam a caminho do cache na interrupção depende da
+    # máquina. O contrato é aproveitar o que foi gravado e não testar de novo.
+    assert 0 < report["cache_hits"] <= len(first)
     assert (
         len([p for e, p, _ in origin[1] if e == "probe"])
         == len(paths) - report["cache_hits"]
