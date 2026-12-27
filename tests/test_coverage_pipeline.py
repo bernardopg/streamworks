@@ -776,6 +776,7 @@ def test_merge_and_normalize_survive_catalog_failures(
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(pipeline, "_persist_ingest_batch", broken)
+    monkeypatch.setattr(pipeline, "_persist_origins", broken)
     with pipeline.pipeline_run(PipelineRun.create([])):
         pipeline.merge_playlists()
         pipeline.normalize_playlist()

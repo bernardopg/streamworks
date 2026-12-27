@@ -241,7 +241,6 @@ def test_host_fair_order_preserves_candidates_and_per_host_priority():
         "egress",
         "schema",
         "code",
-        "ambiguous",
         "corrupt",
         "pruned",
         "failed",
@@ -256,7 +255,6 @@ def test_ingest_cache_invalidates_without_losing_entries(
             assert not pipeline._persist_ingest_batch(
                 catalog, old, [(entry, 1)], "fixture"
             )
-    ambiguous = None
     if change == "token":
         entry.url += "-changed"
     elif change == "header":
@@ -273,8 +271,6 @@ def test_ingest_cache_invalidates_without_losing_entries(
         monkeypatch.setattr(pipeline, "CATALOG_SCHEMA_VERSION", "fixture-other")
     elif change == "code":
         monkeypatch.setattr(pipeline, "_ingest_code_signature", lambda: "changed")
-    elif change == "ambiguous":
-        ambiguous = {"shared-id"}
     elif change == "corrupt":
         for path in (pipeline.DATA_DIR / "cache" / "ingest").glob("*.json"):
             path.write_text(json.dumps({"digest": "wrong"}))
@@ -292,7 +288,7 @@ def test_ingest_cache_invalidates_without_losing_entries(
     with pipeline.pipeline_run() as new:
         with pipeline.catalog_shadow() as catalog, catalog.transaction():
             assert not pipeline._persist_ingest_batch(
-                catalog, new, [(entry, 1)], "fixture", ambiguous_ids=ambiguous
+                catalog, new, [(entry, 1)], "fixture"
             )
             assert (
                 catalog.connection.execute(

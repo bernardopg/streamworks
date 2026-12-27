@@ -56,7 +56,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [x] [AUD-33](AUD-33-host-serves-stale-state.md): Host serve estado velho na aba Operações
 - [x] [AUD-34](AUD-34-latent-double-scheduling.md): Agendamento em dobro latente no compose
 - [x] [AUD-35](AUD-35-sunday-backup-collision.md): Backup de domingo colide com o VOD
-- [ ] [AUD-36](AUD-36-config-three-layers-two-hosts.md): Configuração em três camadas e duas máquinas
+- [x] [AUD-36](AUD-36-config-three-layers-two-hosts.md): Configuração em três camadas e duas máquinas
 - [ ] [AUD-37](AUD-37-vod-run-cost.md): Custo do run VOD e artefatos redundantes
 - [ ] [AUD-38](AUD-38-publish-polling-waste.md): Publicação por polling a cada 5 minutos
 - [ ] [AUD-39](AUD-39-delivery-contract-v3.md): Contrato de entrega v3: snapshot compacto, API com ETag e play direto

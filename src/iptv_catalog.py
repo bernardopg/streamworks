@@ -22,7 +22,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Callable, Iterable, Iterator, Mapping
+from typing import Callable, Iterable, Iterator, Mapping, NamedTuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import channel_families
@@ -1239,6 +1239,25 @@ def classify_category(
     )
 
 
+class OriginFacts(NamedTuple):
+    """Resultado puro da leitura de uma entrada: sem ID do banco nem URL.
+
+    Depende só da entrada, do código, da curadoria de país e do sal das URLs;
+    por isso pode ser guardado entre runs.
+    """
+
+    secret: str
+    payload_sha256: str
+    #: Colunas de ``channel_resolutions`` a partir de ``channel_key``.
+    resolution: tuple[str | float, ...]
+
+
+def entry_tvg_id(entry: object) -> str:
+    """``tvg-id`` como ``record_entry`` o compara com os IDs ambíguos."""
+    attrs = getattr(entry, "attrs", {}) or {}
+    return _sanitize_catalog_metadata(str(attrs.get("tvg-id", ""))).strip().casefold()
+
+
 class TvgTitles:
     """Acumula somente títulos compactos até detectar ambiguidade global."""
 
@@ -1963,6 +1982,10 @@ class CatalogStore:
         return source_id
 
     def _variant_id(self, url: str) -> int:
+        return self._variant(url)[0]
+
+    def _variant(self, url: str) -> tuple[int, str]:
+        """ID da variante e o HMAC que a identifica entre runs."""
         identity = canonicalize_stream_url(url)
         # A referência exportável é sempre saneada. O segredo necessário para
         # reidratá-la é apenas uma HMAC local, nunca a URL ou a credencial.
@@ -1970,7 +1993,7 @@ class CatalogStore:
         secret = _variant_fingerprint(identity, auth)
         cached = self._variant_ids.get(secret)
         if cached is not None:
-            return cached
+            return cached, secret
         export_url_ref = f"{identity.sanitized_url}#catalog-ref={secret}"
         parsed = urlsplit(identity.canonical_url)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -1997,16 +2020,20 @@ class CatalogStore:
             ).fetchone()[0]
         )
         self._variant_ids[secret] = variant_id
-        return variant_id
+        return variant_id, secret
 
-    def _origin_payload_id(
+    def _origin_payload_id(self, *values: str) -> int:
+        return self._origin_payload(*values)[0]
+
+    def _origin_payload(
         self,
         raw_title: str,
         raw_attrs_json: str,
         raw_extra_json: str,
         raw_source_notes: str,
         source_group_raw: str,
-    ) -> int:
+    ) -> tuple[int, str]:
+        """ID do payload e o hash que o identifica entre runs."""
         values = (
             raw_title,
             raw_attrs_json,
@@ -2016,7 +2043,7 @@ class CatalogStore:
         )
         digest = _origin_payload_hash(*values)
         if cached := self._origin_payload_ids.get(digest):
-            return cached
+            return cached, digest
         self.connection.execute(
             """INSERT INTO origin_payloads(
                    payload_sha256,raw_title,raw_attrs_json,raw_extra_json,
@@ -2035,7 +2062,7 @@ class CatalogStore:
             raise RuntimeError("catalog origin payload hash collision")
         payload_id = int(row[0])
         self._origin_payload_ids[digest] = payload_id
-        return payload_id
+        return payload_id, digest
 
     def record_entry(
         self,
@@ -2045,6 +2072,20 @@ class CatalogStore:
         *,
         ambiguous_ids: set[str] | None = None,
     ) -> int:
+        variant_id, _ = self.record_entry_facts(
+            run, entry, ordinal, ambiguous_ids=ambiguous_ids
+        )
+        return variant_id
+
+    def record_entry_facts(
+        self,
+        run: PipelineRun,
+        entry: object,
+        ordinal: int,
+        *,
+        ambiguous_ids: set[str] | None = None,
+    ) -> tuple[int, OriginFacts]:
+        """Grava a entrada e devolve o que ``replay_entry`` precisa para repeti-la."""
         attrs = _safe_entry_attrs(dict(getattr(entry, "attrs", {}) or {}))
         source = str(getattr(entry, "source", "unknown"))
         source_url = str(getattr(entry, "source_url", ""))
@@ -2064,28 +2105,14 @@ class CatalogStore:
         group = str(getattr(entry, "source_group", ""))
         notes = _sanitize_catalog_metadata(str(getattr(entry, "source_notes", "")))
         extra = _safe_entry_extra(getattr(entry, "extra", []) or [])
-        variant_id = self._variant_id(str(getattr(entry, "url", "")))
+        variant_id, secret = self._variant(str(getattr(entry, "url", "")))
         source_id = self._source_id(source, source_url, group)
-        payload_id = self._origin_payload_id(
+        payload_id, payload_sha256 = self._origin_payload(
             str(getattr(entry, "title", "")),
             json.dumps(attrs, ensure_ascii=False, sort_keys=True),
             json.dumps(extra, ensure_ascii=False),
             notes,
             group,
-        )
-        self.connection.execute(
-            """INSERT INTO stream_origins(
-                   run_id,variant_id,source_id,payload_id,ordinal
-               ) VALUES(?,?,?,?,?)
-               ON CONFLICT(run_id,source_id,ordinal) DO UPDATE SET
-                 variant_id=excluded.variant_id,payload_id=excluded.payload_id""",
-            (
-                run.run_id,
-                variant_id,
-                source_id,
-                payload_id,
-                ordinal,
-            ),
         )
         category = classify_category(
             str(getattr(entry, "title", "")),
@@ -2102,25 +2129,88 @@ class CatalogStore:
             ambiguous_ids=ambiguous_ids,
             category=category,
         )
+        resolution: tuple[str | float, ...] = (
+            channel.key,
+            channel.strategy,
+            channel.confidence,
+            channel.title_normalized,
+            category.country,
+            category.language,
+            category.content_kind,
+            category.genre,
+            category.quality,
+            f"{channel.reason}; category={category.reason}",
+        )
+        self._write_origin(run, variant_id, source_id, payload_id, ordinal, resolution)
+        return variant_id, OriginFacts(secret, payload_sha256, resolution)
+
+    def replay_entry(
+        self,
+        run: PipelineRun,
+        entry: object,
+        ordinal: int,
+        facts: OriginFacts,
+    ) -> bool:
+        """Repete uma gravação já calculada; ``False`` se o banco não a conhece.
+
+        Os IDs saem sempre do banco atual: a poda pode ter apagado a variante ou
+        o payload, e o SQLite reaproveita IDs livres.
+        """
+        variant_id = self._variant_ids.get(facts.secret)
+        if variant_id is None:
+            return False
+        payload_id = self._origin_payload_ids.get(facts.payload_sha256)
+        if payload_id is None:
+            row = self.connection.execute(
+                "SELECT payload_id FROM origin_payloads WHERE payload_sha256=?",
+                (facts.payload_sha256,),
+            ).fetchone()
+            if row is None:
+                return False
+            payload_id = int(row[0])
+            self._origin_payload_ids[facts.payload_sha256] = payload_id
+        source_id = self._source_id(
+            str(getattr(entry, "source", "unknown")),
+            str(getattr(entry, "source_url", "")),
+            str(getattr(entry, "source_group", "")),
+        )
+        self._write_origin(
+            run, variant_id, source_id, payload_id, ordinal, facts.resolution
+        )
+        return True
+
+    def _write_origin(
+        self,
+        run: PipelineRun,
+        variant_id: int,
+        source_id: int,
+        payload_id: int,
+        ordinal: int,
+        resolution: tuple[str | float, ...],
+    ) -> None:
+        self.connection.execute(
+            """INSERT INTO stream_origins(
+                   run_id,variant_id,source_id,payload_id,ordinal
+               ) VALUES(?,?,?,?,?)
+               ON CONFLICT(run_id,source_id,ordinal) DO UPDATE SET
+                 variant_id=excluded.variant_id,payload_id=excluded.payload_id""",
+            (
+                run.run_id,
+                variant_id,
+                source_id,
+                payload_id,
+                ordinal,
+            ),
+        )
         self.connection.execute(
             """INSERT INTO channel_resolutions(run_id,variant_id,channel_key,strategy,confidence,title_normalized,country,language,kind,genre,quality,reason)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,variant_id) DO UPDATE SET channel_key=excluded.channel_key,strategy=excluded.strategy,confidence=excluded.confidence,title_normalized=excluded.title_normalized,country=excluded.country,language=excluded.language,kind=excluded.kind,genre=excluded.genre,quality=excluded.quality,reason=excluded.reason""",
             (
                 run.run_id,
                 variant_id,
-                channel.key,
-                channel.strategy,
-                channel.confidence,
-                channel.title_normalized,
-                category.country,
-                category.language,
-                category.content_kind,
-                category.genre,
-                category.quality,
-                f"{channel.reason}; category={category.reason}",
+                *resolution,
             ),
         )
-        return variant_id
 
     def copy_entry_origins(
         self,
