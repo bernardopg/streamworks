@@ -618,6 +618,9 @@ fun LazyListScope.posterGrid(
                         isFavorite = isCardFavorite?.invoke(g) ?: isFavorite(g.primary.id),
                         onClick = onClick,
                         onToggleFavorite = onToggleFavorite,
+                        // Ocupa a célula: com a largura da fileira, o cartão
+                        // ficava solto no meio e fora da linha do título.
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -630,7 +633,7 @@ fun LazyListScope.posterGrid(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             repeat(columns) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) { PosterPlaceholder() }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) { PosterPlaceholder(Modifier.fillMaxWidth()) }
             }
         }
     }

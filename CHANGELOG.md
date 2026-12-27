@@ -52,6 +52,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Guia: canal que a fonte publica sem `tvg-id` conhecido ganha a programação
   pelo nome e pelo país. Na primeira medição, 39 canais de TV a mais (Gazeta,
   Globo SP, Record Bahia).
+- Android: no celular em pé, a categoria aberta é uma grade de duas colunas, e
+  não mais uma fileira só com o resto da tela vazio.
 - Android: a barra inferior (trilho lateral no tablet) substitui a gaveta, com
   Início, Ao vivo, Cinema, Minha lista e Buscar. Cada seção guarda a rolagem.
   Servidor, atualização, addons, estatísticas e diagnóstico ficam em
@@ -77,6 +79,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Android: abrir um resultado da busca, ou tocar em "buscar" no teclado, recolhe
+  o teclado. Antes ele cobria metade da ficha do canal.
 - Android: ao transmitir um filme para o Cast, ou voltar dele para o aparelho, a
   reprodução continua do ponto em que estava. Antes recomeçava do zero.
 - Hub no celular: o "voltar" (botão do Android ou gesto do Safari) fecha o

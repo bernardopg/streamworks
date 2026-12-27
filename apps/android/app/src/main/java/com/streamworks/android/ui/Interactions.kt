@@ -83,7 +83,9 @@ fun resolveDeviceProfile(context: Context, widthDp: Int): DeviceProfile {
         widthDp >= 1100 -> 5
         widthDp >= 840 -> 4
         widthDp >= 600 -> 3
-        else -> 1
+        // Celular em pé. Com uma coluna, a categoria virava uma fileira só e o
+        // resto da tela ficava vazio, com dezenas de canais escondidos ao lado.
+        else -> 2
     }
 
     return when (tier) {

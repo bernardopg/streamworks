@@ -1441,3 +1441,30 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   `setMediaSource`. Regressão em `PlaybackControllerPlaybackTest`,
   `changingThePlayerKeepsTheItemThePointAndThePause`.
 - Limite: canal ao vivo não leva ponto e entra na borda do ao vivo.
+
+## No celular, a categoria aberta era uma fileira só
+
+- Onde: `apps/android/app/src/main/java/com/streamworks/android/ui/Interactions.kt`,
+  em `resolveDeviceProfile`; achado pela COV-14 em 2026-12-27.
+- Ambiente: emulador API 37, 411 dp de largura, e teste JVM.
+- Esperado: a categoria aberta mostra os canais numa lista que desce. Observado:
+  uma fileira horizontal com todos eles e o resto da tela vazio. Sem emissora
+  reconhecida, o título da fileira era "Outros".
+- Causa confirmada: abaixo de 600 dp a grade tinha uma coluna, e com uma coluna
+  a tela usa a fileira.
+- Correção (2026-12-27): duas colunas no celular em pé, cartão na largura da
+  célula, e o nome da categoria no lugar de "Outros" quando não há outra seção.
+  Regressão em `TouchNavigationTest`, `phoneCategoryIsATwoColumnGrid`, e em
+  `CatalogResultsTest`, `categoryWithoutKnownBrandHasNoOthersSection`.
+
+## O teclado da busca cobria a ficha do canal
+
+- Onde: `apps/android/app/src/main/java/com/streamworks/android/ui/Screens.kt`,
+  em `StreamworksRoot`; achado pela COV-14 em 2026-12-27.
+- Ambiente: emulador de celular API 37, com o teclado do sistema.
+- Esperado: abrir um resultado recolhe o teclado. Observado: ele continuava por
+  cima da metade de baixo da ficha, e "buscar" no teclado também não o recolhia.
+- Causa confirmada: o campo da busca seguia com o foco na tela de baixo.
+- Correção (2026-12-27): a ficha, o player e o "buscar" tiram o foco do campo.
+  A TV fica de fora, porque lá o texto vem do teclado do app. Regressão em
+  `TouchNavigationTest`, `searchFieldLosesFocusWhenSubmittedOrCovered`.

@@ -38,6 +38,52 @@ class TouchNavigationTest {
         return vm
     }
 
+    /** Celular em pé: a categoria aberta é uma grade que rola para baixo, não uma fileira só. */
+    @Test fun phoneCategoryIsATwoColumnGrid() {
+        val cards = (1..9).map {
+            val source = ChannelVariant("g$it", "Arena $it", "")
+            ChannelGroup(source.id, source.title, "", primary = source, variants = listOf(source))
+        }
+        val snap = CatalogSnapshot(1, 1, 9, listOf(Category("esportes", "Esportes", 9)), mapOf("esportes" to cards), emptyMap())
+        val vm = compose.runOnUiThread { CatalogViewModel(compose.activity.application, snap) }
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalFormFactor provides FormFactor.PHONE,
+                LocalDeviceProfile provides resolveDeviceProfile(compose.activity, 411),
+                androidx.activity.compose.LocalActivity provides null,
+            ) {
+                StreamworksTheme { StreamworksRoot(vm) }
+            }
+        }
+        compose.runOnIdle { vm.selectCategory("esportes") }
+        fun card(n: Int) = compose.onNodeWithText("Arena $n").fetchSemanticsNode().boundsInRoot
+        val (first, second, third) = Triple(card(1), card(2), card(3))
+        org.junit.Assert.assertEquals(first.top, second.top, 0.5f)
+        org.junit.Assert.assertTrue(second.left > first.right)
+        org.junit.Assert.assertEquals(first.left, third.left, 0.5f)
+        org.junit.Assert.assertTrue(third.top > first.bottom)
+        compose.onNodeWithText("Outros").assertDoesNotExist()
+        compose.onNode(hasScrollToKeyAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange))
+            .performScrollToNode(hasText("Arena 9"))
+        compose.onNodeWithText("Arena 9").assertIsDisplayed()
+    }
+
+    /** O teclado segue o foco do campo: com a ficha aberta ou a busca enviada, ele tem de sair. */
+    @Test fun searchFieldLosesFocusWhenSubmittedOrCovered() {
+        val vm = catalog()
+        tab("Buscar").performClick()
+        val field = compose.onNode(hasSetTextAction())
+        field.performClick().assertIsFocused()
+        field.performTextInput("canal")
+        field.performImeAction()
+        field.assertIsNotFocused()
+        field.performClick().assertIsFocused()
+        compose.runOnIdle { vm.openDetails(vm.snapshot.value!!.groupsByCategory.getValue("c2").single()) }
+        compose.onNodeWithTag("channel-details").assertIsDisplayed()
+        back()
+        compose.onNode(hasSetTextAction()).assertIsNotFocused().assertTextContains("canal")
+    }
+
     private fun tab(label: String) = compose.onNodeWithTag("nav-$label")
     private fun back() = compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
