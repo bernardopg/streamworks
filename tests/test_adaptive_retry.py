@@ -91,12 +91,12 @@ def test_fixed_14s_timeout_loses_the_slow_host(project_env, monkeypatch) -> None
     assert report["valid"] == 5
 
 
-def _third_pass_scenario(project_env, monkeypatch, *, budget: float):
+def _third_pass_scenario(project_env, monkeypatch, *, budget: float, gap: float = 0.2):
     url = "https://teimoso.exemplo.test/c.m3u8"
     _write(project_env, [url])
     _common(monkeypatch)
     monkeypatch.setattr(pipeline, "DEFAULT_ACTIVE_THIRD_PASS", True)
-    monkeypatch.setattr(pipeline, "DEFAULT_ACTIVE_THIRD_PASS_MIN_GAP", 0.2)
+    monkeypatch.setattr(pipeline, "DEFAULT_ACTIVE_THIRD_PASS_MIN_GAP", gap)
     monkeypatch.setattr(pipeline, "DEFAULT_ACTIVE_THIRD_PASS_BUDGET", budget)
     moments: list[float] = []
 
@@ -147,3 +147,22 @@ def test_third_pass_is_off_by_default(project_env, monkeypatch) -> None:
 
     assert len(calls) == 2
     assert report["third_pass_attempted"] == 0
+
+
+def test_third_pass_can_run_without_gap_or_probe_timeout_cap(project_env, monkeypatch):
+    monkeypatch.setattr(pipeline, "DEFAULT_ACTIVE_PROBE_TIMEOUT", 0)
+    report, moments = _third_pass_scenario(project_env, monkeypatch, budget=60, gap=0)
+    assert len(moments) == 3
+    assert report["third_pass_recovered"] == report["valid"] == 1
+
+
+def test_success_without_measurable_latency_is_published(project_env, monkeypatch):
+    url = "https://rapido.test/live.ts"
+    _write(project_env, [url])
+    _common(monkeypatch)
+    monkeypatch.setattr(
+        pipeline, "_validate_stream_timed_compat", lambda *args: (True, "ok", 0.0)
+    )
+    report = pipeline.validate_playlist(workers=1, use_cache=False)
+    assert report["valid"] == 1
+    assert url in (project_env["current"] / "functional.m3u").read_text()

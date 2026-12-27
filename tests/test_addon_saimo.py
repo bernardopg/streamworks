@@ -26,11 +26,13 @@ CHANNELS = """﻿# LISTA DE CANAIS
 # linhas com # e em branco são ignoradas
 
 canal: Canal Um
+qualidade: SD
 categoria: Notícias
 logo: https://img.exemplo.net/um.png
 
 fonte: https://live.exemplo.net/um/index.m3u8
 qualidade: FHD
+atributo-desconhecido: ignorado
 fonte: https://reserva.exemplo.net/um.m3u8
 qualidade: hd
 nome: Reserva

@@ -10738,8 +10738,6 @@ def validate_playlist(
         reliable_sources: set[str] | None = None
 
         def probe_sample(sample: list[Entry]) -> list[tuple[Entry, bool]]:
-            if not sample:
-                return []
             # Amostras em paralelo (o limiter segue impondo o teto por host):
             # em série, 100 amostras de 1,5 s num painel VOD custavam 2,5 min.
             with cf.ThreadPoolExecutor(

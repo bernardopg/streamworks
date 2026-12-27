@@ -985,3 +985,145 @@ def test_suggest_transient_hosts_requires_volume_and_rate() -> None:
 def test_record_rendered_structure_without_catalog(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("IPTV_CATALOG_MODE", "off")
     pipeline._record_rendered_structure(tmp_path / "normalized.m3u")
+
+
+def test_invalid_float_setting_uses_default(monkeypatch):
+    monkeypatch.setenv("IPTV_TEST_SECONDS", "inválido")
+    assert pipeline._env_float("IPTV_TEST_SECONDS", 2.5) == 2.5
+
+
+@pytest.mark.parametrize(
+    ("title", "attrs", "reviewed"),
+    [
+        ("Globo SP", {}, False),
+        ("Canal", {"tvg-country": "BR", "tvg-id": "canal.sp"}, True),
+        ("Canal", {"tvg-country": "BR", "group-title": "SP"}, False),
+        ("Globo SP USA", {"tvg-country": "BR"}, True),
+        ("Globo SP", {"tvg-country": "BR", "group-title": "PT"}, True),
+    ],
+)
+def test_local_state_rejects_weak_or_conflicting_evidence(title, attrs, reviewed):
+    entry = pipeline.Entry("lista", "", "", "", "https://tv.test/a", title, attrs)
+    assert pipeline._local_state(entry, reviewed) == ""
+
+
+@pytest.mark.parametrize(
+    ("attrs", "source", "classified", "expected"),
+    [
+        ({"tvg-country": "all", "tvg-id": "canal.us@US"}, "lista", "unknown", "us"),
+        ({"tvg-id": "canal.br@regional"}, "lista", "br", "unknown"),
+        ({}, "br-lista", "br", "unknown"),
+    ],
+)
+def test_edition_requires_consistent_channel_evidence(
+    attrs, source, classified, expected
+):
+    entry = pipeline.Entry(
+        source, "", "", "", "https://tv.test/a", "Canal Sintético", attrs
+    )
+    assert pipeline._linear_edition(entry, classified) == expected
+
+
+def test_classify_sources_finds_archive_before_incomplete_newer_days(project_env):
+    root = project_env["reports"]
+    archive = root / "2026-12-01" / "runs" / "anterior"
+    archive.mkdir(parents=True)
+    (archive / "merge.json").write_text(
+        json.dumps({"source_files": [{}, {"file": "teste.m3u", "linear": 4, "vod": 0}]})
+    )
+    for day in ("2026-12-01", "2026-12-02"):
+        folder = root / day
+        folder.mkdir(exist_ok=True)
+        (folder / "validation.json").write_text("{}")
+    result = pipeline.classify_sources(as_json=True)
+    assert result["date"] == "2026-12-01"
+    assert [item["source"] for item in result["linear"]] == ["teste"]
+
+
+def test_sources_cli_reports_missing_merge(project_env, monkeypatch, capsys):
+    import sys
+
+    monkeypatch.setattr(sys, "argv", ["streamworks", "sources", "classify"])
+    assert pipeline.main() == 1
+    assert "nenhum relatório de merge" in capsys.readouterr().err
+
+
+def test_stats_before_first_report_have_empty_history(project_env, monkeypatch):
+    monkeypatch.setattr(pipeline, "REPORTS_DIR", project_env["tmp"] / "missing")
+    assert pipeline.build_stats()["history"] == []
+
+
+def test_archive_tolerates_another_worker_moving_the_owner(project_env, monkeypatch):
+    monkeypatch.setenv("STREAMWORKS_RUN_KIND", "daily")
+    day = project_env["reports"] / pipeline.today_str()
+    day.mkdir(exist_ok=True, parents=True)
+    owner = day / "run.json"
+    owner.write_text('{"run_id":"previous"}')
+    read = pipeline.read_json_file
+
+    def read_then_move(path, default):
+        data = read(path, default)
+        if path == owner:
+            path.rename(day / "run-previous.json")
+        return data
+
+    monkeypatch.setattr(pipeline, "read_json_file", read_then_move)
+    assert pipeline._preserve_previous_run_reports("next") == 0
+    assert json.loads((day / "run-previous.json").read_text())["run_id"] == "previous"
+
+
+def test_probe_without_hostname_reports_timeout(monkeypatch):
+    monkeypatch.setattr(
+        pipeline, "_validate_stream_timed_compat", lambda *args: (False, "timeout", 0.0)
+    )
+    limiter = pipeline._ProbeConcurrency(1)
+    assert limiter.probe("http:///live", 1, "teste", {}) == (False, "timeout", 0.0)
+
+
+def test_prefilter_cuts_two_unreachable_hosts(project_env, monkeypatch):
+    urls = [f"https://{name}.test/{i}" for name in ("a", "b") for i in range(3)]
+    _write_playlist(project_env["current"], urls)
+    monkeypatch.setattr(pipeline, "DEFAULT_HOST_PREFILTER", True)
+    monkeypatch.setattr(pipeline, "DEFAULT_HOST_PREFILTER_MIN_URLS", 3)
+    monkeypatch.setattr(pipeline, "DEFAULT_HOST_PREFILTER_SAMPLE", 2)
+    monkeypatch.setattr(pipeline, "DEFAULT_HOST_PREFILTER_MIN_SUCCESS_PCT", 1)
+    monkeypatch.setattr(
+        pipeline, "validate_stream", lambda *args, **kwargs: (False, "timeout")
+    )
+    report = pipeline.validate_playlist(workers=1, use_cache=False)
+    assert report["host_prefilter_skipped"] == report["not_tested"] == 6
+
+
+def test_logo_scan_without_external_index_or_extended_ttl(project_env, monkeypatch):
+    _write_playlist(project_env["current"], ["https://tv.test/live"])
+    monkeypatch.setattr(pipeline, "DEFAULT_LOGO_CHANNEL_INDEX", False)
+    monkeypatch.setattr(pipeline, "DEFAULT_LOGO_TTL", 0)
+    report = pipeline.scan_logos(project_env["current"] / "normalized.m3u")
+    assert report["channel_logo_index_source"] == "disabled"
+    assert report["without_declared_logo"] == 1
+
+
+@pytest.mark.parametrize("scope", ["vod", "linear"])
+def test_normalization_keeps_only_requested_kind(project_env, scope):
+    source = project_env["current"] / "master.m3u"
+    source.write_text(
+        '#EXTM3U\n#EXTINF:-1 tvg-name="Mozilla/5.0 (X11; Linux) like Gecko) Chrome/1",-1 tvg-id="",Real Crime Uncovered (720p)\nhttps://tv.test/live.m3u8\n#EXTINF:-1 group-title="Filmes",Filme (2020)\nhttps://vod.test/movie/a/b/12.mp4\n'
+    )
+    pipeline.normalize_playlist(source, scope=scope)
+    output = "vod-normalized.m3u" if scope == "vod" else "normalized.m3u"
+    text = (source.parent / output).read_text()
+    assert ("vod.test" in text) == (scope == "vod")
+    assert ("Real Crime Uncovered" in text) == (scope == "linear")
+    assert "Mozilla" not in text
+
+
+def test_profile_exclusion_respects_explicit_entry_notes(project_env):
+    (project_env["current"] / "normalized.m3u").write_text(
+        '#EXTM3U\n#EXTINF:-1 iptv-notes="ocultar",Canal A\nhttps://tv.test/a\n#EXTINF:-1,Canal B\nhttps://tv.test/b\n'
+    )
+    (project_env["config"] / "profiles.json").write_text(
+        json.dumps([{"slug": "teste", "include": ["Canal"], "exclude": ["ocultar"]}])
+    )
+    pipeline.build_profiles()
+    text = (project_env["profile_current"] / "teste.m3u").read_text()
+    assert "tv.test/b" in text and "tv.test/a" not in text

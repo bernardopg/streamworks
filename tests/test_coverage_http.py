@@ -35,6 +35,12 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path == "/slow.ts":
             time.sleep(1.0)
         routes = {
+            "/busy": (503, "text/plain", b"busy"),
+            "/live.m3u8": (
+                200,
+                "application/vnd.apple.mpegurl",
+                b"#EXTM3U\n#EXTINF:5,\nok.ts\n",
+            ),
             "/ok.ts": (200, "video/mp2t", b"stream-data"),
             "/slow.ts": (200, "video/mp2t", b"late"),
             # Manifesto válido sem segmento nem variante: nada para sondar.
@@ -256,3 +262,33 @@ def test_download_below_limit_keeps_whole_body(base, tmp_path):
     )
     assert results["ok"].ok is True
     assert target.read_bytes() == b"stream-data"
+
+
+def test_streaming_get_without_controller_returns_busy_status(base):
+    async def exercise():
+        async with AsyncHttpClient(
+            timeout_seconds=2, user_agent="t", streaming=True
+        ) as client:
+            status, _, body, _ = await client.get_limited(base + "/busy")
+            assert (status, body) == (503, b"busy")
+
+    asyncio.run(exercise())
+
+
+def test_streaming_segment_cancellation_propagates(base, monkeypatch):
+    async def exercise():
+        async with AsyncHttpClient(
+            timeout_seconds=2, user_agent="t", streaming=True
+        ) as client:
+            get = client.get_limited
+
+            async def cancellable(url, **kwargs):
+                if url.endswith("/ok.ts"):
+                    raise asyncio.CancelledError
+                return await get(url, **kwargs)
+
+            monkeypatch.setattr(client, "get_limited", cancellable)
+            with pytest.raises(asyncio.CancelledError):
+                await client.validate_url(base + "/live.m3u8", AdaptiveHostController())
+
+    asyncio.run(exercise())

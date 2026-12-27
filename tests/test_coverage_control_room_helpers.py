@@ -255,3 +255,93 @@ def test_refresh_without_country_curation_file_still_loads(
     store.refresh()
 
     assert [ch["raw_title"] for ch in store._channels] == ["Canal"]
+
+
+@pytest.mark.parametrize(
+    ("title", "brand"),
+    [
+        ("Band TV Esportes", "BAND SPORTS"),
+        ("ESPN Latin America", "ESPN"),
+        ("Dazn Sports", "DAZN"),
+        ("Premeire FC", "PREMIERE"),
+        ("BR Sports", "ESPN"),
+        ("Desempedido", "DESIMPEDIDOS"),
+    ],
+)
+def test_brand_fallback_for_spellings_missing_from_registry(monkeypatch, title, brand):
+    monkeypatch.setattr(crs.channel_families, "family_for_key", lambda key: None)
+    assert crs._channel_brand(title) == brand
+
+
+def test_numbered_fast_variants_share_unprefixed_title():
+    from test_channel_groups import _ch
+
+    channels = [_ch(f"{n} Canal Azul", f"https://tv.test/{n}") for n in (123, 456)]
+    groups = crs._build_channel_groups(channels, crs._first_channel_aliases(channels))
+    (group,) = groups
+    assert group["display_name"] == "Canal Azul"
+    assert len(group["variants"]) == 2
+
+
+def test_logo_lookup_skips_non_latin_name_and_limits_candidates():
+    from iptv_logo import TvLogoIndex
+
+    index = TvLogoIndex.from_paths(
+        ["countries/brazil/canal-azul-br.png", "countries/portugal/canal-azul-pt.png"]
+    )
+    candidates = crs._logo_candidates_for_channel(
+        {"title": "東京", "tvg_id": "Canal Azul.br"}, limit=1, index=index
+    )
+    assert len(candidates) == 1
+    assert candidates[0].endswith("canal-azul-br.png")
+
+
+def test_playlist_disappears_before_logo_lookup(tmp_path):
+    assert crs._playlist_logos((tmp_path / "gone.m3u", 1)) == frozenset()
+
+
+def test_mobile_selection_ignores_invalid_variant_before_valid_slot():
+    variant = {"country": "BR", "quality": "HD"}
+    assert crs._mobile_variants([None, variant], 1) == [variant]
+
+
+def test_packed_chunks_replace_duplicate_ids():
+    chunks = crs._PackedChunks()
+    chunks.add("a", b"old")
+    chunks.add("a", b"new")
+    assert len(chunks) == 1 and chunks["a"] == b"new"
+
+
+def test_current_directory_is_not_a_published_run(tmp_path, monkeypatch):
+    store = crs.ChannelStore()
+    monkeypatch.setattr(
+        store, "_playlist_path", lambda: tmp_path / "current/functional.m3u"
+    )
+    monkeypatch.setattr(store, "_published_run_id", lambda: "old")
+    assert store.published_run_id() is None
+
+
+def test_collection_still_releases_cycles_without_malloc_trim(monkeypatch):
+    import gc
+    import weakref
+
+    class Cycle:
+        pass
+
+    obj = Cycle()
+    obj.self = obj
+    ref = weakref.ref(obj)
+    del obj
+    monkeypatch.setattr(crs.ctypes, "CDLL", lambda name: object())
+    # Não alterar o conjunto de objetos congelados do restante da suíte.
+    monkeypatch.setattr(
+        crs,
+        "gc",
+        type(
+            "Collector",
+            (),
+            {"collect": gc.collect, "freeze": lambda: None, "unfreeze": lambda: None},
+        ),
+    )
+    crs._free_memory()
+    assert ref() is None

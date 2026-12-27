@@ -331,3 +331,51 @@ def test_separate_source_health(project_env, tmp_path, monkeypatch):
     )
     assert data == {url_fingerprint(url): dict(tested=2, valid=2, skipped=1, assumed=3)}
     assert pipeline.suggest_quarantine(vod=True, date=day, vod_min_total=1) == []
+
+
+def test_sampling_ignores_stale_rechecks_and_invalid_urls(tmp_path, monkeypatch):
+    import os
+    import hashlib
+
+    _carry_env(tmp_path, monkeypatch)
+    source = inventory(tmp_path, [("movie", "movie", "a", 3)])
+    with source.open("a") as stream:
+        stream.write("https://vod.example:bad/x.mp4\n")
+    retry = tmp_path / "vod-recheck" / "old.txt"
+    retry.parent.mkdir()
+    retry.write_text(
+        hashlib.sha256(b"https://vod.example/movie/user/a/0.mp4").hexdigest()
+    )
+    os.utime(retry, (1, 1))
+    monkeypatch.setattr(pipeline, "run_http_validation_batch", lambda **kw: ({}, {}))
+    out = tmp_path / "out.m3u"
+    report = pipeline._sample_vod(source, out, 1, 1, 1, tmp_path / "missing.m3u")
+    assert report["individual_rechecks"] == report["published"] == 0
+    assert report["not_tested"] > 0
+    assert "vod.example" not in out.read_text()
+
+
+def test_vod_warning_is_logged_without_blocking_publication(
+    project_env, tmp_path, monkeypatch
+):
+    source = inventory(tmp_path, [("movie", "movie", "a", 3)])
+    fake_http(monkeypatch, lambda url: True)
+    monkeypatch.setenv("STREAMWORKS_RUN_KIND", "vod")
+    monkeypatch.setattr(pipeline, "enrich_from_env", lambda *args, **kw: None)
+    gate = pipeline._vod_publish_gate
+
+    def warn(*args, **kwargs):
+        return {**gate(*args, **kwargs), "warning": "queda de redundância"}
+
+    monkeypatch.setattr(pipeline, "_vod_publish_gate", warn)
+    warnings = []
+
+    def log(message, **kw):
+        if kw.get("level") == "warn":
+            warnings.append(message)
+
+    monkeypatch.setattr(pipeline, "feedback", log)
+    report = pipeline.validate_vod_playlist(source)
+    assert report["published"] == 3
+    assert report["snapshot"]
+    assert "vod: queda de redundância" in warnings

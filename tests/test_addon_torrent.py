@@ -603,3 +603,28 @@ def test_ticket_route_does_not_ask_for_the_device_bearer() -> None:
         crs._catalog_read_protected(gateway, addon_torrent.ROUTE + "a.b.c.d") is False
     )
     assert crs._catalog_read_protected(gateway, "/api/addons/streams/movie/x") is True
+
+
+@pytest.mark.parametrize("endpoint", ["/settings", "/torrents", "/stream/video"])
+def test_motor_disconnect_during_playback(motor, endpoint):
+    from urllib.request import urlopen
+
+    def opener(request, **kwargs):
+        if urlparse(request.full_url).path == endpoint:
+            raise ConnectionResetError
+        return urlopen(request, **kwargs)
+
+    engine = _engine(motor[1], opener=opener, settings={"CacheSize": 64})
+    with pytest.raises(addon_torrent.TorrentError) as error:
+        engine.open(_ticket(engine.path(HASH, None)))
+    assert error.value.status == (503 if endpoint == "/settings" else 502)
+
+
+def test_evicted_trackers_do_not_invalidate_tickets(motor, monkeypatch):
+    state, base = motor
+    monkeypatch.setattr(addon_torrent, "_MAX_REMEMBERED", 1)
+    engine = _engine(base)
+    path = engine.path(HASH, None, ["udp://tracker.invalid:123"])
+    engine.path(OTHER, None)
+    assert _read(engine, path)[2] == VIDEO
+    assert "tracker.invalid" not in state.added[HASH]

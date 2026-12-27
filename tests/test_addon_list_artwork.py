@@ -228,3 +228,18 @@ def test_the_control_room_wires_artwork_into_the_lists(
     lists = crs._addon_lists()
     assert isinstance(lists.artwork, ListArtwork)
     assert lists.artwork.own_cache == tmp_path / artwork.DB_NAME
+
+
+def test_default_worker_runs_jobs_off_the_request_thread():
+    import threading
+
+    done = threading.Event()
+    workers = []
+
+    def record():
+        workers.append(threading.current_thread())
+        done.set()
+
+    ListArtwork._thread(record)
+    assert done.wait(timeout=3)
+    assert workers[0] is not threading.current_thread()

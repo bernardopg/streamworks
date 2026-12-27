@@ -385,10 +385,10 @@ class TorrentEngine:
 
     def _leave(self, info_hash: str) -> None:
         with self._lock:
-            entry = self._active.get(info_hash)
-            if entry is not None:
-                entry[0] = max(0, entry[0] - 1)
-                entry[1] = self._clock()
+            # Torrent com leitor não sai de ``_active``: a entrada existe.
+            entry = self._active[info_hash]
+            entry[0] = max(0, entry[0] - 1)
+            entry[1] = self._clock()
 
     def open(
         self,

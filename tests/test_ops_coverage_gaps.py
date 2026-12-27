@@ -238,3 +238,36 @@ def test_create_dashboard_snapshot_copies_existing_assets(
     monkeypatch.setattr(iptv_ops, "DASHBOARD_SNAPSHOTS_DIR", dash / "snapshots")
     result = iptv_ops.create_dashboard_snapshot("antes")
     assert set(result["files"]) == {"index.html", "latest.json"}
+
+
+@pytest.mark.parametrize("refresh", [False, True])
+def test_channel_index_propagates_refresh_and_failure(monkeypatch, refresh):
+    import channel_index_build
+
+    requests = []
+
+    def build(argv):
+        requests.append(argv)
+        return int(refresh)
+
+    monkeypatch.setattr(channel_index_build, "main", build)
+    args = argparse.Namespace(refresh_reference=refresh)
+    if refresh:
+        with pytest.raises(RuntimeError, match="índice de canais"):
+            iptv_ops._cmd_channel_index(args)
+    else:
+        assert iptv_ops._cmd_channel_index(args) == {"ok": True}
+    assert requests == [["--refresh-reference"] if refresh else []]
+
+
+def test_country_summary_accepts_missing_funnel(monkeypatch):
+    monkeypatch.setattr("country_playlist.run", lambda args: {"total": 3})
+    assert iptv_ops._cmd_country_playlist(argparse.Namespace()) == {"total": 3}
+
+
+def test_omdb_refresh_without_key_is_skipped(monkeypatch, tmp_path):
+    monkeypatch.delenv("OMDB_API_KEY", raising=False)
+    monkeypatch.setattr(iptv_ops, "VOD_METADATA_CACHE", tmp_path / "cache.db")
+    assert iptv_ops._run_omdb_refresh(argparse.Namespace(limit=2)) == {
+        "skipped": "sem OMDB_API_KEY"
+    }

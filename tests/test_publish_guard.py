@@ -456,3 +456,26 @@ def test_runner_reports_a_held_publication(tmp_path: Path) -> None:
     log = next((tmp_path / "logs").glob("pipeline-*.log")).read_text(encoding="utf-8")
     assert "status: held" in log
     assert "POST_PUBLISH" not in log
+
+
+def test_message_for_legacy_guard_without_counts():
+    notice = publish_guard.message("run", {})
+    assert "Publicados: ? → ?" in notice
+    assert "Variantes ausentes" not in notice
+
+
+def test_release_without_active_catalog_or_post_publish(project_env, monkeypatch):
+    held = project_env["reports"] / "2026-12-16" / "held-run-test.json"
+    held.parent.mkdir(parents=True, exist_ok=True)
+    held.write_text(json.dumps({"run_id": "run-test", "status": "held"}))
+    monkeypatch.setattr(
+        pipeline, "CATALOG_ACTIVE_POINTER", project_env["tmp"] / "absent.json"
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "snapshot_rollback",
+        lambda run, apply: {"run_id": run, "apply": apply},
+    )
+    result = pipeline.publish_held("run-test", post_publish=False)
+    assert json.loads(held.read_text())["status"] == "released"
+    assert "catalog_cutover" not in result and "post_publish" not in result

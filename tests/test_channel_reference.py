@@ -219,3 +219,16 @@ def test_reference_reload_follows_the_cache_file(tmp_path: Path, monkeypatch) ->
     assert logos.by_channel["Gloob.br"] == "https://l.test/g.png"
     # Dentro da janela de conferência devolve o mesmo índice sem reler.
     assert crs._reference()[0] is index
+    monkeypatch.setattr(crs, "_REFERENCE_RECHECK_SECONDS", 0)
+    assert crs._reference()[0] is index
+
+
+def test_reference_discards_blank_aliases_and_invalid_channel_arrays(tmp_path):
+    path = tmp_path / "ref.json"
+    path.write_text(json.dumps({"schema": ref.CACHE_SCHEMA, "channels": {}}))
+    assert ref.read_cache(path) is None
+    rows = [dict(CHANNELS[0], alt_names=["", "Cinema"])]
+    path.write_text(json.dumps(rows))
+    index = ref.build_index(ref._fetch_json(path.as_uri(), 1), [], crs._reference_key)
+    assert index.resolve("", "CINEMA", ()).country == "BR"
+    assert index.resolve("", "", ()).channel is None

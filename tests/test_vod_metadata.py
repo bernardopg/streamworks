@@ -576,6 +576,7 @@ def test_enrich_from_env_records_state(
     state_path = tmp_path / "run-state" / "enrich.json"
     monkeypatch.setenv("TMDB_API_TOKEN", "tok")
     seen: list[dict[str, Any]] = []
+    monkeypatch.setenv("IPTV_VOD_ENRICH_BUDGET_MOVIE", "12")
 
     def fake_enrich(_db: Path, _cache: MetadataCache, client: TmdbClient, **kw: Any):
         kw["log"]("vod-enrich movie: 250/500")
@@ -595,6 +596,7 @@ def test_enrich_from_env_records_state(
     )
     assert logs == ["vod-enrich movie: 250/500"]
     assert seen[0]["status"] == "running"
+    assert seen[0]["budgets"]["movie"] == 12
     assert seen[0]["last_log"] == "vod-enrich movie: 250/500"
     final = json.loads(state_path.read_text(encoding="utf-8"))
     assert (final["status"], final["kinds"], final["budget"]) == (
@@ -641,3 +643,29 @@ def test_vod_enrich_freezes_secret_at_job_start(tmp_path, monkeypatch):
     assert os.environ[key] == "synthetic-base"
     monkeypatch.setenv("STREAMWORKS_SETTINGS_VERSION", "frozen")
     assert iptv_ops._run_vod_enrich(args) == "synthetic-base"
+
+
+def test_pending_refresh_respects_batch_limit(tmp_path):
+    cache = MetadataCache(tmp_path / "cache.db")
+    for key in ("a", "b"):
+        cache.store("movie", key, {"omdb_pending": True, "imdb_id": "tt" + key})
+    assert len(cache.omdb_pending(1)) == 1
+    assert len(cache.omdb_pending(2)) == 2
+
+
+def test_segment_search_rejects_unrelated_hits():
+    result = {"id": 1, "name": "Alvorada"}
+    fetch = FakeFetch({"/search/tv": _search(result)})
+    client = TmdbClient("t", fetch=fetch)
+    assert client._by_segments("series", ("Horizonte", "Montanha"), None) is None
+    assert client._search("series", "alvorada", None, None, 1) == result
+
+
+def test_split_search_reuses_alternatives_for_repeated_hit():
+    result = {"id": 1, "name": "Alvorada", "original_name": "Aurora"}
+    fetch = FakeFetch(
+        {"/search/tv": _search(result), "/tv/1/alternative_titles": {"results": []}}
+    )
+    client = TmdbClient("t", fetch=fetch)
+    assert client._split_search("series", "alvorada horizonte aurora", None) is None
+    assert sum("/alternative_titles" in url for url in fetch.calls) == 1

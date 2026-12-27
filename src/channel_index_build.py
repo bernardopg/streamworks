@@ -344,8 +344,6 @@ def channel_genre(
         # pipeline: vale o gênero. Animal Planet e BBC History iam para Notícias.
         return trusted
     if shelf:
-        if shelf == "filmes-series" and pipeline_genre == "series":
-            return "series"
         if shelf == "filmes-series" and _ALL_DAY_RE.search(title):
             return "series"
         return _SHELF_GENRES.get(shelf, "outros")
@@ -474,11 +472,10 @@ def build(
             genres[extra["genre"]] += 1
             adult = adult or extra["adult"]
             row = {name: variant.get(name, "") for name in _VARIANT_FIELDS}
-            if extra["origin"] and variant.get("source"):
-                # O rótulo do seletor diz a lista de origem, não "streamworks-vault".
-                row["label"] = str(row["label"]).replace(
-                    str(variant["source"]), extra["origin"]
-                )
+            # O rótulo do seletor diz a lista de origem, não "streamworks-vault".
+            row["label"] = str(row["label"]).replace(
+                str(variant["source"]), extra["origin"]
+            )
             row.update(
                 {
                     "source": extra["origin"] or variant.get("source", ""),

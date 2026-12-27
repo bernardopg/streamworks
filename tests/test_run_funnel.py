@@ -312,3 +312,15 @@ def test_streamworks_cli_funnel_uses_pipeline_data_dir(
     assert iptv_ops.main(["funnel", RUN]) == 0
     assert (data / "reports" / "2026-12-10" / f"funnel-{RUN}.json").is_file()
     assert iptv_ops.main(["funnel", "sem-relatorio"]) == 1
+
+
+def test_script_prints_help_without_running_job(monkeypatch, capsys):
+    import runpy
+    import sys
+    import pytest
+
+    monkeypatch.setattr(sys, "argv", [run_funnel.__file__, "--help"])
+    with pytest.raises(SystemExit) as result:
+        runpy.run_path(run_funnel.__file__, run_name="__main__")
+    assert result.value.code == 0
+    assert "--help" in capsys.readouterr().out

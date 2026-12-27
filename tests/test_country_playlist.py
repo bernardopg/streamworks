@@ -431,3 +431,37 @@ def test_failed_write_leaves_no_temporary_file(playlist, tmp_path, monkeypatch) 
         bp.build(playlist, output, _profiles(tmp_path))
     assert sorted(p.name for p in output.parent.iterdir()) == ["brasil.m3u"]
     assert output.read_text(encoding="utf-8") == "#EXTM3U\n# anterior\n"
+
+
+def test_funnel_counts_validated_channel_outside_selection(playlist, monkeypatch):
+    _reference(
+        monkeypatch, [{"id": "Premiere4.br", "name": "Premiere 4", "country": "BR"}]
+    )
+    funnel = bp.country_funnel(
+        "BR", None, list(bp.parse_playlist_file(playlist)), set(), None
+    )
+    assert (funnel["nas_listas"], funnel["validados"], funnel["na_playlist"]) == (
+        1,
+        1,
+        0,
+    )
+
+
+def test_build_skips_unsupported_protocol(playlist, tmp_path):
+    with playlist.open("a") as stream:
+        stream.write(_line("Canal UDP", "udp://tv.test/live", source="br-a"))
+    out = tmp_path / "saida.m3u"
+    bp.build(playlist, out, tmp_path / "profiles.json")
+    assert "udp://" not in out.read_text()
+    assert "https://tv.test/globo" in out.read_text()
+
+
+def test_script_prints_help_without_running_job(monkeypatch, capsys):
+    import runpy
+    import sys
+
+    monkeypatch.setattr(sys, "argv", [bp.__file__, "--help"])
+    with pytest.raises(SystemExit) as result:
+        runpy.run_path(bp.__file__, run_name="__main__")
+    assert result.value.code == 0
+    assert "--help" in capsys.readouterr().out

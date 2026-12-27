@@ -673,3 +673,28 @@ def test_sections_survive_a_database_that_cannot_be_stat(tmp_path: Path) -> None
     finally:
         connection.close()
     assert [item["id"] for item in found["public"]][0] == "anime"
+
+
+def test_legacy_series_lookup_and_episodes(tmp_path):
+    database = _build_database(tmp_path)
+    with contextlib.closing(sqlite3.connect(database)) as conn:
+        conn.execute("DROP TABLE titles")
+    catalog = VodCatalog(tmp_path / "missing.json", database)
+    (series,) = catalog.titles_matching("series", "minha serie")
+    assert series["title"] == "Minha Série"
+    assert catalog.episodes(series["id"])["seasons"]
+
+
+def test_snapshot_remains_readable_after_transient_stat_failure(tmp_path, monkeypatch):
+    pointer, database = _build_signed_snapshot(tmp_path)
+    catalog = VodCatalog(pointer)
+    catalog.warm()
+    stat = Path.stat
+
+    def unavailable(path, *args, **kwargs):
+        if path == database:
+            raise OSError("stat indisponível")
+        return stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", unavailable)
+    assert catalog.series()["items"][0]["title"] == "Minha Série"

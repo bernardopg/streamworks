@@ -355,3 +355,16 @@ def test_daily_checks_network_again_before_publishing(project_env, monkeypatch):
     samples = report["network_health"]["samples"]
     assert [row["stage"] for row in samples] == ["start", "validate", "publish"]
     assert report["status"] == "published"
+
+
+def test_daily_records_stage_timings_without_cgroup_files(project_env, monkeypatch):
+    run = PipelineRun.create([])
+    _install_stage_fakes(monkeypatch, run.run_id)
+    sampler = pipeline.StageResources
+    monkeypatch.setattr(
+        pipeline, "StageResources", lambda: sampler(project_env["tmp"] / "missing")
+    )
+    with pipeline_run(run):
+        report = _daily_refresh_in_run(run, project_env["current"])
+    assert "validate" in report["stage_timings"]
+    assert all("cgroup" not in row for row in report["stage_timings"].values())

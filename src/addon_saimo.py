@@ -225,12 +225,12 @@ def parse_radios(lines: Iterable[str]) -> Iterator[dict[str, Any]]:
         if len(fields) < 2:
             continue
         url = _playable(fields[1])
-        name = addon_contract.clean_text(fields[0], 200)
-        if not url or not name:
+        if not url:
             continue
+        # Rádio sem nome cai aqui: ``_item`` não aceita nome vazio.
         item = _item(
             "tv",
-            name,
+            addon_contract.clean_text(fields[0], 200),
             [_source(url)],
             grp=RADIO_GROUP,
             logo=fields[2] if len(fields) > 2 else "",

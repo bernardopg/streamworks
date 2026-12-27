@@ -351,3 +351,12 @@ def test_rendered_origin_without_extinf_keeps_only_render_marker(tmp_path):
         ).fetchall()
         attrs = json.loads(rows[0][0])
         assert attrs == {"_catalog_title_rendered": "1"}
+
+
+def test_empty_title_is_not_evidence_of_ambiguity():
+    entries = [
+        SimpleNamespace(title=title, attrs={"tvg-id": "canal"})
+        for title in ("", "Leste", "Oeste")
+    ]
+    assert iptv_catalog.ambiguous_tvg_ids(entries[:2]) == set()
+    assert iptv_catalog.ambiguous_tvg_ids(entries) == {"canal"}
