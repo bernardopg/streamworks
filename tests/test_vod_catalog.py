@@ -23,7 +23,7 @@ from pathlib import Path
 from iptv_pipeline import Entry
 import pytest
 
-from iptv_vod import build_vod_database
+from iptv_vod import build_vod_database, item_id
 from iptv_vod_catalog import ADULT_GENRE, VOD_SNAPSHOT_CONTRACT, VodCatalog, _fold
 
 
@@ -438,17 +438,45 @@ def test_has_url_without_catalog_denies(tmp_path: Path) -> None:
     assert VodCatalog(tmp_path / "ausente.json").has_url("https://x/y.mp4") is False
 
 
-def test_built_database_indexes_urls(tmp_path: Path) -> None:
-    """Sem o índice cada Range do player varre ~285 mil linhas do vod.db."""
+def test_item_id_finds_the_url_without_an_index_of_urls(tmp_path: Path) -> None:
+    """Uma varredura por Range do player leria o vod.db inteiro."""
     database = _build_database(tmp_path)
     with contextlib.closing(sqlite3.connect(database)) as connection:
-        names = {
-            row[0]
-            for row in connection.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'index'"
+        items = connection.execute("SELECT id,url FROM items").fetchall()
+        plan = connection.execute(
+            "EXPLAIN QUERY PLAN SELECT 1 FROM items WHERE id=? AND url=?", ("", "")
+        ).fetchall()
+    assert items and all(found == item_id(url) for found, url in items)
+    assert "SEARCH items USING INDEX sqlite_autoindex_items_1" in plan[0][3]
+
+
+def test_published_database_carries_no_dead_weight(tmp_path: Path) -> None:
+    """AUD-37: o banco vai inteiro ao host a cada run."""
+    database = tmp_path / "vod.db"
+    build_vod_database(
+        [
+            _entry(
+                f"https://vod.example/movie/{number}.mp4",
+                title=f"Filme {number}",
+                attrs={"genre": "Drama", "tvg-id": tvg_id},
             )
-        }
-    assert "idx_items_url" in names
+            for number, tvg_id in enumerate(("tt0111161", "fonte-0a1b2c", "tt12"))
+        ],
+        database,
+    )
+    with contextlib.closing(sqlite3.connect(database)) as connection:
+        ids = connection.execute("SELECT tvg_id FROM items ORDER BY title").fetchall()
+        title_indexes = dict(
+            connection.execute(
+                "SELECT name,sql FROM sqlite_master WHERE type='index' "
+                "AND sql LIKE '%items(kind%'"
+            )
+        )
+        assert connection.execute("PRAGMA freelist_count").fetchone() == (0,)
+    assert ids == [("tt0111161",), ("",), ("",)]
+    assert len(title_indexes) == 3
+    assert all("WHERE kind<>'episode'" in sql for sql in title_indexes.values())
+    assert [path.name for path in tmp_path.iterdir()] == ["vod.db"]
 
 
 def test_search_count_reads_only_the_covering_index(tmp_path: Path) -> None:

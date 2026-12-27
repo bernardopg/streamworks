@@ -34,8 +34,9 @@ Publicar só o banco (o M3U sai sob demanda) e reduzir o preflight com cache por
 
 ## Passos de implementação
 
-- [ ] `vod.m3u` gerado sob demanda pela API ou fora do snapshot.
-- [ ] Cache de válido por título com TTL adaptativo (como AUD-22).
+- [x] `vod.m3u` fora do snapshot publicado: o host recebe só banco e manifesto.
+- [x] ~~Cache de válido por título com TTL adaptativo (como AUD-22).~~ Dispensado: com a amostra por domínio, o run testa 2.293 endereços em 25 minutos.
+- [x] Enxugar o `vod.db`: colunas que ninguém lê, índices repetidos e espaço vazio.
 - [x] Medir de novo depois de AUD-01 e AUD-04, que mudam o volume testado.
 
 ## Critérios de aceite
@@ -44,7 +45,7 @@ Publicar só o banco (o M3U sai sob demanda) e reduzir o preflight com cache por
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: a exportação M3U sob demanda é idêntica ao arquivo atual para um `vod.db` sintético.
+- [x] ~~Teste: a exportação M3U sob demanda é idêntica ao arquivo atual.~~ Não se aplica: a lista não pode ser refeita a partir do banco (nota de 2026-12-26). No lugar, `test_published_database_carries_no_dead_weight` e `test_item_id_finds_the_url_without_an_index_of_urls`.
 
 ### Benchmark
 
@@ -70,3 +71,11 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
   para 900 MB com o catálogo. Pouco mais da metade é a tabela `items`; o resto
   são índices. O cache por título perdeu a razão de ser com a amostra por
   domínio.
+
+- 2026-12-27: `vod.db` de 899,8 MB para 468,2 MB (48% menor), com o banco refeito
+  duas vezes a partir da mesma lista do run `3c53e556`, com o código antigo e o
+  novo. Itens, séries, títulos e etiquetas saíram idênticos, e 18 consultas da
+  API deram a mesma resposta. O que saiu: o índice de endereços (o `id` já é o
+  hash da URL), os episódios nos índices de título, três colunas sem leitor, o
+  `tvg-id` que não é do IMDb e o espaço vazio das páginas (`VACUUM INTO`).
+  Falta medir a publicação do próximo run de VOD.

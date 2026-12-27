@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import cinema_sections
+from iptv_vod import item_id as vod_item_id
 from iptv_playback_headers import sanitize_playback_headers
 from iptv_vod_metadata import audio_flag, lookup_cached, match_key
 from vod_recheck import DEAD_FILE, load_dead
@@ -373,15 +374,15 @@ class VodCatalog:
 
         Alimenta a allowlist anti-SSRF do proxy web: sem isso todo filme e
         episódio recebia 403 no Safari, que não tem o protocolo ``iptv://``.
-        Gerações antigas não têm ``idx_items_url`` e caem numa varredura de
-        ~50 ms; o chamador memoriza o acerto para os Range seguintes.
+        O id do item é o hash da URL: a chave primária acha a linha sem um
+        índice só de endereços, que pesava 80 MB no banco publicado.
         """
         connection = self._connect()
         if connection is None:
             return False
         try:
             row = connection.execute(
-                "SELECT 1 FROM items WHERE url = ? LIMIT 1", (url,)
+                "SELECT 1 FROM items WHERE id=? AND url=?", (vod_item_id(url), url)
             ).fetchone()
             return row is not None
         finally:
@@ -390,8 +391,10 @@ class VodCatalog:
     @staticmethod
     def _adult_genres(connection: sqlite3.Connection, table: str) -> list[str]:
         """Gêneros de conteúdo adulto presentes nesta geração do catálogo."""
+        # Episódio só aparece dentro da série, que tem a tabela dela.
+        only = " AND kind<>'episode'" if table == "items" else ""
         rows = connection.execute(
-            f"SELECT DISTINCT genre FROM {table} WHERE genre<>''"
+            f"SELECT DISTINCT genre FROM {table} WHERE genre<>''{only}"
         ).fetchall()
         return sorted(row[0] for row in rows if ADULT_GENRE.search(str(row[0])))
 
@@ -421,7 +424,7 @@ class VodCatalog:
     def _compute_sections(connection: sqlite3.Connection) -> dict[str, Any]:
         queries = {
             "movie": "SELECT genre, COUNT(*) FROM items "
-            "WHERE kind='movie' AND genre<>'' GROUP BY genre",
+            "WHERE kind<>'episode' AND kind='movie' AND genre<>'' GROUP BY genre",
             "series": "SELECT genre, COUNT(*) FROM series "
             "WHERE genre<>'' GROUP BY genre",
         }
@@ -469,7 +472,9 @@ class VodCatalog:
         clauses: list[str] = []
         params: list[object] = []
         if kind:
-            clauses.append("kind=?")
+            # O primeiro termo parece sobrar, mas é ele que deixa o SQLite usar
+            # os índices de título, que não guardam episódios.
+            clauses.append("kind<>'episode' AND kind=?")
             params.append(kind)
         if section_genres is not None:
             # Seção sem gênero nesta geração (ou desconhecida) não tem título:

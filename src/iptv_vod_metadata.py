@@ -33,7 +33,7 @@ from urllib.request import Request, urlopen
 
 import cinema_sections
 import vod_title_aliases
-from iptv_vod import _QUALITY_RE, _fold, repair_title, title_year
+from iptv_vod import _QUALITY_RE, IMDB_ID_RE, _fold, repair_title, title_year
 
 DEFAULT_CACHE_PATH = (
     Path(__file__).resolve().parents[1] / "data" / "cache" / "vod_metadata.db"
@@ -1413,7 +1413,7 @@ def _catalog_hints(
         pair = match_key(str(title))
         if poster := poster_name(logo):
             posters.setdefault(pair, Counter())[poster] += int(count)
-        if re.fullmatch(r"tt\d{7,10}", str(tvg_id or "")):
+        if IMDB_ID_RE.fullmatch(str(tvg_id or "")):
             imdb_ids.setdefault(pair, set()).add(str(tvg_id))
         if not pair[0].isascii():
             queries.setdefault(pair, re.split(r"\s*[\[(]", str(title), maxsplit=1)[0])
