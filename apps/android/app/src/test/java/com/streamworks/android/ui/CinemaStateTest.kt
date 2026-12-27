@@ -71,6 +71,29 @@ class CinemaStateTest {
         assertEquals(saved.copy(loading = false, hasAddons = true), current.returnToPosters(saved))
     }
 
+    @Test fun chosenSectionAsksOnlyForItsRows() {
+        val rows = listOf(
+            AddonCatalogRow("a", "movie", "1", section = "movie"),
+            AddonCatalogRow("a", "anime", "2", section = "anime"),
+            AddonCatalogRow("b", "series", "3", section = "anime", search_only = true),
+        )
+        assertEquals(listOf("1", "2"), rows.shownRows("").map { it.id })
+        assertEquals(listOf("2"), rows.shownRows("anime").map { it.id })
+        assertEquals(emptyList<AddonCatalogRow>(), rows.shownRows("novela"))
+        // A grade pede as fileiras em levas e segue enquanto sobrar alguma.
+        val addons = start.copy(kind = "addons", items = listOf(first), series = null, loading = true)
+        val part = addons.appendAddonRows(listOf(first, second), rowsRead = 8, more = true)
+        assertEquals(listOf(first, second), part.items)
+        assertEquals(2, part.total)
+        assertEquals(8, part.offset)
+        assertTrue(part.canLoadMore())
+        assertFalse(part.appendAddonRows(emptyList(), rowsRead = 9, more = false).canLoadMore())
+        assertFalse(part.loadingTitles("movies", "", 0).moreAddonRows)
+        // As seções descobertas enquanto a série estava aberta não se perdem na volta.
+        val sections = listOf(AddonSection("anime", "Animes", 1))
+        assertEquals(sections, start.copy(sections = sections).returnToPosters(start).sections)
+    }
+
     @Test fun detailUsesParentOnlyWhenEpisodeHasNoArt() {
         val parent = first.copy(meta = VodMeta(poster_path = "/art.jpg"))
         assertEquals("https://image.tmdb.org/t/p/w342/art.jpg", detailPoster(second, parent))

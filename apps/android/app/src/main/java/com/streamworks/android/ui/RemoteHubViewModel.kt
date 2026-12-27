@@ -3,9 +3,11 @@ package com.streamworks.android.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.streamworks.android.catalog.PublishedCatalogClient
 import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
+import com.streamworks.android.data.ADDON_ID_PREFIX
 import com.streamworks.android.data.AddonNeedsConfiguration
 import com.streamworks.android.data.AddonPreferences
 import com.streamworks.android.data.CatalogCredentialStore
@@ -15,6 +17,8 @@ import com.streamworks.android.data.VodSource
 import com.streamworks.android.data.VodTitle
 import com.streamworks.android.data.VodSeason
 import com.streamworks.android.data.AddonCatalogRow
+import com.streamworks.android.data.AddonCatalogs
+import com.streamworks.android.data.AddonSection
 import com.streamworks.android.data.AddonMeta
 import com.streamworks.android.data.AddonListInfo
 import com.streamworks.android.data.InstalledAddon
@@ -44,6 +48,11 @@ data class RemoteHubState(
     val stats: PipelineStats? = null, val message: String? = null,
     /** O servidor tem addons com catálogo: a aba Addons aparece no Cinema. */
     val hasAddons: Boolean = false,
+    /** ADD-23: seções com fileira de addon e a escolhida na aba Addons (vazia: tudo). */
+    val sections: List<AddonSection> = emptyList(),
+    val section: String = "",
+    /** Aba Addons: há fileiras que a grade ainda não pediu. */
+    val moreAddonRows: Boolean = false,
     /** Consultando os addons pelos streams do título aberto na ficha. */
     val resolving: Boolean = false,
     /** Por que o título da ficha não tocou (nenhum stream, só torrent...). */
@@ -83,7 +92,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     private var posters: RemoteHubState? = null
 
     /** `stats` abre Estatísticas; qualquer outro destino abre o Cinema. */
-    fun connect(base: String, destination: String) {
+    fun connect(base: String, destination: String, searchSeries: VodTitle? = null) {
         disconnect()
         client = null
         addonApi = null
@@ -106,6 +115,11 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
         client = try { RemoteHubClient(base) { store.bearerToken() } }
         catch (_: Exception) { mutable.value = mutable.value.copy(error = "Endereço do servidor inválido"); return }
         addonApi = client
+        if (searchSeries != null) {
+            mutable.value = mutable.value.copy(kind = "series")
+            episodes(searchSeries)
+            return
+        }
         when (destination) {
             "stats" -> loadStats()
             "addons" -> loadAddons()
@@ -135,7 +149,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
             var configure: AddonNeedsConfiguration? = null
             val notice = try { action(api); done } catch (error: CancellationException) { throw error }
                 catch (error: AddonNeedsConfiguration) { configure = error; "Este addon precisa ser configurado antes." }
-                catch (error: Exception) { error.message ?: "O servidor recusou o pedido" }
+                catch (error: Exception) { PublishedCatalogClient.requestFailureMessage(error, "O servidor recusou o pedido") }
             val result = try { api.addonsInstalled() } catch (error: CancellationException) { throw error } catch (_: Exception) { null }
             mutable.value = state.value.copy(
                 addonBusy = false, addonNotice = notice,
@@ -156,7 +170,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
             mutable.value = try {
                 state.value.copy(addonBusy = false, addonConfigureUrl = api.addonConfigure(id), addonConfigureNeeded = false)
             } catch (error: CancellationException) { throw error } catch (error: Exception) {
-                state.value.copy(addonBusy = false, addonNotice = error.message ?: "O servidor recusou o pedido")
+                state.value.copy(addonBusy = false, addonNotice = PublishedCatalogClient.requestFailureMessage(error, "O servidor recusou o pedido"))
             }
         }
     }
@@ -176,9 +190,9 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     private fun discoverAddons() {
         val api = addonApi ?: return
         discovery = viewModelScope.launch {
-            val rows = try { api.addonCatalogs().catalogs } catch (error: CancellationException) { throw error } catch (_: Exception) { emptyList() }
-            addonRows = rows
-            mutable.value = state.value.copy(hasAddons = rows.isNotEmpty())
+            val found = try { api.addonCatalogs() } catch (error: CancellationException) { throw error } catch (_: Exception) { AddonCatalogs() }
+            addonRows = found.catalogs
+            mutable.value = state.value.copy(hasAddons = found.catalogs.isNotEmpty(), sections = found.sections)
         }
     }
     fun disconnect() {
@@ -207,9 +221,9 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
         job = viewModelScope.launch {
             try {
                 if (kind == "addons") {
-                    val items = addonTitles(api, query)
-                    mutable.value = state.value.copy(items = items, total = items.size, loading = false,
-                        message = if (items.isNotEmpty() || query.isNotBlank()) null
+                    fetchAddonTitles(api, query)
+                    mutable.value = state.value.copy(
+                        message = if (state.value.items.isNotEmpty() || query.isNotBlank()) null
                             else if (state.value.standalone) "Instale um addon ou adicione sua lista em Addons, no menu."
                             else "Os addons do servidor não responderam agora.")
                     return@launch
@@ -221,21 +235,59 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     }
     /** Próxima página do Cinema, emendada na grade (rolagem contínua, sem "Próxima"). */
     fun loadMore() {
-        val api = client ?: return
         val current = state.value
         if (!current.canLoadMore()) return
+        val api = client
+        if (current.kind == "addons") {
+            val addons = addonApi ?: return
+            mutable.value = current.copy(loading = true, error = null)
+            job = viewModelScope.launch {
+                try { fetchAddonTitles(addons, "") } catch (error: CancellationException) { throw error } catch (error: Exception) { failed(error) }
+            }
+            return
+        }
+        if (api == null) return
         mutable.value = current.copy(loading = true, error = null)
         job = viewModelScope.launch { mutable.fetchTitles(api) }
     }
-    /** Fileiras dos addons numa grade só; com busca, o que cada addon achou. */
-    private suspend fun addonTitles(api: AddonBackend, query: String): List<VodTitle> = kotlinx.coroutines.coroutineScope {
-        val found = if (query.trim().length >= 2) api.addonSearch(query).rows.flatMap { it.items }
+    /** Escolhe a seção do Cinema na aba Addons; a mesma seção de novo desfaz. */
+    fun selectSection(section: String) {
+        mutable.value = state.value.copy(section = if (section == state.value.section) "" else section)
+        load("addons", "")
+    }
+
+    private suspend fun loadAddonRows(api: AddonBackend): List<AddonCatalogRow> {
+        val found = api.addonCatalogs()
+        addonRows = found.catalogs
+        mutable.value = state.value.copy(sections = found.sections)
+        return found.catalogs
+    }
+
+    /**
+     * Fileiras dos addons numa grade só, [MAX_ADDON_ROWS] por vez: antes a grade
+     * parava nas primeiras, e a lista adicionada por último não aparecia. Com
+     * busca, o que cada addon achou.
+     */
+    private suspend fun fetchAddonTitles(api: AddonBackend, query: String) {
+        if (query.trim().length >= 2) {
+            val found = api.addonSearch(query).rows.flatMap { it.items }.map { it.toVodTitle() }
+            mutable.value = state.value.appendAddonRows(found, 0, more = false)
+            return
+        }
         // Standalone não passa por discoverAddons: as fileiras vêm aqui.
-        else addonRows.ifEmpty { api.addonCatalogs().catalogs.also { addonRows = it } }.filter { !it.search_only }.take(MAX_ADDON_ROWS)
-            // Um addon fora do ar não derruba os outros: a fileira dele vem vazia.
-            .map { row -> async { try { api.addonCatalog(row).items } catch (error: CancellationException) { throw error } catch (_: Exception) { emptyList() } } }
-            .awaitAll().flatten()
-        found.map { it.toVodTitle() }.distinctBy { it.id }
+        val rows = addonRows.ifEmpty { loadAddonRows(api) }.shownRows(state.value.section)
+        var read = state.value.offset
+        var found: List<VodTitle>
+        do {
+            val batch = rows.drop(read).take(MAX_ADDON_ROWS)
+            read += batch.size
+            found = kotlinx.coroutines.coroutineScope {
+                // Um addon fora do ar não derruba os outros: a fileira dele vem vazia.
+                batch.map { row -> async { try { api.addonCatalog(row).items } catch (error: CancellationException) { throw error } catch (_: Exception) { emptyList() } } }
+                    .awaitAll().flatten()
+            }.map { it.toVodTitle() }
+        } while (found.isEmpty() && read < rows.size)
+        mutable.value = state.value.appendAddonRows(found, read, more = read < rows.size)
     }
 
     /**
@@ -265,7 +317,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
                 group?.let(onReady)
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) {
-                mutable.value = state.value.copy(resolving = false, notice = error.message ?: "Não foi possível consultar os addons")
+                mutable.value = state.value.copy(resolving = false, notice = PublishedCatalogClient.requestFailureMessage(error, "Não foi possível consultar os addons"))
             }
         }
     }
@@ -327,10 +379,14 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
+/** As fileiras que a grade pede: só as da seção escolhida, se houver uma. */
+internal fun List<AddonCatalogRow>.shownRows(section: String): List<AddonCatalogRow> =
+    filter { !it.search_only && (section.isEmpty() || it.section == section) }
+
 internal fun RemoteHubState.loadingTitles(kind: String, query: String, offset: Int) =
     copy(
         kind = kind, query = query, offset = offset, season = null, message = null, series = null,
-        seasons = emptyList(), items = emptyList(), total = 0, loading = true, error = null, notice = null,
+        seasons = emptyList(), items = emptyList(), total = 0, loading = true, error = null, notice = null, moreAddonRows = false,
     )
 
 internal suspend fun MutableStateFlow<RemoteHubState>.fetchTitles(api: RemoteHubClient) {
@@ -350,7 +406,7 @@ private fun RemoteHubState.failedRequest(error: Throwable) =
     copy(
         loading = false,
         error = if (error is kotlinx.serialization.SerializationException) "Resposta do servidor incompatível"
-            else error.message ?: "Não foi possível consultar o servidor",
+            else PublishedCatalogClient.requestFailureMessage(error, "Não foi possível consultar o servidor"),
     )
 
 fun VodTitle.toPlaybackGroup(): ChannelGroup {
@@ -404,6 +460,20 @@ internal fun titleEntry(group: ChannelGroup, playing: ChannelVariant, saved: Cha
         progress_key = saved?.progress_key,
     )
 }
+
+/** O id do título de addon, sem o número da fonte que versões antigas gravavam no histórico. */
+internal fun addonTitleId(id: String): String =
+    if (id.startsWith(ADDON_ID_PREFIX)) id.replace(ADDON_SOURCE_SUFFIX, "") else id
+
+private val ADDON_SOURCE_SUFFIX = Regex("#\\d+$")
+
+/**
+ * Título de addon no histórico: o id é o do título, que também é a chave do
+ * ponto onde parou. Com o id da fonte, cada tentativa virava um cartão e
+ * reabrir pelo histórico recomeçava do zero.
+ */
+internal fun addonEntry(group: ChannelGroup, playing: ChannelVariant): Channel =
+    playing.toChannel().copy(id = addonTitleId(group.key))
 
 /**
  * O mesmo filme chega de várias fontes ("#Comvocê: Volume 2" duas vezes, lado a

@@ -29,11 +29,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalUriHandler
@@ -86,6 +91,8 @@ internal fun addonSummary(addon: InstalledAddon): String {
 internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose: () -> Unit, backFocus: FocusRequester? = null) {
     val tv = LocalFormFactor.current == FormFactor.TV
     var url by remember { mutableStateOf("") }
+    val addonField = remember { FocusRequester() }
+    val canInstall = state.error == null && state.canManageAddons && (!tv || state.standalone)
     // Link `streamworks://addon` ou `stremio://` que abriu o app: preenche o
     // campo, e instalar continua sendo um toque (ADD-05).
     val link by AddonLink.flow.collectAsState()
@@ -116,7 +123,10 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                     )
                     // ADD-06: vale para a ordem dos streams em todo título de addon.
                     Text("Áudio preferido", color = SW.TextSecondary, style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        if (tv && canInstall) Modifier.focusProperties { down = addonField } else Modifier,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         AddonPreferences.AUDIO_CHOICES.forEach { choice ->
                             AddonAction(audioPreferenceLabel(choice), enabled = true, primary = state.addonAudio == choice) { vm.setAddonAudio(choice) }
                         }
@@ -132,18 +142,15 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                             color = SW.TextSecondary, style = MaterialTheme.typography.bodyMedium,
                         )
                         else -> {
-                            OutlinedTextField(
-                                url, { url = it },
-                                label = { Text("URL do addon (https://…/manifest.json)") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = { if (looksLikeAddonUrl(url)) { vm.installAddon(url); url = "" } }),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            AddonField(
+                                "URL do addon (https://…/manifest.json)", url, KeyboardType.Uri, Modifier.focusRequester(addonField),
+                                onDone = { if (looksLikeAddonUrl(url)) { vm.installAddon(url); url = "" } },
+                            ) { url = it }
                             AddonAction(
                                 if (state.addonBusy) "Aguarde…" else "Instalar",
                                 enabled = !state.addonBusy && looksLikeAddonUrl(url),
                                 primary = true,
+                                modifier = Modifier.focusProperties { up = addonField },
                             ) { vm.installAddon(url); url = "" }
                             // O aviso fica junto do botão que o causou: no fim da tela ele
                             // saía da área visível e o toque parecia não ter feito nada.
@@ -237,7 +244,7 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
     }
 }
 
-/** Sua lista ou conta: o servidor baixa a lista e ela vira um addon. Só no celular. */
+/** Sua lista ou conta: o servidor baixa a lista e ela vira um addon. */
 @Composable
 private fun ListForm(state: RemoteHubState, vm: RemoteHubViewModel) {
     var account by remember { mutableStateOf(false) }
@@ -263,33 +270,56 @@ private fun ListForm(state: RemoteHubState, vm: RemoteHubViewModel) {
                 (if (state.standalone) "O aparelho" else "O servidor") + " baixa a lista agora e a relê a cada 12 horas.",
             color = SW.TextMuted, style = MaterialTheme.typography.bodySmall,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // O D-pad escolhe o vizinho pela distância entre os centros: de um botão
+        // estreito, ele pulava os campos, que ocupam a largura toda.
+        val firstField = remember { FocusRequester() }
+        val lastField = remember { FocusRequester() }
+        Row(Modifier.focusProperties { down = firstField }, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AddonAction("Lista M3U", enabled = !state.addonBusy, primary = !account) { account = false }
             AddonAction("Conta Xtream", enabled = !state.addonBusy, primary = account) { account = true }
         }
-        OutlinedTextField(name, { name = it.take(60) }, label = { Text("Nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        AddonField("Nome", name, modifier = Modifier.focusRequester(firstField)) { name = it.take(60) }
         if (account) {
-            OutlinedTextField(
-                server, { server = it }, label = { Text("Servidor (http://servidor:porta)") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(username, { username = it }, label = { Text("Usuário") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(
-                password, { password = it }, label = { Text("Senha") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
-            )
+            AddonField("Servidor (http://servidor:porta)", server, KeyboardType.Uri) { server = it }
+            AddonField("Usuário", username) { username = it }
+            AddonField("Senha", password, KeyboardType.Password, Modifier.focusRequester(lastField)) { password = it }
         } else {
-            OutlinedTextField(
-                url, { url = it }, label = { Text("URL da lista (M3U, XSPF, PLS, JSON ou endereço do Saimo)") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
-            )
+            AddonField("URL da lista (M3U, XSPF, PLS, JSON ou endereço do Saimo)", url, KeyboardType.Uri, Modifier.focusRequester(lastField)) { url = it }
         }
-        AddonAction(if (state.addonBusy) "Baixando…" else "Adicionar", enabled = !state.addonBusy && ready, primary = true) {
+        AddonAction(if (state.addonBusy) "Baixando…" else "Adicionar", enabled = !state.addonBusy && ready, primary = true, modifier = Modifier.focusProperties { up = lastField }) {
             if (account) vm.addAccount(name, server, username, password) else vm.addList(name, url)
         }
         if (state.addonNoticeAt == "list") AddonNotice(state.addonNotice)
     }
+}
+
+/**
+ * Na TV, o campo é um botão que abre o teclado do app, como em Conexões. O do
+ * sistema abria só de passar o foco pelo campo e ficava com as setas do controle.
+ */
+@Composable
+internal fun AddonField(
+    label: String,
+    value: String,
+    type: KeyboardType = KeyboardType.Text,
+    modifier: Modifier = Modifier,
+    onDone: (() -> Unit)? = null,
+    onChange: (String) -> Unit,
+) {
+    val secret = type == KeyboardType.Password
+    if (LocalFormFactor.current == FormFactor.TV) {
+        TvServerField(label, value, secret, modifier, onChange)
+        return
+    }
+    OutlinedTextField(
+        value, onChange,
+        label = { Text(label) },
+        singleLine = true,
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = if (onDone == null) ImeAction.Default else ImeAction.Done),
+        keyboardActions = if (onDone == null) KeyboardActions.Default else KeyboardActions(onDone = { onDone() }),
+        modifier = modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
@@ -305,7 +335,10 @@ internal fun localNetworkLabel(allowed: Boolean, permitted: Boolean): String = w
 }
 
 @Composable
-private fun AddonAction(label: String, enabled: Boolean, primary: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
+private fun AddonAction(label: String, enabled: Boolean, primary: Boolean = false, danger: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    // Na TV, o botão que se desabilita no clique guarda o foco: sem isto a tela
+    // voltava ao topo e o aviso do resultado saía de vista.
+    val tv = LocalFormFactor.current == FormFactor.TV
     val fill = when {
         !enabled -> SW.GlassFill
         primary -> SW.Violet
@@ -316,10 +349,11 @@ private fun AddonAction(label: String, enabled: Boolean, primary: Boolean = fals
         color = if (danger && enabled) SW.Rose else Color.White.copy(alpha = if (enabled) 1f else 0.5f),
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.Bold,
-        modifier = Modifier
+        modifier = modifier
             .background(fill, RoundedCornerShape(12.dp))
             .focusHalo(12)
-            .clickable(interactionSource = null, indication = null, enabled = enabled, onClick = onClick)
+            .clickable(interactionSource = null, indication = null, enabled = enabled || tv) { if (enabled) onClick() }
+            .then(if (enabled) Modifier else Modifier.semantics { disabled() })
             .padding(horizontal = 18.dp, vertical = 11.dp),
     )
 }

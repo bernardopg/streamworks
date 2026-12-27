@@ -141,7 +141,10 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
     ) {
         val snap = snapshot
         // Ficha ou player abertos por cima: ao fechar, o foco volta ao cartão.
-        if (!isInPip) OverlayFocusHost(overlayOpen = details != null || nowPlaying != null || (tvRoot && remoteDestination != null)) { when (snap) {
+        if (!isInPip) OverlayFocusHost(
+            overlayOpen = details != null || nowPlaying != null || (tvRoot && remoteDestination != null),
+            modifier = Modifier.behindOverlay(details != null || nowPlaying != null || remoteDestination != null),
+        ) { when (snap) {
             null -> SyncScreen(
                 progress,
                 onRetry = vm::sync,
@@ -166,6 +169,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
             RemoteHubScreen(
                 controlRoomUrl, destination, vm::closeRemote, vm::play,
                 active = nowPlaying == null && details == null,
+                searchSeries = vm.searchSeries,
                 recent = remember(history) { history.recentTitles(cinema = true) },
             )
         }
@@ -285,6 +289,7 @@ internal fun CatalogScreen(
     val qualityFilter by vm.qualityFilter.collectAsStateWithLifecycle()
     val searchHistory by vm.searchHistory.collectAsStateWithLifecycle()
     val searchOpen by vm.searchOpen.collectAsStateWithLifecycle()
+    val cinema by vm.cinemaMatches.collectAsStateWithLifecycle()
     val searchResults by vm.searchResults.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     // ATV-16: um card por canal, já resolvido contra o catálogo fora daqui.
@@ -434,7 +439,7 @@ internal fun CatalogScreen(
         ) {
             // Top bar; com a busca aberta a SearchBar ocupa o mesmo lugar.
             if (!tv || searchOpen) item {
-                if (searchOpen) Spacer(Modifier.height(56.dp)) else TopBar(
+                if (searchOpen) Spacer(Modifier.height(if (tv) 56.dp else 72.dp)) else TopBar(
                     title = "StreamWorks",
                     subtitle = topBarSubtitle(tv, snap),
                     syncing = syncing,
@@ -467,6 +472,8 @@ internal fun CatalogScreen(
                 searchContent(
                     vm, query, qualityFilter, searchHistory, searchResults,
                     tv = tv,
+                    categories = snap.categories,
+                    cinema = if (controlRoomUrl.isBlank()) null else cinema,
                     scopeAction = searchScope,
                     scopeFocus = searchScopeFocus,
                 )
@@ -537,6 +544,7 @@ internal fun CatalogScreen(
                     .background(SW.Ink)
                     .safeAreaPadding()
                     .imePadding()
+                    .recoversFocus(settingsOpen && !overlayOpen, settingsFocus)
                     .focusProperties { onExit = { if (settingsOpen && !overlayOpen) cancelFocusChange() } }
                     .focusGroup()
                     .verticalScroll(rememberScrollState())
@@ -572,7 +580,7 @@ internal fun CatalogScreen(
                         ) {
                             Icon(
                                 Icons.Filled.Close,
-                                contentDescription = "Fechar configuracoes",
+                                contentDescription = "Fechar configurações",
                                 tint = SW.TextPrimary,
                             )
                         }

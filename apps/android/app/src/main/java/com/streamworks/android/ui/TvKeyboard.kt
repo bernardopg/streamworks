@@ -157,7 +157,7 @@ internal fun TvKeyboard(
 
 /** O token nunca vira texto da árvore de acessibilidade nem estado salvo. */
 @Composable
-internal fun TvServerField(label: String, value: String, secret: Boolean = false, onChange: (String) -> Unit) {
+internal fun TvServerField(label: String, value: String, secret: Boolean = false, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
     var editing by remember { mutableStateOf(false) }
     val field = remember { FocusRequester() }
     var returning by remember { mutableStateOf(false) }
@@ -172,7 +172,8 @@ internal fun TvServerField(label: String, value: String, secret: Boolean = false
     val visible = if (secret) "•".repeat(value.length) else value
     Text(
         if (visible.isEmpty()) label else "$label · $visible",
-        Modifier.fillMaxWidth().focusRequester(field).focusHalo(10)
+        modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(SW.GlassFill, RoundedCornerShape(10.dp))
+            .focusRequester(field).focusHalo(10)
             .clickable { editing = true }.padding(12.dp),
         color = SW.TextPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
     )

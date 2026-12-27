@@ -955,6 +955,11 @@ class PublishedCatalogClientTest {
     @Test
     fun failureMessagesNameTheCauseWithoutLeakingTheAddress() {
         val msg = PublishedCatalogClient.Companion::serverFailureMessage
+        // Pedido avulso: a falha de rede não mostra o endereço nem o texto do sistema.
+        val request = PublishedCatalogClient.Companion::requestFailureMessage
+        assertEquals("O servidor recusou a conexão ou está fora do ar.", request(java.net.ConnectException("Failed to connect to /127.0.0.1:8475"), "x"))
+        assertEquals("addon não instalado", request(IllegalStateException("addon não instalado"), "x"))
+        assertEquals("x", request(IllegalStateException(), "x"))
         assertEquals("Endereço do servidor não encontrado.", msg(UnknownHostException("srv.example"), false))
         assertEquals("O servidor recusou a conexão ou está fora do ar.", msg(ConnectException("x"), false))
         assertEquals("O servidor não respondeu a tempo.", msg(SocketTimeoutException("x"), false))

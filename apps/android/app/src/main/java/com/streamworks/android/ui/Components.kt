@@ -47,6 +47,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -127,7 +129,7 @@ fun ChannelLogo(
     var logoLoaded by remember(activeLogo) { mutableStateOf(false) }
     val low = LocalDeviceProfile.current.tier == DeviceTier.LOW
     val palette = remember(activeLogo, colors) { mutableStateOf(colors) }
-    Box(modifier.logoBackground(shape, low) { palette.value }, contentAlignment = Alignment.Center) {
+    Box(modifier.clearAndSetSemantics { }.logoBackground(shape, low) { palette.value }, contentAlignment = Alignment.Center) {
         if (rich || !hasLogo) Text(
             initials(name), color = placeholder.initials,
             style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
@@ -141,7 +143,7 @@ fun ChannelLogo(
                 model = remember(activeLogo, context) {
                     ImageRequest.Builder(context).data(activeLogo).allowHardware(false).build()
                 },
-                contentDescription = name,
+                contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
@@ -268,7 +270,7 @@ fun PosterCard(
             .width(if (tv) POSTER_W_TV else POSTER_W)
             .then(if (tv) Modifier else Modifier.pressableScale(interaction))
             .focusHalo(16, clip = false)
-            .clickable(interactionSource = interaction, indication = null) { haptic(); onClick(group) }
+            .clickable(interactionSource = interaction, indication = null, onClickLabel = "Abrir ${group.display_name}") { haptic(); onClick(group) }
             // TV: o contorno de foco é desenhado na borda do cartão e cortava a
             // primeira letra e a base do título.
             .then(if (tv) Modifier.padding(start = 5.dp, end = 5.dp, top = 5.dp, bottom = 7.dp) else Modifier),
@@ -335,7 +337,7 @@ fun PosterCard(
                 modifier = Modifier.weight(1f).padding(end = 4.dp),
                 color = SW.TextPrimary,
                 style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
+                maxLines = titleLines(),
                 overflow = TextOverflow.Ellipsis,
             )
             if (tv) {
@@ -347,10 +349,11 @@ fun PosterCard(
                 )
             } else Box(
                 Modifier
-                    .size(28.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(Color(0x6606060B))
                     .focusHalo(14)
+                    .semantics { stateDescription = if (isFavorite) "Nos favoritos" else "Fora dos favoritos" }
                     .clickable { haptic(); onToggleFavorite(group) },
                 contentAlignment = Alignment.Center,
             ) {
@@ -369,12 +372,12 @@ fun PosterCard(
             }
             guide.now?.let {
                 Text("Agora · ${it.title}", color = SW.TextSecondary, style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    maxLines = titleLines(), overflow = TextOverflow.Ellipsis)
             }
             guide.next?.let {
                 val prefix = if (guideTime != null) com.streamworks.android.data.formatClock(it.start) else "A seguir"
                 Text("$prefix · ${it.title}", color = SW.TextMuted, style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    maxLines = titleLines(), overflow = TextOverflow.Ellipsis)
             }
         }
         // TV: a segunda linha repetia o nome em maiúsculas ("SBT NEWS") ou
@@ -385,7 +388,7 @@ fun PosterCard(
             group.brand.ifBlank { group.group }.ifBlank { "StreamWorks" },
             color = SW.TextMuted,
             style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
+            maxLines = titleLines(),
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -423,7 +426,7 @@ fun SearchResultRow(
                 group.display_name,
                 color = SW.TextPrimary,
                 style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
+                maxLines = titleLines(),
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
@@ -432,7 +435,7 @@ fun SearchResultRow(
                     .joinToString("  ·  "),
                 color = SW.TextMuted,
                 style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
+                maxLines = titleLines(),
                 overflow = TextOverflow.Ellipsis,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -445,10 +448,11 @@ fun SearchResultRow(
         }
         Box(
             Modifier
-                .size(38.dp)
+                .phoneTarget().size(38.dp)
                 .clip(CircleShape)
                 .background(Color(0x3306060B))
                 .focusHalo(19)
+                .semantics { stateDescription = if (isFavorite) "Nos favoritos" else "Fora dos favoritos" }
                 .clickable { haptic(); onToggleFavorite() },
             contentAlignment = Alignment.Center,
         ) {
@@ -461,7 +465,7 @@ fun SearchResultRow(
         }
         Box(
             Modifier
-                .size(42.dp)
+                .phoneTarget().size(42.dp)
                 .clip(CircleShape)
                 .neonGlow(SW.Violet, 21, 0.35f)
                 .background(SW.Violet)
@@ -663,7 +667,9 @@ fun CategoryChip(label: String, count: Int, selected: Boolean, onClick: () -> Un
             .background(bg, RoundedCornerShape(10.dp))
             .then(if (selected) Modifier else Modifier.glassSurface(10))
             .focusHalo(10)
+            .semantics { this.selected = selected }
             .clickable { haptic(); onClick() }
+            .phoneTextTarget()
             .padding(horizontal = 12.dp, vertical = 7.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

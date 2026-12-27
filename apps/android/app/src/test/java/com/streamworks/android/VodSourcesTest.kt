@@ -10,7 +10,12 @@ import com.streamworks.android.player.Kind
 import com.streamworks.android.player.detectKind
 import com.streamworks.android.ui.RemoteHubState
 import com.streamworks.android.ui.SourceChoice
+import com.streamworks.android.data.AddonStream
+import com.streamworks.android.data.toPlaybackGroup
+import com.streamworks.android.ui.addonEntry
+import com.streamworks.android.ui.addonTitleId
 import com.streamworks.android.ui.appendTitles
+import com.streamworks.android.ui.asGroup
 import com.streamworks.android.ui.autoNextUrl
 import com.streamworks.android.ui.nextVariantUrl
 import com.streamworks.android.ui.subtitleLine
@@ -177,6 +182,21 @@ class VodSourcesTest {
         assertEquals("vod_z", again.progress_key)
         val many = group.copy(variants = (1..12).map { group.primary.copy(id = "vod:vod_$it") })
         assertEquals(6, titleEntry(many, many.variants[0], null).source_ids.size)
+    }
+
+    @Test
+    fun addonTitleKeepsOneHistoryCardForEverySource() {
+        val title = VodTitle(id = "addon:movie:tt1", title = "Filme")
+        val streams = listOf("https://a.test/1.mp4", "https://b.test/1.mp4").map { AddonStream(url = it, playable = true, addon_name = "Teste") }
+        val group = streams.toPlaybackGroup(title, "Filme")!!
+        val entries = group.variants.map { addonEntry(group, it) }
+        assertEquals(listOf("addon:movie:tt1", "addon:movie:tt1"), entries.map { it.id })
+        assertEquals("https://b.test/1.mp4", entries[1].url)
+        // Reaberto do histórico: a chave do ponto onde parou é a mesma do título.
+        assertEquals(group.key, entries[1].asGroup().key)
+        // Item gravado por versão antiga, com o número da fonte.
+        assertEquals("addon:movie:tt1", addonTitleId("addon:movie:tt1#3"))
+        assertEquals("canal#3", addonTitleId("canal#3"))
     }
 
     @Test

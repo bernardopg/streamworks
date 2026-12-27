@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -18,50 +19,21 @@ from test_addons import BASE, FakeNet, manifest
 # -- a regra -----------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("name", "section"),
-    [
-        # Grupos e gêneros como as fontes os escrevem.
-        ("Animes Dublados", "anime"),
-        ("Animes Legendados", "anime"),
-        ("Series | Crunchyroll", "anime"),
-        ("Series | Funimation Now", "anime"),
-        ("Anime", "anime"),
-        ("Series | Dorama", "dorama"),
-        ("Doramas", "dorama"),
-        ("K-Drama", "dorama"),
-        ("kdramas", "dorama"),
-        ("Dramas Coreanos", "dorama"),
-        ("Dramas Asiáticos", "dorama"),
-        ("Series | Novelas", "novela"),
-        ("Novela", "novela"),
-        ("Telenovelas", "novela"),
-        ("Series | Turcas", "novela"),
-        ("Novelinhas", "novelinha"),
-        ("Dramas Curtos", "novelinha"),
-        ("Reels Shorts", "novelinha"),
-        ("Micro Dramas", "novelinha"),
-        ("Filmes | Animacao", "desenho"),
-        ("Animação", "desenho"),
-        ("Infantil", "desenho"),
-        ("Filmes | Infantis", "desenho"),
-        ("Desenhos", "desenho"),
-        ("Kids", "desenho"),
-        # Empates: a ordem das regras decide.
-        ("Novelinhas e Novelas", "novelinha"),
-        ("Animes | Infantil", "anime"),
-        # O que não é seção nenhuma.
-        ("Drama", ""),
-        ("Filmes | Drama", ""),
-        ("Series | Netflix", ""),
-        ("Filmes | Família", ""),
-        ("Animados pela vida", ""),
-        ("Novelaria", ""),
-        ("", ""),
-    ],
+VECTORS = json.loads(
+    (Path(__file__).parent / "fixtures/addons/section_vectors.json").read_text("utf-8")
 )
-def test_classify_reads_the_shelf_name(name: str, section: str) -> None:
-    assert cinema_sections.classify(name) == section
+
+
+# Os mesmos vetores valem para o app Android (`CinemaSectionsTest.kt`).
+@pytest.mark.parametrize("vector", VECTORS["classify"], ids=lambda v: str(v["names"]))
+def test_classify_reads_the_shelf_name(vector: dict[str, Any]) -> None:
+    assert cinema_sections.classify(*vector["names"]) == vector["section"]
+
+
+@pytest.mark.parametrize("vector", VECTORS["catalogs"], ids=lambda v: str(v["names"]))
+def test_for_catalog_follows_the_shared_vectors(vector: dict[str, Any]) -> None:
+    shelf = cinema_sections.for_catalog(vector["type"], *vector["names"])
+    assert shelf == vector["section"]
 
 
 def test_classify_joins_names_and_ignores_what_is_not_text() -> None:

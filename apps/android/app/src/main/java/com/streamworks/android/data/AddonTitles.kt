@@ -20,9 +20,17 @@ const val ADDON_ID_PREFIX = "addon:"
 data class AddonCatalogRow(
     val addon: String, val type: String, val id: String, val addon_name: String = "", val name: String = "",
     val search: Boolean = false, val search_only: Boolean = false,
+    /** ADD-23: estante da fileira (`anime`, `dorama`..., ou `movie`, `series`, `live`). */
+    val section: String = "",
 )
+/** Seção do Cinema com fileira de addon; `rows` conta as fileiras. */
 @Serializable
-data class AddonCatalogs(val ok: Boolean = false, val catalogs: List<AddonCatalogRow> = emptyList())
+data class AddonSection(val id: String, val label: String, val rows: Int = 0)
+@Serializable
+data class AddonCatalogs(
+    val ok: Boolean = false, val catalogs: List<AddonCatalogRow> = emptyList(),
+    val sections: List<AddonSection> = emptyList(),
+)
 @Serializable
 data class AddonItem(
     val id: String, val type: String, val name: String, val poster: String = "", val release_info: String = "",

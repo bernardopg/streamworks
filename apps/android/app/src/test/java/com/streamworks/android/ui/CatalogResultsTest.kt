@@ -35,4 +35,33 @@ class CatalogResultsTest {
         assertEquals(listOf("Futebol" to groups.take(1)), results.sectionsFor("esportes", groups.take(1)))
         assertEquals(listOf("" to groups), results.sectionsFor("outro", groups))
     }
+
+    @Test fun categoryTitleFindsChannelsEvenWhenPlaylistUsesAnotherGroup() {
+        val group = card("Arena")
+        val categories = listOf(com.streamworks.android.catalog.Category("sport", "Esportes", 1))
+        val index = SearchIndex(CatalogSnapshot(1, 1, 1, categories,
+            mapOf("featured" to listOf(group), "sport" to listOf(group)), emptyMap()))
+        assertEquals(listOf(group), results.searchGroups(index, "esportes", null))
+    }
+
+    @Test fun thirtyThousandChannelsOnWorker() = kotlinx.coroutines.runBlocking {
+        val caller = Thread.currentThread()
+        val cards = List(30_000) { card("Arena $it") }
+        val index = SearchIndex(CatalogSnapshot(1, 1, cards.size, emptyList(), mapOf("a" to cards), emptyMap()))
+        val samples = mutableListOf<Double>()
+        repeat(12) { round ->
+            val start = System.nanoTime()
+            val matches = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                assertNotSame(caller, Thread.currentThread())
+                results.searchGroups(index, "arena", null)
+            }
+            val elapsed = (System.nanoTime() - start) / 1_000_000.0
+            if (round >= 3) samples.add(elapsed)
+            assertEquals(30_000, matches.size)
+            assertSame(cards.last(), matches.last())
+        }
+        val median = samples.sorted()[samples.size / 2]
+        println("Filtro de 30 mil canais: mediana $median ms")
+        assertTrue("Mediana $median ms", median <= 100.0)
+    }
 }

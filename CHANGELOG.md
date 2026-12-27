@@ -7,6 +7,42 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Hub: aliases de canais, fontes de EPG e seeds da descoberta são editados em
+  Configurações, com validação, motivo, importação em lote e desfazer.
+- Pipeline: as listas que só têm filmes e séries ficam em `sources-vod.txt` e
+  são baixadas pelo job semanal, não em todo run. Fonte fora do ar mantém a
+  coleta anterior dela.
+- Hub: a aba Fontes mostra o tipo medido de cada lista e deixa escolher entre
+  todo run e semanal.
+- Android e Android TV: seções do Cinema (Animes, Doramas, Novelas, Novelinhas e
+  Desenhos) na aba Addons, com ou sem servidor.
+- Android: a busca junta canais, filmes e séries, com buscas recentes e
+  sugestões por categoria.
+
+### Alterado
+
+- Servidor: o runner do pipeline é avisado da fila por HTTP e deixa de abrir
+  uma sessão SSH a cada consulta. As rotas de leitura mais usadas respondem 304
+  quando nada mudou.
+- Android: alvos de toque de 48 dp, títulos inteiros com fonte grande e ações
+  descritas para o TalkBack. Em aparelho fraco os destaques não giram sozinhos.
+
+### Corrigido
+
+- Android: a aba Addons mostrava só as oito primeiras fileiras. A lista
+  adicionada por último não aparecia.
+- Android: a falha de rede em Cinema e Addons aparecia em inglês e com o
+  endereço do servidor.
+- Android: o TalkBack lia e ativava os botões da tela escondida atrás do
+  Cinema, da ficha e do player.
+- Android: em "Continue assistindo", um título de addon aparecia uma vez para
+  cada fonte tentada e reabria do começo.
+- Android TV: em Conexões e Addons, o controle parava de responder quando o
+  botão em foco sumia da tela. Os campos de Addons usam o teclado do app, porque
+  o do sistema prendia as setas.
+
 ## [1.27.1] - 2026-12-26
 
 ### Corrigido

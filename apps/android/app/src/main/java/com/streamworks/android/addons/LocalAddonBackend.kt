@@ -79,18 +79,28 @@ class LocalAddonBackend(
                 val info = lists.info(listKey(addon)) ?: return@flatMap emptyList()
                 refreshIfStale(addon, info)
                 LIST_ROWS.filter { (_, _, _, count) -> count(info) > 0 }.map { (type, id, label, _) ->
-                    AddonCatalogRow(addon = addon.key, type = type, id = id, addon_name = addon.name, name = label, search = true)
+                    AddonCatalogRow(
+                        addon = addon.key, type = type, id = id, addon_name = addon.name, name = label, search = true,
+                        section = CinemaSections.forCatalog(type),
+                    )
+                } + info.sectionIds.map { section ->
+                    // Os títulos continuam em Filmes e Séries; a seção é mais uma porta.
+                    AddonCatalogRow(
+                        addon = addon.key, type = section, id = section, addon_name = addon.name,
+                        name = CinemaSections.LABELS.getValue(section), search = true, section = section,
+                    )
                 }
             } else {
                 manifest.catalogs.filter { catalog -> catalog.required.all { it == "search" } }.map { catalog ->
                     AddonCatalogRow(
                         addon = addon.key, type = catalog.type, id = catalog.id, addon_name = manifest.name,
                         name = catalog.name, search = "search" in catalog.extra, search_only = "search" in catalog.required,
+                        section = CinemaSections.forCatalog(catalog.type, catalog.name, catalog.id),
                     )
                 }
             }
         }
-        AddonCatalogs(ok = true, catalogs = rows)
+        AddonCatalogs(ok = true, catalogs = rows, sections = CinemaSections.present(rows.filter { !it.search_only }.map { it.section }))
     }
 
     override suspend fun addonCatalog(row: AddonCatalogRow): AddonPage = withContext(Dispatchers.IO) {
@@ -108,6 +118,9 @@ class LocalAddonBackend(
     private suspend fun catalogItems(addon: LocalAddon, type: String, id: String, search: String): List<AddonItem> {
         if (addon.kind != "addon") {
             val key = listKey(addon)
+            if (type in CinemaSections.LABELS) {
+                return if (id == type) lists.sectionPage(key, type, search).map { item -> item.toAddonItem(key) } else emptyList()
+            }
             val kind = LIST_ROWS.firstOrNull { it.first == type && it.second == id }?.let { LIST_KIND.getValue(type) } ?: return emptyList()
             return lists.page(key, kind, search = search).map { item -> item.toAddonItem(key) }
         }
