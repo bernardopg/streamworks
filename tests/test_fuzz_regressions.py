@@ -6,6 +6,7 @@ Cada caso falha no código de antes da correção. Os harnesses ficam em
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -16,6 +17,18 @@ import control_room_server as crs
 import runtime_settings
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_config_harness_knows_every_list() -> None:
+    # Uma lista nova em FILES derrubava o alvo com KeyError, e só o workflow
+    # de fuzzing via. O módulo não é importado: ele exige o Atheris.
+    tree = ast.parse((ROOT / "tools/fuzz/fuzz_config.py").read_text())
+    fields = next(
+        node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "FIELDS"
+    )
+    assert {ast.literal_eval(key) for key in fields.keys} == set(config_entities.FILES)
 
 
 @pytest.mark.parametrize(
