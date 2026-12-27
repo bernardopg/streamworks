@@ -37,13 +37,15 @@ conferência dele com o primeiro run do CI estão em
 | Hub Electron | `apps/hub/src/main/`, `src/preload/` | **89,9%** (1.269/1.411) | 78,4% (782/998) | 0/18 | 89,3% | 90% |
 | Android (JVM) | `apps/android/app/src/main/` | **81,9%** (10.814/13.203) | 66,2% (7.590/11.461) | 7/97 | 60,0% | 60% |
 | Relatório estático | `src/reporting/dashboard/` | **90,9%** (1.078/1.186), no Chromium | sem medição | 0/1 | 90,4% | 95% |
-| Site público | `site/src/`, `site/scripts/` | **26,9%** (190/705), `.astro` estimado | 48,9% (156/319) | 11/21 | 26,4% | 80% |
-| **Total medido** | | **93,4%** (54.335/58.164) | | | | |
+| Site público | `site/src/`, `site/scripts/` | **98,1%** (507/517) | 89,6% (320/357) | 1/21 | 80,0% | 80% |
+| **Total medido** | | **94,3%** (54.652/57.976) | | | | |
 
 O total anterior publicado no `main` era de 77,4% (31.634/40.858), em
 2026-12-10. O relatório estático só é medido com o Chromium do Playwright. O
-Vitest do site não carrega `.astro`: o relatório estima só o frontmatter e o
-`<script>` inline de cada componente, e a marcação HTML fica fora.
+Vitest do site passou a renderizar os `.astro` em 2026-12-27, com o compilador
+do Astro; até então o relatório só estimava as linhas deles, e por isso o
+denominador caiu de 705 para 517. O número do site é da medição local dessa
+data; os outros são do run do CI.
 
 Pipeline e Control Room voltaram ao piso de 99,5% com a COV-04, 0,5 ponto
 abaixo dos 100% de linhas e ramos medidos em 2026-12-27.
@@ -67,7 +69,7 @@ mais linhas descobertas no baseline está em
 | Hub React e Electron | `tools/coverage/coverage_hub.sh` | Vitest com provider v8, incluindo renderer, `main` e `preload` | LCOV e `json-summary` |
 | Relatório estático | `tools/coverage/coverage_dashboard.sh` | cobertura V8 do Chromium no `apps/hub/e2e/dashboard.spec.ts`, convertida por `tools/coverage/v8_to_lcov.py` (linhas executáveis estimadas do arquivo, contagem do bloco mais interno) | LCOV por linha |
 | Android | `tools/coverage/coverage_android.sh` | JaCoCo do AGP (`createDebugUnitTestCoverageReport`) | XML JaCoCo |
-| Site público | `tools/coverage/coverage_site.sh` | Vitest com provider v8 em `site/src/` e `site/scripts/`; `.astro` estimado | LCOV e `json-summary` em `coverage/site-src` |
+| Site público | `tools/coverage/coverage_site.sh` | Vitest com provider v8 em `site/src/` (com os `.astro`) e `site/scripts/` | LCOV e `json-summary` em `coverage/site-src` |
 | Todos | `tools/coverage/coverage_report.py` | junta os relatórios por componente | `summary.json`, `summary.md`, `files.json`, `merged.lcov`, HTML, badges |
 | Pisos | `tools/coverage/coverage_ratchet.py` | compara com `tools/coverage/floors.json` | `ratchet.json`, exit 1 abaixo do piso |
 
@@ -152,7 +154,6 @@ Lista completa, com a tarefa dona de cada item, em
 | Pipeline completo em container | sem teste de integração em escala | COV-13 |
 | iOS (PWA no Safari), Android em aparelho, Electron empacotado | sem teste automatizado | COV-14 |
 | Fuzzing (`tools/fuzz/`) | harness fora do denominador | COV-15 |
-| Componentes do site (`site/src/**/*.astro`) | o Vitest não renderiza Astro; linhas estimadas do frontmatter e do `<script>` | COV-18 |
 
 Cobertura medida no Linux não comprova macOS, Windows nem iOS.
 
