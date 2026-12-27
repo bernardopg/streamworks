@@ -41,8 +41,11 @@ Bytes gzip por parte, em ordem de bucket, de 0 a 15.
 Havia um único índice disponível. O delta simula acrescentar um caractere
 ao nome do primeiro card por chave em uma segunda cópia e baixar o manifesto
 e os hashes ausentes. Com 16 partes mudou só o bucket 13. Saúde ou URLs que
-mudem em massa podem invalidar tudo. AUD-14 ainda precisa comparar dois runs
-reais com a paginação v2. Os 1,43 MiB globais ficam abaixo de 6 MiB nesta
+mudem em massa podem invalidar tudo, e é o que acontece: em 27/12, entre dois
+runs diários reais, 85% dos cards ficaram iguais e mesmo assim as 16 partes
+mudaram. Com 64 ou 256 baldes também mudariam todas ou quase todas, com 11% a
+27% mais bytes. O sync diário é o catálogo inteiro, 1,32 MiB
+([AUD-14](../../.tasks/audit/AUD-14-chunk-delta-illusory.md)). Os 1,43 MiB globais ficam abaixo de 6 MiB nesta
 escala. A meta para 75 mil canais continua sem prova. Uma resposta 304 teria
 zero bytes de corpo. Os cerca de 300 bytes de cabeçalhos, o custo HTTP e a
 ausência de processamento do catálogo no host ainda precisam de medição.
@@ -52,7 +55,8 @@ ausência de processamento do catálogo no host ainda precisam de medição.
 - Um arquivo economiza bytes no primeiro acesso, mas exige baixar tudo de
   novo a cada edição. Com 64 partes o delta isolado economizou 62.671 bytes
   frente a 16, ao custo de 48 requisições extras na primeira carga e 158.764
-  bytes a mais. Reavaliar com a frequência real de mudanças.
+  bytes a mais. Com a frequência real de mudanças (27/12), 64 partes baixam
+  mais por dia, não menos.
 - Separar cards, variantes, logos e títulos VOD exigiria junções e versões
   coordenadas. O gzip já comprime repetições e todas as fontes cabem sem
   corte de três por card. O índice linear não contém o catálogo do Cinema.

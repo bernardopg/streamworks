@@ -34,7 +34,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [x] [AUD-11](AUD-11-daily-dropped-on-busy-lock.md): Daily descartado quando o lock dos jobs pesados está ocupado
 - [x] [AUD-12](AUD-12-continuous-deploy-disruption.md): Deploy contínuo derruba o serviço a cada merge
 - [x] [AUD-13](AUD-13-three-code-versions.md): Três versões de código rodando ao mesmo tempo
-- [ ] [AUD-14](AUD-14-chunk-delta-illusory.md): Delta por chunk do catálogo v2 é ilusório
+- [x] [AUD-14](AUD-14-chunk-delta-illusory.md): Delta por chunk do catálogo v2 é ilusório
 - [ ] [AUD-15](AUD-15-android-catalog-in-heap.md): Android monta o catálogo inteiro no heap
 - [ ] [AUD-16](AUD-16-business-logic-triplicated.md): Lógica de negócio triplicada em Python, TypeScript e Kotlin
 - [ ] [AUD-17](AUD-17-pwa-media-through-host.md): PWA passa todo vídeo e logo pelo host

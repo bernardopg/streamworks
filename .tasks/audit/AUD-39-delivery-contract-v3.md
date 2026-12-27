@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, critico, delivery, fase-2]
 related_tasks: [AUD-06, AUD-14, AUD-15, AUD-17, AUD-18, CAT-02, CAT-06]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -37,9 +37,9 @@ Snapshot gerado no cálculo, dentro do pacote do run, servido pelo Caddy como ar
 ## Passos de implementação
 
 - [x] ADR em `docs/architecture/` com o schema `streamworks_catalog_v3` (manifesto, cards, variants, logos, vod_titles).
-- [ ] Gerador no cálculo (`channel_index_build` emite `catalog-v3/`) com testes de schema.
-- [ ] Publicação no pacote do run e `file_server { precompressed gzip }` no Caddy em `/catalog/v3/*`, protegido por token.
-- [ ] Vetores de contrato compartilhados (fixtures) lidos pelos testes de Python, TS e Kotlin.
+- [x] Gerador no cálculo (`src/catalog_v3.py`, no pós-publicação) com testes de schema.
+- [x] Publicação no pacote do run. O Control Room, que já confere o token, serve o gzip pronto; o Caddy só encaminha.
+- [x] Vetores de contrato compartilhados (`tests/fixtures/catalog_v3`) lidos pelos testes de Python e Kotlin. O Hub não usa o v3.
 - [ ] Clientes migram por AUD-06 (abas), AUD-15 (Android em SQLite) e AUD-17 (play direto).
 - [ ] Desligar `/api/catalog-snapshot` e o v2 quando o Android mínimo suportar o v3.
 
@@ -52,7 +52,7 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - [x] Teste de schema do manifesto e das partes com o índice sintético.
 - [x] Teste: mudar um canal muda exatamente um bucket de cards e um de variants.
 - [x] Teste: hash do arquivo confere com o manifesto; arquivo imutável não é reescrito.
-- [ ] Teste de contrato nos três clientes com os mesmos vetores.
+- [x] Teste de contrato nos clientes do v3 com os mesmos vetores.
 
 ### Benchmark
 
@@ -76,3 +76,8 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
   tipos e 64 partes. Gerador em `src/catalog_v3.py`.
 - 2026-12-26 (fase 2): o pós-publicação gera e confere o v3 global e de até dois países recentes; o Control Room serve `/api/catalog-v3/manifest` e `/parts/<sha256>` com ETag, 304 e gzip já pronto, e o gateway libera as duas rotas para o bearer do aparelho. Falha no v3 não derruba o resto da publicação. Falta a adoção no Hub e no Android.
 - 2026-12-26: o Hub não vai adotar o v3. Ele já usa páginas de 8 a 60 grupos do índice e baixa zero bytes de v1 e v2; o v3 acrescentaria 1,5 MB. A adoção que resta é a do Android (AUD-15).
+- 2026-12-27: um sync completo baixa 1,32 MiB (7.035 cards), abaixo da meta de
+  6 MiB, e a troca de run baixa o mesmo ([AUD-14](AUD-14-chunk-delta-illusory.md)).
+  O control-room no host de publicação ocupa 133 MiB, contra 613 MiB só do
+  índice na auditoria. Falta medir a abertura da home no aparelho e desligar o
+  v1 e o v2 quando a release com v3 for a mínima.
