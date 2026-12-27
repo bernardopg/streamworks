@@ -4,12 +4,11 @@ title: "Preflight em janela deslizante e justiça por host"
 status: To Do
 assignee: bernardopg
 parent: PIPE-00
-priority: Medium
+priority: Low
 milestone: M5
-sprint: S08
 tags: [pipeline, performance, validation]
 related_tasks: [PIPE-06]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -37,5 +36,22 @@ positivos nem aumentar 429.
   entre os lotes. Na simulação de 133 URLs, com 48, 56 e 64 workers, o tempo
   caiu de 10% a 11%, com os mesmos 129 válidos, as mesmas causas de falha e um
   429 nos dois modos.
-- Falta o ensaio numa validação completa real, que decide duração, 429, RSS
-  dos processos e a ativação.
+- 2026-12-27: ensaio com 2.500 canais reais, sem cache, 56 workers, em
+  contêiner separado da produção, na ordem sem, com, com, sem janela:
+
+  | Rodada | Janela | Duração | Válidos | FFmpeg, pico de RSS | Pico de FDs |
+  | ------ | ------ | ------- | ------- | ------------------- | ----------- |
+  | 1      | não    | 1.025 s | 767     | 2,75 GiB            | 122         |
+  | 2      | sim    | 822 s   | 768     | 2,73 GiB            | 122         |
+  | 3      | sim    | 863 s   | 861     | 2,71 GiB            | 121         |
+  | 4      | não    | 840 s   | 851     | 2,79 GiB            | 123         |
+
+  Não há ganho provado. A rodada 1 esperou 90 s por um host com circuito
+  aberto e dividiu a máquina com outros testes. As rodadas 3 e 4, vizinhas,
+  empatam. Válidos e memória ficam iguais. Os 429 não foram contados de forma
+  confiável, e 48 e 64 workers não foram medidos.
+- O motivo da tarefa quase sumiu: o preflight, que levava cerca de 2h10 numa
+  full, levou 14 min na de 26/12 (15.389 endereços) e 3 min no daily de 27/12
+  (7.258). Isso é o máximo que a janela poderia economizar.
+- Decisão: a flag continua desligada e a prioridade cai para baixa. Só vale
+  repetir o ensaio se o preflight voltar a passar de 30 min numa full.
