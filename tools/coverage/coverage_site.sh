@@ -4,9 +4,9 @@
 #
 # Uso: tools/coverage/coverage_site.sh [diretório de saída]
 #
-# O Vitest não carrega os componentes `.astro`; o `coverage_report.py` os
-# conta como descobertos e estimados a partir do fonte, para que não sumam do
-# denominador. A saída padrão é `coverage/site-src` porque `coverage/site` é o
+# O `vitest.config.ts` do site usa o compilador do Astro, então os `.astro` são
+# medidos como o resto. Página que nenhum teste renderiza entra descoberta.
+# A saída padrão é `coverage/site-src` porque `coverage/site` é o
 # relatório publicado no Pages.
 set -euo pipefail
 
@@ -18,7 +18,7 @@ cd "$root/site"
 
 npx vitest run --coverage \
   --coverage.provider=v8 \
-  --coverage.include='src/**/*.ts' \
+  --coverage.include='src/**/*.{ts,astro}' \
   --coverage.include='scripts/**/*.ts' \
   --coverage.exclude='src/**/*.d.ts' \
   --coverage.reporter=lcov \

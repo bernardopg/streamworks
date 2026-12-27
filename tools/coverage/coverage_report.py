@@ -97,7 +97,7 @@ COMPONENTS: list[tuple[str, str, tuple[str, ...], str, tuple[str, ...]]] = [
         "android",
         (".kt",),
     ),
-    # O Vitest não carrega `.astro`: esses arquivos entram estimados (COV-18).
+    # O Vitest do site mede `.astro`; sem relatório dele, entram estimados (COV-18).
     (
         "site",
         "Site público (Astro)",

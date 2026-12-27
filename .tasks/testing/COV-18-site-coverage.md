@@ -9,7 +9,7 @@ milestone: M2
 sprint: S08
 tags: [coverage, testing, site]
 related_tasks: [COV-01, SITE-01]
-last_updated: 2026-12-10
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -47,3 +47,13 @@ tarefa dona.
 - 2026-12-10: puxada do S08 para o S01. O resto do site sem teste é o
   script do navegador (`src/scripts/site.ts`) e os componentes Astro; ficam
   para quando o site ganhar teste em DOM.
+- 2026-12-27: o teste em DOM chegou. O `vitest.config.ts` usa o `getViteConfig`
+  do Astro, então as páginas são renderizadas como no build, com a coleção de
+  documentos de verdade, e os `.astro` passam a ser medidos em vez de
+  estimados. `src/scripts/site.ts` roda no jsdom sobre esse mesmo HTML: menu,
+  galeria, cópia de código, sumário, busca, tela cheia e changelog. Site de
+  26,9% (190/705) para 98,1% (507/517) das linhas, 36 testes para 74. Doze
+  defeitos plantados foram pegos; um deles, tirar a trava que impede o servidor
+  de desenvolvimento de entregar arquivo de fora do repositório, só depois de o
+  teste ganhar um arquivo real. Piso em 80%, que é a meta. Fica sem teste
+  `src/content.config.ts`, que o Astro executa em outro processo.
