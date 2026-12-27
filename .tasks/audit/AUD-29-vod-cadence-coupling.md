@@ -55,8 +55,8 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Idade máxima de título morto no Cinema | ~14 dias [I] | ≤ 2 dias | `funnel.json` + revalidação |
 
 - [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde. PR #262, `6541f0ca`.
 
 ## Notas
 
