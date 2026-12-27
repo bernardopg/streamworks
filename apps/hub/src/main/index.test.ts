@@ -91,6 +91,7 @@ vi.mock('electron', () => ({
     setPermissionCheckHandler: check, setPermissionRequestHandler: permission,
   } },
 }))
+const { cpSync } = vi.hoisted(() => ({ cpSync: vi.fn() }))
 let ffmpegHelp = '-readrate speed'
 const execFile = vi.fn((_file: string, args: string[], _options: any, done?: (error: null, stdout: string) => void) => {
   if (args.includes('long')) done?.(null, ffmpegHelp)
@@ -98,7 +99,7 @@ const execFile = vi.fn((_file: string, args: string[], _options: any, done?: (er
 vi.mock('child_process', () => ({ spawn, execFile }))
 vi.mock('fs', async importOriginal => ({
   ...await importOriginal<typeof import('fs')>(),
-  existsSync: () => true, cpSync: vi.fn(),
+  existsSync: () => true, cpSync,
 }))
 vi.mock('./events', () => ({ BOOT_ID: 'boot', emitEvent: vi.fn(), setEventsRoot: vi.fn() }))
 const update = vi.fn()
@@ -270,6 +271,8 @@ it.skipIf(process.platform !== 'linux')('copia o runtime no perfil e não execut
   app.isPackaged = true
   await boot()
   expect(spawn.mock.calls[0][2].cwd).toBe(join(home, 'workspace'))
+  // A atualização traz a lista nova sem trocar a que a pessoa editou.
+  expect(cpSync).toHaveBeenCalledWith(expect.any(String), join(home, 'workspace', 'config'), { recursive: true, force: false })
   expect(app.setAsDefaultProtocolClient).toHaveBeenCalledWith('streamworks')
   expect(await invoke('updates:request', null)).toMatchObject({ enabled: true })
   expect(update).not.toHaveBeenCalled()

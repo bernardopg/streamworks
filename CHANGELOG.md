@@ -77,6 +77,12 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Hub para Linux: atualizar o app agora traz as listas de configuração criadas
+  depois da primeira instalação (aliases de logo, por exemplo), sem tocar nas
+  que já existem.
+- Hub para Linux: o pacote não leva mais código-fonte e bibliotecas que já estão
+  embutidas. O AppImage cai de 194 para 151 MB e o app instalado, de 573 para
+  348 MB.
 - Hub: canal HLS em MPEG-2, MPEG-4 parte 2 ou VC-1 tocava só o som, e canal com
   áudio LATM, DTS ou AC-3 sem decoder ficava mudo, sem erro na tela. Agora é
   convertido desde a abertura, na web e no Electron.

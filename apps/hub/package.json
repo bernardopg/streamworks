@@ -27,6 +27,7 @@
     "test": "npm run typecheck && npm run test:unit",
     "preview": "electron-vite preview",
     "start": "electron .",
+    "package:linux:dir": "sh ../../tools/prepare_python_runtime.sh && sh ../../tools/prepare_electron_icons.sh && npm run build && electron-builder --linux dir --publish never",
     "package:linux:native": "sh ../../tools/prepare_python_runtime.sh && sh ../../tools/prepare_electron_icons.sh && npm run build && electron-builder --linux AppImage deb rpm pacman --publish never",
     "package:linux": "npm run package:linux:native && sh ../../tools/package_linux_archives.sh"
   },
@@ -84,6 +85,11 @@
         ]
       }
     ],
+    "files": [
+      "out/**",
+      "!node_modules/**",
+      "node_modules/*/LICENSE*"
+    ],
     "extraResources": [
       {
         "from": "../../packaging/keys/streamworks-release-key.asc",
@@ -105,7 +111,13 @@
       },
       {
         "from": "../../config",
-        "to": "streamworks-template/config"
+        "to": "streamworks-template/config",
+        "filter": [
+          "**/*",
+          "!gui_settings.json",
+          "!*.local.*",
+          "!*.bak*"
+        ]
       },
       {
         "from": "../../streamworks",

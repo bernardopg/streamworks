@@ -1391,3 +1391,25 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Correção (2026-12-27): `-readrate 4`, com 5 pedidos no mesmo ensaio. Regressão
   em `tests/test_control_room_transcode.py` e `src/main/index.test.ts`.
 - Limite: o FFmpeg 4.4 (Ubuntu 22.04) não tem a opção e segue como antes.
+
+## Atualizar o app instalado não trazia listas de configuração novas
+
+- Onde: `apps/hub/src/main/pythonBackend.ts`, `prepareBackendWorkspace`; achado
+  pela COV-14 em 2026-12-27.
+- Ambiente: Hub empacotado para Linux, com pasta de trabalho de versão anterior.
+- Esperado: a versão nova traz os arquivos que ela criou em `config/`.
+  Observado: `config/` só era copiada quando a pasta não existia, então
+  `logo_aliases.txt` e os próximos nunca chegavam a quem atualiza.
+- Correção (2026-12-27): só o arquivo que falta é copiado. Regressão em
+  `apps/hub/e2e/packagedElectron.spec.ts` e `src/main/index.test.ts`.
+
+## O pacote do Hub levava o código-fonte e podia levar configuração local
+
+- Onde: `build` do `apps/hub/package.json`; achado pela COV-14 em 2026-12-27.
+- Esperado: só o app compilado. Observado: sem `files`, o `app.asar` da 1.27.1
+  tinha 213 MB, com `src/`, testes e `node_modules` já embutido pelo Vite. O
+  pacote montado numa máquina de desenvolvimento também levava
+  `config/gui_settings.json` e as listas `*.local.*`, que o Git ignora. A release
+  sai de um checkout limpo e não tinha esses arquivos (conferido no zip).
+- Correção (2026-12-27): `files` com `out/` e as licenças, e filtro em `config/`.
+  Regressão em `packagedElectron.spec.ts`.
