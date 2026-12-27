@@ -2,12 +2,12 @@ import { Ban, Check, X } from 'lucide-react'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import {
   apiUpdate, apiFetch, apiMerge, apiNormalize,
-  apiProfiles, apiArchive, apiDashboard,
+  apiProfiles, apiArchive, apiDashboard, apiValidateVod,
   cancelJob, fetchValidateStatus,
   type PipelineJobResponse,
 } from '@/api/client'
 
-type StepId = 'update' | 'fetch' | 'merge' | 'normalize' | 'profiles' | 'archive' | 'dashboard'
+type StepId = 'update' | 'vod' | 'fetch' | 'merge' | 'normalize' | 'profiles' | 'archive' | 'dashboard'
 type StepState = 'idle' | 'running' | 'ok' | 'error' | 'cancelled'
 
 interface Step {
@@ -20,6 +20,7 @@ interface Step {
 
 const STEPS: Step[] = [
   { id: 'update',    label: 'Update',     hint: 'fetch → merge → normalize → profiles → dashboard', fn: apiUpdate,    group: 'primary' },
+  { id: 'vod',       label: 'Filmes e séries', hint: 'Valida o VOD já coletado e monta o Cinema', fn: apiValidateVod, group: 'primary' },
   { id: 'fetch',     label: 'Fetch',      hint: 'Baixa fontes diretas e descobertas',               fn: apiFetch,     group: 'secondary' },
   { id: 'merge',     label: 'Merge',      hint: 'Consolida raw em master.m3u',                      fn: apiMerge,     group: 'secondary' },
   { id: 'normalize', label: 'Normalize',  hint: 'Filtra, deduplica e enriquece',                    fn: apiNormalize, group: 'secondary' },
@@ -45,7 +46,7 @@ interface Props {
 
 export default function PipelinePanel({ disabled = false, onJobComplete }: Props) {
   const [states, setStates] = useState<Record<StepId, StepState>>({
-    update: 'idle', fetch: 'idle', merge: 'idle', normalize: 'idle',
+    update: 'idle', vod: 'idle', fetch: 'idle', merge: 'idle', normalize: 'idle',
     profiles: 'idle', archive: 'idle', dashboard: 'idle',
   })
   const [activeStep, setActiveStep] = useState<StepId | 'external' | null>(null)
@@ -276,11 +277,11 @@ export default function PipelinePanel({ disabled = false, onJobComplete }: Props
               {log.map((line, i) => (
                 <div
                   key={i}
-                  className={`truncate ${
-                    line.includes('[error]') ? 'text-red-400'
-                    : line.includes('[warn]') ? 'text-amber-400'
-                    : line.includes('[info]') ? 'text-ink-400'
-                    : ''
+                  className={`${
+                    line.includes('[error]') ? 'break-words text-red-400'
+                    : line.includes('[warn]') ? 'truncate text-amber-400'
+                    : line.includes('[info]') ? 'truncate text-ink-400'
+                    : 'truncate'
                   }`}
                 >
                   {line}

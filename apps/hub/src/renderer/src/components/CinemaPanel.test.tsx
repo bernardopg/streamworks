@@ -408,7 +408,8 @@ describe('CinemaPanel', () => {
         <CinemaPanel onPlay={onPlay} />
       </AppContext.Provider>,
     )
-    expect(await screen.findByText('Cinema em preparação')).toBeInTheDocument()
+    expect(await screen.findByText('Cinema ainda vazio')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Abrir o Pipeline' })).toHaveAttribute('href', '#/operations/pipeline')
     fireEvent.click(screen.getByRole('button', { name: 'Continuar Filme do addon' }))
     await waitFor(() => expect(onPlay).toHaveBeenCalledWith(addonTitle.channel))
   })
@@ -583,7 +584,7 @@ describe('CinemaPanel - ADD-23: seções do Cinema', () => {
     expect(screen.getByRole('button', { name: /^animes/i })).toHaveAttribute('aria-pressed', 'true')
     // O resumo chegar ("sem catálogo") troca a forma da tela, mas a prateleira
     // segue montada: remontar pedia as fileiras dos addons outra vez.
-    expect(await screen.findByText(/streamworks vod/i)).toBeInTheDocument()
+    expect(await screen.findByText('Cinema ainda vazio')).toBeInTheDocument()
     expect(shelf.mounts).toBe(1)
     expect(screen.getByTestId('addon-shelf')).toHaveAttribute('data-section', 'anime')
   })

@@ -866,9 +866,12 @@ Endpoints operacionais:
 | `/api/profiles`  | `POST` | Dispara `streamworks profiles`                           |
 | `/api/archive`   | `POST` | Dispara `streamworks archive`                            |
 | `/api/dashboard` | `POST` | Dispara `streamworks dashboard`                          |
+| `/api/validate-vod` | `POST` | Dispara `streamworks vod` (Cinema)                     |
 | `/api/cancel`    | `POST` | Solicita cancelamento do job atual via SIGINT       |
 
 Só um job de pipeline roda por vez; se houver operação em curso, o endpoint retorna `{"ok": false, "message": "Outra operação já está em andamento"}`.
+
+O servidor que só recebe a publicação de outra máquina recusa essas etapas e `/api/validate` com `{"ok": false, "message": ...}`: o resultado sumiria na publicação seguinte.
 
 ---
 

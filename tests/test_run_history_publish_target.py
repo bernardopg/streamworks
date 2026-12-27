@@ -489,3 +489,23 @@ def test_activation_on_publish_target_is_refused_with_409(monkeypatch) -> None:
         "error": iptv_pipeline.PUBLISH_ONLY_ACTIVATE_HINT,
     }
     assert json.loads(pointer.read_text("utf-8")) == {"run_id": "laptop"}
+
+
+@pytest.mark.parametrize("path", ["/api/validate", *crs._PIPELINE_ENDPOINTS])
+def test_pipeline_job_on_publish_target_is_refused(monkeypatch, path: str) -> None:
+    _mark_publish_target()
+    monkeypatch.setattr(
+        crs.subprocess,
+        "Popen",
+        lambda *_args, **_kwargs: pytest.fail("host de publicação não roda pipeline"),
+    )
+
+    with server_for() as port:
+        status, body = _post(port, path, {})
+
+    assert status == HTTPStatus.OK
+    payload = json.loads(body)
+    assert payload["ok"] is False
+    assert payload["message"] == iptv_pipeline.PUBLISH_ONLY_JOB_HINT
+    assert payload["job_id"] is None
+    assert crs._update_state["running"] is False

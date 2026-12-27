@@ -94,7 +94,8 @@ test('catálogo coletado pela tela aparece e toca, também o canal que precisa d
   const channels = { 'Canal Comum': 'h264', 'Canal Antigo': 'mpeg2' }
   origin.rule('/lista.m3u', (_request, res) => {
     res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl' }).end('#EXTM3U\n' + Object.entries(channels).map(([name, format]) =>
-      `#EXTINF:-1 tvg-id="${format}.br" tvg-name="${name}" tvg-country="BR" group-title="Esportes",${name}\n${origin.url}/${format}/${format}/index.m3u8\n`).join(''))
+      `#EXTINF:-1 tvg-id="${format}.br" tvg-name="${name}" tvg-country="BR" group-title="Esportes",${name}\n${origin.url}/${format}/${format}/index.m3u8\n`).join('') +
+      `#EXTINF:-1 tvg-name="Filme Sintético (2020)" tvg-country="BR" group-title="Filmes",Filme Sintético (2020)\n${origin.url}/filme/h264/filme.mp4\n`)
     return true
   })
   const config = (file: string, text: string) => writeFile(join(workspace, 'config', file), text)
@@ -117,6 +118,61 @@ test('catálogo coletado pela tela aparece e toca, também o canal que precisa d
       await page.mouse.move(400, 300)
       await page.getByLabel('Fechar player', { exact: true }).click()
     }
+  } finally {
+    await app.close()
+  }
+})
+
+test('filme coletado pela tela é achado na busca, avança, volta e retoma depois de reabrir o app', async () => {
+  test.setTimeout(120_000)
+  const position = (page: Page) => page.evaluate(() => {
+    const video = document.querySelector('video')
+    return video && !video.paused && !video.seeking && video.videoWidth > 0 ? video.currentTime : -1
+  })
+  const between = async (page: Page, from: number, to: number) => {
+    await expect.poll(() => position(page), { timeout: 20_000 }).toBeGreaterThan(from)
+    expect(await position(page)).toBeLessThan(to)
+  }
+  const search = async (page: Page, text: string) => {
+    await page.keyboard.press('Control+k')
+    await page.getByLabel('Buscar por canal, filme ou série').fill(text)
+  }
+  let { app, page } = await launch()
+  try {
+    // Sem filme publicado, a tela leva à etapa que o publica.
+    await page.evaluate(() => { location.hash = '#/cinema' })
+    await page.getByRole('link', { name: 'Abrir o Pipeline' }).click()
+    await run(page, 'pipeline', /^Filmes e séries/, 'vod')
+
+    // A busca, com e sem acento, acha canal e filme.
+    await page.evaluate(() => { location.hash = '#/live/esportes' })
+    await search(page, 'comúm')
+    await expect(page.getByRole('dialog').getByText('Canal Comum').first()).toBeVisible()
+    await page.getByLabel('Buscar por canal, filme ou série').fill('sintetico')
+    await page.getByRole('dialog').getByText('Filmes', { exact: true }).click()
+    await page.getByRole('dialog').getByText(/Filme Sintético/).first().click()
+    await between(page, 1, 15)
+
+    const slider = page.getByRole('slider', { name: 'Posição do vídeo' })
+    for (const target of [40, 10, 30]) {
+      await page.mouse.move(400, 300)
+      const box = (await slider.boundingBox())!
+      await slider.click({ position: { x: box.width * target / 60, y: box.height / 2 } })
+      await between(page, target, target + 8)
+    }
+
+    // Voltar fecha o player e deixa a pessoa onde estava.
+    await page.keyboard.press('Escape')
+    await expect(page.locator('video')).toHaveCount(0)
+    await expect(page).toHaveURL(/#\/live\/esportes$/)
+  } finally {
+    await app.close()
+  }
+  ;({ app, page } = await launch())
+  try {
+    await page.evaluate(() => { location.hash = '#/cinema' })
+    await page.getByRole('button', { name: /Filme Sintético/ }).first().click()
+    await between(page, 30, 45)
   } finally {
     await app.close()
   }

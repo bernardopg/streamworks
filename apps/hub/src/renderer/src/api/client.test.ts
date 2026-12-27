@@ -5,6 +5,7 @@ import {
   createAddonList,
   uploadAddonList,
   apiDashboard,
+  apiValidateVod,
   apiFetch,
   apiKodiInstallAddon,
   apiKodiInstallInputstreams,
@@ -409,7 +410,7 @@ describe('api client', () => {
 
   // ── Pipeline endpoints ──────────────────────────────────────────────────
 
-  it('pipeline steps: apiUpdate, apiFetch, apiMerge, apiNormalize, apiProfiles, apiArchive, apiDashboard', async () => {
+  it('pipeline steps: apiUpdate, apiFetch, apiMerge, apiNormalize, apiProfiles, apiArchive, apiDashboard, apiValidateVod', async () => {
     fetchMock.mockResolvedValue(okJson({ ok: true, job_id: 'j' }))
     await apiUpdate()
     await apiFetch()
@@ -418,11 +419,13 @@ describe('api client', () => {
     await apiProfiles()
     await apiArchive()
     await apiDashboard()
-    expect(fetchMock).toHaveBeenCalledTimes(7)
+    await apiValidateVod()
+    expect(fetchMock).toHaveBeenCalledTimes(8)
     const endpoints = fetchMock.mock.calls.map((c) => c[0])
     expect(endpoints).toEqual([
       '/api/update', '/api/fetch', '/api/merge',
       '/api/normalize', '/api/profiles', '/api/archive', '/api/dashboard',
+      '/api/validate-vod',
     ])
   })
 

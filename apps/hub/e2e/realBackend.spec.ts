@@ -164,8 +164,10 @@ test('fonte criada na lista semanal vai para config/sources-vod.txt e não repet
 
 test('Cinema sem catálogo VOD explica a ausência em vez de quebrar', async ({ page }) => {
   await openHub(page, '#/cinema')
-  await expect(page.getByRole('heading', { name: 'Cinema em preparação' })).toBeVisible()
-  await expect(page.getByText('streamworks vod')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Cinema ainda vazio' })).toBeVisible()
+  await page.getByRole('link', { name: 'Abrir o Pipeline' }).click()
+  await expect(page).toHaveURL(/#\/operations\/pipeline$/)
+  await expect(page.getByRole('button', { name: /^Filmes e séries/ })).toBeEnabled()
 })
 
 test('MP4 do Cinema sincroniza, toca e fica fora da busca ao vivo', async ({ page, browser }) => {

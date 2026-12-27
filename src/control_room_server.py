@@ -654,6 +654,7 @@ _PIPELINE_ENDPOINTS: dict[str, str] = {
     "/api/profiles": "profiles",
     "/api/archive": "archive",
     "/api/dashboard": "dashboard",
+    "/api/validate-vod": "vod",
 }
 
 if str(ROOT / "src") not in sys.path:
@@ -680,6 +681,7 @@ from iptv_pipeline import (
     CURRENT_SNAPSHOT_POINTER,
     DATA_DIR,
     PUBLISH_ONLY_ACTIVATE_HINT,
+    PUBLISH_ONLY_JOB_HINT,
     SNAPSHOTS_DIR,
     USER_AGENT,
     VALIDATION_PRESETS,
@@ -8367,6 +8369,10 @@ def _start_pipeline_cmd(
     ``cmd`` is always an argv list and is never executed through a shell.
     """
     global _update_proc
+    # O publish seguinte desfaria o resultado, e a máquina que só publica não
+    # tem memória para o pipeline: o daily já morreu por OOM nela.
+    if publish_only_host():
+        return False, PUBLISH_ONLY_JOB_HINT, None
     with _update_lock:
         if _server_shutting_down.is_set():
             return False, "Servidor está encerrando", None
