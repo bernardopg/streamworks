@@ -1,101 +1,69 @@
-# tools/ci — pipeline no droplet DigitalOcean
+# tools/ci: jobs, publicação e implantação
 
-O droplet `streamworks-pipeline` (fra1, s-2vcpu-4gb, `ssh streamworks-do`) roda a
-validação pesada que não faz sentido no laptop. Código fica em `/opt/streamworks`
-(deploy via rsync, não é clone git); segredos em `/opt/streamworks/.env`
-(modelo em `droplet.env.example`).
+Scripts que operam o StreamWorks fora do GitHub Actions. A operação tem dois
+papéis, descritos em [Stack Docker](../../docs/operations/docker-local.md):
 
-## Uso diário (da máquina local)
+- a **máquina de cálculo** roda os jobs em contêiner, disparados por timers do
+  systemd do usuário (`deploy/systemd/laptop/`);
+- o **host de publicação** serve o Control Room e o gateway, e só recebe
+  snapshots prontos.
 
-```bash
-tools/ci/droplet.sh status     # droplet + último pipeline
-tools/ci/droplet.sh trigger    # dispara pipeline agora
-tools/ci/droplet.sh full       # valida todas as URLs, preset sweet-full e cache privado
-tools/ci/droplet.sh full-status # processo + últimas métricas de progresso
-tools/ci/droplet.sh full-watch # acompanha o log exaustivo em tempo real
-tools/ci/droplet.sh watch      # tail -f do log
-tools/ci/droplet.sh sync       # baixa playlists/relatórios/cache
-tools/ci/droplet.sh deploy     # envia src/, tools/, config/ + smoke test
-tools/ci/droplet.sh snapshot   # snapshot completo na DO
-```
+Nenhum script daqui precisa ser rodado à mão no dia a dia.
 
-## O que roda no droplet (cron gerenciado)
+## Jobs
 
-| Quando (Berlim) | O quê |
-|---|---|
-| 00:00 | `run_pipeline_remote.sh` — `daily` com um único `run_id` e snapshot atômico; a rodada agendada (slot `daily-00`) atualiza a descoberta |
-| sáb 06:30 | `run_full_validation_remote.sh` — cache novo, probe exaustivo e publicação atômica pelo `daily` |
-| 09:00 e 21:00 | `watchdog.sh` — alerta se pipeline falhou, disco ≥80% ou queda >30% de streams |
-| sex 05:30 | `source_health_remote.sh` — quarentena, revival e tendências das fontes |
-| 20:00 | `host_block_remote.sh` — bloqueia hosts comprovadamente colapsados |
-| dom 11:00 | `backup_state.sh` — cache, catálogo SQLite, configuração mutável, ponteiros/snapshots e `.env`, retém 4 |
-| 04:00 | `retention_remote.sh` — rotação por tamanho, snapshots, relatórios e fatos antigos sob o lock global |
-| a cada minuto | `publish_status.py` — status compacto para o Hub; stdout descartado, apenas erros persistidos |
+Todo timer chama `laptop_job.sh <job>`. Ele passa por `run_from_main.sh`, que
+executa a exportação do `main`, e não o checkout de trabalho; reconstrói a
+imagem quando o `main` andou e roda o script do job no serviço `scheduler`.
 
-`droplet.sh deploy` instala as dependências declaradas, substitui apenas o
-bloco `STREAMWORKS MANAGED` do crontab, reinicia e verifica o Control Room e
-executa o smoke da CLI. Também reconcilia `sources.txt`: fontes versionadas
-novas são acrescentadas, enquanto
-linhas existentes, quarentenas e fontes operacionais remotas são preservadas.
-Não edite o bloco de cron no droplet: a próxima implantação o reconcilia.
+| Job | Quando (padrão) | Script |
+| --- | --- | --- |
+| `daily` | todo dia, 04:00 | `run_pipeline_remote.sh`: canais ao vivo, um `run_id` e snapshot atômico |
+| `full` | quarta, 12:00 | `run_full_validation_remote.sh`: cache privado e confirmação de cada endpoint |
+| `vod` | domingo, 12:00 | `run_vod_remote.sh`: filmes, séries e fichas |
+| `guide` | 01:30, 07:30, 13:30 e 19:30 | `src/hub_guide.py build`: índice "agora / a seguir" |
+| `source-health` | sexta, 08:15 | `source_health_remote.sh`: quarentena, retorno e tendência das fontes |
+| `host-block` | todo dia, 20:00 | `host_block_remote.sh`: bloqueio dos hosts em colapso |
+| `retention` | todo dia, 09:00 | `retention_remote.sh`: poda de snapshots, relatórios e fatos antigos |
+| `watchdog` | 09:00 e 21:00 | `watchdog.sh`: avisa de run ausente, disco cheio e queda de streams |
+| `backup` | domingo, 10:00 | `backup_state.sh`: catálogo, configuração mutável e ponteiros |
+| `publish` | a cada 5 minutos | `publish_to_host.sh --heartbeat`: fila, status e publicação pendente |
 
-## Auditoria após deploy
-
-Depois de uma implantação, confira o estado pelo fluxo versionado e não por
-edições remotas. O deploy é idempotente: deve deixar exatamente um bloco
-`STREAMWORKS MANAGED`, sem jobs legados de estágios isolados. A verificação
-operacional mínima é:
+Os horários de `daily`, `full` e `vod` mudam por `STREAMWORKS_CADENCE_*`
+(`job_cadence.py`), no `.env` ou na tela de Configurações do Hub.
 
 ```bash
-tools/ci/droplet.sh status
-tools/ci/droplet.sh logs 30
+systemctl --user list-timers 'streamworks-job@*'         # agenda
+systemctl --user start streamworks-job@daily.service     # roda um job agora
+journalctl --user -u streamworks-job@daily -f            # acompanha
 ```
 
-O primeiro `daily` de um droplet recém-instalado cria `catalog.db` e o
-ponteiro `playlists/current.json`. Até sua conclusão, `catalog-verify`,
-exportação candidata e cutover devem permanecer bloqueados; isso impede que
-uma playlist parcial seja publicada. O backup semanal passa a incluir o
-catálogo assim que ele existir.
+## Publicação e implantação
 
-As execuções diárias usam cache. Para uma reavaliação realmente exaustiva,
-`droplet.sh full` preserva o cache ativo, cria um cache privado por run, usa o
-preflight HTTP apenas para rejeições definitivas, desliga prefilter e circuit
-breaker coletivos e confirma no ffmpeg cada endpoint que passou ou foi adiado. A publicação continua passando pelo `daily`,
-com um único `run_id`, staging e troca atômica do snapshot; o job não escreve
-mais uma playlist legada separada do ponteiro consumido pelo Android. Um lock
-global impede concorrência com cron, bot e outros disparos manuais. No Docker,
-o bot publica `/trigger` e `/full` em `data/pipeline-queue`; o serviço
-`pipeline-runner` consome a fila com recursos próprios. Reiniciar só o bot não
-encerra o job. A full promove o cache privado apenas após o gate e aplica
-cooldown de 6 horas para fingerprint idêntico (`STREAMWORKS_FULL_FORCE=1`
-força uma repetição auditável). Backup,
-retenção, saúde de fontes, auto-block e full-validation notificam falha ou
-adiamento; o backup semanal também confirma sucesso. Cada run persiste lifecycle
-em `data/run-state/run-<id>.json`, e o contrato de métricas precisa fechar antes
-da promoção. O notificador só registra um envio após a Bot API responder
-`ok: true`; eventos de run passam pela outbox idempotente por
-`run_id:event_type` (timeout remoto permanece inerentemente ambíguo) e mantêm a
-auditoria com modo
-`0600`.
+| Script | Função |
+| --- | --- |
+| `post_publish.sh` | derivados do snapshot: índice de canais, funil, auditoria e `catalog-v3/` |
+| `publish_to_host.sh` | leva o snapshot ao host e troca o ponteiro por último |
+| `pipeline_queue_watch.py` | espera a fila do host por HTTP e adianta o batimento (opcional) |
+| `deploy_host.sh`, `deploy_host_remote.sh` | implantam o `main` no host quando o diff toca o que roda lá, com healthcheck e volta à versão anterior |
+| `publish_status.py` | grava `data/dashboard/pipeline-status.json`, que o Hub lê |
 
-`publish_status.py` gera atomicamente
-`data/dashboard/pipeline-status.json` a cada minuto. O snapshot contém job
-ativo, progresso, catálogo publicado, cache, disco e última execução, e é
-consumido pelo Hub local através do backend — o token privado nunca vai para o
-renderer.
-Após publicar, ele restaura somente a permissão de travessia em `data/`
-(`0711`), necessária para o Caddy alcançar `data/dashboard`; listagem e escrita
-do diretório operacional continuam bloqueadas.
+O merge no `main` é a implantação; não há comando de deploy à mão.
 
-## Serviços (systemd no droplet)
+## Regras
 
-- `streamworks-bot` — bot Telegram interativo (`telegram_bot.py`): `/status`,
-  `/trigger`, `/logs`, `/count`, `/disk`. Responde só ao chat autorizado.
-- `caddy` — HTTPS das playlists e do dashboard, com token somente no `.env`.
-  Os endereços de consumo são configuração operacional privada e não devem ser
-  documentados nem enviados a logs.
+- **Um lock para os jobs pesados** (`heavy_lock.sh`): job que não o consegue
+  no prazo registra o adiamento, e o watchdog o relança.
+- **Estado do run** em `data/run-state/run-<id>.json` (`run_state.py`); as
+  métricas precisam fechar antes de o snapshot ser promovido.
+- **Avisos** saem por `notify_telegram.sh` e `telegram_outbox.py`: um envio por
+  `run_id` e tipo de evento, registrado só depois de a API confirmar.
+- **Configuração:** `load_env.sh` aplica `.env`, depois o `environment:` do
+  compose e, por último, os ajustes do Hub. Segredo fica no `.env`, que não é
+  versionado, e nunca vai para log.
 
-## Fluxo de mudanças
+## GitHub Actions
 
-Editar scripts **aqui** (fonte de verdade) e rodar `droplet.sh deploy`.
-Nunca editar direto no droplet — a próxima sincronização sobrescreve.
+`ci_image.sh`, `android_*.sh`, `sign_android_bundle.sh` e `pipeline_scale.*`
+servem aos workflows; veja [CI/CD e release](../../docs/ci-cd-release.md).
+`preflight.sh` reproduz os gates do PR antes do push.

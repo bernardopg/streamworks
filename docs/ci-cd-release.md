@@ -289,23 +289,6 @@ healthcheck falhar (AUD-12). Detalhes em
 [Stack Docker](operations/docker-local.md), "Host de publicação acompanha o
 `main`".
 
-## Deploy operacional no droplet (histórico)
-
-O alvo operacional atual é o Docker local (`deploy/docker/compose.yml`); o
-procedimento abaixo fica registrado para o droplet legado.
-
-O droplet é configurado somente a partir deste repositório. Antes de uma
-implantação, crie o snapshot operacional; depois use `tools/ci/droplet.sh deploy`.
-O comando sincroniza código/configuração, instala as dependências declaradas
-no venv, reconcilia o bloco cron gerenciado e executa um smoke da CLI. Ele não
-envia `data/` nem playlists: esses diretórios são estado local do droplet e
-precisam ser reconstruídos pelo `daily` ou restaurados por backup aprovado.
-
-O cron chama `daily` como uma execução única para preservar o mesmo `run_id`
-entre catálogo, validação e snapshot atômico. Se não houver catálogo/snapshot
-no droplet, `catalog-export`, comparação e `active` devem falhar fechados até
-que uma rotina diária completa publique o primeiro estado consistente.
-
 ## Artefatos
 
 | Destino | Formatos | Uso |

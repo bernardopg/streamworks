@@ -81,6 +81,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Servidor em Docker: sem `IPTV_CATALOG_AUTH_MODE` no `.env`, o gateway abria a
+  leitura do catálogo a quem tivesse o endereço. Agora exige o token.
 - Android TV e aparelhos com pouca memória: percorrer o Cinema não enche mais a
   memória de capas. O limite era de 77 MB na caixa de 1 GB e agora é de 29 MB.
 - Android: abrir um resultado da busca, ou tocar em "buscar" no teclado, recolhe
@@ -131,6 +133,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Android TV: em Conexões e Addons, o controle parava de responder quando o
   botão em foco sumia da tela. Os campos de Addons usam o teclado do app, porque
   o do sistema prendia as setas.
+
+### Removido
+
+- Operação: scripts, units e `Caddyfile` do servidor antigo na DigitalOcean,
+  desativado em novembro.
 
 ## [1.27.1] - 2026-12-26
 

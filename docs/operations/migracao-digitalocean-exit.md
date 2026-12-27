@@ -1,5 +1,10 @@
 # Saída da DigitalOcean — análise de viabilidade e plano de migração
 
+> **Documento histórico.** A migração terminou em 2026-11-23. Os scripts do
+> droplet citados aqui (`droplet.sh`, `install_cron_remote.sh`,
+> `sync_results.sh`, `tools/ci/Caddyfile`) saíram do repositório em 2026-12-27.
+> A operação atual está em [Stack Docker](docker-local.md).
+
 > Levantamento feito em 2026-08-26 contra o estado real da conta DO, do
 > droplet `streamworks-pipeline` e das duas máquinas do tailnet `<tailnet>.ts.net`.
 > Todos os números abaixo vieram de `doctl`, `ssh` e leitura do repositório.

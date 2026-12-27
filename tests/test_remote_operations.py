@@ -11,7 +11,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-CI_TOOLS = Path(__file__).resolve().parents[1] / "tools" / "ci"
+ROOT = Path(__file__).resolve().parents[1]
+CI_TOOLS = ROOT / "tools" / "ci"
+CRON = ROOT / "deploy" / "docker" / "streamworks.cron"
 sys.path.insert(0, str(CI_TOOLS))
 
 from bot_commands import CommandResult, run_command, run_locked_command  # noqa: E402
@@ -22,15 +24,6 @@ from merge_mutable_config import (  # noqa: E402
     reconcile,
     seed_sources,
 )
-
-
-def test_deploy_restarts_the_resident_control_room() -> None:
-    deploy = (CI_TOOLS / "droplet.sh").read_text(encoding="utf-8")
-
-    assert "systemctl restart streamworks-control-room" in deploy
-    assert "systemctl is-active --quiet streamworks-control-room" in deploy
-    assert "chown -R root:root" in deploy
-    assert deploy.index("chown -R root:root") < deploy.index("install_cron_remote.sh")
 
 
 def test_watchdog_accepts_only_a_newer_successful_full_validation() -> None:
@@ -44,7 +37,7 @@ def test_watchdog_accepts_only_a_newer_successful_full_validation() -> None:
 
 
 def test_managed_cron_schedules_locked_weekly_full_validation_and_retention() -> None:
-    cron = (CI_TOOLS / "install_cron_remote.sh").read_text(encoding="utf-8")
+    cron = CRON.read_text(encoding="utf-8")
     watchdog = (CI_TOOLS / "watchdog.sh").read_text(encoding="utf-8")
 
     assert "30 6 * * 6" in cron
@@ -55,16 +48,14 @@ def test_managed_cron_schedules_locked_weekly_full_validation_and_retention() ->
 
 def test_retention_runs_only_through_the_locked_wrapper() -> None:
     """C1: nenhuma entrada de cron pode chamar a retenção fora do flock."""
-    cron = (CI_TOOLS / "install_cron_remote.sh").read_text(encoding="utf-8")
+    cron = CRON.read_text(encoding="utf-8")
     retention = (CI_TOOLS / "retention_remote.sh").read_text(encoding="utf-8")
 
-    # O heredoc é o bloco instalado; antes dele vem o awk que remove o antigo.
-    managed = cron.split("<<EOF")[1]
     for command in ("catalog-prune", "snapshots-prune", "compress-old"):
-        assert command not in managed
+        assert command not in cron
         assert command in retention
 
-    assert "0 6 * * * ${ROOT}/tools/ci/retention_remote.sh" in managed
+    assert "0 6 * * * streamworks /opt/streamworks/tools/ci/retention_remote.sh" in cron
     # O daily passou de 0h59m para 4h22m com o catálogo ampliado. Com a espera
     # antiga de 2h a retenção das 04:00 desistia todo dia e o catalog.db
     # dobrava de tamanho sem poda.
@@ -153,11 +144,14 @@ def test_source_health_reports_the_revival_candidate_name() -> None:
 
 def test_status_publisher_heartbeat_keeps_only_stderr() -> None:
     """C5: 1.440 execuções/dia não podem escrever stdout no disco."""
-    cron = (CI_TOOLS / "install_cron_remote.sh").read_text(encoding="utf-8")
+    cron = CRON.read_text(encoding="utf-8")
     retention = (CI_TOOLS / "retention_remote.sh").read_text(encoding="utf-8")
 
-    assert "publish_status.py >/dev/null 2>> ${ROOT}/logs/status-publisher.log" in cron
-    assert "truncate -s 0" not in cron.split("<<EOF", 1)[1]
+    assert (
+        "publish_status.py >/dev/null 2>> /opt/streamworks/logs/status-publisher.log"
+        in cron
+    )
+    assert "truncate -s 0" not in cron
     for log in ("status-publisher", "host-block", "full-cron"):
         assert log in retention
 
@@ -497,15 +491,6 @@ def test_bot_counts_only_consecutive_active_canaries(
     }
 
     assert telegram_bot._active_chain_count(pointer) == 2
-
-
-def test_droplet_deploy_requires_the_expected_version() -> None:
-    deploy = (CI_TOOLS / "droplet.sh").read_text(encoding="utf-8")
-
-    assert "expected_version=" in deploy
-    assert "remote_version=" in deploy
-    assert 'if [ -z "$expected_version" ]' in deploy
-    assert '"$remote_version" != "$expected_version"' in deploy
 
 
 def test_watchdog_counts_source_recovery_as_context(tmp_path) -> None:
