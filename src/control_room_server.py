@@ -6754,6 +6754,20 @@ def _is_continuous_ts(response) -> bool:
     )
 
 
+def _body_is_not_manifest(response: object) -> bool:
+    """Corpo que se diz playlist, por MIME ou extensão, e não é.
+
+    Há origem que entrega a chave AES-128 como ``application/vnd.apple.mpegurl``.
+    Reescrita como texto, a chave perde os 16 bytes e o canal não toca.
+    """
+    peek = getattr(response, "peek", None)
+    if not callable(peek):
+        return False
+    prefix = peek(512)[:512].removeprefix(b"\xef\xbb\xbf").lstrip()
+    signature = b"#EXTM3U"
+    return bool(prefix) and prefix[: len(signature)] != signature[: len(prefix)]
+
+
 def _hls_body_hint(response: object, content_type: str) -> bool:
     """Detecta HLS textual sem consumir bytes de segmentos ou respostas parciais."""
     if (
@@ -6804,9 +6818,10 @@ def hls_proxy_response(
             accept_ranges = response.headers.get("Accept-Ranges")
             relay.remember(final_url)
 
-            if _looks_like_hls_manifest(final_url, content_type) or _hls_body_hint(
-                response, content_type
-            ):
+            if (
+                _looks_like_hls_manifest(final_url, content_type)
+                and not _body_is_not_manifest(response)
+            ) or _hls_body_hint(response, content_type):
                 raw = _read_limited_response(response, PROXY_MANIFEST_LIMIT)
             else:
                 _send_upstream_stream(
@@ -7255,6 +7270,24 @@ def _gc_transcode_sessions(*, runtime: ControlRoomRuntime | None = None) -> None
                 d = TRANSCODE_HLS_DIR / sid
                 if d.exists():
                     shutil.rmtree(d, ignore_errors=True)
+
+
+def _stop_transcode_sessions() -> None:
+    """Encerra as conversões com o servidor.
+
+    Cada ffmpeg tem grupo próprio e não recebe o sinal do servidor: sem isto,
+    um ao vivo seguia convertendo sozinho, um núcleo por canal, sem fim. É
+    ``kill`` porque o app espera só 3 s e os segmentos são descartados.
+    """
+    with _transcode_lock:
+        sessions = dict(_transcode_sessions)
+        _transcode_sessions.clear()
+    for sid, sess in sessions.items():
+        proc = sess.get("proc")
+        if proc and proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        shutil.rmtree(TRANSCODE_HLS_DIR / sid, ignore_errors=True)
 
 
 def _transcode_gc_loop() -> None:
@@ -10956,6 +10989,7 @@ def main() -> int:
         return 0
     finally:
         _server_shutting_down.set()
+        _stop_transcode_sessions()
         _terminate_current_job()
         server.server_close()
         iptv_events.emit(

@@ -1496,3 +1496,33 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Correção (2026-12-27): validar e as etapas do pipeline são recusados com a
   explicação. Regressão em `test_run_history_publish_target.py`,
   `test_pipeline_job_on_publish_target_is_refused`.
+
+## O proxy estragava a chave de canais HLS protegidos
+
+- Onde: `src/control_room_server.py`, em `hls_proxy_response`; achado ao medir a
+  AUD-17, em 2026-12-27.
+- Ambiente: PWA no Chrome, canais reais em HLS com AES-128.
+- Esperado: o canal toca pelo proxy. Observado: o player baixava segmentos sem
+  mostrar imagem e, depois de 8 s, caía na conversão por FFmpeg no servidor.
+- Causa confirmada: a origem entrega a chave de 16 bytes como
+  `application/vnd.apple.mpegurl`. O proxy confiava no rótulo e reescrevia os
+  bytes como texto. Na amostra, 7 de 154 canais HLS rotulam a chave assim.
+- Correção (2026-12-27): o proxy só reescreve corpo que começa com `#EXTM3U`; o
+  resto passa intacto. Regressão em `test_hls_body_hint.py`,
+  `test_proxy_only_rewrites_real_manifests`.
+- O app para Linux já conferia os primeiros bytes. O Android toca direto da
+  origem.
+
+## Fechar o servidor deixava a conversão rodando sozinha
+
+- Onde: `src/control_room_server.py`, no encerramento de `main`; achado ao medir
+  a AUD-17, em 2026-12-27.
+- Ambiente: servidor fora do Docker (`streamworks web` e o app para Linux).
+- Esperado: fechar o servidor encerra tudo. Observado: catorze FFmpeg vivos até
+  25 min depois, perto de um núcleo cada, com a carga da máquina em 96.
+- Causa confirmada: cada FFmpeg tem grupo de processos próprio, e o encerramento
+  só parava o job do pipeline.
+- Correção (2026-12-27): `_stop_transcode_sessions` encerra as conversões antes
+  do job. Regressão em `test_coverage_transcode.py`,
+  `test_server_shutdown_stops_the_conversion_that_is_still_running`.
+- Limite: se o servidor for morto com `SIGKILL`, a conversão continua.

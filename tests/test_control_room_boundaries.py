@@ -213,6 +213,9 @@ def test_main_initializes_and_always_closes_server(monkeypatch) -> None:
     monkeypatch.setattr(
         crs, "_terminate_current_job", lambda: events.append("terminate")
     )
+    monkeypatch.setattr(
+        crs, "_stop_transcode_sessions", lambda: events.append("transcode.stop")
+    )
 
     assert crs.main() == 0
     assert events == [
@@ -227,6 +230,8 @@ def test_main_initializes_and_always_closes_server(monkeypatch) -> None:
         "server.init",
         "open",
         "server.serve",
+        # Antes do job: ele pode levar 10 s, e o app mata o servidor em 3 s.
+        "transcode.stop",
         "terminate",
         "server.close",
     ]
