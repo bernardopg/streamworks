@@ -1,7 +1,7 @@
 ---
 id: COV-04
 title: "Backend Python: manter 100% e medir força das asserções com mutação"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: COV-00
 priority: Medium
@@ -28,7 +28,7 @@ jobs — e fortalecer as asserções onde mutantes sobrevivem.
 
 ## Critérios de aceite
 
-- [ ] `src/` continua em 100% de linhas e branches no workflow `Coverage`.
+- [x] `src/` continua em 100% de linhas e branches no workflow `Coverage`.
 - [x] Taxa de mutantes mortos de pelo menos 85% nos módulos de catálogo e pipeline, com os sobreviventes justificados.
 - [x] Cada defeito achado tem teste de regressão que falha sem a correção.
 
@@ -44,3 +44,5 @@ jobs — e fortalecer as asserções onde mutantes sobrevivem.
 - 2026-12-27: o workflow `mutation.yml` no `main` repetiu 388 de 407 (95,3%). O critério de 100% continua aberto: o workflow `Coverage` mede 99,12% em `src/` (180 linhas e 153 ramos sem teste).
 
 - 2026-12-27: `src/` de volta a 100% de linhas e ramos na suíte local (28.141 linhas, 9.738 ramos). Seis ramos inalcançáveis saíram do código em vez de ganhar teste artificial. Defeito achado: envio de lista cortado no meio era aceito (ver BUGS.md). Pisos do pipeline e do Control Room em 99,5%. O critério fecha com a medição do workflow `Coverage`.
+
+- 2026-12-27: o workflow `Coverage` mediu `src/` em 100% (28.141 linhas e 9.738 ramos, run 52074654361) no código do PR #265. A primeira medição, no #264, achou três linhas que só passavam na máquina local; os casos agora são montados pelo teste.
