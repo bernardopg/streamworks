@@ -23,6 +23,14 @@ def test_feedback_uses_journal_priority(monkeypatch, capsys) -> None:
     monkeypatch.setattr(pipeline, "_USE_JOURNAL", None)
 
 
+def test_feedback_outside_systemd_has_no_priority(monkeypatch, capsys) -> None:
+    # O runner do GitHub roda sob systemd: sem isto o ramo só passava local.
+    monkeypatch.setattr(pipeline, "_USE_JOURNAL", None)
+    monkeypatch.delenv("JOURNAL_STREAM", raising=False)
+    pipeline.feedback("oi", level="warn")
+    assert capsys.readouterr().err == "[warn] oi\n"
+
+
 def test_extract_auth_reads_bearer_from_env(monkeypatch) -> None:
     monkeypatch.setenv("IPTV_BEARER_TV_EXAMPLE_TEST", "tok")
     assert pipeline.extract_auth("http://tv.example-test/a") == (
@@ -381,6 +389,25 @@ def test_resource_snapshot_counts_ffmpeg_children() -> None:
         proc.wait()
     assert signal["active_probes"] == 0
     assert signal["ffmpeg_processes"] >= 1
+
+
+def test_resource_snapshot_ignores_process_that_just_exited(
+    monkeypatch, tmp_path
+) -> None:
+    alive = tmp_path / "2"
+    alive.mkdir()
+    (alive / "cmdline").write_bytes(b"ffmpeg\0-i\0entrada")
+    (alive / "status").write_text("Name:\tffmpeg\nVmRSS:\t 512 kB\n")
+    real_glob = pipeline.Path.glob
+
+    def glob(self, pattern):
+        if str(self) == "/proc":
+            return iter([tmp_path / "1", alive])
+        return real_glob(self, pattern)
+
+    monkeypatch.setattr(pipeline.Path, "glob", glob)
+    signal = pipeline._validation_resource_snapshot()
+    assert (signal["ffmpeg_processes"], signal["ffmpeg_rss_kib"]) == (1, 512)
 
 
 def test_resource_snapshot_without_proc(monkeypatch) -> None:
