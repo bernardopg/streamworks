@@ -1,6 +1,6 @@
 # Topologia da operação: manter os timers ou trocar por um runner
 
-**Estado:** proposta, 2026-12-27. Tarefa
+**Estado:** aceita em 2026-12-27. Tarefa
 [AUD-40](../../.tasks/audit/AUD-40-minimal-topology.md).
 
 A auditoria de 2026-12-10 contou mais de 30 peças móveis na operação e sugeriu
@@ -81,4 +81,5 @@ roda tudo numa máquina só, atrás de `--profile container-cron`.
 ## Consequência
 
 A operação fica com os timers do systemd, uma imagem, uma fila e um lock. A
-AUD-40 fecha com este documento e a limpeza, se o dono concordar.
+AUD-40 fecha com este documento e a limpeza. O dono condicionou a troca a ganho
+de tempo, resultado e organização, e as medidas acima não mostram nenhum.
