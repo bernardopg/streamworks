@@ -88,6 +88,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   uma janela vazia.
 - Android TV: nos controles do player, o nome do canal fica embaixo. No topo ele
   caía sobre o placar da transmissão.
+- Cinema: propaganda que a fonte lista como filme (telefone, link de grupo,
+  aviso do dono da lista) não aparece mais entre os títulos.
 - Servidor em Docker: sem `IPTV_CATALOG_AUTH_MODE` no `.env`, o gateway abria a
   leitura do catálogo a quem tivesse o endereço. Agora exige o token.
 - Android TV e aparelhos com pouca memória: percorrer o Cinema não enche mais a

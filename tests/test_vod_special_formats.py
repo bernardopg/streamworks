@@ -97,3 +97,32 @@ def test_catalog_separates_shorts_and_commercials(tmp_path: Path) -> None:
     assert commercial == ("recording", COMMERCIAL_GENRE, "", None, None)
     assert series == {"Ronda", "Patrulha"}
     assert (summary["movies"], summary["episodes"], summary["recordings"]) == (1, 3, 1)
+
+
+@pytest.mark.parametrize(
+    ("title", "advert"),
+    [
+        ("01 CANAL DO USUARIO Atualizado EM 01/01/24", True),
+        ("Renda pela Internet (00)90000-0000", True),
+        ("Mimos (00 )90000 0000", True),
+        ("t.me/grupo_fixture", True),
+        ("Ganhe dinheiro assistindo VIDEOS", True),
+        # Obras que só parecem propaganda.
+        ("Venda de Fogo", False),
+        ("Assine Aquí", False),
+        ("Ganhar Dinheiro Não É Tudo", False),
+        ("Obra (2017) 2001", False),
+    ],
+)
+def test_catalog_drops_adverts_of_the_source(
+    tmp_path: Path, title: str, advert: bool
+) -> None:
+    database = tmp_path / "vod.db"
+    entries = [
+        _entry("https://vod.example/movie/1.mp4", title=title),
+        _entry("https://vod.example/movie/2.mp4", title="Filme Fixture"),
+    ]
+
+    summary = build_vod_database(entries, database)  # type: ignore[arg-type]
+
+    assert summary["movies"] == (1 if advert else 2)

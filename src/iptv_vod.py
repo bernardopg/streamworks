@@ -120,6 +120,17 @@ _COMMERCIAL_RE = re.compile(
     re.IGNORECASE,
 )
 
+#: Propaganda que a fonte põe na lista como se fosse filme: telefone, link de
+#: grupo ou aviso do dono da lista. Só o que nenhum título de obra traz; "Venda
+#: de Fogo" e "Assine Aquí" são filmes.
+_ADVERT_RE = re.compile(
+    r"\(\s*\d{2}\s*\)\s*9?\s?\d{4}[\s.-]?\d{4}\b"
+    r"|\b(?:t\.me|wa\.me|chat\.whatsapp\.com)/"
+    r"|\bcanal do usu[aá]rio\b"
+    r"|\bganh(?:e|ar) dinheiro (?:ajudando|assistindo|em casa|online|pela internet)\b",
+    re.IGNORECASE,
+)
+
 
 _DECLARATION_KEYS = ("iptv-vod-kind", "vod-type", "media-type", "content-type", "type")
 _LIVE_TYPES = frozenset({"live", "linear", "tv", "channel", "radio", "stream"})
@@ -222,6 +233,11 @@ def _fold(value: str) -> str:
         .casefold()
         .split()
     )
+
+
+def is_advert(title: str) -> bool:
+    """O título é propaganda da fonte, e não o nome de uma obra."""
+    return bool(_ADVERT_RE.search(title))
 
 
 def repair_title(value: str) -> str:
@@ -520,6 +536,8 @@ def build_vod_database(
             ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """
         for entry in entries:
+            if is_advert(entry.title):
+                continue
             metadata = extract_vod_metadata(entry)
             if restore_title is not None and metadata.kind == "movie":
                 metadata = replace(metadata, title=restore_title(metadata.title))
