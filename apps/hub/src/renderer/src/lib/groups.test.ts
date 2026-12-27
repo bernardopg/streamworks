@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Channel, ChannelGroup, ChannelVariant } from '@/types'
 import type { FavoriteEntry } from './library'
@@ -130,4 +132,18 @@ describe('guideEdition e channelToGroup', () => {
     expect(channelToGroup(variant('us', 'US')).country).toBe('US')
     expect(channelToGroup(variant('x', undefined, { catalog: { country: 'br' } })).country).toBe('BR')
   })
+})
+
+const fixture = JSON.parse(
+  readFileSync(path.resolve(__dirname, '../../../../../../tests/fixtures/catalog_parity.json'), 'utf-8'),
+).catalogs as {
+  name: string
+  channels: { id: string; country: string }[]
+  cards: Record<string, Record<string, string[]>>
+}[]
+
+it('separa o card legado nas mesmas edições do catálogo Python e Android', () => {
+  const editions = fixture.find(item => item.name === 'edições')!
+  const legacy = card('CANALAZUL', editions.channels.map(({ id, country }) => variant(id, country)))
+  expect(shape(splitPage([legacy]))).toEqual(editions.cards.noticias)
 })

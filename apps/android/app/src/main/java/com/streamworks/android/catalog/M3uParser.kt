@@ -33,6 +33,13 @@ object M3uParser {
         Regex("""test\s*stream""", RegexOption.IGNORE_CASE),
     )
 
+    // Títulos e nomes de fonte aparecem na tela. Não carregue autenticação nem consulta.
+    internal fun publicNameUrl(url: String): String {
+        val base = url.substringBefore('?').substringBefore('#')
+        val authority = base.substringAfter("://").substringBefore('/')
+        return if ('@' in authority) base.replaceFirst(authority, authority.substringAfterLast('@')) else base
+    }
+
     private fun splitExtinfBody(body: String): Pair<String, String> {
         var quoted = false
         var backslashes = 0
@@ -99,12 +106,15 @@ object M3uParser {
                     val (url, inlineHeaders) = com.streamworks.android.player.StreamHeaders.splitUrl(line)
                     val (attrs, extinfTitle) = parseExtinf(pendingExtinf)
                     val title = extinfTitle.ifBlank {
-                        line.substringAfterLast('/').substringBefore('?').ifBlank { "Canal" }
+                        val publicUrl = publicNameUrl(url)
+                        val path = publicUrl.substringAfter("://").substringAfter('/', "")
+                        path.substringAfterLast('/').ifBlank { publicUrl }
                     }
                     entries.add(
                         Entry(
-                            source = source.name,
-                            sourceGroup = source.group,
+                            source = attrs["iptv-source"].orEmpty().ifEmpty { source.name },
+                            sourceGroup = attrs["iptv-group"].orEmpty()
+                                .ifEmpty { attrs["group-title"].orEmpty() }.ifEmpty { source.group },
                             url = url,
                             title = title,
                             attrs = attrs,
@@ -134,10 +144,10 @@ object M3uParser {
             if (url in seen) continue
 
             val haystack = buildString {
-                append(url); append(' ')
-                append(e.title); append(' ')
-                append(e.rawExtinf); append(' ')
-                append(e.source); append(' ')
+                append(url); append('\n')
+                append(e.title); append('\n')
+                append(e.rawExtinf); append('\n')
+                append(e.source); append('\n')
                 append(e.sourceGroup)
             }
             if (BLOCK_PATTERNS.any { it.containsMatchIn(haystack) }) continue
@@ -154,6 +164,13 @@ object M3uParser {
         text.lineSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() && !it.startsWith("#") }
-            .mapNotNull { runCatching { Regex(it, RegexOption.IGNORE_CASE) }.getOrNull() }
+            .map { pattern ->
+                try {
+                    Regex(pattern, RegexOption.IGNORE_CASE)
+                } catch (_: java.util.regex.PatternSyntaxException) {
+                    // Como load_filters: uma regra malformada ainda bloqueia o texto literal.
+                    Regex(Regex.escape(pattern), RegexOption.IGNORE_CASE)
+                }
+            }
             .toList()
 }

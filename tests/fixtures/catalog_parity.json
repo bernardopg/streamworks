@@ -1,0 +1,1951 @@
+{
+  "catalogs": [
+    {
+      "name": "mapa",
+      "channels": [
+        {
+          "id": "0",
+          "title": "Canal 0",
+          "url": "https://example.invalid/0",
+          "group": "",
+          "source": "origem0",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "1",
+          "title": "Canal 1",
+          "url": "https://example.invalid/1",
+          "group": "",
+          "source": "origem1",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "2",
+          "title": "Canal 2",
+          "url": "https://example.invalid/2",
+          "group": "",
+          "source": "origem2",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "3",
+          "title": "Canal 3",
+          "url": "https://example.invalid/3",
+          "group": "",
+          "source": "origem3",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "4",
+          "title": "Canal 4",
+          "url": "https://example.invalid/4",
+          "group": "",
+          "source": "origem4",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "5",
+          "title": "Canal 5",
+          "url": "https://example.invalid/5",
+          "group": "",
+          "source": "origem5",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "6",
+          "title": "Canal 6",
+          "url": "https://example.invalid/6",
+          "group": "",
+          "source": "origem6",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "7",
+          "title": "Canal 7",
+          "url": "https://example.invalid/7",
+          "group": "",
+          "source": "origem7",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "8",
+          "title": "Canal 8",
+          "url": "https://example.invalid/8",
+          "group": "",
+          "source": "origem8",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "9",
+          "title": "Canal 9",
+          "url": "https://example.invalid/9",
+          "group": "",
+          "source": "origem9",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "10",
+          "title": "Canal 10",
+          "url": "https://example.invalid/10",
+          "group": "",
+          "source": "origem10",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "11",
+          "title": "Canal 11",
+          "url": "https://example.invalid/11",
+          "group": "",
+          "source": "origem11",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "12",
+          "title": "Canal 12",
+          "url": "https://example.invalid/12",
+          "group": "",
+          "source": "origem12",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "13",
+          "title": "Canal 13",
+          "url": "https://example.invalid/13",
+          "group": "",
+          "source": "origem13",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "14",
+          "title": "Canal 14",
+          "url": "https://example.invalid/14",
+          "group": "",
+          "source": "origem14",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "15",
+          "title": "Canal 15",
+          "url": "https://example.invalid/15",
+          "group": "",
+          "source": "origem15",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "16",
+          "title": "Canal 16",
+          "url": "https://example.invalid/16",
+          "group": "",
+          "source": "origem16",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "17",
+          "title": "Canal 17",
+          "url": "https://example.invalid/17",
+          "group": "",
+          "source": "origem17",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "18",
+          "title": "Canal 18",
+          "url": "https://example.invalid/18",
+          "group": "",
+          "source": "origem18",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "19",
+          "title": "Canal 19",
+          "url": "https://example.invalid/19",
+          "group": "",
+          "source": "origem19",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "20",
+          "title": "Canal 20",
+          "url": "https://example.invalid/20",
+          "group": "",
+          "source": "origem20",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "21",
+          "title": "Canal 21",
+          "url": "https://example.invalid/21",
+          "group": "",
+          "source": "origem21",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "22",
+          "title": "Canal 22",
+          "url": "https://example.invalid/22",
+          "group": "",
+          "source": "origem22",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "23",
+          "title": "Canal 23",
+          "url": "https://example.invalid/23",
+          "group": "",
+          "source": "origem23",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "24",
+          "title": "Canal 24",
+          "url": "https://example.invalid/24",
+          "group": "",
+          "source": "origem24",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "25",
+          "title": "Canal 25",
+          "url": "https://example.invalid/25",
+          "group": "",
+          "source": "origem25",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "26",
+          "title": "Canal 26",
+          "url": "https://example.invalid/26",
+          "group": "",
+          "source": "origem26",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "27",
+          "title": "Canal 27",
+          "url": "https://example.invalid/27",
+          "group": "",
+          "source": "origem27",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "28",
+          "title": "Canal 28",
+          "url": "https://example.invalid/28",
+          "group": "",
+          "source": "origem28",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "29",
+          "title": "Canal 29",
+          "url": "https://example.invalid/29",
+          "group": "",
+          "source": "origem29",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "30",
+          "title": "Canal 30",
+          "url": "https://example.invalid/30",
+          "group": "",
+          "source": "origem30",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "31",
+          "title": "Canal 31",
+          "url": "https://example.invalid/31",
+          "group": "",
+          "source": "origem31",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "32",
+          "title": "Canal 32",
+          "url": "https://example.invalid/32",
+          "group": "",
+          "source": "origem32",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "33",
+          "title": "Canal 33",
+          "url": "https://example.invalid/33",
+          "group": "",
+          "source": "origem33",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "34",
+          "title": "Canal 34",
+          "url": "https://example.invalid/34",
+          "group": "",
+          "source": "origem34",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        }
+      ],
+      "profiles": [
+        {
+          "slug": "brasil-abertos",
+          "sources": [
+            "origem0"
+          ]
+        },
+        {
+          "slug": "kodi-ready",
+          "sources": [
+            "origem1"
+          ]
+        },
+        {
+          "slug": "news-and-docs",
+          "sources": [
+            "origem2"
+          ]
+        },
+        {
+          "slug": "worldwide-ramys",
+          "sources": [
+            "origem3"
+          ]
+        },
+        {
+          "slug": "global-alternatives",
+          "sources": [
+            "origem4"
+          ]
+        },
+        {
+          "slug": "global-fast",
+          "sources": [
+            "origem5"
+          ]
+        },
+        {
+          "slug": "europa",
+          "sources": [
+            "origem6"
+          ]
+        },
+        {
+          "slug": "north-america",
+          "sources": [
+            "origem7"
+          ]
+        },
+        {
+          "slug": "us-wide",
+          "sources": [
+            "origem8"
+          ]
+        },
+        {
+          "slug": "iberia-focus",
+          "sources": [
+            "origem9"
+          ]
+        },
+        {
+          "slug": "portugues",
+          "sources": [
+            "origem10"
+          ]
+        },
+        {
+          "slug": "latam-noticias",
+          "sources": [
+            "origem11"
+          ]
+        },
+        {
+          "slug": "latam-esportes",
+          "sources": [
+            "origem12"
+          ]
+        },
+        {
+          "slug": "latam-priority",
+          "sources": [
+            "origem13"
+          ]
+        },
+        {
+          "slug": "latam-central-caribe",
+          "sources": [
+            "origem14"
+          ]
+        },
+        {
+          "slug": "latam-sul",
+          "sources": [
+            "origem15"
+          ]
+        },
+        {
+          "slug": "peru",
+          "sources": [
+            "origem16"
+          ]
+        },
+        {
+          "slug": "venezuela",
+          "sources": [
+            "origem17"
+          ]
+        },
+        {
+          "slug": "colombia",
+          "sources": [
+            "origem18"
+          ]
+        },
+        {
+          "slug": "chile",
+          "sources": [
+            "origem19"
+          ]
+        },
+        {
+          "slug": "argentina",
+          "sources": [
+            "origem20"
+          ]
+        },
+        {
+          "slug": "mexico-esportes",
+          "sources": [
+            "origem21"
+          ]
+        },
+        {
+          "slug": "mexico-noticias",
+          "sources": [
+            "origem22"
+          ]
+        },
+        {
+          "slug": "mexico",
+          "sources": [
+            "origem23"
+          ]
+        },
+        {
+          "slug": "brasil-ramys",
+          "sources": [
+            "origem24"
+          ]
+        },
+        {
+          "slug": "brasil-comunidade",
+          "sources": [
+            "origem25"
+          ]
+        },
+        {
+          "slug": "brasil-oficiais",
+          "sources": [
+            "origem26"
+          ]
+        },
+        {
+          "slug": "brasil-todos",
+          "sources": [
+            "origem27"
+          ]
+        },
+        {
+          "slug": "brasil-religiosos",
+          "sources": [
+            "origem28"
+          ]
+        },
+        {
+          "slug": "brasil-musica",
+          "sources": [
+            "origem29"
+          ]
+        },
+        {
+          "slug": "brasil-infantil",
+          "sources": [
+            "origem30"
+          ]
+        },
+        {
+          "slug": "brasil-filmes-series",
+          "sources": [
+            "origem31"
+          ]
+        },
+        {
+          "slug": "brasil-noticias",
+          "sources": [
+            "origem32"
+          ]
+        },
+        {
+          "slug": "brasil-esportes-nexus",
+          "sources": [
+            "origem33"
+          ]
+        },
+        {
+          "slug": "brasil-esportes",
+          "sources": [
+            "origem34"
+          ]
+        }
+      ],
+      "categories": [
+        {
+          "slug": "destaque",
+          "title": "Em Destaque",
+          "count": 12
+        },
+        {
+          "slug": "esportes",
+          "title": "Esportes",
+          "count": 4
+        },
+        {
+          "slug": "noticias",
+          "title": "Notícias",
+          "count": 4
+        },
+        {
+          "slug": "filmes-series",
+          "title": "Filmes e Séries",
+          "count": 1
+        },
+        {
+          "slug": "infantil",
+          "title": "Infantil",
+          "count": 1
+        },
+        {
+          "slug": "musica",
+          "title": "Música",
+          "count": 1
+        },
+        {
+          "slug": "religiosos",
+          "title": "Religiosos",
+          "count": 1
+        },
+        {
+          "slug": "oficiais",
+          "title": "Canais Oficiais",
+          "count": 3
+        },
+        {
+          "slug": "latam",
+          "title": "América Latina",
+          "count": 9
+        },
+        {
+          "slug": "portugues",
+          "title": "Em Português",
+          "count": 2
+        },
+        {
+          "slug": "internacional",
+          "title": "Internacional",
+          "count": 6
+        },
+        {
+          "slug": "todos",
+          "title": "Todos os Canais",
+          "count": 3
+        }
+      ],
+      "cards": {
+        "destaque": {
+          "CANAL12": [
+            "12"
+          ],
+          "CANAL21": [
+            "21"
+          ],
+          "CANAL33": [
+            "33"
+          ],
+          "CANAL34": [
+            "34"
+          ],
+          "CANAL2": [
+            "2"
+          ],
+          "CANAL11": [
+            "11"
+          ],
+          "CANAL22": [
+            "22"
+          ],
+          "CANAL32": [
+            "32"
+          ],
+          "CANAL31": [
+            "31"
+          ],
+          "CANAL30": [
+            "30"
+          ],
+          "CANAL29": [
+            "29"
+          ],
+          "CANAL28": [
+            "28"
+          ]
+        },
+        "esportes": {
+          "CANAL12": [
+            "12"
+          ],
+          "CANAL21": [
+            "21"
+          ],
+          "CANAL33": [
+            "33"
+          ],
+          "CANAL34": [
+            "34"
+          ]
+        },
+        "noticias": {
+          "CANAL2": [
+            "2"
+          ],
+          "CANAL11": [
+            "11"
+          ],
+          "CANAL22": [
+            "22"
+          ],
+          "CANAL32": [
+            "32"
+          ]
+        },
+        "filmes-series": {
+          "CANAL31": [
+            "31"
+          ]
+        },
+        "infantil": {
+          "CANAL30": [
+            "30"
+          ]
+        },
+        "musica": {
+          "CANAL29": [
+            "29"
+          ]
+        },
+        "religiosos": {
+          "CANAL28": [
+            "28"
+          ]
+        },
+        "oficiais": {
+          "CANAL0": [
+            "0"
+          ],
+          "CANAL1": [
+            "1"
+          ],
+          "CANAL26": [
+            "26"
+          ]
+        },
+        "latam": {
+          "CANAL13": [
+            "13"
+          ],
+          "CANAL14": [
+            "14"
+          ],
+          "CANAL15": [
+            "15"
+          ],
+          "CANAL16": [
+            "16"
+          ],
+          "CANAL17": [
+            "17"
+          ],
+          "CANAL18": [
+            "18"
+          ],
+          "CANAL19": [
+            "19"
+          ],
+          "CANAL20": [
+            "20"
+          ],
+          "CANAL23": [
+            "23"
+          ]
+        },
+        "portugues": {
+          "CANAL9": [
+            "9"
+          ],
+          "CANAL10": [
+            "10"
+          ]
+        },
+        "internacional": {
+          "CANAL3": [
+            "3"
+          ],
+          "CANAL4": [
+            "4"
+          ],
+          "CANAL5": [
+            "5"
+          ],
+          "CANAL6": [
+            "6"
+          ],
+          "CANAL7": [
+            "7"
+          ],
+          "CANAL8": [
+            "8"
+          ]
+        },
+        "todos": {
+          "CANAL24": [
+            "24"
+          ],
+          "CANAL25": [
+            "25"
+          ],
+          "CANAL27": [
+            "27"
+          ]
+        }
+      }
+    },
+    {
+      "name": "repescagem",
+      "channels": [
+        {
+          "id": "1",
+          "title": "AÇÃO Azul",
+          "url": "https://example.invalid/1",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "2",
+          "title": "Canal",
+          "url": "https://example.invalid/2",
+          "group": "Ação e Música",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "3",
+          "title": "Ação local",
+          "url": "https://example.invalid/3",
+          "group": "Bloqueado",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "4",
+          "title": "Reação",
+          "url": "https://example.invalid/4",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "5",
+          "title": "",
+          "url": "https://example.invalid/5",
+          "group": "MÚSICA",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "6",
+          "title": "Rádio Ação",
+          "url": "https://example.invalid/6",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "7",
+          "title": "Ação XXX",
+          "url": "https://example.invalid/7",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "8",
+          "title": "Música",
+          "url": "https://example.invalid/8",
+          "group": "",
+          "source": "outra",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        }
+      ],
+      "profiles": [
+        {
+          "slug": "brasil-esportes",
+          "sources": [
+            "curada"
+          ],
+          "include": [
+            "ação"
+          ],
+          "exclude": [
+            "bloq"
+          ]
+        },
+        {
+          "slug": "brasil-musica",
+          "sources": [
+            "curada"
+          ],
+          "include": [
+            "música"
+          ]
+        },
+        {
+          "slug": "europa",
+          "sources": [
+            "curada"
+          ],
+          "include": [
+            "azul"
+          ]
+        }
+      ],
+      "categories": [
+        {
+          "slug": "destaque",
+          "title": "Em Destaque",
+          "count": 4
+        },
+        {
+          "slug": "esportes",
+          "title": "Esportes",
+          "count": 2
+        },
+        {
+          "slug": "musica",
+          "title": "Música",
+          "count": 2
+        },
+        {
+          "slug": "todos",
+          "title": "Todos os Canais",
+          "count": 8
+        },
+        {
+          "slug": "radio",
+          "title": "Rádio",
+          "count": 1
+        }
+      ],
+      "cards": {
+        "destaque": {
+          "ACAOAZUL": [
+            "1"
+          ],
+          "CANAL": [
+            "2"
+          ],
+          "": [
+            "5"
+          ],
+          "MUSICA": [
+            "8"
+          ]
+        },
+        "esportes": {
+          "ACAOAZUL": [
+            "1"
+          ],
+          "CANAL": [
+            "2"
+          ]
+        },
+        "musica": {
+          "": [
+            "5"
+          ],
+          "MUSICA": [
+            "8"
+          ]
+        },
+        "todos": {
+          "ACAOAZUL": [
+            "1"
+          ],
+          "CANAL": [
+            "2"
+          ],
+          "ACAOLOCAL": [
+            "3"
+          ],
+          "REACAO": [
+            "4"
+          ],
+          "": [
+            "5"
+          ],
+          "RADIOACAO": [
+            "6"
+          ],
+          "ACAOXXX": [
+            "7"
+          ],
+          "MUSICA": [
+            "8"
+          ]
+        },
+        "radio": {
+          "RADIOACAO": [
+            "6"
+          ]
+        }
+      }
+    },
+    {
+      "name": "destaque",
+      "channels": [
+        {
+          "id": "1",
+          "title": "Canal 1",
+          "url": "https://example.invalid/1",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "2",
+          "title": "Canal 2",
+          "url": "https://example.invalid/2",
+          "group": "",
+          "source": "local",
+          "logo": "https://example.invalid/logo",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "3",
+          "title": "Canal 3",
+          "url": "https://example.invalid/3",
+          "group": "",
+          "source": "local",
+          "logo": "https://example.invalid/logo",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "4",
+          "title": "Canal 4",
+          "url": "https://example.invalid/4",
+          "group": "",
+          "source": "local",
+          "logo": "https://example.invalid/logo",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "5",
+          "title": "Canal 5",
+          "url": "https://example.invalid/5",
+          "group": "",
+          "source": "local",
+          "logo": "https://example.invalid/logo",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "6",
+          "title": "Canal 6",
+          "url": "https://example.invalid/6",
+          "group": "",
+          "source": "local",
+          "logo": "https://example.invalid/logo",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "7",
+          "title": "Canal 7",
+          "url": "https://example.invalid/7",
+          "group": "",
+          "source": "local",
+          "logo": "https://example.invalid/logo",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        }
+      ],
+      "profiles": [
+        {
+          "slug": "brasil-infantil"
+        },
+        {
+          "slug": "brasil-noticias"
+        }
+      ],
+      "categories": [
+        {
+          "slug": "destaque",
+          "title": "Em Destaque",
+          "count": 4
+        },
+        {
+          "slug": "noticias",
+          "title": "Notícias",
+          "count": 7
+        },
+        {
+          "slug": "infantil",
+          "title": "Infantil",
+          "count": 7
+        }
+      ],
+      "cards": {
+        "destaque": {
+          "CANAL2": [
+            "2"
+          ],
+          "CANAL3": [
+            "3"
+          ],
+          "CANAL4": [
+            "4"
+          ],
+          "CANAL5": [
+            "5"
+          ]
+        },
+        "noticias": {
+          "CANAL1": [
+            "1"
+          ],
+          "CANAL2": [
+            "2"
+          ],
+          "CANAL3": [
+            "3"
+          ],
+          "CANAL4": [
+            "4"
+          ],
+          "CANAL5": [
+            "5"
+          ],
+          "CANAL6": [
+            "6"
+          ],
+          "CANAL7": [
+            "7"
+          ]
+        },
+        "infantil": {
+          "CANAL1": [
+            "1"
+          ],
+          "CANAL2": [
+            "2"
+          ],
+          "CANAL3": [
+            "3"
+          ],
+          "CANAL4": [
+            "4"
+          ],
+          "CANAL5": [
+            "5"
+          ],
+          "CANAL6": [
+            "6"
+          ],
+          "CANAL7": [
+            "7"
+          ]
+        }
+      }
+    },
+    {
+      "name": "logo de fonte excluída",
+      "channels": [
+        {
+          "id": "1",
+          "title": "Canal Azul",
+          "url": "https://example.invalid/1",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "2",
+          "title": "Canal Azul",
+          "url": "https://example.invalid/2",
+          "group": "",
+          "source": "outra",
+          "logo": "https://example.invalid/logo",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "3",
+          "title": "Canal Verde",
+          "url": "https://example.invalid/3",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "4",
+          "title": "Canal Verde",
+          "url": "https://example.invalid/4",
+          "group": "",
+          "source": "local",
+          "logo": "https://example.invalid/logo",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        }
+      ],
+      "profiles": [
+        {
+          "slug": "brasil-esportes",
+          "sources": [
+            "local"
+          ]
+        }
+      ],
+      "categories": [
+        {
+          "slug": "destaque",
+          "title": "Em Destaque",
+          "count": 1
+        },
+        {
+          "slug": "esportes",
+          "title": "Esportes",
+          "count": 2
+        },
+        {
+          "slug": "todos",
+          "title": "Todos os Canais",
+          "count": 2
+        }
+      ],
+      "cards": {
+        "destaque": {
+          "CANALVERDE": [
+            "4",
+            "3"
+          ]
+        },
+        "esportes": {
+          "CANALAZUL": [
+            "1"
+          ],
+          "CANALVERDE": [
+            "3",
+            "4"
+          ]
+        },
+        "todos": {
+          "CANALAZUL": [
+            "2"
+          ],
+          "CANALVERDE": [
+            "3"
+          ]
+        }
+      }
+    },
+    {
+      "name": "teto",
+      "channels": [
+        {
+          "id": "1",
+          "title": "Azul",
+          "url": "https://example.invalid/1",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "2",
+          "title": "Verde",
+          "url": "https://example.invalid/2",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "3",
+          "title": "Roxo",
+          "url": "https://example.invalid/3",
+          "group": "",
+          "source": "outra",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        }
+      ],
+      "profiles": [
+        {
+          "slug": "brasil-esportes",
+          "sources": [
+            "local"
+          ],
+          "max_entries": 1
+        },
+        {
+          "slug": "mexico-esportes",
+          "sources": [
+            "outra"
+          ],
+          "max_entries": 1
+        }
+      ],
+      "categories": [
+        {
+          "slug": "destaque",
+          "title": "Em Destaque",
+          "count": 1
+        },
+        {
+          "slug": "esportes",
+          "title": "Esportes",
+          "count": 1
+        },
+        {
+          "slug": "todos",
+          "title": "Todos os Canais",
+          "count": 2
+        }
+      ],
+      "cards": {
+        "destaque": {
+          "AZUL": [
+            "1"
+          ]
+        },
+        "esportes": {
+          "AZUL": [
+            "1"
+          ]
+        },
+        "todos": {
+          "VERDE": [
+            "2"
+          ],
+          "ROXO": [
+            "3"
+          ]
+        }
+      }
+    },
+    {
+      "name": "teto por marca",
+      "channels": [
+        {
+          "id": "1",
+          "title": "Azul",
+          "url": "https://example.invalid/1",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "BR",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "2",
+          "title": "Azul",
+          "url": "https://example.invalid/2",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "US",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "3",
+          "title": "Verde",
+          "url": "https://example.invalid/3",
+          "group": "ação",
+          "source": "outra",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        }
+      ],
+      "profiles": [
+        {
+          "slug": "brasil-esportes",
+          "sources": [
+            "local"
+          ],
+          "max_entries": 2
+        },
+        {
+          "slug": "mexico-esportes",
+          "sources": [
+            "curada"
+          ],
+          "include": [
+            "ação"
+          ],
+          "max_entries": 2
+        }
+      ],
+      "categories": [
+        {
+          "slug": "destaque",
+          "title": "Em Destaque",
+          "count": 3
+        },
+        {
+          "slug": "esportes",
+          "title": "Esportes",
+          "count": 3
+        },
+        {
+          "slug": "todos",
+          "title": "Todos os Canais",
+          "count": 2
+        }
+      ],
+      "cards": {
+        "destaque": {
+          "AZUL": [
+            "1"
+          ],
+          "VERDE": [
+            "3"
+          ],
+          "AZUL@US": [
+            "2"
+          ]
+        },
+        "esportes": {
+          "AZUL": [
+            "1"
+          ],
+          "AZUL@US": [
+            "2"
+          ],
+          "VERDE": [
+            "3"
+          ]
+        },
+        "todos": {
+          "AZUL@US": [
+            "2"
+          ],
+          "VERDE": [
+            "3"
+          ]
+        }
+      }
+    },
+    {
+      "name": "qualidades",
+      "channels": [
+        {
+          "id": "1",
+          "title": "Azul SD",
+          "url": "https://example.invalid/1",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "2",
+          "title": "Azul 4K",
+          "url": "https://example.invalid/2",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "4K",
+          "tvg_id": ""
+        },
+        {
+          "id": "3",
+          "title": "Azul HD",
+          "url": "https://example.invalid/3",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "HD",
+          "tvg_id": ""
+        },
+        {
+          "id": "4",
+          "title": "Azul FHD",
+          "url": "https://example.invalid/4",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "FHD",
+          "tvg_id": ""
+        }
+      ],
+      "profiles": [
+        {
+          "slug": "brasil-musica"
+        }
+      ],
+      "categories": [
+        {
+          "slug": "destaque",
+          "title": "Em Destaque",
+          "count": 1
+        },
+        {
+          "slug": "musica",
+          "title": "Música",
+          "count": 1
+        }
+      ],
+      "cards": {
+        "destaque": {
+          "AZUL": [
+            "2",
+            "4",
+            "3",
+            "1"
+          ]
+        },
+        "musica": {
+          "AZUL": [
+            "2",
+            "4",
+            "3",
+            "1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "edições",
+      "channels": [
+        {
+          "id": "0",
+          "title": "Canal Azul",
+          "url": "https://example.invalid/0",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "BR",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "1",
+          "title": "Canal Azul",
+          "url": "https://example.invalid/1",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "US",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "2",
+          "title": "Canal Azul",
+          "url": "https://example.invalid/2",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "",
+          "quality": "SD",
+          "tvg_id": ""
+        },
+        {
+          "id": "3",
+          "title": "Canal Azul",
+          "url": "https://example.invalid/3",
+          "group": "",
+          "source": "local",
+          "logo": "",
+          "country": "US",
+          "quality": "SD",
+          "tvg_id": ""
+        }
+      ],
+      "profiles": [
+        {
+          "slug": "brasil-noticias"
+        }
+      ],
+      "categories": [
+        {
+          "slug": "destaque",
+          "title": "Em Destaque",
+          "count": 3
+        },
+        {
+          "slug": "noticias",
+          "title": "Notícias",
+          "count": 3
+        },
+        {
+          "slug": "todos",
+          "title": "Todos os Canais",
+          "count": 2
+        }
+      ],
+      "cards": {
+        "destaque": {
+          "CANALAZUL": [
+            "0"
+          ],
+          "CANALAZUL@US": [
+            "1",
+            "3"
+          ],
+          "CANALAZUL@ZZ": [
+            "2"
+          ]
+        },
+        "noticias": {
+          "CANALAZUL": [
+            "0"
+          ],
+          "CANALAZUL@US": [
+            "1",
+            "3"
+          ],
+          "CANALAZUL@ZZ": [
+            "2"
+          ]
+        },
+        "todos": {
+          "CANALAZUL@US": [
+            "1",
+            "3"
+          ],
+          "CANALAZUL@ZZ": [
+            "2"
+          ]
+        }
+      }
+    }
+  ],
+  "countries": [
+    {
+      "raw": " br ",
+      "code": "BR",
+      "label": "Brasil"
+    },
+    {
+      "raw": "ar",
+      "code": "AR",
+      "label": "Argentina"
+    },
+    {
+      "raw": "cl",
+      "code": "CL",
+      "label": "Chile"
+    },
+    {
+      "raw": "co",
+      "code": "CO",
+      "label": "Colômbia"
+    },
+    {
+      "raw": "es",
+      "code": "ES",
+      "label": "Espanha"
+    },
+    {
+      "raw": "GB",
+      "code": "GB",
+      "label": "Reino Unido"
+    },
+    {
+      "raw": "mx",
+      "code": "MX",
+      "label": "México"
+    },
+    {
+      "raw": "pt",
+      "code": "PT",
+      "label": "Portugal"
+    },
+    {
+      "raw": "us",
+      "code": "US",
+      "label": "Estados Unidos"
+    },
+    {
+      "raw": "",
+      "code": null,
+      "label": null
+    },
+    {
+      "raw": "123",
+      "code": null,
+      "label": null
+    }
+  ],
+  "playlist": {
+    "sources": "# comentário\n local | https://example.invalid/lista | geral | nota\nsem-url|\nruim\n|https://example.invalid/b",
+    "specs": [
+      [
+        "local",
+        "https://example.invalid/lista",
+        "geral",
+        "nota"
+      ],
+      [
+        "https-example-invalid-b",
+        "https://example.invalid/b",
+        "ungrouped",
+        ""
+      ]
+    ],
+    "content": "﻿#EXTM3U\r\n#EXTINF:-1 tvg-name=\"A, \\\"B\\\"\" group-title=\"Notícias\",Canal, Azul HD\n#EXTGRP:Outro\n#EXTVLCOPT:http-user-agent=Teste\nhttps://example.invalid/a\n#EXTINF:-1 iptv-source=\"outra\" iptv-group=\"Especial\" group-title=\"Grupo\",Canal Verde\nhttps://example.invalid/b|User-Agent=Teste\n#EXTINF:-1,Descartar\ninválida\nhttps://example.invalid/c?x=1\nhttps://example.invalid/\n#EXTINF:-1,Oculto\nhttps://example.invalid/d\n#EXTINF:-1,[inválido\nhttps://example.invalid/e\nhttps://example.com/f\n#EXTINF:-1 tvg-country=\"BR\",Canal 4K [ALTER]\nhttps://example.invalid/g\n#EXTINF:-1 tvg-country=\"US\",Canal 1080p\nhttps://example.invalid/h\n#EXTINF:-1,Canal\",vazou\nhttps://example.invalid/i\nhttps://example.invalid\n",
+    "filters": "# comentário\nOCULTO\n[inválido",
+    "entries": [
+      {
+        "title": "Canal, Azul HD",
+        "url": "https://example.invalid/a",
+        "source": "local",
+        "group": "Notícias",
+        "attrs": {
+          "tvg-name": "A, \"B\"",
+          "group-title": "Notícias"
+        },
+        "headers": {
+          "User-Agent": "Teste"
+        },
+        "country": "",
+        "label": "HD · Local",
+        "id": "b89e3becdb46",
+        "quality": "HD",
+        "garbage": false
+      },
+      {
+        "title": "Canal Verde",
+        "url": "https://example.invalid/b",
+        "source": "outra",
+        "group": "Especial",
+        "attrs": {
+          "iptv-source": "outra",
+          "iptv-group": "Especial",
+          "group-title": "Grupo"
+        },
+        "headers": {
+          "User-Agent": "Teste"
+        },
+        "country": "",
+        "label": "SD · Outra",
+        "id": "238f023ca0f5",
+        "quality": "SD",
+        "garbage": false
+      },
+      {
+        "title": "c",
+        "url": "https://example.invalid/c?x=1",
+        "source": "local",
+        "group": "geral",
+        "attrs": {},
+        "headers": {},
+        "country": "",
+        "label": "SD · Local",
+        "id": "4fd7e0dc847c",
+        "quality": "SD",
+        "garbage": false
+      },
+      {
+        "title": "https://example.invalid/",
+        "url": "https://example.invalid/",
+        "source": "local",
+        "group": "geral",
+        "attrs": {},
+        "headers": {},
+        "country": "",
+        "label": "SD · Local",
+        "id": "c2aadf9bb853",
+        "quality": "SD",
+        "garbage": false
+      },
+      {
+        "title": "Oculto",
+        "url": "https://example.invalid/d",
+        "source": "local",
+        "group": "geral",
+        "attrs": {},
+        "headers": {},
+        "country": "",
+        "label": "SD · Local",
+        "id": "a10f86e58983",
+        "quality": "SD",
+        "garbage": false
+      },
+      {
+        "title": "[inválido",
+        "url": "https://example.invalid/e",
+        "source": "local",
+        "group": "geral",
+        "attrs": {},
+        "headers": {},
+        "country": "",
+        "label": "SD · Local",
+        "id": "cf5869963b21",
+        "quality": "SD",
+        "garbage": false
+      },
+      {
+        "title": "f",
+        "url": "https://example.com/f",
+        "source": "local",
+        "group": "geral",
+        "attrs": {},
+        "headers": {},
+        "country": "",
+        "label": "SD · Local",
+        "id": "43b71135b7db",
+        "quality": "SD",
+        "garbage": false
+      },
+      {
+        "title": "Canal 4K [ALTER]",
+        "url": "https://example.invalid/g",
+        "source": "local",
+        "group": "geral",
+        "attrs": {
+          "tvg-country": "BR"
+        },
+        "headers": {},
+        "country": "BR",
+        "label": "4K · Local [ALTER]",
+        "id": "b8054b160936",
+        "quality": "4K",
+        "garbage": false
+      },
+      {
+        "title": "Canal 1080p",
+        "url": "https://example.invalid/h",
+        "source": "local",
+        "group": "geral",
+        "attrs": {
+          "tvg-country": "US"
+        },
+        "headers": {},
+        "country": "US",
+        "label": "FHD · Local",
+        "id": "f6ced047fb2a",
+        "quality": "FHD",
+        "garbage": false
+      },
+      {
+        "title": "Canal\",vazou",
+        "url": "https://example.invalid/i",
+        "source": "local",
+        "group": "geral",
+        "attrs": {},
+        "headers": {},
+        "country": "",
+        "label": "SD · Local",
+        "id": "0b5b237a7c5f",
+        "quality": "SD",
+        "garbage": true
+      },
+      {
+        "title": "https://example.invalid",
+        "url": "https://example.invalid",
+        "source": "local",
+        "group": "geral",
+        "attrs": {},
+        "headers": {},
+        "country": "",
+        "label": "SD · Local",
+        "id": "ea57c997feea",
+        "quality": "SD",
+        "garbage": false
+      }
+    ],
+    "accepted": [
+      "https://example.invalid/a",
+      "https://example.invalid/b",
+      "https://example.invalid/c?x=1",
+      "https://example.invalid/",
+      "https://example.invalid/g",
+      "https://example.invalid/h",
+      "https://example.invalid/i",
+      "https://example.invalid"
+    ]
+  }
+}

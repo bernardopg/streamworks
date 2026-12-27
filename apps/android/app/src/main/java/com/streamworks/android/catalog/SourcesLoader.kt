@@ -10,7 +10,11 @@ object SourcesLoader {
 
     fun loadSources(context: Context): List<SourceSpec> {
         val text = context.assets.open("sources.txt").bufferedReader().use { it.readText() }
-        return text.lineSequence()
+        return parseSources(text)
+    }
+
+    internal fun parseSources(text: String): List<SourceSpec> =
+        text.lineSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() && !it.startsWith("#") }
             .mapNotNull { line ->
@@ -19,14 +23,16 @@ object SourcesLoader {
                 val url = parts[1].trim()
                 if (url.isEmpty()) return@mapNotNull null
                 SourceSpec(
-                    name = parts[0].trim(),
+                    name = parts[0].trim().ifEmpty {
+                        M3uParser.publicNameUrl(url).lowercase()
+                            .replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "item" }
+                    },
                     url = url,
-                    group = parts.getOrNull(2)?.trim().orEmpty(),
+                    group = parts.getOrNull(2)?.trim().orEmpty().ifEmpty { "ungrouped" },
                     notes = parts.getOrNull(3)?.trim().orEmpty(),
                 )
             }
             .toList()
-    }
 
     fun loadProfiles(context: Context): List<Profile> {
         val text = context.assets.open("profiles.json").bufferedReader().use { it.readText() }

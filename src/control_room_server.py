@@ -3409,6 +3409,9 @@ class ChannelStore:
                             existing_idx is not None
                             and not by_category[cat][existing_idx]["logo"]
                             and ch["logo"]
+                            # O mesmo título de uma fonte que o perfil não
+                            # lista entrava na prateleira e no Destaque.
+                            and _profile_matches_channel(ch, profile)
                         ):
                             seen_ids_per_cat[cat].discard(
                                 by_category[cat][existing_idx]["id"]

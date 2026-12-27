@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, delivery, fase-3]
 related_tasks: [AUD-06, AUD-39]
-last_updated: 2026-12-10
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -34,9 +34,9 @@ O servidor entrega taxonomia, grupos e nomes prontos no contrato v3. A lógica n
 
 ## Passos de implementação
 
-- [ ] Inventário de cada regra duplicada e de quem a usa.
+- [x] Inventário de cada regra duplicada e de quem a usa.
 - [ ] Mover para o contrato v3 o que o cliente hoje calcula.
-- [ ] Vetores de teste compartilhados para o que continuar no cliente.
+- [x] Vetores de teste compartilhados para o que continuar no cliente.
 - [ ] Remover o código duplicado quando o v3 estiver em uso.
 
 ## Critérios de aceite
@@ -45,7 +45,7 @@ O servidor entrega taxonomia, grupos e nomes prontos no contrato v3. A lógica n
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste de contrato com vetores compartilhados nos três lados.
+- [x] Teste de contrato com vetores compartilhados nos três lados.
 
 ### Benchmark
 
@@ -60,3 +60,11 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 ## Notas
 
 - Fase 3 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
+- 2026-12-27: inventário em [duplicated-rules.md](../../docs/architecture/duplicated-rules.md).
+  `tools/gen_catalog_parity_fixture.py` gera `tests/fixtures/catalog_parity.json` a
+  partir do `ChannelStore.refresh()` e do parser de produção; leem a fixture
+  `test_catalog_parity.py`, `CategorizerTest.kt`, `M3uParserTest.kt`, `country.test.ts`
+  e `groups.test.ts`. Oito divergências do Android corrigidas e um defeito do
+  servidor (logo de fonte fora do perfil no Destaque). Linhas nos nove arquivos dos
+  clientes: 2.013 antes, 2.033 depois. O código só sai quando o v3 cobrir o modo
+  com servidor; o standalone fica, agora coberto por vetores.
