@@ -9,7 +9,6 @@ import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
 import CountryBadge from './CountryBadge'
 import { countryName } from '@/lib/country'
-import { serverCardCount } from '@/lib/groups'
 import { stripFlags } from '@/lib/display'
 import { useViewportInset } from '@/lib/keyboardInset'
 import { tmdbImage, vodPlayback } from '@/lib/vod'
@@ -81,7 +80,7 @@ async function fetchPage(scope: SearchScope, q: string, offset: number): Promise
     return {
       hits: res.groups.map(group => ({ kind: 'live', id: group.key, title: stripFlags(group.display_name), group })),
       total: res.total,
-      fetched: serverCardCount(res.groups),
+      fetched: res.groups.length,
     }
   }
   if (scope !== 'movies' && scope !== 'series') {
