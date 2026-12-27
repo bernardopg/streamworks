@@ -42,6 +42,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Guia: canal que a fonte publica sem `tvg-id` conhecido ganha a programação
+  pelo nome e pelo país. Na primeira medição, 39 canais de TV a mais (Gazeta,
+  Globo SP, Record Bahia).
 - Android: a barra inferior (trilho lateral no tablet) substitui a gaveta, com
   Início, Ao vivo, Cinema, Minha lista e Buscar. Cada seção guarda a rolagem.
   Servidor, atualização, addons, estatísticas e diagnóstico ficam em

@@ -148,9 +148,13 @@ def test_radio_stays_out_of_the_guide_denominator() -> None:
 
 def test_a_tvg_id_made_by_the_pipeline_is_not_an_identity() -> None:
     generated = _variant("Fonte-canal-um", source="Fonte")
-    section = run_consumption.linear([_card(generated)], {}, None, NOW)
+    guide = _guide(canal_um_br=(-1, 1))
+    guide.aliases["fontecanalum"] = "canal.um.br"
+    section = run_consumption.linear([_card(generated)], {}, guide, NOW)["guia"]
 
-    assert section["guia"]["canais_com_tvg_id_da_fonte"]["n"] == 0
+    assert section["canais_com_tvg_id_da_fonte"]["n"] == 0
+    # Mas o guia pode conhecê-lo pelo nome do canal, e o Hub mostra.
+    assert section["canais_com_programacao"]["n"] == 1
 
 
 def test_a_tvg_id_shared_by_two_channels_is_ambiguous() -> None:
@@ -158,7 +162,7 @@ def test_a_tvg_id_shared_by_two_channels_is_ambiguous() -> None:
         [
             # Duas fontes do mesmo canal com o mesmo id: é o normal.
             _card(_variant("globo.br"), _variant("GLOBO.br")),
-            _card(_variant("abc")),
+            _card(_variant("abc"), _variant("")),
             _card(_variant("ABC"), _variant("outro.br")),
         ],
         {},

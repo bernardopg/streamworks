@@ -51,5 +51,13 @@ tamanho. Medir o que o usuário sente, separado do probe.
   e 86,07% com reserva; 94,81% das 9.827 séries com capa.
 - A perda do guia é de identidade, não de horário: a cobertura quase não cai
   em 12 h, e metade dos canais de TV não traz `tvg-id` da fonte.
+- 2026-12-27, guia pelo nome: `hub_guide.py build` dá apelido no guia ao
+  `tvg-id` que nenhum XMLTV conhece, pelo nome e país do canal. O id não muda,
+  porque é a identidade do canal nas preferências. Medido com a playlist do
+  `aa2266cb` e os 59 guias baixados às 07:49: de 1.000 para 1.039 canais de TV
+  com programação (25,89% para 26,90%), nenhum perdido, os 39 conferidos um a
+  um. Canal numerado ("Globo RJ 2") e id usado por canais diferentes ficam sem
+  guia de propósito. O teto é baixo: 2.500 canais de TV não têm par em nenhum
+  XMLTV, em boa parte canais 24h de um título só.
 - Falta do primeiro passo: abertura e falha já vêm dos clientes (`playback`,
   AUD-19); travada no meio (buffering) e troca de fonte ainda não são eventos.

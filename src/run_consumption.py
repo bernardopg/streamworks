@@ -60,7 +60,7 @@ def _guide_id(tvg_id: object) -> str:
 def _is_generated(tvg_id: str, source: object) -> bool:
     """``tvg-id`` que o normalize inventou para uma entrada que não tinha.
 
-    Ele é ``<fonte>-<título>``: serve para agrupar, nunca casa com um guia.
+    Ele é ``<fonte>-<título>``: serve para agrupar, não é identidade de canal.
     """
     prefix = str(source or "").strip().lower()
     return bool(prefix) and tvg_id.startswith(f"{prefix}-")
@@ -162,12 +162,17 @@ def linear(
         if not variants:
             continue
         ids: dict[str, None] = {}
+        lookup: dict[str, None] = {}
         for variant in variants:
             tvg_id = _guide_id(variant.get("tvg_id"))
-            if tvg_id and not _is_generated(tvg_id, variant.get("source")):
+            if not tvg_id:
+                continue
+            lookup[tvg_id] = None
+            if not _is_generated(tvg_id, variant.get("source")):
                 ids[tvg_id] = None
-        # A primeira fonte com guia vale pelo card, como em /api/guide/now.
-        found = (guide.programmes(tvg_id) for tvg_id in ids) if guide else iter(())
+        # A primeira fonte com guia vale pelo card, como em /api/guide/now. O id
+        # inventado também consulta: o guia pode conhecê-lo pelo nome do canal.
+        found = (guide.programmes(tvg_id) for tvg_id in lookup) if guide else iter(())
         channels.append(
             {
                 "logo": bool(card.get("logo")),

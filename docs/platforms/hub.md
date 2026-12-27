@@ -111,6 +111,12 @@ id ou de um `display-name` do guia. O sufixo de país fica na chave, então
 `canal5.mx` não casa com `canal5.sv`. A resposta volta sempre na chave que o
 cliente enviou.
 
+Quando nenhum guia conhece o `tvg-id`, vale o nome do canal (`tvg-name`) com o
+país (`tvg-country`), contra o sufixo de país do id do guia (`globorj.br`). O
+casamento é exato, só entra na montagem da máquina de cálculo e vira um apelido
+no índice: o id do canal não muda. Canal sem país, canal numerado e id usado
+por canais que levam a guias diferentes ficam sem guia.
+
 `GET /api/channel-groups?compact=1` omite `primary` quando ela é a primeira
 variante, os logos candidatos das variantes secundárias e a ficha de auditoria
 do catálogo; o Hub sempre pede o formato compacto.
