@@ -21,7 +21,6 @@ import type {
 } from '@/types'
 import { isAppleMobile } from '@/lib/media'
 import type { AddonSection } from '@/lib/cinemaSections'
-import { guideEdition, splitPage } from '@/lib/groups'
 
 // No Electron o renderer roda em origem própria e fala com o backend por URL
 // absoluta; no navegador (PWA servida pelo próprio backend em /app/) tudo é
@@ -152,7 +151,7 @@ export async function fetchChannelGroups(opts: CatalogFilters & {
   params.set('compact', '1')
   const response = await get<ChannelGroupsResponse>(`/api/channel-groups?${params.toString()}`)
   if (Array.isArray(response.groups)) {
-    response.groups = splitPage(response.groups.map(expandCompactGroup), opts)
+    response.groups = response.groups.map(expandCompactGroup)
   }
   return response
 }
@@ -222,7 +221,7 @@ export interface GuideNowResponse {
 /** O que está no ar agora, por categoria, e os próximos programas de esporte. */
 export async function fetchGuideNow(signal?: AbortSignal): Promise<GuideNowResponse> {
   const response = await get<GuideNowResponse>('/api/guide/now', signal)
-  const expand = (item: GuideNowItem): GuideNowItem => ({ ...item, group: guideEdition(expandCompactGroup(item.group)) })
+  const expand = (item: GuideNowItem): GuideNowItem => ({ ...item, group: expandCompactGroup(item.group) })
   return {
     ...response,
     sections: (response.sections ?? []).map(section => ({

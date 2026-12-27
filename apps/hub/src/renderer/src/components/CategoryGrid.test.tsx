@@ -367,20 +367,6 @@ describe('CategoryGrid - COV-07: bordas', () => {
     expect(fetchChannelGroups).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 2 }))
   })
 
-  it('card misto separado aqui avança a paginação como um card do servidor', async () => {
-    vi.mocked(fetchCategoryBrands).mockResolvedValue({ ok: true, category: '', brands: [] })
-    vi.mocked(fetchChannelGroups).mockResolvedValueOnce({ ok: true, total: 2, offset: 1, limit: 60, groups: [make('c', 'Canal C', 'BR')] })
-    const groups = [
-      { ...make('br', 'ESPN', 'BR'), key: 'ESPN', server_key: 'ESPN' },
-      { ...make('us', 'ESPN', 'US'), key: 'ESPN@US', server_key: 'ESPN' },
-    ]
-    renderGrid({ groups, category: { slug: 'esportes', title: 'Esportes', count: 2 } })
-    fireEvent.click(screen.getByRole('button', { name: 'Carregar mais canais de Esportes' }))
-    await screen.findByRole('button', { name: /assistir canal c/i })
-    expect(fetchChannelGroups).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 1 }))
-    expect(screen.getByRole('heading', { level: 2 }).nextElementSibling).toHaveTextContent(/^3$/)
-  })
-
   it('erro ao carregar mais esconde o botão sem perder o que já está na tela', async () => {
     vi.mocked(fetchCategoryBrands).mockResolvedValue({ ok: false } as never)
     vi.mocked(fetchChannelGroups).mockRejectedValueOnce(new Error('502'))

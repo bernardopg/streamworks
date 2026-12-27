@@ -1,7 +1,7 @@
 ---
 id: AUD-16
 title: "Lógica de negócio triplicada em Python, TypeScript e Kotlin"
-status: To Do
+status: In Progress
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -35,9 +35,9 @@ O servidor entrega taxonomia, grupos e nomes prontos no contrato v3. A lógica n
 ## Passos de implementação
 
 - [x] Inventário de cada regra duplicada e de quem a usa.
-- [ ] Mover para o contrato v3 o que o cliente hoje calcula.
+- [x] Mover para o contrato v3 o que o cliente hoje calcula. Cards por país, chaves, nomes, marcas e abas chegam prontos: 0 card misto em 5.646 no run `aa2266cb`.
 - [x] Vetores de teste compartilhados para o que continuar no cliente.
-- [ ] Remover o código duplicado quando o v3 estiver em uso.
+- [x] Remover o código duplicado quando o v3 estiver em uso. O Hub perdeu a separação por país. No Android a montagem só roda sem servidor.
 
 ## Critérios de aceite
 
@@ -53,8 +53,8 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 |---|---|---|---|
 | Linhas de regra duplicada nos clientes | > 1.200 só no Kotlin | só o standalone, coberto por vetores | `wc -l` + inventário |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui. Hub: 333 para 260 linhas; Android com servidor não monta catálogo; sem servidor: 1.700, cobertas por vetores (run `aa2266cb-b983-42e9-b224-01a059ab54d6`).
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. Hub: lint, typecheck, `test:coverage` e build.
 - [ ] Merge no `main` com o `CI ok` verde.
 
 ## Notas

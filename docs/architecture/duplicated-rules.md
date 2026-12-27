@@ -30,8 +30,8 @@ Caminhos relativos a `src/`, a
 | Família, rádio, conteúdo adulto, inclusão e exclusão | channel_families.py (181) e control_room_server.py (10745), `_profile_matches_channel`, `_pin_family_shelves` | ChannelFamilies.kt (158), chamado por Categorizer.kt (486) e ChannelGrouping.kt (833), local | — | G para família, C para rádio, exclusão, limite de palavra e conteúdo adulto. Registro comum em `src/channel_families.json`. A base externa, `group_raw`, exceções de gênero e curadoria não acompanham a playlist local. |
 | Teto, deduplicação, Todos, repescagem e Destaque | control_room_server.py (10745), `refresh`, `_thematic_keyword_profiles`, `_fallback_category` | Categorizer.kt (486), `sync → build`, local | — | C. Compara categorias na ordem e IDs por card. O servidor também aceita logos candidatas ausentes no modelo local. |
 | País declarado, sigla e nome | control_room_server.py (10745), `_catalog_country`; iptv_catalog.py (2513), `COUNTRY_LABELS` | ChannelGrouping.kt (833), `sync → entryCountry`, local; ../ui/SourceChoice.kt (216), seletor em ambos | country.ts (46), `CountryBadge`, `CategoryGrid`, `SearchOverlay`, `CinemaPanel` | M, G e P. O Hub recebe siglas, aceita duas letras e usa Intl fora da tabela. O Python também interpreta nomes e listas. `preferredCountry` usa o idioma do navegador. A TV abrevia EUA. |
-| Edição por card, chave sem sufixo, @ZZ, qualidades e variantes | control_room_server.py (10745), `_build_channel_groups`, `_release_unknown_keys` | ChannelGrouping.kt (833), `Categorizer.build`, local; ../ui/SourceChoice.kt (216), ambos | groups.ts (154), `api/client → splitPage/guideEdition` | C e E. O Hub separa só cards mistos antigos, mantém a sequência recebida e conta a chave do servidor para paginação. O Android ordena variantes locais por qualidade, fonte e título. |
-| Recuperação de favoritos e histórico | control_room_server.py (10745), `lookup_groups` | ChannelGrouping.kt (833), `savedCardKeys/savedEdition` usados por ../ui/ContinueWatching.kt (407), ambos | groups.ts (154), `useFavoriteGroups → favoriteLookupKeys/resolveFavorite` | E cobre a chave publicada. A procura depende do estado antigo salvo, que pode ter ID de fonte ou chave de card. Testes locais em `groups.test.ts` e `LibraryCardsTest.kt`. |
+| Edição por card, chave sem sufixo, @ZZ, qualidades e variantes | control_room_server.py (10745), `_build_channel_groups`, `_release_unknown_keys` | ChannelGrouping.kt (833), `Categorizer.build`, local; ../ui/SourceChoice.kt (216), ambos | — | C e E. O Hub mostra os cards e a paginação do servidor como vieram. O Android ordena variantes locais por qualidade, fonte e título. |
+| Recuperação de favoritos e histórico | control_room_server.py (10745), `lookup_groups` | ChannelGrouping.kt (833), `savedCardKeys/savedEdition` usados por ../ui/ContinueWatching.kt (407), ambos | groups.ts (81), `useFavoriteGroups → favoriteLookupKeys/resolveFavorite` | E cobre a chave publicada. A procura depende do estado antigo salvo, que pode ter ID de fonte ou chave de card. Testes locais em `groups.test.ts` e `LibraryCardsTest.kt`. |
 | Nome de fonte e rótulo de variante | control_room_server.py (10745), `_friendly_source_name`, `_variant_label` | ChannelGrouping.kt (833), `buildChannelGroups → variantLabel`, local | display.ts (105), `ChannelCard` e `VideoPlayer` | F e M. O Hub acrescenta posição, país, áudio e saúde da lista exibida. `resolutionLabel` usa a altura medida pelo player. |
 | Facetas de marca e limite do menu | control_room_server.py (10745), `_brand_facets`; channel_index.py (958), `network_brands` | Categorizer.kt (486), `build → brandsByCategory`, local | brandList.ts (28), `Sidebar → visibleBrands` | G cobre a marca. O aparelho conta todas as marcas locais. O servidor filtra redes e acrescenta modalidades. O Hub recorta por tipo e mantém a seleção. Não há uma lista final comum. |
 
@@ -77,6 +77,33 @@ eliminar. Não houve execução de produção nem migração para v3 nesta etapa
 | country.ts | 46 | 46 |
 | brandList.ts | 28 | 28 |
 | display.ts | 105 | 105 |
+
+## Contrato v3 em uso
+
+Em 27/12/2026 o run publicado `aa2266cb-b983-42e9-b224-01a059ab54d6` foi lido
+inteiro por `GET /api/channel-groups`, numa cópia local servida por um servidor
+isolado: 5.646 cards, nenhum com fontes de dois países, nenhuma chave vazia ou
+repetida. A separação por país do Hub só existia para servidor ou índice
+anterior a 22/12/2026, então saiu, com a contagem de paginação que dependia dela.
+
+| Onde a regra roda | Antes | Agora |
+| --- | ---: | ---: |
+| Hub, `groups.ts` | 154 | 81 |
+| Hub, os quatro arquivos | 333 | 260 |
+| Android com servidor, montagem do catálogo | 0 | 0 |
+| Android sem servidor | 1.700 | 1.700 |
+
+O que continua no Hub não repete o catálogo: tradução de favorito gravado antes
+da separação, nome de país no idioma da pessoa, recorte do menu de marcas e
+rótulo da fonte com a saúde do momento. No Android com servidor, `syncPublished`
+devolve o snapshot antes de carregar fontes, perfis ou playlists; restam
+`savedCardKeys`, `savedEdition` e `editionRank`, que traduzem favorito salvo e
+ordenam as edições na tela. As 1.700
+linhas do modo sem servidor ficam, porque ali não há quem entregue o catálogo
+pronto, e são conferidas pelos vetores acima.
+
+Limite: este Hub ligado a um servidor anterior a 22/12/2026 mostra o card misto
+como veio. A PWA não corre esse risco, porque o servidor a entrega junto.
 
 ## Diferenças
 
