@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, pipeline, fase-3]
 related_tasks: [PIPE-02, PIPE-07]
-last_updated: 2026-12-16
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -36,7 +36,7 @@ Medir antes de mexer: perfil de I/O do merge, retenção e compactação do cat�
 ## Passos de implementação
 
 - [x] Perfilar o merge do daily com o catálogo real (I/O e locks do SQLite). Com o escopo BR o merge caiu para 505 s, dos quais 382 s são `merge.catalog_persist`.
-- [ ] Retenção e `VACUUM` incremental do `catalog.db` (ligado à PIPE-07). Parte feita: `catalog-prune` agora remove variantes e streams sem fato na janela (`_prune_orphan_streams`); a retenção diária já roda a poda com `VACUUM`.
+- [x] Retenção e `VACUUM` incremental do `catalog.db` (ligado à PIPE-07). Parte feita: `catalog-prune` agora remove variantes e streams sem fato na janela (`_prune_orphan_streams`); a retenção diária já roda a poda com `VACUUM`.
 - [x] `build_profiles` com um parse único e filtros em memória (`parsed_cache`; a entrada que entra no perfil vira cópia antes de qualquer mutação).
 
 ## Critérios de aceite
@@ -68,3 +68,6 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - `catalog.db`: 7.188.931 variantes, 2.488.267 sem fato em run mantido. A poda nova tira essas linhas; o resto do tamanho vem da janela de 10 runs (`stream_origins`) e de 60 runs (`validation_results`) com o VOD de 2,47 M entradas antes do escopo BR, que sai da janela sozinho.
 - Fase 3 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
 - 2026-12-16: volta para To Do para liberar o WIP do S00 (AUD-52 e AUD-56 em andamento). Nada parado no meio: o que foi feito está no `main` e segue valendo; faltam a retenção com `VACUUM` incremental do `catalog.db` e a medição final.
+
+- 2026-12-27, daily `aa2266cb`: merge 337 s, normalize 95 s e perfis 12 s, dentro das metas de 600, 450 e 120 s.
+- 2026-12-27, `catalog.db`: estava em 8,3 GB. Runs VOD antigos tinham mais da metade das validações da janela de 60 runs, que nenhuma série lê. Com eles só na janela curta, a poda numa cópia do banco de produção foi de 8,30 GB para 3,78 GB em 375 s, de 4,39 para 0,55 milhão de variantes, sem referência quebrada. A primeira tentativa passou de 30 minutos: cada variante apagada varria tabelas sem índice atrás de referências. Falta ver o mesmo na retenção das 09:00 e no merge seguinte.

@@ -29,7 +29,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [ ] [AUD-06](AUD-06-two-client-catalogs.md): Dois catálogos com taxonomias diferentes nos clientes
 - [x] [AUD-07](AUD-07-tmdb-cache-not-published.md): Fichas TMDB não chegam ao host de publicação
 - [x] [AUD-08](AUD-08-collapse-mixes-run-kinds.md): Colapso de host mistura runs VOD e linear
-- [ ] [AUD-09](AUD-09-non-atomic-publish-set.md): Conjunto publicado não troca de uma vez
+- [x] [AUD-09](AUD-09-non-atomic-publish-set.md): Conjunto publicado não troca de uma vez
 - [x] [AUD-10](AUD-10-silent-single-point-of-failure.md): Laptop e um disco são ponto único de falha, sem alarme
 - [x] [AUD-11](AUD-11-daily-dropped-on-busy-lock.md): Daily descartado quando o lock dos jobs pesados está ocupado
 - [x] [AUD-12](AUD-12-continuous-deploy-disruption.md): Deploy contínuo derruba o serviço a cada merge
@@ -74,7 +74,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [x] [AUD-51](AUD-51-dead-sources-keep-degrading.md): Fonte morta de vez continua no fetch e deixa todo daily degradado
 - [x] [AUD-52](AUD-52-daily-publishes-large-drop.md): Daily publica queda grande do catálogo sem trava
 - [ ] [AUD-53](AUD-53-v2-warmup-slow.md): Aquecimento do catálogo v2 leva 100 s com montagem de 4 s
-- [ ] [AUD-54](AUD-54-v2-round-forgets-scopes.md): Ronda do v2 esquece os países pedidos quando o control-room reinicia
+- [x] [AUD-54](AUD-54-v2-round-forgets-scopes.md): Ronda do v2 esquece os países pedidos quando o control-room reinicia
 - [x] [AUD-55](AUD-55-box-channel-count-drop.md): Caixa de TV mostra menos canais com o catálogo cheio do que com o reduzido
 - [x] [AUD-56](AUD-56-fetch-cache-never-expires.md): Cache de fonte não expira para uma fonte que continua vazia
 
