@@ -800,6 +800,10 @@ streamworks catalog-prune --apply
 | `--history-runs`  | `60`   | Runs preservados em validações e fetches                         |
 | `--apply`         | `false`| Executa a remoção; sem a flag apenas conta                       |
 
+A janela longa de validações guarda só runs de canais. A validação de um run
+VOD segue `--keep-runs`: as séries de confiabilidade descartam esses runs, e
+eles seguravam milhões de variantes que o merge carrega na memória.
+
 ---
 
 ## Release e canário

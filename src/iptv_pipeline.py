@@ -17400,7 +17400,6 @@ _PRUNABLE_RUN_TABLES = ("stream_origins", "logo_observations")
 # F6 não a usa. Com a janela de 10 runs ocupava 9,2 GB de 31 GB em 2026-10-17
 # e deixava o catalog.db acima do orçamento mesmo depois da poda.
 _RESOLUTION_RUN_TABLES = ("channel_resolutions",)
-_HISTORY_RUN_TABLES = ("validation_results", "source_fetches")
 
 
 def _prune_orphan_streams(
@@ -17525,9 +17524,17 @@ def catalog_prune(
         keep_resolutions = sorted(
             set(keep[: max(1, resolution_runs)]) | _pointer_run_ids()
         )
+        # A série longa é de canais: quem a lê descarta os runs VOD (AUD-08).
+        # Cinco deles somavam 6 de 13 milhões de validações em 2026-12-27 e
+        # seguravam as variantes que o merge carrega inteiras na memória.
+        old_vod = set(_vod_run_ids()) - set(keep)
+        keep_validations = [run for run in keep_history if run not in old_vod]
+        history_windows = {
+            "validation_results": keep_validations,
+            "source_fetches": keep_history,
+        }
         placeholders = ",".join("?" for _ in keep) or "''"
         resolution_placeholders = ",".join("?" for _ in keep_resolutions) or "''"
-        history_placeholders = ",".join("?" for _ in keep_history) or "''"
         deleted: dict[str, int] = {}
         for table in _PRUNABLE_RUN_TABLES:
             count = int(
@@ -17547,19 +17554,20 @@ def catalog_prune(
                 ).fetchone()[0]
             )
             deleted[table] = count
-        for table in _HISTORY_RUN_TABLES:
+        for table, run_ids in history_windows.items():
+            history_placeholders = ",".join("?" for _ in run_ids) or "''"
             count = int(
                 catalog.connection.execute(
                     f"SELECT COUNT(*) FROM {table} "  # noqa: S608 - nome fixo
                     f"WHERE run_id NOT IN ({history_placeholders})",
-                    keep_history,
+                    run_ids,
                 ).fetchone()[0]
             )
             deleted[table] = count
         variant_windows = [
             *((table, keep) for table in _PRUNABLE_RUN_TABLES),
             *((table, keep_resolutions) for table in _RESOLUTION_RUN_TABLES),
-            ("validation_results", keep_history),
+            ("validation_results", keep_validations),
         ]
         if dry_run:
             deleted.update(
@@ -17580,6 +17588,11 @@ def catalog_prune(
                 "after_bytes": before,
                 "warning": warning,
             }
+        # Apagar uma variante faz o SQLite procurar referências em tabelas sem
+        # índice por ``variant_id``: 14 mil por dia passavam, milhões levariam
+        # horas. A poda só apaga o que não tem fato na janela, então a
+        # conferência é redundante; esta conexão termina aqui.
+        catalog.connection.execute("PRAGMA foreign_keys=OFF")
         with catalog.transaction():
             for table in _PRUNABLE_RUN_TABLES:
                 catalog.connection.execute(
@@ -17593,11 +17606,12 @@ def catalog_prune(
                     f"WHERE run_id NOT IN ({resolution_placeholders})",
                     keep_resolutions,
                 )
-            for table in _HISTORY_RUN_TABLES:
+            for table, run_ids in history_windows.items():
+                history_placeholders = ",".join("?" for _ in run_ids) or "''"
                 catalog.connection.execute(
                     f"DELETE FROM {table} "  # noqa: S608 - nome fixo
                     f"WHERE run_id NOT IN ({history_placeholders})",
-                    keep_history,
+                    run_ids,
                 )
             orphan_payloads = catalog.connection.execute(
                 """DELETE FROM origin_payloads

@@ -29,6 +29,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Servidor: o runner do pipeline é avisado da fila por HTTP e deixa de abrir
   uma sessão SSH a cada consulta. As rotas de leitura mais usadas respondem 304
   quando nada mudou.
+- Pipeline: a poda do catálogo guarda a validação dos runs VOD antigos só na
+  janela curta e apaga milhões de variantes em minutos, não em horas.
 - Android: alvos de toque de 48 dp, títulos inteiros com fonte grande e ações
   descritas para o TalkBack. Em aparelho fraco os destaques não giram sozinhos.
 
