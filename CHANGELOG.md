@@ -43,6 +43,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   Início, Ao vivo, Cinema, Minha lista e Buscar. Cada seção guarda a rolagem.
   Servidor, atualização, addons, estatísticas e diagnóstico ficam em
   Configurações.
+- Android: o Início do celular e do tablet abre com um destaque em tela larga,
+  "Continuar assistindo" com o ponto de cada filme, o que está no ar, favoritos e
+  categorias, sem repetir canal entre fileiras vizinhas. "Ver tudo" abre a
+  categoria em Ao vivo.
 - Servidor: achar no catálogo um título vindo de addon passou de 112 ms para
   menos de 1 ms por consulta.
 - Servidor: o runner do pipeline é avisado da fila por HTTP e deixa de abrir

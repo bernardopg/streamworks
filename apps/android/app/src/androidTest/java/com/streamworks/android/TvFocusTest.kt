@@ -79,7 +79,6 @@ import com.streamworks.android.ui.ChannelDetailsPage
 import com.streamworks.android.ui.FocusTrap
 import com.streamworks.android.ui.FormFactor
 import com.streamworks.android.ui.HeroCarousel
-import com.streamworks.android.ui.HeroCompact
 import com.streamworks.android.ui.LocalFormFactor
 import com.streamworks.android.ui.OverlayFocusHost
 import com.streamworks.android.ui.PosterCard
@@ -505,30 +504,6 @@ class TvFocusTest {
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         compose.onNodeWithText("Canal Dois").assertExists()
-    }
-
-    @Test
-    fun compactHeroIsReachableByDpadAndPausesWithFocus() {
-        var played = ""
-        val items = listOf(group("um", "Canal Um", "a"), group("dois", "Canal Dois", "b"))
-        compose.setContent {
-            Tv {
-                Column {
-                    FocusButton("Topo")
-                    HeroCompact(items, isFavorite = { false }, onPlay = { played = it.key }, onToggleFavorite = {}, modifier = Modifier.width(600.dp))
-                }
-            }
-        }
-        key(KeyEvent.KEYCODE_DPAD_DOWN, times = 2)
-        compose.onNode(isFocused()).assert(hasText("Assistir"))
-        compose.mainClock.autoAdvance = false
-        compose.mainClock.advanceTimeBy(13_000)
-        compose.mainClock.autoAdvance = true
-        compose.waitForIdle()
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
-        compose.runOnIdle { assertEquals("um", played) }
-        key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.onNodeWithContentDescription("Favorito").assertIsFocused()
     }
 
     // ---- Ficha do canal -----------------------------------------------------

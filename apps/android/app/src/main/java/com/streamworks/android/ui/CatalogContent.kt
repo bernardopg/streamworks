@@ -102,11 +102,48 @@ internal fun LazyListScope.homeContent(
     categoryPages: CategoryPages?,
     syncing: Boolean,
     columns: Int,
-    profile: DeviceProfile,
+    phoneHome: PhoneHome?,
+    savedProgress: Map<String, Float>,
+    onCategory: (String) -> Unit,
     tv: Boolean = false,
     liveRows: List<com.streamworks.android.data.LiveRow> = emptyList(),
     onLive: () -> Unit,
 ) {
+    if (phoneHome != null) {
+        if (phoneHome.hero.isNotEmpty()) item(key = "hero") {
+            HeroCarousel(
+                phoneHome.hero, vm::isFavorite, vm::play, vm::toggleCardFavorite,
+                programmes = phoneHome.guide,
+                cardFavorite = { isCardFavorite(it, favorites, favoriteCards) },
+            )
+        }
+        for (row in phoneHome.rows) {
+            val library = when (row.library) {
+                HomeFocus.RECENTS -> recents
+                HomeFocus.FAVORITES -> favoriteCards
+                else -> null
+            }
+            item(key = "home-${row.library}-${row.live}-${row.category}") {
+                CategoryRail(
+                    title = row.title, groups = row.groups,
+                    isFavorite = vm::isFavorite, isCardFavorite = { isCardFavorite(it, favorites, favoriteCards) },
+                    onClick = vm::openDetails, onToggleFavorite = vm::toggleCardFavorite,
+                    itemKey = { library?.itemKey(it) ?: it.key },
+                    programmes = phoneHome.guide,
+                    savedProgress = if (row.library == HomeFocus.RECENTS) savedProgress else emptyMap(),
+                    categoryTitle = row.title.takeIf { row.category != null && !row.live },
+                    onSeeAll = row.category?.let { slug -> { onCategory(slug) } },
+                )
+            }
+        }
+        if (snap.channelCount == 0) {
+            if (syncing) items(3, key = { "shimmer-$it" }) { ShimmerRail("") }
+            else item(key = "empty-catalog") {
+                StateMessage("Nenhum canal disponível.", "Atualizar catálogo", vm::sync, requestFocus = false)
+            }
+        }
+        return
+    }
     val hero = vm.heroItems(snap)
     val live = homeFocus == HomeFocus.LIVE
     // Os chips abrem a tela: quando o guia chega, as fileiras entram abaixo
@@ -117,13 +154,13 @@ internal fun LazyListScope.homeContent(
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             item(key = "chip-all") {
-                CategoryChip("Todos", allChannelsCount(snap), live) {
+                CategoryChip("Todos", if (tv) allChannelsCount(snap) else 0, live) {
                     onLive()
                 }
             }
             items(snap.categories, key = { "chip-" + it.slug }) { cat ->
                 val count = categoryPages?.takeIf { it.slug == cat.slug && it.loaded }?.total ?: cat.count
-                CategoryChip(cat.title, count, selectedCategory == cat.slug) {
+                CategoryChip(cat.title, if (tv) count else 0, selectedCategory == cat.slug) {
                     vm.selectCategory(cat.slug)
                 }
             }
@@ -247,31 +284,6 @@ internal fun LazyListScope.homeContent(
             )
         }
     }
-    if (!tv && hero.isNotEmpty() && selectedCategory == null) {
-        item(key = "hero") {
-            when {
-                profile.tier == DeviceTier.HIGH && columns > 1 -> {
-                    // Tablet/desktop HIGH: hero cinematográfico completo
-                    HeroCarousel(
-                        items = hero,
-                        isFavorite = { vm.isFavorite(it) },
-                        onPlay = vm::play,
-                        onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
-                    )
-                }
-                else -> {
-                    // Phone/MID/LOW: hero compacto operacional
-                    HeroCompact(
-                        items = hero,
-                        isFavorite = { vm.isFavorite(it) },
-                        onPlay = vm::play,
-                        onToggleFavorite = { vm.toggleFavorite(it.primary.toChannel()) },
-                    )
-                }
-            }
-        }
-    }
-
     // Skeleton enquanto sincroniza sem dados ainda nas categorias.
     if (syncing && snap.channelCount == 0) {
         items(3, key = { "shimmer-$it" }) { ShimmerRail("") }

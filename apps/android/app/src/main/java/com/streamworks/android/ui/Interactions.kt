@@ -266,11 +266,11 @@ internal fun CatalogList(tv: Boolean, modifier: Modifier, state: LazyListState, 
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun RefreshBox(refreshing: Boolean, onRefresh: () -> Unit, tv: Boolean, content: @Composable () -> Unit) {
+internal fun RefreshBox(refreshing: Boolean, onRefresh: () -> Unit, tv: Boolean, showIndicator: Boolean = true, content: @Composable () -> Unit) {
     val state = rememberPullToRefreshState()
     Box(Modifier.fillMaxSize().pullToRefresh(refreshing, state, enabled = !tv, onRefresh = onRefresh)) {
         content()
-        if (!tv || refreshing) {
+        if (showIndicator && (!tv || refreshing)) {
             PullToRefreshDefaults.Indicator(state, refreshing, Modifier.align(Alignment.TopCenter))
         }
     }

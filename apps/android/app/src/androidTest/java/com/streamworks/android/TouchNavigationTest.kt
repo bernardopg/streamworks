@@ -38,6 +38,17 @@ class TouchNavigationTest {
     private fun tab(label: String) = compose.onNodeWithTag("nav-$label")
     private fun back() = compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
+    @Test fun homeWithoutGuideOpensWholeCategory() {
+        val vm = catalog()
+        compose.onNodeWithText("Assistir").assertIsDisplayed()
+        compose.onNodeWithText("No ar agora", substring = true).assertDoesNotExist()
+        compose.onAllNodesWithText("Ver tudo")[0].performClick()
+        tab("Ao vivo").assertIsSelected()
+        compose.runOnIdle { org.junit.Assert.assertEquals("c2", vm.selectedCategory.value) }
+        compose.onNodeWithText("Canal c2").assertIsDisplayed()
+        compose.onNodeWithText("Assistir").assertDoesNotExist()
+    }
+
     @Test fun tabletShowsFixedVerticalRail() {
         catalog(tablet = true)
         val home = tab("Início").fetchSemanticsNode().boundsInRoot
