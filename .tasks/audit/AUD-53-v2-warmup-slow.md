@@ -55,8 +55,8 @@ Medir antes de mudar: registrar no log do control-room a espera pelos locks, a c
 | Aquecimento do v2 depois de publicar | 101,8 s (run `c208589e`) | ≤ 15 s | linha `catálogo v2 aquecido` do job de publicação |
 
 - [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
@@ -85,3 +85,7 @@ Medir antes de mudar: registrar no log do control-room a espera pelos locks, a c
   desistia em 6 s, antes de a montagem acabar. Agora pede o v3 e só cai no v2
   com 404.
 - Falta medir uma publicação com esta versão.
+- 2026-12-27, em produção no `1854fe58` (#271): o deploy das 07:03 terminou sem
+  esperar o v2; no das 06:48, com o código anterior, essa espera foi de 17,6 s.
+  A ronda montou o v2 em segundo plano em 27,5 s, porque ainda há demanda
+  registrada. Falta conferir a publicação de um run novo (daily de 28/12).

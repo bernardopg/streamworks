@@ -48,6 +48,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Servidor: o runner do pipeline é avisado da fila por HTTP e deixa de abrir
   uma sessão SSH a cada consulta. As rotas de leitura mais usadas respondem 304
   quando nada mudou.
+- Pipeline: o merge reaproveita no catálogo as entradas que se repetem de um dia
+  para o outro (95% delas). Gravar as origens cai de 136 s para 50 s na medição
+  com dados reais, com resultado idêntico.
 - Pipeline: a poda do catálogo guarda a validação dos runs VOD antigos só na
   janela curta e apaga milhões de variantes em minutos, não em horas.
 - Android: os controles do player escurecem só o alto e o pé da imagem, e o

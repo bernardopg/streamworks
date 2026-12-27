@@ -74,7 +74,9 @@ from iptv_catalog import (
     catalog_url_key,
     catalog_variant_fingerprint,
     channel_country,
+    OriginFacts,
     channel_countries,
+    entry_tvg_id,
     classify_category,
     file_sha256,
     normalize_channel_title,
@@ -6391,6 +6393,201 @@ def _ingest_signature(run: PipelineRun) -> str:
     return hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()
 
 
+@functools.lru_cache(maxsize=1)
+def _origin_code_signature() -> str:
+    """Código e dados que ``record_entry`` lê além da própria entrada."""
+    digest = hashlib.sha256()
+    for name in ("iptv_catalog.py", "iptv_slug.py", "channel_families.py"):
+        digest.update(Path(__file__).with_name(name).read_bytes())
+    digest.update(channel_families.REGISTRY_PATH.read_bytes())
+    return digest.hexdigest()
+
+
+def _origin_signature() -> str:
+    """Tudo que decide uma origem do catálogo além da entrada, e só isso.
+
+    Hosts bloqueados, filtros e limites ficam de fora de propósito: o próprio
+    daily reescreve ``blocked_hosts.txt``, e com a configuração inteira na
+    assinatura o cache do merge nunca acertou em produção.
+    """
+    policy = {
+        "code": _origin_code_signature(),
+        "schema": CATALOG_SCHEMA_VERSION,
+        "country_curation": dict(channel_countries()),
+        "url_salt": os.environ.get("IPTV_URL_FINGERPRINT_SALT", ""),
+    }
+    return hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()
+
+
+class _OriginMemo:
+    """Cálculo das origens do merge guardado entre runs, uma linha por entrada.
+
+    De um dia para o outro 95% das entradas se repetem, mas quase todo arquivo
+    grande muda alguma. Guarda só o cálculo puro (``OriginFacts``); IDs e ordem
+    de gravação são sempre os do run atual. O arquivo é descartável: qualquer
+    erro nele volta ao processamento integral.
+    """
+
+    def __init__(self) -> None:
+        self._db: sqlite3.Connection | None = None
+        self._batches: set[str] = set()
+        if not _env_flag("IPTV_INCREMENTAL_INGEST", True):
+            return
+        path = DATA_DIR / "cache" / "ingest" / "origins.db"
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.parent.chmod(0o700)
+            try:
+                self._open(path)
+            except sqlite3.DatabaseError:
+                # Arquivo corrompido ou de outro formato: refaça do zero.
+                self.close()
+                path.unlink(missing_ok=True)
+                self._open(path)
+        except (OSError, sqlite3.Error) as exc:
+            self._disable(exc)
+
+    def _open(self, path: Path) -> None:
+        self._db = db = sqlite3.connect(path, isolation_level=None)
+        path.chmod(0o600)
+        db.execute("CREATE TABLE IF NOT EXISTS meta(signature TEXT NOT NULL)")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS origins(batch TEXT NOT NULL, key BLOB NOT "
+            "NULL, facts TEXT NOT NULL, PRIMARY KEY(batch,key)) WITHOUT ROWID"
+        )
+        signature = _origin_signature()
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT signature FROM meta").fetchall() != [(signature,)]:
+            db.execute("DELETE FROM origins")
+            db.execute("DELETE FROM meta")
+            db.execute("INSERT INTO meta VALUES(?)", (signature,))
+
+    def _disable(self, exc: Exception) -> None:
+        self.close()
+        feedback(
+            f"ingest: cache indisponível ({type(exc).__name__}); processamento integral preservado",
+            level="warn",
+        )
+
+    def close(self) -> None:
+        """Fecha sem gravar o que ``commit`` não confirmou."""
+        if self._db is not None:
+            self._db.close()
+            self._db = None
+
+    @property
+    def enabled(self) -> bool:
+        return self._db is not None
+
+    def load(self, batch: str) -> dict[bytes, str]:
+        self._batches.add(batch)
+        if self._db is None:
+            return {}
+        try:
+            return dict(
+                self._db.execute(
+                    "SELECT key,facts FROM origins WHERE batch=?", (batch,)
+                )
+            )
+        except sqlite3.Error as exc:
+            self._disable(exc)
+            return {}
+
+    def save(self, batch: str, stale: Iterable[bytes], new: dict[bytes, str]) -> None:
+        if self._db is None:
+            return
+        try:
+            self._db.executemany(
+                "DELETE FROM origins WHERE batch=? AND key=?",
+                ((batch, key) for key in stale),
+            )
+            self._db.executemany(
+                "INSERT INTO origins VALUES(?,?,?)",
+                ((batch, key, facts) for key, facts in new.items()),
+            )
+        except sqlite3.Error as exc:
+            self._disable(exc)
+
+    def commit(self) -> None:
+        """Confirma e esquece as fontes que saíram do merge."""
+        if self._db is None:
+            return
+        try:
+            known = {
+                row[0] for row in self._db.execute("SELECT DISTINCT batch FROM origins")
+            }
+            self._db.executemany(
+                "DELETE FROM origins WHERE batch=?",
+                ((batch,) for batch in known - self._batches),
+            )
+            self._db.execute("COMMIT")
+        except sqlite3.Error as exc:
+            self._disable(exc)
+
+
+def _origin_key(entry: Entry, ambiguous: bool) -> bytes:
+    """Hash de tudo que ``record_entry`` lê da entrada."""
+    return hashlib.blake2b(
+        json.dumps(
+            [
+                entry.source,
+                entry.source_group,
+                entry.source_notes,
+                entry.url,
+                entry.title,
+                entry.attrs,
+                entry.extra,
+                ambiguous,
+            ],
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode(),
+        digest_size=16,
+    ).digest()
+
+
+def _persist_origins(
+    catalog: CatalogStore,
+    run: PipelineRun,
+    entries: list[tuple[Entry, int]],
+    batch: str,
+    memo: _OriginMemo,
+    ambiguous_ids: set[str],
+) -> int:
+    """Grava as origens de um arquivo na ordem dele; devolve quantas repetiu."""
+    if not catalog._variant_ids:
+        catalog.preload_identity_caches(variants=True)
+    cached = memo.load(batch)
+    used: set[bytes] = set()
+    new: dict[bytes, str] = {}
+    reused = 0
+    for completed, (entry, ordinal) in enumerate(entries, 1):
+        key = b""
+        line = None
+        if memo.enabled:
+            key = _origin_key(entry, entry_tvg_id(entry) in ambiguous_ids)
+            used.add(key)
+            line = cached.get(key) or new.get(key)
+        replayed = False
+        if line is not None:
+            secret, payload, resolution = json.loads(line)
+            replayed = catalog.replay_entry(
+                run, entry, ordinal, OriginFacts(secret, payload, tuple(resolution))
+            )
+        if replayed:
+            reused += 1
+        else:
+            _, facts = catalog.record_entry_facts(
+                run, entry, ordinal, ambiguous_ids=ambiguous_ids
+            )
+            if key and line is None:
+                new[key] = json.dumps(facts, ensure_ascii=False, separators=(",", ":"))
+        if completed == 1 or completed % 1000 == 0 or completed == len(entries):
+            advance_run_progress(completed, len(entries))
+    memo.save(batch, cached.keys() - used, new)
+    return reused
+
+
 def _ingest_fingerprint(entries: Iterable[tuple[Entry, int]]) -> str:
     digest = hashlib.sha256()
     for entry, ordinal in entries:
@@ -6433,32 +6630,18 @@ def _persist_ingest_batch(
     run: PipelineRun,
     entries: list[tuple[Entry, int]] | _NormalizedOrigins,
     key: str,
-    *,
-    ambiguous_ids: set[str] | None = None,
-    reusable: bool = True,
-    context_signature: str = "",
 ) -> bool:
     """Cache só de ingestão: identidade e decisões de playback continuam frescas."""
     if not entries:
         return False
-    enabled = reusable and _env_flag("IPTV_INCREMENTAL_INGEST", True)
+    enabled = _env_flag("IPTV_INCREMENTAL_INGEST", True)
     path = (
         DATA_DIR
         / "cache"
         / "ingest"
         / f"{hashlib.sha256(key.encode()).hexdigest()}.json"
     )
-    signature = (
-        hashlib.sha256(
-            (
-                _ingest_signature(run)
-                + json.dumps(sorted(ambiguous_ids or ()))
-                + context_signature
-            ).encode()
-        ).hexdigest()
-        if enabled
-        else ""
-    )
+    signature = _ingest_signature(run) if enabled else ""
     digest = _ingest_fingerprint(entries) if enabled else ""
     ref = sanitize_url(next(iter(entries))[0].source_url)
     names = sorted({entry.source for entry, _ in entries})
@@ -6483,7 +6666,7 @@ def _persist_ingest_batch(
     if not catalog._variant_ids:
         catalog.preload_identity_caches(variants=True)
     for completed, (entry, ordinal) in enumerate(entries, 1):
-        catalog.record_entry(run, entry, ordinal, ambiguous_ids=ambiguous_ids)
+        catalog.record_entry(run, entry, ordinal)
         if completed == 1 or completed % 1000 == 0 or completed == len(entries):
             advance_run_progress(completed, len(entries))
     if enabled:
@@ -6834,7 +7017,6 @@ def merge_playlists(
     vault_playlist = stream_vault_playlist_path()
     if DEFAULT_STREAM_VAULT and vault_playlist.is_file():
         files.append(vault_playlist)
-    file_stems = collections.Counter(file.stem for file in files)
     if dry_run is None:
         dry_run = _env_flag("IPTV_DEDUP_DRY_RUN", False)
     allowlist = {
@@ -7101,12 +7283,11 @@ def merge_playlists(
                 ids = titles.ambiguous
                 del titles
             try:
-                with catalog.transaction(), operation_phase("merge.catalog_persist"):
-                    # O digest de cada lote cobre a entrada já enriquecida e a
-                    # assinatura inclui os IDs ambíguos globais. Assim, uma fonte
-                    # alterada invalida o próprio lote (e qualquer lote cuja
-                    # identidade global mudou), sem descartar o cache das fontes
-                    # anteriores que permaneceram byte-equivalentes.
+                with (
+                    contextlib.closing(_OriginMemo()) as memo,
+                    catalog.transaction(),
+                    operation_phase("merge.catalog_persist"),
+                ):
                     reused_entries = 0
                     for file, count, stat in zip(
                         files, origin_counts, file_stats, strict=True
@@ -7138,18 +7319,16 @@ def merge_playlists(
                             or _merge_file_version(file) != versions[file]
                         ):
                             raise ValueError("fonte mudou durante o merge")
-                        reused = _persist_ingest_batch(
+                        reused_entries += _persist_origins(
                             catalog,
                             run,
                             batch,
-                            f"merge:{file.parent.name}/{file.name}",
-                            ambiguous_ids=ids,
-                            reusable=file_stems[file.stem] == 1
-                            and all(entry.source == file.stem for entry, _ in batch),
+                            f"{file.parent.name}/{file.name}",
+                            memo,
+                            ids,
                         )
-                        if reused:
-                            reused_entries += len(batch)
                         del batch
+                    memo.commit()
                     report["catalog_ingest"] = {
                         "reused_entries": reused_entries,
                         "entries": sum(origin_counts),
