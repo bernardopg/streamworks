@@ -176,9 +176,15 @@ Um addon instalado antes desta versão teve os catálogos de tipo `anime`
 descartados na instalação. Eles voltam sozinhos na releitura do manifesto
 (a cada 24 horas) ou no botão de atualizar do addon.
 
-O que fica para depois: a barra de seções no app Android e na TV, as seções
-das listas no modo sem servidor do Android, e os arquivos próprios de animes,
-doramas e novelinhas do Saimo, que o conversor ainda não lê.
+O que fica para depois: a barra de seções no app Android e na TV e as seções
+das listas no modo sem servidor do Android.
+
+O acervo do Saimo chega às seções pelo `categorias.txt`, que em 2026-12-27
+marcava anime, dorama e novela em milhares de séries. Os arquivos próprios
+`links-animes.txt` e `links-doramas.txt` foram desligados na origem (404). O
+`novelinhas.txt` continua publicado, mas os episódios e as capas respondem 403
+a quem não é o app de origem, então o conversor não o lê: seriam 36 mil itens
+sem nenhum tocável.
 
 ## Provedores embutidos: listas do usuário
 
