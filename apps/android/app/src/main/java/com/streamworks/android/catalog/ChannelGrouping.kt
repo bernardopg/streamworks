@@ -207,6 +207,8 @@ object ChannelGrouping {
 
     /** Separa "BR: ESPN" em ("BR", "ESPN"). */
     fun splitCountryPrefix(title: String): Pair<String, String> {
+        // Quase nenhum título tem dois-pontos, e criar o casador é o que custa.
+        if (':' !in title) return "" to title
         val m = COUNTRY_PREFIX_RE.find(title) ?: return "" to title
         return countryCode(m.groupValues[1]) to title.substring(m.range.last + 1).trim()
     }
@@ -233,9 +235,20 @@ object ChannelGrouping {
         return countryCode(stamp) to stripped
     }
 
+    private const val HEX = "0123456789abcdef"
+
+    private fun isAscii(text: String): Boolean = text.none { it.code >= 0x80 }
+
     fun channelId(url: String): String {
         val digest = MessageDigest.getInstance("MD5").digest(url.toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }.substring(0, 12)
+        // Sem String.format: chamado 16 vezes por canal, ele era um terço do
+        // tempo de montar o catálogo na caixa de TV.
+        val out = StringBuilder(12)
+        for (i in 0 until 6) {
+            val byte = digest[i].toInt() and 0xff
+            out.append(HEX[byte shr 4]).append(HEX[byte and 0x0f])
+        }
+        return out.toString()
     }
 
     fun isGarbageTitle(title: String): Boolean {
@@ -275,7 +288,9 @@ object ChannelGrouping {
         t = TITLE_PIPE_CC_RE.replace(t, "").trim()
         t = CODEC_SUFFIX_RE.replace(t, "").trim()
         t = MULTISPACE_RE.replace(t, " ").trim()
-        val fixed = fixMojibake(t)
+        // Título só com ASCII não tem mojibake nem versalete para trocar.
+        val ascii = isAscii(t)
+        val fixed = if (ascii) t else fixMojibake(t)
         if (fixed != t && !fixed.contains('�')) {
             // Fontes com UTF-8 lido como Latin-1 só revelam o separador "•"
             // depois da correção; reaplica a limpeza ao título normalizado.
@@ -284,7 +299,7 @@ object ChannelGrouping {
             t = CODEC_SUFFIX_RE.replace(t, "").trim()
         }
         // Versaletes ("Globo sᴘ") são enfeite: sem a troca viravam outro card.
-        t = t.map { SMALL_CAPS[it] ?: it }.joinToString("")
+        if (!ascii) t = t.map { SMALL_CAPS[it] ?: it }.joinToString("")
         t = FAST_CHANNEL_NUMBER_RE.replace(t, "")
         return t.ifBlank { title.trim() }
     }

@@ -138,21 +138,30 @@ object ChannelFamilies {
         return reg.adultTitles.any { it.containsMatchIn(title) }
     }
 
-    private val keywordCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
-
     /**
-     * `keyword` aparece em `text` (minúsculo) como início de palavra; palavra
-     * de família ("premiere", "espn") só vale para a própria família.
+     * `keyword` (minúsculo) aparece em `text` (minúsculo) como início de
+     * palavra; palavra de família ("premiere", "espn") só vale para a própria
+     * família.
+     *
+     * Sem regex de propósito: o catálogo montado no aparelho faz milhões
+     * destas consultas, e na caixa de TV elas tomavam minutos.
      */
     fun keywordMatches(keyword: String, text: String, familyId: String = ""): Boolean {
-        val word = keyword.lowercase()
-        val owner = registry.keywordOwner[word]
-        if (owner != null && owner != familyId) return false
-        val pattern = keywordCache.getOrPut(word) {
+        if (!startsAWord(keyword, text)) return false
+        val owner = registry.keywordOwner[keyword]
+        return owner == null || owner == familyId
+    }
+
+    private fun startsAWord(word: String, text: String): Boolean {
+        if (word.isEmpty()) return false
+        var at = text.indexOf(word)
+        while (at >= 0) {
+            val before = if (at == 0) ' ' else text[at - 1]
             // Até 2 letras (rt, dw) exige fim de palavra; as demais aceitam sufixo.
-            val end = if (word.length <= 2) "(?![a-z])" else ""
-            Regex("(?<![a-z0-9])" + Regex.escape(word) + end)
+            val after = if (word.length > 2) ' ' else text.getOrElse(at + word.length) { ' ' }
+            if (before !in 'a'..'z' && before !in '0'..'9' && after !in 'a'..'z') return true
+            at = text.indexOf(word, at + 1)
         }
-        return pattern.containsMatchIn(text)
+        return false
     }
 }

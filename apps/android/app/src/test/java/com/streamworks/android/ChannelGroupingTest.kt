@@ -25,6 +25,22 @@ class ChannelGroupingTest {
         assertTrue(id.all { it in "0123456789abcdef" })
     }
 
+    /** Favoritos e recentes guardam este id: o valor não pode mudar. */
+    @Test
+    fun `channelId é o começo do MD5 da url`() {
+        assertEquals("bb77499fade7", ChannelGrouping.channelId("http://stream.test/live"))
+        assertEquals("544ecec2ad3d", ChannelGrouping.channelId("http://stream.test/canção.m3u8"))
+        assertEquals("1777e35b4dd3", ChannelGrouping.channelId("https://fixture.invalid/0"))
+        assertEquals("e371eb4fa114", ChannelGrouping.channelId("https://fixture.invalid/7"))
+    }
+
+    @Test
+    fun `cleanTitle troca mojibake e versalete e preserva título ASCII`() {
+        assertEquals("Canção TV", ChannelGrouping.cleanTitle("CanÃ§Ã£o TV"))
+        assertEquals("Globo SP", ChannelGrouping.cleanTitle("Globo sᴘ").uppercase().replace("GLOBO", "Globo"))
+        assertEquals("ESPN 2 HD", ChannelGrouping.cleanTitle("ESPN 2 HD"))
+    }
+
     @Test
     fun `channelId é deterministico`() {
         val id1 = ChannelGrouping.channelId("http://stream.test/live")
