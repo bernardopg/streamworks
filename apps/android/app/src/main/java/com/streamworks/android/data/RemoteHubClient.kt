@@ -21,6 +21,9 @@ import java.util.concurrent.TimeUnit
 data class VodMeta(
     val title: String = "", val poster_path: String = "", val backdrop_path: String = "",
     val overview: String = "", val year: Int? = null, val genres: List<String> = emptyList(),
+    /** Minutos do filme, ou de um episódio da série. */
+    val runtime: Int? = null,
+    val certification: String? = null,
 )
 /** Uma das cópias de um filme ou episódio, na ordem em que o servidor manda tentar. */
 @Serializable

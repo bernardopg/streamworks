@@ -856,174 +856,12 @@ private fun ChoiceChip(text: String, active: Boolean, onClick: () -> Unit) {
     )
 }
 
-// ---- Channel detail sheet ------------------------------------------------
-
-@Composable
-fun ChannelDetailSheet(
-    group: ChannelGroup,
-    isFavorite: Boolean,
-    onPlay: () -> Unit,
-    onPlayVariant: (String) -> Unit,
-    onToggleFavorite: () -> Unit,
-    onClose: () -> Unit,
-    /** Fontes que o usuário denunciou: ganham a marca "Denunciada" e seguem tocáveis. */
-    reportedUrls: Set<String> = emptySet(),
-) {
-    val haptic = rememberHaptics()
-    // ATV-16: a contagem do cabeçalho e a lista de fontes saem da mesma conta
-    // do selo do cartão.
-    val sources = remember(group) { SourceChoice.playable(group) }
-    // A ficha é desenhada sobre a grade, na mesma composição. Sem pedir o foco
-    // ela o deixava no cartão de trás: setas e OK agiam na tela escondida e
-    // "Assistir agora" não era acionável pelo controle (ATV-04). O pedido só
-    // vale com D-pad/teclado; no toque o clickable não é focável.
-    val playFocus = remember { FocusRequester() }
-    val inputMode = LocalInputModeManager.current
-    LaunchedEffect(group.key) {
-        if (inputMode.inputMode == InputMode.Keyboard) runCatching { playFocus.requestFocus() }
-    }
-    BackHandler(onBack = onClose)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color(0xCC04040A))
-            // Toque fora fecha. Não usa clickable: o véu viraria alvo de foco
-            // invisível, e o OK nele fecharia a ficha sem querer.
-            .pointerInput(onClose) { detectTapGestures(onTap = { onClose() }) },
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                .background(SW.Surface)
-                // Celular deitado (ATV-16): com a lista de fontes a ficha passa
-                // da altura da tela; o corpo rola e nada fica cortado.
-                .verticalScroll(rememberScrollState())
-                .safeAreaPadding()
-                .padding(20.dp)
-                // Toque na ficha não chega ao véu (que fecharia), sem ser focável.
-                .pointerInput(Unit) { detectTapGestures { } }
-                // O D-pad não sai da ficha enquanto ela estiver aberta.
-                .focusProperties { onExit = { cancelFocusChange() } }
-                .focusGroup(),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Box(
-                Modifier
-                    .size(38.dp, 4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(SW.GlassFillStrong)
-                    .align(Alignment.CenterHorizontally),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                ChannelLogo(
-                    logo = group.logo,
-                    name = group.display_name,
-                    fallbackKey = group.key,
-                    modifier = Modifier.size(76.dp).clip(RoundedCornerShape(16.dp)),
-                    fallbackLogos = group.variants.map { it.logo },
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(
-                        group.display_name,
-                        color = SW.TextPrimary,
-                        style = MaterialTheme.typography.headlineMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        listOf(group.brand, group.group)
-                            .filter { it.isNotBlank() }
-                            .distinctBy { it.lowercase() }
-                            .joinToString("  ·  "),
-                        color = SW.TextMuted,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CountryBadge(group.country)
-                        QualityBadge(group.quality)
-                        Text(sourcesLabel(sources.size), color = SW.TextFaint, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .neonGlow(SW.Violet, 14, 0.4f)
-                        .background(SW.Violet, RoundedCornerShape(14.dp))
-                        .focusRequester(playFocus)
-                        .focusHalo(14)
-                        .clickable { haptic(); onPlay() }
-                        .padding(vertical = 14.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.size(7.dp))
-                    Text("Assistir agora", color = Color.White, style = MaterialTheme.typography.labelLarge)
-                }
-                Box(
-                    Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .glassSurface(26)
-                        .focusHalo(26)
-                        .clickable { haptic(); onToggleFavorite() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        contentDescription = "Favorito",
-                        tint = if (isFavorite) SW.Rose else SW.TextSecondary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
-            if (sources.size > 1) {
-                SourceList(sources, reportedUrls) { onPlayVariant(it.url) }
-            }
-        }
-    }
-}
-
-/** Altura máxima da lista de fontes na ficha: cerca de quatro linhas; o resto rola. */
-private val SOURCE_LIST_MAX_HEIGHT = 216.dp
+// ---- Fontes ----------------------------------------------------------------
 
 /**
- * Fontes do card na ficha (ATV-16), uma por linha, na ordem do card: o cartão
- * dizia "4 fontes" e a ficha mostrava um chip de qualidade só. Cada linha toca
- * a própria fonte. As linhas ocupam a largura da ficha, então a seta para
- * baixo de "Assistir agora" ou do favorito cai sempre na primeira.
- */
-@Composable
-private fun SourceList(sources: List<ChannelVariant>, reportedUrls: Set<String>, onPick: (ChannelVariant) -> Unit) {
-    val rows = remember(sources) { sources.map { SourceChoice.rowParts(sources, it) } }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionLabel("Fontes", SW.VioletSoft)
-        LazyColumn(
-            Modifier.fillMaxWidth().heightIn(max = SOURCE_LIST_MAX_HEIGHT),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(sources.size, key = { "source-" + sources[it].url }) { index ->
-                SourceRow(
-                    rows[index],
-                    Modifier.testTag("detail-source-$index"),
-                    reported = sources[index].url in reportedUrls,
-                ) { onPick(sources[index]) }
-            }
-        }
-    }
-}
-
-/**
- * Linha de uma fonte, na ficha e nos ajustes do player da TV: código do país,
- * qualidade e "Fonte N". `selected` marca a que está tocando; `reported`, a
- * que o usuário denunciou (continua tocável: a denúncia pode ter sido engano).
+ * Linha de uma fonte nos ajustes do player da TV: código do país, qualidade e
+ * "Fonte N". `selected` marca a que está tocando; `reported`, a que o usuário
+ * denunciou (continua tocável: a denúncia pode ter sido engano).
  */
 @Composable
 internal fun SourceRow(
@@ -1078,7 +916,7 @@ internal fun variantName(variants: List<ChannelVariant>, variant: ChannelVariant
 
 
 /** A ROM da MXQ pode não ter o glifo combinado. O ISO sempre fica legível. */
-private fun editionWithFlag(part: String): String {
+internal fun editionWithFlag(part: String): String {
     if (part.length != 2 || part == "HD" || part == "SD" || part.any { it !in 'A'..'Z' }) return part
     val flag = part.map { 0x1F1E6 + (it - 'A') }.toIntArray().let { String(it, 0, it.size) }
     return if (android.graphics.Paint().hasGlyph(flag)) "$flag $part" else part

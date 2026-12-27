@@ -87,6 +87,14 @@ internal fun ChannelInfoPanel(
                 Text(channelInfoLine(group, quality, sourceName, position), color = SW.TextMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        GuideBlock(guide, nowSeconds)
+    }
+}
+
+/** O que passa agora, com a barra, e a seguir; sem programa, o motivo. */
+@Composable
+internal fun GuideBlock(guide: GuideInfo?, nowSeconds: Long, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (guide is GuideInfo.Found) {
             guide.entry.now?.let { ProgrammeRow("Agora", it, programmeProgress(it, nowSeconds)) }
             guide.entry.next?.let { ProgrammeRow("A seguir", it, null) }

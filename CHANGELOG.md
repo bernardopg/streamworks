@@ -26,6 +26,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Android: lista de canais ao lado do vídeo, sem sair do player. Na TV, a seta
   para a esquerda a abre num canal sem busca.
 - Android: tamanho da legenda (pequena, média ou grande) nos ajustes do player.
+- Android: página de detalhes do canal em tela cheia, com o programa atual, o
+  seguinte, as fontes e canais parecidos. A do filme mostra duração,
+  classificação, as fontes por idioma e qualidade e títulos parecidos.
 - Android: a busca junta canais, filmes e séries, com buscas recentes e
   sugestões por categoria.
 
