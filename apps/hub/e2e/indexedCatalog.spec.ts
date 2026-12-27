@@ -1,4 +1,5 @@
-import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { _electron as electron, expect, type Page } from '@playwright/test'
+import { test } from './coverage'
 import { startRealBackend, type RealBackend } from './realBackend'
 
 let backend: RealBackend

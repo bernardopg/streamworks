@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { test } from './coverage'
 import { startRealBackend, type RealBackend, type RealBackendOptions } from './realBackend'
 
 // AUD-42 (COV-12): aba Operações → Execuções contra o control_room_server.py

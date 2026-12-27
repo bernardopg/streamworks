@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { test } from './coverage'
 import { publishMovie, startRealBackend, type RealBackend } from './realBackend'
 
 // COV-12: fluxos do Hub no navegador contra o control_room_server.py real,

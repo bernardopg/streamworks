@@ -85,6 +85,8 @@ export default defineConfig({
       // Vite 8: minificador nativo (Oxc); esbuild virou dependência opcional.
       minify: true,
       cssMinify: true,
+      // Só a medição de cobertura do E2E precisa deles (COV-12).
+      sourcemap: process.env.HUB_E2E_COVERAGE_DIR ? "hidden" : false,
     },
     css: {
       postcss: resolve("postcss.config.js"),

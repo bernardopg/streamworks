@@ -3,7 +3,8 @@ import { mkdirSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { _electron, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { test } from './coverage'
 import { publishMovie, startRealBackend, type RealBackend } from './realBackend'
 
 // COV-12: troca de faixa de áudio e de legenda contra o servidor real. Cada

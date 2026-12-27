@@ -34,7 +34,7 @@ import coverage_report  # noqa: E402
 ROOT = coverage_report.ROOT
 
 
-def _ranges(entry: dict) -> list[tuple[int, int, int]]:
+def ranges(entry: dict) -> list[tuple[int, int, int]]:
     """Intervalos ``(início, fim, contagem)`` do mais externo ao mais interno."""
     found = [
         (int(r["startOffset"]), int(r["endOffset"]), int(r["count"]))
@@ -87,7 +87,7 @@ def convert(entries_dir: Path, sources: list[str]) -> dict[str, dict[int, int]]:
                     raise SystemExit(
                         f"{dump.name}: o fonte gravado de {name} difere de {rel}"
                     )
-                for number, count in line_hits(text, lines, _ranges(entry)).items():
+                for number, count in line_hits(text, lines, ranges(entry)).items():
                     totals[number] = max(totals[number], count)
         merged[rel] = totals
     return merged

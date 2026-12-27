@@ -196,6 +196,94 @@ def test_v8_coverage_converts_to_line_lcov(tmp_path: Path) -> None:
     assert v8.main([str(tmp_path / "vazio"), str(out), rel]) == 1
 
 
+def _vlq(*fields: int) -> str:
+    digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    text = ""
+    for field in fields:
+        value = (-field << 1) | 1 if field < 0 else field << 1
+        while True:
+            value, digit = value >> 5, value & 31
+            text += digits[digit | (32 if value else 0)]
+            if not value:
+                break
+    return text
+
+
+def test_e2e_coverage_maps_the_bundle_back_to_the_source(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # COV-12: o pacote minificado volta à linha do fonte pelo source map.
+    maps = _load("v8_maps_to_lcov")
+    assert maps._vlq(_vlq(0, -1, 16, 1000)) == [0, -1, 16, 1000]
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    rel = "apps/hub/src/renderer/src/lib/format.ts"
+    # O "😀" ocupa duas unidades UTF-16, como o V8 e o source map contam.
+    bundle = '"😀";a();\nfunction b(){c()}'
+    (assets / "app.js").write_text(bundle, encoding="utf-8")
+    (assets / "sem-mapa.js").write_text("x()", encoding="utf-8")
+    (assets / "app.js.map").write_text(
+        json.dumps(
+            {
+                "sources": [str(ROOT / rel), str(tmp_path / "fora.js")],
+                "mappings": ";".join(
+                    [
+                        # linha 1 (duas vezes: vale a menor coluna do fonte) e um
+                        # segmento sem origem
+                        ",".join([_vlq(5, 0, 0, 4), _vlq(1, 0, 0, -4), _vlq(1)]),
+                        # linhas 2 e 3, e um arquivo de fora do repositório
+                        ",".join(
+                            [_vlq(0, 0, 1, 0), _vlq(13, 0, 1, 2), _vlq(1, 1, 0, 0)]
+                        ),
+                    ]
+                ),
+            }
+        ),
+        encoding="utf-8",
+    )
+    # A 2ª linha do pacote começa na unidade 10 (9 da primeira e a quebra).
+    assert maps.anchors(assets / "app.js") == [(6, rel, 1), (10, rel, 2), (23, rel, 3)]
+
+    def entry(count: int) -> dict:
+        ranges = [(0, 29, 1), (10, 29, count)]
+        return {
+            "url": "http://127.0.0.1:1/app/assets/app.js?v=1",
+            "functions": [
+                {"ranges": [{"startOffset": a, "endOffset": b, "count": c}]}
+                for a, b, c in ranges
+            ],
+        }
+
+    dumps = tmp_path / "v8"
+    dumps.mkdir()
+    out = tmp_path / "saida" / "lcov.info"
+    out.parent.mkdir()
+    args = [str(dumps), str(assets), str(out)]
+    assert maps.main(args) == 1
+    assert "nenhuma cobertura V8" in capsys.readouterr().err
+    other = {"url": "http://127.0.0.1:1/app/assets/outro.js", "functions": []}
+    (dumps / "a.json").write_text(json.dumps([entry(0), other]), encoding="utf-8")
+    assert maps.main(args) == 0
+    text = out.read_text(encoding="utf-8")
+    assert f"SF:{rel}" in text
+    assert "DA:1,1" in text and "DA:2,0" in text and "DA:3,0" in text
+    summary = (out.parent / "summary.md").read_text(encoding="utf-8")
+    assert "1/3 linhas do renderer executadas (33.3%) por 1 testes" in summary
+    assert "| `lib/format.ts` | 1/3 |" in summary
+    # Outro teste chamou a função: a soma é por máximo.
+    (dumps / "b.json").write_text(json.dumps([entry(2)]), encoding="utf-8")
+    assert maps.main(args) == 0
+    assert "DA:3,2" in out.read_text(encoding="utf-8")
+    # Posição fora de todo intervalo não conta como executada.
+    assert list(maps.counts({"functions": []}, [(3, rel, 1)])) == [(rel, 1, 0)]
+
+    # Build sem source map: falha em vez de publicar 0%.
+    (assets / "app.js.map").unlink()
+    assert maps.main(args) == 1
+    assert "nenhum source map" in capsys.readouterr().err
+    assert maps.main([]) == 2
+
+
 def test_badge_colors_by_threshold() -> None:
     assert report.badge("x", None)["message"] == "sem medição"
     colors = [report.badge("x", v)["color"] for v in (95, 85, 65, 45, 10)]

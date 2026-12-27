@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { test } from './coverage'
 import { startLiveOrigin, type LiveMode, type LiveOrigin } from './liveOrigin'
 import { startRealBackend, type RealBackend } from './realBackend'
 
