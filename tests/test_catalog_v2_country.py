@@ -1178,6 +1178,9 @@ def test_catalog_v3_http(tmp_path, monkeypatch, store):
             _get(port, manifest + "?country=br", auth | conditional)[2]
             == b'{"country":"BR"}'
         )
+        assert _get(port, manifest + "?country=JP", auth)[0] == 404
+        # AUD-53: só o país publicado conta como demanda do próximo pacote.
+        assert list(store._v2_scope_recent) == ["BR"]
         assert _get(port, manifest + "?country=../", auth)[0] == 400
         assert _get(port, part, auth)[0] == 404
         assert _get(port, part + "/../manifest", auth)[0] == 400

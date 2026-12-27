@@ -502,37 +502,11 @@ def test_deploy_skips_merges_that_do_not_touch_the_host(tmp_path, origin) -> Non
     assert docs != code
 
 
-def test_remote_deploy_warms_the_catalog_after_health(tmp_path, origin) -> None:
-    bare, work, first = origin
-    root, state, env = _host(tmp_path, bare, first)
-    target = _commit(work, {"src.py": "x = 3\n"}, "novo")
-    _stage_renderer(root)
-    (root / "deploy" / "docker" / ".env").write_text(
-        'IPTV_CATALOG_READ_TOKENS="tok-a,tok-b"\n', encoding="utf-8"
-    )
-    bindir = Path(env["PATH"].split(":")[0])
-    (bindir / "curl").write_text(
-        '#!/usr/bin/env bash\necho "$*" >> "$DOCKER_STATE/curl"\n'
-        'echo "deploy_host: catálogo v2 aquecido: HTTP 200 em 1s" >&2\n',
-        encoding="utf-8",
-    )
-    (bindir / "curl").chmod(0o755)
-
-    result = _run("deploy_host_remote.sh", "deploy", str(root), target, env=env)
-
-    assert result.returncode == 0, result.stderr
-    curl = (state / "curl").read_text(encoding="utf-8")
-    assert "Authorization: Bearer tok-a" in curl
-    assert "/api/catalog-v2/manifest" in curl
-    assert "aquecido" in result.stderr
-
-    # Sem token no .env do host, só avisa.
-    (root / "deploy" / "docker" / ".env").write_text("", encoding="utf-8")
-    again = _commit(work, {"src.py": "x = 4\n"}, "outro")
-    _stage_renderer(root)
-    second = _run("deploy_host_remote.sh", "deploy", str(root), again, env=env)
-    assert second.returncode == 0, second.stderr
-    assert "catálogo v2 não aquecido" in second.stderr
+def test_no_script_asks_for_the_v2_catalog() -> None:
+    # AUD-53: o pedido de aquecimento contava como demanda de aparelho, e o
+    # catálogo era refeito a cada run mesmo sem ninguém para ler.
+    for path in (REPO / "tools" / "ci").glob("*.sh"):
+        assert "catalog-v2/manifest" not in path.read_text(encoding="utf-8"), path
 
 
 def test_failed_revision_waits_before_retrying(tmp_path, origin) -> None:

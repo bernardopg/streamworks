@@ -63,25 +63,6 @@ wait_healthy() {
   return 1
 }
 
-# AUD-12: o contêiner novo começa sem o catálogo v2 em memória, e o host leva
-# ~9 min para montá-lo no primeiro pedido; o aparelho que sincronizasse nessa
-# janela estourava o prazo. Aquece antes de dar o deploy por concluído. Falha
-# aqui só avisa: o serviço já está saudável.
-warm_catalog() {
-  local token
-  [ "${STREAMWORKS_DEPLOY_WARM:-1}" = "1" ] || return 0
-  token="$(grep -E '^IPTV_CATALOG_READ_TOKENS=' "${ROOT}/deploy/docker/.env" 2>/dev/null |
-    tail -n 1 | cut -d= -f2- | tr -d '"' | cut -d, -f1 || true)"
-  if [ -z "$token" ]; then
-    log "sem IPTV_CATALOG_READ_TOKENS; catálogo v2 não aquecido"
-    return 0
-  fi
-  curl -s -o /dev/null --connect-timeout 5 --max-time "${STREAMWORKS_DEPLOY_WARM_TIMEOUT:-900}" \
-    -w "deploy_host: catálogo v2 aquecido: HTTP %{http_code} em %{time_total}s\n" \
-    -H "Authorization: Bearer ${token}" http://127.0.0.1:8472/api/catalog-v2/manifest >&2 ||
-    log "não foi possível aquecer o catálogo v2"
-}
-
 # O gateway (Caddy) lê o Caddyfile por bind mount e roda com `admin off`, então
 # rota nova só vale com o contêiner recriado; o checkout troca o arquivo por
 # outro inode, e o contêiner antigo segue lendo o antigo. Em 2026-12-15 a rota
@@ -146,7 +127,6 @@ deploy() {
     docker image rm "$ROLLBACK_TAG" >/dev/null 2>&1 || true
     log "control-room saudável em ${rev:0:12}"
     refresh_gateway
-    warm_catalog
     return 0
   fi
 

@@ -242,7 +242,7 @@ No laptop:
   `channel_index_build.py --verify`, mede o funil de URLs e canais
   (`src/run_funnel.py`, só com `run_id`) e audita a classificação.
   Depois, gera e confere com `--verify` o `catalog-v3/` global e até dois
-  países recentes do v2 (últimos sete dias). O timer traz o estado do host
+  países pedidos ao v2 ou ao v3 nos últimos sete dias. O timer traz o estado do host
   para `data/catalog_v2_host.json`. Sem ele, vale o estado local. País sem
   cards fica de fora. Se o passo `catalog-v3` falhar, o run-state registra
   a falha e o restante segue sem v3. No cálculo, as partes idênticas usam
@@ -318,10 +318,9 @@ No laptop:
   Desde 2026-12-10 (AUD-12), o deploy só acontece quando o diff entre a
   revisão do host e o `main` toca algo que roda lá: mudanças só em `docs/`,
   `.tasks/`, `site/`, `tests/`, `apps/android/`, `.github/`, `tools/coverage/`
-  ou `*.md` da raiz não recriam o control-room. Depois do healthcheck, o
-  `deploy_host_remote.sh` aquece o catálogo v2 (`/api/catalog-v2/manifest`,
-  com o primeiro token de `IPTV_CATALOG_READ_TOKENS` do `.env` do host) antes
-  de dar o deploy por concluído; `STREAMWORKS_DEPLOY_WARM=0` pula.
+  ou `*.md` da raiz não recriam o control-room. Nem o deploy nem a publicação
+  pedem o catálogo v2: a ronda do control-room o monta logo depois de subir ou
+  de trocar de run, se algum aparelho o pediu nos últimos 30 dias (AUD-53).
 
 Instalação dos timers:
 

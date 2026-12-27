@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, médio, control-room, catalogo-v2]
 related_tasks: [AUD-14, AUD-18, AUD-54]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -46,7 +46,7 @@ Medir antes de mudar: registrar no log do control-room a espera pelos locks, a c
 ### Testes
 
 - [x] Teste: a linha de log separa as fases com tempos controlados (`time.perf_counter` simulado).
-- [ ] Teste de regressão para a correção da fase dominante.
+- [x] Teste de regressão para a correção da fase dominante (`tests/test_catalog_v2_restart.py`, `tests/test_deploy_host.py`).
 
 ### Benchmark
 
@@ -73,3 +73,13 @@ Medir antes de mudar: registrar no log do control-room a espera pelos locks, a c
 - O catálogo v3 já sai montado da máquina de cálculo. A meta de 15 s só importa
   para aparelhos com app anterior ao v3, então a correção pode ser aposentar o
   v2 quando eles atualizarem.
+
+- 2026-12-27, publicação do run `aa2266cb`: `locks 17401 ms, montagem 0 ms`.
+  O pedido de aquecimento só esperava a montagem que a ronda já fazia
+  (26,6 s). Pior: ele contava como demanda de aparelho, então o v2 era refeito
+  a cada run para sempre. A publicação e o deploy deixam de pedir o v2, e a
+  ronda só o monta se um aparelho o pediu nos últimos 30 dias.
+- No mesmo código: pedido v3 de um país não renovava a demanda, e o recorte
+  sairia do pacote 7 dias depois do último pedido v2. Agora renova.
+- Falta medir uma publicação com esta versão e trocar a sonda do app
+  (`ServerReachability`), que pede o manifesto v2 e pode esperar a montagem.

@@ -53,6 +53,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Servidor: publicar e implantar não esperam mais o catálogo v2, e ele deixa de
+  ser montado quando nenhum aparelho o pede há 30 dias. O país pedido pelo app
+  novo continua no pacote v3 em vez de vencer em sete dias.
 - Servidor em duas máquinas: o que era mudado em Configurações (fontes, filtros,
   hosts, EPGs, aliases, descoberta e ajustes) não chegava aos jobs e sumia na
   publicação seguinte. Agora a mudança vai à máquina dos jobs e volta.
