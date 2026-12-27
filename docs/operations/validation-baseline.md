@@ -39,9 +39,19 @@ concluídos, com SQL em lote. Nunca reutiliza aprovação de playback, cache de
 validação ou grace. A coleta, seleção e partição continuam integrais; nenhuma
 fonte ou entrada positiva é retirada para reduzir tempo.
 
-Conteúdo completo, tokens, headers, configuração efetiva, curadoria de país,
-ambiguidade e código determinam invalidação. Na origem crua, a coorte inteira
-também precisa permanecer equivalente. Normalização e estrutura renderizada
+No merge o cache é por entrada, em `data/cache/ingest/origins.db`. Ele guarda
+só o cálculo (HMAC da URL, hash do payload e resolução do canal), nunca a URL;
+os IDs e a ordem de gravação são sempre os do run atual, então o resultado é
+igual ao do processamento integral. Uma entrada é recalculada quando mudam a
+URL, os headers, os metadados, o código ou o schema do catálogo, a curadoria de
+país, o sal das URLs, ou quando o `tvg-id` dela passa a ser ambíguo ou deixa de
+ser. `blocked_hosts.txt` e os limites ficam de fora: o próprio daily reescreve a
+lista, e com a configuração inteira na assinatura os dailies de 20 a 27/12/2026
+não reaproveitaram nada.
+
+Na normalização, no inventário VOD e na estrutura renderizada o reuso é do lote
+inteiro: conteúdo completo, tokens, headers, configuração efetiva, curadoria de
+país e código determinam invalidação. Normalização e estrutura renderizada
 separam lineares de VOD: alterar canais não obriga a reingerir o mesmo VOD.
 Headers da playlist e da primeira origem renderizada recebem data/run atual.
 Cache ausente, corrompido, sem permissão, podado ou associado a run incompleto
