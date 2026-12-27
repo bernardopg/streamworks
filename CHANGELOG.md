@@ -16,6 +16,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   coleta anterior dela.
 - Hub: a aba Fontes mostra o tipo medido de cada lista e deixa escolher entre
   todo run e semanal.
+- Cinema: os filmes mais procurados são testados todo dia. Fonte fora do ar há
+  dois dias deixa de ser oferecida, e o filme sem nenhuma fonte some da lista
+  até voltar. Antes isso esperava o run semanal.
 - Android e Android TV: seções do Cinema (Animes, Doramas, Novelas, Novelinhas e
   Desenhos) na aba Addons, com ou sem servidor.
 - Android: a busca junta canais, filmes e séries, com buscas recentes e

@@ -7,7 +7,7 @@ import json
 import sqlite3
 import threading
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
@@ -15,6 +15,7 @@ from typing import Any
 import cinema_sections
 from iptv_playback_headers import sanitize_playback_headers
 from iptv_vod_metadata import audio_flag, lookup_cached, match_key
+from vod_recheck import DEAD_FILE, load_dead
 from vod_titles import item_facets, source_audio
 
 VOD_SNAPSHOT_CONTRACT = "streamworks_vod_snapshot_v1"
@@ -120,6 +121,26 @@ class VodCatalog:
         # O que se calcula uma vez por geração (ver ``_memo``).
         self._memo_generation: tuple[str, int] = ("", -1)
         self._memo_values: dict[str, Any] = {}
+        # Itens fora do ar desde a publicação (AUD-29): id do item → título.
+        self._dead_stamp: tuple[str, float] = ("", -1.0)
+        self._dead_items: dict[str, str] = {}
+        self._dead_titles = "[]"
+
+    def _dead(self) -> tuple[dict[str, str], str]:
+        """Itens e títulos (em JSON, para o SQL) que o reteste tirou do ar."""
+        path = self.pointer_path.with_name(DEAD_FILE)
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            mtime = 0.0
+        with self._lock:
+            stamp = (str(self._manifest.get("run_id") or ""), mtime)
+            if stamp != self._dead_stamp:
+                document = load_dead(path, stamp[0])
+                self._dead_items = dict(document.get("items", {}))
+                self._dead_titles = json.dumps(document.get("titles", []))
+                self._dead_stamp = stamp
+            return self._dead_items, self._dead_titles
 
     def _refresh(self) -> None:
         try:
@@ -514,6 +535,10 @@ class VodCatalog:
             source = self._with_headers(row)
             source["audio"] = source_audio(str(source["title"]), str(source["genre"]))
             found[source.pop("title_id")].append(source)
+        dead, _ = self._dead()
+        for title_id, own in found.items():
+            # Sem nenhuma viva ficam todas: quem abre um favorito pode tentar.
+            found[title_id] = [s for s in own if s["id"] not in dead] or own
         return found
 
     def _movie_titles(
@@ -525,6 +550,10 @@ class VodCatalog:
         **filters: str,
     ) -> dict[str, Any]:
         where, params = self._title_where("movie", **filters)
+        dead, dead_titles = self._dead()
+        if dead:
+            where += " AND id NOT IN (SELECT value FROM json_each(?))"
+            params.append(dead_titles)
         total = connection.execute(
             f"SELECT COUNT(*) FROM titles WHERE {where}", params
         ).fetchone()[0]
@@ -535,6 +564,7 @@ class VodCatalog:
         ).fetchall()
         sources = self._sources(connection, [row["id"] for row in rows])
         items = []
+        lost = Counter(dead.values())
         for row in rows:
             own = sources[row["id"]]
             # Os campos da melhor fonte ficam no título: quem ignora
@@ -543,6 +573,7 @@ class VodCatalog:
                 {
                     **own[0],
                     **dict(row),
+                    "source_count": row["source_count"] - lost[row["id"]],
                     "logo": next((s["logo"] for s in own if s["logo"]), ""),
                     "country": next((s["country"] for s in own if s["country"]), ""),
                     "sources": [_public_source(source) for source in own],
@@ -611,6 +642,10 @@ class VodCatalog:
                 hidden=self._hidden_genres(connection, "items"),
                 section_genres=self._section_genres(connection, "movie", section),
             )
+            dead, _ = self._dead()
+            if dead:
+                where += " AND id NOT IN (SELECT value FROM json_each(?))"
+                params.append(json.dumps(list(dead)))
             total = int(
                 connection.execute(
                     f"SELECT COUNT(*) FROM items WHERE {where}", params
@@ -927,7 +962,16 @@ class VodCatalog:
             title_id = source.pop("title_id")
             item = items.setdefault(title_id, {**source, "sources": []})
             item["sources"].append(_public_source(source))
-        for item in items.values():
+        dead, _ = self._dead()
+        for title_id, item in list(items.items()):
+            alive = [s for s in item["sources"] if s["id"] not in dead]
+            if not alive:
+                del items[title_id]
+                continue
+            if len(alive) < len(item["sources"]):
+                # Os campos do topo são os da primeira fonte.
+                item.update(alive[0])
+                item["sources"] = alive
             item["source_count"] = len(item["sources"])
         page = self._title_page(
             connection, "series", [dict(series)], total=1, limit=1, offset=0

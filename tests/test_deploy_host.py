@@ -823,6 +823,21 @@ def _fichas(path: Path) -> int:
         return int(conn.execute("SELECT COUNT(*) FROM fichas").fetchone()[0])
 
 
+def test_publish_ships_the_dead_list_of_the_cinema(tmp_path: Path) -> None:
+    """AUD-29: o resultado do reteste diário chega sozinho, sem catálogo novo."""
+    env, data, remote = _publish_env(tmp_path)
+    assert _run("publish_to_host.sh", env=env).returncode == 0
+    shipped = remote / "playlists" / "vod-dead.json"
+    assert not shipped.exists()
+
+    dead = data.parent / "playlists" / "vod-dead.json"
+    dead.write_text('{"items": {}}', encoding="utf-8")
+    second = _run("publish_to_host.sh", "--if-changed", env=env)
+
+    assert second.returncode == 0, second.stderr
+    assert shipped.read_text(encoding="utf-8") == '{"items": {}}'
+
+
 def test_publish_ships_vod_metadata_cache_when_it_changes(tmp_path: Path) -> None:
     """AUD-07: as fichas do Cinema chegam ao host e trocam por rename.
 

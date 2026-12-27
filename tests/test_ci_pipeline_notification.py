@@ -11,6 +11,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "tools" / "ci" / "run_pipeline_remote.sh"
@@ -81,6 +83,48 @@ def test_pipeline_notification_uses_validation_stream_totals(tmp_path: Path) -> 
     assert "📈 Taxa incluindo cache: 66,7%" in result.stdout
     assert "50,0%" not in result.stdout
     assert "20.000,0%" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("titles", "expected"), [("", ["1000"]), ("50", ["50"]), ("0", [])]
+)
+def test_daily_rechecks_the_cinema_and_survives_its_failure(
+    tmp_path: Path, titles: str, expected: list[str]
+) -> None:
+    """AUD-29: o reteste fecha o daily e a falha dele não reprova o run."""
+    (tmp_path / ".venv/bin").mkdir(parents=True)
+    (tmp_path / ".venv/bin/python").symlink_to(sys.executable)
+    make_executable(
+        tmp_path / "streamworks",
+        "import sys\n"
+        "if 'vod-recheck' in sys.argv:\n"
+        "    print(sys.argv[-1], file=open('recheck.txt', 'a'))\n"
+        "    sys.exit(3)\n",
+    )
+    notifier = tmp_path / "tools/ci/notify_telegram.sh"
+    notifier.parent.mkdir(parents=True)
+    make_executable(notifier, "#!/usr/bin/env bash\n")
+    env = {
+        **os.environ,
+        "STREAMWORKS_ROOT": str(tmp_path),
+        "STREAMWORKS_PIPELINE_TZ": "UTC",
+        "STREAMWORKS_PIPELINE_LOCK": str(tmp_path / "pipeline.lock"),
+        "STREAMWORKS_VOD_RECHECK_TITLES": titles,
+    }
+
+    result = subprocess.run(
+        ["bash", str(RUNNER)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    calls = tmp_path / "recheck.txt"
+    assert (calls.read_text().split() if calls.exists() else []) == expected
+    assert ("reteste do Cinema não concluído" in result.stdout) is bool(expected)
 
 
 def _run_with_latest(
