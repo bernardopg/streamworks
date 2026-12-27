@@ -9,6 +9,11 @@
 
     <queries>
         <package android:name="com.tailscale.ipn" />
+        <!-- Sem isto, a partir do Android 11 a consulta por quem recebe o diagnóstico volta vazia. -->
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="application/zip" />
+        </intent>
     </queries>
 
     <uses-feature

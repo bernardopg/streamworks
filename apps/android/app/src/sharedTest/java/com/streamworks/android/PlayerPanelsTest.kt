@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -41,6 +42,7 @@ import com.streamworks.android.ui.TvFocusIndication
 import com.streamworks.android.ui.UpNext
 import com.streamworks.android.ui.UpNextPrompt
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -126,6 +128,28 @@ class PlayerPanelsTest {
         key(KeyEvent.KEYCODE_BACK)
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("channel-list").fetchSemanticsNodes().isEmpty() }
         compose.runOnIdle { assertEquals(22, current) }
+    }
+
+    /** O placar da transmissão ocupa o topo; o título em cima dele ficava ilegível. */
+    @Test
+    fun onTvTheTitleStaysBelowThePlayButton() {
+        compose.setContent {
+            StreamworksTheme {
+                CompositionLocalProvider(LocalFormFactor provides FormFactor.TV, LocalIndication provides TvFocusIndication) {
+                    val player = remember { FixedPlayer(live = true) }
+                    PlayerControls(
+                        player, "Canal do jogo", "Esportes", landscape = true, casting = false, onClose = {}, onPip = null,
+                        onRotate = {}, onSettings = {}, castButton = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        val play = compose.onNodeWithContentDescription("Pausar").getBoundsInRoot()
+        val title = compose.onNodeWithText("Canal do jogo").getBoundsInRoot()
+        val live = compose.onNodeWithText("AO VIVO").getBoundsInRoot()
+        assertTrue("título em ${title.top}, botão até ${play.bottom}", title.top > play.bottom)
+        assertTrue("título até ${title.bottom}, AO VIVO em ${live.top}", title.bottom <= live.top)
     }
 
     @Test

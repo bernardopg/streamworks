@@ -675,11 +675,11 @@ fun EmptyState(
 // ---- Category chips ------------------------------------------------------
 
 @Composable
-fun CategoryChip(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
+fun CategoryChip(label: String, count: Int, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val haptic = rememberHaptics()
     val bg = if (selected) SW.Violet else SW.GlassFill
     Box(
-        Modifier
+        modifier
             .clip(RoundedCornerShape(10.dp))
             .then(if (selected && !(LocalFormFactor.current == FormFactor.TV && LocalDeviceProfile.current.tier == DeviceTier.LOW)) Modifier.neonGlow(SW.Violet, 10, 0.35f) else Modifier)
             .background(bg, RoundedCornerShape(10.dp))

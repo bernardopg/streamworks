@@ -329,10 +329,7 @@ internal fun PlayerControls(
                     ) {
                         ControlIcon(Icons.Filled.KeyboardArrowDown, "Fechar player", size = 28) { onClose() }
                         Column(Modifier.weight(1f).padding(start = 2.dp)) {
-                            if (landscape) {
-                                Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (subtitle.isNotBlank()) Text(subtitle, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                            }
+                            if (landscape && !tv) PlayerTitle(title, subtitle)
                         }
                         castButton()
                         ControlIcon(
@@ -408,6 +405,9 @@ internal fun PlayerControls(
                     }
 
                     Column(Modifier.align(Alignment.BottomCenter).readingGroup(1f).fillMaxWidth()) {
+                        // Na TV o título fica embaixo: no topo ele caía sobre o placar
+                        // e o relógio do jogo e não dava para ler nenhum dos dois.
+                        if (tv) Column(Modifier.padding(start = if (live) 16.dp else 12.dp, end = 12.dp, bottom = 4.dp)) { PlayerTitle(title, subtitle) }
                         Row(
                             Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -478,6 +478,14 @@ private val controlsScrim = Brush.verticalGradient(
     0.65f to Color(0x4D000000),
     1f to Color(0xD9000000),
 )
+
+@Composable
+private fun PlayerTitle(title: String, subtitle: String) {
+    Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (subtitle.isNotBlank()) {
+        Text(subtitle, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    }
+}
 
 @Composable
 private fun ControlIcon(

@@ -57,6 +57,7 @@ import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
 import com.streamworks.android.player.PipState
 import com.streamworks.android.player.rememberPlaybackController
+import kotlinx.coroutines.launch
 
 @Composable
 fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
@@ -382,16 +383,26 @@ internal fun CatalogScreen(
             exitArmed = false
         }
     }
-    BackHandler(enabled = tv && !overlayOpen && !exitArmed) {
-        when {
-            selectedSection != null -> vm.selectSection(null)
-            selectedCategory != null -> vm.showLive()
-            else -> exitArmed = true
-        }
-    }
     val rail = remember { TvRailFocus() }
     val selection = tvSelection(selectedCategory, homeFocus)
     val homeList = androidx.compose.foundation.lazy.rememberLazyListState()
+    val openChip = remember { androidx.compose.ui.focus.FocusRequester() }
+    val backScope = androidx.compose.runtime.rememberCoroutineScope()
+    BackHandler(enabled = tv && !overlayOpen && !exitArmed) {
+        when {
+            selectedSection != null -> vm.selectSection(null)
+            // As fileiras da categoria saem da lista levando o cartão focado, e
+            // o Android punha o foco no trilho. Por isso ele vai antes para o
+            // chip, que continua na tela quando a categoria fecha.
+            selectedCategory != null -> backScope.launch {
+                homeList.scrollToItem(0)
+                androidx.compose.runtime.withFrameNanos { }
+                if (runCatching { openChip.requestFocus() }.getOrDefault(false) != true) rail.content.requestFocus()
+                vm.showLive()
+            }
+            else -> exitArmed = true
+        }
+    }
     val searchList = androidx.compose.foundation.lazy.rememberLazyListState()
     var pending by remember { mutableStateOf<TvAction?>(null) }
     fun openLive() {
@@ -430,7 +441,10 @@ internal fun CatalogScreen(
     Box(Modifier.fillMaxSize()) {
         BackHandler(enabled = !overlayOpen && !settingsOpen && !searchOpen &&
             (if (tv) homeFocus != null else section.backDestination() != null)) {
-            if (tv) vm.selectCategory(null) else home()
+            if (tv) {
+                vm.selectCategory(null)
+                pending = TvAction.HOME
+            } else home()
         }
         val sections = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
         Box(Modifier.behindOverlay(settingsOpen)) {
@@ -475,6 +489,7 @@ internal fun CatalogScreen(
                                 tv = tv,
                                 liveRows = liveRows,
                                 onLive = ::openLive,
+                                openChip = openChip,
                             )
                         } else {
                             searchContent(
