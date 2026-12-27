@@ -9,7 +9,7 @@ milestone: M4
 sprint: S04
 tags: [android, tv, ui, epg]
 related_tasks: [ATV-05, UX-04, CAT-02, HUB-10]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -33,8 +33,8 @@ programação.
 - [x] Na caixa, só com o controle: do início a um jogo ao vivo em ≤ 5 teclas.
 - [ ] PSS e quadros sem regressão frente à linha de base da bancada (ATV-13).
 - [ ] Capturas antes/depois no celular e na TV.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde. PR #261, `320ad149`.
 
 ## Notas
 

@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, vod, fase-3]
 related_tasks: [PIPE-03, AUD-01]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -35,7 +35,7 @@ O job VOD busca as próprias fontes VOD (PIPE-03), e o gate compara títulos dis
 ## Passos de implementação
 
 - [x] Gate do VOD por títulos distintos (do `funnel.json`).
-- [ ] Fetch próprio das fontes VOD, desacoplado do daily (PIPE-03).
+- [x] Fetch próprio das fontes VOD, desacoplado do daily (PIPE-03).
 - [ ] Revalidação incremental diária dos títulos publicados mais vistos.
 
 ## Critérios de aceite
@@ -64,3 +64,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - 2026-12-26: a trava compara filmes e séries distintos, cada um com o limite de
   `IPTV_VOD_MAX_DROP_PCT`. Sem a contagem no ponteiro, ela sai do banco
   publicado; sem banco legível, vale a regra por endereços.
+
+- 2026-12-27: o job de VOD coleta a própria lista (`sources-vod.txt`, PIPE-03) quando ela existe. Falta ativar em produção, medir e revalidar todo dia os títulos mais vistos.

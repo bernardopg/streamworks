@@ -1,7 +1,7 @@
 ---
 id: COV-08
 title: "Hub Electron (main e preload): de 24,3% para 80%"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: COV-00
 priority: High
@@ -9,7 +9,7 @@ milestone: M2
 sprint: S07
 tags: [coverage, testing, hub, electron]
 related_tasks: [COV-12]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -33,7 +33,7 @@ Meta: 80% das linhas de main e preload.
 
 ## Critérios de aceite
 
-- [ ] Main e preload com pelo menos 80% das linhas no `Coverage` do `main`.
+- [x] Main e preload com pelo menos 80% das linhas no `Coverage` do `main`. Run 51955994538, commit `320ad149bd81`: 89,8% (1.258/1.401).
 - [x] O gate do PR (`npm run test:coverage`) mede main e preload, não só o renderer.
 - [x] Todo canal IPC tem teste do caminho feliz e do argumento inválido.
 - [x] O denominador medido não encolhe, salvo arquivo que deixa de ser código de produção (com motivo no PR).
@@ -47,5 +47,4 @@ Meta: 80% das linhas de main e preload.
   próprios. Uma comparação linha a linha do arquivo antigo com a soma dos novos
   só mostrou os invólucros da extração e a correção do `BANDWIDTH`
   ([BUGS.md](BUGS.md)).
-- Medição local: Electron em 89,8% das linhas (era 25,2%). A tarefa fecha com
-  o primeiro `Coverage` do `main` acima de 80%.
+- Medição local: Electron em 89,8% das linhas (era 25,2%). Confirmado no `main` em 2026-12-26.

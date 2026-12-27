@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, baixo, ops, fase-3]
 related_tasks: [AUD-40]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -35,7 +35,7 @@ Push no fim do run, heartbeat de 15 min só para status, e fila consultada por H
 
 - [x] Publicação disparada pelo fim do run.
 - [x] Heartbeat leve de status a cada 15 min.
-- [ ] Runner consulta pedidos por HTTP no control-room.
+- [x] Runner consulta pedidos por HTTP no control-room.
 
 ## Critérios de aceite
 
@@ -50,7 +50,7 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Métrica | Linha de base | Meta | Como medir |
 |---|---|---|---|
 | Conexões SSH por dia | ~2.300 [I] | < 100 | journal |
-| Atraso de pedido de run | até 5 min | < 30 s | teste ponta a ponta |
+| Atraso de pedido de run | até 5 min | < 30 s; 0,58 s no ensaio sintético | teste ponta a ponta |
 
 - [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
 - [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
@@ -64,3 +64,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 - 2026-12-26, depois da implantação: a publicação do daily gravou o recibo em 13 s,
   e os batimentos seguintes terminam em cerca de 3 s sem copiar nada.
+
+- 2026-12-27: `GET /internal/pipeline-queue?wait=1` segura o pedido por até 20 s e responde assim que a fila muda. `tools/ci/pipeline_queue_watch.py`, unidade `streamworks-queue-watch.service`, espera nessa rota e dispara o batimento, que continua transportando os dados por SSH. Atraso de 0,58 s no ensaio com servidor real e fila sintética. A unidade é opcional; com ela ativa, o batimento pode ir a 15 min (`docs/operations/docker-local.md`). Falta medir as conexões SSH por dia com ela ligada.

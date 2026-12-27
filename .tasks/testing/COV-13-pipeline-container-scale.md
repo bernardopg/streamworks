@@ -9,7 +9,7 @@ milestone: M3
 sprint: S12
 tags: [testing, integration, docker, pipeline, memory]
 related_tasks: [COV-12]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -25,7 +25,7 @@ tempo, com limite que reprova regressão.
 - [x] Servidor HTTP local que serve as fontes com latência, erros 5xx e respostas truncadas configuráveis.
 - [ ] Rodar o `compose.yml` com limite de memória igual ao do homelab e coletar pico de RSS (cgroup) e duração por etapa.
 - [x] Conferir as saídas: playlists, banco, relatório e eventos batem com o esperado para a entrada sintética.
-- [ ] Exercitar os scripts shell do container (entrypoint, `tools/docker/*.sh`) nesse fluxo.
+- [x] Exercitar os scripts shell do container (entrypoint, `tools/docker/*.sh`) nesse fluxo.
 - [x] Job semanal/manual no GHA com o relatório de memória como artifact.
 - [ ] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz.
 
@@ -83,3 +83,5 @@ A medição completa de escala da tarefa permanece pendente.
 - 2026-12-26: `tools/ci/pipeline_scale.sh` roda fetch, merge, normalize, VOD e validação com a imagem do pipeline, um cgroup por etapa, sem rede externa nem swap. Com 100 canais, 190 mil VOD e 1 GiB: 114 s somados, pico de 504 MiB no VOD, nenhum OOM. O workflow `pipeline-scale.yml` repete aos domingos com 1,24 milhão de VOD; a primeira execução nessa escala ainda não aconteceu. Usa `docker run` com o limite, não o `compose.yml`, e não passa pelo entrypoint nem pelos scripts de `tools/docker/`.
 
 - 2026-12-26: primeiro ensaio com 1,24 milhão de itens de VOD no GitHub Actions, com limite de 1 GiB por etapa e sem nenhum OOM. Merge: 43 s e pico de 371 MiB. Normalize do VOD: 167 s; o cgroup encostou no limite por causa do cache de arquivos, com 186 MiB de RSS no processo. O kernel encerra a etapa que passar do limite, e o ensaio reprova. Falta o limite igual ao do host e o caminho pelos scripts do container.
+
+- 2026-12-27: o ensaio passou a usar `docker compose` com `tools/ci/pipeline_scale.compose.yml`, o entrypoint da imagem e os scripts de `tools/docker/`. Com a fixture pequena e 512 MiB, sem OOM, o pico foi de 290 MiB, na validação. Falta repetir no GitHub com a escala grande e o limite do host.

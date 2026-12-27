@@ -9,7 +9,7 @@ milestone: M2
 sprint: S04
 tags: [coverage, testing, python, mutation]
 related_tasks: [COV-05]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -21,7 +21,7 @@ jobs — e fortalecer as asserções onde mutantes sobrevivem.
 ## Passos de implementação
 
 - [x] Adicionar `mutmut` às dependências de desenvolvimento (com hash, conforme AGENTS.md) e um script `tools/coverage/mutation_python.sh`.
-- [ ] Rodar nos módulos de catálogo e pipeline e listar mutantes sobreviventes por arquivo.
+- [x] Rodar nos módulos de catálogo e pipeline e listar mutantes sobreviventes por arquivo.
 - [x] Escrever asserções que matem os mutantes relevantes; mutante equivalente fica justificado na tarefa.
 - [x] Agendar a mutação como job manual/semanal (não no PR) com o relatório como artifact.
 - [ ] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz.
@@ -38,3 +38,5 @@ jobs — e fortalecer as asserções onde mutantes sobrevivem.
   xterm-256color após isolar o console do Rich. Ver BUGS.md.
 
 - 2026-12-26: `tools/coverage/mutation_python.sh` e o workflow semanal `mutation.yml`. O recorte são nove funções puras de identidade de URL, escolha de origem no merge e chave do Cinema: 180 de 187 mutantes mortos (pipeline 81/85, catálogo 86/89, VOD 13/13). Os sete restantes são equivalentes: quatro em `_first_url` (capitalização do SQL e do codec, ordem de bytes) e três em `canonicalize_stream_url` (limite do `split` e colchetes que `hostname` já tirou). Falta estender o recorte a filtros, playlists, transcode e jobs.
+
+- 2026-12-27: recorte ampliado para jobs, ajustes, filtros, playlists e transcode, com piso de 85% por arquivo. 388 de 407 mutantes mortos (95,3%): pipeline 118/124, catálogo 86/89, VOD 13/13, ajustes 17/19, Control Room 154/162. Os 19 restantes foram lidos e são equivalentes. A mutação não achou defeito novo.

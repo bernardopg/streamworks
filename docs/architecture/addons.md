@@ -137,7 +137,9 @@ Módulos: `src/addon_contract.py` (validação, sem rede), `src/addon_fetch.py`
 Filme e série dizem o formato do título. A seção diz de que estante ele é:
 **Animes**, **Doramas**, **Novelas**, **Novelinhas** (minisséries em pé, de
 episódios curtos) e **Desenhos** (ADD-23). A regra é uma só e vive em
-`src/cinema_sections.py`, um módulo puro.
+`src/cinema_sections.py`, um módulo puro. O app Android repete a regra em
+`addons/CinemaSections.kt` para funcionar sem servidor; os dois lados leem os
+mesmos vetores, em `tests/fixtures/addons/section_vectors.json`.
 
 | De onde vem | O que é lido | Exemplo |
 | --- | --- | --- |

@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, delivery, fase-2]
 related_tasks: [CAT-06, AUD-39, AUD-31]
-last_updated: 2026-12-24
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -105,3 +105,5 @@ Resumo do Cinema: 7.635 ms no primeiro pedido no host em 2026-12-24, antes da mu
 ## Notas
 
 - Fase 2 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
+
+- 2026-12-27: `route_latency` conta os 304 por rota (`count_304`), então a taxa sai da mesma medida. Falta ler o resultado depois de um dia de uso.

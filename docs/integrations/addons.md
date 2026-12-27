@@ -15,7 +15,7 @@ entrega é responsabilidade de quem o instalou.
 | Instalar por URL, ordenar, habilitar, remover | Hub (desktop e PWA) e CLI |
 | Addon que pede configuração (`/configure`) e link `streamworks://addon` | Hub (desktop e PWA) e celular Android: [como funciona](#addon-que-pede-configuração) |
 | Fileiras de catálogo e busca no Cinema | Hub (desktop e PWA) |
-| Seções do Cinema: Animes, Doramas, Novelas, Novelinhas e Desenhos | Hub (desktop e PWA): [como funcionam](#seções-do-cinema). No Android e na TV as fileiras de anime aparecem na aba Addons, sem a barra de seções |
+| Seções do Cinema: Animes, Doramas, Novelas, Novelinhas e Desenhos | Hub (desktop e PWA), Android e Android TV: [como funcionam](#seções-do-cinema). No Android elas ficam na aba Addons do Cinema, com ou sem servidor |
 | Ficha do título, temporadas e episódios | Hub (desktop e PWA) |
 | Tocar stream `url` (HTTP, HLS, DASH) no player do Hub | Hub (desktop e PWA) |
 | Abrir `externalUrl` e YouTube fora do app | Hub (desktop e PWA) |
@@ -129,6 +129,10 @@ da própria seção ao fundo.
 Escolher uma seção filtra a tela inteira: as fileiras dos addons e a grade do
 catálogo próprio passam a mostrar só o que é dela. Tocar em **Tudo**, ou de
 novo na seção escolhida, volta ao Cinema completo.
+
+No Android e na TV as seções ficam na aba **Addons** do Cinema, numa fileira de
+botões, e filtram as fileiras dos addons e das suas listas. Sem servidor o
+próprio aparelho separa os grupos da lista, com a mesma regra.
 
 Um título entra numa seção por um destes caminhos:
 

@@ -9,7 +9,7 @@ milestone: M8
 sprint: S05
 tags: [addons, hub, cinema]
 related_tasks: [ADD-04, ADD-09, ADD-15, ADD-22]
-last_updated: 2026-12-20
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -30,9 +30,9 @@ Regra, contrato e limites estão em [Addons: arquitetura](../../docs/architectur
 - [x] Hub: título de tipo de seção espera a ficha para ser tratado como série (tem episódios) ou filme.
 - [x] Hub: a barra de seções e a prateleira seguem montadas quando o resumo do catálogo chega; antes a prateleira remontava e pedia as fileiras dos addons de novo.
 - [x] Documentação: arquitetura, guia de addons, contratos do catálogo, página do Hub e changelog.
-- [ ] Android e TV: barra de seções na aba Addons do Cinema. Hoje as fileiras de anime aparecem lá, sem o filtro.
-- [ ] Android sem servidor: catálogos de seção nas listas do `LocalListStore`.
-- [ ] Saimo: ler os arquivos próprios de animes, doramas e novelinhas (`links-animes.txt`, `links-doramas.txt`, `novelinhas.txt`). Hoje só as categorias do `categorias.txt` chegam às seções.
+- [x] Android e TV: barra de seções na aba Addons do Cinema (`RemoteHubScreen`), com "Tudo" e as seções que têm fileira. As fileiras vêm em levas de oito, e a rolagem busca as seguintes.
+- [x] Android sem servidor: catálogos de seção nas listas do `LocalListStore`. A regra é a mesma do servidor (`CinemaSections.kt`), conferida pelo vetor compartilhado `tests/fixtures/addons/section_vectors.json`.
+- [x] Saimo: decidido não ler os arquivos próprios. Em 2026-12-27 `links-animes.txt` e `links-doramas.txt` respondem 404 (desligados na origem) e o acervo deles chega pelo `categorias.txt`, com 1.937 séries de anime, 1.310 doramas e 528 novelas marcadas. O `novelinhas.txt` está no ar, mas episódios e capas respondem 403 de dois endereços e com quatro clientes: seriam 36.411 itens sem nenhum tocável.
 
 ## Critérios de aceite
 

@@ -1,7 +1,7 @@
 ---
 id: HUB-15
 title: "Preservar avanço e retomada em filmes convertidos pelo FFmpeg"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: HUB-00
 priority: High
@@ -9,7 +9,7 @@ milestone: M7
 sprint: S02
 tags: [hub, player, vod, bug]
 related_tasks: [COV-12, HUB-13, ADD-08]
-last_updated: 2026-12-20
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -23,7 +23,7 @@ de filmes. Reproduzir pelo Cinema antes de extrapolar o resultado do histórico.
 - [x] Automatizar o mesmo salto pela ficha do Cinema e pelo histórico. Medir posição de destino, duração, intervalos disponíveis e quadros antes e depois.
 - [x] Distinguir arquivo com Range, HLS de duração crescente e saída fragmentada do FFmpeg no Electron. Conferir em qual etapa a posição pedida se perde.
 - [x] Manter o destino pendente até que seja possível reproduzir a partir dele. Para filmes longos, permitir partir do ponto solicitado sem converter o filme inteiro. Cancelar a solicitação ao trocar de título.
-- [ ] Preservar cabeçalhos privados, retomada local e caminhos de canais ao vivo. Confirmar encerramento do processo anterior.
+- [x] Preservar cabeçalhos privados, retomada local e caminhos de canais ao vivo. Confirmar encerramento do processo anterior. Cabeçalhos em `playbackHeaders.spec.ts` e no `VideoPlayer.test.tsx`; retomada em `cinemaSeek.spec.ts`; ao vivo em `liveRecovery.spec.ts`; o salto encerra o FFmpeg anterior com e sem identificador de cliente (`test_vod_seek_replaces_encoder_and_keeps_reloads`) e trocar de canal não derruba o de outro espectador (`test_live_client_switch_preserves_other_viewer`).
 
 ## Critérios de aceite
 

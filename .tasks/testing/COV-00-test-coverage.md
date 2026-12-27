@@ -28,7 +28,7 @@ antes do usuário. Divisão, metas e critérios de medição em [README.md](READ
 - [ ] [COV-05](COV-05-control-room-contracts.md): Control Room: contratos HTTP compartilhados com Hub e Android
 - [x] [COV-06](COV-06-tools.md): Ferramentas (tools/): de 73,5% para 90%
 - [x] [COV-07](COV-07-hub-react.md): Hub React: 95% das linhas e 90% dos branches
-- [ ] [COV-08](COV-08-hub-electron.md): Hub Electron (main e preload): de 24,3% para 80%
+- [x] [COV-08](COV-08-hub-electron.md): Hub Electron (main e preload): de 24,3% para 80%
 - [ ] [COV-09](COV-09-android-unit.md): Android unitário (JVM): de 22,9% para 60%
 - [ ] [COV-10](COV-10-android-instrumented.md): Android instrumentado: Compose UI e cobertura no emulador
 - [x] [COV-11](COV-11-dashboard-js.md): Relatório estático: instrumentar app.js e chegar a 80%

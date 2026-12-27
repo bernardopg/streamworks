@@ -9,7 +9,7 @@ milestone: M2
 sprint: S05
 tags: [coverage, testing, contracts, control-room]
 related_tasks: [COV-07, COV-09, COV-12]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -24,7 +24,7 @@ jobs, playback) validados pelos três lados.
 - [x] Teste Python que confere que o servidor ainda produz cada fixture (campos e tipos).
 - [x] Teste Vitest que faz parse das fixtures com os tipos e normalizadores do Hub.
 - [x] Teste JVM que faz parse das fixtures com o repositório do Android.
-- [ ] Rodar mutação nas rotas do Control Room e fortalecer as asserções onde mutantes sobrevivem.
+- [x] Rodar mutação nas rotas do Control Room e fortalecer as asserções onde mutantes sobrevivem.
 - [x] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz.
 
 ## Critérios de aceite
@@ -40,3 +40,5 @@ testes de contratos e país passaram com avisos tratados como erros.
 ## Notas
 
 - 2026-12-26: 51 respostas reais do servidor em `tests/fixtures/contracts/`, conferidas em Python e lidas pelos clientes do Hub e do Android. Rota nova sem fixture nem exceção escrita reprova. Regenerar: `UPDATE_CONTRACTS=1 pytest tests/test_contract_clients.py`. Falta a mutação nas rotas do Control Room.
+
+- 2026-12-27: mutação nas funções de resposta e de transcode do Control Room: 154 de 162 mutantes mortos (95,1%), com `tests/test_backend_mutation.py`. O alvo `control` roda no workflow semanal `mutation.yml`.
