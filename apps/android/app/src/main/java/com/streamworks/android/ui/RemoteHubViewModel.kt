@@ -80,7 +80,12 @@ data class RemoteHubState(
     val allowLocal: Boolean = false,
 )
 
-class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
+class RemoteHubViewModel internal constructor(
+    app: Application,
+    private val localBackend: () -> AddonBackend,
+) : AndroidViewModel(app) {
+    constructor(app: Application) : this(app, { LocalAddonBackend.get(app) })
+
     private val mutable = MutableStateFlow(RemoteHubState(addonAudio = AddonPreferences(app).audio))
     val state = mutable.asStateFlow()
     private val addonPrefs = AddonPreferences(app)
@@ -120,7 +125,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
         if (base.isBlank()) {
             // Standalone: os addons e as listas ficam no aparelho; VOD do
             // servidor e estatísticas não existem sem servidor.
-            addonApi = LocalAddonBackend.get(getApplication())
+            addonApi = localBackend()
             mutable.value = mutable.value.copy(standalone = true, kind = "addons", allowLocal = addonPrefs.allowLocal)
             when (destination) {
                 "stats" -> mutable.value = mutable.value.copy(error = "Configure o servidor em Conexões para ver as Estatísticas.")

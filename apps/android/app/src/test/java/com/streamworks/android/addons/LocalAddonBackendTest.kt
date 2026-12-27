@@ -171,6 +171,22 @@ class LocalAddonBackendTest {
     }
 
     @Test
+    fun availabilityUsesActiveStreamManifestsWithoutProbingTitles() = runBlocking {
+        val catalog = LocalAddon("catalog", url("/addon"), manifest().replace("\"stream\",", ""))
+        registry.put(catalog)
+        val row = backend.addonCatalogs().catalogs.first()
+        assertEquals("none", backend.addonCatalog(row).items.single().source)
+        assertEquals("none", backend.addonSearch("um").rows.single().items.single().source)
+        assertEquals(3, server.requestCount) // Fileira e duas buscas, nenhum stream.
+        val provider = LocalAddon("provider", url("/provider"), manifest("org.exemplo.provider"))
+        registry.put(provider)
+        assertEquals(null, backend.addonCatalog(row).items.single().source)
+        backend.addonSetEnabled(provider.key, false)
+        assertEquals("none", backend.addonCatalog(row).items.single().source)
+        assertEquals(5, server.requestCount)
+    }
+
+    @Test
     fun catalogsAndListsAreGroupedIntoCinemaSections() = runBlocking {
         backend.addonInstall(url("/estantes/manifest.json"))
         backend.addonListCreate("Minha lista", url("/estantes.m3u"))

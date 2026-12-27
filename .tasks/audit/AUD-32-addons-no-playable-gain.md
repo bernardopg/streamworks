@@ -37,7 +37,7 @@ O cliente chama o addon direto (o protocolo exige CORS), e o host guarda só a l
 
 - [ ] Cliente (Hub e Android) chama os addons direto; agregação no host fica opcional.
 - [x] Ponte IMDb por tabela indexada (não `LIKE` sobre JSON), com ano (AUD-26).
-- [x] Marcar ou esconder título de addon sem fonte tocável (servidor e Hub; falta o cartão do Android).
+- [x] Marcar ou esconder título de addon sem fonte tocável (servidor, Hub e Android).
 - [x] Medir títulos ganhos via addon no `funnel.json`.
 
 ## Critérios de aceite
@@ -75,5 +75,10 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
   alguém abriu, a casa não tem e um addon entregou tocável; é um piso, porque
   perguntar por todos custaria um pedido por título. Primeiro valor real
   depois do deploy.
+
+- 2026-12-27, cartão do Android: o app descartava o `source` da resposta; agora
+  mostra "No catálogo" e "Sem fonte" no celular e na TV, com o texto também no
+  leitor de tela. Sem servidor, decide pelos manifestos ligados.
+- Falta: o cliente chamar o addon direto, com o benchmark de CPU do host.
 
 - Fase 2 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

@@ -34,7 +34,7 @@ data class AddonCatalogs(
 @Serializable
 data class AddonItem(
     val id: String, val type: String, val name: String, val poster: String = "", val release_info: String = "",
-    val genres: List<String> = emptyList(), val description: String = "",
+    val genres: List<String> = emptyList(), val description: String = "", val source: String? = null,
 )
 @Serializable
 data class AddonPage(val ok: Boolean = false, val items: List<AddonItem> = emptyList(), val error: String = "")
@@ -228,6 +228,7 @@ fun VodTitle.isAddonSeries(): Boolean = addonRef()?.first == "series" && episode
 fun AddonItem.toVodTitle(): VodTitle = VodTitle(
     id = "$ADDON_ID_PREFIX$type:$id",
     title = name,
+    source = source.orEmpty(),
     logo = poster,
     genre = genres.firstOrNull().orEmpty(),
     year = Regex("\\d{4}").find(release_info)?.value?.toIntOrNull(),

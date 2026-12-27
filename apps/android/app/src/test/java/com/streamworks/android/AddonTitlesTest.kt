@@ -366,8 +366,8 @@ class AddonTitlesTest {
             val path = exchange.requestURI.rawPath
             val body = when {
                 path.endsWith("/api/addons/catalogs") -> """{"ok":true,"catalogs":[{"addon":"org.exemplo.um","addon_name":"Addon Um","type":"movie","id":"destaques","name":"Destaques","search":true,"search_only":false,"genres":[]}]}"""
-                "/api/addons/catalog/" in path -> """{"ok":true,"items":[{"id":"sx:1","type":"movie","name":"Filme Um","poster":"","genres":["Drama"],"campo_novo":1}],"has_more":false}"""
-                path.endsWith("/api/addons/search") -> """{"ok":true,"query":"um","rows":[{"addon":"a","items":[{"id":"sx:1","type":"movie","name":"Filme Um"}]}]}"""
+                "/api/addons/catalog/" in path -> """{"ok":true,"items":[{"id":"sx:1","type":"movie","name":"Filme Um","poster":"","genres":["Drama"],"source":"own","campo_novo":1}],"has_more":false}"""
+                path.endsWith("/api/addons/search") -> """{"ok":true,"query":"um","rows":[{"addon":"a","items":[{"id":"sx:1","type":"movie","name":"Filme Um","source":"none"}]}]}"""
                 "/api/addons/subtitles/" in path -> """{"ok":true,"subtitles":[{"id":"1","url":"https://s.exemplo.invalid/pt.srt","lang":"por","label":"Português","track":"/api/addons/subtitle?url=x"}],"addons":[]}"""
                 "/api/addons/meta/" in path && path.endsWith("nada") -> """{"ok":false,"meta":null,"addons":[]}"""
                 "/api/addons/meta/" in path -> """{"ok":true,"meta":{"id":"tt9","type":"series","name":"Série","videos":[{"id":"tt9:1:1","title":"Piloto","season":1,"episode":1}]}}"""
@@ -387,8 +387,10 @@ class AddonTitlesTest {
             )
             val row = api.addonCatalogs().catalogs.single()
             assertEquals("Addon Um", row.addon_name)
-            assertEquals("Filme Um", api.addonCatalog(row).items.single().name)
-            assertEquals(1, api.addonSearch(" um ").rows.single().items.size)
+            val film = api.addonCatalog(row).items.single()
+            assertEquals("Filme Um", film.name)
+            assertEquals("own", film.toVodTitle().source)
+            assertEquals("none", api.addonSearch(" um ").rows.single().items.single().toVodTitle().source)
             assertEquals("Piloto", api.addonMeta("series", "tt9")!!.videos.single().title)
             assertNull(api.addonMeta("series", "nada"))
             assertTrue(api.addonStreams("series", "tt9:1:1").single().playable)
