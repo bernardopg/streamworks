@@ -723,6 +723,7 @@ from addon_registry import AddonRegistry  # noqa: E402
 import device_tokens  # noqa: E402
 import playback_stats  # noqa: E402
 import config_entities  # noqa: E402
+import config_sync  # noqa: E402
 import iptv_vod_sources  # noqa: E402
 import hub_preferences  # noqa: E402
 import runtime_settings  # noqa: E402
@@ -4685,9 +4686,13 @@ _QUEUE_WAITERS = threading.BoundedSemaphore(2)
 
 
 def _queue_signal() -> tuple[int, str]:
-    """O replace atômico publica um UUID novo por pedido. Não leia o JSON."""
+    """O replace atômico publica um nome novo por pedido. Não leia o JSON.
+
+    Mudança de configuração feita aqui também acorda a máquina de cálculo.
+    """
     pending = DATA_DIR / "pipeline-queue" / "pending"
     names = sorted(path.name for path in pending.glob("*.json"))
+    names += config_sync.pending_names(DATA_DIR)
     return len(names), hashlib.sha256(os.fsencode("\0".join(names))).hexdigest()
 
 
@@ -9309,6 +9314,12 @@ def make_handler(
                 )
                 return
 
+            if parsed.path == "/api/config-sync":
+                json_response(
+                    self, config_sync.status(DATA_DIR), cache_control="no-store"
+                )
+                return
+
             if parsed.path == "/api/runtime-settings":
                 json_response(
                     self, runtime_settings.payload(CONFIG_DIR), cache_control="no-store"
@@ -9816,6 +9827,7 @@ def make_handler(
                             self, {"ok": False, "error": str(exc)}, status=400
                         )
                         return
+                    config_sync.record_item(DATA_DIR, result["kind"], payload)
                     json_response(self, result)
                     return
 
@@ -9935,6 +9947,7 @@ def _save_runtime(path: str, data: dict) -> dict:
     result = runtime_settings.save(CONFIG_DIR, data.get("env"))
     if result["ok"]:
         new = result["env"]
+        config_sync.record_settings(DATA_DIR, old, new)
         for key in sorted(old.keys() | new.keys()):
             if old.get(key) != new.get(key):
                 config_entities._audit(
@@ -10053,7 +10066,9 @@ def _save_config(name: str, content: object, fmt_hint: str | None = None) -> dic
             )
         except OSError:
             pass  # backup é best-effort; não bloqueia o save
+    before = config_sync.digest(path)
     path.write_text(text, encoding="utf-8")
+    config_sync.record_file(DATA_DIR, name, before, text)
     return {"ok": True, "name": name, "bytes": len(text.encode("utf-8"))}
 
 

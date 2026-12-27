@@ -105,10 +105,29 @@ Telegram e do TMDB. Não imprima a saída de `runtime_settings.py --export`,
 não habilite rastreamento do shell e evite registrar o ambiente inteiro.
 
 Essa precedência vale para processos que compartilham os volumes. Com cálculo
-e publicação em máquinas distintas, a publicação copia `config/` do cálculo
-para o host. Alterações no host não voltam automaticamente ao cálculo e uma
-nova cópia pode substituí-las. O arquivo `data/runtime_secrets.json` fica
-fora dessa cópia. Configure as credenciais na máquina consumidora. O gateway
+e publicação em máquinas distintas, a fonte de verdade é a `config/` do
+cálculo, e o host recebe uma cópia dela em todo batimento do `publish`. O que
+o Hub do host muda (fontes, filtros, hosts, EPGs, aliases, descoberta e
+ajustes) faz este caminho:
+
+1. o control-room grava a mudança na `config/` do host e anota a operação em
+   `data/config-changes/pending/`. Ele só anota quando o `publish-source.json`
+   diz que aquela máquina é o destino da publicação;
+2. a anotação acorda o `streamworks-queue-watch`; sem ele, espera o próximo
+   batimento;
+3. o `publish_to_host.sh` traz as anotações e `src/config_sync.py` as repete
+   na `config/` do cálculo, com as mesmas validações. Vale a operação, não o
+   arquivo: linhas que a quarentena ou o bot mudaram nesse meio-tempo ficam;
+4. só então a `config/` volta ao host. Se ficou alguma mudança por aplicar,
+   aqui ou lá, a cópia espera o ciclo seguinte.
+
+Edição do arquivo inteiro (modo avançado) só entra se o arquivo do cálculo
+ainda for o que a pessoa viu. O que é recusado volta ao valor anterior e
+aparece com o motivo, por sete dias, no topo de **Configurações**; o registro
+fica em `data/config-changes/results.json`.
+
+O arquivo `data/runtime_secrets.json` fica fora desse caminho. Configure as
+credenciais na máquina consumidora. O gateway
 lê a credencial de playlist do próprio ambiente ao iniciar.
 
 Para conferir o que um job enxerga:

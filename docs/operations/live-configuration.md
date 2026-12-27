@@ -52,9 +52,10 @@ versão anterior num arquivo `.bak`. Restaurar um item apagado o devolve no fim
 da lista; nos EPGs e nos aliases a ordem é a prioridade, então prefira
 **Desligar** a apagar.
 
-Quando o servidor que publica não é o que executa o pipeline, a mudança chega
-aos jobs pela sincronização de configuração descrita em
-[Stack Docker](docker-local.md).
+Quando o servidor que publica não é o que executa o pipeline, a mudança viaja
+até a máquina dos jobs e vale no primeiro job depois de chegar. O topo da tela
+mostra quantas estão a caminho e as que foram recusadas, com o motivo. O
+caminho está em [Stack Docker](docker-local.md#precedência-da-configuração-nos-jobs).
 
 ## Segredos
 

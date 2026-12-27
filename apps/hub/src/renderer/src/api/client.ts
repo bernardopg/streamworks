@@ -924,6 +924,18 @@ export async function applyConfigItem(kind: ConfigItemKind, action: ConfigItemAc
   return post('/api/config-items', { kind, ...action })
 }
 
+export interface ConfigSyncStatus {
+  ok: boolean
+  /** O servidor só publica: os jobs rodam em outra máquina. */
+  enabled: boolean
+  pending: number
+  rejected: { at: string; kind: string; id: string; error: string }[]
+}
+
+export async function getConfigSync(): Promise<ConfigSyncStatus> {
+  return get('/api/config-sync')
+}
+
 export async function saveConfig(
   name: ConfigName,
   content: unknown,
