@@ -36,7 +36,7 @@ O job VOD busca as próprias fontes VOD (PIPE-03), e o gate compara títulos dis
 
 - [x] Gate do VOD por títulos distintos (do `funnel.json`).
 - [x] Fetch próprio das fontes VOD, desacoplado do daily (PIPE-03).
-- [ ] Revalidação incremental diária dos títulos publicados mais vistos.
+- [x] Revalidação incremental diária dos títulos publicados mais vistos.
 
 ## Critérios de aceite
 
@@ -66,3 +66,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
   publicado; sem banco legível, vale a regra por endereços.
 
 - 2026-12-27: o job de VOD coleta a própria lista (`sources-vod.txt`, PIPE-03) quando ela existe. Falta ativar em produção, medir e revalidar todo dia os títulos mais vistos.
+
+- 2026-12-27: `streamworks vod-recheck` fecha o daily. Testa as fontes dos 1.000 filmes mais votados no TMDB, as reproduções que falharam e o que já falhava. Quem falha em dois dias diferentes sai do Cinema por `vod-dead.json`, sem republicar o banco. O histórico assistido fica no servidor, por isso a procura vem dos votos. Ensaio com 100 filmes do catálogo publicado: 1.009 endereços em 48 s, 3,6% fora do ar. Falta medir dois dias de produção. Séries só entram por falha relatada.

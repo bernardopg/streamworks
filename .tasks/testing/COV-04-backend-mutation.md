@@ -24,13 +24,13 @@ jobs — e fortalecer as asserções onde mutantes sobrevivem.
 - [x] Rodar nos módulos de catálogo e pipeline e listar mutantes sobreviventes por arquivo.
 - [x] Escrever asserções que matem os mutantes relevantes; mutante equivalente fica justificado na tarefa.
 - [x] Agendar a mutação como job manual/semanal (não no PR) com o relatório como artifact.
-- [ ] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz.
+- [x] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz.
 
 ## Critérios de aceite
 
 - [ ] `src/` continua em 100% de linhas e branches no workflow `Coverage`.
 - [x] Taxa de mutantes mortos de pelo menos 85% nos módulos de catálogo e pipeline, com os sobreviventes justificados.
-- [ ] Cada defeito achado tem teste de regressão que falha sem a correção.
+- [x] Cada defeito achado tem teste de regressão que falha sem a correção.
 
 ## Notas de regressão
 
@@ -40,3 +40,5 @@ jobs — e fortalecer as asserções onde mutantes sobrevivem.
 - 2026-12-26: `tools/coverage/mutation_python.sh` e o workflow semanal `mutation.yml`. O recorte são nove funções puras de identidade de URL, escolha de origem no merge e chave do Cinema: 180 de 187 mutantes mortos (pipeline 81/85, catálogo 86/89, VOD 13/13). Os sete restantes são equivalentes: quatro em `_first_url` (capitalização do SQL e do codec, ordem de bytes) e três em `canonicalize_stream_url` (limite do `split` e colchetes que `hostname` já tirou). Falta estender o recorte a filtros, playlists, transcode e jobs.
 
 - 2026-12-27: recorte ampliado para jobs, ajustes, filtros, playlists e transcode, com piso de 85% por arquivo. 388 de 407 mutantes mortos (95,3%): pipeline 118/124, catálogo 86/89, VOD 13/13, ajustes 17/19, Control Room 154/162. Os 19 restantes foram lidos e são equivalentes. A mutação não achou defeito novo.
+
+- 2026-12-27: o workflow `mutation.yml` no `main` repetiu 388 de 407 (95,3%). O critério de 100% continua aberto: o workflow `Coverage` mede 99,12% em `src/` (180 linhas e 153 ramos sem teste).

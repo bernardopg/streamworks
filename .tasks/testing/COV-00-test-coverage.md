@@ -33,7 +33,7 @@ antes do usuário. Divisão, metas e critérios de medição em [README.md](READ
 - [ ] [COV-10](COV-10-android-instrumented.md): Android instrumentado: Compose UI e cobertura no emulador
 - [x] [COV-11](COV-11-dashboard-js.md): Relatório estático: instrumentar app.js e chegar a 80%
 - [ ] [COV-12](COV-12-e2e-real-backend.md): E2E do app completo contra o backend real (web e Electron)
-- [ ] [COV-13](COV-13-pipeline-container-scale.md): Pipeline completo em container com fixtures de escala e limite de memória
+- [x] [COV-13](COV-13-pipeline-container-scale.md): Pipeline completo em container com fixtures de escala e limite de memória
 - [ ] [COV-14](COV-14-devices-simulators.md): Dispositivos e simuladores: PWA no iOS, Android e Electron empacotado
 - [x] [COV-15](COV-15-fuzzing.md): Ampliar fuzzing para EPG, HLS, URLs do proxy e configuração
 - [ ] [COV-16](COV-16-final-validation.md): Validação final do épico de cobertura
