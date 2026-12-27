@@ -32,7 +32,7 @@ import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from concurrent.futures import Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -9411,6 +9411,16 @@ def make_handler(
                 json_response(
                     self, addon_body, status=addon_status, cache_control="no-store"
                 )
+                # AUD-32: quantos títulos os addons acrescentam ao VOD do run.
+                # Depois da resposta: a conta não atrasa a fileira.
+                with suppress(OSError):
+                    playback_stats.record_addon_titles(
+                        DATA_DIR,
+                        vod_store.run_id(),
+                        playback_stats.addon_states(
+                            parsed.path, addon_body, addon_hub.LOCAL_KEY
+                        ),
+                    )
                 return
 
             if parsed.path == "/api/guide/now":

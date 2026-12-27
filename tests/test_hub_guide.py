@@ -546,3 +546,121 @@ def test_wait_ready_and_invalidate_and_programmes_window() -> None:
     index.invalidate()
     index.ensure_fresh()
     assert len(started) == 2
+
+
+# ------------------------------------------ guia pelo nome do canal (PIPE-08)
+
+
+def _programme(channel: str, title: str) -> str:
+    return (
+        f'<programme channel="{channel}" start="20261101140000 +0000" '
+        f'stop="20261101160000 +0000"><title>{title}</title></programme>'
+    )
+
+
+NAMED_GUIDE = (
+    "<tv>"
+    '<channel id="GloboRJ.br"><display-name>Globo Rio</display-name></channel>'
+    '<channel id="Espaco.br"><display-name>Canal Espaço HD</display-name></channel>'
+    '<channel id="Desenho.us"><display-name>Desenho</display-name></channel>'
+    '<channel id="solto"><display-name>Solto</display-name></channel>'
+    + _programme("GloboRJ.br", "Jornal do Rio")
+    + _programme("Espaco.br", "Filme da Tarde")
+    + _programme("Desenho.us", "Cartoon")
+    + _programme("solto", "Sem país")
+    + "</tv>"
+).encode()
+
+
+def _extinf(tvg_id: str, name: str, country: str = "BR") -> str:
+    place = f' tvg-country="{country}"' if country else ""
+    return (
+        f'#EXTINF:-1{place} tvg-id="{tvg_id}" tvg-name="{name}",{name} • Abertos\n'
+        "http://stream.test/x\n"
+    )
+
+
+def _named_index(tmp_path, *entries: str) -> hub_guide.GuideIndex:
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text("#EXTM3U\n" + "".join(entries), encoding="utf-8")
+    output = tmp_path / "index.json.gz"
+    hub_guide.build_snapshot(
+        playlist,
+        output,
+        urls=lambda: ["https://epg.test/a.xml"],
+        fetch=lambda _url: NAMED_GUIDE,
+        clock=lambda: NOW,
+    )
+    # Quem responde é o servidor, com o arquivo pronto e o id original.
+    return hub_guide.GuideIndex(
+        lambda: [],
+        lambda: [],
+        fetch=lambda _url: b"",
+        clock=lambda: NOW,
+        snapshot_path=output,
+    )
+
+
+def _titles(index: hub_guide.GuideIndex, *ids: str) -> dict[str, str]:
+    index.ensure_fresh()
+    return {key: row["now"]["title"] for key, row in index.lookup(ids).items()}
+
+
+def test_an_unknown_id_gets_the_guide_of_its_channel_name(tmp_path) -> None:
+    index = _named_index(
+        tmp_path,
+        _extinf("fonte-a-globo-rj-abertos", "Globo RJ [FHD]"),
+        _extinf("5161", "Canal Espaço"),
+    )
+
+    assert _titles(index, "fonte-a-globo-rj-abertos", "5161") == {
+        "fonte-a-globo-rj-abertos": "Jornal do Rio",
+        "5161": "Filme da Tarde",
+    }
+    # Só os dois canais pedidos: o resto do guia não entra de carona.
+    assert index.status()["channels"] == 2
+
+
+def test_the_country_must_agree_and_be_known(tmp_path) -> None:
+    index = _named_index(
+        tmp_path,
+        _extinf("a-desenho", "Desenho"),
+        _extinf("a-sem-pais", "Globo RJ", country=""),
+        _extinf("a-solto", "Solto"),
+        # O número é outro sinal, com outra grade.
+        _extinf("a-numerado", "Globo RJ 2"),
+    )
+
+    assert _titles(index, "a-desenho", "a-sem-pais", "a-solto", "a-numerado") == {}
+    # Nada disso entra no índice: nome sem par não abre a porta para o guia todo.
+    assert index.status()["channels"] == 0
+
+
+def test_an_id_shared_by_different_channels_stays_without_a_guide(tmp_path) -> None:
+    index = _named_index(
+        tmp_path,
+        _extinf("5060", "Globo RJ"),
+        _extinf("5060", "Canal Espaço"),
+        _extinf("7070", "Globo RJ"),
+        _extinf("7070", "Outro Canal"),
+        # Dois nomes do mesmo canal levam ao mesmo guia.
+        _extinf("8080", "Globo RJ"),
+        _extinf("8080", "Globo Rio"),
+    )
+
+    assert _titles(index, "5060", "7070", "8080") == {"8080": "Jornal do Rio"}
+
+
+def test_an_id_the_guide_knows_is_not_renamed(tmp_path) -> None:
+    index = _named_index(
+        tmp_path,
+        _extinf("Espaco.br", "Globo RJ"),
+        _extinf("globo_rj.br", "Canal Espaço"),
+        # Id sem letra nem número suficiente não tem chave de apelido.
+        _extinf("--", "Globo RJ"),
+    )
+
+    assert _titles(index, "espaco.br", "globo_rj.br", "--") == {
+        "espaco.br": "Filme da Tarde",
+        "globo_rj.br": "Jornal do Rio",
+    }

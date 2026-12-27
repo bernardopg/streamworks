@@ -284,6 +284,28 @@ No laptop:
   seção `playback` no funil de cada run com eventos
   (`run_funnel.py --refresh-playback`). Falha aqui só deixa a seção um ciclo
   atrás.
+- **Consumo no funil (PIPE-08):** a seção `consumo` mede o que o usuário
+  encontra, à parte do probe. Cada taxa sai como `{"n", "de", "pct"}`, com o
+  denominador explícito (`src/run_consumption.py`):
+
+  | Seção | Denominador | Medidas |
+  |---|---|---|
+  | `linear` | canais (cards) com ao menos uma variante `ok` | reserva, logo e o detalhe por gênero |
+  | `linear.logos` | também os streams publicados | logo acessível e as 15 fontes que mais perdem |
+  | `linear.guia` | canais de TV, sem as rádios | `tvg-id` vindo da fonte, `tvg-id` ambíguo e programa no ar em +0, +3, +6, +9 e +12 h |
+  | `vod` (no funil do run VOD) | títulos sem conteúdo adulto | capa, ficha, ano, gênero e reserva |
+
+  O guia é o `data/guide/index.json.gz` que existe na hora do funil, com a
+  idade dele ao lado. Guia com 12 h ou mais não é medido, porque o
+  control-room também o descarta. Para medir um run já publicado sem gravar
+  nada: `run_funnel.py <run> --stdout`.
+- **Títulos dos addons no funil (AUD-32):** o control-room conta, em
+  `data/playback-stats/addons-<run>.json`, de onde toca cada filme e série que
+  os addons mostraram. O funil do run VOD ganha a seção `addons`:
+  `titulos_vistos`, `tocam_pela_casa`, `ganhos_via_addon`, `sem_fonte` e
+  `nao_perguntados`. `ganhos_via_addon` é um piso: só entra o título que alguém
+  abriu, que a casa não tem e para o qual um addon entregou stream tocável.
+  Nenhum pedido a mais é feito aos addons, e do título fica só um resumo do id.
 - **Versões visíveis:** antes de cada job, `laptop_job.sh` grava checkout,
   branch, alterações locais e revisão da imagem em
   `data/run-state/compute-versions.json`; `publish_status.py` leva esse

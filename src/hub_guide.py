@@ -30,7 +30,7 @@ import time
 import unicodedata
 import xml.etree.ElementTree as ElementTree
 from bisect import bisect_right
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -57,6 +57,8 @@ SNAPSHOT_SCHEMA = "streamworks-guide/v1"
 #: cálculo o refaz a cada 6 h. Passou disso, ela está fora do ar.
 SNAPSHOT_MAX_AGE_SECONDS = 12 * 3600
 _TVG_ID = re.compile(r'tvg-id="([^"]+)"')
+_TVG_NAME = re.compile(r'tvg-name="([^"]+)"')
+_TVG_COUNTRY = re.compile(r'tvg-country="([A-Za-z]{2})"')
 MAX_IDS_PER_REQUEST = 200
 TITLE_LIMIT = 160
 DESCRIPTION_LIMIT = 280
@@ -105,6 +107,16 @@ def guide_key(text: str) -> str:
     plain = plain.encode("ascii", "ignore").decode("ascii").lower()
     key = _NOT_ALNUM.sub("", _QUALITY_TOKEN.sub(" ", plain))
     return key if len(key) >= _MIN_KEY_LENGTH else ""
+
+
+def name_key(name: str, country: str) -> str:
+    """Nome de canal com o país: "Globo RJ" do Brasil vira `globorj.br`.
+
+    O país é obrigatório porque o mesmo nome existe em vários lugares com
+    grades diferentes ("Cartoon Network", "24 Horas").
+    """
+    key = guide_key(name)
+    return f"{key}.{country.strip().lower()}" if key and country.strip() else ""
 
 
 def _offset_seconds(offset: str) -> float | None:
@@ -162,6 +174,8 @@ def parse_xmltv(
     window_end: float,
     wanted_keys: set[str] | frozenset[str] | None = None,
     aliases: dict[str, str] | None = None,
+    wanted_names: set[str] | frozenset[str] = frozenset(),
+    names: dict[str, str] | None = None,
 ) -> dict[str, list[Programme]]:
     """Lê `<programme>` em streaming, filtrando por canal e janela de tempo.
 
@@ -170,20 +184,32 @@ def parse_xmltv(
     do catálogo raramente batem letra por letra com os do guia. `aliases`
     recebe chave → id do guia para os canais que tiveram programa.
 
+    `wanted_names` são nomes com país (`name_key`) de canais cujo id pode não
+    existir em guia nenhum. O país do lado do guia é o sufixo do id
+    (`globorj.br`); id sem ele não casa por nome. `names` recebe nome → id do
+    guia.
+
     O canal é decidido antes das datas: a maior parte de um guia é de canal
     fora do catálogo, e converter as datas de todos custava minutos de CPU.
     """
     found: dict[str, list[Programme]] = {}
     accepted: dict[str, bool] = {}
     keys_of: dict[str, set[str]] = {}
+    names_of: dict[str, set[str]] = {}
 
-    def accept(channel: str, names: Iterable[str] = ()) -> bool:
-        keys = {key for key in map(guide_key, (channel, *names)) if key}
+    def accept(channel: str, display_names: Iterable[str] = ()) -> bool:
+        display_names = list(display_names)
+        keys = {key for key in map(guide_key, (channel, *display_names)) if key}
         keys_of[channel] = keys
+        if wanted_names:
+            stem, _, country = channel.rpartition(".")
+            named = {name_key(name, country) for name in (stem, *display_names)}
+            names_of[channel] = named & wanted_names
         decision = (
             wanted_ids is None
             or channel in wanted_ids
             or bool(wanted_keys and not keys.isdisjoint(wanted_keys))
+            or bool(names_of.get(channel))
         )
         accepted[channel] = decision
         return decision
@@ -228,6 +254,10 @@ def parse_xmltv(
         for channel in found:
             for key in keys_of.get(channel, ()):
                 aliases.setdefault(key, channel)
+    if names is not None:
+        for channel in found:
+            for name in names_of.get(channel, ()):
+                names.setdefault(name, channel)
     return found
 
 
@@ -261,7 +291,10 @@ class GuideIndex:
         snapshot_path: Path | None = None,
         window_before: float = WINDOW_BEFORE_SECONDS,
         window_after: float = WINDOW_AFTER_SECONDS,
+        channel_names: Mapping[str, set[str]] | None = None,
     ) -> None:
+        #: `tvg-id` → nomes com país (`name_key`) das entradas que o usam.
+        self._channel_names = channel_names or {}
         self._urls = urls
         self._wanted_ids = wanted_ids
         self._fetch = fetch
@@ -388,6 +421,10 @@ class GuideIndex:
         wanted_keys = {key for key in map(guide_key, wanted) if key}
         merged: dict[str, list[Programme]] = {}
         aliases: dict[str, str] = {}
+        wanted_names = {
+            name for names in self._channel_names.values() for name in names if name
+        }
+        by_name: dict[str, str] = {}
         errors: list[str] = []
         try:
             for url, raw in self._fetch_all(list(self._urls())):
@@ -402,6 +439,8 @@ class GuideIndex:
                         window_end=now + self._window_after,
                         wanted_keys=wanted_keys,
                         aliases=aliases,
+                        wanted_names=wanted_names,
+                        names=by_name,
                     )
                 except Exception as exc:  # um guia ruim não derruba os outros
                     errors.append(f"{_safe_host(url)}: {type(exc).__name__}")
@@ -415,6 +454,7 @@ class GuideIndex:
                 channel: sorted(items, key=lambda item: item.start)
                 for channel, items in merged.items()
             }
+            self._alias_by_name(indexed, aliases, by_name)
             with self._lock:
                 self._programmes = indexed
                 self._starts = {
@@ -433,6 +473,27 @@ class GuideIndex:
                 self._loading = False
                 self._errors = errors
             self._built.set()
+
+    def _alias_by_name(
+        self,
+        indexed: Mapping[str, list[Programme]],
+        aliases: dict[str, str],
+        by_name: Mapping[str, str],
+    ) -> None:
+        """Dá guia, pelo nome, ao `tvg-id` que nenhum guia conhece.
+
+        Metade dos canais de TV publicados tem um id que só a fonte ou o
+        normalize entende. O apelido resolve no servidor: o id do canal, que é
+        a identidade dele nas preferências, não muda. Id usado por canais de
+        nomes diferentes só ganha guia se todos levarem ao mesmo.
+        """
+        for tvg_id, names in self._channel_names.items():
+            key = guide_key(tvg_id)
+            if not key or tvg_id in indexed or aliases.get(key) in indexed:
+                continue
+            targets = {by_name.get(name, "") for name in names}
+            if len(targets) == 1 and (target := targets.pop()):
+                aliases[key] = target
 
     def programmes(self, channel_id: str, start: float, end: float) -> list[Programme]:
         """Programas de um canal entre ``start`` e ``end`` (para o catch-up)."""
@@ -531,6 +592,30 @@ def playlist_tvg_ids(path: Path) -> set[str]:
     return ids
 
 
+def playlist_channel_names(path: Path) -> dict[str, set[str]]:
+    """`tvg-id` → nomes com país das entradas da playlist, para o guia.
+
+    Entrada sem país entra com nome vazio: não casa com nada e impede que um
+    id compartilhado por outro canal ganhe guia por engano.
+    """
+    names: dict[str, set[str]] = {}
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            if not line.startswith("#EXTINF"):
+                continue
+            tvg_id, name, country = (
+                match.group(1).strip() if match else ""
+                for match in (
+                    _TVG_ID.search(line),
+                    _TVG_NAME.search(line),
+                    _TVG_COUNTRY.search(line),
+                )
+            )
+            if tvg_id:
+                names.setdefault(tvg_id.lower(), set()).add(name_key(name, country))
+    return names
+
+
 def build_snapshot(
     playlist: Path,
     output: Path,
@@ -545,7 +630,13 @@ def build_snapshot(
     serve melhor do que um vazio.
     """
     wanted = playlist_tvg_ids(playlist)
-    index = GuideIndex(urls, lambda: wanted, fetch=fetch, clock=clock)
+    index = GuideIndex(
+        urls,
+        lambda: wanted,
+        fetch=fetch,
+        clock=clock,
+        channel_names=playlist_channel_names(playlist),
+    )
     index.rebuild()
     status = index.status()
     if status["channels"]:

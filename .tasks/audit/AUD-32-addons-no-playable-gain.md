@@ -38,7 +38,7 @@ O cliente chama o addon direto (o protocolo exige CORS), e o host guarda só a l
 - [ ] Cliente (Hub e Android) chama os addons direto; agregação no host fica opcional.
 - [x] Ponte IMDb por tabela indexada (não `LIKE` sobre JSON), com ano (AUD-26).
 - [x] Marcar ou esconder título de addon sem fonte tocável (servidor e Hub; falta o cartão do Android).
-- [ ] Medir títulos ganhos via addon no `funnel.json`.
+- [x] Medir títulos ganhos via addon no `funnel.json`.
 
 ## Critérios de aceite
 
@@ -70,5 +70,10 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
   fileira, catálogo de 24/12): 45 filmes e 48 séries. A premissa de "ganho de
   cerca de zero" valia antes das fichas de AUD-07 e AUD-26; o que faltava era
   dizer no cartão o que toca (`source` em `docs/architecture/addons.md`).
+- 2026-12-27, medida por run: seção `addons` do funil do VOD
+  (`docs/operations/docker-local.md`). `ganhos_via_addon` conta o título que
+  alguém abriu, a casa não tem e um addon entregou tocável; é um piso, porque
+  perguntar por todos custaria um pedido por título. Primeiro valor real
+  depois do deploy.
 
 - Fase 2 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

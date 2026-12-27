@@ -36,9 +36,15 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   roda os jobs e as que foram recusadas, com o motivo.
 - Cinema: nas fileiras dos addons, o cartão do Hub diz quando o título está no
   catálogo e quando nenhum addon ligado tem fonte para ele.
+- Pipeline: o funil de cada run mede o que o usuário encontra: logo, guia por
+  horário e reserva dos canais; capa, ficha e reserva dos filmes e séries; e
+  quantos títulos os addons acrescentaram.
 
 ### Alterado
 
+- Guia: canal que a fonte publica sem `tvg-id` conhecido ganha a programação
+  pelo nome e pelo país. Na primeira medição, 39 canais de TV a mais (Gazeta,
+  Globo SP, Record Bahia).
 - Android: a barra inferior (trilho lateral no tablet) substitui a gaveta, com
   Início, Ao vivo, Cinema, Minha lista e Buscar. Cada seção guarda a rolagem.
   Servidor, atualização, addons, estatísticas e diagnóstico ficam em

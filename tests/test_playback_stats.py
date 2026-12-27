@@ -390,3 +390,107 @@ def test_section_ignores_a_file_of_another_run(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     assert playback_stats.section_for_run(tmp_path, VOD_RUN) is None
+
+
+# ------------------------------------------------ títulos dos addons (AUD-32)
+
+ADDON_RUN = "vod-run-aud32"
+
+
+def _item(content_id: str, source: str | None = None, kind: str = "movie") -> dict:
+    item = {"type": kind, "id": content_id}
+    return item if source is None else {**item, "source": source}
+
+
+def _states(path: str, payload: dict) -> list[str]:
+    return sorted(playback_stats.addon_states(path, payload, "streamworks").values())
+
+
+def test_a_row_says_where_each_title_plays() -> None:
+    payload = {
+        "items": [
+            _item("tt0000001", "own"),
+            _item("tt0000002", "none"),
+            _item("tt0000003"),
+            # Canal e item sem id não são título.
+            _item("canal", kind="tv"),
+            _item(""),
+        ]
+    }
+    expected = ["casa", "nao_perguntado", "sem_fonte"]
+
+    assert _states("/api/addons/catalog/a/movie/top", payload) == expected
+    assert _states("/api/addons/search", {"rows": [payload, {}]}) == expected
+    assert _states("/api/addons", {"ok": True}) == []
+
+
+def test_only_a_playable_stream_counts_as_gained() -> None:
+    path = "/api/addons/streams/movie/tt0000003"
+
+    def states(*streams: dict, ok: bool = True) -> list[str]:
+        return _states(path, {"ok": ok, "streams": list(streams)})
+
+    addon = {"addon": "x", "playable": True}
+    assert states(addon) == ["addon"]
+    assert states(addon, {"addon": "streamworks", "playable": True}) == ["casa"]
+    assert states({"addon": "x", "playable": False}) == ["sem_fonte"]
+    assert states(addon, ok=False) == []
+    assert _states("/api/addons/streams/tv/x", {"ok": True}) == []
+
+
+def test_episodes_count_as_one_title() -> None:
+    def key(content_id: str) -> set[str]:
+        path = f"/api/addons/streams/series/{content_id}"
+        return set(playback_stats.addon_states(path, {"ok": True}, "streamworks"))
+
+    assert key("tt0000009%3A1%3A2") == key("tt0000009:2:1") == key("tt0000009")
+    assert key("tmdb:603:1:2") == key("tmdb:603") != key("tmdb:604")
+
+
+def test_a_title_only_moves_up_and_is_counted_once(tmp_path: Path) -> None:
+    def record(states: dict[str, str]) -> int:
+        return playback_stats.record_addon_titles(tmp_path, ADDON_RUN, states)
+
+    assert record({"a": "nao_perguntado", "b": "sem_fonte", "c": "casa"}) == 3
+    # A fileira aberta de novo não muda nada e não regrava o arquivo.
+    assert record({"a": "nao_perguntado", "c": "sem_fonte"}) == 0
+    assert record({"a": "addon"}) == 1
+    assert record({}) == 0
+    assert playback_stats.record_addon_titles(tmp_path, "", {"a": "casa"}) == 0
+
+    section = playback_stats.sections_for_run(tmp_path, ADDON_RUN)["addons"]
+    assert section.pop("atualizado_em")
+    assert section == {
+        "titulos_vistos": 3,
+        "tocam_pela_casa": 1,
+        "ganhos_via_addon": 1,
+        "sem_fonte": 1,
+        "nao_perguntados": 0,
+    }
+
+
+def test_the_title_count_has_a_ceiling(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(playback_stats, "MAX_ADDON_TITLES", 1)
+
+    titles = {"a": "sem_fonte", "b": "casa"}
+    assert playback_stats.record_addon_titles(tmp_path, ADDON_RUN, titles) == 1
+    # No teto, o título já conhecido ainda pode subir.
+    assert playback_stats.record_addon_titles(tmp_path, ADDON_RUN, {"a": "casa"}) == 1
+
+
+def test_refresh_writes_the_addons_section_beside_playback(tmp_path: Path) -> None:
+    folder = tmp_path / "vod-reports" / "2026-12-27"
+    folder.mkdir(parents=True)
+    funnel_path = folder / f"funnel-{ADDON_RUN}.json"
+    funnel_path.write_text(
+        json.dumps({"run_id": ADDON_RUN, "playback": {"vod": {"tentativas": 1}}}),
+        encoding="utf-8",
+    )
+    playback_stats.record_addon_titles(tmp_path, ADDON_RUN, {"a": "addon"})
+
+    assert playback_stats.refresh_funnels(tmp_path) == 1
+    assert playback_stats.refresh_funnels(tmp_path) == 0
+
+    funnel = json.loads(funnel_path.read_text(encoding="utf-8"))
+    assert funnel["addons"]["ganhos_via_addon"] == 1
+    assert funnel["playback"] == {"vod": {"tentativas": 1}}

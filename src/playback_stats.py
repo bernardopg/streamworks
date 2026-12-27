@@ -14,10 +14,16 @@ até o primeiro quadro, uma classe curta de erro e o tipo de cliente.
 O control-room soma os eventos em ``data/playback-stats/<tipo>-<run>.json``,
 no host de publicação. O job de publicação do laptop traz esses arquivos e
 ``refresh_funnels`` grava a seção ``playback`` no ``funnel-<run>.json``.
+
+A mesma pasta guarda ``addons-<run>.json``: de onde toca cada título que os
+addons mostraram, no VOD daquele run (AUD-32). O servidor já responde isso nas
+fileiras e na ficha; aqui só se conta, sem pedir nada a mais aos addons. Do
+título fica um resumo curto do id, o bastante para não contar duas vezes.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import threading
@@ -25,6 +31,7 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 SCHEMA = 1
 STATS_DIRNAME = "playback-stats"
@@ -42,6 +49,12 @@ STARTUP_BUCKETS_MS = (500, 1000, 2000, 3000, 5000, 8000, 13000, 20000, 30000)
 #: Arquivo de run sem evento novo há mais que isto sai do host. Dois runs por
 #: dia dão uns 180 arquivos pequenos nesse prazo.
 RETENTION_DAYS = 90
+ADDON_KIND = "addons"
+#: De onde o título toca, do estado mais fraco ao mais forte. Um título só
+#: sobe: a fileira diz "nao_perguntado" e a ficha, depois, "addon".
+ADDON_STATES = ("nao_perguntado", "sem_fonte", "addon", "casa")
+#: Títulos guardados por run. Passou disso, os novos não entram na conta.
+MAX_ADDON_TITLES = 5000
 
 _TOKEN = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,39}$")
 _EVENT_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
@@ -250,6 +263,133 @@ def summary(stats: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _base_id(content_id: str) -> str:
+    """``tt123:1:2`` é episódio da série ``tt123``: conta-se o título."""
+    parts = content_id.split(":")
+    return parts[0] if parts[0].startswith("tt") else ":".join(parts[:2])
+
+
+def _addon_title(content_type: object, content_id: object) -> str | None:
+    if content_type not in {"movie", "series"} or not content_id:
+        return None
+    text = f"{content_type}:{_base_id(str(content_id))}"
+    return hashlib.blake2s(text.encode(), digest_size=6).hexdigest()
+
+
+def addon_states(
+    path: str, payload: Mapping[str, Any], local_key: str
+) -> dict[str, str]:
+    """Título → de onde toca, lido de uma resposta de ``/api/addons/*``.
+
+    Fileira e busca trazem ``source``: ``own`` é a casa, ``none`` é sem fonte,
+    e ausente quer dizer que só a ficha pergunta ao addon de streams. A
+    resposta de streams resolve a dúvida: vale o que toca, não o que existe.
+    """
+    parts = path.strip("/").split("/")[2:]
+    states: dict[str, str] = {}
+    if len(parts) == 3 and parts[0] == "streams":
+        title = _addon_title(parts[1], unquote(parts[2]))
+        if title is None or not payload.get("ok"):
+            return {}
+        origins = {
+            stream.get("addon")
+            for stream in payload.get("streams") or []
+            if stream.get("playable")
+        }
+        if local_key in origins:
+            states[title] = "casa"
+        else:
+            states[title] = "addon" if origins else "sem_fonte"
+        return states
+    items = list(payload.get("items") or [])
+    for row in payload.get("rows") or []:
+        items.extend(row.get("items") or [])
+    for item in items:
+        title = _addon_title(item.get("type"), item.get("id"))
+        if title is not None:
+            states[title] = {"own": "casa", "none": "sem_fonte"}.get(
+                str(item.get("source") or ""), "nao_perguntado"
+            )
+    return states
+
+
+def record_addon_titles(
+    data_dir: Path,
+    run_id: str,
+    states: Mapping[str, str],
+    now: datetime | None = None,
+) -> int:
+    """Soma os títulos no arquivo do run; devolve quantos mudaram de estado."""
+    if not states or not _RUN_ID.match(run_id):
+        return 0
+    moment = now or datetime.now(timezone.utc)
+    path = stats_path(data_dir, ADDON_KIND, run_id)
+    changed = 0
+    with _LOCK:
+        new_run = not path.exists()
+        stored: dict[str, str] = _addon_stats(path)["titles"]
+        for title, state in states.items():
+            known = stored.get(title)
+            if known is None:
+                if len(stored) >= MAX_ADDON_TITLES:
+                    continue
+            elif ADDON_STATES.index(state) <= ADDON_STATES.index(known):
+                continue
+            stored[title] = state
+            changed += 1
+        if changed:
+            _write(
+                path,
+                {
+                    "schema": SCHEMA,
+                    "kind": ADDON_KIND,
+                    "run_id": run_id,
+                    "updated_at": moment.isoformat(timespec="seconds"),
+                    "titles": stored,
+                },
+            )
+            if new_run:
+                _prune(path.parent, moment)
+    return changed
+
+
+def _addon_stats(path: Path) -> dict[str, Any]:
+    """Arquivo de títulos com só os estados conhecidos; vazio se ilegível."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        titles = {k: v for k, v in data["titles"].items() if v in ADDON_STATES}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {"titles": {}}
+    return {**data, "titles": titles}
+
+
+def addon_summary(stats: Mapping[str, Any]) -> dict[str, Any]:
+    """Seção ``addons`` do funil, sobre os títulos vistos nos addons."""
+    values = list(stats["titles"].values())
+    counts = {state: values.count(state) for state in ADDON_STATES}
+    return {
+        "titulos_vistos": sum(counts.values()),
+        "tocam_pela_casa": counts["casa"],
+        # Piso: só conta o título que alguém abriu e o addon entregou fonte.
+        "ganhos_via_addon": counts["addon"],
+        "sem_fonte": counts["sem_fonte"],
+        "nao_perguntados": counts["nao_perguntado"],
+        "atualizado_em": stats.get("updated_at", ""),
+    }
+
+
+def sections_for_run(data_dir: Path, run_id: str) -> dict[str, Any]:
+    """Seções ``playback`` e ``addons`` de um run; só as que têm dados."""
+    sections: dict[str, Any] = {}
+    playback = section_for_run(data_dir, run_id)
+    if playback:
+        sections["playback"] = playback
+    addons = _addon_stats(stats_path(data_dir, ADDON_KIND, run_id))
+    if addons["titles"]:
+        sections[ADDON_KIND] = addon_summary(addons)
+    return sections
+
+
 def section_for_run(data_dir: Path, run_id: str) -> dict[str, Any] | None:
     """Seção ``playback`` de um run, por tipo, ou ``None`` sem eventos."""
     section: dict[str, Any] = {}
@@ -271,7 +411,7 @@ def _funnel_files(data_dir: Path, run_id: str) -> list[Path]:
 
 
 def refresh_funnels(data_dir: Path) -> int:
-    """Grava a seção ``playback`` nos funis dos runs que têm eventos.
+    """Grava as seções ``playback`` e ``addons`` nos funis dos runs com dados.
 
     Também atualiza o ``run-state/latest-funnel-<tipo>.json`` quando ele é do
     mesmo run. Retorna quantos arquivos mudaram.
@@ -290,9 +430,13 @@ def refresh_funnels(data_dir: Path) -> int:
             continue
         run_id = str(stats.get("run_id") or "")
         kind = str(stats.get("kind") or "")
-        if not _RUN_ID.match(run_id) or kind not in KINDS:
+        if not _RUN_ID.match(run_id) or kind not in (*KINDS, ADDON_KIND):
             continue
-        section = summary(stats)
+        section = (
+            addon_summary(_addon_stats(stats_file))
+            if kind == ADDON_KIND
+            else summary(stats)
+        )
         for path in [*_funnel_files(data_dir, run_id), *latest]:
             try:
                 funnel = json.loads(path.read_text(encoding="utf-8"))
@@ -300,11 +444,11 @@ def refresh_funnels(data_dir: Path) -> int:
                 continue
             if not isinstance(funnel, dict) or funnel.get("run_id") != run_id:
                 continue
-            playback = dict(funnel.get("playback") or {})
-            if playback.get(kind) == section:
+            # ``addons`` é seção própria; ``playback`` tem uma parte por tipo.
+            parent = funnel if kind == ADDON_KIND else funnel.setdefault("playback", {})
+            if parent.get(kind) == section:
                 continue
-            playback[kind] = section
-            funnel["playback"] = playback
+            parent[kind] = section
             _write(path, funnel)
             changed += 1
     return changed

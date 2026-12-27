@@ -10,6 +10,10 @@ O último degrau, "o usuário conseguiu assistir?", vem dos clientes: a seção
 ``playback`` é gravada depois, a cada ciclo da publicação, com o que eles
 relataram (``playback_stats.py``, ``--refresh-playback``).
 
+A seção ``consumo`` (``run_consumption.py``, PIPE-08) mede o que o usuário
+encontra: logo e guia por canal, capa e ficha por título. A seção ``addons``
+conta os títulos que os addons acrescentaram ao VOD do run (AUD-32).
+
 Só lê artefatos do run; não faz rede e não toca no catálogo.
 """
 
@@ -21,12 +25,15 @@ import contextlib
 import json
 import sqlite3
 import sys
+import time
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import hub_guide
 import playback_stats
+import run_consumption
 import validation_outcome
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -304,8 +311,14 @@ def load_cards(index_path: Path, run_id: str) -> list[dict[str, Any]] | None:
         if meta.get("run_id") != run_id:
             return None
         return [
-            {"variants": json.loads(variants or "[]")}
-            for (variants,) in conn.execute("SELECT variants FROM cards")
+            {
+                "genre": genre or "",
+                "logo": logo or "",
+                "variants": json.loads(variants or "[]"),
+            }
+            for genre, logo, variants in conn.execute(
+                "SELECT genre, logo, variants FROM cards"
+            )
         ]
 
 
@@ -368,11 +381,14 @@ def main(argv: list[str] | None = None) -> int:
         "--index", type=Path, default=None, help="padrão: <data>/channel_index.db"
     )
     parser.add_argument("--vod-db", type=Path, default=None, help="vod.db do run VOD")
+    parser.add_argument(
+        "--guide", type=Path, default=None, help="padrão: <data>/guide/index.json.gz"
+    )
     parser.add_argument("--stdout", action="store_true", help="só imprime, não grava")
     parser.add_argument(
         "--refresh-playback",
         action="store_true",
-        help="só grava a seção playback nos funis que têm eventos dos clientes",
+        help="só grava as seções playback e addons nos funis que têm dados do host",
     )
     args = parser.parse_args(argv)
     if args.refresh_playback:
@@ -386,16 +402,29 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     report = json.loads(report_path.read_text(encoding="utf-8"))
     index_path = args.index or args.data_dir / "channel_index.db"
+    cards = load_cards(index_path, args.run_id)
     funnel = build_funnel(
         report,
         load_phases(args.data_dir, args.run_id),
-        load_cards(index_path, args.run_id),
+        cards,
         load_titles(args.vod_db) if args.vod_db else None,
         load_index_health(index_path, args.run_id),
     )
-    playback = playback_stats.section_for_run(args.data_dir, args.run_id)
-    if playback:
-        funnel["playback"] = playback
+    consumption: dict[str, Any] = {}
+    if cards is not None:
+        guide_path = args.guide or args.data_dir / "guide" / "index.json.gz"
+        consumption["linear"] = run_consumption.linear(
+            cards,
+            run_consumption.load_logo_report(report_path, args.run_id),
+            hub_guide.read_snapshot(guide_path),
+            time.time(),
+        )
+    vod = run_consumption.vod(args.vod_db) if args.vod_db else None
+    if vod is not None:
+        consumption["vod"] = vod
+    if consumption:
+        funnel["consumo"] = consumption
+    funnel.update(playback_stats.sections_for_run(args.data_dir, args.run_id))
     if args.stdout:
         print(json.dumps(funnel, ensure_ascii=False, indent=2))
         return 0
