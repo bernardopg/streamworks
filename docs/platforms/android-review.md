@@ -186,3 +186,44 @@ a task com dados pessoais antes de revisar a política de teardown e backup.
   históricas em `android.md` pertencem à build 1.2.1, não a esta revisão.
 - Downloads offline, relay de Cast, DLNA/Miracast e todas as ferramentas do Hub
   não foram adicionados. Não declarar paridade integral ou funcionamento perfeito.
+
+## Busca, movimento e TalkBack (UX-07, UX-09 e UX-11)
+
+A busca do catálogo usa o teclado do aparelho no celular e o `TvKeyboard`
+na TV. A busca local espera 120 ms e consulta o índice de canais fora da
+thread principal. As sugestões usam as categorias do catálogo atual. O
+histórico registra a confirmação ou abertura de um resultado. A qualidade
+filtra os canais. Com servidor configurado, após 300 ms sem digitação o app
+pede a primeira página de filmes e séries (até 40 por seção) em paralelo.
+Um filme abre o player e uma série abre os episódios. Sem servidor, a busca
+continua local. Para explorar outras páginas, use o Cinema.
+
+No LOW, o esqueleto é sólido e os destaques ficam parados. O crossfade de
+160 ms fica restrito ao celular MID/HIGH. Nos demais perfis com avanço
+automático, os destaques fazem uma passagem e param. A transição compartilhada
+para a ficha depende da UX-06.
+
+### Roteiro manual de TalkBack e movimento
+
+Usar um catálogo sintético isolado com nomes longos, dois países, um filme
+e uma série. Registrar versão do app, aparelho, escala, orientação e resultado
+de cada etapa. Este roteiro não substitui a execução no aparelho.
+
+1. Ativar TalkBack e fonte 1,3×. No celular, percorrer por deslizes e ativar
+   com toque duplo. Na TV, usar apenas D-pad, OK e Voltar. Conferir navegação,
+   opção selecionada, título em destaque, Assistir e estado de Favorito.
+2. Percorrer cartões. Confirmar que o logo não repete o nome, que o país é
+   anunciado e que o favorito pode ser alterado separadamente no celular.
+   Conferir quebra dos títulos em retrato e paisagem e contraste alto.
+3. Abrir Buscar, experimentar uma categoria e digitar rapidamente. Conferir
+   títulos de seção, recentes, termo inexistente e Limpar busca. Abrir uma
+   série, voltar à busca e reproduzir um filme. Conferir retorno do foco.
+4. No player, percorrer fechamento, legendas, reprodução e posição. Ajustar
+   posição, brilho e volume pelas ações de acessibilidade quando disponíveis.
+   Conferir a mudança efetiva e voltar ao catálogo.
+5. Induzir falha no servidor de teste. Conferir catálogo local, nova tentativa
+   e recuperação sem perder os canais. Repetir com catálogo vazio.
+6. Gravar entrada, busca, ficha e retorno. Rever quadro a quadro em busca de
+   tela em branco, corte, salto ou piscada. Com a tela parada, repetir
+   `adb shell uiautomator dump` e verificar que termina sem timeout. Conferir
+   na gravação que o LOW não pulsa nem troca destaques sozinho.

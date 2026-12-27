@@ -98,7 +98,7 @@ fun TopBar(
     menuFocus: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().readingGroup(-1f).padding(horizontal = 14.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -110,8 +110,8 @@ fun TopBar(
             )
             BrandMark(32.dp)
             Column(Modifier.weight(1f)) {
-                Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (subtitle != null) Text(subtitle, color = SW.VioletSoft, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge, maxLines = titleLines(), overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) Text(subtitle, color = SW.VioletSoft, style = MaterialTheme.typography.labelMedium, maxLines = titleLines(), overflow = TextOverflow.Ellipsis)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -143,7 +143,7 @@ private fun IconPill(
     } else 0f
     Box(
         modifier
-            .size(40.dp)
+            .phoneTarget().size(40.dp)
             .clip(CircleShape)
             .glassSurface(20)
             .focusHalo(20)
@@ -178,7 +178,8 @@ fun SearchBar(
                 .weight(1f)
                 .clip(RoundedCornerShape(14.dp))
                 .glassSurface(14, strong = true)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 8.dp, vertical = if (readOnly) 12.dp else 0.dp)
+                .phoneTarget(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -186,7 +187,7 @@ fun SearchBar(
             // Na TV o texto vem do teclado do app (TvKeyboard): um campo editável
             // abriria o teclado de toque do sistema, que o D-pad não opera.
             if (readOnly) Text(
-                query.ifEmpty { "Buscar canal, marca ou fonte" },
+                query.ifEmpty { "Buscar títulos e canais" },
                 color = if (query.isEmpty()) SW.TextMuted else SW.TextPrimary,
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
@@ -196,16 +197,18 @@ fun SearchBar(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).phoneTarget(),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = SW.TextPrimary),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(SW.VioletSoft),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
                 decorationBox = { inner ->
-                    if (query.isEmpty()) {
-                        Text("Buscar canal, marca ou fonte", color = SW.TextMuted, style = MaterialTheme.typography.bodyLarge)
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) {
+                            Text("Buscar títulos e canais", color = SW.TextMuted, style = MaterialTheme.typography.bodyLarge)
+                        }
+                        inner()
                     }
-                    inner()
                 },
             )
             if (query.isNotEmpty() && !readOnly) {
@@ -213,7 +216,7 @@ fun SearchBar(
                     Icons.Filled.Close,
                     contentDescription = "Limpar",
                     tint = SW.TextMuted,
-                    modifier = Modifier.size(18.dp).clickable { onQueryChange("") },
+                    modifier = Modifier.size(48.dp).clickable { onQueryChange("") }.padding(15.dp),
                 )
             }
         }
@@ -221,7 +224,7 @@ fun SearchBar(
             "Cancelar",
             color = SW.VioletSoft,
             style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.clip(RoundedCornerShape(8.dp)).focusHalo(8).clickable(onClick = onClose).padding(6.dp),
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).focusHalo(8).clickable(onClick = onClose).phoneTextTarget().padding(6.dp),
         )
     }
 }

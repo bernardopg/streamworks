@@ -75,7 +75,7 @@ internal fun TvRail(
     var expanded by remember { mutableStateOf(false) }
     BackHandler(active && expanded) { rail.resumeContent() }
     Column(
-        Modifier.safeAreaPadding()
+        Modifier.safeAreaPadding().readingGroup(-1f)
             .width(if (expanded) TV_RAIL_OPEN else TV_RAIL_ICON)
             .background(SW.Surface, RoundedCornerShape(16.dp))
             .onFocusChanged {

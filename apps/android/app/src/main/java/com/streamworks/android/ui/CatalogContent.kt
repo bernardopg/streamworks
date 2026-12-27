@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -271,6 +273,12 @@ internal fun LazyListScope.homeContent(
         return
     }
 
+    if (snap.channelCount == 0 && !syncing && selectedCategory == null) {
+        item(key = "empty-catalog") {
+            StateMessage("Nenhum canal disponível.", "Atualizar catálogo", vm::sync, requestFocus = false)
+        }
+        return
+    }
     val cats = if (selectedCategory == null) snap.categories
     else snap.categories.filter { it.slug == selectedCategory }
     val homeRails = if (selectedCategory == null) vm.homeRails(snap) else snap.groupsByCategory
@@ -289,6 +297,12 @@ internal fun LazyListScope.homeContent(
                 }
             }
             pagedCategory(vm, cat, view, columns, favorites, favoriteCards)
+            continue
+        }
+        if (groups.isEmpty() && selectedCategory != null) {
+            item(key = "empty-category") {
+                StateMessage("Nenhum canal nesta categoria.", "Ver todos", onLive, requestFocus = false)
+            }
             continue
         }
         val allSections = if (selectedCategory != null) vm.sectionsFor(cat.slug, groups) else listOf(cat.title to groups)
@@ -396,6 +410,7 @@ private fun SuggestionChip(label: String, onClick: () -> Unit) {
             .glassSurface(12)
             .focusHalo(12)
             .clickable { haptic(); onClick() }
+            .phoneTextTarget()
             .padding(horizontal = 14.dp, vertical = 9.dp),
     )
 }
@@ -421,12 +436,14 @@ private fun SectionChipRow(
 
 // ---- Search content (LazyColumn scope) -----------------------------------
 
-fun LazyListScope.searchContent(
+internal fun LazyListScope.searchContent(
     vm: CatalogViewModel,
     query: String,
     qualityFilter: String?,
     searchHistory: List<String>,
     search: SearchResults,
+    categories: List<Category>,
+    cinema: CinemaMatches?,
     tv: Boolean = false,
     /** ATV-14: o que a busca mostra sobre o escopo do catálogo na tela. */
     scopeAction: SearchScopeAction = SearchScopeAction.HIDDEN,
@@ -458,7 +475,7 @@ fun LazyListScope.searchContent(
                         "Limpar",
                         color = SW.VioletSoft,
                         style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.tvFocusHalo(8).clickable { vm.clearSearchHistory() }.padding(6.dp),
+                        modifier = Modifier.tvFocusHalo(8).clickable { vm.clearSearchHistory() }.phoneTextTarget().padding(6.dp),
                     )
                 }
             }
@@ -483,12 +500,7 @@ fun LazyListScope.searchContent(
                     .padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Sugestões", color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
-                listOf("ESPN", "SporTV", "Premiere", "UFC", "Combate", "GloboNews", "Telecine").let { sugg ->
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        items(sugg, key = { "sg-$it" }) { s -> SuggestionChip(s) { vm.setQuery(s) } }
-                    }
-                }
+                SearchSuggestions(categories) { vm.setQualityFilter(null); vm.setQuery(it) }
             }
         }
         return
@@ -511,22 +523,39 @@ fun LazyListScope.searchContent(
         return
     }
     val results = search.groups
+    val current = cinema?.takeIf { it.query == query }
+    if (cinema != null && current == null) {
+        item(key = "cinema-pending") { Text("Buscando no Cinema…", Modifier.padding(18.dp), color = SW.TextSecondary) }
+    }
+    if (current?.failed == true) {
+        item(key = "cinema-retry") {
+            StateMessage("Parte do Cinema está indisponível.", "Tentar novamente", vm::retryCinemaSearch, requestFocus = false)
+        }
+    }
+    cinemaRow("Filmes", current?.movies.orEmpty()) { vm.submitSearch(); vm.play(it.toPlaybackGroup()) }
+    cinemaRow("Séries", current?.series.orEmpty()) { vm.submitSearch(); vm.openSearchSeries(it) }
     if (results.isEmpty()) {
-        item(key = "search-empty") {
-            EmptyState(
-                icon = Icons.Filled.Search,
-                title = "Nenhum canal encontrado",
-                subtitle = "Tente outro nome, marca, fonte ou categoria.",
-            )
+        if (cinema == null || (current != null && !current.failed && current.movies.isEmpty() && current.series.isEmpty())) {
+            item(key = "search-empty") {
+                EmptyState(
+                    icon = Icons.Filled.Search,
+                    title = "Nenhum resultado",
+                    subtitle = "Tente só uma palavra do título ou escolha uma categoria.",
+                )
+                Column(Modifier.padding(horizontal = 18.dp)) {
+                    SearchSuggestions(categories) { vm.setQualityFilter(null); vm.setQuery(it) }
+                    SuggestionChip("Limpar busca") { vm.setQualityFilter(null); vm.setQuery("") }
+                }
+            }
         }
         searchAllCountriesItem(vm, scopeAction, scopeFocus)
         return
     }
     item(key = "search-count") {
         Text(
-            "${results.size} ${if (results.size == 1) "resultado" else "resultados"}",
+            "Canais · ${results.size}",
             color = SW.TextMuted,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+            modifier = Modifier.semantics { heading() }.padding(horizontal = 18.dp, vertical = 2.dp),
             style = MaterialTheme.typography.labelMedium,
         )
     }
@@ -542,14 +571,12 @@ fun LazyListScope.searchContent(
             Modifier
         }
         Box(rowModifier) {
-        SearchResultRow(
-            group = g,
-            isFavorite = vm.isFavorite(g.primary.id),
-            // Na TV não há a tecla "buscar" do teclado do sistema: o termo
-            // entra no histórico quando um resultado é aberto.
-            onClick = { if (tv) vm.submitSearch(); vm.openDetails(g) },
-            onToggleFavorite = { vm.toggleFavorite(g.primary.toChannel()) },
-        )
+            SearchResultRow(
+                group = g,
+                isFavorite = vm.isFavorite(g.primary.id),
+                onClick = { vm.submitSearch(); vm.openDetails(g) },
+                onToggleFavorite = { vm.toggleFavorite(g.primary.toChannel()) },
+            )
         }
     }
 }
@@ -597,3 +624,33 @@ internal fun withoutFeaturedRepeats(groupsByCategory: Map<String, List<ChannelGr
     }
 }
 
+
+@Composable
+internal fun SearchSuggestions(categories: List<Category>, choose: (String) -> Unit) {
+    val terms = remember(categories) {
+        categories.filter { it.count > 0 && it.title.isNotBlank() }.map { it.title }.distinct()
+    }
+    if (terms.isEmpty()) return
+    Text("Sugestões por categoria", Modifier.semantics { heading() }, color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        items(terms, key = { it }) { term -> SuggestionChip(term) { choose(term) } }
+    }
+}
+
+internal fun LazyListScope.cinemaRow(
+    label: String,
+    titles: List<com.streamworks.android.data.VodTitle>,
+    open: (com.streamworks.android.data.VodTitle) -> Unit,
+) {
+    if (titles.isEmpty()) return
+    item(key = "cinema-$label") {
+        Column(Modifier.padding(horizontal = 18.dp)) {
+            Text(label, Modifier.semantics { heading() }, color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                items(titles, key = { it.id }) { title ->
+                    SuggestionChip(listOfNotNull(title.displayTitle(), title.year).joinToString(" · ")) { open(title) }
+                }
+            }
+        }
+    }
+}

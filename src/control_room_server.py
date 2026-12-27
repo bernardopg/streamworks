@@ -723,6 +723,7 @@ from addon_registry import AddonRegistry  # noqa: E402
 import device_tokens  # noqa: E402
 import playback_stats  # noqa: E402
 import config_entities  # noqa: E402
+import iptv_vod_sources  # noqa: E402
 import hub_preferences  # noqa: E402
 import runtime_settings  # noqa: E402
 import runtime_config  # noqa: E402
@@ -4677,6 +4678,36 @@ def _active_channel_index() -> channel_index.ChannelIndex | None:
 #: OPS-05: latência das rotas ``/api/`` deste processo.
 _ROUTE_LATENCY = route_latency.RouteLatency()
 
+_QUEUE_WAITERS = threading.BoundedSemaphore(2)
+
+
+def _queue_signal() -> tuple[int, str]:
+    """O replace atômico publica um UUID novo por pedido. Não leia o JSON."""
+    pending = DATA_DIR / "pipeline-queue" / "pending"
+    names = sorted(path.name for path in pending.glob("*.json"))
+    return len(names), hashlib.sha256(os.fsencode("\0".join(names))).hexdigest()
+
+
+def _serve_queue_signal(handler: BaseHTTPRequestHandler, query: str) -> None:
+    if not _authorized_control(handler):
+        return
+    wait = parse_qs(query).get("wait") == ["1"]
+    if wait and not _QUEUE_WAITERS.acquire(blocking=False):
+        json_response(handler, {"ok": False}, status=HTTPStatus.SERVICE_UNAVAILABLE)
+        return
+    try:
+        deadline = time.monotonic() + 20
+        count, revision = _queue_signal()
+        while wait and not count and time.monotonic() < deadline:
+            time.sleep(0.5)
+            count, revision = _queue_signal()
+    finally:
+        if wait:
+            _QUEUE_WAITERS.release()
+    json_response(
+        handler, {"count": count, "revision": revision}, cache_control="no-store"
+    )
+
 
 def _latency_payload() -> dict[str, object]:
     """p50/p95 por rota e alertas; ``STREAMWORKS_LATENCY_LIMITS`` troca os
@@ -8594,7 +8625,7 @@ def make_handler(
                 if self._parsed and path.startswith("/api/"):
                     status = self._status or 0
                     elapsed_ms = (time.monotonic() - started) * 1000
-                    _ROUTE_LATENCY.record(path, elapsed_ms)
+                    _ROUTE_LATENCY.record(path, elapsed_ms, status)
                     iptv_events.emit(
                         "api",
                         "request",
@@ -8663,6 +8694,10 @@ def make_handler(
                 _serve_addon_export(self, parsed.path, vod_store, store)
                 return
             if not _authorized_catalog_read(self, parsed.path):
+                return
+            # A espera intencional de 20 s distorceria o p95 de /api/**.
+            if parsed.path == "/internal/pipeline-queue":
+                _serve_queue_signal(self, parsed.query)
                 return
             if parsed.path == "/api/state":
                 payload = {
@@ -9903,15 +9938,22 @@ def _save_runtime(path: str, data: dict) -> dict:
 
 
 def _config_items_payload(kind: str) -> dict:
+    fetched = kind in ("sources", "vod_sources")
     try:
-        return config_entities.list_items(
+        payload = config_entities.list_items(
             kind,
             CONFIG_DIR,
             data_dir=DATA_DIR,
-            stats=_source_run_stats() if kind == "sources" else None,
+            stats=_source_run_stats() if fetched else None,
         )
     except config_entities.ConfigItemError as exc:
         return {"ok": False, "error": str(exc)}
+    if fetched:
+        measured = iptv_vod_sources.measurements()
+        for item in payload["items"]:
+            row = measured.get(iptv_vod_sources.url_fingerprint(item["url"]), {})
+            item.update(iptv_vod_sources.measured_type(row))
+    return payload
 
 
 def _config_payload(name: str) -> dict:

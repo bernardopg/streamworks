@@ -320,6 +320,59 @@ Rodar um job na mão: `systemctl --user start streamworks-job@daily.service`
 (log em `journalctl --user -u streamworks-job@daily`). Para devolver o pipeline
 ao homelab, desligue os timers aqui e suba lá com `--profile pipeline-host`.
 
+### Aviso de pedidos por HTTP (opcional)
+
+O laptop consulta diretamente o Control Room do host de publicação em
+`GET /internal/pipeline-queue?wait=1` com o cabeçalho `X-IPTV-Control-Token`.
+O host aceita até duas esperas de 20 s. Sem `wait=1`, responde imediatamente.
+A resposta contém apenas `count` e `revision` (hash dos nomes pendentes).
+A espera fica fora da latência das rotas `/api/`. Ao detectar um pedido,
+o serviço inicia `streamworks-job@heartbeat.service`, que traz os arquivos
+por SSH como antes. Se o mesmo pedido continuar lá, tenta de novo após
+um minuto. Falhas de rede têm espera crescente de 2 a 60 s.
+
+Com os timers acima instalados e o host atualizado, crie no laptop
+`~/.config/streamworks/queue-watch.env` com permissão 600, fora do Git.
+Use um editor para definir uma variável por linha. Em `STREAMWORKS_QUEUE_URL`
+ponha a URL base do Control Room, sem o caminho da rota, credenciais ou
+consulta. Use HTTPS ou um túnel privado cifrado e um Host aceito pelo servidor.
+Em `IPTV_CONTROL_TOKEN` ponha o token de controle efetivo do host. Não passe
+o token na linha de comando. Após rotação, atualize o arquivo e reinicie o
+serviço. Sem URL, o programa termina sem consultar nem alterar os timers.
+
+Na raiz do checkout, instale e ative o aviso.
+
+```bash
+ln -sf "$PWD/deploy/systemd/laptop/streamworks-queue-watch.service" ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now streamworks-queue-watch.service
+journalctl --user -u streamworks-queue-watch.service -n 20
+```
+
+Só depois de confirmar que um pedido do Hub dispara o heartbeat, aplique
+opcionalmente o intervalo de 15 minutos. São 96 batimentos periódicos por
+24 h em regime contínuo, mais conexões de inicialização, pedidos e publicações.
+O padrão continua em 5 minutos. A linha vazia limpa os gatilhos anteriores,
+por isso o trecho repõe também o disparo no boot.
+
+```bash
+dir=~/.config/systemd/user/streamworks-job@publish.timer.d
+mkdir -p "$dir"
+printf '%s\n' '[Timer]' 'OnUnitActiveSec=' 'OnBootSec=2min' 'OnUnitActiveSec=15min' > "$dir/queue-watch.conf"
+systemctl --user daemon-reload
+systemctl --user restart streamworks-job@publish.timer
+systemctl --user list-timers streamworks-job@publish.timer
+```
+
+Para voltar a 5 minutos e desligar o aviso, remova somente esse ajuste.
+
+```bash
+rm -f ~/.config/systemd/user/streamworks-job@publish.timer.d/queue-watch.conf
+systemctl --user daemon-reload
+systemctl --user restart streamworks-job@publish.timer
+systemctl --user disable --now streamworks-queue-watch.service
+```
+
 ### Lock global e cadência dos jobs pesados (PIPE-04)
 
 Daily, full-validation e VOD seguram o mesmo lock,

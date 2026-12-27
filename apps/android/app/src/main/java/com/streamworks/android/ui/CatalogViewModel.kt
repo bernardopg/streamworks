@@ -3,6 +3,7 @@ package com.streamworks.android.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.streamworks.android.catalog.PublishedCatalogClient
 import com.streamworks.android.catalog.CatalogRepository
 import com.streamworks.android.catalog.CatalogSnapshot
 import com.streamworks.android.catalog.Category
@@ -21,6 +22,7 @@ import com.streamworks.android.catalog.IndexLibrary
 import com.streamworks.android.catalog.syncedFromServer
 import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
+import com.streamworks.android.data.ADDON_ID_PREFIX
 import com.streamworks.android.data.CatalogScopePreference
 import com.streamworks.android.data.DiagnosticsLogger
 import com.streamworks.android.data.PlaybackReporter
@@ -32,6 +34,7 @@ import com.streamworks.android.catalog.ScopeFallback
 import com.streamworks.android.data.GuideInfo
 import com.streamworks.android.data.GuideEntry
 import com.streamworks.android.data.RemoteHubClient
+import com.streamworks.android.data.VodTitle
 import com.streamworks.android.data.guideIds
 import com.streamworks.android.data.pickGuide
 import com.streamworks.android.data.DiagnosticsShare
@@ -292,7 +295,7 @@ class CatalogViewModel internal constructor(app: Application, offline: CatalogSn
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: Exception) {
-            GuideInfo.Failed(error.message ?: "Não foi possível carregar o guia")
+            GuideInfo.Failed(PublishedCatalogClient.requestFailureMessage(error, "Não foi possível carregar o guia"))
         }
     }
 
@@ -361,7 +364,7 @@ class CatalogViewModel internal constructor(app: Application, offline: CatalogSn
                 DiagnosticsLogger.log("preferences", "synced")
             }.onFailure { error ->
                 if (error is PreferencesUnauthorized) preferencesBlockedForToken = true
-                _preferencesSync.value = error.message ?: "Falha ao sincronizar favoritos"
+                _preferencesSync.value = PublishedCatalogClient.requestFailureMessage(error, "Falha ao sincronizar favoritos")
                 DiagnosticsLogger.log("preferences", "sync_failed", mapOf("kind" to error.javaClass.simpleName))
             }
         }
@@ -455,7 +458,18 @@ class CatalogViewModel internal constructor(app: Application, offline: CatalogSn
     private val _remoteDestination = MutableStateFlow<String?>(null)
     val remoteDestination = _remoteDestination.asStateFlow()
     fun openRemote(destination: String) { _remoteDestination.value = destination; closeSearch() }
-    fun closeRemote() { _remoteDestination.value = null }
+    var searchSeries: VodTitle? = null
+        private set
+
+    fun openSearchSeries(title: VodTitle) {
+        searchSeries = title
+        _remoteDestination.value = "series"
+    }
+
+    fun closeRemote() {
+        _remoteDestination.value = null
+        searchSeries = null
+    }
 
     private val filterOverride = MutableStateFlow<IndexFilters?>(null)
 
@@ -539,6 +553,14 @@ class CatalogViewModel internal constructor(app: Application, offline: CatalogSn
 
     private val _details = MutableStateFlow<ChannelGroup?>(null)
     val details: StateFlow<ChannelGroup?> = _details.asStateFlow()
+
+    private val retryCinema = MutableStateFlow(0)
+    fun retryCinemaSearch() { retryCinema.value++ }
+
+    internal val cinemaMatches = combine(controlRoomUrl, _query, retryCinema) { base, term, _ -> base to if (base.isBlank()) "" else term }
+        .cinemaSearch { base, kind, term ->
+            guideClient(base).titles(kind, term, 0)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CinemaMatches())
 
     private val _searchOpen = MutableStateFlow(false)
     val searchOpen: StateFlow<Boolean> = _searchOpen.asStateFlow()
@@ -732,10 +754,13 @@ class CatalogViewModel internal constructor(app: Application, offline: CatalogSn
         )
     }
 
-    /** Num filme, o histórico guarda o título: trocar de fonte não cria outro cartão. */
+    /** Num filme ou título de addon, o histórico guarda o título: trocar de fonte não cria outro cartão. */
     private fun remember(group: ChannelGroup, variant: ChannelVariant) {
         if (SourceChoice.isTitle(group)) {
             prefs.pushHistory(titleEntry(group, variant, savedTitle(group)), replaces = group.variants.mapTo(HashSet()) { it.id })
+        } else if (group.key.startsWith(ADDON_ID_PREFIX)) {
+            val entry = addonEntry(group, variant)
+            prefs.pushHistory(entry, replaces = prefs.history.value.map { it.id }.filterTo(HashSet()) { addonTitleId(it) == entry.id })
         } else prefs.pushHistory(variant.toChannel())
     }
 
@@ -791,10 +816,12 @@ internal class CatalogResults {
     fun searchGroups(index: SearchIndex, q: String, quality: String?): List<ChannelGroup> {
         val needle = normalizeText(q)
         if (needle.isBlank()) return emptyList()
+        // A categoria publicada pode não ter o mesmo nome do grupo da playlist.
+        val categoryKeys = index.categoryKeys(needle)
         val scored = ArrayList<Pair<ChannelGroup, Int>>()
         for (entry in index.entries) {
             if (quality != null && quality !in entry.group.qualities) continue
-            val score = fuzzyScore(entry, needle)
+            val score = maxOf(fuzzyScore(entry, needle), if (categoryKeys?.contains(entry.group.key) == true) 25 else 0)
             if (score > 0) scored.add(entry.group to score)
         }
         return scored.sortedByDescending { it.second }.map { it.first }
@@ -928,6 +955,10 @@ fun normalizeForSearch(s: String): String =
  * tecla levava ~20 s por consulta no catálogo de 22 mil grupos.
  */
 class SearchIndex(snapshot: CatalogSnapshot) {
+    // Guarda as listas existentes. Só materializa as chaves da categoria consultada.
+    private val byTitle = snapshot.categories.associate { normalizeForSearch(it.title) to snapshot.groupsByCategory[it.slug].orEmpty() }
+    fun categoryKeys(title: String) = byTitle[title]?.mapTo(HashSet()) { it.key }
+
     class Entry(
         val group: ChannelGroup,
         val name: String,

@@ -1,6 +1,6 @@
-"""Fontes, hosts bloqueados e filtros como itens editáveis.
+"""Listas de configuração como itens editáveis.
 
-Os três continuam guardados nos arquivos de texto de ``config/`` (o pipeline,
+Os itens continuam guardados nos arquivos de texto de ``config/`` (o pipeline,
 o scheduler e o bot do Telegram leem esses arquivos a cada uso, então uma
 mudança vale no próximo run e no próximo comando, sem recriar contêiner). Este
 módulo dá a eles uma leitura estruturada, com estado, motivo e data, e
@@ -23,23 +23,34 @@ Estados por tipo:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import urlparse
 
-KINDS = ("sources", "blocked_hosts", "filters")
+from iptv_logo import normalize_logo_reference
+
+_SPEC_KINDS = ("epgs", "discovery_seeds", "vod_sources")
+_NEW_LISTS = (*_SPEC_KINDS, "logo_aliases")
+_WRITE_LOCK = threading.Lock()
 FILES = {
+    **{kind: f"{kind}.txt" for kind in _NEW_LISTS},
     "sources": "sources.txt",
+    "vod_sources": "sources-vod.txt",
     "blocked_hosts": "blocked_hosts.txt",
     "filters": "filters.txt",
 }
+KINDS = tuple(FILES)
 STATES = {
+    "logo_aliases": ("active", "disabled"),
+    **{kind: ("active", "quarantine", "disabled") for kind in _SPEC_KINDS},
     "sources": ("active", "quarantine", "disabled"),
     "blocked_hosts": ("blocked", "ignored"),
     "filters": ("active", "disabled"),
@@ -126,7 +137,11 @@ def _path(config_dir: Path, kind: str) -> Path:
 def _read_lines(path: Path) -> list[str]:
     if not path.exists():
         return []
-    return path.read_text(encoding="utf-8").splitlines()
+    return path.read_bytes().decode("utf-8").splitlines(keepends=True)
+
+
+def _revision(lines: list[str]) -> str:
+    return hashlib.sha256("".join(lines).encode()).hexdigest()
 
 
 def _last_date(text: str) -> str:
@@ -310,20 +325,133 @@ def _validate_filter(fields: Mapping[str, str]) -> dict[str, str]:
     return {"pattern": pattern}
 
 
+def _alias_id(fields: Mapping[str, str]) -> str:
+    # O pipeline aceita várias imagens de reserva para o mesmo canal.
+    return "|".join(
+        (
+            fields["country"].casefold(),
+            fields["slug"].casefold(),
+            hashlib.sha256(fields["url"].encode()).hexdigest()[:16],
+        )
+    )
+
+
+def _parse_alias(line: str, number: int) -> Item | None:
+    raw = line.strip()
+    parts = [part.strip() for part in raw.lstrip("#").strip().split("|")]
+    if len(parts) != 3 or not all(parts) or not re.match(r"^https?://", parts[2], re.I):
+        return None
+    fields = dict(zip(("country", "slug", "url"), parts, strict=True))
+    return Item(
+        _alias_id(fields),
+        number,
+        "disabled" if raw.startswith("#") else "active",
+        fields,
+    )
+
+
+def _validate_alias(fields: Mapping[str, str]) -> dict[str, str]:
+    clean = {
+        key: str(fields.get(key, "")).strip() for key in ("country", "slug", "url")
+    }
+    if clean["country"].startswith("#") or any(
+        not v or "|" in v or _breaks_line(v) for v in clean.values()
+    ):
+        raise ConfigItemError("país, slug e URL obrigatórios, sem separadores")
+    try:
+        valid = normalize_logo_reference(clean["url"])
+    except ValueError:
+        valid = ""
+    if not valid or re.search(r"\s", clean["url"]):
+        raise ConfigItemError("URL de logo inválida")
+    return clean
+
+
+def _parse_spec(line: str, number: int) -> Item | None:
+    parts = line.strip().split("|")
+    item = _parse_source("|".join(parts[:4]), number)
+    if item and len(parts) > 4:
+        item.fields["mode"] = parts[4].strip()
+        item.fields["mirror"] = parts[5].strip() if len(parts) > 5 else ""
+    return item
+
+
+def _validate_spec(
+    fields: Mapping[str, str], previous: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    clean = _validate_source(fields)
+    # A validação de fonte compacta espaços internos. Uma alteração no
+    # grupo não deve modificar a descrição original, mesmo com notas de estado.
+    if previous and previous.get("notes") == fields.get("notes"):
+        clean["notes"] = previous["notes"]
+    if re.search(r"\s", clean["url"]):
+        raise ConfigItemError("URL inválida")
+    mode = str(fields.get("mode", "")).strip()
+    mirror = str(fields.get("mirror", "")).strip()
+    if mode not in ("", "crawl", "fetch") and (
+        not previous or mode != previous.get("mode")
+    ):
+        raise ConfigItemError("modo inválido: use crawl ou fetch")
+    if mirror and (not previous or mirror != previous.get("mirror")):
+        _validate_source({"name": "mirror", "url": mirror})
+        if re.search(r"\s", mirror):
+            raise ConfigItemError("URL de espelho inválida")
+    return {**clean, "mode": mode, "mirror": mirror}
+
+
+def _edit_columns(line: str, old: Item, fields: Mapping[str, str], kind: str) -> str:
+    # Preserve espaços, notas de estado acumuladas e colunas não editadas.
+    columns = line.split("|")
+    keys = (
+        ("country", "slug", "url")
+        if kind == "logo_aliases"
+        else ("name", "url", "group", "notes", "mode", "mirror")
+    )
+    for i, key in enumerate(keys):
+        value = fields.get(key, "")
+        if old.fields.get(key, "") == value:
+            continue
+        while len(columns) <= i:
+            columns.append("")
+        original = columns[i]
+        prefix = re.match(r"^[#\s]*" if i == 0 else r"^\s*", original)
+        start = prefix.end() if prefix else 0
+        end = len(original.rstrip())
+        if key == "notes" and (note := _STATE_NOTE_RE.search(original)):
+            end = note.start()
+        columns[i] = original[:start] + value + original[max(start, end) :]
+    return "|".join(columns)
+
+
 _PARSERS = {
+    "logo_aliases": _parse_alias,
+    **{kind: _parse_spec for kind in _SPEC_KINDS},
     "sources": _parse_source,
     "blocked_hosts": _parse_host,
     "filters": _parse_filter,
 }
 _VALIDATORS = {
+    "logo_aliases": _validate_alias,
+    **{kind: _validate_spec for kind in _SPEC_KINDS},
     "sources": _validate_source,
     "blocked_hosts": _validate_host,
     "filters": _validate_filter,
 }
-_DEFAULT_STATE = {"sources": "active", "blocked_hosts": "blocked", "filters": "active"}
+_DEFAULT_STATE = {kind: states[0] for kind, states in STATES.items()}
 
 
 def _format(kind: str, fields: Mapping[str, str], state: str, reason: str) -> str:
+    if kind == "logo_aliases":
+        return ("" if state == "active" else "# ") + "|".join(
+            fields[k] for k in ("country", "slug", "url")
+        )
+    if kind in _SPEC_KINDS:
+        line = _format_source(fields, state, reason)
+        if fields.get("mode") or fields.get("mirror"):
+            line += "|" + (fields.get("mode") or "fetch")
+        if fields.get("mirror"):
+            line += "|" + fields["mirror"]
+        return line
     if kind == "sources":
         return _format_source(fields, state, reason)
     if kind == "blocked_hosts":
@@ -399,7 +527,8 @@ def list_items(
     """
     _check_kind(kind)
     path = _path(config_dir, kind)
-    items = parse_items(kind, _read_lines(path))
+    lines = _read_lines(path)
+    items = parse_items(kind, lines)
     changes = _last_changes(data_dir, kind)
     counts = {state: 0 for state in STATES[kind]}
     rows = []
@@ -416,6 +545,7 @@ def list_items(
         "ok": True,
         "kind": kind,
         "file": FILES[kind],
+        "revision": _revision(lines),
         "states": list(STATES[kind]),
         "counts": counts,
         "total": len(rows),
@@ -437,8 +567,8 @@ def _write_lines(path: Path, lines: list[str]) -> None:
         path.with_suffix(path.suffix + ".bak").write_bytes(path.read_bytes())
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write("\n".join(lines) + "\n")
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.writelines(lines)
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
@@ -455,7 +585,14 @@ def _find(items: list[Item], item_id: str) -> Item:
 def _check_duplicates(
     kind: str, items: list[Item], fields: Mapping[str, str], skip: Item | None
 ) -> None:
-    key = {"sources": "name", "blocked_hosts": "host", "filters": "pattern"}[kind]
+    if kind == "logo_aliases":
+        if any(
+            other is not skip and _alias_id(other.fields) == _alias_id(fields)
+            for other in items
+        ):
+            raise ConfigItemError("já existe um alias com esta imagem")
+        return
+    key = {"blocked_hosts": "host", "filters": "pattern"}.get(kind, "name")
     for other in items:
         if other is skip:
             continue
@@ -465,7 +602,33 @@ def _check_duplicates(
             raise ConfigItemError(f"a fonte {other.id} já usa esta URL")
 
 
+def _check_other_schedule(
+    kind: str, config_dir: Path, fields: Mapping[str, str]
+) -> None:
+    """A mesma URL ativa nas duas listas de coleta sairia do daily em silêncio."""
+    other = {"sources": "vod_sources", "vod_sources": "sources"}.get(kind)
+    if not other:
+        return
+    for item in parse_items(other, _read_lines(_path(config_dir, other))):
+        if item.state == "active" and item.fields["url"] == fields["url"]:
+            raise ConfigItemError(
+                f"a fonte {item.id} já usa esta URL em {FILES[other]}"
+            )
+
+
 def apply(
+    kind: str,
+    config_dir: Path,
+    payload: Mapping[str, Any],
+    *,
+    data_dir: Path | None = None,
+    actor: str = "ui",
+) -> dict[str, Any]:
+    with _WRITE_LOCK:
+        return _apply(kind, config_dir, payload, data_dir=data_dir, actor=actor)
+
+
+def _apply(
     kind: str,
     config_dir: Path,
     payload: Mapping[str, Any],
@@ -482,6 +645,9 @@ def apply(
     path = _path(config_dir, kind)
     lines = _read_lines(path)
     items = parse_items(kind, lines)
+    revision = _revision(lines)
+    if payload.get("revision", revision) != revision:
+        raise ConfigItemError("revisão desatualizada, recarregue a lista")
     raw_fields = payload.get("fields")
     fields_in: Mapping[str, Any] = raw_fields if isinstance(raw_fields, Mapping) else {}
     reason = " ".join(str(payload.get("reason", "")).split()).replace("|", "/")
@@ -491,24 +657,55 @@ def apply(
     if action == "add":
         fields = _VALIDATORS[kind](fields_in)
         _check_duplicates(kind, items, fields, None)
+        _check_other_schedule(kind, config_dir, fields)
         state = state or _DEFAULT_STATE[kind]
         if state not in STATES[kind]:
             raise ConfigItemError(f"estado inválido: {state}")
-        if lines and lines[-1].strip() == "":
+        if kind not in _NEW_LISTS and lines and not lines[-1].strip():
             lines.pop()
-        lines.append(_format(kind, fields, state, reason))
-        item_id = next(iter(fields.values()))
+        newline = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
+        if lines and not lines[-1].endswith(("\r", "\n")):
+            lines[-1] += newline
+        lines.append(_format(kind, fields, state, reason) + newline)
+        item_id = (
+            _alias_id(fields) if kind == "logo_aliases" else next(iter(fields.values()))
+        )
     else:
         item = _find(items, str(payload.get("id", "")))
         before = item.to_json()
         item_id = item.id
         index = item.line - 1
+        body = lines[index].rstrip("\r\n")
+        ending = lines[index][len(body) :]
+        if kind in _NEW_LISTS and (
+            (action == "state" and state == item.state)
+            or (
+                action == "update"
+                and all(item.fields.get(k, "") == str(v) for k, v in fields_in.items())
+            )
+        ):
+            return {
+                "ok": True,
+                "kind": kind,
+                "action": action,
+                "id": item_id,
+                "item": before,
+                "revision": revision,
+            }
         if action == "delete":
             del lines[index]
         elif action == "update":
             merged = {**item.fields, **{k: str(v) for k, v in fields_in.items()}}
-            fields = _VALIDATORS[kind](merged)
+            # Algumas seeds antigas têm texto livre nas colunas opcionais.
+            # Não force a correção delas ao editar outro campo.
+            fields = (
+                _validate_spec(merged, item.fields)
+                if kind in _SPEC_KINDS
+                else _VALIDATORS[kind](merged)
+            )
             _check_duplicates(kind, items, fields, item)
+            if fields.get("url") != item.fields.get("url"):
+                _check_other_schedule(kind, config_dir, fields)
             keep_reason = reason
             if not keep_reason and item.state == "quarantine":
                 keep_reason = item.reason
@@ -516,11 +713,20 @@ def apply(
                 # Editar uma fonte ativa não apaga a nota de reativação.
                 detail = item.reason.removeprefix("reativado: ")
                 keep_reason = f"reativado: {item.state_date}: {detail}"
-            lines[index] = _format(kind, fields, item.state, keep_reason)
-            item_id = next(iter(fields.values()))
+            if kind in _NEW_LISTS:
+                lines[index] = _edit_columns(body, item, fields, kind) + ending
+            else:
+                lines[index] = _format(kind, fields, item.state, keep_reason) + ending
+            item_id = (
+                _alias_id(fields)
+                if kind == "logo_aliases"
+                else next(iter(fields.values()))
+            )
         elif action == "state":
             if state not in STATES[kind]:
                 raise ConfigItemError(f"estado inválido: {state}")
+            if state == "active":
+                _check_other_schedule(kind, config_dir, item.fields)
             if (
                 kind == "sources"
                 and state == "active"
@@ -531,11 +737,20 @@ def apply(
                 reason = f"reativado: {today}: manual"
             elif kind == "sources" and state == "active" and reason:
                 today = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d")
-                reason = f"reativado: {today}: {reason}"
+                # O "Desfazer" devolve o motivo lido, que já vem com o prefixo.
+                detail = reason.removeprefix("reativado: ")
+                reason = f"reativado: {today}: {detail}"
             fields = dict(item.fields)
             if kind == "blocked_hosts" and reason:
                 fields["note"] = reason
-            lines[index] = _format(kind, fields, state, reason)
+            if kind in _NEW_LISTS and "quarantine" not in (state, item.state):
+                lines[index] = (
+                    "# " + body
+                    if state == "disabled"
+                    else body.lstrip().lstrip("#").lstrip()
+                ) + ending
+            else:
+                lines[index] = _format(kind, fields, state, reason) + ending
         else:
             raise ConfigItemError(f"ação desconhecida: {action or '(vazia)'}")
 
@@ -553,4 +768,11 @@ def apply(
             "after": after,
         },
     )
-    return {"ok": True, "kind": kind, "action": action, "id": item_id, "item": after}
+    return {
+        "ok": True,
+        "kind": kind,
+        "action": action,
+        "id": item_id,
+        "item": after,
+        "revision": _revision(lines),
+    }

@@ -4,6 +4,9 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -71,20 +74,22 @@ fun HeroCarousel(
     var focusInside by remember { mutableStateOf(false) }
 
     LaunchedEffect(pool, pressed, focusInside) {
-        if (pressed || focusInside || pool.size <= 1) return@LaunchedEffect
-        while (true) {
+        if (!heroAutoAdvance(profile.tier, pool.size, focusInside, pressed)) return@LaunchedEffect
+        repeat(pool.lastIndex) {
             delay(5200)
             index = (index + 1) % pool.size
         }
     }
 
     val current = pool[index]
+    val favorite = isFavorite(current.primary.id)
+    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
     val tones = remember(current) { androidx.compose.runtime.mutableStateOf(SW.brandColors(current.key)) }
 
     Box(
         modifier
             .fillMaxWidth()
-            .aspectRatio(16f / 13f)
+            .readingGroup().then(if (largeText) Modifier.heightIn(min = 350.dp) else Modifier.aspectRatio(16f / 13f))
             .clip(RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp))
             .onFocusChanged { focusInside = it.hasFocus }
             // Pausa ao tocar sem ser focável: um clickable vazio aqui virava
@@ -126,9 +131,10 @@ fun HeroCarousel(
             )
             Text(
                 current.display_name,
+                modifier = Modifier.semantics { heading() },
                 color = SW.TextPrimary,
                 style = MaterialTheme.typography.displayMedium,
-                maxLines = 1,
+                maxLines = titleLines(),
                 overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -139,7 +145,7 @@ fun HeroCarousel(
                         .filter { it.isNotBlank() }.joinToString("  ·  "),
                     color = SW.TextSecondary,
                     style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
+                    maxLines = titleLines(),
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -151,7 +157,7 @@ fun HeroCarousel(
                         .neonGlow(SW.Violet, 12, 0.4f)
                         .background(SW.Violet)
                         .focusHalo(12)
-                        .clickable { haptic(); onPlay(current) }
+                        .clickable(onClickLabel = "Assistir ${current.display_name}") { haptic(); onPlay(current) }.phoneTarget()
                         .padding(horizontal = 22.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -162,18 +168,18 @@ fun HeroCarousel(
                 // Favorito.
                 Box(
                     Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .glassSurface(22)
                         .focusHalo(22)
+                        .semantics { stateDescription = if (favorite) "Nos favoritos" else "Fora dos favoritos" }
                         .clickable { haptic(); onToggleFavorite(current) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    val fav = isFavorite(current.primary.id)
                     Icon(
-                        if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                         contentDescription = "Favorito",
-                        tint = if (fav) SW.Rose else SW.TextPrimary,
+                        tint = if (favorite) SW.Rose else SW.TextPrimary,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -218,20 +224,22 @@ fun HeroCompact(
     var focusInside by remember { mutableStateOf(false) }
 
     LaunchedEffect(pool, pressed, focusInside) {
-        if (pressed || focusInside || pool.size <= 1) return@LaunchedEffect
-        while (true) {
+        if (!heroAutoAdvance(profile.tier, pool.size, focusInside, pressed)) return@LaunchedEffect
+        repeat(pool.lastIndex) {
             delay(6000)
             index = (index + 1) % pool.size
         }
     }
 
     val current = pool[index]
+    val favorite = isFavorite(current.primary.id)
+    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
     val tones = remember(current) { androidx.compose.runtime.mutableStateOf(SW.brandColors(current.key)) }
 
     Box(
         modifier
             .fillMaxWidth()
-            .aspectRatio(16f / 6.5f)
+            .readingGroup().then(if (largeText) Modifier.heightIn(min = 242.dp) else Modifier.aspectRatio(16f / 6.5f))
             .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
             .onFocusChanged { focusInside = it.hasFocus }
             // Pausa ao tocar sem ser focável: um clickable vazio aqui virava
@@ -274,9 +282,10 @@ fun HeroCompact(
                 )
                 Text(
                     current.display_name,
+                    modifier = Modifier.semantics { heading() },
                     color = SW.TextPrimary,
                     style = MaterialTheme.typography.headlineMedium,
-                    maxLines = 1,
+                    maxLines = titleLines(),
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -287,7 +296,7 @@ fun HeroCompact(
                             .filter { it.isNotBlank() }.joinToString("  ·  "),
                         color = SW.TextSecondary,
                         style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
+                        maxLines = titleLines(),
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -298,7 +307,7 @@ fun HeroCompact(
                             .neonGlow(SW.Violet, 10, 0.35f)
                             .background(SW.Violet)
                             .focusHalo(10)
-                            .clickable { haptic(); onPlay(current) }
+                            .clickable(onClickLabel = "Assistir ${current.display_name}") { haptic(); onPlay(current) }.phoneTarget()
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -308,18 +317,18 @@ fun HeroCompact(
                     }
                     Box(
                         Modifier
-                            .size(38.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .glassSurface(19)
                             .focusHalo(19)
+                            .semantics { stateDescription = if (favorite) "Nos favoritos" else "Fora dos favoritos" }
                             .clickable { haptic(); onToggleFavorite(current) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        val fav = isFavorite(current.primary.id)
                         Icon(
-                            if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                             contentDescription = "Favorito",
-                            tint = if (fav) SW.Rose else SW.TextPrimary,
+                            tint = if (favorite) SW.Rose else SW.TextPrimary,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -382,7 +391,7 @@ fun HeroTv(
         var focusInside by remember { mutableStateOf(false) }
         LaunchedEffect(pool, pressed, focusInside) {
             if (!heroAutoAdvance(profile.tier, pool.size, focusInside, pressed)) return@LaunchedEffect
-            while (true) {
+            repeat(pool.lastIndex) {
                 delay(7000)
                 index = (index + 1) % pool.size
             }
@@ -405,12 +414,14 @@ fun HeroTv(
     }
 
     val current = pool[index.coerceIn(0, pool.lastIndex)]
+    val favorite = isFavorite(current.primary.id)
+    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
     val tones = remember(current) { androidx.compose.runtime.mutableStateOf(SW.brandColors(current.key)) }
 
     Box(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 224.dp).aspectRatio(TV_HERO_ASPECT)
+            .heightIn(min = 224.dp).readingGroup().then(if (largeText) Modifier.heightIn(min = 304.dp) else Modifier.aspectRatio(TV_HERO_ASPECT))
             .clip(RoundedCornerShape(22.dp))
             .then(rotation),
     ) {
@@ -435,9 +446,10 @@ fun HeroTv(
                 )
                 Text(
                     current.display_name,
+                    modifier = Modifier.semantics { heading() },
                     color = SW.TextPrimary,
                     style = MaterialTheme.typography.headlineLarge,
-                    maxLines = 2,
+                    maxLines = titleLines(2),
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -448,7 +460,7 @@ fun HeroTv(
                             .filter { it.isNotBlank() }.distinct().joinToString("  ·  "),
                         color = SW.TextSecondary,
                         style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
+                        maxLines = titleLines(),
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -460,7 +472,7 @@ fun HeroTv(
                             .background(SW.Violet)
                             .focusRequester(playFocus)
                             .focusHalo(12)
-                            .clickable { onPlay(current) }
+                            .clickable(onClickLabel = "Assistir ${current.display_name}") { onPlay(current) }
                             .padding(horizontal = 26.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -474,14 +486,14 @@ fun HeroTv(
                             .clip(CircleShape)
                             .glassSurface(24)
                             .focusHalo(24)
+                            .semantics { stateDescription = if (favorite) "Nos favoritos" else "Fora dos favoritos" }
                             .clickable { onToggleFavorite(current) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        val fav = isFavorite(current.primary.id)
                         Icon(
-                            if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                             contentDescription = "Favorito",
-                            tint = if (fav) SW.Rose else SW.TextPrimary,
+                            tint = if (favorite) SW.Rose else SW.TextPrimary,
                             modifier = Modifier.size(22.dp),
                         )
                     }

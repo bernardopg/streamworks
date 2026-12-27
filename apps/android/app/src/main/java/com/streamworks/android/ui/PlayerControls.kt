@@ -24,6 +24,11 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -313,7 +318,7 @@ internal fun PlayerControls(
                         ),
                 ) {
                     Row(
-                        Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                        Modifier.align(Alignment.TopStart).readingGroup(-1f).fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         ControlIcon(Icons.Filled.KeyboardArrowDown, "Fechar player", size = 28) { onClose() }
@@ -356,7 +361,7 @@ internal fun PlayerControls(
                     }
 
                     Row(
-                        Modifier.align(Alignment.Center),
+                        Modifier.align(Alignment.Center).readingGroup(),
                         horizontalArrangement = Arrangement.spacedBy(if (landscape) 56.dp else 36.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -389,12 +394,14 @@ internal fun PlayerControls(
                     // Brilho e volume por arrasto não existem no controle remoto:
                     // na TV o volume é o da própria TV e o brilho é do painel.
                     if (!casting && !tv) {
-                        val levelHeight = if (landscape) 150.dp else 96.dp
-                        BrightnessLevel(Modifier.align(Alignment.CenterStart).padding(start = edge).height(levelHeight), poke)
-                        VolumeLevel(Modifier.align(Alignment.CenterEnd).padding(end = edge).height(levelHeight), poke)
+                        // Em pé o vídeo tem perto de 200 dp de altura: os dois ficam
+                        // entre os botões do topo e a linha do tempo.
+                        val level = if (landscape) Modifier.height(150.dp) else Modifier.offset(y = (-6).dp).height(84.dp)
+                        BrightnessLevel(Modifier.align(Alignment.CenterStart).padding(start = edge).then(level), poke)
+                        VolumeLevel(Modifier.align(Alignment.CenterEnd).padding(end = edge).then(level), poke)
                     }
 
-                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                    Column(Modifier.align(Alignment.BottomCenter).readingGroup(1f).fillMaxWidth()) {
                         Row(
                             Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -405,7 +412,7 @@ internal fun PlayerControls(
                                     Modifier
                                         .clip(RoundedCornerShape(6.dp))
                                         .focusHalo(6)
-                                        .clickable(enabled = !atEdge) { poke(); player.seekToDefaultPosition() }
+                                        .phoneTarget().clickable(enabled = !atEdge) { poke(); player.seekToDefaultPosition() }
                                         .padding(horizontal = 4.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -473,7 +480,7 @@ private fun ControlIcon(
 
 /** Barra fina do YouTube: engrossa ao arrastar, pino só durante o gesto. */
 @Composable
-private fun SeekBar(position: Long, buffered: Long, duration: Long, modifier: Modifier, onSeek: (Long) -> Unit) {
+internal fun SeekBar(position: Long, buffered: Long, duration: Long, modifier: Modifier, onSeek: (Long) -> Unit) {
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
     val fraction = if (dragging) dragFraction else (position.toFloat() / duration).coerceIn(0f, 1f)
@@ -481,7 +488,17 @@ private fun SeekBar(position: Long, buffered: Long, duration: Long, modifier: Mo
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
+            // Desenhada com 28 dp: o Compose estende o toque até 48 dp. Com 48 dp de
+            // altura real, a linha do tempo subia para cima do brilho e do volume.
             .height(28.dp)
+            .semantics {
+                contentDescription = "Posição da reprodução"
+                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                setProgress { target ->
+                    onSeek((target.coerceIn(0f, 1f) * duration).toLong())
+                    true
+                }
+            }
             .pointerInput(duration) {
                 detectTapGestures { onSeek((it.x / size.width * duration).toLong().coerceIn(0, duration)) }
             }
@@ -557,14 +574,18 @@ private fun VerticalLevel(
     onChange: (Float) -> Unit,
 ) {
     Column(
-        modifier.width(36.dp),
+        modifier.width(48.dp).semantics {
+            contentDescription = label
+            progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(0f, 1f), 0f..1f)
+            setProgress { target -> onChange(target.coerceIn(0f, 1f)); true }
+        },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         BoxWithConstraints(
             Modifier
                 .weight(1f)
-                .width(36.dp)
+                .width(48.dp)
                 .pointerInput(Unit) {
                     detectTapGestures { onChange(1f - it.y / size.height) }
                 }
@@ -586,7 +607,7 @@ private fun VerticalLevel(
                     .background(Color.White),
             )
         }
-        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
     }
 }
 

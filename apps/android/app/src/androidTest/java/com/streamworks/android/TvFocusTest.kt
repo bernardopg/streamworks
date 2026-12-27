@@ -1,5 +1,9 @@
 package com.streamworks.android
 
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.text.input.KeyboardType
+import com.streamworks.android.ui.AddonField
+import com.streamworks.android.ui.ControlRoomPanel
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.LocalIndication
@@ -71,6 +75,7 @@ import com.streamworks.android.ui.tvBackToHandlers
 import com.streamworks.android.ui.RemoteHubState
 import com.streamworks.android.ui.RemoteHubViewModel
 import com.streamworks.android.ui.ChannelDetailSheet
+import com.streamworks.android.ui.FocusTrap
 import com.streamworks.android.ui.FormFactor
 import com.streamworks.android.ui.HeroCarousel
 import com.streamworks.android.ui.HeroCompact
@@ -333,7 +338,7 @@ class TvFocusTest {
         key(KeyEvent.KEYCODE_DPAD_LEFT)
         key(KeyEvent.KEYCODE_DPAD_DOWN, 6)
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        compose.onNodeWithContentDescription("Fechar configuracoes").assertIsFocused()
+        compose.onNodeWithContentDescription("Fechar configurações").assertIsFocused()
         key(KeyEvent.KEYCODE_DPAD_DOWN, 2)
         compose.onNodeWithText("Endereço do servidor").assertIsFocused()
         for (expected in listOf("Endereço do servidor · 1", "Token de catálogo · •")) {
@@ -350,6 +355,66 @@ class TvFocusTest {
         http.assertIsOn()
         key(KeyEvent.KEYCODE_BACK)
         compose.onNodeWithTag("rail-SETTINGS").assertIsFocused()
+    }
+
+    @Test fun leavingTheServerKeepsFocusWhenItsButtonDisappears() {
+        var url by mutableStateOf("http://127.0.0.1:1")
+        compose.setContent {
+            Tv { Column { ControlRoomPanel(url, false, null, { _, _, _ -> }, { url = "" }, initiallyExpanded = true) } }
+        }
+        awaitDpad()
+        val standalone = compose.onNodeWithText("Usar standalone")
+        standalone.performSemanticsAction(SemanticsActions.RequestFocus)
+        standalone.assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        standalone.assertDoesNotExist()
+        compose.onNodeWithText("Conectar").assertIsFocused()
+        // A linha do http cabe inteira dentro do halo de foco.
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        compose.onNodeWithText("Permitir http:// (rede local sem TLS)").assertIsFocused().assertHeightIsAtLeast(32.dp)
+    }
+
+    @Test fun addonFieldsLetDpadPassAndOpenTheAppKeyboard() {
+        var name by mutableStateOf("")
+        compose.setContent {
+            Tv { Column {
+                AddonField("Endereço", "") { }
+                AddonField("Nome", name) { name = it }
+                AddonField("Senha", "", KeyboardType.Password) { }
+            } }
+        }
+        enterFromTop()
+        compose.onNodeWithText("Endereço").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.onNodeWithText("Nome").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.onNodeWithText("Senha").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithContentDescription("1").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        key(KeyEvent.KEYCODE_BACK)
+        compose.onNodeWithText("Nome · 1").assertIsFocused()
+    }
+
+    @Test fun trappedScreenRecoversFocusWhenTheFocusedItemDisappears() {
+        var shown by mutableStateOf(true)
+        compose.setContent {
+            Tv { FocusTrap { Column {
+                FocusButton("primeiro")
+                if (shown) FocusButton("some") { shown = false }
+                FocusButton("último")
+            } } }
+        }
+        awaitDpad()
+        compose.waitUntil(5_000) { compose.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.onNodeWithText("some").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithText("some").assertDoesNotExist()
+        compose.waitUntil(5_000) { compose.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.onNodeWithText("último").assertIsFocused()
     }
 
     // ---- Herói --------------------------------------------------------------

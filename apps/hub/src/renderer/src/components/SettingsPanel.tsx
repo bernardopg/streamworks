@@ -9,6 +9,7 @@ import ConfigListPanel from './ConfigListPanel'
 import type { ConfigItemKind } from '@/api/client'
 import DeviceTokensPanel from './DeviceTokensPanel'
 import AddonsPanel from './AddonsPanel'
+import { validateFields } from '@/lib/configItems'
 import { deferEffect } from '@/lib/deferEffect'
 import { ADDON_LINK_EVENT, peekAddonLink } from '@/lib/addonLink'
 import { audioPreference, setAudioPreference } from '@/lib/addonPreferences'
@@ -18,7 +19,7 @@ interface Props {
   backendReady: boolean
 }
 
-type Tab = 'historico' | 'ajustes' | 'geral' | 'fontes' | 'filtros' | 'bloqueados' | 'player' | 'desktop' | 'aparelhos' | 'addons'
+type Tab = 'epgs' | 'discovery_seeds' | 'logo_aliases' | 'historico' | 'ajustes' | 'geral' | 'fontes' | 'filtros' | 'bloqueados' | 'player' | 'desktop' | 'aparelhos' | 'addons'
 
 const TABS: { id: Tab; label: string; config?: ConfigName; format: 'json' | 'text' }[] = [
   { id: 'ajustes', label: 'Ajustes', format: 'json' },
@@ -27,6 +28,9 @@ const TABS: { id: Tab; label: string; config?: ConfigName; format: 'json' | 'tex
   { id: 'fontes', label: 'Fontes', config: 'sources', format: 'text' },
   { id: 'filtros', label: 'Filtros', config: 'filters', format: 'text' },
   { id: 'bloqueados', label: 'Hosts bloqueados', config: 'blocked_hosts', format: 'text' },
+  { id: 'logo_aliases', label: 'Aliases de logo', format: 'text' },
+  { id: 'epgs', label: 'EPGs', format: 'text' },
+  { id: 'discovery_seeds', label: 'Descoberta', format: 'text' },
   { id: 'player', label: 'Player', format: 'text' },
   { id: 'desktop', label: 'Desktop', format: 'text' },
   { id: 'aparelhos', label: 'Aparelhos', format: 'text' },
@@ -77,10 +81,24 @@ function ConfigEditor({ config, format, backendReady }: { config: ConfigName; fo
     if (format === 'json') {
       try {
         payload = JSON.parse(text)
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Esperado um objeto.')
       } catch (e) {
         setMsg({ text: `JSON inválido: ${e instanceof Error ? e.message : String(e)}`, ok: false })
         setSaving(false)
         return
+      }
+    }
+    if (config === 'sources' || config === 'filters' || config === 'blocked_hosts') {
+      for (const [i, line] of text.split(/\r?\n/).entries()) {
+        const raw = line.trim()
+        if (!raw || raw.startsWith('#')) continue
+        const [name, url, group] = raw.split('|')
+        const errors = validateFields(config, { name, url, group, host: raw.split('#')[0], pattern: raw })
+        if (Object.keys(errors).length) {
+          setMsg({ text: `Linha ${i + 1} · ${Object.values(errors)[0]}`, ok: false })
+          setSaving(false)
+          return
+        }
       }
     }
     try {
@@ -105,7 +123,7 @@ function ConfigEditor({ config, format, backendReady }: { config: ConfigName; fo
           config/{config}.{format === 'json' ? 'json' : 'txt'} {dirty && <span className="text-amber-300">· não salvo</span>}
         </span>
         <div className="flex flex-wrap gap-2">
-          <button onClick={() => void load()} className="btn-ghost text-xs" disabled={saving}>Recarregar</button>
+          <button onClick={() => void load()} className="btn-ghost text-xs" disabled={saving}>Recarregar{format === 'json' && ' JSON'}</button>
           <button
             onClick={() => void save()}
             disabled={saving || !dirty}
@@ -115,7 +133,7 @@ function ConfigEditor({ config, format, backendReady }: { config: ConfigName; fo
                 : 'border-white/10 bg-white/[0.03] text-ink-500 cursor-not-allowed'
             }`}
           >
-            {saving ? 'Salvando…' : 'Salvar'}
+            {saving ? 'Salvando…' : format === 'json' ? 'Salvar JSON' : 'Salvar'}
           </button>
         </div>
       </div>
@@ -148,52 +166,88 @@ function ConfigEditor({ config, format, backendReady }: { config: ConfigName; fo
   )
 }
 
+function usePreferenceSearch() {
+  const [query, setQuery] = useState('')
+  const matches = (label: string) => label.toLowerCase().includes(query.trim().toLowerCase())
+  const search = <input type="search" aria-label="Buscar preferência" placeholder="Buscar preferência"
+    className="min-h-11 w-full rounded-lg border border-white/10 bg-black/40 px-3 text-sm"
+    value={query} onChange={event => setQuery(event.target.value)} />
+  return { search, matches }
+}
+
 function PlayerSettings() {
+  const { search, matches } = usePreferenceSearch()
   const [volume, setVolume] = useState(() => Number(localStorage.getItem(PLAYER_KEYS.volume) ?? '1'))
   const [muted, setMuted] = useState(() => localStorage.getItem(PLAYER_KEYS.muted) === '1')
   const [name, setName] = useState(() => localStorage.getItem(PLAYER_KEYS.displayName) ?? '')
   const [audio, setAudio] = useState<AudioPreference>(audioPreference)
 
-  useEffect(() => { localStorage.setItem(PLAYER_KEYS.volume, String(volume)) }, [volume])
-  useEffect(() => { localStorage.setItem(PLAYER_KEYS.muted, muted ? '1' : '0') }, [muted])
-  useEffect(() => { localStorage.setItem(PLAYER_KEYS.displayName, name) }, [name])
-  useEffect(() => { setAudioPreference(audio) }, [audio])
+  const [saved, setSaved] = useState({ volume, muted, name, audio })
+  const changes = [
+    volume !== saved.volume && `Volume · ${Math.round(saved.volume * 100)}% → ${Math.round(volume * 100)}%`,
+    muted !== saved.muted && `Mudo · ${saved.muted ? 'Sim' : 'Não'} → ${muted ? 'Sim' : 'Não'}`,
+    name !== saved.name && `Nome · ${saved.name || 'Você'} → ${name || 'Você'}`,
+    audio !== saved.audio && `Áudio · ${saved.audio || 'Indiferente'} → ${audio || 'Indiferente'}`,
+  ].filter(Boolean)
+  const save = () => {
+    localStorage.setItem(PLAYER_KEYS.volume, String(volume))
+    localStorage.setItem(PLAYER_KEYS.muted, muted ? '1' : '0')
+    localStorage.setItem(PLAYER_KEYS.displayName, name)
+    setAudioPreference(audio)
+    setSaved({ volume, muted, name, audio })
+  }
 
   return (
-    <div className="max-w-md space-y-5">
-      <div>
-        <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-ink-500">
-          Volume padrão · {Math.round(volume * 100)}%
-        </label>
-        <input type="range" min={0} max={1} step={0.05} value={volume}
-          onChange={e => setVolume(Number(e.target.value))} className="w-full accent-violet-500" />
-      </div>
-      <label className="flex items-center gap-2.5 text-sm text-ink-200">
-        <input type="checkbox" checked={muted} onChange={e => setMuted(e.target.checked)} className="accent-violet-500" />
-        Iniciar mudo
-      </label>
-      <div>
-        <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-ink-500">Nome de exibição</label>
-        <input value={name} onChange={e => setName(e.target.value)} placeholder="Você"
-          className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-ink-200 outline-none focus:border-violet-400/40" />
-      </div>
-      <div>
-        <label htmlFor="addon-audio" className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-ink-500">Áudio preferido nos addons</label>
-        <select id="addon-audio" value={audio} onChange={e => setAudio(e.target.value as AudioPreference)}
-          className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-ink-200 outline-none focus:border-violet-400/40 touch:min-h-11">
-          <option value="">Indiferente</option>
-          <option value="dub">Dublado</option>
-          <option value="leg">Legendado</option>
-        </select>
-        <p className="mt-1 text-[11px] text-ink-500">Na mesma qualidade, os streams com esse áudio vêm primeiro (dual áudio serve aos dois).</p>
-      </div>
+    <div className="max-w-md space-y-3">
+      {search}
+      <details open className="space-y-3 rounded-xl border border-white/10 p-3">
+        <summary className="min-h-11 cursor-pointer text-sm">Player · preferências deste navegador</summary>
+        <div hidden={!matches('volume padrão')}>
+          <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-ink-500">
+            Volume padrão · {Math.round(volume * 100)}%
+          </label>
+          <input aria-label="Volume padrão" type="range" min={0} max={1} step={0.05} value={volume}
+            onChange={e => setVolume(Number(e.target.value))} className="w-full accent-violet-500" />
+          <button className="btn-ghost" disabled={volume === 1} onClick={() => setVolume(1)}>Restaurar volume</button>
+        </div>
+        <div hidden={!matches('iniciar mudo som')}>
+          <label className="flex min-h-11 items-center gap-2.5 text-sm text-ink-200">
+            <input type="checkbox" checked={muted} onChange={e => setMuted(e.target.checked)} className="accent-violet-500" />
+            Iniciar mudo
+          </label>
+          <button className="btn-ghost" disabled={!muted} onClick={() => setMuted(false)}>Restaurar som</button>
+        </div>
+        <div hidden={!matches('nome de exibição')}>
+          <label htmlFor="player-display-name" className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-ink-500">Nome de exibição</label>
+          <input id="player-display-name" maxLength={64} value={name} onChange={e => setName(e.target.value)} placeholder="Você"
+            className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-ink-200 outline-none focus:border-violet-400/40" />
+          <button className="btn-ghost" disabled={!name} onClick={() => setName('')}>Restaurar nome</button>
+        </div>
+        <div hidden={!matches('áudio preferido nos addons dublado legendado')}>
+          <label htmlFor="addon-audio" className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-ink-500">Áudio preferido nos addons</label>
+          <select id="addon-audio" value={audio} onChange={e => setAudio(e.target.value as AudioPreference)}
+            className="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-ink-200 outline-none focus:border-violet-400/40 touch:min-h-11">
+            <option value="">Indiferente</option>
+            <option value="dub">Dublado</option>
+            <option value="leg">Legendado</option>
+          </select>
+          <button className="btn-ghost" disabled={!audio} onClick={() => setAudio('')}>Restaurar áudio</button>
+          <p className="mt-1 text-[11px] text-ink-500">Na mesma qualidade, os streams com esse áudio vêm primeiro (dual áudio serve aos dois).</p>
+        </div>
+      </details>
+      {changes.length > 0 && <ul aria-label="Alterações pendentes" className="text-sm text-violet-100">
+        {changes.map(change => <li key={String(change)}>{change}</li>)}
+      </ul>}
+      <button className="btn-ghost" disabled={!changes.length} onClick={save}>Salvar preferências</button>
       <p className="text-[11px] text-ink-500">Preferências do player ficam no navegador (localStorage), aplicadas na próxima reprodução.</p>
     </div>
   )
 }
 
 function DesktopSettings() {
+  const { search, matches } = usePreferenceSearch()
   const bridge = window.electron
+  const [draft, setDraft] = useState<boolean | null>(null)
   const [preferences, setPreferences] = useState<{ minimizeToTray: boolean; trayAvailable: boolean } | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -219,6 +273,7 @@ function DesktopSettings() {
     setError(null)
     try {
       setPreferences(await bridge.setMinimizeToTray(enabled))
+      setDraft(null)
     } catch {
       setError('Não foi possível salvar a preferência. Tente novamente.')
     } finally {
@@ -232,10 +287,13 @@ function DesktopSettings() {
     return <div className="skeleton h-28 max-w-xl rounded-xl" aria-label="Carregando preferências do desktop" />
   }
 
+  const enabled = draft ?? preferences.minimizeToTray
   return (
     <div className="max-w-xl space-y-3">
-      <DesktopUpdates />
-      <div className="rounded-xl border border-white/10 bg-white/[0.025] p-4">
+      {search}
+      <div hidden={!matches('atualizações versão desktop')}><DesktopUpdates /></div>
+      <details open hidden={!matches('janela minimizar para a bandeja desktop')} className="rounded-xl border border-white/10 bg-white/[0.025] p-4">
+        <summary className="min-h-11 cursor-pointer text-sm">Janela · preferência local do Desktop</summary>
         <div className="flex items-start justify-between gap-5">
           <div>
             <h3 className="text-sm font-black text-ink-100">Minimizar para a bandeja</h3>
@@ -243,33 +301,63 @@ function DesktopSettings() {
               Ao minimizar ou fechar a janela, o Hub continua em execução no ícone da bandeja. Clique nele para reabrir o app.
             </p>
           </div>
-          <label className={`relative mt-0.5 inline-flex h-7 w-12 flex-shrink-0 items-center rounded-full transition ${
-            preferences.minimizeToTray ? 'bg-violet-500' : 'bg-white/10'
+          <label className={`relative mt-0.5 inline-flex h-11 w-12 flex-shrink-0 items-center rounded-full transition ${
+            enabled ? 'bg-violet-500' : 'bg-white/10'
           } ${preferences.trayAvailable ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'}`}>
             <input
               type="checkbox"
               className="sr-only"
-              checked={preferences.minimizeToTray}
+              checked={enabled}
               disabled={!preferences.trayAvailable || saving}
-              onChange={event => void updateMinimizeToTray(event.target.checked)}
+              onChange={event => setDraft(event.target.checked)}
               aria-label="Minimizar para a bandeja do sistema"
             />
-            <span className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${preferences.minimizeToTray ? 'translate-x-6' : 'translate-x-1'}`} />
+            <span className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${enabled ? 'translate-x-6' : 'translate-x-1'}`} />
           </label>
         </div>
+        {preferences.trayAvailable && <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button className="btn-ghost" disabled={saving || !enabled} onClick={() => setDraft(false)}>Restaurar padrão</button>
+          {enabled !== preferences.minimizeToTray && <>
+            <span>Desktop · {enabled ? 'Desligado → Ligado' : 'Ligado → Desligado'}</span>
+            <button className="btn-ghost" disabled={saving} onClick={() => void updateMinimizeToTray(enabled)}>Salvar preferência</button>
+          </>}
+        </div>}
         {!preferences.trayAvailable && (
           <p className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] px-3 py-2 text-xs text-amber-200">
             A bandeja do sistema não está disponível neste ambiente; a opção não pode ser ativada.
           </p>
         )}
-      </div>
+      </details>
       {error && <p className="text-xs text-red-300">{error}</p>}
     </div>
   )
 }
 
+const SCHEDULES = [['sources', 'Todo run'], ['vod_sources', 'Semanal (Cinema)']] as const
+
+/** As duas agendas de coleta; a fonte nova vai para o arquivo da lista aberta. */
+function SourcesTab({ backendReady }: { backendReady: boolean }) {
+  const [kind, setKind] = useState<'sources' | 'vod_sources'>('sources')
+  return (
+    <div className="space-y-4">
+      <div role="group" aria-label="Agenda de coleta" className="flex flex-wrap gap-2">
+        {SCHEDULES.map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={kind === id} onClick={() => setKind(id)}
+            className={`min-h-11 rounded-lg border px-4 text-sm font-bold transition ${kind === id
+              ? 'border-violet-400/40 bg-violet-400/15 text-violet-100' : 'border-white/10 text-ink-400 hover:text-ink-100'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {kind === 'sources'
+        ? <ConfigItemsTab kind="sources" backendReady={backendReady} />
+        : <ConfigListPanel key={kind} kind={kind} backendReady={backendReady} />}
+    </div>
+  )
+}
+
 /** Lista de itens por padrão; o editor de texto fica como modo avançado. */
-function ConfigItemsTab({ kind, backendReady }: { kind: ConfigItemKind; backendReady: boolean }) {
+function ConfigItemsTab({ kind, backendReady }: { kind: Extract<ConfigItemKind, 'sources' | 'filters' | 'blocked_hosts'>; backendReady: boolean }) {
   const [raw, setRaw] = useState(false)
   return (
     <div className="space-y-4">
@@ -316,12 +404,22 @@ export default function SettingsPanel({ backendReady }: Props) {
             </button>
           ))}
         </div>
-        <div className="p-3 sm:p-4">
+        <div className="min-w-0 p-3 [overflow-wrap:anywhere] sm:p-4 [&_button]:min-h-11 [&_button]:min-w-11 [&_input:not([type=checkbox])]:min-h-11 [&_select]:min-h-11">
           {tab === 'ajustes'
             ? <div className="space-y-4">
               <SecretsPanel backendReady={backendReady} />
               <RuntimeSettingsForm backendReady={backendReady} />
             </div>
+            : tab === 'geral'
+            ? <div className="space-y-4">
+                <RuntimeSettingsForm backendReady={backendReady} />
+                <details>
+                  <summary className="min-h-11 cursor-pointer text-sm">Configuração avançada (JSON)</summary>
+                  <ConfigEditor config="gui_settings" format="json" backendReady={backendReady} />
+                </details>
+              </div>
+            : tab === 'epgs' || tab === 'logo_aliases' || tab === 'discovery_seeds'
+            ? <ConfigListPanel key={tab} kind={tab} backendReady={backendReady} />
             : tab === 'historico'
             ? <AuditPanel backendReady={backendReady} />
             : tab === 'player'
@@ -332,9 +430,11 @@ export default function SettingsPanel({ backendReady }: Props) {
                 ? <DeviceTokensPanel backendReady={backendReady} />
                 : tab === 'addons'
                 ? <AddonsPanel backendReady={backendReady} />
+                : tab === 'fontes'
+                  ? <SourcesTab backendReady={backendReady} />
                 : current.config === 'sources' || current.config === 'filters' || current.config === 'blocked_hosts'
                   ? <ConfigItemsTab key={current.config} kind={current.config} backendReady={backendReady} />
-                  : current.config && <ConfigEditor config={current.config} format={current.format} backendReady={backendReady} />}
+                  : null}
         </div>
       </div>
     </section>

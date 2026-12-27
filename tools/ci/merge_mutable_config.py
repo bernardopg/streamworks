@@ -58,7 +58,7 @@ def _source_identity(line: str) -> tuple[str, str, bool] | None:
     if commented:
         stripped = stripped[1:].strip()
     parts = stripped.split("|")
-    if len(parts) < 2 or not parts[1].startswith(("http://", "https://")):
+    if len(parts) < 2 or not parts[1].strip().startswith(("http://", "https://")):
         return None
     name = parts[0].strip()
     url = parts[1].strip()
@@ -119,6 +119,11 @@ def merge_sources(default_path: Path, live_path: Path) -> list[str]:
     ]
     covered_names = {name for name, _url, _commented in identities}
     covered_urls = {url for _name, url, _commented in identities}
+    weekly = live_path.with_name("sources-vod.txt")
+    if weekly.exists():
+        for line in weekly.read_text(encoding="utf-8").splitlines():
+            if identity := _source_identity(line):
+                covered_urls.add(identity[1])
     additions: list[tuple[str, str]] = []
     for line in default_lines:
         identity = _source_identity(line)

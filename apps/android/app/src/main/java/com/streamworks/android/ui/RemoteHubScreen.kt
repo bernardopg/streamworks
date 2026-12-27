@@ -6,6 +6,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -91,10 +94,11 @@ internal fun RemoteHubScreen(
     onPlay: (ChannelGroup) -> Unit,
     active: Boolean = true,
     recent: LibraryCards = LibraryCards.EMPTY,
+    searchSeries: VodTitle? = null,
 ) {
     val vm: RemoteHubViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(base, destination) { vm.connect(base, destination) }
+    LaunchedEffect(base, destination, searchSeries) { vm.connect(base, destination, searchSeries) }
     DisposableEffect(vm) { onDispose { vm.disconnect() } }
     // Com o player por cima, esta tela fica parada embaixo: não toma o voltar
     // nem prende o foco. Antes o voltar do player fechava o Cinema inteiro.
@@ -102,7 +106,7 @@ internal fun RemoteHubScreen(
     // quadro; os blocos só aparecem depois de ~1 MB de resposta.
     val statsBack = remember { FocusRequester() }
     CompositionLocalProvider(LocalRemoteActive provides active) {
-        FocusTrap(Modifier.fillMaxSize().appBackground(), initial = if (destination == "stats" || destination == "addons") statsBack else null) {
+        FocusTrap(Modifier.fillMaxSize().appBackground().behindOverlay(!active), initial = if (destination == "stats" || destination == "addons") statsBack else null) {
             if (destination == "stats") {
                 BackHandler(enabled = active, onBack = onClose)
                 StatsScreen(state, onRetry = vm::loadStats, onClose = onClose, backFocus = statsBack)
@@ -110,7 +114,7 @@ internal fun RemoteHubScreen(
                 BackHandler(enabled = active, onBack = onClose)
                 AddonsScreen(state, vm, onClose = onClose, backFocus = statsBack)
             } else {
-                CinemaScreen(state, vm, onClose, onPlay, recent)
+                CinemaScreen(state, vm, onClose, onPlay, recent, fromSearch = searchSeries != null)
             }
         }
     }
@@ -145,13 +149,36 @@ internal fun FocusTrap(modifier: Modifier = Modifier, initial: FocusRequester? =
     Box(
         modifier
             .focusRequester(root)
-            .focusProperties {
-                canFocus = active
-                onExit = { if (active) cancelFocusChange() }
-            }
+            .recoversFocus(active, root)
+            // Sem `canFocus`: o próprio contêiner não pode ficar com o foco, que
+            // de lá não entra nos itens com as setas.
+            .focusProperties { onExit = { if (active) cancelFocusChange() } }
             .focusGroup(),
     ) { content() }
 }
+
+/**
+ * Tela que prende o foco e o perdeu: o item focado sumiu, ou o teclado do app
+ * fechou com a lista rolada. O Compose não acha sozinho por onde recomeçar, e
+ * as setas paravam de responder até sair da tela (TV, 2026-12-27). A espera
+ * deixa passar quem já devolve o foco ao lugar certo. Só com D-pad ou teclado.
+ */
+@Composable
+internal fun Modifier.recoversFocus(enabled: Boolean, target: FocusRequester): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    val mode = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode
+    LaunchedEffect(focused, enabled, mode) {
+        if (focused || !enabled || mode != androidx.compose.ui.input.InputMode.Keyboard) return@LaunchedEffect
+        repeat(FOCUS_RECOVERY_TRIES) {
+            kotlinx.coroutines.delay(FOCUS_RECOVERY_MS)
+            if (runCatching { target.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+        }
+    }
+    return onFocusChanged { focused = it.hasFocus }
+}
+
+private const val FOCUS_RECOVERY_MS = 500L
+private const val FOCUS_RECOVERY_TRIES = 20
 
 /**
  * TV: o BACK vai sempre para os BackHandlers, em ordem. Sem isto o Compose
@@ -192,8 +219,8 @@ internal fun ScreenHeader(title: String, subtitle: String, onBack: () -> Unit, b
     ) {
         RoundAction(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", onBack, modifier = backFocus?.let { Modifier.focusRequester(it) } ?: Modifier)
         Column(Modifier.weight(1f)) {
-            Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.headlineMedium, maxLines = 1)
-            Text(subtitle, color = SW.TextMuted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.headlineMedium, maxLines = titleLines(), overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = SW.TextMuted, style = MaterialTheme.typography.bodyMedium, maxLines = titleLines(), overflow = TextOverflow.Ellipsis)
         }
         trailing()
     }
@@ -203,7 +230,7 @@ internal fun ScreenHeader(title: String, subtitle: String, onBack: () -> Unit, b
 internal fun RoundAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier
-            .size(44.dp)
+            .phoneTarget().size(44.dp)
             .background(SW.GlassFillStrong, RoundedCornerShape(22.dp))
             .focusHalo(22)
             .clickable(interactionSource = null, indication = null, onClickLabel = label, onClick = onClick),
@@ -218,7 +245,9 @@ internal fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit, m
         modifier
             .background(if (selected) SW.Violet else SW.GlassFill, RoundedCornerShape(10.dp))
             .focusHalo(10)
+            .semantics { this.selected = selected }
             .clickable(interactionSource = null, indication = null, onClick = onClick)
+            .phoneTextTarget()
             .padding(horizontal = 16.dp, vertical = 9.dp),
     ) {
         Text(label, color = if (selected) Color.White else SW.TextSecondary, style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
@@ -237,6 +266,7 @@ internal fun StateMessage(text: String, actionLabel: String?, onAction: () -> Un
                     .background(SW.Violet, RoundedCornerShape(12.dp))
                     .focusHalo(12)
                     .clickable(interactionSource = null, indication = null, onClick = onAction)
+                    .phoneTextTarget()
                     .padding(horizontal = 22.dp, vertical = 11.dp),
             ) { Text(actionLabel, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
             // Na TV o foco precisa cair no botão, ou o D-pad fica sem alvo.
@@ -267,7 +297,7 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
 @Composable
 internal fun CinemaScreen(
     state: RemoteHubState, vm: RemoteHubViewModel, onClose: () -> Unit,
-    onPlay: (ChannelGroup) -> Unit, recent: LibraryCards,
+    onPlay: (ChannelGroup) -> Unit, recent: LibraryCards, fromSearch: Boolean = false,
 ) {
     var detail by remember { mutableStateOf<VodTitle?>(null) }
     // Ao fechar a ficha, o foco volta ao pôster que a abriu (senão a grade
@@ -317,6 +347,7 @@ internal fun CinemaScreen(
         if (state.query.isNotEmpty()) vm.load(query = "")
     }
     fun closeSeries() {
+        if (fromSearch) return onClose()
         returnId = state.series?.id
         vm.backToPosters()
     }
@@ -346,7 +377,7 @@ internal fun CinemaScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().safeAreaPadding().imePadding().padding(horizontal = 18.dp)) {
+    Column(Modifier.fillMaxSize().safeAreaPadding().imePadding().padding(horizontal = 18.dp).behindOverlay(detail != null)) {
         val series = state.series
         if (series == null) {
             ScreenHeader(
@@ -387,6 +418,15 @@ internal fun CinemaScreen(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
                 items(tabs, key = { it.first }) { (kind, title) ->
                     SelectChip(title, kind == state.kind, { vm.load(kind, query) }, if (kind == entryTab) Modifier.focusRequester(firstTab) else Modifier)
+                }
+            }
+            // ADD-23: a seção filtra as fileiras; a busca já olha todos os addons.
+            if (state.kind == ADDONS_TAB.first && state.sections.isNotEmpty() && state.query.isBlank()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                    item(key = "all") { SelectChip("Tudo", state.section.isEmpty(), { if (state.section.isNotEmpty()) vm.selectSection("") }) }
+                    items(state.sections, key = { it.id }) { section ->
+                        SelectChip(section.label, state.section == section.id, { vm.selectSection(section.id) })
+                    }
                 }
             }
         } else {
@@ -523,7 +563,7 @@ private fun VodPoster(item: VodTitle, onOpen: (VodTitle) -> Unit, modifier: Modi
             val poster = tmdbImage(item.meta?.poster_path.orEmpty(), "w342") ?: item.logo.takeIf { it.startsWith("http") }
             // A inicial fica sempre por baixo: capa que não carrega (URL morta)
             // deixava a caixa vazia, diferente do título que não tem capa.
-            Text((item.displayTitle().firstOrNull { it.isLetterOrDigit() } ?: '?').uppercase(), color = SW.TextFaint, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
+            Text((item.displayTitle().firstOrNull { it.isLetterOrDigit() } ?: '?').uppercase(), modifier = Modifier.clearAndSetSemantics { }, color = SW.TextFaint, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
             if (poster != null) {
                 AsyncImage(poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(shape))
             }
@@ -531,7 +571,7 @@ private fun VodPoster(item: VodTitle, onOpen: (VodTitle) -> Unit, modifier: Modi
                 Modifier.align(Alignment.BottomStart).padding(6.dp).background(SW.Ink.copy(alpha = 0.82f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
             ) { Text(if (item.season_count == 1) "1 temporada" else "${item.season_count} temporadas", color = SW.TextSecondary, style = MaterialTheme.typography.labelSmall) }
         }
-        Text(item.displayTitle(), color = SW.TextPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.heightIn(min = 36.dp))
+        Text(item.displayTitle(), color = SW.TextPrimary, style = MaterialTheme.typography.titleSmall, maxLines = titleLines(2), overflow = TextOverflow.Ellipsis, modifier = Modifier.heightIn(min = 36.dp))
         item.subtitleLine().takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }

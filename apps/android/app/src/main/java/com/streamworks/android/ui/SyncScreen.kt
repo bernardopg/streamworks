@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -124,7 +125,7 @@ fun SyncScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Text(
-                    progress.error ?: "Falha ao sincronizar",
+                    if (progress.serverUnavailable) "Servidor indisponível. Confira a conexão." else progress.error ?: "Falha ao sincronizar",
                     color = SW.Rose,
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -136,7 +137,7 @@ fun SyncScreen(
                     .neonGlow(SW.Violet, 13, 0.4f)
                     .background(SW.Violet, RoundedCornerShape(13.dp))
                     .focusHalo(13)
-                    .clickable(onClick = onRetry)
+                    .clickable(onClick = onRetry).phoneTarget()
                     .padding(horizontal = 22.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -178,7 +179,7 @@ internal fun ControlRoomPanel(
     var draft by remember(url) { mutableStateOf(url) }
     var tokenDraft by remember { mutableStateOf("") }
     var allowCleartext by remember(url) { mutableStateOf(url.startsWith("http://")) }
-    val toggle = remember { androidx.compose.ui.focus.FocusRequester() }
+    val toggle = remember { FocusRequester() }
     if (LocalFormFactor.current == FormFactor.TV && !initiallyExpanded) {
         val input = androidx.compose.ui.platform.LocalInputModeManager.current
         androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -291,11 +292,14 @@ internal fun ControlRoomPanel(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .focusHalo(6)
+                    .focusHalo(10)
                     .then(if (LocalFormFactor.current == FormFactor.TV) Modifier.semantics {
                         toggleableState = androidx.compose.ui.state.ToggleableState(allowCleartext)
                     } else Modifier)
-                    .clickable { allowCleartext = !allowCleartext },
+                    .clickable { allowCleartext = !allowCleartext }
+                    .phoneTarget()
+                    // Sem a folga, o halo do D-pad ficava em cima do texto na TV.
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -316,14 +320,18 @@ internal fun ControlRoomPanel(
                 Text(it, color = SW.Rose, style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(14.dp))
+            val connectFocus = remember { FocusRequester() }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(11.dp))
                         .background(SW.Violet, RoundedCornerShape(11.dp))
+                        .focusRequester(connectFocus)
                         .focusHalo(11)
                         .clickable { onSave(draft, allowCleartext, tokenDraft) }
+                        .phoneTarget()
                         .padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("Conectar", color = Color.White, style = MaterialTheme.typography.labelLarge)
                 }
@@ -333,8 +341,16 @@ internal fun ControlRoomPanel(
                             .clip(RoundedCornerShape(11.dp))
                             .background(SW.GlassFill, RoundedCornerShape(11.dp))
                             .focusHalo(11)
-                            .clickable { draft = ""; onClear() }
+                            .clickable {
+                                // Este botão some: sem passar o foco antes, o
+                                // D-pad ficava preso na tela sem nada focado.
+                                runCatching { connectFocus.requestFocus() }
+                                draft = ""
+                                onClear()
+                            }
+                            .phoneTarget()
                             .padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             "Usar standalone",
@@ -439,7 +455,7 @@ fun SyncErrorBanner(progress: SyncProgress, builtAt: Long, onRetry: () -> Unit) 
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge, maxLines = titleLines(2), overflow = TextOverflow.Ellipsis)
             progress.error?.let {
                 Text(it, color = SW.Rose, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -449,7 +465,7 @@ fun SyncErrorBanner(progress: SyncProgress, builtAt: Long, onRetry: () -> Unit) 
                 .clip(RoundedCornerShape(11.dp))
                 .background(SW.Violet, RoundedCornerShape(11.dp))
                 .focusHalo(11)
-                .clickable(onClick = onRetry)
+                .clickable(onClick = onRetry).phoneTarget()
                 .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),

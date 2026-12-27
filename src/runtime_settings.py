@@ -514,14 +514,41 @@ def save(config_dir: Path, values: object) -> dict:
     return {"ok": True, "env": clean}
 
 
+def _origins(path: Path, base: dict[str, str]) -> dict[str, str]:
+    # Como container_env, compare o ambiente do processo com o arquivo
+    # montado. Nunca execute o .env para atender a uma consulta HTTP.
+    unknown = ".env ou compose"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return dict.fromkeys(base, unknown)
+    origins = dict.fromkeys(base, "compose")
+    for line in lines:
+        key, sep, raw = line.strip().removeprefix("export ").partition("=")
+        if not sep or key not in base:
+            continue
+        try:
+            parts = shlex.split(raw, comments=True)
+        except ValueError:
+            origins[key] = unknown
+            continue
+        if "$" in raw or len(parts) > 1:
+            origins[key] = unknown
+        else:
+            origins[key] = ".env" if (parts or [""])[0] == base[key] else "compose"
+    return origins
+
+
 def payload(config_dir: Path, environ: dict[str, str] | None = None) -> dict:
     env = os.environ if environ is None else environ
     raw = runtime_config.read(settings_path(config_dir))
+    base = {s.key: env[s.key] for s in SETTINGS if s.key in env}
     return {
         "ok": True,
         "settings": [_schema(setting) for setting in SETTINGS],
         "values": _values(raw),
-        "base": {s.key: env[s.key] for s in SETTINGS if s.key in env},
+        "base": base,
+        "origins": _origins(config_dir.parent / ".env", base),
         "version": raw.get("version", ""),
         "updated_at": raw.get("updated_at", ""),
         "run_version": runtime_config.read(config_dir / "runtime_run.json").get(

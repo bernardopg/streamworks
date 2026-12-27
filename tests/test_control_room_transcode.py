@@ -819,7 +819,8 @@ def test_invalid_vod_offset_does_not_spawn(vod, start):
     assert handler.status == 400 and not runtime.commands
 
 
-def test_vod_seek_replaces_encoder_and_keeps_reloads(monkeypatch):
+@pytest.mark.parametrize("client", ["", "a" * 32])
+def test_vod_seek_replaces_encoder_and_keeps_reloads(monkeypatch, client):
     monkeypatch.setattr(crs, "_probe_codecs", lambda *a, **kw: ("hevc", "aac"))
     first = Runtime()
     second = Runtime()
@@ -831,6 +832,7 @@ def test_vod_seek_replaces_encoder_and_keeps_reloads(monkeypatch):
             vod=True,
             hevc=True,
             start_ms=start,
+            client_id=client,
             runtime=runtime,
         )
 

@@ -25,7 +25,13 @@ private fun newTitles(existing: List<VodTitle>, page: List<VodTitle>): List<VodT
 }
 
 internal fun RemoteHubState.canLoadMore(): Boolean =
-    !loading && series == null && kind != "addons" && offset < total
+    !loading && series == null && if (kind == "addons") moreAddonRows else offset < total
+
+/** Emenda na grade os títulos das fileiras lidas até [rowsRead]; aqui o offset conta fileiras. */
+internal fun RemoteHubState.appendAddonRows(found: List<VodTitle>, rowsRead: Int, more: Boolean): RemoteHubState {
+    val joined = items + newTitles(items, found)
+    return copy(items = joined, total = joined.size, offset = rowsRead, moreAddonRows = more, loading = false)
+}
 
 internal fun RemoteHubState.showEpisodes(result: VodEpisodes): RemoteHubState {
     val episodes = result.items.distinctBy { it.id }
@@ -40,7 +46,7 @@ internal fun RemoteHubState.showEpisodes(result: VodEpisodes): RemoteHubState {
 }
 
 internal fun RemoteHubState.returnToPosters(saved: RemoteHubState): RemoteHubState =
-    saved.copy(loading = false, hasAddons = hasAddons, resolving = false, notice = null)
+    saved.copy(loading = false, hasAddons = hasAddons, sections = sections, resolving = false, notice = null)
 
 internal fun episodeLabel(ep: VodTitle, seriesTitle: String): String {
     val prefix = seriesTitle.trim()

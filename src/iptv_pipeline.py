@@ -38,6 +38,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import iptv_fetch_health
+import iptv_vod_sources as vod_sources
 from iptv_number_format import fmt_decimal, fmt_int
 from iptv_presets import VALIDATION_PRESETS
 from iptv_run_progress import advance as advance_run_progress
@@ -2642,6 +2643,10 @@ def suggest_quarantine(
     volume_success_pct: float = 15.0,
     volume_min_invalid: int = 1000,
     untested_min_total: int = 5000,
+    *,
+    vod: bool = False,
+    vod_min_total: int = 8,
+    vod_min_success_pct: float = 10.0,
 ) -> list[dict[str, object]]:
     """Le ranking.csv do dia e sugere fontes ativas com taxa de sucesso muito baixa.
 
@@ -2656,6 +2661,8 @@ def suggest_quarantine(
     para decisão humana.
     """
     today = date or today_str()
+    if vod:
+        return vod_sources.suggestions(today, vod_min_total, vod_min_success_pct)
     ranking_path = REPORTS_DIR / today / "ranking.csv"
     if not ranking_path.exists():
         raise FileNotFoundError(
@@ -3068,6 +3075,8 @@ def apply_quarantine(
     if not suggestions:
         return 0
     today = date or today_str()
+    if any(item.get("file") == vod_sources.VOD for item in suggestions):
+        return vod_sources.quarantine(suggestions, today)
     sources_path = CONFIG_DIR / "sources.txt"
     lines = sources_path.read_text(encoding="utf-8").splitlines()
 
@@ -3272,6 +3281,10 @@ def suggest_quarantine_trend(
     min_runs: int = 4,
     max_uptime_pct: float = 40.0,
     decline_pp: float = 15.0,
+    *,
+    vod: bool = False,
+    vod_min_total: int = 8,
+    vod_min_success_pct: float = 10.0,
 ) -> list[dict[str, object]]:
     """F6: quarentena por tendência, não por snapshot do dia.
 
@@ -3282,6 +3295,10 @@ def suggest_quarantine_trend(
     sangrando aos poucos antes de zerar. Devolve linhas de config/sources.txt
     prontas para ``apply_quarantine``.
     """
+    if vod:
+        return vod_sources.suggestions(
+            None, vod_min_total, vod_min_success_pct, runs, min_runs
+        )
     by_slug: dict[str, dict[str, object]] = {}
     for info in source_reliability(runs=runs):
         if _coerce_int(info["runs_seen"]) < max(1, min_runs):
@@ -4091,7 +4108,7 @@ def load_discovered_specs(*, include_quarantined: bool = False) -> list[SourceSp
 
 def load_all_fetch_specs() -> list[SourceSpec]:
     specs = load_specs(CONFIG_DIR / "sources.txt") + load_discovered_specs()
-    seen: set[str] = set()
+    seen = {s.url for s in vod_sources.active_specs()}
     result: list[SourceSpec] = []
     allowlist = load_allowlist()
     dropped_hosts: dict[str, int] = {}
@@ -5569,6 +5586,7 @@ def _dedup_fetch_manifest(
                     digest.update(chunk)
         except OSError:
             continue
+        item["sha256"] = digest.hexdigest()
         groups.setdefault(digest.hexdigest(), []).append(item)
     skipped = 0
     saved = 0
@@ -6006,6 +6024,7 @@ def fetch_sources(
     report_dir = REPORTS_DIR / today
     report_dir.mkdir(parents=True, exist_ok=True)
 
+    source_revision = vod_sources.revision()
     all_specs = load_all_fetch_specs()
     active_discovered_keys = {
         _discover_fetch_backoff_key(spec) for spec in all_specs if spec.discovered
@@ -6278,6 +6297,17 @@ def fetch_sources(
                 )
 
     report_stem = "fetch" if limit <= 0 else f"fetch-limit-{limit}"
+    for item in complete_manifest:
+        raw_path = Path(str(item["file"]))
+        if vod_sources.fresh(item) and raw_path.is_file():
+            item.update(
+                id=vod_sources.url_fingerprint(str(item["url"])),
+                revision=source_revision,
+                measured_at=today,
+                version=list(_merge_file_version(raw_path)),
+            )
+            if "sha256" not in item:
+                item["sha256"] = vod_sources.digest(raw_path)
     (report_dir / f"{report_stem}.json").write_text(
         json.dumps(complete_manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -6795,6 +6825,10 @@ def merge_playlists(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     files = list(iter_playlist_files(input_root)) if input_root.exists() else []
+    manifest = read_json_file(REPORTS_DIR / today / "fetch.json", [])
+    origins = vod_sources.origins(manifest)
+    if input_root == RAW_DIR / today:
+        files.extend(vod_sources.inventories("linear"))
     # O cofre é uma jazida própria: entra no merge como qualquer fonte baixada,
     # e seus streams passam pela mesma bateia e pelo mesmo estado do cofre.
     vault_playlist = stream_vault_playlist_path()
@@ -6847,6 +6881,7 @@ def merge_playlists(
             )
             parsed_count = 0
             vod_count = 0
+            measured_vod = 0
             capped = False
             for ordinal, entry in enumerate(
                 iter_playlist_file(
@@ -6872,7 +6907,13 @@ def merge_playlists(
                 identity_key = (
                     identity.cache_key if collapse_allowed else f"literal:{entry.url}"
                 )
-                is_vod = classify_vod(entry) is not None
+                classification = classify_vod(entry)
+                is_vod = classification is not None
+                if classification and (
+                    classification.reason != "source-vod"
+                    or classify_vod(replace(entry, source="", source_group=""))
+                ):
+                    measured_vod += 1
                 if is_vod:
                     vod_count += 1
                 if spill is not None and is_vod:
@@ -6932,6 +6973,11 @@ def merge_playlists(
             origin_counts.append(
                 parsed_count - vod_count if spill is not None else parsed_count
             )
+            origin = origins.get(str(file))
+            if origin and origin["version"] == list(_merge_file_version(file)):
+                stat.update(
+                    origin, linear=parsed_count - measured_vod, vod=measured_vod
+                )
             file_stats.append(stat)
             advance_run_progress(i, len(files))
             if i == 1 or i % 100 == 0 or i == len(files):
@@ -7500,7 +7546,15 @@ def _normalize_inventory(
         raise ValueError(f"scope de normalize inválido: {scope}")
     today = report_date_str()
     default_input = VOD_MERGED_NAME if scope == "vod" else "master.m3u"
+    weekly = (
+        vod_sources.inventories("vod")
+        if input_file is None and scope != "linear"
+        else []
+    )
     input_file = input_file or (CURRENT_DIR / default_input)
+    if scope == "vod" and weekly and not input_file.exists():
+        master = CURRENT_DIR / "master.m3u"
+        input_file = master if master.is_file() else weekly.pop(0)
     if not input_file.exists():
         raise FileNotFoundError(f"playlist nao encontrada: {input_file}")
 
@@ -7533,6 +7587,14 @@ def _normalize_inventory(
                     vod_input.stem, str(vod_input), "current", "master-vod", "merge"
                 ),
             ),
+        )
+    if weekly:
+        # Entre a transferência e o primeiro daily, o inventário antigo ainda
+        # contém a fonte. A versão semanal substitui essa cópia por inteiro.
+        moved = {path.stem for path in weekly}
+        entry_iter = itertools.chain(
+            (entry for entry in entry_iter if entry.source not in moved),
+            *(iter_playlist_file(path) for path in weekly),
         )
     feedback("normalize: aplicando filtros em streaming...")
     vod_normalized = _VodInventory(db)
@@ -13137,6 +13199,9 @@ def _sample_inventory(
 
     failures: collections.Counter[str] = collections.Counter()
     skipped = 0
+    health: dict[str, collections.Counter[str]] = {
+        slugify(spec.name): collections.Counter() for spec in vod_sources.active_specs()
+    }
 
     def probe(items: Iterable[Entry]) -> None:
         # A API HTTP devolve um mapa por URL limpa. Nunca colidir contextos.
@@ -13167,8 +13232,14 @@ def _sample_inventory(
                 )
                 if outcome is None or outcome.failure == FailureKind.SKIPPED_HOST:
                     skipped += 1
-                elif not outcome.ok:
-                    failures[outcome.failure.value] += 1
+                    if item.source in health:
+                        health[item.source]["not_tested"] += 1
+                else:
+                    if item.source in health:
+                        health[item.source]["fresh_tested"] += 1
+                        health[item.source]["fresh_valid"] += int(outcome.ok)
+                    if not outcome.ok:
+                        failures[outcome.failure.value] += 1
             batch.clear()
 
         for item in items:
@@ -13226,6 +13297,8 @@ def _sample_inventory(
             ):
                 continue
             assumed += int(ok is None)
+            if ok is None and item.source in health:
+                health[item.source]["assumed"] += 1
             published += 1
             carried += int(VOD_CARRIED_ATTR in item.attrs)
             item.attrs["iptv-validation"] = "sampled" if ok is None else "verified"
@@ -13264,6 +13337,15 @@ def _sample_inventory(
         assumed_available=assumed,
         individual_rechecks=db.execute("SELECT count(*) FROM forced").fetchone()[0],
         carried_over=carried,
+        **(
+            {
+                "source_ranking": [
+                    dict(source=name, **counts) for name, counts in health.items()
+                ]
+            }
+            if health
+            else {}
+        ),
     )
 
 
@@ -13369,6 +13451,8 @@ def validate_vod_playlist(
             )
         if not generated.is_file():
             raise RuntimeError("validação VOD não gerou functional.m3u intermediário")
+        if not limit and load_specs(CONFIG_DIR / vod_sources.VOD):
+            vod_sources.record_health(report)
 
         # Catálogo e playlist formam uma geração VOD independente. O ponteiro
         # só muda depois que ambos estão completos; o daily linear nunca lê ou
@@ -17668,7 +17752,20 @@ def configure_sources_parser(parser: argparse.ArgumentParser) -> None:
     classify.add_argument(
         "--json", action="store_true", help="imprime o relatório em JSON"
     )
-    classify.set_defaults(func=lambda args: classify_sources(as_json=args.json))
+    mode = classify.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="ensaia a transferência")
+    mode.add_argument("--apply", action="store_true", help="transfere fontes de VOD")
+    classify.set_defaults(
+        func=lambda args: (
+            vod_sources.migrate(args.apply)
+            if args.apply or args.dry_run
+            else classify_sources(as_json=args.json)
+        )
+    )
+    refresh = sub.add_parser(
+        "fetch-vod", help="coleta e normaliza o inventário semanal"
+    )
+    refresh.set_defaults(func=lambda args: vod_sources.refresh(), json=True)
 
 
 def build_parser() -> argparse.ArgumentParser:

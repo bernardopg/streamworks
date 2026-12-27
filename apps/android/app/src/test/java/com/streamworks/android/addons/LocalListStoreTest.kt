@@ -59,6 +59,41 @@ class LocalListStoreTest {
         assertEquals(listOf("Canal Dois, o retorno"), lists.page("0123456789", "tv", skip = 1, size = 5).map { it.name })
     }
 
+    private val shelves = """
+        #EXTM3U
+        #EXTINF:-1 group-title="Canais | Animes",Canal de Anime
+        http://live.exemplo.invalid/anime.ts
+        #EXTINF:-1 group-title="Animes Dublados",Filme Animado
+        http://vod.exemplo.invalid/movie/u/p/1.mp4
+        #EXTINF:-1 group-title="Series | Crunchyroll",Robôs S01E01
+        http://vod.exemplo.invalid/series/u/p/1.mp4
+        #EXTINF:-1 group-title="Series | Crunchyroll",Robôs S01E02
+        http://vod.exemplo.invalid/series/u/p/2.mp4
+        #EXTINF:-1 group-title="Animes XXX",Reservado
+        http://vod.exemplo.invalid/movie/u/p/2.mp4
+        #EXTINF:-1 group-title="Filmes | Drama",A Novela
+        http://vod.exemplo.invalid/movie/u/p/3.mp4
+        #EXTINF:-1 group-title="Dramas Curtos",Amor em Pé
+        http://vod.exemplo.invalid/movie/u/p/4.mp4
+    """.trimIndent()
+
+    @Test
+    fun sectionsJoinSeriesAndMoviesOfTheirGroups() {
+        val (lists, root) = store()
+        val info = lists.store("0123456789", shelves.byteInputStream())
+        // Título chamado "A Novela" não cria seção; canal e grupo adulto também não.
+        assertEquals(listOf("anime", "novelinha"), info.sectionIds)
+        assertEquals(listOf("Robôs", "Filme Animado"), lists.sectionPage("0123456789", "anime").map { it.series.ifEmpty { it.name } })
+        assertEquals(listOf("Filme Animado"), lists.sectionPage("0123456789", "anime", search = "animado").map { it.name })
+        assertEquals(1, lists.sectionPage("0123456789", "anime", size = 1).size)
+        assertTrue(lists.sectionPage("0123456789", "dorama").isEmpty())
+        // Lista gravada antes das seções: saem dos grupos guardados.
+        val stored = File(root, "0123456789/info.json")
+        stored.writeText(stored.readText().replace(Regex(",\"sections\":\\[[^]]*]"), ""))
+        assertNull(lists.info("0123456789")?.sections)
+        assertEquals(listOf("anime", "novelinha"), lists.info("0123456789")?.sectionIds)
+    }
+
     @Test
     fun episodesGroupBySeriesAndCopiesBecomeSources() {
         val (lists, _) = store()

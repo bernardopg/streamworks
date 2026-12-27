@@ -122,6 +122,13 @@ def publish_vod(root):
 
 def test_real_responses(tmp_path, monkeypatch):
     publish_vod(tmp_path)
+    # Estado de job do módulo: um teste anterior no mesmo processo o deixa cheio.
+    idle = dict.fromkeys(crs._update_state) | {
+        "running": False,
+        "cancelled": False,
+        "log": [],
+    }
+    monkeypatch.setattr(crs, "_update_state", idle)
     monkeypatch.setattr(crs, "ROOT", tmp_path)
     monkeypatch.setattr(crs, "CURRENT_DIR", tmp_path / "current")
     monkeypatch.setattr(crs.runtime_config, "now", lambda: "2023-11-14T22:13:20+00:00")

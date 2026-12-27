@@ -62,3 +62,14 @@ def test_sources_never_written_without_pull(tmp_path) -> None:
         == 0
     )
     assert (repo / "sources.txt").read_text(encoding="utf-8").startswith("a|")
+
+
+def test_weekly_is_local(tmp_path, capsys):
+    repo = tmp_path / "repo"
+    live = tmp_path / "live"
+    _write(live / "sources-vod.txt", "Cinema|https://example.test/list\n")
+    repo.mkdir()
+    assert sync_config.main(["--repo-dir", str(repo), "--live-dir", str(live)]) == 0
+    output = capsys.readouterr().out
+    assert "sources-vod: vivo_ativas=1" in output and "example.test" not in output
+    assert not (repo / "sources-vod.txt").exists()

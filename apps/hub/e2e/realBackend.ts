@@ -79,6 +79,7 @@ const CONTENT_TYPES: Record<string, string> = {
   '.mp4': 'video/mp4',
   '.mp3': 'audio/mpeg',
   '.mkv': 'video/x-matroska',
+  '.json': 'application/json',
 }
 
 async function startOrigin(mediaDir: string, requests: string[], ranges: number[]): Promise<{ server: Server; url: string }> {
@@ -144,6 +145,11 @@ export interface RealBackendOptions {
   snapshots?: string[]
   /** Run apontado por `playlists/current.json` (precisa estar em `snapshots`). */
   currentRunId?: string
+  /**
+   * ADD-14: arquivos JSON servidos pela origem local (caminho -> conteúdo; texto
+   * vai como está, para simular resposta inválida). Libera a origem para addons.
+   */
+  addonFiles?: (originUrl: string) => Record<string, unknown>
 }
 
 function writeJson(file: string, value: unknown): void {
@@ -233,6 +239,11 @@ export async function startRealBackend(options: RealBackendOptions = {}): Promis
   const requests: string[] = []
   const ranges: number[] = []
   const origin = await startOrigin(mediaDir, requests, ranges)
+  for (const [path, value] of Object.entries(options.addonFiles?.(origin.url) ?? {})) {
+    const file = join(mediaDir, path)
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value))
+  }
 
   const current = join(root, 'playlists', 'current')
   mkdirSync(current, { recursive: true })
@@ -284,6 +295,8 @@ export async function startRealBackend(options: RealBackendOptions = {}): Promis
     LANG: 'C.UTF-8',
     PYTHONDONTWRITEBYTECODE: '1',
     PYTHONUNBUFFERED: '1',
+    // Rede interna é recusada por padrão; só o teste de addon a libera.
+    ...(options.addonFiles ? { STREAMWORKS_ADDON_ALLOWED_HOSTS: '127.0.0.1' } : {}),
   }
   mkdirSync(env.HOME)
   if (options.indexedCatalog) writeCatalog(root, origin.url)

@@ -3,6 +3,8 @@ package com.streamworks.android.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -239,7 +241,7 @@ private fun DrawerItem(
         modifier
             .focusProperties { canFocus = focusable }
             .fillMaxWidth()
-            .heightIn(min = 44.dp)
+            .heightIn(min = 50.dp)
             .padding(vertical = 1.dp)
             .clip(shape)
             .then(
@@ -247,6 +249,7 @@ private fun DrawerItem(
                 else Modifier,
             )
             .focusHalo(12)
+            .semantics { selected = active }
             .clickable { haptic(); onClick() }
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -267,7 +270,7 @@ private fun DrawerItem(
             modifier = Modifier.weight(1f),
             color = if (active) Color.White else SW.TextSecondary,
             style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
+            maxLines = titleLines(),
             overflow = TextOverflow.Ellipsis,
         )
         if (count > 0) {

@@ -562,6 +562,13 @@ internal class PublishedCatalogClient(
             else -> "Servidor indisponível."
         }
 
+        /**
+         * Falha de um pedido avulso (Cinema, addons, guia, favoritos). A de rede
+         * vinha do sistema em inglês e com o endereço do servidor.
+         */
+        fun requestFailureMessage(error: Throwable, fallback: String): String =
+            if (isUnreachable(error) || error is SSLException) serverFailureMessage(error) else error.message ?: fallback
+
         const val DEFAULT_USER_AGENT =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 

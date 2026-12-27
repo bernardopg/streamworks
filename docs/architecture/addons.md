@@ -137,7 +137,9 @@ Módulos: `src/addon_contract.py` (validação, sem rede), `src/addon_fetch.py`
 Filme e série dizem o formato do título. A seção diz de que estante ele é:
 **Animes**, **Doramas**, **Novelas**, **Novelinhas** (minisséries em pé, de
 episódios curtos) e **Desenhos** (ADD-23). A regra é uma só e vive em
-`src/cinema_sections.py`, um módulo puro.
+`src/cinema_sections.py`, um módulo puro. O app Android repete a regra em
+`addons/CinemaSections.kt` para funcionar sem servidor; os dois lados leem os
+mesmos vetores, em `tests/fixtures/addons/section_vectors.json`.
 
 | De onde vem | O que é lido | Exemplo |
 | --- | --- | --- |
@@ -176,9 +178,15 @@ Um addon instalado antes desta versão teve os catálogos de tipo `anime`
 descartados na instalação. Eles voltam sozinhos na releitura do manifesto
 (a cada 24 horas) ou no botão de atualizar do addon.
 
-O que fica para depois: a barra de seções no app Android e na TV, as seções
-das listas no modo sem servidor do Android, e os arquivos próprios de animes,
-doramas e novelinhas do Saimo, que o conversor ainda não lê.
+O que fica para depois: a barra de seções no app Android e na TV e as seções
+das listas no modo sem servidor do Android.
+
+O acervo do Saimo chega às seções pelo `categorias.txt`, que em 2026-12-27
+marcava anime, dorama e novela em milhares de séries. Os arquivos próprios
+`links-animes.txt` e `links-doramas.txt` foram desligados na origem (404). O
+`novelinhas.txt` continua publicado, mas os episódios e as capas respondem 403
+a quem não é o app de origem, então o conversor não o lê: seriam 36 mil itens
+sem nenhum tocável.
 
 ## Provedores embutidos: listas do usuário
 

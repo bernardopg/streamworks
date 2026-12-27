@@ -1,0 +1,22 @@
+services:
+  pipeline-runner:
+    image: ${COMPOSE_PROJECT_NAME}:scale
+    depends_on: !reset {}
+    dns: !reset []
+    network_mode: none
+    restart: "no"
+    cpus: 2
+    mem_limit: ${SCALE_MEMORY}m
+    memswap_limit: ${SCALE_MEMORY}m
+    environment:
+      STREAMWORKS_RUN_ID: scale
+      IPTV_CATALOG_MODE: shadow
+      IPTV_DAILY_VOD: "0"
+    volumes: !override
+      - ./.env:/opt/streamworks/.env:ro
+      - ../../fixture:/fixture
+      - ../../config:/opt/streamworks/config
+      - ../../data:/opt/streamworks/data
+      - ../../playlists:/opt/streamworks/playlists
+      - ../../logs:/opt/streamworks/logs
+      - ../../locks:/run/lock

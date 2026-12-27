@@ -9,7 +9,7 @@ milestone: M8
 sprint: S05
 tags: [addons, android]
 related_tasks: [ADD-05, ADD-15, ADD-19]
-last_updated: 2026-12-12
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -28,7 +28,7 @@ A ADD-15 pôs a lista do Saimo e as fontes alternativas por título no servidor 
 
 ## Critérios de aceite
 
-- [ ] Lista sintética do Saimo adicionada pelo celular e pela TV; canal com duas fontes mostra as duas e toca a segunda.
+- [x] Lista sintética do Saimo adicionada pelo celular e pela TV; canal com duas fontes mostra as duas e toca a segunda. Conferido nos emuladores (celular API 37 e TV API 24), sem servidor: a primeira fonte responde 404 e a segunda toca sozinha.
 - [x] Paridade com o servidor: os testes do aparelho (`ListFormatsTest`, `LocalAddonBackendTest`) usam os mesmos arquivos sintéticos dos testes do servidor e conferem os mesmos itens. São arquivos espelhados nos dois lados, não um vetor compartilhado.
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `ruff check`, `ruff format --check`, `mypy src`, pytest 3.11 com cobertura (3.765 passed, TOTAL 99%), Hub `lint`/`typecheck`/`test:coverage`/`build`, `./gradlew testDebugUnitTest lintDebug assembleDebug` (251 testes, exit 0), site `npm test`/`build`, `tasks_check`, gitleaks na árvore.
 - [ ] Merge no `main` com o `CI ok` verde.
@@ -36,3 +36,5 @@ A ADD-15 pôs a lista do Saimo e as fontes alternativas por título no servidor 
 2026-12-12: primeira fatia, com servidor. O que resta é todo do modo sem servidor (`LocalListStore`): conversor do Saimo, formatos da ADD-19, dados da API Xtream, logo `http` e a medição na caixa de 1 GB; e o rótulo da fonte no seletor de streams do aparelho.
 
 2026-12-12 (segunda fatia): modo sem servidor. Fica aberto só o critério de aparelho: adicionar a lista pelo celular e pela TV e tocar a segunda fonte de um canal.
+
+2026-12-27: a conferência na TV achou quatro defeitos, corrigidos com teste em `TvFocusTest` e `VodSourcesTest`: campos de Addons prendiam as setas no teclado do sistema; o foco morria quando o item focado sumia (`FocusTrap` e Conexões); "Adicionar" perdia o foco ao se desabilitar e escondia o aviso; e "Continue assistindo" criava um cartão por fonte tentada.

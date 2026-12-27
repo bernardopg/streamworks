@@ -21,6 +21,7 @@ import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.memory.MemoryCache
 import coil3.request.allowRgb565
+import coil3.request.crossfade
 import kotlinx.coroutines.Dispatchers
 
 @Composable
@@ -34,10 +35,10 @@ fun StreamworksApp(
             val context = LocalContext.current
             val profile = resolveDeviceProfile(context, maxWidth.value.toInt())
             val lowTier = profile.tier == DeviceTier.LOW
-            setSingletonImageLoaderFactory { ctx -> logoImageLoader(ctx, lowTier) }
             // Na TV todo clickable ganha um véu de foco visível para o D-pad;
             // no celular a indicação do tema (ripple) continua a mesma.
             val formFactor = remember(context) { resolveFormFactor(context) }
+            setSingletonImageLoaderFactory { ctx -> logoImageLoader(ctx, lowTier, formFactor) }
             val indication = if (formFactor == FormFactor.TV) TvFocusIndication else LocalIndication.current
             CompositionLocalProvider(
                 LocalDeviceProfile provides profile,
@@ -74,9 +75,11 @@ fun StreamworksApp(
  * têm transparência, o que corta pela metade o bitmap que vai para a GPU a
  * cada fileira nova, e o cache de memória fica em 15% do heap em vez de 25%.
  */
-private fun logoImageLoader(context: coil3.PlatformContext, lowTier: Boolean): ImageLoader =
+private fun logoImageLoader(context: coil3.PlatformContext, lowTier: Boolean, formFactor: FormFactor): ImageLoader =
     ImageLoader.Builder(context)
         .apply {
+            // Na TV e no LOW não sobrepor duas imagens na GPU.
+            if (!lowTier && formFactor == FormFactor.PHONE) crossfade(160)
             if (lowTier) {
                 // A cadeia de interceptadores (chave, cache de memória,
                 // mapeamento) rodava no Main.immediate a cada logo de cada

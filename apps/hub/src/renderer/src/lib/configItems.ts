@@ -1,4 +1,4 @@
-import type { ConfigItem, ConfigItemKind } from '@/api/client'
+import type { ConfigItem, ConfigItemKind, SourceType } from '@/api/client'
 
 export interface FieldSpec {
   key: string
@@ -8,6 +8,7 @@ export interface FieldSpec {
   mono?: boolean
   multiline?: boolean
   required?: boolean
+  choices?: string[]
 }
 
 export interface StateSpec {
@@ -30,7 +31,71 @@ export interface KindSpec {
   defaultState: string
 }
 
+const toggleStates: KindSpec['states'] = {
+  active: { label: 'Ativo', tone: 'good', help: 'Em uso.' },
+  disabled: { label: 'Desligado', tone: 'muted', help: 'Guardado, mas sem efeito.' },
+}
+
+function specList(seed: boolean): KindSpec {
+  return {
+    title: seed ? 'Descoberta' : 'EPGs',
+    singular: seed ? 'seed' : 'guia',
+    newTitle: seed ? 'Nova seed' : 'Novo guia',
+    intro: seed ? 'Pontos de partida para descobrir listas.' : 'Guias XMLTV em ordem de prioridade.',
+    applies: seed ? 'Vale na próxima descoberta.' : 'Vale na próxima atualização do guia.',
+    primary: 'name', defaultState: 'active',
+    states: { ...toggleStates, quarantine: { label: 'Quarentena', tone: 'warn', help: 'Suspenso com motivo registrado.' } },
+    fields: [
+      { key: 'name', label: 'Nome', placeholder: seed ? 'indice-br' : 'guia-br', help: 'Identificador único, sem espaços.', required: true },
+      { key: 'url', label: 'URL', placeholder: 'https://exemplo.test/lista', help: 'Endereço HTTP ou HTTPS.', required: true, mono: true },
+      { key: 'group', label: 'Grupo', placeholder: 'br', help: 'Grupo da lista.' },
+      { key: 'notes', label: 'Descrição', placeholder: 'Observações', help: 'Texto sem o separador |.' },
+      ...(seed ? [
+        { key: 'mode', label: 'Modo', placeholder: 'Padrão (fetch)', choices: ['fetch', 'crawl'], help: 'Baixar a lista ou percorrer links.' },
+        { key: 'mirror', label: 'Espelho', placeholder: 'https://exemplo.test/reserva', help: 'URL alternativa opcional.' },
+      ] : []),
+    ],
+  }
+}
+
+const seeds = specList(true)
+
+const sourceStates: KindSpec['states'] = {
+  active: { label: 'Ativa', tone: 'good', help: 'Baixada na agenda desta lista.' },
+  quarantine: { label: 'Quarentena', tone: 'warn', help: 'Fora do download por baixa taxa de sucesso. Os canais bons continuam no cofre.' },
+  disabled: { label: 'Desligada', tone: 'muted', help: 'Fora do download por decisão sua.' },
+}
+
+export const SOURCE_TYPES: Record<SourceType, { label: string; help: string }> = {
+  stream: { label: 'Canais', help: 'Só canais ao vivo no último merge.' },
+  mixed: { label: 'Misto', help: 'Canais e menos de 90% de filmes e séries.' },
+  vod: { label: 'Cinema', help: 'Pelo menos 90% de filmes e séries.' },
+  unknown: { label: 'Sem medição', help: 'Ainda sem download completo medido nos últimos dias.' },
+}
+
 export const KIND_SPECS: Record<ConfigItemKind, KindSpec> = {
+  vod_sources: {
+    ...seeds,
+    title: 'Fontes do Cinema', singular: 'fonte', newTitle: 'Nova fonte do Cinema',
+    intro: 'Listas de filmes e séries que só o job semanal baixa. Os canais delas entram no run diário pela última coleta.',
+    applies: 'Vale na próxima coleta semanal.',
+    states: sourceStates,
+    fields: seeds.fields.map(field => field.key === 'name' ? { ...field, placeholder: 'br-cinema' }
+      : field.key === 'group' ? { ...field, placeholder: 'country/br/vod' } : field),
+  },
+  epgs: specList(false),
+  discovery_seeds: seeds,
+  logo_aliases: {
+    title: 'Aliases de logo', singular: 'alias', newTitle: 'Novo alias',
+    intro: 'Imagens por país e canal, em ordem de preferência.',
+    applies: 'Vale na próxima coleta de logos.', primary: 'slug', defaultState: 'active',
+    states: toggleStates,
+    fields: [
+      { key: 'country', label: 'País', placeholder: 'br', help: 'Código do país.', required: true },
+      { key: 'slug', label: 'Slug', placeholder: 'canal', help: 'Identificador exato do canal.', required: true },
+      { key: 'url', label: 'URL do logo', placeholder: 'https://exemplo.test/logo.png', help: 'URL pública da imagem.', required: true, mono: true },
+    ],
+  },
   sources: {
     title: 'Fontes',
     singular: 'fonte',
@@ -45,11 +110,7 @@ export const KIND_SPECS: Record<ConfigItemKind, KindSpec> = {
       { key: 'group', label: 'Grupo', placeholder: 'country/br/community', help: 'country/<país>/<família> ou global/<família>. Define em quais playlists a fonte entra.', mono: true },
       { key: 'notes', label: 'Descrição', placeholder: 'De onde vem e o que traz', help: 'Texto livre para você lembrar o que é esta fonte.', multiline: true },
     ],
-    states: {
-      active: { label: 'Ativa', tone: 'good', help: 'Baixada em todo run.' },
-      quarantine: { label: 'Quarentena', tone: 'warn', help: 'Fora do download por baixa taxa de sucesso. Os canais bons continuam no cofre.' },
-      disabled: { label: 'Desligada', tone: 'muted', help: 'Fora do download por decisão sua.' },
-    },
+    states: sourceStates,
   },
   blocked_hosts: {
     title: 'Hosts bloqueados',
@@ -107,12 +168,13 @@ function fold(value: string): string {
   return value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 }
 
-export function filterItems(items: ConfigItem[], query: string, state: string): ConfigItem[] {
+export function filterItems(items: ConfigItem[], query: string, state: string, type = ''): ConfigItem[] {
   const tokens = fold(query).split(/\s+/).filter(Boolean)
   return items.filter(item => {
     if (state && item.state !== state) return false
+    if (type && item.type !== type) return false
     if (!tokens.length) return true
-    const hay = fold([item.id, item.url, item.group, item.notes, item.note, item.reason, item.pattern].filter(Boolean).join(' '))
+    const hay = fold([item.id, item.country, item.slug, item.mode, item.mirror, item.url, item.group, item.notes, item.note, item.reason, item.pattern].filter(Boolean).join(' '))
     return tokens.every(token => hay.includes(token))
   })
 }
@@ -144,7 +206,14 @@ function isGithubBlobPage(url: string): boolean {
 /** Mesmas regras do backend, para o erro aparecer no campo antes de salvar. */
 export function validateFields(kind: ConfigItemKind, fields: Record<string, string>): Record<string, string> {
   const errors: Record<string, string> = {}
-  if (kind === 'sources') {
+  if (kind === 'logo_aliases') {
+    for (const key of ['country', 'slug']) {
+      if (!fields[key]?.trim() || /[|\r\n]/.test(fields[key])) errors[key] = 'Informe um valor sem separadores.'
+    }
+    if (fields.country?.trim().startsWith('#')) errors.country = 'Não pode começar com #.'
+    if (!/^https?:\/\/[^\s|]+$/i.test(fields.url?.trim() ?? '')) errors.url = 'Informe a URL da imagem.'
+  } else if (kind === 'sources' || kind === 'vod_sources' || kind === 'epgs' || kind === 'discovery_seeds') {
+    if (fields.mirror && !/^https?:\/\/[^\s|]+$/i.test(fields.mirror.trim())) errors.mirror = 'Informe a URL do espelho.'
     const name = (fields.name ?? '').trim()
     const url = (fields.url ?? '').trim()
     const group = (fields.group ?? '').trim()

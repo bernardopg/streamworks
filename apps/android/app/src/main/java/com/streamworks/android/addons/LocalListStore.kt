@@ -30,7 +30,17 @@ data class ListInfo(
     val refreshedAt: Long = 0,
     /** Grupos por tipo, do maior para o menor (adultos fora). */
     val groups: Map<String, List<String>> = emptyMap(),
-)
+    /** ADD-23: seções dos grupos de filme e série; nulo em lista gravada antes delas. */
+    val sections: List<String>? = null,
+) {
+    /** Lista antiga: pelos grupos guardados, até a próxima releitura. */
+    val sectionIds: List<String> get() = sections ?: sectionsOf(listOf("movie", "episode").flatMap { groups[it].orEmpty() })
+}
+
+private fun sectionsOf(groups: Iterable<String>): List<String> {
+    val found = groups.mapTo(HashSet()) { CinemaSections.classify(it) }
+    return CinemaSections.LABELS.keys.filter { it in found }
+}
 
 /** Fonte alternativa do mesmo canal, filme ou episódio (lista do Saimo). */
 @Serializable
@@ -148,6 +158,7 @@ class LocalListStore(private val root: File, private val clock: () -> Long = Sys
                 found.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
                     .map { it.key }.filterNot(::looksAdult).take(MAX_GENRES)
             },
+            sections = sectionsOf((groups.getValue("movie").keys + groups.getValue("episode").keys).filterNot(::looksAdult)),
         )
         File(staging, INFO).writeText(json.encodeToString(info))
         target.deleteRecursively()
@@ -182,6 +193,19 @@ class LocalListStore(private val root: File, private val clock: () -> Long = Sys
             matches.filter { seen.add(it.seriesId) }
         } else matches
         return rows.drop(skip.coerceAtLeast(0)).take(size).toList()
+    }
+
+    /** Fileira de uma seção: as séries e os filmes dos grupos dela, juntos. */
+    fun sectionPage(key: String, section: String, search: String = "", size: Int = PAGE_SIZE): List<ListItem> {
+        val wanted = foldText(search)
+        // Uma lista tem poucos grupos e muitos títulos: a regra roda uma vez por grupo.
+        val shelves = HashMap<String, Boolean>()
+        val seen = HashSet<String>()
+        return sequenceOf("episode", "movie").flatMap { items(key, it) }.filter { item ->
+            shelves.getOrPut(item.group) { !looksAdult(item.group) && CinemaSections.classify(item.group) == section } &&
+                (wanted.isEmpty() || wanted in item.folded) &&
+                (item.kind != "episode" || seen.add(item.seriesId))
+        }.take(size).toList()
     }
 
     fun item(key: String, kind: String, id: String): ListItem? = items(key, kind).firstOrNull { it.id == id }

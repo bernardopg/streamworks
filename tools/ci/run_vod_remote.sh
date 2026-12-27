@@ -220,7 +220,13 @@ echo "" | tee -a "$LOG_FILE"
 # current/vod-merged.m3u e este job o normaliza antes de validar. Se o arquivo
 # não for mais novo que o inventário, o inventário vigente segue valendo.
 CURRENT_PLAYLISTS="${ROOT}/playlists/current"
-if [ -f "${CURRENT_PLAYLISTS}/vod-merged.m3u" ] &&
+if [ -f "$ROOT/config/sources-vod.txt" ] && grep -Eq '^[[:space:]]*[^#[:space:]].*\|[[:space:]]*[^|[:space:]]' "$ROOT/config/sources-vod.txt"; then
+  if ! "$PYTHON" "$ROOT/streamworks" cli sources fetch-vod >>"$LOG_FILE" 2>&1; then
+    PIPELINE_STATUS="failed"
+    ERROR_DETAIL="Coleta semanal incompleta; publicação anterior preservada"
+    echo "$ERROR_DETAIL" | tee -a "$LOG_FILE"
+  fi
+elif [ -f "${CURRENT_PLAYLISTS}/vod-merged.m3u" ] &&
   [ "${CURRENT_PLAYLISTS}/vod-merged.m3u" -nt "${CURRENT_PLAYLISTS}/vod-normalized.m3u" ]; then
   echo "── [vod-normalize] $(now '+%H:%M:%S') ──" | tee -a "$LOG_FILE"
   if ! "$PYTHON" "$ROOT/streamworks" cli normalize --vod-only >>"$LOG_FILE" 2>&1; then
@@ -229,7 +235,9 @@ if [ -f "${CURRENT_PLAYLISTS}/vod-merged.m3u" ] &&
 fi
 
 echo "── [vod] $(now '+%H:%M:%S') ──" | tee -a "$LOG_FILE"
-if "$PYTHON" "$ROOT/streamworks" cli vod "${VOD_ARGS[@]}" >>"$LOG_FILE" 2>&1; then
+if [ "$PIPELINE_STATUS" = "failed" ]; then
+  echo "Validação cancelada" | tee -a "$LOG_FILE"
+elif "$PYTHON" "$ROOT/streamworks" cli vod "${VOD_ARGS[@]}" >>"$LOG_FILE" 2>&1; then
   echo "✅ vod concluído" | tee -a "$LOG_FILE"
 else
   RC=$?

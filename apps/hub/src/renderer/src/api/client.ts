@@ -817,6 +817,7 @@ export interface RuntimeSetting {
 }
 
 export interface RuntimeSettingsResponse {
+  origins?: Record<string, string>
   version?: string | number
   run_version?: string | number | null
   updated_at?: string
@@ -838,7 +839,7 @@ export async function saveRuntimeSettings(env: Record<string, string>): Promise<
 
 // ── Itens de configuração (fontes, hosts bloqueados e filtros) ───────────────
 
-export type ConfigItemKind = 'sources' | 'blocked_hosts' | 'filters'
+export type ConfigItemKind = 'logo_aliases' | 'vod_sources' | 'epgs' | 'discovery_seeds' | 'sources' | 'blocked_hosts' | 'filters'
 
 export interface ConfigItemStats {
   valid?: number | null
@@ -850,7 +851,18 @@ export interface ConfigItemStats {
   lines?: number | null
 }
 
+/** Tipo medido no último merge; `unknown` quando não há medição válida. */
+export type SourceType = 'stream' | 'mixed' | 'vod' | 'unknown'
+
 export interface ConfigItem {
+  type?: SourceType
+  linear?: number
+  vod?: number
+  measured_at?: string
+  country?: string
+  slug?: string
+  mode?: string
+  mirror?: string
   id: string
   line: number
   state: string
@@ -875,6 +887,7 @@ export interface ConfigItem {
 }
 
 export interface ConfigItemsResponse {
+  revision?: string
   ok: boolean
   kind: ConfigItemKind
   file: string
@@ -887,6 +900,7 @@ export interface ConfigItemsResponse {
 }
 
 export interface ConfigItemAction {
+  revision?: string
   action: 'add' | 'update' | 'state' | 'delete'
   id?: string
   state?: string
@@ -895,6 +909,7 @@ export interface ConfigItemAction {
 }
 
 export interface ConfigItemResult {
+  revision?: string
   ok: boolean
   id?: string
   item?: ConfigItem | null

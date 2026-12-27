@@ -68,6 +68,15 @@ class LocalAddonBackendTest {
                 val base = server.url("/").toString().trimEnd('/')
                 return when {
                     path == "/addon/manifest.json" -> json(manifest())
+                    path == "/estantes/manifest.json" -> json(
+                        """{"id":"org.exemplo.estantes","version":"1.0.0","name":"Estantes","description":"x","types":["anime","series"],"resources":["catalog"],
+                          "catalogs":[{"type":"anime","id":"alta","name":"Em alta"},{"type":"series","id":"kd","name":"K-Drama"},
+                                      {"type":"series","id":"b","name":"Novelas","extra":[{"name":"search","isRequired":true}]}]}""",
+                    )
+                    path == "/estantes.m3u" -> json(
+                        "#EXTM3U\n#EXTINF:-1 group-title=\"Animes\",Filme Animado\nhttp://vod.exemplo.invalid/movie/u/p/1.mp4\n" +
+                            "#EXTINF:-1 group-title=\"Animes\",Robôs S01E01\nhttp://vod.exemplo.invalid/series/u/p/1.mp4\n",
+                    )
                     path == "/cfg/manifest.json" -> json(manifest("org.exemplo.cfg", configurationRequired = true))
                     path == "/adulto/manifest.json" -> json(manifest("org.exemplo.adulto", adult = true))
                     path == "/addon/catalog/movie/destaques.json" -> json("""{"metas":[{"id":"sx:1","type":"movie","name":"Filme Um","releaseInfo":2024},{"id":"sx:1","type":"movie","name":"Repetido"}]}""")
@@ -159,6 +168,22 @@ class LocalAddonBackendTest {
         assertEquals(LocalAddonBackend.PRIVATE_REASON, blocked.last().reason)
         assertEquals(LocalAddonBackend.TORRENT_REASON, blocked[2].reason)
         assertEquals("Português", blocked[0].subtitles.single().label)
+    }
+
+    @Test
+    fun catalogsAndListsAreGroupedIntoCinemaSections() = runBlocking {
+        backend.addonInstall(url("/estantes/manifest.json"))
+        backend.addonListCreate("Minha lista", url("/estantes.m3u"))
+        val found = backend.addonCatalogs()
+        assertEquals(
+            listOf("alta" to "anime", "kd" to "dorama", "b" to "novela", "filmes" to "movie", "series" to "series", "anime" to "anime"),
+            found.catalogs.map { it.id to it.section },
+        )
+        // Fileira que só responde a busca (Novelas) não faz a seção existir.
+        assertEquals(listOf("Animes" to 2, "Doramas" to 1), found.sections.map { it.label to it.rows })
+        val shelf = backend.addonCatalog(found.catalogs.last())
+        assertEquals(listOf("series" to "Robôs", "movie" to "Filme Animado"), shelf.items.map { it.type to it.name })
+        assertTrue(backend.addonCatalog(found.catalogs.last().copy(id = "outra")).items.isEmpty())
     }
 
     @Test

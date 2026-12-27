@@ -8,7 +8,7 @@ on:
         description: Recorte do backend
         type: choice
         default: all
-        options: [all, pipeline, catalog, vod]
+        options: [all, pipeline, catalog, vod, jobs, control]
 
 permissions:
   contents: read

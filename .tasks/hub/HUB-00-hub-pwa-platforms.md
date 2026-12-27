@@ -33,7 +33,7 @@ TypeScript 7).
 - [x] [HUB-12](HUB-12-explorar.md) Explorar canais, programação e fontes
 - [x] [HUB-13](HUB-13-biblioteca.md) Biblioteca e descoberta no Cinema
 - [x] [HUB-14](HUB-14-personalizacao.md) Preferências e recomendações do perfil
-- [ ] [HUB-15](HUB-15-avanco-retomada.md) Avanço e retomada em filmes convertidos
+- [x] [HUB-15](HUB-15-avanco-retomada.md) Avanço e retomada em filmes convertidos
 
 ## Critérios de aceite
 

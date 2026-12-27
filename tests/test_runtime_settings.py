@@ -411,3 +411,17 @@ def test_hub_desktop_keeps_its_own_control_token(tmp_path, monkeypatch):
     with server_for() as (port, _):
         rows = payload(request(port, "GET", "/api/secrets", token=True)[2])["secrets"]
     assert "IPTV_CONTROL_TOKEN" not in {row["key"] for row in rows}
+
+
+def test_inherited_origin_only_for_catalog(tmp_path):
+    cfg = tmp_path / "config"
+    (tmp_path / ".env").write_text(
+        "IPTV_LOGO_SCAN='1' # padrão\nIPTV_PRESET_WORKERS=32\n"
+    )
+    data = rs.payload(
+        cfg, {"IPTV_LOGO_SCAN": "1", "IPTV_PRESET_WORKERS": "64", "OTHER": "x"}
+    )
+    assert data["origins"] == {
+        "IPTV_LOGO_SCAN": ".env",
+        "IPTV_PRESET_WORKERS": "compose",
+    }

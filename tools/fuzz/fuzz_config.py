@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Fuzzing da carga de configuração (Atheris).
 
-``config/sources.txt``, ``blocked_hosts.txt`` e ``filters.txt`` são editados à
-mão, pela automação e pela UI; ``runtime_settings.json`` vem da aba de
+``config/sources.txt``, ``blocked_hosts.txt``, ``filters.txt`` e as outras
+listas de ``config_entities.FILES`` são editadas à mão, pela automação e pela UI; ``runtime_settings.json`` vem da aba de
 ajustes. Os invariantes:
 
 - ler qualquer texto nunca levanta exceção;
@@ -32,10 +32,15 @@ with atheris.instrument_imports():
     import runtime_settings
 
 KINDS = sorted(config_entities.FILES)
+SPEC = ("name", "url", "group", "notes", "mode", "mirror")
 FIELDS = {
     "sources": ("name", "url", "group", "notes"),
     "blocked_hosts": ("host", "note"),
     "filters": ("pattern",),
+    "epgs": SPEC,
+    "discovery_seeds": SPEC,
+    "vod_sources": SPEC,
+    "logo_aliases": ("country", "slug", "url"),
 }
 
 
@@ -52,8 +57,17 @@ def fuzz_one(data: bytes) -> None:
         fields = {
             name: provider.ConsumeUnicodeNoSurrogates(96) for name in FIELDS[kind]
         }
-        if kind == "sources" and provider.ConsumeBool():
+        if "url" in fields and provider.ConsumeBool():
             fields["url"] = "https://lista.test/" + fields["url"]
+        if "name" in fields and provider.ConsumeBool():
+            fields["name"], fields["group"] = "fonte", "country/br"
+        if "mode" in fields:
+            # Texto ao acaso quase nunca acerta um modo válido.
+            fields["mode"] = provider.PickValueInList(["", "crawl", "fetch"])
+            if provider.ConsumeBool():
+                fields["mirror"] = "https://espelho.test/" + fields["mirror"]
+            else:
+                fields["mirror"] = ""
         try:
             clean = config_entities._VALIDATORS[kind](fields)
         except config_entities.ConfigItemError:
@@ -62,8 +76,12 @@ def fuzz_one(data: bytes) -> None:
         line = config_entities._format(kind, clean, state, "")
         items = config_entities.parse_items(kind, line.splitlines())
         assert len(items) == 1, (clean, line, items)
+        if clean.get("mirror") and not clean["mode"]:
+            # A coluna do espelho vem depois da do modo, que ganha o padrão.
+            clean["mode"] = "fetch"
         for name, value in clean.items():
-            assert items[0].fields.get(name) == value, (name, clean, items[0])
+            # Coluna opcional vazia não é gravada e volta ausente.
+            assert items[0].fields.get(name, "") == value, (name, clean, items[0])
         assert items[0].state == state, items[0]
     else:
         text = provider.ConsumeUnicodeNoSurrogates(2048)

@@ -36,6 +36,8 @@ example\\.com
 
 @pytest.fixture()
 def cfg(tmp_path: Path) -> Path:
+    for filename in ce.FILES.values():
+        (tmp_path / filename).touch()
     (tmp_path / "sources.txt").write_text(SOURCES, encoding="utf-8")
     (tmp_path / "blocked_hosts.txt").write_text(HOSTS, encoding="utf-8")
     (tmp_path / "filters.txt").write_text(FILTERS, encoding="utf-8")
@@ -102,7 +104,7 @@ def test_missing_file_and_unknown_kind(tmp_path: Path) -> None:
     empty = ce.list_items("filters", tmp_path)
     assert empty["items"] == [] and empty["modified_at"] == ""
     with pytest.raises(ce.ConfigItemError, match="desconhecido"):
-        ce.list_items("epgs", tmp_path)
+        ce.list_items("unknown", tmp_path)
     assert ce.read_audit(tmp_path) == []
 
 
@@ -166,6 +168,18 @@ def test_add_update_state_and_delete_keep_the_rest_of_the_file(
         {"action": "state", "id": "br-velho", "state": "active", "reason": "voltou"},
     )
     assert with_reason["item"]["reason"] == "reativado: voltou"
+    # Desfazer devolve o motivo lido, que já traz o prefixo: não pode duplicar.
+    undone = ce.apply(
+        "sources",
+        cfg,
+        {
+            "action": "state",
+            "id": "br-velho",
+            "state": "active",
+            "reason": with_reason["item"]["reason"],
+        },
+    )
+    assert undone["item"]["reason"] == "reativado: voltou"
     disabled = ce.apply(
         "sources", cfg, {"action": "state", "id": "br-velho", "state": "disabled"}
     )
@@ -311,7 +325,7 @@ def test_hosts_and_filters_operations(cfg: Path) -> None:
             {"action": "add", "fields": {"pattern": "(aberto"}},
             "regular inválida",
         ),
-        ("epgs", {"action": "add"}, "desconhecido"),
+        ("unknown", {"action": "add"}, "desconhecido"),
     ],
 )
 def test_invalid_operations_are_rejected_without_touching_the_file(
@@ -411,12 +425,23 @@ def test_config_items_http_endpoints(cfg: Path, monkeypatch, tmp_path: Path) -> 
     monkeypatch.setattr(crs, "CONFIG_DIR", cfg)
     monkeypatch.setattr(crs, "DATA_DIR", data)
     monkeypatch.setattr(crs, "LATEST_STATS_FILE", stats_file)
+    line = next(
+        i for i in ce.list_items("sources", cfg)["items"] if i["id"] == "br-pluto"
+    )
+    row = {"linear": 1, "vod": 9, "measured_at": "2026-12-27"}
+    monkeypatch.setattr(
+        crs.iptv_vod_sources,
+        "measurements",
+        lambda: {crs.iptv_vod_sources.url_fingerprint(line["url"]): row},
+    )
     with server_for() as (port, _store):
         listed = payload(request(port, "GET", "/api/config-items?kind=sources")[2])
         pluto = next(item for item in listed["items"] if item["id"] == "br-pluto")
         assert pluto["stats"]["success_rate"] == 90.0
+        assert (pluto["type"], pluto["linear"], pluto["vod"]) == ("vod", 1, 9)
+        assert {i["type"] for i in listed["items"]} == {"vod", "unknown"}
         assert pluto["stats"]["fetch_status"] == "ok" and pluto["stats"]["lines"] == 30
-        status, _, body = request(port, "GET", "/api/config-items?kind=epgs")
+        status, _, body = request(port, "GET", "/api/config-items?kind=unknown")
         assert status == 400 and payload(body)["ok"] is False
 
         body_ = {"kind": "filters", "action": "add", "fields": {"pattern": "novo"}}
@@ -442,3 +467,174 @@ def test_config_items_http_endpoints(cfg: Path, monkeypatch, tmp_path: Path) -> 
     assert crs._source_run_stats() == {}
     stats_file.write_text("[]", encoding="utf-8")
     assert crs._source_run_stats() == {}
+
+
+@pytest.mark.parametrize(
+    ("kind", "line"),
+    [
+        ("logo_aliases", "BR | canal | https://logo.test/a.png"),
+        ("epgs", "# guia|https://guia.test/x|br|teste (quarentena: 2026-12-01)"),
+        (
+            "discovery_seeds",
+            "seed|https://seed.test/x|br|teste|crawl|https://seed.test/y",
+        ),
+    ],
+)
+def test_list_roundtrip(tmp_path, kind, line):
+    path = tmp_path / f"{kind}.txt"
+    original = f"# seção\r\n{line}\r\n\r\n# fim".encode()
+    path.write_bytes(original)
+    listed = ce.list_items(kind, tmp_path)
+    (item,) = listed["items"]
+    edit = {
+        "id": item["id"],
+        "action": "update",
+        "revision": listed["revision"],
+        "fields": {"url": item["url"]},
+    }
+    ce.apply(kind, tmp_path, edit)
+    assert path.read_bytes() == original
+    edit["fields"]["url"] = "https://novo.test/a"
+    result = ce.apply(kind, tmp_path, edit, data_dir=tmp_path)
+    assert path.read_bytes() == original.replace(
+        item["url"].encode(), b"https://novo.test/a"
+    )
+    assert ce.read_audit(tmp_path, kind)[0]["after"]["url"] == "https://novo.test/a"
+    with pytest.raises(ce.ConfigItemError, match="revisão"):
+        ce.apply(kind, tmp_path, edit)
+    ce.apply(
+        kind, tmp_path, {"action": "state", "id": result["id"], "state": "disabled"}
+    )
+    assert ce.list_items(kind, tmp_path)["items"][0]["state"] == "disabled"
+
+
+def test_alias_fallback(tmp_path):
+    fields = {"country": "br", "slug": "canal", "url": "https://logo.test/a"}
+    for url in ("https://logo.test/a", "https://logo.test/b"):
+        ce.apply(
+            "logo_aliases", tmp_path, {"action": "add", "fields": dict(fields, url=url)}
+        )
+    assert ce.list_items("logo_aliases", tmp_path)["total"] == 2
+    with pytest.raises(ce.ConfigItemError, match="já existe"):
+        ce.apply("logo_aliases", tmp_path, {"action": "add", "fields": fields})
+
+
+def test_legacy_seed_preserves_extra_columns(tmp_path):
+    path = tmp_path / "discovery_seeds.txt"
+    line = "seed|https://seed.test/a|br|antiga|texto legado|crawl\n"
+    path.write_text(line)
+    ce.apply(
+        "discovery_seeds",
+        tmp_path,
+        {"action": "update", "id": "seed", "fields": {"notes": "nova"}},
+    )
+    assert path.read_text() == line.replace("antiga", "nova")
+
+
+@pytest.mark.parametrize(
+    ("kind", "fields"),
+    [
+        (
+            "logo_aliases",
+            {"country": "br", "slug": "canal", "url": "https://logo.test/a"},
+        ),
+        ("epgs", {"name": "guia", "url": "https://guia.test/a"}),
+        (
+            "discovery_seeds",
+            {"name": "seed", "url": "https://seed.test/a", "mode": "crawl"},
+        ),
+    ],
+)
+def test_lists_http_revision_and_audit(cfg, monkeypatch, kind, fields):
+    monkeypatch.setattr(crs, "CONFIG_DIR", cfg)
+    monkeypatch.setattr(crs, "DATA_DIR", cfg)
+    with server_for() as (port, _):
+        endpoint = "/api/config-items"
+        listing = f"{endpoint}?kind={kind}"
+        revision = payload(request(port, "GET", listing)[2])["revision"]
+        add = {"kind": kind, "action": "add", "revision": revision, "fields": fields}
+        result = payload(request(port, "POST", endpoint, add, token=True)[2])
+        assert result["ok"] and result["revision"] != revision
+        assert request(port, "POST", endpoint, add, token=True)[0] == 400
+        listed = payload(request(port, "GET", listing)[2])
+        assert listed["items"][0]["url"] == fields["url"]
+        delete = {
+            "kind": kind,
+            "action": "delete",
+            "id": result["id"],
+            "revision": result["revision"],
+        }
+        assert request(port, "POST", endpoint, delete, token=True)[0] == 200
+        audit = payload(request(port, "GET", listing + "&audit=1")[2])
+        assert [event["action"] for event in audit["changes"]] == ["delete", "add"]
+        assert not payload(request(port, "GET", listing)[2])["items"]
+
+
+def test_seed_only_edits_changed_columns(tmp_path):
+    path = tmp_path / "discovery_seeds.txt"
+    line = "# seed|https://seed.test/a|br|duas  palavras (reativado 2026-01-01: ok) (quarentena: 2026-12-01)|crawl\n"
+    path.write_text(line)
+    ce.apply(
+        "discovery_seeds",
+        tmp_path,
+        {"action": "update", "id": "seed", "fields": {"group": "pt"}},
+    )
+    assert path.read_text() == line.replace("|br|", "|pt|")
+
+
+@pytest.mark.parametrize(
+    ("kind", "fields"),
+    [
+        ("logo_aliases", {"country": "#br", "slug": "a", "url": "https://logo.test/a"}),
+        (
+            "logo_aliases",
+            {"country": "br", "slug": "a|b", "url": "https://logo.test/a"},
+        ),
+        ("logo_aliases", {"country": "br", "slug": "a", "url": "file:///a"}),
+        ("logo_aliases", {"country": "br", "slug": "a", "url": "http://[x"}),
+        ("epgs", {"name": "guia", "url": "https://guia.test/a b"}),
+        (
+            "discovery_seeds",
+            {"name": "seed", "url": "https://seed.test/a", "mode": "outro"},
+        ),
+        (
+            "discovery_seeds",
+            {
+                "name": "seed",
+                "url": "https://seed.test/a",
+                "mirror": "ftp://seed.test/b",
+            },
+        ),
+    ],
+)
+def test_lists_reject_invalid_fields(tmp_path, kind, fields):
+    with pytest.raises(ce.ConfigItemError):
+        ce.apply(kind, tmp_path, {"action": "add", "fields": fields})
+    assert not (tmp_path / ce.FILES[kind]).exists()
+
+
+def test_vod_sources_are_a_separate_schedule(tmp_path: Path) -> None:
+    cfg = tmp_path / "config"
+    cfg.mkdir()
+    (cfg / "sources.txt").write_text(
+        "diaria|https://a.test/l|mix|\n# parada|https://b.test/l|mix|\n",
+        encoding="utf-8",
+    )
+
+    def add(kind: str, name: str, url: str) -> dict:
+        fields = {"name": name, "url": url, "group": "mix"}
+        return ce.apply(kind, cfg, {"action": "add", "fields": fields})
+
+    with pytest.raises(ce.ConfigItemError, match="diaria já usa esta URL em sources"):
+        add("vod_sources", "cinema", "https://a.test/l")
+    # Desligada na diária não coleta: a URL pode viver na semanal.
+    add("vod_sources", "cinema", "https://b.test/l")
+    assert (cfg / "sources-vod.txt").read_text() == "cinema|https://b.test/l|mix|\n"
+    reactivate = {"action": "state", "id": "parada", "state": "active"}
+    with pytest.raises(ce.ConfigItemError, match="cinema já usa esta URL"):
+        ce.apply("sources", cfg, reactivate)
+    move = {"action": "update", "id": "diaria", "fields": {"url": "https://b.test/l"}}
+    with pytest.raises(ce.ConfigItemError, match="já usa esta URL"):
+        ce.apply("sources", cfg, move)
+    rename = {"action": "update", "id": "diaria", "fields": {"notes": "nova"}}
+    assert ce.apply("sources", cfg, rename)["item"]["notes"] == "nova"

@@ -1,0 +1,12 @@
+[Unit]
+Description=StreamWorks: aviso de pedidos de pipeline no Control Room
+After=network-online.target
+
+[Service]
+EnvironmentFile=-%h/.config/streamworks/queue-watch.env
+ExecStart=/usr/bin/python3 %h/development/streamworks/tools/ci/pipeline_queue_watch.py
+Restart=on-failure
+RestartSec=60s
+
+[Install]
+WantedBy=default.target
