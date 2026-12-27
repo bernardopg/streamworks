@@ -32,10 +32,10 @@ aparelho, e `androidTest/` só no aparelho. "À mão" é o que falta passar na t
 | --- | --- | --- | --- | --- |
 | 1 Abrir | `web.spec.ts` | `packagedElectron.spec.ts` | À mão | `PhoneHomeUiTest`, `TvFocusTest` |
 | 2 Catálogo | `realBackend.spec.ts` | `packagedElectron.spec.ts` | À mão | `TouchNavigationTest`; emulador, 2026-12-27 |
-| 3 Busca | `realBackend.spec.ts` | À mão | À mão | `TvFocusTest` (TV), `TouchNavigationTest` (teclado); emulador, 2026-12-27 |
+| 3 Busca | `realBackend.spec.ts` | `packagedElectron.spec.ts` | À mão | `TvFocusTest` (TV), `TouchNavigationTest` (teclado); emulador, 2026-12-27 |
 | 4 Ao vivo | `liveRecovery.spec.ts`, `playbackFallbacks.spec.ts` | `packagedElectron.spec.ts` | À mão | `LiveRecoveryDeviceTest`; emulador, 2026-12-27 |
-| 5 Filme ou série | `cinemaSeek.spec.ts`, `tracks.spec.ts` | À mão no pacote; `cinemaSeek.spec.ts` no app sem empacotar | À mão | `NativeUiTest`, `PlayerPanelsTest`; emulador, 2026-12-27 |
-| 6 Voltar | `backToList.spec.ts` | À mão | Simulador, 2026-12-27 | `TouchNavigationTest`, `TvFocusTest` |
+| 5 Filme ou série | `cinemaSeek.spec.ts`, `tracks.spec.ts` | `packagedElectron.spec.ts`; HEVC e MKV em `cinemaSeek.spec.ts`, no app sem empacotar | À mão | `NativeUiTest`, `PlayerPanelsTest`; emulador, 2026-12-27 |
+| 6 Voltar | `backToList.spec.ts` | `packagedElectron.spec.ts` | Simulador, 2026-12-27 | `TouchNavigationTest`, `TvFocusTest` |
 | 7 Rotação | Não se aplica | Não se aplica | À mão | Emulador, 2026-12-27; a TV não gira |
 | 8 Segundo plano | `consumption.spec.ts` cobre fechar a aba | À mão | Ao vivo no simulador, 2026-12-27; filme à mão | `PipCompatTest`; o retorno no emulador, 2026-12-27 |
 

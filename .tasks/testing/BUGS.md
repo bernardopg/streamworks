@@ -1468,3 +1468,18 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Correção (2026-12-27): a ficha, o player e o "buscar" tiram o foco do campo.
   A TV fica de fora, porque lá o texto vem do teclado do app. Regressão em
   `TouchNavigationTest`, `searchFieldLosesFocusWhenSubmittedOrCovered`.
+
+## O app instalado não tinha como montar o Cinema
+
+- Onde: `apps/hub/src/renderer/src/components/CinemaPanel.tsx` e
+  `PipelinePanel.tsx`; achado pela COV-14 em 2026-12-27.
+- Ambiente: pacote Linux do Electron, pasta pessoal vazia, backend embutido.
+- Esperado: depois da coleta, a pessoa chega aos filmes pela tela. Observado: o
+  Cinema vazio dizia que o conteúdo apareceria sozinho e sugeria
+  `streamworks vod`, comando que o pacote não instala.
+- Causa confirmada: a etapa de VOD não tinha rota no servidor nem botão no Hub;
+  só o CLI e o job semanal do Docker a rodavam.
+- Correção (2026-12-27): rota `/api/validate-vod`, etapa "Filmes e séries" em
+  Operações e link para ela no Cinema vazio. Regressão em
+  `packagedElectron.spec.ts`, no teste do filme coletado pela tela, e em
+  `PipelinePanel.test.tsx` e `CinemaPanel.test.tsx`.

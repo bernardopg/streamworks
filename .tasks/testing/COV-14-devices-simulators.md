@@ -44,3 +44,7 @@ gravação e medição de quadros.
   O catálogo e a busca acharam dois defeitos, corrigidos ([BUGS.md](BUGS.md)).
   Faltam o controle remoto do Hub e a passada em aparelho físico, onde se mede a
   fluidez.
+- 2026-12-27, Electron empacotado no Linux: busca, filme (avançar, voltar e
+  retomar depois de reabrir o app) e voltar passaram a rodar em
+  `packagedElectron.spec.ts`. O teste achou um defeito, corrigido
+  ([BUGS.md](BUGS.md)). Falta o segundo plano.

@@ -525,7 +525,7 @@ describe('App', () => {
     cinema.real = true
     window.history.replaceState(null, '', '#/cinema')
     render(<App />)
-    await screen.findByText('Cinema em preparação')
+    await screen.findByText('Cinema ainda vazio')
     await user.click(screen.getByRole('button', { name: 'Continuar Filme Pela Metade' }))
     expect(await screen.findByRole('dialog', { name: /player mock filme pela metade/i })).toBeInTheDocument()
     expect(fetchVodSources).toHaveBeenCalledWith('vod_a', expect.any(AbortSignal))

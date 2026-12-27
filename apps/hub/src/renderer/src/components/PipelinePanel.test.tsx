@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PipelinePanel from './PipelinePanel'
-import { apiFetch, apiUpdate, cancelJob, fetchValidateStatus } from '@/api/client'
+import { apiFetch, apiUpdate, apiValidateVod, cancelJob, fetchValidateStatus } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
   apiUpdate: vi.fn(),
@@ -11,6 +11,7 @@ vi.mock('@/api/client', () => ({
   apiProfiles: vi.fn(),
   apiArchive: vi.fn(),
   apiDashboard: vi.fn(),
+  apiValidateVod: vi.fn(),
   cancelJob: vi.fn(),
   fetchValidateStatus: vi.fn(),
 }))
@@ -49,6 +50,15 @@ describe('PipelinePanel', () => {
 
     await waitFor(() => expect(onJobComplete).toHaveBeenCalledTimes(1))
     expect(screen.getByRole('button', { name: /update/i })).not.toBeDisabled()
+  })
+
+  it('monta o Cinema pela tela, sem linha de comando', async () => {
+    vi.mocked(apiValidateVod).mockResolvedValue({ ok: false, message: 'playlist VOD não encontrada' })
+    render(<PipelinePanel />)
+    fireEvent.click(screen.getByRole('button', { name: /^filmes e séries/i }))
+    expect(apiValidateVod).toHaveBeenCalledTimes(1)
+    expect(await screen.findByText(/playlist VOD não encontrada/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^filmes e séries/i })).toHaveClass('text-red-300')
   })
 
   it('mostra erro quando o backend recusa iniciar um step', async () => {

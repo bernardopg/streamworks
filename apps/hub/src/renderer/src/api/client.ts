@@ -583,6 +583,11 @@ export async function apiMerge(): Promise<PipelineJobResponse> {
   return post('/api/merge')
 }
 
+/** Valida os filmes e séries que o `update` separou e publica o Cinema. */
+export async function apiValidateVod(): Promise<PipelineJobResponse> {
+  return post('/api/validate-vod')
+}
+
 export async function apiNormalize(): Promise<PipelineJobResponse> {
   return post('/api/normalize')
 }

@@ -654,6 +654,7 @@ _PIPELINE_ENDPOINTS: dict[str, str] = {
     "/api/profiles": "profiles",
     "/api/archive": "archive",
     "/api/dashboard": "dashboard",
+    "/api/validate-vod": "vod",
 }
 
 if str(ROOT / "src") not in sys.path:
