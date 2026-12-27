@@ -9,27 +9,17 @@ import org.junit.Test
 class PlaybackControllerTest {
     private val actions = mutableListOf<String>()
 
-    private fun player(name: String, seek: Boolean = true): Player =
-        Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { _, method, args ->
+    private fun player(name: String): Player =
+        Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { _, method, _ ->
             when (method.name) {
-                "isCommandAvailable" -> seek && args!![0] == Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM
-                "seekTo", "setPlayWhenReady" -> actions.add("$name ${method.name} ${args!!.single()}")
                 "prepare", "seekToDefaultPosition", "release" -> actions.add("$name ${method.name}")
                 else -> error(method.name)
             }
         } as Player
 
-    @Test fun resumesOnlyOnSeekableTargetAndKeepsPause() {
-        val local = player("local")
-        val cast = player("cast", seek = false)
-        resumeOnTarget(cast, 1800, false)
-        resumeOnTarget(local, 1800, true)
-        releasePlayers(cast, local)
-        assertEquals(listOf(
-            "cast prepare", "cast setPlayWhenReady false",
-            "local prepare", "local seekTo 1800", "local setPlayWhenReady true",
-            "cast release", "local release",
-        ), actions)
+    @Test fun releasesBothPlayers() {
+        releasePlayers(player("cast"), player("local"))
+        assertEquals(listOf("cast release", "local release"), actions)
     }
 
     @Test fun fallsBackToLiveEdgeOnlyForExpiredWindow() {

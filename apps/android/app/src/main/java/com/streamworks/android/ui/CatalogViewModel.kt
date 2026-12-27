@@ -1,6 +1,7 @@
 package com.streamworks.android.ui
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.streamworks.android.catalog.PublishedCatalogClient
@@ -20,6 +21,8 @@ import com.streamworks.android.catalog.categoryFilters
 import com.streamworks.android.catalog.indexCategoryEligible
 import com.streamworks.android.catalog.IndexLibrary
 import com.streamworks.android.catalog.syncedFromServer
+import com.streamworks.android.catalog.SourceSpec
+import com.streamworks.android.catalog.SourcesLoader
 import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
 import com.streamworks.android.data.ADDON_ID_PREFIX
@@ -68,7 +71,12 @@ import kotlinx.coroutines.launch
 import java.text.Normalizer
 import java.util.Locale
 
-class CatalogViewModel internal constructor(app: Application, offline: CatalogSnapshot?) : AndroidViewModel(app) {
+class CatalogViewModel internal constructor(
+    app: Application,
+    offline: CatalogSnapshot?,
+    /** Fontes do modo sem servidor; o teste troca as embarcadas por locais. */
+    loadSources: (Context) -> List<SourceSpec> = SourcesLoader::loadSources,
+) : AndroidViewModel(app) {
     constructor(app: Application) : this(app, null)
 
 
@@ -89,7 +97,7 @@ class CatalogViewModel internal constructor(app: Application, offline: CatalogSn
     )
     val catalogScope: StateFlow<String> = scopePreference.scope
 
-    private val repo = CatalogRepository(app) { scopePreference.scope.value }
+    private val repo = CatalogRepository(app, loadSources) { scopePreference.scope.value }
 
     /**
      * CAT-02: cliente das rotas do índice de canais. Lê a URL e o token

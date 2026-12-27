@@ -77,6 +77,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Android: ao transmitir um filme para o Cast, ou voltar dele para o aparelho, a
+  reprodução continua do ponto em que estava. Antes recomeçava do zero.
 - Hub no celular: o "voltar" (botão do Android ou gesto do Safari) fecha o
   player, a busca ou a ficha aberta. Antes trocava a página por baixo ou saía do
   app.

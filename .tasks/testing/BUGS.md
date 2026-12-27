@@ -1425,3 +1425,19 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Correção (2026-12-27): `useBackToClose` dá uma entrada do histórico a cada
   camada. Regressão em `useBackToClose.test.tsx` e
   `apps/hub/e2e/backToList.spec.ts`.
+
+## O filme recomeçava do zero ao ir para o Cast ou voltar dele
+
+- Onde: `apps/android/app/src/main/java/com/streamworks/android/player/PlaybackController.kt`,
+  em `switchTo`; achado pela COV-09 em 2026-12-27.
+- Ambiente: teste JVM com dois ExoPlayer reais e mídia local. Não foi conferido
+  com um receptor Cast.
+- Esperado: o player que assume continua do ponto em que o outro parou.
+  Observado: ele começava do início.
+- Causa confirmada: o salto só era pedido se o destino já aceitasse saltos
+  (`COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM`), e um player que acabou de receber o
+  item ainda não aceita.
+- Correção (2026-12-27): o ponto vai junto do item, em `setMediaItem` e
+  `setMediaSource`. Regressão em `PlaybackControllerPlaybackTest`,
+  `changingThePlayerKeepsTheItemThePointAndThePause`.
+- Limite: canal ao vivo não leva ponto e entra na borda do ao vivo.

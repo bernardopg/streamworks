@@ -28,7 +28,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.streamworks.android.catalog.ChannelGroup
@@ -74,7 +73,7 @@ class PlayerPanelsTest {
     }
 
     private fun key(code: Int, times: Int = 1) = repeat(times) {
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(code)
+        pressKey(code)
         compose.waitForIdle()
     }
 
@@ -173,7 +172,7 @@ class PlayerPanelsTest {
         compose.runOnUiThread { player[0]!!.moveTo(1_790_000); after = "e2" }
         awaitFocusOn("Assistir agora")
         compose.runOnUiThread { player[0]!!.moveTo(1_800_000, atEnd = true) }
-        compose.waitUntil(12_000) { played == 1 }
+        compose.waitForApp(12_000) { played == 1 }
         // O episódio seguinte entra e o controle continua com o vídeo.
         compose.runOnUiThread { player[0]!!.moveTo(0); after = "e3" }
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("up-next").fetchSemanticsNodes().isEmpty() }

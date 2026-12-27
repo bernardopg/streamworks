@@ -79,6 +79,9 @@ python3 tools/coverage/coverage_ratchet.py check --floors tools/coverage/floors.
   --summary coverage/site/summary.json --lcov coverage/site/merged.lcov --diff-base origin/main
 ```
 
-O Android precisa de `JAVA_HOME` com JDK 27 (o 17 padrão falha). Relatório
+O Android precisa de `JAVA_HOME` com JDK 27 (o 17 padrão falha). Teste de tela
+vai em `apps/android/app/src/sharedTest/`: roda na JVM com Robolectric, conta na
+cobertura e serve também no aparelho (`docs/platforms/android.md`, "Testes de
+tela na JVM"). Relatório
 focado (um arquivo, um teste) serve para diagnóstico; só o relatório completo
 comprova piso de componente.

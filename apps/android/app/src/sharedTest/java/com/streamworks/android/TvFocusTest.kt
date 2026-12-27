@@ -127,7 +127,7 @@ class TvFocusTest {
                     view != null && view.hasWindowFocus() && !view.isInTouchMode
                 }
             }
-            instrumentation.sendKeyDownUpSync(code)
+            pressKey(code)
             compose.waitForIdle()
         }
     }
@@ -324,7 +324,7 @@ class TvFocusTest {
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.onNodeWithContentDescription("1").assertIsFocused()
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        compose.waitUntil(5_000) { vm.searchResults.value.groups.singleOrNull()?.key == "um" }
+        compose.waitForApp(5_000) { vm.searchResults.value.groups.singleOrNull()?.key == "um" }
         key(KeyEvent.KEYCODE_DPAD_DOWN, 6)
         compose.onNodeWithText("Canal 1").assertIsDisplayed()
         key(KeyEvent.KEYCODE_DPAD_CENTER)

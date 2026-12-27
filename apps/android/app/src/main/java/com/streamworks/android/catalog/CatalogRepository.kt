@@ -49,6 +49,8 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class CatalogRepository(
     private val context: Context,
+    /** Fontes do modo sem servidor; os testes trocam as embarcadas por um servidor local. */
+    private val loadSources: (Context) -> List<SourceSpec> = SourcesLoader::loadSources,
     /** ATV-14: país do recorte pedido ao servidor; vazio pede o catálogo inteiro. */
     private val countryScope: () -> String = { "" },
 ) {
@@ -192,7 +194,7 @@ class CatalogRepository(
                 )
                 return@cancellationAware snap
             }
-            val sources = SourcesLoader.loadSources(context)
+            val sources = loadSources(context)
             val profiles = SourcesLoader.loadProfiles(context)
             val customFilters = SourcesLoader.loadFilters(context)
             DiagnosticsLogger.log(

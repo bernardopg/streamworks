@@ -26,10 +26,13 @@ import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
 import com.streamworks.android.data.VodTitle
 import com.streamworks.android.ui.*
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(AndroidJUnit4::class)
 class CatalogAccessibilityTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val source = ChannelVariant("1", "Arena Central", "")

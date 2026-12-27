@@ -537,6 +537,26 @@ Dev") e convive com o release (`com.streamworks.android`) no mesmo aparelho.
 Cada um tem os próprios dados e o próprio token de aparelho. O APK de testes
 instrumentados é `com.streamworks.android.debug.test`.
 
+### Testes de tela na JVM
+
+As telas têm um teste só, em `app/src/sharedTest/java`, que roda em dois
+lugares: na JVM com Robolectric (`testDebugUnitTest`, em todo PR) e no emulador
+ou aparelho (`androidTest`). Teste novo de tela entra ali, e só vai para
+`src/androidTest` quando depende do aparelho: decodificador de vídeo, foco entre
+janelas, Keystore de hardware, PiP.
+
+Na JVM, o que muda para quem escreve o teste:
+
+- A fila principal e o relógio só andam quando o teste pede. Use `awaitMain`
+  (ViewModel e player) ou `waitForApp` (tela) em vez de `Thread.sleep`.
+- `pressKey` entrega a tecla do controle direto à janela.
+- O Robolectric não tem `AndroidKeyStore`; `RobolectricApplication` põe um cofre
+  em memória no lugar e apaga o endereço de servidor que o build local embute.
+- Teste de `CatalogViewModel` passa as próprias fontes ou um servidor local
+  (`MockWebServer`). Sem isso, o modo sem servidor baixaria as listas reais.
+- A cobertura do JaCoCo só conta essas classes por causa do
+  `isIncludeNoLocationClasses` no `build.gradle.kts`.
+
 ### Smoke de foco no Android TV API 24
 
 O CI usa a classe `TvFocusTest`, com catálogo sintético e navegação por

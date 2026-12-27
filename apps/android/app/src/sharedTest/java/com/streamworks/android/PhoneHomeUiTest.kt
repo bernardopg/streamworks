@@ -20,10 +20,13 @@ import com.streamworks.android.ui.*
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okio.Buffer
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(AndroidJUnit4::class)
 class PhoneHomeUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
