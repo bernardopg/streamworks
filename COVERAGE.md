@@ -35,17 +35,17 @@ conferência dele com o primeiro run do CI estão em
 | Ferramentas | `tools/` | **92,3%** (6.232/6.751) | 87,1% (1.971/2.262) | 2/46 | 90,0% | 90% |
 | Hub React | `apps/hub/src/renderer/` | **97,5%** (5.951/6.107) | 90,4% (6.660/7.368) | 0/89 | 95,0% | 95% |
 | Hub Electron | `apps/hub/src/main/`, `src/preload/` | **89,9%** (1.269/1.411) | 78,4% (782/998) | 0/18 | 89,3% | 90% |
-| Android (JVM) | `apps/android/app/src/main/` | **81,9%** (10.814/13.203) | 66,2% (7.590/11.461) | 7/97 | 80,0% | 80% |
+| Android (JVM e emulador) | `apps/android/app/src/main/` | **90,8%** (11.995/13.214) | 72,9% (8.365/11.475) | 2/97 | 80,0% | 80% |
 | Relatório estático | `src/reporting/dashboard/` | **90,9%** (1.078/1.186), no Chromium | sem medição | 0/1 | 90,4% | 95% |
 | Site público | `site/src/`, `site/scripts/` | **98,1%** (507/517) | 89,6% (320/357) | 1/21 | 95,0% | 95% |
-| **Total medido** | | **94,3%** (54.652/57.976) | | | | |
+| **Total medido** | | **96,3%** (55.833/57.987) | | | | |
 
 O total anterior publicado no `main` era de 77,4% (31.634/40.858), em
 2026-12-10. O relatório estático só é medido com o Chromium do Playwright. O
 Vitest do site passou a renderizar os `.astro` em 2026-12-27, com o compilador
 do Astro; até então o relatório só estimava as linhas deles, e por isso o
-denominador caiu de 705 para 517. O número do site é da medição local dessa
-data; os outros são do run do CI.
+denominador caiu de 705 para 517. Os números do site e do Android são de
+medições locais dessa data; os outros são do run do CI.
 
 Pipeline e Control Room voltaram ao piso de 99,5% com a COV-04, 0,5 ponto
 abaixo dos 100% de linhas e ramos medidos em 2026-12-27.
@@ -55,8 +55,9 @@ As metas do Android (de 60% para 80%) e do site (de 80% para 95%) subiram em
 
 O Control Room também conta dentro do pipeline (`src/`); o total soma cada
 arquivo uma vez. Desde 2026-12-27 os testes de tela do Android também rodam na
-JVM (`src/sharedTest`, COV-09), o que levou o app de 44,6% para 81,9%. Por
-pacote: `addons` 97,0%, `catalog` 96,8%, `data` 89,3%, `player` 74,8%, `ui`
+JVM (`src/sharedTest`, COV-09), o que levou o app de 44,6% para 81,9%. Com a
+tela do player testada inteira e a soma do emulador (COV-10), chegou a 90,8%.
+Por pacote, na medição de 81,9%: `addons` 97,0%, `catalog` 96,8%, `data` 89,3%, `player` 74,8%, `ui`
 73,7%, raiz 5,0%. O `min_lines` de cada componente usa a contagem do
 `coverage_report.py`, a mesma que a catraca compara; no Android ela é menor que
 a do relatório do JaCoCo (13.203 contra 13.250). A lista de arquivos com
@@ -71,7 +72,8 @@ mais linhas descobertas no baseline está em
 | Pipeline, Control Room, ferramentas | `tools/coverage/coverage_python.sh` | `pytest-cov` com `--cov=src --cov=tools --cov-branch` | LCOV e JSON |
 | Hub React e Electron | `tools/coverage/coverage_hub.sh` | Vitest com provider v8, incluindo renderer, `main` e `preload` | LCOV e `json-summary` |
 | Relatório estático | `tools/coverage/coverage_dashboard.sh` | cobertura V8 do Chromium no `apps/hub/e2e/dashboard.spec.ts`, convertida por `tools/coverage/v8_to_lcov.py` (linhas executáveis estimadas do arquivo, contagem do bloco mais interno) | LCOV por linha |
-| Android | `tools/coverage/coverage_android.sh` | JaCoCo do AGP (`createDebugUnitTestCoverageReport`) | XML JaCoCo |
+| Android (JVM) | `tools/coverage/coverage_android.sh` | JaCoCo do AGP (`createDebugUnitTestCoverageReport`) | XML JaCoCo |
+| Android (emulador) | `tools/coverage/coverage_android_instrumented.sh` | testes instrumentados no emulador API 34, JaCoCo do AGP (`createDebugAndroidTestCoverageReport`) | XML JaCoCo, somado ao da JVM |
 | Site público | `tools/coverage/coverage_site.sh` | Vitest com provider v8 em `site/src/` (com os `.astro`) e `site/scripts/` | LCOV e `json-summary` em `coverage/site-src` |
 | Todos | `tools/coverage/coverage_report.py` | junta os relatórios por componente | `summary.json`, `summary.md`, `files.json`, `merged.lcov`, HTML, badges |
 | Pisos | `tools/coverage/coverage_ratchet.py` | compara com `tools/coverage/floors.json` | `ratchet.json`, exit 1 abaixo do piso |
@@ -95,6 +97,9 @@ Regras do relatório:
   média.
 - Componente cujo coletor não rodou aparece como "sem medição", e o Pages não
   é publicado com dado parcial. Badge antigo não é evidência atual.
+- O Android soma JVM e emulador. Sem um dos dois relatórios o componente fica
+  "sem medição": só com um deles o número cairia abaixo do piso sem que
+  ninguém tivesse perdido teste.
 - 100% exige cobertas igual a instrumentadas.
 
 Pisos e catraca:
@@ -151,7 +156,6 @@ Lista completa, com a tarefa dona de cada item, em
 | Scripts de operação (`tools/ci/*.sh`, `tools/docker/*.sh`) | só ShellCheck; sem cobertura de linha | COV-13 |
 | Empacotamento e aparelhos (`tools/*.sh`) | só ShellCheck | COV-14 |
 | Lançador `streamworks` | chamado por subprocesso, que o `pytest-cov` não segue | COV-06 |
-| Testes instrumentados do Android (`androidTest/`) | rodam no emulador do CI sem coleta | COV-10 |
 | Branches do relatório estático (`app.js`) | o V8 do Chromium dá blocos, e o conversor só traduz linhas | COV-11 |
 | Service worker e fluxos E2E (Playwright web e Electron) | usam `mockBackend.ts`; sem coleta | COV-12 |
 | Pipeline completo em container | sem teste de integração em escala | COV-13 |
@@ -166,12 +170,15 @@ Cobertura medida no Linux não comprova macOS, Windows nem iOS.
 tools/coverage/coverage_python.sh coverage/python
 tools/coverage/coverage_hub.sh coverage/hub
 JAVA_HOME=/usr/lib/jvm/java-27-openjdk tools/coverage/coverage_android.sh coverage/android
+# Com o emulador ligado (`tools/android_device.sh emulator up phone`) e os APKs já compilados:
+JAVA_HOME=/usr/lib/jvm/java-27-openjdk tools/coverage/coverage_android_instrumented.sh coverage/android-instrumented
 tools/coverage/coverage_site.sh coverage/site-src
 tools/coverage/coverage_dashboard.sh coverage/dashboard   # Chromium do Playwright
 tools/coverage/coverage_hub_e2e.sh coverage/hub-e2e   # evidência separada, ~6 min
 python3 tools/coverage/coverage_report.py coverage/site \
   coverage/python/python.lcov coverage/hub/lcov.info@apps/hub \
-  coverage/android/android-unit.xml coverage/site-src/lcov.info@site \
+  coverage/android/android-unit.xml coverage/android-instrumented/android-instrumented.xml \
+  coverage/site-src/lcov.info@site \
   coverage/dashboard/lcov.info
 python3 tools/coverage/coverage_ratchet.py check \
   --floors tools/coverage/floors.json --summary coverage/site/summary.json \

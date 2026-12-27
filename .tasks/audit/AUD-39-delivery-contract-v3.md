@@ -81,3 +81,7 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
   O control-room no host de publicação ocupa 133 MiB, contra 613 MiB só do
   índice na auditoria. Falta medir a abertura da home no aparelho e desligar o
   v1 e o v2 quando a release com v3 for a mínima.
+- 2026-12-27, caixa: com o snapshot local, o recorte da home fica pronto de
+  0,80 a 0,86 s depois de o processo iniciar (meta: menos de 1 s), em cinco
+  aberturas do build release com o v3. O catálogo completo entra 4,7 s depois.
+  Falta só desligar o v1 e o v2 quando a release com v3 for a mínima.

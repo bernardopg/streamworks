@@ -52,7 +52,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | Milestone | Done | In Progress | To Do | Progresso |
 |---|---|---|---|---|
 | M1 — Cobertura medida e publicada | 3 | 1 | 0 | 75% |
-| M2 — Lacunas de unidade fechadas | 8 | 0 | 1 | 89% |
+| M2 — Lacunas de unidade fechadas | 8 | 1 | 0 | 89% |
 | M3 — App completo testado de verdade | 4 | 1 | 3 | 50% |
 | M4 — App Android premium: Android 7+, TV e celular | 14 | 6 | 11 | 45% |
 | M5 — Pipeline em memória limitada | 6 | 0 | 3 | 67% |
@@ -63,11 +63,11 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M10 — Operação contínua e observável | 4 | 1 | 1 | 67% |
 | M11 — App nativo para iOS por sideload | 0 | 0 | 6 | 0% |
 | M12 — StreamWorks na TV Samsung (Tizen) | 0 | 0 | 7 | 0% |
-| M13 — Saneamento dos pipelines | 47 | 2 | 8 | 82% |
+| M13 — Saneamento dos pipelines | 50 | 0 | 7 | 88% |
 
 | Sprint | Datas | Done | In Progress | Progresso |
 |---|---|---|---|---|
-| [S00](sprints/S00.md) | 2026-12-11 a 2026-12-24 | 48/58 | 2 | 83% |
+| [S00](sprints/S00.md) | 2026-12-11 a 2026-12-24 | 51/58 | 0 | 88% |
 | [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | 12/13 | 1 | 92% |
 | [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | 14/20 | 3 | 70% |
 | [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | 3/7 | 3 | 43% |
@@ -75,7 +75,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | [S05](sprints/S05.md) | 2027-01-28 a 2027-02-10 | 8/12 | 1 | 67% |
 | [S06](sprints/S06.md) | 2027-02-11 a 2027-02-24 | 2/9 | 2 | 22% |
 | [S07](sprints/S07.md) | 2027-02-25 a 2027-03-10 | 5/6 | 0 | 83% |
-| [S08](sprints/S08.md) | 2027-03-11 a 2027-03-24 | 4/7 | 0 | 57% |
+| [S08](sprints/S08.md) | 2027-03-11 a 2027-03-24 | 4/7 | 1 | 57% |
 | [S09](sprints/S09.md) | 2027-03-25 a 2027-04-07 | 6/7 | 1 | 86% |
 | [S10](sprints/S10.md) | 2027-04-08 a 2027-04-21 | 4/6 | 1 | 67% |
 | [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | 1/6 | 1 | 17% |

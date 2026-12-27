@@ -66,6 +66,8 @@ ausência de processamento do catálogo no host ainda precisam de medição.
   para paginação online. Medir abertura, busca e PSS na TV física antes de
   encerrar AUD-15. Se a home local exceder 1 s ou o PSS atingir 100 MB,
   testar ingestão por lote em SQLite. RSS do gerador não mede heap Android.
+  Medido em 2026-12-27 na caixa de 1 GB: home em 0,8 s e PSS de 77 a 81 MB.
+  O SQLite não entra e a AUD-15 fechou.
 
 ## Formato streamworks_catalog_v3
 
