@@ -118,6 +118,13 @@ private const val PLAYBACK_BUFFER_TIMEOUT_MS = 18_000L
 private const val LIVE_SWITCH_TIMEOUT_MS = 10_000L
 private const val TIMEOUT_STEP_MS = 250L
 
+/** Espera até dizer qual fonte está abrindo: antes disso o aviso só piscaria. */
+private const val OPENING_LABEL_DELAY_MS = 3_000L
+
+/** Tempo entre o último algarismo do controle e a troca de canal. */
+internal const val CHANNEL_NUMBER_DELAY_MS = 1_800L
+private const val CHANNEL_NUMBER_MAX_DIGITS = 5
+
 /** Próxima fonte na queda automática: mesma edição e qualidade primeiro. */
 internal fun nextVariantUrl(group: ChannelGroup, currentUrl: String): String? =
     SourceChoice.next(group, currentUrl)?.url
@@ -127,7 +134,18 @@ private const val MAX_AUTO_TITLE_FALLBACKS = 3
 
 /** Fonte que o player abre sozinho; num filme, para depois de [tried] trocas e deixa a escolha com quem assiste. */
 internal fun autoNextUrl(group: ChannelGroup, currentUrl: String, tried: Int): String? =
-    if (SourceChoice.isTitle(group) && !group.allVodSourcesFailed && tried >= MAX_AUTO_TITLE_FALLBACKS) null else nextVariantUrl(group, currentUrl)
+    if (isResumableTitle(group) && !group.allVodSourcesFailed && tried >= MAX_AUTO_TITLE_FALLBACKS) null else nextVariantUrl(group, currentUrl)
+
+/** Filme, episódio ou título de addon: tem começo e fim, e retoma de onde parou. */
+private fun isResumableTitle(group: ChannelGroup): Boolean =
+    SourceChoice.isTitle(group) || group.key.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX)
+
+/** O que o player está tentando abrir; vazio quando há uma fonte só, porque não há o que contar. */
+internal fun openingLabel(group: ChannelGroup, currentUrl: String): String {
+    val sources = SourceChoice.playable(group)
+    val index = sources.indexOfFirst { it.url == currentUrl }
+    return if (sources.size < 2 || index < 0) "" else "Abrindo a fonte ${index + 1} de ${sources.size}…"
+}
 
 // ---- Player overlay ------------------------------------------------------
 
@@ -208,6 +226,20 @@ fun PlayerOverlay(
     }
     BackHandler(enabled = showInfo) { showInfo = false }
 
+    // Número digitado no controle: a posição do canal na lista do zapping.
+    var typed by remember { mutableStateOf("") }
+    val typedChannel = typed.toIntOrNull()?.let { channels.getOrNull(it - 1) }
+    LaunchedEffect(typed) {
+        if (typed.isEmpty()) return@LaunchedEffect
+        kotlinx.coroutines.delay(CHANNEL_NUMBER_DELAY_MS)
+        val target = typedChannel
+        typed = ""
+        if (target != null && !isSameChannel(target, group)) {
+            zapBanner = true
+            onPlayRelated(target)
+        }
+    }
+
     // Lista de canais (UX-08): a mesma do zapping, ao lado do vídeo.
     var showChannels by remember { mutableStateOf(false) }
     val videoFocus = remember { FocusRequester() }
@@ -223,7 +255,7 @@ fun PlayerOverlay(
 
     // Canal ao vivo que já esteve no ar: a queda troca de fonte sem tela de
     // erro e dá a volta na lista até uma delas voltar.
-    val resumable = SourceChoice.isTitle(group) || group.key.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX)
+    val resumable = isResumableTitle(group)
     val failedAt = remember(group.key) { mutableMapOf<String, Long>() }
     var lastOnAirMs by remember(group.key) { mutableStateOf<Long?>(null) }
     // Presa à fonte que caiu: a escolhida à mão durante a espera prevalece.
@@ -413,12 +445,27 @@ fun PlayerOverlay(
                         modifier = Modifier.fillMaxSize(),
                     )
 
+                    if (!casting && !isInPip) AudioOnlyArt(controller.activePlayer, group)
+
+                    // Só na abertura: numa busca dentro do filme a fonte é a mesma.
+                    var opened by remember(currentUrl, reloadToken) { mutableStateOf(false) }
+                    var slowOpening by remember(currentUrl, reloadToken) { mutableStateOf(false) }
+                    LaunchedEffect(currentUrl, reloadToken, playerState) {
+                        if (playerState == PlayerState.PLAYING) opened = true
+                        kotlinx.coroutines.delay(OPENING_LABEL_DELAY_MS)
+                        slowOpening = true
+                    }
                     if (playerState == PlayerState.BUFFERING && error == null && !casting) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             CircularProgressIndicator(color = SW.VioletSoft, strokeWidth = 3.dp, modifier = Modifier.size(44.dp))
                             if (recovering || liveSwitch != null || (lastOnAirMs != null && !controller.liveHasPlayed)) {
                                 Spacer(Modifier.height(10.dp))
                                 Text("Reconectando ao vivo…", color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge)
+                            } else if (!opened && (slowOpening || autoTries > 0) && !isInPip) {
+                                openingLabel(group, currentUrl).takeIf { it.isNotEmpty() }?.let {
+                                    Spacer(Modifier.height(24.dp))
+                                    Text(it, color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge)
+                                }
                             }
                         }
                     }
@@ -450,11 +497,15 @@ fun PlayerOverlay(
                             onZap = zap,
                             onInfo = { showInfo = !showInfo },
                             onChannels = if (channels.size < 2) null else ({ showChannels = true }),
+                            onDigit = if (channels.size < 2) null else ({ digit ->
+                                typed = (typed + digit).trimStart('0').take(CHANNEL_NUMBER_MAX_DIGITS)
+                            }),
                             rootFocus = videoFocus,
                         )
                     }
 
-                    if (zapBanner && !isInPip && !showInfo) ZapBanner(group, zapPosition, Modifier.align(Alignment.TopStart))
+                    if (typed.isNotEmpty() && !isInPip) ChannelNumberBanner(typed, typedChannel, channels.size, Modifier.align(Alignment.TopStart))
+                    else if (zapBanner && !isInPip && !showInfo) ZapBanner(group, zapPosition, Modifier.align(Alignment.TopStart))
                     if (showInfo && !isInPip && error == null) ChannelInfoPanel(
                         group = group,
                         quality = variant.quality,
@@ -643,6 +694,28 @@ private fun ZapBanner(group: ChannelGroup, position: Pair<Int, Int>?, modifier: 
     }
 }
 
+/** Número que está sendo digitado e o canal dessa posição, antes de trocar. */
+@Composable
+private fun ChannelNumberBanner(typed: String, channel: ChannelGroup?, total: Int, modifier: Modifier) {
+    Row(
+        modifier
+            .safeAreaPadding()
+            .padding(16.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xE60D0D18))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(typed, color = SW.VioletSoft, style = MaterialTheme.typography.headlineSmall)
+        Text(
+            channel?.display_name ?: "Esta lista vai até o $total",
+            color = if (channel == null) SW.TextSecondary else Color.White,
+            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 @Composable
 internal fun PlayerTextButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -682,6 +755,9 @@ internal fun PlayerSettingsSheet(
     val tv = LocalFormFactor.current == FormFactor.TV
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
+        // Meia folha só se abre arrastando: na TV as linhas de baixo recebiam o
+        // foco fora da tela (inspeção na caixa, 2026-12-27).
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = tv),
         containerColor = SW.Surface,
         // Na TV o puxador só roubava o foco da primeira linha (ATV-04).
         dragHandle = if (tv) null else ({ androidx.compose.material3.BottomSheetDefaults.DragHandle() }),
@@ -753,8 +829,19 @@ internal fun PlayerSettingsSheet(
                     }
                 }
             }
-            if (player?.currentTracks?.groups.orEmpty().any { it.type == androidx.media3.common.C.TRACK_TYPE_TEXT && it.isSupported }) {
+            val captions = player?.let(::captionGroups).orEmpty()
+            if (player != null && captions.isNotEmpty()) {
                 val context = LocalContext.current
+                val on = captionsOn(player)
+                SheetHeading("Legenda")
+                SheetRow("Desativada", selected = !on) { selectCaption(player, null); onDismiss() }
+                captions.forEach { caption ->
+                    SheetRow(captionLabel(caption), selected = on && caption.isSelected) {
+                        selectCaption(player, caption)
+                        com.streamworks.android.data.AddonPreferences(context).subtitleLanguage = caption.getTrackFormat(0).language.orEmpty()
+                        onDismiss()
+                    }
+                }
                 SheetHeading("Tamanho da legenda")
                 CaptionSize.entries.forEach { size ->
                     SheetRow(size.label, selected = size == CaptionSize.current(context)) { CaptionSize.choose(context, size) }

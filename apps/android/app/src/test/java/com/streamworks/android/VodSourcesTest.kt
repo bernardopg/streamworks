@@ -18,6 +18,7 @@ import com.streamworks.android.ui.appendTitles
 import com.streamworks.android.ui.asGroup
 import com.streamworks.android.ui.autoNextUrl
 import com.streamworks.android.ui.nextVariantUrl
+import com.streamworks.android.ui.openingLabel
 import com.streamworks.android.ui.subtitleLine
 import com.streamworks.android.ui.titleEntry
 import com.streamworks.android.ui.toPlaybackGroup
@@ -25,6 +26,7 @@ import com.streamworks.android.ui.withCurrentSources
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -244,5 +246,31 @@ class VodSourcesTest {
             assertTrue(runCatching { api.sourcesOfAny(listOf("vod_b", "../x")) }.isSuccess)
             assertTrue(runCatching { api.sourcesOfAny(listOf("../x")) }.isFailure)
         } finally { server.stop(0) }
+    }
+
+    /** "Dead Ringers", com 20 fontes mortas, passou de 3 minutos trocando de fonte sozinho na caixa. */
+    @Test
+    fun addonTitleStopsAfterThreeSwitchesToo() {
+        val group = movie.toPlaybackGroup().copy(key = "addon:filme")
+        val (first, second) = group.variants
+        assertEquals(second.url, autoNextUrl(group, first.url, 2))
+        assertNull(autoNextUrl(group, first.url, 3))
+        // Canal ao vivo continua percorrendo a lista inteira.
+        assertNotNull(autoNextUrl(group.copy(key = "canal"), first.url, 3))
+
+        // Depois de um 4K que não abriu, outra qualidade; só com 4K na lista, o seguinte.
+        val heavy = group.copy(variants = group.variants.mapIndexed { i, v -> v.copy(quality = if (i < 2) "4K" else "FHD") })
+        assertEquals(heavy.variants[2].url, autoNextUrl(heavy, first.url, 0))
+        assertEquals(heavy.variants[3].url, autoNextUrl(heavy, heavy.variants[2].url, 1))
+        assertEquals(second.url, autoNextUrl(heavy.copy(variants = heavy.variants.take(2)), first.url, 0))
+    }
+
+    @Test
+    fun openingLabelCountsOnlyWhenThereIsAChoice() {
+        val group = movie.toPlaybackGroup()
+        assertEquals("Abrindo a fonte 2 de ${group.variants.size}…", openingLabel(group, group.variants[1].url))
+        assertEquals("", openingLabel(group, "https://fora.test"))
+        val single = group.copy(variants = group.variants.take(1), variant_count = 1)
+        assertEquals("", openingLabel(single, single.primary.url))
     }
 }

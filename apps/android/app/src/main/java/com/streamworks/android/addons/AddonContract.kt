@@ -112,10 +112,21 @@ object AddonContract {
     private val json = Json { ignoreUnknownKeys = true }
 
     /** Texto puro: sem controle, espaços colapsados e cortado em [limit]. */
+    private val entityRe = Regex("&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|(amp|lt|gt|quot|apos|nbsp));")
+    private val entities = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ")
+
+    /** Sinopse copiada de página da web traz "B&amp;B". Uma passada só: o resultado é texto, nunca HTML. */
+    private fun decodeEntities(value: String): String = if ('&' !in value) value else entityRe.replace(value) { match ->
+        val (decimal, hex, name) = match.destructured
+        if (name.isNotEmpty()) return@replace entities.getValue(name)
+        val code = if (decimal.isNotEmpty()) decimal.toInt() else hex.toInt(16)
+        if (Character.isValidCodePoint(code) && code !in 0xD800..0xDFFF) String(Character.toChars(code)) else match.value
+    }
+
     fun cleanText(value: JsonElement?, limit: Int): String {
         val raw = value.string() ?: return ""
         // `str.split()` do Python: qualquer espaço Unicode separa palavras.
-        val words = controlRe.replace(raw, " ").split(whitespaceRe).filter { it.isNotEmpty() }
+        val words = controlRe.replace(decodeEntities(raw), " ").split(whitespaceRe).filter { it.isNotEmpty() }
         return words.joinToString(" ").take(limit)
     }
 

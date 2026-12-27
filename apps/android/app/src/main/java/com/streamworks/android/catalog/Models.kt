@@ -104,6 +104,9 @@ data class ChannelGroup(
     @kotlinx.serialization.Transient val allVodSourcesFailed: Boolean = false,
 )
 
+/** Rádio: o agrupamento, no servidor e no aparelho, põe esta marca em todas. */
+val ChannelGroup.isRadio: Boolean get() = brand == "RADIO"
+
 /** Categoria com contagem de grupos. Espelha /api/categories. */
 @Serializable
 data class Category(

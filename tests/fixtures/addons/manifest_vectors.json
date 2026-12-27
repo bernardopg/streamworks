@@ -1159,6 +1159,34 @@
         }
       },
       "error": "sem recurso"
+    },
+    {
+      "name": "entidades HTML viram texto uma vez só",
+      "valid": true,
+      "manifest": {
+        "id": "org.exemplo.entidades",
+        "version": "1.0.0",
+        "name": "Hotéis B&amp;B",
+        "description": "&quot;B&#38;B&quot; &lt;b&gt; &#x27;d&apos;&nbsp;fim &amp;amp; &eacute; &#0; &#55296; &#x110000; &#9999999; &",
+        "resources": [
+          "stream"
+        ],
+        "types": [
+          "movie"
+        ]
+      },
+      "expect": {
+        "id": "org.exemplo.entidades",
+        "catalogs": 0,
+        "resources": [
+          "stream"
+        ],
+        "adult": false,
+        "p2p": false,
+        "configurable": false,
+        "name": "Hotéis B&B",
+        "description": "\"B&B\" <b> 'd' fim &amp; &eacute; &#55296; &#x110000; &#9999999; &"
+      }
     }
   ]
 }

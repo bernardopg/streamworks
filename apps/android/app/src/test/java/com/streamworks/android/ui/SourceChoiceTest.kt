@@ -26,6 +26,7 @@ class SourceChoiceTest {
         assertEquals(listOf("BR", "", "LATAM", "AR"), SourceChoice.editions(group))
         assertEquals(listOf("Brasil", "Geral", "América Latina", "Argentina"), SourceChoice.editions(group).map(SourceChoice::editionLabel))
         assertEquals("XX", SourceChoice.editionLabel("xx"))
+        assertEquals(listOf("Índia", "Alemanha"), listOf("IN", "de").map(SourceChoice::editionLabel))
         assertEquals(listOf("FHD", "HD"), SourceChoice.qualities(group, "BR"))
         assertEquals("Brasil · FHD", SourceChoice.label(group, variants[0]))
         val single = group.copy(variants = variants.take(3))

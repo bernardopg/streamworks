@@ -28,7 +28,15 @@ object SourceChoice {
     /** Filme ou episódio do Cinema: as fontes são cópias dele, na ordem que o servidor escolheu. */
     fun isTitle(group: ChannelGroup): Boolean = group.key.startsWith(VOD_ID_PREFIX)
 
-    fun editionLabel(code: String): String = EDITION_LABELS[code] ?: code.uppercase()
+    /** Países fora da lista curta: o nome vem do sistema, em português. O cartão pede o rótulo a cada desenho. */
+    private val systemLabels = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val isoCountries by lazy { java.util.Locale.getISOCountries().toHashSet() }
+
+    fun editionLabel(code: String): String = EDITION_LABELS[code] ?: systemLabels.getOrPut(code) {
+        val upper = code.uppercase(java.util.Locale.ROOT)
+        if (upper !in isoCountries) upper
+        else java.util.Locale.Builder().setRegion(upper).build().getDisplayCountry(java.util.Locale.forLanguageTag("pt-BR")).ifBlank { upper }
+    }
 
     /** Edições do card, na ordem do servidor (Brasil primeiro). */
     fun editions(group: ChannelGroup): List<String> =
@@ -155,7 +163,9 @@ object SourceChoice {
      *
      * Num filme, vale a ordem do servidor: ela já põe o dublado antes do
      * legendado e alterna os servidores, e a qualidade não pode passar na
-     * frente do idioma.
+     * frente do idioma. Num título de addon também, mas o 4K que não abriu
+     * leva à primeira fonte de outra qualidade: na caixa de TV, insistir na
+     * mesma qualidade gastava as trocas com arquivos do mesmo tamanho.
      */
     fun next(group: ChannelGroup, currentUrl: String): ChannelVariant? {
         val sources = playable(group)
@@ -164,6 +174,9 @@ object SourceChoice {
         val current = sources[index]
         val after = sources.drop(index + 1)
         if (isTitle(group)) return after.firstOrNull()
+        if (group.key.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX)) {
+            return after.firstOrNull { current.quality != "4K" || it.quality != "4K" } ?: after.firstOrNull()
+        }
         return after.firstOrNull { it.country == current.country && it.quality == current.quality }
             ?: after.firstOrNull { it.country == current.country }
             ?: after.firstOrNull()

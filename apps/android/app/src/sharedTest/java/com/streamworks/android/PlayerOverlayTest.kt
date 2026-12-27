@@ -78,6 +78,8 @@ class PlayerOverlayTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 if (request.url.encodedPath in onAir) MockResponse.Builder().code(200).body(wav(60)).build()
+                else if (request.url.encodedPath == "/lenta") MockResponse.Builder().code(200).body(wav(60))
+                    .headersDelay(4, java.util.concurrent.TimeUnit.SECONDS).build()
                 else MockResponse.Builder().code(404).build()
         }
         server.start()
@@ -304,5 +306,41 @@ class PlayerOverlayTest {
         compose.onNodeWithText("Canal Segundo").performClick()
         compose.runOnIdle { assertEquals(listOf("segundo"), played) }
         waitForPlayer(5_000) { compose.onAllNodesWithTag("channel-list").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun remoteDigitsGoToThatPositionOfTheList() {
+        onAir += "/canal"
+        val channels = listOf(card(source("/canal", "HD"))) +
+            (2..12).map { card(source("/c$it", "HD"), key = "c$it", name = "Canal $it") }
+        open(channels.first(), tv = true, channels = channels)
+        awaitPlaying("/canal")
+
+        key(KeyEvent.KEYCODE_1)
+        key(KeyEvent.KEYCODE_NUMPAD_2)
+        compose.onNodeWithText("Canal 12").assertExists()
+        waitForPlayer(5_000) { played == listOf("c12") }
+
+        // Fora da lista: diz até onde ela vai e não troca.
+        key(KeyEvent.KEYCODE_9)
+        key(KeyEvent.KEYCODE_9)
+        compose.onNodeWithText("Esta lista vai até o 12").assertExists()
+        waitForPlayer(5_000) { !shows("Esta lista vai até o 12") }
+        compose.runOnIdle { assertEquals(listOf("c12"), played) }
+    }
+
+    @Test
+    fun slowSourceSaysWhichOneIsOpening() {
+        open(card(source("/caida", "HD"), source("/lenta", "HD")), tv = true)
+        awaitText("Abrindo a fonte 2 de 2…")
+        awaitPlaying("/lenta")
+        waitForPlayer(5_000) { !shows("Abrindo a fonte 2 de 2…") }
+    }
+
+    @Test
+    fun soundWithoutImageShowsTheStationInsteadOfABlackScreen() {
+        onAir += "/radio"
+        open(card(source("/radio", "SD"), name = "Rádio Fixture"), tv = true)
+        waitForPlayer(15_000) { compose.onAllNodesWithTag("audio-only").fetchSemanticsNodes().isNotEmpty() }
     }
 }

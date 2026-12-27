@@ -172,11 +172,39 @@ class AddonContractError(ValueError):
     """Manifesto ou pedido recusado; a mensagem (pt-BR) vai para o usuário."""
 
 
+_ENTITY_RE = re.compile(
+    r"&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|(amp|lt|gt|quot|apos|nbsp));"
+)
+_ENTITIES = {
+    "amp": "&",
+    "lt": "<",
+    "gt": ">",
+    "quot": '"',
+    "apos": "'",
+    "nbsp": " ",
+}
+
+
+def _decode_entity(match: re.Match[str]) -> str:
+    decimal, hexadecimal, name = match.groups()
+    if name:
+        return _ENTITIES[name]
+    code = int(decimal) if decimal else int(hexadecimal, 16)
+    if code > 0x10FFFF or 0xD800 <= code <= 0xDFFF:
+        return match.group(0)
+    return chr(code)
+
+
 def clean_text(value: object, limit: int) -> str:
-    """Texto puro: sem controle, espaços colapsados e cortado em ``limit``."""
+    """Texto puro: sem controle, espaços colapsados e cortado em ``limit``.
+
+    Sinopse copiada de página da web traz ``B&amp;B``: as entidades são
+    trocadas numa passada só. O resultado é texto, nunca HTML.
+    """
     if not isinstance(value, str):
         return ""
-    text = " ".join(_CONTROL_RE.sub(" ", value).split())
+    decoded = _ENTITY_RE.sub(_decode_entity, value)
+    text = " ".join(_CONTROL_RE.sub(" ", decoded).split())
     return text[:limit]
 
 

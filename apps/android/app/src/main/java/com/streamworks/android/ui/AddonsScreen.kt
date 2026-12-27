@@ -1,6 +1,7 @@
 package com.streamworks.android.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -207,7 +208,11 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
             }
             items(state.addons, key = { it.id }) { addon ->
                 Column(
-                    Modifier.fillMaxWidth().widthIn(max = 760.dp).background(SW.GlassFill, RoundedCornerShape(14.dp)).padding(14.dp),
+                    Modifier.fillMaxWidth().widthIn(max = 760.dp).background(SW.GlassFill, RoundedCornerShape(14.dp))
+                        // Só leitura, o cartão não tem botão: sem foco próprio, o
+                        // controle não descia e 13 de 18 addons ficavam fora da tela.
+                        .then(if (state.canManageAddons) Modifier else Modifier.focusHalo(14).focusable())
+                        .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     // Lista do usuário: tipo e contagens no lugar da versão e da descrição do addon interno.

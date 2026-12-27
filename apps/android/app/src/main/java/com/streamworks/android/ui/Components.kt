@@ -68,6 +68,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import coil3.compose.AsyncImagePainter
 import com.streamworks.android.catalog.ChannelGroup
+import com.streamworks.android.catalog.isRadio
 import com.streamworks.android.data.GuideEntry
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.snapshotFlow
@@ -307,7 +308,7 @@ fun PosterCard(
                 Modifier.align(Alignment.BottomStart).padding(7.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                QualityBadge(group.quality)
+                if (!group.isRadio) QualityBadge(group.quality)
                 CountryBadge(group.country)
             }
             if (multi) {
@@ -446,7 +447,7 @@ fun SearchResultRow(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                 CountryBadge(group.country)
-                QualityBadge(group.quality)
+                if (!group.isRadio) QualityBadge(group.quality)
                 if (group.qualities.size > 1) {
                     Text(group.qualities.joinToString("/"), color = SW.TextFaint, style = MaterialTheme.typography.labelSmall)
                 }
