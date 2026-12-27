@@ -72,9 +72,11 @@ qualquer coisa pronta.
 tools/coverage/coverage_python.sh coverage/python     # src/ e tools/, LCOV + JSON
 tools/coverage/coverage_hub.sh coverage/hub           # renderer, main e preload
 tools/coverage/coverage_android.sh coverage/android   # JaCoCo dos testes JVM
+tools/coverage/coverage_android_instrumented.sh coverage/android-instrumented  # emulador ligado
 python3 tools/coverage/coverage_report.py coverage/site \
   coverage/python/python.lcov coverage/hub/lcov.info@apps/hub \
-  coverage/android/android-unit.xml
+  coverage/android/android-unit.xml \
+  coverage/android-instrumented/android-instrumented.xml
 python3 tools/coverage/coverage_ratchet.py check --floors tools/coverage/floors.json \
   --summary coverage/site/summary.json --lcov coverage/site/merged.lcov --diff-base origin/main
 ```

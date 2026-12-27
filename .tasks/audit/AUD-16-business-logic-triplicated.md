@@ -1,7 +1,7 @@
 ---
 id: AUD-16
 title: "Lógica de negócio triplicada em Python, TypeScript e Kotlin"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -55,7 +55,7 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 - [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui. Hub: 333 para 260 linhas; Android com servidor não monta catálogo; sem servidor: 1.700, cobertas por vetores (run `aa2266cb-b983-42e9-b224-01a059ab54d6`).
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. Hub: lint, typecheck, `test:coverage` e build.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde (PR #292, `2d48d571`).
 
 ## Notas
 

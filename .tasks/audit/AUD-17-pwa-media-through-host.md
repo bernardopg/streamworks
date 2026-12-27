@@ -1,7 +1,7 @@
 ---
 id: AUD-17
 title: "PWA passa todo vídeo e logo pelo host"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -57,7 +57,7 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 - [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde (PR #290, `be44da3b`).
 
 ## Notas
 
