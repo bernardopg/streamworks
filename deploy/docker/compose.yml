@@ -55,7 +55,7 @@ x-streamworks: &streamworks
       condition: service_healthy
   env_file:
     - .env
-  environment:
+  environment: &environment
     STREAMWORKS_ROOT: /opt/streamworks
     STREAMWORKS_PIPELINE_TZ: ${STREAMWORKS_PIPELINE_TZ:-America/Sao_Paulo}
     STREAMWORKS_DISPLAY_TZ: ${STREAMWORKS_DISPLAY_TZ:-America/Sao_Paulo}
@@ -86,6 +86,11 @@ services:
       - --port
       - "8472"
     user: ${STREAMWORKS_UID:-1000}:${STREAMWORKS_GID:-1000}
+    environment:
+      <<: *environment
+      # O gateway publica o catálogo. Sem este padrão, quem sobe a stack sem o
+      # setup_local.sh herdava o `local-open` do servidor e abria a leitura.
+      IPTV_CATALOG_AUTH_MODE: ${IPTV_CATALOG_AUTH_MODE:-required}
     # O Hub Electron usa esta API diretamente. Publicação só em loopback evita
     # um segundo backend host e mantém o gateway como única borda de rede.
     # Acesso remoto (iPhone/iPad) vai por `tailscale serve --https=8472`, que

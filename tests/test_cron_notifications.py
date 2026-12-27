@@ -100,10 +100,9 @@ def test_telegram_rejects_http_or_bot_api_failure(tmp_path: Path) -> None:
 
 
 def test_cron_has_no_unlocked_monthly_truncate() -> None:
-    cron = (CI / "install_cron_remote.sh").read_text()
-    managed = cron.split("<<EOF", 1)[1]
+    cron = (CI.parents[1] / "deploy" / "docker" / "streamworks.cron").read_text()
 
-    assert "truncate -s 0" not in managed
+    assert "truncate -s 0" not in cron
     retention = (CI / "retention_remote.sh").read_text()
     assert "rotate_operational_logs" in retention
     assert "sidecars SQLite residuais de backups" in retention

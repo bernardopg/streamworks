@@ -37,6 +37,11 @@ permitem, sem transformar o app num executor de código de terceiros.
    Control Room guarda os addons e agrega as respostas (o aparelho fala só com
    o gateway). No modo standalone do Android, o app chama os addons direto. As
    regras de validação são as mesmas e têm os mesmos vetores de teste nos dois.
+   Em 2026-12-27 a AUD-32 propôs o aparelho chamar o addon direto também com
+   servidor. Não vale: no host de publicação (2 núcleos), um catálogo de addon
+   fora do cache custa perto de 43 ms de CPU e em cache 2,4 ms. Em troca, a URL
+   do addon, que pode levar token, sairia do servidor; o cache deixaria de ser
+   comum; e cada aparelho repetiria os pedidos.
 4. **O app não distribui addons de terceiros nem lista de addons.** O usuário
    instala por URL, QR ou código de pareamento. O que um addon entrega é
    responsabilidade de quem o instalou; o app mostra esse aviso na instalação.

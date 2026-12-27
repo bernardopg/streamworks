@@ -34,7 +34,8 @@ IPTV_CATALOG_READ_TOKENS=<resultado de openssl rand -hex 32>
 
 Com `required`, o catálogo aceita o bearer de `IPTV_CATALOG_READ_TOKENS` ou o
 token de um aparelho (`streamworks device-token create`, escopo `catalog`).
-Sem nenhum dos dois configurado, a leitura responde `503` em vez de abrir. O
+Sem nenhum dos dois configurado, a leitura responde `503` em vez de abrir. No
+compose, `required` é o padrão quando o `.env` não define o modo. O
 gateway (`deploy/docker/Caddyfile`) publica sob `/catalog` só as rotas listadas
 em [Topologia de frontend](architecture/overview.md#topologia-de-frontend);
 nenhum endpoint genérico `/api/*` nem mutação de controle passa por ele. No

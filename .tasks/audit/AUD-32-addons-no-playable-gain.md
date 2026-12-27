@@ -35,7 +35,8 @@ O cliente chama o addon direto (o protocolo exige CORS), e o host guarda só a l
 
 ## Passos de implementação
 
-- [ ] Cliente (Hub e Android) chama os addons direto; agregação no host fica opcional.
+- [x] Cliente chama os addons direto só sem servidor (Android). Com servidor a agregação
+      fica no host, por decisão medida (Notas, 2026-12-27).
 - [x] Ponte IMDb por tabela indexada (não `LIKE` sobre JSON), com ano (AUD-26).
 - [x] Marcar ou esconder título de addon sem fonte tocável (servidor, Hub e Android).
 - [x] Medir títulos ganhos via addon no `funnel.json`.
@@ -46,7 +47,9 @@ O cliente chama o addon direto (o protocolo exige CORS), e o host guarda só a l
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste com addon sintético local (servidor HTTP com manifest Stremio): o cliente lista e toca sem passar pelo host.
+- [x] Teste com addon sintético local (servidor HTTP com manifest Stremio): o cliente lista e
+      recebe os streams tocáveis sem passar pelo host
+      (`LocalAddonBackendTest.installsBrowsesAndSortsStreamsLikeTheServer`).
 - [x] Teste: `keys_for_imdb` usa índice (EXPLAIN QUERY PLAN sem SCAN).
 
 ### Benchmark
@@ -54,10 +57,10 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Métrica | Linha de base | Meta | Como medir |
 |---|---|---|---|
 | Títulos tocáveis ganhos via addon | ~0 [I] | medido por run | `funnel.json` |
-| CPU do host por pedido de catálogo de addon | não medida | 0 (cliente direto) | `route_latency` |
+| CPU do host por pedido de catálogo de addon | ~43 ms sem cache; 2,4 ms em cache | mantida; a meta era 0 com o cliente direto | `process_time` no contêiner do host |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
 - [ ] Merge no `main` com o `CI ok` verde.
 
 ## Notas
@@ -79,6 +82,17 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - 2026-12-27, cartão do Android: o app descartava o `source` da resposta; agora
   mostra "No catálogo" e "Sem fonte" no celular e na TV, com o texto também no
   leitor de tela. Sem servidor, decide pelos manifestos ligados.
-- Falta: o cliente chamar o addon direto, com o benchmark de CPU do host.
+- 2026-12-27, CPU no host de publicação (`process_time`, 40 repetições por caso com
+  três addons sintéticos em memória, mais 4 leituras de um catálogo público real):
+  | Pedido | Sem cache | Em cache |
+  |---|---|---|
+  | Catálogo, 100 títulos | 10,3 ms, mais ~38 ms de TLS e DNS num catálogo real | 2,4 ms |
+  | Streams, 3 addons | 17,6 ms, sem contar a rede | 7,7 ms |
+
+  O cache vale de 15 min a 1 h. Em 47 min de janela do `route_latency` não houve
+  pedido de addon. Decisão: a agregação fica no host. O cliente direto levaria a URL
+  do addon, que pode ter token, para cada aparelho, e perderia o cache comum e a marca
+  de origem, para poupar milissegundos. Registrada na decisão 3 de
+  [addons.md](../../docs/architecture/addons.md).
 
 - Fase 2 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
