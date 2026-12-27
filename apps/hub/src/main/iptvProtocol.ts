@@ -207,6 +207,22 @@ async function findFfmpegPath(): Promise<string | null> {
   return cachedFfmpegPath;
 }
 
+let liveRate: Promise<string[]> | undefined;
+
+/**
+ * Limita a leitura do MPEG-TS ao vivo a 4x. `reconnect_at_eof` reabre a origem
+ * sem pausa, e um painel que responde com um clipe curto ("canal fora do ar")
+ * recebia centenas de pedidos por segundo. O FFmpeg 4 não tem a opção.
+ */
+function liveRateArgs(ffmpegPath: string): Promise<string[]> {
+  liveRate ??= new Promise((resolve) => {
+    execFile(ffmpegPath, ["-hide_banner", "-h", "long"], { timeout: 5000, maxBuffer: 4 << 20 }, (_err, stdout) => {
+      resolve(String(stdout).includes("-readrate") ? ["-readrate", "4"] : []);
+    });
+  });
+  return liveRate;
+}
+
 /**
  * Roda a janela de diagnóstico e diz se o vídeo precisa ser recodificado.
  *
@@ -270,6 +286,9 @@ async function createHlsTranscodeResponse(targetUrl: string, headers: PlaybackHe
     pushLog("main", "[ffmpeg] convertendo vídeo para H.264", "info");
   }
 
+  const liveTs = /\.(ts|m2ts|mpegts)($|\?)/i.test(new URL(targetUrl).pathname)
+    ? ["-reconnect_streamed", "1", "-reconnect_at_eof", "1", ...await liveRateArgs(ffmpegPath)]
+    : [];
   const child = spawn(
     ffmpegPath,
     [
@@ -289,7 +308,7 @@ async function createHlsTranscodeResponse(targetUrl: string, headers: PlaybackHe
       // reconnect_streamed segue a mesma regra: em lista HLS sem Content-Length
       // o FFmpeg a pediria de novo sem pausa.
       "-reconnect", "1", "-reconnect_delay_max", "5",
-      ...(/\.(ts|m2ts|mpegts)($|\?)/i.test(new URL(targetUrl).pathname) ? ["-reconnect_streamed", "1", "-reconnect_at_eof", "1"] : []),
+      ...liveTs,
       ...(startMs ? ["-ss", (startMs / 1000).toFixed(3)] : []),
       "-i", targetUrl,
       "-map", "0:v:0",

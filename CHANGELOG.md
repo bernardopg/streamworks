@@ -77,6 +77,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Hub: canal HLS em MPEG-2, MPEG-4 parte 2 ou VC-1 tocava só o som, e canal com
+  áudio LATM, DTS ou AC-3 sem decoder ficava mudo, sem erro na tela. Agora é
+  convertido desde a abertura, na web e no Electron.
+- Hub: canal cuja origem demora mais de 12 s para responder à sondagem podia
+  abrir com tela preta ou sem som. O servidor confere o que está entregando.
+- Hub: a conversão de MPEG-TS ao vivo não repete mais centenas de pedidos por
+  segundo ao painel que responde com um clipe curto (exige FFmpeg 5 ou mais novo).
 - Servidor: publicar e implantar não esperam mais o catálogo v2, e ele deixa de
   ser montado quando nenhum aparelho o pede há 30 dias. O país pedido pelo app
   novo continua no pacote v3 em vez de vencer em sete dias.

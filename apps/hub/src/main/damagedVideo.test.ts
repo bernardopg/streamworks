@@ -85,9 +85,11 @@ describe("diagnóstico de vídeo corrompido", () => {
 });
 
 describe("needsVideoReencode", () => {
-  it("recodifica HEVC sem depender de corrupção ou da extensão da URL", () => {
+  it("recodifica o que o Chromium não decodifica, sem depender de corrupção ou da extensão da URL", () => {
     expect(needsVideoReencode("Stream #0:0[0x100](und): Video: hevc (Main), yuv420p")).toBe(true)
     expect(needsVideoReencode("Stream #0:0: Video: h264\nStream #0:1: Video: hevc")).toBe(false)
+    expect(needsVideoReencode("Stream #0:0[0x100]: Video: mpeg2video (Main), yuv420p(tv)")).toBe(true)
+    expect(needsVideoReencode("Stream #0:0: Video: vp9 (Profile 0), yuv420p")).toBe(false)
     expect(needsVideoReencode("")).toBe(false)
   })
 })

@@ -34,7 +34,7 @@ import { displayTitle, friendlySourceName, resolutionLabel, sourceLabels } from 
 import { formatClock, useGuide } from '@/lib/guide'
 import { isAppleMobile, useMediaQuery } from '@/lib/media'
 import { progressEntry } from '@/lib/vod'
-import { appleNativeShowsVideo, sourcePlaylistState, watchNativePicture } from '@/lib/hlsCodecs'
+import { appleNativeShowsVideo, hlsJsDropsTrack, sourcePlaylistState, watchNativePicture } from '@/lib/hlsCodecs'
 import * as presentation from '@/lib/videoPresentation'
 import { useAppContext } from '@/context/AppContext'
 import { usePlayerKeyboard } from './usePlayerKeyboard'
@@ -1105,6 +1105,12 @@ export default function VideoPlayer({
           else failOnce()
         } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR) originRefusing = true
       })
+      // A faixa que o hls.js não conhece some sem erro: só som, ou só imagem.
+      const onFragment = (_e: unknown, data: { payload: ArrayBuffer }) => {
+        hls.off(Hls.Events.FRAG_LOADED, onFragment)
+        if (!converted && hlsJsDropsTrack(new Uint8Array(data.payload))) failOnce(onUnsupported)
+      }
+      hls.on(Hls.Events.FRAG_LOADED, onFragment)
       // HEVC sem decoder no navegador (Chrome/Linux) só falharia no timeout;
       // a normalização em H.264 começa já.
       hls.on(Hls.Events.BUFFER_CODECS, (_e, data) => {

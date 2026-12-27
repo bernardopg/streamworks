@@ -119,6 +119,29 @@ export function readTsStreamTypes(bytes: Uint8Array): number[] | null {
   return null
 }
 
+/** Vídeo (H.264, HEVC) e áudio (MPEG, AAC em ADTS) que o hls.js lê de MPEG-TS. */
+const TS_VIDEO_HLSJS = new Set([TS_AVC, 0x24])
+const TS_AUDIO_HLSJS = new Set([0x03, 0x04, 0x0f])
+const TS_AC3 = 0x81
+/** LATM, AC-3, DTS e E-AC-3: áudio que o hls.js descarta, o AC-3 só sem decoder. */
+const TS_AUDIO_HLSJS_IGNORES = new Set([0x11, TS_AC3, 0x82, 0x85, 0x86, 0x87, 0x8a])
+
+/**
+ * `true` quando o hls.js tocaria este segmento sem imagem ou sem som. Ele pula
+ * sem erro a faixa de um tipo que não conhece: canal em MPEG-2 toca só o áudio,
+ * e canal com áudio LATM fica mudo. Basta uma faixa legível de cada lado, porque
+ * canal com áudio AAC e AC-3 toca o AAC.
+ */
+export function hlsJsDropsTrack(segment: Uint8Array): boolean {
+  const types = readTsStreamTypes(segment.subarray(0, 64 * 1024))
+  if (!types) return false
+  const ac3 = window.MediaSource?.isTypeSupported?.('audio/mp4; codecs="ac-3"') ?? false
+  const lost = (ignored: Set<number>, played: (type: number) => boolean) =>
+    types.some(type => ignored.has(type)) && !types.some(played)
+  return lost(TS_VIDEO_APPLE_REFUSES, type => TS_VIDEO_HLSJS.has(type))
+    || lost(TS_AUDIO_HLSJS_IGNORES, type => TS_AUDIO_HLSJS.has(type) || (ac3 && type === TS_AC3))
+}
+
 const firstUri = (lines: string[], from = 0): string =>
   lines.slice(from).map(l => l.trim()).find(l => l && !l.startsWith('#')) ?? ''
 

@@ -150,6 +150,8 @@ export interface RealBackendOptions {
    * vai como está, para simular resposta inválida). Libera a origem para addons.
    */
   addonFiles?: (originUrl: string) => Record<string, unknown>
+  /** Certificado (PEM) da origem HTTPS sintética, em que o servidor passa a confiar. */
+  originCertificate?: string
 }
 
 function writeJson(file: string, value: unknown): void {
@@ -157,8 +159,11 @@ function writeJson(file: string, value: unknown): void {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`)
 }
 
-/** Publica o MP4 de teste no mesmo formato SQLite que o Cinema consome. */
-export function publishMovie(backend: RealBackend, file = 'clip.mp4'): void {
+/**
+ * Publica o MP4 de teste no mesmo formato SQLite que o Cinema consome. `others`
+ * são endereços completos de outras fontes do mesmo título.
+ */
+export function publishMovie(backend: RealBackend, file = 'clip.mp4', others: string[] = []): void {
   const script = `
 from pathlib import Path
 import hashlib, json, sys
@@ -166,20 +171,21 @@ from iptv_vod_catalog import VOD_SNAPSHOT_CONTRACT
 from iptv_pipeline import Entry
 from iptv_vod import build_vod_database
 
-entry = Entry(source="fixture", source_url="https://example.invalid/test.m3u",
-              source_group="country/br/test", source_notes="", title="Filme Clássico",
-              url=sys.argv[1], attrs={"group-title":"Filmes","iptv-vod-kind":"movie"})
+entries = [Entry(source="fixture", source_url="https://example.invalid/test.m3u",
+                 source_group="country/br/test", source_notes="", title="Filme Clássico",
+                 url=url, attrs={"group-title":"Filmes","iptv-vod-kind":"movie"})
+           for url in sys.argv[1:]]
 playlists = Path("../playlists").resolve()
 snapshot = playlists / "vod-snapshots" / "e2e"
 snapshot.mkdir(parents=True)
 database = snapshot / "vod.db"
-build_vod_database([entry], database, run_id="e2e")
+build_vod_database(entries, database, run_id="e2e")
 manifest = {"run_id":"e2e", "contract":VOD_SNAPSHOT_CONTRACT,
             "sha256":{"vod.db":hashlib.sha256(database.read_bytes()).hexdigest()}}
 (snapshot / "manifest.json").write_text(json.dumps(manifest))
 (playlists / "vod-current.json").write_text(json.dumps({"run_id":"e2e", "snapshot":str(snapshot)}))
 `
-  const result = spawnSync(pythonBin(), ['-c', script, `${backend.originUrl}/movie/${file}`], {
+  const result = spawnSync(pythonBin(), ['-c', script, `${backend.originUrl}/movie/${file}`, ...others], {
     cwd: join(backend.root, 'src'), env: { PATH: process.env.PATH }, encoding: 'utf8',
   })
   if (result.status !== 0) throw new Error(result.stderr)
@@ -297,6 +303,7 @@ export async function startRealBackend(options: RealBackendOptions = {}): Promis
     PYTHONUNBUFFERED: '1',
     // Rede interna é recusada por padrão; só o teste de addon a libera.
     ...(options.addonFiles ? { STREAMWORKS_ADDON_ALLOWED_HOSTS: '127.0.0.1' } : {}),
+    ...(options.originCertificate ? { SSL_CERT_FILE: options.originCertificate } : {}),
   }
   mkdirSync(env.HOME)
   if (options.indexedCatalog) writeCatalog(root, origin.url)

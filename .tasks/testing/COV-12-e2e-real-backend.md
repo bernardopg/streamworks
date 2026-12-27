@@ -31,7 +31,7 @@ sintéticos e uma origem HLS local, e percorre os fluxos do usuário.
 
 ## Critérios de aceite
 
-- [ ] Cada fallback de `docs/architecture/playback.md` é exercido contra o servidor real em pelo menos um teste.
+- [x] Cada fallback de `docs/architecture/playback.md` é exercido contra o servidor real em pelo menos um teste. `playbackFallbacks.spec.ts` (14 testes, web e Electron), `liveRecovery.spec.ts`, `audioVideo.spec.ts` e `cinemaSeek.spec.ts`. O HLS nativo da Apple, o Android e o `mpv` não passam por esse servidor no Playwright e seguem nos testes de cada cliente. Quatro defeitos achados, em [BUGS.md](BUGS.md).
 - [x] A suíte roda sem rede externa e sem credencial. Origem local, só arquivos versionados de `config/` e ambiente mínimo no processo do servidor.
 - [x] Falha de E2E publica trace, vídeo e log do servidor.
 - [x] Cada defeito achado tem teste de regressão que falha sem a correção.

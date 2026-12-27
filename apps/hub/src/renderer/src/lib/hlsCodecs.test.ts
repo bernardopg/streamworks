@@ -3,6 +3,7 @@ import {
   FRAME_COUNTER_KEY,
   appleNativeShowsVideo,
   decodedFrames,
+  hlsJsDropsTrack,
   readMasterVideo,
   readTsStreamTypes,
   sourcePlaylistState,
@@ -79,6 +80,31 @@ describe('readTsStreamTypes', () => {
     expect(readTsStreamTypes(new Uint8Array(4096).fill(0x5a))).toBeNull()
     expect(readTsStreamTypes(tsWith([0x24]).subarray(0, 188 * 2))).toBeNull()
     expect(readTsStreamTypes(new Uint8Array(0))).toBeNull()
+  })
+})
+
+describe('hlsJsDropsTrack', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each([
+    ['H.264 e AAC', [0x1b, 0x0f], false],
+    ['HEVC e MP3', [0x24, 0x03], false],
+    ['rádio em AAC', [0x0f], false],
+    ['MPEG-2 e AAC', [0x02, 0x0f], true],
+    ['VC-1 e AAC', [0xea, 0x0f], true],
+    ['H.264 e LATM', [0x1b, 0x11], true],
+    ['H.264 e AC-3 sem decoder', [0x1b, 0x81], true],
+    ['H.264, AC-3 e AAC', [0x1b, 0x81, 0x0f], false],
+    ['H.264 e legenda privada', [0x1b, 0x06], false],
+  ])('%s', (_name, types, dropped) => {
+    expect(hlsJsDropsTrack(tsWith(types))).toBe(dropped)
+  })
+
+  it('mantém o AC-3 que o navegador decodifica e o segmento que não é MPEG-TS', () => {
+    vi.stubGlobal('MediaSource', { isTypeSupported: (type: string) => type.includes('ac-3') })
+    expect(hlsJsDropsTrack(tsWith([0x1b, 0x81]))).toBe(false)
+    expect(hlsJsDropsTrack(tsWith([0x1b, 0x82]))).toBe(true)
+    expect(hlsJsDropsTrack(new Uint8Array(4096))).toBe(false)
   })
 })
 

@@ -7521,6 +7521,88 @@ def _start_transcode_session(
     )
     probe_ms = round((time.monotonic() - probe_started) * 1000)
     print(f"[transcode] sid={sid} probe_ms={probe_ms}", file=sys.stderr)
+    cmd, hevc_copy = _transcode_command(
+        ffmpeg,
+        url,
+        sess_dir,
+        (video_codec, audio_codec, damaged),
+        vod=vod,
+        hevc=hevc,
+        start_ms=start_ms,
+        audio=audio,
+        runtime=runtime,
+    )
+    errors: collections.deque[str] = collections.deque(maxlen=8)
+    try:
+        proc = _start_transcode_process(cmd, runtime, errors)
+    except OSError:
+        _forget_probe(url, vod)
+        shutil.rmtree(sess_dir, ignore_errors=True)
+        raise
+    with _transcode_lock:
+        _transcode_sessions[sid] = {
+            "url": url,
+            "url_key": hevc_key if hevc_copy else plain_key,
+            "hevc_key": hevc_key,
+            "source_video": video_codec,
+            # Só a cópia às cegas é conferida; o salto já recodifica tudo.
+            "unknown_codecs": None
+            if video_codec or start_ms
+            else {"hevc": hevc, "start_ms": start_ms, "audio": audio},
+            "proc": proc,
+            "cmd": cmd,
+            "errors": errors,
+            "dir": sess_dir,
+            "playlist": sess_dir / "stream.m3u8",
+            "clients": {client_id},
+            "probe_ms": probe_ms,
+            "started": runtime.now(),
+            "last_access": runtime.now(),
+            "vod": vod,
+            "ttl": TRANSCODE_VOD_SESSION_TTL if vod else TRANSCODE_SESSION_TTL,
+        }
+    return sid
+
+
+_ffmpeg_has_readrate: dict[str, bool] = {}
+
+
+def _live_rate_args(ffmpeg: str, runtime: ControlRoomRuntime) -> list[str]:
+    """Limita a leitura do ao vivo a 4x, quando o FFmpeg sabe (5.0 ou mais novo).
+
+    ``reconnect_at_eof`` reabre a origem sem pausa. Painel que responde com um
+    clipe curto ("canal fora do ar") virava milhares de pedidos: 2.387 em 10 s
+    com um clipe de 10 s, contra 5 com o limite. A folga sobre o tempo real
+    deixa aproveitar o cache que o painel manda na abertura.
+    """
+    if ffmpeg not in _ffmpeg_has_readrate:
+        try:
+            options = runtime.run(
+                [ffmpeg, "-hide_banner", "-h", "long"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            ).stdout
+        except (subprocess.TimeoutExpired, OSError):
+            return []
+        _ffmpeg_has_readrate[ffmpeg] = "-readrate" in options
+    return ["-readrate", "4"] if _ffmpeg_has_readrate[ffmpeg] else []
+
+
+def _transcode_command(
+    ffmpeg: str,
+    url: str,
+    sess_dir: Path,
+    probed: _ProbeResult,
+    *,
+    vod: bool,
+    hevc: bool,
+    start_ms: int,
+    audio: int,
+    runtime: ControlRoomRuntime,
+) -> tuple[list[str], bool]:
+    """Comando do FFmpeg para os codecs dados e se ele copia HEVC para fMP4."""
+    video_codec, audio_codec, damaged = probed
     # Com cópia, -ss pode voltar ao quadro-chave anterior ao salto.
     # Decodifique a partir dele e descarte o trecho anterior ao destino.
     hevc_copy = not start_ms and hevc and video_codec in _HEVC_CODECS
@@ -7615,7 +7697,13 @@ def _start_transcode_session(
             # Content-Length o FFmpeg toma o fim da lista por queda e a pede de
             # novo sem pausa (~2 mil pedidos por segundo à origem).
             *(
-                ["-reconnect_streamed", "1", "-reconnect_at_eof", "1"]
+                [
+                    "-reconnect_streamed",
+                    "1",
+                    "-reconnect_at_eof",
+                    "1",
+                    *_live_rate_args(ffmpeg, runtime),
+                ]
                 if urlparse(url).path.lower().endswith((".ts", ".m2ts", ".mpegts"))
                 else []
             ),
@@ -7636,7 +7724,7 @@ def _start_transcode_session(
             "-hls_flags",
             "delete_segments+append_list+omit_endlist",
         ]
-    cmd = [
+    return [
         ffmpeg,
         "-hide_banner",
         "-loglevel",
@@ -7658,32 +7746,56 @@ def _start_transcode_session(
         *hls_args,
         *container_args,
         str(playlist),
-    ]
-    errors: collections.deque[str] = collections.deque(maxlen=8)
-    try:
-        proc = _start_transcode_process(cmd, runtime, errors)
-    except OSError:
-        _forget_probe(url, vod)
-        shutil.rmtree(sess_dir, ignore_errors=True)
-        raise
-    with _transcode_lock:
-        _transcode_sessions[sid] = {
-            "url": url,
-            "url_key": hevc_key if hevc_copy else plain_key,
-            "source_video": video_codec,
-            "proc": proc,
-            "cmd": cmd,
-            "errors": errors,
-            "dir": sess_dir,
-            "playlist": playlist,
-            "clients": {client_id},
-            "probe_ms": probe_ms,
-            "started": runtime.now(),
-            "last_access": runtime.now(),
-            "vod": vod,
-            "ttl": TRANSCODE_VOD_SESSION_TTL if vod else TRANSCODE_SESSION_TTL,
-        }
-    return sid
+    ], hevc_copy
+
+
+def _settle_unknown_codecs(
+    ffmpeg: str, sess: dict, segment: Path, runtime: ControlRoomRuntime
+) -> None:
+    """Confere, no primeiro segmento, a cópia feita sem saber o codec da origem.
+
+    Origem lenta estoura o prazo da sondagem e o codec fica desconhecido. Copiar
+    é a aposta certa quase sempre, porque recodificar 1080p não cabe no host de
+    publicação, mas a cópia de MPEG-2 ou HEVC toca sem imagem e a de AC-3, sem
+    som. O segmento já está em disco e responde sem outra conexão à origem.
+    """
+    url, vod = sess["url"], sess["vod"]
+    with _transcode_start_locks[hash(url) % len(_transcode_start_locks)]:
+        if not sess.get("unknown_codecs"):
+            return
+        video, audio = _probe_codecs(ffmpeg, str(segment), runtime=runtime)
+        if video not in ("", "h264") or audio not in ("", "aac"):
+            print("[transcode] cópia desfeita: codec sem suporte", file=sys.stderr)
+            proc = sess["proc"]
+            proc.terminate()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            # Outro canal aberto neste player encerra a sessão e apaga a pasta.
+            with suppress(FileNotFoundError):
+                for old in sess["dir"].iterdir():
+                    old.unlink(missing_ok=True)
+            probed: _ProbeResult = (video, audio, False)
+            cmd, hevc_copy = _transcode_command(
+                ffmpeg,
+                url,
+                sess["dir"],
+                probed,
+                vod=vod,
+                runtime=runtime,
+                **sess["unknown_codecs"],
+            )
+            with _probe_lock:
+                _transcode_probe_cache[(url, vod)] = (runtime.now(), probed)
+            with _transcode_lock:
+                if sess not in _transcode_sessions.values():
+                    return
+                sess["cmd"] = cmd
+                sess["url_key"] = sess["hevc_key"] if hevc_copy else sess["url_key"]
+                sess["proc"] = _start_transcode_process(cmd, runtime, sess["errors"])
+        sess["source_video"] = video
+        sess["unknown_codecs"] = None
 
 
 def _vod_media_info(url: str, runtime: ControlRoomRuntime) -> dict[str, object]:
@@ -7880,6 +7992,10 @@ def transcode_proxy_response(
                         or (playlist_path.parent / _TRANSCODE_INIT_NAME).stat().st_size
                     )
                 ):
+                    if s.get("unknown_codecs"):
+                        first = playlist_path.parent / segment[0].strip()
+                        _settle_unknown_codecs(ffmpeg, s, first, runtime)
+                        continue
                     with _transcode_lock:
                         if "first_segment_ms" not in s:
                             now = runtime.now()
