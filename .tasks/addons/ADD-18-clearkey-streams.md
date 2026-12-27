@@ -1,7 +1,7 @@
 ---
 id: ADD-18
 title: "Streams DASH com ClearKey no contrato e nos players"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: ADD-00
 priority: Low
@@ -29,7 +29,7 @@ O contrato de streams leva URL e cabeçalhos, mas não a chave de um fluxo DASH 
 - [x] Chave malformada é recusada na leitura, sem derrubar o resto da lista. `test_clear_keys_are_validated_as_a_whole`, `test_a_channel_whose_first_source_is_clearkey_keeps_the_key` e `test_parse_m3u_reads_kodi_clearkey`.
 - [x] A chave não aparece em log. Nenhum caminho de log recebe o stream: o servidor não registra respostas de `/api/addons/streams`, o Hub entrega a chave direto ao dash.js e o Android a guarda só em memória (`AddonClearKeyStore`).
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `ruff check`, `ruff format --check`, `mypy src`, pytest 3.11 com cobertura (3.765 passed, TOTAL 99%), Hub `lint`/`typecheck`/`test:coverage`/`build`, `./gradlew testDebugUnitTest lintDebug assembleDebug` (251 testes, exit 0), site `npm test`/`build`, `tasks_check`, gitleaks na árvore.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde. PR #262, `6541f0ca`.
 
 ## Notas
 

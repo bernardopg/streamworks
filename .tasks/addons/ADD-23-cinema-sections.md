@@ -1,7 +1,7 @@
 ---
 id: ADD-23
 title: "Seções do Cinema: Animes, Doramas, Novelas, Novelinhas e Desenhos"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: ADD-00
 priority: Medium
@@ -42,7 +42,7 @@ Regra, contrato e limites estão em [Addons: arquitetura](../../docs/architectur
 - [x] Testes com efeito observável em todas as camadas: `tests/test_cinema_sections.py` (regra, fileiras de addon, listas), `tests/test_vod_catalog.py` e `tests/test_control_room_http_endpoints.py` (catálogo próprio e rotas), vetor compartilhado do contrato, e no Hub `cinemaSections.test.ts`, `CinemaSections.test.tsx`, `AddonShelf.test.tsx` e `CinemaPanel.test.tsx`.
 - [x] Conferência no simulador de iOS: a barra de seções rola de lado e o toque escolhe a seção, na PWA em pé. iPhone 17 Pro com iOS 27.2 simulado, backend local isolado: rolagem a 60 quadros por segundo sem quadro perdido, Animes e Doramas escolhidas por toque. Registro em [PWA no iOS](../../docs/platforms/web-ios.md). Fica por conferir no iPhone físico.
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `ruff check`, `ruff format --check`, `mypy src`, pytest com cobertura (4.121 passed, TOTAL 99,40%), Hub `lint`/`typecheck`/`test:coverage` (779 passed)/`build`, `./gradlew testDebugUnitTest lintDebug assembleDebug`, site `npm test` (36)/`build`, `tasks_check`, `check_agent_instructions`, `check_release_metadata` e gitleaks.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde. PR #262, `6541f0ca`.
 
 ## Notas
 

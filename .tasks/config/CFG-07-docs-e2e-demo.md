@@ -1,7 +1,7 @@
 ---
 id: CFG-07
 title: "Documentação, E2E e demonstração da configuração ao vivo"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: CFG-00
 priority: Medium
@@ -23,7 +23,7 @@ que mudar uma chave, uma fonte ou um host pela UI vale sem `docker compose up`.
 
 ## Critérios de aceite
 
-- [ ] E2E verde no CI; demonstração registrada no backlog local.
+- [x] E2E verde no CI; demonstração registrada no backlog local. PR #262, `6541f0ca`.
 
 ## Notas
 

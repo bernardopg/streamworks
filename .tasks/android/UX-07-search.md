@@ -1,7 +1,7 @@
 ---
 id: UX-07
 title: "Busca dedicada com resultados instantâneos"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: UX-00
 priority: Medium

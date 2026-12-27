@@ -26,7 +26,7 @@ metas no [design](../../docs/platforms/android-design.md). O épico de TV (ATV-0
 - [ ] [UX-04](UX-04-phone-home.md): Tela inicial do celular: herói cinematográfico e fileiras sem repetição
 - [ ] [UX-05](UX-05-navigation.md): Navegação: barra inferior no celular, trilho no tablet e operação em Configurações
 - [ ] [UX-06](UX-06-details-page.md): Página de detalhes de canal, filme e série
-- [ ] [UX-07](UX-07-search.md): Busca dedicada com resultados instantâneos
+- [x] [UX-07](UX-07-search.md): Busca dedicada com resultados instantâneos
 - [ ] [UX-08](UX-08-player-polish.md): Player refinado: controles, legendas, troca de canal e próximo episódio
 - [ ] [UX-09](UX-09-motion-states.md): Movimento e estados: transições, esqueletos, vazio, erro e offline
 - [ ] [UX-10](UX-10-baseline-profile-perf.md): Baseline Profile, Macrobenchmark e orçamento de desempenho

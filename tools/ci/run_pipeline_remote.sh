@@ -560,6 +560,16 @@ if [ "${STREAMWORKS_RUN_KIND:-}" = "daily" ] && [ -n "${OMDB_API_KEY:-}" ]; then
     --limit "${STREAMWORKS_OMDB_DAILY_LIMIT:-900}" >>"$LOG_FILE" 2>&1 || true
 fi
 
+# AUD-29: o VOD é semanal e aceita por amostra. Todo dia as fontes dos filmes
+# mais procurados são testadas, e quem falha em dois dias seguidos sai do Cinema
+# sem republicar o banco. Falha aqui nunca reprova o daily.
+if [ "${STREAMWORKS_RUN_KIND:-}" = "daily" ] && [ "${STREAMWORKS_VOD_RECHECK_TITLES:-1000}" != "0" ]; then
+  echo "── [vod-recheck] $(now '+%H:%M:%S') ──" | tee -a "$LOG_FILE"
+  timeout "${STREAMWORKS_VOD_RECHECK_TIMEOUT:-1200}" "$PYTHON" "$ROOT/streamworks" cli vod-recheck \
+    --titles "${STREAMWORKS_VOD_RECHECK_TITLES:-1000}" >>"$LOG_FILE" 2>&1 ||
+    echo "⚠️ reteste do Cinema não concluído; vale a lista anterior" | tee -a "$LOG_FILE"
+fi
+
 # O rodapé precisa existir antes da notificação e do anexo: watchdog e usuário
 # recebem um log autocontido, inclusive quando o envio ao Telegram falhar.
 echo "" | tee -a "$LOG_FILE"

@@ -1,7 +1,7 @@
 ---
 id: COV-13
 title: "Pipeline completo em container com fixtures de escala e limite de memória"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: COV-00
 priority: High
@@ -23,17 +23,17 @@ tempo, com limite que reprova regressão.
 
 - [x] Gerador de fontes sintéticas (M3U live e VOD, EPG XMLTV) com tamanho configurável e conteúdo determinístico.
 - [x] Servidor HTTP local que serve as fontes com latência, erros 5xx e respostas truncadas configuráveis.
-- [ ] Rodar o `compose.yml` com limite de memória igual ao do homelab e coletar pico de RSS (cgroup) e duração por etapa.
+- [x] Rodar a imagem por `docker compose` com limite de memória igual ao do homelab e coletar pico de RSS (cgroup) e duração por etapa.
 - [x] Conferir as saídas: playlists, banco, relatório e eventos batem com o esperado para a entrada sintética.
 - [x] Exercitar os scripts shell do container (entrypoint, `tools/docker/*.sh`) nesse fluxo.
 - [x] Job semanal/manual no GHA com o relatório de memória como artifact.
-- [ ] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz.
+- [x] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz.
 
 ## Critérios de aceite
 
 - [x] Run com fixture de escala de produção termina abaixo do limite de memória definido, e o teste reprova acima dele.
 - [x] Fonte com erro ou truncada não derruba o run e aparece no relatório.
-- [ ] Cada defeito achado tem teste de regressão que falha sem a correção.
+- [x] Cada defeito achado tem teste de regressão que falha sem a correção.
 
 ## Notas
 
@@ -85,3 +85,5 @@ A medição completa de escala da tarefa permanece pendente.
 - 2026-12-26: primeiro ensaio com 1,24 milhão de itens de VOD no GitHub Actions, com limite de 1 GiB por etapa e sem nenhum OOM. Merge: 43 s e pico de 371 MiB. Normalize do VOD: 167 s; o cgroup encostou no limite por causa do cache de arquivos, com 186 MiB de RSS no processo. O kernel encerra a etapa que passar do limite, e o ensaio reprova. Falta o limite igual ao do host e o caminho pelos scripts do container.
 
 - 2026-12-27: o ensaio passou a usar `docker compose` com `tools/ci/pipeline_scale.compose.yml`, o entrypoint da imagem e os scripts de `tools/docker/`. Com a fixture pequena e 512 MiB, sem OOM, o pico foi de 290 MiB, na validação. Falta repetir no GitHub com a escala grande e o limite do host.
+
+- 2026-12-27: ensaio no GitHub com 1,24 milhão de itens de VOD e 7 GiB por etapa, o limite que o runner tinha no homelab, pelo entrypoint e pelos scripts do container. Nenhum OOM. Merge: 83 s e 371 MiB. VOD: 189 s e 2,65 GiB, dos quais 185 MiB são do processo e o resto é cache de arquivos. O ensaio semanal segue com 1 GiB, mais apertado.

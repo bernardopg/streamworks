@@ -1,7 +1,7 @@
 ---
 id: CFG-04
 title: "Listas como entidades: aliases de logo, EPGs e seeds de descoberta"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: CFG-00
 priority: Medium

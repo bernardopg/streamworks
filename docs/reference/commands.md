@@ -238,6 +238,19 @@ fim, com `--limit 900` (`STREAMWORKS_OMDB_DAILY_LIMIT`). Até 2026-12-11 a
 ficha pendente vencia em 1 dia e repetia a busca TMDB inteira. Sem
 `OMDB_API_KEY`, não faz nada.
 
+### `vod-recheck`
+
+```bash
+streamworks vod-recheck [--titles N] [--timeout N] [--workers N] [--max-per-host N]
+```
+
+Testa as fontes dos filmes mais votados no TMDB, as reproduções que falharam e
+o que já vinha falhando. Quem falha em dois dias diferentes some do Cinema até
+abrir de novo. O daily o roda no fim, com 1.000 filmes
+(`STREAMWORKS_VOD_RECHECK_TITLES`; 0 desliga) e teto de 20 minutos
+(`STREAMWORKS_VOD_RECHECK_TIMEOUT`, em segundos). Detalhes em
+[vod-streaming.md](../operations/vod-streaming.md).
+
 ---
 
 ### `full-validation`

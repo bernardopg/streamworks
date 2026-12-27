@@ -1,7 +1,7 @@
 ---
 id: COV-05
 title: "Control Room: contratos HTTP compartilhados com Hub e Android"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: COV-00
 priority: Medium
@@ -31,7 +31,7 @@ jobs, playback) validados pelos três lados.
 
 - [x] Mudar um campo de resposta no servidor sem atualizar Hub ou Android reprova algum teste.
 - [x] Todas as rotas consumidas pelos clientes têm fixture.
-- [ ] Cada defeito achado tem teste de regressão que falha sem a correção.
+- [x] Cada defeito achado tem teste de regressão que falha sem a correção.
 
 Em 2026-12-23, o cliente de testes passou a fechar a conexão HTTP mesmo
 quando a resposta expira. O novo caso falhava antes da correção. Os 71
@@ -42,3 +42,5 @@ testes de contratos e país passaram com avisos tratados como erros.
 - 2026-12-26: 51 respostas reais do servidor em `tests/fixtures/contracts/`, conferidas em Python e lidas pelos clientes do Hub e do Android. Rota nova sem fixture nem exceção escrita reprova. Regenerar: `UPDATE_CONTRACTS=1 pytest tests/test_contract_clients.py`. Falta a mutação nas rotas do Control Room.
 
 - 2026-12-27: mutação nas funções de resposta e de transcode do Control Room: 154 de 162 mutantes mortos (95,1%), com `tests/test_backend_mutation.py`. O alvo `control` roda no workflow semanal `mutation.yml`.
+
+- 2026-12-27: o workflow `mutation.yml` no `main` repetiu a taxa: 154 de 162.

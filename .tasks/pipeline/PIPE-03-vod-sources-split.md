@@ -1,7 +1,7 @@
 ---
 id: PIPE-03
 title: "Fontes de VOD e de stream separadas, com cadência e saúde próprias"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: PIPE-00
 priority: High
@@ -30,7 +30,7 @@ cadência, limites e quarentena próprios.
 
 - [x] Run linear não baixa fonte classificada como VOD; job de VOD não baixa fonte linear.
 - [x] Classificação reproduzível com fixture sintética; `--apply` idempotente com backup.
-- [ ] Gates Python e Hub verdes.
+- [x] Gates Python e Hub verdes. PR #262, `6541f0ca`.
 
 ## Notas
 

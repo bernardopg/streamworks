@@ -107,7 +107,8 @@ META_DB="${DATA_DIR}/cache/vod_metadata.db"
 META_STAMP="${DATA_DIR}/cache/.vod_metadata.published"
 {
   printf '%s\n' "$HOST" "$REMOTE_ROOT" "$REMOTE_CONFIG"
-  for path in "$PLAYLISTS_DIR/current.json" "$PLAYLISTS_DIR/vod-current.json" "$DATA_DIR/guide/index.json.gz"; do
+  for path in "$PLAYLISTS_DIR/current.json" "$PLAYLISTS_DIR/vod-current.json" \
+    "$PLAYLISTS_DIR/vod-dead.json" "$DATA_DIR/guide/index.json.gz"; do
     if [ -f "$path" ]; then
       stat -c '%n %i %s %y' "$path"
       if [[ "$path" == *.json ]]; then sha256sum "$path"; fi
@@ -363,6 +364,12 @@ if [ -f "$VOD_POINTER" ]; then
     "${SSH[@]}" "$HOST" "cd '${REMOTE_VODS}' && ls -1t | grep -v '^\\.' | grep -vx '${LOCAL_VOD}' | tail -n +${KEEP} | xargs -r rm -rf --"
     echo "$(stamp) VOD ${LOCAL_VOD} publicado"
   fi
+fi
+
+# AUD-29: itens do Cinema fora do ar no reteste diário. Vai depois do ponteiro:
+# a lista só vale para a geração em que foi medida, e o rsync troca por rename.
+if [ -f "${PLAYLISTS_DIR}/vod-dead.json" ]; then
+  "${RSYNC[@]}" "${PLAYLISTS_DIR}/vod-dead.json" "${HOST}:${REMOTE_ROOT}/playlists/"
 fi
 
 # 5d. Fichas do Cinema (TMDB/OMDb, AUD-07). O enrich grava em

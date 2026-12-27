@@ -1,7 +1,7 @@
 ---
 id: CFG-06
 title: "Abas Pipeline, Player, Desktop e Aparelhos no padrão novo de formulário"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: CFG-00
 priority: Medium
@@ -26,7 +26,7 @@ restaurar por campo e estado por consumidor.
 ## Critérios de aceite
 
 - [x] Nenhuma aba edita texto cru; editor avançado opcional valida antes de salvar.
-- [ ] `npm run lint`, `typecheck`, `test:coverage` e `build` verdes.
+- [x] `npm run lint`, `typecheck`, `test:coverage` e `build` verdes.
 
 ## Notas
 

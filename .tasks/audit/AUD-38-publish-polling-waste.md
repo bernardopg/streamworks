@@ -53,7 +53,7 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Atraso de pedido de run | até 5 min | < 30 s; 0,58 s no ensaio sintético | teste ponta a ponta |
 
 - [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
 - [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas

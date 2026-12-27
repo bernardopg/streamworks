@@ -69,7 +69,7 @@ CRON_WORKSPACE_PATTERN = re.compile(
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from iptv_vod_catalog import _verified_snapshot  # noqa: E402
+from iptv_vod_catalog import MAX_SOURCES, _verified_snapshot  # noqa: E402
 from iptv_vod_metadata import (  # noqa: E402
     DEFAULT_CACHE_PATH as VOD_METADATA_CACHE,
 )
@@ -77,6 +77,7 @@ from iptv_vod_metadata import (  # noqa: E402
     DEFAULT_STATE_PATH as VOD_ENRICH_STATE,
 )
 import secret_store  # noqa: E402
+import vod_recheck  # noqa: E402
 from iptv_vod_metadata import enrich_from_env, omdb_refresh_from_env  # noqa: E402
 from iptv_source_triage import format_summary, run_source_triage  # noqa: E402
 import iptv_source_policy  # noqa: E402
@@ -129,6 +130,7 @@ from iptv_pipeline import (  # noqa: E402
     DEFAULT_ACTIVE_PROBE,
     DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE,
     is_socks_proxy_configured,
+    extract_auth,
     feedback,
     fetch_sources,
     load_epg_urls,
@@ -162,7 +164,9 @@ from iptv_pipeline import (  # noqa: E402
     validate_epg_sources,
     validate_playlist,
     validate_vod_playlist,
+    USER_AGENT,
 )
+from iptv_http import FailureKind, run_http_validation_batch  # noqa: E402
 
 import iptv_diagnostics  # noqa: E402
 
@@ -1840,6 +1844,51 @@ def _run_omdb_refresh(args: argparse.Namespace) -> object:
     return summary if summary is not None else {"skipped": "sem OMDB_API_KEY"}
 
 
+def _run_vod_recheck(args: argparse.Namespace) -> object:
+    playlists = ROOT / "playlists"
+    database, manifest = _verified_snapshot(playlists / "vod-current.json")
+    if database is None:
+        raise RuntimeError(
+            "nenhuma geração VOD publicada; rode `streamworks vod` antes"
+        )
+
+    def probe(targets: list[tuple[str, dict[str, str]]]) -> dict[str, bool]:
+        # A API responde por URL sem credencial; a primeira de cada uma decide.
+        clean: dict[str, tuple[str, str | None, dict[str, str]]] = {}
+        for url, headers in targets:
+            address, auth = extract_auth(url)
+            clean.setdefault(address, (url, auth, headers))
+        answers, _ = run_http_validation_batch(
+            urls=[(key, auth, headers) for key, (_, auth, headers) in clean.items()],
+            timeout_seconds=args.timeout,
+            user_agent=USER_AGENT,
+            max_connections=args.workers,
+            max_per_host=args.max_per_host,
+            retries=1,
+        )
+        return {
+            clean[key][0]: outcome.ok
+            for key, outcome in answers.items()
+            if key in clean
+            # Host pulado ou que pediu calma não prova que o filme morreu.
+            and outcome.failure
+            not in (FailureKind.SKIPPED_HOST, FailureKind.RATE_LIMITED)
+        }
+
+    summary = vod_recheck.recheck(
+        database=database,
+        metadata_db=VOD_METADATA_CACHE,
+        run_id=str(manifest.get("run_id") or ""),
+        dead_path=playlists / vod_recheck.DEAD_FILE,
+        reports_dir=DATA_DIR / "vod-recheck",
+        probe=probe,
+        max_sources=MAX_SOURCES,
+        titles=args.titles,
+    )
+    feedback("vod-recheck: " + json.dumps(summary, ensure_ascii=False))
+    return summary
+
+
 def _run_vod_enrich(args: argparse.Namespace) -> object:
     playlists = ROOT / "playlists"
     database, _ = _verified_snapshot(playlists / "vod-current.json")
@@ -2633,6 +2682,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="fichas por execução, abaixo da cota grátis de 1.000/dia",
     )
     p.set_defaults(func=_run_omdb_refresh)
+
+    p = sub.add_parser(
+        "vod-recheck",
+        help="AUD-29: testa todo dia os filmes mais procurados e esconde os mortos",
+    )
+    p.add_argument(
+        "--titles", type=int, default=1000, help="filmes mais votados no TMDB"
+    )
+    p.add_argument("--timeout", type=int, default=12)
+    p.add_argument("--workers", type=int, default=64)
+    p.add_argument("--max-per-host", type=int, default=8)
+    p.set_defaults(func=_run_vod_recheck)
 
     p = sub.add_parser("epgs", help="valida todas as fontes XMLTV/EPG")
     p.add_argument("--timeout", type=int, default=DEFAULT_EPG_TIMEOUT)

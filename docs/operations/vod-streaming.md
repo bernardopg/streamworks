@@ -120,3 +120,31 @@ arquivo dela, e a mesma URL não pode ficar ativa nas duas.
    escritas, descoberta duplicada, falha semanal e migração com positivos
    exclusivos. Comparar identidades e títulos nas duas publicações e testar
    retenção, prazo do carry, prova de morte e as travas antes de ativar.
+
+## Reteste diário do Cinema
+
+O job de VOD é semanal e aceita por amostra a maior parte dos endereços. Sem
+outro teste, um filme que sai do ar fica no Cinema até o run seguinte. O daily
+roda `streamworks vod-recheck` no fim, com três conjuntos:
+
+- as fontes visíveis dos 1.000 filmes publicados com mais votos no TMDB;
+- os filmes e episódios cuja reprodução falhou nos últimos 7 dias. O servidor
+  registra só o hash do endereço;
+- o que falhou no reteste anterior, até responder.
+
+O histórico assistido não entra: ele fica no servidor que atende os aparelhos.
+
+Fonte que falha em dois dias diferentes, sem abrir entre eles, deixa de ser
+oferecida. Filme sem nenhuma fonte viva some da lista, e episódio some da
+temporada. Os dois voltam no primeiro teste em que abrirem. Um favorito
+continua abrindo, com todas as fontes. Host pulado ou resposta 429 não conta
+como falha. Se mais da metade falhar de uma vez, o problema é a rede local e
+nada muda.
+
+O banco publicado não é alterado. O resultado é `playlists/vod-dead.json`, com
+ids e datas, sem endereço, e a publicação o leva ao host. A lista só vale para
+a geração em que foi medida. O run semanal recebe os hashes por
+`data/vod-recheck/recheck.txt`, testa cada endereço e decide de novo.
+
+`STREAMWORKS_VOD_RECHECK_TITLES` muda a quantidade de filmes, e 0 desliga. Para
+voltar atrás na hora, apague `vod-dead.json` nas duas máquinas.

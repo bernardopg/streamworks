@@ -1267,3 +1267,33 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Correção (2026-12-26): resultado gravado como aviso; com `--play` a falta de
   AOT vira aviso; linhas do `dumpsys` juntadas. Regressões em
   `tests/test_android_bench.py`.
+
+## Na TV, o foco sumia quando o item focado saía da tela
+
+- Onde: `apps/android`, telas Conexões e Hub remoto; achado em 2026-12-27.
+- Esperado: o controle continua navegando. Observado: ao sair do servidor, o
+  botão focado deixava de existir e nenhuma tecla movia o foco.
+- Causa: a armadilha de foco da tela também recebia foco e não tinha para quem
+  devolvê-lo.
+- Correção (2026-12-27, PR #262): `FocusTrap` deixou de receber foco e
+  `recoversFocus` leva o foco a um item vivo. Regressões em `TvFocusTest`:
+  `leavingTheServerKeepsFocusWhenItsButtonDisappears` e
+  `trappedScreenRecoversFocusWhenTheFocusedItemDisappears`.
+
+## Na TV, os campos de Addons prendiam o direcional
+
+- Onde: `apps/android`, `ui/AddonsScreen.kt`; achado em 2026-12-27.
+- Esperado: o direcional passa pelos campos e o OK abre o teclado do app.
+  Observado: o campo de texto segurava as setas, e o vizinho de baixo era
+  escolhido pela distância entre centros, não pela ordem da tela.
+- Correção (2026-12-27, PR #262): `AddonField` usa o campo de TV e os vizinhos
+  são ligados à mão. Regressão em
+  `addonFieldsLetDpadPassAndOpenTheAppKeyboard`.
+
+## O fuzz da configuração não conhecia as listas novas
+
+- Onde: `tools/fuzz/fuzz_config.py`; achado no CI do PR #262 em 2026-12-27.
+- Esperado: entrada aleatória de qualquer lista passa pelo analisador.
+  Observado: `KeyError: 'logo_aliases'`. O defeito era do teste, não do produto.
+- Correção (2026-12-27): campos de todas as listas no alvo. Regressão em
+  `tests/test_fuzz_regressions.py::test_config_harness_knows_every_list`.
