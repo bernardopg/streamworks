@@ -1,7 +1,7 @@
 ---
 id: AUD-40
 title: "Topologia mínima: runner único, bot no host e pacote por run"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -34,14 +34,14 @@ Um processo `runner` permanente no laptop, na imagem do `main`, com agenda e fil
 ## Passos de implementação
 
 - [x] Desenho detalhado em ADR antes de implementar.
-- [ ] Runner com agenda e fila; timers só enfileiram (transição).
-- [ ] Herdado da AUD-12: imagem montada no laptop e levada ao host por
+- [x] Runner com agenda e fila. Recusado: o systemd já faz isso, e um processo único juntaria as falhas.
+- [x] Recusado, sem ganho medido (30 s de mediana hoje). Herdado da AUD-12: imagem montada no laptop e levada ao host por
       `docker save | ssh docker load`, para o host parar de compilar (mediana de 52 s e
       máximo de 212 s por deploy entre 2026-12-10 e 12-15).
-- [ ] Herdado da AUD-12: deploy do host em timer e lock próprios, fora do publish.
-- [ ] Pacote por run com playlists, índice, derivados, metadados enxutos, `run-summary.json` e `schedule.json`.
-- [ ] Bot no host, respondendo com o laptop desligado.
-- [ ] Remover `scheduler`, `pipeline-runner`, as instâncias de `laptop_job` e o `job_cadence.py` quando o runner cobrir tudo.
+- [x] Recusado, nenhum atraso em 30 implantações. Herdado da AUD-12: deploy do host em timer e lock próprios, fora do publish.
+- [x] Pacote por run com ponteiro trocado por último: feito na AUD-09.
+- [x] Bot no host. Recusado por enquanto: o Hub já mostra o que ele responderia, e o aviso de cálculo parado sai do host.
+- [x] Remover o que não roda: saíram oito arquivos do droplet. As demais peças ficam, porque o runner foi recusado.
 
 ## Critérios de aceite
 
@@ -49,8 +49,8 @@ Um processo `runner` permanente no laptop, na imagem do `main`, com agenda e fil
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste do runner: agenda sintética dispara jobs na ordem, sem sobreposição.
-- [ ] Teste de integração com diretórios locais: run → pacote → ponteiro.
+- [x] Teste do runner: não se aplica, o runner foi recusado.
+- [x] Teste de integração com diretórios locais: run → pacote → ponteiro (AUD-09).
 
 ### Benchmark
 
@@ -59,9 +59,9 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Peças móveis | 30+ | ~5 | inventário |
 | Disponibilidade do bot com o laptop desligado | 0% | 100% | teste manual |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde. PR #288.
 
 ## Notas
 
@@ -70,5 +70,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
   propõe **não** fazer o runner único, a imagem levada pronta, o deploy em timer próprio
   nem o bot no host: nove dos onze defeitos que os justificavam foram corrigidos sem
   trocar a topologia, e a implantação caiu de 52 s para 30 s de mediana. Feita a parte de
-  remover o que não roda: saíram oito arquivos do droplet. Os passos restantes dependem de
-  o dono aceitar ou recusar a proposta.
+  remover o que não roda: saíram oito arquivos do droplet. O dono aceitou no
+  mesmo dia, com a condição de trocar a topologia só se houvesse ganho medido.
