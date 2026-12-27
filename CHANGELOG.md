@@ -39,6 +39,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Android: a barra inferior (trilho lateral no tablet) substitui a gaveta, com
+  Início, Ao vivo, Cinema, Minha lista e Buscar. Cada seção guarda a rolagem.
+  Servidor, atualização, addons, estatísticas e diagnóstico ficam em
+  Configurações.
 - Servidor: achar no catálogo um título vindo de addon passou de 112 ms para
   menos de 1 ms por consulta.
 - Servidor: o runner do pipeline é avisado da fila por HTTP e deixa de abrir
@@ -56,6 +60,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Servidor: publicar e implantar não esperam mais o catálogo v2, e ele deixa de
   ser montado quando nenhum aparelho o pede há 30 dias. O país pedido pelo app
   novo continua no pacote v3 em vez de vencer em sete dias.
+- Android: "Testar conexão" pede o catálogo v3, já pronto no servidor, e não
+  acusa mais falha enquanto o servidor monta o v2.
 - Servidor em duas máquinas: o que era mudado em Configurações (fontes, filtros,
   hosts, EPGs, aliases, descoberta e ajustes) não chegava aos jobs e sumia na
   publicação seguinte. Agora a mudança vai à máquina dos jobs e volta.

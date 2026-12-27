@@ -3,11 +3,6 @@ package com.streamworks.android.ui
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.DrawerValue
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
@@ -20,41 +15,21 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -67,28 +42,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalView
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.streamworks.android.catalog.Category
 import com.streamworks.android.catalog.CatalogSnapshot
-import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.ChannelGroup
-import com.streamworks.android.catalog.ChannelVariant
 import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
 import com.streamworks.android.player.PipState
-import com.streamworks.android.player.PlaybackController
-import com.streamworks.android.player.PlayerState
 import com.streamworks.android.player.rememberPlaybackController
 
 @Composable
@@ -142,39 +103,61 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
             .then(if (tvRoot) Modifier.tvBackToHandlers() else Modifier),
     ) {
         val snap = snapshot
-        // Ficha ou player abertos por cima: ao fechar, o foco volta ao cartão.
-        if (!isInPip) OverlayFocusHost(
-            overlayOpen = details != null || nowPlaying != null || (tvRoot && remoteDestination != null),
-            modifier = Modifier.behindOverlay(details != null || nowPlaying != null || remoteDestination != null),
-        ) { when (snap) {
-            null -> SyncScreen(
-                progress,
-                onRetry = vm::sync,
-                controlRoomUrl = controlRoomUrl,
-                tokenConfigured = catalogTokenConfigured,
-                endpointError = endpointError,
-                onSaveEndpoint = vm::saveControlRoomUrl,
-                onClearEndpoint = vm::clearControlRoomUrl,
-            )
-            else -> CatalogScreen(
-                vm,
-                snap,
-                controlRoomUrl,
-                catalogTokenConfigured,
-                endpointError,
-                overlayOpen = details != null || nowPlaying != null || remoteDestination != null,
-            )
-        } }
-
-        if (!isInPip) remoteDestination?.let { destination ->
-            val history by vm.continueWatching.collectAsStateWithLifecycle()
-            RemoteHubScreen(
-                controlRoomUrl, destination, vm::closeRemote, vm::play, onUpNext = vm::setUpNext,
-                active = nowPlaying == null && details == null,
-                searchSeries = vm.searchSeries,
-                recent = remember(history) { history.recentTitles(cinema = true) },
-            )
+        val navigation = if (tvRoot) null else vm.touchNavigation
+        val section = if (navigation == null) TouchSection.HOME else {
+            val category by vm.selectedCategory.collectAsStateWithLifecycle()
+            val focus by vm.homeFocus.collectAsStateWithLifecycle()
+            val search by vm.searchOpen.collectAsStateWithLifecycle()
+            touchSection(category, focus, search, remoteDestination)
         }
+        val catalog: @Composable () -> Unit = {
+            // Ficha ou player abertos por cima: ao fechar, o foco volta ao cartão.
+            if (!isInPip) OverlayFocusHost(
+                overlayOpen = details != null || nowPlaying != null || (tvRoot && remoteDestination != null),
+                modifier = Modifier.behindOverlay(details != null || nowPlaying != null || remoteDestination != null),
+            ) { when (snap) {
+                null -> SyncScreen(
+                    progress,
+                    onRetry = vm::sync,
+                    controlRoomUrl = controlRoomUrl,
+                    tokenConfigured = catalogTokenConfigured,
+                    endpointError = endpointError,
+                    onSaveEndpoint = vm::saveControlRoomUrl,
+                    onClearEndpoint = vm::clearControlRoomUrl,
+                )
+                else -> CatalogScreen(
+                    vm,
+                    snap,
+                    controlRoomUrl,
+                    catalogTokenConfigured,
+                    endpointError,
+                    navigation = navigation,
+                    overlayOpen = details != null || nowPlaying != null || remoteDestination != null,
+                )
+            } }
+
+            if (!isInPip) remoteDestination?.let { destination ->
+                val history by vm.continueWatching.collectAsStateWithLifecycle()
+                RemoteHubScreen(
+                    controlRoomUrl, destination, onClose = {
+                        if (navigation != null && section == TouchSection.CINEMA) {
+                            navigation.select(section, TouchSection.HOME)
+                        } else vm.closeRemote()
+                    }, onPlay = vm::play, navigation = navigation, onUpNext = vm::setUpNext,
+                    active = nowPlaying == null && details == null,
+                    searchSeries = vm.searchSeries,
+                    recent = remember(history) { history.recentTitles(cinema = true) },
+                )
+            }
+        }
+        if (navigation == null) catalog() else TouchFrame(
+            section,
+            visible = snap != null && !isInPip && nowPlaying == null && details == null &&
+                navigation.detail == null && !navigation.settings &&
+                (remoteDestination == null || section == TouchSection.CINEMA),
+            navigate = { navigation.select(section, it) },
+            content = catalog,
+        )
 
         if (!isInPip) details?.let { g ->
             // Lido só com a ficha aberta: a tela inicial não observa as denúncias.
@@ -291,6 +274,7 @@ internal fun CatalogScreen(
     catalogTokenConfigured: Boolean,
     endpointError: String?,
     overlayOpen: Boolean = false,
+    navigation: TouchNavigation? = null,
 ) {
     val selectedCategory by vm.selectedCategory.collectAsStateWithLifecycle()
     val selectedSection by vm.selectedSection.collectAsStateWithLifecycle()
@@ -332,14 +316,14 @@ internal fun CatalogScreen(
             runCatching { searchScopeFocus.keyboard.requestFocus() }
         }
     }
-    var settingsOpen by remember { mutableStateOf(false) }
-    val drawer = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
-    val menuFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    fun navigate(action: () -> Unit) {
-        vm.closeSearch()
-        action()
-        scope.launch { drawer.close() }
+    var tvSettings by remember { mutableStateOf(false) }
+    val settingsOpen = navigation?.settings ?: tvSettings
+    fun settings(open: Boolean) {
+        if (navigation == null) tvSettings = open else navigation.settings = open
+    }
+    val section = touchSection(selectedCategory, homeFocus, searchOpen, null)
+    fun home() {
+        if (navigation == null) vm.closeSearch() else navigation.select(section, TouchSection.HOME)
     }
 
     val syncing = progress.phase == SyncPhase.FETCHING || progress.phase == SyncPhase.BUILDING
@@ -382,7 +366,7 @@ internal fun CatalogScreen(
     val searchList = androidx.compose.foundation.lazy.rememberLazyListState()
     var pending by remember { mutableStateOf<TvAction?>(null) }
     fun openLive() {
-        homeList.requestScrollToItem(0)
+        if (navigation == null) homeList.requestScrollToItem(0) else navigation.reset(TouchSection.LIVE)
         vm.showLive()
         if (tv) pending = TvAction.LIVE
     }
@@ -414,123 +398,101 @@ internal fun CatalogScreen(
         }
         pending = null
     }
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        gesturesEnabled = !tv && !searchOpen && !settingsOpen,
-        drawerContent = {
-            if (!tv) CatalogDrawer(
-                categories = snap.categories, selectedCategory = selectedCategory, homeFocus = homeFocus,
-                onHome = { navigate { vm.selectCategory(null) } },
-                onLive = { navigate(::openLive) },
-                onCategory = { slug -> navigate { vm.selectCategory(slug) } },
-                onFavorites = { navigate(vm::showFavorites) },
-                onRecents = { navigate(vm::showRecents) },
-                onConnection = { navigate { settingsOpen = true } },
-                onCinema = { navigate { vm.openRemote("cinema") } },
-                onStats = { navigate { vm.openRemote("stats") } },
-                onAddons = { navigate { vm.openRemote("addons") } },
-                onSync = { navigate(vm::sync) },
-                onDiagnostics = { navigate(vm::exportDiagnostics) },
-                open = drawer.isOpen,
-                onClose = { scope.launch { drawer.close() } },
-                returnFocus = menuFocus,
-                backEnabled = !overlayOpen && drawer.isOpen,
-            )
-        },
-    ) {
     Box(Modifier.fillMaxSize()) {
-        BackHandler(enabled = !overlayOpen && homeFocus != null) { vm.selectCategory(null) }
-        RefreshBox(syncing, vm::sync, tv) {
-        // Antes: a altura do título da fileira mais o espaço até os cartões.
-        TvFocusMargin(before = 52.dp, after = 18.dp) { CatalogList(tv,
-            Modifier.fillMaxSize().safeAreaPadding()
-                .then(if (tv && !searchOpen) Modifier.padding(start = TV_RAIL_ICON).tvCatalogFocus(rail, selection) else Modifier),
-            state = if (tv && searchOpen) searchList else homeList,
-        ) {
-            // Top bar; com a busca aberta a SearchBar ocupa o mesmo lugar.
-            if (!tv || searchOpen) item {
-                if (searchOpen) Spacer(Modifier.height(if (tv) 56.dp else 72.dp)) else TopBar(
-                    title = "StreamWorks",
-                    subtitle = topBarSubtitle(tv, snap),
-                    syncing = syncing,
-                onSearch = vm::openSearch,
-                onSync = vm::sync,
-                onSettings = {
-                    vm.closeSearch()
-                    settingsOpen = true
-                },
-                onExportDiagnostics = vm::exportDiagnostics,
-                onMenu = { scope.launch { drawer.open() } },
-                menuFocus = menuFocus,
-            )
+        BackHandler(enabled = !overlayOpen && !settingsOpen && !searchOpen &&
+            (if (tv) homeFocus != null else section.backDestination() != null)) {
+            if (tv) vm.selectCategory(null) else home()
+        }
+        val sections = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+        Box(Modifier.behindOverlay(settingsOpen)) {
+            RefreshBox(syncing, vm::sync, tv) {
+                // Cada seção mantém as fileiras horizontais e a posição vertical.
+                // A TV reutiliza a lista ao trocar o foco pelo controle.
+                sections.SaveableStateProvider(if (tv) "tv" else section.name) {
+                    if (navigation != null) LaunchedEffect(section) { navigation.restore(section) }
+                    // Antes: a altura do título da fileira mais o espaço até os cartões.
+                    TvFocusMargin(before = 52.dp, after = 18.dp) { CatalogList(tv,
+                        Modifier.fillMaxSize().safeAreaPadding()
+                            .then(if (tv && !searchOpen) Modifier.padding(start = TV_RAIL_ICON).tvCatalogFocus(rail, selection) else Modifier),
+                        state = navigation?.lists?.getValue(section) ?: if (searchOpen) searchList else homeList,
+                    ) {
+                        // Top bar; com a busca aberta a SearchBar ocupa o mesmo lugar.
+                        if (!tv || searchOpen) item {
+                            if (searchOpen) Spacer(Modifier.height(if (tv) 56.dp else 72.dp)) else TopBar(
+                                title = "StreamWorks",
+                                subtitle = topBarSubtitle(tv, snap),
+                                onSettings = { settings(true) },
+                            )
+                        }
+
+                        if (!searchOpen && progress.phase == SyncPhase.ERROR) item(key = "sync-error") {
+                            SyncErrorBanner(progress, snap.builtAt, onRetry = vm::sync)
+                        }
+
+                        if (!searchOpen) {
+                            homeContent(
+                                vm, snap, selectedCategory, selectedSection, homeFocus, favorites, recentChannels, favoriteCards, categoryPages, syncing,
+                                columns,
+                                profile,
+                                tv = tv,
+                                liveRows = liveRows,
+                                onLive = ::openLive,
+                            )
+                        } else {
+                            searchContent(
+                                vm, query, qualityFilter, searchHistory, searchResults,
+                                tv = tv,
+                                categories = snap.categories,
+                                cinema = if (controlRoomUrl.isBlank()) null else cinema,
+                                scopeAction = searchScope,
+                                scopeFocus = searchScopeFocus,
+                            )
+                        }
+                    } }
+                }
             }
 
-            if (!searchOpen && progress.phase == SyncPhase.ERROR) item(key = "sync-error") {
-                SyncErrorBanner(progress, snap.builtAt, onRetry = vm::sync)
+            if (tv && !searchOpen) TvRail(rail, selection, active = !overlayOpen && !settingsOpen) { action ->
+                exitArmed = false
+                when (action) {
+                    TvAction.MOVIES -> vm.openRemote("cinema")
+                    TvAction.SERIES -> vm.openRemote("series")
+                    TvAction.SEARCH -> {
+                        searchList.requestScrollToItem(0)
+                        vm.openSearch()
+                    }
+                    TvAction.SETTINGS -> {
+                        settings(true)
+                        pending = action
+                    }
+                    TvAction.FAVORITES -> {
+                        vm.showFavorites()
+                        pending = action
+                    }
+                    TvAction.LIVE -> openLive()
+                    TvAction.HOME -> {
+                        vm.selectCategory(null)
+                        pending = action
+                    }
+                }
             }
 
-            if (!searchOpen) {
-                homeContent(
-                    vm, snap, selectedCategory, selectedSection, homeFocus, favorites, recentChannels, favoriteCards, categoryPages, syncing,
-                    columns,
-                    profile,
-                    tv = tv,
-                    liveRows = liveRows,
-                    onLive = ::openLive,
+            // Overlay de busca (cobre o topo quando aberto).
+            AnimatedVisibility(
+                visible = searchOpen,
+                enter = fadeIn() + slideInVertically { -it / 4 },
+                exit = if (tv) androidx.compose.animation.ExitTransition.None else fadeOut() + slideOutVertically { -it / 4 },
+            ) {
+                SearchBar(
+                    query = query,
+                    onQueryChange = vm::setQuery,
+                    onSubmit = vm::submitSearch,
+                    onClose = ::home,
+                    readOnly = tv,
                 )
-            } else {
-                searchContent(
-                    vm, query, qualityFilter, searchHistory, searchResults,
-                    tv = tv,
-                    categories = snap.categories,
-                    cinema = if (controlRoomUrl.isBlank()) null else cinema,
-                    scopeAction = searchScope,
-                    scopeFocus = searchScopeFocus,
-                )
             }
-        } }
+            BackHandler(enabled = !overlayOpen && searchOpen, onBack = ::home)
         }
-
-        if (tv && !searchOpen) TvRail(rail, selection, active = !overlayOpen && !settingsOpen) { action ->
-            exitArmed = false
-            when (action) {
-                TvAction.MOVIES -> vm.openRemote("cinema")
-                TvAction.SERIES -> vm.openRemote("series")
-                TvAction.SEARCH -> {
-                    searchList.requestScrollToItem(0)
-                    vm.openSearch()
-                }
-                TvAction.SETTINGS -> {
-                    settingsOpen = true
-                    pending = action
-                }
-                TvAction.FAVORITES -> {
-                    vm.showFavorites()
-                    pending = action
-                }
-                TvAction.LIVE -> openLive()
-                TvAction.HOME -> {
-                    vm.selectCategory(null)
-                    pending = action
-                }
-            }
-        }
-
-        // Overlay de busca (cobre o topo quando aberto).
-        AnimatedVisibility(
-            visible = searchOpen,
-            enter = fadeIn() + slideInVertically { -it / 4 },
-            exit = if (tv) androidx.compose.animation.ExitTransition.None else fadeOut() + slideOutVertically { -it / 4 },
-        ) {
-            SearchBar(
-                query = query,
-                onQueryChange = vm::setQuery,
-                onSubmit = vm::submitSearch,
-                onClose = vm::closeSearch,
-                readOnly = tv,
-            )
-        }
-        BackHandler(enabled = !overlayOpen && searchOpen, onBack = vm::closeSearch)
 
         AnimatedVisibility(
             visible = settingsOpen,
@@ -568,7 +530,7 @@ internal fun CatalogScreen(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "Conexões",
+                                if (tv) "Conexões" else "Configurações",
                                 color = SW.TextPrimary,
                                 style = MaterialTheme.typography.headlineSmall,
                             )
@@ -580,12 +542,12 @@ internal fun CatalogScreen(
                         }
                         Box(
                             Modifier
-                                .size(44.dp)
+                                .size(if (tv) 44.dp else 48.dp)
                                 .clip(CircleShape)
                                 .background(SW.GlassFill)
                                 .focusRequester(settingsFocus)
                                 .focusHalo(22)
-                                .clickable { settingsOpen = false },
+                                .clickable { settings(false) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -596,16 +558,17 @@ internal fun CatalogScreen(
                         }
                     }
                     Spacer(Modifier.height(22.dp))
+                    if (!tv) Text("Servidor", color = SW.VioletSoft, style = MaterialTheme.typography.titleMedium)
+                    ControlRoomPanel(
+                        url = controlRoomUrl,
+                        tokenConfigured = catalogTokenConfigured,
+                        error = endpointError,
+                        onSave = vm::saveControlRoomUrl,
+                        onClear = vm::clearControlRoomUrl,
+                        initiallyExpanded = true,
+                    )
+                    Spacer(Modifier.height(22.dp))
                     if (tv) {
-                        ControlRoomPanel(
-                            url = controlRoomUrl,
-                            tokenConfigured = catalogTokenConfigured,
-                            error = endpointError,
-                            onSave = vm::saveControlRoomUrl,
-                            onClear = vm::clearControlRoomUrl,
-                            initiallyExpanded = true,
-                        )
-                        Spacer(Modifier.height(22.dp))
                         TvSettingsAction("Compartilhar diagnóstico", vm::exportDiagnostics)
                         TvSettingsAction("Atualizar fontes", vm::sync)
                         TvSettingsAction("Estatísticas") { vm.openRemote("stats") }
@@ -613,7 +576,7 @@ internal fun CatalogScreen(
                         Spacer(Modifier.height(22.dp))
                     }
                     ConnectionSection(vm, controlRoomUrl, snap, progress, preferencesSync, onCinema = {
-                        if (!tv) settingsOpen = false
+                        if (!tv) settings(false)
                         vm.openRemote("cinema")
                     })
                     // ATV-14: o escopo só existe no modo conectado.
@@ -629,19 +592,18 @@ internal fun CatalogScreen(
                         )
                     }
                     Spacer(Modifier.height(22.dp))
-                    if (!tv) ControlRoomPanel(
-                        url = controlRoomUrl,
-                        tokenConfigured = catalogTokenConfigured,
-                        error = endpointError,
-                        onSave = vm::saveControlRoomUrl,
-                        onClear = vm::clearControlRoomUrl,
-                        initiallyExpanded = true,
-                    )
+                    if (!tv) {
+                        Text("Fontes e sincronização", color = SW.VioletSoft, style = MaterialTheme.typography.titleMedium)
+                        TvSettingsAction("Atualizar fontes", vm::sync)
+                        TvSettingsAction("Addons") { vm.openRemote("addons") }
+                        Text("Estatísticas e diagnóstico", color = SW.VioletSoft, style = MaterialTheme.typography.titleMedium)
+                        TvSettingsAction("Estatísticas") { vm.openRemote("stats") }
+                        TvSettingsAction("Compartilhar diagnóstico", vm::exportDiagnostics)
+                    }
                 }
             }
         }
-        BackHandler(enabled = !overlayOpen && settingsOpen) { settingsOpen = false }
-        // O voltar da gaveta mora no CatalogDrawer, que devolve o foco ao menu.
+        BackHandler(enabled = !overlayOpen && settingsOpen) { settings(false) }
 
         AnimatedVisibility(
             visible = exitArmed,
@@ -659,6 +621,5 @@ internal fun CatalogScreen(
                     .padding(horizontal = 18.dp, vertical = 10.dp),
             )
         }
-    }
     }
 }

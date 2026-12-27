@@ -1,0 +1,143 @@
+package com.streamworks.android
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import com.streamworks.android.catalog.*
+import com.streamworks.android.ui.*
+import org.junit.Rule
+import org.junit.Test
+
+class TouchNavigationTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun catalog(tablet: Boolean = false): CatalogViewModel {
+        val categories = (1..30).map { Category("c$it", "Categoria $it", 1) }
+        val groups = categories.associate { category ->
+            val source = ChannelVariant(category.slug, "Canal ${category.slug}", "")
+            category.slug to listOf(ChannelGroup(source.id, source.title, "", primary = source, variants = listOf(source)))
+        }
+        val snap = CatalogSnapshot(1, 1, 30, categories, groups, emptyMap())
+        val vm = compose.runOnUiThread { CatalogViewModel(compose.activity.application, snap) }
+        compose.setContent {
+            val config = android.content.res.Configuration(androidx.compose.ui.platform.LocalConfiguration.current)
+            if (tablet) config.smallestScreenWidthDp = 600
+            CompositionLocalProvider(
+                LocalFormFactor provides FormFactor.PHONE,
+                androidx.activity.compose.LocalActivity provides null,
+                androidx.compose.ui.platform.LocalConfiguration provides config,
+            ) {
+                StreamworksTheme { StreamworksRoot(vm) }
+            }
+        }
+        return vm
+    }
+
+    private fun tab(label: String) = compose.onNodeWithTag("nav-$label")
+    private fun back() = compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+    @Test fun tabletShowsFixedVerticalRail() {
+        catalog(tablet = true)
+        val home = tab("Início").fetchSemanticsNode().boundsInRoot
+        val live = tab("Ao vivo").performClick().assertIsSelected().fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue(live.top >= home.bottom)
+        org.junit.Assert.assertEquals(home.width, live.width, 0.1f)
+    }
+
+    @Test fun sectionsAndBack() {
+        catalog()
+        tab("Início").assertIsSelected()
+        for (label in listOf("Ao vivo", "Cinema", "Minha lista", "Buscar")) {
+            tab(label).assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performClick()
+            tab(label).assertIsSelected()
+            back()
+            tab("Início").assertIsSelected()
+        }
+        tab("Buscar").performClick()
+        tab("Minha lista").performClick()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+    }
+
+    @Test fun cinemaKeepsItsFilterBetweenSections() {
+        catalog()
+        tab("Cinema").performClick()
+        val cinema = compose.runOnIdle {
+            androidx.lifecycle.ViewModelProvider(compose.activity)[RemoteHubViewModel::class.java]
+        }
+        compose.runOnIdle { cinema.selectSection("fixture") }
+        tab("Minha lista").performClick()
+        tab("Cinema").performClick()
+        tab("Cinema").assertIsSelected()
+        compose.runOnIdle { org.junit.Assert.assertEquals("fixture", cinema.state.value.section) }
+    }
+
+    @Test fun detailsCoverNavigationAndBackRestoresIt() {
+        val vm = catalog()
+        tab("Ao vivo").performClick()
+        compose.runOnIdle { vm.openDetails(vm.snapshot.value!!.groupsByCategory.getValue("c2").single()) }
+        compose.onNodeWithTag("channel-details").assertIsDisplayed()
+        tab("Ao vivo").assertDoesNotExist()
+        back()
+        tab("Ao vivo").assertIsSelected()
+    }
+
+    @Test fun operationsRequireSettingsAndReturnThere() {
+        catalog()
+        val operations = listOf("Servidor", "Atualizar fontes", "Estatísticas", "Addons", "Compartilhar diagnóstico")
+        for (section in listOf("Início", "Ao vivo", "Minha lista", "Buscar")) {
+            tab(section).performClick()
+            operations.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        }
+        tab("Início").performClick()
+        compose.onNodeWithContentDescription("Configurações").performClick()
+        tab("Início").assertDoesNotExist()
+        operations.forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
+        for (label in listOf("Estatísticas", "Addons")) {
+            compose.onNodeWithText(label).performScrollTo().performClick()
+            compose.onNodeWithContentDescription("Fechar configurações").assertDoesNotExist()
+            back()
+            compose.onNodeWithText(label).assertExists()
+        }
+        back()
+        tab("Início").assertIsSelected()
+    }
+
+    @Test fun shortcutsReplaceSearchAndCinema() {
+        val vm = catalog()
+        fun shortcut(action: String) {
+            val intent = android.content.Intent("com.streamworks.android.OPEN_$action").putExtra("category", "c2")
+            compose.runOnIdle { vm.openShortcut(parseStartup(intent), FormFactor.PHONE) }
+        }
+        tab("Buscar").performClick()
+        shortcut("CATEGORY")
+        tab("Ao vivo").assertIsSelected()
+        compose.onNodeWithText("Canal c2").assertIsDisplayed()
+        tab("Cinema").performClick()
+        shortcut("FAVORITES")
+        tab("Minha lista").assertIsSelected()
+        compose.runOnIdle { org.junit.Assert.assertEquals(HomeFocus.FAVORITES, vm.homeFocus.value) }
+        tab("Início").performClick()
+        shortcut("RECENTS")
+        tab("Minha lista").assertIsSelected()
+        compose.runOnIdle { org.junit.Assert.assertEquals(HomeFocus.RECENTS, vm.homeFocus.value) }
+    }
+
+    @Test fun liveRestoresScrollUntilReselected() {
+        val vm = catalog()
+        tab("Ao vivo").performClick()
+        compose.onNode(hasScrollToIndexAction() and hasScrollAction() and
+            SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange))
+            .performScrollToIndex(12)
+        compose.onNodeWithContentDescription("Configurações").assertIsNotDisplayed()
+        val live = vm.touchNavigation.lists.getValue(TouchSection.LIVE)
+        compose.runOnIdle { org.junit.Assert.assertEquals(12, live.firstVisibleItemIndex) }
+        tab("Minha lista").performClick()
+        tab("Ao vivo").performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals(12, live.firstVisibleItemIndex) }
+        compose.onNodeWithContentDescription("Configurações").assertIsNotDisplayed()
+        tab("Ao vivo").performClick()
+        compose.onNodeWithContentDescription("Configurações").assertIsDisplayed()
+    }
+}

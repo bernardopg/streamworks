@@ -375,9 +375,16 @@ catálogo.
 
 ### Navegação e conexão com a máquina
 
-O menu lateral reúne categorias, favoritos, recentes, Cinema, Estatísticas e
-conexões. Configure a URL-base da máquina (LAN ou Tailscale) e o token de
-aparelho; "Testar conexão" pede o manifesto do catálogo com esse token e diz
+No celular, a barra inferior leva às cinco seções: Início, Ao vivo, Cinema,
+Minha lista (favoritos e assistidos recentemente) e Buscar. No tablet, as
+mesmas seções ficam num trilho lateral. Cada seção guarda a rolagem; tocar na
+seção aberta volta ao topo, e o voltar leva a Início antes de sair do app. A
+barra some no player, nas fichas, em Configurações e com o teclado aberto.
+
+A engrenagem abre Configurações, que reúne servidor, escopo do catálogo,
+atualização das fontes, Addons, Estatísticas e diagnóstico. Nenhuma delas
+aparece na navegação principal. Configure ali a URL-base da máquina (LAN ou Tailscale) e o token de
+aparelho; "Testar conexão" pede o manifesto do catálogo v3 (ou o v2, em servidor antigo) com esse token e diz
 se o servidor liberou ou recusou o aparelho.
 Cinema oferece busca, rolagem contínua, filmes, séries, temporadas/episódios e
 programas gravados no player nativo, com pôster e sinopse do TMDB; o mesmo
@@ -389,8 +396,8 @@ instalados (no Hub, em Configurações → Addons), o Cinema ganha a aba
 "Assistir" pede os streams ao servidor e toca o melhor, com os demais como
 fontes do mesmo título no player (`MENU` troca; se um falha, entra o
 próximo). O botão de legendas do player liga a legenda que o addon traz, em
-português quando houver. Série de addon abre temporadas e episódios como as do catálogo. O
-menu lateral tem a tela **Addons**, com os addons do servidor e a saúde de
+português quando houver. Série de addon abre temporadas e episódios como as do catálogo. Em
+Configurações fica a tela **Addons**, com os addons do servidor e a saúde de
 cada um. Com o escopo `addons` no token do aparelho, ela também instala por
 URL (no celular), habilita, desabilita e remove; sem ele, só lista. Ver
 [Addons](../integrations/addons.md). Estatísticas mostra, só para

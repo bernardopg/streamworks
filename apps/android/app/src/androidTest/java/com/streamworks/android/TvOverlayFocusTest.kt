@@ -4,28 +4,17 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
@@ -33,14 +22,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
-import com.streamworks.android.ui.CatalogDrawer
 import com.streamworks.android.ui.FormFactor
 import com.streamworks.android.ui.LocalFormFactor
 import com.streamworks.android.ui.PlayerSettingsSheet
 import com.streamworks.android.ui.StreamworksTheme
 import com.streamworks.android.ui.TvFocusIndication
 import com.streamworks.android.ui.focusHalo
-import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -49,7 +36,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * ATV-04: ajustes do player e gaveta de navegação com o controle remoto. As
+ * ATV-04: ajustes do player com o controle remoto. As
  * teclas entram pela janela, como as do D-pad (ver [TvFocusTest]).
  */
 @RunWith(AndroidJUnit4::class)
@@ -148,68 +135,4 @@ class TvOverlayFocusTest {
         compose.onNodeWithText("Engrenagem").assertIsFocused()
     }
 
-    @Test
-    fun drawerTakesFocusTrapsDpadAndBackReturnsToMenu() {
-        var opened = false
-        var picked = ""
-        compose.setContent {
-            Tv {
-                val drawer = rememberDrawerState(DrawerValue.Closed)
-                val scope = rememberCoroutineScope()
-                val menu = remember { FocusRequester() }
-                ModalNavigationDrawer(
-                    drawerState = drawer,
-                    drawerContent = {
-                        CatalogDrawer(
-                            categories = emptyList(), selectedCategory = null, homeFocus = null,
-                            onHome = { picked = "home"; scope.launch { drawer.close() } },
-                            onCategory = {}, onFavorites = { picked = "favoritos" }, onRecents = {},
-                            onConnection = {}, onSync = {}, onDiagnostics = {},
-                            open = drawer.isOpen,
-                            onClose = { scope.launch { drawer.close() } },
-                            returnFocus = menu,
-                        )
-                    },
-                ) {
-                    // À direita, fora da gaveta aberta, no celular (~412 dp) e na
-                    // TV (1280 dp). Com um recuo fixo de 400 dp o menu ficava
-                    // fora da tela do celular e não recebia foco.
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
-                        Column {
-                            FocusButton("Menu", Modifier.focusRequester(menu)) {
-                                opened = true
-                                scope.launch { drawer.open() }
-                            }
-                            FocusButton("Cartão")
-                        }
-                    }
-                }
-            }
-        }
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.onNodeWithText("Menu").assertIsFocused()
-        // Fechada, a gaveta fica fora da tela e não recebe o foco.
-        key(KeyEvent.KEYCODE_DPAD_LEFT)
-        compose.onNodeWithText("Início").assertIsNotFocused()
-        compose.onNode(isFocused()).assertExists()
-
-        compose.onNodeWithText("Menu").assertIsFocused()
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
-        compose.runOnIdle { assertTrue(opened) }
-        compose.waitForIdle()
-        compose.onNodeWithText("Início").assertIsFocused()
-        for (code in listOf(
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP,
-            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT,
-        )) {
-            key(code)
-            compose.onNodeWithText("Menu").assertIsNotFocused()
-            compose.onNodeWithText("Cartão").assertIsNotFocused()
-        }
-        // Voltar fecha a gaveta e o foco volta ao botão de menu.
-        key(KeyEvent.KEYCODE_BACK)
-        compose.waitForIdle()
-        compose.onNodeWithText("Menu").assertIsFocused()
-        assertEquals("", picked)
-    }
 }

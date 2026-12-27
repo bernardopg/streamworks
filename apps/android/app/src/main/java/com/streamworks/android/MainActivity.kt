@@ -83,18 +83,18 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         startupToken.longValue += 1
         DiagnosticsLogger.log("app", "main_activity_new_intent", mapOf("startup" to (startup.value ?: "")))
     }
+}
 
-    private fun parseStartup(intent: android.content.Intent?): String? = when (intent?.action) {
-        // ADD-05: `streamworks://addon?url=…` e `stremio://…`. A URL fica no
-        // `AddonLink` e só preenche o campo da tela Addons.
-        android.content.Intent.ACTION_VIEW ->
-            com.streamworks.android.data.AddonLink.urlFrom(intent.dataString)?.let {
-                com.streamworks.android.data.AddonLink.offer(it)
-                "addons"
-            }
-        "com.streamworks.android.OPEN_CATEGORY" -> intent.getStringExtra("category")?.let { "cat:$it" }
-        "com.streamworks.android.OPEN_FAVORITES" -> "favorites"
-        "com.streamworks.android.OPEN_RECENTS" -> "recents"
-        else -> null
-    }
+internal fun parseStartup(intent: android.content.Intent?): String? = when (intent?.action) {
+    // ADD-05: `streamworks://addon?url=…` e `stremio://…`. A URL fica no
+    // `AddonLink` e só preenche o campo da tela Addons.
+    android.content.Intent.ACTION_VIEW ->
+        com.streamworks.android.data.AddonLink.urlFrom(intent.dataString)?.let {
+            com.streamworks.android.data.AddonLink.offer(it)
+            "addons"
+        }
+    "com.streamworks.android.OPEN_CATEGORY" -> intent.getStringExtra("category")?.let { "cat:$it" }
+    "com.streamworks.android.OPEN_FAVORITES" -> "favorites"
+    "com.streamworks.android.OPEN_RECENTS" -> "recents"
+    else -> null
 }

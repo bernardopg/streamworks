@@ -1,14 +1,10 @@
 package com.streamworks.android
 
 import android.app.Application
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.*
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.streamworks.android.catalog.Category
 import com.streamworks.android.data.PipelineStats
 import com.streamworks.android.data.StatsMetrics
 import com.streamworks.android.data.StatsRun
@@ -22,26 +18,6 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class NativeUiTest {
     @get:Rule val compose = createComposeRule()
-
-    @Test
-    fun drawerExposesCinemaAndStatsButNoOperations() {
-        var selected = ""
-        compose.setContent {
-            StreamworksTheme {
-                ModalNavigationDrawer(drawerState = rememberDrawerState(DrawerValue.Open), drawerContent = {
-                    CatalogDrawer(listOf(Category("sports", "Esportes", 4)), null, null,
-                        onHome = {}, onCategory = {}, onFavorites = {}, onRecents = {}, onConnection = {},
-                        onSync = {}, onDiagnostics = {}, onCinema = { selected = "cinema" }, onStats = { selected = "stats" })
-                }) { }
-            }
-        }
-        compose.onNodeWithText("Cinema").performScrollTo().performClick()
-        compose.runOnIdle { assertEquals("cinema", selected) }
-        compose.onNodeWithText("Estatísticas").performScrollTo().performClick()
-        compose.runOnIdle { assertEquals("stats", selected) }
-        // O app não dispara operações do pipeline.
-        compose.onNodeWithText("Operações").assertDoesNotExist()
-    }
 
     @Test
     fun cinemaOpensDetailsAndPlaysSelectedVod() {

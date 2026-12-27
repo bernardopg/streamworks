@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -171,7 +172,12 @@ fun ChannelDetailsPage(
                     actions()
                     programme()
                 }
-                if (sources.size > 1) SourceCards(sources, reportedUrls) { onPlayVariant(it.url) }
+                if (sources.size > 1) {
+                    // Na TV, a geometria da fileira pode mandar o foco para o
+                    // coração ao subir. A ação principal é o retorno da ficha.
+                    val returnToPlay = if (tv) Modifier.focusProperties { up = playFocus } else Modifier
+                    SourceCards(sources, reportedUrls = reportedUrls, itemModifier = returnToPlay) { onPlayVariant(it.url) }
+                }
                 CategoryRail(
                     title = "Mais como este",
                     groups = similar,
@@ -274,8 +280,9 @@ private fun BackCircle(onClose: () -> Unit) {
 @Composable
 internal fun SourceCards(
     sources: List<ChannelVariant>,
-    reportedUrls: Set<String> = emptySet(),
     modifier: Modifier = Modifier,
+    reportedUrls: Set<String> = emptySet(),
+    itemModifier: Modifier = Modifier,
     onPick: (ChannelVariant) -> Unit,
 ) {
     val haptic = rememberHaptics()
@@ -288,7 +295,7 @@ internal fun SourceCards(
                     // A última parte é sempre o nome ("Fonte N").
                     val parts = rows[index]
                     Column(
-                        Modifier
+                        itemModifier
                             .testTag("detail-source-$index")
                             .widthIn(min = 148.dp)
                             .heightIn(min = 56.dp)

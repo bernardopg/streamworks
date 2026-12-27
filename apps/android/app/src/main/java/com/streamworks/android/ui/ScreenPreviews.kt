@@ -29,11 +29,7 @@ private fun TopBarPreview() {
         TopBar(
             title = "StreamWorks",
             subtitle = "29272 canais · 88 fontes · atualizado agora",
-            syncing = false,
-            onSearch = {},
-            onSync = {},
             onSettings = {},
-            onExportDiagnostics = {},
         )
     }
 }
