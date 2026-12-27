@@ -90,6 +90,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   Agora Operações tem a etapa "Filmes e séries", e o Cinema vazio leva a ela.
 - Hub: o servidor que só publica recusa validar e rodar etapas do pipeline. Ele
   aceitava, o resultado sumia na publicação seguinte e faltava memória.
+- Hub no navegador: canais protegidos por chave voltam a tocar sem conversão no
+  servidor. O proxy estragava a chave quando a origem a rotulava como playlist.
+- Hub e `streamworks web`: fechar o servidor com um canal em conversão encerra a
+  conversão. Antes ela seguia sozinha, ocupando o processador.
 - Android: abrir um resultado da busca, ou tocar em "buscar" no teclado, recolhe
   o teclado. Antes ele cobria metade da ficha do canal.
 - Android: ao transmitir um filme para o Cast, ou voltar dele para o aparelho, a
