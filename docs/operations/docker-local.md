@@ -283,7 +283,11 @@ No laptop:
   ciclo o `publish_to_host.sh` traz `data/playback-stats/` do host e grava a
   seção `playback` no funil de cada run com eventos
   (`run_funnel.py --refresh-playback`). Falha aqui só deixa a seção um ciclo
-  atrás.
+  atrás. Dentro dela, `sessoes` mede o que houve depois da abertura:
+  `travadas_por_hora` e `tempo_travado_pct` têm como denominador o tempo com o
+  canal aberto (assistido mais travado), e `sessoes_com_troca` conta em quantas
+  o player precisou de outra fonte. Fica `null` até o primeiro cliente
+  atualizado relatar.
 - **Consumo no funil (PIPE-08):** a seção `consumo` mede o que o usuário
   encontra, à parte do probe. Cada taxa sai como `{"n", "de", "pct"}`, com o
   denominador explícito (`src/run_consumption.py`):

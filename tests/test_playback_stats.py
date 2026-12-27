@@ -494,3 +494,76 @@ def test_refresh_writes_the_addons_section_beside_playback(tmp_path: Path) -> No
     funnel = json.loads(funnel_path.read_text(encoding="utf-8"))
     assert funnel["addons"]["ganhos_via_addon"] == 1
     assert funnel["playback"] == {"vod": {"tentativas": 1}}
+
+
+# --------------------------------------------- sessões terminadas (PIPE-08)
+
+
+def ended(index: int, **fields: object) -> dict[str, object]:
+    base = event(
+        index,
+        outcome="ended",
+        kind="live",
+        watched_ms=3_000_000,
+        stalled_ms=600_000,
+        stalls=4,
+        switches=1,
+    )
+    del base["startup_ms"]
+    return {**base, **fields}
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"stalls": None},
+        {"stalls": True},
+        {"stalls": "4"},
+        {"stalls": -1},
+        {"stalled_ms": 1.5},
+        {"watched_ms": 86_400_001},
+    ],
+)
+def test_a_session_with_a_broken_number_is_refused(fields: dict) -> None:
+    assert playback_stats.parse_event(ended(1, **fields), DEFAULTS) is None
+
+
+def test_sessions_do_not_count_as_attempts(tmp_path: Path) -> None:
+    events = [
+        event(1, kind="live"),
+        ended(2, url="http://fonte/x"),
+        ended(3, client="hub", stalls=0, stalled_ms=0, switches=0),
+        ended(3, client="hub"),
+    ]
+    counts = playback_stats.record(tmp_path, events, DEFAULTS, NOW)
+    assert counts == {"accepted": 3, "duplicates": 1, "rejected": 0}
+
+    raw = playback_stats.stats_path(tmp_path, "live", LIVE_RUN).read_text("utf-8")
+    assert "http" not in raw
+    section = playback_stats.summary(json.loads(raw))
+    assert (section["tentativas"], section["taxa_sucesso"]) == (1, 1.0)
+    # 4 travadas e 10 min parados em 1h50 com o canal aberto.
+    assert section["sessoes"] == {
+        "sessoes": 2,
+        "horas_assistidas": 1.67,
+        "travadas": 4,
+        "travadas_por_hora": 2.18,
+        "tempo_travado_pct": 9.09,
+        "sessoes_sem_travada": 1,
+        "trocas_de_fonte": 1,
+        "sessoes_com_troca": 1,
+    }
+    assert section["por_cliente"]["android"]["started"] == 1
+    assert section["por_cliente"]["hub"]["sessoes"]["travadas"] == 0
+
+
+def test_a_session_without_screen_time_has_no_rate(tmp_path: Path) -> None:
+    playback_stats.record(
+        tmp_path, [ended(1, watched_ms=0, stalled_ms=0)], DEFAULTS, NOW
+    )
+    section = playback_stats.section_for_run(tmp_path, LIVE_RUN)
+    assert section is not None
+    assert section["live"]["sessoes"]["travadas_por_hora"] is None
+    assert section["live"]["sessoes"]["tempo_travado_pct"] is None
+    # Sem tentativa no run: a abertura foi relatada antes da troca do run.
+    assert section["live"]["taxa_sucesso"] is None

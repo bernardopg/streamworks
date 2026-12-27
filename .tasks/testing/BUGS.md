@@ -1308,3 +1308,15 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Correção (2026-12-27): o servidor confere se recebeu todos os bytes e
   responde 400 sem instalar nada. Regressão em
   `tests/test_addon_lists.py::test_truncated_upload_leaves_no_list`.
+
+## Fechar a aba com o vídeo aberto atrasava o relato da sessão
+
+- Onde: `VideoPlayer.tsx` e `lib/playbackReport.ts`; achado pela COV-12 em
+  2026-12-27, antes de o evento `ended` ser publicado.
+- Esperado: fechar a aba entrega ao servidor a abertura e o fim da sessão.
+  Observado: o fim ficava na fila do navegador até a próxima visita. O player
+  contava com um ouvinte de captura do `pagehide` para rodar antes do envio, e o
+  Chromium chama os ouvintes de `window` na ordem de registro.
+- Correção (2026-12-27): `beforePageHide`; o próprio envio chama antes quem ainda
+  tem o que relatar. Regressão em `apps/hub/e2e/consumption.spec.ts` e em
+  `playbackReport.test.ts`, que falham com a ordem antiga.

@@ -37,7 +37,8 @@ import * as presentation from '@/lib/videoPresentation'
 import { useAppContext } from '@/context/AppContext'
 import { usePlayerKeyboard } from './usePlayerKeyboard'
 import { deferEffect } from '@/lib/deferEffect'
-import { errorClass, reportPlayback } from '@/lib/playbackReport'
+import { beforePageHide, errorClass, reportPlayback, type PlaybackKind } from '@/lib/playbackReport'
+import { WatchMeter } from '@/lib/watchMeter'
 
 // Erro de keySystem do dash.js: sem CDM/licença nenhuma tentativa extra ajuda,
 // então o player pula o retry pelo proxy e avisa direto.
@@ -112,6 +113,8 @@ const LIVE_CATCHUP_SLACK_S = 8
 const RECONNECT_NOTE = ' · reconectando ao vivo'
 /** Espera por dados antes de avisar que o vídeo parou para carregar. */
 const BUFFERING_NOTICE_MS = 400
+/** Sessão mais curta que isto não vira relato de travadas. */
+const MIN_WATCH_MS = 1000
 
 function destroyMpegts(player: mpegts.Player): void {
   try {
@@ -333,6 +336,13 @@ export default function VideoPlayer({
   // AUD-19: a tentativa atual (abrir o canal ou "Tentar novamente"). Ela
   // atravessa a troca automática de fonte e relata uma vez: abriu ou não.
   const attemptRef = useRef<{ start: number; reported: boolean }>({ start: 0, reported: false })
+  // PIPE-08: travadas e trocas de fonte da tentativa, do primeiro quadro ao fim.
+  const watchRef = useRef<{ meter: WatchMeter; kind: PlaybackKind }>({ meter: new WatchMeter(), kind: 'live' })
+  // Quem pediu a carga em curso: o próprio player (queda, fonte ruim) ou um
+  // gesto do usuário, cuja espera não é travada da transmissão.
+  const autoLoadRef = useRef(false)
+  const gestureLoadRef = useRef(false)
+  const seekWaitRef = useRef(false)
   const [status, setStatus] = useState<Status>('loading')
   const [errorMsg, setErrorMsg] = useState('')
   const [connectionNote, setConnectionNote] = useState('')
@@ -438,12 +448,28 @@ export default function VideoPlayer({
     }
   }, [])
 
+  /** Relata o que houve desde o primeiro quadro e zera a conta. */
+  const closeWatch = useCallback(() => {
+    const { meter, kind } = watchRef.current
+    watchRef.current = { meter: new WatchMeter(), kind }
+    const watch = meter.finish()
+    // Zapear passa por canais em menos de um segundo; não há o que medir.
+    if (watch && watch.watchedMs + watch.stalledMs >= MIN_WATCH_MS) {
+      reportPlayback({ kind, outcome: 'ended', watch })
+    }
+  }, [])
+
   const loadInline = useCallback(async (fresh = false, jump?: { offset: number; total: number }) => {
     const video = videoRef.current
     if (!video) return
 
     const seq = ++loadSeqRef.current
-    if (fresh) attemptRef.current = { start: performance.now(), reported: false }
+    if (fresh) {
+      closeWatch()
+      attemptRef.current = { start: performance.now(), reported: false }
+    }
+    gestureLoadRef.current = !autoLoadRef.current
+    autoLoadRef.current = false
     destroyPlayers()
     vodWindow.current = jump ?? null
     setStatus('probing')
@@ -485,8 +511,11 @@ export default function VideoPlayer({
           setStatus('loading')
           setConnectionNote(navigator.onLine === false ? 'Sem rede; o canal volta com ela…' : 'A transmissão caiu; reconectando ao vivo…')
           afterNetwork(() => {
-            if (variant && variant.id !== channel.id) onPlay(variant, 'inline', variants)
-            else reloadRef.current()
+            autoLoadRef.current = true
+            if (variant && variant.id !== channel.id) {
+              watchRef.current.meter.switched()
+              onPlay(variant, 'inline', variants)
+            } else reloadRef.current()
           }, target.delayMs)
           return
         }
@@ -501,6 +530,8 @@ export default function VideoPlayer({
         setConnectionNote(
           `Fonte ${channel.source ? friendlySourceName(channel.source) : 'atual'} falhou; tentando ${next.source ? friendlySourceName(next.source) : 'próxima fonte'}…`,
         )
+        autoLoadRef.current = true
+        watchRef.current.meter.switched()
         onPlay(next, 'inline', variants)
         return
       }
@@ -729,6 +760,8 @@ export default function VideoPlayer({
       if (!stillCurrent()) return
       setStatus('playing')
       setConnectionNote(prev => prev.replace(RECONNECT_NOTE, ''))
+      gestureLoadRef.current = false
+      watchRef.current.kind = isVod ? 'vod' : 'live'
       if (!attemptRef.current.reported) {
         attemptRef.current.reported = true
         reportPlayback({
@@ -1410,7 +1443,7 @@ export default function VideoPlayer({
         tryNormalizedHls()
       }
     }
-  }, [clientId, channel.url, channel.id, channel.source, channel.headers, channel.clear_keys, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod])
+  }, [clientId, channel.url, channel.id, channel.source, channel.headers, channel.clear_keys, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod, closeWatch])
 
   // Trocar de canal (outro grupo de variantes) zera o histórico de tentativas;
   // alternar entre fontes do mesmo grupo preserva.
@@ -1425,7 +1458,22 @@ export default function VideoPlayer({
   useEffect(() => {
     attemptRef.current = { start: performance.now(), reported: false }
     liveSessionRef.current = new LiveSession()
-  }, [attemptKey])
+    // Fechar o player ou a página também termina a sessão.
+    const unregister = beforePageHide(closeWatch)
+    return () => {
+      unregister()
+      closeWatch()
+    }
+  }, [attemptKey, closeWatch])
+  useEffect(() => {
+    const loading = status === 'loading' || status === 'probing'
+    const waiting = loading ? !gestureLoadRef.current : status === 'playing' && !paused && buffering && !seekWaitRef.current
+    const running = status === 'playing' && !paused && !buffering
+    // A conta começa quando a imagem anda: o Safari mostra o primeiro quadro e
+    // pode levar segundos parado, o que ainda é abertura.
+    if (running) watchRef.current.meter.start()
+    watchRef.current.meter.set(waiting ? 'stalled' : running ? 'playing' : 'idle')
+  }, [status, paused, buffering])
 
   const openMpv = useCallback(async () => {
     loadSeqRef.current += 1
@@ -1602,6 +1650,7 @@ export default function VideoPlayer({
     const endWait = () => { window.clearTimeout(waitTimer); setBuffering(false) }
     const onWaiting = () => {
       waitedAt = v.currentTime
+      seekWaitRef.current = v.seeking
       window.clearTimeout(waitTimer)
       waitTimer = window.setTimeout(() => setBuffering(true), BUFFERING_NOTICE_MS)
     }

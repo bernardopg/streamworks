@@ -4,6 +4,7 @@ import {
   FLUSH_DELAY_MS,
   MAX_BATCH,
   MAX_PENDING,
+  beforePageHide,
   errorClass,
   flushPlaybackEvents,
   installPlaybackReportFlush,
@@ -51,6 +52,20 @@ describe('playbackReport (AUD-19)', () => {
     await vi.advanceTimersByTimeAsync(FLUSH_DELAY_MS)
     expect(send).toHaveBeenCalledExactlyOnceWith(pending, false)
     expect(pendingPlaybackEvents()).toEqual([])
+  })
+
+  it('a sessão terminada leva só números', () => {
+    reportPlayback({ kind: 'live', outcome: 'ended', watch: { watchedMs: 60000, stalledMs: 1500, stalls: 2, switches: 1 } })
+    expect(pendingPlaybackEvents()[0]).toEqual({
+      id: expect.any(String),
+      kind: 'live',
+      outcome: 'ended',
+      client: 'pwa',
+      watched_ms: 60000,
+      stalled_ms: 1500,
+      stalls: 2,
+      switches: 1,
+    })
   })
 
   it('no Electron o cliente é o hub', () => {
@@ -141,6 +156,20 @@ describe('playbackReport (AUD-19)', () => {
     send.mockClear()
     window.dispatchEvent(new Event('pagehide'))
     expect(send).not.toHaveBeenCalled()
+  })
+
+  it('quem fecha a sessão roda antes do envio, sem depender da ordem dos ouvintes', async () => {
+    const uninstall = installPlaybackReportFlush()
+    const close = vi.fn(() => reportPlayback({
+      kind: 'live', outcome: 'ended', watch: { watchedMs: 5000, stalledMs: 0, stalls: 0, switches: 0 },
+    }))
+    const unregister = beforePageHide(close)
+    window.dispatchEvent(new Event('pagehide'))
+    await vi.waitFor(() => expect(send).toHaveBeenCalledWith([expect.objectContaining({ outcome: 'ended' })], true))
+    unregister()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(close).toHaveBeenCalledTimes(1)
+    uninstall()
   })
 
   it('classe de erro curta, só com caracteres seguros', () => {

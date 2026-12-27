@@ -8,21 +8,29 @@
  * quadro e uma classe curta do erro. O backend soma por run e o funil do run
  * mostra a taxa de sucesso.
  *
+ * Quem abriu relata ainda um `ended` ao terminar (PIPE-08): tempo assistido,
+ * travadas, tempo parado e trocas automáticas de fonte (`watchMeter.ts`).
+ *
  * Os eventos esperam num lote guardado no `localStorage` e saem alguns
  * segundos depois, ou na hora em que a página fecha. Resposta perdida não
  * conta duas vezes: o backend descarta o `id` repetido.
  */
 import { isElectron, sendPlaybackEvents } from '@/api/client'
+import type { WatchSummary } from '@/lib/watchMeter'
 
 export type PlaybackKind = 'live' | 'vod'
 
 export interface PlaybackEvent {
   id: string
   kind: PlaybackKind
-  outcome: 'started' | 'failed'
+  outcome: 'started' | 'failed' | 'ended'
   client: string
   startup_ms?: number
   error?: string
+  watched_ms?: number
+  stalled_ms?: number
+  stalls?: number
+  switches?: number
 }
 
 const STORAGE_KEY = 'streamworks.playback-events'
@@ -31,6 +39,10 @@ export const MAX_BATCH = 200
 /** Sem backend por muito tempo, os mais antigos saem para o lote não crescer. */
 export const MAX_PENDING = 500
 export const FLUSH_DELAY_MS = 5000
+
+// O Chromium chama os ouvintes de `window` na ordem de registro, mesmo os de
+// captura. Quem ainda tem o que relatar entra aqui e roda antes do envio.
+const closers = new Set<() => void>()
 
 let timer: ReturnType<typeof setTimeout> | null = null
 let sending = false
@@ -72,7 +84,8 @@ export function pendingPlaybackEvents(): PlaybackEvent[] {
 
 export function reportPlayback(
   event: { kind: PlaybackKind; outcome: 'started'; startupMs: number }
-    | { kind: PlaybackKind; outcome: 'failed'; error: string },
+    | { kind: PlaybackKind; outcome: 'failed'; error: string }
+    | { kind: PlaybackKind; outcome: 'ended'; watch: WatchSummary },
 ): void {
   const entry: PlaybackEvent = {
     id: eventId(),
@@ -81,7 +94,13 @@ export function reportPlayback(
     client: isElectron() ? 'hub' : 'pwa',
   }
   if (event.outcome === 'started') entry.startup_ms = Math.max(0, Math.round(event.startupMs))
-  else entry.error = errorClass(event.error)
+  else if (event.outcome === 'failed') entry.error = errorClass(event.error)
+  else {
+    entry.watched_ms = event.watch.watchedMs
+    entry.stalled_ms = event.watch.stalledMs
+    entry.stalls = event.watch.stalls
+    entry.switches = event.watch.switches
+  }
   save([...load(), entry].slice(-MAX_PENDING))
   if (timer === null) {
     timer = setTimeout(() => {
@@ -112,9 +131,18 @@ export async function flushPlaybackEvents(keepalive = false): Promise<void> {
   }
 }
 
+/** Roda `close` quando a página fecha, antes do envio do lote; devolve a função que desliga. */
+export function beforePageHide(close: () => void): () => void {
+  closers.add(close)
+  return () => { closers.delete(close) }
+}
+
 /** Liga o envio ao fechar a página; devolve a função que desliga. */
 export function installPlaybackReportFlush(): () => void {
-  const onHide = () => { void flushPlaybackEvents(true) }
+  const onHide = () => {
+    closers.forEach(close => close())
+    void flushPlaybackEvents(true)
+  }
   window.addEventListener('pagehide', onHide)
   void flushPlaybackEvents()
   return () => window.removeEventListener('pagehide', onHide)

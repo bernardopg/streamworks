@@ -436,11 +436,15 @@ guarda de rede interna, que existe para URL de terceiro.
 Um addon de catálogo (Cinemeta, por exemplo) lista títulos sem saber quais
 tocam. Nas fileiras e na busca, o servidor põe `source` em cada filme e série:
 
-| `source` | Significado | No cartão do Hub |
+| `source` | Significado | No cartão (Hub e Android) |
 |---|---|---|
 | `own` | o catálogo da casa tem o título (mesma ponte: ficha, chave e ano) | "No catálogo" |
 | `none` | não tem, e nenhum addon ligado declara `stream` para esse id | "Sem fonte", com a capa apagada |
 | ausente | um addon de streams pode ter; só a ficha pergunta a ele | nada |
+
+Sem servidor, o app Android decide sozinho pelos manifestos dos addons ligados:
+marca `none` quando nenhum deles declara `stream` para o id. Não há `own` nesse
+modo, porque o catálogo da casa é do servidor, e nenhum título é sondado.
 
 As chaves do catálogo ficam num mapa em memória, montado uma vez por geração
 do VOD (`VodCatalog.title_years`). Sem ele cada fileira faria uma varredura

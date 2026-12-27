@@ -174,7 +174,7 @@ documento são preservados. Um token só de catálogo recebe 401 em
 `/api/preferences`: o app mostra o motivo e suspende novas tentativas até o
 token ser trocado.
 
-## Eventos de reprodução (AUD-19)
+## Eventos de reprodução (AUD-19, PIPE-08)
 
 O funil de cada run termina na publicação; o último degrau, "o usuário
 conseguiu assistir?", vem dos clientes. Cada tentativa de reprodução vira um
@@ -185,12 +185,24 @@ evento em `POST /api/playback-events`:
   {"id": "<id único do evento>", "kind": "vod", "outcome": "started",
    "startup_ms": 1800, "client": "android", "run_id": "<run do item>"},
   {"id": "<outro id>", "kind": "live", "outcome": "failed",
-   "error": "http_403", "client": "tv"}
+   "error": "http_403", "client": "tv"},
+  {"id": "<terceiro id>", "kind": "live", "outcome": "ended", "client": "hub",
+   "watched_ms": 5400000, "stalled_ms": 4200, "stalls": 2, "switches": 1}
 ]}
 ```
 
 - `outcome` é `started` quando o player chegou ao primeiro quadro e `failed`
   quando desistiu antes disso. Erro no meio da reprodução não conta.
+- `ended` fecha a sessão de quem abriu: tempo com a imagem andando, tempo
+  parado, travadas e trocas de fonte que o player fez sozinho. Os quatro
+  campos são inteiros e obrigatórios. Regras iguais no Hub e no Android:
+  - a conta começa na primeira imagem; a demora da abertura é o `startup_ms`;
+  - pausa, salto na linha do tempo e tela de erro não somam em nenhum lado;
+  - espera de menos de 0,4 s não é travada;
+  - uma queda é uma travada só, com reconexão e troca de fonte incluídas;
+  - a sessão atravessa a troca automática e termina quando o usuário escolhe
+    outra coisa ou fecha o player. Menos de 1 s não é relatado, e o app morto
+    pelo sistema com o vídeo aberto perde a sessão.
 - O evento não leva URL, nome de canal nem título. `error` e `client` são
   rótulos curtos (`[a-z0-9_.-]`, até 40 caracteres); o resto vira
   `desconhecido` ou `outro`.
@@ -207,4 +219,6 @@ O control-room soma os eventos em `data/playback-stats/<tipo>-<run>.json` e
 apaga o arquivo de um run sem evento novo há 90 dias. O `publish_to_host.sh`
 traz esses arquivos para a máquina de cálculo a cada ciclo e grava a seção
 `playback` no `funnel-<run>.json` (`run_funnel.py --refresh-playback`), com
-tentativas, taxa de sucesso, abertura p50 e p90 e falhas por motivo.
+tentativas, taxa de sucesso, abertura p50 e p90, falhas por motivo e, em
+`sessoes`, travadas por hora, tempo travado e trocas de fonte (no total e por
+cliente).

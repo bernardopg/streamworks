@@ -9,7 +9,7 @@ milestone: M3
 sprint: S12
 tags: [testing, e2e, playwright, hub, control-room]
 related_tasks: [COV-05, COV-07, COV-08]
-last_updated: 2026-12-20
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -21,10 +21,10 @@ sintéticos e uma origem HLS local, e percorre os fluxos do usuário.
 
 ## Passos de implementação
 
-- [ ] Criar fixture de backend real: diretório temporário com SQLite, playlists M3U e EPG sintéticos, servidor em porta efêmera. Feito em `apps/hub/e2e/realBackend.ts` com playlist e configuração; faltam SQLite (catálogo, VOD) e EPG.
+- [x] Criar fixture de backend real: diretório temporário com SQLite, playlists M3U e EPG sintéticos, servidor em porta efêmera. Feito em `apps/hub/e2e/realBackend.ts`: playlist, configuração, índice de canais e VOD em SQLite (`writeCatalog`, `publishMovie`) e o guia pronto em `consumption.spec.ts`.
 - [x] Gerar origem HLS local com `ffmpeg` (segmentos curtos, um canal ao vivo e um VOD) servida por HTTP local. Dois HLS e um MP4, com Range.
-- [ ] Percorrer no web e no Electron: catálogo, busca, filtros, favoritos, abrir canal, abrir VOD, trocar áudio/legenda, fallback para proxy e transcode. Feito: catálogo, busca, HLS e MP4 no web, HLS no Electron; faltam favoritos, VOD do Cinema, áudio/legenda e transcode.
-- [ ] Conferir efeito no servidor (eventos, histórico, status de jobs) e não só a tela. Feito: pedidos na origem, `config/runtime_settings.json`, `config/filters.txt` e `config/blocked_hosts.txt`; faltam eventos e jobs.
+- [ ] Percorrer no web e no Electron: catálogo, busca, filtros, favoritos, abrir canal, abrir VOD, trocar áudio/legenda, fallback para proxy e transcode. Feito: catálogo, busca, HLS e MP4 no web, HLS no Electron, favoritos entre aparelhos, VOD do Cinema com avanço e retomada (`cinemaSeek.spec.ts`) e transcode de MKV com AC-3; falta trocar áudio e legenda.
+- [ ] Conferir efeito no servidor (eventos, histórico, status de jobs) e não só a tela. Feito: pedidos na origem, `config/runtime_settings.json`, `config/filters.txt` e `config/blocked_hosts.txt`; eventos de reprodução em `data/playback-stats/` e favoritos (`consumption.spec.ts`); falta o status de jobs.
 - [ ] Coletar V8 coverage do renderer durante o E2E e juntar ao relatório como evidência separada.
 - [x] Rodar a suíte em job próprio do `ci.yml` (ou do `Coverage`, se for lenta) com vídeo e trace como artifact em falha. Roda no `hub-e2e`, que já publica `test-results/` em falha; o log do servidor vai anexado ao teste.
 - [x] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz. Busca global sem dobra de acento (2026-12-11).

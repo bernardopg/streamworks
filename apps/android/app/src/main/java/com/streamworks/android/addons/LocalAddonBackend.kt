@@ -104,9 +104,11 @@ class LocalAddonBackend(
     }
 
     override suspend fun addonCatalog(row: AddonCatalogRow): AddonPage = withContext(Dispatchers.IO) {
-        val addon = registry.get(row.addon)?.takeIf { it.enabled } ?: return@withContext AddonPage(error = "addon não instalado")
+        val active = active()
+        val addon = active.firstOrNull { it.first.key == row.addon }?.first
+            ?: return@withContext AddonPage(error = "addon não instalado")
         try {
-            AddonPage(ok = true, items = catalogItems(addon, row.type, row.id, ""))
+            AddonPage(ok = true, items = catalogItems(addon, row.type, row.id, "", active.mapNotNull { it.second }))
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -115,7 +117,9 @@ class LocalAddonBackend(
         }
     }
 
-    private suspend fun catalogItems(addon: LocalAddon, type: String, id: String, search: String): List<AddonItem> {
+    private suspend fun catalogItems(
+        addon: LocalAddon, type: String, id: String, search: String, manifests: List<AddonManifest>,
+    ): List<AddonItem> {
         if (addon.kind != "addon") {
             val key = listKey(addon)
             if (type in CinemaSections.LABELS) {
@@ -128,7 +132,13 @@ class LocalAddonBackend(
             AddonContract.resourceUrl(addon.base, "catalog", type, id, if (search.isEmpty()) emptyMap() else mapOf("search" to search)),
             AddonContract.RESPONSE_MAX_BYTES,
         )
-        val items = AddonContract.parseCatalog(raw.decodeToString()).map { it.toAddonItem() }
+        // Sem VOD da casa, só a ausência de um provedor é conclusiva.
+        // Reuse os manifestos da fileira ou da busca, sem sondar streams por título.
+        val items = AddonContract.parseCatalog(raw.decodeToString()).map { item ->
+            val unavailable = (item.type == "movie" || item.type == "series") &&
+                manifests.none { AddonContract.supports(it, "stream", item.type, item.id) }
+            item.toAddonItem(source = if (unavailable) "none" else null)
+        }
         succeeded(addon)
         return items
     }
@@ -136,7 +146,9 @@ class LocalAddonBackend(
     override suspend fun addonSearch(query: String): AddonSearch = withContext(Dispatchers.IO) {
         val text = query.trim()
         require(text.length in 2..200) { "Busca curta demais" }
-        val targets = active().flatMap { (addon, manifest) ->
+        val active = active()
+        val manifests = active.mapNotNull { it.second }
+        val targets = active.flatMap { (addon, manifest) ->
             if (manifest == null) LIST_ROWS.map { (type, id, _, _) -> Triple(addon, type, id) }
             else manifest.catalogs.filter { "search" in it.extra && it.required.all { name -> name == "search" } }
                 .map { Triple(addon, it.type, it.id) }
@@ -144,7 +156,7 @@ class LocalAddonBackend(
         val rows = coroutineScope {
             targets.map { (addon, type, id) ->
                 async {
-                    try { catalogItems(addon, type, id, text) } catch (error: CancellationException) { throw error }
+                    try { catalogItems(addon, type, id, text, manifests) } catch (error: CancellationException) { throw error }
                     catch (_: Exception) { emptyList() }
                 }
             }.awaitAll()
@@ -615,5 +627,5 @@ private fun ListItem.toAddonItem(key: String): AddonItem = when (kind) {
     else -> AddonItem(id = "lista:$key:$kind:$id", type = kind, name = name, poster = logo, genres = listOfNotNull(group.ifBlank { null }))
 }
 
-private fun AddonPreview.toAddonItem() =
-    AddonItem(id = id, type = type, name = name, poster = poster, release_info = releaseInfo, genres = genres, description = description)
+private fun AddonPreview.toAddonItem(source: String?) =
+    AddonItem(id = id, type = type, name = name, poster = poster, release_info = releaseInfo, genres = genres, description = description, source = source)

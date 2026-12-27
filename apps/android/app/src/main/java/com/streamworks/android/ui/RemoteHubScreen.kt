@@ -8,6 +8,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -590,8 +591,15 @@ private fun androidx.compose.foundation.layout.ColumnScope.PosterGrid(state: Rem
 @Composable
 private fun VodPoster(item: VodTitle, onOpen: (VodTitle) -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(12.dp)
+    val badge = when (item.source) {
+        "own" -> "No catálogo"
+        "none" -> "Sem fonte"
+        else -> null
+    }?.takeIf { item.addonRef() != null }
+    val unavailable = badge != null && item.source == "none"
     Column(
         modifier
+            .then(if (badge == null) Modifier else Modifier.semantics { stateDescription = badge })
             .focusHalo(14)
             // Só o contorno, como no cartão da tela inicial: o véu do foco
             // deixava o título embaixo do pôster turvo na TV.
@@ -610,6 +618,15 @@ private fun VodPoster(item: VodTitle, onOpen: (VodTitle) -> Unit, modifier: Modi
             if (poster != null) {
                 AsyncImage(poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(shape))
             }
+            if (unavailable) Box(Modifier.fillMaxSize().background(SW.Ink.copy(alpha = 0.55f), shape))
+            if (badge != null) Text(
+                badge,
+                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
+                    .background(if (unavailable) SW.Ink else SW.Emerald, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 3.dp).clearAndSetSemantics { },
+                color = if (unavailable) Color.White else SW.Ink,
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+            )
             if (item.season_count > 0) Box(
                 Modifier.align(Alignment.BottomStart).padding(6.dp).background(SW.Ink.copy(alpha = 0.82f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
             ) { Text(if (item.season_count == 1) "1 temporada" else "${item.season_count} temporadas", color = SW.TextSecondary, style = MaterialTheme.typography.labelSmall) }

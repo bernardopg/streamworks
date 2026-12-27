@@ -8,7 +8,7 @@ import { resetGuideCache } from '@/lib/guide'
 import { makeAppContext } from '../../test/appContext'
 import { fetchChannels } from '@/api/client'
 import { clearProbeCache, PROBE_RENDERER_TIMEOUT_MS } from '@/lib/streamProbe'
-import { reportPlayback } from '@/lib/playbackReport'
+import { installPlaybackReportFlush, reportPlayback } from '@/lib/playbackReport'
 import type { Channel, ChannelGroup, ChannelVariant, StreamProbeResult } from '@/types'
 import { channelToGroup } from '@/lib/groups'
 import VideoPlayer, {
@@ -2824,5 +2824,124 @@ describe('VideoPlayer - relato da reprodução (AUD-19)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Testar novamente' }))
     await waitFor(() => expect(reportPlayback).toHaveBeenCalledTimes(2))
     expect(reportPlayback).toHaveBeenLastCalledWith(expect.objectContaining({ error: 'probe_http_500' }))
+  })
+})
+
+describe('VideoPlayer - travadas e trocas de fonte (PIPE-08)', () => {
+  const ended = () => vi.mocked(reportPlayback).mock.calls.map(([event]) => event).filter(event => event.outcome === 'ended')
+  const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  /** Move o vídeo, como o navegador faz enquanto a imagem anda. */
+  const advance = (video: HTMLVideoElement) => {
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: video.currentTime + 1, writable: true })
+    fireEvent(video, new Event('timeupdate'))
+  }
+
+  /** Um passo por segundo: imagem parada por muito tempo aciona a reconexão. */
+  const play = async (video: HTMLVideoElement, seconds: number) => {
+    for (let i = 0; i < seconds; i++) { await tick(1000); advance(video) }
+  }
+
+  async function watching(opts: Parameters<typeof renderPlayer>[0] = {}) {
+    const utils = renderPlayer(opts)
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    const video = getVideo()
+    Object.defineProperty(video, 'paused', { configurable: true, value: false })
+    vi.useFakeTimers()
+    fireEvent(video, new Event('loadeddata'))
+    return { ...utils, video }
+  }
+
+  afterEach(() => vi.useRealTimers())
+
+  it('ao fechar conta o tempo assistido e a travada, sem a pausa do usuário', async () => {
+    const { video, unmount } = await watching()
+    await play(video, 5)
+    fireEvent(video, new Event('waiting'))
+    await tick(400) // o aviso aparece aos 400 ms, e a conta começa com ele
+    await tick(1500)
+    advance(video)
+    await play(video, 1)
+    Object.defineProperty(video, 'paused', { configurable: true, value: true })
+    fireEvent(video, new Event('pause'))
+    await tick(60_000)
+    Object.defineProperty(video, 'paused', { configurable: true, value: false })
+    fireEvent(video, new Event('playing'))
+    await tick(1000)
+    expect(ended()).toEqual([])
+    unmount()
+    expect(ended()).toEqual([
+      { kind: 'live', outcome: 'ended', watch: { watchedMs: 7400, stalledMs: 1500, stalls: 1, switches: 0 } },
+    ])
+  })
+
+  it('espera de um salto na linha do tempo não é travada', async () => {
+    const { video, unmount } = await watching({ channel: channel({ catalog: { kind: 'movie' } }) })
+    await play(video, 3)
+    Object.defineProperty(video, 'seeking', { configurable: true, value: true })
+    fireEvent(video, new Event('waiting'))
+    await tick(400)
+    await tick(5000)
+    unmount()
+    expect(ended()).toEqual([
+      { kind: 'vod', outcome: 'ended', watch: { watchedMs: 3400, stalledMs: 0, stalls: 0, switches: 0 } },
+    ])
+  })
+
+  it('queda no ar é travada até a imagem voltar', async () => {
+    const { video, unmount } = await watching()
+    // O canal só conta como no ar depois de andar um pouco.
+    await play(video, 11)
+    h.hlsInstances[0].emit('hlsError', 'hlsError', { fatal: true })
+    await act(() => vi.dynamicImportSettled())
+    expect(h.hlsInstances).toHaveLength(2)
+    await tick(3000)
+    fireEvent(video, new Event('loadeddata'))
+    fireEvent(video, new Event('playing'))
+    await tick(2000)
+    unmount()
+    const [event] = ended()
+    expect(event).toMatchObject({ watch: { stalls: 1, switches: 0 } })
+    expect(event.outcome === 'ended' && event.watch.stalledMs).toBeGreaterThanOrEqual(3000)
+  })
+
+  it('troca automática durante a abertura conta na sessão; a escolhida à mão não', async () => {
+    installElectron({
+      streamProbe: vi.fn().mockResolvedValueOnce({ ok: false, status: 403 }).mockResolvedValue({ ok: true, status: 200 }),
+    })
+    const first = channel()
+    const second = channel({ id: 'segunda', url: 'http://example.test/segunda.m3u8' })
+    const { onPlay, switchChannel, unmount } = renderPlayer({ channel: first, variants: [first, second] })
+    await waitFor(() => expect(onPlay).toHaveBeenCalled())
+    switchChannel(second)
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    const video = getVideo()
+    Object.defineProperty(video, 'paused', { configurable: true, value: false })
+    vi.useFakeTimers()
+    fireEvent(video, new Event('loadeddata'))
+    await play(video, 2)
+    // Agora quem escolhe a fonte é o usuário: a espera é do gesto dele.
+    switchChannel(first)
+    await tick(0)
+    await tick(4000)
+    unmount()
+    expect(ended()).toEqual([
+      { kind: 'live', outcome: 'ended', watch: { watchedMs: 2000, stalledMs: 0, stalls: 0, switches: 1 } },
+    ])
+  })
+
+  it('esconder a página encerra a sessão, e zapear não relata nada', async () => {
+    const { switchChannel } = await watching()
+    await tick(300)
+    switchChannel(channel({ id: 'outro', url: 'http://example.test/outro.m3u8' }))
+    expect(ended()).toEqual([])
+    await act(() => vi.dynamicImportSettled())
+    fireEvent(getVideo(), new Event('loadeddata'))
+    fireEvent(getVideo(), new Event('playing'))
+    await tick(4000)
+    const uninstall = installPlaybackReportFlush()
+    window.dispatchEvent(new Event('pagehide'))
+    window.dispatchEvent(new Event('pagehide'))
+    uninstall()
+    expect(ended()).toHaveLength(1)
   })
 })
