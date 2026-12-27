@@ -108,7 +108,7 @@ Todas atrás do bearer do aparelho quando chegam pelo gateway.
 | `POST /api/addons/update`, `/remove`, `/refresh` | habilita, ordena, libera adulto, remove e relê o manifesto (controle). O Control Room só fala `GET` e `POST`, como em `/api/devices/revoke` |
 | `GET /api/addons/search?q=` | busca em todo catálogo que declara `search` |
 | `GET /api/addons/catalogs` | fileiras disponíveis (addon, tipo, id, nome) e a estante de cada uma em `section`: `movie`, `series`, `live` ou uma seção do Cinema. `sections` lista as seções com fileira (`id`, `label`, `description`, `rows`). Regra em [Seções do Cinema](#seções-do-cinema) |
-| `GET /api/addons/catalog/{addon}/{type}/{id}` | uma fileira, paginada, com cache |
+| `GET /api/addons/catalog/{addon}/{type}/{id}` | uma fileira, paginada, com cache; filme e série trazem `source` ([de onde o título toca](#de-onde-o-título-toca)) |
 | `GET /api/addons/meta/{type}/{id}` | ficha: primeiro addon que responder, na ordem do usuário |
 | `GET /api/addons/streams/{type}/{id}` | streams de todos os addons habilitados, em paralelo, com prazo por addon; cada item diz de qual addon veio |
 | `GET /api/addons/subtitles/{type}/{id}` | legendas agregadas, com o caminho do proxy de cada uma |
@@ -413,7 +413,8 @@ Ids próprios têm o prefixo `streamworks:` (`movie:`, `series:`, `episode:`,
 `tv:`). O recurso `stream` também declara `tt`: quando a ficha de um título
 do VOD tem o id do IMDb, o addon responde nos títulos catalogados por outro
 addon (`tt…` para filme, `tt…:temporada:episódio` para série). A ponte acha a
-chave do título no cache de fichas (`keys_for_imdb`) e os títulos por ela
+chave do título no cache de fichas (`keys_for_imdb`, pelo índice `meta_imdb`)
+e os títulos por ela
 (`VodCatalog.titles_matching`). A chave não tem o ano, então a ponte
 descarta o título cujo ano difere do da ficha em mais de um (homônimos).
 
@@ -429,6 +430,23 @@ na frente da lista as fontes do VOD para o id pedido (ou um dos `alt`), com
 `addon: "streamworks"`. Assim um título que veio de um addon de catálogo toca
 pelo catálogo da casa quando ele tem o título. Essas fontes não passam pela
 guarda de rede interna, que existe para URL de terceiro.
+
+### De onde o título toca
+
+Um addon de catálogo (Cinemeta, por exemplo) lista títulos sem saber quais
+tocam. Nas fileiras e na busca, o servidor põe `source` em cada filme e série:
+
+| `source` | Significado | No cartão do Hub |
+|---|---|---|
+| `own` | o catálogo da casa tem o título (mesma ponte: ficha, chave e ano) | "No catálogo" |
+| `none` | não tem, e nenhum addon ligado declara `stream` para esse id | "Sem fonte", com a capa apagada |
+| ausente | um addon de streams pode ter; só a ficha pergunta a ele | nada |
+
+As chaves do catálogo ficam num mapa em memória, montado uma vez por geração
+do VOD (`VodCatalog.title_years`). Sem ele cada fileira faria uma varredura
+por título. Em 27/12/2026, com o catálogo real e os 50 primeiros de cada
+fileira do Cinemeta, a casa tinha 45 filmes e 48 séries; a marca custou de 10
+a 25 ms por fileira, depois de 1,3 s na primeira.
 
 ## Segurança
 

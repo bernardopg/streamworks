@@ -1,6 +1,7 @@
 import contextlib
 import http.client
 import json
+import re
 import sqlite3
 import subprocess
 import sys
@@ -90,12 +91,13 @@ def test_scale_schedule_is_separate_from_pr():
         "workflow_dispatch",
     }
     job = workflow["jobs"]["scale"]
-    run = next(
-        step["run"]
-        for step in job["steps"]
-        if "pipeline_scale.sh" in step.get("run", "")
+    step = next(
+        step for step in job["steps"] if "pipeline_scale.sh" in step.get("run", "")
     )
-    assert int(run.split("--vod ")[1]) >= 1200000
+    # O agendamento não tem inputs: vale o número depois do ``||``.
+    assert '--vod "$VOD"' in step["run"]
+    scheduled = re.search(r"\|\| '(\d+)'", step["env"]["VOD"])
+    assert scheduled is not None and int(scheduled[1]) >= 1200000
     artifact = job["steps"][-1]
     assert artifact["if"] == "always()"
     assert artifact["with"]["path"] == "coverage/pipeline-scale.jsonl"

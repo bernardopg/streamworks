@@ -233,14 +233,34 @@ mais e logo.
 Passo seguinte, se o catálogo seguir crescendo: o app baixar "todos" sob
 demanda, por página (os chunks v2 já são paginados), e buscar no servidor.
 
-## Um card por canal
+## Um card por canal em cada país
 
-Desde 2026-12-08 o card é o canal, não o canal num país. "ESPN 2" do Brasil,
-da Argentina, sem país e o feed latino-americano (ESPN 2 Latin America, Sur,
-Centro) formam um card só; o país virou a **edição** de cada fonte
-(`variants[].country`, e `countries` no card). O card abre na edição
-brasileira, depois na sem país, na América Latina e nas outras; o player
-escolhe edição e qualidade em vez de "Fonte 1…40".
+O card é o canal num país. "ESPN 2" do Brasil e "ESPN 2" dos Estados Unidos
+são cards separados, com a mesma logo oficial, e cada um só tem as fontes da
+sua edição.
+
+**Decisão de 2026-12-22 (CAT-07).** Entre 2026-12-08 e 2026-12-22 o card
+juntava todos os países, com um seletor de edição. O dono desfez: as edições
+têm programação diferente, e o fallback do player, que percorre as fontes do
+card, trocava uma transmissão pela outra.
+
+A chave do card leva a edição:
+
+| Edição | Chave | Observação |
+|---|---|---|
+| Brasil | `ESPN2` | sem sufixo, a mesma que os favoritos antigos gravaram |
+| Outro país | `ESPN2@US` | |
+| Sem país, com homônimo brasileiro | `ESPN2@ZZ` | não vira a edição brasileira |
+| Sem país, sem homônimo brasileiro | `ESPN2` | mantém os favoritos antigos |
+
+O país é o que o título declara e, sem isso, o do catálogo. Família que só
+existe no Brasil (Premiere, SporTV, Combate) põe no Brasil a fonte sem país.
+
+No índice do run de 27/12/2026, 52 de 6.874 nomes de canal têm card em mais de
+uma edição. Entre as famílias do registro, as que têm programação diferente
+por país são ESPN (Brasil, Estados Unidos e Argentina), Fox Sports (Estados
+Unidos e Brasil) e TNT Sports (Brasil e Chile). As outras famílias só têm
+cards brasileiros.
 
 O mesmo agrupamento tira do nome o que o provedor pendura: código no fim
 (`3 ESPN 2._a0u 2`), a posição na lista que vem junto com ele, o carimbo
@@ -248,10 +268,6 @@ O mesmo agrupamento tira do nome o que o provedor pendura: código no fim
 (ESPN, SporTV, Premiere…) usam a logo oficial em todas as edições; nas
 outras, a família adota o provedor de logo que cobre mais cards dela, sem
 inventar logo para quem não tem.
-
-Na prateleira Esportes do run de 2026-12-08, os cards com ESPN no nome caíram
-de 44 para 11, e a prateleira de 705 para 578 cards. O filtro de país acha o card
-por qualquer edição dele.
 
 ## Famílias de canais e prateleiras temáticas
 

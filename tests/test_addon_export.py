@@ -283,6 +283,7 @@ def test_vod_reads_answer_empty_without_a_catalog(tmp_path: Path) -> None:
     assert empty.item("x") is None
     assert empty.series_videos("x") is None
     assert empty.titles_matching("movie", "chave") == []
+    assert empty.title_years("movie") == {}
 
 
 def test_keys_for_imdb_reads_the_cache(vod: VodCatalog, tmp_path: Path) -> None:
@@ -965,6 +966,105 @@ def test_streams_route_adds_the_house_sources(
                 port, "GET", "/api/addons/subtitles/movie/" + MOVIE_IMDB
             )
             assert status == 200 and json.loads(data)["subtitles"] == []
+    finally:
+        instance.close()
+
+
+def test_owned_titles_follow_the_bridge(export: addon_export.CatalogExport) -> None:
+    """A marca da fileira e as fontes da ficha têm de dizer a mesma coisa."""
+    ids = [MOVIE_IMDB, "tt9999999", "tmdb:10", SERIES_IMDB]
+    assert export.owned_titles("movie", ids) == {MOVIE_IMDB}
+    assert export.bridged_streams("movie", (MOVIE_IMDB,))
+    assert export.owned_titles("series", ids) == {SERIES_IMDB}
+    assert export.owned_titles("tv", ids) == set()
+    no_cache = addon_export.CatalogExport(export.vod, LiveStore())
+    assert no_cache.owned_titles("movie", ids) == set()
+
+
+def test_owned_titles_skip_homonyms_from_another_year(tmp_path: Path) -> None:
+    class Vod:
+        years: frozenset[int | None] = frozenset({1984})
+
+        def title_years(self, kind: str) -> dict[str, frozenset[int | None]]:
+            return {"duna": self.years}
+
+    vod = Vod()
+    export = addon_export.CatalogExport(
+        vod,  # type: ignore[arg-type]
+        EmptyLive(),
+        metadata_db=tmp_path / "cache.db",
+        imdb_keys=lambda _path, _kind, _imdb: {"duna": 2021},
+    )
+    assert export.owned_titles("movie", ["tt1160419"]) == set()
+    vod.years = frozenset({1984, None})
+    assert export.owned_titles("movie", ["tt1160419"]) == {"tt1160419"}
+
+
+def test_addon_rows_say_where_a_title_plays(
+    served: tuple[Path, LiveStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regressão da AUD-32: a fileira misturava título sem fonte sem avisar."""
+    data_dir, store = served
+    base = "https://catalogo.exemplo.invalid"
+    metas = [
+        {"id": MOVIE_IMDB, "type": "movie", "name": "Filme de Ação"},
+        {"id": "tt9999999", "type": "movie", "name": "Só na ficha"},
+        {"id": "canal:1", "type": "tv", "name": "Canal"},
+    ]
+    routes: dict[str, Any] = {
+        f"{base}/manifest.json": {
+            "id": "org.exemplo.catalogo",
+            "version": "1.0.0",
+            "name": "Catálogo",
+            "resources": ["catalog"],
+            "types": ["movie", "tv"],
+            "catalogs": [
+                {
+                    "type": "movie",
+                    "id": "top",
+                    "name": "Top",
+                    "extra": [{"name": "search"}],
+                }
+            ],
+        },
+        f"{base}/catalog/movie/top.json": {"metas": metas},
+        f"{base}/catalog/movie/top/search=filme.json": {"metas": metas},
+        "https://fontes.exemplo.invalid/manifest.json": {
+            "id": "org.exemplo.fontes",
+            "version": "1.0.0",
+            "name": "Fontes",
+            "resources": ["stream"],
+            "types": ["movie"],
+            "idPrefixes": ["tt"],
+        },
+    }
+
+    def fetch(url: str, *, limit: int, timeout: float) -> tuple[bytes, int | None]:
+        return json.dumps(routes[url]).encode(), None
+
+    registry = AddonRegistry(data_dir, fetch=fetch)
+    instance = addon_hub.AddonHub(registry, fetch=fetch)
+    monkeypatch.setattr(crs, "_ADDON_HUB", (data_dir, instance))
+    try:
+        registry.install(base)
+        with server_for(store) as (port, _store):
+
+            def marks(path: str) -> list[str | None]:
+                status, _headers, data = request(port, "GET", path)
+                assert status == 200
+                body = json.loads(data)
+                items = body["items"] if "items" in body else body["rows"][0]["items"]
+                return [item.get("source") for item in items]
+
+            row = "/api/addons/catalog/org.exemplo.catalogo/movie/top"
+            assert marks(row) == ["own", "none", None]
+            assert marks("/api/addons/search?q=filme") == ["own", "none", None]
+            # Com um addon de streams, só ele sabe se o outro título toca.
+            registry.install("https://fontes.exemplo.invalid")
+            assert marks(row) == ["own", None, None]
+        # Quem chama sem o catálogo da casa não recebe marca nenhuma.
+        plain = instance.catalog("org.exemplo.catalogo", "movie", "top")
+        assert all("source" not in item for item in plain["items"])
     finally:
         instance.close()
 

@@ -76,6 +76,25 @@ describe('AddonShelf', () => {
     expect(second.container).toBeEmptyDOMElement()
   })
 
+  it('diz no cartão o que o catálogo tem e o que não toca', async () => {
+    ready(row)
+    vi.mocked(fetchAddonCatalog).mockResolvedValue({
+      ok: true,
+      has_more: false,
+      items: [
+        { ...item, name: 'Nosso', source: 'own' },
+        { ...item, id: 'sx:2', name: 'Só ficha', source: 'none' },
+        { ...item, id: 'sx:3', name: 'Talvez' },
+      ],
+    })
+    render(<AddonShelf onPlay={vi.fn()} />)
+
+    expect(await screen.findByRole('button', { name: 'Abrir Nosso, no catálogo' })).toHaveTextContent('No catálogo')
+    expect(screen.getByRole('button', { name: 'Abrir Só ficha, sem fonte' })).toHaveTextContent('Sem fonte')
+    // Quem depende de um addon de streams só se sabe abrindo a ficha.
+    expect(screen.getByRole('button', { name: 'Abrir Talvez' })).not.toHaveTextContent(/fonte|catálogo/i)
+  })
+
   it('mostra as fileiras, pagina e ignora catálogo só de busca', async () => {
     ready(row, { ...row, id: 'busca', name: 'Só busca', search_only: true })
     vi.mocked(fetchAddonCatalog)

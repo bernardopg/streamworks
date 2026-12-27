@@ -207,10 +207,17 @@ function Poster({ item }: { item: Pick<AddonItem, 'poster' | 'name'> }) {
   return <img src={listImage(item.poster)} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="h-full w-full object-cover" />
 }
 
+// AUD-32: a fileira do addon mistura o que toca com o que só tem ficha.
+const SOURCE_LABEL = { own: 'No catálogo', none: 'Sem fonte' } as const
+
 function ShelfCard({ item, onClick }: { item: AddonItem; onClick: () => void }) {
+  const source = item.source && SOURCE_LABEL[item.source]
   return (
-    <button onClick={onClick} aria-label={`Abrir ${item.name}`} className="group w-[29vw] flex-shrink-0 overflow-hidden rounded-xl border border-white/[0.08] bg-[#101018] text-left transition hover:-translate-y-0.5 hover:border-violet-300/45 focus:outline-none focus:ring-2 focus:ring-violet-300/50 sm:w-36">
-      <div className="aspect-[2/3] overflow-hidden"><Poster item={item} /></div>
+    <button onClick={onClick} aria-label={`Abrir ${item.name}${source ? `, ${source.toLowerCase()}` : ''}`} className="group w-[29vw] flex-shrink-0 overflow-hidden rounded-xl border border-white/[0.08] bg-[#101018] text-left transition hover:-translate-y-0.5 hover:border-violet-300/45 focus:outline-none focus:ring-2 focus:ring-violet-300/50 sm:w-36">
+      <div className="relative aspect-[2/3] overflow-hidden">
+        <div className={`h-full w-full ${item.source === 'none' ? 'opacity-45' : ''}`}><Poster item={item} /></div>
+        {source && <span aria-hidden="true" className={`absolute bottom-1.5 left-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${item.source === 'own' ? 'bg-emerald-400 text-black' : 'bg-black/80 text-ink-100'}`}>{source}</span>}
+      </div>
       <div className="max-sm:sr-only sm:p-2.5">
         <div className="line-clamp-2 text-xs font-black leading-tight">{item.name}</div>
         <div className="mt-1 text-[10px] text-ink-400">{[TYPE_LABEL[item.type] ?? item.type, item.release_info].filter(Boolean).join(' · ')}</div>

@@ -65,6 +65,8 @@ LOCAL_KEY = "streamworks"
 LOCAL_NAME = "StreamWorks"
 #: ``(tipo, ids do título) -> streams`` no formato do protocolo.
 LocalStreams = Callable[[str, tuple[str, ...]], list[dict[str, Any]]]
+#: ``(tipo, ids) -> ids`` dos títulos que o catálogo da casa tem.
+LocalTitles = Callable[[str, list[str]], set[str]]
 _MAX_WORKERS = 8
 _MAX_SUBTITLE_URLS = 4000
 
@@ -303,6 +305,7 @@ class AddonHub:
         search: str = "",
         genre: str = "",
         skip: int = 0,
+        owned: LocalTitles | None = None,
     ) -> dict[str, Any]:
         addon = self.registry.get(addon_key)
         if not addon.enabled or addon.hidden_adult():
@@ -329,6 +332,7 @@ class AddonHub:
             }
         for item in items:
             item["addon"] = addon.key
+        self._mark_sources(items, owned)
         # Addon interno (lista do usuário) tem página de tamanho conhecido:
         # página incompleta é a última, sem oferecer "Mais" à toa.
         short = (
@@ -343,7 +347,37 @@ class AddonHub:
             "next_skip": skip + len(items),
         }
 
-    def search(self, query: str) -> dict[str, Any]:
+    def _mark_sources(
+        self, items: list[dict[str, Any]], owned: LocalTitles | None
+    ) -> None:
+        """Diz em cada filme ou série se há de onde tocar (AUD-32).
+
+        ``source`` vale ``own`` quando o catálogo da casa tem o título e
+        ``none`` quando ele não tem e nenhum addon ligado atende streams desse
+        id. Com addon de stream o campo não vem: só perguntando a ele se sabe,
+        e uma fileira não pode custar cem pedidos.
+        """
+        if owned is None:
+            return
+        by_type: dict[str, list[dict[str, Any]]] = {}
+        for item in items:
+            if item["type"] in {"movie", "series"}:
+                by_type.setdefault(item["type"], []).append(item)
+        active = self.registry.active() if by_type else []
+        for content_type, group in by_type.items():
+            ours = owned(content_type, [item["id"] for item in group])
+            for item in group:
+                if item["id"] in ours:
+                    item["source"] = "own"
+                elif not any(
+                    addon_contract.supports(
+                        addon.manifest, "stream", content_type, item["id"]
+                    )
+                    for addon in active
+                ):
+                    item["source"] = "none"
+
+    def search(self, query: str, *, owned: LocalTitles | None = None) -> dict[str, Any]:
         """Busca em todo catálogo que declara ``search``."""
         text = addon_contract.clean_text(query, 200)
         if len(text) < 2:
@@ -380,6 +414,7 @@ class AddonHub:
                 continue
             for item in items:
                 item["addon"] = addon.key
+            self._mark_sources(items[:60], owned)
             rows.append(
                 {
                     "addon": addon.key,
@@ -664,6 +699,7 @@ def handle_get(
     query: Mapping[str, list[str]],
     *,
     local_streams: LocalStreams | None = None,
+    local_titles: LocalTitles | None = None,
 ) -> Response:
     """Rotas de leitura ``/api/addons*``."""
     parts = [unquote(part) for part in path.strip("/").split("/")[2:]]
@@ -673,7 +709,7 @@ def handle_get(
         if parts == ["catalogs"]:
             return HTTPStatus.OK, hub.catalogs()
         if parts == ["search"]:
-            return HTTPStatus.OK, hub.search(_first(query, "q"))
+            return HTTPStatus.OK, hub.search(_first(query, "q"), owned=local_titles)
         if len(parts) == 4 and parts[0] == "catalog":
             try:
                 skip = max(0, int(_first(query, "skip") or 0))
@@ -686,6 +722,7 @@ def handle_get(
                 search=_first(query, "q"),
                 genre=_first(query, "genre"),
                 skip=skip,
+                owned=local_titles,
             )
         if len(parts) == 3 and parts[0] == "meta":
             return HTTPStatus.OK, hub.meta(parts[1], parts[2])
