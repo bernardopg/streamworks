@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, delivery, fase-2]
 related_tasks: [AUD-39, CAT-02, AUD-14]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -67,3 +67,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - 2026-12-13, caixa, release 1.24.0: PSS de 143 MB e heap Java de 105 MB com 22.275 cards; 50 MB e 15 MB com 1.288 cards do Brasil; carga do cache de 10,5 s contra 1,3 s. `catalog-v2-chunks` em 113 MB e `catalog.json` em 39 MB. Tabela em [android-benchmarks.md](../../docs/platforms/android-benchmarks.md). O recorte por país ([ATV-14](../android/ATV-14-country-scope-catalog.md)) e a poda do cache ([ATV-15](../android/ATV-15-catalog-cache-hygiene.md)) entram antes; a [CAT-02](../catalog/CAT-02-android-index.md) (rotas paginadas do índice único) pode dispensar o banco local no modo conectado, e a decisão entre as duas fica para o planning do S03.
 
 - 2026-12-26: o cliente Android lê o v3 por partes (16 buckets por SHA-256), guarda só as partes do catálogo atual e troca o catálogo depois da gravação. Com uma parte de 16 alterada, 2.155 bytes contra 6.607 do v2 na fixture. Servidor sem v3 ou com v3 que não confere volta ao v2; o v1 saiu. Com o índice real, a maior parte tem 0,64 MiB e o cliente lê 5.428 canais (5.001 no recorte BR) sem erro. O banco SQLite e o Paging não entraram, e a memória ainda não foi medida na caixa.
+
+- 2026-12-27: parte da memória não era o catálogo. O cache de imagens do nível `LOW` podia chegar a 77 MB na caixa, porque o Coil conta os 15% sobre o `largeHeap`. Com o teto em 29 MB, 533 capas do Cinema no emulador de TV caem de 133 para 105 MB de PSS ([android-benchmarks.md](../../docs/platforms/android-benchmarks.md)). Na caixa com a 1.27.1 tocando, o PSS era de 146 a 152 MB. O próximo passo é medir lá com a correção e o v3, antes de decidir se o banco SQLite ainda vale: o catálogo publicado caiu de 22 mil para 5 mil cards.

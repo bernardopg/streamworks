@@ -251,7 +251,7 @@ Alavancas, em ordem de custo/benefício:
 3. **Nada animando ocioso**: spinner com prazo (ATV-07), shimmer estático no
    `LOW`, herói parado com foco.
 4. **Imagens do tamanho do cartão**: Coil com `size` explícito, cache de
-   memória limitado (~15% do heap no `LOW`), `allowRgb565` no `LOW`.
+   memória limitado (15% do heap normal no `LOW`, sem contar o `largeHeap`), `allowRgb565` no `LOW`.
 5. **Catálogo**: medir o PSS com 30 mil canais; se passar da meta, montar
    as fileiras sob demanda e não manter o snapshot inteiro em memória.
 6. **Player**: `SurfaceView` (já usado pelo Media3), resolução máxima

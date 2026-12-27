@@ -971,3 +971,30 @@ mais: 2.227 ms no MPEG-TS 720p.
 
 2,5 ms por logo novo (p90 de 3,7–4,3 ms) e 0,1 ms em cache, fora da thread
 principal, em 60 logos de 256 px (`LogoPaletteCostTest`, APK de teste).
+
+## 2026-12-27 — teto do cache de imagens com `largeHeap`
+
+O cache de capas e logos do nível `LOW` pedia 15% do heap ao Coil. Com
+`largeHeap` no manifesto, o Coil conta sobre o heap grande: 77 MB nos 512 MB da
+caixa, e não os 29 MB dos 192 MB normais. No Android 7 os bitmaps ficam no heap
+Java. O teto agora sai do heap normal.
+
+Emulador de TV (API 24, 1 GB), com os limites de heap da caixa (192 e 512 MB),
+APK de teste, servidor sintético com capas JPEG de 500×750. Uma rodada por APK,
+156 teclas para baixo no Cinema:
+
+| Ponto | Heap Java antes | Heap Java depois | PSS antes | PSS depois |
+| --- | --- | --- | --- | --- |
+| Cinema aberto | 10,7 MB | 11,2 MB | 68 MB | 68 MB |
+| 113 capas | 25,4 MB | 25,6 MB | 86 MB | 87 MB |
+| 251 capas | 39,8 MB | 40,6 MB | 103 MB | 102 MB |
+| 390 capas | 54,3 MB | 41,7 MB | 118 MB | 106 MB |
+| 533 capas | 69,0 MB | 42,1 MB | 133 MB | 105 MB |
+
+O contador de capas é da rodada "antes"; na "depois" as mesmas teclas leram as
+capas do disco.
+
+Na caixa, só leitura, com a 1.27.1 tocando um canal havia muito tempo: PSS de
+146 a 152 MB e 71 MB alocados no heap Java. Quanto disso é imagem não foi
+medido, porque a release não aceita dump do heap. Falta repetir lá com a
+correção.
