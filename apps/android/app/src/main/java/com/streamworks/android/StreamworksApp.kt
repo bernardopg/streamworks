@@ -1,5 +1,7 @@
 package com.streamworks.android
 
+import android.app.ActivityManager
+import android.content.Context
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
@@ -68,9 +70,9 @@ fun StreamworksApp(
 /**
  * No tier LOW (caixa MXQ, Mali-400, 1 GB) os logos usam RGB_565 quando não
  * têm transparência, o que corta pela metade o bitmap que vai para a GPU a
- * cada fileira nova, e o cache de memória fica em 15% do heap em vez de 25%.
+ * cada fileira nova, e o cache de memória tem teto próprio ([lowTierImageCacheBytes]).
  */
-private fun logoImageLoader(context: coil3.PlatformContext, lowTier: Boolean, formFactor: FormFactor): ImageLoader =
+internal fun logoImageLoader(context: coil3.PlatformContext, lowTier: Boolean, formFactor: FormFactor): ImageLoader =
     ImageLoader.Builder(context)
         .apply {
             // Na TV e no LOW não sobrepor duas imagens na GPU.
@@ -83,8 +85,20 @@ private fun logoImageLoader(context: coil3.PlatformContext, lowTier: Boolean, fo
                 decoderCoroutineContext(Dispatchers.Default.limitedParallelism(1))
                 fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(2))
                 allowRgb565(true)
-                memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.15).build() }
+                memoryCache { MemoryCache.Builder().maxSizeBytes(lowTierImageCacheBytes(context)).build() }
             }
         }
         .build()
+
+/**
+ * 15% do heap **normal** do aparelho: 29 MB nos 192 MB da caixa MXQ.
+ *
+ * `maxSizePercent` do Coil conta sobre o heap grande quando o app pede
+ * `largeHeap`, e os mesmos 15% viravam 77 MB de logos numa caixa de 1 GB. No
+ * Android 7 esses bitmaps ainda ficam no heap Java, junto do catálogo.
+ */
+internal fun lowTierImageCacheBytes(context: Context): Long {
+    val memoryClass = context.getSystemService(ActivityManager::class.java)?.memoryClass ?: 128
+    return memoryClass * 1024L * 1024L * 15 / 100
+}
 
