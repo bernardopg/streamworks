@@ -51,7 +51,7 @@ decisão de conexão estão em [pipeline-audit-2026-12-10.md](../../docs/archite
 - [x] [AUD-28](AUD-28-vod-title-dedup.md): Catálogo VOD sem dedup de título e com séries fragmentadas
 - [ ] [AUD-29](AUD-29-vod-cadence-coupling.md): Cadência semanal do VOD e acoplamento ao daily
 - [x] [AUD-30](AUD-30-vod-genres-fragmented.md): Gêneros de VOD fragmentados
-- [ ] [AUD-31](AUD-31-vod-search-like-scan.md): Busca VOD com LIKE varre 469 MB a cada tecla
+- [x] [AUD-31](AUD-31-vod-search-like-scan.md): Busca VOD com LIKE varre 469 MB a cada tecla
 - [ ] [AUD-32](AUD-32-addons-no-playable-gain.md): Addons não acrescentam título tocável e são agregados no host
 - [x] [AUD-33](AUD-33-host-serves-stale-state.md): Host serve estado velho na aba Operações
 - [x] [AUD-34](AUD-34-latent-double-scheduling.md): Agendamento em dobro latente no compose
