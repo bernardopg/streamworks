@@ -24,7 +24,7 @@ antes do usuário. Divisão, metas e critérios de medição em [README.md](READ
 - [x] [COV-01](COV-01-baseline-and-inventory.md): Baseline e inventário de lacunas por componente
 - [x] [COV-02](COV-02-coverage-workflow.md): Workflow de cobertura, relatório e badges no Pages
 - [x] [COV-03](COV-03-floors-and-ratchet.md): Pisos por componente e catraca de linhas alteradas
-- [ ] [COV-04](COV-04-backend-mutation.md): Backend Python: manter 100% e medir força das asserções com mutação
+- [x] [COV-04](COV-04-backend-mutation.md): Backend Python: manter 100% e medir força das asserções com mutação
 - [x] [COV-05](COV-05-control-room-contracts.md): Control Room: contratos HTTP compartilhados com Hub e Android
 - [x] [COV-06](COV-06-tools.md): Ferramentas (tools/): de 73,5% para 90%
 - [x] [COV-07](COV-07-hub-react.md): Hub React: 95% das linhas e 90% dos branches

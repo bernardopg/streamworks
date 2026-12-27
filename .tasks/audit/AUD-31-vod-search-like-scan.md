@@ -1,7 +1,7 @@
 ---
 id: AUD-31
 title: "Busca VOD com LIKE varre 469 MB a cada tecla"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, vod, fase-2]
 related_tasks: [AUD-18, AUD-32]
-last_updated: 2026-12-11
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -74,10 +74,12 @@ Medição de 2026-12-11 no host, no `vod.db` do VOD `ef729713`, antes e depois n
 
 O índice de cobertura ainda não está no banco do host. No laptop ele tirou mais 8 ms de cada busca com `q` (`amor` 25 → 17 ms); a confirmação no host fica para depois do VOD de 2026-12-13.
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui. Falta o resultado com o índice, depois do VOD de 2026-12-13.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
 - Fase 2 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
+
+- 2026-12-27, VOD `7b85ae41` (28.850 filmes por título, 171.160 endereços), 20 chamadas no contêiner do control-room do host, já com o índice. Na visão por título, que o Hub e o Android pedem: sem `q` p95 23 ms, `amor` 82 ms, `o` 40 ms, `matrix` 56 ms; séries até 29 ms. Meta de 100 ms cumprida. A visão antiga, por endereço, fica entre 76 e 154 ms com um catálogo 2,3 vezes maior que o da linha de base, e só apps antigos a usam. Entregue no PR #130.

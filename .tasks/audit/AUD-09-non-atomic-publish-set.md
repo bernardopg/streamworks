@@ -1,7 +1,7 @@
 ---
 id: AUD-09
 title: "Conjunto publicado não troca de uma vez"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, alto, ops, fase-2]
 related_tasks: [OPS-02, AUD-40]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -53,9 +53,9 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 |---|---|---|---|
 | Janela com índice de outro run | 22 min/dia | 0 | mtimes no host após o daily |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
@@ -65,3 +65,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
   por até 30 minutos; falha ou atraso publica sem índice e avisa. Os caminhos
   antigos continuam gravados. A aba Operações ainda lê a cópia antiga da
   auditoria. Falta medir a janela no servidor depois de um daily.
+
+- 2026-12-27, run `aa2266cb`: no host, `current.json`, `channel_index.db`, as playlists por país e a auditoria do run entraram no mesmo segundo (04:38:22, `ctime`). A janela com índice de outro run foi de 22 minutos para zero. O ponteiro é o último a mudar.

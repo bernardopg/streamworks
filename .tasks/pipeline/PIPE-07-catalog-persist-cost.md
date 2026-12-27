@@ -9,7 +9,7 @@ milestone: M5
 sprint: S08
 tags: [pipeline, performance, catalog]
 related_tasks: [PIPE-01, PIPE-02]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -35,3 +35,9 @@ invalidação antes de mexer em workers.
   cai quando muda a saída de rede. Índices e schema ficaram como estavam: o
   perfil não os apontou.
 - Falta confirmar o ganho no daily de produção.
+
+- 2026-12-27: o ganho não aparece no daily. O merge do `aa2266cb` levou 337 s
+  com 178.908 entradas; o do `9652c29b`, anterior à mudança, levou 336 s com
+  182.001. Entre 24 e 26/12 o mesmo volume variou de 335 a 821 s, então a
+  variação entre runs é maior que o efeito. Falta medir a persistência sozinha,
+  com o catálogo real.

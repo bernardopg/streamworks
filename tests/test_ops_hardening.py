@@ -1174,6 +1174,39 @@ def _mark_vod_runs(data_dir, *offsets: int) -> None:
         (day / f"run-run-{offset}.json").write_text("{}", encoding="utf-8")
 
 
+def test_catalog_prune_keeps_old_vod_validations_only_in_the_short_window(
+    project_env,
+):
+    """Cinco runs VOD antigos tinham 6 dos 13 milhões de validações."""
+    _seed_catalog(
+        project_env["data"],
+        [(offset, f"https://host.example/{offset}.ts", True) for offset in range(1, 6)],
+    )
+    _mark_vod_runs(project_env["data"], 1, 5)
+
+    dry = iptv_pipeline.catalog_prune(keep_runs=2, history_runs=5, dry_run=True)
+    applied = iptv_pipeline.catalog_prune(keep_runs=2, history_runs=5, dry_run=False)
+
+    with CatalogStore(project_env["data"] / "catalog.db") as catalog:
+        runs = {
+            str(row[0])
+            for row in catalog.connection.execute(
+                "SELECT run_id FROM validation_results"
+            )
+        }
+        variants = catalog.connection.execute(
+            "SELECT COUNT(*) FROM stream_variants"
+        ).fetchone()[0]
+        # A poda desliga a conferência por linha; o resultado segue íntegro.
+        broken = catalog.connection.execute("PRAGMA foreign_key_check").fetchall()
+    assert broken == []
+    # O VOD recente (run-5) fica; o antigo (run-1) sai com a variante dele.
+    assert runs == {"run-2", "run-3", "run-4", "run-5"}
+    assert variants == 4
+    assert dry["deleted"].items() <= applied["deleted"].items()
+    assert applied["deleted"]["validation_results"] == 1
+
+
 def test_collapse_ignores_peak_from_vod_runs(project_env):
     """AUD-08: o pico do host num run VOD não vira colapso nos canais.
 

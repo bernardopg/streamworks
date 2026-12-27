@@ -1,7 +1,7 @@
 ---
 id: AUD-54
 title: "Ronda do v2 esquece os países pedidos quando o control-room reinicia"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, médio, control-room, catalogo-v2, ops]
 related_tasks: [AUD-10, AUD-12, AUD-53]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -47,7 +47,7 @@ Gravar os países pedidos recentemente num arquivo pequeno no diretório de dado
 
 ### Verificação em produção
 
-- [ ] Depois de um reinício do control-room e de uma publicação, o log mostra `v2 montado pela ronda … escopo BR` sem nenhum aparelho ter pedido no meio.
+- [x] Depois de um reinício do control-room e de uma publicação, o log mostra `v2 montado pela ronda … escopo BR` sem nenhum aparelho ter pedido no meio.
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
 - [x] Merge no `main` com o `CI ok` verde.
 
@@ -67,3 +67,5 @@ Gravar os países pedidos recentemente num arquivo pequeno no diretório de dado
   às 06:20 para a implantação de `6231cf32`, e o log mostrou `v2 montado pela
   ronda: run 271da673, escopo BR, 1055 ms` sem nenhum aparelho pedir. Falta ver
   o mesmo depois da próxima publicação.
+
+- 2026-12-27: provado na publicação seguinte. O control-room reiniciou às 04:03 com a implantação, o run `aa2266cb` entrou às 04:38 e o log mostrou `v2 montado pela ronda: run aa2266cb, escopo BR, 1224 ms`. O recorte completo foi montado por um pedido; o do Brasil, pela ronda.
