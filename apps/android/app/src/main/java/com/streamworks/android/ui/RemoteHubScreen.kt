@@ -281,6 +281,11 @@ internal fun tmdbImage(path: String, size: String): String? =
 
 internal fun VodTitle.displayTitle(): String = meta?.title?.ifBlank { title } ?: title
 
+/** "2021 · Ação, Drama · 1h 58min · 14": os dados do título na página dele. */
+internal fun titleFacts(item: VodTitle): String = listOfNotNull(
+    item.subtitleLine().ifBlank { null }, runtimeLabel(item.meta?.runtime), item.meta?.certification?.ifBlank { null },
+).joinToString(" · ")
+
 /** "2021 · Ação, Drama" (ou o gênero da fonte quando não há metadados). */
 internal fun VodTitle.subtitleLine(): String {
     val year = year ?: meta?.year
@@ -432,7 +437,13 @@ internal fun CinemaScreen(
                 }
             }
         } else {
-            ScreenHeader(series.displayTitle(), series.subtitleLine().ifBlank { "Série" }, ::closeSeries)
+            ScreenHeader(series.displayTitle(), titleFacts(series).ifBlank { "Série" }, ::closeSeries)
+            series.meta?.overview?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    it, Modifier.widthIn(max = 720.dp).padding(bottom = 6.dp), color = SW.TextSecondary,
+                    style = MaterialTheme.typography.bodyMedium, maxLines = titleLines(3), overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (state.seasons.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
                 items(state.seasons) { season ->
                     SelectChip("Temporada ${season.season}", state.season == season.season, { vm.episodes(series, season.season) })
@@ -491,12 +502,19 @@ internal fun CinemaScreen(
             returnId = playing.id
             state.series?.takeIf { playing.season != state.season }?.let { vm.episodes(it, playing.season) }
         }
-        VodDetail(
-            item, series = state.series,
-            onPlay = { vm.playTitle(item, state.series, onPlay, onUpNext) },
-            onClose = { vm.clearNotice(); detail = null },
-            addon = addon, busy = state.resolving, notice = state.notice,
-        )
+        // Outro título é outra página: rolagem e foco recomeçam do topo. Ao
+        // fechar, o foco volta ao pôster que abriu a primeira.
+        androidx.compose.runtime.key(item.id) {
+            VodDetail(
+                item, series = state.series,
+                onPlay = { vm.playTitle(item, state.series, onPlay, onUpNext) },
+                onClose = { vm.clearNotice(); detail = null },
+                addon = addon, busy = state.resolving, notice = state.notice,
+                onPlaySource = { vm.playTitle(item.startingAt(it), state.series, onPlay, onUpNext) },
+                similar = remember(state.items) { similarTitles(item, state.items) },
+                onOpen = { vm.clearNotice(); detail = it },
+            )
+        }
     }
 }
 
@@ -617,17 +635,20 @@ private fun androidx.compose.foundation.layout.ColumnScope.EpisodeGrid(state: Re
     }
 }
 
-/** Ficha do título: fundo, pôster, sinopse e "Assistir" já focado no controle. */
+/** Página do título: fundo, pôster, sinopse, fontes e "Assistir" já focado no controle. */
 @Composable
-private fun VodDetail(
+internal fun VodDetail(
     item: VodTitle, onPlay: () -> Unit, onClose: () -> Unit,
     series: VodTitle?, addon: Boolean = false, busy: Boolean = false, notice: String? = null,
+    onPlaySource: (String) -> Unit = {}, similar: List<VodTitle> = emptyList(), onOpen: (VodTitle) -> Unit = {},
 ) {
+    // Streams de addon só existem depois do pedido: não há fontes a listar antes.
+    val sources = remember(item) { if (addon) emptyList() else SourceChoice.sourceRows(item.toPlaybackGroup()) }
     val tv = LocalFormFactor.current == FormFactor.TV
     val playFocus = remember { FocusRequester() }
     val closeFocus = remember { FocusRequester() }
     // Título de addon não traz URL: os streams são pedidos ao servidor ao tocar.
-    val playable = addon || item.url.startsWith("http://") || item.url.startsWith("https://")
+    val playable = addon || (listOf(item.url) + item.sources.map { it.url }).any { it.startsWith("http://") || it.startsWith("https://") }
     // Botão desabilitado não aceita foco: sem URL tocável a ficha abria sem
     // nada focado e o controle ficava sem dono. O foco vai para "Voltar".
     FocusTrap(Modifier.fillMaxSize().background(SW.Ink).clickable(enabled = false) {}, initial = if (playable) playFocus else closeFocus) {
@@ -647,35 +668,28 @@ private fun VodDetail(
         val heading: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (item.episode != null && series != null) series.displayTitle() else item.displayTitle(), color = SW.TextPrimary, style = if (tv) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                item.subtitleLine().takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextSecondary, style = MaterialTheme.typography.titleSmall) }
+                titleFacts(item).takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextSecondary, style = MaterialTheme.typography.titleSmall) }
                 item.episode?.let { Text(episodeHeading(item, series), color = SW.TextMuted, style = MaterialTheme.typography.labelLarge) }
             }
         }
         val actions: @Composable (Modifier) -> Unit = { mod ->
-            Row(mod, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    Modifier
-                        .then(if (tv) Modifier else Modifier.weight(1f))
-                        .focusRequester(playFocus)
-                        .background(if (playable) SW.Violet else SW.GlassFill, RoundedCornerShape(12.dp))
-                        .focusHalo(12)
-                        // Enquanto busca os streams o botão segue habilitado e só
-                        // ignora o clique: desabilitado, ele largava o foco.
-                        .clickable(interactionSource = null, indication = null, enabled = playable) { if (!busy) onPlay() }
-                        .padding(horizontal = 22.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                    Text(if (busy) "Buscando streams…" else if (playable) "Assistir" else "Indisponível", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                }
+            Row(mod, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Enquanto busca os streams o botão segue habilitado e só ignora
+                // o clique: desabilitado, ele largava o foco.
+                PlayButton(
+                    if (busy) "Buscando streams…" else if (playable) "Assistir" else "Indisponível",
+                    Modifier.weight(1f, fill = !tv).focusRequester(playFocus),
+                    enabled = playable,
+                ) { if (!busy) onPlay() }
                 Box(
                     Modifier
                         .focusRequester(closeFocus)
-                        .background(SW.GlassFill, RoundedCornerShape(12.dp))
-                        .focusHalo(12)
+                        .heightIn(min = 48.dp)
+                        .background(SW.GlassFill, RoundedCornerShape(14.dp))
+                        .focusHalo(14)
                         .clickable(interactionSource = null, indication = null, onClick = onClose)
                         .padding(horizontal = 22.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
                 ) { Text("Voltar", color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge) }
             }
         }
@@ -689,6 +703,18 @@ private fun VodDetail(
                 )
             }
         }
+        // Fileiras de ponta a ponta: fora da margem do texto.
+        val extras: @Composable () -> Unit = {
+            if (sources.isNotEmpty()) SourceCards(sources, onPick = { onPlaySource(it.url) })
+            if (similar.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                RailTitle("Mais como este")
+                TvFocusMargin(18.dp) {
+                    CardRow(tv, androidx.compose.foundation.lazy.rememberLazyListState()) {
+                        items(similar, key = { it.id }) { VodPoster(it, onOpen, Modifier.width(if (tv) 150.dp else 116.dp)) }
+                    }
+                }
+            }
+        }
         val posterImage: @Composable (Modifier) -> Unit = { mod ->
             if (poster != null) AsyncImage(
                 poster, contentDescription = null, contentScale = ContentScale.Crop,
@@ -696,30 +722,36 @@ private fun VodDetail(
             )
         }
         if (tv) {
-            Row(
-                Modifier.fillMaxSize().safeAreaPadding().padding(horizontal = 18.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(32.dp),
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeAreaPadding().padding(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                posterImage(Modifier.width(220.dp))
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    heading()
-                    actions(Modifier.padding(vertical = 6.dp))
-                    overview()
+                Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                    posterImage(Modifier.width(220.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        heading()
+                        actions(Modifier.padding(vertical = 6.dp))
+                        overview()
+                    }
                 }
+                extras()
             }
         } else {
             // Celular: em coluna, com botões e sinopse na largura toda. Lado a
             // lado a sinopse ficava numa faixa estreita e sobrava meia tela.
             Column(
-                Modifier.fillMaxSize().safeAreaPadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                Modifier.fillMaxSize().safeAreaPadding().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
-                    posterImage(Modifier.width(128.dp))
-                    Box(Modifier.weight(1f)) { heading() }
+                Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
+                        posterImage(Modifier.width(128.dp))
+                        Box(Modifier.weight(1f)) { heading() }
+                    }
+                    actions(Modifier.fillMaxWidth())
+                    overview()
                 }
-                actions(Modifier.fillMaxWidth())
-                overview()
+                extras()
                 Spacer(Modifier.height(12.dp))
             }
         }

@@ -30,6 +30,7 @@ import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -74,7 +75,7 @@ import com.streamworks.android.ui.CinemaScreen
 import com.streamworks.android.ui.tvBackToHandlers
 import com.streamworks.android.ui.RemoteHubState
 import com.streamworks.android.ui.RemoteHubViewModel
-import com.streamworks.android.ui.ChannelDetailSheet
+import com.streamworks.android.ui.ChannelDetailsPage
 import com.streamworks.android.ui.FocusTrap
 import com.streamworks.android.ui.FormFactor
 import com.streamworks.android.ui.HeroCarousel
@@ -547,7 +548,7 @@ class TvFocusTest {
                         }
                     }
                     if (open) {
-                        ChannelDetailSheet(
+                        ChannelDetailsPage(
                             group = g,
                             isFavorite = false,
                             onPlay = {},
@@ -564,7 +565,7 @@ class TvFocusTest {
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.runOnIdle { assertTrue(open) }
         // Regressão ATV-04: o foco ficava no cartão de trás.
-        compose.onNodeWithText("Assistir agora").assertIsFocused()
+        compose.onNodeWithText("Assistir").assertIsFocused()
 
         // Nenhuma seta tira o foco da ficha.
         for (code in listOf(
@@ -595,7 +596,7 @@ class TvFocusTest {
         var variantUrl = ""
         compose.setContent {
             Tv {
-                ChannelDetailSheet(
+                ChannelDetailsPage(
                     group = g,
                     isFavorite = false,
                     onPlay = { played++ },
@@ -608,8 +609,8 @@ class TvFocusTest {
         // Abriu já em modo toque (sem tecla): a primeira seta entra na ficha.
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.onNode(isFocused()).assertExists()
-        // Volta para "Assistir agora" e aciona.
-        compose.onNodeWithText("Assistir agora").let { node ->
+        // Volta para "Assistir" e aciona.
+        compose.onNodeWithText("Assistir").let { node ->
             var guard = 0
             while (runCatching { node.assertIsFocused() }.isFailure && guard++ < 6) key(KeyEvent.KEYCODE_DPAD_UP)
             node.assertIsFocused()
@@ -625,7 +626,7 @@ class TvFocusTest {
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         // Cada fonte tem a própria linha (ATV-16): código do país, qualidade e
         // "Fonte N". O id da fonte do pipeline continua fora da tela.
-        compose.onNode(isFocused()).assert(hasText("HD"))
+        compose.onNode(isFocused()).assert(hasText("Fonte 1"))
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.runOnIdle { assertEquals("https://fixture.invalid/espn-0.m3u8", variantUrl) }
     }
@@ -647,7 +648,7 @@ class TvFocusTest {
         var variantUrl = ""
         compose.setContent {
             Tv {
-                ChannelDetailSheet(
+                ChannelDetailsPage(
                     group = g,
                     isFavorite = false,
                     onPlay = { played++ },
@@ -658,26 +659,25 @@ class TvFocusTest {
             }
         }
         // O número do cabeçalho é o número de itens da lista.
-        compose.onNodeWithText("2 fontes").assertExists()
+        compose.onNodeWithText("Esportes  ·  2 fontes").assertExists()
         // A ROM sem o glifo combinado mantém só o código da edição.
         val edition = if (android.graphics.Paint().hasGlyph("🇧🇷")) "🇧🇷 BR" else "BR"
         compose.onNodeWithTag("detail-source-0").assertExists().assertHasClickAction()
-            .assert(hasText(edition)).assert(hasText("HD"))
-            .assert(hasText("Instável")).assert(hasText("Fonte 1"))
+            .assert(hasText("$edition · HD · Instável")).assert(hasText("Fonte 1"))
         compose.onNodeWithTag("detail-source-1").assertExists().assertHasClickAction()
             .assert(hasText("HD")).assert(hasText("Fonte 2"))
         compose.onNodeWithTag("detail-source-2").assertDoesNotExist()
 
-        // Pelo controle: "Assistir agora" segue sendo o começo da ficha.
+        // Pelo controle: "Assistir" segue sendo o começo da ficha.
         key(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.onNodeWithText("Assistir agora").let { node ->
+        compose.onNodeWithText("Assistir").let { node ->
             var guard = 0
             while (runCatching { node.assertIsFocused() }.isFailure && guard++ < 6) key(KeyEvent.KEYCODE_DPAD_UP)
             node.assertIsFocused()
         }
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.onNodeWithTag("detail-source-0").assertIsFocused()
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.onNodeWithTag("detail-source-1").assertIsFocused()
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.runOnIdle {
@@ -688,7 +688,7 @@ class TvFocusTest {
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.onNodeWithTag("detail-source-1").assertIsFocused()
-        key(KeyEvent.KEYCODE_DPAD_UP)
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.onNodeWithTag("detail-source-0").assertIsFocused()
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.runOnIdle { assertEquals("https://fixture.invalid/duas-0.m3u8", variantUrl) }
@@ -714,7 +714,7 @@ class TvFocusTest {
                         }
                     }
                     opened?.let { g ->
-                        ChannelDetailSheet(g, false, {}, {}, {}, onClose = { opened = null })
+                        ChannelDetailsPage(g, false, {}, {}, {}, onClose = { opened = null })
                     }
                 }
             }
@@ -725,7 +725,7 @@ class TvFocusTest {
         compose.onNode(isFocused()).assert(hasText("Canal 3"))
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.runOnIdle { assertEquals("c3", opened?.key) }
-        compose.onNodeWithText("Assistir agora").assertIsFocused()
+        compose.onNodeWithText("Assistir").assertIsFocused()
         key(KeyEvent.KEYCODE_BACK)
         compose.runOnIdle { assertEquals(null, opened) }
         // Regressão: o foco ia para o "Menu" (primeiro item da tela).
@@ -760,15 +760,51 @@ class TvFocusTest {
         compose.onNode(isFocused()).assert(hasText("Primeiro"))
     }
 
-    // ---- Toque (celular): o véu continua fechando a ficha --------------------
+    @Test
+    fun detailsPageShowsGuideAndOpensSimilarChannelWithFocusOnPlay() {
+        // UX-06: programação, canais parecidos e nenhum id técnico na tela.
+        val first = group("um", "Canal Um", "fonte-tecnica-a", "fonte-tecnica-b")
+        val second = group("dois", "Canal Dois", "fonte-tecnica-c")
+        var shown by mutableStateOf(first)
+        val now = System.currentTimeMillis() / 1000
+        compose.setContent {
+            Tv {
+                ChannelDetailsPage(
+                    shown, false, {}, {}, {}, {},
+                    loadGuide = {
+                        com.streamworks.android.data.GuideInfo.Found(
+                            com.streamworks.android.data.GuideEntry(
+                                now = com.streamworks.android.data.GuideProgramme(title = "Jornal da Tarde", start = now - 600, stop = now + 600),
+                                next = com.streamworks.android.data.GuideProgramme(title = "Filme da Noite", start = now + 600, stop = now + 6000),
+                            ),
+                        )
+                    },
+                    similar = listOf(if (shown === first) second else first),
+                    onOpenSimilar = { shown = it },
+                )
+            }
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.onNodeWithText("Jornal da Tarde").assertExists()
+        compose.onNodeWithText("Filme da Noite").assertExists()
+        compose.onAllNodes(hasText("fonte-tecnica", substring = true)).assertCountEquals(0)
+        var guard = 0
+        while (runCatching { compose.onNode(isFocused()).assert(hasText("Canal Dois")) }.isFailure && guard++ < 5) key(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.onNode(isFocused()).assert(hasText("Canal Dois"))
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals("dois", shown.key) }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Assistir") and isFocused()).fetchSemanticsNodes().size == 1 }
+    }
+
+    // ---- Toque (celular): a página tem o próprio voltar ----------------------
 
     @Test
-    fun touchOutsideClosesSheetButTouchInsideDoesNot() {
+    fun touchBackButtonClosesDetailsButTouchingTheContentDoesNot() {
         val g = group("espn", "ESPN Fixture", "fonte-a")
         var closed = 0
         compose.setContent {
             StreamworksTheme {
-                ChannelDetailSheet(
+                ChannelDetailsPage(
                     group = g,
                     isFavorite = false,
                     onPlay = {},
@@ -780,7 +816,7 @@ class TvFocusTest {
         }
         compose.onNodeWithText("ESPN Fixture").performClick()
         compose.runOnIdle { assertEquals(0, closed) }
-        compose.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(centerX, 8f)) }
+        compose.onNodeWithContentDescription("Voltar").performClick()
         compose.runOnIdle { assertEquals(1, closed) }
     }
 

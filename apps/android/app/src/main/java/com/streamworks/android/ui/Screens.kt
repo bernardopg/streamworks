@@ -82,6 +82,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamworks.android.catalog.Category
 import com.streamworks.android.catalog.CatalogSnapshot
 import com.streamworks.android.catalog.Channel
+import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
 import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
@@ -183,7 +184,13 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
             val knownFavorites = remember(g.key) {
                 cardFavorites(g, favorites, detailFavoriteCards).mapTo(HashSet()) { it.id }
             }
-            ChannelDetailSheet(
+            val pages by vm.categoryPages.collectAsStateWithLifecycle()
+            // Fora da thread principal: sem o índice, a busca passa pelo catálogo inteiro.
+            val similar by androidx.compose.runtime.produceState(emptyList<ChannelGroup>(), g.key, snap) {
+                val cards = pages?.cards?.takeIf { cards -> cards.any { it.key == g.key } }
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { similarChannels(g, cards, snap) }
+            }
+            ChannelDetailsPage(
                 group = g,
                 // ATV-16: na TV o coração é o da ficha; ele segue a regra do
                 // card de "Continue assistindo" (qualquer fonte do card conta).
@@ -195,6 +202,11 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
                 onToggleFavorite = { vm.toggleCardFavorite(g, knownFavorites) },
                 onClose = vm::closeDetails,
                 reportedUrls = reported,
+                loadGuide = vm::guideFor,
+                similar = similar,
+                onOpenSimilar = vm::openDetails,
+                isSimilarFavorite = { card -> favorites.any { it.id == card.primary.id } },
+                onToggleSimilar = { card -> vm.toggleFavorite(card.primary.toChannel()) },
             )
         }
 
@@ -204,13 +216,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
                 pages?.cards?.takeIf { cards -> cards.any { it.key == req.group.key } }
             }
             val related = remember(req.group.key, snap, indexed) {
-                indexed?.filterNot { it.key == req.group.key }?.take(20)
-                    ?: snap?.groupsByCategory?.values?.asSequence()?.flatten()
-                    ?.filter { it.key != req.group.key && req.group.group.isNotBlank() && it.group == req.group.group }
-                    ?.distinctBy { it.key }
-                    ?.take(20)
-                    ?.toList()
-                    ?: emptyList()
+                similarChannels(req.group, indexed, snap)
             }
             // Zapping (ATV-06): cima/baixo e CH+/CH- andam pela categoria do canal.
             val zapList = remember(req.group.key, snap, indexed) {
