@@ -35,7 +35,7 @@ conferência dele com o primeiro run do CI estão em
 | Ferramentas | `tools/` | **92,5%** (6.033/6.525) | 87,4% (1.909/2.184) | 2/43 | 90,0% | 90% |
 | Hub React | `apps/hub/src/renderer/` | **97,4%** (5.623/5.772) | 90,3% (6.300/6.979) | 0/83 | 95,0% | 95% |
 | Hub Electron | `apps/hub/src/main/`, `src/preload/` | **89,8%** (1.258/1.401) | 78,0% (771/989) | 0/18 | 89,3% | 90% |
-| Android (JVM) | `apps/android/app/src/main/` | **44,6%** (5.570/12.495) | 43,0% (4.401/10.238) | 18/89 | 44,0% | 60% |
+| Android (JVM) | `apps/android/app/src/main/` | **44,6%** (5.570/12.495) | 43,0% (4.401/10.238) | 18/89 | 60,0% | 60% |
 | Relatório estático | `src/reporting/dashboard/` | **90,9%** (1.078/1.186), no Chromium | sem medição | 0/1 | 90,4% | 95% |
 | Site público | `site/src/`, `site/scripts/` | **26,9%** (190/705), `.astro` estimado | 48,9% (156/319) | 11/21 | 26,4% | 80% |
 | **Total medido** | | **84,7%** (47.110/55.612) | | | | |
@@ -49,7 +49,9 @@ Pipeline e Control Room voltaram ao piso de 99,5% com a COV-04, 0,5 ponto
 abaixo dos 100% de linhas e ramos medidos em 2026-12-27.
 
 O Control Room também conta dentro do pipeline (`src/`); o total soma cada
-arquivo uma vez. No Android, por pacote: `addons` 94,0%, `catalog` 75,5%,
+arquivo uma vez. Desde 2026-12-27 os testes de tela do Android também rodam na
+JVM (`src/sharedTest`, COV-09): a medição local passou de 44,4% para 81,6%
+(10.815/13.250), ainda não publicada pelo CI. No run da tabela, por pacote: `addons` 94,0%, `catalog` 75,5%,
 `data` 62,9%, `player` 9,9%, `ui` 4,6%, raiz 0%. A lista de arquivos com
 mais linhas descobertas no baseline está em
 [`.tasks/testing/INVENTORY.md`](.tasks/testing/INVENTORY.md); a atual, no

@@ -797,14 +797,19 @@ class PlaybackController(context: Context) {
         castingState.value = target === castPlayer
         mediaSession.setPlayer(target)
         if (item != null) {
+            // O ponto vai junto do item: até ler a fonte, o destino não aceita
+            // salto, e o filme recomeçava do zero ao ir para o Cast ou voltar
+            // dele. Canal ao vivo entra na borda, não na posição de outra janela.
+            val start = if (resumable) position else C.TIME_UNSET
             if (target === localPlayer) {
                 val url = item.localConfiguration?.uri?.toString().orEmpty()
                 val source = localSource(url, item, item.mediaMetadata)
-                if (source != null) localPlayer.setMediaSource(source) else localPlayer.setMediaItem(item)
+                if (source != null) localPlayer.setMediaSource(source, start) else localPlayer.setMediaItem(item, start)
             } else {
-                target.setMediaItem(item)
+                target.setMediaItem(item, start)
             }
-            resumeOnTarget(target, position, play)
+            target.prepare()
+            target.playWhenReady = play
         }
     }
 
@@ -850,15 +855,6 @@ class PlaybackController(context: Context) {
         mediaSession.release()
         releasePlayers(castPlayer, localPlayer)
     }
-}
-
-/** Retoma a posição só quando o destino permite seek, inclusive na troca para Cast. */
-internal fun resumeOnTarget(target: Player, position: Long, play: Boolean) {
-    target.prepare()
-    if (position > 0 && target.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
-        target.seekTo(position)
-    }
-    target.playWhenReady = play
 }
 
 internal fun recoverLiveWindow(player: Player, errorCode: Int): Boolean {

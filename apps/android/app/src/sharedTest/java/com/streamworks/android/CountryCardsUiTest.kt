@@ -9,10 +9,13 @@ import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.ChannelGrouping
 import com.streamworks.android.ui.PosterCard
 import com.streamworks.android.ui.StreamworksTheme
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(AndroidJUnit4::class)
 class CountryCardsUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

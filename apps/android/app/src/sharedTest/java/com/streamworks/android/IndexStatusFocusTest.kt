@@ -14,7 +14,6 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import com.streamworks.android.catalog.IndexCapability
 import com.streamworks.android.catalog.IndexError
 import com.streamworks.android.catalog.NotOfferedReason
@@ -39,7 +38,7 @@ class IndexStatusFocusTest {
 
     private fun key(code: Int, times: Int = 1) {
         repeat(times) {
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(code)
+            pressKey(code)
             compose.waitForIdle()
         }
     }

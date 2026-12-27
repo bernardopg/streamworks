@@ -123,6 +123,20 @@ android {
         }
     }
 
+    // Testes de tela que valem nos dois lugares: na JVM, com o Robolectric, em
+    // todo PR; e no emulador ou aparelho, com a janela e as teclas de verdade.
+    sourceSets {
+        named("test") { kotlin.directories += "src/sharedTest/java" }
+        named("androidTest") { kotlin.directories += "src/sharedTest/java" }
+    }
+
+    testOptions {
+        unitTests {
+            // Strings, tema e manifesto de verdade para as telas (COV-09).
+            isIncludeAndroidResources = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_26
         targetCompatibility = JavaVersion.VERSION_26
@@ -148,6 +162,16 @@ android {
             // NDK em toda máquina e runner só para não fazer nada.
             keepDebugSymbols += "**/libandroidx.graphics.path.so"
         }
+    }
+}
+
+// O Robolectric carrega as classes do app por um classloader próprio, sem local
+// de origem, e o JaCoCo as descarta por padrão: os testes de tela passavam e a
+// cobertura não mudava. As classes internas do JDK não podem ser instrumentadas.
+tasks.withType<Test>().configureEach {
+    extensions.findByType<JacocoTaskExtension>()?.apply {
+        isIncludeNoLocationClasses = true
+        excludes = listOf("jdk.internal.*")
     }
 }
 
@@ -191,6 +215,12 @@ dependencies {
     // T3-REPO: servidor HTTP local para o cliente do catálogo publicado
     // (mesma versão do okhttp de produção; sem rede externa nos testes).
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
+    // COV-09: ViewModels, player e telas Compose dependem do framework. O
+    // Robolectric os roda na JVM, sem emulador; nada disto vai para o APK.
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.test.ext:junit-ktx:1.3.0")
+    testImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test:core-ktx:1.7.0")
     androidTestImplementation("androidx.test.ext:junit-ktx:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")

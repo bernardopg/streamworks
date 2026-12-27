@@ -25,7 +25,8 @@ preferências reais.
 ## O que cada plataforma já prova sozinha
 
 Os nomes sem pasta são de `apps/hub/e2e/`, que roda no job `hub-e2e`, ou de
-`apps/android/app/src/androidTest/`. "À mão" é o que falta passar na tela.
+`apps/android/app/src/`: `sharedTest/` roda na JVM em todo PR e também no
+aparelho, e `androidTest/` só no aparelho. "À mão" é o que falta passar na tela.
 
 | Fluxo | Navegador | Electron empacotado | PWA no iOS | Android |
 | --- | --- | --- | --- | --- |

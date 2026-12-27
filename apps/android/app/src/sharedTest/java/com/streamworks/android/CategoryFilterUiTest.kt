@@ -7,10 +7,13 @@ import androidx.compose.ui.test.performClick
 import com.streamworks.android.catalog.*
 import com.streamworks.android.ui.CategoryFilterBar
 import com.streamworks.android.ui.StreamworksTheme
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(AndroidJUnit4::class)
 class CategoryFilterUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
