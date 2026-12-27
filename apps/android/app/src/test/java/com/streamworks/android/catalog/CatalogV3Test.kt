@@ -54,6 +54,13 @@ class CatalogV3Test {
         val tv = snap.groupsByCategory.getValue("noticias").first { it.key == "tv" }
         assertEquals("Ação 日本", tv.display_name)
         assertEquals("Exemplo", tv.primary.headers["User-Agent"])
+        // AUD-06: o Python confere que estas abas são as da rota do Hub
+        // (`test_vectors`); aqui, que o app usa as mesmas, sem taxonomia própria.
+        assertEquals(
+            listOf("destaque" to "Em Destaque", "noticias" to "Notícias", "todos" to "Todos os Canais"),
+            snap.categories.map { it.slug to it.title },
+        )
+        assertEquals(listOf(2, 2), snap.categories.drop(1).map { it.count })
         assertEquals("/catalog/api/catalog-v3/manifest", server.takeRequest().url.encodedPath)
         repeat(2) {
             val request = server.takeRequest()

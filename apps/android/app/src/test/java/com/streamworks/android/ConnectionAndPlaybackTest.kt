@@ -71,7 +71,7 @@ class ConnectionAndPlaybackTest {
             assertTrue(result.contains("redirecionamento"))
             // Rota que existe no Control Room direto e atrás do gateway
             // (/catalog/...); /api/status dava 404 pelo homelab.
-            assertEquals("/prefix/api/catalog-v2/manifest", path)
+            assertEquals("/prefix/api/catalog-v3/manifest", path)
             assertEquals("GET", method)
             assertEquals(1, requests)
             assertNull(authorization)
@@ -96,11 +96,31 @@ class ConnectionAndPlaybackTest {
         try {
             val base = "http://127.0.0.1:${server.address.port}/catalog"
             assertTrue(ServerReachability.check(base, "swd_valido").contains("liberado"))
-            assertEquals("/catalog/api/catalog-v2/manifest", path)
+            assertEquals("/catalog/api/catalog-v3/manifest", path)
             assertEquals("Bearer swd_valido", authorization)
             assertTrue(ServerReachability.check(base, "swd_revogado").contains("recusado"))
             assertTrue(ServerReachability.check(base).contains("exige token"))
             assertNull(authorization)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun reachabilityAsksV2OnlyWhenTheServerHasNoV3() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val paths = mutableListOf<String>()
+        server.createContext("/") { exchange ->
+            paths += exchange.requestURI.path
+            val v3 = exchange.requestURI.path.startsWith("/api/catalog-v3/")
+            exchange.sendResponseHeaders(if (v3) 404 else 200, -1)
+            exchange.close()
+        }
+        server.start()
+        try {
+            val result = ServerReachability.check("http://127.0.0.1:${server.address.port}", "swd_valido")
+            assertTrue(result.contains("liberado"))
+            assertEquals(listOf("/api/catalog-v3/manifest", "/api/catalog-v2/manifest"), paths)
         } finally {
             server.stop(0)
         }

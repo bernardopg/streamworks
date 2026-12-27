@@ -81,5 +81,7 @@ Medir antes de mudar: registrar no log do control-room a espera pelos locks, a c
   ronda só o monta se um aparelho o pediu nos últimos 30 dias.
 - No mesmo código: pedido v3 de um país não renovava a demanda, e o recorte
   sairia do pacote 7 dias depois do último pedido v2. Agora renova.
-- Falta medir uma publicação com esta versão e trocar a sonda do app
-  (`ServerReachability`), que pede o manifesto v2 e pode esperar a montagem.
+- A sonda "Testar conexão" do app (`ServerReachability`) pedia o manifesto v2 e
+  desistia em 6 s, antes de a montagem acabar. Agora pede o v3 e só cai no v2
+  com 404.
+- Falta medir uma publicação com esta versão.

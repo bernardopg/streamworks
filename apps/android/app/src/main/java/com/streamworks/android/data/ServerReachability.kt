@@ -9,18 +9,22 @@ import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Sonda explícita do endereço salvo: sem redirects e sem log de operações.
  *
- * Pede o manifesto do catálogo (`/api/catalog-v2/manifest`), a única leitura
- * que existe tanto no Control Room direto (LAN) quanto atrás do gateway
- * (`/catalog/...`). A sonda antiga pedia `/api/status`, que o gateway não
- * expõe (traz o log de atualização): pelo homelab o teste respondia 404 mesmo
- * com tudo funcionando. Com token de aparelho salvo, ele vai junto, para o
- * resultado dizer se o servidor aceita este aparelho; é o mesmo endereço a que
- * a sincronização do catálogo já envia o token. Só o cabeçalho da resposta é
- * lido.
+ * Pede o manifesto do catálogo (`/api/catalog-v3/manifest`, um arquivo pronto
+ * no servidor), a leitura que existe tanto no Control Room direto (LAN) quanto
+ * atrás do gateway (`/catalog/...`). A sonda antiga pedia `/api/status`, que o
+ * gateway não expõe (traz o log de atualização): pelo homelab o teste respondia
+ * 404 mesmo com tudo funcionando. Com token de aparelho salvo, ele vai junto,
+ * para o resultado dizer se o servidor aceita este aparelho; é o mesmo endereço
+ * a que a sincronização do catálogo já envia o token. Só o cabeçalho da
+ * resposta é lido.
+ *
+ * Só um 404 leva ao manifesto v2, de servidor anterior ao v3: pedir o v2 faz o
+ * servidor montá-lo na hora, o que passa do prazo desta sonda (AUD-53).
  */
 internal object ServerReachability {
     private val client = OkHttpClient.Builder()
@@ -32,24 +36,30 @@ internal object ServerReachability {
     suspend fun check(base: String, bearer: String = ""): String {
         val normalized = ControlRoomEndpoint.normalize(base, allowCleartext = true).getOrNull()
             ?: return "Configure um endereço válido primeiro"
-        return suspendCancellableCoroutine { continuation ->
-            val request = Request.Builder().url("$normalized$PROBE_PATH")
-            if (bearer.isNotBlank()) request.header("Authorization", "Bearer $bearer")
-            val call = client.newCall(request.build())
-            continuation.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    continuation.resume(serverFailureLabel(e))
-                }
-                override fun onResponse(call: Call, response: Response) {
-                    response.use { continuation.resume(serverResponseLabel(it.code, bearer.isNotBlank())) }
-                }
-            })
+        return try {
+            var code = status("$normalized$PROBE_PATH", bearer)
+            if (code == 404) code = status("$normalized$LEGACY_PROBE_PATH", bearer)
+            serverResponseLabel(code, bearer.isNotBlank())
+        } catch (e: IOException) {
+            serverFailureLabel(e)
         }
+    }
+
+    private suspend fun status(url: String, bearer: String): Int = suspendCancellableCoroutine { continuation ->
+        val request = Request.Builder().url(url)
+        if (bearer.isNotBlank()) request.header("Authorization", "Bearer $bearer")
+        val call = client.newCall(request.build())
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
+            override fun onResponse(call: Call, response: Response) =
+                response.use { continuation.resume(it.code) }
+        })
     }
 }
 
-internal const val PROBE_PATH = "/api/catalog-v2/manifest"
+internal const val PROBE_PATH = "/api/catalog-v3/manifest"
+internal const val LEGACY_PROBE_PATH = "/api/catalog-v2/manifest"
 
 /** Resposta HTTP não comprova saúde dos containers ou acesso aos streams. */
 internal fun serverResponseLabel(code: Int, sentToken: Boolean = false): String = when (code) {
