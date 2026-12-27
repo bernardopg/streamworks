@@ -935,6 +935,9 @@ internal class CatalogResults {
             val items = buckets[r.title]!!
             if (items.isNotEmpty()) out.add(r.title to items)
         }
+        // Nenhuma emissora reconhecida: "Outros" sozinho não diz nada, e o
+        // título em branco faz a tela usar o nome da categoria.
+        if (out.isEmpty()) return listOf("" to groups)
         if (others.isNotEmpty()) out.add("Outros" to others)
         return out
     }

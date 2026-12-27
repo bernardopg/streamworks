@@ -67,6 +67,7 @@ fun SearchBar(
     onClose: () -> Unit,
     readOnly: Boolean = false,
 ) {
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     Row(
         Modifier
             .fillMaxWidth()
@@ -104,7 +105,11 @@ fun SearchBar(
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = SW.TextPrimary),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(SW.VioletSoft),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                keyboardActions = KeyboardActions(onSearch = {
+                    // "Buscar" recolhe o teclado: ele cobria metade dos resultados.
+                    focusManager.clearFocus()
+                    onSubmit()
+                }),
                 decorationBox = { inner ->
                     Box(contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {

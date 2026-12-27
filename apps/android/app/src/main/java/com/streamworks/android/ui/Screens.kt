@@ -88,6 +88,13 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
         vm.closeDetails()
     }
 
+    // Aberta a partir da busca, a ficha (ou o player) ficava com o teclado por
+    // cima: o campo continuava com o foco na tela de baixo. Na TV o texto vem do
+    // teclado do app, e limpar o foco tiraria o D-pad do lugar.
+    val covered = details != null || nowPlaying != null
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    if (!tvRoot) LaunchedEffect(covered) { if (covered) focusManager.clearFocus() }
+
     val pipEligible = nowPlaying != null && playback.current?.isCasting != true
     LaunchedEffect(pipEligible) {
         PipState.eligible = pipEligible

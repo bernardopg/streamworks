@@ -41,5 +41,6 @@ gravação e medição de quadros.
 - 2026-12-27, Android no emulador (API 37, 1.27.1 de debug, catálogo e mídia
   sintéticos): abrir, ao vivo, filme, voltar, rotação, segundo plano e queda de
   rede passaram sem defeito ([android.md](../../docs/platforms/android.md)).
-  Faltam a busca com o teclado, rolar uma categoria até o fim, o controle remoto
-  do Hub e a passada em aparelho físico, onde se mede a fluidez.
+  O catálogo e a busca acharam dois defeitos, corrigidos ([BUGS.md](BUGS.md)).
+  Faltam o controle remoto do Hub e a passada em aparelho físico, onde se mede a
+  fluidez.

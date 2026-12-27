@@ -268,7 +268,7 @@ país do recorte. Só as abas que o índice anunciou na sonda abrem assim: para
 um slug que ele não conhece o servidor devolveria todos os canais. "Em
 Destaque" e "Todos os Canais" continuam com o catálogo do aparelho.
 
-- A tela é uma grade só (uma fileira, no celular), na ordem do servidor. As
+- A tela é uma grade só (duas colunas no celular em pé), na ordem do servidor. As
   opções de país, qualidade, formato, saúde e classificação ficam na faixa
   abaixo das categorias. Emissora e modalidade aparecem quando há opções.
   Escolha com toque ou OK e use Voltar para cancelar. Cada filtro aceita
@@ -635,9 +635,18 @@ máquina. Os passos são os do [roteiro de fluxos](device-flows.md).
 | Apagar e acender a tela durante o filme | O áudio segue, e a imagem volta |
 | 29 s sem rede no filme | Não para: o que já estava baixado cobre a queda |
 | Voltar com o player aberto | Fecha o player e mostra a ficha |
+| Abrir uma categoria de 60 canais | Grade de duas colunas; rola até o último, e voltar da ficha mantém a posição |
+| Buscar "noticias", sem acento, com o teclado na tela | Acha os 30 canais; abrir um deles recolhe o teclado |
 
-Faltam a busca com o teclado, rolar uma categoria até o fim e o controle remoto
-do Hub. O emulador não prova fluidez nem consumo.
+As duas últimas linhas já são com as correções que o próprio roteiro motivou: a
+categoria era uma fileira só, e o teclado cobria metade da ficha. Com a lista no
+fim, voltar da ficha a desloca um pouco, porque a barra inferior some e volta.
+
+Uma vez, com o emulador recém-ligado, o app abriu com a tela preta e voltou ao
+normal ao sair e entrar. Em 12 aberturas a frio seguidas não se repetiu; em
+aparelho físico não foi conferido.
+
+Falta o controle remoto do Hub. O emulador não prova fluidez nem consumo.
 
 ### Soak de canais live
 

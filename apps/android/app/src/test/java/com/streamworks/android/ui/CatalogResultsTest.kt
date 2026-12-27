@@ -36,6 +36,14 @@ class CatalogResultsTest {
         assertEquals(listOf("" to groups), results.sectionsFor("outro", groups))
     }
 
+    /** "Outros" só faz sentido ao lado de outra seção; sozinho, vale o nome da categoria. */
+    @Test fun categoryWithoutKnownBrandHasNoOthersSection() {
+        val unknown = listOf(card("Arena 1"), card("Arena 2")).map { it.copy(group = "Geral") }
+        assertEquals(listOf("" to unknown), results.sectionsFor("esportes", unknown))
+        val mixed = unknown + card("ESPN 2")
+        assertEquals(listOf("ESPN", "Outros"), results.sectionsFor("esportes", mixed).map { it.first })
+    }
+
     @Test fun categoryTitleFindsChannelsEvenWhenPlaylistUsesAnotherGroup() {
         val group = card("Arena")
         val categories = listOf(com.streamworks.android.catalog.Category("sport", "Esportes", 1))
