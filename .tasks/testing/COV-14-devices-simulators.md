@@ -9,7 +9,7 @@ milestone: M3
 sprint: S12
 tags: [testing, devices, ios, android, electron]
 related_tasks: [COV-10, COV-12]
-last_updated: 2026-12-09
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -32,3 +32,14 @@ gravação e medição de quadros.
 - [ ] Cada plataforma tem gravação e resultado do roteiro anexados ao PR ou à tarefa.
 - [ ] Diferença de comportamento entre plataformas registrada como bug ou como limite conhecido.
 - [ ] Cada defeito achado tem teste de regressão que falha sem a correção.
+
+## Notas
+
+- 2026-12-27, PWA no Safari do simulador de iOS: voltar e segundo plano ao vivo
+  conferidos ([web-ios.md](../../docs/platforms/web-ios.md)). Faltam a instalação
+  na tela inicial e o filme em segundo plano.
+- 2026-12-27, Android no emulador (API 37, 1.27.1 de debug, catálogo e mídia
+  sintéticos): abrir, ao vivo, filme, voltar, rotação, segundo plano e queda de
+  rede passaram sem defeito ([android.md](../../docs/platforms/android.md)).
+  Faltam a busca com o teclado, rolar uma categoria até o fim, o controle remoto
+  do Hub e a passada em aparelho físico, onde se mede a fluidez.

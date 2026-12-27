@@ -35,7 +35,8 @@
     "android": {
       "min_percent": 60.0,
       "target_percent": 60.0,
-      "min_lines": 13250
+      "min_lines": 13203,
+      "lowered_reason": "O valor anterior, 13250, era a contagem crua do JaCoCo; o relatório que a catraca compara conta 13203 linhas. Nenhum arquivo saiu da medição."
     },
     "site": {
       "min_percent": 26.4,
@@ -57,11 +58,8 @@
       "hub-ui",
       "hub-electron",
       "site",
-      "dashboard"
-    ],
-    "excluded": {
-      "android": "UI Compose sem teste JVM até COV-09 (unitário) e COV-10 (instrumentado medido); na janela de 2026-12-04 a 12-09 as linhas alteradas ficaram em 45,4% (1567/3455)."
-    },
-    "lowered_reason": "Android sai da regra das linhas alteradas até COV-09 e COV-10: a UI dele não tem teste que a meça, e a regra deixava o Coverage vermelho todo dia desde 2026-12-05 (73,21%, 5456/7453)."
+      "dashboard",
+      "android"
+    ]
   }
 }

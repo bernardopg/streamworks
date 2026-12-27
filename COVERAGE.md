@@ -23,22 +23,22 @@ agente segue a skill [`streamworks-test-coverage`](.agents/skills/streamworks-te
 ## Componentes
 
 Medição do CI publicada no Pages: workflow `Coverage` no `main`, run
-51955994538, commit `320ad149bd81`, 2026-12-26, `ubuntu-24.04`, Python 3.11,
+52130120490, commit `95642f866f4c`, 2026-12-27, `ubuntu-24.04`, Python 3.11,
 Vitest v8 e JaCoCo do AGP. O baseline de 2026-12-03 e a
 conferência dele com o primeiro run do CI estão em
 [`.tasks/testing/INVENTORY.md`](.tasks/testing/INVENTORY.md).
 
 | Componente | Caminho | Linhas | Branches | Arquivos sem teste | Piso | Meta |
 |---|---|---:|---:|---:|---:|---:|
-| Pipeline, CLI e catálogo | `src/` | **99,4%** (22.173/22.299) | 98,5% (7.527/7.638) | 0/61 | 99,5% | 100% |
-| Control Room | `src/control_room_*` | **99,2%** (5.185/5.229) | 98,2% (1.840/1.874) | 0/2 | 99,5% | 100% |
-| Ferramentas | `tools/` | **92,5%** (6.033/6.525) | 87,4% (1.909/2.184) | 2/43 | 90,0% | 90% |
-| Hub React | `apps/hub/src/renderer/` | **97,4%** (5.623/5.772) | 90,3% (6.300/6.979) | 0/83 | 95,0% | 95% |
-| Hub Electron | `apps/hub/src/main/`, `src/preload/` | **89,8%** (1.258/1.401) | 78,0% (771/989) | 0/18 | 89,3% | 90% |
-| Android (JVM) | `apps/android/app/src/main/` | **44,6%** (5.570/12.495) | 43,0% (4.401/10.238) | 18/89 | 60,0% | 60% |
+| Pipeline, CLI e catálogo | `src/` | **100,0%** (23.456/23.456) | 100,0% (8.040/8.040) | 0/65 | 99,5% | 100% |
+| Control Room | `src/control_room_*` | **100,0%** (5.345/5.345) | 100,0% (1.914/1.914) | 0/2 | 99,5% | 100% |
+| Ferramentas | `tools/` | **92,3%** (6.232/6.751) | 87,1% (1.971/2.262) | 2/46 | 90,0% | 90% |
+| Hub React | `apps/hub/src/renderer/` | **97,5%** (5.951/6.107) | 90,4% (6.660/7.368) | 0/89 | 95,0% | 95% |
+| Hub Electron | `apps/hub/src/main/`, `src/preload/` | **89,9%** (1.269/1.411) | 78,4% (782/998) | 0/18 | 89,3% | 90% |
+| Android (JVM) | `apps/android/app/src/main/` | **81,9%** (10.814/13.203) | 66,2% (7.590/11.461) | 7/97 | 60,0% | 60% |
 | Relatório estático | `src/reporting/dashboard/` | **90,9%** (1.078/1.186), no Chromium | sem medição | 0/1 | 90,4% | 95% |
 | Site público | `site/src/`, `site/scripts/` | **26,9%** (190/705), `.astro` estimado | 48,9% (156/319) | 11/21 | 26,4% | 80% |
-| **Total medido** | | **84,7%** (47.110/55.612) | | | | |
+| **Total medido** | | **93,4%** (54.335/58.164) | | | | |
 
 O total anterior publicado no `main` era de 77,4% (31.634/40.858), em
 2026-12-10. O relatório estático só é medido com o Chromium do Playwright. O
@@ -50,9 +50,11 @@ abaixo dos 100% de linhas e ramos medidos em 2026-12-27.
 
 O Control Room também conta dentro do pipeline (`src/`); o total soma cada
 arquivo uma vez. Desde 2026-12-27 os testes de tela do Android também rodam na
-JVM (`src/sharedTest`, COV-09): a medição local passou de 44,4% para 81,6%
-(10.815/13.250), ainda não publicada pelo CI. No run da tabela, por pacote: `addons` 94,0%, `catalog` 75,5%,
-`data` 62,9%, `player` 9,9%, `ui` 4,6%, raiz 0%. A lista de arquivos com
+JVM (`src/sharedTest`, COV-09), o que levou o app de 44,6% para 81,9%. Por
+pacote: `addons` 97,0%, `catalog` 96,8%, `data` 89,3%, `player` 74,8%, `ui`
+73,7%, raiz 5,0%. O `min_lines` de cada componente usa a contagem do
+`coverage_report.py`, a mesma que a catraca compara; no Android ela é menor que
+a do relatório do JaCoCo (13.203 contra 13.250). A lista de arquivos com
 mais linhas descobertas no baseline está em
 [`.tasks/testing/INVENTORY.md`](.tasks/testing/INVENTORY.md); a atual, no
 `files.json` do [relatório publicado](https://bernardopg.github.io/streamworks/).
@@ -99,13 +101,14 @@ Pisos e catraca:
   pontos faltam.
 - Linhas de produção alteradas precisam de pelo menos 80% de cobertura nos
   componentes de `changed_production_lines.components` (pipeline, Control
-  Room, ferramentas, Hub React, Electron, site e relatório estático). Android
-  fica fora até COV-09/10, com o motivo em `changed_production_lines.excluded`.
-  O piso do Android continua valendo.
-  Arquivo sem instrumentação no run (estimado) não entra na conta.
+  Room, ferramentas, Hub React, Electron, site, relatório estático e, desde a
+  COV-09, Android). Componente que sair da regra leva o motivo em
+  `changed_production_lines.excluded`. Arquivo sem instrumentação no run
+  (estimado) não entra na conta.
 - No PR, o job "Cobertura das linhas alteradas" do `ci.yml` confere as linhas
   do diff com o LCOV que o pytest e o Vitest do próprio run gravam: mede
-  `src/` e o Hub (renderer, main e preload) sem repetir a suíte. `tools/` fica com o
+  `src/` e o Hub (renderer, main e preload) sem repetir a suíte. No PR que toca
+  o app Android entra também o JaCoCo do job `android-debug`. `tools/` fica com o
   workflow noturno, que confere as linhas alteradas desde o último run que
   chegou ao fim (verde ou vermelho), para que um dia reprovado não congele a
   janela.

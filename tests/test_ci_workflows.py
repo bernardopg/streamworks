@@ -438,6 +438,22 @@ def test_coverage_pages_only_publishes_a_complete_report() -> None:
     assert "needs.python.result == 'success'" in report["if"]
 
 
+def test_changed_lines_include_android_only_when_it_was_measured() -> None:
+    """PR sem Android pula o job dele e continua conferindo o resto."""
+    job = _ci_jobs()["coverage-diff"]
+    assert set(job["needs"]) == {"pytest", "vitest", "android-debug"}
+    assert "needs.android-debug.result == 'skipped'" in job["if"]
+    download = next(
+        step
+        for step in job["steps"]
+        if (step.get("with") or {}).get("name") == "android-debug"
+    )
+    assert download["if"] == "needs.android-debug.result == 'success'"
+    script = next(s for s in job["steps"] if "ANDROID" in (s.get("env") or {}))["run"]
+    # O artefato sobe com raiz em `apps/android/app/build/`.
+    assert "coverage/android/reports/coverage/test/debug/report.xml" in script
+
+
 def test_ci_only_accepts_expected_skips() -> None:
     """Exercita o mesmo filtro jq que decide o único check obrigatório."""
     import subprocess

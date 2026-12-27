@@ -1,7 +1,7 @@
 ---
 id: COV-09
 title: "Android unitário (JVM): de 22,9% para 60%"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: COV-00
 priority: High
@@ -34,7 +34,7 @@ ficam para a COV-10 (instrumentado).
 
 ## Critérios de aceite
 
-- [ ] Android JVM com pelo menos 60% das linhas no `Coverage` do `main`.
+- [x] Android JVM com pelo menos 60% das linhas no `Coverage` do `main`.
 - [x] ViewModels, repositório e controlador de playback com pelo menos 80% cada.
 - [x] O denominador medido não encolhe, salvo arquivo que deixa de ser código de produção (com motivo no PR).
 - [x] Cada defeito achado tem teste de regressão que falha sem a correção.
@@ -48,5 +48,11 @@ ficam para a COV-10 (instrumentado).
   passaram para `src/sharedTest`, que roda na JVM com Robolectric e no aparelho.
   O piso subiu para 60,0%, que é a meta e o máximo que o piso aceita; elevar a
   meta é decisão de quem mantém o projeto. Achado: o filme recomeçava do zero ao
-  trocar de player ([BUGS.md](BUGS.md)). O critério de 60% fecha com o primeiro
-  `Coverage` do `main` depois da integração.
+  trocar de player ([BUGS.md](BUGS.md)). O primeiro
+  `Coverage` do `main` depois da integração mediu 81,9% (10.814 de 13.203, run
+  52130120490). Ele reprovou só no denominador mínimo: o `min_lines` tinha sido
+  gravado com a contagem crua do JaCoCo (13.250), e a catraca compara a do
+  relatório (13.203). Nenhum arquivo saiu da medição, e o valor foi corrigido.
+- 2026-12-27: o Android voltou à regra das linhas alteradas, no PR e no
+  `Coverage`. Ela passaria nas janelas recentes: 84,8% desde 24/12 e 85,2% desde
+  18/12, com mínimo de 80%.
