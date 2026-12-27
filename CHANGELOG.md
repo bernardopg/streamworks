@@ -40,6 +40,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Pipeline: o funil de cada run mede o que o usuário encontra: logo, guia por
   horário e reserva dos canais; capa, ficha e reserva dos filmes e séries; e
   quantos títulos os addons acrescentaram.
+- Hub, Android e Android TV: ao terminar, a reprodução relata quanto tempo a
+  imagem andou, as travadas e as trocas automáticas de fonte, sem URL nem
+  título. O funil mostra travadas por hora e o tempo travado, por cliente.
 
 ### Alterado
 

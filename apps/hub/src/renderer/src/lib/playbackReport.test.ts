@@ -53,6 +53,20 @@ describe('playbackReport (AUD-19)', () => {
     expect(pendingPlaybackEvents()).toEqual([])
   })
 
+  it('a sessão terminada leva só números', () => {
+    reportPlayback({ kind: 'live', outcome: 'ended', watch: { watchedMs: 60000, stalledMs: 1500, stalls: 2, switches: 1 } })
+    expect(pendingPlaybackEvents()[0]).toEqual({
+      id: expect.any(String),
+      kind: 'live',
+      outcome: 'ended',
+      client: 'pwa',
+      watched_ms: 60000,
+      stalled_ms: 1500,
+      stalls: 2,
+      switches: 1,
+    })
+  })
+
   it('no Electron o cliente é o hub', () => {
     ;(window as unknown as { electron?: unknown }).electron = {}
     reportPlayback({ kind: 'live', outcome: 'started', startupMs: -5 })

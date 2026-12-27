@@ -33,6 +33,11 @@ import java.util.concurrent.TimeUnit
  * erro e o cliente (`android` ou `android-tv`). O servidor soma por run e o
  * funil do run mostra a taxa de sucesso.
  *
+ * Quem abriu relata ainda um `ended` ao terminar (PIPE-08): tempo assistido,
+ * travadas, tempo parado e trocas automáticas de fonte ([WatchMeter]). A
+ * sessão atravessa essas trocas e termina quando o usuário escolhe outra
+ * coisa ou fecha o player.
+ *
  * Os eventos esperam num arquivo do app e saem alguns segundos depois. Sem
  * servidor configurado (modo standalone) nada é guardado.
  */
@@ -45,12 +50,17 @@ data class PlaybackEvent(
     val client: String,
     val startup_ms: Long? = null,
     val error: String? = null,
+    val watched_ms: Long? = null,
+    val stalled_ms: Long? = null,
+    val stalls: Int? = null,
+    val switches: Int? = null,
 )
 
 /** Destino dos relatos; o [PlaybackReporter] em produção, um falso nos testes. */
 interface PlaybackSink {
     fun started(kind: String, startupMs: Long)
     fun failed(kind: String, error: String)
+    fun ended(kind: String, watch: WatchSummary)
 }
 
 /**
@@ -78,11 +88,35 @@ class PlaybackAttemptTracker(
     }
 
     private var current: Attempt? = null
+    private var meter = WatchMeter(clock)
+    private var sessionKind = ""
 
-    /** Mídia nova no player. */
+    /** Mídia nova pedida pelo usuário: a sessão anterior termina aqui. */
     @Synchronized
     fun begin(kind: String) {
+        end()
+        sessionKind = kind
         current = Attempt(kind, clock())
+    }
+
+    /** O player reabriu ou trocou a fonte sozinho; a sessão continua. */
+    @Synchronized
+    fun beginAutomatic(kind: String, otherSource: Boolean) {
+        if (otherSource) meter.switched()
+        sessionKind = kind
+        current = Attempt(kind, clock())
+    }
+
+    @Synchronized
+    fun watch(state: WatchState) = meter.set(state)
+
+    /** Fim da sessão; sem uma em curso, nada acontece. */
+    @Synchronized
+    fun end() {
+        val watch = meter.finish()
+        meter = WatchMeter(clock)
+        // Zapear passa por canais em menos de um segundo; não há o que medir.
+        if (watch != null && watch.watchedMs + watch.stalledMs >= MIN_SESSION_MS) sink.ended(sessionKind, watch)
     }
 
     /** Primeiro quadro pronto; só a primeira chamada de cada tentativa conta. */
@@ -99,6 +133,10 @@ class PlaybackAttemptTracker(
         val attempt = current?.takeUnless { it.reported } ?: return
         attempt.reported = true
         sink.failed(attempt.kind, playbackErrorClass(codeName))
+    }
+
+    private companion object {
+        const val MIN_SESSION_MS = 1_000L
     }
 }
 
@@ -204,6 +242,13 @@ object PlaybackReporter : PlaybackSink {
 
     override fun failed(kind: String, error: String) =
         record(PlaybackEvent(eventId(), kind, "failed", clientLabel, error = error))
+
+    override fun ended(kind: String, watch: WatchSummary) = record(
+        PlaybackEvent(
+            eventId(), kind, "ended", clientLabel, watched_ms = watch.watchedMs,
+            stalled_ms = watch.stalledMs, stalls = watch.stalls, switches = watch.switches,
+        ),
+    )
 
     private fun record(event: PlaybackEvent) {
         val target = queue ?: return

@@ -236,6 +236,7 @@ fun PlayerOverlay(
     // ficaria mudo até o app voltar.
     fun switchTo(target: LiveFallback) {
         liveSwitch = target
+        controller.switchingTo(target.url)
         switchJob[0]?.cancel()
         switchJob[0] = switchScope.launch {
             kotlinx.coroutines.delay(target.delayMs)
@@ -333,6 +334,7 @@ fun PlayerOverlay(
     LaunchedEffect(error, currentUrl, reloadToken, casting, nextUrl) {
         val automatic = autoNextUrl(group, currentUrl, autoTries)
         if (error != null && !casting && !autoTried && automatic != null) {
+            controller.switchingTo(automatic)
             // Filme mostra o motivo antes de trocar; ao vivo, cada segundo é programa perdido.
             kotlinx.coroutines.delay(if (resumable) 1400 else 300)
             autoTried = true

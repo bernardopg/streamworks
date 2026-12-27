@@ -6,10 +6,13 @@ Este módulo fecha o último degrau com o que os clientes (Hub, PWA, Android e
 TV) relatam ao control-room.
 
 Cada tentativa de reprodução vira **um** evento: ``started`` quando o player
-chegou ao primeiro quadro, ``failed`` quando desistiu antes disso. Erro no
-meio da reprodução não entra: a métrica é "abriu ou não abriu". O evento não
-traz URL, nome de canal nem título, só o tipo (``live`` ou ``vod``), o tempo
-até o primeiro quadro, uma classe curta de erro e o tipo de cliente.
+chegou ao primeiro quadro, ``failed`` quando desistiu antes disso. Quem abriu
+relata mais um ao terminar, ``ended``: quanto tempo o vídeo andou, quantas
+vezes parou sozinho, por quanto tempo e quantas vezes o player trocou de fonte
+(PIPE-08). Erro no meio da reprodução é travada, não falha de abertura: as duas
+medidas não se misturam. O evento não traz URL, nome de canal nem título, só o
+tipo (``live`` ou ``vod``), as medidas, uma classe curta de erro e o tipo de
+cliente.
 
 O control-room soma os eventos em ``data/playback-stats/<tipo>-<run>.json``,
 no host de publicação. O job de publicação do laptop traz esses arquivos e
@@ -36,7 +39,15 @@ from urllib.parse import unquote
 SCHEMA = 1
 STATS_DIRNAME = "playback-stats"
 KINDS = ("live", "vod")
-OUTCOMES = ("started", "failed")
+OUTCOMES = ("started", "failed", "ended")
+#: Campos de uma sessão terminada e o maior valor aceito em cada um. Mais que
+#: um dia assistido sem trocar de canal é relógio quebrado.
+SESSION_LIMITS = {
+    "watched_ms": 86_400_000,
+    "stalled_ms": 86_400_000,
+    "stalls": 10_000,
+    "switches": 1_000,
+}
 #: Lote máximo por pedido; o cliente manda de novo o que sobrar.
 MAX_EVENTS = 200
 #: Ids já contados por arquivo: o cliente reenvia o lote quando a resposta se
@@ -100,7 +111,13 @@ def parse_event(raw: object, default_runs: Mapping[str, str]) -> dict[str, Any] 
         "run_id": run_id,
         "client": _token(raw.get("client"), "outro"),
     }
-    if outcome == "started":
+    if outcome == "ended":
+        for field, limit in SESSION_LIMITS.items():
+            value = raw.get(field)
+            if type(value) is not int or not 0 <= value <= limit:
+                return None
+            event[field] = value
+    elif outcome == "started":
         try:
             startup = int(raw.get("startup_ms"))  # type: ignore[arg-type]
         except (TypeError, ValueError):
@@ -197,10 +214,16 @@ def record(
                 seen.append(event["id"])
                 seen_set.add(event["id"])
                 outcome = event["outcome"]
-                stats[outcome] = int(stats.get(outcome) or 0) + 1
                 client = stats["clients"].setdefault(
                     event["client"], {"started": 0, "failed": 0}
                 )
+                accepted += 1
+                changed = True
+                if outcome == "ended":
+                    _add_session(stats, event)
+                    _add_session(client, event)
+                    continue
+                stats[outcome] = int(stats.get(outcome) or 0) + 1
                 client[outcome] = int(client.get(outcome) or 0) + 1
                 if outcome == "failed":
                     errors = stats["errors"]
@@ -209,8 +232,6 @@ def record(
                     buckets = stats["startup_ms_buckets"]
                     key = _bucket(event["startup_ms"])
                     buckets[key] = int(buckets.get(key) or 0) + 1
-                accepted += 1
-                changed = True
             if changed:
                 new_run = not path.exists()
                 stats["seen_ids"] = seen[-MAX_SEEN_IDS:]
@@ -220,6 +241,42 @@ def record(
                     # Uma vez por run novo basta: a pasta cresce devagar.
                     _prune(path.parent, moment)
     return {"accepted": accepted, "duplicates": duplicates, "rejected": rejected}
+
+
+def _add_session(target: dict[str, Any], event: Mapping[str, Any]) -> None:
+    """Soma uma sessão terminada no total do run ou no de um cliente."""
+    sessions = target.setdefault("sessions", {})
+    row = {
+        "n": 1,
+        "without_stall": int(not event["stalls"]),
+        "with_switch": int(event["switches"] > 0),
+        **{field: event[field] for field in SESSION_LIMITS},
+    }
+    for field, value in row.items():
+        sessions[field] = int(sessions.get(field) or 0) + value
+
+
+def _session_summary(sessions: Mapping[str, Any]) -> dict[str, Any]:
+    """Travadas e trocas de fonte; as taxas são sobre o tempo com o canal aberto."""
+    total = int(sessions["n"])
+    watched, stalled = int(sessions["watched_ms"]), int(sessions["stalled_ms"])
+    on_screen = watched + stalled
+    return {
+        "sessoes": total,
+        "horas_assistidas": round(watched / 3_600_000, 2),
+        "travadas": int(sessions["stalls"]),
+        "travadas_por_hora": (
+            round(int(sessions["stalls"]) * 3_600_000 / on_screen, 2)
+            if on_screen
+            else None
+        ),
+        "tempo_travado_pct": (
+            round(100 * stalled / on_screen, 2) if on_screen else None
+        ),
+        "sessoes_sem_travada": int(sessions["without_stall"]),
+        "trocas_de_fonte": int(sessions["switches"]),
+        "sessoes_com_troca": int(sessions["with_switch"]),
+    }
 
 
 def _percentile(buckets: Mapping[str, object], fraction: float) -> int | None:
@@ -239,12 +296,13 @@ def _percentile(buckets: Mapping[str, object], fraction: float) -> int | None:
 
 
 def summary(stats: Mapping[str, Any]) -> dict[str, Any]:
-    """Seção ``playback`` do funil: tentativas, sucesso e tempo de abertura."""
+    """Seção ``playback`` do funil: abertura e, com sessões, as travadas."""
     started = int(stats.get("started") or 0)
     failed = int(stats.get("failed") or 0)
     attempts = started + failed
     buckets = stats.get("startup_ms_buckets") or {}
     errors = stats.get("errors") or {}
+    sessions = stats.get("sessions")
     return {
         "tentativas": attempts,
         "iniciadas": started,
@@ -255,8 +313,17 @@ def summary(stats: Mapping[str, Any]) -> dict[str, Any]:
         "falhas_por_motivo": dict(
             sorted(errors.items(), key=lambda item: (-int(item[1]), item[0]))
         ),
+        "sessoes": _session_summary(sessions) if sessions else None,
         "por_cliente": {
-            name: dict(values)
+            name: {
+                "started": int(values.get("started") or 0),
+                "failed": int(values.get("failed") or 0),
+                **(
+                    {"sessoes": _session_summary(values["sessions"])}
+                    if values.get("sessions")
+                    else {}
+                ),
+            }
             for name, values in sorted((stats.get("clients") or {}).items())
         },
         "atualizado_em": stats.get("updated_at", ""),

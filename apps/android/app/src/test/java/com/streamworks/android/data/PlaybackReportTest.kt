@@ -24,6 +24,7 @@ class PlaybackReportTest {
         val calls = mutableListOf<String>()
         override fun started(kind: String, startupMs: Long) { calls += "started:$kind:$startupMs" }
         override fun failed(kind: String, error: String) { calls += "failed:$kind:$error" }
+        override fun ended(kind: String, watch: WatchSummary) { calls += "ended:$kind:$watch" }
     }
 
     private var now = 1_000L
@@ -73,9 +74,59 @@ class PlaybackReportTest {
         assertEquals(listOf("started:live:0", "started:live:300"), sink.calls)
     }
 
+    private fun play(ms: Long) {
+        tracker.ready()
+        tracker.watch(WatchState.PLAYING)
+        now += ms
+    }
+
+    @Test fun sessionCrossesAutomaticSwitchesAndEndsOnce() {
+        tracker.begin("live")
+        play(10_000)
+        tracker.watch(WatchState.STALLED)
+        now += 2_000
+        tracker.beginAutomatic("live", otherSource = false)
+        now += 1_000
+        tracker.beginAutomatic("live", otherSource = true)
+        now += 500
+        play(4_000)
+        tracker.end()
+        tracker.end()
+        assertEquals(
+            listOf("started:live:0", "started:live:500", "ended:live:${WatchSummary(14_000, 3_500, 1, 1)}"),
+            sink.calls,
+        )
+    }
+
+    @Test fun anotherChoiceEndsTheSessionBeforeTheNewAttempt() {
+        tracker.begin("live")
+        play(3_000)
+        tracker.begin("vod")
+        play(5_000)
+        tracker.end()
+        assertEquals(
+            listOf(
+                "started:live:0", "ended:live:${WatchSummary(3_000, 0, 0, 0)}",
+                "started:vod:0", "ended:vod:${WatchSummary(5_000, 0, 0, 0)}",
+            ),
+            sink.calls,
+        )
+    }
+
+    @Test fun zappingAndSourcesThatNeverOpenedLeaveNoSession() {
+        tracker.begin("live")
+        play(999)
+        tracker.begin("live")
+        tracker.beginAutomatic("live", otherSource = true)
+        tracker.failed("ERROR_CODE_TIMEOUT")
+        tracker.end()
+        assertEquals(listOf("started:live:0", "failed:live:timeout"), sink.calls)
+    }
+
     @Test fun nothingIsReportedWithoutMedia() {
         tracker.ready()
         tracker.failed("ERROR_CODE_TIMEOUT")
+        tracker.end()
         assertTrue(sink.calls.isEmpty())
     }
 
@@ -150,12 +201,18 @@ class PlaybackReportTest {
         PlaybackReporter.awaitPendingWritesForTests()
         PlaybackReporter.started("live", 900)
         PlaybackReporter.failed("vod", "timeout")
+        PlaybackReporter.ended("live", WatchSummary(60_000, 1_500, 2, 1))
         PlaybackReporter.awaitPendingWritesForTests()
         val queue = PlaybackEventQueue(files.resolve("playback-events.json"))
-        assertEquals(listOf("android-tv", "android-tv"), queue.all().map { it.client })
+        assertEquals(List(3) { "android-tv" }, queue.all().map { it.client })
+        val ended = queue.all().last()
+        assertEquals("ended", ended.outcome)
+        assertEquals(listOf(60_000L, 1_500L), listOf(ended.watched_ms, ended.stalled_ms))
+        assertEquals(listOf(2, 1), listOf(ended.stalls, ended.switches))
+        assertNull(ended.startup_ms)
 
         PlaybackReporter.flush()
-        assertEquals(2, queue.all().size)
+        assertEquals(3, queue.all().size)
         PlaybackReporter.flush()
         assertTrue(queue.all().isEmpty())
         assertEquals(2, server.requestCount)

@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.lifecycle.Lifecycle
@@ -15,10 +16,14 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
+import com.streamworks.android.data.PlaybackEvent
+import com.streamworks.android.data.PlaybackEventQueue
+import com.streamworks.android.data.PlaybackReporter
 import com.streamworks.android.player.PlaybackController
 import com.streamworks.android.player.rememberPlaybackController
 import com.streamworks.android.ui.PlayerOverlay
 import com.streamworks.android.ui.StreamworksTheme
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -61,6 +66,10 @@ class LiveRecoveryDeviceTest {
         assertEquals("${channel.origin}/b/index.m3u8", channel.url)
         assertTrue("levou $took ms", took < 9_000)
         close()
+        channel.session().let {
+            assertEquals("uma queda, uma travada: $it", 1, it.stalls)
+            assertEquals("trocou de fonte uma vez: $it", 1, it.switches)
+        }
     }
 
     /** Queda durante a pausa espera o play, e o play reabre o canal. */
@@ -78,6 +87,8 @@ class LiveRecoveryDeviceTest {
         channel.report("pausa: tocou $took ms depois do play")
         assertTrue("levou $took ms", took < 9_000)
         close()
+        // Os 15 s pausados não são travada; a reabertura depois do play é.
+        channel.session().let { assertTrue("$it", it.stalled_ms!! < 9_000 && it.switches == 0) }
     }
 
     private fun comesBack(path: String, mode: String, limit: Long) {
@@ -94,6 +105,12 @@ class LiveRecoveryDeviceTest {
         channel.report("$path $mode: parou após $held ms, voltou $took ms depois da origem")
         assertTrue("levou $took ms", took < limit)
         close()
+        channel.session().let {
+            assertEquals("uma queda, uma travada: $it", 1, it.stalls)
+            assertEquals("$it", 0, it.switches)
+            assertTrue("a origem ficou 6 s fora: $it", it.stalled_ms!! in 4_000..60_000)
+            assertTrue("tocou ao menos 16 s antes: $it", it.watched_ms!! >= 16_000)
+        }
     }
 
     private fun open(vararg paths: String) {
@@ -175,8 +192,13 @@ private class LiveChannelUnderTest(private val idle: () -> Unit = {}) {
     var shown by mutableStateOf(true)
     private lateinit var group: ChannelGroup
 
+    private val reports = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.resolve("relato-da-queda")
+
     fun prepare(vararg paths: String) {
         assumeTrue("Execute com liveOrigin", origin.isNotBlank())
+        // Guarda os relatos numa pasta do teste; a porta 9 não responde e nada sai da fila.
+        reports.deleteRecursively()
+        PlaybackReporter.configure(reports, { "http://127.0.0.1:9" }, { "" }, television = false)
         paths.forEach { set(it.substringBefore('/'), "on") }
         val variants = paths.mapIndexed { i, path ->
             ChannelVariant(id = "v$i", title = "Canal", url = "$origin/$path", source = "fonte-$i", quality = "HD", country = "BR")
@@ -190,6 +212,8 @@ private class LiveChannelUnderTest(private val idle: () -> Unit = {}) {
 
     @Composable
     fun Content() {
+        // Com Google Play Services o botão de Cast aparece e exige as cores do tema do app.
+        LocalContext.current.setTheme(R.style.AppTheme)
         StreamworksTheme {
             val active = rememberPlaybackController().require()
             controller = active
@@ -202,6 +226,14 @@ private class LiveChannelUnderTest(private val idle: () -> Unit = {}) {
     }
 
     fun stop() = onMain { controller?.stopAndClear() }
+
+    /** A sessão relatada ao fechar (PIPE-08); só pode haver uma. */
+    fun session(): PlaybackEvent {
+        runBlocking { PlaybackReporter.awaitPendingWritesForTests() }
+        val event = PlaybackEventQueue(reports.resolve("playback-events.json")).all().single { it.outcome == "ended" }
+        report("sessão: assistiu ${event.watched_ms} ms, parou ${event.stalled_ms} ms em ${event.stalls}, trocou ${event.switches}")
+        return event
+    }
 
     /** Espera tocar por tempo bastante para o canal contar como estável. */
     fun settle() {

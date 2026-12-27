@@ -8,21 +8,29 @@
  * quadro e uma classe curta do erro. O backend soma por run e o funil do run
  * mostra a taxa de sucesso.
  *
+ * Quem abriu relata ainda um `ended` ao terminar (PIPE-08): tempo assistido,
+ * travadas, tempo parado e trocas automáticas de fonte (`watchMeter.ts`).
+ *
  * Os eventos esperam num lote guardado no `localStorage` e saem alguns
  * segundos depois, ou na hora em que a página fecha. Resposta perdida não
  * conta duas vezes: o backend descarta o `id` repetido.
  */
 import { isElectron, sendPlaybackEvents } from '@/api/client'
+import type { WatchSummary } from '@/lib/watchMeter'
 
 export type PlaybackKind = 'live' | 'vod'
 
 export interface PlaybackEvent {
   id: string
   kind: PlaybackKind
-  outcome: 'started' | 'failed'
+  outcome: 'started' | 'failed' | 'ended'
   client: string
   startup_ms?: number
   error?: string
+  watched_ms?: number
+  stalled_ms?: number
+  stalls?: number
+  switches?: number
 }
 
 const STORAGE_KEY = 'streamworks.playback-events'
@@ -72,7 +80,8 @@ export function pendingPlaybackEvents(): PlaybackEvent[] {
 
 export function reportPlayback(
   event: { kind: PlaybackKind; outcome: 'started'; startupMs: number }
-    | { kind: PlaybackKind; outcome: 'failed'; error: string },
+    | { kind: PlaybackKind; outcome: 'failed'; error: string }
+    | { kind: PlaybackKind; outcome: 'ended'; watch: WatchSummary },
 ): void {
   const entry: PlaybackEvent = {
     id: eventId(),
@@ -81,7 +90,13 @@ export function reportPlayback(
     client: isElectron() ? 'hub' : 'pwa',
   }
   if (event.outcome === 'started') entry.startup_ms = Math.max(0, Math.round(event.startupMs))
-  else entry.error = errorClass(event.error)
+  else if (event.outcome === 'failed') entry.error = errorClass(event.error)
+  else {
+    entry.watched_ms = event.watch.watchedMs
+    entry.stalled_ms = event.watch.stalledMs
+    entry.stalls = event.watch.stalls
+    entry.switches = event.watch.switches
+  }
   save([...load(), entry].slice(-MAX_PENDING))
   if (timer === null) {
     timer = setTimeout(() => {

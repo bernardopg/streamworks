@@ -41,6 +41,7 @@ import com.streamworks.android.addons.LocalAddonBackend
 import com.streamworks.android.data.validatedHttpToken
 import com.streamworks.android.data.PlaybackAttemptTracker
 import com.streamworks.android.data.PlaybackReporter
+import com.streamworks.android.data.watchState
 import androidx.media3.session.MediaSession
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -255,7 +256,10 @@ class PlaybackController(context: Context) {
             else saveProgress()
         }
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-            if (reason == Player.DISCONTINUITY_REASON_SEEK && !ownSeek) live.hold()
+            if (reason == Player.DISCONTINUITY_REASON_SEEK && !ownSeek) {
+                live.hold()
+                afterSeek = true
+            }
             saveProgress()
         }
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -296,6 +300,35 @@ class PlaybackController(context: Context) {
             // A transmissão terminou durante a pausa: o play reabre o canal.
             else if (activePlayer.playbackState == Player.STATE_ENDED) recoverEnded()
         }
+        // Depois dos outros avisos da mesma mudança: a recuperação já foi decidida.
+        override fun onEvents(player: Player, events: Player.Events) = watch()
+    }
+
+    // ---- Travadas e trocas de fonte (PIPE-08) -------------------------------
+
+    /** A espera em curso vem de um salto ou da ida para o Cast, não da transmissão. */
+    private var afterSeek = false
+    /** Fonte que a tela vai abrir sozinha; até lá o canal está parado, não encerrado. */
+    private var automaticUrl: String? = null
+
+    /** A tela vai abrir [url] sem ninguém pedir. Outra escolha no meio vale como pedido. */
+    fun switchingTo(url: String) {
+        automaticUrl = url
+        watch()
+    }
+
+    private fun watch() {
+        val player = activePlayer
+        if (player.isPlaying) afterSeek = false
+        attempts.watch(
+            watchState(
+                playing = player.isPlaying,
+                playWhenReady = player.playWhenReady,
+                recovering = recoveringState.value || automaticUrl != null,
+                afterSeek = afterSeek,
+                buffering = player.playbackState == Player.STATE_BUFFERING,
+            ),
+        )
     }
     private val castNoticeState = androidx.compose.runtime.mutableStateOf<String?>(null)
     val castNotice: String? get() = castNoticeState.value
@@ -345,8 +378,11 @@ class PlaybackController(context: Context) {
             activePlayer.stop()
             activePlayer.clearMediaItems()
         }
+        val kind = if (resumePlayback) "vod" else "live"
+        if (url == automaticUrl) attempts.beginAutomatic(kind, otherSource = url != currentUrl) else attempts.begin(kind)
+        automaticUrl = null
+        afterSeek = false
         currentUrl = url
-        attempts.begin(if (resumePlayback) "vod" else "live")
         currentProgressKey = progressKey?.takeIf { resumePlayback }
         currentReloadToken = reloadToken
         resumable = resumePlayback
@@ -755,6 +791,7 @@ class PlaybackController(context: Context) {
         // A reabertura agendada era do player que está saindo.
         if (item != null) cancelRecovery()
         activePlayer.pause()
+        afterSeek = true
         live.reopened()
         activePlayerState.value = target
         castingState.value = target === castPlayer
@@ -780,6 +817,8 @@ class PlaybackController(context: Context) {
     /** Stops hidden audio/video when the overlay is dismissed. */
     fun stopAndClear() {
         saveProgress()
+        attempts.end()
+        automaticUrl = null
         resumable = false
         cancelRecovery()
         currentProgressKey = null
@@ -803,6 +842,7 @@ class PlaybackController(context: Context) {
 
     fun release() {
         saveProgress()
+        attempts.end()
         progressHandler.removeCallbacks(progressTick)
         cancelRecovery()
         localPlayer.removeListener(progressListener)

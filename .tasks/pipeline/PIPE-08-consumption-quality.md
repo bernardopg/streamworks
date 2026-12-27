@@ -19,7 +19,7 @@ tamanho. Medir o que o usuário sente, separado do probe.
 
 ## Passos de implementação
 
-- [ ] Startup, buffering e fallback medidos no Hub e no Android, separados do probe.
+- [x] Startup, buffering e fallback medidos no Hub e no Android, separados do probe.
 - [x] Logos: fontes confiáveis por canal, cache negativo com TTL, cobertura por fonte.
 - [x] EPG: cobertura por canal e por horário; `tvg-id` ambíguo.
 - [x] VOD: métricas separadas do linear.
@@ -59,5 +59,8 @@ tamanho. Medir o que o usuário sente, separado do probe.
   um. Canal numerado ("Globo RJ 2") e id usado por canais diferentes ficam sem
   guia de propósito. O teto é baixo: 2.500 canais de TV não têm par em nenhum
   XMLTV, em boa parte canais 24h de um título só.
-- Falta do primeiro passo: abertura e falha já vêm dos clientes (`playback`,
-  AUD-19); travada no meio (buffering) e troca de fonte ainda não são eventos.
+- 2026-12-27, travadas e trocas de fonte: os clientes relatam um evento `ended`
+  por sessão e o funil ganha `playback.sessoes` (regras em
+  `docs/catalog-auth-v2.md`). Conferido no emulador com quedas reais de HLS e
+  MPEG-TS contra a origem sintética (`LiveRecoveryDeviceTest`). A primeira
+  leitura de produção depende do Hub publicado e do app atualizado.
