@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import subprocess
+import sys
 from http import HTTPStatus
 from pathlib import Path
 
@@ -31,6 +33,28 @@ def test_gc_drops_expired_sessions_without_killing_finished_processes(
     assert crs._transcode_sessions == {}
     assert finished.terminated is False
     assert not (tmp_path / "transcode" / "acabou").exists()
+
+
+def test_server_shutdown_stops_the_conversion_that_is_still_running(
+    tmp_path: Path,
+) -> None:
+    # Grupo próprio, como o ffmpeg de verdade: o sinal do servidor não chega.
+    running = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True
+    )
+    finished = Proc(returncode=0)
+    crs._transcode_sessions["tocando"] = {"proc": running}
+    crs._transcode_sessions["acabou"] = {"proc": finished}
+    (tmp_path / "transcode" / "tocando").mkdir(parents=True)
+
+    try:
+        crs._stop_transcode_sessions()
+        assert running.poll() is not None
+    finally:
+        running.kill()
+        running.wait()
+    assert crs._transcode_sessions == {}
+    assert not (tmp_path / "transcode" / "tocando").exists()
 
 
 def test_transcode_process_stderr_is_drained_in_background(

@@ -57,3 +57,51 @@ def test_relay_txt_master(monkeypatch):
         b"/hls-proxy?url=https%3A%2F%2Fexample.test%2Fvariant.txt"
         in handler.wfile.getvalue()
     )
+
+
+MANIFEST = b"#EXTM3U\n#EXTINF:5,\nseg.ts\n"
+REWRITTEN = b"#EXTM3U\n#EXTINF:5,\n/hls-proxy?url=https%3A%2F%2Fexample.test%2Fseg.ts\n"
+
+
+@pytest.mark.parametrize(
+    "name,mime,body,expected",
+    [
+        # Chave AES-128 que a origem rotula como playlist: 16 bytes intactos.
+        (
+            "a.key",
+            "application/vnd.apple.mpegurl",
+            bytes(range(240, 256)),
+            bytes(range(240, 256)),
+        ),
+        # MPEG-TS sem MIME de vídeo numa URL .m3u8.
+        ("a.m3u8", "application/octet-stream", b"G@\x11" * 80, b"G@\x11" * 80),
+        ("a.key", "application/vnd.apple.mpegurl", MANIFEST, REWRITTEN),
+        ("a.m3u8", "text/html", b"\xef\xbb\xbf\r\n" + MANIFEST, b"\n" + REWRITTEN),
+        ("a.m3u8", "application/vnd.apple.mpegurl", b"", b"\n"),
+    ],
+)
+def test_proxy_only_rewrites_real_manifests(monkeypatch, name, mime, body, expected):
+    url = f"https://example.test/{name}"
+    relay = server.HlsRelay()
+    monkeypatch.setattr(relay, "refresh", lambda: None)
+    relay.allowed_urls.add(url)
+    response = io.BufferedReader(io.BytesIO(body))
+    response.headers = Message()
+    response.headers["Content-Type"] = mime
+    response.geturl = lambda: url
+    response.status = 200
+    monkeypatch.setattr(server, "urlopen", lambda *a, **kw: response)
+    headers = {}
+    handler = SimpleNamespace(
+        headers={},
+        wfile=io.BytesIO(),
+        send_header=headers.__setitem__,
+        send_response=lambda status: None,
+        end_headers=lambda: None,
+    )
+    server.hls_proxy_response(handler, relay, url)
+    assert handler.wfile.getvalue() == expected
+
+
+def test_body_without_peek_keeps_the_declared_type():
+    assert server._body_is_not_manifest(object()) is False
