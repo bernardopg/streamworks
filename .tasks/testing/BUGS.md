@@ -1413,3 +1413,15 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   sai de um checkout limpo e não tinha esses arquivos (conferido no zip).
 - Correção (2026-12-27): `files` com `out/` e as licenças, e filtro em `config/`.
   Regressão em `packagedElectron.spec.ts`.
+
+## O "voltar" do celular não fechava o player do Hub
+
+- Onde: `apps/hub/src/renderer/src/App.tsx`; achado pela COV-14 (fluxo 6 do
+  roteiro) em 2026-12-27.
+- Ambiente: Hub no navegador ou instalado como PWA.
+- Esperado: com o player, a busca ou uma ficha aberta, voltar fecha a camada e
+  deixa a lista onde estava. Observado: a página de baixo mudava com o player
+  ainda na tela, e com uma página só no histórico o app fechava.
+- Correção (2026-12-27): `useBackToClose` dá uma entrada do histórico a cada
+  camada. Regressão em `useBackToClose.test.tsx` e
+  `apps/hub/e2e/backToList.spec.ts`.

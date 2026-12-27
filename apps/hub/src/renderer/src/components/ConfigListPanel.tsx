@@ -7,6 +7,7 @@ import {
   KIND_SPECS, SOURCE_TYPES, filterItems, formatDate, itemDate, itemLabel, sortItems, validateFields,
 } from '@/lib/configItems'
 import type { KindSpec, SortKey, StateSpec } from '@/lib/configItems'
+import { useBackToClose } from '@/hooks/useBackToClose'
 
 const PAGE = 50
 
@@ -58,6 +59,7 @@ function ItemEditor({ kind, spec, item, busy, error, onClose, onSubmit, onDelete
   const [touched, setTouched] = useState(false)
   const firstField = useRef<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null>(null)
 
+  useBackToClose(true, onClose)
   useEffect(() => { firstField.current?.focus() }, [])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }

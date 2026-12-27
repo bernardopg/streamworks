@@ -131,7 +131,8 @@ async function freePort(): Promise<number> {
 
 export interface RealBackendOptions {
   channels?: SyntheticChannel[]
-  indexedCatalog?: boolean
+  /** `true` publica os quatro cards padrão; uma lista de nomes, um card por nome. */
+  indexedCatalog?: boolean | string[]
   /** O Electron só reaproveita backend na 8472; o navegador usa porta livre. */
   port?: number
   /** AUD-42: cada item vira `data/run-state/run-<run_id>.json`. */
@@ -193,15 +194,16 @@ manifest = {"run_id":"e2e", "contract":VOD_SNAPSHOT_CONTRACT,
 
 // O logo só existe no índice e no cache. O proxy precisa autorizá-lo antes
 // de ler o cache, sem consultar DNS nem usar uma imagem externa.
-function writeCatalog(root: string, origin: string) {
+function writeCatalog(root: string, origin: string, names: string[]) {
   const script = `
-import sys
+import json, sys
 from pathlib import Path
 import channel_index
 from control_room_server import _write_logo_proxy_cache
 
 cards = []
-for key, name, country, health, adult, paths in [
+named = [(f"card-{i}", name, "BR", "ok", False, ["live"]) for i, name in enumerate(json.loads(sys.argv[2]))]
+for key, name, country, health, adult, paths in named or [
     ("arena-ar", "Arena Sul", "AR", "ok", False, ["ar"]),
     ("arena-br", "Arena Brasil", "BR", "ok", False, ["live", "news"]),
     ("reserva", "Arena Reserva", "BR", "falhou", False, ["reserva"]),
@@ -219,7 +221,7 @@ for key, name, country, health, adult, paths in [
                       sports=[], adult=adult, logo=logo, logo_candidates=[], variants=variants))
 channel_index.write(Path("../data/channel_index.db"), cards, {"run_id":"e2e", "cards":str(len(cards))})
 `
-  const result = spawnSync(pythonBin(), ['-c', script, origin], {
+  const result = spawnSync(pythonBin(), ['-c', script, origin, JSON.stringify(names)], {
     cwd: join(root, 'src'), env: { PATH: process.env.PATH, HOME: join(root, 'home') }, encoding: 'utf8',
   })
   if (result.status !== 0) throw new Error(result.stderr)
@@ -306,7 +308,7 @@ export async function startRealBackend(options: RealBackendOptions = {}): Promis
     ...(options.originCertificate ? { SSL_CERT_FILE: options.originCertificate } : {}),
   }
   mkdirSync(env.HOME)
-  if (options.indexedCatalog) writeCatalog(root, origin.url)
+  if (options.indexedCatalog) writeCatalog(root, origin.url, Array.isArray(options.indexedCatalog) ? options.indexedCatalog : [])
   const child: ChildProcess = spawn(pythonBin(), [join(root, 'src', 'control_room_server.py'), '--port', String(port)], {
     cwd: root,
     env,

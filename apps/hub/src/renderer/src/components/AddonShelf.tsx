@@ -8,6 +8,7 @@ import type { AddonSection } from '@/lib/cinemaSections'
 import { deferEffect } from '@/lib/deferEffect'
 import { ADDON_TITLE_INTENT_EVENT, peekAddonTitle, takeAddonTitle } from '@/lib/cinemaIntent'
 import AddonSources from './AddonSources'
+import { useBackToClose } from '@/hooks/useBackToClose'
 
 // ADD-04/ADD-06: o que os addons do usuário entregam aparece no Cinema como
 // fileiras; a ficha lista os streams por addon. Todo texto de addon é texto
@@ -241,6 +242,7 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
   const isSeries = item.type === 'series' || (bySection && (meta?.videos.length ?? 0) > 0)
   const shown = meta ?? item
 
+  useBackToClose(true, onClose)
   useEffect(() => {
     dialogRef.current?.focus()
     const onKeyDown = (event: KeyboardEvent) => {

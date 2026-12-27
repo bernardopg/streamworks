@@ -30,6 +30,7 @@ import { openAddonTitle, openSeries } from '@/lib/cinemaIntent'
 import { CINEMA_SLUG, LIVE_SLUG, OPERATIONS_SLUG, PLAYLISTS_SLUG, parseRoute, routeHash } from '@/lib/routes'
 import type { OperationsTab } from '@/lib/routes'
 import { ADDON_SETTINGS_HASH, addonUrlFromHash, stashAddonLink } from '@/lib/addonLink'
+import { useBackToClose } from '@/hooks/useBackToClose'
 
 const OperationsPanel = lazy(() => import('@/components/OperationsPanel'))
 const StatsPanel = lazy(() => import('@/components/StatsPanel'))
@@ -364,6 +365,7 @@ export default function App() {
     void resumeVod(channel).then(([current, sources]) => play(current, sources, mode))
   }, [beginOpening, openPlayer])
 
+  const closeSearch = useCallback(() => setSearchOpen(false), [])
   const closePlayer = useCallback(() => {
     playRequest.current += 1
     setPlayer(p => ({ ...p, isOpen: false, channel: null, minimized: false }))
@@ -408,6 +410,9 @@ export default function App() {
   const switchPlayerMode = useCallback((mode: 'inline' | 'mpv') => {
     setPlayer(p => p.mode === mode ? p : { ...p, mode })
   }, [])
+
+  useBackToClose(player.isOpen && !player.minimized, closePlayer)
+  useBackToClose(searchOpen, closeSearch)
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -540,6 +545,7 @@ export default function App() {
     return map
   }, [categories, categoryData, fullBrands, sidebarPreferences.preferences.custom])
 
+  const syncedHash = useRef(window.location.hash)
   const navigate = useCallback((slug: string, tab: OperationsTab = 'overview') => {
     setKids(false)
     const route = routeHash(slug, tab)
@@ -549,6 +555,7 @@ export default function App() {
     setActiveBrand(null)
     setSidebarOpen(false)
     if (window.location.hash !== route) window.history.pushState(null, '', route)
+    syncedHash.current = window.location.hash
   }, [])
 
   const selectCategory = useCallback((slug: string) => {
@@ -570,6 +577,9 @@ export default function App() {
         window.location.replace(ADDON_SETTINGS_HASH)
         return
       }
+      // Voltar que só fecha o player ou a busca não muda a página de baixo.
+      if (window.location.hash === syncedHash.current) return
+      syncedHash.current = window.location.hash
       setKids(false)
       const route = parseRoute(window.location.hash)
       setActiveCategory(route.slug)
@@ -848,7 +858,7 @@ export default function App() {
 
         {searchOpen && (
           <SearchOverlay
-            onClose={() => setSearchOpen(false)}
+            onClose={closeSearch}
             onPlay={openPlayer}
             onOpenSeries={series => {
               openSeries(series)
