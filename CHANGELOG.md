@@ -77,6 +77,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Hub no celular: o "voltar" (botão do Android ou gesto do Safari) fecha o
+  player, a busca ou a ficha aberta. Antes trocava a página por baixo ou saía do
+  app.
 - Hub para Linux: atualizar o app agora traz as listas de configuração criadas
   depois da primeira instalação (aliases de logo, por exemplo), sem tocar nas
   que já existem.

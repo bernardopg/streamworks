@@ -228,7 +228,9 @@ vi.mock('@/components/HubPanel', () => ({
 }))
 
 describe('App', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    // O teste anterior pode ter saído com o player aberto; o histórico ainda volta.
+    await waitFor(() => expect((window.history.state as { layer?: number } | null)?.layer ?? 0).toBe(0))
     vi.resetAllMocks()
     // A rota vive no hash; sem isto um teste começa onde o anterior parou.
     window.history.replaceState(null, '', '#/hub')

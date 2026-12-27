@@ -19,6 +19,7 @@ import { deferEffect } from '@/lib/deferEffect'
 import { asChannel, AUDIO_TEXT, tmdbImage, vodPlayback } from '@/lib/vod'
 import type { VodPlayback } from '@/lib/vod'
 import { peekSeries, SERIES_INTENT_EVENT, takeSeries } from '@/lib/cinemaIntent'
+import { useBackToClose } from '@/hooks/useBackToClose'
 
 interface Props {
   kids?: boolean
@@ -547,6 +548,7 @@ function MetaDetails({ meta, genres = meta?.genres, audio, accent }: { meta?: Vo
 
 function useDrawer(onClose: () => void) {
   const dialogRef = useRef<HTMLElement>(null)
+  useBackToClose(true, onClose)
   useEffect(() => {
     dialogRef.current?.focus()
     const onKeyDown = (event: KeyboardEvent) => {

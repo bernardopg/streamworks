@@ -139,6 +139,22 @@ O que conferir a cada mudança de interface do Hub: a página "Ao vivo", a
 busca com o teclado aberto nos três escopos, o player em pé (pausar, trocar
 de fonte) e o mini-player.
 
+### Conferência no simulador de iOS (2026-12-27): voltar e segundo plano
+
+iPhone 17 Pro simulado, iOS 27.2, backend sintético com 144 canais e a origem
+contínua de `apps/hub/e2e/liveOrigin.ts`. Passos 6 e 8 do
+[roteiro de fluxos](device-flows.md).
+
+| Verificação | Observado |
+| --- | --- |
+| "Voltar" do Safari com o player aberto | Fecha o player; a lista rolada continua no mesmo card |
+| "Avançar" depois de fechar | Fica na lista, sem reabrir nada |
+| Canal tocando, 15 s em segundo plano | Volta a tocar sozinho em até 6 s, cerca de 5 s mais atrás do ao vivo |
+
+Numa das aberturas, com a máquina ocupada, o canal demorou mais que o prazo do
+gesto e o Safari mostrou o botão de tocar em vez de iniciar com som. O gesto de
+arrastar da borda e o iPhone físico continuam por conferir.
+
 ### Conferência no simulador de iOS (2026-12-26): direto da origem
 
 iPhone 17 Pro simulado, iOS 27.2, com o backend sintético dos testes

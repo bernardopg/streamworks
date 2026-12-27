@@ -20,7 +20,7 @@ gravação e medição de quadros.
 
 ## Passos de implementação
 
-- [ ] Roteiro de fluxos (abrir, catálogo, busca, player ao vivo, VOD, voltar, rotação, segundo plano) versionado em `docs/`.
+- [x] Roteiro de fluxos (abrir, catálogo, busca, player ao vivo, VOD, voltar, rotação, segundo plano) versionado em `docs/`. Em [device-flows.md](../../docs/platforms/device-flows.md).
 - [ ] PWA no Safari do iOS Simulator: instalação na tela inicial, playback HLS nativo, retomada após segundo plano.
 - [ ] App Android no emulador e em aparelho: playback, rede caindo e voltando, troca de orientação, controle remoto do Hub.
 - [x] Electron empacotado no Linux: primeiro uso, backend embutido, atualização de catálogo, playback com fallback. `apps/hub/e2e/packagedElectron.spec.ts` roda no `hub-e2e` com o pacote do `npm run package:linux:dir` e pasta pessoal vazia. Dois defeitos em [BUGS.md](BUGS.md).

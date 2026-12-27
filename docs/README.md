@@ -47,6 +47,7 @@ Documentos de trabalho em andamento. O estado das tarefas vive em
 - [Benchmarks do app Android](platforms/android-benchmarks.md) — linha de base e antes/depois por tarefa, em aparelho físico.
 - [Revisão do app Android](platforms/android-review.md) — revisão nativa e testes no Moto G7.
 - [PWA no iPhone e iPad](platforms/mobile-ios-plan.md) — plano das fases de iOS.
+- [Roteiro de fluxos por plataforma](platforms/device-flows.md) — o que os testes provam e o que se confere na tela.
 - [IzzyOnDroid](platforms/izzyondroid-rfp.md) — pedido de inclusão, ainda não aberto.
 
 ## Histórico
