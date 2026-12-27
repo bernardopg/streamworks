@@ -130,7 +130,8 @@ internal fun LazyListScope.homeContent(
         }
     }
 
-    if (homeFocus == HomeFocus.FAVORITES || homeFocus == HomeFocus.RECENTS) {
+    val libraryOnly = homeFocus == HomeFocus.FAVORITES || homeFocus == HomeFocus.RECENTS
+    if (tv && libraryOnly) {
         val title: String
         val library: LibraryCards
         val accent: Color
@@ -170,6 +171,9 @@ internal fun LazyListScope.homeContent(
     }
 
     if (selectedCategory == null && !live) {
+        if (libraryOnly) item(key = "library") {
+            Text("Minha lista", Modifier.padding(horizontal = 18.dp), color = SW.TextPrimary, style = MaterialTheme.typography.headlineSmall)
+        }
         if (favoriteCards.cards.isNotEmpty()) {
             item(key = "favs") {
                 CategoryRail(
@@ -201,6 +205,7 @@ internal fun LazyListScope.homeContent(
                 )
             }
         }
+        if (libraryOnly && (favoriteCards.cards.isNotEmpty() || recents.cards.isNotEmpty())) return
         item(key = "explore") {
             Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (favoriteCards.cards.isEmpty() && recents.cards.isEmpty()) {
@@ -275,7 +280,7 @@ internal fun LazyListScope.homeContent(
 
     if (snap.channelCount == 0 && !syncing && selectedCategory == null) {
         item(key = "empty-catalog") {
-            StateMessage("Nenhum canal disponível.", "Atualizar catálogo", vm::sync, requestFocus = false)
+            StateMessage("Nenhum canal disponível.", if (tv) "Atualizar catálogo" else null, vm::sync, requestFocus = false)
         }
         return
     }

@@ -47,12 +47,7 @@ fun StreamworksApp(
             ) {
                 val vm: CatalogViewModel = viewModel()
                 androidx.compose.runtime.LaunchedEffect(startup, startupToken) {
-                    when {
-                        startup?.startsWith("cat:") == true -> vm.selectCategory(startup.removePrefix("cat:"))
-                        startup == "favorites" -> vm.showFavorites()
-                        startup == "recents" -> vm.showRecents()
-                        startup == "addons" -> vm.openRemote("addons")
-                    }
+                    vm.openShortcut(startup, formFactor)
                 }
                 if (formFactor == FormFactor.TV && !isInPip) {
                     val density = androidx.compose.ui.platform.LocalDensity.current

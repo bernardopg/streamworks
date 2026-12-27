@@ -95,6 +95,21 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     private var posters: RemoteHubState? = null
     private var nextJob: Job? = null
 
+    // O estado da grade só pode ser restaurado com as páginas que a compõem.
+    // A TV e as telas de operação continuam encerrando a sessão ao sair.
+    private var cinemaSession: Pair<String, String>? = null
+    private var cinemaSince = 0L
+
+    internal fun resumeCinema(base: String, destination: String) {
+        val session = base to destination
+        val now = android.os.SystemClock.elapsedRealtime()
+        // O processo pode viver dias: depois do prazo o Cinema relê o servidor.
+        if (cinemaSession == session && state.value.error == null && now - cinemaSince < CINEMA_SESSION_MS) return
+        connect(base, destination)
+        cinemaSession = session
+        cinemaSince = now
+    }
+
     /** `stats` abre Estatísticas; qualquer outro destino abre o Cinema. */
     fun connect(base: String, destination: String, searchSeries: VodTitle? = null) {
         disconnect()
@@ -200,6 +215,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun disconnect() {
+        cinemaSession = null
         job?.cancel()
         discovery?.cancel()
         resolveJob?.cancel()
@@ -487,6 +503,7 @@ internal fun ChannelGroup.withCurrentSources(current: List<VodSource>): ChannelG
 
 /** Fontes guardadas com um título do histórico: cada uma é uma chance de reencontrá-lo. */
 private const val MAX_SOURCE_IDS = 6
+private const val CINEMA_SESSION_MS = 30 * 60_000L
 
 /**
  * O título no histórico: o id é o do título, e as fontes vão junto, a que toca

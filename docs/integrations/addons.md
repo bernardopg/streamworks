@@ -81,8 +81,8 @@ streamworks addons remove <id>
 
 ### Pelo aparelho Android
 
-O app tem a tela **Addons** no menu lateral. Todo aparelho pareado vê a
-lista. Para instalar, habilitar e remover por ali, o token do aparelho
+O app tem a tela **Addons** em Configurações (a engrenagem no topo). Todo
+aparelho pareado vê a lista. Para instalar, habilitar e remover por ali, o token do aparelho
 precisa do escopo `addons`, que não vem no token padrão:
 
 - no Hub, em Configurações → Aparelhos, marque "Este aparelho pode instalar
@@ -259,7 +259,7 @@ Os canais, filmes e séries aparecem no Cinema, em **Addons** (uma fileira de
 cada), e na busca dos addons. No Android e na TV eles aparecem na aba
 **Addons** do Cinema, lidos do mesmo servidor.
 
-No celular Android o mesmo quadro fica na tela **Addons** do menu lateral
+No celular Android o mesmo quadro fica em Configurações → **Addons**
 e exige o escopo `addons` no token do aparelho. A TV mostra, habilita e
 remove a lista, mas não a cria.
 

@@ -30,7 +30,7 @@ Emulador de celular API 37 (1080×2400, 420 dpi), build debug, catálogo com
 | 4 | Cartões | Subtítulo repete o nome em caixa alta ("SportyNet / SPORTYNET") | ruído; ocupa linha que podia ter o programa atual |
 | 5 | Cartões | Logo recortado num quadrado dentro do cartão, com selos ("FHD", "9 fontes") por cima do logo | logos cortados e poluídos |
 | 6 | Cabeçalho | Três botões redondos iguais (menu, busca, atualizar) e uma linha técnica ("30513 canais · 113 fontes · 50d") | aparência de ferramenta, não de produto |
-| 7 | Navegação | Drawer lateral como navegação principal, misturando "Operações" com Favoritos e categorias | quem assiste vê telas de operação |
+| 7 | Navegação | Drawer lateral como navegação principal, misturando "Operações" com Favoritos e categorias | quem assiste vê telas de operação; resolvido na UX-05 com barra inferior e Configurações |
 | 8 | Ficha | Fontes exibidas pelo nome técnico (`br-xxxx-03`) | exposição de detalhe interno; não ajuda a escolher |
 | 9 | Ficha | Bottom sheet com metade da tela; sem fundo, sem programa atual | sem contexto para decidir assistir |
 | 10 | Geral | Chips de categoria com contagens grandes ("Todos 20982") | número não ajuda a escolher |

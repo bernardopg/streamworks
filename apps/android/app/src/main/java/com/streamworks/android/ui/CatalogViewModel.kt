@@ -457,7 +457,10 @@ class CatalogViewModel internal constructor(app: Application, offline: CatalogSn
     val reportedUrls = prefs.reportedUrls
     private val _remoteDestination = MutableStateFlow<String?>(null)
     val remoteDestination = _remoteDestination.asStateFlow()
-    fun openRemote(destination: String) { _remoteDestination.value = destination; closeSearch() }
+    fun openRemote(destination: String) {
+        _remoteDestination.value = destination
+        if (searchOpen.value) closeSearch()
+    }
     var searchSeries: VodTitle? = null
         private set
 
@@ -576,10 +579,15 @@ class CatalogViewModel internal constructor(app: Application, offline: CatalogSn
         _searchOpen.value = true
         DiagnosticsLogger.log("ui", "search_opened")
     }
-    fun closeSearch() {
+    // No toque, a seção volta aos mesmos resultados e à mesma posição.
+    internal fun hideSearch() {
         _searchOpen.value = false
-        _query.value = ""
         DiagnosticsLogger.log("ui", "search_closed")
+    }
+
+    fun closeSearch() {
+        hideSearch()
+        _query.value = ""
     }
 
     private var homeRailsFor: CatalogSnapshot? = null
@@ -626,6 +634,29 @@ class CatalogViewModel internal constructor(app: Application, offline: CatalogSn
         syncJob = viewModelScope.launch {
             syncCatalog()
             syncPreferences()
+        }
+    }
+
+    internal val touchNavigation by lazy { TouchNavigation(this) }
+
+    internal fun openShortcut(startup: String?, formFactor: FormFactor) {
+        if (startup == null) return
+        if (formFactor != FormFactor.TV) {
+            closeRemote()
+            closeDetails()
+            if (searchOpen.value) closeSearch()
+            touchNavigation.settings = false
+            touchNavigation.detailState.value = null
+        }
+        when {
+            startup.startsWith("cat:") -> selectCategory(startup.removePrefix("cat:"))
+            startup == "favorites" -> showFavorites()
+            startup == "recents" -> showRecents()
+            startup == "addons" -> openRemote("addons")
+        }
+        if (formFactor != FormFactor.TV) {
+            val section = touchSection(selectedCategory.value, homeFocus.value, false, null)
+            touchNavigation.reset(section)
         }
     }
 

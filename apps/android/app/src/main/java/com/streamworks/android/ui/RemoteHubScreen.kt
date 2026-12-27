@@ -96,18 +96,27 @@ internal fun RemoteHubScreen(
     recent: LibraryCards = LibraryCards.EMPTY,
     searchSeries: VodTitle? = null,
     onUpNext: (UpNext) -> Unit = {},
+    navigation: TouchNavigation? = null,
 ) {
     val vm: RemoteHubViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(base, destination, searchSeries) { vm.connect(base, destination, searchSeries) }
-    DisposableEffect(vm) { onDispose { vm.disconnect() } }
+    val operation = destination == "stats" || destination == "addons"
+    val keepCinema = navigation != null && !operation && searchSeries == null
+    LaunchedEffect(base, destination, searchSeries) {
+        if (keepCinema) vm.resumeCinema(base, destination) else vm.connect(base, destination, searchSeries)
+    }
+    DisposableEffect(vm, keepCinema) { onDispose { if (!keepCinema) vm.disconnect() } }
     // Com o player por cima, esta tela fica parada embaixo: não toma o voltar
     // nem prende o foco. Antes o voltar do player fechava o Cinema inteiro.
     // Estatísticas: o foco começa no "Voltar", que existe desde o primeiro
     // quadro; os blocos só aparecem depois de ~1 MB de resposta.
     val statsBack = remember { FocusRequester() }
     CompositionLocalProvider(LocalRemoteActive provides active) {
-        FocusTrap(Modifier.fillMaxSize().appBackground().behindOverlay(!active), initial = if (destination == "stats" || destination == "addons") statsBack else null) {
+        FocusTrap(
+            Modifier.fillMaxSize().appBackground().behindOverlay(!active),
+            trap = navigation == null || operation || navigation.detail != null,
+            initial = if (operation) statsBack else null,
+        ) {
             if (destination == "stats") {
                 BackHandler(enabled = active, onBack = onClose)
                 StatsScreen(state, onRetry = vm::loadStats, onClose = onClose, backFocus = statsBack)
@@ -115,7 +124,7 @@ internal fun RemoteHubScreen(
                 BackHandler(enabled = active, onBack = onClose)
                 AddonsScreen(state, vm, onClose = onClose, backFocus = statsBack)
             } else {
-                CinemaScreen(state, vm, onClose, onPlay, recent, fromSearch = searchSeries != null, onUpNext = onUpNext)
+                CinemaScreen(state, vm, onClose, onPlay, recent, fromSearch = searchSeries != null, onUpNext = onUpNext, navigation = navigation)
             }
         }
     }
@@ -132,7 +141,7 @@ internal val LocalRemoteActive = staticCompositionLocalOf { true }
  * existem no primeiro quadro.
  */
 @Composable
-internal fun FocusTrap(modifier: Modifier = Modifier, initial: FocusRequester? = null, content: @Composable () -> Unit) {
+internal fun FocusTrap(modifier: Modifier = Modifier, initial: FocusRequester? = null, trap: Boolean = true, content: @Composable () -> Unit) {
     val root = remember { FocusRequester() }
     val keyboard = wantsInitialFocus()
     val active = LocalRemoteActive.current
@@ -150,10 +159,10 @@ internal fun FocusTrap(modifier: Modifier = Modifier, initial: FocusRequester? =
     Box(
         modifier
             .focusRequester(root)
-            .recoversFocus(active, root)
+            .recoversFocus(active && trap, root)
             // Sem `canFocus`: o próprio contêiner não pode ficar com o foco, que
             // de lá não entra nos itens com as setas.
-            .focusProperties { onExit = { if (active) cancelFocusChange() } }
+            .focusProperties { onExit = { if (active && trap) cancelFocusChange() } }
             .focusGroup(),
     ) { content() }
 }
@@ -305,15 +314,22 @@ internal fun CinemaScreen(
     state: RemoteHubState, vm: RemoteHubViewModel, onClose: () -> Unit,
     onPlay: (ChannelGroup) -> Unit, recent: LibraryCards, fromSearch: Boolean = false,
     onUpNext: (UpNext) -> Unit = {},
+    navigation: TouchNavigation? = null,
 ) {
-    var detail by remember { mutableStateOf<VodTitle?>(null) }
+    var detail by navigation?.detailState ?: remember { mutableStateOf<VodTitle?>(null) }
+    androidx.compose.runtime.SideEffect { navigation?.showingEpisodes = state.series != null }
     // Ao fechar a ficha, o foco volta ao pôster que a abriu (senão a grade
     // fica sem nada focado e o controle "some" na TV).
     var returnId by remember { mutableStateOf<String?>(null) }
     val returnFocus = remember { FocusRequester() }
     val firstTab = remember { FocusRequester() }
     // A grade continua na mesma linha quando a série sai da tela.
-    val posters = androidx.compose.runtime.key(state.kind, state.query) { rememberLazyGridState() }
+    val posters = navigation?.posters ?: androidx.compose.runtime.key(state.kind, state.query) { rememberLazyGridState() }
+    if (navigation != null) {
+        LaunchedEffect(state.kind, state.query, state.section) {
+            navigation.posterFilter(state.kind, state.query, state.section)
+        }
+    }
     val keyboardFocus = wantsInitialFocus()
     // A aba Addons só existe quando o servidor tem addons com catálogo.
     // Standalone: sem servidor não há VOD publicado; só os addons e as listas do aparelho.
@@ -333,7 +349,7 @@ internal fun CinemaScreen(
         // O pôster saiu da tela (lista recarregada): o foco vai para a primeira aba.
         runCatching { firstTab.requestFocus() }
     }
-    var searchOpen by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(navigation != null && state.query.isNotEmpty()) }
     val tvSearch = LocalFormFactor.current == FormFactor.TV
     val searchButton = remember { FocusRequester() }
     // O campo de busca focado sai da tela ao fechar: o foco volta ao botão.
@@ -480,7 +496,7 @@ internal fun CinemaScreen(
                 else -> Modifier
             }
         }
-        if (series != null) EpisodeGrid(state, focusFor, onOpen = { returnId = it.id; detail = it }) else PosterGrid(state, vm, posters, focusFor, onOpen = { item ->
+        if (series != null) EpisodeGrid(state, focusFor, navigation?.episodes ?: rememberLazyGridState(), onOpen = { returnId = it.id; detail = it }) else PosterGrid(state, vm, posters, focusFor, onOpen = { item ->
             if (state.kind == "series" || item.isAddonSeries()) {
                 returnId = null
                 vm.episodes(item)
@@ -604,10 +620,11 @@ private fun VodPoster(item: VodTitle, onOpen: (VodTitle) -> Unit, modifier: Modi
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.EpisodeGrid(state: RemoteHubState, focusFor: (VodTitle) -> Modifier, onOpen: (VodTitle) -> Unit) {
+private fun androidx.compose.foundation.layout.ColumnScope.EpisodeGrid(state: RemoteHubState, focusFor: (VodTitle) -> Modifier, grid: androidx.compose.foundation.lazy.grid.LazyGridState, onOpen: (VodTitle) -> Unit) {
     val tv = LocalFormFactor.current == FormFactor.TV
     LazyVerticalGrid(
         GridCells.Adaptive(if (tv) 300.dp else 260.dp),
+        state = grid,
         modifier = Modifier.weight(1f),
         contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

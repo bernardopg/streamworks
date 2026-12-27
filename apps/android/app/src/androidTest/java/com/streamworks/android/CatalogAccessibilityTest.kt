@@ -68,14 +68,12 @@ class CatalogAccessibilityTest {
         var retries = 0
         large {
             Column {
-                TopBar("Catálogo", null, false, {}, {}, {}, {})
+                TopBar("Catálogo", null, {})
                 SyncErrorBanner(SyncProgress(SyncPhase.ERROR, serverUnavailable = true), 1L) { retries++ }
             }
         }
-        for (label in listOf("Abrir navegação", "Buscar", "Atualizar")) {
-            compose.onNodeWithContentDescription(label).assertHasClickAction()
-                .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
-        }
+        compose.onNodeWithContentDescription("Configurações").assertHasClickAction()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
         compose.onNodeWithText("Sem servidor", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Tentar de novo").performClick()
         compose.runOnIdle { assertEquals(1, retries) }
