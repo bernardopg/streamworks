@@ -68,3 +68,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - 2026-12-27: o job de VOD coleta a própria lista (`sources-vod.txt`, PIPE-03) quando ela existe. Falta ativar em produção, medir e revalidar todo dia os títulos mais vistos.
 
 - 2026-12-27: `streamworks vod-recheck` fecha o daily. Testa as fontes dos 1.000 filmes mais votados no TMDB, as reproduções que falharam e o que já falhava. Quem falha em dois dias diferentes sai do Cinema por `vod-dead.json`, sem republicar o banco. O histórico assistido fica no servidor, por isso a procura vem dos votos. Ensaio com 100 filmes do catálogo publicado: 1.009 endereços em 48 s, 3,6% fora do ar. Falta medir dois dias de produção. Séries só entram por falha relatada.
+
+- 2026-12-27, primeiro reteste em produção: 8.781 endereços dos 1.000 filmes mais votados em 7 min 30 s, 238 fora do ar (2,7%). Nada saiu do Cinema, porque é preciso falhar em dois dias. O VOD das 12:00 testa os 238 um a um. O daily roda o próximo em 28/12.
