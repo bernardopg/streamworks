@@ -90,6 +90,11 @@ Detalhes que não são óbvios:
   toma o fim da lista por queda e a pede de novo sem pausa. Medido em
   2026-12-25: cerca de 14 mil pedidos em 6 s, no 7.1 com resposta encerrada pela
   conexão e no 9.1 também com `chunked`. Por isso a opção só entra em MPEG-TS.
+- **FFmpeg e `reconnect_at_eof`**: o MPEG-TS ao vivo que fecha é reaberto sem
+  pausa. O painel que responde com um clipe curto ("canal fora do ar") recebeu
+  2.387 pedidos em 10 s, medidos em 2026-12-27 com um clipe de 10 s. Com
+  `-readrate 4` foram 5. O servidor e o Electron passam a opção quando o FFmpeg
+  a tem (5.0 em diante); no 4.4 o comportamento é o antigo.
 
 Medição de 2026-12-25 contra a origem sintética `apps/hub/e2e/liveOrigin.ts`
 (segmentos de 1 s; o canal fica 5 a 6 s fora do ar):
@@ -235,6 +240,21 @@ Linux) passa direto à normalização em H.264, sem esperar o timeout de 8 s:
 no SporTV FHD (HEVC 1080p) o primeiro frame caiu de 12 s para 4 s. O Electron
 decodifica HEVC por hardware e não chega a esse fallback.
 
+O `hls.js` pula sem erro a faixa MPEG-TS de um tipo que não conhece: o canal em
+MPEG-2, MPEG-4 parte 2 ou VC-1 tocava só o som, e o canal com áudio LATM, DTS ou
+AC-3 sem decoder ficava mudo. `hlsJsDropsTrack` lê a PMT do primeiro segmento e
+manda o canal à conversão, na web e no Electron. Basta uma faixa legível de cada
+lado: com AAC e AC-3, toca o AAC.
+
+No servidor, a sondagem de codecs desiste aos 12 s. Origem mais lenta que isso
+era copiada sem conferir e podia terminar em tela preta ou muda. Agora o
+primeiro segmento copiado às cegas é conferido em disco, em cerca de 100 ms, e a
+sessão recomeça com a conversão certa se o navegador não o decodifica.
+
+`apps/hub/e2e/playbackFallbacks.spec.ts` exercita cada desvio da web e do
+Electron com o `control_room_server.py` real e uma origem sintética. O HLS nativo
+da Apple, o Android e o `mpv` não entram nele.
+
 ## Android
 
 O cliente nativo segue a mesma ordem sem depender do backend. Live Xtream
@@ -281,7 +301,8 @@ Para `effectiveKind === 'hls'`, a ordem é:
    - o main process concatena segmentos TS de um live HLS e entrega `video/mp2t` para `mpegts.js`.
 3. Se o relay TS também não estabilizar, fallback final com ffmpeg:
    - `iptv://stream?mode=hls-transcode&url=...`
-   - o main process roda `ffmpeg`, copia o vídeo e transcodifica só o áudio para AAC;
+   - o main process roda `ffmpeg`, copia o vídeo em H.264, VP9 ou AV1, recodifica
+     os outros e transcodifica o áudio para AAC;
    - a saída é MP4 fragmentado (`video/mp4`) consumido pelo `<video>` nativo do Chromium.
 
 #### HEVC no iPhone e no iPad

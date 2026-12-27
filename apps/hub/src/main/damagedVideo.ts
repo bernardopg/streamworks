@@ -59,10 +59,16 @@ export function isDamagedVideo(stderr: string): boolean {
   return countDamageMarkers(stderr) >= DAMAGED_VIDEO_THRESHOLD;
 }
 
-/** Considera só a trilha selecionada por -map 0:v:0, não capas ou variantes extras. */
+/** Vídeo que cabe em MP4 e o Chromium decodifica por software em qualquer máquina. */
+const COPYABLE_VIDEO = new Set(["h264", "vp9", "av1"]);
+
+/**
+ * Considera só a trilha selecionada por -map 0:v:0, não capas ou variantes extras.
+ * Copiar MPEG-2 (canal SD antigo) ou MPEG-4 parte 2 deixaria só o som.
+ */
 export function needsVideoReencode(stderr: string): boolean {
   const codec = /Stream #\d+:\d+[^\n]*?Video: (\w+)/i.exec(stderr)?.[1]
-  return codec?.toLowerCase() === "hevc" || isDamagedVideo(stderr)
+  return Boolean(codec && !COPYABLE_VIDEO.has(codec.toLowerCase())) || isDamagedVideo(stderr)
 }
 
 /** Argumentos do ffmpeg que decodificam a janela de diagnóstico e descartam a saída. */

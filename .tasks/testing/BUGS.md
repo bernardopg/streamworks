@@ -1346,3 +1346,48 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   `--ignore-missing-args` não cobre pasta ausente com barra final.
 - Correção (2026-12-27): o batimento cria a pasta. Regressão em
   `tests/test_config_sync.py`.
+
+## Canal em MPEG-2 tocava só o som, e canal com áudio LATM ficava mudo
+
+- Onde: `VideoPlayer.tsx`, `tryHls`; achado pela COV-12 em 2026-12-27.
+- Ambiente: Hub no navegador e no Electron, HLS com segmentos MPEG-TS.
+- Esperado: faixa que o navegador não decodifica passa à conversão. Observado:
+  o canal era dado como no ar sem imagem (MPEG-1, MPEG-2, MPEG-4 parte 2, VC-1)
+  ou sem som (LATM, DTS, AC-3 sem decoder).
+- Causa confirmada: o `hls.js` 1.7.5 pula sem erro o tipo de fluxo que não
+  conhece, e `BUFFER_CODECS` só lista as faixas que ele leu.
+- Correção (2026-12-27): `hlsJsDropsTrack` lê a PMT do primeiro segmento.
+  Regressão em `apps/hub/e2e/playbackFallbacks.spec.ts` (`Lista Antiga`,
+  `Lista Muda`) e em `hlsCodecs.test.ts`.
+
+## Origem lenta era copiada sem conferir o codec
+
+- Onde: `src/control_room_server.py`, `/stream-transcode`; achado pela COV-12 em
+  2026-12-27.
+- Esperado: canal em MPEG-2 convertido para H.264. Observado: se a origem
+  passava dos 12 s da sondagem, o codec ficava desconhecido, o vídeo era copiado
+  e a tela ficava preta.
+- Correção (2026-12-27): o primeiro segmento copiado às cegas é conferido em
+  disco e a sessão recomeça com a conversão certa. Regressão em
+  `tests/test_control_room_transcode.py` e no caso `Fonte Lenta` do
+  `playbackFallbacks.spec.ts`.
+
+## O Electron copiava vídeo que o Chromium não decodifica
+
+- Onde: `apps/hub/src/main/damagedVideo.ts`, `needsVideoReencode`; achado pela
+  COV-12 em 2026-12-27.
+- Esperado: último recurso do desktop entrega vídeo legível. Observado: só o
+  HEVC era recodificado; o MPEG-2 ia copiado para o MP4 e não abria.
+- Correção (2026-12-27): só H.264, VP9 e AV1 são copiados. Regressão em
+  `damagedVideo.test.ts` e no caso do Electron do `playbackFallbacks.spec.ts`.
+
+## A conversão martelava o painel que responde com um clipe curto
+
+- Onde: `src/control_room_server.py` e `apps/hub/src/main/iptvProtocol.ts`;
+  achado pela COV-12 em 2026-12-27.
+- Esperado: reabertura com intervalo. Observado: 2.387 pedidos em 10 s para um
+  clipe de 10 s, o que pode fazer o provedor bloquear a conta.
+- Causa confirmada: `reconnect_at_eof` do FFmpeg reabre sem pausa.
+- Correção (2026-12-27): `-readrate 4`, com 5 pedidos no mesmo ensaio. Regressão
+  em `tests/test_control_room_transcode.py` e `src/main/index.test.ts`.
+- Limite: o FFmpeg 4.4 (Ubuntu 22.04) não tem a opção e segue como antes.

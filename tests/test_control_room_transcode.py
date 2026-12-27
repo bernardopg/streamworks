@@ -84,6 +84,9 @@ class Proc:
     def terminate(self):
         self.terminated = True
 
+    def wait(self, timeout=None):
+        return self.returncode
+
 
 class Runtime:
     def __init__(self, *, binaries=None, responses=None, runs=None, proc=None):
@@ -128,6 +131,9 @@ def _clear_sessions(monkeypatch, tmp_path):
     crs._transcode_sessions.clear()
     crs._transcode_probe_cache.clear()
     monkeypatch.setattr(crs, "_origin_hls_hosts", {})
+    monkeypatch.setattr(
+        crs, "_ffmpeg_has_readrate", {"/bin/ffmpeg": True, "ffmpeg": True, "ff": True}
+    )
     monkeypatch.setattr(crs, "TRANSCODE_HLS_DIR", tmp_path / "transcode")
     yield
     crs._transcode_sessions.clear()
@@ -349,6 +355,8 @@ def test_live_transcode_reconnects_without_looping_hls_segments(monkeypatch, suf
     assert cmd[cmd.index("-reconnect") + 1] == "1"
     assert ("-reconnect_streamed" in cmd) == suffix.endswith(".ts")
     assert ("-reconnect_at_eof" in cmd) == suffix.endswith(".ts")
+    # Sem o limite, um clipe curto da origem vira milhares de reaberturas.
+    assert ("-readrate" in cmd) == suffix.endswith(".ts")
     assert cmd.index("-reconnect") < cmd.index("-i")
     assert runtime.commands[0][1]["stderr"] == subprocess.PIPE
 
@@ -1144,3 +1152,121 @@ def test_switch_away_from_exited_encoder_does_not_signal_it(monkeypatch):
         "ff", "https://stream.test/2.ts", client_id=client, runtime=Runtime()
     )
     assert not old.proc.terminated and sid not in crs._transcode_sessions
+
+
+def test_live_rate_limit_only_when_ffmpeg_supports_it(monkeypatch):
+    def rate(binary, result):
+        return crs._live_rate_args(binary, Runtime(runs=[result] if result else []))
+
+    new = SimpleNamespace(stdout="-readrate speed  read input at speed")
+    assert rate("novo", new) == ["-readrate", "4"]
+    # Perguntado uma vez por binário.
+    assert rate("novo", None) == ["-readrate", "4"]
+    assert rate("velho", SimpleNamespace(stdout="-re  read input")) == []
+    # Falha na pergunta não vira resposta guardada.
+    assert rate("lento", subprocess.TimeoutExpired("ff", 5)) == []
+    assert rate("lento", new) == ["-readrate", "4"]
+
+
+class _Origin(Runtime):
+    """Sondagem da origem falha; o segmento copiado diz o codec."""
+
+    def __init__(self, video, audio):
+        super().__init__(binaries={"ffmpeg": "ff"})
+        self.codecs = (video, audio)
+        self.probed = []
+        self.procs = []
+
+    def probe(self, _ffmpeg, target, **_kwargs):
+        self.probed.append(target)
+        return ("", "") if target.startswith("http") else self.codecs
+
+    def popen(self, argv, **kwargs):
+        super().popen(argv, **kwargs)
+        folder = Path(argv[-1]).parent
+        name = "seg_00000.m4s" if "fmp4" in argv else "seg_00000.ts"
+        (folder / name).write_bytes(b"x")
+        (folder / "init.mp4").write_bytes(b"x")
+        (folder / "stream.m3u8").write_text(f"#EXTM3U\n#EXTINF:3,\n{name}\n")
+        self.procs.append(Proc())
+        return self.procs[-1]
+
+    def open(self, monkeypatch, **kwargs):
+        monkeypatch.setattr(crs, "_probe_codecs", self.probe)
+        monkeypatch.setattr(crs, "_video_bitstream_is_damaged", lambda *a, **kw: False)
+        handler = Handler()
+        crs.transcode_proxy_response(
+            handler, Relay(), "https://stream.test/live.ts", runtime=self, **kwargs
+        )
+        return handler
+
+
+@pytest.mark.parametrize(
+    ("video", "audio", "expected"),
+    [
+        ("mpeg2video", "aac", ["libx264", "copy"]),
+        ("h264", "ac3", ["copy", "aac"]),
+        ("hevc", "aac", ["libx264", "copy"]),
+    ],
+)
+def test_blind_copy_is_redone_when_the_segment_shows_another_codec(
+    monkeypatch, video, audio, expected
+):
+    # Origem lenta estoura a sondagem; a cópia tocava sem imagem ou sem som.
+    runtime = _Origin(video, audio)
+    assert runtime.open(monkeypatch).status == 200
+    first, second = (cmd for cmd, _ in runtime.commands)
+    assert first[first.index("-c:v") + 1] == first[first.index("-c:a") + 1] == "copy"
+    assert [second[second.index("-c:v") + 1], second[second.index("-c:a") + 1]] == (
+        expected
+    )
+    assert first[-1] == second[-1] and runtime.procs[0].terminated
+    (session,) = crs._transcode_sessions.values()
+    assert session["proc"] is runtime.procs[1] and session["cmd"] == second
+    # A próxima abertura já sabe o codec e não pergunta de novo.
+    assert runtime.open(monkeypatch).status == 200
+    assert len(runtime.procs) == 2 and len(runtime.probed) == 2
+
+
+def test_blind_copy_of_hevc_becomes_fmp4_for_who_decodes_it(monkeypatch):
+    runtime = _Origin("hevc", "aac")
+    assert runtime.open(monkeypatch, hevc=True).status == 200
+    assert "hvc1" in runtime.commands[-1][0]
+    runtime.open(monkeypatch, hevc=True)
+    assert len(crs._transcode_sessions) == 1 and len(runtime.procs) == 2
+
+
+@pytest.mark.parametrize("codecs", [("h264", "aac"), ("", "")])
+def test_blind_copy_stays_when_the_segment_is_fine_or_unreadable(monkeypatch, codecs):
+    runtime = _Origin(*codecs)
+    assert runtime.open(monkeypatch).status == 200
+    assert len(runtime.procs) == 1 and not runtime.procs[0].terminated
+
+
+def test_blind_copy_check_kills_a_stuck_encoder_and_respects_a_closed_session(
+    monkeypatch,
+):
+    runtime = _Origin("mpeg2video", "aac")
+    killed = []
+
+    def stuck(self, timeout=None):
+        # O espectador troca de canal enquanto o encoder antigo não sai.
+        crs._transcode_sessions.clear()
+        raise subprocess.TimeoutExpired("ff", timeout)
+
+    monkeypatch.setattr(Proc, "wait", stuck)
+    monkeypatch.setattr(
+        Proc, "kill", lambda self: killed.append(self) or None, raising=False
+    )
+    handler = runtime.open(monkeypatch)
+    assert killed == runtime.procs and len(killed) == 1
+    assert json.loads(handler.wfile.getvalue())["errorCode"] == "session_closed"
+
+
+def test_blind_copy_check_runs_once_for_simultaneous_viewers(monkeypatch, tmp_path):
+    runtime = _Origin("mpeg2video", "aac")
+    monkeypatch.setattr(crs, "_probe_codecs", runtime.probe)
+    # Outro pedido resolveu enquanto este esperava a vez.
+    session = {"url": "u", "vod": False, "unknown_codecs": None}
+    crs._settle_unknown_codecs("ff", session, tmp_path / "seg.ts", runtime)
+    assert not runtime.probed

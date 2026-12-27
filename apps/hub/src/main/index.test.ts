@@ -91,7 +91,11 @@ vi.mock('electron', () => ({
     setPermissionCheckHandler: check, setPermissionRequestHandler: permission,
   } },
 }))
-vi.mock('child_process', () => ({ spawn, execFile: vi.fn() }))
+let ffmpegHelp = '-readrate speed'
+const execFile = vi.fn((_file: string, args: string[], _options: any, done?: (error: null, stdout: string) => void) => {
+  if (args.includes('long')) done?.(null, ffmpegHelp)
+})
+vi.mock('child_process', () => ({ spawn, execFile }))
 vi.mock('fs', async importOriginal => ({
   ...await importOriginal<typeof import('fs')>(),
   existsSync: () => true, cpSync: vi.fn(),
@@ -441,6 +445,26 @@ it('lê a duração do diagnóstico e encerra ffmpeg ao cancelar o seek', async 
   child.stdout.emit('data', Buffer.from('tardio'))
   child.emit('close', 1)
   expect((await invoke('logs:get')).at(-1).text).toContain('exited with code 1')
+})
+
+it.each([
+  ['FFmpeg 5 ou mais novo', '-readrate speed', ['-reconnect_at_eof', '1', '-readrate', '4']],
+  ['FFmpeg 4, sem a opção', '-re read input at native frame rate', ['-reconnect_at_eof', '1', '-ss']],
+])('reabre o MPEG-TS ao vivo sem martelar a origem: %s', async (_name, help, expected) => {
+  ffmpegHelp = help
+  await boot()
+  // Com startMs não há diagnóstico antes da conversão.
+  await stream('https://media.invalid/live/1.ts', '&mode=hls-transcode&startMs=1')
+  await stream('https://media.invalid/live/2.ts', '&mode=hls-transcode&startMs=1')
+  await stream('https://media.invalid/lista.m3u8', '&mode=hls-transcode&startMs=1')
+  const [first, second, list] = spawn.mock.calls.slice(-3).map(([, args]) => args)
+  const at = first.indexOf('-reconnect_at_eof')
+  expect(first.slice(at, at + expected.length)).toEqual(expected)
+  expect(second).toEqual(expect.arrayContaining(expected))
+  expect(list).not.toContain('-reconnect_at_eof')
+  expect(list).not.toContain('-readrate')
+  // A versão do FFmpeg é lida uma vez só.
+  expect(execFile.mock.calls.filter(([, args]) => args.includes('long'))).toHaveLength(1)
 })
 
 it('agrupa avisos repetidos e mantém os erros de carga e preload no painel', async () => {

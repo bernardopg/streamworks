@@ -22,6 +22,7 @@ import VideoPlayer, {
 
 // Estado compartilhado com as fábricas de mock (vi.mock é içado; vi.hoisted garante ordem).
 const h = vi.hoisted(() => ({
+  dropsTrack: vi.fn((_segment: Uint8Array) => false),
   hlsSupported: true,
   hlsInstances: [] as Array<{
     config: unknown
@@ -103,6 +104,11 @@ vi.mock('@/lib/playbackReport', async importOriginal => ({
   reportPlayback: vi.fn(),
 }))
 
+vi.mock('@/lib/hlsCodecs', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/hlsCodecs')>()),
+  hlsJsDropsTrack: h.dropsTrack,
+}))
+
 vi.mock('@/components/ChannelLogo', () => ({
   default: ({ channel }: { channel: Channel }) => <span data-testid="logo">{channel.title}</span>,
 }))
@@ -119,6 +125,7 @@ vi.mock('hls.js', () => {
       LEVEL_SWITCHED: 'hlsLevelSwitched',
       ERROR: 'hlsError',
       BUFFER_CODECS: 'hlsBufferCodecs',
+      FRAG_LOADED: 'hlsFragLoaded',
       LEVEL_LOADED: 'hlsLevelLoaded',
       AUDIO_TRACKS_UPDATED: 'hlsAudioTracksUpdated',
       AUDIO_TRACK_SWITCHING: 'hlsAudioTrackSwitching',
@@ -128,6 +135,9 @@ vi.mock('hls.js', () => {
     handlers: Map<string, Array<(...args: unknown[]) => void>>
     emit: (ev: string, ...args: unknown[]) => void
     on: (ev: string, cb: (...args: unknown[]) => void) => void
+    off = (ev: string, cb: (...args: unknown[]) => void) => {
+      this.handlers.set(ev, (this.handlers.get(ev) ?? []).filter(handler => handler !== cb))
+    }
     loadSource = vi.fn()
     attachMedia = vi.fn()
     destroy = vi.fn()
@@ -1652,6 +1662,28 @@ describe('VideoPlayer - caminho MPEG-TS e content-type override', () => {
     fireEvent(getVideo(), new Event('error'))
     await waitErrorPanel()
     expect(screen.getAllByText(/MPEG-TS live/).length).toBeGreaterThan(0)
+  })
+
+  it('primeiro segmento com faixa que o hls.js pula vai direto à conversão', async () => {
+    renderPlayer({ channel: channel() })
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    const hls = h.hlsInstances[0]
+    h.dropsTrack.mockReturnValueOnce(true)
+    hls.emit('hlsFragLoaded', 'event', { payload: new ArrayBuffer(8) })
+    await waitFor(() => expect(getVideo().getAttribute('src')).toContain('mode=hls-transcode'))
+    expect(hls.destroy).toHaveBeenCalled()
+    expect(h.mpegtsPlayers).toHaveLength(0)
+  })
+
+  it('só o primeiro segmento é conferido, e o canal legível segue no hls.js', async () => {
+    renderPlayer({ channel: channel() })
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    const hls = h.hlsInstances[0]
+    h.dropsTrack.mockClear()
+    hls.emit('hlsFragLoaded', 'event', { payload: new ArrayBuffer(8) })
+    hls.emit('hlsFragLoaded', 'event', { payload: new ArrayBuffer(8) })
+    expect(h.dropsTrack).toHaveBeenCalledOnce()
+    expect(hls.destroy).not.toHaveBeenCalled()
   })
 
   it('leva os headers ao probe e mantém contexto nos fallbacks HLS/TS/transcode', async () => {
