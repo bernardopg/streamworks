@@ -2,6 +2,7 @@ package com.streamworks.android.ui
 
 import android.view.KeyEvent
 import com.streamworks.android.catalog.ChannelGroup
+import com.streamworks.android.catalog.ChannelIndexClient
 
 /**
  * O que uma tecla do controle faz no player (ATV-06). Separado da UI para ser
@@ -19,6 +20,8 @@ enum class PlayerKeyAction {
     CHANNEL_PREVIOUS,
     CHANNEL_NEXT,
     OPEN_SETTINGS,
+    /** Lista de canais ao lado do vídeo. */
+    OPEN_CHANNELS,
     /** Painel do canal com o guia (teclas INFO e GUIDE). */
     OPEN_INFO,
 }
@@ -44,7 +47,8 @@ internal const val ZAP_BANNER_MS = 3_000L
  *   sistema de foco; só teclas de mídia, canal e menu agem direto.
  * - Sem botão focado (controles ocultos, ou visíveis com o foco no vídeo),
  *   OK mostra os controles; esquerda/direita buscam quando dá para buscar;
- *   cima/baixo trocam de canal quando há lista para zapear.
+ *   cima/baixo trocam de canal quando há lista para zapear. No canal sem
+ *   busca, a esquerda abre a lista de canais: a tecla estava livre.
  */
 fun playerKeyAction(
     keyCode: Int,
@@ -72,7 +76,9 @@ fun playerKeyAction(
         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
             PlayerKeyAction.SHOW_CONTROLS
         KeyEvent.KEYCODE_DPAD_LEFT ->
-            if (seekable) PlayerKeyAction.SEEK_BACK else PlayerKeyAction.SHOW_CONTROLS
+            if (seekable) PlayerKeyAction.SEEK_BACK
+            else if (canZap) PlayerKeyAction.OPEN_CHANNELS
+            else PlayerKeyAction.SHOW_CONTROLS
         KeyEvent.KEYCODE_DPAD_RIGHT ->
             if (seekable) PlayerKeyAction.SEEK_FORWARD else PlayerKeyAction.SHOW_CONTROLS
         KeyEvent.KEYCODE_DPAD_UP ->
@@ -111,8 +117,10 @@ internal fun isSameChannel(candidate: ChannelGroup, current: ChannelGroup): Bool
  */
 fun zapCandidates(groupsByCategory: Map<String, List<ChannelGroup>>?, current: ChannelGroup): List<ChannelGroup> {
     if (groupsByCategory == null || current.primary.id.startsWith("vod:")) return emptyList()
-    val category = groupsByCategory.values
-        .filter { list -> list.size >= 2 && list.any { isSameChannel(it, current) } }
+    val containing = groupsByCategory.filterValues { list -> list.size >= 2 && list.any { isSameChannel(it, current) } }
+    // "Em Destaque" é uma vitrine de poucos canais de vários temas: por ser a
+    // menor, prendia nela quem abria um canal pela tela inicial.
+    val category = (containing - ChannelIndexClient.FEATURED_CATEGORY).ifEmpty { containing }.values
         .minByOrNull { it.size }
         ?: return emptyList()
     val list = category.asSequence()

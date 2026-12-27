@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -85,7 +86,7 @@ internal fun cueLines(group: CueGroup): List<String> =
 private fun SubtitleLines(lines: List<String>, modifier: Modifier) {
     // Proporcional à tela: legível a três metros na TV e sem tomar o celular.
     val height = LocalConfiguration.current.screenHeightDp
-    val size = (height * 0.05f).coerceIn(15f, 34f)
+    val size = (height * 0.05f).coerceIn(15f, 34f) * CaptionSize.current(LocalContext.current).scale
     Text(
         lines.joinToString("\n"),
         color = Color.White,

@@ -54,6 +54,7 @@ object ChannelGrouping {
         return GLUED_QUALITY_RE.replace(t) { " ${it.groupValues[1]}" }
     }
 
+    private val LEAKED_EXTINF = Regex("\",(?=\\S)")
     private val GARBAGE_MARKERS = listOf(
         "chrome/", "mozilla/", "gecko)", "tvg-id=", "iptv-group=", "tvg-logo=", "tvg-name=",
     )
@@ -240,7 +241,7 @@ object ChannelGrouping {
     fun isGarbageTitle(title: String): Boolean {
         if (title.length > 250) return true
         val tl = title.lowercase(Locale.ROOT)
-        return GARBAGE_MARKERS.any { it in tl }
+        return GARBAGE_MARKERS.any { it in tl } || LEAKED_EXTINF.containsMatchIn(title)
     }
 
     /**

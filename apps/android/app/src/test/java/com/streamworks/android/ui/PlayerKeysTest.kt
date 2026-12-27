@@ -43,6 +43,13 @@ class PlayerKeysTest {
     }
 
     @Test
+    fun leftOpensTheChannelListOnlyWhenThereIsNothingToSeek() {
+        assertEquals(PlayerKeyAction.OPEN_CHANNELS, action(KeyEvent.KEYCODE_DPAD_LEFT, canZap = true))
+        assertEquals(PlayerKeyAction.SEEK_BACK, action(KeyEvent.KEYCODE_DPAD_LEFT, seekable = true, canZap = true))
+        assertEquals(PlayerKeyAction.SHOW_CONTROLS, action(KeyEvent.KEYCODE_DPAD_RIGHT, canZap = true))
+    }
+
+    @Test
     fun upAndDownZapOnlyWithAChannelList() {
         assertEquals(PlayerKeyAction.CHANNEL_NEXT, action(KeyEvent.KEYCODE_DPAD_UP, canZap = true))
         assertEquals(PlayerKeyAction.CHANNEL_PREVIOUS, action(KeyEvent.KEYCODE_DPAD_DOWN, canZap = true))
@@ -104,6 +111,14 @@ class PlayerKeysTest {
         val everything = listOf(group("x"), group("a"), group("y"), group("b"), group("z"))
         val list = zapCandidates(linkedMapOf("all" to everything, "news" to news), group("a"))
         assertEquals(listOf("a", "b"), list.map { it.key })
+    }
+
+    @Test
+    fun zapLeavesTheFeaturedShelfForTheChannelsOwnCategory() {
+        val featured = listOf(group("a"), group("x"))
+        val sports = listOf(group("a"), group("b"), group("c"))
+        assertEquals(listOf("a", "b", "c"), zapCandidates(mapOf("destaque" to featured, "sports" to sports), group("a")).map { it.key })
+        assertEquals(listOf("a", "x"), zapCandidates(mapOf("destaque" to featured), group("a")).map { it.key })
     }
 
     @Test

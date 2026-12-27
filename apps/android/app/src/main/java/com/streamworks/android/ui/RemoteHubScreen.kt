@@ -95,6 +95,7 @@ internal fun RemoteHubScreen(
     active: Boolean = true,
     recent: LibraryCards = LibraryCards.EMPTY,
     searchSeries: VodTitle? = null,
+    onUpNext: (UpNext) -> Unit = {},
 ) {
     val vm: RemoteHubViewModel = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
@@ -114,7 +115,7 @@ internal fun RemoteHubScreen(
                 BackHandler(enabled = active, onBack = onClose)
                 AddonsScreen(state, vm, onClose = onClose, backFocus = statsBack)
             } else {
-                CinemaScreen(state, vm, onClose, onPlay, recent, fromSearch = searchSeries != null)
+                CinemaScreen(state, vm, onClose, onPlay, recent, fromSearch = searchSeries != null, onUpNext = onUpNext)
             }
         }
     }
@@ -298,6 +299,7 @@ internal fun CinemaScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
 internal fun CinemaScreen(
     state: RemoteHubState, vm: RemoteHubViewModel, onClose: () -> Unit,
     onPlay: (ChannelGroup) -> Unit, recent: LibraryCards, fromSearch: Boolean = false,
+    onUpNext: (UpNext) -> Unit = {},
 ) {
     var detail by remember { mutableStateOf<VodTitle?>(null) }
     // Ao fechar a ficha, o foco volta ao pôster que a abriu (senão a grade
@@ -480,11 +482,18 @@ internal fun CinemaScreen(
     // A ficha fica aberta durante a reprodução: ao sair do player, volta-se a ela.
     detail?.let { item ->
         val addon = item.addonRef() != null
-        // Episódio de addon toca com o nome da série; o título dele é só "Piloto".
-        val name = state.series?.takeIf { addon && item.episode != null }?.let { "${it.displayTitle()} · T${item.season ?: 1}E${item.episode}" } ?: item.displayTitle()
+        // O player passou sozinho para o episódio seguinte: a ficha acompanha.
+        // Só o que muda com ela aberta: o título tocado antes não a troca.
+        val before = remember { state.playing }
+        LaunchedEffect(state.playing) {
+            val playing = state.playing?.takeIf { it !== before && item.episode != null && it.id != item.id } ?: return@LaunchedEffect
+            detail = playing
+            returnId = playing.id
+            state.series?.takeIf { playing.season != state.season }?.let { vm.episodes(it, playing.season) }
+        }
         VodDetail(
             item, series = state.series,
-            onPlay = { if (addon) vm.playAddon(item, name, onPlay) else onPlay(item.toPlaybackGroup()) },
+            onPlay = { vm.playTitle(item, state.series, onPlay, onUpNext) },
             onClose = { vm.clearNotice(); detail = null },
             addon = addon, busy = state.resolving, notice = state.notice,
         )

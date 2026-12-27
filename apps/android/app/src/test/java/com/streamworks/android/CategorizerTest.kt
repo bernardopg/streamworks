@@ -1,15 +1,48 @@
 package com.streamworks.android
 
 import com.streamworks.android.catalog.Categorizer
+import com.streamworks.android.catalog.Category
 import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.Profile
+import java.io.File
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+internal fun catalogFixture(section: String) =
+    generateSequence(File("").absoluteFile) { it.parentFile }
+        .map { File(it, "tests/fixtures/catalog_parity.json") }
+        .first { it.isFile }
+        .let { Json.parseToJsonElement(it.readText()).jsonObject.getValue(section) }
+
 class CategorizerTest {
+    @Serializable
+    private data class Case(
+        val name: String,
+        val channels: List<Channel>,
+        val profiles: List<Profile>,
+        val categories: List<Category>,
+        val cards: Map<String, Map<String, List<String>>>,
+    )
+
+    @Test
+    fun `categorias e variantes seguem o ChannelStore`() {
+        val cases = Json.decodeFromString<List<Case>>(catalogFixture("catalogs").toString())
+        for (case in cases) {
+            val result = Categorizer.build(case.channels, case.profiles)
+            assertEquals(case.name, case.categories, result.categories)
+            val cards = result.groupsByCategory.filterValues { it.isNotEmpty() }.mapValues { (_, groups) ->
+                groups.associate { group -> group.key to group.variants.map { it.id } }
+            }
+            assertEquals(case.name, case.cards, cards)
+        }
+    }
+
 
     private fun ch(
         id: String, title: String, source: String = "src",

@@ -66,3 +66,5 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
   e os batimentos seguintes terminam em cerca de 3 s sem copiar nada.
 
 - 2026-12-27: `GET /internal/pipeline-queue?wait=1` segura o pedido por até 20 s e responde assim que a fila muda. `tools/ci/pipeline_queue_watch.py`, unidade `streamworks-queue-watch.service`, espera nessa rota e dispara o batimento, que continua transportando os dados por SSH. Atraso de 0,58 s no ensaio com servidor real e fila sintética. A unidade é opcional; com ela ativa, o batimento pode ir a 15 min (`docs/operations/docker-local.md`). Falta medir as conexões SSH por dia com ela ligada.
+
+- 2026-12-27: pedido real posto na fila do host chegou à máquina de cálculo em 2,1 s e o runner começou em 3,5 s; antes, até 5 min. Com isso o batimento passou a 15 min. O `sshd` do host aceitou 22.767 conexões em 24/12, 4.218 em 26/12 e 261 em 27/12 até as 05:35, contando acessos manuais. Falta um dia inteiro com o intervalo novo.

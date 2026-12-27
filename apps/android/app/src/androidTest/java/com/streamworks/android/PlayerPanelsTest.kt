@@ -1,0 +1,185 @@
+package com.streamworks.android
+
+import android.os.Looper
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.common.util.UnstableApi
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.streamworks.android.catalog.ChannelGroup
+import com.streamworks.android.catalog.ChannelVariant
+import com.streamworks.android.ui.ChannelListPanel
+import com.streamworks.android.ui.FormFactor
+import com.streamworks.android.ui.LocalFormFactor
+import com.streamworks.android.ui.PlayerControls
+import com.streamworks.android.ui.StreamworksTheme
+import com.streamworks.android.ui.TvFocusIndication
+import com.streamworks.android.ui.UpNext
+import com.streamworks.android.ui.UpNextPrompt
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** UX-08: lista de canais e próximo episódio só com as teclas do controle. */
+@androidx.annotation.OptIn(UnstableApi::class)
+@RunWith(AndroidJUnit4::class)
+class PlayerPanelsTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    /** Player parado num ponto escolhido: o teste não depende de rede nem de codec. */
+    private class FixedPlayer(private val live: Boolean) : SimpleBasePlayer(Looper.getMainLooper()) {
+        var positionMs = 0L
+        var ended = false
+        override fun getState(): State = State.Builder()
+            .setAvailableCommands(Player.Commands.Builder().addAllCommands().build())
+            .setPlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .setPlaybackState(if (ended) Player.STATE_ENDED else Player.STATE_READY)
+            .setPlaylist(
+                listOf(
+                    MediaItemData.Builder("item").setMediaItem(MediaItem.EMPTY)
+                        .setLiveConfiguration(if (live) MediaItem.LiveConfiguration.UNSET else null)
+                        .setDurationUs(if (live) androidx.media3.common.C.TIME_UNSET else 1_800_000_000L).build(),
+                ),
+            )
+            .setContentPositionMs(positionMs)
+            .build()
+        override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> = Futures.immediateVoidFuture()
+        fun moveTo(position: Long, atEnd: Boolean = false) { positionMs = position; ended = atEnd; invalidateState() }
+    }
+
+    private fun key(code: Int, times: Int = 1) = repeat(times) {
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(code)
+        compose.waitForIdle()
+    }
+
+    private val channels = (1..40).map { number ->
+        val variant = ChannelVariant(id = "c$number", title = "Canal $number", url = "https://fixture.invalid/$number.m3u8", source = "fonte", quality = "HD")
+        ChannelGroup(key = "c$number", display_name = "Canal $number", brand = "", group = "Esportes", primary = variant, variants = listOf(variant))
+    }
+
+    private fun awaitFocusOn(text: String) = compose.waitUntil(5_000) {
+        compose.onAllNodes(isFocused().and(hasText(text).or(hasAnyDescendant(hasText(text))))).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test
+    fun leftOpensTheListOnTheCurrentChannelAndOkSwitches() {
+        var current by mutableIntStateOf(20)
+        compose.setContent {
+            StreamworksTheme {
+                CompositionLocalProvider(LocalFormFactor provides FormFactor.TV, LocalIndication provides TvFocusIndication) {
+                    val player = remember { FixedPlayer(live = true) }
+                    val video = remember { FocusRequester() }
+                    var open by remember { mutableStateOf(false) }
+                    Box(Modifier.fillMaxSize()) {
+                        PlayerControls(
+                            player, "Canal", "Esportes", landscape = true, casting = false, onClose = {}, onPip = null,
+                            onRotate = {}, onSettings = {}, castButton = {}, onZap = {}, onChannels = { open = true }, rootFocus = video,
+                        )
+                        ChannelListPanel(
+                            open, channels, current,
+                            onPick = { current = channels.indexOf(it); open = false; video.requestFocus() },
+                            onDismiss = { open = false; video.requestFocus() },
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        awaitFocusOn("Canal 21")
+        // As setas laterais não saem da lista para os controles de trás.
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        awaitFocusOn("Canal 21")
+        key(KeyEvent.KEYCODE_DPAD_DOWN, times = 2)
+        awaitFocusOn("Canal 23")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("channel-list").fetchSemanticsNodes().isEmpty() }
+        compose.runOnIdle { assertEquals(22, current) }
+        // O foco voltou ao vídeo: a mesma tecla abre a lista de novo, já no canal novo.
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        awaitFocusOn("Canal 23")
+        key(KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("channel-list").fetchSemanticsNodes().isEmpty() }
+        compose.runOnIdle { assertEquals(22, current) }
+    }
+
+    @Test
+    fun nextEpisodeCountsDownCanBeRefusedAndPlaysAtTheEnd() {
+        val player = arrayOfNulls<FixedPlayer>(1)
+        var played = 0
+        var after by mutableStateOf("e1")
+        compose.setContent {
+            StreamworksTheme {
+                CompositionLocalProvider(LocalFormFactor provides FormFactor.TV, LocalIndication provides TvFocusIndication) {
+                    val fixed = remember { FixedPlayer(live = false).also { player[0] = it } }
+                    val video = remember { FocusRequester() }
+                    Box(Modifier.fillMaxSize()) {
+                        PlayerControls(
+                            fixed, "Série", "", landscape = true, casting = false, onClose = {}, onPip = null,
+                            onRotate = {}, onSettings = {}, castButton = {}, rootFocus = video,
+                        )
+                        UpNextPrompt(fixed, UpNext(after, "Temporada 1 · Episódio 2") { played++ }, video, Modifier.align(Alignment.BottomEnd))
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        // Sai do modo de toque do emulador (na TV ele não existe) e abre os controles.
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithText("Temporada 1 · Episódio 2").assertDoesNotExist()
+        compose.runOnUiThread { player[0]!!.moveTo(1_785_000) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("up-next").fetchSemanticsNodes().isNotEmpty() }
+        awaitFocusOn("Assistir agora")
+        // Os controles se escondem sozinhos por baixo do cartão e não levam o foco dele.
+        compose.waitUntil(8_000) { compose.onAllNodesWithContentDescription("Fechar player").fetchSemanticsNodes().isEmpty() }
+        awaitFocusOn("Assistir agora")
+        // Voltar recusa o próximo sem fechar o player, e o fim do vídeo não o abre.
+        key(KeyEvent.KEYCODE_BACK)
+        compose.onNodeWithText("Assistir agora").assertDoesNotExist()
+        compose.runOnUiThread { player[0]!!.moveTo(1_800_000, atEnd = true) }
+        Thread.sleep(1_000)
+        compose.runOnIdle { assertEquals(0, played) }
+        // O foco voltou ao vídeo: OK mostra os controles.
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithContentDescription("Fechar player").assertExists()
+
+        // Outro episódio, visto até o fim: troca sozinho, uma vez só.
+        compose.runOnUiThread { player[0]!!.moveTo(1_790_000); after = "e2" }
+        awaitFocusOn("Assistir agora")
+        compose.runOnUiThread { player[0]!!.moveTo(1_800_000, atEnd = true) }
+        compose.waitUntil(12_000) { played == 1 }
+        // O episódio seguinte entra e o controle continua com o vídeo.
+        compose.runOnUiThread { player[0]!!.moveTo(0); after = "e3" }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("up-next").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(8_000) { compose.onAllNodesWithContentDescription("Fechar player").fetchSemanticsNodes().isEmpty() }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithContentDescription("Fechar player").assertExists()
+        compose.runOnIdle { assertEquals(1, played) }
+    }
+}

@@ -103,6 +103,7 @@ import com.streamworks.android.catalog.ChannelVariant
 import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
 import com.streamworks.android.data.DiagnosticsLogger
+import com.streamworks.android.player.CaptionSize
 import com.streamworks.android.player.PipState
 import com.streamworks.android.player.PlaybackController
 import com.streamworks.android.player.PlayerState
@@ -148,6 +149,9 @@ fun PlayerOverlay(
     onZap: ((Int) -> Unit)? = null,
     zapPosition: Pair<Int, Int>? = null,
     loadGuide: (suspend (ChannelGroup) -> GuideInfo)? = null,
+    channels: List<ChannelGroup> = emptyList(),
+    onChannelShown: (Int) -> Unit = {},
+    upNext: UpNext? = null,
 ) {
     var error by remember(currentUrl, reloadToken) { mutableStateOf<String?>(null) }
     var playerState by remember(currentUrl, reloadToken) { mutableStateOf(PlayerState.BUFFERING) }
@@ -203,6 +207,10 @@ fun PlayerOverlay(
         showInfo = false
     }
     BackHandler(enabled = showInfo) { showInfo = false }
+
+    // Lista de canais (UX-08): a mesma do zapping, ao lado do vídeo.
+    var showChannels by remember { mutableStateOf(false) }
+    val videoFocus = remember { FocusRequester() }
 
     // Tela de erro: com o controle, o foco vai direto à ação principal.
     val errorFocus = remember { FocusRequester() }
@@ -439,6 +447,8 @@ fun PlayerOverlay(
                             castButton = { CastRouteButton() },
                             onZap = zap,
                             onInfo = { showInfo = !showInfo },
+                            onChannels = if (channels.size < 2) null else ({ showChannels = true }),
+                            rootFocus = videoFocus,
                         )
                     }
 
@@ -451,6 +461,11 @@ fun PlayerOverlay(
                         guide = guideInfo,
                         nowSeconds = infoNow,
                         modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+
+                    if (upNext != null && error == null) UpNextPrompt(
+                        controller.activePlayer, upNext, videoFocus,
+                        Modifier.align(Alignment.BottomEnd), hidden = isInPip,
                     )
 
                     error?.let { msg ->
@@ -552,6 +567,15 @@ fun PlayerOverlay(
             }
         }
 
+        if (!isInPip && channels.size > 1) ChannelListPanel(
+            open = showChannels,
+            channels = channels,
+            currentIndex = zapPosition?.first ?: -1,
+            onPick = { showChannels = false; zapBanner = true; onPlayRelated(it); if (keyMode) runCatching { videoFocus.requestFocus() } },
+            onDismiss = { showChannels = false; if (keyMode) runCatching { videoFocus.requestFocus() } },
+            onShown = onChannelShown,
+        )
+
         if (showSettings) PlayerSettingsSheet(
             player = controller.activePlayer,
             group = group,
@@ -618,7 +642,7 @@ private fun ZapBanner(group: ChannelGroup, position: Pair<Int, Int>?, modifier: 
 }
 
 @Composable
-private fun PlayerTextButton(
+internal fun PlayerTextButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     primary: Boolean,
@@ -725,6 +749,13 @@ internal fun PlayerSettingsSheet(
                             .build()
                         onDismiss()
                     }
+                }
+            }
+            if (player?.currentTracks?.groups.orEmpty().any { it.type == androidx.media3.common.C.TRACK_TYPE_TEXT && it.isSupported }) {
+                val context = LocalContext.current
+                SheetHeading("Tamanho da legenda")
+                CaptionSize.entries.forEach { size ->
+                    SheetRow(size.label, selected = size == CaptionSize.current(context)) { CaptionSize.choose(context, size) }
                 }
             }
             Spacer(Modifier.height(6.dp))

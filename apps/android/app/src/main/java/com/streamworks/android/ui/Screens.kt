@@ -101,6 +101,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
     }
     val progress by vm.progress.collectAsStateWithLifecycle()
     val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
+    val upNext by vm.upNext.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val detailFavoriteCards by vm.favoriteCards.collectAsStateWithLifecycle()
@@ -167,7 +168,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
         if (!isInPip) remoteDestination?.let { destination ->
             val history by vm.continueWatching.collectAsStateWithLifecycle()
             RemoteHubScreen(
-                controlRoomUrl, destination, vm::closeRemote, vm::play,
+                controlRoomUrl, destination, vm::closeRemote, vm::play, onUpNext = vm::setUpNext,
                 active = nowPlaying == null && details == null,
                 searchSeries = vm.searchSeries,
                 recent = remember(history) { history.recentTitles(cinema = true) },
@@ -238,6 +239,9 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
                 }),
                 zapPosition = if (zapIndex >= 0) zapIndex to zapList.size else null,
                 loadGuide = vm::guideFor,
+                channels = zapList,
+                onChannelShown = { if (indexed != null) vm.onCategoryCardShown(it) },
+                upNext = upNext?.takeIf { it.after == req.group.key },
             )
         }
     }

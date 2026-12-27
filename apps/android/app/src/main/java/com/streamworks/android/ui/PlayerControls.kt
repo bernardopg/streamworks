@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BrightnessMedium
@@ -121,14 +122,17 @@ internal fun PlayerControls(
     modifier: Modifier = Modifier,
     onZap: ((Int) -> Unit)? = null,
     onInfo: (() -> Unit)? = null,
+    onChannels: (() -> Unit)? = null,
+    // O painel e o cartão por cima do vídeo devolvem o foco para cá ao fechar.
+    rootFocus: FocusRequester = remember { FocusRequester() },
 ) {
     // Na TV não há toque: o player inteiro é operado pelas teclas (ATV-06).
     val tv = LocalFormFactor.current == FormFactor.TV
     val inputMode = LocalInputModeManager.current
     val keyMode = tv || inputMode.inputMode == InputMode.Keyboard
-    val rootFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
     var rootFocused by remember { mutableStateOf(false) }
+    var focusInside by remember { mutableStateOf(false) }
     var focusPlayPending by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(true) }
     var stamp by remember { mutableLongStateOf(0L) }
@@ -172,7 +176,8 @@ internal fun PlayerControls(
             delay(if (tv) TV_CONTROLS_AUTO_HIDE_MS else TOUCH_CONTROLS_AUTO_HIDE_MS)
             // O botão focado vai sair da árvore: o foco passa antes ao vídeo,
             // senão ele se perde e as teclas seguintes não chegam ao player.
-            if (keyMode) runCatching { rootFocus.requestFocus() }
+            // Com o foco na lista de canais ou no cartão do próximo episódio, ele fica lá.
+            if (keyMode && focusInside) runCatching { rootFocus.requestFocus() }
             visible = false
         }
     }
@@ -265,13 +270,14 @@ internal fun PlayerControls(
                     PlayerKeyAction.CHANNEL_NEXT -> if (repeat == 0) onZap?.invoke(1)
                     PlayerKeyAction.CHANNEL_PREVIOUS -> if (repeat == 0) onZap?.invoke(-1)
                     PlayerKeyAction.OPEN_SETTINGS -> if (repeat == 0) { poke(); onSettings() }
+                    PlayerKeyAction.OPEN_CHANNELS -> if (repeat == 0) onChannels?.invoke()
                     PlayerKeyAction.OPEN_INFO -> if (repeat == 0) onInfo?.invoke()
                     PlayerKeyAction.NONE -> Unit
                 }
                 true
             }
             .focusRequester(rootFocus)
-            .onFocusChanged { rootFocused = it.isFocused }
+            .onFocusChanged { rootFocused = it.isFocused; focusInside = it.hasFocus }
             .focusable()
             .pointerInput(seekable) {
                 detectTapGestures(
@@ -301,7 +307,7 @@ internal fun PlayerControls(
         }
 
         AnimatedVisibility(visible = visible || !playWhenReady, enter = fadeIn(), exit = fadeOut()) {
-            Box(Modifier.fillMaxSize().background(Color(0x8C000000))) {
+            Box(Modifier.fillMaxSize().background(controlsScrim)) {
                 // Em paisagem a câmera/notch fica na lateral: os controles respeitam a área segura.
                 // Na TV vale a margem de overscan do app (48/27 dp): sem ela o
                 // título, o tempo e a barra de progresso ficavam colados na borda
@@ -428,10 +434,11 @@ internal fun PlayerControls(
                                 Text(
                                     "${com.streamworks.android.player.playbackTime(position)} / ${com.streamworks.android.player.playbackTime(duration)}",
                                     color = Color.White,
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelLarge.tabular(),
                                 )
                             }
                             Spacer(Modifier.weight(1f))
+                            onChannels?.let { ControlIcon(Icons.AutoMirrored.Filled.List, "Lista de canais", size = 22) { it() } }
                             onPip?.let { ControlIcon(Icons.Filled.PictureInPictureAlt, "Picture-in-picture", size = 22) { it() } }
                             // A TV não gira: o botão só confundiria o foco.
                             if (!tv) ControlIcon(Icons.Filled.ScreenRotation, if (landscape) "Girar para retrato" else "Girar para paisagem", size = 22) { poke(); onRotate() }
@@ -460,6 +467,17 @@ internal fun PlayerControls(
         }
     }
 }
+
+/**
+ * Escuro só onde há texto: em cima (título) e embaixo (tempo e barra). O meio
+ * fica quase limpo, para a pausa e a busca não apagarem a imagem.
+ */
+private val controlsScrim = Brush.verticalGradient(
+    0f to Color(0xCC000000),
+    0.3f to Color(0x4D000000),
+    0.65f to Color(0x4D000000),
+    1f to Color(0xD9000000),
+)
 
 @Composable
 private fun ControlIcon(

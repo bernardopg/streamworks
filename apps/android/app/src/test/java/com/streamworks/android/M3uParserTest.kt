@@ -1,6 +1,11 @@
 package com.streamworks.android
 
+import com.streamworks.android.catalog.Channel
+import com.streamworks.android.catalog.ChannelGrouping
 import com.streamworks.android.catalog.Entry
+import com.streamworks.android.catalog.SourcesLoader
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import com.streamworks.android.catalog.M3uParser
 import com.streamworks.android.catalog.SourceSpec
 import org.junit.Assert.assertEquals
@@ -9,6 +14,45 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class M3uParserTest {
+    @Serializable
+    private data class Parsed(
+        val title: String, val url: String, val source: String, val group: String,
+        val attrs: Map<String, String>, val headers: Map<String, String>, val country: String, val label: String,
+        val id: String, val quality: String, val garbage: Boolean,
+    )
+
+    @Serializable
+    private data class Playlist(
+        val sources: String, val specs: List<List<String>>, val content: String,
+        val filters: String, val entries: List<Parsed>, val accepted: List<String>,
+    )
+
+    private val playlist by lazy { Json.decodeFromString<Playlist>(catalogFixture("playlist").toString()) }
+    private val specs by lazy { SourcesLoader.parseSources(playlist.sources) }
+    private val parsed by lazy { M3uParser.parseM3u(playlist.content.reader().buffered(), specs.first()) }
+
+    @Test
+    fun `fontes seguem parse_source_line`() {
+        assertEquals(playlist.specs, specs.map { listOf(it.name, it.url, it.group, it.notes) })
+    }
+
+    @Test
+    fun `entradas seguem o parser Python`() {
+        assertEquals(playlist.entries, parsed.map {
+            Parsed(it.title, it.url, it.source, it.sourceGroup, it.attrs, it.headers,
+                ChannelGrouping.entryCountry(it.title, it.attrs, it.sourceGroup),
+                ChannelGrouping.variantLabel(Channel("", it.title, it.url, source = it.source, quality = ChannelGrouping.detectQuality(it.title))),
+                ChannelGrouping.channelId(it.url),
+                ChannelGrouping.detectQuality(it.title), ChannelGrouping.isGarbageTitle(it.title))
+        })
+    }
+
+    @Test
+    fun `filtros seguem o pipeline`() {
+        val filtered = M3uParser.normalize(parsed, M3uParser.parseFilters(playlist.filters))
+        assertEquals(playlist.accepted, filtered.map { it.url })
+    }
+
     private val source = SourceSpec(name = "test", url = "http://x", group = "grp")
 
     @Test
@@ -108,12 +152,12 @@ class M3uParserTest {
     }
 
     @Test
-    fun `parseM3u titulo derivado de host quando URL sem path`() {
-        val content = "#EXTINF:-1\nhttp://x.test\n"
+    fun `parseM3u titulo usa URL sem consulta quando nao ha caminho`() {
+        val content = "#EXTINF:-1\nhttps://example.invalid?canal=1\n"
         val entries = M3uParser.parseM3u(content, source)
         assertEquals(1, entries.size)
-        // substringAfterLast('/') em "http://x.test" → "x.test"
-        assertEquals("x.test", entries[0].title)
+        assertEquals("https://example.invalid", entries[0].title)
+        assertEquals("https-example-invalid", SourcesLoader.parseSources("|https://example.invalid?canal=1").single().name)
     }
 
     @Test
@@ -200,10 +244,10 @@ class M3uParserTest {
     }
 
     @Test
-    fun `parseFilters ignora regex invalida`() {
+    fun `parseFilters trata regex invalida como literal`() {
         val text = "[invalid"
         val filters = M3uParser.parseFilters(text)
-        assertTrue(filters.isEmpty())
+        assertTrue(filters.single().containsMatchIn("Canal [INVALID"))
     }
 
     private fun entry(url: String, title: String) = Entry(

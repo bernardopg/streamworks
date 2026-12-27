@@ -13,6 +13,7 @@ contém somente instalação, visão geral e comandos de entrada.
 ## Arquitetura
 
 - [Visão geral](architecture/overview.md) — componentes, topologia de frontend e fluxo de dados.
+- [Regras do catálogo nos clientes](architecture/duplicated-rules.md) — chamadores, diferenças e vetores de paridade.
 - [Organograma dos pipelines](architecture/pipelines-organograma.html) — visão interativa de fontes, streams, EPG, logos, catálogo e operações.
 - [Playback](architecture/playback.md) — HLS, MPEG-TS, DASH, transcode e mpv.
 - [Addons: arquitetura](architecture/addons.md) — contrato, agregador, motor de torrent e riscos.

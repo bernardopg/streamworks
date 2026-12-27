@@ -169,7 +169,7 @@ class CatalogLogicTest {
     }
 
     @Test
-    fun profileLimitDoesNotBlockAnotherProfileInSameCategory() {
+    fun profileLimitCountsTheCategoryAndLeftoversStayInTodos() {
         val channels = listOf(
             Channel(id = "all", title = "Canal Base", url = "http://h/base.m3u8", source = "base"),
             Channel(id = "community-1", title = "Canal Comunidade 1", url = "http://h/c1.m3u8", source = "community"),
@@ -183,8 +183,9 @@ class CatalogLogicTest {
         val result = Categorizer.build(channels, profiles)
         val titles = result.groupsByCategory["todos"].orEmpty().map { it.display_name }
 
-        assertTrue("Canal Base" in titles)
-        assertEquals(1, titles.count { it.startsWith("Canal Comunidade") })
+        // Mesma regra do servidor: o teto olha os títulos já aceitos na
+        // categoria, e quem fica de fora volta por "Todos". Nenhum canal some.
+        assertEquals(listOf("Canal Base", "Canal Comunidade 1", "Canal Comunidade 2"), titles.sorted())
     }
 
     @Test

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { countryCode, countryName, preferredCountry } from './country'
 
@@ -21,3 +23,12 @@ describe('country presentation', () => {
   })
 })
 
+
+const fixture = JSON.parse(
+  readFileSync(path.resolve(__dirname, '../../../../../../tests/fixtures/catalog_parity.json'), 'utf-8'),
+).countries as { raw: string; code: string | null; label: string | null }[]
+
+it.each(fixture)('exibe a sigla e o rótulo do catálogo para "$raw"', ({ raw, code, label }) => {
+  expect(countryCode(raw)).toBe(code)
+  expect(countryName(raw)).toBe(label)
+})

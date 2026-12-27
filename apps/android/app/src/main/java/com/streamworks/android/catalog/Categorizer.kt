@@ -10,6 +10,7 @@ import java.util.Locale
 object Categorizer {
 
     private val CATEGORY_LABELS = linkedMapOf(
+        "radio" to "Rádio",
         "destaque" to "Em Destaque",
         "esportes" to "Esportes",
         "noticias" to "Notícias",
@@ -30,6 +31,7 @@ object Categorizer {
     )
 
     private val CATEGORY_MAP = mapOf(
+        "brasil-esportes-nexus" to "esportes",
         "brasil-esportes" to "esportes",
         "brasil-noticias" to "noticias",
         "brasil-filmes-series" to "filmes-series",
@@ -58,6 +60,7 @@ object Categorizer {
         "us-wide" to "internacional",
         "north-america" to "internacional",
         "europa" to "internacional",
+        "global-alternatives" to "internacional",
         "global-fast" to "internacional",
         "worldwide-ramys" to "internacional",
         "news-and-docs" to "noticias",
@@ -142,9 +145,6 @@ object Categorizer {
         val byCategoryRaw = LinkedHashMap<String, MutableList<Channel>>()
         val seenIds = HashMap<String, HashSet<String>>()
         val seenRawIds = HashMap<String, HashSet<String>>()
-        // Entradas que pertencem a algum perfil não devem reaparecer no
-        // catch-all apenas porque aquele perfil atingiu seu próprio limite.
-        val matchedByProfiles = HashSet<String>()
         // título → índice na lista byCategory[cat] (substitui indexOfFirst O(n)).
         val titleIndex = HashMap<String, HashMap<String, Int>>()
 
@@ -173,12 +173,11 @@ object Categorizer {
             val ids = seenIds[cat]!!
             val rawIds = seenRawIds[cat]!!
             val tIndex = titleIndex[cat]!!
-            var acceptedByProfile = 0
 
             for (c in cached) {
+                // O teto do perfil incide sobre os títulos já aceitos na categoria.
+                if (compiled.maxEntries > 0 && list.size >= compiled.maxEntries) break
                 if (!matches(c, compiled)) continue
-                matchedByProfiles.add(c.ch.id)
-                if (compiled.maxEntries > 0 && acceptedByProfile >= compiled.maxEntries) continue
                 if (c.ch.id !in rawIds) {
                     rawList.add(c.ch)
                     rawIds.add(c.ch.id)
@@ -192,13 +191,32 @@ object Categorizer {
                         list[existingIdx] = c.ch
                         ids.add(c.ch.id)
                     }
-                    acceptedByProfile++
                     continue
                 }
                 list.add(c.ch)
                 ids.add(c.ch.id)
                 tIndex[c.titleKey] = list.size - 1
-                acceptedByProfile++
+            }
+        }
+
+        // Só os representantes escolhidos antes da repescagem saem de Todos.
+        val matchedByProfiles = seenIds.values.flatMapTo(HashSet()) { it }
+        val uncategorized = cached.filter { it.ch.id !in matchedByProfiles }
+        if (uncategorized.isNotEmpty()) {
+            ensureCat("todos")
+            val list = byCategory["todos"]!!
+            val rawList = byCategoryRaw["todos"]!!
+            val ids = seenIds["todos"]!!
+            val rawIds = seenRawIds["todos"]!!
+            val tIndex = titleIndex["todos"]!!
+            for (c in uncategorized) {
+                if (c.ch.id !in rawIds) { rawList.add(c.ch); rawIds.add(c.ch.id) }
+                if (c.ch.id in ids) continue
+                if (c.titleKey !in tIndex) {
+                    list.add(c.ch)
+                    ids.add(c.ch.id)
+                    tIndex[c.titleKey] = list.size - 1
+                }
             }
         }
 
@@ -249,7 +267,7 @@ object Categorizer {
                 for (ch in byCategoryRaw[cat] ?: emptyList()) {
                     alreadyThematic.add(ch.id)
                     brands.add(ChannelGrouping.channelBrand(ch.title))
-                    keys.add(cardKeyOf(ch))
+                    keys.add(ChannelGrouping.channelGroupKey(ch.title))
                 }
                 brandsPerCat[cat] = brands
                 keysPerCat[cat] = keys
@@ -286,7 +304,7 @@ object Categorizer {
                     cat,
                     c.ch,
                     ChannelGrouping.channelBrand(c.ch.title),
-                    cardKeyOf(c.ch),
+                    ChannelGrouping.channelGroupKey(c.ch.title),
                 )
             }
 
@@ -301,9 +319,7 @@ object Categorizer {
                 }
             }
 
-            // 2ª passada: marcas novas, até o teto. O teto conta CARDS e não
-            // entradas: a prateleira mostra grupos, e medir por entrada faria as
-            // variantes de um canal consumirem o orçamento de outros canais.
+            // O teto da repescagem conta chaves de canal sem país, como no servidor.
             // Edição brasileira primeiro: canais FAST estrangeiros esgotavam o
             // teto antes do SporTV.
             remaining.sortBy { ChannelGrouping.editionRank(ChannelGrouping.channelEdition(it.ch)) }
@@ -315,31 +331,14 @@ object Categorizer {
                 brandsPerCat.getOrPut(p.cat) { HashSet() }.add(p.brand)
                 absorb(p.cat, p.ch)
             }
-            // `matchedByProfiles` fica intocado de propósito: no backend a
-            // repescagem roda DEPOIS do catch-all, então um canal repescado
-            // continua aparecendo em "Todos".
         }
 
         pinFamilyShelves(cached, byCategory, byCategoryRaw, seenIds, seenRawIds, titleIndex)
 
-        // Catch-all "todos".
-        val uncategorized = cached.filter { it.ch.id !in matchedByProfiles }
-        if (uncategorized.isNotEmpty()) {
-            ensureCat("todos")
-            val list = byCategory["todos"]!!
-            val rawList = byCategoryRaw["todos"]!!
-            val ids = seenIds["todos"]!!
-            val rawIds = seenRawIds["todos"]!!
-            val tIndex = titleIndex["todos"]!!
-            for (c in uncategorized) {
-                if (c.ch.id !in rawIds) { rawList.add(c.ch); rawIds.add(c.ch.id) }
-                if (c.ch.id in ids) continue
-                if (c.titleKey !in tIndex) {
-                    list.add(c.ch)
-                    ids.add(c.ch.id)
-                    tIndex[c.titleKey] = list.size - 1
-                }
-            }
+        val stations = cached.filter { it.radio }.map { it.ch }
+        if (stations.isNotEmpty()) {
+            byCategoryRaw["radio"] = stations.toMutableList()
+            byCategory["radio"] = stations.distinctBy { it.title.lowercase(Locale.ROOT) }.toMutableList()
         }
 
         // Destaque.
@@ -359,8 +358,8 @@ object Categorizer {
         if (featured.isNotEmpty()) {
             val top = featured.take(24)
             byCategory["destaque"] = top.toMutableList()
-            // Com o país: a ESPN brasileira em destaque não puxa a americana.
-            fun featuredKey(ch: Channel) = ChannelGrouping.channelBaseName(ch.title) to ChannelGrouping.channelEdition(ch)
+            // O destaque inclui o nome-base inteiro. Cada edição mantém seu card e sua fila.
+            fun featuredKey(ch: Channel) = ChannelGrouping.channelBaseName(ch.title)
             val featBase = top.map(::featuredKey).toHashSet()
             val destRaw = ArrayList<Channel>()
             val destSeen = HashSet<String>()
@@ -427,9 +426,6 @@ object Categorizer {
             brandsByCategory = brandsByCategory,
         )
     }
-
-    /** Card do canal: o teto da prateleira conta cards, e cada país tem o seu. */
-    private fun cardKeyOf(ch: Channel) = ChannelGrouping.cardKey(ch.title, ch.group, ch.country.orEmpty())
 
     /**
      * Põe cada canal de família na prateleira da família, fora do teto, e o
