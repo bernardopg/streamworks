@@ -117,11 +117,20 @@ class AddonFlowTest {
                 }
             }
         }
-        compose.onNodeWithText("Sem sinal").assert(hasStateDescription("Sem fonte"))
-        compose.onNodeWithText("Horizonte").assert(hasStateDescription("No catálogo"))
-        items.drop(2).forEach {
-            compose.onNodeWithText(it.title).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+        // Em tela pequena a grade só compõe os cartões visíveis.
+        val card = items.map { hasText(it.title) }.reduce(SemanticsMatcher::or)
+        fun poster(title: String): SemanticsNodeInteraction {
+            if (!exists(hasText(title))) {
+                compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(card)).performScrollToNode(hasText(title))
+            }
+            return compose.onNodeWithText(title)
         }
+        poster("Sem sinal").assert(hasStateDescription("Sem fonte"))
+        poster("Horizonte").assert(hasStateDescription("No catálogo"))
+        items.drop(2).forEach {
+            poster(it.title).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+        }
+        poster("Sem sinal")
         if (tv) {
             // A aba Addons pode ficar sobre outra coluna. Desça pela primeira.
             compose.waitUntil(5_000) { exists(hasText("Addons") and isFocused()) }
