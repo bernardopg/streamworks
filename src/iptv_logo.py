@@ -12,7 +12,8 @@ import re
 import socket
 import tempfile
 import time
-from collections import deque
+import unicodedata
+from collections import Counter, deque
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -528,6 +529,53 @@ def normalize_logo_reference(value: str) -> str:
         if not _is_public_address(str(address)):
             return ""
     return cleaned
+
+
+# Palavras que aparecem em canais de marcas diferentes: dividir só "TV", "Brasil"
+# ou "24h" não prova que dois canais são da mesma rede.
+_SHARED_LOGO_GENERIC_WORDS = frozenset(
+    "tv canal channel radio fm am web hd fhd sd uhd hs brasil br "
+    "de do da dos das the of and e o a os as no na alt opcao geral drm "
+    "filmes series infantil esportes noticias musica religioso news "
+    "entretenimento estilo vida dublado legendado".split()
+)
+SHARED_LOGO_MIN_NAMES = 8
+SHARED_LOGO_MAX_COMMON = 1 / 3
+
+
+def _logo_title_words(title: str) -> frozenset[str]:
+    plain = unicodedata.normalize("NFKD", title.split(" • ")[0].casefold())
+    plain = "".join(char for char in plain if not unicodedata.combining(char))
+    return frozenset(
+        word
+        for word in re.findall(r"[a-z0-9]+", plain)
+        if len(word) > 1
+        and not word[0].isdigit()
+        and word not in _SHARED_LOGO_GENERIC_WORDS
+    )
+
+
+def shared_placeholder_logos(rows: Iterable[tuple[str, str]]) -> set[str]:
+    """Logos que a fonte usa como marcador, a partir de pares (título, logo).
+
+    Uma lista põe o próprio logo em todo canal cujo logo não conhece: em
+    2026-12-27 o da "Sepul TV" ilustrava 94 canais. A logo de uma rede também
+    se repete, mas os canais dela dividem o nome (Globo, Band, SBT: a palavra
+    mais comum está em 65% a 100% deles; nos marcadores, em 4% a 31%). Por isso
+    só conta a logo de muitos nomes diferentes sem nenhuma palavra comum a pelo
+    menos um terço deles.
+    """
+    names: dict[str, set[frozenset[str]]] = {}
+    for title, logo in rows:
+        names.setdefault(logo, set()).add(_logo_title_words(title))
+    shared = set()
+    for logo, titles in names.items():
+        if len(titles) < SHARED_LOGO_MIN_NAMES:
+            continue
+        words = Counter(word for title in titles for word in title)
+        if max(words.values()) < len(titles) * SHARED_LOGO_MAX_COMMON:
+            shared.add(logo)
+    return shared
 
 
 def load_logo_aliases(path: Path) -> dict[str, dict[str, list[str]]]:
