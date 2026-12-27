@@ -361,6 +361,7 @@ def test_real_responses(tmp_path, monkeypatch):
                 "profiles",
                 "archive",
                 "dashboard",
+                "validate-vod",
             ):
                 capture(job, {})
             key = capture(
