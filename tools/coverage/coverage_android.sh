@@ -4,8 +4,8 @@
 #
 # Uso: tools/coverage/coverage_android.sh [diretório de saída]
 #
-# Os testes instrumentados (emulador) ainda não entram na medição: ver a
-# COV-10 em `.tasks/testing/`. Localmente o app compila com JDK 27; exporte
+# Os testes instrumentados têm coletor próprio
+# (`coverage_android_instrumented.sh`), somado a este no relatório. Localmente o app compila com JDK 27; exporte
 # `JAVA_HOME` antes se o `java` padrão for outro.
 set -euo pipefail
 

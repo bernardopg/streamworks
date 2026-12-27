@@ -994,7 +994,27 @@ APK de teste, servidor sintético com capas JPEG de 500×750. Uma rodada por APK
 O contador de capas é da rodada "antes"; na "depois" as mesmas teclas leram as
 capas do disco.
 
-Na caixa, só leitura, com a 1.27.1 tocando um canal havia muito tempo: PSS de
-146 a 152 MB e 71 MB alocados no heap Java. Quanto disso é imagem não foi
-medido, porque a release não aceita dump do heap. Falta repetir lá com a
-correção.
+Na caixa, com o app de teste (`com.streamworks.android.debug`, build release com
+R8, AOT `speed`) ao lado do app do dono, catálogo e capas reais (28.870 filmes)
+de uma cópia isolada do servidor. Uma passada encheu o cache em disco e foi
+descartada; depois, antes/depois/antes/depois, com 52 teclas para baixo entre as
+leituras:
+
+| Ponto | Heap Java antes | Heap Java depois | PSS antes | PSS depois |
+| --- | --- | --- | --- | --- |
+| Início | 35,8 / 35,8 MB | 35,8 / 35,7 MB | 78 / 79 MB | 77 / 78 MB |
+| Cinema aberto | 38,4 / 38,5 MB | 38,5 / 38,5 MB | 87 / 89 MB | 91 / 92 MB |
+| 52 linhas | 63,9 / 64,2 MB | 65,1 / 65,1 MB | 119 / 122 MB | 119 / 119 MB |
+| 104 linhas | 89,2 / 91,2 MB | 70,4 / 70,8 MB | 145 / 144 MB | 138 / 125 MB |
+| 156 linhas | 114,0 / 119,3 MB | 72,2 / 72,1 MB | 174 / 181 MB | 141 / 130 MB |
+
+Antes, o heap Java crescia uns 25 MB a cada 52 linhas até o fim da medição; com
+a correção ele para perto de 72 MB.
+
+Mesma caixa e mesmo APK, `tools/android_bench.sh tv`, três rodadas: abertura a
+frio de 1.303, 1.426 e 1.288 ms, PSS parado de 80 a 81 MB e 22 MB de arquivos no
+aparelho. Pelo diagnóstico do app, o recorte da home fica pronto de 0,80 a
+0,86 s depois de o processo iniciar, em cinco aberturas; o catálogo completo entra
+4,7 s depois, com a tela já em uso. O app de teste não tem favoritos nem
+recentes, e a home vazia rende poucos quadros: a fluidez desta rodada não vale
+como comparação.

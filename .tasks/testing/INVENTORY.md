@@ -189,7 +189,6 @@ coletor mede tem tarefa dona:
 | Aparelhos Android (`tools/android_device.sh`, `tools/android_emulator.sh`) | ShellCheck; uso manual e pelos agentes | [COV-14](COV-14-devices-simulators.md) |
 | Coletores (`tools/coverage/*.sh`) | rodam toda noite no workflow `Coverage`, que reprova se falharem | [COV-02](COV-02-coverage-workflow.md) |
 | Lançador `streamworks` (raiz, Python sem extensão) | testes o chamam por subprocesso, que o `pytest-cov` não segue | [COV-06](COV-06-tools.md) |
-| Testes instrumentados do Android (`androidTest/`) | job `android-emulator-smoke`, sem coleta | [COV-10](COV-10-android-instrumented.md) |
 | Relatório estático (`src/reporting/dashboard/app.js`) | só o Playwright o abre, sem coleta | [COV-11](COV-11-dashboard-js.md) |
 | Service worker do PWA (`apps/hub/src/renderer/public/sw.js`) | só no navegador; o Vitest não o carrega | [COV-12](COV-12-e2e-real-backend.md) |
 | Fluxos E2E (`apps/hub/e2e/`) | job `hub-e2e` contra `mockBackend.ts`, sem coleta | [COV-12](COV-12-e2e-real-backend.md) |

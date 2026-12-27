@@ -413,14 +413,14 @@ def test_coverage_pages_only_publishes_a_complete_report() -> None:
     """COV-02: coletor que falha deixa o componente sem medição e o Pages parado.
 
     O relatório monta com o que veio (o resumo diz o que faltou), mas
-    ``complete`` só vira ``true`` com os três coletores verdes, e tanto o
+    ``complete`` só vira ``true`` com os coletores verdes, e tanto o
     artifact do Pages quanto o deploy dependem dele e do `main`.
     """
     jobs = _load(WORKFLOWS / "coverage.yml")["jobs"]
     report = jobs["report"]
     build = next(step for step in report["steps"] if step.get("id") == "build")
     script = build["run"]
-    for result in ("PYTHON_RESULT", "HUB_RESULT", "ANDROID_RESULT"):
+    for result in ("PYTHON_RESULT", "HUB_RESULT", "ANDROID_RESULT", "EMULATOR_RESULT"):
         assert f'"${result}" = success' in script
         assert f'[ "${result}" = success ] || echo' in script
     assert "complete=true" in script and "complete=false" in script
@@ -590,7 +590,7 @@ def test_android_scope_survives_large_diff(tmp_path: Path) -> None:
     assert output.read_text() == "android=true\n"
 
 
-def test_coverage_requires_all_five_nonempty_inputs(tmp_path: Path) -> None:
+def test_coverage_requires_every_nonempty_input(tmp_path: Path) -> None:
     """Status verde sem um dos arquivos não autoriza publicação no Pages."""
     import subprocess
 
@@ -598,7 +598,7 @@ def test_coverage_requires_all_five_nonempty_inputs(tmp_path: Path) -> None:
     step = next(s for s in report["steps"] if s.get("id") == "build")
     mock = "python3() { return 0; }\n"
     files = re.findall(r"\[ -s (coverage/\S+) \]", step["run"])
-    assert len(files) == 5
+    assert len(files) == 6
     for name in files:
         path = tmp_path / name
         path.parent.mkdir(exist_ok=True, parents=True)
@@ -624,3 +624,36 @@ def test_coverage_requires_all_five_nonempty_inputs(tmp_path: Path) -> None:
             assert output.read_text() == "complete=true\n"
         else:
             assert not output.exists()
+
+
+def test_android_coverage_needs_unit_and_emulator_reports(tmp_path: Path) -> None:
+    """COV-10: só um dos dois relatórios derrubaria o Android abaixo do piso."""
+    import subprocess
+
+    report = _load(WORKFLOWS / "coverage.yml")["jobs"]["report"]
+    assert "android-emulator" in report["needs"]
+    step = next(s for s in report["steps"] if s.get("id") == "build")
+    unit = tmp_path / "coverage/coverage-android/android-unit.xml"
+    unit.parent.mkdir(parents=True)
+    unit.write_text("data")
+    (tmp_path / "coverage/site").mkdir()
+    (tmp_path / "coverage/site/summary.md").touch()
+    mock = 'python3() { printf "%s\n" "$@" > args; }\n'
+    env = {
+        **dict.fromkeys(step["env"], "success"),
+        "EMULATOR_RESULT": "failure",
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+    }
+    command = ["bash", "-eo", "pipefail", "-c", mock + step["run"]]
+    subprocess.run(command, cwd=tmp_path, env=env, check=True)
+    assert "android" not in (tmp_path / "args").read_text()
+    assert (tmp_path / "output").read_text() == "complete=false\n"
+    assert "Android no emulador: failure" in (tmp_path / "summary").read_text()
+
+    emulator = tmp_path / "coverage/coverage-android-instrumented"
+    emulator.mkdir()
+    (emulator / "android-instrumented.xml").write_text("data")
+    subprocess.run(command, cwd=tmp_path, env=env, check=True)
+    args = (tmp_path / "args").read_text()
+    assert "android-unit.xml" in args and "android-instrumented.xml" in args

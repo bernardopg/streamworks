@@ -1,7 +1,7 @@
 ---
 id: AUD-15
 title: "Android monta o catálogo inteiro no heap"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: High
@@ -69,3 +69,6 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - 2026-12-26: o cliente Android lê o v3 por partes (16 buckets por SHA-256), guarda só as partes do catálogo atual e troca o catálogo depois da gravação. Com uma parte de 16 alterada, 2.155 bytes contra 6.607 do v2 na fixture. Servidor sem v3 ou com v3 que não confere volta ao v2; o v1 saiu. Com o índice real, a maior parte tem 0,64 MiB e o cliente lê 5.428 canais (5.001 no recorte BR) sem erro. O banco SQLite e o Paging não entraram, e a memória ainda não foi medida na caixa.
 
 - 2026-12-27: parte da memória não era o catálogo. O cache de imagens do nível `LOW` podia chegar a 77 MB na caixa, porque o Coil conta os 15% sobre o `largeHeap`. Com o teto em 29 MB, 533 capas do Cinema no emulador de TV caem de 133 para 105 MB de PSS ([android-benchmarks.md](../../docs/platforms/android-benchmarks.md)). Na caixa com a 1.27.1 tocando, o PSS era de 146 a 152 MB. O próximo passo é medir lá com a correção e o v3, antes de decidir se o banco SQLite ainda vale: o catálogo publicado caiu de 22 mil para 5 mil cards.
+
+- 2026-12-27, caixa, build release com o v3 e a correção do cache: PSS da home de 77 a 81 MB (meta: menos de 100 MB) e 22 MB de arquivos no aparelho (meta: menos de 40 MiB). No Cinema o heap Java para em 72 MB; antes passava de 119 MB e seguia subindo ([android-benchmarks.md](../../docs/platforms/android-benchmarks.md)).
+- **Decisão:** o banco SQLite com FTS4 e o Paging sobre ele não entram. A auditoria os pediu por causa de 46 mil canais e 157 MB na home; o catálogo publicado tem hoje cerca de 5 mil cards no recorte BR e 7 mil no total, e a home cabe na meta sem eles. O fallback v1, que era o OOM certo, já saiu. Os passos do banco e o teste de 75 mil cards ficam sem marcar porque foram descartados, não feitos. Reabrir se o catálogo do aparelho passar de 20 mil cards ou a home passar de 100 MB na caixa: com 22 mil cards ela media 143 MB em 2026-12-13.

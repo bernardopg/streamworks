@@ -120,6 +120,41 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # COV-10: Compose, player e serviços num Android de verdade. O XML se soma ao
+  # dos testes de JVM no componente `android`.
+  android-emulator:
+    name: Android (emulador)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      AVD_IMAGE: system-images;android-34;default;x86_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-android-emulator
+      - uses: ./.github/actions/setup-android
+        with:
+          cache-key: android-sdk-emulator-api34
+          sdk-packages: emulator ${{ env.AVD_IMAGE }}
+      # Compila antes do AVD: Gradle e emulador simultâneos deixavam o shell
+      # Android sem resposta.
+      - working-directory: apps/android
+        run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon
+      - run: tools/ci/android_emulator_boot.sh emulator.log "$AVD_IMAGE"
+      - run: tools/coverage/coverage_android_instrumented.sh coverage/android-instrumented
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-android-instrumented
+          path: coverage/android-instrumented
+          if-no-files-found: error
+          retention-days: 14
+      # O log da instrumentação já sai no passo dela.
+      - if: failure()
+        run: tail -n 200 emulator.log || true
+
   dashboard:
     name: Relatório estático (Chromium)
     needs: changes
@@ -200,7 +235,7 @@ jobs:
 
   report:
     name: Relatório
-    needs: [changes, python, hub, android, site, dashboard, hub-e2e]
+    needs: [changes, python, hub, android, android-emulator, site, dashboard, hub-e2e]
     if: >-
       !cancelled() && (needs.python.result == 'success' || needs.hub.result == 'success'
       || needs.android.result == 'success' || needs.site.result == 'success'
@@ -229,22 +264,30 @@ jobs:
           PYTHON_RESULT: ${{ needs.python.result }}
           HUB_RESULT: ${{ needs.hub.result }}
           ANDROID_RESULT: ${{ needs.android.result }}
+          EMULATOR_RESULT: ${{ needs.android-emulator.result }}
           SITE_RESULT: ${{ needs.site.result }}
           DASHBOARD_RESULT: ${{ needs.dashboard.result }}
         run: |
           reports=()
           [ -s coverage/coverage-python/python.lcov ] && reports+=(coverage/coverage-python/python.lcov)
           [ -s coverage/coverage-hub/lcov.info ] && reports+=(coverage/coverage-hub/lcov.info@apps/hub)
-          [ -s coverage/coverage-android/android-unit.xml ] && reports+=(coverage/coverage-android/android-unit.xml)
+          # O piso do Android conta JVM e emulador. Só com um dos dois o número
+          # cairia sem ninguém ter perdido teste, então ele fica sem medição.
+          if [ -s coverage/coverage-android/android-unit.xml ] \
+            && [ -s coverage/coverage-android-instrumented/android-instrumented.xml ]; then
+            reports+=(coverage/coverage-android/android-unit.xml)
+            reports+=(coverage/coverage-android-instrumented/android-instrumented.xml)
+          fi
           [ -s coverage/coverage-site-src/lcov.info ] && reports+=(coverage/coverage-site-src/lcov.info@site)
           [ -s coverage/coverage-dashboard/lcov.info ] && reports+=(coverage/coverage-dashboard/lcov.info)
           python3 tools/coverage/coverage_report.py coverage/site "${reports[@]}"
           complete=false
           if [ "$PYTHON_RESULT" = success ] && [ "$HUB_RESULT" = success ] \
-            && [ "$ANDROID_RESULT" = success ] && [ "$SITE_RESULT" = success ] \
+            && [ "$ANDROID_RESULT" = success ] && [ "$EMULATOR_RESULT" = success ] \
+            && [ "$SITE_RESULT" = success ] \
             && [ "$DASHBOARD_RESULT" = success ]; then
-            if [ "${#reports[@]}" -ne 5 ]; then
-              echo "::error::coletores verdes sem os cinco arquivos de cobertura completos"
+            if [ "${#reports[@]}" -ne 6 ]; then
+              echo "::error::coletores verdes sem os seis arquivos de cobertura completos"
               exit 1
             fi
             complete=true
@@ -256,6 +299,7 @@ jobs:
             [ "$PYTHON_RESULT" = success ] || echo "> Python: $PYTHON_RESULT; números ausentes."
             [ "$HUB_RESULT" = success ] || echo "> Hub: $HUB_RESULT; números ausentes."
             [ "$ANDROID_RESULT" = success ] || echo "> Android: $ANDROID_RESULT; números ausentes."
+            [ "$EMULATOR_RESULT" = success ] || echo "> Android no emulador: $EMULATOR_RESULT; números ausentes."
             [ "$SITE_RESULT" = success ] || echo "> Site: $SITE_RESULT; números ausentes."
             [ "$DASHBOARD_RESULT" = success ] || echo "> Relatório estático: $DASHBOARD_RESULT; números ausentes."
             cat coverage/site/summary.md
