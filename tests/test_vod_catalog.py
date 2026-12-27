@@ -680,6 +680,8 @@ def test_legacy_series_lookup_and_episodes(tmp_path):
     with contextlib.closing(sqlite3.connect(database)) as conn:
         conn.execute("DROP TABLE titles")
     catalog = VodCatalog(tmp_path / "missing.json", database)
+    assert "minha serie" in catalog.title_years("series")
+    assert catalog.title_years("movie")
     (series,) = catalog.titles_matching("series", "minha serie")
     assert series["title"] == "Minha Série"
     assert catalog.episodes(series["id"])["seasons"]

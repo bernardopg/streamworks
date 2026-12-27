@@ -1088,6 +1088,13 @@ def _certification(data: dict[str, Any], tv: bool) -> str:
 
 #: O ``miss`` guarda a versão das regras que falharam (``MATCHER_VERSION``).
 _MISS_PAYLOAD = json.dumps({"matcher": MATCHER_VERSION})
+#: A expressão e o ``status`` repetem os do índice ``meta_imdb``; diferença de
+#: texto entre os dois faz o SQLite voltar a varrer a tabela. Sem ``ORDER BY
+#: key``: ele fazia o planejador preferir a chave primária e varrer o tipo todo.
+_IMDB_LOOKUP = (
+    "SELECT key, json_extract(payload, '$.year') FROM meta WHERE kind=? "
+    "AND status='found' AND json_extract(payload, '$.imdb_id')=?"
+)
 
 
 class MetadataCache:
@@ -1104,6 +1111,13 @@ class MetadataCache:
             "CREATE TABLE IF NOT EXISTS meta (kind TEXT NOT NULL, key TEXT NOT NULL, "
             "status TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '', "
             "fetched_at REAL NOT NULL, PRIMARY KEY(kind, key))"
+        )
+        # Ponte dos addons (``keys_for_imdb``): o host só lê a cópia publicada,
+        # então o índice nasce aqui, em quem grava. Só fichas achadas, que são
+        # as únicas com JSON garantido e com id externo.
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS meta_imdb ON meta "
+            "(kind, json_extract(payload, '$.imdb_id')) WHERE status='found'"
         )
         return connection
 
@@ -1320,10 +1334,10 @@ def lookup_cached(
 def keys_for_imdb(path: Path, kind: str, imdb_id: str) -> dict[str, int | None]:
     """Chaves de título do cache cuja ficha tem este id do IMDb, com o ano.
 
-    O cache é indexado pela chave do título, não pelo id externo; a busca
-    filtra o JSON por texto e confere o campo depois de decodificar. O ano da
-    ficha vai junto porque a chave não o tem: "Duna" de 1984 e de 2021 têm a
-    mesma chave e uma ficha só. Cache ausente ou ilegível devolve vazio.
+    A busca usa o índice ``meta_imdb``; numa cópia publicada antes dele a
+    mesma consulta varre a tabela e dá o mesmo resultado. O ano da ficha vai
+    junto porque a chave não o tem: "Duna" de 1984 e de 2021 têm a mesma chave
+    e uma ficha só. Cache ausente ou ilegível devolve vazio.
     """
     if not re.fullmatch(r"tt\d{5,10}", imdb_id) or not path.is_file():
         return {}
@@ -1331,21 +1345,12 @@ def keys_for_imdb(path: Path, kind: str, imdb_id: str) -> dict[str, int | None]:
         with contextlib.closing(
             sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
         ) as connection:
-            rows = connection.execute(
-                "SELECT key,payload FROM meta WHERE kind=? AND status='found' "
-                "AND payload LIKE ? ORDER BY key",
-                (kind, f'%"{imdb_id}"%'),
-            ).fetchall()
+            rows = connection.execute(_IMDB_LOOKUP, (kind, imdb_id)).fetchall()
     except sqlite3.Error:
         return {}
-    found: dict[str, int | None] = {}
-    for key, payload in rows:
-        sheet = json.loads(payload)
-        if sheet.get("imdb_id") == imdb_id:
-            # ``título|ano`` (AUD-26): a ponte procura pelo título; o ano da
-            # ficha filtra os homônimos depois.
-            found[str(key).split("|", 1)[0]] = _year(sheet.get("year"))
-    return found
+    # ``título|ano`` (AUD-26): a ponte procura pelo título; o ano da ficha
+    # filtra os homônimos depois.
+    return {str(key).split("|", 1)[0]: _year(year) for key, year in sorted(rows)}
 
 
 def _catalog_shelves(vod_db: Path, kind: str) -> dict[tuple[str, int | None], set[str]]:

@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, addons, fase-2]
 related_tasks: [ADD-07, ADD-08, AUD-26, AUD-39]
-last_updated: 2026-12-10
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -36,8 +36,8 @@ O cliente chama o addon direto (o protocolo exige CORS), e o host guarda só a l
 ## Passos de implementação
 
 - [ ] Cliente (Hub e Android) chama os addons direto; agregação no host fica opcional.
-- [ ] Ponte IMDb por tabela indexada (não `LIKE` sobre JSON), com ano (AUD-26).
-- [ ] Marcar ou esconder título de addon sem fonte tocável.
+- [x] Ponte IMDb por tabela indexada (não `LIKE` sobre JSON), com ano (AUD-26).
+- [x] Marcar ou esconder título de addon sem fonte tocável (servidor e Hub; falta o cartão do Android).
 - [ ] Medir títulos ganhos via addon no `funnel.json`.
 
 ## Critérios de aceite
@@ -47,7 +47,7 @@ O cliente chama o addon direto (o protocolo exige CORS), e o host guarda só a l
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
 - [ ] Teste com addon sintético local (servidor HTTP com manifest Stremio): o cliente lista e toca sem passar pelo host.
-- [ ] Teste: `keys_for_imdb` usa índice (EXPLAIN QUERY PLAN sem SCAN).
+- [x] Teste: `keys_for_imdb` usa índice (EXPLAIN QUERY PLAN sem SCAN).
 
 ### Benchmark
 
@@ -61,5 +61,14 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - [ ] Merge no `main` com o `CI ok` verde.
 
 ## Notas
+
+- 2026-12-27, ponte medida numa cópia das 45.622 fichas reais, 20 ids: de
+  112 ms para 0,19 ms por consulta, com os mesmos resultados. O índice
+  `meta_imdb` leva 0,2 s para nascer e ocupa 836 KiB. A consulta não pode ter
+  `ORDER BY key`: com ele o SQLite escolhe a chave primária e varre o tipo.
+- 2026-12-27, títulos do Cinemeta que tocam pela casa (50 primeiros de cada
+  fileira, catálogo de 24/12): 45 filmes e 48 séries. A premissa de "ganho de
+  cerca de zero" valia antes das fichas de AUD-07 e AUD-26; o que faltava era
+  dizer no cartão o que toca (`source` em `docs/architecture/addons.md`).
 
 - Fase 2 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

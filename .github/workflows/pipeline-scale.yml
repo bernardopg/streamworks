@@ -9,6 +9,10 @@ on:
         description: Limite por etapa em MiB
         type: number
         default: 1024
+      vod:
+        description: Entradas de VOD na fixture
+        type: number
+        default: 1240000
 
 permissions:
   contents: read
@@ -30,8 +34,9 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/devcache/tmp
-      - run: tools/ci/pipeline_scale.sh --live 1000 --vod 1240000
+      - run: tools/ci/pipeline_scale.sh --live 1000 --vod "$VOD"
         env:
+          VOD: ${{ inputs.vod || '1240000' }}
           MEMORY_MIB: ${{ inputs.memory_mib || '1024' }}
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

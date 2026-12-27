@@ -32,8 +32,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Android: a busca junta canais, filmes e séries, com buscas recentes e
   sugestões por categoria.
 
+- Cinema: nas fileiras dos addons, o cartão do Hub diz quando o título está no
+  catálogo e quando nenhum addon ligado tem fonte para ele.
+
 ### Alterado
 
+- Servidor: achar no catálogo um título vindo de addon passou de 112 ms para
+  menos de 1 ms por consulta.
 - Servidor: o runner do pipeline é avisado da fila por HTTP e deixa de abrir
   uma sessão SSH a cada consulta. As rotas de leitura mais usadas respondem 304
   quando nada mudou.

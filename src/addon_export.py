@@ -20,7 +20,7 @@ mesmo escopo ``catalog``.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from http import HTTPStatus
 from pathlib import Path
 import re
@@ -78,6 +78,8 @@ class VodSource(Protocol):
     def series_videos(self, series_id: str) -> dict[str, Any] | None: ...
 
     def titles_matching(self, kind: str, key: str) -> list[dict[str, Any]]: ...
+
+    def title_years(self, kind: str) -> Mapping[str, frozenset[int | None]]: ...
 
 
 class LiveSource(Protocol):
@@ -508,6 +510,29 @@ class CatalogExport:
             if found:
                 return found
         return []
+
+    def owned_titles(self, content_type: str, ids: Iterable[str]) -> set[str]:
+        """Dos ids do IMDb pedidos, os de título que o catálogo da casa tem.
+
+        É a mesma ponte de :meth:`bridged_streams` (ficha, chave e ano), só que
+        para uma fileira inteira: as chaves saem de um mapa em memória.
+        """
+        if self.metadata_db is None or content_type not in {"movie", "series"}:
+            return set()
+        years = self.vod.title_years(content_type)
+        owned: set[str] = set()
+        for item_id in ids:
+            imdb = _IMDB_RE.fullmatch(item_id)
+            if imdb is None:
+                continue
+            sheets = self._imdb_keys(self.metadata_db, content_type, imdb.group(1))
+            if any(
+                _year_fits(own, sheet_year)
+                for key, sheet_year in sheets.items()
+                for own in years.get(key, ())
+            ):
+                owned.add(item_id)
+        return owned
 
     def _imdb_streams(
         self, content_type: str, imdb: re.Match[str]

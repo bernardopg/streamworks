@@ -985,6 +985,11 @@ export interface AddonItem {
   imdb_rating: string
   runtime: string
   addon?: string
+  /**
+   * `own`: o catálogo do servidor tem o título. `none`: não tem, e nenhum addon
+   * ligado entrega streams dele. Ausente: só abrindo a ficha se sabe.
+   */
+  source?: 'own' | 'none'
 }
 
 export interface AddonVideo {

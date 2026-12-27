@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from iptv_vod_metadata import (
+    _IMDB_LOOKUP,
     MetadataCache,
     enrich_catalog,
     keys_for_imdb,
@@ -138,6 +139,32 @@ def test_imdb_bridge_returns_title_key_without_year_suffix(tmp_path: Path) -> No
     )
 
     assert keys_for_imdb(cache.path, "movie", "tt2638144") == {"ben hur": 2016}
+
+
+def test_imdb_bridge_uses_the_index(tmp_path: Path) -> None:
+    """Regressão da AUD-32: a ponte varria o JSON inteiro com ``LIKE``."""
+    cache = MetadataCache(tmp_path / "meta.db")
+    _store_plain(cache, "ben hur", 1959)
+    cache.store("movie", "nada", None)
+
+    with contextlib.closing(sqlite3.connect(cache.path)) as conn:
+        plan = conn.execute(
+            f"EXPLAIN QUERY PLAN {_IMDB_LOOKUP}", ("movie", "tt0052618")
+        ).fetchall()
+    details = " ".join(str(row[3]) for row in plan)
+
+    assert "meta_imdb" in details
+    assert "SCAN" not in details
+
+
+def test_imdb_bridge_reads_a_copy_without_the_index(tmp_path: Path) -> None:
+    """Cópia publicada antes do índice continua servindo a ponte."""
+    cache = MetadataCache(tmp_path / "meta.db")
+    _store_plain(cache, "ben hur", 1959)
+    with contextlib.closing(sqlite3.connect(cache.path)) as conn, conn:
+        conn.execute("DROP INDEX meta_imdb")
+
+    assert keys_for_imdb(cache.path, "movie", "tt0052618") == {"ben hur": 1959}
 
 
 def test_fresh_status_reports_sheet_year_only_for_found(tmp_path: Path) -> None:

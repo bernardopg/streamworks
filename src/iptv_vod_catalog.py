@@ -825,6 +825,41 @@ class VodCatalog:
         finally:
             connection.close()
 
+    def title_years(self, kind: str) -> dict[str, frozenset[int | None]]:
+        """Chave de título (``match_key``) e os anos que o catálogo tem dela.
+
+        Responde "a casa tem este título?" para uma fileira inteira de addon
+        sem uma varredura por item, que é o preço de ``titles_matching``.
+        """
+        connection = self._connect()
+        if connection is None:
+            return {}
+        try:
+            years: dict[str, frozenset[int | None]] = self._memo(
+                connection,
+                f"title-years:{kind}",
+                lambda: self._compute_title_years(connection, kind),
+            )
+            return years
+        finally:
+            connection.close()
+
+    def _compute_title_years(
+        self, connection: _Connection, kind: str
+    ) -> dict[str, frozenset[int | None]]:
+        grouped = self._grouped(connection)
+        name = "search" if grouped else "title"
+        if kind == "series":
+            source = "series"
+        else:
+            source = "titles" if grouped else "items WHERE kind='movie'"
+        years: dict[str, set[int | None]] = {}
+        for names, year in connection.execute(f"SELECT {name},year FROM {source}"):
+            for text in str(names).split("\n"):
+                years.setdefault(match_key(text)[0], set()).add(year)
+        years.pop("", None)
+        return {key: frozenset(found) for key, found in years.items()}
+
     def titles_matching(self, kind: str, key: str) -> list[dict[str, Any]]:
         """Filmes (ou séries) cujo título casa com a chave ``key`` da ficha.
 

@@ -1,7 +1,7 @@
 ---
 id: CAT-07
 title: "Edições do mesmo canal: card por país ou card global"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: CAT-00
 priority: Low
@@ -9,7 +9,7 @@ milestone: M9
 sprint: S08
 tags: [catalog, ux, decision]
 related_tasks: [CAT-02]
-last_updated: 2026-12-09
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -20,10 +20,10 @@ separados quando o filtro de país não está ativo.
 
 ## Passos de implementação
 
-- [ ] Levantar as famílias com edições de programação diferente.
-- [ ] Decidir e registrar (card global com edições, ou card por edição).
-- [ ] Implementar a decisão no índice e no Android.
+- [x] Levantar as famílias com edições de programação diferente: ESPN, Fox Sports e TNT Sports.
+- [x] Decidir e registrar (card global com edições, ou card por edição): card por edição, decisão do dono em 2026-12-22.
+- [x] Implementar a decisão no índice e no Android (`_country_card_key`, `ChannelGrouping`).
 
 ## Critérios de aceite
 
-- [ ] Decisão registrada em `docs/operations/catalog.md` e aplicada.
+- [x] Decisão registrada em `docs/operations/catalog.md` e aplicada (`tests/test_channel_country_cards.py`).
