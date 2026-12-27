@@ -1,7 +1,7 @@
 ---
 id: AUD-36
 title: "Configuração em três camadas e duas máquinas"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -53,9 +53,9 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 |---|---|---|---|
 | Ajustes da UI perdidos | 100% (por construção) | 0 | teste ponta a ponta |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
@@ -63,5 +63,9 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
   CFG-05 o Hub edita também fontes, filtros, hosts, EPGs, aliases e seeds, e
   toda essa edição no host era apagada na publicação seguinte. As três formas
   de gravação (item, ajuste e arquivo inteiro) passam agora pelo mesmo caminho.
+
+- 2026-12-27, em produção no `1854fe58` (#270): o batimento das 07:02 passou pela
+  fila nova, com `config-sync` ligado, nenhuma alteração pendente e nenhuma
+  recusada. O teste ponta a ponta perde 0 ajustes; antes perdia todos.
 
 - Fase 3 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

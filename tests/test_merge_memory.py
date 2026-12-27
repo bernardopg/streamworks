@@ -34,13 +34,13 @@ def test_merge_releases_duplicates_and_preserves_ambiguity(project_env, monkeypa
             )
         )
     live = []
-    persist = pipeline._persist_ingest_batch
+    persist = pipeline._persist_origins
 
     def observe(*args, **kwargs):
         live.append(sum(ref() is not None for ref in refs))
         return persist(*args, **kwargs)
 
-    monkeypatch.setattr(pipeline, "_persist_ingest_batch", observe)
+    monkeypatch.setattr(pipeline, "_persist_origins", observe)
     with pipeline.pipeline_run():
         result = pipeline.merge_playlists()
     assert result["literal_duplicates"] == 178
