@@ -23,7 +23,7 @@ gravação e medição de quadros.
 - [ ] Roteiro de fluxos (abrir, catálogo, busca, player ao vivo, VOD, voltar, rotação, segundo plano) versionado em `docs/`.
 - [ ] PWA no Safari do iOS Simulator: instalação na tela inicial, playback HLS nativo, retomada após segundo plano.
 - [ ] App Android no emulador e em aparelho: playback, rede caindo e voltando, troca de orientação, controle remoto do Hub.
-- [ ] Electron empacotado no Linux: primeiro uso, backend embutido, atualização de catálogo, playback com fallback.
+- [x] Electron empacotado no Linux: primeiro uso, backend embutido, atualização de catálogo, playback com fallback. `apps/hub/e2e/packagedElectron.spec.ts` roda no `hub-e2e` com o pacote do `npm run package:linux:dir` e pasta pessoal vazia. Dois defeitos em [BUGS.md](BUGS.md).
 - [ ] Gravar cada fluxo e conferir 60 fps sem quadros perdidos nas telas de lista e no player.
 - [ ] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz.
 

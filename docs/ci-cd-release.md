@@ -107,7 +107,10 @@ construído: ele existe porque o Dependabot não atualiza imagens citadas em
 O job `hub-e2e` compila o renderer e executa Chromium e Electron com Playwright
 em Linux headless. O smoke Web cobre recuperação de backend em inicialização; o
 smoke Electron reutiliza o mesmo perfil em dois starts e verifica a bridge,
-token de controle, IPCs e URL final. Trace, screenshot e logs sanitizados são
+token de controle, IPCs e URL final. O job também monta o pacote Linux
+(`npm run package:linux:dir`), e `packagedElectron.spec.ts` o abre com a pasta
+pessoal vazia: primeiro uso, atualização de versão, coleta, validação e
+reprodução com conversão. Trace, screenshot e logs sanitizados são
 retidos somente quando o teste falha. O Ubuntu 24.04 bloqueia user namespaces
 sem privilégio via AppArmor, e o sandbox do Chromium depende deles, por isso o
 job libera `kernel.apparmor_restrict_unprivileged_userns` antes dos testes.

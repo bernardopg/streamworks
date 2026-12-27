@@ -232,20 +232,19 @@ function prepareBackendWorkspace(): string | null {
   const workspace = join(app.getPath("userData"), "workspace");
   try {
     mkdirSync(workspace, { recursive: true });
-    // Código e renderer acompanham cada atualização; config do operador é criada
-    // só na primeira execução para não sobrescrever fontes e preferências locais.
+    // Código e renderer acompanham cada atualização. Na config do operador só
+    // entra o arquivo que falta, para a versão nova trazer listas novas sem
+    // sobrescrever fontes e preferências locais.
     for (const entry of ["src", "apps"]) {
       cpSync(join(RUNTIME_TEMPLATE_ROOT, entry), join(workspace, entry), {
         recursive: true,
         force: true,
       });
     }
-    const config = join(workspace, "config");
-    if (!existsSync(config)) {
-      cpSync(join(RUNTIME_TEMPLATE_ROOT, "config"), config, {
-        recursive: true,
-      });
-    }
+    cpSync(join(RUNTIME_TEMPLATE_ROOT, "config"), join(workspace, "config"), {
+      recursive: true,
+      force: false,
+    });
     cpSync(join(RUNTIME_TEMPLATE_ROOT, "streamworks"), join(workspace, "streamworks"), {
       force: true,
     });
