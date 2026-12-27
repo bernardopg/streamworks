@@ -32,8 +32,8 @@ conferência dele com o primeiro run do CI estão em
 |---|---|---:|---:|---:|---:|---:|
 | Pipeline, CLI e catálogo | `src/` | **99,4%** (22.173/22.299) | 98,5% (7.527/7.638) | 0/61 | 99,1% | 100% |
 | Control Room | `src/control_room_*` | **99,2%** (5.185/5.229) | 98,2% (1.840/1.874) | 0/2 | 99,0% | 100% |
-| Ferramentas | `tools/` | **92,5%** (6.033/6.525) | 87,4% (1.909/2.184) | 2/43 | 92,0% | 90% |
-| Hub React | `apps/hub/src/renderer/` | **97,4%** (5.623/5.772) | 90,3% (6.300/6.979) | 0/83 | 96,9% | 95% |
+| Ferramentas | `tools/` | **92,5%** (6.033/6.525) | 87,4% (1.909/2.184) | 2/43 | 90,0% | 90% |
+| Hub React | `apps/hub/src/renderer/` | **97,4%** (5.623/5.772) | 90,3% (6.300/6.979) | 0/83 | 95,0% | 95% |
 | Hub Electron | `apps/hub/src/main/`, `src/preload/` | **89,8%** (1.258/1.401) | 78,0% (771/989) | 0/18 | 89,3% | 90% |
 | Android (JVM) | `apps/android/app/src/main/` | **44,6%** (5.570/12.495) | 43,0% (4.401/10.238) | 18/89 | 44,0% | 60% |
 | Relatório estático | `src/reporting/dashboard/` | **90,9%** (1.078/1.186), no Chromium | sem medição | 0/1 | 90,4% | 95% |
