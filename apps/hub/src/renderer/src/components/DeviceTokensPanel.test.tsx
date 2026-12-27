@@ -32,6 +32,8 @@ describe('DeviceTokensPanel', () => {
     expect(await screen.findByText('TV da sala')).toBeInTheDocument()
     expect(screen.getByText(/catálogo \+ favoritos e recentes · último uso nunca/)).toBeInTheDocument()
     expect(screen.getByText('Revogados: Antigo')).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'outro' } })
+    expect(screen.queryByText('TV da sala')).toBeNull()
   })
 
   it('emite token com o escopo de addons só quando o dono marca', async () => {

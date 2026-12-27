@@ -8,6 +8,7 @@ export interface FieldSpec {
   mono?: boolean
   multiline?: boolean
   required?: boolean
+  choices?: string[]
 }
 
 export interface StateSpec {
@@ -30,7 +31,47 @@ export interface KindSpec {
   defaultState: string
 }
 
+const toggleStates: KindSpec['states'] = {
+  active: { label: 'Ativo', tone: 'good', help: 'Em uso.' },
+  disabled: { label: 'Desligado', tone: 'muted', help: 'Guardado, mas sem efeito.' },
+}
+
+function specList(seed: boolean): KindSpec {
+  return {
+    title: seed ? 'Descoberta' : 'EPGs',
+    singular: seed ? 'seed' : 'guia',
+    newTitle: seed ? 'Nova seed' : 'Novo guia',
+    intro: seed ? 'Pontos de partida para descobrir listas.' : 'Guias XMLTV em ordem de prioridade.',
+    applies: seed ? 'Vale na próxima descoberta.' : 'Vale na próxima atualização do guia.',
+    primary: 'name', defaultState: 'active',
+    states: { ...toggleStates, quarantine: { label: 'Quarentena', tone: 'warn', help: 'Suspenso com motivo registrado.' } },
+    fields: [
+      { key: 'name', label: 'Nome', placeholder: seed ? 'indice-br' : 'guia-br', help: 'Identificador único, sem espaços.', required: true },
+      { key: 'url', label: 'URL', placeholder: 'https://exemplo.test/lista', help: 'Endereço HTTP ou HTTPS.', required: true, mono: true },
+      { key: 'group', label: 'Grupo', placeholder: 'br', help: 'Grupo da lista.' },
+      { key: 'notes', label: 'Descrição', placeholder: 'Observações', help: 'Texto sem o separador |.' },
+      ...(seed ? [
+        { key: 'mode', label: 'Modo', placeholder: 'Padrão (fetch)', choices: ['fetch', 'crawl'], help: 'Baixar a lista ou percorrer links.' },
+        { key: 'mirror', label: 'Espelho', placeholder: 'https://exemplo.test/reserva', help: 'URL alternativa opcional.' },
+      ] : []),
+    ],
+  }
+}
+
 export const KIND_SPECS: Record<ConfigItemKind, KindSpec> = {
+  epgs: specList(false),
+  discovery_seeds: specList(true),
+  logo_aliases: {
+    title: 'Aliases de logo', singular: 'alias', newTitle: 'Novo alias',
+    intro: 'Imagens por país e canal, em ordem de preferência.',
+    applies: 'Vale na próxima coleta de logos.', primary: 'slug', defaultState: 'active',
+    states: toggleStates,
+    fields: [
+      { key: 'country', label: 'País', placeholder: 'br', help: 'Código do país.', required: true },
+      { key: 'slug', label: 'Slug', placeholder: 'canal', help: 'Identificador exato do canal.', required: true },
+      { key: 'url', label: 'URL do logo', placeholder: 'https://exemplo.test/logo.png', help: 'URL pública da imagem.', required: true, mono: true },
+    ],
+  },
   sources: {
     title: 'Fontes',
     singular: 'fonte',
@@ -112,7 +153,7 @@ export function filterItems(items: ConfigItem[], query: string, state: string): 
   return items.filter(item => {
     if (state && item.state !== state) return false
     if (!tokens.length) return true
-    const hay = fold([item.id, item.url, item.group, item.notes, item.note, item.reason, item.pattern].filter(Boolean).join(' '))
+    const hay = fold([item.id, item.country, item.slug, item.mode, item.mirror, item.url, item.group, item.notes, item.note, item.reason, item.pattern].filter(Boolean).join(' '))
     return tokens.every(token => hay.includes(token))
   })
 }
@@ -144,7 +185,14 @@ function isGithubBlobPage(url: string): boolean {
 /** Mesmas regras do backend, para o erro aparecer no campo antes de salvar. */
 export function validateFields(kind: ConfigItemKind, fields: Record<string, string>): Record<string, string> {
   const errors: Record<string, string> = {}
-  if (kind === 'sources') {
+  if (kind === 'logo_aliases') {
+    for (const key of ['country', 'slug']) {
+      if (!fields[key]?.trim() || /[|\r\n]/.test(fields[key])) errors[key] = 'Informe um valor sem separadores.'
+    }
+    if (fields.country?.trim().startsWith('#')) errors.country = 'Não pode começar com #.'
+    if (!/^https?:\/\/[^\s|]+$/i.test(fields.url?.trim() ?? '')) errors.url = 'Informe a URL da imagem.'
+  } else if (kind === 'sources' || kind === 'epgs' || kind === 'discovery_seeds') {
+    if (fields.mirror && !/^https?:\/\/[^\s|]+$/i.test(fields.mirror.trim())) errors.mirror = 'Informe a URL do espelho.'
     const name = (fields.name ?? '').trim()
     const url = (fields.url ?? '').trim()
     const group = (fields.group ?? '').trim()

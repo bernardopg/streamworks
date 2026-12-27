@@ -17,7 +17,7 @@ const TONE: Record<StateSpec['tone'], string> = {
   muted: 'border-white/10 bg-white/[0.04] text-ink-400',
 }
 
-const inputClass = 'w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-ink-100 outline-none placeholder:text-ink-600 focus:border-violet-400/50'
+const inputClass = 'min-h-11 min-w-0 w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-ink-100 outline-none placeholder:text-ink-600 focus:border-violet-400/50'
 const primaryButton = 'min-h-11 rounded-lg border border-violet-400/30 bg-violet-400/15 px-4 text-sm font-bold text-violet-100 transition hover:bg-violet-400/25 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/[0.03] disabled:text-ink-500'
 
 function StateBadge({ spec, state }: { spec: KindSpec; state: string }) {
@@ -56,7 +56,7 @@ function ItemEditor({ kind, spec, item, busy, error, onClose, onSubmit, onDelete
   const [reason, setReason] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [touched, setTouched] = useState(false)
-  const firstField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
+  const firstField = useRef<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null>(null)
 
   useEffect(() => { firstField.current?.focus() }, [])
   useEffect(() => {
@@ -65,7 +65,9 @@ function ItemEditor({ kind, spec, item, busy, error, onClose, onSubmit, onDelete
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const errors = useMemo(() => validateFields(kind, fields), [kind, fields])
+  const errors = useMemo(() => validateFields(kind,
+    fields.mirror === item?.mirror ? { ...fields, mirror: '' } : fields,
+  ), [kind, fields, item])
   const original = useMemo(() => fieldsOf(spec, item), [spec, item])
   const fieldsChanged = spec.fields.some(f => fields[f.key].trim() !== original[f.key].trim())
   const stateChanged = item != null && state !== item.state
@@ -116,7 +118,7 @@ function ItemEditor({ kind, spec, item, busy, error, onClose, onSubmit, onDelete
               'aria-invalid': Boolean(showError),
               'aria-describedby': `${id}-help`,
               className: `${inputClass} ${f.mono ? 'font-mono text-[13px]' : ''} ${showError ? 'border-red-400/60' : ''}`,
-              onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+              onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
                 setFields(prev => ({ ...prev, [f.key]: event.target.value })),
             }
             return (
@@ -126,6 +128,11 @@ function ItemEditor({ kind, spec, item, busy, error, onClose, onSubmit, onDelete
                 </label>
                 {f.multiline
                   ? <textarea {...common} rows={3} ref={index === 0 ? (node => { firstField.current = node }) : undefined} />
+                  : f.choices ? <select {...common}>
+                    <option value="">{f.placeholder}</option>
+                    {fields[f.key] && !f.choices.includes(fields[f.key]) && <option value={fields[f.key]}>{fields[f.key]} (legado)</option>}
+                    {f.choices.map(choice => <option key={choice}>{choice}</option>)}
+                  </select>
                   : <input {...common} type="text" spellCheck={false} autoComplete="off" ref={index === 0 ? (node => { firstField.current = node }) : undefined} />}
                 <p id={`${id}-help`} className={`mt-1 text-xs ${showError ? 'text-red-300' : 'text-ink-500'}`}>
                   {showError || f.help}
@@ -150,7 +157,7 @@ function ItemEditor({ kind, spec, item, busy, error, onClose, onSubmit, onDelete
                 </label>
               ))}
             </div>
-            {(stateChanged || (item == null && state !== spec.defaultState)) && kind !== 'filters' && (
+            {(stateChanged || (item == null && state !== spec.defaultState)) && kind !== 'filters' && kind !== 'logo_aliases' && (
               <div className="mt-3">
                 <label htmlFor={`${titleId}-reason`} className="mb-1.5 block text-xs font-bold text-ink-200">Motivo da mudança</label>
                 <input id={`${titleId}-reason`} value={reason} onChange={event => setReason(event.target.value)}
@@ -251,19 +258,22 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
   }
 
   async function batch(actions: ConfigItemAction[], originals?: ConfigItem[]) {
-    if (actions[0]?.action === 'delete' && !window.confirm(`Apagar a seleção (${actions.length})? Os itens restaurados voltarão ao fim da lista.`)) return
+    // Sem `originals` é o Desfazer: apagar o item recém-incluído não pede confirmação.
+    if (originals && actions[0]?.action === 'delete' && !window.confirm(`Apagar a seleção (${actions.length})? Os itens restaurados voltarão ao fim da lista.`)) return
     setBusy(true)
     setActionError(null)
     setNotice(null)
     const passed: string[] = []
     const failed: string[] = []
     const undo: ConfigItemAction[] = []
+    let revision = data?.revision
     // Cada POST regrava o mesmo arquivo. Não disputar o próximo com o anterior.
     for (const [index, action] of actions.entries()) {
       const item = originals?.[index]
       const label = item ? itemLabel(kind, item) : action.id ?? action.fields?.[spec.primary] ?? 'Item'
       try {
-        const res = await applyConfigItem(kind, action)
+        const res = await applyConfigItem(kind, revision ? { ...action, revision } : action)
+        if (res.ok) revision = res.revision
         if (!res.ok) throw new Error(res.error ?? 'Falha ao salvar')
         passed.push(label)
         if (item) undo.push(action.action === 'delete' ? restore(item) : {
@@ -290,9 +300,23 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
     setBusy(true)
     setActionError(null)
     try {
+      let revision = data?.revision
+      let id: string | undefined
       for (const action of actions) {
-        const res = await applyConfigItem(kind, action)
+        const request = id ? { ...action, id } : action
+        const res = await applyConfigItem(kind, revision ? { ...request, revision } : request)
+        revision = res.revision
+        id = res.id ?? request.id
         if (!res.ok) throw new Error(res.error ?? 'Falha ao salvar')
+      }
+      if (!undo && id) {
+        const original = data?.items.find(item => item.id === actions[0].id)
+        if (actions[0].action === 'add') undo = [{ action: 'delete', id }]
+        else if (original) {
+          undo = []
+          if (actions.some(a => a.action === 'state')) undo.push({ action: 'state', id, state: original.state, reason: original.reason })
+          if (actions.some(a => a.action === 'update')) undo.push({ action: 'update', id, fields: fieldsOf(spec, original) })
+        }
       }
       setSelected([])
       setEditing(null)
@@ -307,7 +331,7 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
     } finally {
       setBusy(false)
     }
-  }, [kind, load])
+  }, [data, kind, load, spec])
 
   const visible = useMemo(() => {
     const filtered = filterItems(data?.items ?? [], query, stateFilter)
@@ -417,7 +441,7 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
             const quick = quickAction(kind, item)
             const rate = item.stats?.success_rate
             const date = formatDate(itemDate(item))
-            const secondary = kind === 'sources' ? [item.group, item.notes].filter(Boolean).join(' · ') : kind === 'blocked_hosts' ? item.note : ''
+            const secondary = [item.country, item.country && item.url, item.group, item.mode, item.notes, item.note].filter(Boolean).join(' · ')
             return (
               <li key={`${item.id}:${item.line}`} className="flex items-stretch">
                 <label className="flex min-w-11 items-center justify-center">
@@ -434,7 +458,7 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
                       {item.auto && <span className="rounded border border-white/10 px-1.5 py-0.5 text-[10px] font-bold uppercase text-ink-500">auto</span>}
                     </span>
                     {secondary && <span className="mt-0.5 block truncate text-xs text-ink-500">{secondary}</span>}
-                    {item.state !== spec.defaultState && item.reason && kind === 'sources' && (
+                    {item.state !== spec.defaultState && item.reason && spec.states.quarantine && (
                       <span className="mt-0.5 block truncate text-xs text-amber-200/80">{item.reason}</span>
                     )}
                   </span>

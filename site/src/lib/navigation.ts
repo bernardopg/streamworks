@@ -54,6 +54,11 @@ export const navigation: DocSection[] = [
     section: "Operar um servidor",
     items: [
       { title: "Stack Docker", source: "docs/operations/docker-local.md", slug: "docker" },
+      {
+        title: "Configuração ao vivo",
+        source: "docs/operations/live-configuration.md",
+        slug: "configuracao-ao-vivo",
+      },
       { title: "Catálogo e snapshots", source: "docs/operations/catalog.md", slug: "catalogo" },
       { title: "Control room", source: "docs/operations/control-room.md", slug: "control-room" },
       {

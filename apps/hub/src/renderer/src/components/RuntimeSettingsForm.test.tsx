@@ -19,6 +19,7 @@ const data: RuntimeSettingsResponse = {
     setting({ key: 'STREAMWORKS_PIPELINE_PRESET', label: 'Preset do pipeline', kind: 'choice', group: 'Execução', choices: ['moderate', 'sweet-full'] }),
   ],
   values: { IPTV_PRESET_WORKERS: '24' },
+  origins: { IPTV_PRESET_WORKERS: '.env', STREAMWORKS_PIPELINE_PRESET: '.env' },
   base: { IPTV_PRESET_WORKERS: '56', STREAMWORKS_PIPELINE_PRESET: 'sweet-full' },
 }
 
@@ -41,9 +42,9 @@ describe('RuntimeSettingsForm', () => {
   it('mostra de onde vem cada valor, agrupa e busca', async () => {
     const user = userEvent.setup()
     render(<RuntimeSettingsForm backendReady />)
-    expect(await screen.findByText('Definido aqui; o .env diz 56. Entre 1 e 64.')).toBeInTheDocument()
-    expect(screen.getByText('Herdado do .env: sweet-full.')).toBeInTheDocument()
-    expect(screen.getByText('Sem ajuste: vale o padrão do código.')).toBeInTheDocument()
+    expect(await screen.findByText('Definido na UI. Herdado de .env: 56. Entre 1 e 64.')).toBeInTheDocument()
+    expect(screen.getByText('Herdado de .env: sweet-full.')).toBeInTheDocument()
+    expect(screen.getByText('Herdado de código: automático.')).toBeInTheDocument()
     expect(screen.getByText('1 de 1 ajustados')).toBeInTheDocument()
 
     await user.type(screen.getByRole('searchbox', { name: 'Buscar ajuste' }), 'logo')
@@ -97,4 +98,11 @@ it('mostra o padrão, o consumidor e a versão que o último run usou', async ()
   await user.type(screen.getByPlaceholderText('0'), '4')
   await user.click(screen.getByText('Salvar'))
   expect(await screen.findByText(/Versão b · Último run usou outra versão \(a\)/)).toBeVisible()
+})
+
+it('mostra o diff e a herança antes de salvar', async () => {
+  api.getRuntimeSettings.mockResolvedValue({ ...data, origins: { IPTV_PRESET_WORKERS: 'compose' } })
+  render(<RuntimeSettingsForm backendReady />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Restaurar' }))
+  expect(screen.getByLabelText('Alterações pendentes')).toHaveTextContent('24 (UI) → 56 (compose)')
 })

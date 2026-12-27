@@ -28,6 +28,18 @@ it('consulta e filtra a auditoria sem expor URL ou valor de segredo', async () =
   expect(fetch.mock.calls[1][0]).toContain('/api/config-items?kind=secrets&audit=1')
 })
 
+it('lê o histórico de aliases, EPGs e seeds', async () => {
+  const user = userEvent.setup()
+  const fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ changes: [change] })))
+  vi.stubGlobal('fetch', fetch)
+  render(<AuditPanel backendReady />)
+  for (const [label, kind] of [['Aliases de logo', 'logo_aliases'], ['EPGs', 'epgs'], ['Seeds de descoberta', 'discovery_seeds']]) {
+    await user.selectOptions(screen.getByLabelText('Tipo de alteração'), label)
+    expect(await screen.findByText(/Desligad[ao]/)).toBeVisible()
+    expect(fetch.mock.lastCall?.[0]).toContain(`kind=${kind}&audit=1`)
+  }
+})
+
 it('oculta a seção no servidor antigo mesmo quando o 404 explica o erro', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ error: 'rota desconhecida' }, { status: 404 })))
   expect(await getSecrets()).toEqual([])

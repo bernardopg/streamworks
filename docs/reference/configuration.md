@@ -10,6 +10,7 @@ config/
   blocked_hosts.txt     → hosts bloqueados no normalize
   filters.txt           → regex de rejeição
   epgs.txt              → guias XMLTV/EPG
+  logo_aliases.txt      → logo exato por país e canal
   profiles.json         → perfis temáticos
   gui_settings.json     → parâmetros persistidos pela GUI
   runtime_settings.json → ajustes validados, versão e data da gravação
@@ -77,12 +78,15 @@ somente “definido” ou “ausente” antes e depois de cada operação.
 
 ## Edição pela interface
 
-Em **Operações → Configurações** do Hub, as abas Fontes, Filtros e Hosts
-bloqueados mostram cada linha como um item, com estado, motivo, data e, nas
+O passo a passo está em [Configuração ao vivo](../operations/live-configuration.md).
+
+Em **Operações → Configurações** do Hub, as abas Fontes, Filtros, Hosts
+bloqueados, Aliases de logo, EPGs e Descoberta mostram cada linha como um item, com estado, motivo, data e, nas
 fontes, a taxa de sucesso e o download do último run. Dá para buscar, filtrar
 por estado, ordenar, adicionar, editar num card, ligar ou desligar, pôr em
 quarentena e apagar (com confirmação e desfazer). O texto cru continua
-disponível em "Editar como texto (avançado)".
+disponível em "Editar como texto (avançado)" para Fontes, Filtros e Hosts
+bloqueados.
 
 Os arquivos continuam sendo a fonte: a interface reescreve só a linha do item,
 preserva cabeçalhos e comentários, guarda um `.bak` e registra cada mudança em
@@ -95,10 +99,15 @@ comando, sem recriar contêiner.
 | Fontes | ativa, quarentena, desligada | linha normal; `# linha (quarentena: motivo data)`; `# linha` |
 | Hosts bloqueados | bloqueado, liberado | `host  # motivo`; `# host  # motivo` |
 | Filtros | ativo, desligado | `regex`; `#off regex` |
+| Aliases de logo | ativo, desligado | `país\|slug\|url`; `# país\|slug\|url` |
+| EPGs e Descoberta | ativo, quarentena, desligado | mesmo formato das Fontes; seeds aceitam modo (`fetch` ou `crawl`) e espelho no fim |
 
-API: `GET /api/config-items?kind=sources|blocked_hosts|filters` (com
-`audit=1` devolve o histórico) e `POST /api/config-items` com `action`
-(`add`, `update`, `state` ou `delete`), atrás do token de controle.
+API: `GET /api/config-items?kind=<lista>` com `sources`, `blocked_hosts`,
+`filters`, `logo_aliases`, `epgs` ou `discovery_seeds` (com `audit=1` devolve o
+histórico) e `POST /api/config-items` com `action` (`add`, `update`, `state`
+ou `delete`), atrás do token de controle. A leitura devolve `revision`, o
+SHA-256 do arquivo; envie o valor na escrita para que ela seja recusada se o
+arquivo mudou nesse intervalo.
 
 ## `config/sources.txt`
 

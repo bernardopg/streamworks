@@ -107,19 +107,37 @@ test('ajuste salvo na UI é gravado em config/runtime_settings.json', async ({ p
   await expect(page.getByLabel('Workers do preset')).toHaveValue('12')
 })
 
-for (const [tab, singular, label, value, file] of [
-  ['Filtros', 'filtro', 'Expressão regular', 'teste-e2e\\s*canal', 'config/filters.txt'],
-  ['Hosts bloqueados', 'host', 'Host', 'cdn.e2e.test', 'config/blocked_hosts.txt'],
+for (const [tab, singular, title, fields, file, line] of [
+  ['Filtros', 'filtro', 'Novo filtro', { 'Expressão regular': 'teste-e2e\\s*canal' }, 'config/filters.txt', 'teste-e2e\\s*canal'],
+  ['Hosts bloqueados', 'host', 'Novo host', { Host: 'cdn.e2e.test' }, 'config/blocked_hosts.txt', 'cdn.e2e.test'],
+  ['Fontes', 'fonte', 'Nova fonte', { Nome: 'br-e2e', 'URL da lista': 'https://e2e.test/lista.m3u', Grupo: 'country/br/e2e' },
+    'config/sources.txt', 'br-e2e|https://e2e.test/lista.m3u|country/br/e2e'],
+  ['Aliases de logo', 'alias', 'Novo alias', { País: 'br', Slug: 'canal-e2e', 'URL do logo': 'https://e2e.test/logo.png' },
+    'config/logo_aliases.txt', 'https://e2e.test/logo.png'],
+  ['EPGs', 'guia', 'Novo guia', { Nome: 'guia-e2e', URL: 'https://e2e.test/guia.xml' }, 'config/epgs.txt', 'guia-e2e|https://e2e.test/guia.xml'],
+  ['Descoberta', 'seed', 'Nova seed', { Nome: 'seed-e2e', URL: 'https://e2e.test/indice' }, 'config/discovery_seeds.txt', 'seed-e2e|https://e2e.test/indice'],
 ] as const) {
-  test(`${tab}: item incluído na UI vai para ${file}`, async ({ page }) => {
+  test(`${tab}: item incluído na UI vai para ${file} e o desfazer restaura o arquivo`, async ({ page }) => {
+    const before = backend.readRootFile(file)
     await openHub(page, '#/operations/settings')
-    await page.getByRole('tab', { name: tab }).or(page.getByRole('button', { name: tab, exact: true })).first().click()
+    await page.getByRole('main').getByRole('button', { name: tab, exact: true }).click()
     await page.getByRole('button', { name: `Adicionar ${singular}` }).click()
-    const editor = page.getByRole('dialog', { name: `Novo ${singular}` })
-    await editor.getByRole('textbox', { name: new RegExp(`^${label}`) }).fill(value)
+    const editor = page.getByRole('dialog', { name: title })
+    for (const [label, value] of Object.entries(fields)) {
+      await editor.getByRole('textbox', { name: new RegExp(`^${label}( \\*)?$`) }).fill(value)
+    }
     await editor.getByRole('button', { name: 'Adicionar', exact: true }).click()
     await expect(page.getByText('Item adicionado.')).toBeVisible()
-    await expect.poll(() => backend.readRootFile(file)).toContain(value)
+    await expect.poll(() => backend.readRootFile(file)).toContain(line)
+
+    // A inclusão fica no histórico com o nome do tipo.
+    await page.getByRole('button', { name: 'Desfazer' }).click()
+    await expect.poll(() => backend.readRootFile(file)).not.toContain(line)
+    expect(backend.readRootFile(file)?.trimEnd()).toBe(before?.trimEnd())
+    await page.getByRole('button', { name: 'Histórico', exact: true }).click()
+    await page.getByLabel('Tipo de alteração').selectOption({ label: tab === 'Descoberta' ? 'Seeds de descoberta' : tab })
+    await expect(page.getByText(/· Inclusão$/).first()).toBeVisible()
+    await expect(page.getByText(/· Exclusão$/).first()).toBeVisible()
   })
 }
 

@@ -186,3 +186,17 @@ it('bloqueia somente os hosts liberados e não oferece ações de fonte', async 
   await user.click(await screen.findByText('Desfazer'))
   expect(api.applyConfigItem).toHaveBeenLastCalledWith('blocked_hosts', { action: 'state', id: host.id, state: 'ignored' })
 })
+
+it('edita aliases com revisão e desfaz pelo id novo', async () => {
+  const user = userEvent.setup()
+  const row = { ...base, id: 'original', country: 'br', slug: 'canal', url: 'https://logo.test/a', state: 'active' }
+  api.getConfigItems.mockResolvedValue({ ...response([row]), kind: 'logo_aliases', revision: 'r1', states: ['active', 'disabled'] })
+  api.applyConfigItem.mockReset().mockResolvedValue({ ok: true, id: 'novo', revision: 'r2' })
+  render(<ConfigListPanel backendReady kind="logo_aliases" />)
+  await user.click(await screen.findByText('canal'))
+  await user.type(screen.getByLabelText(/URL do logo/), 'b')
+  await user.click(screen.getByRole('button', { name: /Salvar/ }))
+  expect(api.applyConfigItem).toHaveBeenCalledWith('logo_aliases', expect.objectContaining({ revision: 'r1', action: 'update' }))
+  await user.click(await screen.findByText('Desfazer'))
+  expect(api.applyConfigItem).toHaveBeenCalledWith('logo_aliases', expect.objectContaining({ id: 'novo', fields: expect.objectContaining({ url: row.url }) }))
+})

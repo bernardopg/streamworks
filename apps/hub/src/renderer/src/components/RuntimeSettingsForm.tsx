@@ -5,7 +5,7 @@ import type { RuntimeSetting, RuntimeSettingsResponse } from '@/api/client'
 import { applyLabel } from '@/lib/configItems'
 import { deferEffect } from '@/lib/deferEffect'
 
-const inputClass = 'min-w-0 w-full touch:min-h-11 rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-ink-200 outline-none focus:border-violet-400/40'
+const inputClass = 'min-w-0 w-full min-h-11 rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-sm text-ink-200 outline-none focus:border-violet-400/40'
 
 function isTrue(value: string | undefined): boolean {
   return value != null && ['1', 'true', 'yes', 'on'].includes(value.toLowerCase())
@@ -22,22 +22,23 @@ export function fieldError(setting: RuntimeSetting, value: string): string | nul
   return null
 }
 
-function Field({ setting, value, base, onChange }: {
+function Field({ setting, value, base, origin, onChange }: {
   setting: RuntimeSetting
   value: string
   base: string | undefined
+  origin: string
   onChange: (value: string) => void
 }) {
   const id = `rs-${setting.key}`
-  const inherited = base || String(setting.default ?? '')
-  const placeholder = base ? `.env: ${base}` : setting.placeholder || inherited || 'padrão do código'
+  const inherited = base ?? String(setting.default ?? '')
+  const placeholder = base != null ? `${origin}: ${base}` : setting.placeholder || inherited || 'padrão do código'
   const overridden = value !== ''
   const error = fieldError(setting, value)
   let control
   if (setting.kind === 'bool') {
     const checked = overridden ? isTrue(value) : isTrue(inherited)
     control = (
-      <label className={`relative inline-flex h-7 w-12 flex-shrink-0 cursor-pointer items-center rounded-full transition ${checked ? 'bg-violet-500' : 'bg-white/10'}`}>
+      <label className={`relative inline-flex h-11 w-12 flex-shrink-0 cursor-pointer items-center rounded-full transition ${checked ? 'bg-violet-500' : 'bg-white/10'}`}>
         <input id={id} type="checkbox" role="switch" checked={checked} className="sr-only"
           onChange={e => onChange(e.target.checked ? '1' : '0')} />
         <span className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-6' : 'translate-x-1'}`} />
@@ -60,18 +61,16 @@ function Field({ setting, value, base, onChange }: {
     )
   }
   return (
-    <div className="grid gap-2 py-3 sm:grid-cols-[1fr_minmax(0,220px)] sm:items-center">
+    <div className="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,220px)] sm:items-center">
       <div>
         <label htmlFor={id} className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink-100">
           {setting.label}
-          {overridden && <span className="rounded bg-violet-400/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-violet-200">ajustado</span>}
+          {overridden && <span className="rounded bg-violet-400/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-violet-200">ajustado na UI</span>}
         </label>
         <p className="mt-0.5 font-mono text-[10px] text-ink-500">{setting.key}</p>
         {setting.help && <p className="mt-1 text-xs text-ink-500">{setting.help}</p>}
         <p className="mt-1 text-[11px] text-ink-600">
-          {overridden
-            ? `Definido aqui${base ? `; o .env diz ${base}` : ''}.`
-            : base ? `Herdado do .env: ${base}.` : 'Sem ajuste: vale o padrão do código.'}
+          {overridden ? 'Definido na UI. ' : ''}Herdado de {origin}: {inherited || 'automático'}.
           {setting.minimum != null && setting.maximum != null && ` Entre ${setting.minimum} e ${setting.maximum}.`}
         </p>
         {(setting.apply || !!setting.consumers?.length) && <p className="mt-1 text-xs text-violet-200">
@@ -82,7 +81,7 @@ function Field({ setting, value, base, onChange }: {
       <div className="flex min-w-0 items-center gap-2">
         {control}
         {overridden && (
-          <button type="button" onClick={() => onChange('')} className="btn-ghost min-h-11 text-xs" title="Voltar ao valor do .env">
+          <button type="button" onClick={() => onChange('')} className="btn-ghost min-h-11 text-xs" title="Voltar ao valor herdado">
             Restaurar
           </button>
         )}
@@ -122,8 +121,8 @@ export default function RuntimeSettingsForm({ backendReady }: { backendReady: bo
     return [...out]
   }, [data, query])
 
-  const dirty = data != null && JSON.stringify(Object.entries(draft).filter(([, v]) => v !== '').sort())
-    !== JSON.stringify(Object.entries(data.values).sort())
+  const changes = data?.settings.filter(s => (draft[s.key] ?? '') !== (data.values[s.key] ?? '')) ?? []
+  const dirty = changes.length > 0
   const invalid = data?.settings.some(s => fieldError(s, draft[s.key] ?? '') != null) ?? false
 
   const save = async () => {
@@ -151,6 +150,11 @@ export default function RuntimeSettingsForm({ backendReady }: { backendReady: bo
       : <div className="skeleton h-64 w-full rounded-xl" aria-label="Carregando ajustes" />
   }
 
+  const origin = (s: RuntimeSetting) => data.base[s.key] == null ? 'código' : data.origins?.[s.key] ?? '.env ou compose'
+  const describe = (s: RuntimeSetting, value: string | undefined) => value
+    ? `${value} (UI)`
+    : `${data.base[s.key] ?? (s.default || 'automático')} (${origin(s)})`
+
   return (
     <div className="space-y-4 [overflow-wrap:anywhere]">
       {data.version != null && data.version !== '' && <p className="text-xs text-violet-200">
@@ -160,10 +164,10 @@ export default function RuntimeSettingsForm({ backendReady }: { backendReady: bo
       </p>}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="max-w-2xl text-xs text-ink-500">
-          Gravado em <span className="font-mono">config/runtime_settings.json</span>. Campos vazios herdam o <span className="font-mono">.env</span> ou o padrão do código.
+          Gravado em <span className="font-mono">config/runtime_settings.json</span>. Campos vazios usam o ambiente do servidor (.env ou compose) ou o padrão do código.
         </p>
-        <div className="flex gap-2">
-          <button onClick={() => void load()} className="btn-ghost text-xs" disabled={saving}>Recarregar</button>
+        <div className="flex flex-shrink-0 gap-2 whitespace-nowrap">
+          <button onClick={() => void load()} className="btn-ghost min-h-11 text-xs" disabled={saving}>Recarregar</button>
           <button onClick={() => void save()} disabled={saving || !dirty || invalid}
             className={`min-h-11 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
               dirty && !invalid
@@ -174,6 +178,9 @@ export default function RuntimeSettingsForm({ backendReady }: { backendReady: bo
           </button>
         </div>
       </div>
+      {dirty && <ul aria-label="Alterações pendentes" className="rounded-xl bg-violet-400/10 p-3 text-sm text-violet-100">
+        {changes.map(s => <li key={s.key}>{s.label} · {describe(s, data.values[s.key])} → {describe(s, draft[s.key])}</li>)}
+      </ul>}
       {msg && (
         <div className={`rounded-lg border px-3 py-2 text-sm ${
           msg.ok ? 'border-emerald-400/20 bg-emerald-400/[0.06] text-emerald-200' : 'border-red-400/20 bg-red-400/[0.06] text-red-300'
@@ -197,7 +204,7 @@ export default function RuntimeSettingsForm({ backendReady }: { backendReady: bo
             </summary>
             <div className="divide-y divide-white/5 border-t border-white/5">
               {settings.map(s => (
-                <Field key={s.key} setting={s} value={draft[s.key] ?? ''} base={data.base[s.key]}
+                <Field key={s.key} setting={s} value={draft[s.key] ?? ''} base={data.base[s.key]} origin={origin(s)}
                   onChange={v => setDraft(prev => ({ ...prev, [s.key]: v }))} />
               ))}
             </div>

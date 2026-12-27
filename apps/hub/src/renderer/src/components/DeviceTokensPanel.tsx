@@ -20,6 +20,7 @@ function when(seconds: number | null): string {
 
 export default function DeviceTokensPanel({ backendReady }: { backendReady: boolean }) {
   const [devices, setDevices] = useState<DeviceRecord[]>([])
+  const [query, setQuery] = useState('')
   const [label, setLabel] = useState('')
   // Escopo "addons": fora do padrão; o dono marca para o aparelho poder
   // instalar e remover addons (ADD-05).
@@ -85,7 +86,7 @@ export default function DeviceTokensPanel({ backendReady }: { backendReady: bool
     }
   }
 
-  const active = devices.filter(device => !device.revoked_at)
+  const active = devices.filter(device => !device.revoked_at && device.label.toLowerCase().includes(query.trim().toLowerCase()))
   const revoked = devices.filter(device => device.revoked_at)
 
   return (
@@ -96,32 +97,38 @@ export default function DeviceTokensPanel({ backendReady }: { backendReady: bool
         não autoriza nenhuma operação do pipeline.
       </p>
 
-      <form
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={event => { event.preventDefault(); void issue() }}
-      >
-        <label className="flex min-w-[14rem] flex-1 flex-col gap-1 text-[11px] font-bold uppercase tracking-wider text-ink-500">
-          Nome do aparelho
-          <input
-            value={label}
-            maxLength={64}
-            onChange={event => setLabel(event.target.value)}
-            placeholder="Ex.: TV da sala"
-            className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-100"
-          />
-        </label>
-        <label className="flex min-h-11 w-full cursor-pointer items-center gap-2 text-xs text-ink-300 sm:order-last">
-          <input type="checkbox" checked={manageAddons} onChange={event => setManageAddons(event.target.checked)} className="h-4 w-4 accent-violet-500" />
-          Este aparelho pode instalar e remover addons
-        </label>
-        <button
-          type="submit"
-          disabled={busy || !label.trim() || !backendReady}
-          className="min-h-11 rounded-lg bg-violet-500 px-4 text-sm font-bold text-white disabled:opacity-50"
+      <details open>
+        <summary className="min-h-11 cursor-pointer text-sm">Acesso ao catálogo · servidor</summary>
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={event => { event.preventDefault(); void issue() }}
         >
-          Emitir token
-        </button>
-      </form>
+          <label className="flex min-w-[min(14rem,100%)] flex-1 flex-col gap-1 text-[11px] font-bold uppercase tracking-wider text-ink-500">
+            Nome do aparelho
+            <input
+              value={label}
+              maxLength={64}
+              onChange={event => setLabel(event.target.value)}
+              placeholder="Ex.: TV da sala"
+              className="rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm font-normal normal-case tracking-normal text-ink-100"
+            />
+          </label>
+          <label className="flex min-h-11 w-full cursor-pointer items-center gap-2 text-xs text-ink-300 sm:order-last">
+            <input type="checkbox" checked={manageAddons} onChange={event => setManageAddons(event.target.checked)} className="h-4 w-4 accent-violet-500" />
+            Este aparelho pode instalar e remover addons
+          </label>
+          {label.trim() && <p className="w-full text-xs text-violet-200">
+            Novo aparelho · {label.trim()} → catálogo e preferências{manageAddons && ' + addons'}
+          </p>}
+          <button
+            type="submit"
+            disabled={busy || !label.trim() || !backendReady}
+            className="min-h-11 rounded-lg bg-violet-500 px-4 text-sm font-bold text-white disabled:opacity-50"
+          >
+            Emitir token
+          </button>
+        </form>
+      </details>
 
       {issued && (
         <div role="alert" className="space-y-2 rounded-xl border border-emerald-400/25 bg-emerald-500/[0.06] p-3">
@@ -147,10 +154,12 @@ export default function DeviceTokensPanel({ backendReady }: { backendReady: bool
 
       {error && <p className="text-xs text-red-300">{error}</p>}
 
+      <input type="search" aria-label="Buscar aparelho" placeholder="Buscar aparelho" value={query}
+        onChange={event => setQuery(event.target.value)} className="min-h-11 w-full rounded-lg bg-black/30 px-3 text-sm" />
       <ul className="divide-y divide-white/5 rounded-xl border border-white/10" aria-label="Aparelhos ativos">
-        {active.length === 0 && <li className="px-3 py-3 text-xs text-ink-500">Nenhum aparelho ativo.</li>}
+        {active.length === 0 && <li className="px-3 py-3 text-xs text-ink-500">{query.trim() ? 'Nenhum aparelho encontrado.' : 'Nenhum aparelho ativo.'}</li>}
         {active.map(device => (
-          <li key={device.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
+          <li key={device.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
             <div>
               <div className="text-sm font-bold text-ink-100">{device.label}</div>
               <div className="text-[11px] text-ink-500">
