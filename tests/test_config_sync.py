@@ -258,6 +258,12 @@ def test_hub_change_reaches_the_jobs_and_survives_the_publish(
             status, _headers, raw = request(port, "POST", path, body, token=True)
             assert status == 200, raw
 
+        # Host que nunca teve mudança: só o primeiro ciclo avisa.
+        assert _run("publish_to_host.sh", env=env).returncode == 0
+        quiet = _run("publish_to_host.sh", "--heartbeat", env=env)
+        assert quiet.returncode == 0
+        assert "mudanças de configuração" not in quiet.stderr
+
         def sync() -> dict[str, object]:
             status, _headers, raw = request(port, "GET", "/api/config-sync")
             assert status == 200

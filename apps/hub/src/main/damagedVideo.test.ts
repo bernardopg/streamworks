@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  audioTracks,
   DAMAGED_VIDEO_THRESHOLD,
   countDamageMarkers,
   damageProbeArgs,
@@ -90,3 +91,29 @@ describe("needsVideoReencode", () => {
     expect(needsVideoReencode("")).toBe(false)
   })
 })
+
+describe("audioTracks", () => {
+  // Saída real do FFmpeg 8 para um MKV com duas faixas de áudio.
+  const stderr = `Input #0, matroska,webm, from 'x.mkv':
+  Metadata:
+    title           : Filme
+  Duration: 00:00:02.01, start: 0.000000, bitrate: 238 kb/s
+  Stream #0:0: Video: h264 (High), yuv420p, 25 fps
+    Metadata:
+      title           : Imagem
+  Stream #0:1(por): Audio: ac3, 44100 Hz, mono, fltp, 96 kb/s (default)
+    Metadata:
+      title           : Dublado
+      ENCODER         : Lavc63.24.100 ac3
+  Stream #0:2[0x101]: Audio: ac3, 44100 Hz, mono, fltp, 96 kb/s
+  Stream #0:3(por): Subtitle: subrip
+Stream mapping:
+  Stream #0:0 -> #0:0 (h264 (native) -> wrapped_avframe (native))
+Output #0, null, to 'pipe:':
+  Stream #0:0(eng): Audio: pcm_s16le`;
+
+  it("lista só as faixas da entrada, com a língua e o nome de cada uma", () => {
+    expect(audioTracks(stderr)).toEqual([{ lang: "por", name: "Dublado" }, { lang: "", name: "" }]);
+    expect(audioTracks("")).toEqual([]);
+  });
+});

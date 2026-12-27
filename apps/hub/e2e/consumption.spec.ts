@@ -1,7 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { test } from './coverage'
 import { startRealBackend, type RealBackend } from './realBackend'
 
 // COV-12: o que o uso da tela deixa no servidor real, além do que ela mostra:

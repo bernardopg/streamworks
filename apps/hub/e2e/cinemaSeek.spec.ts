@@ -2,7 +2,8 @@ import { spawnSync } from 'node:child_process'
 import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { _electron, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { test } from './coverage'
 import { publishMovie, startRealBackend } from './realBackend'
 
 // A saída fragmentada do Electron não é seekable. No HLS EVENT do navegador,

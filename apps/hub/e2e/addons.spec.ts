@@ -2,7 +2,8 @@ import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { test } from './coverage'
 import { startRealBackend, type RealBackend } from './realBackend'
 
 // ADD-14: o caminho inteiro de um addon no Hub contra o servidor real, com um

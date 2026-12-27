@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './coverage'
 import { startRealBackend } from './realBackend'
 
 // Uma resposta HTTP 200 e o avanço do relógio não bastam. O Chromium

@@ -1,7 +1,7 @@
 ---
 id: PIPE-08
 title: "Qualidade de consumo: startup, logos, EPG e VOD"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: PIPE-00
 priority: Low

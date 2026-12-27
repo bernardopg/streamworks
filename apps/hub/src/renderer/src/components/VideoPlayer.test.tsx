@@ -120,6 +120,8 @@ vi.mock('hls.js', () => {
       ERROR: 'hlsError',
       BUFFER_CODECS: 'hlsBufferCodecs',
       LEVEL_LOADED: 'hlsLevelLoaded',
+      AUDIO_TRACKS_UPDATED: 'hlsAudioTracksUpdated',
+      AUDIO_TRACK_SWITCHING: 'hlsAudioTrackSwitching',
     }
     static ErrorTypes = { NETWORK_ERROR: 'networkError' }
 
@@ -131,6 +133,7 @@ vi.mock('hls.js', () => {
     destroy = vi.fn()
     levels: Array<{ height: number; bitrate: number }> = []
     currentLevel = -1
+    audioTrack = 0
 
     config: unknown
     constructor(config: unknown) {
@@ -202,6 +205,9 @@ vi.mock('dashjs', () => {
           updateSettings: vi.fn(),
           addRequestInterceptor: vi.fn(),
           setProtectionData: vi.fn(),
+          getTracksFor: vi.fn((): { index: number; lang: string; labels: { text: string }[] }[] => []),
+          getCurrentTrackFor: vi.fn((): { index: number } | null => null),
+          setCurrentTrack: vi.fn(),
           // Fiel ao dash.js: destroy() passa por attachView(), que lança uma
           // string crua (não um Error) quando initialize() ainda não rodou. O
           // mock antigo era um vi.fn() silencioso e por isso a suíte passava
@@ -1466,6 +1472,52 @@ describe('VideoPlayer - caminho HLS', () => {
     expect(hls.currentLevel).toBe(-1)
   })
 
+  it('lista as faixas de áudio do HLS, troca e leva a escolha ao próximo canal', async () => {
+    const audioTracks = [{ name: 'Português', lang: 'pt' }, { name: 'Som original', lang: 'en' }]
+    const { unmount } = renderPlayer()
+    await waitFor(() => expect(h.hlsInstances.length).toBe(1))
+    const open = (hls: (typeof h.hlsInstances)[number]) => act(() => {
+      hls.emit('hlsManifestParsed', null, { levels: [] })
+      hls.emit('hlsAudioTracksUpdated', null, { audioTracks })
+      fireEvent(getVideo(), new Event('loadeddata'))
+    })
+    const hls = h.hlsInstances[0]
+    open(hls)
+    await waitPlaying()
+    fireEvent.click(screen.getByRole('button', { name: 'Faixa de áudio' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Inglês · Som original' }))
+    expect(hls.audioTrack).toBe(1)
+    act(() => hls.emit('hlsAudioTrackSwitching', null, { id: 1 }))
+    fireEvent.click(screen.getByRole('button', { name: 'Faixa de áudio' }))
+    expect(screen.getByRole('menuitemradio', { name: 'Inglês · Som original' })).toHaveAttribute('aria-checked', 'true')
+
+    unmount()
+    renderPlayer()
+    await waitFor(() => expect(h.hlsInstances.length).toBe(2))
+    open(h.hlsInstances[1])
+    expect(h.hlsInstances[1].audioTrack).toBe(1)
+    localStorage.removeItem('iptv_audio_track')
+  })
+
+  it('troca a faixa de áudio do DASH', async () => {
+    renderPlayer({ channel: channel({ url: 'http://example.test/live.mpd' }) })
+    await waitFor(() => expect(h.dashPlayers).toHaveLength(1))
+    const player = h.dashPlayers[0]
+    const tracks = [{ index: 1, lang: 'pt', labels: [] }, { index: 2, lang: 'en', labels: [{ text: 'Original' }] }]
+    player.getTracksFor.mockReturnValue(tracks)
+    player.getCurrentTrackFor.mockReturnValue(tracks[0])
+    act(() => { player.emit('dashStreamInitialized'); fireEvent(getVideo(), new Event('loadeddata')) })
+    await waitPlaying()
+    fireEvent.click(screen.getByRole('button', { name: 'Faixa de áudio' }))
+    expect(screen.getByRole('menuitemradio', { name: 'Português' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Inglês · Original' }))
+    expect(player.setCurrentTrack).toHaveBeenCalledWith(tracks[1])
+
+    act(() => player.emit('dashStreamInitialized'))
+    expect(player.setCurrentTrack).toHaveBeenCalledTimes(2)
+    localStorage.removeItem('iptv_audio_track')
+  })
+
   it('erro fatal do hls.js cai para relay HLS→TS com mpegts.js', async () => {
     renderPlayer()
     await waitFor(() => expect(h.hlsInstances.length).toBe(1))
@@ -2493,6 +2545,59 @@ describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
       expect(url).toContain('novo.mkv')
       expect(url).not.toContain('startMs')
     } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('troca a faixa do MKV convertido no ponto em que o filme está', async () => {
+    removeElectron()
+    const movie = channel({ id: 'dual', url: 'http://example.test/dual.mkv', catalog: { kind: 'movie' } })
+    const metadata = vi.fn().mockResolvedValue(Response.json({ duration: 3600, audio: [{ lang: 'por', name: 'Dublado' }, { lang: 'eng', name: '' }] }))
+    vi.stubGlobal('fetch', metadata)
+    try {
+      await startHls({ channel: movie })
+      expect(h.hlsInstances[0].loadSource).toHaveBeenCalledWith(expect.not.stringContaining('audio='))
+      getVideo().currentTime = 12
+      fireEvent.click(screen.getByRole('button', { name: 'Faixa de áudio' }))
+      fireEvent.click(screen.getByRole('menuitemradio', { name: 'Português · Dublado' }))
+      expect(h.hlsInstances).toHaveLength(1)
+      fireEvent.click(screen.getByRole('button', { name: 'Faixa de áudio' }))
+      fireEvent.click(screen.getByRole('menuitemradio', { name: 'Inglês' }))
+      await act(() => vi.dynamicImportSettled())
+      await waitFor(() => expect(h.hlsInstances).toHaveLength(2))
+      expect(h.hlsInstances[1].loadSource).toHaveBeenCalledWith(expect.stringMatching(/startMs=12000&audio=1$/))
+      expect(metadata).toHaveBeenCalledTimes(1)
+    } finally {
+      localStorage.removeItem('iptv_audio_track')
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('no MP4 direto pergunta as faixas só quando o menu abre, e a troca passa à conversão', async () => {
+    const movie = channel({ id: 'mp4', url: 'http://example.test/dual.mp4', catalog: { kind: 'movie' } })
+    const metadata = vi.fn()
+      .mockRejectedValueOnce(new Error('origem ocupada'))
+      .mockResolvedValue(Response.json({ duration: 3600, audio: [{ lang: 'por' }, { lang: 'eng' }] }))
+    vi.stubGlobal('fetch', metadata)
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+    installElectron({ streamProbe: vi.fn().mockResolvedValue({ ok: true, status: 200, contentType: 'video/mp4' }) })
+    try {
+      renderPlayer({ channel: movie })
+      const video = getVideo()
+      await waitFor(() => expect(video.getAttribute('src')).toContain('dual.mp4'))
+      Object.defineProperty(video, 'videoWidth', { configurable: true, value: 320 })
+      fireEvent(video, new Event('loadeddata'))
+      await waitPlaying()
+      expect(metadata).not.toHaveBeenCalled()
+      const button = () => screen.getByRole('button', { name: 'Faixa de áudio' })
+      fireEvent.click(button())
+      expect(await screen.findByText('A fonte não informou as faixas de áudio.')).toBeInTheDocument()
+      fireEvent.click(button())
+      fireEvent.click(button())
+      fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Inglês' }))
+      await waitFor(() => expect(video.getAttribute('src')).toMatch(/hls-transcode.*audio=1/))
+    } finally {
+      localStorage.removeItem('iptv_audio_track')
       vi.unstubAllGlobals()
     }
   })

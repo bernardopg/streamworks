@@ -27,7 +27,7 @@ runs em produção fica no backlog local.
 - [ ] [PIPE-05](PIPE-05-preflight-fairness.md): Preflight em janela deslizante e justiça por host
 - [x] [PIPE-06](PIPE-06-source-cost-policy.md): Política de custo por fonte em modo sombra
 - [ ] [PIPE-07](PIPE-07-catalog-persist-cost.md): Custo de catálogo e serialização no merge e no normalize
-- [ ] [PIPE-08](PIPE-08-consumption-quality.md): Qualidade de consumo: startup, logos, EPG e VOD
+- [x] [PIPE-08](PIPE-08-consumption-quality.md): Qualidade de consumo: startup, logos, EPG e VOD
 
 ## Critérios de aceite
 

@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './coverage'
 import { startMockBackend } from './mockBackend'
 
 test('ESPN do Brasil e dos EUA têm cards próprios na mesma categoria', async ({ page }, testInfo) => {

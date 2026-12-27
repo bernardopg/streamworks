@@ -12,6 +12,7 @@ import { createOriginHlsNegotiator, isReconnectableLive, reconnectingLiveBody, t
 import {
   DAMAGED_VIDEO_PROBE_SECONDS,
   damageProbeArgs,
+  audioTracks,
   needsVideoReencode,
 } from "./damagedVideo";
 
@@ -217,7 +218,7 @@ async function probeVideoReencode(
   targetUrl: string,
   headerLines: string,
   userAgent: string,
-): Promise<{ reencode: boolean; duration: number | null }> {
+): Promise<{ reencode: boolean; duration: number | null; audio: ReturnType<typeof audioTracks> }> {
   return new Promise((resolve) => {
     let stderr = "";
     let settled = false;
@@ -228,7 +229,7 @@ async function probeVideoReencode(
       try { probe.kill("SIGKILL"); } catch { /* já encerrado */ }
       const match = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(stderr);
       const duration = match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : null;
-      resolve({ reencode: damaged, duration });
+      resolve({ reencode: damaged, duration, audio: audioTracks(stderr) });
     };
     const probe = spawn(
       ffmpegPath,
@@ -243,7 +244,7 @@ async function probeVideoReencode(
   });
 }
 
-async function createHlsTranscodeResponse(targetUrl: string, headers: PlaybackHeaders, startMs: number, metadata: boolean, signal: AbortSignal): Promise<Response> {
+async function createHlsTranscodeResponse(targetUrl: string, headers: PlaybackHeaders, startMs: number, audio: number, metadata: boolean, signal: AbortSignal): Promise<Response> {
   const ffmpegPath = await findFfmpegPath();
   if (!ffmpegPath) {
     return new Response("ffmpeg não encontrado para transcodificar áudio incompatível", { status: 503 });
@@ -256,7 +257,7 @@ async function createHlsTranscodeResponse(targetUrl: string, headers: PlaybackHe
   // MEDIA_ERR_DECODE — o fallback falharia pelo mesmo motivo do caminho direto.
   const diagnostic = startMs ? null : await probeVideoReencode(ffmpegPath, targetUrl, headerLines, headers["User-Agent"]);
   if (metadata) {
-    return Response.json({ duration: diagnostic?.duration }, { headers: { "Access-Control-Allow-Origin": "*" } });
+    return Response.json({ duration: diagnostic?.duration, audio: diagnostic?.audio }, { headers: { "Access-Control-Allow-Origin": "*" } });
   }
   if (signal.aborted) return new Response(null, { status: 499 });
   // A cópia após -ss inclui o GOP anterior. Descarte-o para respeitar o destino.
@@ -292,7 +293,7 @@ async function createHlsTranscodeResponse(targetUrl: string, headers: PlaybackHe
       ...(startMs ? ["-ss", (startMs / 1000).toFixed(3)] : []),
       "-i", targetUrl,
       "-map", "0:v:0",
-      "-map", "0:a:0?",
+      "-map", `0:a:${audio}?`,
       ...videoArgs,
       "-c:a", "aac",
       "-b:a", "128k",
@@ -395,8 +396,9 @@ export function setupIptvProtocol(): void {
       }
       if (parsed.searchParams.get("mode") === "hls-transcode") {
         const start = parsed.searchParams.get("startMs") ?? "0";
-        if (!/^\d{1,8}$/.test(start) || Number(start) > 86400000) return new Response(null, { status: 400 });
-        return createHlsTranscodeResponse(targetUrl, headers, Number(start), parsed.searchParams.get("metadata") === "1", request.signal);
+        const audio = parsed.searchParams.get("audio") ?? "0";
+        if (!/^\d{1,8}$/.test(start) || Number(start) > 86400000 || !/^\d{1,2}$/.test(audio)) return new Response(null, { status: 400 });
+        return createHlsTranscodeResponse(targetUrl, headers, Number(start), Number(audio), parsed.searchParams.get("metadata") === "1", request.signal);
       }
     } catch {
       return new Response("Bad request", { status: 400 });

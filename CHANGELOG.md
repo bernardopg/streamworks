@@ -43,6 +43,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Hub, Android e Android TV: ao terminar, a reprodução relata quanto tempo a
   imagem andou, as travadas e as trocas automáticas de fonte, sem URL nem
   título. O funil mostra travadas por hora e o tempo travado, por cliente.
+- Hub: o player troca a faixa de áudio (dublado, original) em canais HLS e DASH
+  e em filmes, inclusive nos convertidos, e lembra a língua para o próximo
+  título. Antes tocava sempre a primeira faixa.
 
 ### Alterado
 

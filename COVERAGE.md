@@ -67,6 +67,16 @@ mais linhas descobertas no baseline está em
 | Todos | `tools/coverage/coverage_report.py` | junta os relatórios por componente | `summary.json`, `summary.md`, `files.json`, `merged.lcov`, HTML, badges |
 | Pisos | `tools/coverage/coverage_ratchet.py` | compara com `tools/coverage/floors.json` | `ratchet.json`, exit 1 abaixo do piso |
 
+O Hub tem ainda uma medição à parte, que não entra no total, nos pisos nem no
+Pages: `tools/coverage/coverage_hub_e2e.sh` compila o renderer com source maps,
+roda o Playwright inteiro e grava o que cada fluxo executou, convertido por
+`tools/coverage/v8_maps_to_lcov.py`. Ela mostra o que o uso real alcança; o
+Vitest mostra o que os testes conferem. Em 2026-12-27 foram 65,4% das linhas
+(8.752 de 13.382). O denominador é maior que o do Vitest porque o source map
+traz também as linhas de JSX e de objetos, e as duas porcentagens não se
+comparam. Ficam fora a janela do Electron e os contextos que o teste abre à mão.
+O job "Hub E2E (renderer compilado)" publica a tabela no resumo do run.
+
 Regras do relatório:
 
 - As porcentagens contam linhas instrumentadas. Teste, fixture, mock,
@@ -149,6 +159,7 @@ tools/coverage/coverage_hub.sh coverage/hub
 JAVA_HOME=/usr/lib/jvm/java-27-openjdk tools/coverage/coverage_android.sh coverage/android
 tools/coverage/coverage_site.sh coverage/site-src
 tools/coverage/coverage_dashboard.sh coverage/dashboard   # Chromium do Playwright
+tools/coverage/coverage_hub_e2e.sh coverage/hub-e2e   # evidência separada, ~6 min
 python3 tools/coverage/coverage_report.py coverage/site \
   coverage/python/python.lcov coverage/hub/lcov.info@apps/hub \
   coverage/android/android-unit.xml coverage/site-src/lcov.info@site \
