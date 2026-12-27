@@ -16108,6 +16108,9 @@ PUBLISH_ONLY_ACTIVATE_HINT = (
     "snapshot-rollback --run-id <id> --apply no contêiner scheduler (comando "
     "completo em docs/operations/docker-local.md)."
 )
+PUBLISH_ONLY_JOB_HINT = (
+    "Este servidor só publica o que a máquina de cálculo gera. Rode a etapa lá."
+)
 
 
 def publish_only_host() -> bool:

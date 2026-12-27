@@ -277,11 +277,11 @@ export default function PipelinePanel({ disabled = false, onJobComplete }: Props
               {log.map((line, i) => (
                 <div
                   key={i}
-                  className={`truncate ${
-                    line.includes('[error]') ? 'text-red-400'
-                    : line.includes('[warn]') ? 'text-amber-400'
-                    : line.includes('[info]') ? 'text-ink-400'
-                    : ''
+                  className={`${
+                    line.includes('[error]') ? 'break-words text-red-400'
+                    : line.includes('[warn]') ? 'truncate text-amber-400'
+                    : line.includes('[info]') ? 'truncate text-ink-400'
+                    : 'truncate'
                   }`}
                 >
                   {line}

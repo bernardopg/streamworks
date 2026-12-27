@@ -1483,3 +1483,16 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   Operações e link para ela no Cinema vazio. Regressão em
   `packagedElectron.spec.ts`, no teste do filme coletado pela tela, e em
   `PipelinePanel.test.tsx` e `CinemaPanel.test.tsx`.
+
+## O servidor que só publica aceitava rodar o pipeline
+
+- Onde: `src/control_room_server.py`, em `_start_pipeline_cmd`; achado ao
+  revisar a etapa de VOD no Hub, em 2026-12-27.
+- Ambiente: servidor com a marca `publish-target` (AUD-42).
+- Esperado: o Hub explica onde rodar a etapa. Observado: o servidor a iniciava,
+  o resultado sumia na publicação seguinte, e a máquina não tem memória para o
+  pipeline.
+- Causa confirmada: só a ativação de run conferia `publish_only_host`.
+- Correção (2026-12-27): validar e as etapas do pipeline são recusados com a
+  explicação. Regressão em `test_run_history_publish_target.py`,
+  `test_pipeline_job_on_publish_target_is_refused`.

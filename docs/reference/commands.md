@@ -871,6 +871,8 @@ Endpoints operacionais:
 
 Só um job de pipeline roda por vez; se houver operação em curso, o endpoint retorna `{"ok": false, "message": "Outra operação já está em andamento"}`.
 
+O servidor que só recebe a publicação de outra máquina recusa essas etapas e `/api/validate` com `{"ok": false, "message": ...}`: o resultado sumiria na publicação seguinte.
+
 ---
 
 ## Snapshots do dashboard

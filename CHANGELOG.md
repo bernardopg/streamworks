@@ -84,6 +84,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Hub: quem instalava o app não tinha como montar o Cinema. A tela dizia que os
   filmes apareceriam sozinhos e sugeria um comando que o pacote não instala.
   Agora Operações tem a etapa "Filmes e séries", e o Cinema vazio leva a ela.
+- Hub: o servidor que só publica recusa validar e rodar etapas do pipeline. Ele
+  aceitava, o resultado sumia na publicação seguinte e faltava memória.
 - Android TV e aparelhos com pouca memória: percorrer o Cinema não enche mais a
   memória de capas. O limite era de 77 MB na caixa de 1 GB e agora é de 29 MB.
 - Android: abrir um resultado da busca, ou tocar em "buscar" no teclado, recolhe
