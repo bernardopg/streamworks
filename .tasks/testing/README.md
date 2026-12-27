@@ -18,7 +18,7 @@ coletores do workflow `Coverage` (`tools/coverage/`).
 | Ferramentas (`tools/`) | 73,5% (2.942/4.003) | 66,7% (876/1.314) | 90% | [COV-06](COV-06-tools.md) |
 | Hub React (`apps/hub/src/renderer/`) | 93,4% (3.328/3.564) | 84,0% (3.451/4.109) | 95% linhas, 90% branches | [COV-07](COV-07-hub-react.md) |
 | Hub Electron (`apps/hub/src/main/`, `preload/`) | 24,3% (287/1.183) | 30,3% (230/759) | 80% | [COV-08](COV-08-hub-electron.md) |
-| Android JVM (`apps/android/app/src/main/`) | 22,9% (1.236/5.396) | 24,2% (767/3.167) | 60% unitário | [COV-09](COV-09-android-unit.md) |
+| Android JVM (`apps/android/app/src/main/`) | 22,9% (1.236/5.396) | 24,2% (767/3.167) | 80% unitário | [COV-09](COV-09-android-unit.md) |
 | Android instrumentado (emulador) | sem medição | sem medição | medido e publicado | [COV-10](COV-10-android-instrumented.md) |
 | Relatório estático (`src/reporting/dashboard/`) | 0% estimado (0/1.186) | sem medição | 80% | [COV-11](COV-11-dashboard-js.md) |
 

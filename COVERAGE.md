@@ -35,9 +35,9 @@ conferência dele com o primeiro run do CI estão em
 | Ferramentas | `tools/` | **92,3%** (6.232/6.751) | 87,1% (1.971/2.262) | 2/46 | 90,0% | 90% |
 | Hub React | `apps/hub/src/renderer/` | **97,5%** (5.951/6.107) | 90,4% (6.660/7.368) | 0/89 | 95,0% | 95% |
 | Hub Electron | `apps/hub/src/main/`, `src/preload/` | **89,9%** (1.269/1.411) | 78,4% (782/998) | 0/18 | 89,3% | 90% |
-| Android (JVM) | `apps/android/app/src/main/` | **81,9%** (10.814/13.203) | 66,2% (7.590/11.461) | 7/97 | 60,0% | 60% |
+| Android (JVM) | `apps/android/app/src/main/` | **81,9%** (10.814/13.203) | 66,2% (7.590/11.461) | 7/97 | 80,0% | 80% |
 | Relatório estático | `src/reporting/dashboard/` | **90,9%** (1.078/1.186), no Chromium | sem medição | 0/1 | 90,4% | 95% |
-| Site público | `site/src/`, `site/scripts/` | **98,1%** (507/517) | 89,6% (320/357) | 1/21 | 80,0% | 80% |
+| Site público | `site/src/`, `site/scripts/` | **98,1%** (507/517) | 89,6% (320/357) | 1/21 | 95,0% | 95% |
 | **Total medido** | | **94,3%** (54.652/57.976) | | | | |
 
 O total anterior publicado no `main` era de 77,4% (31.634/40.858), em
@@ -49,6 +49,9 @@ data; os outros são do run do CI.
 
 Pipeline e Control Room voltaram ao piso de 99,5% com a COV-04, 0,5 ponto
 abaixo dos 100% de linhas e ramos medidos em 2026-12-27.
+
+As metas do Android (de 60% para 80%) e do site (de 80% para 95%) subiram em
+2026-12-27, por decisão do dono, e os pisos foram junto.
 
 O Control Room também conta dentro do pipeline (`src/`); o total soma cada
 arquivo uma vez. Desde 2026-12-27 os testes de tela do Android também rodam na

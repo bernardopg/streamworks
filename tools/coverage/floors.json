@@ -33,14 +33,14 @@
       "min_lines": 1401
     },
     "android": {
-      "min_percent": 60.0,
-      "target_percent": 60.0,
+      "min_percent": 80.0,
+      "target_percent": 80.0,
       "min_lines": 13203,
       "lowered_reason": "O valor anterior, 13250, era a contagem crua do JaCoCo; o relatório que a catraca compara conta 13203 linhas. Nenhum arquivo saiu da medição."
     },
     "site": {
-      "min_percent": 80.0,
-      "target_percent": 80.0,
+      "min_percent": 95.0,
+      "target_percent": 95.0,
       "min_lines": 500
     },
     "dashboard": {
