@@ -23,47 +23,27 @@ agente segue a skill [`streamworks-test-coverage`](.agents/skills/streamworks-te
 ## Componentes
 
 Medição do CI publicada no Pages: workflow `Coverage` no `main`, run
-48466717816, commit `ce5834370f2f`, 2026-12-10, `ubuntu-24.04`, Python 3.11,
+51955994538, commit `320ad149bd81`, 2026-12-26, `ubuntu-24.04`, Python 3.11,
 Vitest v8 e JaCoCo do AGP. O baseline de 2026-12-03 e a
 conferência dele com o primeiro run do CI estão em
 [`.tasks/testing/INVENTORY.md`](.tasks/testing/INVENTORY.md).
 
 | Componente | Caminho | Linhas | Branches | Arquivos sem teste | Piso | Meta |
 |---|---|---:|---:|---:|---:|---:|
-| Pipeline, CLI e catálogo | `src/` | **99,6%** (16.213/16.275) | 99,2% (5.361/5.402) | 0/39 | 99,1% | 100% |
-| Control Room | `src/control_room_*` | **99,6%** (4.106/4.124) | 98,6% (1.452/1.472) | 0/2 | 99,0% | 100% |
-| Ferramentas | `tools/` | **92,5%** (6.032/6.524) | 87,4% | — | 90,0% | 90% |
-| Hub React | `apps/hub/src/renderer/` | **93,5%** (3.870/4.137) | 85,0% (4.098/4.823) | 0/65 | 93,0% | 95% |
+| Pipeline, CLI e catálogo | `src/` | **99,4%** (22.173/22.299) | 98,5% (7.527/7.638) | 0/61 | 99,1% | 100% |
+| Control Room | `src/control_room_*` | **99,2%** (5.185/5.229) | 98,2% (1.840/1.874) | 0/2 | 99,0% | 100% |
+| Ferramentas | `tools/` | **92,5%** (6.033/6.525) | 87,4% (1.909/2.184) | 2/43 | 92,0% | 90% |
+| Hub React | `apps/hub/src/renderer/` | **97,4%** (5.623/5.772) | 90,3% (6.300/6.979) | 0/83 | 96,9% | 95% |
 | Hub Electron | `apps/hub/src/main/`, `src/preload/` | **89,8%** (1.258/1.401) | 78,0% (771/989) | 0/18 | 89,3% | 90% |
-| Android (JVM) | `apps/android/app/src/main/` | **44,5%** (5.460/12.271) | 42,9% (4.327/10.084) | 18/87 | 44,0% | 60% |
+| Android (JVM) | `apps/android/app/src/main/` | **44,6%** (5.570/12.495) | 43,0% (4.401/10.238) | 18/89 | 44,0% | 60% |
 | Relatório estático | `src/reporting/dashboard/` | **90,9%** (1.078/1.186), no Chromium | sem medição | 0/1 | 90,4% | 95% |
-| Site público | `site/src/`, `site/scripts/` | **24,3%** (154/633), `.astro` estimado | 46,9% (122/260) | 11/21 | 23,8% | 80% |
-| **Total medido** | | **77,4%** (31.634/40.858) | | | | |
+| Site público | `site/src/`, `site/scripts/` | **26,9%** (190/705), `.astro` estimado | 48,9% (156/319) | 11/21 | 26,4% | 80% |
+| **Total medido** | | **84,7%** (47.110/55.612) | | | | |
 
-A linha do Android vem da coleta local de 2026-12-26 com JaCoCo e JDK 27.0.1.1.
-A COV-09 partiu de 5.149/12.163 linhas (42,33% em `503c32a0`). A medição com
-as alterações de AUD-15 e COV-09 sobre `ea020018` cobre os testes JVM.
-A linha das ferramentas também é local, de 2026-12-26 (COV-06, Python 3.11, com
-os testes que exercitam `tools/`); o run anterior do CI dava 80,3%.
-A confirmação no CI e a meta de 60% continuam pendentes.
-
-A linha do Electron vem da medição local da COV-08 em 2026-12-26 (Linux,
-Node 24.24.0, Vitest 5.1.2 com V8), ainda sem confirmação no `main`. O Hub
-passou de 443/1.398 linhas do Electron para 1.233/1.376 no processo principal
-e 25/25 no preload. O total histórico da tabela continua sendo o do CI.
-
-A linha do relatório estático vem do run 48595617501 do `Coverage` no
-branch da COV-11 (commit `e05b7d15e33f`); com ela e o site o total do run
-foi 79,5% (33.411/42.050). O `app.js` antes aparecia como 0% estimado: só o
-Playwright o exercitava, sem coleta.
-
-A linha do site vem do run 48577371046 do `Coverage` no branch da COV-18
-(commit `9c12bc122679`); com ele o total do run foi 76,8% (32.096/41.805). O
+O total anterior publicado no `main` era de 77,4% (31.634/40.858), em
+2026-12-10. O relatório estático só é medido com o Chromium do Playwright. O
 Vitest do site não carrega `.astro`: o relatório estima só o frontmatter e o
-`<script>` inline de cada componente, e a marcação HTML fica fora. O
-conferidor do build (`site/scripts/check-dist.ts`) tem 43 de 44 linhas
-cobertas; o que falta é o script do navegador (`src/scripts/site.ts`, 0%) e
-os componentes.
+`<script>` inline de cada componente, e a marcação HTML fica fora.
 
 Pipeline e Control Room tinham piso de 99,5% e ficaram em 0,5 ponto abaixo
 da medição, como os demais (decisão do dono em 2026-12-10, motivo no

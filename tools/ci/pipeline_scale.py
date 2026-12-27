@@ -102,6 +102,14 @@ def expect(label, actual, expected):
         raise RuntimeError(f"{label}: esperado {expected}, obtido {actual}")
 
 
+def check_limits(memory_mib: int) -> None:
+    for name, expected in (
+        ("memory.max", memory_mib * 1024**2),
+        ("memory.swap.max", 0),
+    ):
+        expect(name, (CGROUP / name).read_text().strip(), str(expected))
+
+
 def verify(args):
     (reports,) = Path("data/reports").glob("*/run-scale.json")
     manifest = json.loads(reports.read_text())
@@ -160,7 +168,11 @@ def main():
     parser.add_argument("--latency-ms", type=int, default=10)
     parser.add_argument("--error", type=int, default=503)
     parser.add_argument("--truncate", type=int, default=16)
+    parser.add_argument("--memory-mib", type=int)
     args = parser.parse_args()
+    if args.memory_mib is not None:
+        check_limits(args.memory_mib)
+        expect("entrypoint", Path("/proc/1/comm").read_text().strip(), "tini")
     if (
         min(args.live, args.vod, args.truncate) < 1
         or args.latency_ms < 0
