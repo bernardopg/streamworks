@@ -169,7 +169,31 @@ class TvFocusTest {
         Text(label, Modifier.padding(8.dp).focusHalo(8).clickable(onClick = onClick).padding(8.dp))
     }
 
-    private fun catalog(startInTouchMode: Boolean = false): CatalogViewModel {
+    private fun oneChannel(): CatalogSnapshot {
+        val items = listOf(group("um", "Canal 1", "fixture"))
+        return CatalogSnapshot(
+            1, 1, 1, listOf(Category("destaque", "Destaque", 1)),
+            mapOf("destaque" to items), emptyMap(),
+        )
+    }
+
+    /** Categorias suficientes para a tela "Ao vivo" passar de uma altura de TV. */
+    private fun manyCategories(): CatalogSnapshot {
+        val names = listOf("Destaque", "Notícias", "Esportes", "Filmes", "Infantil", "Música", "Rádio", "Regionais")
+        val slugs = listOf("destaque", "noticias", "esportes", "filmes", "infantil", "musica", "radio", "regionais")
+        val sports = listOf("SporTV", "Premiere", "ESPN", "NBA TV", "Combate", "Band Sports")
+        val groups = slugs.associateWith { slug ->
+            if (slug == "esportes") sports.map { group("esp-$it", it, "fixture") }
+            else List(4) { group("$slug-$it", "Canal $slug $it", "fixture") }
+        }
+        return CatalogSnapshot(
+            1, 1, groups.values.sumOf { it.size },
+            slugs.zip(names) { slug, name -> Category(slug, name, groups.getValue(slug).size) },
+            groups, emptyMap(),
+        )
+    }
+
+    private fun catalog(startInTouchMode: Boolean = false, snap: CatalogSnapshot = oneChannel()): CatalogViewModel {
         if (startInTouchMode) {
             val decor = compose.runOnUiThread { compose.activity.window.decorView }
             compose.waitUntil(5_000) { decor.hasWindowFocus() }
@@ -178,11 +202,6 @@ class TvFocusTest {
         // Outro teste do mesmo processo pode ter gravado um recente, e o Início
         // deixaria de estar vazio.
         UserPrefs(compose.activity).adoptRemote(emptyList(), emptyList(), 0)
-        val items = listOf(group("um", "Canal 1", "fixture"))
-        val snap = CatalogSnapshot(
-            1, 1, 1, listOf(Category("destaque", "Destaque", 1)),
-            mapOf("destaque" to items), emptyMap(),
-        )
         val vm = compose.runOnUiThread {
             CatalogViewModel(compose.activity.application, snap)
         }
@@ -310,6 +329,33 @@ class TvFocusTest {
         compose.onAllNodes(hasText("Canal 1"))[0].assertIsDisplayed()
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.runOnIdle { assertEquals("um", vm.nowPlaying.value?.group?.key) }
+    }
+
+    /** A caixa voltava de "Esportes" com a lista no fim e nenhum item com foco. */
+    @Test fun backFromAScrolledCategoryFocusesItsChipAtTheTop() {
+        val vm = catalog(snap = manyCategories())
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNode(hasText("Todos")).assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_RIGHT, 3)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals("esportes", vm.selectedCategory.value) }
+        key(KeyEvent.KEYCODE_DPAD_DOWN, 5)
+        compose.onNode(isFocused() and hasText("Esportes")).assertDoesNotExist()
+        key(KeyEvent.KEYCODE_BACK)
+        compose.runOnIdle { assertEquals(null, vm.selectedCategory.value) }
+        compose.onNode(isFocused()).assertIsDisplayed().assert(hasText("Esportes"))
+        // A próxima tecla parte dali, e não do começo da tela.
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        compose.onNode(isFocused()).assert(hasText("Notícias"))
+    }
+
+    @Test fun backFromAScrolledLiveScreenFocusesTheTopOfTheHome() {
+        val vm = catalog(snap = manyCategories())
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        key(KeyEvent.KEYCODE_DPAD_DOWN, 6)
+        key(KeyEvent.KEYCODE_BACK)
+        compose.runOnIdle { assertEquals(null, vm.homeFocus.value) }
+        compose.onNode(isFocused()).assertIsDisplayed().assert(hasText("Ao vivo"))
     }
 
     @Test fun leftRightSearchAndBackRestoreTheActivator() {

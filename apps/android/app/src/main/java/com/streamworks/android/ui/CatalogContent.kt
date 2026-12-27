@@ -73,6 +73,7 @@ import com.streamworks.android.catalog.CategoryPages
 import com.streamworks.android.catalog.CatalogSnapshot
 import com.streamworks.android.data.CATALOG_SCOPE_ALL
 import com.streamworks.android.data.SearchScopeAction
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import com.streamworks.android.catalog.Channel
 import com.streamworks.android.catalog.ChannelGroup
@@ -108,6 +109,8 @@ internal fun LazyListScope.homeContent(
     tv: Boolean = false,
     liveRows: List<com.streamworks.android.data.LiveRow> = emptyList(),
     onLive: () -> Unit,
+    /** Alcança o chip da categoria aberta, para o voltar da TV devolver o foco a ele. */
+    openChip: FocusRequester? = null,
 ) {
     if (phoneHome != null) {
         if (phoneHome.hero.isNotEmpty()) item(key = "hero") {
@@ -160,7 +163,11 @@ internal fun LazyListScope.homeContent(
             }
             items(snap.categories, key = { "chip-" + it.slug }) { cat ->
                 val count = categoryPages?.takeIf { it.slug == cat.slug && it.loaded }?.total ?: cat.count
-                CategoryChip(cat.title, if (tv) count else 0, selectedCategory == cat.slug) {
+                val open = selectedCategory == cat.slug
+                CategoryChip(
+                    cat.title, if (tv) count else 0, open,
+                    if (open && openChip != null) Modifier.focusRequester(openChip) else Modifier,
+                ) {
                     vm.selectCategory(cat.slug)
                 }
             }
@@ -188,7 +195,7 @@ internal fun LazyListScope.homeContent(
             if (library.cards.isEmpty()) {
                 Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(emptyMessage, color = SW.TextSecondary)
-                    CategoryChip("Ao vivo", 0, true, onLive)
+                    CategoryChip("Ao vivo", 0, true, onClick = onLive)
                 }
             } else {
                 CategoryRail(
@@ -249,7 +256,7 @@ internal fun LazyListScope.homeContent(
                     Text("Seus favoritos e canais recentes aparecerão aqui.", color = SW.TextSecondary)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CategoryChip("Ao vivo", 0, true, onLive)
+                    CategoryChip("Ao vivo", 0, true, onClick = onLive)
                     CategoryChip("Cinema", 0, false) { vm.openRemote("cinema") }
                 }
             }

@@ -30,7 +30,7 @@ antes do usuário. Divisão, metas e critérios de medição em [README.md](READ
 - [x] [COV-07](COV-07-hub-react.md): Hub React: 95% das linhas e 90% dos branches
 - [x] [COV-08](COV-08-hub-electron.md): Hub Electron (main e preload): de 24,3% para 80%
 - [x] [COV-09](COV-09-android-unit.md): Android unitário (JVM): de 22,9% para 60%
-- [ ] [COV-10](COV-10-android-instrumented.md): Android instrumentado: Compose UI e cobertura no emulador
+- [x] [COV-10](COV-10-android-instrumented.md): Android instrumentado: Compose UI e cobertura no emulador
 - [x] [COV-11](COV-11-dashboard-js.md): Relatório estático: instrumentar app.js e chegar a 80%
 - [ ] [COV-12](COV-12-e2e-real-backend.md): E2E do app completo contra o backend real (web e Electron)
 - [x] [COV-13](COV-13-pipeline-container-scale.md): Pipeline completo em container com fixtures de escala e limite de memória

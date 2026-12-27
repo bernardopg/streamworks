@@ -81,6 +81,13 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Android TV: voltar de uma categoria leva o foco à categoria de onde se saiu,
+  no topo da tela. Antes a lista ficava no meio e o foco pulava para o menu.
+- Android TV: "Compartilhar diagnóstico" sem nenhum app que receba o arquivo
+  guarda o ZIP numa pasta que o computador lê e mostra o caminho. Antes abria
+  uma janela vazia.
+- Android TV: nos controles do player, o nome do canal fica embaixo. No topo ele
+  caía sobre o placar da transmissão.
 - Servidor em Docker: sem `IPTV_CATALOG_AUTH_MODE` no `.env`, o gateway abria a
   leitura do catálogo a quem tivesse o endereço. Agora exige o token.
 - Android TV e aparelhos com pouca memória: percorrer o Cinema não enche mais a

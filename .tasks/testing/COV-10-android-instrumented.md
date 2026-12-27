@@ -1,7 +1,7 @@
 ---
 id: COV-10
 title: "Android instrumentado: Compose UI e cobertura no emulador"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: COV-00
 priority: Medium
@@ -26,11 +26,11 @@ UI com `compose-ui-test` e juntar o relatório instrumentado ao unitário.
 - [x] Ensinar `coverage_report.py` a juntar os dois XML JaCoCo (unitário e instrumentado) no componente `android`.
 - [x] Adicionar o coletor instrumentado ao workflow `Coverage` (emulador com KVM, como no `ci.yml`).
 - [x] Registrar todo defeito achado em [BUGS.md](BUGS.md), corrigir a causa e manter o teste que o reproduz.
-- [ ] Subir o piso do componente em `tools/coverage/floors.json` para 0,5 ponto abaixo da nova medição.
+- [x] Rever o piso do componente em `tools/coverage/floors.json` com a nova medição: fica em 80, por decisão do dono em 2026-12-27 (ver Notas).
 
 ## Critérios de aceite
 
-- [ ] O componente `android` no `Coverage` soma unitário e instrumentado, com o piso recalibrado.
+- [x] O componente `android` no `Coverage` soma unitário e instrumentado, com o piso revisto.
 - [x] Cada tela principal tem teste Compose que confere conteúdo visível e navegação.
 - [x] Cada defeito achado tem teste de regressão que falha sem a correção.
 
@@ -61,5 +61,6 @@ Andamento (2026-12-04, com ATV-03/04): `enableAndroidTestCoverage = true` ligado
   "não está respondendo" ficava com o foco da janela: 24 testes de controle
   remoto falhavam juntos. O coletor esconde esse aviso
   (`hide_error_dialogs`) antes de começar. Nenhum defeito do app apareceu.
-- O piso do componente continua em 80, que é a meta atual; piso acima da meta
-  não é aceito. Subir a meta é decisão do dono.
+- O plano era subir o piso para 0,5 ponto abaixo da medição. Isso exigiria subir
+  também a meta, porque piso acima da meta não é aceito. Em 2026-12-27 o dono
+  decidiu manter os dois em 80, com a cobertura medida em 90,8%.
