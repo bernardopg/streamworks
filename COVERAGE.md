@@ -30,8 +30,8 @@ conferência dele com o primeiro run do CI estão em
 
 | Componente | Caminho | Linhas | Branches | Arquivos sem teste | Piso | Meta |
 |---|---|---:|---:|---:|---:|---:|
-| Pipeline, CLI e catálogo | `src/` | **99,4%** (22.173/22.299) | 98,5% (7.527/7.638) | 0/61 | 99,1% | 100% |
-| Control Room | `src/control_room_*` | **99,2%** (5.185/5.229) | 98,2% (1.840/1.874) | 0/2 | 99,0% | 100% |
+| Pipeline, CLI e catálogo | `src/` | **99,4%** (22.173/22.299) | 98,5% (7.527/7.638) | 0/61 | 99,5% | 100% |
+| Control Room | `src/control_room_*` | **99,2%** (5.185/5.229) | 98,2% (1.840/1.874) | 0/2 | 99,5% | 100% |
 | Ferramentas | `tools/` | **92,5%** (6.033/6.525) | 87,4% (1.909/2.184) | 2/43 | 90,0% | 90% |
 | Hub React | `apps/hub/src/renderer/` | **97,4%** (5.623/5.772) | 90,3% (6.300/6.979) | 0/83 | 95,0% | 95% |
 | Hub Electron | `apps/hub/src/main/`, `src/preload/` | **89,8%** (1.258/1.401) | 78,0% (771/989) | 0/18 | 89,3% | 90% |
@@ -45,9 +45,8 @@ O total anterior publicado no `main` era de 77,4% (31.634/40.858), em
 Vitest do site não carrega `.astro`: o relatório estima só o frontmatter e o
 `<script>` inline de cada componente, e a marcação HTML fica fora.
 
-Pipeline e Control Room tinham piso de 99,5% e ficaram em 0,5 ponto abaixo
-da medição, como os demais (decisão do dono em 2026-12-10, motivo no
-`floors.json`); sobem de novo com a COV-04 e a COV-05.
+Pipeline e Control Room voltaram ao piso de 99,5% com a COV-04, 0,5 ponto
+abaixo dos 100% de linhas e ramos medidos em 2026-12-27.
 
 O Control Room também conta dentro do pipeline (`src/`); o total soma cada
 arquivo uma vez. No Android, por pacote: `addons` 94,0%, `catalog` 75,5%,
