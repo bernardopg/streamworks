@@ -40,6 +40,10 @@ export const MAX_BATCH = 200
 export const MAX_PENDING = 500
 export const FLUSH_DELAY_MS = 5000
 
+// O Chromium chama os ouvintes de `window` na ordem de registro, mesmo os de
+// captura. Quem ainda tem o que relatar entra aqui e roda antes do envio.
+const closers = new Set<() => void>()
+
 let timer: ReturnType<typeof setTimeout> | null = null
 let sending = false
 
@@ -127,9 +131,18 @@ export async function flushPlaybackEvents(keepalive = false): Promise<void> {
   }
 }
 
+/** Roda `close` quando a página fecha, antes do envio do lote; devolve a função que desliga. */
+export function beforePageHide(close: () => void): () => void {
+  closers.add(close)
+  return () => { closers.delete(close) }
+}
+
 /** Liga o envio ao fechar a página; devolve a função que desliga. */
 export function installPlaybackReportFlush(): () => void {
-  const onHide = () => { void flushPlaybackEvents(true) }
+  const onHide = () => {
+    closers.forEach(close => close())
+    void flushPlaybackEvents(true)
+  }
   window.addEventListener('pagehide', onHide)
   void flushPlaybackEvents()
   return () => window.removeEventListener('pagehide', onHide)

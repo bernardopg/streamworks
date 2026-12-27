@@ -8,7 +8,7 @@ import { resetGuideCache } from '@/lib/guide'
 import { makeAppContext } from '../../test/appContext'
 import { fetchChannels } from '@/api/client'
 import { clearProbeCache, PROBE_RENDERER_TIMEOUT_MS } from '@/lib/streamProbe'
-import { reportPlayback } from '@/lib/playbackReport'
+import { installPlaybackReportFlush, reportPlayback } from '@/lib/playbackReport'
 import type { Channel, ChannelGroup, ChannelVariant, StreamProbeResult } from '@/types'
 import { channelToGroup } from '@/lib/groups'
 import VideoPlayer, {
@@ -2938,8 +2938,10 @@ describe('VideoPlayer - travadas e trocas de fonte (PIPE-08)', () => {
     fireEvent(getVideo(), new Event('loadeddata'))
     fireEvent(getVideo(), new Event('playing'))
     await tick(4000)
+    const uninstall = installPlaybackReportFlush()
     window.dispatchEvent(new Event('pagehide'))
     window.dispatchEvent(new Event('pagehide'))
+    uninstall()
     expect(ended()).toHaveLength(1)
   })
 })

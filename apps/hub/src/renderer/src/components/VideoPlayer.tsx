@@ -37,7 +37,7 @@ import * as presentation from '@/lib/videoPresentation'
 import { useAppContext } from '@/context/AppContext'
 import { usePlayerKeyboard } from './usePlayerKeyboard'
 import { deferEffect } from '@/lib/deferEffect'
-import { errorClass, reportPlayback, type PlaybackKind } from '@/lib/playbackReport'
+import { beforePageHide, errorClass, reportPlayback, type PlaybackKind } from '@/lib/playbackReport'
 import { WatchMeter } from '@/lib/watchMeter'
 
 // Erro de keySystem do dash.js: sem CDM/licença nenhuma tentativa extra ajuda,
@@ -1458,11 +1458,10 @@ export default function VideoPlayer({
   useEffect(() => {
     attemptRef.current = { start: performance.now(), reported: false }
     liveSessionRef.current = new LiveSession()
-    // Fechar o player ou a página também termina a sessão. `capture` põe este
-    // antes do envio do lote, que escuta o mesmo evento.
-    window.addEventListener('pagehide', closeWatch, { capture: true })
+    // Fechar o player ou a página também termina a sessão.
+    const unregister = beforePageHide(closeWatch)
     return () => {
-      window.removeEventListener('pagehide', closeWatch, { capture: true })
+      unregister()
       closeWatch()
     }
   }, [attemptKey, closeWatch])
