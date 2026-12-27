@@ -104,3 +104,36 @@ def test_operations_route_exposes_latency_and_env_limits(monkeypatch, tmp_path) 
     assert routes["/api/state"]["limit_ms"] == 0.000001
     assert [alert["route"] for alert in latency["alerts"]] == ["/api/state"]
     assert latency["window"] == 512
+
+
+def test_304_expires_with_its_duration():
+    latency = route_latency.RouteLatency(window=2)
+    latency.record("/api/categories", 10, 304)
+    latency.record("/api/categories", 20, 200)
+    assert latency.snapshot()["routes"][0]["count_304"] == 1
+    latency.record("/api/categories", 30, 500)
+    assert latency.snapshot()["routes"][0]["count_304"] == 0
+
+
+def test_overview_counts_conditional_reads(tmp_path, monkeypatch):
+    import http.client
+    from contextlib import closing
+    from test_control_room_http_contracts import payload, server_for
+
+    monkeypatch.setattr(crs, "ROOT", tmp_path)
+    monkeypatch.setattr(crs, "_ROUTE_LATENCY", route_latency.RouteLatency())
+    with server_for() as (port, _):
+        with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=3)) as conn:
+            conn.request("GET", "/api/state")
+            first = conn.getresponse()
+            first.read()
+            conn.request(
+                "GET", "/api/state", headers={"If-None-Match": first.getheader("ETag")}
+            )
+            second = conn.getresponse()
+            assert second.status == 304
+            second.read()
+            conn.request("GET", "/api/operations/overview")
+            rows = payload(conn.getresponse().read())["latency"]["routes"]
+    row = next(r for r in rows if r["route"] == "/api/state")
+    assert (row["count"], row["count_304"]) == (2, 1)

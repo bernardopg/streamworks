@@ -72,9 +72,9 @@ class RouteLatency:
     def __init__(self, window: int = 512) -> None:
         self._window = window
         self._lock = threading.Lock()
-        self._routes: dict[str, deque[float]] = {}
+        self._routes: dict[str, deque[tuple[float, bool]]] = {}
 
-    def record(self, path: str, duration_ms: float) -> None:
+    def record(self, path: str, duration_ms: float, status: int = 0) -> None:
         key = route_key(path)
         with self._lock:
             samples = self._routes.get(key)
@@ -85,22 +85,24 @@ class RouteLatency:
                 if samples is None:
                     samples = deque(maxlen=self._window)
                     self._routes[key] = samples
-            samples.append(float(duration_ms))
+            samples.append((float(duration_ms), status == 304))
 
     def snapshot(self, limits: Mapping[str, float] | None = None) -> dict[str, object]:
         """Resumo por rota (mais lenta primeiro) e os alertas de p95."""
         limits = DEFAULT_LIMITS if limits is None else limits
         with self._lock:
-            copies = {route: sorted(values) for route, values in self._routes.items()}
+            copies = {route: list(values) for route, values in self._routes.items()}
         routes: list[dict[str, object]] = []
         alerts: list[dict[str, object]] = []
         # Rota só existe depois da primeira amostra: a lista nunca é vazia.
-        for route, values in copies.items():
+        for route, samples in copies.items():
+            values = sorted(ms for ms, _ in samples)
             p95 = _percentile(values, 0.95)
             limit = limits.get(route)
             row: dict[str, object] = {
                 "route": route,
                 "count": len(values),
+                "count_304": sum(hit for _, hit in samples),
                 "p50_ms": round(_percentile(values, 0.5), 1),
                 "p95_ms": round(p95, 1),
                 "max_ms": round(values[-1], 1),

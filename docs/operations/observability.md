@@ -153,6 +153,12 @@ SLO violado tem precedência sobre evento de falha.
 | `pipeline_duration_ms_p95` | pipeline | `run-<uuid>.json` dentro da janela |
 | `pipeline_success_rate_pct` | pipeline | `tested_success_rate` da última execução |
 
+Em `GET /api/operations/overview`, cada entrada de `latency.routes` traz
+`count_304` e `count` na mesma janela das últimas 512 requisições da rota.
+A porcentagem de respostas 304 é `100 × count_304 / count`. O denominador
+inclui todos os status e filtros. Para medir só leituras repetidas, isole
+essa carga. Reiniciar o Control Room zera a janela.
+
 Os orçamentos ficam em `config/slo.json` e podem ser apertados sem editar
 arquivo com `IPTV_SLO_<NOME>` (ex.: `IPTV_SLO_API_LATENCY_MS_P95=800`) — é o
 gancho usado pelo canário de release junto com `--strict`.
