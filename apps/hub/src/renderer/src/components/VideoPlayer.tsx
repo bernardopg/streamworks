@@ -23,6 +23,8 @@ import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
 import CountryBadge from './CountryBadge'
 import SeekBar from './SeekBar'
+import { audioOptions, preferredAudio, watchNativeAudio, type AudioMenu, type AudioOption, type RawAudioTrack } from '@/lib/audioTracks'
+import AudioTrackControl from './AudioTrackControl'
 import SubtitleControl from './SubtitleControl'
 import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiPlay, isElectron, isServerStream } from '@/api/client'
 import { probeStream } from '@/lib/streamProbe'
@@ -327,12 +329,15 @@ export default function VideoPlayer({
   // A saída convertida começa em zero mesmo quando o arquivo começa em outro ponto.
   const vodWindow = useRef<{ offset: number; total: number } | null>(null)
   const initialResume = useRef(0)
+  // Faixa de áudio do arquivo convertido: quem a escolhe é o FFmpeg, então ela
+  // atravessa os saltos e as reaberturas do mesmo endereço.
+  const vodAudio = useRef<{ url: string; options: AudioOption[]; index: number } | null>(null)
   // Fontes já tentadas para o canal atual, para o failover automático não
   // voltar a uma que acabou de falhar.
   const triedSourcesRef = useRef<Set<string>>(new Set())
   const liveSessionRef = useRef(new LiveSession())
   // Reabre a fonte atual a partir de um temporizador, sem recriar o callback.
-  const reloadRef = useRef<() => void>(() => {})
+  const reloadRef = useRef<(jump?: { offset: number; total: number }) => void>(() => {})
   // AUD-19: a tentativa atual (abrir o canal ou "Tentar novamente"). Ela
   // atravessa a troca automática de fonte e relata uma vez: abriu ou não.
   const attemptRef = useRef<{ start: number; reported: boolean }>({ start: 0, reported: false })
@@ -355,6 +360,7 @@ export default function VideoPlayer({
   const [hlsLevels, setHlsLevels] = useState<Array<{height: number, bitrate: number}>>([])
   const [hlsCurrentLevel, setHlsCurrentLevel] = useState<number>(-1)
   const [currentBitrate, setCurrentBitrate] = useState<number>(0)
+  const [audioMenu, setAudioMenu] = useState<AudioMenu | null>(null)
   const [altSourcesState, setAltSources] = useState<{ channelId: string; list: Channel[] }>({ channelId: '', list: [] })
   // Alternativas só valem em erro e para o canal que as pediu (derivado).
   const altSources = status === 'error' && altSourcesState.channelId === channel.id
@@ -445,6 +451,7 @@ export default function VideoPlayer({
       setHlsLevels([])
       setHlsCurrentLevel(-1)
       setCurrentBitrate(0)
+      setAudioMenu(null)
     }
   }, [])
 
@@ -1022,6 +1029,7 @@ export default function VideoPlayer({
         xhrSetup: (xhr) => { xhr.withCredentials = false },
       })
       hlsRef.current = hls
+      let audioApplied = false
       loadCleanupRef.current.push(clearStartupTimer)
       hls.on(Hls.Events.LEVEL_LOADED, (_e, data) => {
         originRefusing = false
@@ -1050,6 +1058,17 @@ export default function VideoPlayer({
         setHlsCurrentLevel(-1)
         startPlayback()
         startupTimer ??= window.setTimeout(failOnce, 8000)
+      })
+      hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_e, data) => {
+        const options = audioOptions(data.audioTracks)
+        const pick = (index: number) => { hls.audioTrack = index }
+        setAudioMenu({ options, current: hls.audioTrack, pick })
+        const wanted = audioApplied ? -1 : preferredAudio(options)
+        audioApplied = true
+        if (wanted >= 0) pick(wanted)
+      })
+      hls.on(Hls.Events.AUDIO_TRACK_SWITCHING, (_e, data) => {
+        setAudioMenu(menu => menu && { ...menu, current: data.id })
       })
       hls.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => {
         setHlsCurrentLevel(data.level)
@@ -1164,6 +1183,7 @@ export default function VideoPlayer({
         ready = true
         clearStartup()
         markReady()
+        if (!converted) loadCleanupRef.current.push(watchNativeAudio(video, setAudioMenu))
         if (!noPicture) return
         // Codec de vídeo que o aparelho não decodifica toca só o áudio, sem
         // evento de erro; o vigia de quadros troca de caminho.
@@ -1250,6 +1270,15 @@ export default function VideoPlayer({
             else finalError()
             return
           }
+          const tracks = player?.getTracksFor('audio') ?? []
+          const options = audioOptions(tracks.map(track => ({ name: track.labels?.[0]?.text, lang: track.lang })))
+          const pick = (index: number) => {
+            player?.setCurrentTrack(tracks[index])
+            setAudioMenu({ options, current: index, pick })
+          }
+          const wanted = preferredAudio(options)
+          if (wanted >= 0) pick(wanted)
+          else setAudioMenu({ options, current: tracks.findIndex(track => track.index === player?.getCurrentTrackFor('audio')?.index), pick })
           video.play().catch(() => {})
         })
         // O manifesto aberto não prova nada: licença e segmentos ainda podem
@@ -1307,6 +1336,43 @@ export default function VideoPlayer({
       else tryNative(proxied, fallback, timeout, 0, noPicture)
     }
 
+    // Trocar a faixa de um arquivo reabre a conversão no ponto em que ele está.
+    const showVodAudio = () => {
+      const audio = vodAudio.current
+      if (audio?.url !== url) return
+      setAudioMenu({
+        options: audio.options,
+        current: audio.index,
+        pick: index => {
+          if (index === audio.index) return
+          audio.index = index
+          const total = vodWindow.current?.total || (Number.isFinite(video.duration) ? video.duration : 0)
+          reloadRef.current({ offset: (vodWindow.current?.offset ?? 0) + video.currentTime, total })
+        },
+      })
+    }
+    // O navegador toca o MP4 sem dizer quantas faixas há. Perguntar abre outra
+    // conexão à origem, e algumas só aceitam uma: só quando o menu é aberto.
+    const offerVodAudio = () => {
+      setAudioMenu({
+        options: null,
+        current: 0,
+        pick: () => {},
+        load: async () => {
+          try {
+            const response = await fetch(transcodeUrl(url, true) + '&metadata=1', { signal: AbortSignal.timeout(15000) })
+            const options = audioOptions(((await response.json()) as { audio?: RawAudioTrack[] }).audio ?? [])
+            if (!stillCurrent() || !options.length) return false
+            vodAudio.current = { url, options, index: 0 }
+            showVodAudio()
+            return true
+          } catch {
+            return false
+          }
+        },
+      })
+    }
+
     const playConverted = async () => {
       const base = transcodeUrl(url, true)
       let total = jump?.total ?? 0
@@ -1319,6 +1385,10 @@ export default function VideoPlayer({
           if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
             const info = await response.json()
             if (Number.isFinite(info.duration) && info.duration > 0) total = info.duration
+            if (Array.isArray(info.audio) && stillCurrent() && vodAudio.current?.url !== url) {
+              const options = audioOptions(info.audio)
+              vodAudio.current = { url, options, index: Math.max(0, preferredAudio(options)) }
+            }
           } else {
             await response.body?.cancel()
           }
@@ -1332,7 +1402,9 @@ export default function VideoPlayer({
       const resume = initialResume.current
       const offset = jump?.offset ?? (isVod && resume > 0 && resume < total - 5 ? resume : 0)
       if (isVod) vodWindow.current = { offset, total }
-      const at = offset ? base + '&startMs=' + Math.round(offset * 1000) : base
+      const track = vodAudio.current?.url === url ? vodAudio.current.index : 0
+      const at = base + (offset ? '&startMs=' + Math.round(offset * 1000) : '') + (track ? '&audio=' + track : '')
+      showVodAudio()
       // Cada processo produz um fMP4 independente. Reusar a URL mistura
       // fragmentos do cache de mídia do Chromium ao reabrir o mesmo filme.
       const source = isElectron() ? at + '&session=' + crypto.randomUUID() : at
@@ -1425,8 +1497,12 @@ export default function VideoPlayer({
       } else if (isElectron()) {
         // O Chromium aceita Matroska com AC-3 mas descarta o áudio sem erro.
         if (hasAnySuffix(url, ['.mkv'])) desktopFallback()
-        else tryNative(proxied, desktopFallback, 10000, 0, desktopFallback)
+        else {
+          if (isVod) offerVodAudio()
+          tryNative(proxied, desktopFallback, 10000, 0, desktopFallback)
+        }
       } else if (!preferNativeHls && !/Version\/.*Safari/i.test(navigator.userAgent) && hasAnySuffix(url, ['.mp4', '.m4v']) && direct(url, 'native')) {
+        if (isVod) offerVodAudio()
         tryNative(url, () => { void playConverted() }, 10000, 0, undefined, proxied)
       } else {
         // Safari abre 5–10 Range paralelos por arquivo; na origem Xtream a
@@ -1451,7 +1527,7 @@ export default function VideoPlayer({
   useEffect(() => {
     triedSourcesRef.current = new Set()
   }, [variantGroupKey])
-  useEffect(() => { reloadRef.current = () => { void loadInline() } }, [loadInline])
+  useEffect(() => { reloadRef.current = jump => { void loadInline(false, jump) } }, [loadInline])
   // Outro canal ou título é outra tentativa; a troca de fonte do mesmo grupo
   // não é. Canal sem variantes tem grupo vazio: o id dele marca a troca.
   const attemptKey = variantGroupKey || channel.id
@@ -2336,6 +2412,7 @@ export default function VideoPlayer({
                       <Undo2 size={18} />
                     </button>
                   )}
+                  <AudioTrackControl menu={audioMenu} />
                   <SubtitleControl videoRef={videoRef} tracks={channel.subtitles} />
                   {hlsLevels.length > 1 && (
                     <div className="hidden items-center gap-1 sm:flex">

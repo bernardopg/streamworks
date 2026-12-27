@@ -82,3 +82,15 @@ export function damageProbeArgs(targetUrl: string, headerLines: string, userAgen
     "-",
   ];
 }
+
+/** Faixas de áudio que o FFmpeg descreve ao abrir a entrada, na ordem de `0:a:N`. */
+export function audioTracks(stderr: string): Array<{ lang: string; name: string }> {
+  const input = stderr.split(/^Output #/m)[0]
+  return input.split(/^\s*(?=Stream #)/m)
+    .map(block => ({
+      stream: /^Stream #\d+:\d+(?:\[[^\]]*\])?(?:\((\w+)\))?: Audio:/.exec(block),
+      name: /^\s+title\s*: (.+)$/m.exec(block)?.[1].trim() ?? "",
+    }))
+    .filter(track => track.stream)
+    .map(track => ({ lang: track.stream?.[1] ?? "", name: track.name }));
+}

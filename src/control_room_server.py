@@ -7223,6 +7223,7 @@ _TRANSCODE_PROBE_TTL = 120
 _TRANSCODE_PROBE_MAX = 256
 _HEVC_CODECS = ("hevc", "h265")
 _TRANSCODE_INIT_NAME = "init.mp4"
+MAX_AUDIO_TRACKS = 32
 _ProbeResult = tuple[str | None, str | None, bool]
 _transcode_probe_cache: collections.OrderedDict[
     tuple[str, bool], tuple[float, _ProbeResult]
@@ -7372,6 +7373,7 @@ def _get_or_start_transcode_session(
     vod: bool = False,
     hevc: bool = False,
     start_ms: int = 0,
+    audio: int = 0,
     client_id: str = "",
     runtime: ControlRoomRuntime | None = None,
 ) -> str:
@@ -7389,6 +7391,7 @@ def _get_or_start_transcode_session(
             vod=vod,
             hevc=hevc,
             start_ms=start_ms,
+            audio=audio,
             runtime=runtime,
             client_id=client_id,
         )
@@ -7417,6 +7420,7 @@ def _start_transcode_session(
     vod: bool = False,
     hevc: bool = False,
     start_ms: int = 0,
+    audio: int = 0,
     client_id: str = "",
     runtime: ControlRoomRuntime | None = None,
 ) -> str:
@@ -7442,6 +7446,8 @@ def _start_transcode_session(
     _gc_transcode_sessions(runtime=runtime)
     # Dois segmentos zero em pontos distintos não pertencem à mesma timeline.
     key_url = f"{start_ms}:{url}" if start_ms else url
+    if audio:
+        key_url = f"a{audio}:{key_url}"
     plain_key = hashlib.sha256(f"{vod}:{key_url}".encode()).hexdigest()[:16]
     hevc_key = hashlib.sha256(f"{vod}:hevc:{key_url}".encode()).hexdigest()[:16]
 
@@ -7529,7 +7535,10 @@ def _start_transcode_session(
         or damaged
         or start_ms > 0
     )
-    needs_audio_transcode = start_ms > 0 or audio_codec not in ("aac", "", None)
+    # O probe só conhece o codec da primeira faixa.
+    needs_audio_transcode = (
+        start_ms > 0 or audio > 0 or audio_codec not in ("aac", "", None)
+    )
 
     if hevc_copy:
         v_args = ["-c:v", "copy", "-tag:v", "hvc1"]
@@ -7641,7 +7650,7 @@ def _start_transcode_session(
         "-map",
         "0:v:0",
         "-map",
-        "0:a:0?",
+        f"0:a:{audio}?",
         *v_args,
         *a_args,
         "-f",
@@ -7677,11 +7686,16 @@ def _start_transcode_session(
     return sid
 
 
-def _vod_duration(url: str, runtime: ControlRoomRuntime) -> float | None:
-    """O manifesto EVENT anuncia só a parte já convertida do filme."""
+def _vod_media_info(url: str, runtime: ControlRoomRuntime) -> dict[str, object]:
+    """Duração e faixas de áudio do arquivo, para a timeline e o menu do player.
+
+    O manifesto EVENT anuncia só a parte já convertida do filme, e a conversão
+    leva uma faixa de áudio só; o player precisa saber das outras para pedi-las.
+    """
+    info: dict[str, object] = {"duration": None, "audio": []}
     ffprobe = runtime.find_binary("ffprobe")
     if not ffprobe:
-        return None
+        return info
     try:
         result = runtime.run(
             [
@@ -7689,9 +7703,9 @@ def _vod_duration(url: str, runtime: ControlRoomRuntime) -> float | None:
                 "-v",
                 "error",
                 "-show_entries",
-                "format=duration",
+                "format=duration:stream=codec_type:stream_tags=language,title",
                 "-of",
-                "default=nw=1:nk=1",
+                "json",
                 "-user_agent",
                 USER_AGENT,
                 url,
@@ -7700,10 +7714,23 @@ def _vod_duration(url: str, runtime: ControlRoomRuntime) -> float | None:
             text=True,
             timeout=PROBE_CODEC_TIMEOUT,
         )
-        seconds = float(result.stdout.strip())
-        return seconds if 0 < seconds <= 86400 else None
+        probed = json.loads(result.stdout)
     except (subprocess.TimeoutExpired, OSError, ValueError):
-        return None
+        return info
+    with suppress(KeyError, ValueError):
+        seconds = float(probed["format"]["duration"])
+        if 0 < seconds <= 86400:
+            info["duration"] = seconds
+    tracks = [
+        stream.get("tags", {})
+        for stream in probed.get("streams", [])
+        if stream.get("codec_type") == "audio"
+    ]
+    info["audio"] = [
+        {"lang": tags.get("language", "")[:16], "name": tags.get("title", "")[:80]}
+        for tags in tracks[:MAX_AUDIO_TRACKS]
+    ]
+    return info
 
 
 def _queue_vod_recheck(url: str) -> None:
@@ -7728,6 +7755,7 @@ def transcode_proxy_response(
     vod: bool = False,
     hevc: bool = False,
     start_ms: int = 0,
+    audio: int = 0,
     metadata: bool = False,
     client_id: str = "",
     runtime: ControlRoomRuntime | None = None,
@@ -7753,10 +7781,14 @@ def transcode_proxy_response(
             status=HTTPStatus.FORBIDDEN,
         )
         return
-    if not 0 <= start_ms <= 86400000 or (not vod and (metadata or start_ms)):
+    if (
+        not 0 <= start_ms <= 86400000
+        or not 0 <= audio < MAX_AUDIO_TRACKS
+        or (not vod and (metadata or start_ms or audio))
+    ):
         json_response(
             handler,
-            {"ok": False, "error": "posição VOD inválida"},
+            {"ok": False, "error": "posição ou faixa VOD inválida"},
             status=HTTPStatus.BAD_REQUEST,
         )
         return
@@ -7764,7 +7796,7 @@ def transcode_proxy_response(
         json_response(handler, {"ok": False, "error": "clientId inválido"}, 400)
         return
     if metadata:
-        json_response(handler, {"duration": _vod_duration(url, runtime)})
+        json_response(handler, _vod_media_info(url, runtime))
         return
     ffmpeg = runtime.find_binary("ffmpeg")
     if not ffmpeg:
@@ -7782,6 +7814,7 @@ def transcode_proxy_response(
             vod=vod,
             hevc=hevc,
             start_ms=start_ms,
+            audio=audio,
             runtime=runtime,
             client_id=client_id,
         )
@@ -9255,11 +9288,13 @@ def make_handler(
             if parsed.path == "/stream-transcode":
                 query = parse_qs(parsed.query)
                 start = query.get("startMs", ["0"])[0]
+                audio = query.get("audio", ["0"])[0]
                 transcode_proxy_response(
                     self,
                     relay,
                     query.get("url", [""])[0],
                     start_ms=int(start) if re.fullmatch(r"[0-9]{1,8}", start) else -1,
+                    audio=int(audio) if re.fullmatch(r"[0-9]{1,2}", audio) else -1,
                     metadata=query.get("metadata", [""])[0] == "1",
                     client_id=query.get("clientId", [""])[0],
                     vod=query.get("vod", [""])[0] == "1",

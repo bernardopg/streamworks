@@ -424,11 +424,14 @@ it('lê a duração do diagnóstico e encerra ffmpeg ao cancelar o seek', async 
   await boot()
   const metadata = stream(media, '&mode=hls-transcode&metadata=1')
   await vi.advanceTimersByTimeAsync(0)
-  children[1].stderr.emit('data', Buffer.from('Duration: 00:01:02.50'))
+  children[1].stderr.emit('data', Buffer.from('Duration: 00:01:02.50\n  Stream #0:1(por): Audio: ac3\n  Stream #0:2(eng): Audio: ac3\n'))
   children[1].emit('close', 0)
-  expect(await (await metadata).json()).toEqual({ duration: 62.5 })
-  const response = await stream(media, '&mode=hls-transcode&startMs=3750')
-  expect(spawn.mock.calls[2][1]).toEqual(expect.arrayContaining(['-ss', '3.750', 'libx264']))
+  expect(await (await metadata).json()).toEqual({
+    duration: 62.5, audio: [{ lang: 'por', name: '' }, { lang: 'eng', name: '' }],
+  })
+  const response = await stream(media, '&mode=hls-transcode&startMs=3750&audio=1')
+  expect(spawn.mock.calls[2][1]).toEqual(expect.arrayContaining(['-ss', '3.750', 'libx264', '0:a:1?']))
+  expect((await stream(media, '&mode=hls-transcode&audio=x')).status).toBe(400)
   const child = children[2]
   child.stdout.emit('data', Buffer.from('mp4'))
   const reader = response.body!.getReader()

@@ -773,17 +773,40 @@ def test_segment_route_refuses_anything_but_a_number_or_init(tmp_path: Path, ind
 
 
 @pytest.mark.parametrize(
-    "value, expected",
+    "stdout, expected",
     [
-        ("7203.45", 7203.45),
-        ("N/A", None),
-        ("inf", None),
-        ("-1", None),
+        (
+            json.dumps(
+                {
+                    "format": {"duration": "7203.45"},
+                    "streams": [
+                        {"codec_type": "video", "tags": {"language": "eng"}},
+                        {
+                            "codec_type": "audio",
+                            "tags": {"language": "por", "title": "Dublado"},
+                        },
+                        {"codec_type": "audio"},
+                    ],
+                }
+            ),
+            {
+                "duration": 7203.45,
+                "audio": [
+                    {"lang": "por", "name": "Dublado"},
+                    {"lang": "", "name": ""},
+                ],
+            },
+        ),
+        ('{"format": {"duration": "N/A"}}', {"duration": None, "audio": []}),
+        ('{"format": {"duration": "inf"}}', {"duration": None, "audio": []}),
+        ('{"format": {"duration": "-1"}}', {"duration": None, "audio": []}),
+        ("{}", {"duration": None, "audio": []}),
+        ("", {"duration": None, "audio": []}),
     ],
 )
-def test_vod_duration_uses_catalog_guard_and_does_not_start_encoder(value, expected):
+def test_vod_media_info_uses_catalog_guard_and_does_not_start_encoder(stdout, expected):
     runtime = Runtime(
-        binaries={"ffprobe": "probe"}, runs=[SimpleNamespace(stdout=value)]
+        binaries={"ffprobe": "probe"}, runs=[SimpleNamespace(stdout=stdout)]
     )
     for allowed in (False, True):
         handler = Handler()
@@ -798,10 +821,49 @@ def test_vod_duration_uses_catalog_guard_and_does_not_start_encoder(value, expec
         if not allowed:
             assert handler.status == 403 and not runtime.commands
         else:
-            assert json.loads(handler.wfile.getvalue()) == {"duration": expected}
+            assert json.loads(handler.wfile.getvalue()) == expected
             assert runtime.commands[0][0][0] == "probe"
     assert not crs._transcode_sessions
-    assert crs._vod_duration("a", Runtime()) is None
+    assert crs._vod_media_info("a", Runtime()) == {"duration": None, "audio": []}
+
+
+def test_vod_audio_track_has_its_own_session_and_is_converted(monkeypatch):
+    monkeypatch.setattr(crs, "_probe_codecs", lambda *a, **kw: ("h264", "aac"))
+    runtimes = [Runtime(), Runtime()]
+
+    def open_track(runtime, audio):
+        return crs._get_or_start_transcode_session(
+            "ff",
+            "http://fixture.test/dual.mkv",
+            vod=True,
+            audio=audio,
+            client_id="a" * 32,
+            runtime=runtime,
+        )
+
+    first, second = (open_track(runtimes[audio], audio) for audio in (0, 1))
+    assert first != second
+    assert open_track(runtimes[1], 1) == second
+    # A faixa 0 já é AAC e segue copiada; das outras o probe não sabe o codec.
+    for sid, track, codec in ((None, "0:a:0?", "copy"), (second, "0:a:1?", "aac")):
+        command = runtimes[0 if sid is None else 1].commands[-1][0]
+        assert track in command
+        assert command[command.index("-c:a") + 1] == codec
+
+
+@pytest.mark.parametrize("vod,audio", [(False, 1), (True, -1), (True, 32)])
+def test_invalid_audio_track_does_not_spawn(vod, audio):
+    handler = Handler()
+    runtime = Runtime()
+    crs.transcode_proxy_response(
+        handler,
+        Relay(),
+        "http://fixture.test/a.mkv",
+        vod=vod,
+        audio=audio,
+        runtime=runtime,
+    )
+    assert handler.status == 400 and not runtime.commands
 
 
 @pytest.mark.parametrize("vod,start", [(False, 1), (True, -1), (True, 86400001)])

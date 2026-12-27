@@ -1320,3 +1320,29 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Correção (2026-12-27): `beforePageHide`; o próprio envio chama antes quem ainda
   tem o que relatar. Regressão em `apps/hub/e2e/consumption.spec.ts` e em
   `playbackReport.test.ts`, que falham com a ordem antiga.
+
+## O Hub tocava sempre a primeira faixa de áudio
+
+- Onde: `VideoPlayer.tsx`, `/stream-transcode` em `src/control_room_server.py` e
+  o conversor de `apps/hub/src/main/iptvProtocol.ts` (`-map 0:a:0?`).
+- Ambiente: Hub no navegador e no Electron. O Android já tinha a escolha.
+- Esperado: trocar entre dublado e original. Observado: nenhum controle, e a
+  segunda faixa de um MKV convertido não era alcançável de forma nenhuma.
+- Causa confirmada: o conversor fixava a faixa 0 e o player não lia as listas do
+  `hls.js`, do `dash.js` nem de `video.audioTracks`.
+- Correção (2026-12-27): menu de faixas, `audio=N` e a lista em `metadata=1`.
+  Regressão em `apps/hub/e2e/tracks.spec.ts`, que mede a frequência do som que
+  sai do player antes e depois da troca.
+- Limites: MPEG-TS contínuo com duas faixas segue na primeira, e o Safari
+  físico não foi testado.
+
+## Host sem alterações na UI avisava falha em todo batimento
+
+- Onde: `tools/ci/publish_to_host.sh`.
+- Esperado: silêncio quando não há mudança a trazer. Observado: "mudanças de
+  configuração do host indisponíveis" a cada ciclo, o que esconderia uma falha
+  real.
+- Causa confirmada: `config-changes/pending` só nascia na primeira alteração, e
+  `--ignore-missing-args` não cobre pasta ausente com barra final.
+- Correção (2026-12-27): o batimento cria a pasta. Regressão em
+  `tests/test_config_sync.py`.

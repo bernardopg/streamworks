@@ -350,6 +350,26 @@ desejada (`startMs`). O relógio do novo trecho começa perto de zero. Somar o
 deslocamento ao salvar o progresso evita retomar no ponto errado. A duração
 completa depende dos metadados da origem.
 
+### Faixa de áudio
+
+O botão "Faixa de áudio" aparece quando há mais de uma. A lista e a troca vêm
+de lugares diferentes (`lib/audioTracks.ts`):
+
+- **HLS e DASH:** do `hls.js` e do `dash.js`, sem reabrir a fonte.
+- **Safari nativo:** de `video.audioTracks`. Chromium e Firefox não expõem essa
+  lista.
+- **Filme convertido:** `metadata=1` devolve `duration` e `audio` (língua e nome
+  de cada faixa), e `audio=N` escolhe a que o FFmpeg leva. A troca reabre a
+  conversão no ponto atual, com `startMs`, em outra sessão. Vale no servidor e
+  no `iptv://` do Electron.
+- **MP4 que o navegador toca direto:** o navegador não diz quantas faixas há.
+  O player só pergunta quando o menu é aberto, porque a pergunta usa outra
+  conexão e algumas origens aceitam uma só. Escolher outra faixa passa o filme
+  para a conversão.
+
+A última língua escolhida vale para o próximo título que a tiver. Um
+transporte MPEG-TS contínuo com duas faixas de áudio continua na primeira.
+
 - No Electron, o renderer usa o `<video>` nativo com URL proxied (`iptv://stream`,
   com `Range`).
 - Na PWA fora do Safari, MP4/M4V HTTPS elegível tenta o player nativo e

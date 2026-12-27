@@ -4,6 +4,7 @@ import type { RefObject } from 'react'
 import { Captions } from 'lucide-react'
 import { apiBase } from '@/api/client'
 import type { SubtitleTrack } from '@/types'
+import TrackMenu from './TrackMenu'
 
 // ADD-06: legendas externas (dos addons) no player. O servidor entrega cada
 // legenda já em WebVTT; aqui elas viram <track> no <video> que está tocando.
@@ -132,7 +133,7 @@ export default function SubtitleControl({ videoRef, tracks }: Props) {
         overlay.host,
       )}
       {open && (
-        <div role="menu" aria-label="Legendas" className="absolute bottom-full right-0 z-30 mb-2 max-h-64 w-56 overflow-y-auto rounded-xl border border-white/10 bg-[#0b0b12]/95 p-1 shadow-2xl backdrop-blur">
+        <TrackMenu label="Legendas" onClose={() => setOpen(false)}>
           <button role="menuitemradio" aria-checked={selected < 0} onClick={() => choose(-1)} className={`flex min-h-10 w-full items-center rounded-lg px-3 text-left text-sm ${selected < 0 ? 'bg-violet-500/20 text-white' : 'text-ink-300 hover:bg-white/5'}`}>Desligadas</button>
           {list.map((track, index) => (
             <button key={track.url} role="menuitemradio" aria-checked={selected === index} onClick={() => choose(index)} className={`flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 text-left text-sm ${selected === index ? 'bg-violet-500/20 text-white' : 'text-ink-300 hover:bg-white/5'}`}>
@@ -140,7 +141,7 @@ export default function SubtitleControl({ videoRef, tracks }: Props) {
               {track.source && <span className="flex-shrink-0 text-[10px] text-ink-500">{track.source}</span>}
             </button>
           ))}
-        </div>
+        </TrackMenu>
       )}
     </div>
   )
