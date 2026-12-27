@@ -1297,3 +1297,14 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   Observado: `KeyError: 'logo_aliases'`. O defeito era do teste, não do produto.
 - Correção (2026-12-27): campos de todas as listas no alvo. Regressão em
   `tests/test_fuzz_regressions.py::test_config_harness_knows_every_list`.
+
+## Envio de lista cortado no meio era aceito
+
+- Onde: `src/control_room_server.py`, `_addon_list_upload`; achado pela COV-04
+  em 2026-12-27.
+- Esperado: corpo menor que o `Content-Length` é recusado. Observado: como o
+  começo de um M3U já é um M3U válido, a conexão que caía no meio instalava uma
+  lista com parte dos canais e respondia 200.
+- Correção (2026-12-27): o servidor confere se recebeu todos os bytes e
+  responde 400 sem instalar nada. Regressão em
+  `tests/test_addon_lists.py::test_truncated_upload_leaves_no_list`.

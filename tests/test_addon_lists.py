@@ -169,6 +169,7 @@ def test_parse_m3u_reads_kodi_clearkey() -> None:
 #EXTINF:-1,Com chave
 #KODIPROP:inputstream.adaptive.manifest_type=mpd
 #KODIPROP:inputstream.adaptive.license_type=org.w3.clearkey
+#KODIPROP:inputstream.adaptive.license_flags=teste
 #KODIPROP:inputstream.adaptive.license_key={kid}:{key}
 https://dash.exemplo.invalid/a.mpd
 #EXTINF:-1,Widevine
@@ -642,6 +643,7 @@ def _xmltv(now: float) -> str:
 
     shows = [
         (now - 4 * 86400, now - 4 * 86400 + 3600, "Velho demais"),
+        (now - 10800, now - 7200, "Primeiro Jornal"),
         (now - 7200, now - 3600, "Jornal da Manhã"),
         (now - 3600, now + 3600, "Programa Atual"),
         (now + 3600, now + 7200, "Depois"),
@@ -655,7 +657,7 @@ def _xmltv(now: float) -> str:
 
 
 def test_xtream_account_has_guide_catchup_and_the_panel_clock(
-    tmp_path: Path, clock: Clock
+    tmp_path: Path, clock: Clock, monkeypatch
 ) -> None:
     now = clock.now
     download = FakeDownload(XTREAM_M3U)
@@ -712,7 +714,14 @@ def test_xtream_account_has_guide_catchup_and_the_panel_clock(
 
     # Catch-up: só o que já terminou, dentro do arquivo, mais novo primeiro.
     meta = get(lists, key, f"meta/tv/{one}.json")["meta"]
-    assert [video["title"] for video in meta["videos"]] == ["Jornal da Manhã"]
+    assert [video["title"] for video in meta["videos"]] == [
+        "Jornal da Manhã",
+        "Primeiro Jornal",
+    ]
+    monkeypatch.setattr(addon_lists, "MAX_CATCHUP", 1)
+    assert (
+        get(lists, key, f"meta/tv/{one}.json")["meta"]["videos"] == meta["videos"][:1]
+    )
     video = meta["videos"][0]
     assert video["released"] == time.strftime(
         "%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 7200)
@@ -1404,3 +1413,41 @@ def test_api_guide_adds_the_lists_guide(
     guide = payload["guide"]
     assert guide["servidor.br"]["now"]["title"] == "Do servidor"
     assert guide[channel]["now"]["title"] == "Programa Atual"
+
+
+def test_upload_rollback_after_registry_refusal(lists, hub, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AddonContractError("sem espaço")
+
+    monkeypatch.setattr(hub.registry, "install", refuse)
+    status, body = addon_lists.handle_upload(
+        lists, hub, {"name": "Arquivo"}, io.BytesIO(M3U.encode())
+    )
+    assert status == 400 and body == {"ok": False, "error": "sem espaço"}
+    assert lists.public() == {}
+
+
+def test_uploaded_movie_without_panel_reference_ignores_oversized_urls(lists):
+    rows = [
+        {"name": "Longa", "url": "https://video.invalid/" + "a" * addon_lists._MAX_URL},
+        {"name": "Filme", "url": "https://video.invalid/filme.mp4"},
+    ]
+    key = lists.add_file("JSON", io.BytesIO(json.dumps(rows).encode()))
+    assert lists.public()[lists.addon_id(key)]["live"] == 0
+    (movie,) = get(lists, key, "catalog/movie/filmes.json")["metas"]
+    assert get(lists, key, f"meta/movie/{movie['id']}.json")["meta"]["name"] == "Filme"
+
+
+@pytest.mark.parametrize("received", ["#EXTM3U\n", M3U])
+def test_truncated_upload_leaves_no_list(lists, hub, monkeypatch, received):
+    from urllib.parse import urlparse
+    from test_coverage_control_room import _bare_handler
+
+    monkeypatch.setattr(crs, "_addon_lists", lambda: lists)
+    monkeypatch.setattr(crs, "_addon_hub", lambda: hub)
+    handler = _bare_handler("/api/addons/lists/upload?name=Arquivo")
+    body = received.encode()
+    handler.rfile = io.BytesIO(body)
+    handler._addon_list_upload(urlparse(handler.path), len(body) + 100)
+    assert handler.wfile.getvalue().startswith(b"HTTP/1.1 400 ")
+    assert lists.public() == {} and hub.registry.public_list() == []

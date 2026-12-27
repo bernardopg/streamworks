@@ -9496,6 +9496,15 @@ def make_handler(
                     body.write(chunk)
                     remaining -= len(chunk)
                 self._body_consumed = True
+                if remaining > 0:
+                    # O começo de um M3U já é um M3U válido: sem esta conferência
+                    # o envio cortado virava uma lista com parte dos canais.
+                    json_response(
+                        self,
+                        {"ok": False, "error": "envio interrompido: tente de novo"},
+                        status=HTTPStatus.BAD_REQUEST,
+                    )
+                    return
                 body.seek(0)
                 status, payload = addon_lists.handle_upload(
                     _addon_lists(), _addon_hub(), query, body

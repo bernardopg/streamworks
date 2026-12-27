@@ -34,6 +34,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Addons: uma lista enviada como arquivo e cortada no meio era aceita com parte
+  dos canais. Agora o envio incompleto é recusado.
 - Android: a aba Addons mostrava só as oito primeiras fileiras. A lista
   adicionada por último não aparecia.
 - Android: a falha de rede em Cinema e Addons aparecia em inglês e com o
