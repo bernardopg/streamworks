@@ -28,6 +28,7 @@ import com.streamworks.android.data.registerSubtitles
 import com.streamworks.android.data.subtitlesFor
 import com.streamworks.android.data.AddonBackend
 import com.streamworks.android.addons.LocalAddonBackend
+import com.streamworks.android.data.VodEpisodes
 import com.streamworks.android.data.episodes
 import com.streamworks.android.data.seasons
 import com.streamworks.android.data.toPlaybackGroup
@@ -46,6 +47,8 @@ data class RemoteHubState(
     val loading: Boolean = false, val error: String? = null, val items: List<VodTitle> = emptyList(),
     val series: VodTitle? = null, val seasons: List<VodSeason> = emptyList(), val season: Int? = null,
     val stats: PipelineStats? = null, val message: String? = null,
+    /** O último título aberto no player; muda sozinho quando o episódio seguinte entra. */
+    val playing: VodTitle? = null,
     /** O servidor tem addons com catálogo: a aba Addons aparece no Cinema. */
     val hasAddons: Boolean = false,
     /** ADD-23: seções com fileira de addon e a escolhida na aba Addons (vazia: tudo). */
@@ -90,6 +93,7 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     private var resolveJob: Job? = null
     private var discovery: Job? = null
     private var posters: RemoteHubState? = null
+    private var nextJob: Job? = null
 
     /** `stats` abre Estatísticas; qualquer outro destino abre o Cinema. */
     fun connect(base: String, destination: String, searchSeries: VodTitle? = null) {
@@ -291,16 +295,53 @@ class RemoteHubViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Toca o título da ficha. Num episódio, procura o seguinte e o entrega a
+     * [onUpNext] com a ação que o abre, que serve também com esta tela fora da
+     * composição (PiP).
+     */
+    fun playTitle(item: VodTitle, series: VodTitle?, onPlay: (ChannelGroup) -> Unit, onUpNext: (UpNext) -> Unit) {
+        val start = { group: ChannelGroup ->
+            mutable.value = state.value.copy(playing = item)
+            onPlay(group)
+            nextJob?.cancel()
+            if (series != null && item.episode != null) nextJob = viewModelScope.launch {
+                // Sem o próximo o episódio toca do mesmo jeito, só não emenda.
+                val next = try { nextEpisode(series, item) } catch (error: CancellationException) { throw error } catch (_: Exception) { null }
+                if (next != null) onUpNext(UpNext(group.key, episodeHeading(next, series)) { playTitle(next, series, onPlay, onUpNext) })
+            }
+        }
+        if (item.addonRef() == null) return start(item.toPlaybackGroup())
+        // Episódio de addon toca com o nome da série; o título dele é só "Piloto".
+        val name = series?.takeIf { item.episode != null }?.let { "${it.displayTitle()} · T${item.season ?: 1}E${item.episode}" } ?: item.displayTitle()
+        playAddon(item, name, series, start)
+    }
+
+    private suspend fun nextEpisode(series: VodTitle, item: VodTitle): VodTitle? {
+        val here = episodeList(series, item.season)
+        nextInSeason(here.items, item)?.let { return it }
+        val season = nextSeason(here.seasons, item.season) ?: return null
+        return episodeList(series, season).items.minByOrNull { it.episode ?: Int.MAX_VALUE }
+    }
+
+    private suspend fun episodeList(series: VodTitle, season: Int?): VodEpisodes {
+        val shown = state.value
+        if (shown.series?.id == series.id && shown.season == season && shown.items.isNotEmpty()) return VodEpisodes(seasons = shown.seasons, items = shown.items)
+        val ref = series.addonRef() ?: return client?.episodes(series.id, season) ?: VodEpisodes()
+        val meta = addonMeta?.takeIf { it.id == ref.second } ?: addonApi?.addonMeta(ref.first, ref.second) ?: return VodEpisodes()
+        return VodEpisodes(seasons = meta.seasons(), items = meta.episodes(series, season ?: 1))
+    }
+
+    /**
      * Pede aos addons os streams do título e entrega ao player os que tocam,
      * como fontes do mesmo título (troca e queda automática já são do player).
      */
-    fun playAddon(item: VodTitle, name: String, onReady: (ChannelGroup) -> Unit) {
+    private fun playAddon(item: VodTitle, name: String, from: VodTitle?, onReady: (ChannelGroup) -> Unit) {
         val api = addonApi ?: return
         val (type, id) = item.addonRef() ?: return
         resolveJob?.cancel()
         mutable.value = state.value.copy(resolving = true, notice = null)
         // Episódio: o grupo (release) do episódio anterior da série vem primeiro.
-        val series = state.value.series?.takeIf { item.episode != null }?.addonRef()?.second.orEmpty()
+        val series = from?.takeIf { item.episode != null }?.addonRef()?.second.orEmpty()
         resolveJob = viewModelScope.launch {
             try {
                 val streams = api.addonStreams(type, id, audio = addonPrefs.audio, binge = if (series.isBlank()) "" else addonPrefs.bingeGroup(series))

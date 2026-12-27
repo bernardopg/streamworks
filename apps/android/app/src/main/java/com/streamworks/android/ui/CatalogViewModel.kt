@@ -551,6 +551,13 @@ class CatalogViewModel internal constructor(app: Application, offline: CatalogSn
     private val _nowPlaying = MutableStateFlow<PlayerRequest?>(null)
     val nowPlaying: StateFlow<PlayerRequest?> = _nowPlaying.asStateFlow()
 
+    // Episódio seguinte (UX-08). Fica aqui, e não na tela do Cinema, porque ela
+    // sai da composição no PiP e o episódio seguinte tem de abrir mesmo assim.
+    private val _upNext = MutableStateFlow<UpNext?>(null)
+    val upNext: StateFlow<UpNext?> = _upNext.asStateFlow()
+
+    fun setUpNext(next: UpNext) { _upNext.value = next }
+
     private val _details = MutableStateFlow<ChannelGroup?>(null)
     val details: StateFlow<ChannelGroup?> = _details.asStateFlow()
 
@@ -775,6 +782,7 @@ class CatalogViewModel internal constructor(app: Application, offline: CatalogSn
     fun closePlayer() {
         pendingTitle?.cancel()
         _nowPlaying.value = null
+        _upNext.value = null
         DiagnosticsLogger.log("player", "closed")
     }
 

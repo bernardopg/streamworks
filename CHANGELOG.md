@@ -21,6 +21,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   até voltar. Antes isso esperava o run semanal.
 - Android e Android TV: seções do Cinema (Animes, Doramas, Novelas, Novelinhas e
   Desenhos) na aba Addons, com ou sem servidor.
+- Android: no fim de um episódio aberto pelo Cinema, o player conta até o
+  próximo e o abre, também na virada de temporada e no PiP. Dá para recusar.
+- Android: lista de canais ao lado do vídeo, sem sair do player. Na TV, a seta
+  para a esquerda a abre num canal sem busca.
+- Android: tamanho da legenda (pequena, média ou grande) nos ajustes do player.
 - Android: a busca junta canais, filmes e séries, com buscas recentes e
   sugestões por categoria.
 
@@ -31,11 +36,20 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   quando nada mudou.
 - Pipeline: a poda do catálogo guarda a validação dos runs VOD antigos só na
   janela curta e apaga milhões de variantes em minutos, não em horas.
+- Android: os controles do player escurecem só o alto e o pé da imagem, e o
+  tempo não treme mais a cada segundo.
 - Android: alvos de toque de 48 dp, títulos inteiros com fonte grande e ações
   descritas para o TalkBack. Em aparelho fraco os destaques não giram sozinhos.
 
 ### Corrigido
 
+- Android sem servidor: rádios, perfis novos, teto das prateleiras, filtros
+  inválidos e nomes de fonte seguem as mesmas regras do servidor. Vetores
+  compartilhados passam a conferir os dois lados.
+- Android TV: trocar de canal a partir de "Em Destaque" percorre a categoria do
+  canal, e não só a vitrine.
+- Servidor: um canal com logo, vindo de fonte que o perfil não lista, tomava o
+  lugar do canal de mesmo título na prateleira e em "Em Destaque".
 - Addons: uma lista enviada como arquivo e cortada no meio era aceita com parte
   dos canais. Agora o envio incompleto é recusado.
 - Android: a aba Addons mostrava só as oito primeiras fileiras. A lista

@@ -1,6 +1,7 @@
 package com.streamworks.android.ui
 
 import com.streamworks.android.data.VodEpisodes
+import com.streamworks.android.data.VodSeason
 import com.streamworks.android.data.VodPage
 import com.streamworks.android.data.VodTitle
 
@@ -121,3 +122,14 @@ internal fun posterReveal(index: Int, top: Int?, height: Int, viewportStart: Int
     return null
 }
 
+/** O episódio seguinte na mesma temporada. Há temporada com buraco: vale o próximo número que existe. */
+internal fun nextInSeason(items: List<VodTitle>, current: VodTitle): VodTitle? {
+    val number = current.episode ?: return null
+    return items.filter { (it.episode ?: -1) > number }.minByOrNull { it.episode ?: Int.MAX_VALUE }
+}
+
+/** A temporada seguinte. Os especiais (0) não emendam em nada nem são continuação. */
+internal fun nextSeason(seasons: List<VodSeason>, current: Int?): Int? {
+    if (current == null || current == 0) return null
+    return seasons.map { it.season }.filter { it > current }.minOrNull()
+}

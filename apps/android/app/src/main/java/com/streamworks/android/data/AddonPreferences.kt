@@ -29,6 +29,11 @@ class AddonPreferences(private val prefs: SharedPreferences) {
         get() = prefs.getString(SUBTITLE, "").orEmpty()
         set(value) = prefs.edit { putString(SUBTITLE, value.take(16)) }
 
+    /** Tamanho das legendas no player: `s`, `m` ou `l`. */
+    var subtitleSize: String
+        get() = prefs.getString(SUBTITLE_SIZE, "").orEmpty()
+        set(value) = prefs.edit { putString(SUBTITLE_SIZE, value) }
+
     fun bingeGroup(series: String): String = prefs.getString(BINGE + series, "").orEmpty()
 
     fun rememberBingeGroup(series: String, group: String, now: Long = System.currentTimeMillis()) {
@@ -50,6 +55,7 @@ class AddonPreferences(private val prefs: SharedPreferences) {
         private const val AUDIO = "audio"
         private const val ALLOW_LOCAL = "allow_local"
         private const val SUBTITLE = "subtitle_lang"
+        private const val SUBTITLE_SIZE = "subtitle_size"
         private const val BINGE = "binge:"
         private const val BINGE_AT = "binge_at:"
     }

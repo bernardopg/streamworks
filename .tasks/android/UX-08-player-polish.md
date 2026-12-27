@@ -9,7 +9,7 @@ milestone: M4
 sprint: S05
 tags: [android, design, player]
 related_tasks: [ATV-06]
-last_updated: 2026-12-20
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -19,15 +19,16 @@ fallbacks de playback.
 
 ## Passos de implementação
 
-- [ ] Controles com os tokens novos, gradientes de leitura em cima e embaixo e números tabulares.
-- [ ] Legendas com estilo próprio (fundo semitransparente, tamanho ajustável).
-- [ ] Ao vivo: painel lateral de canais da lista atual sem sair do player.
-- [ ] VOD: "Próximo episódio" com contagem regressiva.
-- [ ] Fallbacks de `docs/architecture/playback.md` preservados.
+- [x] Controles com os tokens novos, gradientes de leitura em cima e embaixo e números tabulares.
+- [x] Legendas com estilo próprio (fundo semitransparente, tamanho ajustável).
+- [x] Ao vivo: painel lateral de canais da lista atual sem sair do player.
+- [x] VOD: "Próximo episódio" com contagem regressiva.
+- [x] Fallbacks de `docs/architecture/playback.md` preservados.
 
 ## Critérios de aceite
 
-- [ ] Testes de UI do overlay; gravação a 60 fps mostrando e ocultando controles.
+- [x] Testes de UI do overlay (`PlayerPanelsTest`, `UpNextTest`, `PlayerKeysTest`).
+- [ ] Gravação a 60 fps mostrando e ocultando controles, em aparelho físico e build release.
 
 ### Reprodução no emulador em 2026-12-20
 
@@ -67,3 +68,22 @@ via torrent. No [ACodec do Android 7.1.2](https://android.googlesource.com/platf
 essa tentativa de configurar buffers de saída admite falha. O vídeo abriu
 com largura 480 e avançou após o salto. O aviso do decodificador permanece
 visível nos logs. Não foi necessário desativar o codec por hardware.
+
+### Acabamento em 2026-12-27
+
+- Controles: gradiente em cima e embaixo no lugar do véu inteiro. Os dígitos das
+  fontes do app têm larguras diferentes, e o tempo usa agora `tnum`.
+- Legendas: três tamanhos nos ajustes, aplicados na hora ao vídeo de trás.
+- Lista de canais (`ChannelListPanel`): a mesma do zapping, aberta no canal atual,
+  pelo botão ou pela seta para a esquerda em canal sem busca.
+- Próximo episódio (`UpNextPrompt`): cartão nos últimos 20 s, com no mínimo 8 s
+  para recusar. Vale para episódio aberto pelo Cinema, do servidor ou de addon, e
+  vira a temporada. Episódio aberto por "Continue assistindo" ainda não emenda: o
+  histórico guarda o episódio, não a série.
+- Zapping a partir de "Em Destaque" usa a categoria do canal, não a vitrine.
+- Fluxo inteiro conferido no emulador de TV (API 24) contra o servidor real
+  isolado, com 30 canais e uma série sintéticos: lista, tamanho da legenda,
+  contagem, virada para a temporada 2 e legenda mantida no episódio seguinte.
+- Defeitos achados e corrigidos no caminho: os controles, ao se esconderem,
+  tomavam o foco do cartão; depois da troca automática o controle remoto ficava
+  sem foco; e avançar até o fim trocava de episódio sem dar tempo de recusar.
