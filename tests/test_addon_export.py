@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -21,6 +22,7 @@ import addon_export
 import addon_hub
 import control_room_server as crs
 import device_tokens
+import playback_stats
 import pytest
 from addon_fetch import AddonFetchError
 from addon_registry import AddonRegistry
@@ -1037,13 +1039,16 @@ def test_addon_rows_say_where_a_title_plays(
             "types": ["movie"],
             "idPrefixes": ["tt"],
         },
+        "https://fontes.exemplo.invalid/stream/movie/tt9999999.json": {
+            "streams": [{"url": "https://video.exemplo.invalid/filme.mp4"}]
+        },
     }
 
     def fetch(url: str, *, limit: int, timeout: float) -> tuple[bytes, int | None]:
         return json.dumps(routes[url]).encode(), None
 
     registry = AddonRegistry(data_dir, fetch=fetch)
-    instance = addon_hub.AddonHub(registry, fetch=fetch)
+    instance = addon_hub.AddonHub(registry, fetch=fetch, stream_guard=lambda _url: True)
     monkeypatch.setattr(crs, "_ADDON_HUB", (data_dir, instance))
     try:
         registry.install(base)
@@ -1062,6 +1067,25 @@ def test_addon_rows_say_where_a_title_plays(
             # Com um addon de streams, só ele sabe se o outro título toca.
             registry.install("https://fontes.exemplo.invalid")
             assert marks(row) == ["own", None, None]
+            # AUD-32: a ficha pergunta ao addon; o que tocou é título ganho.
+            # A conta é gravada depois da resposta, por isso a espera.
+            title = "/api/addons/streams/movie/tt9999999"
+            assert request(port, "GET", title)[0] == 200
+            deadline = time.monotonic() + 5
+            section: dict[str, Any] = {}
+            while not section.get("ganhos_via_addon") and time.monotonic() < deadline:
+                time.sleep(0.01)
+                section = playback_stats.sections_for_run(data_dir, "run-fixture").get(
+                    "addons", {}
+                )
+            del section["atualizado_em"]
+            assert section == {
+                "titulos_vistos": 2,
+                "tocam_pela_casa": 1,
+                "ganhos_via_addon": 1,
+                "sem_fonte": 0,
+                "nao_perguntados": 0,
+            }
         # Quem chama sem o catálogo da casa não recebe marca nenhuma.
         plain = instance.catalog("org.exemplo.catalogo", "movie", "top")
         assert all("source" not in item for item in plain["items"])

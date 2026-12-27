@@ -183,12 +183,15 @@ def test_phase_seconds_sums_by_phase_and_skips_broken_rows() -> None:
 def _index(path: Path, run_id: str) -> None:
     with contextlib.closing(sqlite3.connect(path)) as conn, conn:
         conn.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
-        conn.execute("CREATE TABLE cards (key TEXT, variants TEXT)")
+        conn.execute(
+            "CREATE TABLE cards (key TEXT, genre TEXT, logo TEXT, variants TEXT)"
+        )
         conn.execute("INSERT INTO meta VALUES ('run_id', ?)", (run_id,))
         conn.execute(
-            "INSERT INTO cards VALUES ('a', ?)", (json.dumps([{"health": "ok"}]),)
+            "INSERT INTO cards VALUES ('a', 'abertos', 'https://x/l.png', ?)",
+            (json.dumps([{"health": "ok"}]),),
         )
-        conn.execute("INSERT INTO cards VALUES ('b', NULL)")
+        conn.execute("INSERT INTO cards VALUES ('b', NULL, NULL, NULL)")
 
 
 def _vod(path: Path) -> None:
@@ -240,6 +243,10 @@ def test_cli_writes_funnel_next_to_run_report(tmp_path: Path, capsys) -> None:
     assert funnel["canais"]["com_variante_ok"] == 1
     assert funnel["canais"]["sem_variante_ok"] == {"sem_variantes": 1}
     assert funnel["titulos"]["filmes_distintos"] == 1
+    # PIPE-08: o vod.db deste teste não tem as tabelas de título, então só o
+    # linear entra; o card sem variante boa fica fora do denominador.
+    assert set(funnel["consumo"]) == {"linear"}
+    assert funnel["consumo"]["linear"]["canais"] == 1
     assert funnel["phase_seconds"] == {"validate": {"seconds": 10.0, "n": 1}}
     latest = data / "run-state" / "latest-funnel-daily.json"
     assert json.loads(latest.read_text(encoding="utf-8")) == funnel
@@ -254,6 +261,7 @@ def test_cli_stdout_skips_index_of_another_run(tmp_path: Path, capsys) -> None:
 
     funnel = json.loads(capsys.readouterr().out)
     assert "canais" not in funnel
+    assert "consumo" not in funnel
     assert not list((data / "reports").glob("*/funnel-*.json"))
 
 
