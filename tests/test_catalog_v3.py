@@ -272,3 +272,47 @@ def test_warm_scopes_and_reuse(tmp_path, capsys):
     assert parts and all(p.samefile(old / p.relative_to(out)) for p in parts)
     assert not (out / "manifest.json").samefile(old / "manifest.json")
     assert "reutilizados" in capsys.readouterr().out
+
+
+def test_warm_state_rejects_explicit_country(tmp_path, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        v3.main(["--warm-state", str(tmp_path / "state"), "--country", "BR"])
+    assert exit_info.value.code == 2
+    assert "--warm-state não aceita --country" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("damaged", [True, False])
+def test_reuse_preserves_new_part_when_previous_is_missing_or_corrupt(
+    tmp_path, damaged, capsys
+):
+    index = tmp_path / "input.db"
+    write(index, [card("canal")])
+    old = tmp_path / "old"
+    doc = v3.build(index, old)
+    name = doc["parts"][0]["sha256"] + ".json.gz"
+    expected = (old / name).read_bytes()
+    if damaged:
+        (old / name).write_bytes(b"invalido")
+    else:
+        (old / name).unlink()
+    assert v3.main(["--index", str(index), "--reuse", str(old)]) == 0
+    assert (tmp_path / "catalog-v3" / name).read_bytes() == expected
+    assert "0 B reutilizados" in capsys.readouterr().out
+
+
+def test_script_prints_help_without_running_job(monkeypatch, capsys):
+    import runpy
+    import sys
+
+    monkeypatch.setattr(sys, "argv", [v3.__file__, "--help"])
+    with pytest.raises(SystemExit) as result:
+        runpy.run_path(v3.__file__, run_name="__main__")
+    assert result.value.code == 0
+    assert "--help" in capsys.readouterr().out
+
+
+def test_explicit_country_without_channels_is_an_error(tmp_path):
+    index = tmp_path / "db"
+    write(index, [card("tv")])
+    assert v3.main(["--index", str(index), "--country", "PT"]) == 2
+    assert not (tmp_path / "catalog-v3" / "PT" / "manifest.json").exists()

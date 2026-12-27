@@ -93,7 +93,9 @@ def origin(monkeypatch):
             thread.join()
 
 
-def run_case(project_env, monkeypatch, origin, paths, stream, workers=4, cache=False):
+def run_case(
+    project_env, monkeypatch, origin, paths, stream, workers=4, cache=False, **options
+):
     port, events = origin
     events.clear()
     monkeypatch.setenv("IPTV_HTTP_PREFLIGHT_STREAM", str(int(stream)))
@@ -113,6 +115,7 @@ def run_case(project_env, monkeypatch, origin, paths, stream, workers=4, cache=F
         use_cache=cache,
         include_auxiliary=False,
         ignore_vault=True,
+        **options,
     )
 
 
@@ -329,3 +332,55 @@ def test_consumer_interruption_is_not_http_fallback(project_env, monkeypatch, or
             workers=1,
         )
     assert len([e for e, _, _ in origin[1] if e == "probe"]) == 1
+
+
+def test_streaming_checks_network_even_with_progress_disabled(
+    project_env, monkeypatch, origin
+):
+    import daily_network
+
+    monitor = daily_network.DailyNetwork(project_env["tmp"] / "health.json")
+    monkeypatch.setattr(daily_network, "_probe", lambda url: "ok")
+    report = run_case(
+        project_env,
+        monkeypatch,
+        origin,
+        ["fast"],
+        True,
+        progress_every=0,
+        network=monitor,
+    )
+    assert report["valid"] == report["async_http"]["stream_probes"] == 1
+    assert "validate.results" in monitor.path.read_text()
+
+
+def test_duplicate_live_notification_does_not_repeat_probe(
+    project_env, monkeypatch, origin
+):
+    original = pipeline.run_http_validation_batch
+
+    def batch(**kwargs):
+        notify = kwargs["on_live"]
+
+        async def duplicate(result):
+            await notify(result)
+            await notify(result)
+
+        kwargs["on_live"] = duplicate
+        return original(**kwargs)
+
+    monkeypatch.setattr(pipeline, "run_http_validation_batch", batch)
+    report = run_case(project_env, monkeypatch, origin, ["fast"], True)
+    assert report["valid"] == report["async_http"]["stream_probes"] == 1
+    assert [path for event, path, _ in origin[1] if event == "probe"] == ["/fast"]
+
+
+def test_live_host_in_cooldown_waits_for_normal_queue(project_env, monkeypatch, origin):
+    # O prazo ainda existe na admissão, mas vence antes de a fila consumi-lo.
+    monkeypatch.setattr(
+        iptv_http.AdaptiveHostController, "retry_delay", lambda self, host: 1e-9
+    )
+    report = run_case(project_env, monkeypatch, origin, ["fast"], True)
+    assert report["async_http"]["stream_probes"] == 0
+    assert report["valid"] == 1
+    assert [path for event, path, _ in origin[1] if event == "probe"] == ["/fast"]

@@ -185,3 +185,14 @@ def test_unknown_provider_and_empty_origin_are_refused(tmp_path: Path) -> None:
     with pytest.raises(AddonContractError, match="provedor FAST desconhecido"):
         lists.add("fast", "X", "internal://fast/outro")
     assert lists.public() == {}
+
+
+def test_incomplete_programmes_do_not_affect_the_guide():
+    row = channel(1)
+    expected = addon_fast.pluto_xmltv([row])
+    assert (
+        addon_fast.pluto_xmltv(
+            [{**row, "timelines": [None, {"title": "Sem horário"}, *row["timelines"]]}]
+        )
+        == expected
+    )

@@ -446,9 +446,15 @@ def test_main_without_open_returns_after_serve_and_wires_signals(monkeypatch) ->
     monkeypatch.setattr(crs, "ensure_dashboard", lambda: None)
     monkeypatch.setattr(crs, "_ensure_active_snapshot", lambda: "ok")
     monkeypatch.setattr(crs, "MpvController", lambda _socket: object())
-    monkeypatch.setattr(
-        crs, "HlsRelay", lambda: type("R", (), {"refresh": lambda _s: None})()
+    relay = crs.HlsRelay()
+    monkeypatch.setattr(relay, "refresh", lambda: None)
+    monkeypatch.setattr(crs, "HlsRelay", lambda: relay)
+    vod = SimpleNamespace(
+        has_url={"https://tv.test/movie"}.__contains__, warm=lambda: None
     )
+    index = SimpleNamespace(has_url={"https://tv.test/index"}.__contains__)
+    monkeypatch.setattr(crs, "_vod_catalog", lambda **kw: vod)
+    monkeypatch.setattr(crs, "_active_channel_index", lambda: index)
     monkeypatch.setattr(
         crs, "ChannelStore", lambda: type("S", (), {"refresh": lambda _s: None})()
     )
@@ -475,6 +481,9 @@ def test_main_without_open_returns_after_serve_and_wires_signals(monkeypatch) ->
     )
 
     assert crs.main() == 0
+    assert relay.catalog_lookup("https://tv.test/movie")
+    assert relay.catalog_lookup("https://tv.test/index")
+    assert not relay.catalog_lookup("https://tv.test/unknown")
     assert events == ["freshness", "serve", "term", "close"]
     assert set(handlers) == {crs.signal.SIGINT, crs.signal.SIGTERM}
 
@@ -618,3 +627,70 @@ def test_access_log_keeps_format_when_arguments_do_not_match(monkeypatch) -> Non
     handler = _bare_handler()
     handler.log_message("%s %s %s", "só um")
     assert logged == [{"message": "%s %s %s"}]
+
+
+@pytest.mark.parametrize(
+    ("run", "status", "error"),
+    [(None, 404, "catalog_v3_unavailable"), ("run-1", 503, "catalog_read_failed")],
+)
+def test_catalog_manifest_distinguishes_missing_run_and_read_error(
+    tmp_path, monkeypatch, run, status, error
+):
+    monkeypatch.setattr(crs, "SNAPSHOTS_DIR", tmp_path)
+    monkeypatch.setattr(
+        crs.ChannelStore, "_published_run_id", staticmethod(lambda: run)
+    )
+    (tmp_path / "run-1/derived/catalog-v3/manifest.json").mkdir(parents=True)
+    sink = _Sink()
+    crs._serve_catalog_v3(sink, "/api/catalog-v3/manifest", "")
+    assert sink.status == status
+    assert json.loads(sink.body) == {"ok": False, "error": error}
+
+
+def test_foreign_origin_cannot_manage_addons_with_control_header(monkeypatch):
+    monkeypatch.setattr(crs, "_control_token", lambda: "test")
+    handler = _bare_handler()
+    handler.headers = {
+        crs.CONTROL_TOKEN_HEADER: "test",
+        "Origin": "https://external.invalid",
+    }
+    assert not crs._can_manage_addons(handler)
+    handler.headers.pop("Origin")
+    assert crs._can_manage_addons(handler)
+
+
+def test_client_disconnect_during_addon_export_preserves_error_headers():
+    sink = _Sink(end_error=BrokenPipeError())
+    crs._serve_addon_export(sink, "/addon/", None, None)
+    assert sink.status == 404 and ("Cache-Control", "no-store") in sink.sent
+    assert not sink.body
+
+
+def test_saving_identical_runtime_settings_does_not_duplicate_audit(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(crs, "CONFIG_DIR", tmp_path / "config")
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path / "data")
+    payload = {"env": {"IPTV_PRESET_WORKERS": "48"}}
+    for _ in range(2):
+        assert crs._save_runtime("/api/runtime", payload)["ok"]
+    (row,) = crs.config_entities.read_audit(crs.DATA_DIR)
+    assert (row["id"], row["action"]) == ("IPTV_PRESET_WORKERS", "set")
+
+
+def test_one_channel_matching_two_profiles_is_featured_once(tmp_path, monkeypatch):
+    playlist = tmp_path / "functional.m3u"
+    playlist.write_text("#EXTM3U\n#EXTINF:-1,Canal Misto\nhttps://tv.test/misto\n")
+    profiles = [
+        {"slug": slug, "include": ["misto"]}
+        for slug in ("brasil-esportes", "brasil-noticias")
+    ]
+    store = crs.ChannelStore()
+    monkeypatch.setattr(store, "_playlist_path", lambda: playlist)
+    monkeypatch.setattr(store, "_load_profiles", lambda: profiles)
+    monkeypatch.setattr(store, "_catalog_metadata", lambda *_: {})
+    monkeypatch.setattr(store, "_published_run_id", lambda: None)
+    for category in ("esportes", "noticias", "destaque"):
+        assert [ch["title"] for ch in store.get_channels(category)["channels"]] == [
+            "Canal Misto"
+        ]

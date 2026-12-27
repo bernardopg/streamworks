@@ -425,3 +425,16 @@ def test_inherited_origin_only_for_catalog(tmp_path):
         "IPTV_LOGO_SCAN": ".env",
         "IPTV_PRESET_WORKERS": "compose",
     }
+
+
+def test_origins_leave_ambiguous_shell_values_unresolved(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text(
+        "# comentário\nIGNORADO=1\nA='aberto\nB=$A\nC=dois termos\nexport D=4\n"
+    )
+    assert rs._origins(path, dict.fromkeys("ABCD", "4")) == {
+        "A": ".env ou compose",
+        "B": ".env ou compose",
+        "C": ".env ou compose",
+        "D": ".env",
+    }

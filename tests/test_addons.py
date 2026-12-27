@@ -1716,3 +1716,148 @@ def test_addons_command(
         run("add", "ftp://x")
     parsed = iptv_ops.build_parser().parse_args(["addons", "add", BASE])
     assert parsed.func is iptv_ops._cmd_addons and parsed.target == BASE
+
+
+@pytest.mark.parametrize("logo", ["https://img.invalid/a\nb", "https://[bad"])
+def test_invalid_logo_does_not_hide_the_addon(logo):
+    assert addon_contract.parse_manifest(manifest(logo=logo))["logo"] == ""
+
+
+def test_catalog_limits_keep_first_unique_entries_and_legacy_requirements():
+    limit = addon_contract.MAX_CATALOGS
+    first = dict(
+        type="movie",
+        id="a",
+        extra=[
+            None,
+            {
+                "name": "genre",
+                "isRequired": True,
+                "options": [str(i) for i in range(101)],
+            },
+        ],
+        extraRequired=["genre", "search"],
+    )
+    catalogs = [first, first, {"type": "movie", "id": ""}] + [
+        dict(type="movie", id=str(i)) for i in range(limit)
+    ]
+    parsed = addon_contract.parse_manifest(manifest(catalogs=catalogs))["catalogs"]
+    assert [row["id"] for row in parsed] == ["a", *map(str, range(limit - 1))]
+    assert parsed[0]["required"] == ["genre", "search"]
+    assert parsed[0]["genres"] == list(map(str, range(100)))
+
+
+def test_catalog_video_and_subtitle_limits_preserve_order():
+    preview = dict(type="series", name="Série", id="serie")
+    page = addon_contract.MAX_PAGE_ITEMS
+    items = addon_contract.parse_catalog(
+        {"metas": [{**preview, "id": str(i)} for i in range(page + 1)]}
+    )
+    assert [item["id"] for item in items] == list(map(str, range(page)))
+    limit = addon_contract.MAX_VIDEOS
+    meta = addon_contract.parse_meta(
+        {"meta": {**preview, "videos": [{"id": str(i)} for i in range(limit + 1)]}}
+    )
+    assert [item["id"] for item in meta["videos"]] == list(map(str, range(limit)))
+    urls = [f"https://sub.invalid/{i}" for i in range(addon_contract.MAX_SUBTITLES + 1)]
+    subs = addon_contract.parse_subtitles(
+        {"subtitles": [{"lang": "pt", "url": u} for u in ["https://[bad", *urls]]}
+    )
+    assert [item["url"] for item in subs] == urls[:-1]
+
+
+def test_check_reports_missing_catalog(net):
+    import addon_check
+
+    net.add(BASE, manifest())
+    report = addon_check.check_addon(BASE, fetch=net)
+    assert report["checks"][0]["status"] == "falhou"
+    assert "404" in report["checks"][0]["detail"]
+
+
+def test_catalog_still_answers_without_a_writable_cache(hub, net):
+    key, _ = _install_two(hub, net)
+    hub.registry.cache_root.parent.mkdir(exist_ok=True)
+    hub.registry.cache_root.touch()
+    for _ in range(2):
+        assert hub.catalog(key, "movie", "destaques")["items"][0]["name"] == "Filme Um"
+    assert sum(url.endswith("/destaques.json") for url in net.calls) == 2
+
+
+def test_search_skips_unsearchable_and_unfinished_catalogs(hub, net, monkeypatch):
+    doc = manifest()
+    doc["catalogs"][0]["extra"] = []
+    release = threading.Event()
+
+    def pending():
+        release.wait(timeout=5)
+        return {"metas": [dict(type="series", id="1", name="Série")]}
+
+    net.add(BASE, doc, **{"catalog/series/busca/search=serie.json": pending})
+    hub.registry.install(BASE)
+    from concurrent.futures import wait
+
+    monkeypatch.setattr(
+        addon_hub, "wait", lambda futures, timeout: wait(futures, timeout=0)
+    )
+    try:
+        assert hub.search("serie")["rows"] == []
+        assert not any("destaques" in url for url in net.calls)
+    finally:
+        release.set()
+
+
+def test_stream_limit_applies_across_addons(hub, net, monkeypatch):
+    monkeypatch.setattr(addon_contract, "MAX_STREAMS", 1)
+    for i in range(2):
+        net.add(
+            f"https://addon{i}.invalid",
+            manifest(id=f"org.test.a{i}"),
+            **{
+                "stream/movie/sx:1.json": {
+                    "streams": [{"url": f"https://video.invalid/{i}"}]
+                }
+            },
+        )
+        hub.registry.install(f"https://addon{i}.invalid")
+    assert len(hub.streams("movie", "sx:1")["streams"]) == 1
+
+
+def test_broken_manifest_can_be_recovered_by_refresh(hub, net):
+    import sqlite3
+    from contextlib import closing
+
+    key, _ = _install_two(hub, net)
+    with closing(sqlite3.connect(hub.registry.db_path)) as db, db:
+        db.execute("UPDATE addons SET manifest='{' WHERE key=?", (key,))
+    assert hub.registry.get(key).manifest == {}
+    hub.registry.refresh(key)
+    assert hub.registry.get(key).manifest["name"] == "Rápido"
+
+
+def test_registry_cli_lists_empty_directory(tmp_path, monkeypatch, capsys):
+    import runpy
+    import sys
+
+    monkeypatch.setattr(
+        sys, "argv", ["addon_registry", "list", "--data-dir", str(tmp_path)]
+    )
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_path(addon_registry.__file__, run_name="__main__")
+    assert exc.value.code == 0
+    assert json.loads(capsys.readouterr().out) == []
+
+
+def test_https_fetch_reports_tls_connection_failure(monkeypatch):
+    def refuse(self):
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(addon_fetch._PinnedHTTPSConnection, "connect", refuse)
+    with pytest.raises(AddonFetchError) as exc:
+        addon_fetch.fetch(
+            "https://127.0.0.1/manifest.json",
+            allowed=frozenset({"127.0.0.1"}),
+            limit=1024,
+            timeout=1,
+        )
+    assert exc.value.category == "network"

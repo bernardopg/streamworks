@@ -137,8 +137,6 @@ def parse_xspf(raw: BinaryIO) -> Iterator[dict[str, Any]]:
             tail = chunk[-16:]
             parser.feed(chunk)
             for _event, element in parser.read_events():
-                if not isinstance(element, ElementTree.Element):
-                    continue
                 if _local(element.tag) != "track":
                     continue
                 fields = {_local(child.tag): child.text or "" for child in element}
@@ -225,7 +223,7 @@ def iter_json_rows(raw: BinaryIO) -> Iterator[Any]:
     while True:
         chunk = raw.read(_CHUNK)
         buffer += text.decode(chunk, final=not chunk)
-        while not finished:
+        while True:
             buffer = buffer.lstrip("﻿ \t\r\n,")
             if not buffer:
                 break

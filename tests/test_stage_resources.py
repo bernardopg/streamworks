@@ -52,3 +52,27 @@ def test_cpu_stage_delta_and_throttling(tmp_path, monkeypatch):
         cpu_throttled_us=100,
         cpu_throttled_events=2,
     )
+
+
+def test_periodic_sample_keeps_transient_peak(tmp_path, monkeypatch):
+    current = tmp_path / "memory.current"
+    sampler = StageResources(tmp_path)
+    values = iter([90, 10])
+
+    def wait(_timeout):
+        value = next(values)
+        current.write_text(str(value))
+        return value == 10
+
+    monkeypatch.setattr(sampler._stop, "wait", wait)
+    sampler._collect()
+    assert sampler.finish() == {"memory_sample_max_bytes": 90}
+
+
+def test_cpu_reset_discards_invalid_delta(tmp_path):
+    stat = tmp_path / "cpu.stat"
+    stat.write_text("usage_usec 500")
+    sampler = StageResources(tmp_path)
+    sampler.start()
+    stat.write_text("usage_usec 2")
+    assert sampler.finish() == {}

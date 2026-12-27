@@ -1162,6 +1162,7 @@ def test_catalog_v3_http(tmp_path, monkeypatch, store):
                 conn.close()
 
         assert _get(port, manifest)[0] == head(part, {})[0] == 401
+        assert head("/api/status", {})[0] == 501
         assert head(manifest, {crs.CATALOG_TOKEN_HEADER: f"Bearer {prefs}"})[0] == 401
         status, headers, body = _get(port, manifest, auth)
         assert status == 200 and body == b'{"country":""}'
@@ -1210,3 +1211,26 @@ def test_catalog_v3_http(tmp_path, monkeypatch, store):
 def test_accept_encoding_honours_the_weight(header: str, accepted: bool) -> None:
     handler = SimpleNamespace(headers={"Accept-Encoding": header})
     assert crs._accepts_gzip(handler) is accepted
+
+
+def test_warm_fills_pending_country_after_full_catalog_is_already_ready(
+    store, monkeypatch
+):
+    full, scoped = _count_builds(monkeypatch)
+    store.published_catalog_v2_scoped("BR")
+    store.test_state["run"] = "run-pais-2"
+    store.published_catalog_v2()
+    assert store.warm_catalog_v2()
+    assert full == ["run-pais-1", "run-pais-2"]
+    assert scoped == [("run-pais-1", "BR"), ("run-pais-2", "BR")]
+
+
+def test_warm_loop_never_loads_catalog_after_shutdown(monkeypatch):
+    shutdown = threading.Event()
+    shutdown.set()
+    monkeypatch.setattr(crs, "_server_shutting_down", shutdown)
+    calls = []
+    store = crs.ChannelStore()
+    monkeypatch.setattr(store, "warm_catalog_v2", lambda: calls.append("warm"))
+    crs._catalog_v2_warm_loop(store)
+    assert calls == []

@@ -1585,3 +1585,92 @@ def test_reviewed_sports_survive_scope_and_us_view(project_env, tmp_path, monkey
     index = ci.load(output)
     assert index is not None
     assert crs._live_view(index, frozenset(), frozenset(), True).urls == expected
+
+
+def test_facets_survive_more_than_one_cache_of_searches(index):
+    expected = index.facets(ci.Filters())
+    for n in range(256):
+        index.facets(ci.Filters(query=f"ausente{n}"))
+    assert index.facets(ci.Filters()) == expected
+
+
+def test_load_tolerates_index_removed_between_stat_and_open(tmp_path, monkeypatch):
+    path = tmp_path / "index.db"
+    path.touch()
+    connect = ci.sqlite3.connect
+
+    def disappear(*args, **kwargs):
+        path.unlink()
+        return connect(*args, **kwargs)
+
+    monkeypatch.setattr(ci.sqlite3, "connect", disappear)
+    assert ci.load(path) is None
+    assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    ("title", "genre", "expected"),
+    [
+        ("Canal Teste", "series", "series"),
+        ("Canal Teste 24h", "", "series"),
+        ("Futebol", "", "esportes"),
+    ],
+)
+def test_unknown_reference_category_falls_back_to_programming(title, genre, expected):
+    channel = dict(title=title, raw_title=title, group="", source="", url="")
+    reference = channel_reference.Resolution(categories=("unknown",))
+    profiles = [("filmes-series", {"include": ["canal"]})]
+    assert builder.channel_genre(channel, reference, profiles, genre) == expected
+
+
+def test_repeated_channel_with_implicit_source_has_one_variant(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        crs.ChannelStore, "_catalog_metadata", staticmethod(lambda *_: {})
+    )
+    playlist = tmp_path / "lista.m3u"
+    playlist.write_text(
+        "#EXTM3U\n" + "#EXTINF:-1,Canal Único\nhttps://tv.test/unico.ts\n" * 2
+    )
+    output = tmp_path / "index.db"
+    builder.build(playlist, playlist, None, tmp_path / "profiles.json", output, "run")
+    index = ci.load(output)
+    assert index is not None
+    card, variants = index.query(ci.Filters()).cards[0]
+    assert len(index.cards) == 1 and len(variants) == 1
+    assert variants[0]["url"] == "https://tv.test/unico.ts"
+
+
+def test_verify_cli_reports_missing_default_index(tmp_path, monkeypatch, capsys):
+    import runpy
+    import sys
+
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(
+        sys, "argv", ["channel_index_build", "--verify", "--run-id", "run"]
+    )
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_path(builder.__file__, run_name="__main__")
+    assert exc.value.code == 2
+    assert "índice" in capsys.readouterr().err
+
+
+def test_playlist_does_not_export_unsupported_headers():
+    variant = _variant("live")
+    variant["headers"]["Origin"] = "https://example.invalid"
+    card = ci.Card("TV", "TV", "TV", "esportes", (), False, "", [], [variant])
+    text = crs._index_m3u(ci.ChannelIndex([card], {}), {})
+    assert "#EXTVLCOPT:http-user-agent=UA" in text
+    assert "example.invalid" not in text
+
+
+@pytest.mark.parametrize("indexed", [False, True])
+def test_missing_playlist_does_not_claim_a_live_count(
+    indexed, index, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(crs, "CURRENT_DIR", tmp_path)
+    monkeypatch.setattr(crs, "PROFILES_PATH", tmp_path / "profiles.json")
+    monkeypatch.setattr(
+        crs, "_active_channel_index", lambda: index if indexed else None
+    )
+    row = crs._playlists_payload(crs.ChannelStore())["playlists"][0]
+    assert row["entries"] is None and "live_entries" not in row

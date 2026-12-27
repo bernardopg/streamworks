@@ -957,3 +957,128 @@ def test_invalid_player_and_spawn_failure(monkeypatch):
         and json.loads(h.wfile.getvalue())["errorCode"] == "ffmpeg_start"
     )
     assert not crs._transcode_probe_cache and not crs._transcode_sessions
+
+
+def test_nonzero_probe_discards_partial_output():
+    runtime = Runtime(
+        binaries={"ffprobe": "ffprobe"},
+        runs=[
+            SimpleNamespace(
+                returncode=1,
+                stdout='{"streams":[{"codec_type":"audio","codec_name":"aac"}]}',
+            )
+        ],
+    )
+    assert crs._probe_codecs("ff", "url", runtime=runtime) == ("", "")
+
+
+def test_failed_probe_can_be_retried(monkeypatch):
+    runtime = Runtime()
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("probe interrompido")
+
+    monkeypatch.setattr(crs, "_probe_codecs", fail)
+    with pytest.raises(RuntimeError, match="interrompido"):
+        crs._probe_transcode_input("ff", "url", vod=True, runtime=runtime)
+    monkeypatch.setattr(crs, "_probe_codecs", lambda *a, **kw: ("vp9", "aac"))
+    assert crs._probe_transcode_input("ff", "url", vod=True, runtime=runtime) == (
+        "vp9",
+        "aac",
+        False,
+    )
+
+
+@pytest.mark.parametrize("output", ["stream.m3u8", "pipe:1"])
+def test_stderr_is_redacted_even_after_session_directory_disappears(
+    tmp_path, monkeypatch, output
+):
+    from collections import deque
+
+    runtime = Runtime()
+    runtime.proc.stderr = io.BytesIO(b"erro https://example.invalid/video\n")
+    runtime.proc.wait = lambda: 1
+    threads = []
+    thread = threading.Thread
+
+    def worker(**kwargs):
+        threads.append(thread(**kwargs))
+        return threads[-1]
+
+    monkeypatch.setattr(crs.threading, "Thread", worker)
+    errors = deque()
+    crs._start_transcode_process(
+        ["ff", str(tmp_path / "removed" / output)], runtime, errors
+    )
+    threads[0].join(timeout=3)
+    assert not threads[0].is_alive()
+    assert runtime.proc.stderr.closed and list(errors) == ["erro <URL>"]
+    assert not (tmp_path / "removed").exists()
+
+
+@pytest.mark.parametrize(
+    ("code", "step", "expected"),
+    [(1, 0.1, "ffmpeg_exit"), (0, 25, "session_closed"), (None, 25, "segment_timeout")],
+)
+def test_vod_without_segments_queues_only_the_url_digest(
+    tmp_path, monkeypatch, code, step, expected
+):
+    import hashlib
+
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    runtime = Runtime(binaries={"ffmpeg": "ffmpeg"}, proc=Proc(code))
+    runtime.step = step
+
+    def start(*args, **kwargs):
+        crs._transcode_sessions["vod"] = {
+            "playlist": tmp_path / "stream.m3u8",
+            "proc": runtime.proc,
+        }
+        return "vod"
+
+    monkeypatch.setattr(crs, "_get_or_start_transcode_session", start)
+    url = "https://stream.test/movie.mp4"
+    handler = Handler()
+    crs.transcode_proxy_response(handler, Relay(), url, vod=True, runtime=runtime)
+    assert handler.status == (504 if code is None else 502)
+    assert json.loads(handler.wfile.getvalue())["errorCode"] == expected
+    (queue,) = (tmp_path / "vod-recheck").glob("*.txt")
+    assert queue.read_text() == hashlib.sha256(url.encode()).hexdigest() + "\n"
+
+
+def test_unwritable_queue_does_not_hide_encoder_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
+    (tmp_path / "vod-recheck").touch()
+    runtime = Runtime(binaries={"ffmpeg": "ffmpeg"}, proc=Proc(1))
+    handler = Handler()
+    crs.transcode_proxy_response(
+        handler, Relay(), "https://stream.test/movie.mp4", vod=True, runtime=runtime
+    )
+    assert handler.status == 502
+    assert json.loads(handler.wfile.getvalue())["errorCode"] == "ffmpeg_exit"
+
+
+def test_session_removed_while_waiting_for_first_segment(monkeypatch):
+    monkeypatch.setattr(crs, "_probe_codecs", lambda *a, **kw: ("vp9", "aac"))
+    runtime = Runtime(binaries={"ffmpeg": "ffmpeg"})
+    runtime.sleep = lambda _: crs._transcode_sessions.clear()
+    handler = Handler()
+    crs.transcode_proxy_response(
+        handler, Relay(), "https://stream.test/live.ts", runtime=runtime
+    )
+    assert handler.status == 502
+    assert json.loads(handler.wfile.getvalue())["errorCode"] == "session_closed"
+
+
+def test_switch_away_from_exited_encoder_does_not_signal_it(monkeypatch):
+    monkeypatch.setattr(crs, "_probe_codecs", lambda *a, **kw: ("vp9", "aac"))
+    client = "a" * 32
+    old = Runtime()
+    sid = crs._get_or_start_transcode_session(
+        "ff", "https://stream.test/1.ts", client_id=client, runtime=old
+    )
+    old.proc.returncode = 1
+    crs._get_or_start_transcode_session(
+        "ff", "https://stream.test/2.ts", client_id=client, runtime=Runtime()
+    )
+    assert not old.proc.terminated and sid not in crs._transcode_sessions

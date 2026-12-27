@@ -209,3 +209,17 @@ def test_dead_medium_host_loses_its_cached_channels(project_env, monkeypatch) ->
     # O host vivo tem as mesmas 30 falhas novas, mas a amostra dele respondeu.
     assert adaptation["degraded_hosts"] == ["caiu.exemplo.test"]
     assert adaptation["stale_cache_invalidations"] == len(cached) - len(set(sampled))
+
+
+def test_decay_write_failure_preserves_validation_results(cached_hosts, monkeypatch):
+    def fail(*args):
+        raise OSError("sem espaço")
+
+    logs = []
+    monkeypatch.setattr(pipeline, "update_cache_host_decay", fail)
+    monkeypatch.setattr(
+        pipeline, "feedback", lambda message, **kw: logs.append(message)
+    )
+    report = pipeline.validate_playlist(workers=1, timeout=5, use_cache=True)
+    assert report["valid"] == 18
+    assert any("decaimento do cache nao gravado: sem espaço" in line for line in logs)

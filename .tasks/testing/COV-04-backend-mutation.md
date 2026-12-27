@@ -42,3 +42,5 @@ jobs — e fortalecer as asserções onde mutantes sobrevivem.
 - 2026-12-27: recorte ampliado para jobs, ajustes, filtros, playlists e transcode, com piso de 85% por arquivo. 388 de 407 mutantes mortos (95,3%): pipeline 118/124, catálogo 86/89, VOD 13/13, ajustes 17/19, Control Room 154/162. Os 19 restantes foram lidos e são equivalentes. A mutação não achou defeito novo.
 
 - 2026-12-27: o workflow `mutation.yml` no `main` repetiu 388 de 407 (95,3%). O critério de 100% continua aberto: o workflow `Coverage` mede 99,12% em `src/` (180 linhas e 153 ramos sem teste).
+
+- 2026-12-27: `src/` de volta a 100% de linhas e ramos na suíte local (28.141 linhas, 9.738 ramos). Seis ramos inalcançáveis saíram do código em vez de ganhar teste artificial. Defeito achado: envio de lista cortado no meio era aceito (ver BUGS.md). Pisos do pipeline e do Control Room em 99,5%. O critério fecha com a medição do workflow `Coverage`.

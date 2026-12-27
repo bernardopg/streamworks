@@ -714,3 +714,13 @@ def test_parsed_log_lines_keep_their_format(bot) -> None:
         "validate: preflight HTTP lote 3/12 processado=40246/73181"
     )
     assert preflight is not None and preflight.groups() == ("3", "12", "40246", "73181")
+
+
+def test_script_formats_integer(monkeypatch, capsys):
+    import runpy
+
+    monkeypatch.setattr(sys, "argv", [numbers.__file__, "int", "1234"])
+    with pytest.raises(SystemExit) as result:
+        runpy.run_path(numbers.__file__, run_name="__main__")
+    assert result.value.code == 0
+    assert capsys.readouterr().out.strip() == "1.234"

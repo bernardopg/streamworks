@@ -589,3 +589,18 @@ def test_request_from_the_old_generation_does_not_answer_for_the_new(
     page = catalog.movies(view=VIEW_TITLES)
     assert page["view"] == VIEW_TITLES
     assert page["items"][0]["title"] == "Segundo"
+
+
+def test_published_counts_require_matching_external_snapshot(tmp_path):
+    snapshot = tmp_path / "externo"
+    snapshot.mkdir()
+    _publish(snapshot, "original", "Filme", 1)
+    pointer = tmp_path / "vod-current.json"
+    external = str(snapshot / "vod-snapshots" / "original")
+    assert vod_titles.published_counts(
+        pointer, {"run_id": "original", "snapshot": external}
+    ) == (1, 0)
+    assert (
+        vod_titles.published_counts(pointer, {"run_id": "outro", "snapshot": external})
+        is None
+    )

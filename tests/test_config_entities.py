@@ -638,3 +638,29 @@ def test_vod_sources_are_a_separate_schedule(tmp_path: Path) -> None:
         ce.apply("sources", cfg, move)
     rename = {"action": "update", "id": "diaria", "fields": {"notes": "nova"}}
     assert ce.apply("sources", cfg, rename)["item"]["notes"] == "nova"
+
+
+def test_seed_mirror_and_missing_columns_round_trip(tmp_path):
+    path = tmp_path / "discovery_seeds.txt"
+    path.write_text("seed|https://seed.test/a|br|original (quarentena: 2026-12-01)")
+    mirror = "https://seed.test/copia"
+    fields = dict(name="nova", url="https://seed.test/b", mirror=mirror)
+    with pytest.raises(ce.ConfigItemError, match="espelho"):
+        ce.apply(
+            "discovery_seeds",
+            tmp_path,
+            {"action": "add", "fields": dict(fields, mirror=mirror + " ruim")},
+        )
+    ce.apply("discovery_seeds", tmp_path, {"action": "add", "fields": fields})
+    ce.apply(
+        "discovery_seeds",
+        tmp_path,
+        {
+            "action": "update",
+            "id": "seed",
+            "fields": {"notes": "editada", "mode": "crawl", "mirror": mirror},
+        },
+    )
+    first, second = path.read_text().splitlines()
+    assert first.endswith(f"|editada (quarentena: 2026-12-01)|crawl|{mirror}")
+    assert second.endswith(f"|fetch|{mirror}")

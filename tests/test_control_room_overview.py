@@ -299,3 +299,11 @@ def test_describe_calendar_handles_lists_and_unknown_specs() -> None:
     assert overview.describe_calendar("hourly") == "hourly"
     assert overview.describe_calendar("*-*-* xx:00") == "*-*-* xx:00"
     assert overview.describe_calendar("") == ""
+
+
+def test_revision_does_not_use_another_packed_branch(tmp_path):
+    git = tmp_path / ".git"
+    git.mkdir()
+    (git / "HEAD").write_text("ref: refs/heads/main\n")
+    (git / "packed-refs").write_text("a" * 40 + " refs/heads/other\n")
+    assert overview.code_revision(tmp_path, {}) is None

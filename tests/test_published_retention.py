@@ -213,7 +213,7 @@ def test_film_stays_with_the_channels_until_the_vod_serves_it(staging, monkeypat
 # ── segundo teste ──────────────────────────────────────────────────────────
 
 
-def validate(staging, monkeypatch, verdicts, entries):
+def validate(staging, monkeypatch, verdicts, entries, *, cache=False):
     """Roda a validação com vereditos por URL; devolve quantas sondas cada uma teve."""
     calls: dict[str, int] = {}
 
@@ -229,7 +229,7 @@ def validate(staging, monkeypatch, verdicts, entries):
     monkeypatch.setattr(p, "validate_stream", probe)
     write(staging / "normalized.m3u", entries)
     p.validate_playlist(
-        staging / "normalized.m3u", timeout=5, workers=2, use_cache=False
+        staging / "normalized.m3u", timeout=5, workers=2, use_cache=cache
     )
     published = (staging / guard.PUBLISHED_FILE).read_text()
     return calls, {e.url.removeprefix(BASE) for e in entries if e.url in published}
@@ -421,3 +421,29 @@ def test_emptied_source_reaches_the_daily_alert(project_env):
         source_health={"fetch_total": 2, "emptied_sources": emptied},
     )
     assert performance["alerts"][-1]["level"] == "warning"
+
+
+def test_fresh_channel_inherits_country_without_inventing_state():
+    today = date.today()
+    fresh = entry("canal")
+    old = entry("canal", **{"tvg-country": "BR"})
+    (result,) = p._retain_linear([fresh], [old], today, today)
+    assert result.attrs == {
+        "tvg-country": "BR",
+        "iptv-retained-since": today.isoformat(),
+    }
+
+
+def test_second_probe_replaces_negative_cache(staging, monkeypatch):
+    channel = entry("voltou")
+    publish([channel])
+    calls, listed = validate(
+        staging,
+        monkeypatch,
+        {"voltou": [(False, "http=404"), (True, "http=200")]},
+        [channel],
+        cache=True,
+    )
+    assert calls == {"voltou": 2} and listed == {"voltou"}
+    cached = p.ValidationCache().get(channel.url)
+    assert cached and cached[0] and p.PUBLISHED_RETRY_MARKER in cached[1]
