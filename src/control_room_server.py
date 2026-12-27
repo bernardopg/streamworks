@@ -3077,23 +3077,36 @@ def _channel_from_entry(entry, metadata: Mapping[str, dict]) -> dict | None:
 
 CATALOG_V2_STATE_PATH = DATA_DIR / "catalog_v2_state.json"
 _V2_SCOPE_TTL = 7 * 86400
+# App anterior ao v3 pode passar semanas desligado; depois disto a ronda para
+# de montar um catálogo que nenhum aparelho lê (AUD-53).
+_V2_DEMAND_TTL = 30 * 86400
 _V2_SAVE_INTERVAL = 4 * 3600
 
 
 def _read_v2_state(
     path: Path | None = None,
-) -> tuple[bool, collections.OrderedDict[str, float]]:
+) -> tuple[float | None, collections.OrderedDict[str, float]]:
+    """Hora do último pedido v2 e países recentes (v2 e v3).
+
+    A hora é ``None`` sem estado legível e 0 quando só o v3 foi pedido.
+    """
     recent: collections.OrderedDict[str, float] = collections.OrderedDict()
+    source = path or CATALOG_V2_STATE_PATH
     try:
-        state = json.loads((path or CATALOG_V2_STATE_PATH).read_text(encoding="utf-8"))
+        state = json.loads(source.read_text(encoding="utf-8"))
+        written = source.stat().st_mtime
     except (OSError, ValueError, RecursionError):
-        return False, recent
+        return None, recent
     if not isinstance(state, dict) or state.get("requested") is not True:
-        return False, recent
+        return None, recent
     countries = state.get("countries", {})
     if not isinstance(countries, dict):
-        return False, recent
+        return None, recent
     now = time.time()
+    # Estado anterior à hora do pedido: a gravação do arquivo é a melhor pista.
+    asked = state.get("requested_at", written)
+    if type(asked) not in (int, float) or not 0 <= asked <= now:
+        asked = 0
     valid = [
         (country.upper(), stamp)
         for country, stamp in countries.items()
@@ -3106,7 +3119,7 @@ def _read_v2_state(
         recent.move_to_end(country)
         if len(recent) > CATALOG_V2_SCOPED_MAX:
             recent.popitem(last=False)
-    return True, recent
+    return float(asked), recent
 
 
 @dataclass
@@ -3211,8 +3224,9 @@ class ChannelStore:
         # A gravação atômica pode esperar pelo disco. Nunca segure a trava
         # da loja nesse intervalo nem permita que uma gravação ultrapasse outra.
         self._v2_state_lock = threading.Lock()
-        self._v2_requested, self._v2_scope_recent = _read_v2_state()
-        self._v2_saved = dict(self._v2_scope_recent) if self._v2_requested else None
+        asked, self._v2_scope_recent = _read_v2_state()
+        self._v2_asked_at = asked or 0.0
+        self._v2_saved = None if asked is None else {"": asked, **self._v2_scope_recent}
         # Quem disparou a montagem em curso nesta thread: a ronda ou o pedido
         # de um aparelho. Vai para a linha de log de cada montagem, que é o
         # que permite conferir a ronda sem aparelho (2026-12-15).
@@ -3788,11 +3802,20 @@ class ChannelStore:
             else 0,
         }
 
-    def _remember_v2(self, country: str | None = None) -> None:
+    def remember_catalog_country(self, country: str) -> None:
+        """Pedido v3 de um país: mantém o recorte no próximo pacote (AUD-53).
+
+        O pacote sai com os países recentes. Sem isto, o país de um aparelho
+        que só usa o v3 vencia em 7 dias, e o app caía no v2 sem aquecimento.
+        """
+        self._remember_v2(country, legacy=False)
+
+    def _remember_v2(self, country: str | None = None, *, legacy: bool = True) -> None:
         if getattr(self._v2_build_origin, "round", False):
             return
         with _v2_lock(self._v2_state_lock):
-            self._v2_requested = True
+            if legacy:
+                self._v2_asked_at = time.time()
             recent = self._v2_scope_recent
             if country is not None:
                 recent[country] = time.time()
@@ -3800,24 +3823,29 @@ class ChannelStore:
                 while len(recent) > CATALOG_V2_SCOPED_MAX:
                     recent.popitem(last=False)
             saved = self._v2_saved
+            state = {"": self._v2_asked_at, **recent}
             if (
                 saved is not None
-                and saved.keys() == recent.keys()
+                and saved.keys() == state.keys()
                 and all(
                     stamp - saved[code] < _V2_SAVE_INTERVAL
-                    for code, stamp in recent.items()
+                    for code, stamp in state.items()
                 )
             ):
                 return
             try:
                 atomic_write_json(
                     CATALOG_V2_STATE_PATH,
-                    {"requested": True, "countries": dict(recent)},
+                    {
+                        "requested": True,
+                        "requested_at": self._v2_asked_at,
+                        "countries": dict(recent),
+                    },
                 )
             except OSError:
                 # O próximo pedido tenta de novo sem perder a demanda em memória.
                 return
-            self._v2_saved = dict(recent)
+            self._v2_saved = state
 
     def published_catalog_v2(self) -> dict[str, object] | None:
         # Geração já montada para o run vigente volta sem remontar o snapshot:
@@ -3964,7 +3992,7 @@ class ChannelStore:
 
     def _warm_catalog_v2(self) -> bool:
         with self._v2_state_lock:
-            if not self._v2_requested:
+            if self._v2_asked_at < time.time() - _V2_DEMAND_TTL:
                 return False
             cutoff = time.time() - _V2_SCOPE_TTL
             for code, stamp in list(self._v2_scope_recent.items()):
@@ -6392,7 +6420,12 @@ def _catalog_v3_files(run: str, country: str, name: str) -> Iterator[Path]:
                 yield snap / "derived/catalog-v3" / country / name
 
 
-def _serve_catalog_v3(handler: BaseHTTPRequestHandler, path: str, query: str) -> None:
+def _serve_catalog_v3(
+    handler: BaseHTTPRequestHandler,
+    path: str,
+    query: str,
+    remember: Callable[[str], None] | None = None,
+) -> None:
     params = parse_qs(query, keep_blank_values=True)
     country = _catalog_scope_country(params["country"]) if "country" in params else ""
     match = re.fullmatch(r"/api/catalog-v3/parts/([a-f0-9]{64})", path)
@@ -6426,6 +6459,9 @@ def _serve_catalog_v3(handler: BaseHTTPRequestHandler, path: str, query: str) ->
         )
         return
 
+    # Só país publicado conta: um código sem canais tiraria um país em uso.
+    if remember and country and not match:
+        remember(country)
     if match:
         # A parte já está comprimida. Não gaste CPU do host para adaptá-la.
         if not _accepts_gzip(handler):
@@ -9072,7 +9108,12 @@ def make_handler(
                 return
 
             if parsed.path.startswith("/api/catalog-v3/"):
-                _serve_catalog_v3(self, parsed.path, parsed.query)
+                _serve_catalog_v3(
+                    self,
+                    parsed.path,
+                    parsed.query,
+                    getattr(store, "remember_catalog_country", None),
+                )
                 return
 
             if parsed.path == "/api/catalog-v2/manifest":

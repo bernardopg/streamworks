@@ -1,6 +1,7 @@
 """AUD-54: a ronda retoma a demanda dos aparelhos, sem renová-la sozinha."""
 
 import json
+import os
 import threading
 
 import pytest
@@ -59,6 +60,48 @@ def test_round_does_not_extend_expiry(clock):
     assert not restarted._v2_scoped
 
 
+def test_unasked_v2_stops_being_rebuilt(clock):
+    crs.ChannelStore().published_catalog_v2()
+    clock[0] += 30 * 86400
+    store = crs.ChannelStore()
+    assert store.warm_catalog_v2()
+    clock[0] += 1
+    assert not store.warm_catalog_v2()
+    assert not crs.ChannelStore().warm_catalog_v2()
+    # Um aparelho antigo que volta religa a ronda.
+    store.published_catalog_v2()
+    assert crs.ChannelStore().warm_catalog_v2()
+
+
+def test_v3_country_stays_in_the_package_without_reviving_v2(clock):
+    store = crs.ChannelStore()
+    store.remember_catalog_country("BR")
+    clock[0] += 6 * 86400
+    store.remember_catalog_country("BR")
+    clock[0] += 6 * 86400
+    asked, countries = crs._read_v2_state()
+    assert (asked, list(countries)) == (0, ["BR"])
+    assert not store.warm_catalog_v2()
+    assert not crs.ChannelStore().warm_catalog_v2()
+
+
+@pytest.mark.parametrize("asked", [None, "ontem", True, -1, 1_800_000_001])
+def test_state_without_a_valid_request_time(clock, asked):
+    crs.atomic_write_json(
+        crs.CATALOG_V2_STATE_PATH,
+        {"requested": True, "requested_at": asked, "countries": {}},
+    )
+    assert crs._read_v2_state() == (0, {})
+
+
+def test_state_from_the_previous_version_uses_the_file_time(clock):
+    path = crs.CATALOG_V2_STATE_PATH
+    crs.atomic_write_json(path, {"requested": True, "countries": {}})
+    os.utime(path, (clock[0] - 60, clock[0] - 60))
+    assert crs._read_v2_state()[0] == clock[0] - 60
+    assert crs.ChannelStore().warm_catalog_v2()
+
+
 @pytest.mark.parametrize(
     "raw",
     [b"{", b"\xff", b"[]", b'{"requested":1}', b'{"requested":true,"countries":[]}'],
@@ -115,7 +158,8 @@ def test_writes_throttled_and_retried_outside_lock(clock, monkeypatch):
     assert len(calls) == count
     clock[0] += 6 * 3600
     store.published_catalog_v2_scoped("BR")
-    assert len(calls) == count + 1
+    # A hora do pedido v2 e a do país vencem juntas e são gravadas em separado.
+    assert len(calls) == count + 2
     assert json.loads(path.read_text())["countries"] == {"BR": clock[0]}
 
 

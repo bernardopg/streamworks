@@ -20,7 +20,7 @@ runs em produção fica no backlog local.
 
 ## Passos de implementação
 
-- [ ] [PIPE-01](PIPE-01-vod-streaming-spill.md): VOD do merge em streaming para disco, com dedup por hash
+- [x] [PIPE-01](PIPE-01-vod-streaming-spill.md): VOD do merge em streaming para disco, com dedup por hash
 - [x] [PIPE-02](PIPE-02-merge-memory-diet.md): Dieta de memória do merge linear
 - [x] [PIPE-03](PIPE-03-vod-sources-split.md): Fontes de VOD e de stream separadas, com cadência e saúde próprias
 - [x] [PIPE-04](PIPE-04-cadence-global-lock.md): Cadência por tipo de run e lock global
