@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, baixo, vod, fase-3]
 related_tasks: [PIPE-01, AUD-01]
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -36,7 +36,7 @@ Publicar só o banco (o M3U sai sob demanda) e reduzir o preflight com cache por
 
 - [ ] `vod.m3u` gerado sob demanda pela API ou fora do snapshot.
 - [ ] Cache de válido por título com TTL adaptativo (como AUD-22).
-- [ ] Medir de novo depois de AUD-01 e AUD-04, que mudam o volume testado.
+- [x] Medir de novo depois de AUD-01 e AUD-04, que mudam o volume testado.
 
 ## Critérios de aceite
 
@@ -62,3 +62,11 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - Fase 3 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).
 
 - 2026-12-26: medido que `vod.m3u` não pode ser refeito a partir do `vod.db`: o banco guarda uma linha por URL, títulos tratados e só parte dos atributos. A lista continua na máquina de cálculo. O snapshot do VOD já ia ao host só com banco e manifesto; a cópia que sobrava era a do espelho `playlists/current/`, com 496 MB, que nenhum cliente lê.
+
+- 2026-12-27, run VOD `3c53e556`, medido com o volume corrigido: 24 min 53 s de
+  ponta a ponta (meta ≤ 5 h, atingida). Foram 1.313.550 endereços, 2.293 testados
+  e o resto aceito por amostra do domínio. Ao host foram só banco e manifesto,
+  858 MiB: a meta de 500 MB não foi atingida, porque o banco cresceu de 469 MB
+  para 900 MB com o catálogo. Pouco mais da metade é a tabela `items`; o resto
+  são índices. O cache por título perdeu a razão de ser com a amostra por
+  domínio.

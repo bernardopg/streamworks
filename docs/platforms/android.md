@@ -618,6 +618,27 @@ JSON enviado por stdin para `cache/device-provision.json`.
 O `espresso-core` 3.7.0 é fixado no `androidTest` porque o 3.5 trazido pelo
 `ui-test-junit4` chama `InputManager.getInstance`, removido na API 37.
 
+### Roteiro de fluxos no emulador (2026-12-27)
+
+Emulador de celular com API 37, app 1.27.1 de debug. O catálogo v2, a origem ao
+vivo contínua e um filme de 10 minutos eram sintéticos e ficavam na própria
+máquina. Os passos são os do [roteiro de fluxos](device-flows.md).
+
+| Verificação | Observado |
+| --- | --- |
+| Abrir o app | A tela inicial aparece com conteúdo, sem erro |
+| Canal ao vivo | Toca em até 7 s |
+| Girar com o canal ou o filme tocando | O vídeo continua e vai à tela cheia; em pé, volta ao tamanho normal |
+| Sair para a tela inicial do aparelho | Abre o Picture-in-Picture; ao voltar, o player está tocando |
+| 14 s sem rede no ao vivo | Mostra "Reconectando ao vivo…" e volta cerca de 4 s depois da rede |
+| Fechar o app no meio do filme | "Continuar assistindo" mostra o progresso, e o filme retoma em 5:04 |
+| Apagar e acender a tela durante o filme | O áudio segue, e a imagem volta |
+| 29 s sem rede no filme | Não para: o que já estava baixado cobre a queda |
+| Voltar com o player aberto | Fecha o player e mostra a ficha |
+
+Faltam a busca com o teclado, rolar uma categoria até o fim e o controle remoto
+do Hub. O emulador não prova fluidez nem consumo.
+
 ### Soak de canais live
 
 `LiveSoakTest` toca canais reais em sequência e registra primeiro frame,

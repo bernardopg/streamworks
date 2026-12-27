@@ -347,10 +347,12 @@ jobs:
   # sem `lowered_reason` no `tools/coverage/floors.json`.
   coverage-diff:
     name: Cobertura das linhas alteradas
-    needs: [pytest, vitest]
+    # O app Android só é medido no PR que o toca; nos outros o job dele é pulado.
+    needs: [pytest, vitest, android-debug]
     if: >-
       !cancelled() && github.event_name == 'pull_request'
       && needs.pytest.result == 'success' && needs.vitest.result == 'success'
+      && (needs.android-debug.result == 'success' || needs.android-debug.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -366,6 +368,11 @@ jobs:
         with:
           name: vitest-report
           path: coverage/vitest
+      - if: needs.android-debug.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-debug
+          path: coverage/android
       - name: Pisos que descem precisam de motivo
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -373,9 +380,13 @@ jobs:
       - name: Linhas alteradas cobertas
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          ANDROID: ${{ needs.android-debug.result }}
         run: |
-          python3 tools/coverage/coverage_report.py coverage/pr \
-            coverage/pytest/python.lcov coverage/vitest/coverage/lcov.info@apps/hub >/dev/null
+          reports=(coverage/pytest/python.lcov coverage/vitest/coverage/lcov.info@apps/hub)
+          if [[ "$ANDROID" == success ]]; then
+            reports+=(coverage/android/reports/coverage/test/debug/report.xml)
+          fi
+          python3 tools/coverage/coverage_report.py coverage/pr "${reports[@]}" >/dev/null
           {
             echo "### Linhas alteradas"
             echo
