@@ -117,6 +117,7 @@ fun ChannelLogo(
     shape: androidx.compose.ui.graphics.Shape = androidx.compose.ui.graphics.RectangleShape,
     imagePadding: PaddingValues = PaddingValues(10.dp),
     tv: Boolean = LocalFormFactor.current == FormFactor.TV,
+    largeInitials: Boolean = false,
     onPalette: (List<Color>) -> Unit = {},
 ) {
     val placeholder = logoPlaceholderStyle(tv, fallbackKey)
@@ -132,7 +133,8 @@ fun ChannelLogo(
     Box(modifier.clearAndSetSemantics { }.logoBackground(shape, low) { palette.value }, contentAlignment = Alignment.Center) {
         if (rich || !hasLogo) Text(
             initials(name), color = placeholder.initials,
-            style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+            style = if (largeInitials) MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(imagePadding).drawWithContent { if (!logoLoaded) drawContent() },
             maxLines = 1,
         )
@@ -225,13 +227,13 @@ private fun ProgrammeBar(fraction: Float) {
 
 // ---- Poster card ---------------------------------------------------------
 
-private val POSTER_W = 132.dp
+private val POSTER_W = 164.dp
 
 /** Altura reservada aos selos (qualidade, fontes) na base do pôster. */
 private val POSTER_BADGE_BAND = 32.dp
 
 /**
- * TV (ATV-05): cartões de 216 dp, 5 por fileira. Com 132 dp cabiam 9 e o logo
+ * TV (ATV-05): cartões de 216 dp, 5 por fileira. Antes, com 132 dp, cabiam 9 e o logo
  * ficava pequeno demais para ler a 3 metros; também eram 40 cartões a
  * desenhar por quadro na GPU fraca da caixa. De 180 para 216 dp o p90 da
  * rolagem na caixa MXQ caiu de ~48 para ~38 ms (ATV-09).
@@ -247,6 +249,8 @@ fun PosterCard(
     modifier: Modifier = Modifier,
     guide: GuideEntry? = null,
     guideTime: Long? = null,
+    savedProgress: Float? = null,
+    categoryTitle: String? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val haptic = rememberHaptics()
@@ -317,7 +321,7 @@ fun PosterCard(
                     if (tv) {
                         Text(sourcesLabel(sourceCount), color = SW.TextSecondary, style = MaterialTheme.typography.labelSmall)
                     } else {
-                        // No cartão de 132 dp o texto inteiro cobria o selo do país.
+                        // No cartão de toque o texto inteiro cobria o selo do país.
                         val label = sourcesLabel(sourceCount)
                         Row(
                             Modifier.clearAndSetSemantics { contentDescription = label },
@@ -331,13 +335,14 @@ fun PosterCard(
                 }
             }
         }
+        if (!tv && savedProgress != null) ProgrammeBar(savedProgress)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 group.display_name,
                 modifier = Modifier.weight(1f).padding(end = 4.dp),
                 color = SW.TextPrimary,
                 style = MaterialTheme.typography.titleMedium,
-                maxLines = titleLines(),
+                maxLines = titleLines(if (tv) 1 else 2),
                 overflow = TextOverflow.Ellipsis,
             )
             if (tv) {
@@ -384,8 +389,9 @@ fun PosterCard(
         // mostrava o id técnico da fonte ("br-m3u-cl"). Na tela de 3 metros é
         // ruído, custa uma chamada de desenho por cartão e corta o título do
         // cartão focado na última fileira visível.
-        if (!tv && guide == null) Text(
-            group.brand.ifBlank { group.group }.ifBlank { "StreamWorks" },
+        val subtitle = categoryTitle?.takeIf { it.isNotBlank() } ?: group.group
+        if (!tv && guide == null && subtitle.isNotBlank() && !subtitle.equals(group.display_name, ignoreCase = true)) Text(
+            subtitle,
             color = SW.TextMuted,
             style = MaterialTheme.typography.labelMedium,
             maxLines = titleLines(),
@@ -504,6 +510,9 @@ fun CategoryRail(
     loadingMore: Boolean = false,
     programmes: Map<String, GuideEntry> = emptyMap(),
     guideTime: Long? = null,
+    onSeeAll: (() -> Unit)? = null,
+    categoryTitle: String? = null,
+    savedProgress: Map<String, Float> = emptyMap(),
     loadGuide: (suspend (List<ChannelGroup>) -> Map<String, GuideEntry>)? = null,
 ) {
     if (groups.isEmpty()) return
@@ -514,7 +523,11 @@ fun CategoryRail(
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Box(Modifier.size(4.dp, 17.dp).clip(RoundedCornerShape(2.dp)).background(accent))
-            Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge)
+            Text(title, modifier = if (onSeeAll == null) Modifier else Modifier.weight(1f),
+                color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge)
+            if (onSeeAll != null) Text("Ver tudo",
+                Modifier.focusHalo(8).clickable(onClickLabel = "Ver tudo em $title", onClick = onSeeAll).phoneTextTarget(),
+                color = SW.VioletSoft, style = MaterialTheme.typography.labelLarge)
         }
         // Na TV, voltar a uma fileira pelo D-pad devolve o foco ao último
         // cartão dela, não ao que estiver mais perto na vertical.
@@ -540,6 +553,8 @@ fun CategoryRail(
                     group = g,
                     guide = programmes[g.key] ?: guide.value[g.key],
                     guideTime = guideTime,
+                    savedProgress = savedProgress[g.key],
+                    categoryTitle = categoryTitle,
                     isFavorite = isCardFavorite?.invoke(g) ?: isFavorite(g.primary.id),
                     onClick = onClick,
                     onToggleFavorite = onToggleFavorite,

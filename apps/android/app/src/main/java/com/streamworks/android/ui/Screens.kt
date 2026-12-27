@@ -11,6 +11,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -328,11 +334,11 @@ internal fun CatalogScreen(
 
     val syncing = progress.phase == SyncPhase.FETCHING || progress.phase == SyncPhase.BUILDING
     val columns = if (LocalFormFactor.current == FormFactor.TV) 1 else LocalDeviceProfile.current.posterColumns
-    val profile = LocalDeviceProfile.current
     val tv = LocalFormFactor.current == FormFactor.TV
     val recentChannels = remember(recents) { recents.recentTitles(cinema = false) }
     // Congela o recorte sob a ficha para devolver o foco ao mesmo cartão.
-    val liveRows = if (homeFocus == HomeFocus.LIVE && !searchOpen) {
+    val showcase = !tv && section == TouchSection.HOME
+    val liveRows = if (showcase || (homeFocus == HomeFocus.LIVE && !searchOpen)) {
         androidx.compose.runtime.key(controlRoomUrl) {
             remember(vm, controlRoomUrl, overlayOpen) {
                 if (overlayOpen) kotlinx.coroutines.flow.emptyFlow() else vm.liveRows(controlRoomUrl)
@@ -340,6 +346,22 @@ internal fun CatalogScreen(
                 .collectAsStateWithLifecycle(initialValue = emptyList()).value
         }
     } else emptyList()
+
+    val home = if (showcase) remember(snap, recents, favoriteCards, liveRows) {
+        phoneHome(vm.heroItems(snap), snap.categories, vm.homeRails(snap), recents.cards, favoriteCards.cards, liveRows)
+    } else null
+    val savedProgress = if (showcase && !overlayOpen) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        androidx.compose.runtime.produceState(emptyMap<String, Float>(), recents) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val store = com.streamworks.android.player.PlaybackProgress(context)
+                recents.recentTitles(cinema = true).cards.mapNotNull { card ->
+                    val aliases = card.variants.flatMap { listOf(it.id, it.url) }
+                    store.fraction(card.key, aliases)?.let { card.key to it }
+                }.toMap()
+            }
+        }.value
+    } else emptyMap()
 
     // Raiz da TV (ATV-05): voltar com uma categoria aberta volta a "Todos";
     // sem nada aberto, pede um segundo voltar antes de sair do app. Os
@@ -405,22 +427,26 @@ internal fun CatalogScreen(
         }
         val sections = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
         Box(Modifier.behindOverlay(settingsOpen)) {
-            RefreshBox(syncing, vm::sync, tv) {
+            val list = navigation?.lists?.getValue(section) ?: if (searchOpen) searchList else homeList
+            RefreshBox(syncing, vm::sync, tv, showIndicator = !showcase) {
                 // Cada seção mantém as fileiras horizontais e a posição vertical.
                 // A TV reutiliza a lista ao trocar o foco pelo controle.
                 sections.SaveableStateProvider(if (tv) "tv" else section.name) {
                     if (navigation != null) LaunchedEffect(section) { navigation.restore(section) }
                     // Antes: a altura do título da fileira mais o espaço até os cartões.
                     TvFocusMargin(before = 52.dp, after = 18.dp) { CatalogList(tv,
-                        Modifier.fillMaxSize().safeAreaPadding()
+                        Modifier.fillMaxSize().then(if (showcase) Modifier else Modifier.safeAreaPadding())
                             .then(if (tv && !searchOpen) Modifier.padding(start = TV_RAIL_ICON).tvCatalogFocus(rail, selection) else Modifier),
-                        state = navigation?.lists?.getValue(section) ?: if (searchOpen) searchList else homeList,
+                        state = list,
                     ) {
                         // Top bar; com a busca aberta a SearchBar ocupa o mesmo lugar.
-                        if (!tv || searchOpen) item {
+                        if (showcase && (home?.hero.isNullOrEmpty() || progress.phase == SyncPhase.ERROR)) item {
+                            Spacer(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).height(60.dp))
+                        }
+                        if (!showcase && (!tv || searchOpen)) item {
                             if (searchOpen) Spacer(Modifier.height(if (tv) 56.dp else 72.dp)) else TopBar(
                                 title = "StreamWorks",
-                                subtitle = topBarSubtitle(tv, snap),
+                                subtitle = null,
                                 onSettings = { settings(true) },
                             )
                         }
@@ -431,9 +457,14 @@ internal fun CatalogScreen(
 
                         if (!searchOpen) {
                             homeContent(
-                                vm, snap, selectedCategory, selectedSection, homeFocus, favorites, recentChannels, favoriteCards, categoryPages, syncing,
+                                vm, snap, selectedCategory, selectedSection, homeFocus, favorites, if (showcase) recents else recentChannels, favoriteCards, categoryPages, syncing,
                                 columns,
-                                profile,
+                                home, savedProgress,
+                                onCategory = { slug ->
+                                    navigation?.select(section, TouchSection.LIVE)
+                                    navigation?.reset(TouchSection.LIVE)
+                                    vm.selectCategory(slug)
+                                },
                                 tv = tv,
                                 liveRows = liveRows,
                                 onLive = ::openLive,
@@ -450,6 +481,19 @@ internal fun CatalogScreen(
                         }
                     } }
                 }
+            }
+
+            if (showcase) Column(
+                Modifier.fillMaxWidth().drawBehind {
+                    val alpha = if (list.firstVisibleItemIndex > 0) 1f
+                        else (list.firstVisibleItemScrollOffset / 64.dp.toPx()).coerceIn(0f, 1f)
+                    drawRect(SW.Ink, alpha = alpha)
+                }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+            ) {
+                TopBar("StreamWorks", null) { settings(true) }
+                if (syncing) androidx.compose.material3.LinearProgressIndicator(
+                    Modifier.fillMaxWidth().height(2.dp), color = SW.VioletSoft, trackColor = SW.GlassFill,
+                )
             }
 
             if (tv && !searchOpen) TvRail(rail, selection, active = !overlayOpen && !settingsOpen) { action ->

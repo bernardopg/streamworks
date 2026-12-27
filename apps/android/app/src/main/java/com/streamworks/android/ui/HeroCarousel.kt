@@ -1,7 +1,5 @@
 package com.streamworks.android.ui
 
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.heading
@@ -9,6 +7,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +64,8 @@ fun HeroCarousel(
     onPlay: (ChannelGroup) -> Unit,
     onToggleFavorite: (ChannelGroup) -> Unit,
     modifier: Modifier = Modifier,
+    programmes: Map<String, com.streamworks.android.data.GuideEntry> = emptyMap(),
+    cardFavorite: ((ChannelGroup) -> Boolean)? = null,
 ) {
     if (items.isEmpty()) return
     val profile = LocalDeviceProfile.current
@@ -82,274 +87,16 @@ fun HeroCarousel(
     }
 
     val current = pool[index]
-    val favorite = isFavorite(current.primary.id)
-    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
-    val tones = remember(current) { androidx.compose.runtime.mutableStateOf(SW.brandColors(current.key)) }
-
-    Box(
-        modifier
-            .fillMaxWidth()
-            .readingGroup().then(if (largeText) Modifier.heightIn(min = 350.dp) else Modifier.aspectRatio(16f / 13f))
-            .clip(RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp))
-            .onFocusChanged { focusInside = it.hasFocus }
-            // Pausa ao tocar sem ser focável: um clickable vazio aqui virava
-            // alvo de foco invisível no D-pad, que o OK não acionava.
-            .pressTracking(interaction),
-    ) {
-        Box(Modifier.fillMaxSize().logoBackground(
-            androidx.compose.ui.graphics.RectangleShape, profile.tier == DeviceTier.LOW,
-        ) { tones.value }.background(Color(0x6606060B)))
-
-        // Logo nítido sobreposto (cartaz central).
-        Box(
-            Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 38.dp)
-                .size(150.dp)
-                .clip(RoundedCornerShape(20.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            ChannelLogo(
-                current.logo,
-                current.display_name,
-                current.key,
-                Modifier.fillMaxSize(),
-                fallbackLogos = current.variants.map { it.logo }, onPalette = { tones.value = it },
-            )
-        }
-
-        // Conteúdo inferior.
-        Column(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                "EM DESTAQUE",
-                color = SW.VioletSoft,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                current.display_name,
-                modifier = Modifier.semantics { heading() },
-                color = SW.TextPrimary,
-                style = MaterialTheme.typography.displayMedium,
-                maxLines = titleLines(),
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CountryBadge(current.country)
-                QualityBadge(current.quality)
-                Text(
-                    listOf(current.brand, sourcesLabel(remember(current) { SourceChoice.playableCount(current) }))
-                        .filter { it.isNotBlank() }.joinToString("  ·  "),
-                    color = SW.TextSecondary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = titleLines(),
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                // CTA assistir.
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .neonGlow(SW.Violet, 12, 0.4f)
-                        .background(SW.Violet)
-                        .focusHalo(12)
-                        .clickable(onClickLabel = "Assistir ${current.display_name}") { haptic(); onPlay(current) }.phoneTarget()
-                        .padding(horizontal = 22.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                    Text("Assistir", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                }
-                // Favorito.
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .glassSurface(22)
-                        .focusHalo(22)
-                        .semantics { stateDescription = if (favorite) "Nos favoritos" else "Fora dos favoritos" }
-                        .clickable { haptic(); onToggleFavorite(current) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        contentDescription = "Favorito",
-                        tint = if (favorite) SW.Rose else SW.TextPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-            // Indicadores.
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                pool.forEachIndexed { i, _ ->
-                    val active = i == index
-                    val w by animateDpAsState(if (active) 22.dp else 7.dp, tween(320), label = "dot")
-                    Box(
-                        Modifier
-                            .height(3.dp)
-                            .width(w)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(if (active) SW.VioletSoft else SW.TextFaint),
-                    )
-                }
-            }
-        }
-    }
+    val favorite = cardFavorite?.invoke(current) ?: isFavorite(current.primary.id)
+    PhoneHero(
+        current, favorite, programmes[current.key]?.now?.title, index, pool.size,
+        onPlay = { haptic(); onPlay(current) },
+        onFavorite = { haptic(); onToggleFavorite(current) },
+        // Pausa ao tocar sem ser focável: um clickable vazio aqui virava
+        // alvo de foco invisível no D-pad, que o OK não acionava.
+        modifier = modifier.onFocusChanged { focusInside = it.hasFocus }.pressTracking(interaction),
+    )
 }
-
-// ---- Hero Compacto (operacional) ------------------------------------------
-
-@Composable
-fun HeroCompact(
-    items: List<ChannelGroup>,
-    isFavorite: (String) -> Boolean,
-    onPlay: (ChannelGroup) -> Unit,
-    onToggleFavorite: (ChannelGroup) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (items.isEmpty()) return
-    val profile = LocalDeviceProfile.current
-    val haptic = rememberHaptics()
-    val pool = remember(items) { items.take(4) }
-    var index by remember(pool) { mutableIntStateOf(0) }
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    // Com o D-pad, o foco dentro do herói (Assistir, favorito) congela o
-    // carrossel: sem isso o canal troca sob o foco e o OK abre outro canal.
-    var focusInside by remember { mutableStateOf(false) }
-
-    LaunchedEffect(pool, pressed, focusInside) {
-        if (!heroAutoAdvance(profile.tier, pool.size, focusInside, pressed)) return@LaunchedEffect
-        repeat(pool.lastIndex) {
-            delay(6000)
-            index = (index + 1) % pool.size
-        }
-    }
-
-    val current = pool[index]
-    val favorite = isFavorite(current.primary.id)
-    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
-    val tones = remember(current) { androidx.compose.runtime.mutableStateOf(SW.brandColors(current.key)) }
-
-    Box(
-        modifier
-            .fillMaxWidth()
-            .readingGroup().then(if (largeText) Modifier.heightIn(min = 242.dp) else Modifier.aspectRatio(16f / 6.5f))
-            .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
-            .onFocusChanged { focusInside = it.hasFocus }
-            // Pausa ao tocar sem ser focável: um clickable vazio aqui virava
-            // alvo de foco invisível no D-pad, que o OK não acionava.
-            .pressTracking(interaction),
-    ) {
-        Box(Modifier.fillMaxSize().logoBackground(
-            androidx.compose.ui.graphics.RectangleShape, profile.tier == DeviceTier.LOW,
-        ) { tones.value }.background(Color(0x6606060B)))
-
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Box(
-                Modifier.size(80.dp).clip(RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                ChannelLogo(
-                    current.logo,
-                    current.display_name,
-                    current.key,
-                    Modifier.fillMaxSize(),
-                    fallbackLogos = current.variants.map { it.logo }, onPalette = { tones.value = it },
-                )
-            }
-
-            Column(
-                Modifier
-                    .weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                horizontalAlignment = Alignment.End,
-            ) {
-                Text(
-                    "EM DESTAQUE",
-                    color = SW.VioletSoft,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    current.display_name,
-                    modifier = Modifier.semantics { heading() },
-                    color = SW.TextPrimary,
-                    style = MaterialTheme.typography.headlineMedium,
-                    maxLines = titleLines(),
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CountryBadge(current.country)
-                    QualityBadge(current.quality)
-                    Text(
-                        listOf(current.brand, sourcesLabel(remember(current) { SourceChoice.playableCount(current) }))
-                            .filter { it.isNotBlank() }.joinToString("  ·  "),
-                        color = SW.TextSecondary,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = titleLines(),
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .neonGlow(SW.Violet, 10, 0.35f)
-                            .background(SW.Violet)
-                            .focusHalo(10)
-                            .clickable(onClickLabel = "Assistir ${current.display_name}") { haptic(); onPlay(current) }.phoneTarget()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
-                        Text("Assistir", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    }
-                    Box(
-                        Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .glassSurface(19)
-                            .focusHalo(19)
-                            .semantics { stateDescription = if (favorite) "Nos favoritos" else "Fora dos favoritos" }
-                            .clickable { haptic(); onToggleFavorite(current) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                            contentDescription = "Favorito",
-                            tint = if (favorite) SW.Rose else SW.TextPrimary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    pool.forEachIndexed { i, _ ->
-                        val active = i == index
-                        Box(
-                            Modifier
-                                .size(if (active) 18.dp else 6.dp, 3.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(if (active) SW.VioletSoft else SW.TextFaint),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ---- Hero da TV (10-foot) -------------------------------------------------
 
 /** Proporção do herói da TV: ~330 dp de altura em 1280 dp, ~240 dp em 960 dp. */
 internal const val TV_HERO_ASPECT = 3.6f
@@ -364,8 +111,7 @@ internal fun heroAutoAdvance(tier: DeviceTier, poolSize: Int, focusInside: Boole
 
 /**
  * Herói da TV (ATV-05): texto e ações à esquerda, logo à direita, largura
- * inteira da área segura. No celular o [HeroCompact] espremia logo e texto
- * numa coluna e alinhava tudo à direita, com o meio vazio na tela de 16:9.
+ * inteira da área segura.
  *
  * `requestInitialFocus` é consumido uma vez: o D-pad começa no "Assistir"
  * em vez do botão de menu, sem roubar o foco quando a lista rola e o item
@@ -524,6 +270,96 @@ fun HeroTv(
                     fallbackLogos = current.variants.map { it.logo }, onPalette = { tones.value = it },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun PhoneHero(
+    card: ChannelGroup,
+    favorite: Boolean,
+    programme: String?,
+    index: Int,
+    count: Int,
+    onPlay: () -> Unit,
+    onFavorite: () -> Unit,
+    modifier: Modifier,
+) {
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    val wide = window.width > window.height
+    val height = with(androidx.compose.ui.platform.LocalDensity.current) { window.height.toDp() } *
+        if (wide) .46f else .56f
+    val margin = if (config.smallestScreenWidthDp >= 600) 24.dp else 16.dp
+    val category = card.group.takeUnless { it.equals(card.display_name, ignoreCase = true) }.orEmpty()
+    val tones = remember(card) { mutableStateOf(SW.brandColors(category.ifBlank { card.key })) }
+    val low = LocalDeviceProfile.current.tier == DeviceTier.LOW
+    val logo: @Composable () -> Unit = {
+        ChannelLogo(
+            card.logo, card.display_name, category.ifBlank { card.key },
+            Modifier.size((height * .36f).coerceIn(96.dp, 200.dp)).clip(RoundedCornerShape(24.dp)),
+            fallbackLogos = remember(card) { card.variants.map { it.logo } },
+            imagePadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+            largeInitials = !wide,
+            onPalette = { tones.value = it },
+        )
+    }
+    val details: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(card.display_name, Modifier.fillMaxWidth().semantics { heading() }, color = SW.TextPrimary,
+                style = if (wide) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayMedium,
+                maxLines = titleLines(2), overflow = TextOverflow.Ellipsis)
+            val metadata = programme?.takeIf { it.isNotBlank() }
+                ?: listOf(category, card.quality).filter { it.isNotBlank() }.joinToString("  ·  ")
+            if (metadata.isNotEmpty()) Text(metadata, color = SW.TextSecondary, style = MaterialTheme.typography.bodyLarge,
+                maxLines = titleLines(), overflow = TextOverflow.Ellipsis)
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    Modifier.weight(1f).clip(CircleShape).background(SW.Violet)
+                        .focusHalo(24).clickable(onClickLabel = "Assistir ${card.display_name}", onClick = onPlay).phoneTarget(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.PlayArrow, null, Modifier.size(20.dp), tint = Color.White)
+                    Text("Assistir", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                }
+                Row(
+                    Modifier.weight(1f).clip(CircleShape).background(SW.GlassFillStrong)
+                        .semantics { stateDescription = if (favorite) "Nos favoritos" else "Fora dos favoritos" }
+                        .focusHalo(24).clickable(onClickLabel = if (favorite) "Remover dos favoritos" else "Adicionar aos favoritos",
+                            onClick = onFavorite).phoneTarget(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, null,
+                        Modifier.size(18.dp), tint = if (favorite) SW.Rose else SW.TextPrimary)
+                    Text("Minha lista", color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            if (count > 1) Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(count) {
+                    Box(Modifier.size(if (it == index) 18.dp else 6.dp, 3.dp).clip(CircleShape)
+                        .background(if (it == index) SW.VioletSoft else SW.TextFaint))
+                }
+            }
+        }
+    }
+    Box(modifier.fillMaxWidth().readingGroup()
+        .logoBackground(androidx.compose.ui.graphics.RectangleShape, low) { tones.value }
+        .background(androidx.compose.ui.graphics.Brush.verticalGradient(
+            0f to SW.Ink.copy(alpha = .55f), .35f to SW.Ink.copy(alpha = .18f), 1f to SW.Ink,
+        ))) {
+        // Altura mínima: a fonte ampliada pode empurrar a fileira para baixo.
+        val body = Modifier.fillMaxWidth().heightIn(min = height)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+            .padding(start = margin, end = margin, top = 64.dp, bottom = 8.dp)
+        if (wide) Row(body, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Box(Modifier.weight(1f)) { details() }
+            logo()
+        } else Column(body, verticalArrangement = Arrangement.SpaceBetween) {
+            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) { logo() }
+            details()
         }
     }
 }

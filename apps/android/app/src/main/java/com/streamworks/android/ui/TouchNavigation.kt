@@ -52,10 +52,17 @@ internal fun TouchFrame(
     val rail = LocalConfiguration.current.smallestScreenWidthDp >= 600
     val show = visible && WindowInsets.ime.getBottom(LocalDensity.current) == 0
     // A árvore do conteúdo permanece no mesmo lugar quando aparece o teclado.
-    Row(Modifier.fillMaxSize().then(if (show) Modifier.safeAreaPadding() else Modifier)) {
+    val safe = when {
+        !show -> Modifier
+        section == TouchSection.HOME -> Modifier.windowInsetsPadding(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+        )
+        else -> Modifier.safeAreaPadding()
+    }
+    Row(Modifier.fillMaxSize().then(safe)) {
         if (show && rail) {
             Column(
-                Modifier.width(104.dp).fillMaxHeight().background(SW.Ink)
+                Modifier.width(104.dp).fillMaxHeight().background(SW.Ink).statusBarsPadding()
                     .selectableGroup().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {

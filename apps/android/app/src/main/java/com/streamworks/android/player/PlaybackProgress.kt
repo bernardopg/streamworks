@@ -27,17 +27,30 @@ internal class PlaybackProgress(
      * catálogo para outro. Vale o registro mais recente, inclusive o zero de
      * quem terminou o filme.
      */
-    fun claim(key: String, aliases: List<String>): Long {
+    private fun latestHash(key: String, aliases: List<String>): String? {
         val own = playbackHash(key)
         val saved = (listOf(own) + aliases.map(::playbackHash)).distinct().filter(preferences::contains)
-        val newest = saved.maxOfOrNull(::savedAt) ?: return 0
+        val newest = saved.maxOfOrNull(::savedAt) ?: return null
         val latest = saved.filter { savedAt(it) == newest }
         // Sem data para comparar, o do título vence; entre fontes, a que tem ponto.
-        val found = latest.firstOrNull { it == own } ?: latest.firstOrNull { position(it) > 0 } ?: return 0
+        return latest.firstOrNull { it == own } ?: latest.firstOrNull { position(it) > 0 }
+    }
+
+    /** Ler a vitrine não deve adotar nem regravar o progresso de outra fonte. */
+    fun fraction(key: String, aliases: List<String>): Float? {
+        val hash = latestHash(key, aliases) ?: return null
+        val total = duration(hash)
+        val point = position(hash)
+        return if (point > 0 && point < total) point.toFloat() / total else null
+    }
+
+    fun claim(key: String, aliases: List<String>): Long {
+        val found = latestHash(key, aliases) ?: return 0
+        val own = playbackHash(key)
         if (found != own) preferences.edit {
             putLong(own, position(found))
             putLong(own + DURATION, duration(found))
-            putLong(own + SAVED_AT, newest)
+            putLong(own + SAVED_AT, savedAt(found))
         }
         return position(own)
     }

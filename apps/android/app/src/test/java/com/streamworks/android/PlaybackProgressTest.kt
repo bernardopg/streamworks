@@ -29,6 +29,17 @@ class PlaybackProgressTest {
     }
 
     @Test
+    fun homeReadsFractionWithoutClaimingThePoint() {
+        save("vod:a", position = hour / 4)
+        assertEquals(.25f, progress.fraction("vod:b", listOf("vod:a")))
+        assertEquals(0L, progress.read("vod:b"))
+        save("vod:b", position = hour)
+        assertEquals(null, progress.fraction("vod:b", listOf("vod:a")))
+        save("vod:b", position = 6000, duration = 0)
+        assertEquals(null, progress.fraction("vod:b", emptyList()))
+    }
+
+    @Test
     fun aWrongSavedDurationDoesNotLockTheTitle() {
         // Uma lista que juntava os episódios salvou 20 horas; o filme tem uma.
         save("vod:a", position = 600_000, duration = 20 * hour)

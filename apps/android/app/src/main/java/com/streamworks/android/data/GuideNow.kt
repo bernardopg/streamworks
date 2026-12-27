@@ -23,7 +23,7 @@ private data class NowItem(val group: WireGroup, val now: GuideProgramme? = null
 
 internal data class LiveRow(
     val key: String, val title: String, val groups: List<ChannelGroup>,
-    val guide: Map<String, GuideEntry>, val now: Long,
+    val guide: Map<String, GuideEntry>, val now: Long, val category: String,
 )
 
 private val guideJson = Json { ignoreUnknownKeys = true; coerceInputValues = true }
@@ -58,7 +58,7 @@ internal fun parseGuideNow(text: String): List<LiveRow> {
                     sports -> "Esportes no ar"
                     else -> section.title.ifBlank { section.slug }
                 }
-                add(LiveRow("${section.slug}-$upcoming", title, groups, guide, response.now))
+                add(LiveRow("${section.slug}-$upcoming", title, groups, guide, response.now, section.slug))
             }
             row(section.live, false)
             if (sports) row(section.upcoming, true)

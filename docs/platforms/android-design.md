@@ -25,8 +25,8 @@ Emulador de celular API 37 (1080×2400, 420 dpi), build debug, catálogo com
 | # | Tela | Problema | Efeito |
 | --- | --- | --- | --- |
 | 1 | Início | O indicador de sincronização fica por cima do título e corta "StreamWorks" | parece defeito; animação ociosa gasta quadros |
-| 2 | Início | O herói é uma faixa violeta lisa de ~1/5 da tela, com logo pequeno à esquerda e texto alinhado à direita | sem impacto; no TV fica espremido |
-| 3 | Início | O mesmo canal aparece no herói, em "Em Destaque" e em "Esportes" seguidos | catálogo parece pobre e repetitivo |
+| 2 | Início | O herói é uma faixa violeta lisa de ~1/5 da tela, com logo pequeno à esquerda e texto alinhado à direita | sem impacto; no TV fica espremido; resolvido na UX-04 e na ATV-05 |
+| 3 | Início | O mesmo canal aparece no herói, em "Em Destaque" e em "Esportes" seguidos | catálogo parece pobre e repetitivo; resolvido na UX-04 |
 | 4 | Cartões | Subtítulo repete o nome em caixa alta ("SportyNet / SPORTYNET") | ruído; ocupa linha que podia ter o programa atual |
 | 5 | Cartões | Logo recortado num quadrado dentro do cartão, com selos ("FHD", "9 fontes") por cima do logo | logos cortados e poluídos |
 | 6 | Cabeçalho | Três botões redondos iguais (menu, busca, atualizar) e uma linha técnica ("30513 canais · 113 fontes · 50d") | aparência de ferramenta, não de produto |
