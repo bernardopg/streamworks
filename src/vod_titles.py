@@ -354,7 +354,7 @@ def unify_series(connection: sqlite3.Connection, cache: Path | None = None) -> i
             group = ("tmdb", sheet["tmdb_id"], "" if official else key[0])
         groups[group].append((-int(count), str(series_id), str(title)))
     moved = [
-        (old, target, title, _fold(title))
+        (old, target, title)
         for members in groups.values()
         for (_, target, title) in (min(members),)
         for _, old, _ in members
@@ -362,12 +362,11 @@ def unify_series(connection: sqlite3.Connection, cache: Path | None = None) -> i
     ]
     connection.executemany(
         "INSERT INTO series_aliases(id,series_id) VALUES(?,?)",
-        ((old, target) for old, target, _, _ in moved),
+        ((old, target) for old, target, _ in moved),
     )
     connection.executemany(
-        "UPDATE items SET series_id=?,series_title=?,series_title_search=? "
-        "WHERE series_id=?",
-        [(target, title, search, old) for old, target, title, search in moved],
+        "UPDATE items SET series_id=?,series_title=? WHERE series_id=?",
+        [(target, title, old) for old, target, title in moved],
     )
     return len(moved)
 
@@ -431,7 +430,9 @@ def _group_movies(connection: sqlite3.Connection, cache: Path | None) -> None:
     rows = connection.execute(
         "SELECT rowid AS line,id,title,title_search,year,country,genre,quality,"
         "url,validation "
-        "FROM items WHERE kind='movie'"
+        # Empate de ano ou de ficha fica com a primeira linha: sem a ordem
+        # escrita, criar ou tirar um índice mudava o título publicado.
+        "FROM items WHERE kind='movie' ORDER BY genre,title_search,rowid"
     ).fetchall()
     known: dict[str, TitleKey] = {}
     for row in rows:

@@ -17,6 +17,7 @@ import tempfile
 import unicodedata
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Callable, Iterable, Mapping, Protocol
 from urllib.parse import unquote, urlsplit
@@ -25,6 +26,7 @@ from iptv_catalog import repair_mojibake
 from iptv_playback_headers import playback_headers
 
 VOD_CATALOG_SCHEMA_VERSION = 3
+IMDB_ID_RE = re.compile(r"tt\d{7,10}")
 
 
 class VodEntry(Protocol):
@@ -329,7 +331,7 @@ def _demote_standalone(connection: sqlite3.Connection) -> int:
     ]
     connection.executemany(
         "UPDATE items SET kind='movie',title=?,title_search=?,genre=?,series_id='',"
-        "series_title='',series_title_search='',season=NULL,episode=NULL WHERE id=?",
+        "series_title='',season=NULL,episode=NULL WHERE id=?",
         changes,
     )
     return len(changes)
@@ -424,6 +426,11 @@ def extract_vod_metadata(entry: VodEntry) -> VodMetadata:
     )
 
 
+def item_id(url: str) -> str:
+    """Id do item no catálogo: é o hash da URL, então também serve para achá-la."""
+    return _stable_id("vod", url)
+
+
 def _stable_id(prefix: str, value: str) -> str:
     return f"{prefix}_{hashlib.sha256(value.encode('utf-8')).hexdigest()[:20]}"
 
@@ -452,6 +459,7 @@ def build_vod_database(
     )
     os.close(fd)
     tmp = Path(tmp_name)
+    compact = tmp.with_suffix(".compact")
     movie_count = episode_count = recording_count = 0
     batch: list[tuple[object, ...]] = []
     try:
@@ -465,12 +473,11 @@ def build_vod_database(
               id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('movie','episode','recording')),
               title TEXT NOT NULL, title_search TEXT NOT NULL,
               series_id TEXT NOT NULL DEFAULT '', series_title TEXT NOT NULL DEFAULT '',
-              series_title_search TEXT NOT NULL DEFAULT '', season INTEGER, episode INTEGER, year INTEGER,
+              season INTEGER, episode INTEGER, year INTEGER,
               country TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT '',
               genre TEXT NOT NULL DEFAULT '', quality TEXT NOT NULL DEFAULT '',
               logo TEXT NOT NULL DEFAULT '', url TEXT NOT NULL,
-              source TEXT NOT NULL DEFAULT '', source_group TEXT NOT NULL DEFAULT '',
-              group_raw TEXT NOT NULL DEFAULT '', tvg_id TEXT NOT NULL DEFAULT '',
+              source TEXT NOT NULL DEFAULT '', tvg_id TEXT NOT NULL DEFAULT '',
               headers TEXT NOT NULL DEFAULT '{}', validation TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE series (
@@ -479,13 +486,18 @@ def build_vod_database(
               genre TEXT NOT NULL DEFAULT '', logo TEXT NOT NULL DEFAULT '',
               episode_count INTEGER NOT NULL, season_count INTEGER NOT NULL
             );
-            CREATE INDEX idx_items_kind_title ON items(kind, title_search, id);
-            CREATE INDEX idx_items_series_episode ON items(series_id, season, episode, title_search);
-            CREATE INDEX idx_items_filters ON items(kind, country, genre);
+            -- O banco vai inteiro ao host (AUD-37). Os episódios, 4 em cada 5
+            -- linhas, só são lidos pela série: ficam fora dos índices de título.
+            -- A consulta precisa repetir "kind<>'episode'" para o SQLite usá-los.
+            CREATE INDEX idx_items_kind_title ON items(kind, title_search, id)
+              WHERE kind<>'episode';
+            CREATE INDEX idx_items_filters ON items(kind, country, genre)
+              WHERE kind<>'episode';
+            CREATE INDEX idx_items_series_episode ON items(series_id, season);
             -- Busca do Cinema: kind + filtro de gênero adulto + LIKE no título
             -- respondem só pelo índice, sem ler a linha (AUD-31).
-            CREATE INDEX idx_items_kind_genre_title ON items(kind, genre, title_search);
-            CREATE INDEX idx_items_url ON items(url);
+            CREATE INDEX idx_items_kind_genre_title ON items(kind, genre, title_search)
+              WHERE kind<>'episode';
             CREATE INDEX idx_series_title ON series(title_search, id);
             CREATE INDEX idx_series_filters ON series(country, genre);
             """
@@ -502,10 +514,10 @@ def build_vod_database(
         )
         insert_sql = """
             INSERT OR IGNORE INTO items(
-              id,kind,title,title_search,series_id,series_title,series_title_search,
+              id,kind,title,title_search,series_id,series_title,
               season,episode,year,country,language,genre,quality,logo,url,source,
-              source_group,group_raw,tvg_id,headers,validation
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+              tvg_id,headers,validation
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """
         for entry in entries:
             metadata = extract_vod_metadata(entry)
@@ -516,16 +528,15 @@ def build_vod_database(
                 if metadata.series_title
                 else ""
             )
-            item_id = _stable_id("vod", entry.url)
+            tvg_id = str(entry.attrs.get("tvg-id", "")).strip()
             batch.append(
                 (
-                    item_id,
+                    item_id(entry.url),
                     metadata.kind,
                     metadata.title,
                     _fold(metadata.title),
                     series_id,
                     metadata.series_title,
-                    _fold(metadata.series_title),
                     metadata.season,
                     metadata.episode,
                     metadata.year,
@@ -536,12 +547,9 @@ def build_vod_database(
                     str(entry.attrs.get("tvg-logo", "")).strip(),
                     entry.url,
                     entry.source,
-                    entry.source_group,
-                    str(
-                        entry.attrs.get("iptv-group-raw", "")
-                        or entry.attrs.get("iptv-group", "")
-                    ).strip(),
-                    str(entry.attrs.get("tvg-id", "")).strip(),
+                    # Só o id do IMDb serve a alguém (as fichas); o resto era
+                    # um id gerado por URL, 60 MB que ninguém lia.
+                    tvg_id if IMDB_ID_RE.fullmatch(tvg_id) else "",
                     json.dumps(
                         playback_headers(getattr(entry, "extra", ())),
                         ensure_ascii=False,
@@ -564,10 +572,13 @@ def build_vod_database(
         episode_count -= standalone
         movie_count += standalone
         vod_titles.prepare(connection, metadata_cache)
+        connection.create_function(
+            "fold", 1, lru_cache(None)(_fold), deterministic=True
+        )
         connection.execute(
             """
             INSERT INTO series(id,title,title_search,year,country,language,genre,logo,episode_count,season_count)
-            SELECT series_id, MIN(series_title), MIN(series_title_search), MIN(year), MAX(country),
+            SELECT series_id, MIN(series_title), MIN(fold(series_title)), MIN(year), MAX(country),
                    MAX(language), MAX(genre), MAX(logo), COUNT(*),
                    COUNT(DISTINCT COALESCE(season, 1))
             FROM items WHERE kind='episode' AND series_id<>'' GROUP BY series_id
@@ -587,16 +598,22 @@ def build_vod_database(
         )
         grouped = vod_titles.finish(connection, metadata_cache)
         connection.commit()
+        # Os títulos são gravados linha a linha depois da carga e deixam as
+        # páginas pela metade: sem compactar, 1 em cada 8 bytes era espaço vazio.
+        # "INTO" grava ao lado do destino; o VACUUM comum usaria o /tmp.
+        connection.execute("VACUUM INTO ?", (str(compact),))
+        connection.close()
+        connection = sqlite3.connect(compact)
         integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
         connection.close()
         if integrity != "ok":
             raise RuntimeError(f"catálogo VOD inválido: {integrity}")
-        with tmp.open("rb") as handle:
+        with compact.open("rb") as handle:
             os.fsync(handle.fileno())
-        tmp.replace(target)
         # As URLs de VOD podem carregar credencial do provedor; só o usuário do
         # backend (control-room, pipeline e Hub usam o mesmo UID) lê o banco.
-        os.chmod(target, 0o600)
+        os.chmod(compact, 0o600)
+        compact.replace(target)
         return {
             "schema_version": VOD_CATALOG_SCHEMA_VERSION,
             "movies": movie_count,
@@ -609,3 +626,4 @@ def build_vod_database(
         }
     finally:
         tmp.unlink(missing_ok=True)
+        compact.unlink(missing_ok=True)

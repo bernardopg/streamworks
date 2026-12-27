@@ -49,6 +49,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Cinema: o banco de filmes e séries publicado a cada run ficou 48% menor, com o
+  mesmo conteúdo.
 - Guia: canal que a fonte publica sem `tvg-id` conhecido ganha a programação
   pelo nome e pelo país. Na primeira medição, 39 canais de TV a mais (Gazeta,
   Globo SP, Record Bahia).

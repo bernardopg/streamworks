@@ -190,7 +190,7 @@ def migrated_ids(path: Path, pointer: Path | None) -> set[bytes]:
         return set()
     # Importação tardia pois o pipeline carrega a trava ao iniciar.
     from iptv_pipeline import Entry, parse_extinf
-    from iptv_vod import _fold, classify_vod, extract_vod_metadata
+    from iptv_vod import _fold, classify_vod, extract_vod_metadata, item_id
 
     try:
         with closing(
@@ -205,7 +205,7 @@ def migrated_ids(path: Path, pointer: Path | None) -> set[bytes]:
                     return False
                 wanted = _words(_fold(extract_vod_metadata(entry).title))
                 rows = db.execute(
-                    "SELECT title_search FROM items WHERE url=?", (url,)
+                    "SELECT title_search FROM items WHERE id=?", (item_id(url),)
                 ).fetchall()
                 return bool(wanted) and any(wanted in _words(row[0]) for row in rows)
 

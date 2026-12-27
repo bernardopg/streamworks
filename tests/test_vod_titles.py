@@ -199,6 +199,23 @@ def test_copies_of_a_movie_become_one_title(tmp_path: Path) -> None:
     assert catalog.movies()["total"] == 5
 
 
+@pytest.mark.parametrize("step", [1, -1])
+def test_year_tie_does_not_depend_on_the_playlist_order(
+    tmp_path: Path, step: int
+) -> None:
+    """Quem decidia era a ordem de um índice: mexer nele mudava o ano publicado."""
+    entries = [
+        _movie("https://a.example/movie/1.mp4", "O Cerco (2021)", "Ação"),
+        _movie("https://b.example/movie/2.mp4", "O Cerco (2023)", "Drama"),
+    ]
+    sheet = _sheet(9, "O Cerco", "The Siege")
+    sheets = {("movie", f"o cerco|{year}"): sheet for year in (2021, 2023)}
+    page = _catalog(tmp_path, entries[::step], sheets).movies(view=VIEW_TITLES)
+    assert [(item["source_count"], item["year"]) for item in page["items"]] == [
+        (2, 2021)
+    ]
+
+
 def test_title_view_searches_any_name_and_filters_by_tag(tmp_path: Path) -> None:
     catalog = _catalog(tmp_path, MOVIES, MOVIE_SHEETS)
 
