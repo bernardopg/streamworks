@@ -33,7 +33,7 @@ it('lê o histórico de aliases, EPGs e seeds', async () => {
   const fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ changes: [change] })))
   vi.stubGlobal('fetch', fetch)
   render(<AuditPanel backendReady />)
-  for (const [label, kind] of [['Aliases de logo', 'logo_aliases'], ['EPGs', 'epgs'], ['Seeds de descoberta', 'discovery_seeds']]) {
+  for (const [label, kind] of [['Fontes do Cinema', 'vod_sources'], ['Aliases de logo', 'logo_aliases'], ['EPGs', 'epgs'], ['Seeds de descoberta', 'discovery_seeds']]) {
     await user.selectOptions(screen.getByLabelText('Tipo de alteração'), label)
     expect(await screen.findByText(/Desligad[ao]/)).toBeVisible()
     expect(fetch.mock.lastCall?.[0]).toContain(`kind=${kind}&audit=1`)

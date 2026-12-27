@@ -44,6 +44,27 @@ describe('ConfigListPanel', () => {
     expect(screen.getByText('Nenhum item para este filtro.')).toBeInTheDocument()
   })
 
+  it('mostra e filtra pelo tipo medido, sem inventar tipo para quem não tem medição', async () => {
+    const user = userEvent.setup()
+    api.getConfigItems.mockResolvedValue(response([
+      { ...sources[0], type: 'vod', linear: 20, vod: 9980, measured_at: '2026-12-27' },
+      { ...sources[1], type: 'unknown' },
+    ]))
+    render(<ConfigListPanel kind="sources" backendReady />)
+    const item = await screen.findByRole('button', { name: 'Editar br-pluto' })
+    expect(within(item).getByText('Cinema')).toHaveAttribute('title', expect.stringContaining('20 canais e 9.980 títulos em 27/12/2026'))
+    expect(within(screen.getByRole('button', { name: 'Editar br-ruim' })).queryByText('Sem medição')).toBeNull()
+    await user.selectOptions(screen.getByLabelText('Filtrar por tipo'), 'Sem medição')
+    expect(screen.queryByText('br-pluto')).toBeNull()
+    expect(screen.getByText('br-ruim')).toBeVisible()
+  })
+
+  it('não oferece o filtro de tipo a um servidor que não mede', async () => {
+    render(<ConfigListPanel kind="sources" backendReady />)
+    await screen.findByText('br-pluto')
+    expect(screen.queryByLabelText('Filtrar por tipo')).toBeNull()
+  })
+
   it('reativa pela ação rápida e avisa o resultado', async () => {
     const user = userEvent.setup()
     render(<ConfigListPanel kind="sources" backendReady />)

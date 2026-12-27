@@ -134,12 +134,32 @@ for (const [tab, singular, title, fields, file, line] of [
     await page.getByRole('button', { name: 'Desfazer' }).click()
     await expect.poll(() => backend.readRootFile(file)).not.toContain(line)
     expect(backend.readRootFile(file)?.trimEnd()).toBe(before?.trimEnd())
-    await page.getByRole('button', { name: 'Histórico', exact: true }).click()
+    await page.getByRole('main').getByRole('button', { name: 'Histórico', exact: true }).click()
     await page.getByLabel('Tipo de alteração').selectOption({ label: tab === 'Descoberta' ? 'Seeds de descoberta' : tab })
     await expect(page.getByText(/· Inclusão$/).first()).toBeVisible()
     await expect(page.getByText(/· Exclusão$/).first()).toBeVisible()
   })
 }
+
+test('fonte criada na lista semanal vai para config/sources-vod.txt e não repete a URL diária', async ({ page }) => {
+  await openHub(page, '#/operations/settings')
+  const main = page.getByRole('main')
+  await main.getByRole('button', { name: 'Fontes', exact: true }).click()
+  await main.getByRole('button', { name: 'Semanal (Cinema)' }).click()
+  const daily = (backend.readRootFile('config/sources.txt') ?? '').split('\n')
+    .find(line => /^[^#|]+\|https?:/.test(line))!.split('|')[1]
+  await main.getByRole('button', { name: 'Adicionar fonte' }).click()
+  const editor = page.getByRole('dialog', { name: 'Nova fonte do Cinema' })
+  await editor.getByLabel(/^Nome/).fill('cinema-e2e')
+  await editor.getByLabel(/^URL/).fill(daily)
+  await editor.getByRole('button', { name: 'Adicionar', exact: true }).click()
+  await expect(editor.getByText(/já usa esta URL em sources\.txt/)).toBeVisible()
+  await editor.getByLabel(/^URL/).fill('https://e2e.test/filmes.m3u')
+  await editor.getByRole('button', { name: 'Adicionar', exact: true }).click()
+  await expect(page.getByText('Item adicionado.')).toBeVisible()
+  expect(backend.readRootFile('config/sources-vod.txt')).toContain('cinema-e2e|https://e2e.test/filmes.m3u')
+  expect(backend.readRootFile('config/sources.txt')).not.toContain('cinema-e2e')
+})
 
 test('Cinema sem catálogo VOD explica a ausência em vez de quebrar', async ({ page }) => {
   await openHub(page, '#/cinema')

@@ -723,6 +723,7 @@ from addon_registry import AddonRegistry  # noqa: E402
 import device_tokens  # noqa: E402
 import playback_stats  # noqa: E402
 import config_entities  # noqa: E402
+import iptv_vod_sources  # noqa: E402
 import hub_preferences  # noqa: E402
 import runtime_settings  # noqa: E402
 import runtime_config  # noqa: E402
@@ -9937,15 +9938,22 @@ def _save_runtime(path: str, data: dict) -> dict:
 
 
 def _config_items_payload(kind: str) -> dict:
+    fetched = kind in ("sources", "vod_sources")
     try:
-        return config_entities.list_items(
+        payload = config_entities.list_items(
             kind,
             CONFIG_DIR,
             data_dir=DATA_DIR,
-            stats=_source_run_stats() if kind == "sources" else None,
+            stats=_source_run_stats() if fetched else None,
         )
     except config_entities.ConfigItemError as exc:
         return {"ok": False, "error": str(exc)}
+    if fetched:
+        measured = iptv_vod_sources.measurements()
+        for item in payload["items"]:
+            row = measured.get(iptv_vod_sources.url_fingerprint(item["url"]), {})
+            item.update(iptv_vod_sources.measured_type(row))
+    return payload
 
 
 def _config_payload(name: str) -> dict:

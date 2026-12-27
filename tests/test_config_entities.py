@@ -425,10 +425,21 @@ def test_config_items_http_endpoints(cfg: Path, monkeypatch, tmp_path: Path) -> 
     monkeypatch.setattr(crs, "CONFIG_DIR", cfg)
     monkeypatch.setattr(crs, "DATA_DIR", data)
     monkeypatch.setattr(crs, "LATEST_STATS_FILE", stats_file)
+    line = next(
+        i for i in ce.list_items("sources", cfg)["items"] if i["id"] == "br-pluto"
+    )
+    row = {"linear": 1, "vod": 9, "measured_at": "2026-12-27"}
+    monkeypatch.setattr(
+        crs.iptv_vod_sources,
+        "measurements",
+        lambda: {crs.iptv_vod_sources.url_fingerprint(line["url"]): row},
+    )
     with server_for() as (port, _store):
         listed = payload(request(port, "GET", "/api/config-items?kind=sources")[2])
         pluto = next(item for item in listed["items"] if item["id"] == "br-pluto")
         assert pluto["stats"]["success_rate"] == 90.0
+        assert (pluto["type"], pluto["linear"], pluto["vod"]) == ("vod", 1, 9)
+        assert {i["type"] for i in listed["items"]} == {"vod", "unknown"}
         assert pluto["stats"]["fetch_status"] == "ok" and pluto["stats"]["lines"] == 30
         status, _, body = request(port, "GET", "/api/config-items?kind=unknown")
         assert status == 400 and payload(body)["ok"] is False
@@ -600,3 +611,30 @@ def test_lists_reject_invalid_fields(tmp_path, kind, fields):
     with pytest.raises(ce.ConfigItemError):
         ce.apply(kind, tmp_path, {"action": "add", "fields": fields})
     assert not (tmp_path / ce.FILES[kind]).exists()
+
+
+def test_vod_sources_are_a_separate_schedule(tmp_path: Path) -> None:
+    cfg = tmp_path / "config"
+    cfg.mkdir()
+    (cfg / "sources.txt").write_text(
+        "diaria|https://a.test/l|mix|\n# parada|https://b.test/l|mix|\n",
+        encoding="utf-8",
+    )
+
+    def add(kind: str, name: str, url: str) -> dict:
+        fields = {"name": name, "url": url, "group": "mix"}
+        return ce.apply(kind, cfg, {"action": "add", "fields": fields})
+
+    with pytest.raises(ce.ConfigItemError, match="diaria já usa esta URL em sources"):
+        add("vod_sources", "cinema", "https://a.test/l")
+    # Desligada na diária não coleta: a URL pode viver na semanal.
+    add("vod_sources", "cinema", "https://b.test/l")
+    assert (cfg / "sources-vod.txt").read_text() == "cinema|https://b.test/l|mix|\n"
+    reactivate = {"action": "state", "id": "parada", "state": "active"}
+    with pytest.raises(ce.ConfigItemError, match="cinema já usa esta URL"):
+        ce.apply("sources", cfg, reactivate)
+    move = {"action": "update", "id": "diaria", "fields": {"url": "https://b.test/l"}}
+    with pytest.raises(ce.ConfigItemError, match="já usa esta URL"):
+        ce.apply("sources", cfg, move)
+    rename = {"action": "update", "id": "diaria", "fields": {"notes": "nova"}}
+    assert ce.apply("sources", cfg, rename)["item"]["notes"] == "nova"

@@ -11,7 +11,8 @@ vence e como conferir quem mudou o quê. O formato de cada arquivo está no
 | --- | --- | --- |
 | Ajustes e Pipeline | `config/runtime_settings.json` | o momento aparece em cada campo: imediato, próximo run ou reinício |
 | Segredos (dentro de Ajustes) | `data/runtime_secrets.json` | conforme a credencial |
-| Fontes | `config/sources.txt` | próximo run |
+| Fontes, lista de todo run | `config/sources.txt` | próximo run |
+| Fontes, lista semanal do Cinema | `config/sources-vod.txt` | próxima coleta semanal |
 | Filtros | `config/filters.txt` | próximo run |
 | Hosts bloqueados | `config/blocked_hosts.txt` | próximo run |
 | Aliases de logo | `config/logo_aliases.txt` | próxima coleta de logos |

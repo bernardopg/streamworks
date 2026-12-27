@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { KIND_SPECS } from '@/lib/configItems'
 import { getAudit, type AuditChange, type AuditKind } from '@/api/client'
 
-const kinds = { sources: 'Fontes', filters: 'Filtros', blocked_hosts: 'Hosts bloqueados', logo_aliases: 'Aliases de logo', epgs: 'EPGs', discovery_seeds: 'Seeds de descoberta', 'runtime-settings': 'Ajustes', secrets: 'Segredos' }
+const kinds = { sources: 'Fontes', vod_sources: 'Fontes do Cinema', filters: 'Filtros', blocked_hosts: 'Hosts bloqueados', logo_aliases: 'Aliases de logo', epgs: 'EPGs', discovery_seeds: 'Seeds de descoberta', 'runtime-settings': 'Ajustes', secrets: 'Segredos' }
 const actions: Record<string, string> = { state: 'Mudança de estado', add: 'Inclusão', update: 'Edição', delete: 'Exclusão', set: 'Definição', revoke: 'Revogação' }
 const field = 'min-h-11 min-w-0 rounded-lg border border-white/10 bg-black/40 px-3 text-sm text-ink-200'
 

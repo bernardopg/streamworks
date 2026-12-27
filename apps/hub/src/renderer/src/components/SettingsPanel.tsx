@@ -333,6 +333,29 @@ function DesktopSettings() {
   )
 }
 
+const SCHEDULES = [['sources', 'Todo run'], ['vod_sources', 'Semanal (Cinema)']] as const
+
+/** As duas agendas de coleta; a fonte nova vai para o arquivo da lista aberta. */
+function SourcesTab({ backendReady }: { backendReady: boolean }) {
+  const [kind, setKind] = useState<'sources' | 'vod_sources'>('sources')
+  return (
+    <div className="space-y-4">
+      <div role="group" aria-label="Agenda de coleta" className="flex flex-wrap gap-2">
+        {SCHEDULES.map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={kind === id} onClick={() => setKind(id)}
+            className={`min-h-11 rounded-lg border px-4 text-sm font-bold transition ${kind === id
+              ? 'border-violet-400/40 bg-violet-400/15 text-violet-100' : 'border-white/10 text-ink-400 hover:text-ink-100'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {kind === 'sources'
+        ? <ConfigItemsTab kind="sources" backendReady={backendReady} />
+        : <ConfigListPanel key={kind} kind={kind} backendReady={backendReady} />}
+    </div>
+  )
+}
+
 /** Lista de itens por padrão; o editor de texto fica como modo avançado. */
 function ConfigItemsTab({ kind, backendReady }: { kind: Extract<ConfigItemKind, 'sources' | 'filters' | 'blocked_hosts'>; backendReady: boolean }) {
   const [raw, setRaw] = useState(false)
@@ -407,6 +430,8 @@ export default function SettingsPanel({ backendReady }: Props) {
                 ? <DeviceTokensPanel backendReady={backendReady} />
                 : tab === 'addons'
                 ? <AddonsPanel backendReady={backendReady} />
+                : tab === 'fontes'
+                  ? <SourcesTab backendReady={backendReady} />
                 : current.config === 'sources' || current.config === 'filters' || current.config === 'blocked_hosts'
                   ? <ConfigItemsTab key={current.config} kind={current.config} backendReady={backendReady} />
                   : null}

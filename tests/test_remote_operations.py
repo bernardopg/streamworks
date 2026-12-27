@@ -561,3 +561,15 @@ def test_retention_keeps_raw_for_mirror_and_only_recent_derived(tmp_path: Path) 
     assert kept("normalized") == ["d0", "d1"]
     assert 'RAW_MAX_AGE_DAYS="${STREAMWORKS_RAW_MAX_AGE_DAYS:-' in retention
     assert 'DERIVED_MAX_AGE_DAYS="${STREAMWORKS_DERIVED_MAX_AGE_DAYS:-1}"' in retention
+
+
+def test_deploy_does_not_restore_moved_source(tmp_path):
+    defaults = tmp_path / "default.txt"
+    live = tmp_path / "sources.txt"
+    live.write_text("# linear\n")
+    defaults.write_text("Original|https://weekly.example/list\n")
+    (tmp_path / "sources-vod.txt").write_text(
+        "Renamed | https://weekly.example/list | mix\n"
+    )
+    assert merge_sources(defaults, live) == []
+    assert live.read_text() == "# linear\n"

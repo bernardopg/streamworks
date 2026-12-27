@@ -303,3 +303,31 @@ def test_film_left_in_the_channel_list_reaches_the_vod(tmp_path, monkeypatch):
     assert report["carried_over"] == 1
     assert "Filme Preso\nhttps://so-canal.example/f/1.mp4" in text
     assert "tv.example" not in text
+
+
+def test_separate_source_health(project_env, tmp_path, monkeypatch):
+    from iptv_source_triage import url_fingerprint
+
+    url = "https://weekly.example/list"
+    (pipeline.CONFIG_DIR / "sources-vod.txt").write_text(f"Panel|{url}\n")
+    source = inventory(
+        tmp_path, [("movie", "movie", "a", 5), ("movie", "movie", "b", 1)]
+    )
+    monkeypatch.setenv("STREAMWORKS_RUN_KIND", "vod")
+    monkeypatch.setattr(pipeline, "enrich_from_env", lambda *a, **kw: None)
+
+    def batch(**kwargs):
+        return {
+            url: SimpleNamespace(ok=True, failure=pipeline.FailureKind.UNKNOWN)
+            for url, _, _ in kwargs["urls"]
+            if "/a/" in url
+        }, {}
+
+    monkeypatch.setattr(pipeline, "run_http_validation_batch", batch)
+    report = pipeline.validate_vod_playlist(source)
+    day = report["today"]
+    data = json.loads(
+        (pipeline.DATA_DIR / "vod-validated" / day / "sources.json").read_text()
+    )
+    assert data == {url_fingerprint(url): dict(tested=2, valid=2, skipped=1, assumed=3)}
+    assert pipeline.suggest_quarantine(vod=True, date=day, vod_min_total=1) == []

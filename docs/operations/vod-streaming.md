@@ -31,10 +31,61 @@ de VOD desativada.
 Arquivos com pelo menos 90% de VOD ficam em `vod`. Os demais com algum VOD
 ficam em `mixed` e os que só têm canais ficam em `linear`. Arquivos vazios
 ou sem contagens em relatórios antigos ficam em `unknown`. O relatório é
-local e pode conter nomes privados. O comando não altera configurações,
-não faz downloads e não aceita `--apply`.
+local e pode conter nomes privados. Sem opções de migração, o comando só lê os relatórios.
 
-## Plano de migração das fontes (PIPE-03, ainda sem ativação)
+## Ativar e desfazer a separação (PIPE-03)
+
+A ativação é manual na configuração efetiva da máquina de cálculo. Com
+`sources-vod.txt` ausente, vazio ou só com comentários, o runner mantém a
+cadência anterior. Não coloque listas, backups ou inventários no Git.
+
+1. Espere um fetch completo e o merge do mesmo dia, já na versão nova.
+   Confira `streamworks sources classify --json` e rode
+   `streamworks sources classify --dry-run` no ambiente dos jobs. O ensaio
+   mostra em `move` as linhas candidatas sem baixar ou mover nada. O manifesto
+   liga URL por SHA-256, revisão do texto, versão e hash do arquivo às
+   contagens. Recuperação, limite de bytes, arquivo deduplicado entre fontes
+   e amostra vazia não habilitam a mudança. O nome de uma descoberta não
+   basta. Ela passa pela medição no primeiro merge e só linhas configuradas
+   em `sources.txt` podem ser movidas.
+2. Confira os candidatos e o espaço para as duas listas intermediárias.
+   `streamworks sources classify --apply` usa o lock global dos jobs.
+   Reprocessa os arquivos íntegros locais e exige as mesmas contagens antes
+   de transferir. Se a heurística de nome do player divergir da medição,
+   a transferência para. Os backups de ambas as listas ficam em
+   `data/vod-sources/backup-*/` (diretório 0700, arquivos 0600).
+   O destino recebe primeiro as linhas completas. Em caso de interrupção,
+   repita o comando para concluir sem duplicar.
+3. O daily e o full incorporam os canais do último inventário semanal.
+   O runner de VOD executa `streamworks cli sources fetch-vod` sob o lock,
+   baixa apenas a lista semanal e combina seus filmes e séries com os das
+   mistas do daily. A coleta é sequencial, sem fallback de cache ou espelho.
+   A fonte que falha, vem truncada ou sem VOD conserva a última coleta dela,
+   com aviso no log. O lote só é cancelado quando nenhuma fonte responde.
+   `data/vod-sources/current.json` aponta para as duas metades da geração.
+   Uma fonte incluída direto na lista semanal fica fora do daily, com aviso,
+   até a primeira coleta.
+4. Compare os canais e títulos exclusivos nas duas publicações antes de
+   encerrar a migração. A identidade por origem permanece no M3U. O carry
+   e as travas de publicação continuam usando o inventário combinado.
+   `streamworks quarantine-check --vod` lê
+   `data/vod-validated/AAAA-MM-DD/sources.json`. O padrão exige oito testes
+   frescos e taxa inferior a 10%. Ajuste com `--vod-min-total` e
+   `--min-success-pct`. A opção `--trend` compara a média das taxas de pelo
+   menos quatro dias elegíveis na janela. Presumidos, cache e pulados não
+   contam como testes. Com `--apply` só a lista semanal é comentada.
+5. Para desfazer, sob o mesmo lock, restaure primeiro `sources.txt` e depois
+   `sources-vod.txt` do backup anterior à mudança. Se o destino não existia,
+   a cópia vazia o desativa. Preserve edições posteriores ao reconciliar.
+   Faça um novo daily completo antes da próxima validação de VOD.
+
+No Hub, **Configurações → Fontes** separa a lista de todo run da lista semanal
+do Cinema e mostra o tipo medido de cada fonte (canais, misto ou Cinema), com
+filtro. O tipo vem da medição mais recente dos últimos sete relatórios de merge
+ou da coleta semanal, nunca do nome. Uma fonte criada em cada lista vai para o
+arquivo dela, e a mesma URL não pode ficar ativa nas duas.
+
+## Desenho da migração (PIPE-03)
 
 1. Relacionar o arquivo ao identificador da linha no manifesto de fetch, com hash da
    configuração e da origem. Recusar correspondência ambígua, amostra
@@ -61,11 +112,10 @@ não faz downloads e não aceita `--apply`.
    origem. Gravar por fonte os resultados medidos, presumidos e pulados
    separadamente. Aplicar limites de amostra e taxa próprios em
    `suggest_quarantine*` e restringir a escrita à lista correspondente.
-5. Propor ao Hub `GET /api/sources?type=stream|vod|mixed` com `id`, `name`,
-   `type`, `file`, `linear`, `vod`, `measured_at`, `tested`, `valid`,
-   `assumed`, `quarantined` e revisão. O tipo medido e o arquivo de coleta
-   são independentes. Em `POST /api/sources`, validar o destino e exigir
-   revisão para alterações. Nunca devolver credenciais no relatório.
+5. O Hub usa `GET /api/config-items` com `kind=sources` ou `vod_sources`, com
+   `type`, `linear`, `vod` e `measured_at` em cada item. O tipo medido e o
+   arquivo de coleta são independentes. As escritas passam pela mesma
+   validação, revisão e auditoria das outras listas.
 6. Exercitar 89%, 90%, 100%, arquivos ausentes, repetição, recuperação entre
    escritas, descoberta duplicada, falha semanal e migração com positivos
    exclusivos. Comparar identidades e títulos nas duas publicações e testar

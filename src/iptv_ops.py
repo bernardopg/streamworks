@@ -1489,6 +1489,18 @@ def _cmd_report_html(args: argparse.Namespace) -> dict[str, str]:
 
 
 def _cmd_quarantine_check(args: argparse.Namespace) -> dict[str, Any]:
+    vod = getattr(args, "vod", False)
+    if vod and getattr(args, "revive", False):
+        raise ValueError("--revive só se aplica à lista linear")
+    options = {}
+    if vod:
+        options = dict(
+            vod=True,
+            vod_min_total=args.vod_min_total,
+            vod_min_success_pct=10.0
+            if args.min_success_pct is None
+            else args.min_success_pct,
+        )
     if getattr(args, "revive", False):
         min_pct = args.min_success_pct if args.min_success_pct is not None else 25.0
         candidates = suggest_revival(
@@ -1506,13 +1518,14 @@ def _cmd_quarantine_check(args: argparse.Namespace) -> dict[str, Any]:
         return {"mode": "revive-apply", "reactivated": applied, "sources": candidates}
     if getattr(args, "trend", False):
         # F6: quarentena por tendência (série temporal), não pelo snapshot do dia.
-        suggestions = suggest_quarantine_trend(runs=args.runs)
+        suggestions = suggest_quarantine_trend(runs=args.runs, **options)
     else:
         min_pct = args.min_success_pct if args.min_success_pct is not None else 5.0
         suggestions = suggest_quarantine(
             date=args.date,
             min_success_pct=min_pct,
             min_total=args.min_total,
+            **options,
         )
     wanted = getattr(args, "source", None)
     if wanted:
@@ -2189,6 +2202,12 @@ def build_parser() -> argparse.ArgumentParser:
         "quarantine-check",
         help="sugere (ou aplica) quarentena de fontes com taxa de sucesso muito baixa",
     )
+    p.add_argument(
+        "--vod",
+        action="store_true",
+        help="usa só testes frescos de VOD (limiar de 10%%)",
+    )
+    p.add_argument("--vod-min-total", type=int, default=8)
     p.add_argument("--date", default=None, metavar="YYYY-MM-DD", help="padrao: hoje")
     p.add_argument(
         "--min-success-pct",

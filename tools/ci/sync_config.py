@@ -163,6 +163,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     repo_dir = Path(args.repo_dir)
     live_dir = live_config_dir(args.live_dir)
+    weekly, _ = parse_sources(live_dir / "sources-vod.txt")
+    if weekly:
+        print(f"sources-vod: vivo_ativas={len(weekly)} (configuração local)")
 
     print(f"repo: {repo_dir}")
     print(f"vivo: {live_dir}")

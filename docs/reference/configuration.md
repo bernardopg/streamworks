@@ -5,6 +5,7 @@
 ```
 config/
   sources.txt           → fontes diretas de M3U
+  sources-vod.txt       → fontes de filmes e séries, baixadas só no job semanal
   discovery_seeds.txt   → seeds para descoberta automática
   source_allowlist.txt  → domínios autorizados no crawler
   blocked_hosts.txt     → hosts bloqueados no normalize
@@ -102,7 +103,7 @@ comando, sem recriar contêiner.
 | Aliases de logo | ativo, desligado | `país\|slug\|url`; `# país\|slug\|url` |
 | EPGs e Descoberta | ativo, quarentena, desligado | mesmo formato das Fontes; seeds aceitam modo (`fetch` ou `crawl`) e espelho no fim |
 
-API: `GET /api/config-items?kind=<lista>` com `sources`, `blocked_hosts`,
+API: `GET /api/config-items?kind=<lista>` com `sources`, `vod_sources`, `blocked_hosts`,
 `filters`, `logo_aliases`, `epgs` ou `discovery_seeds` (com `audit=1` devolve o
 histórico) e `POST /api/config-items` com `action` (`add`, `update`, `state`
 ou `delete`), atrás do token de controle. A leitura devolve `revision`, o

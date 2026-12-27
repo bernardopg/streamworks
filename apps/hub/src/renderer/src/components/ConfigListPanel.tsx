@@ -4,7 +4,7 @@ import { applyConfigItem, getConfigItems } from '@/api/client'
 import type { ConfigItem, ConfigItemAction, ConfigItemKind, ConfigItemsResponse } from '@/api/client'
 import { deferEffect } from '@/lib/deferEffect'
 import {
-  KIND_SPECS, filterItems, formatDate, itemDate, itemLabel, sortItems, validateFields,
+  KIND_SPECS, SOURCE_TYPES, filterItems, formatDate, itemDate, itemLabel, sortItems, validateFields,
 } from '@/lib/configItems'
 import type { KindSpec, SortKey, StateSpec } from '@/lib/configItems'
 
@@ -216,6 +216,10 @@ function ItemEditor({ kind, spec, item, busy, error, onClose, onSubmit, onDelete
   )
 }
 
+function typeHelp({ type = 'unknown', linear = 0, vod = 0, measured_at = '' }: ConfigItem): string {
+  return `${SOURCE_TYPES[type].help} ${linear.toLocaleString('pt-BR')} canais e ${vod.toLocaleString('pt-BR')} títulos em ${formatDate(measured_at)}.`
+}
+
 /** Ação rápida da linha: o estado para onde o botão leva. */
 function quickAction(kind: ConfigItemKind, item: ConfigItem): { state: string; label: string } {
   if (kind === 'blocked_hosts') {
@@ -231,6 +235,7 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
   const [loadError, setLoadError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [stateFilter, setStateFilter] = useState('')
+  const [typeFilter, setTypeFilter] = useState('')
   const [sort, setSort] = useState<SortKey>('file')
   const [limit, setLimit] = useState(PAGE)
   const [editing, setEditing] = useState<ConfigItem | 'new' | null>(null)
@@ -334,9 +339,9 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
   }, [data, kind, load, spec])
 
   const visible = useMemo(() => {
-    const filtered = filterItems(data?.items ?? [], query, stateFilter)
+    const filtered = filterItems(data?.items ?? [], query, stateFilter, typeFilter)
     return sortItems(kind, filtered, sort)
-  }, [data, query, stateFilter, sort, kind])
+  }, [data, query, stateFilter, typeFilter, sort, kind])
 
   if (!data) {
     return loadError
@@ -351,7 +356,9 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
 
   const page = visible.slice(0, limit)
   const picked = page.filter(item => selected.includes(item.id))
-  const hasRate = kind === 'sources'
+  const hasRate = kind === 'sources' || kind === 'vod_sources'
+  // Servidor antigo não mede o tipo: sem o campo, nada de coluna vazia.
+  const hasType = data.items.some(item => item.type)
 
   return (
     <div className="space-y-4 [overflow-wrap:anywhere]">
@@ -381,8 +388,13 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
       <div className="flex flex-col gap-2 sm:flex-row">
         <input type="search" value={query} onChange={event => { setQuery(event.target.value); setLimit(PAGE); setSelected([]) }}
           placeholder={`Buscar em ${spec.title.toLowerCase()}`} aria-label={`Buscar em ${spec.title.toLowerCase()}`} className={`${inputClass} min-h-11`} />
+        {hasType && <select value={typeFilter} aria-label="Filtrar por tipo" className={`${inputClass} min-h-11 sm:w-48 sm:shrink-0`}
+          onChange={event => { setTypeFilter(event.target.value); setLimit(PAGE); setSelected([]) }}>
+          <option value="">Todos os tipos</option>
+          {Object.entries(SOURCE_TYPES).map(([type, { label }]) => <option key={type} value={type}>{label}</option>)}
+        </select>}
         <select value={sort} onChange={event => setSort(event.target.value as SortKey)} aria-label="Ordenar"
-          className={`${inputClass} min-h-11 sm:w-56`}>
+          className={`${inputClass} min-h-11 sm:w-56 sm:shrink-0`}>
           <option value="file">Ordem do arquivo</option>
           <option value="name">Nome (A–Z)</option>
           {hasRate && <option value="rate">Maior taxa de sucesso</option>}
@@ -455,6 +467,11 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
                     <span className="flex flex-wrap items-center gap-2">
                       <span className={`truncate font-mono text-sm font-semibold ${item.state === spec.defaultState ? 'text-ink-100' : 'text-ink-400'}`}>{itemLabel(kind, item)}</span>
                       <StateBadge spec={spec} state={item.state} />
+                      {item.type && item.type !== 'unknown' && (
+                        <span className="rounded border border-white/10 px-1.5 py-0.5 text-[10px] font-bold text-ink-300" title={typeHelp(item)}>
+                          {SOURCE_TYPES[item.type].label}
+                        </span>
+                      )}
                       {item.auto && <span className="rounded border border-white/10 px-1.5 py-0.5 text-[10px] font-bold uppercase text-ink-500">auto</span>}
                     </span>
                     {secondary && <span className="mt-0.5 block truncate text-xs text-ink-500">{secondary}</span>}

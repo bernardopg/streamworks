@@ -37,12 +37,13 @@ from urllib.parse import urlparse
 
 from iptv_logo import normalize_logo_reference
 
-_SPEC_KINDS = ("epgs", "discovery_seeds")
+_SPEC_KINDS = ("epgs", "discovery_seeds", "vod_sources")
 _NEW_LISTS = (*_SPEC_KINDS, "logo_aliases")
 _WRITE_LOCK = threading.Lock()
 FILES = {
     **{kind: f"{kind}.txt" for kind in _NEW_LISTS},
     "sources": "sources.txt",
+    "vod_sources": "sources-vod.txt",
     "blocked_hosts": "blocked_hosts.txt",
     "filters": "filters.txt",
 }
@@ -601,6 +602,20 @@ def _check_duplicates(
             raise ConfigItemError(f"a fonte {other.id} já usa esta URL")
 
 
+def _check_other_schedule(
+    kind: str, config_dir: Path, fields: Mapping[str, str]
+) -> None:
+    """A mesma URL ativa nas duas listas de coleta sairia do daily em silêncio."""
+    other = {"sources": "vod_sources", "vod_sources": "sources"}.get(kind)
+    if not other:
+        return
+    for item in parse_items(other, _read_lines(_path(config_dir, other))):
+        if item.state == "active" and item.fields["url"] == fields["url"]:
+            raise ConfigItemError(
+                f"a fonte {item.id} já usa esta URL em {FILES[other]}"
+            )
+
+
 def apply(
     kind: str,
     config_dir: Path,
@@ -642,6 +657,7 @@ def _apply(
     if action == "add":
         fields = _VALIDATORS[kind](fields_in)
         _check_duplicates(kind, items, fields, None)
+        _check_other_schedule(kind, config_dir, fields)
         state = state or _DEFAULT_STATE[kind]
         if state not in STATES[kind]:
             raise ConfigItemError(f"estado inválido: {state}")
@@ -688,6 +704,8 @@ def _apply(
                 else _VALIDATORS[kind](merged)
             )
             _check_duplicates(kind, items, fields, item)
+            if fields.get("url") != item.fields.get("url"):
+                _check_other_schedule(kind, config_dir, fields)
             keep_reason = reason
             if not keep_reason and item.state == "quarantine":
                 keep_reason = item.reason
@@ -707,6 +725,8 @@ def _apply(
         elif action == "state":
             if state not in STATES[kind]:
                 raise ConfigItemError(f"estado inválido: {state}")
+            if state == "active":
+                _check_other_schedule(kind, config_dir, item.fields)
             if (
                 kind == "sources"
                 and state == "active"
