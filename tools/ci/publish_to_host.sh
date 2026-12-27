@@ -14,7 +14,9 @@
 #    pasta para um nome temporário e a renomeia (o host nunca vê meio snapshot);
 # 3. sincroniza os arquivos legados de playlists/current/ que o control-room lê
 #    (--delay-updates: todos trocam no fim), relatórios
-#    recentes, performance_history.json e a configuração mutável;
+#    recentes e performance_history.json;
+# 3b. a configuração mutável vai em todo batimento, depois que as mudanças
+#    feitas no Hub do host foram trazidas e aplicadas aqui (AUD-36);
 # 4. troca o ponteiro current.json por último, com rename atômico;
 # 5. mantém no host só os N snapshots mais novos, nunca o apontado;
 # 5c. publica o snapshot do VOD quando ele mudou: manifesto e
@@ -172,6 +174,30 @@ mkdir -p "${DATA_DIR}/vod-recheck"
   "${HOST}:${REMOTE_ROOT}/data/vod-recheck/" "${DATA_DIR}/vod-recheck/" 2>/dev/null ||
   echo "$(stamp) fila de reteste VOD indisponível" >&2
 
+# AUD-36: o que o Hub do host mudou em fontes, filtros, EPG, aliases, descoberta
+# e ajustes é repetido aqui antes de esta configuração voltar para lá. A cópia
+# direta apagava a mudança, que não chegava a run nenhum.
+if [ -n "$REMOTE_CONFIG" ] && [ -n "$CONFIG_DIR" ] && [ -d "$CONFIG_DIR" ]; then
+  changes="${DATA_DIR}/config-changes"
+  remote_changes="${REMOTE_ROOT}/data/config-changes"
+  mkdir -p "$changes/pending"
+  "${RSYNC[@]}" --no-owner --no-group --ignore-missing-args --remove-source-files \
+    --include '*.json' --exclude '*' "${HOST}:${remote_changes}/pending/" "$changes/pending/" ||
+    echo "$(stamp) mudanças de configuração do host indisponíveis" >&2
+  python3 "${REPO}/src/config_sync.py" --config-dir "$CONFIG_DIR" --data-dir "$DATA_DIR" ||
+    echo "$(stamp) mudanças de configuração do host não aplicadas" >&2
+  # Mudança ainda não aplicada, aqui ou lá, adia a cópia para o próximo ciclo.
+  if [ -z "$(find "$changes/pending" -name '*.json' -print -quit)" ] &&
+    "${SSH[@]}" "$HOST" "mkdir -p '${remote_changes}' && test -z \"\$(find '${remote_changes}' -path '*/pending/*.json' -print -quit)\""; then
+    "${RSYNC[@]}" --exclude '*.bak*' "${CONFIG_DIR}/" "${HOST}:${REMOTE_CONFIG}/"
+    if [ -f "$changes/results.json" ]; then
+      "${RSYNC[@]}" "$changes/results.json" "${HOST}:${remote_changes}/"
+    fi
+  else
+    echo "$(stamp) configuração não enviada: há mudança do Hub por aplicar" >&2
+  fi
+fi
+
 # O batimento sem alteração pula o catálogo, os relatórios e o guia.
 if [ "$changed" = 1 ]; then
 # Fixe o conteúdo e o mtime juntos: um rollback durante o rsync não pode
@@ -245,9 +271,6 @@ if [ "$publish" = 1 ]; then
     xargs -0 -r -I{} "${RSYNC[@]}" {} "${HOST}:${REMOTE_ROOT}/data/reports/"
   if [ -f "${DATA_DIR}/performance_history.json" ]; then
     "${RSYNC[@]}" "${DATA_DIR}/performance_history.json" "${HOST}:${REMOTE_ROOT}/data/"
-  fi
-  if [ -n "$REMOTE_CONFIG" ] && [ -n "$CONFIG_DIR" ] && [ -d "$CONFIG_DIR" ]; then
-    "${RSYNC[@]}" --exclude '*.bak*' "${CONFIG_DIR}/" "${HOST}:${REMOTE_CONFIG}/"
   fi
 
   # 4. Prepare os espelhos legados no mesmo filesystem de cada destino.

@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "ok": true,
+  "pending": 0,
+  "rejected": [
+    {
+      "at": "2023-11-14T22:13:20+00:00",
+      "error": "item não encontrado: fonte-a",
+      "id": "fonte-a",
+      "kind": "sources"
+    }
+  ]
+}

@@ -32,6 +32,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Android: a busca junta canais, filmes e séries, com buscas recentes e
   sugestões por categoria.
 
+- Hub: Configurações mostra as alterações que ainda não chegaram à máquina que
+  roda os jobs e as que foram recusadas, com o motivo.
 - Cinema: nas fileiras dos addons, o cartão do Hub diz quando o título está no
   catálogo e quando nenhum addon ligado tem fonte para ele.
 
@@ -51,6 +53,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Servidor em duas máquinas: o que era mudado em Configurações (fontes, filtros,
+  hosts, EPGs, aliases, descoberta e ajustes) não chegava aos jobs e sumia na
+  publicação seguinte. Agora a mudança vai à máquina dos jobs e volta.
 - Android sem servidor: rádios, perfis novos, teto das prateleiras, filtros
   inválidos e nomes de fonte seguem as mesmas regras do servidor. Vetores
   compartilhados passam a conferir os dois lados.

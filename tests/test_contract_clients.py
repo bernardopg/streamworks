@@ -249,6 +249,30 @@ def test_real_responses(tmp_path, monkeypatch):
             return result
 
         with closing(hub):
+            # AUD-36: um host de publicação com uma alteração recusada.
+            marker = crs.DATA_DIR / "run-state/publish-source.json"
+            results = crs.DATA_DIR / crs.config_sync.RESULTS
+            for path, document in (
+                (marker, {"role": "publish-target"}),
+                (
+                    results,
+                    {
+                        "rejected": [
+                            {
+                                "at": "2023-11-14T22:13:20+00:00",
+                                "rejected_at": 4000000000,
+                                "kind": "sources",
+                                "id": "fonte-a",
+                                "error": "item não encontrado: fonte-a",
+                            }
+                        ]
+                    },
+                ),
+            ):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(document), encoding="utf-8")
+            assert capture("config-sync")["enabled"] is True
+            marker.unlink()
             for route in (
                 "categories",
                 "channels?q=news",

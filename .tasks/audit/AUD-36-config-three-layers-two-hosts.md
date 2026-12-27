@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, ops, fase-3]
 related_tasks: [CFG-02, AUD-40]
-last_updated: 2026-12-10
+last_updated: 2026-12-27
 ---
 ## Descrição
 
@@ -35,9 +35,9 @@ Uma fonte de verdade: o ajuste da UI vira pedido na fila, aplicado no cálculo, 
 
 ## Passos de implementação
 
-- [ ] UI do host envia ajuste como item da fila durável.
-- [ ] Runner aplica no config do cálculo e publica de volta.
-- [ ] Documentar a precedência única em `docs/operations/docker-local.md`.
+- [x] UI do host envia ajuste como item da fila durável (`data/config-changes/pending/`).
+- [x] Runner aplica no config do cálculo e publica de volta (`src/config_sync.py`, chamado pelo `publish_to_host.sh`).
+- [x] Documentar a precedência única em `docs/operations/docker-local.md`.
 
 ## Critérios de aceite
 
@@ -45,7 +45,7 @@ Uma fonte de verdade: o ajuste da UI vira pedido na fila, aplicado no cálculo, 
 
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
-- [ ] Teste: ajuste enviado pela UI sintética aparece no próximo job e sobrevive à publicação.
+- [x] Teste: ajuste enviado pela UI sintética aparece no próximo job e sobrevive à publicação (`tests/test_config_sync.py`).
 
 ### Benchmark
 
@@ -58,5 +58,10 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 - [ ] Merge no `main` com o `CI ok` verde.
 
 ## Notas
+
+- 2026-12-27: o alcance era maior que o da auditoria. Desde a CFG-04 e a
+  CFG-05 o Hub edita também fontes, filtros, hosts, EPGs, aliases e seeds, e
+  toda essa edição no host era apagada na publicação seguinte. As três formas
+  de gravação (item, ajuste e arquivo inteiro) passam agora pelo mesmo caminho.
 
 - Fase 3 do [S00](../sprints/S00.md). Raciocínio completo em [pipeline-audit-2026-12-10.md](../../docs/architecture/pipeline-audit-2026-12-10.md).

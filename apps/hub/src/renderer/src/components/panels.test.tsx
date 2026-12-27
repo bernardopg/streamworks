@@ -48,6 +48,7 @@ vi.mock('@/api/client', () => ({
     items: [{ id: 'padrao1', line: 1, state: 'active', reason: '', state_date: '', auto: false, updated_at: '', updated_by: '', pattern: 'padrao1' }],
   }),
   applyConfigItem: vi.fn().mockResolvedValue({ ok: true }),
+  getConfigSync: vi.fn().mockResolvedValue({ ok: true, enabled: false, pending: 0, rejected: [] }),
   saveConfig: vi.fn().mockResolvedValue({ ok: true, name: 'filters', bytes: 10 }),
   getSecrets: vi.fn().mockResolvedValue([]),
   getRuntimeSettings: vi.fn().mockResolvedValue({

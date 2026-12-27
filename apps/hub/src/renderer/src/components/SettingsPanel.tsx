@@ -6,6 +6,7 @@ import AuditPanel from './AuditPanel'
 import SecretsPanel from './SecretsPanel'
 import RuntimeSettingsForm from './RuntimeSettingsForm'
 import ConfigListPanel from './ConfigListPanel'
+import ConfigSyncNotice from './ConfigSyncNotice'
 import type { ConfigItemKind } from '@/api/client'
 import DeviceTokensPanel from './DeviceTokensPanel'
 import AddonsPanel from './AddonsPanel'
@@ -389,6 +390,7 @@ export default function SettingsPanel({ backendReady }: Props) {
         <h1 className="text-xl font-black tracking-tight text-ink-50">Configurações</h1>
         <p className="text-sm text-ink-500">Ajustes do pipeline, fontes, filtros e hosts bloqueados. Consulte o histórico para conferir as alterações.</p>
       </header>
+      <ConfigSyncNotice backendReady={backendReady} />
 
       <div className="rounded-2xl border border-white/10 bg-[#0A0A14]/88 shadow-card backdrop-blur-2xl">
         <div className="flex flex-wrap items-center gap-0.5 border-b border-white/8 px-3 pt-2">
