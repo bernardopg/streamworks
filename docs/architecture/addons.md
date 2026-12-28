@@ -220,7 +220,8 @@ Defesas:
   minutos, somando todos os clientes, bloqueiam novos envios (429) até a janela
   passar. São 387 milhões de códigos possíveis.
 - **Por código:** no máximo 5 envios recusados (URL ruim, addon fora do ar);
-  no quinto o código é descartado. No máximo 32 códigos abertos.
+  no quinto o código é descartado. O envio é reservado antes da inspeção: com
+  cinco no ar, o excesso responde 429. No máximo 32 códigos abertos.
 - **Rede:** o envio passa pela mesma normalização de URL, pela mesma guarda de
   SSRF e pelo mesmo validador de manifesto de `POST /api/addons`. URL recusada
   não chega à TV e o código continua valendo. Addon com `configurationRequired`
@@ -228,9 +229,10 @@ Defesas:
 - **Segredo:** tudo fica na memória do processo; reiniciar o servidor invalida
   os códigos. Nada vai para disco nem log.
 
-Erros vêm com `ok: false` e `error` em português: 400 (corpo ou URL), 401
+Erros vêm com `ok: false` e `error` em português: 400 (corpo, URL, manifesto ou
+texto que não cabe em UTF-8; o estado do código não muda), 401
 (credencial), 404 (código errado, usado ou vencido: a mesma mensagem para os
-três), 409 (`finish` repetido ou vencido) e 429 (bloqueio ou códigos demais,
+três), 409 (`finish` repetido ou vencido) e 429 (bloqueio, envios ou códigos demais,
 com `retry_in` em segundos).
 
 ## Seções do Cinema

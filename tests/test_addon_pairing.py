@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -172,6 +174,60 @@ def test_code_changes_while_the_manifest_is_fetched(desk, clock) -> None:
     rejected(404, lambda: desk.send(late["code"], URL, expire))
 
 
+def test_simultaneous_sends_respect_the_limit(desk) -> None:
+    pair = desk.start()
+    limit = ap.MAX_SENDS_PER_CODE
+    inside = threading.Barrier(limit + 1)
+    release = threading.Event()
+
+    def inspect(url: object) -> tuple[str, dict[str, Any]]:
+        inside.wait(5)
+        release.wait(5)
+        return accept(url) if url == URL else refuse(url)
+
+    urls = [*["ruim"] * (limit - 1), URL]
+    with ThreadPoolExecutor(limit) as pool:
+        sends = [pool.submit(desk.send, pair["code"], url, inspect) for url in urls]
+        try:
+            inside.wait(5)  # as cinco inspeções estão no ar
+            for _ in range(2):  # o excesso não chega a inspecionar
+                excess = rejected(
+                    429, lambda: desk.send(pair["code"], URL, pytest.fail)
+                )
+                assert excess.retry_in == ap.POLL_SECONDS
+        finally:
+            release.set()
+        for send in sends[:-1]:
+            with pytest.raises(AddonContractError):
+                send.result(5)
+        assert sends[-1].result(5)["status"] == "received"
+    assert desk.status(ticket=pair["ticket"])["url"] == URL
+
+
+def test_refusals_keep_the_code_while_a_good_send_is_in_flight(desk) -> None:
+    pair = desk.start()
+
+    def refusals_first(url: object) -> tuple[str, dict[str, Any]]:
+        for _ in range(ap.MAX_SENDS_PER_CODE - 1):
+            with pytest.raises(AddonContractError):
+                desk.send(pair["code"], URL, refuse)
+        return accept(url)
+
+    assert desk.send(pair["code"], URL, refusals_first)["status"] == "received"
+
+
+def test_unexpected_failure_also_counts_as_a_refusal(desk) -> None:
+    pair = desk.start()
+
+    def crash(_url: object) -> tuple[str, dict[str, Any]]:
+        raise OSError("disco")
+
+    for _ in range(ap.MAX_SENDS_PER_CODE):
+        with pytest.raises(OSError, match="disco"):
+            desk.send(pair["code"], URL, crash)
+    assert desk.status(ticket=pair["ticket"])["status"] == "expired"
+
+
 def test_late_refusal_does_not_drop_a_delivered_url(desk) -> None:
     pair = desk.start()
     code = pair["code"]
@@ -312,6 +368,38 @@ def test_routes_credentials_and_silence_in_logs(server, monkeypatch, capfd) -> N
         assert secret not in logged
         for path in crs.DATA_DIR.rglob("*"):
             assert not path.is_file() or secret.encode() not in path.read_bytes()
+
+
+def test_lone_surrogate_never_changes_the_pairing(server) -> None:
+    port, tv, phone, registry = server
+    bad = f"{BASE}-ruim"
+    registry._fetch.add(bad, manifest(name="Lua \ud800"))
+
+    def post(path: str, body: dict, bearer: str = tv) -> tuple[int, dict]:
+        status, _, data = request(port, "POST", path, body, bearer=bearer)
+        return status, json.loads(data)
+
+    pair = post(ap.START_PATH, {})[1]
+    ticket = {"ticket": pair["ticket"]}
+    for url in (f"{bad}/manifest.json", f"{BASE}/\ud800"):
+        status, answer = post(ap.SEND_PATH, {"code": pair["code"], "url": url}, phone)
+        assert status == 400 and answer["ok"] is False
+        status, answer = post(ap.STATUS_PATH, ticket)
+        assert status == 200 and answer["status"] == "waiting"
+    # A instalação comum usa a mesma conferência.
+    assert post("/api/addons", {"url": bad}, phone)[0] == 400
+    assert registry.all() == []
+
+    sent = post(ap.SEND_PATH, {"code": pair["code"], "url": URL}, phone)
+    assert sent[0] == 200
+    failed = {**ticket, "installed": False}
+    assert post(ap.FINISH_PATH, {**failed, "error": "sem \ud800"})[0] == 400
+    status, answer = post(ap.STATUS_PATH, ticket)
+    assert status == 200 and answer["url"] == URL
+    assert post(ap.FINISH_PATH, {**failed, "error": "sem espaço 📺"})[0] == 200
+    status, answer = post(ap.STATUS_PATH, {"receipt": sent[1]["receipt"]}, phone)
+    assert (status, answer["status"]) == (200, "failed")
+    assert answer["error"] == "sem espaço 📺"
 
 
 def test_oversized_body_is_refused(server) -> None:

@@ -91,7 +91,9 @@ class _Pairing:
     expires: float
     receipt: str = ""
     status: str = "waiting"
+    #: Envios reservados, e quantos deles já terminaram em recusa.
     sends: int = 0
+    refusals: int = 0
     url: str = ""
     addon: dict[str, Any] | None = None
     error: str = ""
@@ -167,7 +169,11 @@ class PairingDesk:
             }
 
     def _claim(self, code: str) -> _Pairing:
-        """Confere o código e conta a tentativa, certa ou errada."""
+        """Confere o código e reserva um envio, ou conta o código errado.
+
+        A reserva sai sob a trava, antes da inspeção: envios simultâneos não
+        passam do limite por código.
+        """
         with self._lock:
             now = self._clock()
             while self._wrong and self._wrong[0] <= now - WRONG_CODE_WINDOW_SECONDS:
@@ -185,12 +191,24 @@ class PairingDesk:
             if found is None:
                 self._wrong.append(now)
                 raise PairingError(HTTPStatus.NOT_FOUND, _BAD_CODE)
+            if found.sends >= MAX_SENDS_PER_CODE:
+                raise PairingError(
+                    HTTPStatus.TOO_MANY_REQUESTS,
+                    "há envios demais com este código: aguarde o resultado deles",
+                    POLL_SECONDS,
+                )
             found.sends += 1
             return found
 
     def _refused(self, item: _Pairing) -> None:
+        """Descarta o código quando todos os envios dele terminaram em recusa.
+
+        Conta só as recusas concluídas: um envio bom ainda em inspeção não
+        perde o código por causa dos outros.
+        """
         with self._lock:
-            if item.sends >= MAX_SENDS_PER_CODE and item.status == "waiting":
+            item.refusals += 1
+            if item.refusals >= MAX_SENDS_PER_CODE and item.status == "waiting":
                 self._open = [other for other in self._open if other is not item]
 
     def send(self, code: object, url: object, inspect: Inspector) -> dict[str, Any]:
@@ -198,7 +216,9 @@ class PairingDesk:
         try:
             # Fora da trava: a busca do manifesto pode levar segundos.
             base_url, manifest = inspect(url)
-        except AddonContractError:
+        except Exception:
+            # Falha inesperada também gasta o envio; sem contá-la, o código
+            # ficaria preso no limite sem nunca ser descartado.
             self._refused(item)
             raise
         with self._lock:
@@ -263,9 +283,13 @@ class PairingDesk:
                     )
                 item.status = "cancelled"
             else:
-                item.status = "installed" if installed else "failed"
                 if not installed and isinstance(error, str):
+                    if not addon_contract.encodable(error):
+                        raise PairingError(
+                            HTTPStatus.BAD_REQUEST, "motivo com caractere inválido"
+                        )
                     item.error = " ".join(error.split())[:MAX_ERROR_LENGTH]
+                item.status = "installed" if installed else "failed"
             item.url = ""
             item.expires = max(item.expires, self._clock() + RESULT_SECONDS)
             return {"status": item.status}
