@@ -1,7 +1,7 @@
 ---
 id: ATV-20
 title: "Conexões: foco visível nos botões e textos sem termo técnico"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: ATV-00
 priority: Medium
@@ -23,5 +23,5 @@ Na tela Conexões o botão focado quase não se distingue dos outros, e os texto
 ## Critérios de aceite
 
 - [x] Teste Compose confere os textos novos dos estados conectado, sem servidor e com erro. — `ConnectionsCopyTest`.
-- [ ] Captura na caixa com o foco em cada botão, visível a 3 metros.
-- [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
+- [x] Captura na caixa com o foco em cada botão, visível a 3 metros. — 2026-12-28, candidata 1.28.0 na caixa, só com teclas: campos, "Conectar", "Usar sem servidor", "Testar conexão" e os atalhos, todos com contorno.
+- [x] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`. — PR #307, CI verde.

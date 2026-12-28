@@ -1,7 +1,7 @@
 ---
 id: ATV-22
 title: "Montagem do catálogo no aparelho em segundos, não em meia hora"
-status: In Progress
+status: Done
 assignee: bernardopg
 parent: ATV-00
 priority: High
@@ -26,7 +26,7 @@ Sem servidor, a caixa passou de 30 minutos em "Agrupando canais". O gasto está 
 - [x] Grupos iguais aos da versão anterior em lista sintética grande. — 28.581 canais de 85 listas, saída idêntica byte a byte.
 - [x] Tempo antes e depois na caixa registrado em `docs/platforms/android-benchmarks.md`.
 - [x] Montagem em até 2 minutos na caixa. — 71 a 75 s da abertura à tela inicial, em três rodadas.
-- [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
+- [x] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`. — PR #309, CI verde.
 
 ## Notas
 

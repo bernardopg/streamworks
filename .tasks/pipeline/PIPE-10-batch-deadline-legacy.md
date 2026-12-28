@@ -1,7 +1,7 @@
 ---
 id: PIPE-10
 title: "Prazo do lote vale também sem `on_live`"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: PIPE-00
 priority: Medium
@@ -24,4 +24,4 @@ Em `validate_http_urls` sem `on_live`, estourar o prazo do lote não cancela os 
 
 - [x] Teste de regressão passa e termina perto do prazo. — `tests/test_coverage_http.py`.
 - [x] Nenhum resultado já obtido se perde. — coberto pelos mesmos testes.
-- [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
+- [x] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`. — PR #306, CI verde.

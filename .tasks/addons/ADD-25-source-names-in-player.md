@@ -1,7 +1,7 @@
 ---
 id: ADD-25
 title: "Ajustes do player mostram idioma e qualidade de cada fonte"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: ADD-00
 priority: Medium
@@ -23,5 +23,5 @@ A lista de fontes do player mostra só "Fonte 1", "Fonte 2"… Não dá para esc
 ## Critérios de aceite
 
 - [x] Teste unitário dos rótulos com todos, alguns e nenhum dado. — `AddonSourceLabelTest`.
-- [ ] Conferido na caixa com um título de addon.
-- [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
+- [x] Conferido na caixa com um título de addon. — 2026-12-28, caixa, só com teclas: "4K · StreamWorks", "Legendado · StreamWorks"; nomes repetidos passaram a ter número (#311).
+- [x] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`. — PRs #307 e #311, CI verde.

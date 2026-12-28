@@ -1,7 +1,7 @@
 ---
 id: ATV-19
 title: "Busca na TV: foco vai para os resultados e teclado físico digita"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: ATV-00
 priority: High
@@ -25,5 +25,5 @@ Na caixa de TV, escolher uma sugestão devolve o foco ao teclado na tela. São 8
 
 - [x] Da sugestão ao primeiro resultado: no máximo 1 tecla, em teste Compose. — `TvSearchInputTest`.
 - [x] Teste de tecla física escrevendo e apagando no campo. — `TvSearchInputTest`.
-- [ ] Conferido na caixa só com teclas.
-- [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
+- [x] Conferido na caixa só com teclas. — 2026-12-28, candidata 1.28.0 na caixa, só com teclas: busca com teclado físico, foco no primeiro resultado e título aberto. O corte do cartão sob o campo foi corrigido na #311.
+- [x] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`. — PR #307, CI verde.
