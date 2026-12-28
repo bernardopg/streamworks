@@ -126,6 +126,7 @@ describe('AddonTvForm', () => {
     stashTvCode('KTR4X9')
     render(<AddonTvForm disabled={false} />)
     expect(codeField()).toHaveValue('KTR4X9')
+    expect(urlField()).toHaveFocus()
     act(() => stashTvCode('BCD234'))
     expect(codeField()).toHaveValue('BCD234')
   })

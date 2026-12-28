@@ -168,6 +168,7 @@ test('addon enviado pelo código chega à TV e o Hub mostra que ela instalou', a
   await page.goto(`${backend.baseUrl}/app/#/addon-code/${code}`)
   const form = page.getByRole('form', { name: 'Enviar addon para a TV' })
   await expect(form.getByLabel('Código da TV')).toHaveValue(code)
+  await expect(form.getByLabel('Endereço para enviar')).toBeInViewport()
   const send = async (folder: string) => {
     await form.getByLabel('Endereço para enviar').fill(`${backend.originUrl}/${folder}/manifest.json`)
     await form.getByRole('button', { name: 'Enviar para a TV' }).click()

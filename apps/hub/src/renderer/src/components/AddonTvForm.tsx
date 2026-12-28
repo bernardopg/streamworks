@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ExternalLink, Tv } from 'lucide-react'
 import { fetchAddonPairStatus, sendAddonToTv } from '@/api/client'
 import type { AddonPairStatus } from '@/api/client'
@@ -43,11 +43,16 @@ export default function AddonTvForm({ disabled }: { disabled: boolean }) {
   const [configureUrl, setConfigureUrl] = useState<string | null>(null)
   const [sent, setSent] = useState<Sent | null>(null)
 
-  // O QR da TV abre a PWA com o código; falta só colar a URL.
+  const urlInput = useRef<HTMLInputElement>(null)
+
+  // O QR da TV abre a PWA com o código; falta só colar a URL. O foco traz este
+  // quadro para a vista: o primeiro campo da tela instala no servidor, não na TV.
   useEffect(() => {
     const pull = () => {
       const scanned = takeTvCode()
-      if (scanned) setCode(scanned)
+      if (!scanned) return
+      setCode(scanned)
+      urlInput.current?.focus()
     }
     pull()
     window.addEventListener(ADDON_LINK_EVENT, pull)
@@ -122,7 +127,7 @@ export default function AddonTvForm({ disabled }: { disabled: boolean }) {
         </label>
         <label className={`${LABEL} min-w-[14rem] flex-1`}>
           Endereço para enviar
-          <input value={url} maxLength={4096} type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://…/manifest.json" onChange={event => setUrl(event.target.value)} className={FIELD} />
+          <input ref={urlInput} value={url} maxLength={4096} type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://…/manifest.json" onChange={event => setUrl(event.target.value)} className={FIELD} />
         </label>
         <button type="submit" disabled={disabled || busy || !ready} className="min-h-11 rounded-lg bg-violet-500 px-4 text-sm font-bold text-white transition hover:bg-violet-400 disabled:opacity-50">
           {busy ? 'Conferindo…' : 'Enviar para a TV'}
