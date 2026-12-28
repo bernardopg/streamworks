@@ -22,7 +22,28 @@ data class AddonCatalogRow(
     val search: Boolean = false, val search_only: Boolean = false,
     /** ADD-23: estante da fileira (`anime`, `dorama`..., ou `movie`, `series`, `live`). */
     val section: String = "",
+    @kotlinx.serialization.Transient val query: String = "",
+    @kotlinx.serialization.Transient val pending: Boolean = false,
+    @kotlinx.serialization.Transient val status: String = "",
+    @kotlinx.serialization.Transient val reason: String = "",
 )
+
+@Serializable
+data class MissingCatalog(val type: String = "", val id: String = "", val section: String = "", val name: String = "")
+
+@Serializable
+data class UnansweredAddon(
+    val addon: String = "", val addon_name: String = "", val pending: Boolean = false,
+    val catalogs: List<MissingCatalog> = emptyList(),
+    val status: String = "", val reason: String = "",
+) {
+    fun rows(query: String = "") = catalogs.filter { addon.isNotBlank() && it.id.isNotBlank() && it.type.isNotBlank() }
+        .map { AddonCatalogRow(
+            addon, it.type, it.id, addon_name, it.name, section = it.section, query = query,
+            pending = pending, status = status, reason = reason,
+        ) }
+}
+
 /** Seção do Cinema com fileira de addon; `rows` conta as fileiras. */
 @Serializable
 data class AddonSection(val id: String, val label: String, val rows: Int = 0)
@@ -30,6 +51,7 @@ data class AddonSection(val id: String, val label: String, val rows: Int = 0)
 data class AddonCatalogs(
     val ok: Boolean = false, val catalogs: List<AddonCatalogRow> = emptyList(),
     val sections: List<AddonSection> = emptyList(),
+    val unanswered: List<UnansweredAddon> = emptyList(),
 )
 @Serializable
 data class AddonItem(
@@ -37,11 +59,17 @@ data class AddonItem(
     val genres: List<String> = emptyList(), val description: String = "", val source: String? = null,
 )
 @Serializable
-data class AddonPage(val ok: Boolean = false, val items: List<AddonItem> = emptyList(), val error: String = "")
+data class AddonPage(
+    val ok: Boolean = false, val items: List<AddonItem> = emptyList(), val error: String = "",
+    val unanswered: List<UnansweredAddon> = emptyList(),
+)
 @Serializable
 data class AddonSearchRow(val items: List<AddonItem> = emptyList())
 @Serializable
-data class AddonSearch(val ok: Boolean = false, val rows: List<AddonSearchRow> = emptyList())
+data class AddonSearch(
+    val ok: Boolean = false, val rows: List<AddonSearchRow> = emptyList(),
+    val unanswered: List<UnansweredAddon> = emptyList(),
+)
 @Serializable
 data class AddonVideo(val id: String, val title: String = "", val season: Int? = null, val episode: Int? = null)
 @Serializable
@@ -258,6 +286,23 @@ fun AddonMeta.episodes(series: VodTitle, season: Int): List<VodTitle> = videos
 
 private fun VodTitle.displayName(): String = meta?.title?.ifBlank { title } ?: title
 
+// Metadados vêm de terceiros. Descarte o campo inteiro se puder conter um endereço.
+private val ADDRESS = Regex("""[\w-]+\.[a-zA-Z]{2,}\b""")
+internal fun String.safeAddonText(): String = trim().takeIf { text ->
+    text.isNotEmpty() && text.none { it.isISOControl() || it in "/\\:@?&#%" } &&
+        !text.contains("www.", ignoreCase = true) && !ADDRESS.containsMatchIn(text)
+}.orEmpty()
+
+private fun AddonStream.playerLabel(): String {
+    val language = when (audio.lowercase()) {
+        "dual" -> "Dual áudio"
+        "dub", "leg" -> audioPreferenceLabel(audio.lowercase())
+        else -> audio.safeAddonText()
+    }
+    return listOf(quality.safeAddonText(), language, addon_name.safeAddonText())
+        .filter { it.isNotEmpty() }.distinct().joinToString(" · ")
+}
+
 private val KNOWN_QUALITIES = setOf("4K", "FHD", "HD", "SD")
 
 /**
@@ -278,6 +323,7 @@ fun List<AddonStream>.toPlaybackGroup(title: VodTitle, name: String): ChannelGro
                 source = stream.addon_name,
                 quality = quality,
                 label = listOf(stream.addon_name, stream.name).filter { it.isNotBlank() }.joinToString(" · "),
+                addonLabel = stream.playerLabel(),
                 headers = stream.headers,
             ).also { AddonClearKeyStore.put(stream.url, stream.clear_keys) }
         }

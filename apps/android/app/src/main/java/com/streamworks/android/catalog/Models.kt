@@ -81,6 +81,8 @@ data class ChannelVariant(
     @kotlinx.serialization.Transient val indexHealth: String = "",
     /** Falso na cópia de um item antigo, sem edição gravada: `country` vazio aí não quer dizer "sem país". */
     @kotlinx.serialization.Transient val countryRecorded: Boolean = true,
+    /** Dados reais do addon, sem a qualidade presumida pelo player. */
+    @kotlinx.serialization.Transient val addonLabel: String? = null,
 )
 
 /** Grupo de canais (nome-base + variantes). Espelha /api/channel-groups. */

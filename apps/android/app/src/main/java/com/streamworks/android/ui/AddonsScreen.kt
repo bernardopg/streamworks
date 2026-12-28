@@ -91,6 +91,10 @@ internal fun addonSummary(addon: InstalledAddon): String {
 @Composable
 internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose: () -> Unit, backFocus: FocusRequester? = null) {
     val tv = LocalFormFactor.current == FormFactor.TV
+    var pairing by remember { mutableStateOf(false) }
+    if (tv && pairing) vm.pairingService?.let { service ->
+        AddonPairDialog(service, vm::installPairedAddon, vm::loadAddons) { pairing = false }
+    }
     var url by remember { mutableStateOf("") }
     val addonField = remember { FocusRequester() }
     val canInstall = state.error == null && state.canManageAddons && (!tv || state.standalone)
@@ -138,11 +142,14 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                             "Este aparelho só lê os addons. Para instalar ou remover por aqui, emita o token dele no Hub (Configurações → Aparelhos) com a opção de addons.",
                             color = SW.TextSecondary, style = MaterialTheme.typography.bodyMedium,
                         )
-                        tv && !state.standalone -> Text(
-                            "Para instalar, use o celular ou o Hub: o addon aparece aqui na hora, porque fica no servidor.",
-                            color = SW.TextSecondary, style = MaterialTheme.typography.bodyMedium,
-                        )
+                        tv && !state.standalone -> {
+                            AddonAction("Instalar sem digitar", enabled = !state.addonBusy, primary = true) { pairing = true }
+                        }
                         else -> {
+                            if (tv) Text(
+                                "Para instalar sem digitar, conecte a TV ao servidor em Conexões.",
+                                color = SW.TextSecondary, style = MaterialTheme.typography.bodyMedium,
+                            )
                             AddonField(
                                 "URL do addon (https://…/manifest.json)", url, KeyboardType.Uri, Modifier.focusRequester(addonField),
                                 onDone = { if (looksLikeAddonUrl(url)) { vm.installAddon(url); url = "" } },
@@ -340,7 +347,7 @@ internal fun localNetworkLabel(allowed: Boolean, permitted: Boolean): String = w
 }
 
 @Composable
-private fun AddonAction(label: String, enabled: Boolean, primary: Boolean = false, danger: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun AddonAction(label: String, enabled: Boolean, primary: Boolean = false, danger: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     // Na TV, o botão que se desabilita no clique guarda o foco: sem isto a tela
     // voltava ao topo e o aviso do resultado saía de vista.
     val tv = LocalFormFactor.current == FormFactor.TV

@@ -134,6 +134,9 @@ android {
         unitTests {
             // Strings, tema e manifesto de verdade para as telas (COV-09).
             isIncludeAndroidResources = true
+            // As classes rodam em processos separados: a suíte inteira num só
+            // passava de cinco minutos. O teto poupa a memória do aparelho de trabalho.
+            all { it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4) }
         }
     }
 
@@ -204,6 +207,8 @@ dependencies {
 
     // Rede + serialização + imagens.
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    // Só o gerador do QR de instalação na TV, sem câmera nem leitor.
+    implementation("io.nayuki:qrcodegen:1.8.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")

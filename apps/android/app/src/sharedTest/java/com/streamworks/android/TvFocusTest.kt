@@ -388,7 +388,7 @@ class TvFocusTest {
         compose.onNodeWithContentDescription("Fechar configurações").assertIsFocused()
         key(KeyEvent.KEYCODE_DPAD_DOWN, 2)
         compose.onNodeWithText("Endereço do servidor").assertIsFocused()
-        for (expected in listOf("Endereço do servidor · 1", "Token de catálogo · •")) {
+        for (expected in listOf("Endereço do servidor · 1", "Código de acesso · •")) {
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             compose.onNodeWithContentDescription("1").assertIsFocused()
             key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -396,7 +396,7 @@ class TvFocusTest {
             compose.onNodeWithText(expected).assertIsFocused()
             key(KeyEvent.KEYCODE_DPAD_DOWN)
         }
-        val http = compose.onNodeWithText("Permitir http:// (rede local sem TLS)")
+        val http = compose.onNodeWithText("Permitir conexão sem proteção só em uma rede de confiança")
         http.assertIsFocused().assertIsOff()
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         http.assertIsOn()
@@ -410,7 +410,7 @@ class TvFocusTest {
             Tv { Column { ControlRoomPanel(url, false, null, { _, _, _ -> }, { url = "" }, initiallyExpanded = true) } }
         }
         awaitDpad()
-        val standalone = compose.onNodeWithText("Usar standalone")
+        val standalone = compose.onNodeWithText("Usar sem servidor")
         standalone.performSemanticsAction(SemanticsActions.RequestFocus)
         standalone.assertIsFocused()
         key(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -418,7 +418,7 @@ class TvFocusTest {
         compose.onNodeWithText("Conectar").assertIsFocused()
         // A linha do http cabe inteira dentro do halo de foco.
         key(KeyEvent.KEYCODE_DPAD_UP)
-        compose.onNodeWithText("Permitir http:// (rede local sem TLS)").assertIsFocused().assertHeightIsAtLeast(32.dp)
+        compose.onNodeWithText("Permitir conexão sem proteção só em uma rede de confiança").assertIsFocused().assertHeightIsAtLeast(32.dp)
     }
 
     @Test fun addonFieldsLetDpadPassAndOpenTheAppKeyboard() {

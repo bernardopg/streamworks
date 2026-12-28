@@ -7,6 +7,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -364,7 +365,26 @@ internal fun CinemaScreen(
         }
     }
     var query by remember { mutableStateOf(state.query) }
+    var confirmed by remember { mutableStateOf<String?>(null) }
+    val firstPoster = remember { FocusRequester() }
+    val keyboard = remember { FocusRequester() }
+    fun edit(value: String) {
+        confirmed = null
+        query = value
+    }
+    fun confirm() {
+        confirmed = query.takeIf { it.isNotBlank() }
+    }
+    LaunchedEffect(confirmed, state.query, state.loading, state.items.firstOrNull()?.id) {
+        if (confirmed != state.query || state.loading) return@LaunchedEffect
+        if (state.items.isEmpty()) requestFocusSoon(keyboard) else {
+            posters.scrollToItem(0)
+            requestFocusSoon(firstPoster)
+        }
+        confirmed = null
+    }
     fun closeSearch() {
+        confirmed = null
         query = ""
         searchOpen = false
         returnId = null
@@ -401,7 +421,10 @@ internal fun CinemaScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().safeAreaPadding().imePadding().padding(horizontal = 18.dp).behindOverlay(detail != null)) {
+    val input = if (tvSearch && searchOpen && state.series == null && detail == null) {
+        Modifier.tvSearchKeys({ query }, ::edit, ::confirm)
+    } else Modifier
+    Column(Modifier.fillMaxSize().then(input).safeAreaPadding().imePadding().padding(horizontal = 18.dp).behindOverlay(detail != null)) {
         val series = state.series
         if (series == null) {
             ScreenHeader(
@@ -413,7 +436,7 @@ internal fun CinemaScreen(
             }, Modifier.focusRequester(searchButton)) }
             if (searchOpen && tvSearch) {
                 // Na TV: teclado do app (o do sistema pode não ter D-pad) e
-                // busca disparada com uma pausa, porque não há tecla "buscar".
+                // resultados durante a digitação. Buscar só transfere o foco.
                 Text(
                     query.ifEmpty { "Buscar em $tabTitle" },
                     color = if (query.isEmpty()) SW.TextMuted else SW.TextPrimary,
@@ -421,7 +444,10 @@ internal fun CinemaScreen(
                     maxLines = 1,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).background(SW.GlassFill, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
                 )
-                TvKeyboard(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 10.dp), requestInitialFocus = remember { returnId == null })
+                TvKeyboard(
+                    query, ::edit, Modifier.fillMaxWidth().focusRequester(keyboard).padding(bottom = 10.dp),
+                    requestInitialFocus = remember { returnId == null }, onSubmit = ::confirm,
+                )
                 LaunchedEffect(query) {
                     if (query == state.query) return@LaunchedEffect
                     kotlinx.coroutines.delay(TV_SEARCH_DEBOUNCE_MS)
@@ -444,6 +470,17 @@ internal fun CinemaScreen(
                     SelectChip(title, kind == state.kind, { vm.load(kind, query) }, if (kind == entryTab) Modifier.focusRequester(firstTab) else Modifier)
                 }
             }
+            if (state.canSort && state.kind != "addons") {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    fun order(alphabetical: Boolean) {
+                        if (state.alphabetical == alphabetical) return
+                        posters.requestScrollToItem(0)
+                        vm.sortTitles(alphabetical)
+                    }
+                    SelectChip("Destaques", !state.alphabetical, { order(false) })
+                    SelectChip("A–Z", state.alphabetical, { order(true) })
+                }
+            }
             // ADD-23: a seção filtra as fileiras; a busca já olha todos os addons.
             if (state.kind == ADDONS_TAB.first && state.sections.isNotEmpty() && state.query.isBlank()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
@@ -454,7 +491,19 @@ internal fun CinemaScreen(
                 }
             }
         } else {
-            ScreenHeader(series.displayTitle(), titleFacts(series).ifBlank { "Série" }, ::closeSeries)
+            ScreenHeader(series.displayTitle(), titleFacts(series).ifBlank { "Série" }, ::closeSeries) {
+                val poster = detailPoster(series, null)
+                val width = if (LocalFormFactor.current == FormFactor.TV) 72.dp else 52.dp
+                Box(Modifier.width(width).aspectRatio(2f / 3f).semantics {
+                    contentDescription = if (poster == null) "Iniciais de ${series.displayTitle()}" else "Capa de ${series.displayTitle()}"
+                }) {
+                    ChannelLogo(
+                        poster.orEmpty(), series.displayTitle(), series.id,
+                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)),
+                        fallbackLogos = listOf(series.logo), imagePadding = PaddingValues(0.dp),
+                    )
+                }
+            }
             series.meta?.overview?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     it, Modifier.widthIn(max = 720.dp).padding(bottom = 6.dp), color = SW.TextSecondary,
@@ -477,7 +526,9 @@ internal fun CinemaScreen(
         }
         if (state.loading && state.items.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = SW.Violet)
         state.error?.let { StateMessage(it, "Tentar novamente", ::retry, SW.Rose, !searchOpen || series != null) }
-        if (state.error == null && !state.loading && state.items.isEmpty()) {
+        val showMissing = series == null && state.kind == "addons" && state.missingRows.isNotEmpty()
+        if (showMissing) AddonRetry(state.missingRows, state.loading, vm::retryAddon)
+        if (!showMissing && state.error == null && !state.loading && state.items.isEmpty()) {
             StateMessage(state.message ?: if (state.query.isNotBlank()) "Nada encontrado para \"${state.query}\"." else "Nenhum título disponível aqui.", "Tentar novamente", ::retry, requestFocus = !searchOpen || series != null)
         }
         val firstEpisode = remember { FocusRequester() }
@@ -494,6 +545,7 @@ internal fun CinemaScreen(
             when {
                 it.id == returnId -> Modifier.focusRequester(returnFocus)
                 series != null && it.id == firstId -> Modifier.focusRequester(firstEpisode)
+                tvSearch && searchOpen && it.id == firstId -> Modifier.focusRequester(firstPoster)
                 else -> Modifier
             }
         }

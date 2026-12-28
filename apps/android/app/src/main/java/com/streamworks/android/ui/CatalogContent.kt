@@ -111,6 +111,7 @@ internal fun LazyListScope.homeContent(
     onLive: () -> Unit,
     /** Alcança o chip da categoria aberta, para o voltar da TV devolver o foco a ele. */
     openChip: FocusRequester? = null,
+    covered: Boolean = false,
 ) {
     if (phoneHome != null) {
         if (phoneHome.hero.isNotEmpty()) item(key = "hero") {
@@ -152,26 +153,8 @@ internal fun LazyListScope.homeContent(
     // Os chips abrem a tela: quando o guia chega, as fileiras entram abaixo
     // deles e nem o foco nem a rolagem mudam de lugar.
     if (live || selectedCategory != null) item(key = "chips") {
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-        ) {
-            item(key = "chip-all") {
-                CategoryChip("Todos", if (tv) allChannelsCount(snap) else 0, live) {
-                    onLive()
-                }
-            }
-            items(snap.categories, key = { "chip-" + it.slug }) { cat ->
-                val count = categoryPages?.takeIf { it.slug == cat.slug && it.loaded }?.total ?: cat.count
-                val open = selectedCategory == cat.slug
-                CategoryChip(
-                    cat.title, if (tv) count else 0, open,
-                    if (open && openChip != null) Modifier.focusRequester(openChip) else Modifier,
-                ) {
-                    vm.selectCategory(cat.slug)
-                }
-            }
-        }
+        val indexed by vm.indexCategories.collectAsStateWithLifecycle()
+        CategoryChips(snap, indexed, categoryPages, selectedCategory, tv, covered, openChip, onLive, vm::selectCategory)
     }
 
     val libraryOnly = homeFocus == HomeFocus.FAVORITES || homeFocus == HomeFocus.RECENTS
@@ -472,19 +455,27 @@ internal fun LazyListScope.searchContent(
     /** ATV-14: o que a busca mostra sobre o escopo do catálogo na tela. */
     scopeAction: SearchScopeAction = SearchScopeAction.HIDDEN,
     scopeFocus: SearchScopeFocus? = null,
+    tvSearch: SearchScreenFocus? = null,
 ) {
+    fun choose(term: String) {
+        vm.setQuery(term)
+        tvSearch?.confirm(term)
+    }
     // Na TV a busca digita pelo teclado do app: o do sistema pode não ter D-pad.
     if (tv) item(key = "search-tv-keyboard") {
         // A barra de busca cobre os primeiros dp da lista; sem a folga ela corta a 1ª fileira.
-            TvKeyboard(
-                query,
-                vm::setQuery,
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 18.dp, end = 18.dp, top = 14.dp)
-                    // Pedir foco aqui leva à primeira tecla do teclado.
-                    .then(if (scopeFocus != null) Modifier.focusRequester(scopeFocus.keyboard) else Modifier),
-            )
+        TvKeyboard(
+            query,
+            { tvSearch?.cancel(); vm.setQuery(it) },
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 18.dp, top = 14.dp)
+                // Pedir foco aqui leva à primeira tecla do teclado.
+                .then(if (scopeFocus != null) Modifier.focusRequester(scopeFocus.keyboard) else Modifier),
+            requestInitialFocus = remember { tvSearch?.initial ?: true },
+            onSubmit = tvSearch?.let { focus -> { vm.submitSearch(); focus.confirm(query) } },
+        )
+        androidx.compose.runtime.SideEffect { tvSearch?.initial = false }
     }
     if (query.isBlank()) {
         if (searchHistory.isNotEmpty()) {
@@ -509,7 +500,7 @@ internal fun LazyListScope.searchContent(
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     items(searchHistory, key = { "rec-$it" }) { term ->
-                        SuggestionChip(term) { vm.setQuery(term) }
+                        SuggestionChip(term) { choose(term) }
                     }
                 }
             }
@@ -524,7 +515,7 @@ internal fun LazyListScope.searchContent(
                     .padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                SearchSuggestions(categories) { vm.setQualityFilter(null); vm.setQuery(it) }
+                SearchSuggestions(categories) { vm.setQualityFilter(null); choose(it) }
             }
         }
         return
@@ -556,18 +547,23 @@ internal fun LazyListScope.searchContent(
             StateMessage("Parte do Cinema está indisponível.", "Tentar novamente", vm::retryCinemaSearch, requestFocus = false)
         }
     }
-    cinemaRow("Filmes", current?.movies.orEmpty()) { vm.submitSearch(); vm.play(it.toPlaybackGroup()) }
-    cinemaRow("Séries", current?.series.orEmpty()) { vm.submitSearch(); vm.openSearchSeries(it) }
+    cinemaRow("Filmes", current?.movies.orEmpty(), tvSearch?.cinema) { vm.submitSearch(); vm.play(it.toPlaybackGroup()) }
+    cinemaRow("Séries", current?.series.orEmpty(), tvSearch?.cinema?.takeIf { current?.movies.isNullOrEmpty() }) { vm.submitSearch(); vm.openSearchSeries(it) }
     if (results.isEmpty()) {
         if (cinema == null || (current != null && !current.failed && current.movies.isEmpty() && current.series.isEmpty())) {
             item(key = "search-empty") {
-                EmptyState(
+                // A mensagem precisa caber junto com o teclado em uma TV de 540 dp.
+                if (tv) Text(
+                    "Nenhum resultado",
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                    color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium,
+                ) else EmptyState(
                     icon = Icons.Filled.Search,
                     title = "Nenhum resultado",
                     subtitle = "Tente só uma palavra do título ou escolha uma categoria.",
                 )
                 Column(Modifier.padding(horizontal = 18.dp)) {
-                    SearchSuggestions(categories) { vm.setQualityFilter(null); vm.setQuery(it) }
+                    SearchSuggestions(categories) { vm.setQualityFilter(null); choose(it) }
                     SuggestionChip("Limpar busca") { vm.setQualityFilter(null); vm.setQuery("") }
                 }
             }
@@ -664,16 +660,58 @@ internal fun SearchSuggestions(categories: List<Category>, choose: (String) -> U
 internal fun LazyListScope.cinemaRow(
     label: String,
     titles: List<com.streamworks.android.data.VodTitle>,
+    first: androidx.compose.ui.focus.FocusRequester? = null,
     open: (com.streamworks.android.data.VodTitle) -> Unit,
 ) {
     if (titles.isEmpty()) return
     item(key = "cinema-$label") {
         Column(Modifier.padding(horizontal = 18.dp)) {
             Text(label, Modifier.semantics { heading() }, color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            LazyRow(
+                modifier = if (first == null) Modifier else Modifier.focusRequester(first),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
                 items(titles, key = { it.id }) { title ->
                     SuggestionChip(listOfNotNull(title.displayTitle(), title.year).joinToString(" · ")) { open(title) }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CategoryChips(
+    snap: CatalogSnapshot, indexed: List<Category>, categoryPages: CategoryPages?, selectedCategory: String?,
+    tv: Boolean, covered: Boolean, openChip: FocusRequester?, onLive: () -> Unit, select: (String) -> Unit,
+) {
+    val live = selectedCategory == null
+    // O estado salvo da fileira pode apontar para outra categoria ao voltar.
+    val totals = remember(indexed) { indexed.associate { it.slug to it.count } }
+    val active = snap.categories.indexOfFirst { it.slug == selectedCategory } + 1
+    val chips = androidx.compose.foundation.lazy.rememberLazyListState(active)
+    // Ao fechar a categoria na TV, o foco fica no chip que a abriu.
+    LaunchedEffect(active, covered) {
+        if (!covered && (active > 0 || !tv)) chips.scrollToItem(active)
+    }
+    LazyRow(
+        state = chips,
+        contentPadding = PaddingValues(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        item(key = "chip-all") {
+            CategoryChip("Todos", if (tv) allChannelsCount(snap) else 0, live) {
+                onLive()
+            }
+        }
+        items(snap.categories, key = { "chip-" + it.slug }) { cat ->
+            val count = categoryPages?.takeIf { it.slug == cat.slug && it.loaded }?.total
+                ?: totals[cat.slug] ?: cat.count
+            val open = selectedCategory == cat.slug
+            CategoryChip(
+                cat.title, if (tv) count else 0, open,
+                if (open && openChip != null) Modifier.focusRequester(openChip) else Modifier,
+            ) {
+                select(cat.slug)
             }
         }
     }

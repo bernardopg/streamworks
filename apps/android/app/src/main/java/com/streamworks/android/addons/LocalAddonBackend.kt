@@ -8,6 +8,8 @@ import com.streamworks.android.data.AddonItem
 import com.streamworks.android.data.AddonListInfo
 import com.streamworks.android.data.AddonMeta
 import com.streamworks.android.data.AddonNeedsConfiguration
+import com.streamworks.android.data.MissingCatalog
+import com.streamworks.android.data.UnansweredAddon
 import com.streamworks.android.data.AddonPage
 import com.streamworks.android.data.AddonPreferences
 import com.streamworks.android.data.AddonSearch
@@ -108,12 +110,14 @@ class LocalAddonBackend(
         val addon = active.firstOrNull { it.first.key == row.addon }?.first
             ?: return@withContext AddonPage(error = "addon não instalado")
         try {
-            AddonPage(ok = true, items = catalogItems(addon, row.type, row.id, "", active.mapNotNull { it.second }))
+            AddonPage(ok = true, items = catalogItems(addon, row.type, row.id, row.query, active.mapNotNull { it.second }))
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             failed(addon, error)
-            AddonPage(error = error.message.orEmpty())
+            AddonPage(error = error.message.orEmpty(), unanswered = listOf(
+                UnansweredAddon(row.addon, row.addon_name, catalogs = listOf(MissingCatalog(row.type, row.id, row.section))),
+            ))
         }
     }
 
@@ -157,11 +161,16 @@ class LocalAddonBackend(
             targets.map { (addon, type, id) ->
                 async {
                     try { catalogItems(addon, type, id, text, manifests) } catch (error: CancellationException) { throw error }
-                    catch (_: Exception) { emptyList() }
+                    catch (_: Exception) { null }
                 }
             }.awaitAll()
         }
-        AddonSearch(ok = true, rows = rows.filter { it.isNotEmpty() }.map { AddonSearchRow(it) })
+        val missing = targets.mapIndexedNotNull { index, (addon, type, id) ->
+            if (rows[index] != null) null else UnansweredAddon(
+                addon.key, manifestOf(addon)?.name ?: addon.name, catalogs = listOf(MissingCatalog(type, id)),
+            )
+        }
+        AddonSearch(ok = true, rows = rows.filterNotNull().filter { it.isNotEmpty() }.map { AddonSearchRow(it) }, unanswered = missing)
     }
 
     override suspend fun addonMeta(type: String, id: String): AddonMeta? = withContext(Dispatchers.IO) {

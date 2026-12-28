@@ -34,8 +34,6 @@ import com.streamworks.android.data.seasons
 import com.streamworks.android.data.toPlaybackGroup
 import com.streamworks.android.data.toVodTitle
 import com.streamworks.android.data.unplayableReason
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -56,6 +54,7 @@ data class RemoteHubState(
     val section: String = "",
     /** Aba Addons: há fileiras que a grade ainda não pediu. */
     val moreAddonRows: Boolean = false,
+    val missingRows: List<AddonCatalogRow> = emptyList(),
     /** Consultando os addons pelos streams do título aberto na ficha. */
     val resolving: Boolean = false,
     /** Por que o título da ficha não tocou (nenhum stream, só torrent...). */
@@ -76,6 +75,7 @@ data class RemoteHubState(
     val addonAudio: String = "",
     /** Sem servidor: addons e listas no aparelho (ADD-05). */
     val standalone: Boolean = false,
+    val canSort: Boolean = false, val alphabetical: Boolean = false,
     /** Standalone: addons e listas podem usar a rede da casa e o tailnet. */
     val allowLocal: Boolean = false,
 )
@@ -93,7 +93,7 @@ class RemoteHubViewModel internal constructor(
     /** Addons do servidor ou, sem servidor, do próprio aparelho (ADD-05). */
     private var addonApi: AddonBackend? = null
     private var job: Job? = null
-    private var addonRows: List<AddonCatalogRow> = emptyList()
+    private var discovered = AddonCatalogs()
     private var addonMeta: AddonMeta? = null
     private var resolveJob: Job? = null
     private var discovery: Job? = null
@@ -120,7 +120,7 @@ class RemoteHubViewModel internal constructor(
         disconnect()
         client = null
         addonApi = null
-        addonRows = emptyList()
+        discovered = AddonCatalogs()
         mutable.value = RemoteHubState(addonAudio = addonPrefs.audio)
         if (base.isBlank()) {
             // Standalone: os addons e as listas ficam no aparelho; VOD do
@@ -184,6 +184,13 @@ class RemoteHubViewModel internal constructor(
             )
         }
     }
+    internal val pairingService: com.streamworks.android.data.AddonPairService? get() = client
+
+    internal suspend fun installPairedAddon(url: String) {
+        check(state.value.canManageAddons && !state.value.addonBusy)
+        checkNotNull(addonApi).addonInstall(url)
+    }
+
     fun installAddon(url: String) = manageAddons("Addon instalado.", at = "install") { it.addonInstall(url) }
     /** Busca a página de configuração de um addon instalado para abrir no navegador. */
     fun configureAddon(id: String) {
@@ -215,8 +222,8 @@ class RemoteHubViewModel internal constructor(
         val api = addonApi ?: return
         discovery = viewModelScope.launch {
             val found = try { api.addonCatalogs() } catch (error: CancellationException) { throw error } catch (_: Exception) { AddonCatalogs() }
-            addonRows = found.catalogs
-            mutable.value = state.value.copy(hasAddons = found.catalogs.isNotEmpty(), sections = found.sections)
+            discovered = found
+            mutable.value = state.value.copy(hasAddons = found.catalogs.isNotEmpty() || found.unanswered.isNotEmpty(), sections = found.sections)
         }
     }
     fun disconnect() {
@@ -233,6 +240,13 @@ class RemoteHubViewModel internal constructor(
         clearNotice()
         mutable.value = state.value.returnToPosters(saved)
         posters = null
+    }
+
+    fun sortTitles(alphabetical: Boolean) {
+        val current = state.value
+        if (!current.canSort || current.alphabetical == alphabetical) return
+        mutable.value = current.copy(alphabetical = alphabetical)
+        load()
     }
 
     fun load(requested: String = state.value.kind, query: String = state.value.query, offset: Int = 0) {
@@ -283,7 +297,7 @@ class RemoteHubViewModel internal constructor(
 
     private suspend fun loadAddonRows(api: AddonBackend): List<AddonCatalogRow> {
         val found = api.addonCatalogs()
-        addonRows = found.catalogs
+        discovered = found
         mutable.value = state.value.copy(sections = found.sections)
         return found.catalogs
     }
@@ -295,24 +309,43 @@ class RemoteHubViewModel internal constructor(
      */
     private suspend fun fetchAddonTitles(api: AddonBackend, query: String) {
         if (query.trim().length >= 2) {
-            val found = api.addonSearch(query).rows.flatMap { it.items }.map { it.toVodTitle() }
+            val result = api.addonSearch(query)
+            val found = result.rows.flatMap { it.items }.map { it.toVodTitle() }
             mutable.value = state.value.appendAddonRows(found, 0, more = false)
+                .copy(missingRows = result.unanswered.flatMap { it.rows(query.trim()) })
             return
         }
-        // Standalone não passa por discoverAddons: as fileiras vêm aqui.
-        val rows = addonRows.ifEmpty { loadAddonRows(api) }.shownRows(state.value.section)
+        val section = state.value.section
+        val rows = discovered.catalogs.ifEmpty { loadAddonRows(api) }.shownRows(section)
         var read = state.value.offset
-        var found: List<VodTitle>
+        val missing = if (read == 0) discovered.unanswered.flatMap { it.rows() }.shownRows(section).toMutableList()
+            else state.value.missingRows.toMutableList()
+        var batch: AddonBatch
         do {
-            val batch = rows.drop(read).take(MAX_ADDON_ROWS)
-            read += batch.size
-            found = kotlinx.coroutines.coroutineScope {
-                // Um addon fora do ar não derruba os outros: a fileira dele vem vazia.
-                batch.map { row -> async { try { api.addonCatalog(row).items } catch (error: CancellationException) { throw error } catch (_: Exception) { emptyList() } } }
-                    .awaitAll().flatten()
-            }.map { it.toVodTitle() }
-        } while (found.isEmpty() && read < rows.size)
-        mutable.value = state.value.appendAddonRows(found, read, more = read < rows.size)
+            val requested = rows.drop(read).take(MAX_ADDON_ROWS)
+            read += requested.size
+            batch = fetchAddonBatch(api, requested) { partial ->
+                mutable.value = state.value.appendAddonRows(partial.titles, read, more = read < rows.size)
+                    .copy(loading = true, missingRows = missing + partial.missing)
+            }
+            missing += batch.missing
+        } while (batch.titles.isEmpty() && read < rows.size)
+        mutable.value = state.value.appendAddonRows(batch.titles, read, more = read < rows.size)
+            .copy(missingRows = missing.distinct())
+    }
+
+    fun retryAddon(onlyPending: Boolean) {
+        val api = addonApi ?: return
+        val current = state.value
+        if (current.loading || current.series != null || current.kind != "addons") return
+        val (retry, keep) = current.missingRows.partition { !onlyPending || it.pending }
+        if (retry.isEmpty()) return
+        mutable.value = current.copy(loading = true)
+        job = viewModelScope.launch {
+            val batch = retryMissing(api, retry)
+            mutable.value = state.value.appendAddonRows(batch.titles, current.offset, current.moreAddonRows)
+                .copy(missingRows = keep + batch.missing.map { it.copy(pending = false) }, message = null)
+        }
     }
 
     /**
@@ -447,14 +480,16 @@ internal fun List<AddonCatalogRow>.shownRows(section: String): List<AddonCatalog
 
 internal fun RemoteHubState.loadingTitles(kind: String, query: String, offset: Int) =
     copy(
+        canSort = kind == this.kind && canSort,
+        alphabetical = kind == this.kind && alphabetical,
         kind = kind, query = query, offset = offset, season = null, message = null, series = null,
-        seasons = emptyList(), items = emptyList(), total = 0, loading = true, error = null, notice = null, moreAddonRows = false,
+        seasons = emptyList(), items = emptyList(), total = 0, loading = true, error = null, notice = null, moreAddonRows = false, missingRows = emptyList(),
     )
 
 internal suspend fun MutableStateFlow<RemoteHubState>.fetchTitles(api: RemoteHubClient) {
     val request = value
     try {
-        val page = api.titles(request.kind, request.query, request.offset)
+        val page = api.titles(request.kind, request.query, request.offset, request.alphabetical)
         // A descoberta de addons pode ter completado durante o pedido.
         value = value.appendTitles(page)
     } catch (error: CancellationException) {
