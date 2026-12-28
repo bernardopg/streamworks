@@ -95,6 +95,8 @@ export interface VodItem {
   source: string;
   season?: number | null;
   episode?: number | null;
+  /** Nome do episódio; `null` quando ninguém o tem, ausente em servidor antigo. */
+  episode_title?: string | null;
   audio?: string;
   meta?: VodMeta | null;
   /** Visão por título: gêneros canônicos, o principal primeiro. */
