@@ -7,6 +7,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- Android: na TV e no celular, a fileira "Esportes a seguir" continua no começo quando a ordem dos canais muda com o guia. Antes ela podia reabrir rolada até o fim. Fileira que a pessoa rolou, ou com o foco dentro, não se move (ATV-26).
+
+### Segurança
+
+- Android: ferramentas de lint e de medição do módulo de benchmark usam versões corrigidas de Bouncy Castle, Guava, Wire, Commons Lang e HttpClient. Nenhuma delas vai para o APK.
+
 ## [1.28.0] - 2026-12-28
 
 ### Adicionado
