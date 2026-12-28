@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
@@ -146,6 +147,9 @@ internal fun openingLabel(group: ChannelGroup, currentUrl: String): String {
     val index = sources.indexOfFirst { it.url == currentUrl }
     return if (sources.size < 2 || index < 0) "" else "Abrindo a fonte ${index + 1} de ${sources.size}…"
 }
+
+/** Do centro do vídeo ao texto de carregando: passa do botão de pausar, que tem 64 dp e o halo do foco. */
+private val STATUS_BELOW_CENTER = 56.dp
 
 // ---- Player overlay ------------------------------------------------------
 
@@ -456,17 +460,17 @@ fun PlayerOverlay(
                         slowOpening = true
                     }
                     if (playerState == PlayerState.BUFFERING && error == null && !casting) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = SW.VioletSoft, strokeWidth = 3.dp, modifier = Modifier.size(44.dp))
-                            if (recovering || liveSwitch != null || (lastOnAirMs != null && !controller.liveHasPlayed)) {
-                                Spacer(Modifier.height(10.dp))
-                                Text("Reconectando ao vivo…", color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge)
-                            } else if (!opened && (slowOpening || autoTries > 0) && !isInPip) {
-                                openingLabel(group, currentUrl).takeIf { it.isNotEmpty() }?.let {
-                                    Spacer(Modifier.height(24.dp))
-                                    Text(it, color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge)
-                                }
-                            }
+                        // O anel fica no centro exato, em volta do botão de pausar; o texto desce
+                        // abaixo dele. Numa coluna, o texto empurrava o anel para cima e ficava
+                        // atrás do botão com os controles na tela (caixa, 2026-12-27).
+                        CircularProgressIndicator(color = SW.VioletSoft, strokeWidth = 3.dp, modifier = Modifier.size(44.dp))
+                        val status = when {
+                            recovering || liveSwitch != null || (lastOnAirMs != null && !controller.liveHasPlayed) -> "Reconectando ao vivo…"
+                            !opened && (slowOpening || autoTries > 0) && !isInPip -> openingLabel(group, currentUrl)
+                            else -> ""
+                        }
+                        if (status.isNotEmpty()) {
+                            Text(status, color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.offset(y = STATUS_BELOW_CENTER))
                         }
                     }
 

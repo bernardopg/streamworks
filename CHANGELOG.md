@@ -98,6 +98,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   Antes passava minutos só com o círculo girando.
 - Android: o botão de pausar continua na tela, e com o foco, enquanto o vídeo
   carrega.
+- Android TV: o contorno do cartão focado não encosta mais no nome, na
+  programação e no ano. No Cinema, o ano fica alinhado na fileira.
 - Android e servidor: sinopse e nome de addon com `&amp;` e outras entidades
   HTML aparecem como texto normal.
 - Android: o filtro de país mostra o nome de todos os países, não o código.

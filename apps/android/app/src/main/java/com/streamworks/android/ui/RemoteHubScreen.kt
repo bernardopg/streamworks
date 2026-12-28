@@ -597,6 +597,7 @@ private fun VodPoster(item: VodTitle, onOpen: (VodTitle) -> Unit, modifier: Modi
         else -> null
     }?.takeIf { item.addonRef() != null }
     val unavailable = badge != null && item.source == "none"
+    val textInset = if (LocalFormFactor.current == FormFactor.TV) TV_CARD_TEXT_INSET else 0.dp
     Column(
         modifier
             .then(if (badge == null) Modifier else Modifier.semantics { stateDescription = badge })
@@ -604,7 +605,7 @@ private fun VodPoster(item: VodTitle, onOpen: (VodTitle) -> Unit, modifier: Modi
             // Só o contorno, como no cartão da tela inicial: o véu do foco
             // deixava o título embaixo do pôster turvo na TV.
             .clickable(interactionSource = null, indication = null) { onOpen(item) }
-            .padding(4.dp),
+            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 7.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
@@ -631,8 +632,8 @@ private fun VodPoster(item: VodTitle, onOpen: (VodTitle) -> Unit, modifier: Modi
                 Modifier.align(Alignment.BottomStart).padding(6.dp).background(SW.Ink.copy(alpha = 0.82f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
             ) { Text(if (item.season_count == 1) "1 temporada" else "${item.season_count} temporadas", color = SW.TextSecondary, style = MaterialTheme.typography.labelSmall) }
         }
-        Text(item.displayTitle(), color = SW.TextPrimary, style = MaterialTheme.typography.titleSmall, maxLines = titleLines(2), overflow = TextOverflow.Ellipsis, modifier = Modifier.heightIn(min = 36.dp))
-        item.subtitleLine().takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Text(item.displayTitle(), color = SW.TextPrimary, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = titleLines(2), overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = textInset))
+        item.subtitleLine().takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = textInset)) }
     }
 }
 

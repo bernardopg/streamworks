@@ -176,6 +176,15 @@ valem sempre:
 - Depois de instalar um APK para medir, compile AOT como o `box.sh install`:
   `adb shell cmd package compile -m speed -f com.streamworks.android`
   (release; no debug, `com.streamworks.android.debug`).
+- **Debug compilado com `-m speed` cai no Android 7.1 da caixa** ao tocar
+  MPEG-TS: `IncompatibleClassChangeError` em `Renderer.getDurationToProgressUs`,
+  na thread do ExoPlayer (medido em 2026-12-27, 100% das vezes no mesmo canal). O
+  release, também em `speed`, toca o mesmo canal sem queda. Para testar
+  reprodução na caixa, gere `assembleRelease` num clone com
+  `applicationIdSuffix = ".debug"` e assine com a chave de debug. A compilação
+  leva 1 minuto, contra 5 do debug.
+- Depois de uma queda, o `MediaPlaybackService` volta sozinho com outro PID.
+  Processo vivo não prova que o app seguiu aberto: confira `mResumedActivity`.
 - Caixa travou: siga "Quando a box trava" no `TESTING.md` (rede cai sozinha
   e volta; ADB por USB funciona mesmo com o boot em loop).
 

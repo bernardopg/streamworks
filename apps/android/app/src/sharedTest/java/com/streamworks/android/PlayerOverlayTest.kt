@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -333,6 +334,12 @@ class PlayerOverlayTest {
     fun slowSourceSaysWhichOneIsOpening() {
         open(card(source("/caida", "HD"), source("/lenta", "HD")), tv = true)
         awaitText("Abrindo a fonte 2 de 2…")
+        // Com os controles na tela, o texto fica abaixo do botão, não atrás dele.
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForPlayer(5_000) { compose.onAllNodesWithContentDescription("Pausar").fetchSemanticsNodes().isNotEmpty() }
+        val pause = compose.onNodeWithContentDescription("Pausar").fetchSemanticsNode().boundsInRoot
+        val label = compose.onNodeWithText("Abrindo a fonte 2 de 2…").fetchSemanticsNode().boundsInRoot
+        assertTrue("texto em $label sob o botão em $pause", label.top >= pause.bottom)
         awaitPlaying("/lenta")
         waitForPlayer(5_000) { !shows("Abrindo a fonte 2 de 2…") }
     }
