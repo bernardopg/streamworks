@@ -203,7 +203,11 @@ _ERRORS = {
     "invalid": "a lista não tem canais reconhecidos",
     **{
         category: addon_fetch.ERROR_MESSAGES[category]
-        for category in (addon_stalker.REFUSED, addon_stalker.INVALID)
+        for category in (
+            addon_stalker.REFUSED,
+            addon_stalker.INVALID,
+            addon_stalker.SHORT_TOKEN,
+        )
     },
 }
 
@@ -273,6 +277,11 @@ def xtream_url(server: object, username: object, password: object) -> str:
     return list_url(
         f"{root}/get.php?username={user}&password={secret}&type=m3u_plus&output=ts"
     )
+
+
+def list_label(name: object) -> str:
+    """O nome da lista como fica gravado."""
+    return addon_contract.clean_text(name, 60)
 
 
 def stalker_url(portal: object, mac: object) -> str:
@@ -712,7 +721,7 @@ class ListStore:
     def _new(self, kind: object, name: object, url: str, guide: str) -> str:
         if kind not in KINDS:
             raise AddonContractError("tipo de lista desconhecido")
-        label = addon_contract.clean_text(name, 60)
+        label = list_label(name)
         if not label:
             raise AddonContractError("dê um nome à lista")
         with self._connect() as connection:
@@ -1971,7 +1980,11 @@ def create(lists: ListStore, payload: object) -> str:
     elif kind == "stalker":
         url, guide = stalker_url(payload.get("portal"), payload.get("mac")), ""
         label = payload.get("name")
-        if isinstance(label, str) and addon_stalker.Secrets(url).reveals(label):
+        secrets_of = addon_stalker.Secrets(url)
+        # O que o usuário escreveu e o que será gravado, já cortado.
+        if isinstance(label, str) and any(
+            secrets_of.reveals(text) for text in (label, list_label(label))
+        ):
             raise AddonContractError(
                 "o nome aparece nas telas: não ponha nele o portal nem o MAC"
             )

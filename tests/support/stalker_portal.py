@@ -79,7 +79,7 @@ class Portal:
             return self.answers[action]
         if action == "handshake":
             self.tokens += 1
-            self.valid = f"TOKEN{self.tokens}"
+            self.valid = f"TOKEN-{self.tokens:04d}"
             return {"token": self.valid}
         if authorization != f"Bearer {self.valid}":
             return b"Authorization failed."

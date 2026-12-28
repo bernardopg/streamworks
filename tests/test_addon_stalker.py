@@ -6,13 +6,17 @@ a rede, o banco e o agregador são os de verdade.
 
 from __future__ import annotations
 
+import html
 import io
 import json
 import threading
+import time
+import unicodedata
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, unquote
 
 import addon_fetch
 import addon_hub
@@ -144,7 +148,7 @@ def test_handshake_profile_genres_and_pages(portal: Portal) -> None:
     # O MAC vai no cookie e o token no cabeçalho, nunca na URL.
     assert "mac=00%3A1A%3A79%3AAB%3ACD%3AEF;" in portal.calls[0][2]["Cookie"]
     assert "Authorization" not in portal.calls[0][2]
-    assert portal.calls[1][2]["Authorization"] == "Bearer TOKEN1"
+    assert portal.calls[1][2]["Authorization"] == "Bearer TOKEN-0001"
     assert MAC not in json.dumps([query for _a, query, _h in portal.calls])
     assert [(item["name"], item["grp"]) for item in items] == [
         ("Canal Um HD", "Notícias"),
@@ -239,8 +243,6 @@ def test_bad_answers_become_a_short_category(
         assert len(session(portal)._endpoints) == 2
     with pytest.raises(AddonFetchError) as error:
         names(portal)
-    if answer == 500 and action == "handshake":
-        category = "http_404"
     assert error.value.category == category
     assert MAC not in str(error.value) and "127.0.0.1" not in str(error.value)
 
@@ -277,12 +279,13 @@ def test_private_network_stays_blocked(
 
 
 def test_the_whole_load_has_a_deadline(portal: Portal) -> None:
-    ticks = iter([0.0, 1.0, 1.0, 1.0, 1.0, addon_stalker.LOAD_SECONDS + 1])
-    channels = session(portal, clock=lambda: next(ticks)).channels("0123456789")
+    now = [0.0]
+    channels = session(portal, clock=lambda: now[0]).channels("0123456789")
     assert [next(channels)["name"], next(channels)["name"]] == [
         "Canal Um HD",
         "Canal Dois",
     ]
+    now[0] = addon_stalker.LOAD_SECONDS + 1
     with pytest.raises(AddonFetchError, match="timeout"):
         next(channels)
 
@@ -358,7 +361,11 @@ def test_the_token_of_the_answering_session_leaves_every_text(
     portal.genres = [{"id": "1", "title": "Grupo {token}"}]
     portal.channels = [
         channel(1, "Um {token}", logo="https://img.exemplo.invalid/1?t={token}"),
-        channel(2, "Dois &amp;#84;OKEN1", logo="https://img.exemplo.invalid/%54OKEN1"),
+        channel(
+            2,
+            "Dois &amp;#84;OKEN-0001",
+            logo="https://img.exemplo.invalid/%54OKEN-0001",
+        ),
         channel(3, "Três {token}", logo="https://img.exemplo.invalid/3.png"),
     ]
     portal.guide = {
@@ -394,10 +401,105 @@ def test_a_renewed_token_is_filtered_from_its_own_answers(portal: Portal) -> Non
     assert [item["name"] for item in found] == ["C1", "C2", "C3", "C4", "C5"]
 
 
-def test_a_short_token_is_filtered_only_as_a_word() -> None:
-    secrets = addon_stalker.Secrets("http://p.exemplo.invalid/#mac=" + MAC, "A1")
-    assert secrets.text("Canal A1 da FAA12", 60) == "Canal da FAA12"
-    assert secrets.reveals("https://img.exemplo.invalid/?t=A1")
+@pytest.mark.parametrize(
+    "token", ["AB123", "1234567", "%41%42%43", "&#65;BCDEF", "%" + "25" * 9]
+)
+def test_a_short_token_is_refused(
+    lists: ListStore, hub: addon_hub.AddonHub, portal: Portal, token: str
+) -> None:
+    portal.answers["handshake"] = {"token": token}
+    status, body = create(lists, hub, portal)
+    assert status == 400
+    assert body["error"] == (
+        "o portal usa um token de sessão com menos de 8 caracteres"
+    )
+    assert lists.public() == {}
+
+
+TOKEN = "Ab+/123=xyz"
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "News-{}HD",
+        "c_{}.png",
+        "x{}",
+        "https://img.exemplo.invalid/a_{}b.png",
+    ],
+)
+@pytest.mark.parametrize(
+    "form",
+    [
+        TOKEN,
+        TOKEN.lower(),
+        quote(TOKEN, safe=""),
+        quote(quote(TOKEN, safe=""), safe=""),
+        "".join(f"%{ord(ch):02x}" for ch in TOKEN),
+        "".join(f"&#{ord(ch)};" for ch in TOKEN),
+        "".join(f"&amp;#x{ord(ch):x};" for ch in TOKEN),
+        "".join(f"%26%23{ord(ch)}%3B" for ch in TOKEN),
+        "\u200b".join(TOKEN),
+        # Entidade inválida some na decodificação e junta os pedaços.
+        TOKEN[:5] + "&#38;#5;" + TOKEN[5:],
+        "".join(f"&#{ord(ch)} " for ch in TOKEN).replace(" ", "\u200b"),
+        "".join(chr(ord(ch) + 0xFEE0) for ch in TOKEN),
+        TOKEN[:4] + TOKEN + TOKEN[4:],
+    ],
+)
+def test_the_token_is_filtered_inside_words_and_in_any_encoding(
+    written: str, form: str
+) -> None:
+    secrets = addon_stalker.Secrets("http://p.exemplo.invalid/#mac=" + MAC, TOKEN)
+    text = written.format(form)
+    assert secrets.reveals(text)
+    clean = secrets.text(f"Canal {text}", 200)
+    assert clean.startswith("Canal")
+    seen = clean
+    for _turn in range(5):
+        seen = unicodedata.normalize("NFKC", html.unescape(unquote(seen)))
+        assert TOKEN.lower() not in seen.replace("\u200b", "").lower()
+
+
+def test_ordinary_text_is_untouched() -> None:
+    secrets = addon_stalker.Secrets("http://nas/#mac=" + MAC, TOKEN)
+    for name in ("Canal 100% Esporte", "Filmes %20 & Séries", "Canal nascente ²"):
+        assert secrets.text(name, 60) == name
+    # Host sem ponto só sai como palavra; o corte não pode criar uma.
+    assert secrets.text("Rede nas_1 nas", 60) == "Rede _1"
+    assert secrets.text("Rede nascente", 8) == "Rede"
+    assert not secrets.reveals("https://img.exemplo.invalid/nascente.png")
+
+
+@pytest.mark.parametrize(
+    ("portal_url", "text"),
+    [
+        ("http://127.0.0.1/", "x127.0.0.1x"),
+        ("http://portal.exemplo.invalid/", "HDportal.exemplo.invalidHD"),
+        ("http://portal.exemplo.invalid/", "portal%2Eexemplo%2Einvalid"),
+        ("http://televisão.invalid/", "http://{IDN}/1.png"),
+        ("http://{IDN}/", "Canal televisão.invalid"),
+    ],
+)
+def test_the_host_is_filtered_inside_words_and_in_both_idn_forms(
+    portal_url: str, text: str
+) -> None:
+    ascii_form = "televisão.invalid".encode("idna").decode()
+    portal_url, text = (
+        part.replace("{IDN}", ascii_form) for part in (portal_url, text)
+    )
+    secrets = addon_stalker.Secrets(f"{portal_url}#mac={MAC}")
+    assert secrets.reveals(text)
+    assert not secrets.reveals(secrets.text(text, 200))
+
+
+def test_the_previous_token_is_still_filtered(portal: Portal) -> None:
+    portal.channels = [channel(n, f"C{n} TOKEN-0001") for n in range(1, 6)]
+    channels = session(portal).channels("0123456789")
+    found = [next(channels), next(channels)]
+    portal.expire()
+    assert [i["name"] for i in [*found, *channels]] == ["C1", "C2", "C3", "C4", "C5"]
+    assert portal.tokens == 2
 
 
 @pytest.mark.parametrize(
@@ -450,6 +552,45 @@ def test_limits_apply_while_reading_and_keep_the_old_list(
         lists.key_of(addon_id), ["catalog", "tv", "canais.json"]
     )
     assert listed["metas"][0]["name"] == "Canal Um HD"
+
+
+@pytest.mark.parametrize("bad", [b"{" * 300, b"Authorization failed." * 15, []])
+def test_discarded_answers_count_in_the_byte_budget(portal: Portal, bad: Any) -> None:
+    received: list[int] = []
+
+    def counting(url: str, target: Any, **options: Any) -> None:
+        body = io.BytesIO()
+        try:
+            addon_fetch.download(url, body, **options)
+        finally:
+            received.append(len(body.getvalue()))
+        target.write(body.getvalue())
+
+    account = addon_stalker.account_url(portal.url, MAC)
+    portal.channels = [channel(n, f"Canal {n}") for n in range(1, 40)]
+    portal.answers["get_genres"], portal.times["get_genres"] = bad, 1
+    portal.answers["get_ordered_list"], portal.times["get_ordered_list"] = bad, 1
+    with pytest.raises(AddonFetchError, match="too_large"):
+        list(
+            addon_stalker.Portal(account, counting).channels(
+                "0123456789", max_bytes=1000
+            )
+        )
+    # Inclui handshake, perfil e as respostas que a renovação descartou.
+    assert portal.tokens == (2 if bad == [] else 3)
+    assert sum(received) <= 1000
+
+
+def test_waiting_for_another_handshake_has_a_deadline(
+    portal: Portal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(addon_stalker, "LINK_SECONDS", 0.05)
+    client = session(portal)
+    with client._lock:
+        started = time.monotonic()
+        with pytest.raises(AddonFetchError, match="timeout"):
+            client.link("ffmpeg http://localhost/ch/1_")
+    assert time.monotonic() - started < 0.3
 
 
 def test_the_limit_itself_is_accepted(portal: Portal) -> None:
@@ -703,6 +844,10 @@ def test_label_with_a_credential_is_refused(
         MAC.replace(":", "&#58;"),
         MAC.replace(":", "&amp;#x3a;"),
         MAC.replace(":", " "),
+        "a" * 50 + " 127.0.0.1x",
+        "a" * 50 + "127.0.0.1",
+        "a" * 80 + MAC,
+        "x127%2E0%2E0%2E1x",
     ):
         status, body = create(lists, hub, portal, name=name)
         assert status == 400 and "não ponha nele" in body["error"]
@@ -777,6 +922,15 @@ def test_access_log_hides_the_stream_address() -> None:
     assert crs._redact_path_token(line) == (
         '"GET /hls-proxy?url=[url]&sid=1 HTTP/1.1" 200'
     )
+
+
+def test_the_label_is_checked_as_it_will_be_stored(lists: ListStore) -> None:
+    payload = {"kind": "stalker", "portal": "http://nas/c/", "mac": MAC}
+    # Inteiro é outra palavra; cortado em 60 sobra o host.
+    label = "a" * 56 + " nascente"
+    with pytest.raises(AddonContractError, match="não ponha nele"):
+        addon_lists.create(lists, {**payload, "name": label})
+    assert lists.public() == {}
 
 
 # -- cabeçalhos com credencial na rede ---------------------------------------

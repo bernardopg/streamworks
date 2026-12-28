@@ -19,12 +19,16 @@ Só biblioteca padrão; a rede é a de ``addon_fetch`` (SSRF, tamanho e prazo).
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import html
 import io
 import json
 import re
 import threading
 import time
+import unicodedata
+from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any, Generic, NamedTuple, TypeVar
 from urllib.parse import quote, unquote, urlencode, urlsplit
@@ -38,6 +42,9 @@ GUIDE_BASE = "internal://portal/"
 REFUSED = "portal_refused"
 INVALID = "portal_invalid"
 NO_LINK = "portal_no_link"
+SHORT_TOKEN = "portal_short_token"
+#: O motivo mais útil vence quando vários endereços da API falham.
+_REASONS = (INVALID, SHORT_TOKEN, REFUSED)
 #: Falhas que um token novo pode resolver.
 _RENEWABLE = {REFUSED, INVALID, NO_LINK}
 
@@ -56,8 +63,8 @@ _MAX_LINK = 2000
 #: Texto do portal lido antes do corte final; e quantas vezes ele é decodificado.
 _MAX_TEXT = 8192
 _MAX_PASSES = 8
-#: Token menor que isto só é filtrado como palavra: "1" apagaria todo "1".
-_LONG_TOKEN = 6
+#: Token menor que isto é recusado: tirá-lo dos textos apagaria pedaço de nome.
+MIN_TOKEN = 8
 #: 2100-01-01: acima disso o horário do guia é lixo.
 _MAX_EPOCH = 4_102_444_800
 
@@ -90,37 +97,86 @@ def account_url(portal: str, mac: str) -> str:
     return f"{portal}#mac={mac}"
 
 
-class Secrets:
-    """O que não pode aparecer em texto nenhum: MAC, host do portal e token."""
+def _plain(text: str) -> str:
+    """Uma decodificação de ``%xx`` e de entidades, sem disfarce de Unicode.
 
-    def __init__(self, account: str, token: str = "") -> None:
+    Letra larga (``ＡＢ``) vira a comum e o caractere invisível sai: na tela o
+    texto seria lido como a credencial.
+    """
+    folded = unicodedata.normalize("NFKC", html.unescape(unquote(text)))
+    visible = "".join(
+        ch
+        for ch in folded
+        if ch.isspace() or unicodedata.category(ch) not in {"Cf", "Cc", "Cs"}
+    )
+    return " ".join(visible.split())
+
+
+def _decoded(text: str) -> str | None:
+    """``text`` decodificado até não mudar mais; ``None`` se não acaba."""
+    for _pass in range(_MAX_PASSES):
+        plain = _plain(text)
+        if plain == text:
+            return text
+        text = plain
+    return None
+
+
+def _hosts(portal: str) -> set[str]:
+    """O host do portal como foi escrito e nas duas formas de um nome IDN."""
+    host = urlsplit(portal).hostname or ""
+    forms = {host}
+    for convert in (
+        lambda: host.encode("idna").decode("ascii"),
+        lambda: host.encode("ascii").decode("idna"),
+    ):
+        with contextlib.suppress(UnicodeError):
+            forms.add(convert())
+    return {form for form in forms if form}
+
+
+class Secrets:
+    """O que não pode aparecer em texto nenhum: MAC, host do portal e tokens."""
+
+    def __init__(self, account: str, *tokens: str) -> None:
         portal, _, address = account.partition("#mac=")
         # Todo separador que ``normalize_mac`` ignora, em qualquer posição.
         digits = re.sub(r"[^0-9A-Za-z]", "", address)
-        mac = r"(?:[\s:.+-]|%3A|%20|%2D|%2E)*".join(map(re.escape, digits))
-        host = re.escape(urlsplit(portal).hostname or "")
-        found = [mac, rf"(?<!\w){host}(?![\w-])"]
-        for form in dict.fromkeys((token, quote(token, safe=""))) if token else ():
-            secret = re.escape(form)
+        found = [r"(?:[\s:.+-]|%3A|%20|%2D|%2E)*".join(map(re.escape, digits))]
+        for host in _hosts(portal):
+            secret = re.escape(host)
+            # Host de rede local sem ponto ("nas") apagaria pedaço de palavra.
             found.append(
-                secret if len(token) >= _LONG_TOKEN else rf"(?<!\w){secret}(?!\w)"
+                secret
+                if "." in host or len(host) >= MIN_TOKEN
+                else rf"(?<![^\W_]){secret}(?![^\W_])"
             )
+        for token in tokens:
+            forms = {token, _decoded(token) or token, quote(token, safe="")}
+            found.extend(re.escape(form) for form in forms)
         self._pattern = re.compile("|".join(found), re.IGNORECASE)
 
     def text(self, value: object, limit: int) -> str:
         """Texto do portal sem as credenciais (há portal que põe o MAC no nome).
 
-        O filtro vem antes do corte e só para quando nada mais muda: quem lê
-        adiante decodifica as entidades de novo, e ``&amp;#58;`` viraria ``:``
-        depois de conferido.
+        O filtro só para quando nada mais muda: quem lê adiante decodifica as
+        entidades de novo, e ``&amp;#58;`` viraria ``:`` depois de conferido.
+        O corte é conferido também: ele pode deixar no fim um host que antes
+        era começo de palavra.
         """
         text = value[:_MAX_TEXT] if isinstance(value, str) else ""
         for _pass in range(_MAX_PASSES):
             clean = addon_contract.clean_text(text, _MAX_TEXT)
             clean = addon_contract.clean_text(self._pattern.sub("", clean), _MAX_TEXT)
-            if clean == text:
-                return text[:limit].strip()
-            text = clean
+            if clean != text:
+                text = clean
+            elif self.reveals(text):
+                # Só está à mostra decodificado: o texto passa a ser esse.
+                text = self._pattern.sub("", _decoded(text) or "")
+            elif len(text) > limit:
+                text = text[:limit].strip()
+            else:
+                return text
         return ""
 
     def reveals(self, value: str) -> bool:
@@ -129,11 +185,18 @@ class Secrets:
         for _pass in range(_MAX_PASSES):
             if self._pattern.search(text):
                 return True
-            plain = addon_contract.clean_text(unquote(text), len(text))
+            plain = _plain(text)
             if plain == text:
                 return False
             text = plain
         return True
+
+
+class Budget:
+    """Bytes que uma operação ainda pode receber do portal, renovações inclusas."""
+
+    def __init__(self, left: int) -> None:
+        self.left = left
 
 
 def endpoints(portal: str) -> list[str]:
@@ -213,7 +276,6 @@ class Reply(NamedTuple, Generic[T]):
 
     value: T
     secrets: Secrets
-    size: int
 
 
 class Portal:
@@ -233,6 +295,8 @@ class Portal:
         self._lock = threading.Lock()
         self._endpoints = endpoints(self._portal)
         self._token = ""
+        #: Os últimos tokens: um portal pode repetir o que acabou de trocar.
+        self._tokens: deque[str] = deque(maxlen=8)
 
     # -- pedidos ---------------------------------------------------------------
 
@@ -243,9 +307,13 @@ class Portal:
         params: Mapping[str, str],
         *,
         limit: int,
+        budget: Budget,
         deadline: float,
-    ) -> tuple[Any, int]:
-        """O ``js`` de uma resposta do portal e o tamanho dela em bytes."""
+    ) -> Any:
+        """O ``js`` de uma resposta do portal.
+
+        Toda resposta sai do ``budget``, também a que será descartada.
+        """
         remaining = deadline - self._clock()
         if remaining <= 0:
             raise AddonFetchError("timeout")
@@ -262,7 +330,7 @@ class Portal:
             self._download(
                 f"{endpoint}?{urlencode({**params, 'JsHttpRequest': '1-xml'})}",
                 body,
-                limit=limit,
+                limit=max(0, min(limit, budget.left)),
                 timeout=min(REQUEST_SECONDS, remaining),
                 headers=headers,
             )
@@ -270,6 +338,8 @@ class Portal:
             if exc.category in {"http_401", "http_403"}:
                 raise AddonFetchError(REFUSED) from exc
             raise
+        finally:
+            budget.left -= body.tell()
         raw = body.getvalue()
         # Token vencido costuma vir com HTTP 200 e este texto no lugar do JSON.
         if b"authorization failed" in raw[:512].lower():
@@ -280,9 +350,9 @@ class Portal:
             raise AddonFetchError(INVALID) from exc
         if not isinstance(payload, dict) or "js" not in payload:
             raise AddonFetchError(INVALID)
-        return payload["js"], len(raw)
+        return payload["js"]
 
-    def _handshake(self, endpoint: str, deadline: float) -> str:
+    def _handshake(self, endpoint: str, budget: Budget, deadline: float) -> str:
         """Token novo, já ativado pelo perfil."""
         answer = _object(
             self._get(
@@ -290,13 +360,16 @@ class Portal:
                 "",
                 {"type": "stb", "action": "handshake", "token": ""},
                 limit=_SMALL_BYTES,
+                budget=budget,
                 deadline=deadline,
-            )[0]
+            )
         )
         token = answer.get("token")
         # O token vai num cabeçalho: nada de quebra de linha.
         if not isinstance(token, str) or not _TOKEN_RE.fullmatch(token):
             raise AddonFetchError(INVALID)
+        if len(_decoded(token) or "") < MIN_TOKEN:
+            raise AddonFetchError(SHORT_TOKEN)
         profile = _object(
             self._get(
                 endpoint,
@@ -310,8 +383,9 @@ class Portal:
                     "not_valid_token": "0",
                 },
                 limit=_SMALL_BYTES,
+                budget=budget,
                 deadline=deadline,
-            )[0]
+            )
         )
         # ``status`` sozinho não basta: há portal que manda 1 para conta boa. A
         # mensagem não é repassada, porque costuma citar o MAC.
@@ -322,38 +396,39 @@ class Portal:
             raise AddonFetchError(REFUSED)
         return token
 
-    def _session(self, deadline: float) -> tuple[str, str]:
+    def _session(self, budget: Budget, deadline: float) -> tuple[str, str]:
         """``(endereço da API, token)``; faz o handshake se não há token.
 
         Um handshake por vez: em muitos portais o token novo derruba o
         anterior, e dois pedidos juntos ficariam se derrubando.
         """
-        with self._lock:
+        # A vez também tem prazo: outra carga pode estar no meio de um handshake.
+        if not self._lock.acquire(timeout=max(deadline - self._clock(), 0)):
+            raise AddonFetchError("timeout")
+        try:
             if self._token:
                 return self._endpoints[0], self._token
             failure: AddonFetchError | None = None
             for endpoint in list(self._endpoints):
                 try:
-                    self._token = self._handshake(endpoint, deadline)
+                    self._token = self._handshake(endpoint, budget, deadline)
                 except AddonFetchError as exc:
                     # Endereço errado responde 404 ou uma página; rede fora do
                     # ar ou bloqueada não melhora no próximo.
-                    if exc.category not in _RENEWABLE and not (
+                    if exc.category not in _REASONS and not (
                         exc.category.startswith("http_")
                     ):
                         raise
-                    # O motivo mais útil vence: recusa, formato, código HTTP.
-                    if (
-                        failure is None
-                        or failure.category.startswith("http_")
-                        or exc.category == REFUSED
-                    ):
+                    if failure is None or _rank(exc) > _rank(failure):
                         failure = exc
                     continue
+                self._tokens.append(self._token)
                 self._endpoints.remove(endpoint)
                 self._endpoints.insert(0, endpoint)
                 return endpoint, self._token
             raise failure or AddonFetchError(INVALID)
+        finally:
+            self._lock.release()
 
     def _call(
         self,
@@ -361,17 +436,24 @@ class Portal:
         pick: Callable[[Any], T],
         *,
         limit: int,
+        budget: Budget,
         deadline: float,
     ) -> Reply[T]:
         """Um pedido autenticado; token recusado é renovado uma vez."""
         renewed = False
         while True:
-            endpoint, token = self._session(deadline)
+            endpoint, token = self._session(budget, deadline)
             try:
-                answer, size = self._get(
-                    endpoint, token, params, limit=limit, deadline=deadline
+                answer = self._get(
+                    endpoint,
+                    token,
+                    params,
+                    limit=limit,
+                    budget=budget,
+                    deadline=deadline,
                 )
-                return Reply(pick(answer), Secrets(self._account, token), size)
+                secrets = Secrets(self._account, token, *self._tokens)
+                return Reply(pick(answer), secrets)
             except AddonFetchError as exc:
                 if exc.category not in _RENEWABLE:
                     raise
@@ -394,11 +476,13 @@ class Portal:
         páginas aborta a leitura: quem chama descarta o que já veio.
         """
         deadline = self._clock() + LOAD_SECONDS
+        budget = Budget(max_bytes)
         groups: dict[str, str] = {}
         genres = self._call(
             {"type": "itv", "action": "get_genres"},
             _genres,
             limit=_SMALL_BYTES,
+            budget=budget,
             deadline=deadline,
         )
         for row in genres.value:
@@ -408,7 +492,6 @@ class Portal:
             )
         seen: set[str] = set()
         received = 0
-        left = max_bytes - genres.size
         for page in range(1, MAX_PAGES + 1):
             reply = self._call(
                 {
@@ -420,11 +503,11 @@ class Portal:
                     "p": str(page),
                 },
                 _page,
-                limit=max(0, min(_PAGE_BYTES, left)),
+                limit=_PAGE_BYTES,
+                budget=budget,
                 deadline=deadline,
             )
             rows, total = reply.value
-            left -= reply.size
             fresh = 0
             for row in rows:
                 ref = _identifier(row.get("id")) if isinstance(row, dict) else ""
@@ -500,6 +583,7 @@ class Portal:
             },
             _link,
             limit=_SMALL_BYTES,
+            budget=Budget(_SMALL_BYTES),
             deadline=self._clock() + LINK_SECONDS,
         ).value
 
@@ -513,12 +597,13 @@ class Portal:
             {"type": "itv", "action": "get_epg_info", "period": str(hours)},
             _guide,
             limit=_GUIDE_BYTES,
+            budget=Budget(_GUIDE_BYTES),
             deadline=self._clock() + GUIDE_SECONDS,
         )
 
     def xmltv(self, channels: Iterable[tuple[str, str]]) -> bytes:
         """O guia em XMLTV para os canais ``(id no portal, id no guia)``."""
-        data, secrets, _size = self._guide()
+        data, secrets = self._guide()
         lines = ['<?xml version="1.0" encoding="UTF-8"?>', "<tv>"]
         done: set[str] = set()
         for ref, guide_id in channels:
@@ -547,6 +632,12 @@ class Portal:
             f"<title>{escape(title)}</title><desc>{escape(description)}</desc>"
             "</programme>"
         ]
+
+
+def _rank(failure: AddonFetchError) -> int:
+    """Código HTTP vale menos que qualquer resposta do portal."""
+    category = failure.category
+    return _REASONS.index(category) if category in _REASONS else -1
 
 
 def _valid(text: str) -> bool:
