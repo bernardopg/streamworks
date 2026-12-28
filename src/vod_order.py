@@ -21,15 +21,17 @@ from iptv_vod import COMMERCIAL_GENRE
 from iptv_vod_metadata import lookup_cached, match_key
 
 #: Nota de quem não tem voto, e quantos votos valem tanto quanto ela: um 10
-#: com três votos não passa à frente de um 8 com dez mil.
+#: com três votos não passa à frente de um 8 com dez mil. Com 100, a lista de
+#: verdade abria por títulos obscuros de nota 9 e poucas dezenas de votos.
 NEUTRAL_RATING = 6.0
-NEUTRAL_VOTES = 100
+NEUTRAL_VOTES = 500
 #: Quanto a nota cai por ano de idade, e o teto da queda. Um clássico de nota
 #: 8,7 ainda empata com um lançamento de nota 6,7.
 AGE_PENALTY = 0.05
 MAX_AGE_PENALTY = 2.0
-#: A nota do IMDb chega sem a contagem de votos; vale como bem votada.
-IMDB_VOTES = 1000
+#: A nota do IMDb chega sem a contagem de votos. O peso dela é o número de votos
+#: do TMDB, que diz se o título é conhecido; este é o mínimo.
+IMDB_VOTES = 20
 
 
 def score(sheet: Mapping[str, Any], year: int | None, current_year: int) -> float:
@@ -37,7 +39,8 @@ def score(sheet: Mapping[str, Any], year: int | None, current_year: int) -> floa
     votes = int(sheet.get("vote_count") or 0)
     rating = float(sheet.get("vote") or 0)
     if imdb := sheet.get("imdb_rating"):
-        rating, votes = float(imdb), max(votes, IMDB_VOTES)
+        rating = (rating + float(imdb)) / 2 if rating else float(imdb)
+        votes = max(votes, IMDB_VOTES)
     if not rating:
         votes = 0
     weighted = (rating * votes + NEUTRAL_RATING * NEUTRAL_VOTES) / (
