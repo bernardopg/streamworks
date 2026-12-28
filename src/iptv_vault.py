@@ -45,6 +45,8 @@ SOFT_FAILURE_CLASSES = frozenset(
         # AUD-05: manifesto vivo, segmento em 4xx. Pode ser token ou URL de
         # segmento montada errada; não merece o descanso de um 404 de verdade.
         "segment_4xx",
+        # Placa de "OFFLINE": o painel responde, e o canal pode voltar em minutos.
+        "notice_slate",
     }
 )
 
