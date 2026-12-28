@@ -565,6 +565,13 @@ def _tag_series(connection: sqlite3.Connection, cache: Path | None) -> None:
         ALTER TABLE series ADD COLUMN distinct_episodes INTEGER NOT NULL DEFAULT 0;
         """
     )
+    # A capa é a imagem que mais se repete entre os episódios. ``MAX(logo)`` podia
+    # pegar o quadro de um episódio só, ou um "null" que a fonte escreveu.
+    connection.execute(
+        "UPDATE series SET logo=COALESCE((SELECT i.logo FROM items i "
+        "WHERE i.series_id=series.id AND i.logo LIKE 'http%' GROUP BY i.logo "
+        "ORDER BY COUNT(*) DESC,i.logo DESC LIMIT 1),'')"
+    )
     shelves: dict[str, list[Any]] = defaultdict(list)
     for row in connection.execute(
         "SELECT DISTINCT series_id,genre,country FROM items "

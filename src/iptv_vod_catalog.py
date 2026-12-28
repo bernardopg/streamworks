@@ -1054,7 +1054,7 @@ class VodCatalog:
             connection, "series", [dict(series)], total=1, limit=1, offset=0
         )
         found = list(items.values())
-        vod_episode_names.attach(found, page["items"][0], selected)
+        vod_episode_names.attach(found, page["items"][0], selected, self.metadata_db)
         return {
             "available": True,
             "view": VIEW_TITLES,
@@ -1102,7 +1102,7 @@ class VodCatalog:
             ).fetchall()
             page = self._with_meta(connection, [series], "series")[0]
             found = [self._with_headers(row) for row in rows]
-            vod_episode_names.attach(found, page, selected)
+            vod_episode_names.attach(found, page, selected, self.metadata_db)
             return {
                 "available": True,
                 "series": page,

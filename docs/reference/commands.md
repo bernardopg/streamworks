@@ -204,6 +204,12 @@ temporadas) e grava em `data/cache/vod_metadata.db`, fora do snapshot. Com
   `IPTV_VOD_ENRICH_BUDGET_SERIES`.
 - A fila segue o número de itens do título no catálogo (cópias do filme,
   episódios da série), do maior para o menor.
+- Depois das fichas, busca o nome dos episódios que nenhuma fonte escreveu:
+  uma chamada por série traz até 20 temporadas em pt-BR, e outra em en-US só
+  se faltar nome. Vale o orçamento de séries, com teto de 500 séries e 120
+  segundos por execução; o resto fica para a seguinte, com as séries nunca
+  consultadas na frente. A temporada completa vale 180 dias; a que tem
+  episódio sem nome, 7. `--budget 0` tira os dois tetos.
 - `--kind` (padrão `all`): restringe a filmes ou séries.
 - `--workers` (padrão `8`): requisições paralelas ao TMDB.
 - `--refresh`: ignora o cache fresco (found vale 180 dias, miss 7 dias desde
