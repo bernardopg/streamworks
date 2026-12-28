@@ -246,7 +246,8 @@ export interface PreferencesDocument {
   updated_at: number
   favorites: unknown[]
   history: unknown[]
-  vod_progress: Record<string, unknown>
+  /** Campo da 1.28. Nulo no envio: o servidor atual o ignora e o 1.28 recusa o documento. */
+  vod_progress: Record<string, unknown> | null
   /** ADD-11: progresso por título; servidor antigo não manda. */
   progress?: Record<string, ProgressRecord>
 }
@@ -382,7 +383,7 @@ export async function exportLibrary(): Promise<Record<string, unknown>> {
 export interface LibraryImportSummary {
   ok: boolean
   applied: boolean
-  /** `waiting`: o canal não está no catálogo; entra na lista quando reaparecer. */
+  /** `waiting`: sem canal no catálogo ou sem vaga; entra na lista quando houver. */
   favorites: { new: number; existing: number; waiting: number; over_limit: number }
   progress: { new: number; updated: number; unchanged: number; over_limit: number }
   /** Itens do arquivo que não têm um formato válido. */

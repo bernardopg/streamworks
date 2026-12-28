@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchPreferences, savePreferences, saveProgress } from '@/api/client'
-import type { ProgressRecord } from '@/api/client'
+import type { PreferencesDocument, ProgressRecord } from '@/api/client'
 import type { Channel } from '@/types'
 import { channelToGroup } from '@/lib/groups'
 import { LIBRARY_KEY } from '@/lib/library'
@@ -215,27 +215,117 @@ describe('useLibrary', () => {
     await tick(1)
     act(() => result.current.pushHistory(channel('h')))
     await tick(LIBRARY_SYNC_DEBOUNCE_MS)
-    expect(Object.keys(vi.mocked(savePreferences).mock.calls[0][0].vod_progress).sort()).toEqual(['vod_a', 'vod_b'])
+    expect(Object.keys(vi.mocked(savePreferences).mock.calls[0][0].vod_progress!).sort()).toEqual(['vod_a', 'vod_b'])
     // Só o documento inteiro leva a posição nova.
     act(() => result.current.saveVodProgress(film.channel, 120, 900))
     await tick(LIBRARY_SYNC_DEBOUNCE_MS)
-    expect(vi.mocked(savePreferences).mock.calls[1][0].vod_progress.vod_a).toMatchObject({ position: 120 })
+    expect(vi.mocked(savePreferences).mock.calls[1][0].vod_progress!.vod_a).toMatchObject({ position: 120 })
     expect(saveProgress).not.toHaveBeenCalled()
   })
 
-  it('servidor que voltou de versão no meio da sessão recebe o progresso de novo', async () => {
+  /** O servidor 1.28 de verdade no que importa: troca o documento inteiro e não conhece `progress`. */
+  function oldServer(document: PreferencesDocument) {
+    let current = document
+    const sizes: number[] = []
+    vi.mocked(fetchPreferences).mockImplementation(async () => ({ ok: true, preferences: structuredClone(current) }))
+    vi.mocked(savePreferences).mockImplementation(async next => {
+      const map = next.vod_progress
+      if (!map || typeof map !== 'object') throw new Error('vod_progress invalido')
+      if (Object.keys(map).length > 1000) throw new Error('vod_progress excede 1000 itens')
+      const saved = next.updated_at >= current.updated_at
+      if (saved) current = structuredClone(next)
+      sizes.push(Object.keys(current.vod_progress!).length)
+      return { ok: true, saved, preferences: structuredClone(current) }
+    })
+    vi.mocked(saveProgress).mockRejectedValue(new Error('preferencias devem ser um objeto JSON'))
+    return { sizes, titles: () => Object.keys(current.vod_progress!), favorites: () => (current.favorites as { key: string }[]).map(item => item.key) }
+  }
+  const titles = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`vod_t${i}`, { ...film, channel: { ...film.channel, id: `vod_t${i}` }, updatedAt: i + 1 }]))
+
+  it('servidor 1.28 com mil títulos continua com os mil depois de um favorito', async () => {
     vi.useFakeTimers()
-    stored({ vodProgress: { vod_a: film } })
-    vi.mocked(fetchPreferences).mockResolvedValue(withProgress())
-    echo()
-    // A resposta do servidor antigo não traz `progress`: ele acabou de gravar um mapa vazio.
-    vi.mocked(savePreferences).mockImplementation(async preferences => ({ ok: true, saved: true, preferences: { ...preferences } }))
+    const server = oldServer({ ...emptyDocument, updated_at: 5, vod_progress: titles(1000) })
     const { result } = renderHook(() => useLibrary(true))
     await tick(1)
-    act(() => result.current.pushHistory(channel('h')))
+    act(() => result.current.toggleFavorite(channelToGroup(channel('globo'))))
     await tick(LIBRARY_SYNC_DEBOUNCE_MS)
+    expect(server.favorites()).toEqual(['globo'])
+    expect(server.sizes).toEqual([1000])
+  })
+
+  it('servidor trocado pelo 1.28 com a página aberta nunca fica sem o progresso', async () => {
+    vi.useFakeTimers()
+    stored({ vodProgress: { vod_a: film } })
+    vi.mocked(fetchPreferences).mockResolvedValue(withProgress({ vod_a: { updated_at: 4, position: 60, duration: 900 } }))
+    const { result, unmount } = renderHook(() => useLibrary(true))
+    await tick(1)
+    // O 1.28 sobe com títulos que este aparelho nunca viu.
+    const server = oldServer({ ...emptyDocument, updated_at: 5, vod_progress: titles(300) })
+    act(() => result.current.toggleFavorite(channelToGroup(channel('globo'))))
     await tick(LIBRARY_SYNC_DEBOUNCE_MS)
-    expect(vi.mocked(savePreferences).mock.calls.map(([document]) => Object.keys(document.vod_progress))).toEqual([[], ['vod_a']])
+    // O primeiro envio foi recusado, não gravado: fechar a página aqui não perde nada.
+    expect(savePreferences).toHaveBeenCalledTimes(1)
+    expect(server.titles()).toHaveLength(300)
+    await tick(LIBRARY_SYNC_DEBOUNCE_MS)
+    expect(server.sizes).toEqual([301])
+    expect(server.favorites()).toEqual(['globo'])
+    await tick(5 * LIBRARY_POLL_MS)
+    expect(server.sizes).toEqual([301])
+    unmount()
+  })
+
+  it('servidor 1.28 trocado pelo atual volta à gravação por título', async () => {
+    vi.useFakeTimers()
+    stored({ vodProgress: { vod_a: film } })
+    oldServer({ ...emptyDocument, updated_at: 5, vod_progress: { vod_a: film } })
+    const { result } = renderHook(() => useLibrary(true))
+    await tick(1)
+    echo()
+    vi.mocked(fetchPreferences).mockResolvedValue(withProgress({ vod_a: { updated_at: 4, position: 60, duration: 900 } }))
+    act(() => result.current.saveVodProgress(film.channel, 90, 900))
+    await tick(LIBRARY_POLL_MS)
+    await tick(1)
+    expect(vi.mocked(saveProgress).mock.calls.at(-1)![0].vod_a).toMatchObject({ position: 90 })
+  })
+
+  it('recusa que não é troca de versão desliga a sincronização', async () => {
+    vi.useFakeTimers()
+    vi.mocked(fetchPreferences).mockResolvedValue(withProgress())
+    vi.mocked(savePreferences).mockRejectedValue(new Error('preferencias excedem 1 MiB'))
+    const { result } = renderHook(() => useLibrary(true))
+    await tick(1)
+    act(() => result.current.pushHistory(channel('a')))
+    await tick(LIBRARY_SYNC_DEBOUNCE_MS)
+    act(() => result.current.pushHistory(channel('b')))
+    await tick(5 * LIBRARY_SYNC_DEBOUNCE_MS)
+    expect(savePreferences).toHaveBeenCalledTimes(1)
+  })
+
+  it('com o relógio 17 minutos atrasado, o favorito é enviado', async () => {
+    vi.useFakeTimers()
+    const ahead = Date.now() + 17 * 60_000
+    vi.mocked(fetchPreferences).mockResolvedValue({ ok: true, revision: 'r1', preferences: { ...withProgress().preferences, updated_at: ahead } })
+    vi.mocked(savePreferences).mockImplementation(async preferences => ({ ok: true, saved: true, revision: 'r2', preferences: { ...preferences, progress: {} } }))
+    const { result } = renderHook(() => useLibrary(true))
+    await tick(1)
+    act(() => result.current.toggleFavorite(channelToGroup(channel('globo'))))
+    await tick(LIBRARY_SYNC_DEBOUNCE_MS)
+    expect(vi.mocked(savePreferences).mock.calls[0][0].updated_at).toBe(ahead + 1)
+    act(() => result.current.customize?.({ saved: [] }))
+    await tick(LIBRARY_SYNC_DEBOUNCE_MS)
+    expect(vi.mocked(savePreferences).mock.calls[1][0].updated_at).toBe(ahead + 2)
+  })
+
+  it('servidor que perdeu o arquivo recebe os favoritos de volta', async () => {
+    vi.useFakeTimers()
+    stored({ updatedAt: 9, favorites: [favorite('globo')], favoritesBase: { revision: 'r1', keys: ['globo'] } })
+    vi.mocked(fetchPreferences).mockResolvedValue({ ...withProgress(), revision: 'vazia' })
+    vi.mocked(savePreferences).mockImplementation(async preferences => ({ ok: true, saved: true, revision: 'r2', preferences: { ...preferences, progress: {} } }))
+    const { result } = renderHook(() => useLibrary(true))
+    await tick(1)
+    await tick(LIBRARY_SYNC_DEBOUNCE_MS)
+    expect(result.current.favoriteEntries).toHaveLength(1)
+    expect(vi.mocked(savePreferences).mock.calls[0][0].favorites).toHaveLength(1)
   })
 
   it('aparelho atrasado que só abriu um canal não apaga os favoritos dos outros', async () => {

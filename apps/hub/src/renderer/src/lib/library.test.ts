@@ -267,11 +267,62 @@ describe('library', () => {
     expect(library.mergeProgress(state, { m: { updated_at: 10, position: 60, duration: 100, finished: false } })).toBe(state)
   })
 
-  it('servidor antigo recebe os títulos em andamento, no formato dele', () => {
-    let state = library.saveVodProgress(library.EMPTY_LIBRARY, channel('m'), 60, 100, 10)
+  it('servidor 1.28 recebe de volta tudo o que tinha, com o que mudou aqui', () => {
+    const point = (id: string, updatedAt: number, extra: object = {}) => ({ channel: { ...channel(id), url: 'https://v.example.test/' + id }, position: 60, duration: 100, updatedAt, ...extra })
+    const received = {
+      igual: point('igual', 5), avanca: point('avanca', 5), visto: point('visto', 5), 'vod:vod_a': point('vod:vod_a', 5),
+      'mais-novo': point('mais-novo', 50), estranho: { formato: 'que este Hub não entende' },
+    }
+    let state = library.EMPTY_LIBRARY
+    state = library.saveVodProgress(state, { ...channel('avanca'), url: '' }, 80, 100, 10)
     state = library.saveVodProgress(state, channel('visto'), 99, 100, 11)
-    expect(library.toDocument(state, true).vod_progress).toEqual({ m: { channel: channel('m'), position: 60, duration: 100, updatedAt: 10 } })
-    expect(library.toDocument(state).vod_progress).toEqual({})
+    state = library.saveVodProgress(state, channel('vod_a'), 70, 100, 12)
+    state = library.saveVodProgress(state, channel('mais-novo'), 1 + 30, 100, 13)
+    state = library.saveVodProgress(state, channel('novo'), 60, 100, 14)
+    state = library.saveVodProgress(state, channel('so-visto-aqui'), 99, 100, 15)
+    const sent = library.toDocument(state, received).vod_progress as Record<string, { position: number; channel: Channel }>
+    expect(Object.keys(sent).sort()).toEqual(['avanca', 'estranho', 'igual', 'mais-novo', 'novo', 'vod:vod_a'])
+    expect(sent.igual).toBe(received.igual)
+    expect(sent.estranho).toBe(received.estranho)
+    // A posição é a daqui; a URL, que só ele tinha, fica.
+    expect(sent.avanca).toMatchObject({ position: 80, channel: { url: 'https://v.example.test/avanca' } })
+    expect(sent['vod:vod_a'].position).toBe(70)
+    expect(sent['mais-novo'].position).toBe(60)
+    expect(library.legacyBehind(state, received)).toBe(true)
+    expect(library.legacyBehind(state, sent)).toBe(false)
+    // Sem ter lido um servidor antigo, o campo vai nulo, que ele recusa.
+    expect(library.toDocument(state).vod_progress).toBeNull()
+  })
+
+  it('no limite do servidor 1.28 sai só o mais antigo, e o tamanho segue a conta dele', () => {
+    const received = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`t${i}`, { channel: channel(`t${i}`), position: 60, duration: 100, updatedAt: i + 1 }]))
+    const state = library.saveVodProgress(library.EMPTY_LIBRARY, channel('novo'), 60, 100, 5000)
+    const sent = library.legacyProgress(state, received)
+    expect(Object.keys(sent)).toHaveLength(1000)
+    expect(sent.novo).toBeDefined()
+    expect(sent.t0).toBeUndefined()
+    // `json.dumps({"a": {"b": [1, 2]}})` tem 20 bytes; o novo só entra se couber inteiro.
+    const known = { a: { b: [1, 2] } }
+    const cost = Object.keys(library.legacyProgress(state, known, 20)).length
+    expect(cost).toBe(1)
+    expect(library.legacyProgress(state, known, 5000)).toHaveProperty('novo')
+    expect(library.legacyProgress(state, known, 5000)).toHaveProperty('a')
+  })
+
+  it('toda mudança do documento passa da última marca conhecida, com o relógio atrasado', () => {
+    const ahead = 1_000_000
+    const group = channelToGroup(channel('a'))
+    const state = { ...library.toggleFavorite(library.EMPTY_LIBRARY, group, 1), history: [channel('h')], updatedAt: ahead }
+    const changes = [
+      library.toggleFavorite(state, group, 5),
+      library.importFavorites(state, [channel('b')], 5).state,
+      library.refreshFavorites(state, { a: { ...group, key: 'GRUPO' } }, 5),
+      library.pushHistory(state, channel('x'), 5),
+      library.removeHistory(state, 'h', 5),
+      library.clearHistory(state, 5),
+    ]
+    expect(changes.map(item => item.updatedAt)).toEqual(changes.map(() => ahead + 1))
+    expect(library.toggleFavorite(state, group, ahead + 9).updatedAt).toBe(ahead + 9)
   })
 
   it('junta os favoritos do servidor com o que mudou neste aparelho', () => {

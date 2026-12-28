@@ -5,7 +5,8 @@ import type { LibraryImportSummary } from '@/api/client'
 // ADD-11: exportar e importar a biblioteca. Quem valida e mescla é o servidor;
 // a tela mostra o resumo antes e instala os addons pela rota comum, um a um.
 
-const MAX_FILE_BYTES = 1.9 * 1024 * 1024
+/** O arquivo é indentado; compacto, no envio, ele cabe nos 4 MiB do servidor. */
+const MAX_FILE_BYTES = 8 * 1024 * 1024
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -94,7 +95,7 @@ export default function LibraryTransferPanel({ onImported }: { onImported?: () =
       </div>
       {summary && (
         <section aria-label="Resumo da importação" className="space-y-2 rounded-xl border border-violet-400/25 p-4 text-sm text-ink-200">
-          <p>Favoritos: {count(summary.favorites.new, 'novo', 'novos')}, {summary.favorites.existing} que você já tem{summary.favorites.waiting > 0 && `, ${summary.favorites.waiting} à espera do canal voltar ao catálogo`}{summary.favorites.over_limit > 0 && `, ${summary.favorites.over_limit} além do limite`}.</p>
+          <p>Favoritos: {count(summary.favorites.new, 'novo', 'novos')}, {summary.favorites.existing} que você já tem{summary.favorites.waiting > 0 && `, ${summary.favorites.waiting} à espera de canal no catálogo ou de vaga na lista`}{summary.favorites.over_limit > 0 && `, ${summary.favorites.over_limit} além do limite`}.</p>
           <p>Progresso: {count(summary.progress.new, 'título novo', 'títulos novos')}, {count(summary.progress.updated, 'atualizado', 'atualizados')}, {summary.progress.unchanged} sem mudança{summary.progress.over_limit > 0 && `, ${summary.progress.over_limit} sem espaço`}.</p>
           {fresh.length > 0 && <p>Addons a instalar: {fresh.map(addon => `${addon.name} (${addon.url})`).join(', ')}.</p>}
           {manual.length > 0 && <p>Instale com a sua URL: {manual.map(addon => addon.name).join(', ')}.</p>}

@@ -162,25 +162,95 @@ export function saveLibrary(state: LibraryState): void {
   }
 }
 
-/** O servidor anterior à ADD-11 aceitava menos títulos do que este aparelho guarda. */
-const MAX_LEGACY_PROGRESS = 200
+/** `progress` do servidor 1.28, como ele o entrega: título -> registro com o canal. */
+export type LegacyProgress = Record<string, unknown>
+
+/** O que o servidor 1.28 aceita (`hub_preferences.py` daquela versão). */
+const LEGACY_TITLES = 1000
+const LEGACY_BYTES = 1024 * 1024
+/** Folga para as pequenas diferenças entre o JSON daqui e o do Python. */
+const LEGACY_MARGIN = 1024
+
+/** Tamanho do valor no JSON do servidor, que separa itens com `, ` e `: `. */
+function wireSize(value: unknown): number {
+  const text = new TextEncoder().encode(JSON.stringify(value) ?? '').length
+  const separators = (item: unknown): number => {
+    if (!item || typeof item !== 'object') return 0
+    const values = Object.values(item).filter(entry => entry !== undefined)
+    return (Array.isArray(item) ? 1 : 2) * values.length + values.reduce<number>((sum, entry) => sum + separators(entry), 0)
+  }
+  return text + separators(value)
+}
+
+const stampOf = (entry: unknown) => Number((entry as Partial<VodProgress> | null)?.updatedAt) || 0
+
+/**
+ * O progresso para o servidor 1.28, que troca o mapa inteiro pelo que recebe.
+ *
+ * Parte do que ele tem agora, inclusive o que este Hub não entende, e muda só o que
+ * foi visto aqui depois. Sai apenas o que a pessoa terminou ou tirou da lista neste
+ * aparelho e, acima do limite daquele servidor, o mais antigo.
+ */
+export function legacyProgress(state: LibraryState, received: LegacyProgress, room = Infinity): LegacyProgress {
+  const merged: LegacyProgress = { ...received }
+  const added: [string, VodProgress][] = []
+  for (const [id, entry] of Object.entries(state.vodProgress)) {
+    // O Android antigo gravava o filme como `vod:vod_…`.
+    const key = id in received ? id : `vod:${id}` in received ? `vod:${id}` : id
+    const known = received[key] as VodProgress | undefined
+    if (known && stampOf(known) >= entry.updatedAt) continue
+    if (entry.finished || entry.deleted) delete merged[key]
+    else if (known) {
+      // Sem a URL, aquele Hub não reabre um título de addon: fica a que ele tinha.
+      const channel = entry.channel.url ? entry.channel : known.channel
+      merged[key] = { channel, position: entry.position, duration: entry.duration, updatedAt: entry.updatedAt }
+    } else added.push([key, entry])
+  }
+  let left = room - wireSize(merged)
+  for (const [key, entry] of added.sort(([, a], [, b]) => b.updatedAt - a.updatedAt)) {
+    const cost = wireSize({ [key]: entry })
+    if (cost > left) continue
+    left -= cost
+    merged[key] = entry
+  }
+  const entries = Object.entries(merged)
+  if (entries.length <= LEGACY_TITLES) return merged
+  return Object.fromEntries(entries.sort(([, a], [, b]) => stampOf(b) - stampOf(a)).slice(0, LEGACY_TITLES))
+}
 
 /**
  * Favoritos, recentes e navegação. O progresso tem gravação própria, por título.
  *
- * `legacy`: o servidor ainda não conhece `progress` e troca o documento inteiro.
- * Um `vod_progress` vazio apagaria nele tudo o que está em andamento.
+ * `legacy` é o `vod_progress` que o servidor 1.28 acabou de entregar. Sem ele, o campo
+ * vai nulo de propósito: o servidor atual o ignora, e o 1.28, se tomou o lugar dele
+ * com a página aberta, recusa o documento inteiro em vez de zerar o progresso.
  */
-export function toDocument(state: LibraryState, legacy = false): PreferencesDocument {
-  return {
+export function toDocument(state: LibraryState, legacy: LegacyProgress | null = null): PreferencesDocument {
+  const document = {
     workspace: state.workspace,
     updated_at: state.updatedAt,
     favorites: state.favorites,
     history: state.history,
-    vod_progress: legacy
-      ? Object.fromEntries(continueWatching(state).slice(0, MAX_LEGACY_PROGRESS).map(entry => [entry.channel.id, entry]))
-      : {},
   }
+  if (!legacy) return { ...document, vod_progress: null }
+  const room = LEGACY_BYTES - LEGACY_MARGIN - wireSize({ ...document, vod_progress: {} })
+  return { ...document, vod_progress: legacyProgress(state, legacy, room) }
+}
+
+/** O servidor 1.28 precisa receber alguma coisa que só este aparelho viu? */
+export function legacyBehind(state: LibraryState, received: LegacyProgress): boolean {
+  const next = toDocument(state, received).vod_progress as LegacyProgress
+  const keys = Object.keys(next)
+  return keys.length !== Object.keys(received).length || keys.some(key => stampOf(next[key]) !== stampOf(received[key]))
+}
+
+/**
+ * Marca da próxima mudança do documento: sempre maior que a última conhecida. Com o
+ * relógio atrasado, a hora daqui perderia para a que o servidor já tem, e a mudança
+ * nunca seria enviada.
+ */
+function nextStamp(state: LibraryState, now = Date.now()): number {
+  return Math.max(now, state.updatedAt + 1)
 }
 
 /**
@@ -205,7 +275,7 @@ export function rebaseFavorites(state: LibraryState, server: FavoriteEntry[], re
     ...state,
     favorites,
     favoritesBase: { revision, keys: server.map(entry => entry.key) },
-    ...(changed ? { updatedAt: Math.max(Date.now(), state.updatedAt + 1) } : {}),
+    ...(changed ? { updatedAt: nextStamp(state) } : {}),
   }
 }
 
@@ -216,7 +286,7 @@ export function fromDocument(document: PreferencesDocument): LibraryState {
     favorites: document.favorites as FavoriteEntry[],
     history: document.history as Channel[],
     // Servidor anterior à ADD-11 só tem o campo antigo.
-    vodProgress: document.progress ? {} : document.vod_progress as Record<string, VodProgress>,
+    vodProgress: document.progress ? {} : (document.vod_progress ?? {}) as Record<string, VodProgress>,
   })
   return document.progress ? mergeProgress(state, document.progress) : state
 }
@@ -348,13 +418,18 @@ export function groupIsFavorite(keys: Set<string>, group: Pick<ChannelGroup, 'ke
   return keys.has(group.key) || group.variants.some(variant => keys.has(variant.id))
 }
 
+/** Dá ao estado uma marca nova, para ele ser enviado. */
+export function touch(state: LibraryState): LibraryState {
+  return { ...state, updatedAt: nextStamp(state) }
+}
+
 export function toggleFavorite(state: LibraryState, group: ChannelGroup, now = Date.now()): LibraryState {
   const ids = new Set([group.key, ...group.variants.map(variant => variant.id)])
   const remaining = state.favorites.filter(entry => !ids.has(entry.key))
   const favorites = remaining.length !== state.favorites.length
     ? remaining
     : [{ key: group.key, channel: group.primary, addedAt: now }, ...state.favorites].slice(0, MAX_FAVORITES)
-  return { ...state, favorites, updatedAt: now }
+  return { ...state, favorites, updatedAt: nextStamp(state, now) }
 }
 
 /** Importa uma exportação (v2 ou lista de canais da v1), sem duplicar chaves. */
@@ -369,7 +444,7 @@ export function importFavorites(state: LibraryState, items: unknown[], now = Dat
     byKey.set(entry.key, { ...entry, addedAt: entry.addedAt || now })
     imported += 1
   }
-  return { state: { ...state, favorites: [...byKey.values()].slice(0, MAX_FAVORITES), updatedAt: now }, imported }
+  return { state: { ...state, favorites: [...byKey.values()].slice(0, MAX_FAVORITES), updatedAt: nextStamp(state, now) }, imported }
 }
 
 /**
@@ -395,7 +470,7 @@ export function refreshFavorites(
     seen.add(next.key)
     favorites.push(next)
   }
-  return changed ? { ...state, favorites, updatedAt: now } : state
+  return changed ? { ...state, favorites, updatedAt: nextStamp(state, now) } : state
 }
 
 export function pushHistory(state: LibraryState, channel: Channel, now = Date.now()): LibraryState {
@@ -404,15 +479,15 @@ export function pushHistory(state: LibraryState, channel: Channel, now = Date.no
   const title = (item: Channel) => item.progress_key ?? item.id
   const history = [channel, ...state.history.filter(item => item.id !== channel.id && title(item) !== title(channel))]
     .slice(0, MAX_HISTORY)
-  return { ...state, history, updatedAt: now }
+  return { ...state, history, updatedAt: nextStamp(state, now) }
 }
 
 export function removeHistory(state: LibraryState, id: string, now = Date.now()): LibraryState {
-  return { ...state, history: state.history.filter(item => item.id !== id), updatedAt: now }
+  return { ...state, history: state.history.filter(item => item.id !== id), updatedAt: nextStamp(state, now) }
 }
 
 export function clearHistory(state: LibraryState, now = Date.now()): LibraryState {
-  return { ...state, history: [], updatedAt: now }
+  return { ...state, history: [], updatedAt: nextStamp(state, now) }
 }
 
 /**

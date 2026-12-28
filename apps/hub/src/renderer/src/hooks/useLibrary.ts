@@ -61,9 +61,10 @@ export function useLibrary(syncEnabled: boolean): LibraryApi {
   const disabledRef = useRef(false)
   // Incrementa a cada pull: reavalia o push mesmo sem mudança local.
   const [pullCount, setPullCount] = useState(0)
-  // Nulo até o servidor dizer que conhece o progresso; `legacyRef` diz que não conhece.
+  // Nulo até o servidor dizer que conhece o progresso.
   const knownProgress = useRef<library.ProgressKnowledge | null>(null)
-  const legacyRef = useRef(false)
+  // O progresso que um servidor 1.28 entregou por último; nulo nos demais.
+  const legacyRef = useRef<library.LegacyProgress | null>(null)
   const progressTimer = useRef<number | undefined>(undefined)
   const progressNotBefore = useRef(0)
 
@@ -109,9 +110,8 @@ export function useLibrary(syncEnabled: boolean): LibraryApi {
 
   const adoptServer = useCallback((document: PreferencesDocument, revision?: string) => {
     const next = library.fromDocument(document)
-    const wasModern = knownProgress.current !== null
     syncedAtRef.current = next.updatedAt
-    legacyRef.current = !document.progress
+    legacyRef.current = document.progress ? null : document.vod_progress ?? {}
     knownProgress.current = document.progress
       ? { records: new Map(Object.entries(document.progress)), refused: knownProgress.current?.refused ?? new Map() }
       : null
@@ -122,9 +122,15 @@ export function useLibrary(syncEnabled: boolean): LibraryApi {
       // O progresso é mesclado por título, qualquer que seja a idade do documento.
       const records = Object.fromEntries(Object.entries(next.vodProgress).map(([key, entry]) => [key, library.toRecord(entry)]))
       let merged = library.mergeProgress(adopted, document.progress ?? records)
-      // O servidor voltou para uma versão sem `progress`: ele recebe de novo o que perdeu.
-      if (wasModern && legacyRef.current) merged = { ...merged, updatedAt: Math.max(Date.now(), merged.updatedAt + 1) }
-      if (revision) return library.rebaseFavorites(merged, next.favorites, revision)
+      // O servidor 1.28 só recebe progresso junto com o documento: se falta nele algo
+      // visto aqui, inclusive depois de uma volta de versão, o documento segue de novo.
+      if (legacyRef.current && library.legacyBehind(merged, legacyRef.current)) merged = library.touch(merged)
+      if (revision) {
+        // Marca zero é servidor sem documento (arquivo novo ou ilegível): a lista
+        // vazia dele não quer dizer que a pessoa desmarcou tudo.
+        const known = next.updatedAt === 0 ? { ...merged, favoritesBase: undefined } : merged
+        return library.rebaseFavorites(known, next.favorites, revision)
+      }
       return adopted === current ? merged : { ...merged, favorites: next.favorites, favoritesBase: undefined }
     })
   }, [update])
@@ -157,32 +163,51 @@ export function useLibrary(syncEnabled: boolean): LibraryApi {
     }
   }, [pull, syncEnabled])
 
+  const pushDocument = useCallback(async () => {
+    try {
+      if (legacyRef.current) {
+        // Ele troca o progresso inteiro: o envio parte do que ele tem neste instante.
+        const latest = await fetchPreferences()
+        if (!latest.ok || !latest.preferences) return
+        adoptServer(latest.preferences, latest.revision)
+      }
+      const sent = stateRef.current
+      const syncedAt = syncedAtRef.current
+      if (syncedAt === null || sent.updatedAt <= syncedAt) return
+      const legacy = legacyRef.current
+      const response = await savePreferences(library.toDocument(sent, legacy), sent.favoritesBase?.revision)
+      if (!response.ok) return
+      if (!response.saved || Boolean(response.preferences.progress) === Boolean(legacy)) {
+        adoptServer(response.preferences, response.revision)
+        return
+      }
+      syncedAtRef.current = sent.updatedAt
+      if (legacy) legacyRef.current = response.preferences.vod_progress ?? {}
+      // A lista gravada é a deste envio; a de agora pode já ser outra.
+      const { revision } = response
+      if (revision) {
+        const keys = sent.favorites.map(entry => entry.key)
+        update(current => ({ ...current, favoritesBase: { revision, keys } }))
+      }
+    } catch (error) {
+      if (error instanceof TypeError) return
+      // Recusado: pode ser o servidor 1.28 no lugar do atual. Nada foi gravado, e a
+      // releitura diz qual formato ele entende.
+      const latest = legacyRef.current ? null : await fetchPreferences().catch(() => null)
+      if (latest?.ok && latest.preferences && !latest.preferences.progress) adoptServer(latest.preferences, latest.revision)
+      else disabledRef.current = true
+    } finally {
+      setPullCount(count => count + 1)
+    }
+  }, [adoptServer, update])
+
   useEffect(() => {
     if (!syncEnabled || disabledRef.current) return
     const syncedAt = syncedAtRef.current
     if (syncedAt === null || state.updatedAt <= syncedAt) return
-    const timer = window.setTimeout(() => {
-      savePreferences(library.toDocument(state, legacyRef.current), state.favoritesBase?.revision)
-        .then(response => {
-          if (!response.ok) return
-          const downgraded = !legacyRef.current && !response.preferences.progress
-          if (response.saved && !downgraded) {
-            syncedAtRef.current = state.updatedAt
-            // A lista gravada é a deste envio; a de agora pode já ser outra.
-            const { revision } = response
-            if (revision) {
-              const keys = state.favorites.map(entry => entry.key)
-              update(current => ({ ...current, favoritesBase: { revision, keys } }))
-            }
-            return
-          }
-          adoptServer(response.preferences, response.revision)
-          setPullCount(count => count + 1)
-        })
-        .catch(error => { if (!(error instanceof TypeError)) disabledRef.current = true })
-    }, LIBRARY_SYNC_DEBOUNCE_MS)
+    const timer = window.setTimeout(() => { void pushDocument() }, LIBRARY_SYNC_DEBOUNCE_MS)
     return () => window.clearTimeout(timer)
-  }, [adoptServer, pullCount, state, syncEnabled, update])
+  }, [pullCount, pushDocument, state, syncEnabled])
 
   const keys = useMemo(() => library.favoriteKeys(state), [state])
   const favorites = useMemo(() => state.favorites.map(entry => entry.channel), [state.favorites])
@@ -206,14 +231,14 @@ export function useLibrary(syncEnabled: boolean): LibraryApi {
     update(current => {
       const next = library.saveVodProgress(current, channel, position, duration)
       // O servidor antigo só aceita o documento inteiro, e só se for mais novo.
-      return legacyRef.current && next !== current ? { ...next, updatedAt: Math.max(Date.now(), current.updatedAt + 1) } : next
+      return legacyRef.current && next !== current ? library.touch(next) : next
     })
   }, [update])
 
   return {
     workspace: state.workspace,
     customize: patch => update(current => ({
-      ...current, workspace: { ...current.workspace, ...patch }, updatedAt: Math.max(Date.now(), current.updatedAt + 1),
+      ...current, workspace: { ...current.workspace, ...patch }, updatedAt: library.touch(current).updatedAt,
     })),
     favorites,
     favoriteEntries: state.favorites,
