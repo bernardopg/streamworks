@@ -163,8 +163,8 @@ proposta; o planning de cada sprint confirma.
 | S10 | 2027-04-08 a 04-21 | Configuração ao vivo, segunda metade; Safari e iPad | CFG-04..07, HUB-01, HUB-02 | — |
 | S11 | 2027-04-22 a 05-05 | Debrid, torrent e servidores remotos; distribuição do Hub | ADD-07, ADD-08, ADD-10, ADD-14, HUB-04, HUB-05 | — |
 | S12 | 2027-05-06 a 05-19 | App completo testado de verdade | ADD-11, ADD-13, HUB-06, HUB-07 | COV-12..16 |
-| S13 | 2027-05-20 a 06-02 | App iOS por sideload | IOS-01, IOS-02, IOS-03, IOS-04 | — |
-| S14 | 2027-06-03 a 06-16 | App na TV Samsung; validação do iOS | TZN-01..06, IOS-05 | — |
+| S13 | 2027-01-11 a 01-24 | App iOS por sideload | IOS-01, IOS-02, IOS-03, IOS-04 | — |
+| S14 | 2027-01-11 a 01-24 | App na TV Samsung; validação do iOS | TZN-01..06, IOS-05 | — |
 
 Se uma run de produção morrer por falta de memória, PIPE-01 entra no sprint
 corrente no lugar da tarefa de produto.
@@ -219,6 +219,14 @@ corrente no lugar da tarefa de produto.
 1. Reproduzir com backend local e canal sintético; isolar se é o relay, a
    sonda IPC ou o estado do player.
 2. Teste que falha antes da correção; corrigir mantendo os fallbacks.
+
+## Revisão de 2026-12-27 — caminho da 1.28.0
+
+A inspeção visual do app na TV deixou 22 achados. Os que seguiam abertos e as
+pendências sem tarefa viraram ATV-19 a ATV-25, ADD-24, ADD-25, CAT-09 a CAT-12,
+PIPE-09, PIPE-10, COV-21 e OPS-07, todas no [S15](sprints/S15.md). Os achados
+1 a 7, 10, 13, 16 e 17 já estão corrigidos no `main`. O app iOS (S13) e o app da
+TV Samsung (S14) passam para o sprint logo depois da release.
 
 ## Riscos
 
