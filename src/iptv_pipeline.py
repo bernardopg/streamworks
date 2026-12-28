@@ -75,7 +75,9 @@ from iptv_catalog import (
     catalog_variant_fingerprint,
     channel_country,
     OriginFacts,
+    WORLD_NEWS,
     channel_countries,
+    world_news_country,
     entry_tvg_id,
     classify_category,
     file_sha256,
@@ -348,7 +350,8 @@ def country_scope() -> frozenset[str]:
 
     Lista separada por vírgula com os códigos de ``classify_category``
     (``br``, ``pt``...) e, se quiser manter entradas sem sinal de país,
-    ``unknown``. Vazio desliga o filtro. Lido a cada run para que o ajuste do
+    ``unknown``. ``us-sports`` e ``world-news`` aceitam só uma seleção de
+    emissoras, não o país inteiro. Vazio desliga o filtro. Lido a cada run para que o ajuste do
     ``.env`` valha sem reconstruir a imagem (AUD-41).
     """
     raw = os.environ.get("IPTV_COUNTRY_SCOPE", "")
@@ -605,7 +608,22 @@ def _in_linear_scope(country: str, title: str, scope: frozenset[str]) -> bool:
         "us-sports" in scope
         and country == "us"
         and (bool(_US_SPORTS.match(title.strip())) or us_sports_network(title))
+        or WORLD_NEWS in scope
+        and bool(country)
+        and country == world_news_country(title)
     )
+
+
+def _mark_world_news(entry: Entry, scope: frozenset[str]) -> bool:
+    """Grava o país da emissora internacional que o recorte ``world-news`` aceita.
+
+    Vence os sinais da lista: a Bloomberg de uma lista brasileira vinha com
+    ``tvg-country`` BR e entraria no recorte como canal do Brasil.
+    """
+    home = world_news_country(entry.title, entry.source) if WORLD_NEWS in scope else ""
+    if home:
+        entry.attrs["tvg-country"] = home.upper()
+    return bool(home)
 
 
 def _index_country(entry: Entry) -> str:
@@ -7558,11 +7576,10 @@ def _retain_linear(
     """
     limit = _linear_carry_days()
     pending: dict[str, Entry] = {}
+    scope = frozenset({"br", "us-sports"}) | (country_scope() & {WORLD_NEWS})
     for old in previous:
         country = old.attrs.get("tvg-country", "").casefold()
-        if country and not _in_linear_scope(
-            country, old.title, frozenset({"br", "us-sports"})
-        ):
+        if country and not _in_linear_scope(country, old.title, scope):
             continue
         try:
             since = date.fromisoformat(
@@ -7986,6 +8003,9 @@ def _normalize_inventory(
         )
         kept_linear: list[Entry] = []
         for entry in normalized:
+            if _mark_world_news(entry, scope_countries):
+                kept_linear.append(entry)
+                continue
             country = entry_countries.get(id(entry), "unknown")
             if "us-sports" in scope_countries:
                 country = _linear_edition(entry, country)
@@ -8061,6 +8081,7 @@ def _normalize_inventory(
                 ) and not any(
                     _reviewed_keys(old, reviewed_exclusions) for old in published
                 ):
+                    _mark_world_news(published[0], scope_countries)
                     kept_linear.append(published[0])
                     kept_on_air += 1
                     continue
