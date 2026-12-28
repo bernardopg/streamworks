@@ -1,0 +1,31 @@
+{
+  "addon": {
+    "adult": false,
+    "adult_allowed": false,
+    "catalogs": 1,
+    "checked_at": 1700000000,
+    "configurable": false,
+    "description": "Portal Stalker: 5 canais, 0 filmes e 0 séries.",
+    "enabled": false,
+    "failures": 0,
+    "health": "ok",
+    "id": "lista.0123456789",
+    "installed_at": 1700000000,
+    "last_error": "",
+    "last_error_message": "",
+    "logo": "",
+    "name": "Meu portal",
+    "p2p": false,
+    "position": 0,
+    "resources": [
+      "catalog",
+      "meta",
+      "stream"
+    ],
+    "types": [
+      "tv"
+    ],
+    "version": "1.0.0"
+  },
+  "ok": true
+}

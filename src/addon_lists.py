@@ -54,6 +54,7 @@ import addon_fetch
 import addon_hub
 import addon_list_formats
 import addon_saimo
+import addon_stalker
 import cinema_sections
 import hub_guide
 from addon_contract import AddonContractError
@@ -66,7 +67,10 @@ from iptv_playback_headers import (
 DB_NAME = "addon_lists.db"
 BASE = "internal://lista"
 ADDON_PREFIX = "lista."
-KINDS = ("m3u", "xtream", "file", "saimo", "fast")
+KINDS = ("m3u", "xtream", "file", "saimo", "fast", "stalker")
+#: Tipos experimentais: entram desabilitados e só falam com a origem, fora da
+#: carga que o usuário pede, depois que ele habilita o addon.
+EXPERIMENTAL = frozenset({"stalker"})
 MAX_LISTS = 8
 #: Uma conta Xtream real passou de 320 mil entradas e o acervo do Saimo de
 #: 490 mil (2026-12-12); com 300 mil o fim da lista ficava de fora.
@@ -189,6 +193,7 @@ _SOURCE_NAMES = {
     "xtream": "Conta Xtream",
     "saimo": "Lista do Saimo",
     "fast": "Canais FAST",
+    "stalker": "Portal Stalker",
 }
 _ERRORS = {
     "blocked": "endereço da lista bloqueado (rede privada)",
@@ -196,6 +201,14 @@ _ERRORS = {
     "too_large": "a lista passou do limite de tamanho",
     "redirect": "o servidor da lista redirecionou vezes demais",
     "invalid": "a lista não tem canais reconhecidos",
+    **{
+        category: addon_fetch.ERROR_MESSAGES[category]
+        for category in (
+            addon_stalker.REFUSED,
+            addon_stalker.INVALID,
+            addon_stalker.SHORT_TOKEN,
+        )
+    },
 }
 
 
@@ -263,6 +276,25 @@ def xtream_url(server: object, username: object, password: object) -> str:
     secret = quote(str(password).strip(), safe="")
     return list_url(
         f"{root}/get.php?username={user}&password={secret}&type=m3u_plus&output=ts"
+    )
+
+
+def list_label(name: object) -> str:
+    """O nome da lista como fica gravado."""
+    return addon_contract.clean_text(name, 60)
+
+
+def stalker_url(portal: object, mac: object) -> str:
+    """Endereço do portal e MAC, conferidos e juntos na coluna de URL."""
+    parsed = urlsplit(list_url(portal))
+    if parsed.query or parsed.fragment or parsed.username:
+        raise AddonContractError("informe só o endereço do portal")
+    address = addon_stalker.normalize_mac(mac)
+    if not address:
+        raise AddonContractError("MAC inválido: use o formato 00:1A:79:00:00:00")
+    path = parsed.path or "/"
+    return addon_stalker.account_url(
+        f"{parsed.scheme}://{parsed.netloc}{path}", address
     )
 
 
@@ -549,6 +581,9 @@ def _format_items(entries: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]
     for entry in entries:
         if re.search(r"[\x00-\x20\x7f]", entry["url"]):
             continue
+        # A lista em JSON pode trazer surrogate isolado, que o SQLite recusa.
+        if not addon_contract.encodable(entry):
+            continue
         item = _build_item(
             name=addon_contract.clean_text(entry["name"], 200),
             url=entry["url"],
@@ -581,6 +616,11 @@ class ListStore:
         self._reloading: set[str] = set()
         #: Chamado com o id do addon depois de uma releitura (limpar cache).
         self.on_reload: Callable[[str], object] | None = None
+        #: Ids dos addons habilitados (o registro é quem sabe). Sem isso, um
+        #: provedor experimental conta como desligado.
+        self.enabled: Callable[[], Iterable[str]] = tuple
+        #: Sessão (token) de cada portal Stalker, só em memória.
+        self._portals: dict[str, tuple[str, addon_stalker.Portal]] = {}
         self._start_thread = start_thread
         # Guias das listas: agora/depois de todos os canais e, à parte, os dias
         # passados só dos canais com catch-up (a janela longa pesa).
@@ -650,6 +690,10 @@ class ListStore:
             ).fetchone()
         return found
 
+    def experimental(self, key: str) -> bool:
+        row = self._row(key)
+        return row is not None and row["kind"] in EXPERIMENTAL
+
     def public(self) -> dict[str, dict[str, Any]]:
         """Por id de addon: tipo, contagens e saúde. Nunca a URL."""
         with self._connect() as connection:
@@ -680,9 +724,11 @@ class ListStore:
     def _new(self, kind: object, name: object, url: str, guide: str) -> str:
         if kind not in KINDS:
             raise AddonContractError("tipo de lista desconhecido")
-        label = addon_contract.clean_text(name, 60)
+        label = list_label(name)
         if not label:
             raise AddonContractError("dê um nome à lista")
+        if not addon_contract.encodable(label):
+            raise AddonContractError("nome da lista com caractere inválido")
         with self._connect() as connection:
             count = connection.execute("SELECT COUNT(*) FROM lists").fetchone()[0]
         if count >= MAX_LISTS:
@@ -701,11 +747,11 @@ class ListStore:
         key = self._new("file", name, "", guide)
         try:
             self._store(key, raw)
-        except AddonContractError:
+            self._index_images(key)
+            self.guide_dirty()
+        except BaseException:
             self.forget(self.addon_id(key))
             raise
-        self._index_images(key)
-        self._guide_dirty()
         return key
 
     def add(self, kind: object, name: object, url: str, guide: str = "") -> str:
@@ -719,7 +765,9 @@ class ListStore:
         except addon_fetch.AddonFetchError as exc:
             self.forget(self.addon_id(key))
             raise AddonContractError(error_message(exc.category)) from exc
-        except AddonContractError:
+        except BaseException:
+            # Qualquer falha: a linha guarda a credencial e, sem addon, ocuparia
+            # uma vaga que o usuário não tem como remover.
             self.forget(self.addon_id(key))
             raise
         return key
@@ -755,12 +803,17 @@ class ListStore:
         row = self._row(key)
         if row is not None and row["kind"] == "fast":
             self._load_fast(key, url)
-            self._guide_dirty()
+            self.guide_dirty()
             return
         if row is not None and row["kind"] == "saimo":
             self._load_saimo(key, url)
             self._index_images(key)
-            self._guide_dirty()
+            self.guide_dirty()
+            return
+        if row is not None and row["kind"] == "stalker":
+            self._load_stalker(key, url)
+            self._index_images(key)
+            self.guide_dirty()
             return
         with tempfile.TemporaryFile() as raw:
             self._download(
@@ -772,7 +825,7 @@ class ListStore:
         if account is not None:
             self._xtream_enrich(key, account)
         self._index_images(key)
-        self._guide_dirty()
+        self.guide_dirty()
 
     @staticmethod
     def _xtream_api(account: tuple[str, str, str]) -> str:
@@ -1047,12 +1100,91 @@ class ListStore:
     def _load_saimo(self, key: str, base: str) -> None:
         """Baixa e converte o endereço do Saimo (``addon_saimo``).
 
-        São perto de 190 arquivos. Os itens vão antes para um arquivo
-        temporário, uma linha JSON cada: a transação do banco só abre com a
-        rede terminada, e quem lê não espera o download.
+        São perto de 190 arquivos.
+        """
+        self._spool(key, addon_saimo.items(lambda name: self._saimo_file(base, name)))
+
+    def _portal(self, key: str, url: str) -> addon_stalker.Portal:
+        """A sessão do portal da lista; o token serve à carga, ao link e ao guia."""
+        with self._lock:
+            known = self._portals.get(key)
+            if known is None or known[0] != url:
+                known = (url, addon_stalker.Portal(url, self._download))
+                self._portals[key] = known
+            return known[1]
+
+    def _load_stalker(self, key: str, url: str) -> None:
+        """Canais do portal (``addon_stalker``) e se ele tem guia."""
+        portal = self._portal(key, url)
+
+        def items() -> Iterator[dict[str, Any]]:
+            for item in portal.channels(
+                key, max_items=MAX_ITEMS, max_bytes=LIST_MAX_BYTES
+            ):
+                yield {**item, "logo": _image(item["logo"])}
+
+        self._spool(key, items())
+        try:
+            guide = portal.has_guide()
+        except addon_fetch.AddonFetchError:
+            return  # sem guia os canais tocam; vale o que já se sabia dele
+        with self._connect() as connection:
+            connection.execute(
+                "UPDATE lists SET guide_url = ? WHERE key = ?",
+                (f"{addon_stalker.GUIDE_BASE}{key}" if guide else "", key),
+            )
+
+    def _portal_guide(self, key: str) -> bytes:
+        """XMLTV do portal, pedido na hora de montar o índice de guia."""
+        row = self._row(key)
+        if row is None:
+            raise addon_fetch.AddonFetchError("invalid")
+        with self._connect() as connection:
+            channels = connection.execute(
+                "SELECT stream_ref, tvg_id FROM items WHERE list_key = ? "
+                "ORDER BY position",
+                (key,),
+            ).fetchall()
+        return self._portal(key, row["url"]).xmltv(
+            (channel["stream_ref"], channel["tvg_id"]) for channel in channels
+        )
+
+    def _portal_streams(self, listing: sqlite3.Row, own: str) -> dict[str, Any] | None:
+        """O stream de um canal do portal, com o link criado agora."""
+        with self._connect() as connection:
+            item = connection.execute(
+                "SELECT name, url FROM items WHERE list_key = ? AND kind = 'tv' "
+                "AND id = ?",
+                (listing["key"], own),
+            ).fetchone()
+        if item is None:
+            return None
+        try:
+            url = self._portal(listing["key"], listing["url"]).link(item["url"])
+        except addon_fetch.AddonFetchError as exc:
+            if exc.category != addon_stalker.NO_LINK:
+                raise
+            # Canal fora do ar não é falha do portal: não conta para a pausa.
+            return {"streams": []}
+        return {
+            "streams": [
+                {
+                    "url": url,
+                    "name": listing["name"],
+                    "title": item["name"],
+                    "behaviorHints": {"notWebReady": True, "expires": True},
+                }
+            ]
+        }
+
+    def _spool(self, key: str, items: Iterable[dict[str, Any]]) -> None:
+        """Guarda itens que chegam da rede aos poucos.
+
+        Vão antes para um arquivo temporário, uma linha JSON cada: a transação
+        do banco só abre com a rede terminada, e quem lê não espera o download.
         """
         with tempfile.TemporaryFile() as spool:
-            for item in addon_saimo.items(lambda name: self._saimo_file(base, name)):
+            for item in items:
                 spool.write(json.dumps(item, ensure_ascii=False).encode("utf-8"))
                 spool.write(b"\n")
             spool.seek(0)
@@ -1201,7 +1333,9 @@ class ListStore:
             removed = connection.execute(
                 "DELETE FROM lists WHERE key = ?", (key,)
             ).rowcount
-        self._guide_dirty()
+        with self._lock:
+            self._portals.pop(key, None)
+        self.guide_dirty()
         return bool(removed)
 
     def _refresh_if_stale(self, row: sqlite3.Row) -> None:
@@ -1240,6 +1374,8 @@ class ListStore:
                     timeout=GUIDE_TIMEOUT_SECONDS,
                 )
                 return addon_fast.pluto_xmltv(self._fast_rows(raw))
+        if url.startswith(addon_stalker.GUIDE_BASE):
+            return self._portal_guide(url[len(addon_stalker.GUIDE_BASE) :])
         buffer = io.BytesIO()
         self._download(
             url, buffer, limit=GUIDE_MAX_BYTES, timeout=GUIDE_TIMEOUT_SECONDS
@@ -1249,10 +1385,15 @@ class ListStore:
     def _guide_urls(self) -> list[str]:
         with self._connect() as connection:
             rows = connection.execute(
-                "SELECT guide_url FROM lists WHERE guide_url <> '' "
+                "SELECT guide_url, key, kind FROM lists WHERE guide_url <> '' "
                 "GROUP BY guide_url ORDER BY MIN(created_at)"
             ).fetchall()
-        return [row[0] for row in rows]
+        enabled = set(self.enabled())
+        return [
+            row["guide_url"]
+            for row in rows
+            if row["kind"] not in EXPERIMENTAL or self.addon_id(row["key"]) in enabled
+        ]
 
     def _guide_ids(self, archive: bool) -> list[str]:
         sql = "SELECT DISTINCT tvg_id FROM items WHERE kind = 'tv' AND tvg_id <> ''"
@@ -1287,7 +1428,8 @@ class ListStore:
                 )
             return self._now_guide, self._archive_guide
 
-    def _guide_dirty(self) -> None:
+    def guide_dirty(self) -> None:
+        """Remonta o guia das listas no próximo uso."""
         with self._lock:
             indexes = [self._now_guide, self._archive_guide]
         for index in indexes:
@@ -1750,6 +1892,8 @@ class ListStore:
         kind = _CATALOGS.get(content_type, ("",))[0]
         if not own or not kind:
             return None
+        if listing["kind"] == "stalker":
+            return self._portal_streams(listing, own)
         if kind == "tv" and ":cu:" in own:
             return self._catchup_stream(listing, own)
         with self._connect() as connection:
@@ -1838,6 +1982,17 @@ def create(lists: ListStore, payload: object) -> str:
         url, guide = f"{addon_fast.BASE}{name}", ""
     elif kind == "saimo":
         url = saimo_url(payload.get("url"))
+    elif kind == "stalker":
+        url, guide = stalker_url(payload.get("portal"), payload.get("mac")), ""
+        label = payload.get("name")
+        secrets_of = addon_stalker.Secrets(url)
+        # O que o usuário escreveu e o que será gravado, já cortado.
+        if isinstance(label, str) and any(
+            secrets_of.reveals(text) for text in (label, list_label(label))
+        ):
+            raise AddonContractError(
+                "o nome aparece nas telas: não ponha nele o portal nem o MAC"
+            )
     else:
         url = list_url(payload.get("url"))
     try:
@@ -1874,10 +2029,17 @@ def handle_post(
         except AddonContractError as exc:
             return error(HTTPStatus.BAD_REQUEST, exc)
         try:
-            addon = registry.install(lists.base_url(key), internal=True)
+            addon = registry.install(
+                lists.base_url(key),
+                internal=True,
+                enabled=not lists.experimental(key),
+            )
         except AddonContractError as exc:
             lists.forget(lists.addon_id(key))
             return error(HTTPStatus.BAD_REQUEST, exc)
+        except BaseException:
+            lists.forget(lists.addon_id(key))
+            raise
         return HTTPStatus.OK, {"ok": True, "addon": addon}
     addon_id = payload.get("id") if isinstance(payload, dict) else None
     key = lists.key_of(addon_id)
@@ -1889,6 +2051,10 @@ def handle_post(
     status, body = addon_hub.handle_post(hub, path, payload)
     if key and path == "/api/addons/remove" and status == HTTPStatus.OK:
         lists.forget(addon_id)
+    if key and path == "/api/addons/update" and status == HTTPStatus.OK:
+        # O guia de um provedor experimental entra e sai com o addon.
+        if lists.experimental(key):
+            lists.guide_dirty()
     return status, body
 
 
@@ -1908,4 +2074,7 @@ def handle_upload(
     except AddonContractError as exc:
         lists.forget(lists.addon_id(key))
         return HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)}
+    except BaseException:
+        lists.forget(lists.addon_id(key))
+        raise
     return HTTPStatus.OK, {"ok": True, "addon": addon}

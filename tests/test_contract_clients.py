@@ -9,9 +9,11 @@ import re
 import threading
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import addon_fetch
 import addon_hub
+import addon_lists
 import addon_pairing
 import addon_registry
 import catalog_v3
@@ -20,6 +22,7 @@ import control_room_server as crs
 import pytest
 from addon_registry import AddonRegistry
 from support.addon_server import MANIFEST, RESOURCES, addon_server
+from support.stalker_portal import MAC, stalker_portal
 from test_channel_index import _FakeGuide, _guide_cards, _programme
 from test_control_room_http_contracts import Store, server_for
 from iptv_pipeline import Entry
@@ -214,7 +217,17 @@ def test_real_responses(tmp_path, monkeypatch):
         _FakeGuide({"news.br": {"now": _programme("Jornal", 0, 4000000000)}}),
     )
 
-    with addon_server() as (base, _), server_for(Catalog(card)) as (port, _store):
+    # O portal sintético atende em 127.0.0.1, como um servidor da rede local.
+    monkeypatch.setenv("STREAMWORKS_ADDON_ALLOWED_HOSTS", "127.0.0.1")
+    # Só as listas: o pareamento da TV sorteia os próprios bilhetes.
+    monkeypatch.setattr(
+        addon_lists, "secrets", SimpleNamespace(token_hex=lambda _size: "0123456789")
+    )
+    with (
+        addon_server() as (base, _),
+        stalker_portal() as portal,
+        server_for(Catalog(card)) as (port, _store),
+    ):
         answer = threading.Event()
 
         def fetch(url, **kwargs):
@@ -235,6 +248,9 @@ def test_real_responses(tmp_path, monkeypatch):
         def clock():
             return 1700000000.0
 
+        lists = addon_lists.ListStore(tmp_path, clock=clock)
+        monkeypatch.setattr(crs, "_ADDON_LISTS", (tmp_path, lists))
+        fetch = lists.wrap(fetch)
         registry = AddonRegistry(tmp_path, fetch=fetch, clock=clock)
         hub = addon_hub.AddonHub(
             registry, fetch=fetch, clock=clock, stream_guard=lambda _: True
@@ -458,6 +474,24 @@ def test_real_responses(tmp_path, monkeypatch):
             capture("addons/update", {"id": key, "enabled": False})
             capture("addons/refresh", {"id": key})
             capture("addons/remove", {"id": key})
+            # ADD-09: portal Stalker, que entra desabilitado e cujo link vence.
+            added = capture(
+                "addons/lists",
+                {
+                    "kind": "stalker",
+                    "name": "Meu portal",
+                    "portal": portal.url,
+                    "mac": MAC,
+                },
+            )["addon"]
+            assert added["enabled"] is False
+            request("addons/update", {"id": added["id"], "enabled": True})
+            listed = json.loads(request(f"addons/catalog/{added['id']}/tv/canais"))
+            (stream,) = capture(
+                f"addons/streams/tv/{listed['items'][0]['id']}",
+                name="addons-streams-portal",
+            )["streams"]
+            assert stream["expires"] is True
             pair = capture("addons/pair", {})
             ticket = {"ticket": pair["ticket"]}
             capture("addons/pair/status", ticket)
@@ -482,7 +516,6 @@ EXCEPTIONS = {
     "addons/torrent": "fluxo binário de mídia",
     "addons/subtitle": "legenda WebVTT",
     "addons/configure": "URL privada do addon configurável",
-    "addons/lists": "importação assíncrona de lista ou conta",
     "addons/lists/upload": "upload binário de playlist",
     "devices": "pareamento emite uma credencial descartável",
     "devices/revoke": "depende do pareamento de um aparelho",
