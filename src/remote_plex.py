@@ -23,7 +23,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode
 
 import addon_fetch
 import remote_http
@@ -122,7 +122,7 @@ def _addresses(rows: list[dict[str, Any]], allowed: frozenset[str]) -> list[str]
             shown = f"[{host}]" if ":" in host else host
             found.append(f"http://{shown}:{number(row.get('port')) or 32400}")
         uri = text(row.get("uri"), 300)
-        if urlsplit(uri).scheme == "https":
+        if uri.startswith("https://"):
             found.append(uri.rstrip("/"))
     return list(dict.fromkeys(found))[:_MAX_ADDRESSES]
 

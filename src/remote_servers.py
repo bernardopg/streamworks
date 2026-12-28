@@ -47,6 +47,7 @@ import remote_plex
 import remote_webdav
 from addon_contract import AddonContractError
 from addon_fetch import AddonFetchError
+from addon_registry import Addon, AddonNotFound, AddonRegistry
 from remote_media import (
     EVENTS,
     Connector,
@@ -196,6 +197,8 @@ class RemoteServers:
         self._lock = threading.Lock()
         self._ready = False
         self._reloading: set[str] = set()
+        #: Uma troca de credencial por vez, do banco ao registro. Nunca com rede.
+        self._swapping = threading.Lock()
         self.pins = remote_plex.PinDesk(client, base=plex_tv)
         #: Fichas do TMDB para a pasta WebDAV (``addon_list_artwork``).
         self.artwork: Any = None
@@ -243,8 +246,23 @@ class RemoteServers:
         return f"{ADDON_PREFIX}{key}"
 
     @staticmethod
-    def base_url(key: str) -> str:
-        return f"{BASE}/{key}"
+    def _base(row: sqlite3.Row) -> str:
+        """Base do addon: a chave e a **geração** da credencial.
+
+        O agregador põe a URL na identidade do cache e dos pedidos em curso.
+        Trocar a conta troca a geração, então o que a anterior ainda gravar cai
+        numa chave que ninguém lê. A geração sai da chave dos bilhetes, que troca
+        junto, e não a revela.
+        """
+        secret = bytes.fromhex(row["sign_key"])
+        generation = hmac.new(secret, b"generation", hashlib.sha256).hexdigest()[:16]
+        return f"{BASE}/{row['key']}/{generation}"
+
+    def base_url(self, key: str) -> str:
+        row = self._row(key)
+        if row is None:
+            raise AddonContractError("servidor não encontrado")
+        return self._base(row)
 
     @staticmethod
     def key_of(addon_id: object) -> str:
@@ -438,43 +456,91 @@ class RemoteServers:
         with contextlib.suppress(AddonFetchError):
             connector.close(QUERY_SECONDS)
 
-    def login(self, payload: Mapping[str, Any]) -> str:
+    def login(
+        self, payload: Mapping[str, Any], registry: AddonRegistry
+    ) -> dict[str, Any]:
         """Troca a credencial de um servidor guardado, no mesmo endereço.
 
-        A chave dos bilhetes troca na mesma transação: vídeo, capa e legenda da
-        conta anterior não podem abrir com a credencial da nova. A sessão antiga
-        só é encerrada depois do ``commit``; se algo falhar antes, a encerrada é
-        a nova.
+        Tudo que depende da rede vem antes: validação, bibliotecas, pasta WebDAV
+        e manifesto. Depois, numa transação, trocam juntos a credencial, a chave
+        dos bilhetes, o índice e o addon no registro. Falha em qualquer ponto
+        deixa o servidor como estava e encerra a sessão nova; a anterior só é
+        encerrada depois do ``commit``.
         """
-        key = self.key_of(payload.get("id"))
+        addon_id = payload.get("id")
+        key = self.key_of(addon_id)
         row = self._row(key)
         if row is None:
             raise AddonContractError("servidor não encontrado")
         url, credential = self._login(row["kind"], payload, row["url"])
         connector = self._connector(row["kind"], url, credential, key)
         try:
-            self._check(connector)
-            with self._connect() as connection:
-                connection.execute("BEGIN IMMEDIATE")
-                # Relida aqui: outra troca pode ter gravado durante o login, e a
-                # sessão a encerrar é a que está sendo substituída.
-                row = connection.execute(
-                    "SELECT * FROM servers WHERE key = ?", (key,)
-                ).fetchone()
-                if row is None:
-                    raise AddonContractError("servidor não encontrado")
-                connection.execute(
-                    "UPDATE servers SET url = ?, credential = ?, sign_key = ?, "
-                    "last_error = '' WHERE key = ?",
-                    (url, json.dumps(credential), secrets.token_hex(32), key),
-                )
-                # O índice é do que a conta anterior via.
-                connection.execute("DELETE FROM files WHERE server_key = ?", (key,))
-        except BaseException:
+            info, index = self._check(connector), None
+            if isinstance(connector, remote_webdav.WebDavConnector):
+                index = connector.read()
+                info = index.info
+            manifest = addon_contract.parse_manifest(self._manifest(row, info))
+            previous, addon = self._swap(
+                registry, key, url, credential, manifest, index
+            )
+        except BaseException as exc:
             self._close(connector)
+            if isinstance(exc, AddonNotFound):
+                raise AddonContractError("servidor não encontrado") from exc
             raise
-        self._close(self._of(row))
-        return key
+        self._close(self._of(previous))
+        return addon
+
+    def _swap(
+        self,
+        registry: AddonRegistry,
+        key: str,
+        url: str,
+        credential: dict[str, Any],
+        manifest: dict[str, Any],
+        index: remote_webdav.Index | None,
+    ) -> tuple[sqlite3.Row, dict[str, Any]]:
+        """Efetiva a troca, sem rede; devolve ``(servidor anterior, addon)``."""
+        installed: Addon | None = None
+        with self._swapping:
+            try:
+                with self._connect() as connection:
+                    connection.execute("BEGIN IMMEDIATE")
+                    # Relido aqui: outra troca pode ter gravado durante o login, e
+                    # a sessão a encerrar é a que está sendo substituída.
+                    previous = connection.execute(
+                        "SELECT * FROM servers WHERE key = ?", (key,)
+                    ).fetchone()
+                    if previous is None:
+                        raise AddonNotFound(key)
+                    connection.execute(
+                        "UPDATE servers SET url = ?, credential = ?, sign_key = ?, "
+                        "last_error = '', partial = ?, refreshed_at = ? "
+                        "WHERE key = ?",
+                        (
+                            url,
+                            json.dumps(credential),
+                            secrets.token_hex(32),
+                            int(index.cut if index else 0),
+                            int(self._clock()),
+                            key,
+                        ),
+                    )
+                    if index is not None:
+                        index.save(connection)
+                    row = connection.execute(
+                        "SELECT * FROM servers WHERE key = ?", (key,)
+                    ).fetchone()
+                    # Por último: se o registro falhar, a transação se desfaz.
+                    before = registry.get(self.addon_id(key))
+                    addon = registry.replace(before.key, self._base(row), manifest)
+                    installed = before
+            except BaseException:
+                if installed is not None:
+                    # Só o ``commit`` falhou: o registro volta ao que era.
+                    registry.replace(installed.key, installed.url, installed.manifest)
+                raise
+        return previous, addon
 
     @staticmethod
     def _current(connection: sqlite3.Connection, row: sqlite3.Row) -> bool:
@@ -501,7 +567,14 @@ class RemoteServers:
             return
         error, cut = "", row["partial"]
         try:
-            cut = connector.scan(lambda connection: self._current(connection, row))
+            index = connector.read()
+            cut = index.cut
+            with self._connect() as connection:
+                # Só com a rede terminada, e se a credencial ainda for a mesma: a
+                # leitura da conta anterior não cai no índice da nova.
+                connection.execute("BEGIN IMMEDIATE")
+                if self._current(connection, row):
+                    index.save(connection)
         except AddonFetchError as exc:
             error = exc.category
             raise
@@ -611,8 +684,9 @@ class RemoteServers:
                 return self._subtitle(url, int(options["limit"]), seconds), 0
             if not url.startswith(f"{BASE}/"):
                 return fetch(url, **options)
-            key, _, rest = url[len(BASE) + 1 :].partition("/")
-            row, body = self._answer(key, rest.split("/"), seconds)
+            key, _generation, *parts = url[len(BASE) + 1 :].split("/")
+            base = url.removesuffix("/" + "/".join(parts))
+            row, body = self._answer(key, base, parts, seconds)
             if row is None or body is None:
                 raise AddonFetchError("http_404")
             raw = json.dumps(body)
@@ -626,14 +700,20 @@ class RemoteServers:
         return fetch_with_servers
 
     def _answer(
-        self, key: str, parts: list[str], seconds: float
+        self, key: str, base: str, parts: list[str], seconds: float
     ) -> tuple[sqlite3.Row | None, dict[str, Any] | None]:
         """A resposta e o servidor que a deu.
 
-        Um pedido lento pode acabar depois de uma troca de conta, e o agregador
-        guardaria o catálogo da anterior: nesse caso ele é refeito.
+        Um pedido lento pode acabar depois de uma troca de conta: ele é refeito,
+        para quem espera ver a conta nova. O cache não depende disto, e sim da
+        geração na URL (:meth:`_base`).
         """
         row = self._row(key)
+        if row is not None and self._base(row) != base:
+            # O registro é publicado um instante antes do ``commit`` da troca. Sem
+            # esperar, a conta anterior responderia pela geração nova.
+            with self._swapping:
+                row = self._row(key)
         while row is not None:
             failure: AddonFetchError | None = None
             body = None
@@ -1169,12 +1249,7 @@ def _own_route(
         return {"ok": True, "server": servers.test(payload)}
     registry = hub.registry
     if path == LOGIN_PATH:
-        key = servers.login(payload)
-        # Uma resposta atrasada da conta anterior pode estar no cache em disco.
-        registry.clear_cache(servers.addon_id(key))
-        servers.reload(key)
-        # Reinstalar relê o manifesto e zera a pausa por falhas.
-        addon = registry.install(servers.base_url(key), internal=True)
+        addon = servers.login(payload, registry)
     else:
         key = servers.add(payload)
         try:

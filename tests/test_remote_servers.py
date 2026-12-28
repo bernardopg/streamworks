@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import re
 import sqlite3
@@ -11,7 +12,7 @@ import threading
 import time
 import zlib
 from collections.abc import Callable, Iterator
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urljoin, urlsplit
@@ -524,13 +525,217 @@ def test_changing_the_account_invalidates_every_old_ticket(
     assert setup.read(item["poster"])[1] == PNG
 
 
+@pytest.mark.parametrize("read", ["catalog", "search"])
+def test_a_late_write_from_the_old_account_is_never_read(
+    setup: Setup, jellyfin: Jellyfin, monkeypatch: pytest.MonkeyPatch, read: str
+) -> None:
+    """A gravação para depois da última conferência, e só anda após a troca."""
+    jellyfin.users.append({"Id": "u2", "Name": "Bia"})
+    jellyfin.movies_of["u2"] = [movie(1, Name="Filme da Bia")]
+    addon = setup.jellyfin(jellyfin)
+
+    def names() -> list[str]:
+        if read == "catalog":
+            page = setup.items(addon, "movie", "v1")
+            return [item["name"] for item in page["items"]]
+        rows = setup.get("/api/addons/search", q="Filme")["rows"]
+        return [item["name"] for row in rows for item in row["items"]]
+
+    before = names()
+    assert "Filme 0000" in before
+    reached, resume, written = (threading.Event() for _ in range(3))
+    write = setup.hub._cache_write
+
+    def paused(*args: Any) -> None:
+        reached.set()
+        assert resume.wait(10)
+        write(*args)
+        written.set()
+
+    monkeypatch.setattr(setup.hub, "_cache_write", paused)
+    # O servidor só responde quando o teste manda: o prazo sempre passa antes.
+    jellyfin.waits["/Items"] = threading.Event()
+    with monkeypatch.context() as patch:
+        patch.setitem(addon_hub._TIMEOUTS, "catalog", 0.05)
+        assert names() == []
+    jellyfin.waits["/Items"].set()
+    assert reached.wait(10)
+    login = {"id": addon, "username": "Bia", "password": PASSWORD}
+    assert setup.post(remote_servers.LOGIN_PATH, login)[0] == 200
+    resume.set()
+    assert written.wait(10)
+    assert set(names()) == {"Filme da Bia"}
+
+
+def test_a_late_manifest_from_the_old_account_is_discarded(
+    setup: Setup, jellyfin: Jellyfin
+) -> None:
+    jellyfin.users.append({"Id": "u2", "Name": "Bia"})
+    jellyfin.views_of["u2"] = [
+        {"Id": "v9", "Name": "Da Bia", "CollectionType": "movies"}
+    ]
+    addon = setup.jellyfin(jellyfin)
+    load = setup.registry._load_manifest
+    reached, resume = threading.Event(), threading.Event()
+
+    def paused(url: str) -> dict[str, Any]:
+        found = load(url)
+        reached.set()
+        assert resume.wait(10)
+        return found
+
+    setup.registry._load_manifest = paused  # type: ignore[method-assign]
+    late = threading.Thread(target=setup.registry.refresh, args=(addon,))
+    late.start()
+    assert reached.wait(10)
+    login = {"id": addon, "username": "Bia", "password": PASSWORD}
+    assert setup.post(remote_servers.LOGIN_PATH, login)[0] == 200
+    resume.set()
+    late.join(10)
+    rows = setup.get("/api/addons/catalogs")["catalogs"]
+    assert [row["name"] for row in rows] == ["Da Bia"]
+
+
+def test_the_new_generation_waits_for_the_swap_to_finish(
+    setup: Setup, jellyfin: Jellyfin
+) -> None:
+    """O registro muda antes do ``commit``: quem lê ali não vê a conta anterior."""
+    jellyfin.users.append({"Id": "u2", "Name": "Bia"})
+    jellyfin.movies_of["u2"] = [movie(1, Name="Filme da Bia")]
+    addon = setup.jellyfin(jellyfin)
+    replace = setup.registry.replace
+    waiting = threading.Event()
+
+    class Lock:
+        """A trava de verdade, que avisa quando alguém chega nela."""
+
+        def __init__(self) -> None:
+            self.real = threading.Lock()
+
+        def __enter__(self) -> None:
+            if self.real.locked():
+                waiting.set()
+            self.real.acquire()
+
+        def __exit__(self, *_exc: object) -> None:
+            self.real.release()
+
+    setup.servers._swapping = Lock()  # type: ignore[assignment]
+    found: list[str] = []
+    readers: list[threading.Thread] = []
+
+    def published(*args: Any) -> dict[str, Any]:
+        done = replace(*args)
+
+        def read() -> None:
+            page = setup.items(addon, "movie", "v1")
+            found.extend(item["name"] for item in page["items"])
+
+        readers.append(threading.Thread(target=read))
+        readers[0].start()
+        # O leitor já tem a URL nova e está parado: o ``commit`` ainda não saiu.
+        assert waiting.wait(10)
+        return done
+
+    setup.registry.replace = published  # type: ignore[method-assign]
+    login = {"id": addon, "username": "Bia", "password": PASSWORD}
+    assert setup.post(remote_servers.LOGIN_PATH, login)[0] == 200
+    readers[0].join(10)
+    assert found == ["Filme da Bia"]
+
+
+def state(setup: Setup, addon: str) -> tuple[Any, ...]:
+    """Tudo que uma troca de conta muda, no banco dos servidores e no registro."""
+    with closing(sqlite3.connect(setup.servers.db_path)) as connection:
+        server = connection.execute("SELECT * FROM servers").fetchall()
+        files = connection.execute("SELECT * FROM files ORDER BY id").fetchall()
+    row = setup.registry.get(addon)
+    return server, files, row.url, row.manifest
+
+
+def test_login_never_fails_after_the_swap(setup: Setup, jellyfin: Jellyfin) -> None:
+    addon = setup.jellyfin(jellyfin)
+    item = setup.items(addon, "movie", "v1")["items"][0]
+    before, sessions = state(setup, addon), dict(jellyfin.tokens)
+    login = {"id": addon, "username": "Ana", "password": PASSWORD}
+    # As bibliotecas falham antes da troca: nada muda.
+    jellyfin.answers["/UserViews"] = Reply(503)
+    assert setup.post(remote_servers.LOGIN_PATH, login)[0] == 502
+    assert state(setup, addon) == before and jellyfin.tokens == sessions
+    assert setup.read(item["poster"])[1] == PNG
+    # Respondem uma vez e caem: a troca não depende de outra leitura.
+    replies = iter([None])
+    jellyfin.answers["/UserViews"] = lambda: next(replies, Reply(503))
+    status, body = setup.post(remote_servers.LOGIN_PATH, login)
+    assert status == 200 and body["addon"]["catalogs"] == 4
+    assert len(jellyfin.tokens) == 1 and jellyfin.tokens != sessions
+    del jellyfin.answers["/UserViews"]
+    assert setup.items(addon, "movie", "v1")["ok"] is True
+
+
+def test_webdav_login_reads_the_folder_before_the_swap(setup: Setup, dav: Dav) -> None:
+    addon = setup.dav(dav)
+    before = state(setup, addon)
+    login = {"id": addon, "username": "ana", "password": PASSWORD}
+    # A raiz abre na conferência e cai na leitura da pasta.
+    replies = iter([None])
+    dav.answers["/dav"] = lambda: next(replies, Reply(503))
+    assert setup.post(remote_servers.LOGIN_PATH, login)[0] == 502
+    assert state(setup, addon) == before
+    del dav.answers["/dav"]
+    dav.tree = {"Novo (2020).mp4": 1}
+    assert setup.post(remote_servers.LOGIN_PATH, login)[0] == 200
+    (item,) = setup.items(addon, "movie", "filmes")["items"]
+    assert item["name"] == "Novo (2020)"
+
+
+@pytest.mark.parametrize("broken", ["registry", "commit", "removed"])
+def test_a_swap_that_cannot_be_saved_changes_nothing(
+    setup: Setup, jellyfin: Jellyfin, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    addon = setup.jellyfin(jellyfin)
+    before, sessions = state(setup, addon), dict(jellyfin.tokens)
+    login = {"id": addon, "username": "Ana", "password": PASSWORD}
+    if broken == "removed":
+        with closing(sqlite3.connect(setup.registry.db_path)) as connection:
+            connection.execute("DELETE FROM addons")
+            connection.commit()
+        assert setup.post(remote_servers.LOGIN_PATH, login)[0] == 400
+        assert jellyfin.tokens == sessions
+        return
+    if broken == "registry":
+
+        def refuse(*_args: Any) -> Any:
+            raise sqlite3.OperationalError("disco cheio")
+
+        monkeypatch.setattr(setup.registry, "replace", refuse)
+    else:
+        connect = setup.servers._connect
+
+        @contextmanager
+        def failing() -> Iterator[sqlite3.Connection]:
+            with connect() as connection:
+                yield connection
+                changed = connection.total_changes
+                if changed:
+                    raise sqlite3.OperationalError("disco cheio")
+
+        monkeypatch.setattr(setup.servers, "_connect", failing)
+    with pytest.raises(sqlite3.OperationalError):
+        setup.post(remote_servers.LOGIN_PATH, login)
+    monkeypatch.undo()
+    monkeypatch.setenv("STREAMWORKS_ADDON_ALLOWED_HOSTS", "127.0.0.1")
+    assert state(setup, addon) == before and jellyfin.tokens == sessions
+    assert setup.items(addon, "movie", "v1")["ok"] is True
+
+
 def test_a_slow_answer_from_the_old_account_is_asked_again(
     setup: Setup, jellyfin: Jellyfin
 ) -> None:
     addon = setup.jellyfin(jellyfin)
     jellyfin.waits["/Items"] = threading.Event()
     fetch = setup.servers.wrap(addon_fetch.fetch)
-    base = RemoteServers.base_url(addon.removeprefix("servidor."))
+    base = setup.servers.base_url(addon.removeprefix("servidor."))
     found: list[bytes] = []
     reader = threading.Thread(
         target=lambda: found.append(
@@ -568,7 +773,7 @@ def test_a_failed_login_closes_the_new_session_and_keeps_the_old(
     jellyfin.views = views
     still_the_old_one()
     # A resposta do login não serve.
-    users, jellyfin.users = jellyfin.users, [{"Id": "../x"}]
+    users, jellyfin.users = jellyfin.users, [{"Id": "../x", "Name": "Ana"}]
     assert setup.post(remote_servers.LOGIN_PATH, login)[0] == 502
     jellyfin.users = users
     still_the_old_one()
@@ -610,7 +815,8 @@ def test_two_logins_at_once_leave_one_session(
 
     monkeypatch.setattr(setup.servers, "_check", together)
     threads = [
-        threading.Thread(target=setup.servers.login, args=(login,)) for _ in range(2)
+        threading.Thread(target=setup.servers.login, args=(login, setup.registry))
+        for _ in range(2)
     ]
     for thread in threads:
         thread.start()
@@ -1063,6 +1269,40 @@ def test_a_redirect_to_a_public_host_loses_the_credential(
         client.exchange("GET", "/filme", client.deadline(5))
 
 
+BAD_ADDRESSES = [
+    "https://bad.invalid:oops/x",
+    "https://bad.invalid:99999/x",
+    f"https://{'a' * 70}.invalid/x",
+    "https://a..b/x",
+    "https://[x",
+    "/caf\u00e9",
+]
+
+
+@pytest.mark.parametrize("target", BAD_ADDRESSES)
+def test_a_malformed_redirect_is_blocked(jellyfin: Jellyfin, target: str) -> None:
+    jellyfin.answers["/filme"] = Reply(302, Location=target)
+    client = remote_http.Client(jellyfin.url)
+    with pytest.raises(AddonFetchError) as failure:
+        client.exchange("GET", "/filme", client.deadline(5))
+    assert failure.value.category == "blocked"
+    assert jellyfin.paths() == ["/filme"]
+
+
+@pytest.mark.parametrize("target", BAD_ADDRESSES)
+@pytest.mark.parametrize("headers", [None, {"X-Credencial": "a"}])
+def test_addon_fetch_blocks_the_same_redirects(
+    jellyfin: Jellyfin, target: str, headers: Any
+) -> None:
+    jellyfin.answers["/lista"] = Reply(302, Location=target)
+    with pytest.raises(AddonFetchError) as failure:
+        addon_fetch.download(
+            f"{jellyfin.url}/lista", io.BytesIO(), limit=9, timeout=5, headers=headers
+        )
+    assert failure.value.category == "blocked"
+    assert jellyfin.paths() == ["/lista"]
+
+
 @pytest.mark.parametrize(
     ("uri", "expected"),
     [
@@ -1255,6 +1495,7 @@ def test_plex_addresses_prefer_direct_and_need_permission() -> None:
         {"uri": "https://lan.invalid/", "address": "fd00::1", "local": True},
         {"uri": "https://direto.invalid:32400"},
         {"uri": "http://sem-tls.invalid"},
+        {"uri": "ftp://["},
     ]
     assert remote_plex._addresses(rows, frozenset({"fd00::1"})) == [
         "https://direto.invalid:32400",
@@ -1403,13 +1644,15 @@ def test_a_scan_from_the_old_account_does_not_fill_the_new_index(
     while dav.paths().count("/dav/Filmes/") == listed:
         time.sleep(0.01)
     login = {"id": addon, "username": "ana", "password": PASSWORD}
-    assert setup.servers.login(login) == key
-    dav.waits.pop("Filmes").set()
+    # A conta nova vê outra pasta; a leitura antiga ainda está parada na rede.
+    release = dav.waits.pop("Filmes")
+    tree, dav.tree = dav.tree, {"Novo (2020).mp4": 1}
+    assert setup.post(remote_servers.LOGIN_PATH, login)[0] == 200
+    dav.tree = tree
+    release.set()
     old.join(5)
-    with closing(sqlite3.connect(setup.servers.db_path)) as connection:
-        assert connection.execute("SELECT COUNT(*) FROM files").fetchone() == (0,)
-    setup.servers.reload(key)
-    assert len(setup.items(addon, "movie", "filmes")["items"]) == 2
+    (item,) = setup.items(addon, "movie", "filmes")["items"]
+    assert item["name"] == "Novo (2020)"
 
 
 def scan(dav: Dav) -> tuple[list[str], bool]:
@@ -1544,12 +1787,14 @@ def test_internal_route_answers_only_the_protocol(
 ) -> None:
     addon = setup.jellyfin(jellyfin)
     fetch = setup.servers.wrap(addon_fetch.fetch)
-    base = RemoteServers.base_url(addon.removeprefix("servidor."))
+    base = setup.servers.base_url(addon.removeprefix("servidor."))
+    with pytest.raises(AddonContractError, match="não encontrado"):
+        setup.servers.base_url("0123456789")
     for path in (
         f"{base}/manifest.txt",
         f"{base}/catalog/tv/x.json",
         f"{base}/subtitles/movie/x.json",
-        f"{RemoteServers.base_url('0123456789')}/manifest.json",
+        f"{remote_servers.BASE}/0123456789/x/manifest.json",
     ):
         with pytest.raises(AddonFetchError, match="http_404"):
             fetch(path, limit=10)
@@ -1801,7 +2046,7 @@ def test_failed_scan_after_saving_leaves_no_row(
     def broken(*_args: object) -> bool:
         raise AddonFetchError("timeout")
 
-    monkeypatch.setattr(remote_webdav.WebDavConnector, "scan", broken)
+    monkeypatch.setattr(remote_webdav.WebDavConnector, "read", broken)
     body = {
         "kind": "webdav",
         "name": "x",

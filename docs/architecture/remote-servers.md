@@ -7,7 +7,7 @@ fora. O guia de uso está em
 ## Desenho
 
 O servidor do usuário é um **addon interno**, como as listas: o registro guarda
-a base `internal://servidor/<chave>` e `RemoteServers.wrap` atende essas URLs no
+a base `internal://servidor/<chave>/<geração>` e `RemoteServers.wrap` atende essas URLs no
 protocolo de addons. O agregador, as fileiras do Cinema, a busca e a pausa por
 falhas funcionam sem saber a diferença.
 
@@ -74,6 +74,30 @@ O endereço é `/api/addons/remote/<bilhete>/<nome>`, do próprio Control Room. 
   `application/octet-stream`, e capa só JPEG, PNG, WebP, GIF ou AVIF. HTML e SVG
   de um servidor rodariam na origem do Hub.
 
+## Troca de conta
+
+`POST /api/addons/servers/login` faz tudo que depende da rede **antes** de mudar
+qualquer coisa: login, bibliotecas, leitura da pasta WebDAV e manifesto. Depois,
+sem rede, uma transação troca juntos a credencial, a chave dos bilhetes, o índice
+do WebDAV e o addon no registro. Falha em qualquer ponto deixa o servidor como
+estava e encerra a sessão nova; a anterior só é encerrada depois do `commit`. Uma
+resposta de erro quer dizer que nada mudou.
+
+O que a conta anterior ainda tiver em curso não aparece na nova:
+
+| O quê | Por que não vaza |
+| --- | --- |
+| Catálogo e busca que passaram do prazo | a **geração** da credencial está na URL do addon, que entra na chave do cache e na dos pedidos compartilhados: a gravação atrasada cai numa chave que ninguém lê |
+| Pedido que ainda espera resposta | é refeito com a conta nova |
+| Vídeo, capa, legenda e progresso | bilhete assinado com a chave antiga |
+| Releitura do manifesto em segundo plano | `AddonRegistry.refresh` descarta o manifesto se a URL do addon mudou durante a leitura |
+| Leitura da pasta WebDAV | só grava o índice se a chave ainda for a mesma |
+| Ficha e fontes | não vão para o cache |
+
+A geração sai da chave dos bilhetes por HMAC e não a revela. O registro é
+publicado um instante antes do `commit`; quem chega pela geração nova nesse
+intervalo espera a troca acabar.
+
 ## Cliente que não conhece o proxy
 
 `playable` quer dizer "tem `url` que todo cliente abre", como na ADD-07. O
@@ -118,10 +142,8 @@ tocando; `saved: false` quer dizer que o servidor não guarda posição.
   não da lista inteira. Um salto para outra origem só vale em `https` público:
   um servidor comprometido não alcança outro host liberado, nem outra porta do
   mesmo.
-- **Sessões:** se o login novo falhar na validação ou na gravação, ele é
-  encerrado na origem e o anterior continua. O anterior só é encerrado depois do
-  `commit`. Uma leitura em curso da conta antiga é refeita com a nova, e não
-  entra no cache nem no índice do WebDAV.
+- **Endereço malformado** num redirecionamento (porta, host ou caminho) é
+  recusado como `blocked` antes de conectar, aqui e em `addon_fetch`.
 - **Limite de oito servidores:** conferido de novo na transação que grava; a
   sessão da inclusão recusada é encerrada.
 - **Credencial:** `data/remote_servers.db`, 0600, como a das listas. Não sai em

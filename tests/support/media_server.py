@@ -53,7 +53,8 @@ class Backend:
     def __init__(self):
         #: ``(método, caminho, consulta, cabeçalhos, corpo)``
         self.calls = []
-        #: Pedaço do caminho -> resposta no lugar da normal.
+        #: Pedaço do caminho -> resposta no lugar da normal, ou função que a dá
+        #: (``None``: a normal).
         self.answers = {}
         #: Pedaço do caminho -> evento que o pedido espera antes de responder.
         self.waits = {}
@@ -71,7 +72,9 @@ class Backend:
                 event.wait(5)
         for part, answer in self.answers.items():
             if part in path:
-                return answer
+                found = answer() if callable(answer) else answer
+                if found is not None:
+                    return found
         return self.answer(method, path, query, headers, body)
 
 
@@ -106,6 +109,9 @@ class Jellyfin(Backend):
             {"Id": "../v5", "Name": "Id ruim", "CollectionType": "movies"},
         ]
         self.movies = [movie(number) for number in range(movies)]
+        #: Filmes e bibliotecas de outras contas; sem entrada, os de todos.
+        self.movies_of = {}
+        self.views_of = {}
         self.series = [{"Id": "serie1", "Name": "Série Um", "Type": "Series"}]
         self.episodes = [
             {
@@ -135,11 +141,14 @@ class Jellyfin(Backend):
             return Reply(200, public)
         if path == "/Users/AuthenticateByName":
             sent = json.loads(body)
-            if sent != {"Username": "Ana", "Pw": PASSWORD}:
+            user = next(
+                (row for row in self.users if row["Name"] == sent["Username"]), None
+            )
+            if user is None or sent["Pw"] != PASSWORD:
                 return Reply(401)
             token = f"token-sintetico-{len(self.calls):04d}"
-            self.tokens[token] = "u1"
-            return Reply(200, {"User": self.users[0], "AccessToken": token})
+            self.tokens[token] = user["Id"]
+            return Reply(200, {"User": user, "AccessToken": token})
         if "/Images/" in path:
             return Reply(200, PNG, "image/png")
         token = self.token_of(headers)
@@ -151,7 +160,9 @@ class Jellyfin(Backend):
             emby = "jellyfin" not in self.product.lower()
             if emby != (path == "/Users/u1/Views"):
                 return Reply(404)
-            return Reply(200, {"Items": self.views})
+            return Reply(
+                200, {"Items": self.views_of.get(self.tokens.get(token), self.views)}
+            )
         if path == "/Items":
             return Reply(200, {"Items": self.items(query)})
         if path == "/Shows/serie1/Episodes":
@@ -183,11 +194,10 @@ class Jellyfin(Backend):
         return Reply(404)
 
     def items(self, query):
-        rows = self.series if query.get("includeItemTypes") == "Series" else self.movies
+        movies = self.movies_of.get(query["userId"], self.movies)
+        rows = self.series if query.get("includeItemTypes") == "Series" else movies
         if "ids" in query:
-            rows = [
-                row for row in [*self.movies, *self.series] if row["Id"] == query["ids"]
-            ]
+            rows = [row for row in [*movies, *self.series] if row["Id"] == query["ids"]]
         if "searchTerm" in query:
             rows = [
                 row

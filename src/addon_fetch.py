@@ -171,6 +171,9 @@ def checked_address(
         addresses = resolver(host, port)
     except OSError as exc:
         raise AddonFetchError("network") from exc
+    except UnicodeError as exc:
+        # Nome que o DNS não representa: parte vazia ou com mais de 63 letras.
+        raise AddonFetchError("blocked") from exc
     if not addresses:
         raise AddonFetchError("network")
     if not trusted and not all(_public_address(address) for address in addresses):
@@ -425,6 +428,9 @@ def _get(
                 if clock() > deadline:
                     raise AddonFetchError("timeout")
             return parse_max_age(response.getheader("Cache-Control"))
+        except UnicodeError as exc:
+            # ``Location`` com acento sem codificar: não cabe na linha do pedido.
+            raise AddonFetchError("blocked") from exc
         except TimeoutError as exc:
             raise AddonFetchError("timeout") from exc
         except (OSError, http.client.HTTPException) as exc:

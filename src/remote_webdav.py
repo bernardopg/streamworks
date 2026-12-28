@@ -236,6 +236,35 @@ def _digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
 
 
+def libraries(kinds: set[str]) -> ServerInfo:
+    found = []
+    if "movie" in kinds:
+        found.append(Library("filmes", "Filmes", ("movie",)))
+    if "episode" in kinds:
+        found.append(Library("series", "Séries", ("series",)))
+    return ServerInfo("WebDAV", "", tuple(found))
+
+
+@dataclass(frozen=True)
+class Index:
+    """Uma leitura da pasta, pronta para gravar."""
+
+    key: str
+    rows: list[tuple[Any, ...]]
+    #: Algum limite cortou a leitura.
+    cut: bool
+
+    @property
+    def info(self) -> ServerInfo:
+        return libraries({row[2] for row in self.rows})
+
+    def save(self, connection: sqlite3.Connection) -> None:
+        connection.execute("DELETE FROM files WHERE server_key = ?", (self.key,))
+        connection.executemany(
+            f"INSERT OR IGNORE INTO files VALUES ({','.join('?' * 12)})", self.rows
+        )
+
+
 Connect = Callable[[], AbstractContextManager[sqlite3.Connection]]
 
 
@@ -344,28 +373,10 @@ class WebDavConnector:
                 json.dumps(subtitles.get(stem, [])),
             )
 
-    def scan(
-        self,
-        current: Callable[[sqlite3.Connection], bool],
-        seconds: float = SCAN_SECONDS,
-    ) -> bool:
-        """Refaz o índice; devolve se algum limite cortou a leitura.
-
-        A transação só abre com a rede terminada: falha mantém o índice antigo.
-        ``current`` diz, dentro dela, se a credencial usada ainda é a do servidor:
-        a leitura da conta anterior não pode cair no índice da nova.
-        """
+    def read(self, seconds: float = SCAN_SECONDS) -> Index:
+        """Lê a pasta inteira pela rede, sem tocar no banco."""
         files, cut = self.walk(seconds)
-        rows = list(self._rows(files))
-        with self._connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            if not current(connection):
-                return cut
-            connection.execute("DELETE FROM files WHERE server_key = ?", (self._key,))
-            connection.executemany(
-                f"INSERT OR IGNORE INTO files VALUES ({','.join('?' * 12)})", rows
-            )
-        return cut
+        return Index(self._key, list(self._rows(files)), cut)
 
     # -- contrato ------------------------------------------------------------------
 
@@ -379,18 +390,8 @@ class WebDavConnector:
         return ServerInfo("WebDAV", "", ())
 
     def info(self, seconds: float) -> ServerInfo:
-        kinds = {
-            row["kind"]
-            for row in self._query(
-                "SELECT DISTINCT kind FROM files WHERE server_key = ?"
-            )
-        }
-        found = []
-        if "movie" in kinds:
-            found.append(Library("filmes", "Filmes", ("movie",)))
-        if "episode" in kinds:
-            found.append(Library("series", "Séries", ("series",)))
-        return ServerInfo("WebDAV", "", tuple(found))
+        rows = self._query("SELECT DISTINCT kind FROM files WHERE server_key = ?")
+        return libraries({row["kind"] for row in rows})
 
     def _dressed(self, titles: list[Title], *, full: bool = False) -> list[Title]:
         """Capa (e, na ficha, sinopse) do TMDB; a página só lê o que há em cache."""

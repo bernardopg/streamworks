@@ -170,6 +170,10 @@ def _send(
             },
         )
         response = connection.getresponse()
+    except UnicodeError as exc:
+        # ``Location`` com acento sem codificar: não cabe na linha do pedido.
+        connection.close()
+        raise AddonFetchError("blocked") from exc
     except TimeoutError as exc:
         connection.close()
         raise AddonFetchError("timeout") from exc
@@ -180,9 +184,13 @@ def _send(
 
 
 def _origin(url: str) -> tuple[str, str, int | None]:
-    parsed = urlsplit(url)
-    default = {"http": 80, "https": 443}.get(parsed.scheme)
-    return parsed.scheme, (parsed.hostname or "").lower(), parsed.port or default
+    """``(esquema, host, porta)``; endereço malformado é recusado aqui."""
+    try:
+        parsed = urlsplit(url)
+        default = {"http": 80, "https": 443}.get(parsed.scheme)
+        return parsed.scheme, (parsed.hostname or "").lower(), parsed.port or default
+    except ValueError as exc:
+        raise AddonFetchError("blocked") from exc
 
 
 class Client:
@@ -230,6 +238,7 @@ class Client:
         )
         sent = {**self.headers, **(headers or {})}
         url = self.base + path
+        home = _origin(self.base)
         for _hop in range(addon_fetch.MAX_REDIRECTS + 1):
             answer = _send(
                 method,
@@ -237,9 +246,7 @@ class Client:
                 sent,
                 body,
                 deadline,
-                allowed=permitted
-                if _origin(url) == _origin(self.base)
-                else frozenset(),
+                allowed=permitted if _origin(url) == home else frozenset(),
                 resolver=self._resolver,
                 clock=self.clock,
             )
