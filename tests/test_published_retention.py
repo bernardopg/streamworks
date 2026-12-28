@@ -270,6 +270,35 @@ def test_published_failure_gets_a_second_test_and_leaves_proof(staging, monkeypa
     assert proof == [guard._identity(BASE + "morto").hex()]
 
 
+def test_notice_slate_on_air_is_read_again_instead_of_probed(staging, monkeypatch):
+    """A sonda ativa aprovaria a placa: ela abre e decodifica."""
+    slate = (False, "[http] failure=content_invalid; notice_slate=teste")
+    names = ["fica", "volta", "nova"]
+    entries = [entry(name, f"Canal {name}") for name in names]
+    publish(entries[:2])
+    reread: list[list[str]] = []
+
+    def recheck(found, _timeout):
+        reread.append(sorted(e.url.removeprefix(BASE) for e in found))
+        return {BASE + "fica"}
+
+    monkeypatch.setattr(p, "_recheck_notice_slates", recheck)
+    calls, published = validate(
+        staging,
+        monkeypatch,
+        {name: [slate, (True, "http=200")] for name in names},
+        entries,
+    )
+
+    # Quem não estava no ar sai na primeira leitura.
+    assert reread == [["fica", "volta"]]
+    assert calls == {"fica": 1, "volta": 2, "nova": 1}
+    assert published == {"volta"}
+    proof = (staging / guard.NOTICE_SLATE_FILE).read_text().split()
+    assert proof == [guard._identity(BASE + "fica").hex()]
+    assert (staging / guard.CONFIRMED_DEAD_FILE).read_text() == ""
+
+
 def test_grace_starts_from_what_is_on_air_and_its_end_is_proof(staging, monkeypatch):
     """O run retido grava outro estado; quem está no ar não pode cair por isso."""
     slow = entry("lento", "Canal lento")
