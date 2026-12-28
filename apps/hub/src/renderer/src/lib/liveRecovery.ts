@@ -18,6 +18,8 @@ export const LIVE_REOPEN_CONVERTED_MS = 12_000
 /** Sem outra fonte, insiste nele por mais tempo antes de refazer tudo. */
 export const LIVE_ONLY_SOURCE_MS = 120_000
 const RETRY_DELAYS_MS = [0, 500, 1_500, 3_000]
+/** Links novos pedidos sem o canal firmar no ar; depois disso o portal não está entregando. */
+export const MAX_LINK_RENEWALS = 6
 const FLAP_WINDOW_MS = 120_000
 const MAX_FLAPS = 6
 
@@ -35,6 +37,7 @@ export class LiveSession {
   private failedAt = new Map<string, number>()
   private downAt: number | null = null
   private attempts = 0
+  private renewals = 0
   private heldAt: number | null = null
   private heldFor = 0
   /** Fontes que já se mostraram ao vivo: uma lista com fim é a transmissão encerrada. */
@@ -52,6 +55,18 @@ export class LiveSession {
     this.heldAt = null
   }
 
+  /** Stream de link que vence: conta mais um pedido. Falso: já pediu demais. */
+  renewLink(): boolean {
+    if (this.linksExhausted) return false
+    this.renewals++
+    return true
+  }
+  /** Pedidos desde que o canal firmou; espaça as voltas seguintes. */
+  get linksAsked(): number { return this.renewals }
+  get linksExhausted(): boolean { return this.renewals >= MAX_LINK_RENEWALS }
+  /** Gesto do usuário ou canal firme no ar: a conta recomeça. */
+  resetLinks(): void { this.renewals = 0 }
+
   ready(now: number): void {
     this.onAirAt ??= now
     this.readyAt = now
@@ -61,7 +76,10 @@ export class LiveSession {
   dropped(now: number, stoppedAt = now): boolean {
     const played = this.readyAt === null ? 0 : now - this.readyAt
     // Fonte que só mostra um quadro e cai não renova o prazo geral.
-    if (played >= LIVE_STABLE_MS) this.onAirAt = now
+    if (played >= LIVE_STABLE_MS) {
+      this.onAirAt = now
+      this.resetLinks()
+    }
     this.readyAt = null
     this.drops = [...this.drops.filter(at => now - at <= FLAP_WINDOW_MS), now]
     if (this.drops.length > MAX_FLAPS) this.downAt = null
