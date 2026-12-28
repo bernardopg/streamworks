@@ -36,6 +36,11 @@ export function apiBase(): string {
 
 /** ADD-10: vídeo, legenda e capa de um servidor remoto, pelo proxy com bilhete. */
 export const REMOTE_STREAM_PATH = '/api/addons/remote/'
+/**
+ * Diz ao servidor que este cliente abre `REMOTE_STREAM_PATH`. Sem isso a fonte
+ * vem com `playable: false`, para o aplicativo que ainda não o conhece.
+ */
+const REMOTE_CLIENT = 'remote=1'
 
 /**
  * ADD-17: capa ou fundo de lista do usuário. Painel de IPTV publica imagem em
@@ -1311,23 +1316,22 @@ export async function fetchAddonCatalog(
   opts: { skip?: number; genre?: string; search?: string } = {},
   signal?: AbortSignal,
 ): Promise<{ ok: boolean; items: AddonItem[]; has_more?: boolean; next_skip?: number; error?: string; unanswered?: AddonMiss[] }> {
-  const params = new URLSearchParams()
+  const params = new URLSearchParams(REMOTE_CLIENT)
   if (opts.skip) params.set('skip', String(opts.skip))
   if (opts.genre) params.set('genre', opts.genre)
   if (opts.search) params.set('q', opts.search)
-  const query = params.toString()
-  return get(`${addonPath('catalog', row.addon, row.type, row.id)}${query ? `?${query}` : ''}`, signal)
+  return get(`${addonPath('catalog', row.addon, row.type, row.id)}?${params}`, signal)
 }
 
 export async function searchAddons(
   text: string,
   signal?: AbortSignal,
 ): Promise<{ ok: boolean; rows: AddonSearchRow[]; unanswered?: AddonMiss[] }> {
-  return get(`/api/addons/search?q=${encodeURIComponent(text)}`, signal)
+  return get(`/api/addons/search?q=${encodeURIComponent(text)}&${REMOTE_CLIENT}`, signal)
 }
 
 export async function fetchAddonMeta(type: string, id: string, signal?: AbortSignal): Promise<{ ok: boolean; meta: AddonMeta | null }> {
-  return get(addonPath('meta', type, id), signal)
+  return get(`${addonPath('meta', type, id)}?${REMOTE_CLIENT}`, signal)
 }
 
 function alternates(ids: string[]): string {
@@ -1346,11 +1350,11 @@ export async function fetchAddonStreams(
   prefer: { audio?: string; binge?: string } = {},
 ): Promise<{ ok: boolean; streams: AddonStream[]; addons: AddonReport[]; hidden_adult?: number }> {
   const params = new URLSearchParams(alternates(alt).slice(1))
+  params.set('remote', '1')
   if (prefer.audio) params.set('audio', prefer.audio)
   if (prefer.binge) params.set('binge', prefer.binge)
-  const query = params.toString()
   const found = await get<{ ok: boolean; streams: AddonStream[]; addons: AddonReport[]; hidden_adult?: number }>(
-    `${addonPath('streams', type, id)}${query ? `?${query}` : ''}`, signal,
+    `${addonPath('streams', type, id)}?${params}`, signal,
   )
   return { ...found, streams: (found.streams ?? []).map(stream => ({ ...stream, url: serverStreamUrl(stream.url) })) }
 }

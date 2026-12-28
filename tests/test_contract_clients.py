@@ -522,11 +522,18 @@ def test_real_responses(tmp_path, monkeypatch):
             server = capture("addons/servers", form)["addon"]["id"]
             login = {"id": server, "username": "Ana", "password": PASSWORD}
             capture("addons/servers/login", login)
-            listed = json.loads(request(f"addons/catalog/{server}/movie/v1"))
-            (stream,) = capture(
-                f"addons/streams/movie/{listed['items'][0]['id']}",
-                name="addons-streams-remote",
-            )["streams"]
+            # O Hub declara que abre o proxy; o aplicativo Android ainda não.
+            shelf = f"addons/catalog/{server}/movie/v1"
+            listed = capture(f"{shelf}?remote=1", name="addons-catalog-remote")
+            assert listed["items"][0]["poster"].startswith(remote_servers.ROUTE)
+            older = capture(shelf, name="addons-catalog-remote-older")
+            assert older["items"][0]["poster"] == ""
+            title = f"addons/streams/movie/{listed['items'][0]['id']}"
+            (refused,) = capture(title, name="addons-streams-remote-older")["streams"]
+            assert refused["playable"] is False and "url" not in refused
+            (stream,) = capture(f"{title}?remote=1", name="addons-streams-remote")[
+                "streams"
+            ]
             playing = {"stream": stream["url"], "position": 90, "duration": 600}
             capture("addons/progress", {**playing, "event": "pause"})
             capture("addons", name="addons-with-servers")

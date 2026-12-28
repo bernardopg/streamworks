@@ -59,6 +59,16 @@ class ContractFixturesTest {
         assertEquals(group.primary.id, PreferencesDocument.parse(document).favorites.single().id)
     }
 
+    /** ADD-10: sem declarar `remote=1`, o app recebe o motivo no lugar do caminho relativo. */
+    @Test fun remoteServerStreamsAskForAnUpdate() {
+        val streams = read<AddonStreams>("addons-streams-remote-older").streams
+        assertEquals(listOf(false), streams.map { it.playable })
+        assertEquals("", streams.single().url)
+        assertTrue(streams.unplayableReason().contains("atualize o aplicativo"))
+        val items = read<AddonPage>("addons-catalog-remote-older").items
+        assertTrue(items.isNotEmpty() && items.all { it.poster.isEmpty() })
+    }
+
     @Test fun clientReadsGuideEpisodesAndAddons() = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/api/") { exchange ->

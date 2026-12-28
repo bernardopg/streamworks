@@ -55,17 +55,40 @@ O endereço é `/api/addons/remote/<bilhete>/<nome>`, do próprio Control Room. 
 
 - **Bilhete:** `<chave>.<validade>.<conteúdo>.<assinatura>`. O conteúdo é o
   caminho no servidor e o que o progresso precisa. A assinatura é HMAC-SHA256
-  com uma chave por servidor, que só existe no banco: reiniciar não invalida, e
-  remover o servidor invalida todos. O conteúdo não é cifrado: quem tem o
-  bilhete lê o caminho, sem o endereço nem a credencial.
+  com uma chave por servidor, que só existe no banco: reiniciar não invalida.
+  Remover o servidor ou **trocar a credencial** invalida todos, também os de
+  capa e legenda, que não vencem: a chave troca na mesma transação da
+  credencial. Capa salva nos favoritos antes da troca deixa de abrir.
+- **O conteúdo é legível.** Ele é comprimido e assinado, não cifrado. Por isso
+  `RemoteServers._path`, único lugar que emite bilhete, tira os parâmetros que
+  levam credencial, pelo nome (`ApiKey`, `api_key`…) e pelo valor do token. Se o
+  token sobrar em outro campo, mesmo codificado, não há bilhete.
 - **Validade:** vídeo, 12 horas; capa e legenda não vencem. O stream leva
   `expires: true`, então o Hub pede outro a cada abertura.
-- **HLS:** cada endereço do manifesto vira um bilhete. O Jellyfin e o Emby
-  escrevem o token em `ApiKey`/`api_key`; ele sai, e volta só no cabeçalho.
+- **HLS:** cada endereço do manifesto vira um bilhete, escrito **relativo ao
+  manifesto** (`../<bilhete>/<nome>`): o gateway publica a rota sob `/catalog`, e
+  o servidor não conhece esse prefixo. O Jellyfin e o Emby escrevem o token em
+  `ApiKey`/`api_key` já no primeiro endereço; ele sai, e segue só no cabeçalho.
   Endereço fora do servidor vira linha em branco.
 - **Tipo de conteúdo:** vídeo e áudio passam; o resto vira
   `application/octet-stream`, e capa só JPEG, PNG, WebP, GIF ou AVIF. HTML e SVG
   de um servidor rodariam na origem do Hub.
+
+## Cliente que não conhece o proxy
+
+`playable` quer dizer "tem `url` que todo cliente abre", como na ADD-07. O
+caminho do proxy é relativo, e o app Android atual só sabe completar o do motor
+de torrent. Então quem abre `/api/addons/remote/` declara `remote=1` em
+`catalog`, `search`, `meta` e `streams`; o Hub declara. Sem isso:
+
+- a fonte sai com `playable: false`, sem `url` nem legendas, no fim da lista e
+  com o motivo "atualize o aplicativo";
+- pôster, fundo e miniatura do proxy saem vazios.
+
+A regra está em `remote_servers.handle_get`. Um caminho escapa dela: o documento
+de preferências é um só para todos os aparelhos, e um título que o Hub salvou nos
+favoritos ou no "continuar assistindo" leva o endereço relativo. Tirá-lo ali
+apagaria a capa também no Hub.
 
 ## Rotas
 
@@ -91,6 +114,16 @@ tocando; `saved: false` quer dizer que o servidor não guarda posição.
   total, tamanho limitado. Redirecionamento só em `GET`, conferido a cada salto,
   e sem a credencial quando muda de servidor. Login e progresso nunca são
   repetidos em outro endereço.
+- **A permissão de rede local é da origem conectada** (esquema, host e porta),
+  não da lista inteira. Um salto para outra origem só vale em `https` público:
+  um servidor comprometido não alcança outro host liberado, nem outra porta do
+  mesmo.
+- **Sessões:** se o login novo falhar na validação ou na gravação, ele é
+  encerrado na origem e o anterior continua. O anterior só é encerrado depois do
+  `commit`. Uma leitura em curso da conta antiga é refeita com a nova, e não
+  entra no cache nem no índice do WebDAV.
+- **Limite de oito servidores:** conferido de novo na transação que grava; a
+  sessão da inclusão recusada é encerrada.
 - **Credencial:** `data/remote_servers.db`, 0600, como a das listas. Não sai em
   resposta, erro nem log, e o bilhete é apagado do log. Remover usa
   `secure_delete`: o valor é sobrescrito no arquivo.
@@ -108,8 +141,8 @@ Em 2026-12-28, com mídia sintética do FFmpeg:
 
 | Servidor | Conferido | Não conferido |
 | --- | --- | --- |
-| Jellyfin 12.4.0 (contêiner) | tudo, inclusive no Chrome: MP4 direto e MKV convertido, posição lida de volta após pausar e fechar | versões anteriores |
-| Emby 4.10.3.0 (contêiner) | login, chave, catálogo, conversão, legenda, posição | navegador |
+| Jellyfin 12.4.0 (contêiner) | tudo, inclusive no Chrome: MP4 direto e MKV convertido, posição lida de volta após pausar e fechar; HLS direto e pelo gateway (Caddy); nenhum bilhete com o token; bilhetes antigos recusados após novo login | versões anteriores |
+| Emby 4.10.3.0 (contêiner) | login, chave, catálogo, conversão, legenda, posição; HLS direto e pelo gateway | navegador |
 | Plex Media Server 1.43.6 (contêiner, sem conta) | bibliotecas, busca, episódios, arquivo, capa, legenda, `timeline` | **login por PIN**, escolha de endereço e **segmentos convertidos** |
 | httpd 2.4 com `mod_dav` | leitura, `Range`, legenda, senha errada | token, Nextcloud e outros |
 
@@ -161,14 +194,15 @@ lista de pastas permitidas numa variável de ambiente.
 
 ## O que o Android precisará
 
-O contrato está pronto; o app ainda não o usa. As fileiras já aparecem nele, mas
-o título não toca nem mostra capa. Falta:
+O contrato está pronto; o app ainda não o usa. As fileiras já aparecem nele, sem
+capa, e a ficha pede para atualizar o aplicativo. Falta:
 
-1. tratar `/api/addons/remote/` como já trata `/api/addons/torrent/`
+1. declarar `remote=1` nas leituras de catálogo, busca, ficha e streams;
+2. tratar `/api/addons/remote/` como já trata `/api/addons/torrent/`
    (`SERVER_STREAM_PATH` em `RemoteHubClient.kt`), no stream, no pôster, no
    fundo e na miniatura;
-2. escolher a fonte pelo aparelho: `Original` quando ele decodifica o arquivo,
+3. escolher a fonte pelo aparelho: `Original` quando ele decodifica o arquivo,
    mesmo com `web_ready: false`; senão a convertida;
-3. pedir os streams de novo ao abrir, por causa de `expires: true`;
-4. chamar `POST /api/addons/progress` ao começar, pausar e fechar, com o bearer
+4. pedir os streams de novo ao abrir, por causa de `expires: true`;
+5. chamar `POST /api/addons/progress` ao começar, pausar e fechar, com o bearer
    de escopo `catalog`. Pelo gateway, `POST /catalog/api/addons/progress`.

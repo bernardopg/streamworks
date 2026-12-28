@@ -1,0 +1,63 @@
+{
+  "addon": {
+    "count": 3,
+    "id": "servidor.0123456789",
+    "message": "",
+    "name": "Casa",
+    "status": "ok"
+  },
+  "has_more": false,
+  "items": [
+    {
+      "addon": "servidor.0123456789",
+      "background": "/api/addons/remote/0123456789.0.eJyLVspU0lFQ0vcsSc0t1k_LzMlNNQACfc_cxPTUYn2nxOTslKL8An0D-9zEivDMlJIMW0MjCwO1ksR027TSvJR8Q6VYANthFdU.fcb4b62a5f8cbb7abb6d9138a82d3ca4/imagem",
+      "description": "Sinopse sintética.",
+      "genres": [
+        "Drama"
+      ],
+      "id": "servidor:0123456789:movie:filme0000",
+      "imdb_rating": "7.2",
+      "name": "Filme 0000",
+      "poster": "/api/addons/remote/0123456789.0.eJyLVspU0lFQ0vcsSc0t1k_LzMlNNQACfc_cxPTUYv2AoszcxKJK-9zECo_UzPSMElsTUwO1ksR02-TEgkRDpVgAkRcU1A.bae2cc17682f1a2b3419a846b79c2484/imagem",
+      "poster_shape": "poster",
+      "release_info": "2000",
+      "runtime": "10 min",
+      "type": "movie"
+    },
+    {
+      "addon": "servidor.0123456789",
+      "background": "/api/addons/remote/0123456789.0.eJyLVspU0lFQ0vcsSc0t1k_LzMlNNTAwMNT3zE1MTy3Wd0pMzk4pyi_QN7DPTawIz0wpybA1NLIwUCtJTLdNK81LyTdUigUA248V1g.68fdce4ee486a6ede8f6bed17c5801b6/imagem",
+      "description": "Sinopse sintética.",
+      "genres": [
+        "Drama"
+      ],
+      "id": "servidor:0123456789:movie:filme0001",
+      "imdb_rating": "7.2",
+      "name": "Filme 0001",
+      "poster": "/api/addons/remote/0123456789.0.eJyLVspU0lFQ0vcsSc0t1k_LzMlNNTAwMNT3zE1MTy3WDyjKzE0sqrTPTazwSM1MzyixNTE1UCtJTLdNTixINFSKBQCRQRTV.6bac645feb57d12eb12ffd5df09cb2f9/imagem",
+      "poster_shape": "poster",
+      "release_info": "2001",
+      "runtime": "10 min",
+      "type": "movie"
+    },
+    {
+      "addon": "servidor.0123456789",
+      "background": "/api/addons/remote/0123456789.0.eJyLVspU0lFQ0vcsSc0t1k_LzMlNNTAwMNL3zE1MTy3Wd0pMzk4pyi_QN7DPTawIz0wpybA1NLIwUCtJTLdNK81LyTdUigUA270V1w.1b217e7ede6c529ab8355592c3d4b111/imagem",
+      "description": "Sinopse sintética.",
+      "genres": [
+        "Drama"
+      ],
+      "id": "servidor:0123456789:movie:filme0002",
+      "imdb_rating": "7.2",
+      "name": "Filme 0002",
+      "poster": "/api/addons/remote/0123456789.0.eJyLVspU0lFQ0vcsSc0t1k_LzMlNNTAwMNL3zE1MTy3WDyjKzE0sqrTPTazwSM1MzyixNTE1UCtJTLdNTixINFSKBQCRaxTW.1cc0f1ee06e550a82ea201f5820c288d/imagem",
+      "poster_shape": "poster",
+      "release_info": "2002",
+      "runtime": "10 min",
+      "type": "movie"
+    }
+  ],
+  "next_skip": 3,
+  "ok": true,
+  "unanswered": []
+}

@@ -118,7 +118,13 @@ it('conecta um servidor remoto, toca pelo proxy e devolve o progresso', async ()
   expect((await api.loginRemoteServer(added?.id ?? '', { username: 'Ana', password: 'x' })).ok).toBe(true)
   const contract = (name: string) => JSON.parse(readFileSync(resolve(__dirname, '../../../../../../tests/fixtures/contracts', name + '.json'), 'utf8'))
   const [stream] = contract('addons-streams-remote').streams as api.AddonStream[]
-  expect(api.isServerStream(stream.url ?? '')).toBe(true)
+  expect(stream.playable && api.isServerStream(stream.url ?? '')).toBe(true)
+  // O Hub declara `remote=1` (rotas conferidas em client.routes.test.ts); quem não declara recebe o motivo.
+  const [older] = contract('addons-streams-remote-older').streams as api.AddonStream[]
+  expect(older).toMatchObject({ playable: false, reason: expect.stringContaining('atualize o aplicativo') })
+  expect(older.url).toBeUndefined()
+  const [item] = contract('addons-catalog-remote').items as api.AddonItem[]
+  expect(api.listImage(item.poster)).toBe(item.poster)
   expect(api.serverStreamUrl(stream.url)).toBe(window.location.origin + stream.url)
   expect(await api.reportRemoteProgress({ stream: stream.url ?? '', event: 'pause', position: 1, duration: 2 }, true)).toBe(true)
   const servers = contract('addons-with-servers').servers as Record<string, api.RemoteServerInfo>
