@@ -20,14 +20,16 @@ entra na mensagem: URL de addon configurado costuma carregar token.
 from __future__ import annotations
 
 import http.client
+import io
 import ipaddress
 import os
 import re
 import socket
 import ssl
+import threading
 import time
-from collections.abc import Callable
-from typing import BinaryIO
+from collections.abc import Callable, Mapping
+from typing import Any, BinaryIO, cast
 from urllib.parse import urljoin, urlsplit
 
 USER_AGENT = "StreamWorks-addons/1"
@@ -45,6 +47,10 @@ ERROR_MESSAGES = {
     "network": "não foi possível conectar ao addon",
     "invalid": "o addon respondeu algo que não é o esperado",
     "circuit": "addon em pausa depois de falhas seguidas",
+    # Portal Stalker (ADD-09): quem fala com ele é ``addon_stalker``.
+    "portal_refused": "o portal recusou este MAC ou a conta está bloqueada",
+    "portal_invalid": "o portal respondeu algo que não é o esperado",
+    "portal_short_token": "o portal usa um token de sessão com menos de 8 caracteres",
 }
 
 Resolver = Callable[[str, int], list[str]]
@@ -77,6 +83,46 @@ def allowed_hosts(raw: str | None = None) -> frozenset[str]:
 def _resolve(host: str, port: int) -> list[str]:
     infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     return list(dict.fromkeys(str(info[4][0]) for info in infos))
+
+
+#: Resoluções de nome ao mesmo tempo. ``getaddrinfo`` não aceita prazo: a
+#: thread que ficou para trás termina quando o sistema desiste, e até lá ocupa
+#: uma destas vagas.
+MAX_RESOLVING = 16
+_RESOLVING = threading.BoundedSemaphore(MAX_RESOLVING)
+
+
+def _resolve_within(
+    resolver: Resolver, host: str, port: int, seconds: float
+) -> list[str]:
+    """``resolver`` com prazo: passou de ``seconds``, a espera acaba."""
+    limit = time.monotonic() + seconds
+    slots = _RESOLVING
+    if seconds <= 0 or not slots.acquire(timeout=seconds):
+        raise AddonFetchError("timeout")
+    found: list[list[str]] = []
+    failed: list[BaseException] = []
+    done = threading.Event()
+
+    def work() -> None:
+        try:
+            found.append(resolver(host, port))
+        except BaseException as exc:  # vai para quem espera
+            failed.append(exc)
+        finally:
+            slots.release()
+            done.set()
+
+    try:
+        threading.Thread(target=work, name="addon-dns", daemon=True).start()
+    except RuntimeError as exc:  # sem thread para abrir: a vaga volta
+        slots.release()
+        raise AddonFetchError("network") from exc
+    if not done.wait(max(limit - time.monotonic(), 0)):
+        raise AddonFetchError("timeout")
+    if failed:
+        raise failed[0]
+    return found[0]
 
 
 def _public_address(raw: str) -> bool:
@@ -168,18 +214,67 @@ def _connect_any(
     """
     failure: OSError = OSError("sem endereço para conectar")
     # Com mais de um endereço, nenhum pode gastar o prazo inteiro sozinho.
-    attempt = timeout
-    if timeout is not None and len(addresses) > 1:
-        attempt = min(timeout, CONNECT_ATTEMPT_SECONDS)
+    deadline = None if timeout is None else time.monotonic() + timeout
     for address in addresses:
+        # O prazo é do conjunto: três endereços mudos não somam três prazos.
+        left = None if deadline is None else deadline - time.monotonic()
+        if left is not None and left <= 0:
+            raise TimeoutError
+        attempt = left
+        if left is not None and len(addresses) > 1:
+            attempt = min(left, CONNECT_ATTEMPT_SECONDS)
         try:
             connection = socket.create_connection((address, port), attempt)
         except OSError as exc:
             failure = exc
             continue
-        connection.settimeout(timeout)
+        if deadline is not None:
+            connection.settimeout(max(deadline - time.monotonic(), 0.001))
         return connection
     raise failure
+
+
+class _DeadlineReader(io.RawIOBase):
+    """Leitura do socket em que cada espera vale só o que resta do prazo.
+
+    O timeout do socket recomeça a cada byte: um servidor que manda um byte de
+    vez em quando segurava a leitura muito além do prazo, no cabeçalho, no
+    tamanho de cada bloco ou no corpo.
+    """
+
+    def __init__(
+        self, sock: socket.socket, deadline: float, clock: Callable[[], float]
+    ) -> None:
+        self._sock = sock
+        self._raw = sock.makefile("rb", buffering=0)
+        self._deadline = deadline
+        self._clock = clock
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int | None:
+        remaining = self._deadline - self._clock()
+        if remaining <= 0:
+            raise TimeoutError
+        self._sock.settimeout(remaining)
+        return cast(io.RawIOBase, self._raw).readinto(buffer)
+
+    def close(self) -> None:
+        self._raw.close()
+        super().close()
+
+
+class _DeadlineSocket:
+    """O que ``HTTPResponse`` usa do socket: só ``makefile``."""
+
+    def __init__(
+        self, sock: socket.socket, deadline: float, clock: Callable[[], float]
+    ) -> None:
+        self._reader = _DeadlineReader(sock, deadline, clock)
+
+    def makefile(self, _mode: str) -> io.BufferedReader:
+        return io.BufferedReader(self._reader)
 
 
 class _PinnedHTTPConnection(http.client.HTTPConnection):
@@ -217,6 +312,19 @@ def parse_max_age(cache_control: str | None) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def _same_service(url: str, other: str) -> bool:
+    """``other`` é o mesmo servidor de ``url``, sem perder o TLS?"""
+    first, second = urlsplit(url), urlsplit(other)
+    if first.hostname != second.hostname:
+        return False
+    return (first.scheme, first.port) == (second.scheme, second.port) or (
+        first.scheme == "http"
+        and second.scheme == "https"
+        and first.port in {None, 80}
+        and second.port in {None, 443}
+    )
+
+
 def _get(
     url: str,
     sink: Callable[[bytes], object],
@@ -228,14 +336,24 @@ def _get(
     clock: Callable[[], float],
     allow_http: bool,
     accept: str,
+    headers: Mapping[str, str] | None = None,
 ) -> int | None:
-    """``GET url`` entregando o corpo a ``sink``; devolve o ``max-age``."""
+    """``GET url`` entregando o corpo a ``sink``; devolve o ``max-age``.
+
+    ``headers`` pode levar credencial (portal Stalker): só vai ao servidor de
+    ``url``, e um redirecionamento para outro perde esses cabeçalhos.
+    """
     hosts = allowed_hosts() if allowed is None else allowed
     deadline = clock() + timeout
     current = url
     for _hop in range(MAX_REDIRECTS + 1):
         host, port, addresses, tls = checked_address(
-            current, allowed=hosts, resolver=resolver, allow_http=allow_http
+            current,
+            allowed=hosts,
+            resolver=lambda name, number: _resolve_within(
+                resolver, name, number, deadline - clock()
+            ),
+            allow_http=allow_http,
         )
         remaining = deadline - clock()
         if remaining <= 0:
@@ -249,6 +367,14 @@ def _get(
             if tls
             else _PinnedHTTPConnection(host, port, addresses, remaining)
         )
+        connection.response_class = lambda sock, *args, **options: (  # type: ignore[assignment]
+            http.client.HTTPResponse(
+                cast(socket.socket, _DeadlineSocket(sock, deadline, clock)),
+                *args,
+                **options,
+            )
+        )
+        response: http.client.HTTPResponse | None = None
         try:
             connection.request(
                 "GET",
@@ -257,6 +383,7 @@ def _get(
                     "User-Agent": USER_AGENT,
                     "Accept": accept,
                     "Accept-Encoding": "identity",
+                    **(headers or {}),
                 },
             )
             response = connection.getresponse()
@@ -264,7 +391,10 @@ def _get(
                 # O destino é conferido no próximo giro como qualquer URL:
                 # https, DNS público e conexão no endereço conferido.
                 try:
+                    previous = current
                     current = urljoin(current, response.getheader("Location") or "")
+                    if headers and not _same_service(previous, current):
+                        headers = None
                 except ValueError as exc:
                     # Location malformado pode falhar antes de checked_address.
                     raise AddonFetchError("blocked") from exc
@@ -275,9 +405,9 @@ def _get(
             if declared.isdigit() and int(declared) > limit:
                 raise AddonFetchError("too_large")
             total = 0
+            # ``_DeadlineReader`` confere o prazo ao ler; aqui entra o tempo de
+            # quem grava, inclusive o do último bloco.
             while True:
-                if clock() > deadline:
-                    raise AddonFetchError("timeout")
                 chunk = response.read(min(_CHUNK, limit + 1 - total))
                 if not chunk:
                     break
@@ -285,12 +415,18 @@ def _get(
                 if total > limit:
                     raise AddonFetchError("too_large")
                 sink(chunk)
+                if clock() > deadline:
+                    raise AddonFetchError("timeout")
             return parse_max_age(response.getheader("Cache-Control"))
         except TimeoutError as exc:
             raise AddonFetchError("timeout") from exc
         except (OSError, http.client.HTTPException) as exc:
             raise AddonFetchError("network") from exc
         finally:
+            # Sem ``keep-alive`` o socket é da resposta: fechar só a conexão o
+            # deixava aberto até o coletor passar, quando o corpo não foi lido.
+            if response is not None:
+                response.close()
             connection.close()
     raise AddonFetchError("redirect")
 
@@ -329,6 +465,7 @@ def download(
     allowed: frozenset[str] | None = None,
     resolver: Resolver = _resolve,
     clock: Callable[[], float] = time.monotonic,
+    headers: Mapping[str, str] | None = None,
 ) -> None:
     """``GET url`` gravando em ``target``, sem guardar o corpo na memória.
 
@@ -347,4 +484,5 @@ def download(
         clock=clock,
         allow_http=True,
         accept="*/*",
+        headers=headers,
     )
