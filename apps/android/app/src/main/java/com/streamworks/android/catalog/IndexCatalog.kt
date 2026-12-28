@@ -70,13 +70,19 @@ internal class IndexCatalog(
 
     /** Troca de servidor em curso: nenhuma sonda sai até [onServerChanged]. */
     private var changing = false
+    private var lastCountry = ""
 
     /**
      * O catálogo móvel terminou de sincronizar. [fromServer] diz que a
      * sincronização trouxe o catálogo do servidor (e não falhou nem caiu nas
      * fontes do aparelho): o token foi aceito.
      */
-    fun onCatalogSynced(fromServer: Boolean) {
+    fun onCatalogSynced(fromServer: Boolean, country: String = "") {
+        // A sonda anterior pode estar em andamento e trazer totais de outro recorte.
+        if (country != lastCountry) {
+            lastCountry = country
+            forget()
+        }
         if (!connected()) {
             forget()
             return

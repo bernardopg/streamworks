@@ -9,7 +9,7 @@ milestone: M4
 sprint: S04
 tags: [android, tv, ui, design]
 related_tasks: [ATV-03, ATV-09, UX-02, UX-04, UX-05]
-last_updated: 2026-12-26
+last_updated: 2026-12-28
 ---
 ## Descrição
 
@@ -74,3 +74,5 @@ Moto G7 não estava conectado).
   pela largura, conferidos em 960×540 e 1280×720 dp. Um OK no herói abre o
   canal. O realce do foco deixou de sobrar em cantos quadrados fora do
   contorno. `TvFocusTest`: 17 casos. Falta a gravação na caixa.
+
+- 2026-12-28: do Início ao canal tocando em 3 teclas, em teste Compose. Falta gravar na caixa.

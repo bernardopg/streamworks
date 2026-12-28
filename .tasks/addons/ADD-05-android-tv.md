@@ -9,7 +9,7 @@ milestone: M8
 sprint: S05
 tags: [addons, android, tv]
 related_tasks: [ADD-01, ADD-03, ATV-11]
-last_updated: 2026-12-09
+last_updated: 2026-12-28
 ---
 ## Descrição
 
@@ -19,7 +19,7 @@ No celular e na TV, com o controle. Com servidor o app usa o agregador; standalo
 
 - [x] `addons/AddonRepository`: fonte com servidor (agregador) e fonte local (registro cifrado no aparelho). — interface `data/AddonBackend` com duas implementações: `RemoteHubClient` (servidor) e `addons/LocalAddonBackend` (registro `EncryptedSharedPreferences`, rede por `AddonNet` com a guarda de rede da casa, ordem de streams e filtro adulto do servidor).
 - [x] Tela Addons na gaveta: lista, estado, habilitar, remover; tudo com foco visível e operável pelo D-pad. — `AddonsScreen.kt`, no modo com servidor. Escrita exige o escopo `addons` do token do aparelho.
-- [ ] Instalar na TV sem digitar: a TV mostra um QR e um código curto; o celular (ou o Hub) envia a URL para o aparelho pelo servidor.
+- [x] Instalar na TV sem digitar: a TV mostra um QR e um código curto; o celular (ou o Hub) envia a URL para o aparelho pelo servidor. — `AddonPairDialog.kt` e `AddonPairService.kt`; o QR é gerado no aparelho.
 - [x] Instalar no celular: colar URL, ler QR e abrir links `streamworks://addon` e `stremio://`. — `AddonLink.kt` e filtros de intent na `MainActivity`; o QR é lido pela câmera do sistema, que abre o link. O link só preenche o campo. Addon com `configurationRequired` mostra "Abrir página de configuração" (navegador) e o configurável ganha "Configurar".
 - [x] Fileiras dos addons no Cinema e ficha com streams; `infoHash` sem resolvedor aparece desabilitado com o motivo. — aba Addons do Cinema (`AddonTitles.kt`, `RemoteHubViewModel.playAddon`): as fileiras viram uma grade; os streams tocáveis entram como fontes do título, e quando nada toca a ficha mostra o motivo que o servidor deu.
 - [ ] Orçamento na caixa de 1 GB: fileiras paginadas, imagens no mesmo `ImageLoader` de baixo consumo.
@@ -70,3 +70,5 @@ lidas de arquivo pelo player. A guarda de rede barra `localhost`, `.local`,
 IP literal privado (que não passa pelo `Dns` do OkHttp) e redirecionamento
 para a rede da casa até o usuário liberar. Falta instalar na TV sem digitar
 (código e QR), conferir na caixa MXQ e medir PSS.
+
+- 2026-12-28: instalação por QR ou código curto pronta no app, no servidor e no Hub (`AddonPairTest`). Falta conferir na caixa.

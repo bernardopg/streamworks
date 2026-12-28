@@ -18,12 +18,12 @@ Na aba Addons, a primeira abertura trouxe 222 títulos e a segunda 443: o catál
 ## Passos de implementação
 
 - [x] No agregador, devolver quais addons passaram do prazo ou falharam, sem quebrar os clientes atuais. — campo `unanswered` em `/api/addons/catalog`, `/search` e `/catalogs` (`src/addon_late.py`).
-- [ ] No Hub e no Android, dizer qual addon não respondeu e oferecer nova tentativa.
-- [ ] Trazer o catálogo atrasado sem refazer os que já vieram.
+- [x] No Hub e no Android, dizer qual addon não respondeu e oferecer nova tentativa. — `AddonRetry.kt` no Android.
+- [x] Trazer o catálogo atrasado sem refazer os que já vieram. — só a fileira ausente é pedida de novo.
 
 ## Critérios de aceite
 
 - [x] Teste do agregador com um addon sintético lento e um que falha. — `test_search_names_the_slow_and_the_broken_addon`.
 - [x] Exemplo de contrato em `tests/fixtures/contracts/`. — `addons-catalog-late.json`, `addons-search-late.json`, `addons-catalogs-paused.json`.
-- [ ] Teste do aviso no Hub e no Android.
+- [x] Teste do aviso no Hub e no Android. — `AddonRetryTest` no Android; testes da busca e do Cinema no Hub.
 - [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.

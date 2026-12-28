@@ -201,7 +201,8 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          sudo apt-get update -qq
+          # O espelho já ficou parado 14 minutos: corte e tente de novo.
+          sudo timeout 90 apt-get update -qq || sudo timeout 90 apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends desktop-file-utils
       - run: desktop-file-validate packaging/aur/streamworks.desktop
       # Valida o entry que `streamworks install` realmente escreve, e não uma
@@ -421,7 +422,8 @@ jobs:
       # verdade numa raiz temporária; precisam do Python com as dependências.
       - uses: ./.github/actions/setup-python-env
       - run: |
-          sudo apt-get update -qq
+          # O espelho já ficou parado 14 minutos: corte e tente de novo.
+          sudo timeout 90 apt-get update -qq || sudo timeout 90 apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             ffmpeg libgtk-3-0t64 libnotify4 libxss1 libxtst6 xauth xvfb
           # O Ubuntu 24.04 bloqueia user namespaces sem privilégio via

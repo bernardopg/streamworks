@@ -1,5 +1,8 @@
 package com.streamworks.android.ui
 
+import android.view.InputDevice
+import android.view.KeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -104,6 +107,7 @@ internal fun TvKeyboard(
     modifier: Modifier = Modifier,
     layout: TvKeyboardLayout = TvKeyboardLayout.SEARCH,
     requestInitialFocus: Boolean = true,
+    onSubmit: (() -> Unit)? = null,
 ) {
     var shifted by remember { mutableStateOf(false) }
     var symbols by remember { mutableStateOf(false) }
@@ -148,6 +152,14 @@ internal fun TvKeyboard(
                         ) {
                             Text(tvKeyLabel(key, symbols), color = SW.TextPrimary, style = if (wide) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium, maxLines = 1)
                         }
+                    }
+                    if (rowIndex == rows.lastIndex && onSubmit != null) {
+                        Box(
+                            Modifier.weight(1.6f).height(40.dp)
+                                .background(SW.Violet, RoundedCornerShape(10.dp))
+                                .focusHalo(10).clickable(onClick = onSubmit),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("Buscar", color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge) }
                     }
                 }
             }
@@ -195,3 +207,39 @@ internal fun TvServerField(label: String, value: String, secret: Boolean = false
 
     }
 }
+
+/** Só na árvore da busca. OK do controle continua ativando a tecla em foco. */
+internal fun Modifier.tvSearchKeys(text: () -> String, change: (String) -> Unit, submit: () -> Unit) =
+    onPreviewKeyEvent { event ->
+        val native = event.nativeKeyEvent
+        if (native.isCtrlPressed || native.isAltPressed || native.isMetaPressed) return@onPreviewKeyEvent false
+        val down = native.action == KeyEvent.ACTION_DOWN
+        val key = when (native.keyCode) {
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                // Há controles que enviam ENTER como OK.
+                if (!native.isFromSource(InputDevice.SOURCE_KEYBOARD) ||
+                    native.isFromSource(InputDevice.SOURCE_DPAD) ||
+                    native.device?.keyboardType == InputDevice.KEYBOARD_TYPE_NON_ALPHABETIC
+                ) return@onPreviewKeyEvent false
+                if (down && native.repeatCount == 0) submit()
+                return@onPreviewKeyEvent true
+            }
+            KeyEvent.KEYCODE_DEL -> TvKey.Backspace
+            KeyEvent.KEYCODE_SPACE -> TvKey.Space
+            else -> {
+                val code = native.unicodeChar
+                when {
+                    Character.isLetterOrDigit(code) -> TvKey.Text(String(Character.toChars(code)))
+                    // Algumas caixas entregam o código da tecla sem mapa de caracteres.
+                    code == 0 && native.keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> {
+                        val letter = 'a' + (native.keyCode - KeyEvent.KEYCODE_A)
+                        TvKey.Text(if (native.isShiftPressed) letter.uppercase() else letter.toString())
+                    }
+                    code == 0 -> TvKey.Text(channelDigit(native.keyCode)?.toString() ?: return@onPreviewKeyEvent false)
+                    else -> return@onPreviewKeyEvent false
+                }
+            }
+        }
+        if (down) change(applyTvKey(text(), key))
+        true
+    }

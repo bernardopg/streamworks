@@ -68,7 +68,7 @@ class IndexStatusFocusTest {
                 }
             }
         }
-        compose.onNodeWithText("Este servidor não tem o índice de canais. O app usa o catálogo do aparelho.")
+        compose.onNodeWithText("Este servidor não oferece uma lista de canais. O app usa o catálogo do aparelho.")
             .assertExists()
 
         // Uma tecla para baixo cada: o texto do estado não é parada de foco.
@@ -80,7 +80,7 @@ class IndexStatusFocusTest {
         // OK pede a verificação; o botão continua no lugar e com o foco.
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals(1, retries)
-        compose.onNodeWithText("Verificando o índice de canais do servidor…").assertExists()
+        compose.onNodeWithText("Procurando canais no servidor…").assertExists()
         compose.onNodeWithText(INDEX_RETRY_LABEL).assertIsFocused()
 
         // A resposta chega: o texto muda e o foco não se perde.
@@ -90,7 +90,7 @@ class IndexStatusFocusTest {
             capability = IndexCapability.Available("run-1")
         }
         compose.waitForIdle()
-        compose.onNodeWithText("Índice de canais do servidor disponível · 12 categorias.").assertExists()
+        compose.onNodeWithText("Lista de canais disponível · 12 categorias.").assertExists()
         compose.onNodeWithText(INDEX_RETRY_LABEL).assertIsFocused()
 
         key(KeyEvent.KEYCODE_DPAD_DOWN)

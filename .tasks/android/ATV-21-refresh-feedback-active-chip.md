@@ -9,7 +9,7 @@ milestone: M4
 sprint: S15
 tags: [android, tv, ui]
 related_tasks: [ATV-05]
-last_updated: 2026-12-27
+last_updated: 2026-12-28
 ---
 ## Descrição
 
@@ -17,12 +17,12 @@ O botão Atualizar não mostra que começou nem que terminou. Em categorias do f
 
 ## Passos de implementação
 
-- [ ] Mostrar "Atualizando…" e depois o resultado (atualizado agora, nada mudou ou o motivo da falha).
-- [ ] Rolar a fileira de chips até o ativo ao abrir a categoria e ao voltar para ela.
+- [x] Mostrar "Atualizando…" e depois o resultado (atualizado agora, nada mudou ou o motivo da falha). — `CatalogRefresh` e `RefreshNotice`; uma consulta automática não mostra aviso.
+- [x] Rolar a fileira de chips até o ativo ao abrir a categoria e ao voltar para ela. — `CategoryChips`.
 
 ## Critérios de aceite
 
-- [ ] Teste Compose dos três resultados do Atualizar.
-- [ ] Teste Compose: com a última categoria ativa, o chip dela está na tela.
+- [x] Teste Compose dos três resultados do Atualizar. — `CatalogFeedbackTest`.
+- [x] Teste Compose: com a última categoria ativa, o chip dela está na tela. — `CatalogFeedbackTest`.
 - [ ] Celular sem regressão.
 - [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.

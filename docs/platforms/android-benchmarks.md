@@ -1018,3 +1018,25 @@ aparelho. Pelo diagnóstico do app, o recorte da home fica pronto de 0,80 a
 4,7 s depois, com a tela já em uso. O app de teste não tem favoritos nem
 recentes, e a home vazia rende poucos quadros: a fluidez desta rodada não vale
 como comparação.
+
+## 2026-12-28 — ATV-22: montar o catálogo sem servidor
+
+Caixa (Android 7.1.2, 1 GB), app de teste em release com R8, dados limpos a cada
+rodada, as 85 listas do aplicativo: 38.798 entradas viram 28.581 canais. O tempo
+vai da abertura da activity até o catálogo pronto, pelo log do app.
+
+| Versão | Total | Só o agrupamento |
+| --- | --- | --- |
+| 1.27.1 | mais de 30 min (interrompido) | — |
+| Condição de texto antes de cada regex | 515 s | — |
+| `Matcher` reaproveitado e resumo por lista | 133 s | — |
+| Versão final | **82 s** | 37 s (36,6 / 36,9 / 36,6) |
+
+O tempo não estava na regex, e sim no registro de memória nativa que o Android 7
+faz por `Matcher`: a cada poucos milhares ele força uma coleta de lixo de ~640 ms.
+Foram 379 coletas em poucos minutos antes, e de 59 a 63 na montagem inteira depois.
+PSS ao fim: 126–127 MB.
+
+As versões intermediárias foram medidas com a caixa e o notebook sob carga; valem
+como ordem de grandeza. A saída das 85 listas é idêntica byte a byte à da versão
+anterior, na JVM.

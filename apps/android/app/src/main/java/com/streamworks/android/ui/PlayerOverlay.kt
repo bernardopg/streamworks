@@ -787,7 +787,7 @@ internal fun PlayerSettingsSheet(
             val sources = remember(group) { SourceChoice.playable(group) }
             // Num filme, idioma e servidor importam mais que a qualidade: vale
             // a lista de fontes no celular também.
-            if ((tv || SourceChoice.isTitle(group)) && sources.size > 1) {
+            if (current.addonLabel != null || ((tv || SourceChoice.hasIndividualSources(group)) && sources.size > 1)) {
                 SheetHeading("Fonte")
                 val rows = remember(sources) { sources.map { SourceChoice.rowParts(sources, it) } }
                 Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -896,7 +896,7 @@ private fun SourceSelector(
     modifier: Modifier = Modifier,
     onPick: (ChannelVariant) -> Unit,
 ) {
-    if (SourceChoice.isTitle(group)) {
+    if (SourceChoice.hasIndividualSources(group)) {
         val sources = remember(group) { SourceChoice.playable(group) }
         if (sources.size > 1) Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionLabel("Fonte", SW.VioletSoft)
@@ -978,10 +978,10 @@ internal fun SourceRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (selected) Icon(Icons.Filled.Check, contentDescription = "Selecionada", tint = SW.VioletSoft, modifier = Modifier.size(18.dp))
-        // A última parte é sempre o nome ("Fonte N"); as outras, edição e qualidade.
+        // Addons trazem o rótulo inteiro, inclusive o idioma.
         parts.forEachIndexed { index, part ->
             Text(
-                if (index == 0) remember(part) { editionWithFlag(part) } else part,
+                if (index == 0 && parts.size > 1) remember(part) { editionWithFlag(part) } else part,
                 color = when {
                     selected -> SW.TextPrimary
                     index == parts.lastIndex -> SW.TextMuted
@@ -1003,6 +1003,7 @@ internal fun SourceRow(
  * ("br-tenorioabs") é do pipeline e continua nas Estatísticas e no log.
  */
 internal fun variantName(variants: List<ChannelVariant>, variant: ChannelVariant): String {
+    variant.addonLabel?.takeIf { it.isNotBlank() }?.let { return it }
     val index = variants.indexOfFirst { it.url == variant.url && it.id == variant.id }
     return if (index < 0) "Fonte" else "Fonte ${index + 1}"
 }

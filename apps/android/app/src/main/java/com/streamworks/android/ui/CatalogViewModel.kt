@@ -117,7 +117,7 @@ class CatalogViewModel internal constructor(
     private val indexCatalog = IndexCatalog(
         scope = viewModelScope,
         connected = { repo.controlRoom.url.value.isNotBlank() },
-        probe = { indexClient.categories() },
+        probe = { indexClient.categories(country = scopeCountry()) },
     )
 
     /** Cards de favoritos e do histórico pedidos ao índice, só em memória. */
@@ -161,7 +161,7 @@ class CatalogViewModel internal constructor(
      */
     private suspend fun syncCatalog(): Result<CatalogSnapshot> =
         repo.sync().also {
-            indexCatalog.onCatalogSynced(fromServer = syncedFromServer(it))
+            indexCatalog.onCatalogSynced(fromServer = syncedFromServer(it), country = scopeCountry())
             // O que uma falha passageira deixou sem resposta é pedido de novo.
             indexLibrary.retry()
             categoryPager.retry()
@@ -634,14 +634,39 @@ class CatalogViewModel internal constructor(
         }
     }
 
+    private val _refresh = MutableStateFlow<CatalogRefresh?>(null)
+    internal val refresh = _refresh.asStateFlow()
+
+    internal fun dismissRefresh(request: CatalogRefresh) {
+        _refresh.compareAndSet(request, null)
+    }
+
     fun sync() {
-        if (syncJob?.isActive == true) return
+        // O servidor pode devolver 304 sem passar por FETCHING. Se já estamos
+        // buscando em segundo plano, o botão acompanha o mesmo pedido.
+        val before = snapshot.value
+        val request = CatalogRefresh()
+        _refresh.value = request
+        val running = syncJob?.takeIf { it.isActive }
+        if (running != null) {
+            viewModelScope.launch {
+                running.join()
+                if (running.isCancelled) dismissRefresh(request)
+                else request.finish(before, snapshot.value, progress.value)
+            }
+            return
+        }
         // Sincronização comum: o erro de uma troca de escopo anterior não vale mais.
         _scopeSync.value = ScopeSync.NONE
         DiagnosticsLogger.log("ui", "sync_requested")
         syncJob = viewModelScope.launch {
-            syncCatalog()
-            syncPreferences()
+            try {
+                syncCatalog()
+                request.finish(before, snapshot.value, progress.value)
+                syncPreferences()
+            } finally {
+                if (!request.result.isCompleted) dismissRefresh(request)
+            }
         }
     }
 
@@ -1061,3 +1086,25 @@ data class PlayerRequest(
 )
 
 enum class HomeFocus { FAVORITES, RECENTS, LIVE }
+
+/** Só o pedido explícito mostra aviso. Uma consulta automática não cobre a tela. */
+internal class CatalogRefresh {
+    val result = kotlinx.coroutines.CompletableDeferred<String>()
+
+    fun finish(before: CatalogSnapshot?, after: CatalogSnapshot?, progress: SyncProgress) {
+        val message = when {
+            progress.phase == SyncPhase.ERROR -> when {
+                progress.serverUnavailable -> progress.error ?: "Servidor indisponível."
+                progress.error?.startsWith("Nenhuma fonte") == true -> "Nenhuma fonte respondeu com canais."
+                progress.error?.startsWith("Nenhum canal") == true -> "Nenhum canal compatível foi encontrado."
+                else -> "Não foi possível carregar o catálogo. Confira a conexão."
+            }
+            after == null -> "Não foi possível carregar o catálogo."
+            before === after || (before != null && !before.partial && before.scope == after.scope &&
+                before.origin == after.origin && before.runId == after.runId &&
+                (after.runId.isNotBlank() || before.builtAt == after.builtAt)) -> "Nada mudou"
+            else -> "Atualizado agora"
+        }
+        result.complete(message)
+    }
+}

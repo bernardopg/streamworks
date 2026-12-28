@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.booleanOrNull
@@ -43,16 +44,20 @@ data class VodTitle(
     /** Gêneros canônicos do servidor; vazio no servidor anterior à 1.27.0. */
     val genres: List<String> = emptyList(),
     val sources: List<VodSource> = emptyList(),
+    val episode_title: String? = null,
 )
 @Serializable
-data class VodPage(val ok: Boolean = false, val available: Boolean = false, val total: Int = 0, val items: List<VodTitle> = emptyList(), val view: String = "") {
+data class VodPage(val ok: Boolean = false, val available: Boolean = false, val total: Int = 0, val items: List<VodTitle> = emptyList(), val view: String = "", val sort: String = "") {
     /** O servidor já juntou as cópias: cada item é um título, com as fontes dele. */
     val grouped: Boolean get() = view == VOD_TITLES_VIEW
 }
 @Serializable
 data class VodSeason(val season: Int, val episode_count: Int = 0)
 @Serializable
-data class VodEpisodes(val ok: Boolean = false, val available: Boolean = false, val seasons: List<VodSeason> = emptyList(), val items: List<VodTitle> = emptyList(), val season: Int? = null)
+data class VodEpisodes(
+    val ok: Boolean = false, val available: Boolean = false, val seasons: List<VodSeason> = emptyList(),
+    val items: List<VodTitle> = emptyList(), val season: Int? = null, val series: VodTitle? = null,
+)
 /**
  * API nativa só de leitura (Cinema e Estatísticas): origem fixa, respostas
  * limitadas e cancelamento. Pelo gateway essas rotas exigem o mesmo bearer do
@@ -63,7 +68,7 @@ private const val ADDON_MAX_BYTES = 4 * 1024 * 1024
 /** ADD-08: caminho do stream que o próprio servidor entrega (torrent pelo motor). */
 private const val SERVER_STREAM_PATH = "/api/addons/torrent/"
 
-class RemoteHubClient(base: String, private val catalogToken: () -> String = { "" }) : AddonBackend {
+class RemoteHubClient(base: String, private val catalogToken: () -> String = { "" }) : AddonBackend, AddonPairService {
     private val baseUrl = ControlRoomEndpoint.normalize(base, allowCleartext = true).getOrThrow().toHttpUrl()
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val client = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS)
@@ -118,10 +123,16 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
             text
         }
     }
-    suspend fun titles(kind: String, query: String, offset: Int): VodPage {
+    suspend fun titles(kind: String, query: String, offset: Int, alphabetical: Boolean = false): VodPage {
         require(kind in setOf("movies", "series", "recordings"))
         require(offset >= 0)
-        return json.decodeFromString(request("api/vod/$kind", mapOf("q" to query, "limit" to "40", "offset" to offset.toString(), "view" to VOD_TITLES_VIEW)))
+        return json.decodeFromString(request("api/vod/$kind", buildMap {
+            put("q", query)
+            put("limit", "40")
+            put("offset", offset.toString())
+            put("view", VOD_TITLES_VIEW)
+            if (alphabetical) put("sort", "title")
+        }))
     }
     suspend fun episodes(id: String, season: Int? = null): VodEpisodes {
         require(id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "Identificador de série inválido" }
@@ -158,8 +169,9 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
 
     override suspend fun addonCatalog(row: AddonCatalogRow): AddonPage {
         listOf(row.addon to "Id", row.type to "Tipo", row.id to "Catálogo").forEach { (value, what) -> requireAddonPart(value, what) }
-        // `ok: false` aqui é "este addon falhou", não erro do servidor: a fileira some.
-        return json.decodeFromString(request("api/addons/catalog", maxBytes = ADDON_MAX_BYTES, checkOk = false, segments = listOf(row.addon, row.type, row.id)))
+        // Repete só a fileira ausente, inclusive quando veio da busca.
+        val params = if (row.query.isBlank()) emptyMap() else mapOf("q" to row.query)
+        return json.decodeFromString(request("api/addons/catalog", params, maxBytes = ADDON_MAX_BYTES, checkOk = false, segments = listOf(row.addon, row.type, row.id)))
     }
 
     override suspend fun addonSearch(query: String): AddonSearch {
@@ -196,6 +208,18 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
 
     private fun jsonBody(vararg pairs: Pair<String, kotlinx.serialization.json.JsonElement>): String =
         JsonObject(mapOf(*pairs)).toString()
+
+    override suspend fun startPair(): AddonPairCode =
+        json.decodeFromString(request("api/addons/pair", body = "{}"))
+
+    override suspend fun pairStatus(ticket: String): AddonPairStatus =
+        json.decodeFromString(request("api/addons/pair/status", body = jsonBody("ticket" to JsonPrimitive(ticket))))
+
+    override suspend fun finishPair(ticket: String, installed: Boolean) {
+        request("api/addons/pair/finish", body = jsonBody(
+            "ticket" to JsonPrimitive(ticket), "installed" to JsonPrimitive(installed),
+        ))
+    }
 
     /** Instala pelo servidor. Exige o escopo "addons" na credencial do aparelho. */
     override suspend fun addonInstall(url: String) {

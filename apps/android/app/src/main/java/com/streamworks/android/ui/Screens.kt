@@ -449,6 +449,11 @@ internal fun CatalogScreen(
         val sections = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
         Box(Modifier.behindOverlay(settingsOpen)) {
             val list = navigation?.lists?.getValue(section) ?: if (searchOpen) searchList else homeList
+            val tvSearch = if (tv && searchOpen) remember { SearchScreenFocus() } else null
+            val searchCinema = if (controlRoomUrl.isBlank()) null else cinema
+            if (tvSearch != null && !overlayOpen && !settingsOpen) {
+                tvSearch.Follow(query, qualityFilter, searchResults, searchCinema, list, searchScopeFocus)
+            }
             RefreshBox(syncing, vm::sync, tv, showIndicator = !showcase) {
                 // Cada seção mantém as fileiras horizontais e a posição vertical.
                 // A TV reutiliza a lista ao trocar o foco pelo controle.
@@ -456,7 +461,13 @@ internal fun CatalogScreen(
                     if (navigation != null) LaunchedEffect(section) { navigation.restore(section) }
                     // Antes: a altura do título da fileira mais o espaço até os cartões.
                     TvFocusMargin(before = 52.dp, after = 18.dp) { CatalogList(tv,
-                        Modifier.fillMaxSize().then(if (showcase) Modifier else Modifier.safeAreaPadding())
+                        Modifier.fillMaxSize()
+                            .then(if (tvSearch == null || overlayOpen || settingsOpen) Modifier else
+                                Modifier.tvSearchKeys({ vm.query.value }, { tvSearch.cancel(); vm.setQuery(it) }, {
+                                    vm.submitSearch()
+                                    tvSearch.confirm(vm.query.value)
+                                }))
+                            .then(if (showcase) Modifier else Modifier.safeAreaPadding())
                             .then(if (tv && !searchOpen) Modifier.padding(start = TV_RAIL_ICON).tvCatalogFocus(rail, selection) else Modifier),
                         state = list,
                     ) {
@@ -490,13 +501,15 @@ internal fun CatalogScreen(
                                 liveRows = liveRows,
                                 onLive = ::openLive,
                                 openChip = openChip,
+                                covered = overlayOpen || settingsOpen,
                             )
                         } else {
                             searchContent(
                                 vm, query, qualityFilter, searchHistory, searchResults,
                                 tv = tv,
                                 categories = snap.categories,
-                                cinema = if (controlRoomUrl.isBlank()) null else cinema,
+                                cinema = searchCinema,
+                                tvSearch = tvSearch,
                                 scopeAction = searchScope,
                                 scopeFocus = searchScopeFocus,
                             )
@@ -601,7 +614,7 @@ internal fun CatalogScreen(
                                 style = MaterialTheme.typography.headlineSmall,
                             )
                             Text(
-                                "Android, VPN e Control Room",
+                                "Escolha de onde vem o catálogo e confira a conexão.",
                                 color = SW.TextMuted,
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -671,6 +684,11 @@ internal fun CatalogScreen(
         }
         BackHandler(enabled = !overlayOpen && settingsOpen) { settings(false) }
 
+        val refresh by vm.refresh.collectAsStateWithLifecycle()
+        refresh?.let {
+            RefreshNotice(it, Modifier.align(Alignment.BottomCenter).safeAreaPadding(), vm::dismissRefresh)
+        }
+
         AnimatedVisibility(
             visible = exitArmed,
             enter = fadeIn(),
@@ -688,4 +706,21 @@ internal fun CatalogScreen(
             )
         }
     }
+}
+
+@Composable
+internal fun RefreshNotice(request: CatalogRefresh, modifier: Modifier = Modifier, dismiss: (CatalogRefresh) -> Unit) {
+    var text by remember(request) { mutableStateOf("Atualizando…") }
+    LaunchedEffect(request) {
+        // Até a resposta imediata do cache deve dar tempo de ler o início.
+        kotlinx.coroutines.delay(600)
+        text = request.result.await()
+        kotlinx.coroutines.delay(4_000)
+        dismiss(request)
+    }
+    Text(
+        text, color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge,
+        modifier = modifier.padding(12.dp).background(SW.Elevated, RoundedCornerShape(12.dp))
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+    )
 }

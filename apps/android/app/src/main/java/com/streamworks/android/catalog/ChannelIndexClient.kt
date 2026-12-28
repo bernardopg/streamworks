@@ -76,8 +76,8 @@ internal class ChannelIndexClient(
      * Abas do índice. É também a sonda de capacidade: só a resposta com
      * `source == "channel_index"` vem do índice (ver [indexCapability]).
      */
-    suspend fun categories(ifNoneMatch: String? = null): IndexResult<IndexCategories> =
-        get("api/categories", emptyList(), categoriesMaxBytes, ifNoneMatch) { stream, etag ->
+    suspend fun categories(ifNoneMatch: String? = null, country: String = ""): IndexResult<IndexCategories> =
+        get("api/categories", if (country.isBlank()) emptyList() else listOf("country" to country), categoriesMaxBytes, ifNoneMatch) { stream, etag ->
             val wire = decode<WireCategories>(stream)
             if (!wire.ok) throw IndexFailure(IndexError.InvalidBody)
             // Servidor sem índice responde 200 pelo handler antigo, sem `source`.

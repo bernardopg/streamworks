@@ -30,12 +30,12 @@ class ConnectionAndPlaybackTest {
 
     @Test
     fun configuredUrlAndCachedSnapshotNeverClaimLiveConnectivity() {
-        assertTrue(catalogConnectionLabel("", "embedded", "DONE").contains("Standalone"))
-        assertTrue(catalogConnectionLabel("https://host", "embedded", "DONE").contains("local"))
-        assertTrue(catalogConnectionLabel("https://host", "published", "DONE").contains("não verificada"))
-        assertTrue(catalogConnectionLabel("https://host", "published", "ERROR").contains("Falha"))
+        assertTrue(catalogConnectionLabel("", "embedded", "DONE").contains("Sem servidor"))
+        assertTrue(catalogConnectionLabel("https://host", "embedded", "DONE").contains("salvo neste aparelho"))
+        assertTrue(catalogConnectionLabel("https://host", "published", "DONE").contains("teste a conexão"))
+        assertTrue(catalogConnectionLabel("https://host", "published", "ERROR").contains("Não foi possível atualizar"))
         for (phase in listOf("FETCHING", "BUILDING")) {
-            assertTrue(catalogConnectionLabel("https://host", "published", phase).contains("Sincronizando"))
+            assertTrue(catalogConnectionLabel("https://host", "published", phase).contains("Atualizando"))
         }
     }
 
@@ -45,7 +45,7 @@ class ConnectionAndPlaybackTest {
         for (code in listOf(401, 403)) assertTrue(serverResponseLabel(code).contains("permissão"))
         // Com o token do aparelho enviado, 401/403 é recusa dele, não falta de token.
         for (code in listOf(401, 403)) assertTrue(serverResponseLabel(code, sentToken = true).contains("recusado"))
-        assertTrue(serverResponseLabel(302).contains("redirecionamento"))
+        assertTrue(serverResponseLabel(302).contains("endereço final"))
         for (code in listOf(404, 500, 503)) assertTrue(serverResponseLabel(code).contains("indisponível"))
     }
 
@@ -68,7 +68,7 @@ class ConnectionAndPlaybackTest {
         server.start()
         try {
             val result = ServerReachability.check("http://127.0.0.1:${server.address.port}/prefix")
-            assertTrue(result.contains("redirecionamento"))
+            assertTrue(result.contains("endereço final"))
             // Rota que existe no Control Room direto e atrás do gateway
             // (/catalog/...); /api/status dava 404 pelo homelab.
             assertEquals("/prefix/api/catalog-v3/manifest", path)
@@ -99,7 +99,7 @@ class ConnectionAndPlaybackTest {
             assertEquals("/catalog/api/catalog-v3/manifest", path)
             assertEquals("Bearer swd_valido", authorization)
             assertTrue(ServerReachability.check(base, "swd_revogado").contains("recusado"))
-            assertTrue(ServerReachability.check(base).contains("exige token"))
+            assertTrue(ServerReachability.check(base).contains("precisa de permissão"))
             assertNull(authorization)
         } finally {
             server.stop(0)

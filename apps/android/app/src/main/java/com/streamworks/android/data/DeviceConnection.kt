@@ -76,9 +76,9 @@ fun remoteHubUrl(base: String, destination: String): String? {
 
 /** O snapshot comprova uma sincronização passada, não disponibilidade atual. */
 fun catalogConnectionLabel(base: String, origin: String, phase: String): String = when {
-    base.isBlank() -> "Standalone · fontes embarcadas"
-    phase == "FETCHING" || phase == "BUILDING" -> "Sincronizando catálogo…"
-    phase == "ERROR" -> "Falha na sincronização · verifique a conexão"
-    origin == "published" -> "Catálogo remoto carregado · conexão atual não verificada"
-    else -> "Servidor configurado · usando catálogo local"
+    base.isBlank() -> "Sem servidor. O catálogo vem das listas do aplicativo."
+    phase == "FETCHING" || phase == "BUILDING" -> "Atualizando o catálogo…"
+    phase == "ERROR" -> "Não foi possível atualizar o catálogo. Confira a internet e tente de novo."
+    origin == "published" -> "Catálogo baixado do servidor. Para saber se ele está disponível agora, teste a conexão."
+    else -> "O app está usando o catálogo salvo neste aparelho."
 }

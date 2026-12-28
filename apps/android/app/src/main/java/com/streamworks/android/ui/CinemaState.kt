@@ -12,6 +12,9 @@ internal fun RemoteHubState.appendTitles(page: VodPage): RemoteHubState {
         // Com as cópias já juntas no servidor, dois itens de mesmo nome são
         // filmes diferentes: só a repetição de id entre páginas sai.
         items = items + if (page.grouped) newTitles(items, page.items) else withoutRepeatedTitles(items, page.items),
+        // Um snapshot antigo também diz "title", mas não tem ordem de destaques.
+        canSort = page.sort == "featured" || (canSort && alphabetical && page.sort == "title"),
+        alphabetical = alphabetical && page.sort == "title",
         offset = next,
         total = if (page.items.isEmpty()) offset else page.total,
         loading = false,
@@ -36,7 +39,17 @@ internal fun RemoteHubState.appendAddonRows(found: List<VodTitle>, rowsRead: Int
 
 internal fun RemoteHubState.showEpisodes(result: VodEpisodes): RemoteHubState {
     val episodes = result.items.distinctBy { it.id }
+    val page = result.series?.takeIf { it.id == series?.id }
     return copy(
+        series = if (page == null || series == null) series else series.copy(
+            logo = page.logo.ifBlank { series.logo },
+            meta = page.meta?.let { meta ->
+                meta.copy(
+                    poster_path = meta.poster_path.ifBlank { series.meta?.poster_path.orEmpty() },
+                    overview = meta.overview.ifBlank { series.meta?.overview.orEmpty() },
+                )
+            } ?: series.meta,
+        ),
         items = episodes,
         seasons = result.seasons,
         season = result.season ?: season ?: result.items.firstOrNull()?.season ?: result.seasons.firstOrNull()?.season,
@@ -50,13 +63,15 @@ internal fun RemoteHubState.returnToPosters(saved: RemoteHubState): RemoteHubSta
     saved.copy(loading = false, hasAddons = hasAddons, sections = sections, resolving = false, notice = null)
 
 internal fun episodeLabel(ep: VodTitle, seriesTitle: String): String {
+    val fallback = "Episódio ${ep.episode ?: "?"}"
+    ep.episode_title?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
     val prefix = seriesTitle.trim()
     val separators = charArrayOf(' ', '-', '–', '—', ':', '·', '|', '.')
     // Há fonte que repete a série depois do código: "Série S01E01 - Série - Título".
     val named = dropSeries(ep.displayTitle().trim(), prefix).trim(*separators)
     val coded = named.replaceFirst(episodeCode, "").trim(*separators)
     val label = if (coded == named) named else dropSeries(coded, prefix).trim(*separators)
-    return label.ifBlank { "Episódio ${ep.episode ?: "?"}" }
+    return label.ifBlank { fallback }
 }
 
 /** Tira o nome da série do começo, também quando as aspas dele mudam de forma. */

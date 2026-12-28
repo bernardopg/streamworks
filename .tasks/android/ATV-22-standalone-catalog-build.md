@@ -9,7 +9,7 @@ milestone: M4
 sprint: S15
 tags: [android, desempenho, standalone]
 related_tasks: [AUD-15, ATV-09]
-last_updated: 2026-12-27
+last_updated: 2026-12-28
 ---
 ## Descrição
 
@@ -17,13 +17,17 @@ Sem servidor, a caixa passou de 30 minutos em "Agrupando canais". O gasto está 
 
 ## Passos de implementação
 
-- [ ] Levar o commit do ramo para o `main` atual, com os testes de equivalência do agrupamento.
-- [ ] Medir na caixa, sem servidor, antes e depois, com a mesma lista.
-- [ ] Se passar de 2 minutos, medir por etapa e cortar a maior.
+- [x] Levar o commit do ramo para o `main` atual, com os testes de equivalência do agrupamento. — a referência de 1.007 títulos foi gravada com o código antigo (`GroupingGuardsTest`).
+- [x] Medir na caixa, sem servidor, antes e depois, com a mesma lista. — ver Notas.
+- [x] Se passar de 2 minutos, medir por etapa e cortar a maior. — a maior etapa era o agrupamento; ver Notas.
 
 ## Critérios de aceite
 
-- [ ] Grupos iguais aos da versão anterior em lista sintética grande.
-- [ ] Tempo antes e depois na caixa registrado em `docs/platforms/android-benchmarks.md`.
-- [ ] Montagem em até 2 minutos na caixa.
+- [x] Grupos iguais aos da versão anterior em lista sintética grande. — 28.581 canais de 85 listas, saída idêntica byte a byte.
+- [x] Tempo antes e depois na caixa registrado em `docs/platforms/android-benchmarks.md`.
+- [x] Montagem em até 2 minutos na caixa. — 82 s da abertura ao catálogo pronto.
 - [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
+
+## Notas
+
+- 2026-12-28: no Android 7 cada `Matcher` e cada `MessageDigest` registra memória nativa e força uma coleta de lixo de ~640 ms. Montar a lista criava milhões deles. Agora uma condição de texto barata decide se a regex precisa rodar, e só vale para texto comum; Unicode raro segue pela regex original. Medição em [android-benchmarks.md](../../docs/platforms/android-benchmarks.md).

@@ -1,6 +1,7 @@
 package com.streamworks.android.catalog
 
 import java.io.BufferedReader
+import java.util.Locale
 
 /**
  * Porte do parser M3U de `iptv_pipeline.py`.
@@ -12,7 +13,10 @@ import java.io.BufferedReader
 object M3uParser {
 
     // ATTR_RE = re.compile(r'([A-Za-z0-9_-]+)="((?:\\.|[^"\\])*)"')
-    private val ATTR_RE = Regex("""([A-Za-z0-9_-]+)="((?:\\.|[^"\\])*)"""")
+    // Lida por [forEachAttr].
+
+    private const val LINE_BREAKS = "\n\r\u0085\u2028\u2029"
+    private val ESCAPED_RE = Regex("""\\(["\\])""")
 
     // URL_RE = r"^[a-zA-Z][a-zA-Z0-9+.-]*://"
     private val URL_RE = Regex("""^[a-zA-Z][a-zA-Z0-9+.\-]*://""")
@@ -24,14 +28,28 @@ object M3uParser {
     )
 
     // BLOCK_PATTERNS (iptv_pipeline.py linhas 135-142).
-    private val BLOCK_PATTERNS = listOf(
-        Regex("""token=\*\*\*""", RegexOption.IGNORE_CASE),
-        Regex("""example\.com""", RegexOption.IGNORE_CASE),
-        Regex("""localhost""", RegexOption.IGNORE_CASE),
-        Regex("""placeholder""", RegexOption.IGNORE_CASE),
-        Regex("""sample\s*stream""", RegexOption.IGNORE_CASE),
-        Regex("""test\s*stream""", RegexOption.IGNORE_CASE),
+    // Os textos fixos são procurados sem regex, no texto em minúsculas.
+    private val BLOCK_LITERALS = listOf("token=***", "example.com", "localhost", "placeholder")
+    private val BLOCK_STREAM_RE = Regex("""(?:sample|test)\s*stream""", RegexOption.IGNORE_CASE)
+    private val BLOCK_RE = Regex(
+        """token=\*\*\*|example\.com|localhost|placeholder|(?:sample|test)\s*stream""",
+        RegexOption.IGNORE_CASE,
     )
+
+    /** Regras do `filters.txt` que [isBlocked] já aplica. */
+    private val BUILTIN_FILTERS = setOf(
+        """token=\*\*\*""", """example\.com""", "localhost", "placeholder",
+        """sample\s*stream""", """test\s*stream""",
+    )
+
+    private fun isHttp(url: String): Boolean = ALLOWED_SCHEMES.any { url.startsWith(it, ignoreCase = true) }
+
+    private fun isBlocked(haystack: String): Boolean {
+        if (!hasOnlyCommonLetters(haystack)) return BLOCK_RE.containsMatchIn(haystack)
+        val lower = haystack.lowercase(Locale.ROOT)
+        if (BLOCK_LITERALS.any { it in lower }) return true
+        return "stream" in lower && ("sample" in lower || "test" in lower) && BLOCK_STREAM_RE.containsMatchIn(haystack)
+    }
 
     // Títulos e nomes de fonte aparecem na tela. Não carregue autenticação nem consulta.
     internal fun publicNameUrl(url: String): String {
@@ -59,14 +77,54 @@ object M3uParser {
         return body to ""
     }
 
+    private fun isKeyChar(c: Char): Boolean =
+        c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_' || c == '-'
+
+    /**
+     * Os pares de [ATTR_RE], sem regex: na caixa de TV cada busca de regex
+     * registra memória nativa e chama o coletor de lixo, e o catálogo montado
+     * no aparelho tem dezenas de milhares de linhas (ATV-22).
+     */
+    private inline fun forEachAttr(metadata: String, action: (String, String) -> Unit) {
+        var from = 0
+        var search = 0
+        while (true) {
+            val eq = metadata.indexOf("=\"", search)
+            if (eq < 0) return
+            var start = eq
+            while (start > from && isKeyChar(metadata[start - 1])) start--
+            val end = if (start < eq) closingQuote(metadata, eq + 2) else -1
+            if (end < 0) {
+                search = eq + 1
+                continue
+            }
+            action(metadata.substring(start, eq), metadata.substring(eq + 2, end))
+            from = end + 1
+            search = from
+        }
+    }
+
+    /** Posição da aspa que fecha o valor, ou -1; `\\` protege o caractere seguinte. */
+    private fun closingQuote(text: String, from: Int): Int {
+        var i = from
+        while (i < text.length) {
+            when (text[i]) {
+                '"' -> return i
+                // O `.` da regex não casa com quebra de linha.
+                '\\' -> if (i + 1 < text.length && text[i + 1] in LINE_BREAKS) return -1 else i += 2
+                else -> i++
+            }
+        }
+        return -1
+    }
+
     /** Parseia uma linha #EXTINF → (attrs, title). */
     fun parseExtinf(line: String): Pair<Map<String, String>, String> {
         val body = if (line.startsWith("#EXTINF:")) line.substring(8) else line
         val (metadata, rawTitle) = splitExtinfBody(body)
         val attrs = LinkedHashMap<String, String>()
-        for (m in ATTR_RE.findAll(metadata)) {
-            attrs[m.groupValues[1]] = m.groupValues[2]
-                .replace(Regex("""\\(["\\])"""), "$1")
+        forEachAttr(metadata) { key, value ->
+            attrs[key] = if ('\\' in value) ESCAPED_RE.replace(value, "$1") else value
         }
         return attrs to rawTitle.trim()
     }
@@ -102,7 +160,7 @@ object M3uParser {
                     } else pendingHeaders.putAll(com.streamworks.android.player.StreamHeaders.sanitize(mapOf(key to value)))
                 }
                 line.startsWith("#") -> Unit
-                URL_RE.containsMatchIn(line) -> {
+                line.startsWith("http://") || line.startsWith("https://") || URL_RE.containsMatchIn(line) -> {
                     val (url, inlineHeaders) = com.streamworks.android.player.StreamHeaders.splitUrl(line)
                     val (attrs, extinfTitle) = parseExtinf(pendingExtinf)
                     val title = extinfTitle.ifBlank {
@@ -136,11 +194,12 @@ object M3uParser {
      * rejeita schemes não-media, BLOCK_PATTERNS e filtros custom, deduplica por URL.
      */
     fun normalize(entries: List<Entry>, customFilters: List<Regex>): List<Entry> {
+        val filters = customFilters.filter { it.pattern !in BUILTIN_FILTERS }
         val seen = HashSet<String>()
         val out = ArrayList<Entry>(entries.size)
         for (e in entries) {
             val url = e.url.trim()
-            if (ALLOWED_SCHEMES.none { url.startsWith(it, ignoreCase = true) }) continue
+            if (!isHttp(url)) continue
             if (url in seen) continue
 
             val haystack = buildString {
@@ -150,8 +209,8 @@ object M3uParser {
                 append(e.source); append('\n')
                 append(e.sourceGroup)
             }
-            if (BLOCK_PATTERNS.any { it.containsMatchIn(haystack) }) continue
-            if (customFilters.any { it.containsMatchIn(haystack) }) continue
+            if (isBlocked(haystack)) continue
+            if (filters.any { it.containsMatchIn(haystack) }) continue
 
             seen.add(url)
             out.add(e)

@@ -28,6 +28,9 @@ object SourceChoice {
     /** Filme ou episódio do Cinema: as fontes são cópias dele, na ordem que o servidor escolheu. */
     fun isTitle(group: ChannelGroup): Boolean = group.key.startsWith(VOD_ID_PREFIX)
 
+    fun hasIndividualSources(group: ChannelGroup): Boolean =
+        isTitle(group) || group.key.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX)
+
     /** Países fora da lista curta: o nome vem do sistema, em português. O cartão pede o rótulo a cada desenho. */
     private val systemLabels = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val isoCountries by lazy { java.util.Locale.getISOCountries().toHashSet() }
@@ -126,7 +129,8 @@ object SourceChoice {
      * qualidade e "Fonte N" (a posição em `sources`, o nome que o player usa).
      */
     fun rowParts(sources: List<ChannelVariant>, variant: ChannelVariant): List<String> =
-        listOfNotNull(
+        if (variant.addonLabel != null) listOf(variantName(sources, variant))
+        else listOfNotNull(
             editionCode(variant.country),
             variant.label.takeIf { it.isNotEmpty() && variant.id.startsWith(VOD_ID_PREFIX) },
             variant.quality.trim().ifEmpty { null },
@@ -153,7 +157,8 @@ object SourceChoice {
 
     /** Rótulo para quem assiste: "Brasil · FHD" (só a qualidade se não há país). */
     fun label(group: ChannelGroup, variant: ChannelVariant): String =
-        listOfNotNull(editionName(group, variant), variant.quality).joinToString(" · ")
+        if (variant.addonLabel != null) variantName(playable(group), variant)
+        else listOfNotNull(editionName(group, variant), variant.quality).joinToString(" · ")
 
     /**
      * Próxima fonte quando a atual falha: a seguinte da mesma edição e

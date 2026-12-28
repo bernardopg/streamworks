@@ -9,7 +9,7 @@ milestone: M4
 sprint: S15
 tags: [android, tv, textos]
 related_tasks: [ATV-11, UX-11]
-last_updated: 2026-12-27
+last_updated: 2026-12-28
 ---
 ## Descrição
 
@@ -17,11 +17,11 @@ Na tela Conexões o botão focado quase não se distingue dos outros, e os texto
 
 ## Passos de implementação
 
-- [ ] Usar nos botões da tela o mesmo contorno de foco do resto do app na TV.
-- [ ] Reescrever títulos, estados e erros: o que está acontecendo e o que fazer. O detalhe técnico fica no Diagnóstico.
+- [x] Usar nos botões da tela o mesmo contorno de foco do resto do app na TV.
+- [x] Reescrever títulos, estados e erros: o que está acontecendo e o que fazer. O detalhe técnico fica no Diagnóstico. — `ConnectionPanel.kt`, `ServerReachability.kt` e `DeviceConnection.kt`.
 
 ## Critérios de aceite
 
-- [ ] Teste Compose confere os textos novos dos estados conectado, sem servidor e com erro.
+- [x] Teste Compose confere os textos novos dos estados conectado, sem servidor e com erro. — `ConnectionsCopyTest`.
 - [ ] Captura na caixa com o foco em cada botão, visível a 3 metros.
 - [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.

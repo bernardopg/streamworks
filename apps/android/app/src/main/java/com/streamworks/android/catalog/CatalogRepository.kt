@@ -313,6 +313,7 @@ class CatalogRepository(
             )
             val t0 = System.currentTimeMillis()
             val result = Categorizer.build(channels, profiles)
+            ChannelGrouping.forgetTitles()
             android.util.Log.i("Streamworks", "categorize ${System.currentTimeMillis() - t0}ms cats=${result.categories.size}")
             DiagnosticsLogger.log(
                 "catalog",

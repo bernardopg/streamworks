@@ -208,7 +208,7 @@ internal fun ControlRoomPanel(
                 .background(if (connected) SW.VioletSoft else SW.TextMuted),
         )
         Text(
-            if (connected) "Servidor configurado: ${hostLabel(url)}" else "Modo standalone",
+            if (connected) "Servidor salvo · ${hostLabel(url)}" else "Sem servidor · o app monta o catálogo neste aparelho",
             color = SW.TextSecondary,
             style = MaterialTheme.typography.labelLarge,
         )
@@ -220,9 +220,8 @@ internal fun ControlRoomPanel(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                "Endereço base da máquina na LAN ou no Tailscale, por exemplo https://maquina.ts.net. " +
-                    "Sem endereço, o catálogo é montado a partir das fontes " +
-                    "embarcadas no app.",
+                "Digite o endereço do servidor, começando com https://, e escolha Conectar. " +
+                    "Se o servidor pedir um código de acesso, informe-o abaixo.",
                 color = SW.TextMuted,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -230,7 +229,7 @@ internal fun ControlRoomPanel(
             if (LocalFormFactor.current == FormFactor.TV) {
                 TvServerField("Endereço do servidor", draft) { draft = it }
                 TvServerField(
-                    if (tokenConfigured) "Token (vazio mantém o atual)" else "Token de catálogo",
+                    if (tokenConfigured) "Código de acesso (deixe em branco para manter)" else "Código de acesso",
                     tokenDraft, secret = true,
                 ) { tokenDraft = it }
             } else {
@@ -271,8 +270,8 @@ internal fun ControlRoomPanel(
                     decorationBox = { inner ->
                         if (tokenDraft.isEmpty()) {
                             Text(
-                                if (tokenConfigured) "Token protegido configurado (deixe vazio para manter)"
-                                else "Token de catálogo (opcional na LAN)",
+                                if (tokenConfigured) "Código salvo (deixe em branco para manter)"
+                                else "Código de acesso (se necessário)",
                                 color = SW.TextMuted,
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -310,14 +309,14 @@ internal fun ControlRoomPanel(
                         .background(if (allowCleartext) SW.Violet else SW.GlassFill),
                 )
                 Text(
-                    "Permitir http:// (rede local sem TLS)",
+                    "Permitir conexão sem proteção só em uma rede de confiança",
                     color = SW.TextMuted,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
             error?.let {
                 Spacer(Modifier.height(10.dp))
-                Text(it, color = SW.Rose, style = MaterialTheme.typography.bodySmall)
+                Text(connectionError(it), color = SW.Rose, style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(14.dp))
             val connectFocus = remember { FocusRequester() }
@@ -353,7 +352,7 @@ internal fun ControlRoomPanel(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "Usar standalone",
+                            "Usar sem servidor",
                             color = SW.TextSecondary,
                             style = MaterialTheme.typography.labelLarge,
                         )
@@ -364,7 +363,17 @@ internal fun ControlRoomPanel(
     }
 }
 
-/** Só host e porta na UI: a URL completa pode ter path interno do operador. */
+private fun connectionError(reason: String): String = when {
+    reason == "http exige confirmar rede local" ->
+        "Use um endereço com https:// ou permita a conexão sem proteção se confiar na rede."
+    reason == "credencial na URL não é aceita" ->
+        "Retire o usuário e a senha do endereço. Informe o código de acesso no campo separado."
+    reason.contains("credencial", ignoreCase = true) || reason.contains("token", ignoreCase = true) ->
+        "Não foi possível alterar o acesso. Confira o código e tente de novo."
+    else -> "Confira o endereço do servidor. Ele deve começar com https:// ou http://."
+}
+
+/** Só host e porta na UI: a URL completa pode ter caminho interno do operador. */
 private fun hostLabel(url: String): String =
     runCatching {
         val uri = java.net.URI(url)

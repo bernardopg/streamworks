@@ -68,9 +68,9 @@ class NetworkSecurityConfigTest {
 
     @Test
     fun certificateFailuresGetTheirOwnMessage() {
-        assertTrue(serverFailureLabel(SSLHandshakeException("x")).startsWith("Certificado do servidor recusado"))
+        assertTrue(serverFailureLabel(SSLHandshakeException("x")).startsWith("Não foi possível confirmar a identidade do servidor"))
         assertEquals(
-            "Servidor não alcançado · verifique DNS, VPN e endereço",
+            "O servidor não respondeu. Confira a rede e o endereço e tente de novo.",
             serverFailureLabel(IOException("connect")),
         )
     }
