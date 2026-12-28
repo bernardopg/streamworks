@@ -13,6 +13,7 @@ vi.mock('@/api/client', () => ({
   updateAddon: vi.fn(),
   removeAddon: vi.fn(),
   refreshAddon: vi.fn(),
+  fetchDebridServices: vi.fn(async () => ({ ok: true, services: [] })),
 }))
 
 const addon: AddonRecord = {

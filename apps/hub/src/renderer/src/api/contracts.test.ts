@@ -68,6 +68,18 @@ it('liga catálogo, busca, ficha, reprodução e legenda do addon', async () => 
   expect(await api.sendPlaybackEvents([])).toBe(200)
 })
 
+it('conta debrid: lista, testa e resolve o torrent sem expor a chave', async () => {
+  const { services } = await api.fetchDebridServices()
+  const torbox = services.find(service => service.defined)
+  expect(torbox).toEqual({ id: 'torbox', name: 'TorBox', secret: 'TORBOX_API_KEY', defined: true, cache_check: true })
+  expect(await api.testDebridKey('torbox')).toMatchObject({ name: 'TorBox', expires_at: expect.any(Number) })
+  const contract = JSON.parse(readFileSync(resolve(__dirname, '../../../../../../tests/fixtures/contracts/addons-streams-debrid.json'), 'utf8'))
+  const [stream] = contract.streams as api.AddonStream[]
+  expect(stream).toMatchObject({ playable: false, debrid: { name: 'TorBox', cached: true } })
+  const link = await api.resolveDebrid({ info_hash: stream.info_hash!, file_idx: stream.file_idx!, filename: '', name: 'TorBox' }, new AbortController().signal)
+  expect(link.url).toMatch(/^https:/)
+})
+
 it('adiciona o portal Stalker, que entra desabilitado', async () => {
   const input = { kind: 'stalker', name: 'Meu portal', portal: 'http://portal.invalid/c/', mac: '00:1A:79:AB:CD:EF' } as const
   expect((await api.createAddonList(input)).addon).toMatchObject({ name: 'Meu portal', enabled: false })
