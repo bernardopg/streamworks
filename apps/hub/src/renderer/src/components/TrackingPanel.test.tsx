@@ -1,11 +1,11 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { connectTracking, disconnectTracking, fetchTracking, pollTracking, updateTracking } from '@/api/client'
+import { cancelTracking, connectTracking, disconnectTracking, fetchTracking, pollTracking, updateTracking } from '@/api/client'
 import type { TrackingService } from '@/api/client'
 import TrackingPanel from './TrackingPanel'
 
 vi.mock('@/api/client', () => ({
-  connectTracking: vi.fn(), disconnectTracking: vi.fn(), fetchTracking: vi.fn(), pollTracking: vi.fn(), updateTracking: vi.fn(),
+  cancelTracking: vi.fn(), connectTracking: vi.fn(), disconnectTracking: vi.fn(), fetchTracking: vi.fn(), pollTracking: vi.fn(), updateTracking: vi.fn(),
 }))
 
 const trakt = (extra: Partial<TrackingService> = {}): TrackingService => ({
@@ -23,7 +23,7 @@ const show = async (...list: TrackingService[]) => {
 
 beforeEach(() => {
   vi.useFakeTimers()
-  for (const mock of [connectTracking, disconnectTracking, fetchTracking, pollTracking, updateTracking]) vi.mocked(mock).mockReset()
+  for (const mock of [cancelTracking, connectTracking, disconnectTracking, fetchTracking, pollTracking, updateTracking]) vi.mocked(mock).mockReset()
   vi.mocked(connectTracking).mockResolvedValue({ ok: true, user_code: 'AB12', verification_url: 'https://trakt.tv/activate', expires_in: 600, interval: 5 })
 })
 afterEach(() => vi.useRealTimers())
@@ -64,12 +64,23 @@ describe('TrackingPanel', () => {
     vi.mocked(pollTracking).mockResolvedValue({ ok: true, status: 'expired' })
     await wait(5_000)
     expect(screen.getByRole('alert')).toHaveTextContent('O código venceu')
-    vi.mocked(disconnectTracking).mockResolvedValue(services(trakt()))
+    vi.mocked(cancelTracking).mockResolvedValue(services(trakt()))
     await click('Conectar Trakt')
     await click('Cancelar')
     await wait(60_000)
     expect(pollTracking).toHaveBeenCalledTimes(1)
-    expect(disconnectTracking).toHaveBeenCalledWith('trakt')
+    expect(cancelTracking).toHaveBeenCalledWith('trakt')
+  })
+
+  it('cancelar a reconexão não apaga a conta que já existe', async () => {
+    const expired = trakt({ connected: true, enabled: true, needs_login: true, pending: 3 })
+    await show(expired)
+    await click('Conectar Trakt')
+    vi.mocked(cancelTracking).mockResolvedValue(services(expired))
+    await click('Cancelar')
+    expect(disconnectTracking).not.toHaveBeenCalled()
+    expect(screen.getByText('3 eventos esperam o serviço responder.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Conectar Trakt' })).toBeEnabled()
   })
 
   it('pausa, desconecta e mostra a conta que precisa entrar de novo', async () => {

@@ -9,7 +9,7 @@ vi.mock('@/api/client', () => ({ exportLibrary: vi.fn(), importLibrary: vi.fn(),
 
 const summary: LibraryImportSummary = {
   ok: true, applied: false,
-  favorites: { new: 1, existing: 2, over_limit: 3 }, progress: { new: 4, updated: 1, unchanged: 5 }, ignored: 1,
+  favorites: { new: 1, existing: 2, waiting: 6, over_limit: 3 }, progress: { new: 4, updated: 1, unchanged: 5, over_limit: 7 }, ignored: 1,
   addons: [
     { id: 'a', name: 'Bom', url: 'https://a.example.test/manifest.json', state: 'new' },
     { id: 'b', name: 'Fora', url: 'https://b.example.test/manifest.json', state: 'new' },
@@ -43,8 +43,8 @@ describe('LibraryTransferPanel', () => {
     render(<LibraryTransferPanel onImported={onImported} />)
     await pick(file('{"format":"streamworks-library"}'))
     const review = await screen.findByRole('region', { name: 'Resumo da importação' })
-    expect(review).toHaveTextContent('Favoritos: 1 novo, 2 que você já tem, 3 além do limite.')
-    expect(review).toHaveTextContent('Progresso: 4 títulos novos, 1 atualizado, 5 sem mudança.')
+    expect(review).toHaveTextContent('Favoritos: 1 novo, 2 que você já tem, 6 à espera do canal voltar ao catálogo, 3 além do limite.')
+    expect(review).toHaveTextContent('Progresso: 4 títulos novos, 1 atualizado, 5 sem mudança, 7 sem espaço.')
     expect(review).toHaveTextContent('Bom (https://a.example.test/manifest.json)')
     expect(review).toHaveTextContent('Instale com a sua URL: Com token.')
     expect(review).toHaveTextContent('1 item inválido será ignorado')
@@ -61,7 +61,7 @@ describe('LibraryTransferPanel', () => {
   })
 
   it('cancelar não muda nada', async () => {
-    vi.mocked(importLibrary).mockResolvedValue({ ...summary, ignored: 0, addons: [], favorites: { new: 0, existing: 0, over_limit: 0 } })
+    vi.mocked(importLibrary).mockResolvedValue({ ...summary, ignored: 0, addons: [], favorites: { new: 0, existing: 0, waiting: 0, over_limit: 0 } })
     render(<LibraryTransferPanel />)
     await pick(file('{}'))
     await userEvent.click(await screen.findByRole('button', { name: 'Cancelar' }))

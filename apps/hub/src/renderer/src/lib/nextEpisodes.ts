@@ -8,8 +8,10 @@ import type { VodPlayback } from './vod'
 // último episódio visto foi até o fim; se ele parou no meio, a série já está em
 // "Continuar assistindo".
 
-/** Séries consultadas de uma vez: cada uma é um pedido ao servidor. */
+/** Séries consultadas: um pedido cada, dois quando a temporada acabou. */
 export const MAX_NEXT_SERIES = 8
+/** Pedidos ao mesmo tempo, para o Cinema não disputar o servidor com o resto da tela. */
+export const NEXT_CONCURRENCY = 3
 
 export interface SeriesPoint {
   id: string
@@ -125,7 +127,14 @@ async function fromAddon(point: SeriesPoint, now: number): Promise<NextEpisode |
 
 /** O próximo episódio de cada série; a que falha ou acabou fica de fora. */
 export async function nextEpisodes(points: SeriesPoint[], now = Date.now()): Promise<NextEpisode[]> {
-  const found = await Promise.all(points.map(point =>
-    (point.ref.addon_type ? fromAddon(point, now) : fromCatalog(point)).catch(() => null)))
+  const found: (NextEpisode | null)[] = points.map(() => null)
+  const waiting = [...points.entries()]
+  const worker = async () => {
+    for (let task = waiting.shift(); task; task = waiting.shift()) {
+      const [index, point] = task
+      found[index] = await (point.ref.addon_type ? fromAddon(point, now) : fromCatalog(point)).catch(() => null)
+    }
+  }
+  await Promise.all(Array.from({ length: NEXT_CONCURRENCY }, worker))
   return found.filter((item): item is NextEpisode => item !== null)
 }

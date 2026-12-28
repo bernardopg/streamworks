@@ -1,6 +1,7 @@
 import { workspace as normalize } from './workspace'
 import type { PreferencesDocument, ProgressRecord } from '@/api/client'
 import type { Channel, ChannelGroup, TitleRef } from '@/types'
+import { compareProgress, compareProgressPoint } from './progressOrder'
 
 // Biblioteca pessoal do Hub: favoritos, recentes e progresso de VOD.
 //
@@ -46,6 +47,13 @@ export interface LibraryState {
   favorites: FavoriteEntry[]
   history: Channel[]
   vodProgress: Record<string, VodProgress>
+  favoritesBase?: FavoritesBase
+}
+
+/** A lista de favoritos do servidor que este aparelho já incorporou. */
+export interface FavoritesBase {
+  revision: string
+  keys: string[]
 }
 
 export const EMPTY_LIBRARY: LibraryState = { updatedAt: 0, favorites: [], history: [], vodProgress: {} }
@@ -120,7 +128,9 @@ function sanitize(raw: Partial<LibraryState> | null | undefined): LibraryState {
       }
     }
   }
+  const base = raw?.favoritesBase
   return {
+    ...(base && typeof base.revision === 'string' && Array.isArray(base.keys) ? { favoritesBase: base } : {}),
     ...(raw?.workspace ? { workspace: normalize(raw.workspace) } : {}),
     updatedAt: Number.isFinite(raw?.updatedAt) ? Number(raw?.updatedAt) : 0,
     favorites: uniqueBy(favorites, entry => entry.key).slice(0, MAX_FAVORITES),
@@ -152,14 +162,50 @@ export function saveLibrary(state: LibraryState): void {
   }
 }
 
-/** Favoritos, recentes e navegação. O progresso tem gravação própria, por título. */
-export function toDocument(state: LibraryState): PreferencesDocument {
+/** O servidor anterior à ADD-11 aceitava menos títulos do que este aparelho guarda. */
+const MAX_LEGACY_PROGRESS = 200
+
+/**
+ * Favoritos, recentes e navegação. O progresso tem gravação própria, por título.
+ *
+ * `legacy`: o servidor ainda não conhece `progress` e troca o documento inteiro.
+ * Um `vod_progress` vazio apagaria nele tudo o que está em andamento.
+ */
+export function toDocument(state: LibraryState, legacy = false): PreferencesDocument {
   return {
     workspace: state.workspace,
     updated_at: state.updatedAt,
     favorites: state.favorites,
     history: state.history,
-    vod_progress: {},
+    vod_progress: legacy
+      ? Object.fromEntries(continueWatching(state).slice(0, MAX_LEGACY_PROGRESS).map(entry => [entry.channel.id, entry]))
+      : {},
+  }
+}
+
+/**
+ * Junta os favoritos do servidor com o que mudou aqui desde a última lista lida.
+ *
+ * Sem isso, um aparelho atrasado que só abriu um canal mandava a lista velha e
+ * apagava os favoritos feitos nos outros. Sem saber o que ele já tinha lido,
+ * nada é tratado como exclusão.
+ */
+export function rebaseFavorites(state: LibraryState, server: FavoriteEntry[], revision: string): LibraryState {
+  const base = state.favoritesBase
+  if (base?.revision === revision) return state
+  const read = new Set(base?.keys ?? [])
+  const local = new Map(state.favorites.map(entry => [entry.key, entry]))
+  const remote = new Set(server.map(entry => entry.key))
+  const added = state.favorites.filter(entry => !remote.has(entry.key) && !read.has(entry.key))
+  const kept = server.filter(entry => local.has(entry.key) || !read.has(entry.key))
+  // No limite, quem fica de fora é o que ainda não foi gravado.
+  const favorites = [...added.slice(0, Math.max(0, MAX_FAVORITES - kept.length)), ...kept]
+  const changed = added.length > 0 || kept.length !== server.length
+  return {
+    ...state,
+    favorites,
+    favoritesBase: { revision, keys: server.map(entry => entry.key) },
+    ...(changed ? { updatedAt: Math.max(Date.now(), state.updatedAt + 1) } : {}),
   }
 }
 
@@ -182,8 +228,9 @@ export function toRecord(entry: VodProgress): ProgressRecord {
   return {
     ...channel.title_ref,
     updated_at: entry.updatedAt,
-    position: entry.position,
-    duration: entry.duration,
+    // A mesma precisão do servidor: o empate precisa ver os mesmos números.
+    position: Math.round(entry.position * 10) / 10,
+    duration: Math.round(entry.duration * 10) / 10,
     finished: Boolean(entry.finished),
     kind: channel.catalog?.kind,
     title: channel.card_name || channel.title,
@@ -222,13 +269,26 @@ export function fromRecord(key: string, record: ProgressRecord, local?: VodProgr
   }
 }
 
-/** Vence a marca mais nova por título; sem mudança, devolve o mesmo estado. */
+/**
+ * Vence a marca mais nova por título; no empate, a mesma regra do servidor. Se os
+ * dois têm o mesmo ponto, vale a descrição do servidor. Sem mudança, devolve o
+ * mesmo estado.
+ */
 export function mergeProgress(state: LibraryState, records: Record<string, ProgressRecord>): LibraryState {
-  const newer = Object.entries(records).filter(([key, record]) => record.updated_at > (state.vodProgress[key]?.updatedAt ?? -1))
-  if (!newer.length) return state
   const vodProgress = { ...state.vodProgress }
-  for (const [key, record] of newer) vodProgress[key] = fromRecord(key, record, vodProgress[key])
-  return { ...state, vodProgress: prune(vodProgress) }
+  let changed = false
+  for (const [key, record] of Object.entries(records)) {
+    const local = vodProgress[key]
+    const adopted = fromRecord(key, record, local)
+    if (local) {
+      const mine = toRecord(local)
+      const order = compareProgressPoint(mine, record)
+      if (order > 0 || (order === 0 && compareProgress(mine, toRecord(adopted)) === 0)) continue
+    }
+    vodProgress[key] = adopted
+    changed = true
+  }
+  return changed ? { ...state, vodProgress: prune(vodProgress) } : state
 }
 
 /**
@@ -244,17 +304,32 @@ export function settleProgress(
   const vodProgress = { ...state.vodProgress }
   let changed = false
   for (const [key, record] of Object.entries(records)) {
-    if (vodProgress[key] !== sent[key] || record.updated_at === sent[key]?.updatedAt) continue
+    if (!sent[key] || vodProgress[key] !== sent[key] || compareProgressPoint(toRecord(sent[key]), record) === 0) continue
     vodProgress[key] = fromRecord(key, record, vodProgress[key])
     changed = true
   }
   return mergeProgress(changed ? { ...state, vodProgress } : state, records)
 }
 
-/** Títulos que o servidor ainda não tem, os mais recentes primeiro. */
-export function pendingProgress(state: LibraryState, known: Map<string, number>, limit: number): Record<string, VodProgress> {
+/** O que se sabe do servidor sobre cada título. */
+export interface ProgressKnowledge {
+  /** O último registro que ele mostrou. */
+  records: Map<string, ProgressRecord>
+  /**
+   * Marca entregue e não guardada: ele podou o título por falta de espaço.
+   * Reenviar a mesma marca teria a mesma resposta, para sempre.
+   */
+  refused: Map<string, number>
+}
+
+/** Títulos em que este aparelho vence o servidor, os mais recentes primeiro. */
+export function pendingProgress(state: LibraryState, known: ProgressKnowledge, limit: number): Record<string, VodProgress> {
   return Object.fromEntries(Object.entries(state.vodProgress)
-    .filter(([key, entry]) => entry.updatedAt > (known.get(key) ?? -1))
+    .filter(([key, entry]) => {
+      if (entry.updatedAt <= (known.refused.get(key) ?? -1)) return false
+      const record = known.records.get(key)
+      return !record || compareProgressPoint(toRecord(entry), record) > 0
+    })
     .sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
     .slice(0, limit))
 }

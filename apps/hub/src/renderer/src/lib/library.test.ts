@@ -240,7 +240,56 @@ describe('library', () => {
   it('manda só o que o servidor não tem, do mais novo para o mais antigo', () => {
     let state = library.EMPTY_LIBRARY
     for (const [id, stamp] of [['a', 1], ['b', 2], ['c', 3]] as const) state = library.saveVodProgress(state, channel(id), 60, 100, stamp)
-    expect(Object.keys(library.pendingProgress(state, new Map([['b', 2]]), 9))).toEqual(['c', 'a'])
-    expect(Object.keys(library.pendingProgress(state, new Map(), 1))).toEqual(['c'])
+    const known = { records: new Map([['b', library.toRecord(state.vodProgress.b)]]), refused: new Map<string, number>() }
+    expect(Object.keys(library.pendingProgress(state, known, 9))).toEqual(['c', 'a'])
+    expect(Object.keys(library.pendingProgress(state, known, 1))).toEqual(['c'])
+    known.refused.set('c', 3)
+    expect(Object.keys(library.pendingProgress(state, known, 9))).toEqual(['a'])
+    // Visto de novo, o título podado volta a valer.
+    state = library.saveVodProgress(state, channel('c'), 70, 100, 9)
+    expect(Object.keys(library.pendingProgress(state, known, 1))).toEqual(['c'])
+  })
+
+  it('empate de marca: servidor e Hub ficam com o mesmo registro', () => {
+    const state = library.saveVodProgress(library.EMPTY_LIBRARY, channel('m'), 60, 100, 10)
+    const record = library.toRecord(state.vodProgress.m)
+    // Maior posição vence dos dois lados: aqui o servidor, ali este aparelho.
+    expect(library.mergeProgress(state, { m: { ...record, position: 80 } }).vodProgress.m.position).toBe(80)
+    const lower = { ...record, position: 40 }
+    expect(library.mergeProgress(state, { m: lower })).toBe(state)
+    const known = { records: new Map([['m', lower]]), refused: new Map<string, number>() }
+    expect(Object.keys(library.pendingProgress(state, known, 9))).toEqual(['m'])
+    // Mesmo ponto: vale a descrição do servidor, e nada é reenviado.
+    const renamed = library.mergeProgress(state, { m: { ...record, title: 'Lua' } })
+    expect(renamed.vodProgress.m.channel.title).toBe('Lua')
+    expect(library.mergeProgress(renamed, { m: { ...record, title: 'Lua' } })).toBe(renamed)
+    // O servidor tirou o nome por falta de espaço: o daqui continua.
+    expect(library.mergeProgress(state, { m: { updated_at: 10, position: 60, duration: 100, finished: false } })).toBe(state)
+  })
+
+  it('servidor antigo recebe os títulos em andamento, no formato dele', () => {
+    let state = library.saveVodProgress(library.EMPTY_LIBRARY, channel('m'), 60, 100, 10)
+    state = library.saveVodProgress(state, channel('visto'), 99, 100, 11)
+    expect(library.toDocument(state, true).vod_progress).toEqual({ m: { channel: channel('m'), position: 60, duration: 100, updatedAt: 10 } })
+    expect(library.toDocument(state).vod_progress).toEqual({})
+  })
+
+  it('junta os favoritos do servidor com o que mudou neste aparelho', () => {
+    const entry = (key: string) => ({ key, channel: channel(key), addedAt: 1 })
+    const keys = (state: library.LibraryState) => state.favorites.map(item => item.key)
+    const base = { ...library.EMPTY_LIBRARY, updatedAt: 5, favorites: ['novo', 'fica'].map(entry), favoritesBase: { revision: 'r1', keys: ['fica', 'tirado'] } }
+    const merged = library.rebaseFavorites(base, ['de-outro', 'fica', 'tirado'].map(entry), 'r2')
+    expect(keys(merged)).toEqual(['novo', 'de-outro', 'fica'])
+    expect(merged.updatedAt).toBeGreaterThan(5)
+    expect(merged.favoritesBase).toEqual({ revision: 'r2', keys: ['de-outro', 'fica', 'tirado'] })
+    expect(library.rebaseFavorites(merged, [], 'r2')).toBe(merged)
+    // Sem saber o que ele já tinha lido, nada conta como exclusão.
+    expect(keys(library.rebaseFavorites({ ...base, favoritesBase: undefined }, ['tirado'].map(entry), 'r2'))).toEqual(['novo', 'fica', 'tirado'])
+    // Nada mudou aqui: adota sem publicar de volta.
+    const quiet = library.rebaseFavorites({ ...base, favorites: ['fica', 'tirado'].map(entry) }, ['fica'].map(entry), 'r3')
+    expect(quiet).toMatchObject({ updatedAt: 5, favorites: [entry('fica')] })
+    // No limite, os do servidor ficam.
+    const full = Array.from({ length: library.MAX_FAVORITES }, (_, index) => entry(`s${index}`))
+    expect(keys(library.rebaseFavorites(base, full, 'r4'))).toEqual(full.map(item => item.key))
   })
 })

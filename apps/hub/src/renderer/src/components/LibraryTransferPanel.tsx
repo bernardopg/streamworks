@@ -94,8 +94,8 @@ export default function LibraryTransferPanel({ onImported }: { onImported?: () =
       </div>
       {summary && (
         <section aria-label="Resumo da importação" className="space-y-2 rounded-xl border border-violet-400/25 p-4 text-sm text-ink-200">
-          <p>Favoritos: {count(summary.favorites.new, 'novo', 'novos')}, {summary.favorites.existing} que você já tem{summary.favorites.over_limit > 0 && `, ${summary.favorites.over_limit} além do limite`}.</p>
-          <p>Progresso: {count(summary.progress.new, 'título novo', 'títulos novos')}, {count(summary.progress.updated, 'atualizado', 'atualizados')}, {summary.progress.unchanged} sem mudança.</p>
+          <p>Favoritos: {count(summary.favorites.new, 'novo', 'novos')}, {summary.favorites.existing} que você já tem{summary.favorites.waiting > 0 && `, ${summary.favorites.waiting} à espera do canal voltar ao catálogo`}{summary.favorites.over_limit > 0 && `, ${summary.favorites.over_limit} além do limite`}.</p>
+          <p>Progresso: {count(summary.progress.new, 'título novo', 'títulos novos')}, {count(summary.progress.updated, 'atualizado', 'atualizados')}, {summary.progress.unchanged} sem mudança{summary.progress.over_limit > 0 && `, ${summary.progress.over_limit} sem espaço`}.</p>
           {fresh.length > 0 && <p>Addons a instalar: {fresh.map(addon => `${addon.name} (${addon.url})`).join(', ')}.</p>}
           {manual.length > 0 && <p>Instale com a sua URL: {manual.map(addon => addon.name).join(', ')}.</p>}
           {summary.ignored > 0 && <p className="text-amber-200">{count(summary.ignored, 'item inválido será ignorado', 'itens inválidos serão ignorados')}.</p>}

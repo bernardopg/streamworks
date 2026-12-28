@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { connectTracking, disconnectTracking, fetchTracking, pollTracking, updateTracking } from '@/api/client'
+import { cancelTracking, connectTracking, disconnectTracking, fetchTracking, pollTracking, updateTracking } from '@/api/client'
 import type { TrackingService } from '@/api/client'
 import { deferEffect } from '@/lib/deferEffect'
 import { forgetServices } from '@/lib/tracking'
@@ -65,6 +65,10 @@ function ServiceCard({ service, onChange }: { service: TrackingService; onChange
     const code = await connectTracking(service.id)
     if (alive.current) setLogin(code)
   })
+  const cancel = () => run(async () => {
+    setLogin(null)
+    onChange((await cancelTracking(service.id)).services)
+  })
   const disconnect = () => run(async () => {
     setLogin(null)
     onChange((await disconnectTracking(service.id)).services)
@@ -92,7 +96,7 @@ function ServiceCard({ service, onChange }: { service: TrackingService; onChange
         <div className="space-y-2 rounded-lg bg-violet-400/10 p-3 text-sm text-ink-100">
           <p>Abra <a className="text-violet-200 underline" href={login.verification_url} target="_blank" rel="noreferrer noopener">{login.verification_url}</a> e digite:</p>
           <p className="select-all font-mono text-2xl font-black tracking-[0.2em]">{login.user_code}</p>
-          <button className="btn-ghost min-h-11 text-xs" onClick={() => void disconnect()}>Cancelar</button>
+          <button className="btn-ghost min-h-11 text-xs" onClick={() => void cancel()}>Cancelar</button>
         </div>
       )}
       {service.connected && (

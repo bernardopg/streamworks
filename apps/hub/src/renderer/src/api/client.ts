@@ -283,14 +283,16 @@ export async function sendPlaybackEvents(events: unknown[], keepalive = false): 
   }
 }
 
-export async function fetchPreferences(): Promise<{ ok: boolean; preferences: PreferencesDocument }> {
+export async function fetchPreferences(): Promise<{ ok: boolean; preferences: PreferencesDocument; revision?: string }> {
   return get('/api/preferences')
 }
 
 export async function savePreferences(
   preferences: PreferencesDocument,
-): Promise<{ ok: boolean; saved: boolean; preferences: PreferencesDocument }> {
-  return post('/api/preferences', { preferences })
+  /** A lista de favoritos que este aparelho leu; se ela mudou, o servidor não a troca. */
+  revision?: string,
+): Promise<{ ok: boolean; saved: boolean; preferences: PreferencesDocument; revision?: string }> {
+  return post('/api/preferences', { preferences, ...(revision ? { revision } : {}) })
 }
 
 /**
@@ -346,7 +348,12 @@ export async function updateTracking(service: string, enabled: boolean): Promise
   return post('/api/tracking/update', { service, enabled })
 }
 
-/** Cancela o login em curso ou apaga a conta e a fila. */
+/** Desiste do login em curso; a conta já conectada fica como está. */
+export async function cancelTracking(service: string): Promise<{ ok: boolean; services: TrackingService[] }> {
+  return post('/api/tracking/cancel', { service })
+}
+
+/** Apaga a conta e a fila. */
 export async function disconnectTracking(service: string): Promise<{ ok: boolean; services: TrackingService[] }> {
   return post('/api/tracking/disconnect', { service })
 }
@@ -373,8 +380,9 @@ export async function exportLibrary(): Promise<Record<string, unknown>> {
 export interface LibraryImportSummary {
   ok: boolean
   applied: boolean
-  favorites: { new: number; existing: number; over_limit: number }
-  progress: { new: number; updated: number; unchanged: number }
+  /** `waiting`: o canal não está no catálogo; entra na lista quando reaparecer. */
+  favorites: { new: number; existing: number; waiting: number; over_limit: number }
+  progress: { new: number; updated: number; unchanged: number; over_limit: number }
   /** Itens do arquivo que não têm um formato válido. */
   ignored: number
   addons: { id: string; name: string; url: string; state: 'new' | 'installed' | 'needs_url' }[]

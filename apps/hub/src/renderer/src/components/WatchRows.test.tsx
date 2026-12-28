@@ -5,7 +5,7 @@ import { fetchAddonMeta, fetchTracking, fetchVodEpisodes, fetchWatchlist } from 
 import { AppContext } from '@/context/AppContext'
 import { takeAddonTitle } from '@/lib/cinemaIntent'
 import type { VodProgress } from '@/lib/library'
-import { MAX_NEXT_SERIES, nextEpisodes, waitingSeries } from '@/lib/nextEpisodes'
+import { MAX_NEXT_SERIES, NEXT_CONCURRENCY, nextEpisodes, waitingSeries } from '@/lib/nextEpisodes'
 import { forgetServices } from '@/lib/tracking'
 import type { TitleRef } from '@/types'
 import { makeAppContext } from '../../test/appContext'
@@ -58,6 +58,23 @@ describe('próximo episódio', () => {
     const many = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [i, entry({ ...vod(1, 1), series_id: `s${i}` }, i)]))
     expect(waitingSeries(many)).toHaveLength(MAX_NEXT_SERIES)
     expect(waitingSeries(many)[0].id).toBe('s19')
+  })
+
+  it('oito finais de temporada custam 16 pedidos, no máximo três ao mesmo tempo', async () => {
+    let open = 0
+    let peak = 0
+    vi.mocked(fetchVodEpisodes).mockImplementation(async (id, season) => {
+      peak = Math.max(peak, open += 1)
+      await new Promise(done => setTimeout(done, 1))
+      open -= 1
+      return { ok: true, available: true, season, items: [item(season, 1)], seasons: [{ season: 1, episode_count: 1 }, { season: 2, episode_count: 1 }], series: { id, title: id } } as never
+    })
+    const many = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [i, entry({ ...vod(1, 1), series_id: `s${i}` }, i)]))
+    const found = await nextEpisodes(waitingSeries(many))
+    expect(fetchVodEpisodes).toHaveBeenCalledTimes(2 * MAX_NEXT_SERIES)
+    expect(peak).toBe(NEXT_CONCURRENCY)
+    // A resposta mais rápida não muda a ordem da fileira.
+    expect(found.map(next => next.playback[0].title_ref?.series_id)).toEqual(['s19', 's18', 's17', 's16', 's15', 's14', 's13', 's12'])
   })
 
   it('no addon vem da ficha, sem episódio que ainda não foi ao ar', async () => {

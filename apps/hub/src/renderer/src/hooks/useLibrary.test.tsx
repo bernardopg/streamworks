@@ -193,9 +193,67 @@ describe('useLibrary', () => {
     expect(saveProgress).toHaveBeenCalledTimes(2)
     await tick(PROGRESS_RETRY_MS)
     expect(saveProgress).toHaveBeenCalledTimes(3)
-    // O servidor podou o título: conta como entregue e não é reenviado.
-    await tick(3 * PROGRESS_RETRY_MS)
+    // O servidor podou o título. Cada leitura seguinte volta sem ele, e ele não
+    // pode ser reenviado: um intervalo por vez, para a tela renderizar entre eles.
+    const reads = vi.mocked(fetchPreferences).mock.calls.length
+    for (let minute = 0; minute < 6; minute += 1) await tick(PROGRESS_RETRY_MS)
+    expect(vi.mocked(fetchPreferences).mock.calls.length).toBeGreaterThanOrEqual(reads + 6)
     expect(saveProgress).toHaveBeenCalledTimes(3)
     expect(result.current.vodProgressFor('m')?.position).toBe(100)
+  })
+
+  const stored = (extra: object) => localStorage.setItem(LIBRARY_KEY, JSON.stringify({ updatedAt: 1, favorites: [], history: [], vodProgress: {}, ...extra }))
+  const favorite = (key: string) => ({ key, channel: channel(key), addedAt: 1 })
+  const film = { channel: { ...channel('vod_a'), catalog: { kind: 'movie' } }, position: 60, duration: 900, updatedAt: 4 }
+
+  it('servidor antigo: o documento segue com o progresso, e o de lá não é apagado', async () => {
+    vi.useFakeTimers()
+    stored({ vodProgress: { vod_a: film } })
+    vi.mocked(fetchPreferences).mockResolvedValue({ ok: true, preferences: { ...emptyDocument, updated_at: 9, vod_progress: { vod_b: { ...film, channel: { ...film.channel, id: 'vod_b' } } } } })
+    vi.mocked(savePreferences).mockImplementation(async preferences => ({ ok: true, saved: true, preferences }))
+    const { result } = renderHook(() => useLibrary(true))
+    await tick(1)
+    act(() => result.current.pushHistory(channel('h')))
+    await tick(LIBRARY_SYNC_DEBOUNCE_MS)
+    expect(Object.keys(vi.mocked(savePreferences).mock.calls[0][0].vod_progress).sort()).toEqual(['vod_a', 'vod_b'])
+    // Só o documento inteiro leva a posição nova.
+    act(() => result.current.saveVodProgress(film.channel, 120, 900))
+    await tick(LIBRARY_SYNC_DEBOUNCE_MS)
+    expect(vi.mocked(savePreferences).mock.calls[1][0].vod_progress.vod_a).toMatchObject({ position: 120 })
+    expect(saveProgress).not.toHaveBeenCalled()
+  })
+
+  it('servidor que voltou de versão no meio da sessão recebe o progresso de novo', async () => {
+    vi.useFakeTimers()
+    stored({ vodProgress: { vod_a: film } })
+    vi.mocked(fetchPreferences).mockResolvedValue(withProgress())
+    echo()
+    // A resposta do servidor antigo não traz `progress`: ele acabou de gravar um mapa vazio.
+    vi.mocked(savePreferences).mockImplementation(async preferences => ({ ok: true, saved: true, preferences: { ...preferences } }))
+    const { result } = renderHook(() => useLibrary(true))
+    await tick(1)
+    act(() => result.current.pushHistory(channel('h')))
+    await tick(LIBRARY_SYNC_DEBOUNCE_MS)
+    await tick(LIBRARY_SYNC_DEBOUNCE_MS)
+    expect(vi.mocked(savePreferences).mock.calls.map(([document]) => Object.keys(document.vod_progress))).toEqual([[], ['vod_a']])
+  })
+
+  it('aparelho atrasado que só abriu um canal não apaga os favoritos dos outros', async () => {
+    vi.useFakeTimers()
+    stored({ updatedAt: Date.now() + 1000, favorites: [favorite('globo')], favoritesBase: { revision: 'r1', keys: ['globo'] } })
+    const server = (revision: string, keys: string[]) => ({ ok: true, revision, preferences: { ...withProgress().preferences, updated_at: 5, favorites: keys.map(favorite) } })
+    vi.mocked(fetchPreferences).mockResolvedValue(server('r2', ['sbt', 'globo']))
+    // Entre a leitura e o envio, outro aparelho mudou a lista outra vez.
+    vi.mocked(savePreferences).mockResolvedValueOnce({ ...server('r3', ['espn', 'sbt', 'globo']), saved: false })
+      .mockImplementation(async preferences => ({ ok: true, saved: true, revision: 'r4', preferences: { ...preferences, progress: {} } }))
+    const { result } = renderHook(() => useLibrary(true))
+    await tick(1)
+    expect(result.current.favoriteEntries.map(item => item.key)).toEqual(['sbt', 'globo'])
+    act(() => result.current.pushHistory(channel('h')))
+    await tick(LIBRARY_SYNC_DEBOUNCE_MS)
+    await tick(LIBRARY_SYNC_DEBOUNCE_MS)
+    const sent = vi.mocked(savePreferences).mock.calls.map(([document, revision]) => [revision, (document.favorites as { key: string }[]).map(item => item.key)])
+    expect(sent).toEqual([['r2', ['sbt', 'globo']], ['r3', ['espn', 'sbt', 'globo']]])
+    expect(JSON.parse(localStorage.getItem(LIBRARY_KEY)!).favoritesBase).toEqual({ revision: 'r4', keys: ['espn', 'sbt', 'globo'] })
   })
 })
