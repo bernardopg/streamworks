@@ -66,7 +66,7 @@ class Backend:
         path = unquote(parsed.path)
         query = {name: values[0] for name, values in parse_qs(parsed.query).items()}
         self.calls.append((method, path, query, headers, body))
-        for part, event in self.waits.items():
+        for part, event in list(self.waits.items()):
             if part in path:
                 event.wait(5)
         for part, answer in self.answers.items():

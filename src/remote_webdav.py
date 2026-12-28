@@ -344,14 +344,23 @@ class WebDavConnector:
                 json.dumps(subtitles.get(stem, [])),
             )
 
-    def scan(self, seconds: float = SCAN_SECONDS) -> bool:
+    def scan(
+        self,
+        current: Callable[[sqlite3.Connection], bool],
+        seconds: float = SCAN_SECONDS,
+    ) -> bool:
         """Refaz o índice; devolve se algum limite cortou a leitura.
 
         A transação só abre com a rede terminada: falha mantém o índice antigo.
+        ``current`` diz, dentro dela, se a credencial usada ainda é a do servidor:
+        a leitura da conta anterior não pode cair no índice da nova.
         """
         files, cut = self.walk(seconds)
         rows = list(self._rows(files))
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if not current(connection):
+                return cut
             connection.execute("DELETE FROM files WHERE server_key = ?", (self._key,))
             connection.executemany(
                 f"INSERT OR IGNORE INTO files VALUES ({','.join('?' * 12)})", rows

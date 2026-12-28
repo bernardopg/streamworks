@@ -9659,7 +9659,7 @@ def make_handler(
                 own_catalog = addon_export.CatalogExport(
                     vod_store, store, metadata_db=vod_store.metadata_db
                 )
-                addon_status, addon_body = addon_hub.handle_get(
+                addon_status, addon_body = remote_servers.handle_get(
                     _addon_hub(),
                     parsed.path,
                     parse_qs(parsed.query),

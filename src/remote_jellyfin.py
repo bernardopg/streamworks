@@ -16,6 +16,7 @@ Referência: https://api.jellyfin.org e https://dev.emby.media.
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 from urllib.parse import quote, urlencode
 
@@ -148,6 +149,11 @@ def login(
         )
         user, secret = record(answer.get("User")), token(answer.get("AccessToken"))
     if not secret or not reference(user.get("Id")):
+        if secret and not api_key:
+            # A sessão abriu, mas não serve: não fica aberta no servidor.
+            client.headers = _authorization(product, device, secret)
+            with contextlib.suppress(AddonFetchError):
+                client.request("POST", "/Sessions/Logout", client.deadline(seconds))
         raise AddonFetchError(remote_http.INVALID)
     return {
         "product": product,

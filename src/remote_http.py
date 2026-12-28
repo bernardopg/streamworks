@@ -179,6 +179,12 @@ def _send(
     return Exchange(connection, response, readers[-1], url)
 
 
+def _origin(url: str) -> tuple[str, str, int | None]:
+    parsed = urlsplit(url)
+    default = {"http": 80, "https": 443}.get(parsed.scheme)
+    return parsed.scheme, (parsed.hostname or "").lower(), parsed.port or default
+
+
 class Client:
     """Pedidos a um servidor: a base do usuário e a credencial dele."""
 
@@ -213,7 +219,15 @@ class Client:
 
         Só leitura segue redirecionamento: repetir um login ou um progresso em
         outro endereço entregaria a senha a quem o usuário não digitou.
+
+        A permissão de rede local é do endereço que o usuário conectou, não da
+        lista inteira do dono: um salto para outra origem (esquema, host ou
+        porta) só vale se for ``https`` em endereço público. Senão, um servidor
+        comprometido alcançaria os vizinhos liberados para outros fins.
         """
+        permitted = (
+            addon_fetch.allowed_hosts() if self._allowed is None else self._allowed
+        )
         sent = {**self.headers, **(headers or {})}
         url = self.base + path
         for _hop in range(addon_fetch.MAX_REDIRECTS + 1):
@@ -223,9 +237,9 @@ class Client:
                 sent,
                 body,
                 deadline,
-                allowed=addon_fetch.allowed_hosts()
-                if self._allowed is None
-                else self._allowed,
+                allowed=permitted
+                if _origin(url) == _origin(self.base)
+                else frozenset(),
                 resolver=self._resolver,
                 clock=self.clock,
             )

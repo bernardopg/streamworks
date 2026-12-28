@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import sqlite3
 import stat
 import threading
+import time
+import zlib
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urljoin, urlsplit
 
 import addon_contract
 import addon_fetch
@@ -88,9 +92,12 @@ class Setup:
             self.servers, self.lists, self.hub, path, payload
         )
 
-    def get(self, path: str, **query: str) -> dict[str, Any]:
-        _status, body = addon_hub.handle_get(
-            self.hub, path, {name: [value] for name, value in query.items()}
+    def get(self, path: str, remote: str = "1", **query: str) -> dict[str, Any]:
+        """Leitura como o Hub faz; ``remote=""`` é o cliente que não conhece o proxy."""
+        _status, body = remote_servers.handle_get(
+            self.hub,
+            path,
+            {name: [value] for name, value in {"remote": remote, **query}.items()},
         )
         return body
 
@@ -115,7 +122,7 @@ class Setup:
         return self.get(f"/api/addons/streams/{kind}/{quote(content, safe='')}")
 
     def read(self, url: str, range_header: str = "") -> tuple[Any, bytes]:
-        ticket = url[len(remote_servers.ROUTE) :].partition("/")[0]
+        ticket = url.split(remote_servers.ROUTE)[1].partition("/")[0]
         with self.servers.open(ticket, range_header) as stream:
             return stream, b"".join(stream.chunks())
 
@@ -147,10 +154,23 @@ def plex() -> Iterator[Plex]:
         yield backend
 
 
-def rewrite_row(setup: Setup, sql: str, *params: object) -> None:
-    with sqlite3.connect(setup.servers.db_path) as connection:
-        connection.execute(sql, params)
-    connection.close()
+TICKETS = re.compile(r"[0-9a-f]{10}\.\d+\.([A-Za-z0-9_-]+)\.[0-9a-f]{32}")
+
+
+def tickets(*texts: object) -> list[list[Any]]:
+    """O conteúdo de todo bilhete que aparece nos textos, decodificado."""
+    found = []
+    for item in texts:
+        body = item.decode() if isinstance(item, bytes) else json.dumps(item)
+        for packed in TICKETS.findall(body):
+            raw = base64.urlsafe_b64decode(packed + "=" * (-len(packed) % 4))
+            found.append(json.loads(zlib.decompress(raw)))
+    return found
+
+
+def follow(manifest_url: str, reference: str) -> str:
+    """O endereço que o player pede para uma linha do manifesto."""
+    return urljoin(f"http://hub.invalid{manifest_url}", reference)
 
 
 # -- Jellyfin e Emby ---------------------------------------------------------------
@@ -270,18 +290,115 @@ def test_converted_hls_hides_the_token_at_every_level(
     assert answer.headers["Content-Type"] == "application/vnd.apple.mpegurl"
     assert answer.headers["Content-Length"] == str(len(master))
     lines = master.decode().splitlines()
-    assert re.fullmatch(r'#EXT-X-MEDIA:.*URI="/api/addons/remote/[^"]+"', lines[1])
+    assert re.fullmatch(r'#EXT-X-MEDIA:.*URI="\.\./[^"]+"', lines[1])
     # O endereço de outro servidor não vira bilhete.
-    assert lines[3].startswith(remote_servers.ROUTE) and lines[4] == ""
-    _answer, media = setup.read(lines[3])
+    assert lines[3].startswith("../") and lines[4] == ""
+    variant = follow(converted["url"], lines[3])
+    _answer, media = setup.read(variant)
     segment = media.decode().splitlines()[2]
-    answer, body = setup.read(segment)
+    answer, body = setup.read(follow(variant, segment))
     assert body == b"G" * 188 and answer.headers["Content-Type"] == "video/mp2t"
     _method, path, query, headers, _body = jellyfin.calls[-1]
     assert path.endswith("/hls1/main/0.ts") and query == {"runtimeTicks": "0"}
     assert token in headers["Authorization"]
     for text in (json.dumps([converted, original]), master.decode(), media.decode()):
         assert token not in text and "127.0.0.1" not in text
+
+
+@pytest.mark.parametrize("product", ["Jellyfin Server", ""])
+def test_no_ticket_carries_the_token(setup: Setup, product: str) -> None:
+    """O bilhete é assinado e comprimido, não cifrado: quem o tem lê o conteúdo."""
+    with media_server(Jellyfin(product)) as backend:
+        backend.direct = False
+        addon = setup.jellyfin(backend)
+        (token,) = backend.tokens
+        page = setup.items(addon, "movie", "v1")
+        meta = setup.get(f"/api/addons/meta/movie/{page['items'][0]['id']}")
+        found = setup.streams("movie", page["items"][0]["id"])
+        master_url = found["streams"][0]["url"]
+        master = setup.read(master_url)[1]
+        variant_url = follow(master_url, master.decode().splitlines()[3])
+        variant = setup.read(variant_url)[1]
+        segment_url = follow(variant_url, variant.decode().splitlines()[2])
+        assert setup.read(segment_url)[1] == b"G" * 188
+        report = {
+            "stream": master_url,
+            "event": "pause",
+            "position": 1,
+            "duration": 9,
+        }
+        assert setup.post(remote_servers.PROGRESS_PATH, report)[0] == 200
+        contents = tickets(page, meta, found, master, variant, report)
+        paths = [content[1] for content in contents]
+        for part in (
+            "/master.m3u8",
+            "/legenda.m3u8",
+            "/main.m3u8",
+            "0.ts",
+            "/Stream.srt",
+            "/Images/",
+        ):
+            assert any(part in path for path in paths), part
+        assert token not in json.dumps(contents)
+        assert "apikey" not in json.dumps(contents).lower().replace("_", "")
+        # O token foi a cada um deles, só que no cabeçalho.
+        for call in backend.calls[-4:]:
+            assert token in call[3]["Authorization"] and token not in str(call[2])
+
+
+def test_a_server_that_hides_the_token_elsewhere_gets_no_ticket(
+    setup: Setup, jellyfin: Jellyfin
+) -> None:
+    jellyfin.direct = False
+    addon = setup.jellyfin(jellyfin)
+    (token,) = jellyfin.tokens
+    item = setup.items(addon, "movie", "v1")["items"][0]
+    coded = quote(quote(token.replace("-", "%2D"), safe=""), safe="")
+    answers = {
+        # Parâmetro com outro nome: sai pelo valor, e a fonte continua.
+        f"/v/master.m3u8?chave={coded}&a=1": ["/v/master.m3u8?a=1"],
+        # No caminho não há o que limpar: a fonte não sai.
+        f"/v/{token}/master.m3u8": [],
+        f"/v/{coded}/master.m3u8": [],
+    }
+    for address, expected in answers.items():
+        media = {"Id": "m1", "Container": "mkv", "TranscodingUrl": address}
+        jellyfin.answers["/PlaybackInfo"] = Reply(200, {"MediaSources": [media]})
+        streams = setup.streams("movie", item["id"])["streams"]
+        found = [t[1] for t in tickets(streams) if "m3u8" in t[1]]
+        assert found == expected, address
+    # A sessão de reprodução também entra no bilhete, para o progresso.
+    body = {"MediaSources": [{"Id": "m1"}], "PlaySessionId": token}
+    jellyfin.answers["/PlaybackInfo"] = Reply(200, body)
+    assert setup.streams("movie", item["id"])["streams"] == []
+
+
+@pytest.mark.parametrize("prefix", ["", "/catalog"])
+def test_hls_works_behind_the_gateway_prefix(
+    setup: Setup, jellyfin: Jellyfin, prefix: str
+) -> None:
+    """O gateway publica ``/catalog/api/…`` e tira o prefixo ao encaminhar."""
+    jellyfin.direct = False
+    addon = setup.jellyfin(jellyfin)
+    item = setup.items(addon, "movie", "v1")["items"][0]
+    stream = setup.streams("movie", item["id"])["streams"][0]["url"]
+
+    def fetch(url: str) -> list[str]:
+        path = urlsplit(url).path
+        assert path.startswith(f"{prefix}{remote_servers.ROUTE}"), url
+        return setup.read(path.removeprefix(prefix))[1].decode().splitlines()
+
+    master_url = f"https://casa.invalid{prefix}{stream}"
+    master = fetch(master_url)
+    subtitles = re.search(r'URI="([^"]+)"', master[1])
+    assert subtitles is not None
+    jellyfin.answers["/legenda.m3u8"] = Reply(
+        200, b"#EXTM3U\nl.vtt\n", "application/x-mpegurl"
+    )
+    assert fetch(urljoin(master_url, subtitles[1]))[1].startswith("../")
+    variant_url = urljoin(master_url, master[3])
+    segment = fetch(variant_url)[2]
+    assert fetch(urljoin(variant_url, segment)) == ["G" * 188]
 
 
 def test_progress_follows_the_playing_stream(setup: Setup, jellyfin: Jellyfin) -> None:
@@ -369,13 +486,213 @@ def test_expired_token_asks_for_a_new_login_and_recovers(
     )
     assert status == 200 and body["addon"]["health"] == "ok"
     assert setup.servers.public()[addon]["error"] == ""
-    assert setup.items(addon, "movie", "v1")["ok"] is True
+    item = setup.items(addon, "movie", "v1")["items"][0]
+    stream = setup.streams("movie", item["id"])["streams"][0]["url"]
     assert setup.read(stream)[1] == VIDEO
     assert setup.post(remote_servers.TEST_PATH, {"id": addon})[1]["server"] == {
         "product": "Jellyfin",
         "version": "12.4.0",
         "libraries": ["Filmes", "Séries", "Tudo"],
     }
+
+
+def test_changing_the_account_invalidates_every_old_ticket(
+    setup: Setup, jellyfin: Jellyfin
+) -> None:
+    addon = setup.jellyfin(jellyfin)
+    item = setup.items(addon, "movie", "v1")["items"][0]
+    stream = setup.streams("movie", item["id"])["streams"][0]
+    subtitle = stream["subtitles"][0]["url"]
+    report = {"stream": stream["url"], "event": "pause", "position": 1, "duration": 9}
+    assert addon_hub.subtitle_response(setup.hub, {"url": [subtitle]})[0] == 200
+    cache = setup.registry.cache_dir(addon)
+    cache.mkdir(parents=True)
+    (cache / "atrasada.json").write_text("{}")
+
+    login = {"id": addon, "username": "Ana", "password": PASSWORD}
+    assert setup.post(remote_servers.LOGIN_PATH, login)[0] == 200
+    assert not cache.exists()
+    asked = len(jellyfin.calls)
+    for url in (stream["url"], item["poster"], item["background"]):
+        with pytest.raises(RemoteStreamError, match="bilhete inválido"):
+            setup.read(url)
+    assert addon_hub.subtitle_response(setup.hub, {"url": [subtitle]})[0] == 502
+    assert setup.post(remote_servers.PROGRESS_PATH, report)[0] == 403
+    assert len(jellyfin.calls) == asked and jellyfin.positions == {}
+    # Os novos funcionam.
+    item = setup.items(addon, "movie", "v1")["items"][0]
+    assert setup.read(item["poster"])[1] == PNG
+
+
+def test_a_slow_answer_from_the_old_account_is_asked_again(
+    setup: Setup, jellyfin: Jellyfin
+) -> None:
+    addon = setup.jellyfin(jellyfin)
+    jellyfin.waits["/Items"] = threading.Event()
+    fetch = setup.servers.wrap(addon_fetch.fetch)
+    base = RemoteServers.base_url(addon.removeprefix("servidor."))
+    found: list[bytes] = []
+    reader = threading.Thread(
+        target=lambda: found.append(
+            fetch(f"{base}/catalog/movie/v1.json", limit=1, timeout=5)[0]
+        )
+    )
+    reader.start()
+    while "/Items" not in jellyfin.paths():
+        time.sleep(0.01)
+    login = {"id": addon, "username": "Ana", "password": PASSWORD}
+    assert setup.post(remote_servers.LOGIN_PATH, login)[0] == 200
+    jellyfin.waits["/Items"].set()
+    reader.join(5)
+    poster = json.loads(found[0])["metas"][0]["poster"]
+    assert jellyfin.paths().count("/Items") == 2
+    assert setup.read(poster)[1] == PNG
+
+
+def test_a_failed_login_closes_the_new_session_and_keeps_the_old(
+    setup: Setup, jellyfin: Jellyfin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    addon = setup.jellyfin(jellyfin)
+    before = dict(jellyfin.tokens)
+    item = setup.items(addon, "movie", "v1")["items"][0]
+    login = {"id": addon, "username": "Ana", "password": PASSWORD}
+
+    def still_the_old_one() -> None:
+        assert jellyfin.tokens == before
+        assert setup.read(item["poster"])[1] == PNG
+        assert setup.items(addon, "movie", "v1")["ok"] is True
+
+    # A validação falha.
+    views, jellyfin.views = jellyfin.views, []
+    assert setup.post(remote_servers.LOGIN_PATH, login)[0] == 400
+    jellyfin.views = views
+    still_the_old_one()
+    # A resposta do login não serve.
+    users, jellyfin.users = jellyfin.users, [{"Id": "../x"}]
+    assert setup.post(remote_servers.LOGIN_PATH, login)[0] == 502
+    jellyfin.users = users
+    still_the_old_one()
+    # A gravação falha.
+    trigger = "CREATE TRIGGER cheio BEFORE UPDATE OF credential ON servers "
+    with closing(sqlite3.connect(setup.servers.db_path)) as connection:
+        connection.execute(trigger + "BEGIN SELECT RAISE(ABORT, 'disco'); END")
+        connection.commit()
+        with pytest.raises(sqlite3.IntegrityError):
+            setup.post(remote_servers.LOGIN_PATH, login)
+        still_the_old_one()
+        connection.execute("DROP TRIGGER cheio")
+        connection.commit()
+    # O servidor foi removido enquanto o login acontecia.
+    check = setup.servers._check
+
+    def removed(connector: Any) -> Any:
+        found = check(connector)
+        setup.servers.forget(addon)
+        return found
+
+    monkeypatch.setattr(setup.servers, "_check", removed)
+    assert setup.post(remote_servers.LOGIN_PATH, login)[0] == 400
+    assert jellyfin.tokens == {}
+
+
+def test_two_logins_at_once_leave_one_session(
+    setup: Setup, jellyfin: Jellyfin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    addon = setup.jellyfin(jellyfin)
+    login = {"id": addon, "username": "Ana", "password": PASSWORD}
+    both = threading.Barrier(2, timeout=5)
+    check = setup.servers._check
+
+    def together(connector: Any) -> Any:
+        found = check(connector)
+        both.wait()
+        return found
+
+    monkeypatch.setattr(setup.servers, "_check", together)
+    threads = [
+        threading.Thread(target=setup.servers.login, args=(login,)) for _ in range(2)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+    assert len(jellyfin.tokens) == 1
+    assert setup.items(addon, "movie", "v1")["ok"] is True
+
+
+def test_concurrent_additions_respect_the_limit(
+    setup: Setup, jellyfin: Jellyfin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(remote_servers, "MAX_SERVERS", 2)
+    setup.jellyfin(jellyfin)
+    both = threading.Barrier(3, timeout=5)
+    check = setup.servers._check
+
+    def together(connector: Any) -> Any:
+        found = check(connector)
+        both.wait()
+        return found
+
+    monkeypatch.setattr(setup.servers, "_check", together)
+    form = {
+        "kind": "jellyfin",
+        "name": "Casa",
+        "url": jellyfin.url,
+        "username": "Ana",
+        "password": PASSWORD,
+    }
+    answers: list[tuple[int, dict[str, Any]]] = []
+    threads = [
+        threading.Thread(
+            target=lambda: answers.append(setup.post(remote_servers.ADD_PATH, form))
+        )
+        for _ in range(3)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+    assert sorted(status for status, _body in answers) == [200, 400, 400]
+    assert all("limite de 2" in b["error"] for s, b in answers if s == 400)
+    # A sessão das recusadas foi encerrada na origem.
+    assert len(setup.servers.public()) == 2 and len(jellyfin.tokens) == 2
+
+
+def test_older_clients_get_no_relative_address(
+    setup: Setup, jellyfin: Jellyfin
+) -> None:
+    """Sem ``remote=1``, só sai o que todo aplicativo abre."""
+    addon = setup.jellyfin(jellyfin)
+    known = setup.items(addon, "movie", "v1")["items"][0]
+    assert known["poster"].startswith(remote_servers.ROUTE)
+    (series,) = setup.items(addon, "series", "v2")["items"]
+    old = [
+        setup.items(addon, "movie", "v1", remote=""),
+        setup.items(addon, "movie", "v1", remote="0", q="0001"),
+        setup.get("/api/addons/search", remote="", q="Filme"),
+        setup.get(f"/api/addons/meta/movie/{known['id']}", remote=""),
+        setup.get(f"/api/addons/meta/series/{series['id']}", remote=""),
+        setup.get(f"/api/addons/streams/movie/{known['id']}", remote=""),
+    ]
+    assert remote_servers.ROUTE not in json.dumps(old)
+    assert "%2Fapi%2Faddons%2Fremote" not in json.dumps(old)
+    assert old[0]["items"][0]["poster"] == "" and old[0]["items"][0]["name"]
+    assert len(old[4]["meta"]["videos"]) == 3
+    (stream,) = old[5]["streams"]
+    assert stream["playable"] is False and "url" not in stream
+    assert "atualize o aplicativo" in stream["reason"]
+    # A fonte de um addon comum passa como veio, na frente da que não abre.
+    body = {
+        "streams": [
+            {"url": known["poster"], "playable": True},
+            {"url": "https://cdn.invalid/a.mp4", "playable": True},
+        ]
+    }
+    remote_servers._for_older_clients(body)
+    assert [item.get("url") for item in body["streams"]] == [
+        "https://cdn.invalid/a.mp4",
+        None,
+    ]
 
 
 def test_testing_a_new_server_saves_nothing_and_closes_its_session(
@@ -680,42 +997,87 @@ def test_the_proxy_never_serves_markup_from_our_origin(
         setup.read(stream)
 
 
-def test_a_redirect_to_another_host_loses_the_credential(
+def test_a_redirect_never_reaches_another_allowed_private_host(
     setup: Setup, jellyfin: Jellyfin, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A permissão de rede local é da origem conectada, não da lista do dono."""
     monkeypatch.setenv("STREAMWORKS_ADDON_ALLOWED_HOSTS", "127.0.0.1 localhost")
     addon = setup.jellyfin(jellyfin)
     item = setup.items(addon, "movie", "v1")["items"][0]
     stream = setup.streams("movie", item["id"])["streams"][0]["url"]
-    with media_server(Jellyfin()) as cdn:
-        cdn.answers["/arquivo"] = Reply(200, b"video", "video/mp4")
-        target = cdn.url.replace("127.0.0.1", "localhost") + "/arquivo"
-        jellyfin.answers["/stream."] = Reply(302, Location=target)
-        assert setup.read(stream, "bytes=0-9")[1] == b"video"
-        headers = cdn.calls[-1][3]
-        assert "Authorization" not in headers and headers["Range"] == "bytes=0-9"
+    with media_server(Jellyfin()) as neighbour:
+        for target in (
+            # Outro host liberado, outra porta do mesmo host e https na rede local.
+            neighbour.url.replace("127.0.0.1", "localhost"),
+            neighbour.url,
+            neighbour.url.replace("http:", "https:"),
+        ):
+            jellyfin.answers["/stream."] = Reply(302, Location=f"{target}/arquivo")
+            with pytest.raises(RemoteStreamError, match="endereço bloqueado"):
+                setup.read(stream, "bytes=0-9")
+        assert neighbour.calls == []
+    # Na própria origem o salto vale, com a credencial.
+    jellyfin.answers = {
+        "/stream.": Reply(302, Location="/arquivo"),
+        "/arquivo": Reply(200, b"video", "video/mp4"),
+    }
+    assert setup.read(stream)[1] == b"video"
+    assert "Token=" in jellyfin.calls[-1][3]["Authorization"]
+
+
+def test_a_redirect_to_a_public_host_loses_the_credential(
+    jellyfin: Jellyfin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jellyfin.answers["/filme"] = Reply(302, Location="https://cdn.invalid/arquivo")
+    addresses = {"cdn.invalid": "93.184.216.34"}
+    hops: list[tuple[str, dict[str, str]]] = []
+    real = remote_http._send
+
+    def send(method: str, url: str, headers: Any, *args: Any, **options: Any) -> Any:
+        hops.append((url, dict(headers)))
+        if "cdn.invalid" in url:
+            # A checagem é a de verdade; só a conexão com a internet não existe.
+            addon_fetch.checked_address(
+                url, allowed=options["allowed"], resolver=options["resolver"]
+            )
+            url = f"{jellyfin.url}/publico"
+            options["allowed"] = frozenset({"127.0.0.1"})
+        return real(method, url, headers, *args, **options)
+
+    monkeypatch.setattr(remote_http, "_send", send)
+    client = remote_http.Client(
+        jellyfin.url,
+        {"Authorization": "segredo"},
+        resolver=lambda host, _port: [addresses.get(host, host)],
+    )
+    jellyfin.answers["/publico"] = Reply(200, b"video")
+    with client.exchange(
+        "GET", "/filme", client.deadline(5), headers={"Range": "bytes=0-9"}
+    ) as answer:
+        assert answer.body(10) == b"video"
+    assert hops[0][1]["Authorization"] == "segredo"
+    assert hops[1] == ("https://cdn.invalid/arquivo", {"Range": "bytes=0-9"})
+    # O mesmo nome apontando para dentro é barrado.
+    addresses["cdn.invalid"] = "10.0.0.5"
+    with pytest.raises(AddonFetchError, match="blocked"):
+        client.exchange("GET", "/filme", client.deadline(5))
 
 
 @pytest.mark.parametrize(
     ("uri", "expected"),
     [
-        ("seg.ts?a=1&ApiKey=segredo", "/hls/seg.ts?a=1"),
-        ("seg.ts?assinado=xsegredox", "/hls/seg.ts"),
+        ("seg.ts?a=1", "/hls/seg.ts?a=1"),
         ("/base/outro/x.ts", "/outro/x.ts"),
         ("/fora/x.ts", ""),
         ("../../x.ts", ""),
         ("%2e%2e/%2e%2e/x.ts", ""),
         ("https://h.invalid/base/x.ts", ""),
-        ("segredo/x.ts", ""),
         ("http://[", ""),
     ],
 )
 def test_manifest_addresses_stay_inside_the_server(uri: str, expected: str) -> None:
     current = "http://s.invalid/base/hls/main.m3u8"
-    assert (
-        remote_servers._inside("http://s.invalid/base", current, uri, "segredo")
-        == expected
-    )
+    assert remote_servers._inside("http://s.invalid/base", current, uri) == expected
 
 
 # -- Plex -----------------------------------------------------------------------------------
@@ -800,7 +1162,7 @@ def test_plex_conversion_and_timeline(plexed: Setup, plex: Plex) -> None:
         "Convertido pelo servidor 720p",
     ]
     _answer, manifest = plexed.read(streams[0]["url"])
-    assert manifest.decode().splitlines()[2].startswith(remote_servers.ROUTE)
+    assert manifest.decode().splitlines()[2].startswith("../")
     session = plex.calls[-1][2]["session"]
     report = {"stream": streams[0]["url"], "position": 95, "duration": 100}
     for event in ("start", "pause", "stop"):
@@ -1027,6 +1389,27 @@ def test_old_index_is_read_again_in_the_background(tmp_path: Path, dav: Dav) -> 
     done = threading.Event()
     RemoteServers._thread(done.set)
     assert done.wait(5)
+
+
+def test_a_scan_from_the_old_account_does_not_fill_the_new_index(
+    setup: Setup, dav: Dav
+) -> None:
+    addon = setup.dav(dav)
+    key = addon.removeprefix("servidor.")
+    dav.waits["Filmes"] = threading.Event()
+    old = threading.Thread(target=setup.servers.reload, args=(key,))
+    listed = dav.paths().count("/dav/Filmes/")
+    old.start()
+    while dav.paths().count("/dav/Filmes/") == listed:
+        time.sleep(0.01)
+    login = {"id": addon, "username": "ana", "password": PASSWORD}
+    assert setup.servers.login(login) == key
+    dav.waits.pop("Filmes").set()
+    old.join(5)
+    with closing(sqlite3.connect(setup.servers.db_path)) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM files").fetchone() == (0,)
+    setup.servers.reload(key)
+    assert len(setup.items(addon, "movie", "filmes")["items"]) == 2
 
 
 def scan(dav: Dav) -> tuple[list[str], bool]:
@@ -1279,8 +1662,10 @@ def test_secrets_stay_out_of_responses_logs_and_errors(
         assert call("POST", "/api/addons/servers", dav_form)[0] == 200
         listed = call("GET", "/api/addons")[1]
         assert listed["servers"][addon]["credential"] is True
-        item = call("GET", f"/api/addons/catalog/{addon}/movie/v1")[1]["items"][0]
-        stream = call("GET", f"/api/addons/streams/movie/{item['id']}")[1]["streams"][0]
+        page = call("GET", f"/api/addons/catalog/{addon}/movie/v1?remote=1")[1]
+        item = page["items"][0]
+        found = call("GET", f"/api/addons/streams/movie/{item['id']}?remote=1")[1]
+        stream = found["streams"][0]
         status, manifest = call("GET", stream["url"])
         assert status == 200 and manifest.startswith(b"#EXTM3U")
         assert call("GET", item["poster"]) == (200, PNG)
@@ -1413,7 +1798,7 @@ def test_server_paths_are_the_only_relative_addresses() -> None:
 def test_failed_scan_after_saving_leaves_no_row(
     setup: Setup, dav: Dav, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def broken(_self: object) -> bool:
+    def broken(*_args: object) -> bool:
         raise AddonFetchError("timeout")
 
     monkeypatch.setattr(remote_webdav.WebDavConnector, "scan", broken)

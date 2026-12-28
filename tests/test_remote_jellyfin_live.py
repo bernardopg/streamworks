@@ -11,17 +11,20 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 import remote_servers
-from test_remote_servers import Setup
+from test_remote_servers import Setup, follow, tickets
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("STREAMWORKS_LIVE_JELLYFIN") != "1",
@@ -132,15 +135,19 @@ def test_browse_play_and_report(
     (row,) = setup.get("/api/addons/catalogs")["catalogs"]
     items = setup.items(addon, "movie", row["id"])["items"]
     assert len(items) == 2
+    issued = tickets(items)
     for item in items:
         stream = setup.streams("movie", item["id"])["streams"][0]
         assert stream["web_ready"], stream
+        issued += tickets(stream)
         if stream["url"].endswith(".m3u8"):
             url = stream["url"]
             for _level in ("master", "mídia"):
-                manifest = setup.read(url)[1].decode()
-                assert "ApiKey" not in manifest
-                url = next(x for x in manifest.splitlines() if x.startswith("/"))
+                manifest = setup.read(url)[1]
+                assert "ApiKey" not in manifest.decode()
+                issued += tickets(manifest)
+                line = next(x for x in manifest.decode().splitlines() if x[:2] == "..")
+                url = follow(urlsplit(url).path, line)
             assert setup.read(url)[1][:1] == b"G"  # sincronismo do MPEG-TS
         else:
             answer, body = setup.read(stream["url"], "bytes=0-99")
@@ -155,5 +162,17 @@ def test_browse_play_and_report(
             assert setup.post(remote_servers.PROGRESS_PATH, report)[0] == 200
             if event != "start":
                 assert admin.movies()[item["name"]] == position
+    # Nenhum bilhete leva o token, e nenhum sobrevive à troca de credencial.
+    with closing(sqlite3.connect(setup.servers.db_path)) as connection:
+        (saved,) = connection.execute("SELECT credential FROM servers").fetchone()
+    assert len(issued) > 100 and json.loads(saved)["token"] not in json.dumps(issued)
+    assert "apikey" not in json.dumps(issued).lower()
+    login = {"id": addon, "username": "Ana", "password": PASSWORD}
+    assert setup.post(remote_servers.LOGIN_PATH, login)[0] == 200
+    for url in (stream["url"], items[0]["poster"]):
+        with pytest.raises(remote_servers.RemoteStreamError, match="inválido"):
+            setup.read(url)
+    fresh = setup.items(addon, "movie", row["id"])["items"][0]
+    assert len(setup.read(fresh["poster"])[1]) > 100
     assert setup.post("/api/addons/remove", {"id": addon})[0] == 200
     setup.hub.close()

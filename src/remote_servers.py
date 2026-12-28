@@ -91,7 +91,16 @@ PROGRESS_PATH = "/api/addons/progress"
 
 VIDEO, SUBTITLE, IMAGE = "v", "s", "i"
 #: Parâmetros em que os servidores escrevem o token nas URLs que devolvem.
-_SECRET_PARAMS = {"api_key", "apikey", "x-plex-token", "x-emby-token", "token"}
+_SECRET_PARAMS = {
+    "api_key",
+    "apikey",
+    "x-plex-token",
+    "x-emby-token",
+    "token",
+    "access_token",
+    "accesstoken",
+    "authorization",
+}
 _KEY_RE = re.compile(r"[a-f0-9]{10}")
 _RANGE_RE = re.compile(r"bytes=\d*-\d*")
 _URI_RE = re.compile(r'URI="([^"]*)"')
@@ -349,19 +358,38 @@ class RemoteServers:
         if not name:
             raise AddonContractError("dê um nome ao servidor")
         with self._connect() as connection:
-            count = connection.execute("SELECT COUNT(*) FROM servers").fetchone()[0]
-        if count >= MAX_SERVERS:
-            raise AddonContractError(f"limite de {MAX_SERVERS} servidores")
+            self._room(connection)
         url, credential = self._login(kind, payload)
         connector = self._connector(str(kind), url, credential)
         try:
             self._check(connector)
-        except (AddonContractError, AddonFetchError):
+            self._insert(key := secrets.token_hex(5), kind, name, url, credential)
+        except BaseException:
+            # Recusado, inválido ou não gravado: a sessão aberta não fica lá.
             self._close(connector)
             raise
-        key = secrets.token_hex(5)
+        try:
+            self.reload(key)
+        except BaseException:
+            # Sem addon, a linha com a credencial ocuparia uma vaga para sempre.
+            self.forget(self.addon_id(key))
+            raise
+        return key
+
+    @staticmethod
+    def _room(connection: sqlite3.Connection) -> None:
+        count = connection.execute("SELECT COUNT(*) FROM servers").fetchone()[0]
+        if count >= MAX_SERVERS:
+            raise AddonContractError(f"limite de {MAX_SERVERS} servidores")
+
+    def _insert(
+        self, key: str, kind: object, name: str, url: str, credential: dict[str, Any]
+    ) -> None:
         now = int(self._clock())
         with self._connect() as connection:
+            # O login demora: outra inclusão pode ter ocupado a última vaga.
+            connection.execute("BEGIN IMMEDIATE")
+            self._room(connection)
             connection.execute(
                 "INSERT INTO servers (key, kind, name, url, credential, sign_key, "
                 "created_at, refreshed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -376,13 +404,6 @@ class RemoteServers:
                     now,
                 ),
             )
-        try:
-            self.reload(key)
-        except BaseException:
-            # Sem addon, a linha com a credencial ocuparia uma vaga para sempre.
-            self.forget(self.addon_id(key))
-            raise
-        return key
 
     def test(self, payload: Mapping[str, Any]) -> dict[str, Any]:
         """Confere um servidor guardado (``id``) ou um que ainda não foi salvo."""
@@ -418,22 +439,51 @@ class RemoteServers:
             connector.close(QUERY_SECONDS)
 
     def login(self, payload: Mapping[str, Any]) -> str:
-        """Troca a credencial de um servidor guardado, no mesmo endereço."""
+        """Troca a credencial de um servidor guardado, no mesmo endereço.
+
+        A chave dos bilhetes troca na mesma transação: vídeo, capa e legenda da
+        conta anterior não podem abrir com a credencial da nova. A sessão antiga
+        só é encerrada depois do ``commit``; se algo falhar antes, a encerrada é
+        a nova.
+        """
         key = self.key_of(payload.get("id"))
         row = self._row(key)
         if row is None:
             raise AddonContractError("servidor não encontrado")
         url, credential = self._login(row["kind"], payload, row["url"])
-        self._check(self._connector(row["kind"], url, credential, key))
-        previous = self._of(row)
-        with self._connect() as connection:
-            connection.execute(
-                "UPDATE servers SET url = ?, credential = ?, last_error = '' "
-                "WHERE key = ?",
-                (url, json.dumps(credential), key),
-            )
-        self._close(previous)
+        connector = self._connector(row["kind"], url, credential, key)
+        try:
+            self._check(connector)
+            with self._connect() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                # Relida aqui: outra troca pode ter gravado durante o login, e a
+                # sessão a encerrar é a que está sendo substituída.
+                row = connection.execute(
+                    "SELECT * FROM servers WHERE key = ?", (key,)
+                ).fetchone()
+                if row is None:
+                    raise AddonContractError("servidor não encontrado")
+                connection.execute(
+                    "UPDATE servers SET url = ?, credential = ?, sign_key = ?, "
+                    "last_error = '' WHERE key = ?",
+                    (url, json.dumps(credential), secrets.token_hex(32), key),
+                )
+                # O índice é do que a conta anterior via.
+                connection.execute("DELETE FROM files WHERE server_key = ?", (key,))
+        except BaseException:
+            self._close(connector)
+            raise
+        self._close(self._of(row))
         return key
+
+    @staticmethod
+    def _current(connection: sqlite3.Connection, row: sqlite3.Row) -> bool:
+        """O servidor ainda existe com a credencial de ``row``?"""
+        found = connection.execute(
+            "SELECT 1 FROM servers WHERE key = ? AND sign_key = ?",
+            (row["key"], row["sign_key"]),
+        ).fetchone()
+        return found is not None
 
     def _mark(self, key: str, category: str) -> None:
         with self._connect() as connection:
@@ -451,7 +501,7 @@ class RemoteServers:
             return
         error, cut = "", row["partial"]
         try:
-            cut = connector.scan()
+            cut = connector.scan(lambda connection: self._current(connection, row))
         except AddonFetchError as exc:
             error = exc.category
             raise
@@ -459,12 +509,8 @@ class RemoteServers:
             with self._connect() as connection:
                 connection.execute(
                     "UPDATE servers SET last_error = ?, partial = ?, refreshed_at = ? "
-                    "WHERE key = ?",
-                    (error, int(cut), int(self._clock()), key),
-                )
-                # Removido durante a leitura: o índice não fica para trás.
-                connection.execute(
-                    "DELETE FROM files WHERE server_key NOT IN (SELECT key FROM servers)"
+                    "WHERE key = ? AND sign_key = ?",
+                    (error, int(cut), int(self._clock()), key, row["sign_key"]),
                 )
 
     def _reload_if_stale(self, row: sqlite3.Row) -> None:
@@ -520,8 +566,16 @@ class RemoteServers:
         """Endereço do proxy para um caminho do servidor.
 
         ``about`` é o que o progresso precisa: item, mídia, sessão, convertido.
+
+        O conteúdo do bilhete é legível, então todo bilhete é limpo aqui: o
+        parâmetro que leva credencial sai, e o proxy a manda no cabeçalho. Se o
+        segredo sobrar em qualquer campo, não há bilhete (vazio).
         """
-        packed = zlib.compress(json.dumps([kind, path, *about]).encode())
+        secret = json.loads(row["credential"]).get("token") or ""
+        content = [kind, _without_secrets(path, secret), *about]
+        if any(_reveals(item, secret) for item in content):
+            return ""
+        packed = zlib.compress(json.dumps(content).encode())
         payload = base64.urlsafe_b64encode(packed).decode("ascii").rstrip("=")
         body = f"{row['key']}.{expires}.{payload}"
         return f"{ROUTE}{body}.{self._sign(row, body)}/{filename}"
@@ -558,8 +612,7 @@ class RemoteServers:
             if not url.startswith(f"{BASE}/"):
                 return fetch(url, **options)
             key, _, rest = url[len(BASE) + 1 :].partition("/")
-            row = self._row(key)
-            body = None if row is None else self._respond(row, rest.split("/"), seconds)
+            row, body = self._answer(key, rest.split("/"), seconds)
             if row is None or body is None:
                 raise AddonFetchError("http_404")
             raw = json.dumps(body)
@@ -571,6 +624,31 @@ class RemoteServers:
             return raw.encode("utf-8"), 0
 
         return fetch_with_servers
+
+    def _answer(
+        self, key: str, parts: list[str], seconds: float
+    ) -> tuple[sqlite3.Row | None, dict[str, Any] | None]:
+        """A resposta e o servidor que a deu.
+
+        Um pedido lento pode acabar depois de uma troca de conta, e o agregador
+        guardaria o catálogo da anterior: nesse caso ele é refeito.
+        """
+        row = self._row(key)
+        while row is not None:
+            failure: AddonFetchError | None = None
+            body = None
+            try:
+                body = self._respond(row, parts, seconds)
+            except AddonFetchError as exc:
+                # A sessão anterior encerrada responde 401: não é falha da nova.
+                failure = exc
+            latest = self._row(key)
+            if latest is None or latest["sign_key"] == row["sign_key"]:
+                if failure is not None:
+                    raise failure
+                return latest, body
+            row = latest
+        return None, None
 
     def _subtitle(self, url: str, limit: int, seconds: float) -> bytes:
         found = _TICKET_RE.match(url)
@@ -823,10 +901,9 @@ class RemoteServers:
             )
         if declared in _PLAYLIST_TYPES or urlsplit(path).path.endswith(".m3u8"):
             raw = answer.body(MANIFEST_LIMIT)
-            secret = json.loads(row["credential"]).get("token") or ""
 
             def localize(uri: str) -> str:
-                inner = _inside(client.base, answer.url, uri, secret)
+                inner = _inside(client.base, answer.url, uri)
                 if not inner:
                     return ""
                 suffix = urlsplit(inner).path.rpartition(".")[2]
@@ -835,7 +912,10 @@ class RemoteServers:
                     if re.fullmatch(r"\w{1,5}", suffix, re.A)
                     else "parte"
                 )
-                return self._path(row, VIDEO, inner, name, expires)
+                # Relativo ao manifesto (``<rota><bilhete>/<nome>``): o gateway
+                # publica a mesma rota com prefixo, que o servidor não conhece.
+                found = self._path(row, VIDEO, inner, name, expires)
+                return found and "../" + found[len(ROUTE) :]
 
             return RemoteStream(
                 answer, "application/vnd.apple.mpegurl", body=rewrite(raw, localize)
@@ -875,8 +955,34 @@ def server_message(category: str) -> str:
     )
 
 
-def _inside(base: str, current: str, uri: str, secret: str) -> str:
-    """``uri`` de um manifesto como caminho abaixo de ``base``, sem o token.
+def _reveals(value: object, secret: str) -> bool:
+    """O texto leva o segredo, mesmo codificado (``%xx``, em quantas camadas)?"""
+    found = value if isinstance(value, str) else ""
+    while secret:
+        if secret in found:
+            return True
+        plain = unquote(found)
+        if plain == found:
+            break
+        found = plain
+    return False
+
+
+def _without_secrets(path: str, secret: str) -> str:
+    """Caminho sem os parâmetros que levam credencial, pelo nome ou pelo valor."""
+    bare, mark, query = path.partition("?")
+    if not mark:
+        return path
+    kept = [
+        (name, value)
+        for name, value in parse_qsl(query, keep_blank_values=True)
+        if name.lower() not in _SECRET_PARAMS and not _reveals(value, secret)
+    ]
+    return bare + (f"?{urlencode(kept)}" if kept else "")
+
+
+def _inside(base: str, current: str, uri: str) -> str:
+    """``uri`` de um manifesto como caminho abaixo de ``base``.
 
     Vazio quando ela sai do servidor: o bilhete só pode levar a ele.
     """
@@ -892,15 +998,8 @@ def _inside(base: str, current: str, uri: str, secret: str) -> str:
         or "/../" in f"{plain}/"
     ):
         return ""
-    kept = [
-        (name, value)
-        for name, value in parse_qsl(target.query, keep_blank_values=True)
-        if name.lower() not in _SECRET_PARAMS and not (secret and secret in value)
-    ]
     path = target.path[len(home.path) :]
-    if secret and secret in unquote(path):
-        return ""
-    return path + (f"?{urlencode(kept)}" if kept else "")
+    return path + (f"?{target.query}" if target.query else "")
 
 
 def rewrite(raw: bytes, localize: Callable[[str], str]) -> bytes:
@@ -968,6 +1067,50 @@ def _error(status: int, message: str) -> Response:
     return status, {"ok": False, "error": message}
 
 
+OUTDATED_REASON = "vem do seu servidor de mídia; atualize o aplicativo para tocar"
+
+
+def _for_older_clients(body: dict[str, Any]) -> None:
+    """Tira da resposta o que só abre quem conhece o proxy deste módulo.
+
+    ``playable`` quer dizer "tem ``url`` que todo cliente abre". O caminho do
+    proxy é relativo ao servidor, e um aplicativo sem a ADD-10 o mandaria ao
+    player como está: ele recebe o motivo, e as capas saem vazias.
+    """
+    meta = body.get("meta")
+    items = [
+        *(body.get("items") or []),
+        *(item for row in body.get("rows") or [] for item in row["items"]),
+        *([meta, *meta.get("videos", [])] if meta else []),
+    ]
+    for item in items:
+        for name in ("poster", "background", "thumbnail"):
+            if addon_contract.server_path(item.get(name)):
+                item[name] = ""
+    streams = body.get("streams")
+    if not streams:
+        return
+    for stream in streams:
+        if addon_contract.server_path(stream.get("url")):
+            del stream["url"]
+            stream.update(playable=False, reason=OUTDATED_REASON, subtitles=[])
+    # O que toca vem primeiro, como o agregador deixou.
+    streams.sort(key=lambda stream: not stream["playable"])
+
+
+def handle_get(
+    hub: addon_hub.AddonHub,
+    path: str,
+    query: Mapping[str, list[str]],
+    **options: Any,
+) -> Response:
+    """Leituras de addons. ``remote=1``: o cliente abre ``/api/addons/remote/``."""
+    status, body = addon_hub.handle_get(hub, path, query, **options)
+    if query.get("remote") != ["1"]:
+        _for_older_clients(body)
+    return status, body
+
+
 def handle_post(
     servers: RemoteServers,
     lists: addon_lists.ListStore,
@@ -1027,6 +1170,8 @@ def _own_route(
     registry = hub.registry
     if path == LOGIN_PATH:
         key = servers.login(payload)
+        # Uma resposta atrasada da conta anterior pode estar no cache em disco.
+        registry.clear_cache(servers.addon_id(key))
         servers.reload(key)
         # Reinstalar relê o manifesto e zera a pausa por falhas.
         addon = registry.install(servers.base_url(key), internal=True)
