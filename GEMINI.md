@@ -12,8 +12,8 @@ Copilot, opencode, Claude Code, Aider) usam o arquivo canônico diretamente.
 Os dois gates que mais reprovam o pipeline e que valem mesmo sem ler o resto:
 
 ```bash
-pytest tests -q --tb=short -W error --ignore=tests/test_benchmarks.py \
-  --cov=src --cov-branch --cov-fail-under=93
+pytest tests -q --tb=short -W error -n auto --dist worksteal \
+  --ignore=tests/test_benchmarks.py --cov=src --cov-branch --cov-fail-under=93
 ruff format --check src tests tools
 ```
 

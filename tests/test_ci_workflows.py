@@ -193,6 +193,19 @@ def test_coverage_gate_is_enforced_in_ci() -> None:
     assert "-W error" in run
 
 
+def test_python_suite_runs_in_parallel_with_a_hashed_xdist() -> None:
+    """COV-21: os dois extremos da matriz usam todos os núcleos do runner."""
+    for name in ("pytest", "pytest-versions"):
+        run = "\n".join(step.get("run", "") for step in _ci_jobs()[name]["steps"])
+        assert "-n auto --dist worksteal" in run, name
+        assert "-W error" in run, name
+    action = (ACTIONS / "setup-python-env" / "action.yml").read_text(encoding="utf-8")
+    assert (
+        "pip install --require-hashes --no-deps "
+        "-r .github/ci-tools/requirements-xdist.txt" in action
+    )
+
+
 def test_bun_cache_has_a_single_writer() -> None:
     writers = []
     for path in _workflow_files():
@@ -368,6 +381,7 @@ def test_production_python_dependencies_are_hash_pinned() -> None:
         "deploy/docker/requirements-docker.txt",
         "deploy/docker/requirements-build.txt",
         ".github/ci-tools/requirements-audit.txt",
+        ".github/ci-tools/requirements-xdist.txt",
     ):
         text = (ROOT / name).read_text(encoding="utf-8")
         blocks = re.split(r"\n(?=[A-Za-z0-9])", text.split("\n\n")[-1].strip())
