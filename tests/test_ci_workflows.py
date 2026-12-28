@@ -206,6 +206,19 @@ def test_python_suite_runs_in_parallel_with_a_hashed_xdist() -> None:
     )
 
 
+def test_hub_e2e_runs_every_playwright_project() -> None:
+    """Grupo do Playwright fora da matriz seria E2E que o CI deixa de rodar."""
+    config = (ROOT / "apps/hub/playwright.config.ts").read_text(encoding="utf-8")
+    projects = re.findall(r"\{ name: '(\w+)'", config)
+    job = _ci_jobs()["hub-e2e"]
+    assert job["strategy"]["matrix"]["project"] == projects
+    assert len(projects) == 3
+    # O último é o complemento dos outros: nenhum arquivo fica sem grupo.
+    assert "testIgnore: [recovery, fallbacks]" in config
+    run = "\n".join(step.get("run", "") for step in job["steps"])
+    assert '--project="$PROJECT"' in run
+
+
 def test_bun_cache_has_a_single_writer() -> None:
     writers = []
     for path in _workflow_files():
