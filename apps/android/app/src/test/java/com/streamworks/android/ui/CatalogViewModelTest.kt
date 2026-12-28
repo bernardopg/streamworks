@@ -115,6 +115,11 @@ class CatalogViewModelTest {
     private fun preferences(updatedAt: Long, favorites: String = "", history: String = "") =
         """{"ok":true,"preferences":{"updated_at":$updatedAt,"vod_progress":{"x":1},"favorites":[$favorites],"history":[$history]}}"""
 
+    /**
+     * Sem servidor e sem [sources], a sincronização insiste por 14 s (2 + 4 + 8)
+     * antes de desistir: nesse modo, nunca espere por `!isSyncing`. A espera só
+     * passaria se olhasse antes de a primeira tentativa começar.
+     */
     private fun open(vararg sources: SourceSpec): CatalogViewModel =
         CatalogViewModel(app, null) { sources.toList() }.also { opened += it }
 
@@ -168,7 +173,6 @@ class CatalogViewModelTest {
             preferences(50, """{"key":"k","channel":{"id":"c1","title":"Canal Um","url":"https://fixture.invalid/c1.m3u8"}}"""),
         )
         val vm = open()
-        awaitMain("sem servidor nem fontes") { !vm.isSyncing }
 
         vm.saveControlRoomUrl("ftp://fixture.invalid", allowCleartext = true)
         awaitMain("endereço recusado") { vm.endpointError.value != null }
@@ -206,11 +210,13 @@ class CatalogViewModelTest {
         // O endereço muda sem token novo: o da máquina anterior não vai junto.
         asked.clear()
         vm.saveControlRoomUrl(server.url("/outra/").toString(), allowCleartext = true)
-        awaitMain("servidor sem catálogo") { !vm.catalogTokenConfigured.value && asked.any { it.path.startsWith("/outra/") } && !vm.isSyncing }
+        awaitMain("servidor sem catálogo") {
+            !vm.catalogTokenConfigured.value && asked.any { it.path.startsWith("/outra/") } && !vm.isSyncing && !vm.indexProbing.value
+        }
         assertTrue(asked.all { it.token == null })
 
         vm.clearControlRoomUrl()
-        awaitMain("sem servidor") { vm.controlRoomUrl.value.isEmpty() && !vm.isSyncing }
+        awaitMain("sem servidor") { vm.controlRoomUrl.value.isEmpty() }
         asked.clear()
         vm.syncPreferences()
         vm.retryIndexProbe()
@@ -253,7 +259,6 @@ class CatalogViewModelTest {
     @Test
     fun scopeWithoutServerIsOnlyRemembered() {
         val vm = open()
-        awaitMain("parado") { !vm.isSyncing }
         vm.setCatalogScope("BR")
         awaitMain("gravado") { vm.catalogScope.value == "BR" }
         assertEquals(ScopeSync.NONE, vm.scopeSync.value)
