@@ -41,8 +41,9 @@ o que sobrou.
 | [S09](sprints/S09.md) a [S10](sprints/S10.md) | 2027-03-25 a 2027-04-21 | M6 | Configuração ao vivo; Safari e iPad |
 | [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | M8 | Debrid, torrent e servidores remotos |
 | [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | M3 | App completo testado de verdade |
-| [S13](sprints/S13.md) | 2027-05-20 a 2027-06-02 | M11 | App iOS: stack, cliente mínimo, `.ipa` e reassinatura pelo Tailscale |
-| [S14](sprints/S14.md) | 2027-06-03 a 2027-06-16 | M12, M11 | App na TV Samsung Q80AA; validação do iOS no iPhone |
+| [S13](sprints/S13.md) | 2027-01-11 a 2027-01-24 | M11 | **Próximo.** App iOS: stack, cliente mínimo, `.ipa` e reassinatura pelo Tailscale |
+| [S15](sprints/S15.md) | 2026-12-27 a 2027-01-10 | M4, M5, M8, M9, M10 | **Agora:** release 1.28.0; passa na frente do S03 |
+| [S14](sprints/S14.md) | 2027-01-11 a 2027-01-24 | M12, M11 | **Próximo.** App na TV Samsung Q80AA; validação do iOS no iPhone |
 
 <!-- board:begin progress -->
 ## Progresso
@@ -53,14 +54,14 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 |---|---|---|---|---|
 | M1 — Cobertura medida e publicada | 3 | 1 | 0 | 75% |
 | M2 — Lacunas de unidade fechadas | 9 | 0 | 0 | 100% |
-| M3 — App completo testado de verdade | 4 | 1 | 3 | 50% |
-| M4 — App Android premium: Android 7+, TV e celular | 14 | 6 | 11 | 45% |
-| M5 — Pipeline em memória limitada | 6 | 0 | 3 | 67% |
+| M3 — App completo testado de verdade | 4 | 1 | 4 | 44% |
+| M4 — App Android premium: Android 7+, TV e celular | 14 | 6 | 18 | 37% |
+| M5 — Pipeline em memória limitada | 6 | 1 | 4 | 55% |
 | M6 — Configuração ao vivo | 7 | 1 | 0 | 88% |
 | M7 — Hub e PWA: plataforma e distribuição | 10 | 2 | 5 | 59% |
-| M8 — Addons, provedores do usuário e servidores remotos | 13 | 4 | 7 | 54% |
-| M9 — Catálogo único classificado e em produção | 9 | 1 | 0 | 90% |
-| M10 — Operação contínua e observável | 4 | 1 | 1 | 67% |
+| M8 — Addons, provedores do usuário e servidores remotos | 13 | 4 | 9 | 50% |
+| M9 — Catálogo único classificado e em produção | 9 | 1 | 4 | 64% |
+| M10 — Operação contínua e observável | 4 | 1 | 2 | 57% |
 | M11 — App nativo para iOS por sideload | 0 | 0 | 6 | 0% |
 | M12 — StreamWorks na TV Samsung (Tizen) | 0 | 0 | 7 | 0% |
 | M13 — Saneamento dos pipelines | 50 | 0 | 7 | 88% |
@@ -80,8 +81,9 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | [S10](sprints/S10.md) | 2027-04-08 a 2027-04-21 | 4/6 | 1 | 67% |
 | [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | 1/6 | 1 | 17% |
 | [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 3/11 | 1 | 27% |
-| [S13](sprints/S13.md) | 2027-05-20 a 2027-06-02 | 0/5 | 0 | 0% |
-| [S14](sprints/S14.md) | 2027-06-03 a 2027-06-16 | 0/8 | 0 | 0% |
+| [S13](sprints/S13.md) | 2027-01-11 a 2027-01-24 | 0/5 | 0 | 0% |
+| [S14](sprints/S14.md) | 2027-01-11 a 2027-01-24 | 0/8 | 0 | 0% |
+| [S15](sprints/S15.md) | 2026-12-27 a 2027-01-10 | 0/17 | 1 | 0% |
 <!-- board:end progress -->
 
 ## M13 — Saneamento dos pipelines
