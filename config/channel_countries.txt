@@ -62,3 +62,69 @@ de|motorvision-castelano-y-ingles
 de|motorvision-castelano-y-ingles-link-2
 # Selo explícito "|PT" no título = edição portuguesa do canal alemão.
 pt|motorvision-pt
+
+# ── Emissoras internacionais ────────────────────────────────────────────────
+# Listas brasileiras as publicam sob "br-*", com grupo "Brasil" ou tvg-country
+# BR, e o card saía com a bandeira do Brasil (CAT-11: Al Jazeera). Vale a sede
+# da emissora em qualquer idioma do sinal. Edição local tem outro nome e fica
+# de fora de propósito ("CNN Brasil", "RT Brasil", "Sky News Arabia").
+# Emissora com homônima em outro país (TV Senado, TV Câmara) não entra aqui:
+# ver _BRAZILIAN_BROADCASTER_RE em src/iptv_catalog.py.
+# Catar
+qa|al-jazeera
+qa|al-jazeera-english
+qa|al-jazeera-arabic
+qa|al-jazeera-mubasher
+qa|al-jazeera-documentary
+qa|aljazeera
+qa|aljazeera-english
+# Reino Unido
+gb|bbc-news
+gb|bbc-world
+gb|bbc-world-news
+gb|sky-news
+# Alemanha
+de|dw
+de|dw-news
+de|dw-english
+de|dw-espanol
+de|dw-deutsch
+de|deutsche-welle
+# França
+fr|france-24
+fr|france-24-english
+fr|france-24-espanol
+fr|france-24-francais
+fr|france24
+fr|euronews
+fr|euronews-english
+fr|euronews-espanol
+fr|euronews-portugues
+fr|tv5monde
+fr|tv5-monde
+# Japão
+jp|nhk-world
+jp|nhk-world-japan
+# China
+cn|cgtn
+cn|cgtn-documentary
+cn|cgtn-espanol
+# Coreia do Sul
+kr|arirang
+kr|kbs-world
+# Turquia
+tr|trt-world
+# Rússia
+ru|rt-news
+ru|rt-documentary
+ru|rt-en-espanol
+# Venezuela
+ve|telesur
+ve|telesur-english
+# Itália
+it|rai-italia
+# Espanha
+es|tve-internacional
+# EUA
+us|bloomberg
+us|bloomberg-television

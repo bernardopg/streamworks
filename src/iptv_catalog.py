@@ -559,6 +559,18 @@ _COUNTRY_RULES = (
     ("hk", re.compile(r"香港")),
     ("cn", re.compile(r"中国|中國|大陆|大陸|央视|衛視|卫视")),
 )
+#: Emissoras brasileiras que o nome do país não denuncia. É o último recurso: só
+#: vale quando nenhum outro sinal deu país, porque há homônimas fora do Brasil
+#: (a TV do Senado chileno, a TV Cámara paraguaia) e estas chegam com ``tvg-id``,
+#: grupo ou fonte do próprio país. Não cabem em ``channel_countries.txt``: ele
+#: vence todos os sinais e o slug perde o "TV", o que juntaria "TV Senado" à
+#: "Senado TV" argentina (CAT-11).
+_BRAZILIAN_BROADCASTER_RE = re.compile(
+    r"\b(?:tv (?:senado|c[aâ]mara|justi[cç]a|cultura|aparecida|escola|gazeta)"
+    r"|canal gov|rede ?tv|rede ?vida|globonews|band ?news|band ?sports"
+    r"|can[cç][aã]o nova|jovem pan)\b",
+    re.I,
+)
 _LANGUAGE_RULES = (
     ("pt", re.compile(r"\b(?:portugu[eê]s|dublado|legendado|brasil)", re.I)),
     ("en", re.compile(r"\b(?:english|eng\b|usa|united states)", re.I)),
@@ -887,6 +899,9 @@ _COUNTRY_LABELS = {
     "za": "África do Sul",
     "hk": "Hong Kong",
     "tw": "Taiwan",
+    # Sem rótulo o país é descartado: a referência dizia "qa" para a Al Jazeera e
+    # o Hub a mostrava sem país ou com o da fonte (CAT-11).
+    "qa": "Catar",
 }
 
 CANONICAL_GROUP_FALLBACK = "Geral"
@@ -1170,8 +1185,8 @@ def classify_category(
     language = _attr(attrs, "tvg-language", "language").casefold() or "unknown"
     # Ordem de confiança: curadoria humana (config/channel_countries.txt),
     # atributo explícito, marca no título, sufixo do tvg-id, nome do
-    # país/emissora no título ou grupo e, por último, a convenção de nome do
-    # grupo e da fonte. A curadoria vem primeiro porque existe justamente para
+    # país/emissora no título ou grupo, a convenção de nome do grupo e da fonte
+    # e, se nada disso existir, a emissora brasileira conhecida. A curadoria vem primeiro porque existe justamente para
     # os casos em que todos os sinais concordam em ERRAR (lista brasileira
     # republicando canal de fora sob o prefixo ``br-`` da fonte).
     curated = channel_country(corrected, _attr(attrs, "tvg-id"), source)
@@ -1189,6 +1204,10 @@ def classify_category(
                 break
     if country == "unknown":
         country = _structured_country(group, "", source) or "unknown"
+    if country == "unknown" and _BRAZILIAN_BROADCASTER_RE.search(
+        " ".join((corrected, _attr(attrs, "tvg-name")))
+    ):
+        country = "br"
     for candidate, pattern in _LANGUAGE_RULES:
         if language == "unknown" and pattern.search(lowered):
             language = candidate
