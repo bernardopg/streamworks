@@ -100,6 +100,9 @@ fun SyncScreen(
     endpointError: String? = null,
     onSaveEndpoint: (String, Boolean, String) -> Unit = { _, _, _ -> },
     onClearEndpoint: () -> Unit = {},
+    /** O catálogo já está pronto e só espera o formulário de conexão fechar. */
+    ready: Boolean = false,
+    onFormOpen: (Boolean) -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxSize().safeAreaPadding().imePadding().verticalScroll(rememberScrollState()).padding(32.dp),
@@ -111,7 +114,7 @@ fun SyncScreen(
         Spacer(Modifier.height(20.dp))
         Text("StreamWorks", color = SW.TextPrimary, style = MaterialTheme.typography.headlineLarge)
         Text(
-            "Montando catálogo no dispositivo",
+            if (ready) "Catálogo pronto. Volte para assistir ou conecte um servidor." else "Montando catálogo no dispositivo",
             color = SW.VioletSoft,
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -145,7 +148,7 @@ fun SyncScreen(
                 Icon(Icons.Filled.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                 Text("Tentar de novo", color = Color.White, style = MaterialTheme.typography.labelLarge)
             }
-        } else {
+        } else if (!ready) {
             ProgressBar(progress)
         }
 
@@ -156,6 +159,7 @@ fun SyncScreen(
             error = endpointError,
             onSave = onSaveEndpoint,
             onClear = onClearEndpoint,
+            onFormOpen = onFormOpen,
         )
     }
 }
@@ -174,8 +178,15 @@ internal fun ControlRoomPanel(
     onSave: (String, Boolean, String) -> Unit,
     onClear: () -> Unit,
     initiallyExpanded: Boolean = false,
+    onFormOpen: ((Boolean) -> Unit)? = null,
 ) {
     var expanded by remember(initiallyExpanded) { mutableStateOf(initiallyExpanded) }
+    if (onFormOpen != null) {
+        // O servidor foi salvo: o formulário já cumpriu o papel dele.
+        val saved = remember { url }
+        LaunchedEffect(expanded, url) { onFormOpen(expanded && url == saved) }
+        androidx.activity.compose.BackHandler(expanded) { expanded = false }
+    }
     var draft by remember(url) { mutableStateOf(url) }
     var tokenDraft by remember { mutableStateOf("") }
     var allowCleartext by remember(url) { mutableStateOf(url.startsWith("http://")) }
@@ -228,6 +239,7 @@ internal fun ControlRoomPanel(
             Spacer(Modifier.height(12.dp))
             if (LocalFormFactor.current == FormFactor.TV) {
                 TvServerField("Endereço do servidor", draft) { draft = it }
+                Spacer(Modifier.height(10.dp))
                 TvServerField(
                     if (tokenConfigured) "Código de acesso (deixe em branco para manter)" else "Código de acesso",
                     tokenDraft, secret = true,

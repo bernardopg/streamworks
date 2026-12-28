@@ -57,6 +57,45 @@ class ConnectionsCopyTest {
         compose.mainClock.advanceTimeBy(200)
     }
 
+    /** Na caixa, o catálogo ficou pronto no meio da digitação e o endereço se perdeu. */
+    @Test fun readyCatalogWaitsForTheOpenConnectionForm() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        mockwebserver3.MockWebServer().use { server ->
+            server.dispatcher = object : mockwebserver3.Dispatcher() {
+                override fun dispatch(request: mockwebserver3.RecordedRequest): mockwebserver3.MockResponse {
+                    gate.await(30, java.util.concurrent.TimeUnit.SECONDS)
+                    return mockwebserver3.MockResponse.Builder().code(200)
+                        .body("#EXTM3U\n#EXTINF:-1 group-title=\"Notícias\",Canal Local\nhttps://fixture.invalid/l.m3u8\n").build()
+                }
+            }
+            server.start()
+            val source = com.streamworks.android.catalog.SourceSpec(
+                name = "lista", url = server.url("/lista.m3u").toString(), group = "brasil",
+            )
+            val vm = compose.runOnUiThread { CatalogViewModel(compose.activity.application, null) { listOf(source) } }
+            try {
+                compose.setContent {
+                    StreamworksTheme { CompositionLocalProvider(LocalFormFactor provides FormFactor.TV) { StreamworksRoot(vm) } }
+                }
+                compose.onNodeWithText("Sem servidor", substring = true).performClick()
+                compose.onNodeWithText("Endereço do servidor").performScrollTo().performClick()
+                compose.onNodeWithText("7").performClick()
+                compose.onNodeWithText("Concluir").performClick()
+                gate.countDown()
+                compose.waitUntil(30_000) { vm.snapshot.value != null }
+                compose.onNodeWithText("Endereço do servidor · 7").assertExists()
+                compose.onNodeWithText("Catálogo pronto.", substring = true).assertExists()
+                compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                compose.waitForIdle()
+                compose.onNodeWithText("Endereço do servidor · 7").assertDoesNotExist()
+                compose.onNodeWithText("Catálogo pronto.", substring = true).assertDoesNotExist()
+                compose.onNodeWithText("Ao vivo").assertExists()
+            } finally {
+                gate.countDown()
+            }
+        }
+    }
+
     @Test fun savedServerAndLocalModeShowWhatTheAppUses() {
         open()
         compose.onNodeWithText("Servidor salvo · tv.invalid").assertExists()
