@@ -1,0 +1,29 @@
+{
+  "addon": {
+    "count": 0,
+    "id": "org.invalid.lento",
+    "message": "o addon não respondeu a tempo",
+    "name": "Cinema Lento",
+    "status": "timeout"
+  },
+  "error": "o addon não respondeu a tempo",
+  "items": [],
+  "ok": false,
+  "unanswered": [
+    {
+      "addon": "org.invalid.lento",
+      "addon_name": "Cinema Lento",
+      "catalogs": [
+        {
+          "id": "filmes",
+          "name": "Filmes",
+          "section": "movie",
+          "type": "movie"
+        }
+      ],
+      "pending": true,
+      "reason": "demorou a responder",
+      "status": "timeout"
+    }
+  ]
+}
