@@ -242,7 +242,25 @@ class AddonRegistry:
             )
         except addon_fetch.AddonFetchError as exc:
             raise AddonContractError(addon_fetch.error_message(exc.category)) from exc
-        return addon_contract.parse_manifest(body)
+        manifest = addon_contract.parse_manifest(body)
+        if not addon_contract.encodable(manifest):
+            raise AddonContractError("manifesto com caractere inválido")
+        return manifest
+
+    def inspect(
+        self, url: object, *, internal: bool = False
+    ) -> tuple[str, dict[str, Any]]:
+        """Confere a URL e o manifesto sem instalar: ``(base, manifesto)``.
+
+        É a validação inteira da instalação (forma da URL, guarda de rede,
+        manifesto). O envio por código (ADD-05) usa a mesma.
+        """
+        base_url = str(url) if internal else addon_contract.normalize_base_url(url)
+        manifest = self._load_manifest(base_url)
+        if manifest.get("configuration_required") and not internal:
+            # A URL digitada é do próprio usuário: devolvê-la não vaza nada.
+            raise AddonNeedsConfiguration(addon_contract.configure_url(base_url))
+        return base_url, manifest
 
     def install(
         self, url: object, *, internal: bool = False, enabled: bool = True
@@ -254,11 +272,7 @@ class AddonRegistry:
         usuário e não passa pela normalização de URL de addon. ``enabled``
         vale só para addon novo: reinstalar não muda a escolha do usuário.
         """
-        base_url = str(url) if internal else addon_contract.normalize_base_url(url)
-        manifest = self._load_manifest(base_url)
-        if manifest.get("configuration_required") and not internal:
-            # A URL digitada é do próprio usuário: devolvê-la não vaza nada.
-            raise AddonNeedsConfiguration(addon_contract.configure_url(base_url))
+        base_url, manifest = self.inspect(url, internal=internal)
         now = int(self._clock())
         encoded = json.dumps(manifest, ensure_ascii=False, sort_keys=True)
         with self._connect() as connection:

@@ -36,8 +36,8 @@ streamworks install           # integração XDG no Linux
 Validação proporcional (`AGENTS.md` traz a tabela completa de gates):
 
 ```bash
-pytest tests -q --tb=short -W error --ignore=tests/test_benchmarks.py \
-  --cov=src --cov-branch --cov-fail-under=93
+pytest tests -q --tb=short -W error -n auto --dist worksteal \
+  --ignore=tests/test_benchmarks.py --cov=src --cov-branch --cov-fail-under=93
 ruff check src tests tools
 ruff format --check src tests tools
 mypy src

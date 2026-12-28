@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import { makeAppContext } from '../../test/appContext'
-import { fetchChannelGroups, fetchVodMovies, fetchVodSeries, searchAddons } from '@/api/client'
+import { fetchAddonCatalog, fetchChannelGroups, fetchVodMovies, fetchVodSeries, searchAddons } from '@/api/client'
 import type { AddonItem } from '@/api/client'
 import { channelToGroup } from '@/lib/groups'
 import type { Channel, ChannelGroup, VodItem, VodSeries } from '@/types'
@@ -13,6 +13,7 @@ vi.mock('@/api/client', () => ({
   fetchVodMovies: vi.fn(),
   fetchVodSeries: vi.fn(),
   searchAddons: vi.fn(),
+  fetchAddonCatalog: vi.fn(),
   // ADD-17: imagem `http` de lista sai pelo proxy do servidor.
   listImage: (url: string) => (url.startsWith('http://') ? `/api/logo-proxy?url=${encodeURIComponent(url)}` : url),
   apiBase: () => '',
@@ -647,6 +648,44 @@ describe('SearchOverlay - busca nos addons', () => {
     expect(section().querySelector('[aria-current="true"]')).toHaveAccessibleName(/The Movie Database Addon/)
     fireEvent.keyDown(input(), { key: 'Enter' })
     expect(onOpenAddonTitle).toHaveBeenCalledWith(matrixTmdb)
+  })
+
+  it('ADD-24: nomeia o addon que demorou, no escopo dele, e junta o que chegar', async () => {
+    const miss = {
+      addon: 'org.exemplo.lento', addon_name: 'Addon Lento', status: 'timeout', reason: 'demorou a responder', pending: true,
+      catalogs: [{ type: 'movie', id: 'filmes', name: 'Filmes', section: 'movie' }],
+    }
+    vi.mocked(searchAddons).mockResolvedValue({ ok: true, rows, unanswered: [miss] })
+    renderSearch()
+    fireEvent.change(input(), { target: { value: 'matrix' } })
+    await screen.findByRole('button', { name: /^Abrir Canal dos Addons/ }, { timeout: 3_000 })
+    expect(screen.queryByText(/demorou a responder/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Filmes' }))
+    expect(screen.getByText('Addon Lento: demorou a responder')).toBeInTheDocument()
+
+    vi.mocked(fetchAddonCatalog).mockResolvedValue({ ok: true, items: [{ ...matrix, name: 'Matrix atrasado' }] })
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    await screen.findByRole('button', { name: 'Abrir Matrix atrasado, do addon Addon Lento' })
+    expect(names()).toHaveLength(4)
+    expect(searchAddons).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText(/demorou a responder/)).not.toBeInTheDocument()
+  })
+
+  it('ADD-24: a nova tentativa que chega depois de outra busca é descartada', async () => {
+    const miss = {
+      addon: 'org.exemplo.lento', addon_name: 'Addon Lento', status: 'timeout', reason: 'demorou a responder', pending: true,
+      catalogs: [{ type: 'tv', id: 'canais', name: 'Canais', section: 'live' }],
+    }
+    vi.mocked(searchAddons).mockResolvedValueOnce({ ok: true, rows: [], unanswered: [miss] })
+    renderSearch()
+    fireEvent.change(input(), { target: { value: 'antiga' } })
+    let answer!: (value: { ok: boolean; items: AddonItem[] }) => void
+    vi.mocked(fetchAddonCatalog).mockReturnValue(new Promise(resolve => { answer = resolve }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Tentar de novo' }, { timeout: 3_000 }))
+    fireEvent.change(input(), { target: { value: 'nova' } })
+    await screen.findByRole('button', { name: /^Abrir Canal dos Addons/ }, { timeout: 3_000 })
+    await act(async () => answer({ ok: true, items: [{ ...channel, name: 'Canal velho' }] }))
+    expect(names()).toEqual(['Abrir Canal dos Addons, do addon Minha lista'])
   })
 
   it('junta catálogo e addons: contagem com atalho e as setas percorrem os dois', async () => {

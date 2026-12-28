@@ -747,13 +747,9 @@
   },
   {
     "slug": "latam-sul",
-    "title": "América do Sul · Todos os países",
-    "description": "Todos os países da América do Sul em fontes oficiais.",
+    "title": "América do Sul · Países de língua espanhola",
+    "description": "Países de língua espanhola da América do Sul em fontes oficiais. O Brasil tem seção própria.",
     "sources": [
-      "iptv-org-br",
-      "br-pluto",
-      "br-samsung",
-      "br-m3u-cl",
       "iptv-org-ar",
       "ar-pluto",
       "ar-m3u-cl",
@@ -776,7 +772,6 @@
     "prefer_validated": true,
     "max_entries": 2000,
     "epg_groups": [
-      "country/br",
       "country/ar",
       "country/cl",
       "country/pe",
@@ -843,13 +838,9 @@
   },
   {
     "slug": "latam-priority",
-    "title": "América Latina · Seleção (BR, AR, MX, CO)",
-    "description": "Brasil, Argentina, México e Colômbia em fontes oficiais e comunitárias confiáveis.",
+    "title": "América Latina · Seleção (AR, MX, CO)",
+    "description": "Argentina, México e Colômbia em fontes oficiais e comunitárias confiáveis. O Brasil tem seção própria.",
     "sources": [
-      "iptv-org-br",
-      "br-pluto",
-      "br-samsung",
-      "br-m3u-cl",
       "iptv-org-ar",
       "ar-pluto",
       "ar-m3u-cl",
@@ -865,7 +856,6 @@
     "prefer_validated": true,
     "max_entries": 1500,
     "epg_groups": [
-      "country/br",
       "country/ar",
       "country/mx",
       "service/pluto",

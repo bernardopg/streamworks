@@ -63,6 +63,28 @@ class CategorizerTest {
         assertNotNull(result.groupsByCategory["esportes"])
     }
 
+    @Test
+    fun `america latina e canais oficiais nao repetem canais`() {
+        // Os perfis embarcados de verdade: as fontes brasileiras alimentavam as duas.
+        val profiles = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "apps/android/app/src/main/assets/profiles.json") }
+            .first { it.isFile }
+            .let { Json { ignoreUnknownKeys = true }.decodeFromString<List<Profile>>(it.readText()) }
+        val channels = profiles.flatMap { it.sources }.distinct().flatMap { source ->
+            // "Globo" satisfaz o include de brasil-abertos.
+            (0..2).map { ch("$source#$it", "Globo $source canal ${it}x", source = source) }
+        }
+        val result = Categorizer.build(channels, profiles)
+        fun sources(shelf: String) = result.groupsByCategory.getValue(shelf)
+            .flatMap { it.variants }.map { it.id.substringBefore("#") }.toSet()
+
+        val official = sources("oficiais")
+        val latam = sources("latam")
+        assertTrue(official.containsAll(setOf("iptv-org-br", "br-pluto", "br-samsung", "br-m3u-cl")))
+        assertTrue(latam.containsAll(setOf("iptv-org-ar", "iptv-org-mx", "iptv-org-co", "iptv-org-uy")))
+        assertEquals(emptySet<String>(), official intersect latam)
+    }
+
     private fun shelfKeys(result: Categorizer.CatalogResult, shelf: String) =
         result.groupsByCategory[shelf].orEmpty().map { it.key }.toSet()
 

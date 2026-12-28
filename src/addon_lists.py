@@ -581,6 +581,9 @@ def _format_items(entries: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]
     for entry in entries:
         if re.search(r"[\x00-\x20\x7f]", entry["url"]):
             continue
+        # A lista em JSON pode trazer surrogate isolado, que o SQLite recusa.
+        if not addon_contract.encodable(entry):
+            continue
         item = _build_item(
             name=addon_contract.clean_text(entry["name"], 200),
             url=entry["url"],
@@ -724,6 +727,8 @@ class ListStore:
         label = list_label(name)
         if not label:
             raise AddonContractError("dê um nome à lista")
+        if not addon_contract.encodable(label):
+            raise AddonContractError("nome da lista com caractere inválido")
         with self._connect() as connection:
             count = connection.execute("SELECT COUNT(*) FROM lists").fetchone()[0]
         if count >= MAX_LISTS:

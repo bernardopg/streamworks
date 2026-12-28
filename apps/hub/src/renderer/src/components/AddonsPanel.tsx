@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, ExternalLink, Puzzle, RefreshCw, Settings2, Trash2 
 import { configureAddon, createAddonList, fetchAddons, installAddon, refreshAddon, removeAddon, updateAddon } from '@/api/client'
 import type { AddonListInfo, AddonRecord } from '@/api/client'
 import AddonListForm from './AddonListForm'
+import AddonTvForm from './AddonTvForm'
 import { deferEffect } from '@/lib/deferEffect'
 import { ADDON_LINK_EVENT, takeAddonLink } from '@/lib/addonLink'
 
@@ -172,6 +173,8 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
         busy={busy}
         onSubmit={input => run(() => createAddonList(input), input.kind === 'fast' ? 'Canais adicionados.' : input.kind === 'xtream' ? 'Conta adicionada.' : input.kind === 'stalker' ? 'Portal adicionado, ainda desligado. Marque Habilitado no cartão dele para usar.' : input.kind === 'file' ? 'Lista enviada.' : 'Lista adicionada.')}
       />
+
+      <AddonTvForm disabled={!backendReady} />
 
       {configure && (
         <div role="status" className="space-y-2 rounded-xl border border-violet-400/25 bg-violet-500/10 p-3 text-xs leading-relaxed text-violet-100">

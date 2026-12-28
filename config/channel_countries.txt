@@ -1,7 +1,8 @@
 # Curadoria humana de país por canal (correção de bandeira).
 # Formato: país|slug — mesma ordem do config/logo_aliases.txt; uma entrada por
 # linha, `#` comenta. Linhas de 3 campos (país|slug|nota) também passam; a nota
-# é ignorada pelo parser.
+# não muda o país. A nota `world-news` marca emissora internacional de notícias:
+# é a lista que o valor `world-news` de IPTV_COUNTRY_SCOPE aceita.
 #
 # ESTE arquivo corrige o CARD (a bandeira), não a arte — a arte é
 # config/logo_aliases.txt. O slug é o MESMO vocabulário dos dois: os slugs de
@@ -62,3 +63,70 @@ de|motorvision-castelano-y-ingles
 de|motorvision-castelano-y-ingles-link-2
 # Selo explícito "|PT" no título = edição portuguesa do canal alemão.
 pt|motorvision-pt
+
+# ── Emissoras internacionais ────────────────────────────────────────────────
+# Listas brasileiras as publicam sob "br-*", com grupo "Brasil" ou tvg-country
+# BR, e o card saía com a bandeira do Brasil (CAT-11: Al Jazeera). Vale a sede
+# da emissora em qualquer idioma do sinal. Edição local tem outro nome e fica
+# de fora de propósito ("CNN Brasil", "RT Brasil", "Sky News Arabia").
+# Emissora com homônima em outro país (TV Senado, TV Câmara) não entra aqui:
+# ver _BRAZILIAN_BROADCASTER_RE em src/iptv_catalog.py.
+# Sem a nota `world-news`: canal generalista ou só de documentários.
+# Catar
+qa|al-jazeera|world-news
+qa|al-jazeera-english|world-news
+qa|al-jazeera-arabic|world-news
+qa|al-jazeera-mubasher|world-news
+qa|al-jazeera-documentary
+qa|aljazeera|world-news
+qa|aljazeera-english|world-news
+# Reino Unido
+gb|bbc-news|world-news
+gb|bbc-world|world-news
+gb|bbc-world-news|world-news
+gb|sky-news|world-news
+# Alemanha
+de|dw|world-news
+de|dw-news|world-news
+de|dw-english|world-news
+de|dw-espanol|world-news
+de|dw-deutsch|world-news
+de|deutsche-welle|world-news
+# França
+fr|france-24|world-news
+fr|france-24-english|world-news
+fr|france-24-espanol|world-news
+fr|france-24-francais|world-news
+fr|france24|world-news
+fr|euronews|world-news
+fr|euronews-english|world-news
+fr|euronews-espanol|world-news
+fr|euronews-portugues|world-news
+fr|tv5monde
+fr|tv5-monde
+# Japão
+jp|nhk-world|world-news
+jp|nhk-world-japan|world-news
+# China
+cn|cgtn|world-news
+cn|cgtn-documentary
+cn|cgtn-espanol|world-news
+# Coreia do Sul
+kr|arirang
+kr|kbs-world
+# Turquia
+tr|trt-world|world-news
+# Rússia
+ru|rt-news|world-news
+ru|rt-documentary
+ru|rt-en-espanol|world-news
+# Venezuela
+ve|telesur|world-news
+ve|telesur-english|world-news
+# Itália
+it|rai-italia
+# Espanha
+es|tve-internacional
+# EUA
+us|bloomberg|world-news
+us|bloomberg-television|world-news

@@ -611,12 +611,25 @@ def test_invalid_unicode_is_refused(
         )
     ]
     status, body = create(lists, hub, portal, name=f"Meu{bad}portal")
-    assert status == 200 and body["addon"]["name"] == "Meu portal"
+    assert (status, body["error"]) == (400, "nome da lista com caractere inválido")
+    assert lists.public() == {}
+    status, body = create(lists, hub, portal)
+    assert status == 200
     ((only,),) = [
         lists.respond(lists.key_of(body["addon"]["id"]), p)[1]["metas"]
         for p in [["catalog", "tv", "canais.json"]]
     ]
     assert only["name"] == "Nome" and "poster" not in only
+
+
+def test_json_list_skips_the_entry_with_invalid_unicode(lists: ListStore) -> None:
+    rows = [
+        {"name": "Ruim \ud800", "url": "http://live.exemplo.invalid/1.ts"},
+        {"name": "Bom", "url": "http://live.exemplo.invalid/2.ts"},
+    ]
+    key = lists.add_file("Arquivo", io.BytesIO(json.dumps(rows).encode()))
+    _status, listed = lists.respond(key, ["catalog", "tv", "canais.json"])
+    assert [meta["name"] for meta in listed["metas"]] == ["Bom"]
 
 
 def test_any_failure_while_creating_leaves_no_credential(

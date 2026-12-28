@@ -1,0 +1,16 @@
+# pytest-xdist da suíte Python (ação setup-python-env, `install: dev`), instalado
+# com --require-hashes --no-deps depois do requirements-dev.txt. O pytest fica de
+# fora de propósito: o pin dele é o de lá, e dois pins divergiriam no primeiro
+# PR do Dependabot. Na máquina, com o .venv ativo:
+#   python -m pip install --require-hashes --no-deps \
+#     -r .github/ci-tools/requirements-xdist.txt
+# Para regenerar:
+#   printf 'pytest-xdist==<versão>\nexecnet==<versão>\n' > /tmp/xdist.in
+#   uv pip compile --python-version 3.11 --no-deps --generate-hashes --no-header \
+#     --no-annotate /tmp/xdist.in -o .github/ci-tools/requirements-xdist.txt
+execnet==2.1.2 \
+    --hash=sha256:63d83bfdd9a23e35b9c6a3261412324f964c2ec8dcd8d3c6916ee9373e0befcd \
+    --hash=sha256:67fba928dd5a544b783f6056f449e5e3931a5c378b128bc18501f7ea79e296ec
+pytest-xdist==3.9.0 \
+    --hash=sha256:be6fc4abb8221993f209b7b10ff02a00c98c42b14cf891b917bd56910ac2d1c8 \
+    --hash=sha256:e382b84c0dbd00d6183b03ca2e10a1f39778e0fadc9f36a50096417bbb577186

@@ -2,11 +2,13 @@ import { SaveButton } from './LibraryPages'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Puzzle, Search, X } from 'lucide-react'
 import { fetchAddonCatalog, listImage, fetchAddonCatalogs, fetchAddonMeta, searchAddons } from '@/api/client'
-import type { AddonCatalogRow, AddonItem, AddonMeta, AddonVideo } from '@/api/client'
+import type { AddonCatalogRow, AddonItem, AddonMeta, AddonMiss, AddonSearchRow, AddonVideo } from '@/api/client'
 import type { Channel, ChannelVariant } from '@/types'
 import type { AddonSection } from '@/lib/cinemaSections'
 import { deferEffect } from '@/lib/deferEffect'
 import { ADDON_TITLE_INTENT_EVENT, peekAddonTitle, takeAddonTitle } from '@/lib/cinemaIntent'
+import { missText, retrySearch } from '@/lib/addonMisses'
+import AddonNotice from './AddonNotice'
 import AddonSources from './AddonSources'
 import { useBackToClose } from '@/hooks/useBackToClose'
 
@@ -41,8 +43,12 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+const rowKey = (row: Pick<Row, 'addon' | 'type' | 'id'>) => `${row.addon}/${row.type}/${row.id}`
+
 export default function AddonShelf({ onPlay, section = '', onCatalogs }: Props) {
   const [catalogs, setCatalogs] = useState<AddonCatalogRow[]>([])
+  // ADD-24: addons em pausa, cujas fileiras o servidor deixou de fora.
+  const [paused, setPaused] = useState<AddonMiss[]>([])
   const [expanded, setExpanded] = useState(false)
   // Trocar de seção recolhe as fileiras: ajuste durante o render (padrão do
   // React para estado derivado de props), sem efeito em cascata.
@@ -52,7 +58,7 @@ export default function AddonShelf({ onPlay, section = '', onCatalogs }: Props) 
     setExpanded(false)
   }
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState<(Row & { items: AddonItem[] })[] | null>(null)
+  const [results, setResults] = useState<{ rows: AddonSearchRow[]; misses: AddonMiss[] } | null>(null)
   const [searching, setSearching] = useState(false)
   // Título escolhido na busca geral: a prateleira abre já na ficha dele.
   const [selected, setSelected] = useState<AddonItem | null>(() => peekAddonTitle())
@@ -66,14 +72,21 @@ export default function AddonShelf({ onPlay, section = '', onCatalogs }: Props) 
     return () => window.removeEventListener(ADDON_TITLE_INTENT_EVENT, open)
   }, [])
 
+  const loadCatalogs = (signal?: AbortSignal) => fetchAddonCatalogs(signal)
+    .then(res => {
+      // A fileira já aberta mantém o objeto: um novo a faria pedir tudo outra vez.
+      setCatalogs(previous => {
+        const open = new Map(previous.map(row => [rowKey(row), row]))
+        return (res.catalogs ?? []).map(row => open.get(rowKey(row)) ?? row)
+      })
+      setPaused(res.unanswered ?? [])
+      onCatalogs?.(res.catalogs ?? [], res.sections ?? [])
+    })
+    .catch(() => { /* sem addons ou servidor antigo: a seção não aparece */ })
+
   useEffect(() => {
     const controller = new AbortController()
-    fetchAddonCatalogs(controller.signal)
-      .then(res => {
-        setCatalogs(res.catalogs ?? [])
-        onCatalogs?.(res.catalogs ?? [], res.sections ?? [])
-      })
-      .catch(() => { /* sem addons ou servidor antigo: a seção não aparece */ })
+    void loadCatalogs(controller.signal)
     return () => controller.abort()
     // `onCatalogs` é só o aviso da resposta: uma função nova não refaz o pedido.
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -87,12 +100,18 @@ export default function AddonShelf({ onPlay, section = '', onCatalogs }: Props) 
     const timer = window.setTimeout(() => {
       setSearching(true)
       searchAddons(text, controller.signal)
-        .then(res => setResults(res.rows ?? []))
-        .catch(() => { if (!controller.signal.aborted) setResults([]) })
+        .then(res => setResults({ rows: res.rows ?? [], misses: res.unanswered ?? [] }))
+        .catch(() => { if (!controller.signal.aborted) setResults({ rows: [], misses: [] }) })
         .finally(() => { if (!controller.signal.aborted) setSearching(false) })
     }, 300)
     return () => { window.clearTimeout(timer); controller.abort() }
   }, [text])
+
+  const retryResults = async (found: NonNullable<typeof results>) => {
+    const again = await retrySearch(found.misses, text)
+    // Outra busca pode ter respondido nesse meio tempo: ela manda.
+    setResults(current => (current === found ? { rows: [...found.rows, ...again.rows], misses: again.misses } : current))
+  }
 
   const available = useMemo(
     () => catalogs.filter(row => !row.search_only && (!section || row.section === section)),
@@ -101,11 +120,12 @@ export default function AddonShelf({ onPlay, section = '', onCatalogs }: Props) 
   const rows = expanded ? available : available.slice(0, MAX_ROWS)
   const hidden = available.length - rows.length
   const showingSearch = text.length >= 2
+  const pausedHere = paused.filter(miss => !section || miss.catalogs.some(catalog => catalog.section === section))
   const drawer = selected && <AddonTitleDrawer item={selected} onClose={() => setSelected(null)} onPlay={(channel, variants) => { setSelected(null); onPlay(channel, variants) }} />
   // Sem fileiras (ainda carregando, ou seção sem fileira de addon) a
   // prateleira some, mas a ficha pedida pela busca geral continua abrindo.
-  if (catalogs.length === 0) return drawer || null
-  if (section && available.length === 0 && !showingSearch) return drawer || null
+  if (catalogs.length === 0 && pausedHere.length === 0) return drawer || null
+  if (section && available.length === 0 && pausedHere.length === 0 && !showingSearch) return drawer || null
 
   return (
     <section className="mx-auto max-w-[1600px] px-[var(--page-pad)] pt-3 sm:pt-6" aria-label="Dos seus addons">
@@ -124,12 +144,17 @@ export default function AddonShelf({ onPlay, section = '', onCatalogs }: Props) 
       {showingSearch ? (
         searching && !results
           ? <RowSkeleton />
-          : results && results.length === 0
-            ? <p className="py-6 text-sm text-ink-500">Nenhum addon encontrou “{text}”.</p>
-            : (results ?? []).map(row => <ShelfRow key={`${row.addon}/${row.type}/${row.id}`} row={row} initial={row.items} onSelect={setSelected} />)
+          : results && (
+            <>
+              {results.misses.length > 0 && <AddonNotice text={missText(results.misses)} onRetry={() => retryResults(results)} />}
+              {results.rows.length === 0 && results.misses.length === 0 && <p className="py-6 text-sm text-ink-500">Nenhum addon encontrou “{text}”.</p>}
+              {results.rows.map(row => <ShelfRow key={rowKey(row)} row={row} initial={row.items} onSelect={setSelected} />)}
+            </>
+          )
       ) : (
         <>
-          {rows.map(row => <ShelfRow key={`${row.addon}/${row.type}/${row.id}`} row={row} onSelect={setSelected} />)}
+          {pausedHere.length > 0 && <AddonNotice text={missText(pausedHere)} onRetry={() => loadCatalogs()} />}
+          {rows.map(row => <ShelfRow key={rowKey(row)} row={row} onSelect={setSelected} />)}
           {hidden > 0 && (
             <button onClick={() => setExpanded(true)} className="mb-5 min-h-11 rounded-xl border border-violet-300/25 bg-violet-400/10 px-5 text-sm font-black text-violet-100 transition hover:bg-violet-400/20">
               Mostrar mais {hidden} {hidden === 1 ? 'fileira' : 'fileiras'}
@@ -151,22 +176,23 @@ function ShelfRow({ row, initial, onSelect }: { row: Row; initial?: AddonItem[];
   const [grid, setGrid] = useState(false)
   const [items, setItems] = useState<AddonItem[]>(initial ?? [])
   const [loading, setLoading] = useState(!initial)
-  const [error, setError] = useState('')
+  // `skip` da página que falhou: a nova tentativa pede só ela.
+  const [error, setError] = useState<{ text: string; skip: number } | null>(null)
   const [more, setMore] = useState<number | null>(null)
 
   const load = useCallback(async (skip: number) => {
     setLoading(true)
-    setError('')
+    setError(null)
     try {
       const res = await fetchAddonCatalog(row, { skip })
-      if (!res.ok) throw new Error(res.error ?? 'O addon não respondeu')
+      if (!res.ok) throw new Error(res.unanswered?.length ? missText(res.unanswered) : res.error ?? 'O addon não respondeu')
       setItems(previous => {
         const all = skip ? [...previous, ...res.items] : res.items
         return Array.from(new Map(all.map(item => [JSON.stringify([item.type, item.id]), item])).values())
       })
       setMore(res.has_more && res.items.length > 0 ? res.next_skip ?? null : null)
     } catch (e) {
-      setError(message(e))
+      setError({ text: message(e), skip })
     } finally {
       setLoading(false)
     }
@@ -182,8 +208,9 @@ function ShelfRow({ row, initial, onSelect }: { row: Row; initial?: AddonItem[];
         <span className="text-xs font-normal normal-case tracking-normal text-ink-400">{rowOrigin(row)}</span>
         {items.length > 0 && <button aria-expanded={grid} onClick={() => setGrid(!grid)} className="ml-auto min-h-11 shrink-0 text-xs font-medium normal-case tracking-normal text-violet-200">{grid ? 'Recolher' : 'Ver tudo'}</button>}
       </h3>
-      {error
-        ? <p className="flex items-center gap-3 py-3 text-xs text-amber-200/80">{error}<button onClick={() => void load(0)} className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] font-bold text-ink-100 hover:bg-white/10 touch:min-h-11">Tentar de novo</button></p>
+      {error && <AddonNotice text={error.text} onRetry={() => load(error.skip)} />}
+      {error && items.length === 0
+        ? null
         : loading && items.length === 0
           ? <RowSkeleton />
           : (

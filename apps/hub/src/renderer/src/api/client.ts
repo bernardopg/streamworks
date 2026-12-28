@@ -339,6 +339,8 @@ function vodListPath(kind: 'movies' | 'series' | 'recordings', opts: {
   genre?: string
   /** ADD-23: id de uma seção do Cinema; só filmes e séries a entendem. */
   section?: string
+  /** `title` = A–Z; sem ele, a ordem padrão do servidor (capa, nota e ano). */
+  sort?: 'title'
   limit?: number
   offset?: number
 }): string {
@@ -347,6 +349,7 @@ function vodListPath(kind: 'movies' | 'series' | 'recordings', opts: {
   if (opts.country) params.set('country', opts.country)
   if (opts.genre) params.set('genre', opts.genre)
   if (opts.section) params.set('section', opts.section)
+  if (opts.sort) params.set('sort', opts.sort)
   if (opts.limit != null) params.set('limit', String(opts.limit))
   if (opts.offset != null) params.set('offset', String(opts.offset))
   if (kind !== 'recordings') params.set('view', 'titles')
@@ -1008,6 +1011,24 @@ export interface AddonItem {
   source?: 'own' | 'none'
 }
 
+/**
+ * ADD-24: addon que passou do prazo ou falhou, e as fileiras que faltaram por
+ * isso. `pending`: o servidor segue buscando, e a próxima leitura pode já trazer.
+ * Servidor antigo não manda a lista.
+ */
+export interface AddonMiss {
+  addon: string
+  addon_name: string
+  status: string
+  /** Motivo curto, pronto para a tela: "demorou a responder". */
+  reason: string
+  pending: boolean
+  catalogs: { type: string; id: string; name: string; section?: string }[]
+}
+
+/** Fileira de uma busca nos addons, já com o que ela achou. */
+export type AddonSearchRow = Pick<AddonCatalogRow, 'addon' | 'addon_name' | 'type' | 'id' | 'name' | 'section'> & { items: AddonItem[] }
+
 export interface AddonVideo {
   id: string
   title: string
@@ -1143,12 +1164,43 @@ export async function refreshAddon(id: string): Promise<AddonResult> {
   return post('/api/addons/refresh', { id })
 }
 
+/** ADD-05: em que pé está a instalação por código na TV. */
+export type AddonPairStatus = 'waiting' | 'received' | 'installed' | 'failed' | 'cancelled' | 'expired'
+
+export interface AddonPairAddon {
+  id: string
+  name: string
+  version: string
+  description: string
+  logo: string
+}
+
+export type AddonPairSent =
+  | { ok: true; status: 'received'; receipt: string; expires_in: number; poll_seconds: number; addon: AddonPairAddon }
+  | { ok: false; error: string; configure_url?: string }
+
+/** Envia a URL de um addon à TV que mostra `code`; quem instala é a TV. */
+export async function sendAddonToTv(code: string, url: string): Promise<AddonPairSent> {
+  return post('/api/addons/pair/send', { code, url })
+}
+
+/** O que a TV fez com o addon enviado, pelo recibo do envio. */
+export async function fetchAddonPairStatus(receipt: string): Promise<{
+  ok: boolean
+  status: AddonPairStatus
+  expires_in: number
+  addon: AddonPairAddon | null
+  error: string
+}> {
+  return post('/api/addons/pair/status', { receipt })
+}
+
 /** Página de configuração de um addon instalado (abre no navegador). */
 export async function configureAddon(id: string): Promise<{ ok: boolean; configure_url?: string; error?: string }> {
   return post('/api/addons/configure', { id })
 }
 
-export async function fetchAddonCatalogs(signal?: AbortSignal): Promise<{ ok: boolean; catalogs: AddonCatalogRow[]; sections?: AddonSection[] }> {
+export async function fetchAddonCatalogs(signal?: AbortSignal): Promise<{ ok: boolean; catalogs: AddonCatalogRow[]; sections?: AddonSection[]; unanswered?: AddonMiss[] }> {
   return get('/api/addons/catalogs', signal)
 }
 
@@ -1158,12 +1210,13 @@ function addonPath(...parts: string[]): string {
 
 export async function fetchAddonCatalog(
   row: Pick<AddonCatalogRow, 'addon' | 'type' | 'id'>,
-  opts: { skip?: number; genre?: string } = {},
+  opts: { skip?: number; genre?: string; search?: string } = {},
   signal?: AbortSignal,
-): Promise<{ ok: boolean; items: AddonItem[]; has_more?: boolean; next_skip?: number; error?: string }> {
+): Promise<{ ok: boolean; items: AddonItem[]; has_more?: boolean; next_skip?: number; error?: string; unanswered?: AddonMiss[] }> {
   const params = new URLSearchParams()
   if (opts.skip) params.set('skip', String(opts.skip))
   if (opts.genre) params.set('genre', opts.genre)
+  if (opts.search) params.set('q', opts.search)
   const query = params.toString()
   return get(`${addonPath('catalog', row.addon, row.type, row.id)}${query ? `?${query}` : ''}`, signal)
 }
@@ -1171,7 +1224,7 @@ export async function fetchAddonCatalog(
 export async function searchAddons(
   text: string,
   signal?: AbortSignal,
-): Promise<{ ok: boolean; rows: (Pick<AddonCatalogRow, 'addon' | 'addon_name' | 'type' | 'id' | 'name' | 'section'> & { items: AddonItem[] })[] }> {
+): Promise<{ ok: boolean; rows: AddonSearchRow[]; unanswered?: AddonMiss[] }> {
   return get(`/api/addons/search?q=${encodeURIComponent(text)}`, signal)
 }
 

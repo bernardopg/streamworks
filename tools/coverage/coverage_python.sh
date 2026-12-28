@@ -15,7 +15,7 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 cd "$root"
 
-python -m pytest tests -q --tb=short -W error \
+python -m pytest tests -q --tb=short -W error -n auto --dist worksteal \
   --ignore=tests/test_benchmarks.py \
   --cov=src --cov=tools --cov-branch \
   --cov-report=term:skip-covered \

@@ -16,7 +16,7 @@ import type { AddonCatalogRow } from '@/api/client'
 import { loadSectionCovers, mergeSections } from '@/lib/cinemaSections'
 import type { AddonSection } from '@/lib/cinemaSections'
 import { deferEffect } from '@/lib/deferEffect'
-import { asChannel, AUDIO_TEXT, tmdbImage, vodPlayback } from '@/lib/vod'
+import { asChannel, AUDIO_TEXT, episodeLabel, tmdbImage, vodPlayback } from '@/lib/vod'
 import type { VodPlayback } from '@/lib/vod'
 import { peekSeries, SERIES_INTENT_EVENT, takeSeries } from '@/lib/cinemaIntent'
 import { useBackToClose } from '@/hooks/useBackToClose'
@@ -30,6 +30,8 @@ interface Props {
 }
 
 type Tab = 'movies' | 'series' | 'recordings'
+
+const SORT_OPTIONS = [{ value: 'title', label: 'A–Z' }]
 
 const EMPTY_SUMMARY: VodSummary = {
   ok: true,
@@ -106,6 +108,10 @@ export default function CinemaPanel({ onPlay, onResume = onPlay, kids }: Props) 
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [country, setCountry] = useState('')
   const [genre, setGenre] = useState('')
+  // Quem ordena é o servidor. A escolha só aparece se ele tem a ordem padrão:
+  // o servidor antigo só sabe A–Z.
+  const [sort, setSort] = useState<'' | 'title'>('')
+  const [sortable, setSortable] = useState(false)
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -176,12 +182,13 @@ export default function CinemaPanel({ onPlay, onResume = onPlay, kids }: Props) 
       // O deslocamento é o que o servidor já entregou, não o que está em tela:
       // títulos repetidos são recolhidos na grade.
       const offset = append ? fetchedRef.current : 0
-      const options = { q: debouncedQuery, country, genre: activeGenre, section, limit: 60, offset }
+      const options = { q: debouncedQuery, country, genre: activeGenre, section, sort: sort || undefined, limit: 60, offset }
       const response = tab === 'movies'
         ? await fetchVodMovies(options)
         : (tab === 'recordings' ? await fetchVodRecordings(options) : await fetchVodSeries(options))
       if (requestId !== listRequestRef.current) return
       if (!response.available) throw new Error('O catálogo VOD ainda não está disponível.')
+      if (response.sort === 'featured') setSortable(true)
       fetchedRef.current = offset + response.items.length
       setFetched(fetchedRef.current)
       if (tab === 'series') {
@@ -202,9 +209,9 @@ export default function CinemaPanel({ onPlay, onResume = onPlay, kids }: Props) 
         setLoadingMore(false)
       }
     }
-  }, [activeGenre, country, debouncedQuery, section, tab])
+  }, [activeGenre, country, debouncedQuery, section, sort, tab])
 
-  useEffect(() => (vodHidden ? undefined : deferEffect(() => load(false))), [tab, debouncedQuery, country, activeGenre, section, vodHidden]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => (vodHidden ? undefined : deferEffect(() => load(false))), [tab, debouncedQuery, country, activeGenre, section, sort, vodHidden]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Capas dos cartões de seção: uma busca por seção. As fileiras dos addons e
   // o resumo do catálogo chegam em momentos diferentes, e a seção pode ganhar
@@ -323,6 +330,7 @@ export default function CinemaPanel({ onPlay, onResume = onPlay, kids }: Props) 
               {countryOptions.length > 0 && <FilterDropdown label="País" options={countryOptions} value={country} onChange={setCountry} />}
               {/* A seção já é um conjunto de gêneros: o filtro de gênero some nela. */}
               {!section && genreOptions.length > 0 && <FilterDropdown label="Gênero" options={genreOptions} value={genre} onChange={setGenre} />}
+              {sortable && <FilterDropdown label="Ordem" options={SORT_OPTIONS} value={sort} onChange={value => setSort(value === 'title' ? 'title' : '')} allLabel="Destaques" />}
             </div>
           </div>
         </div>
@@ -358,7 +366,7 @@ export default function CinemaPanel({ onPlay, onResume = onPlay, kids }: Props) 
       </p>
 
       {selectedMovie && <TitleDrawer alternatives={movieSources.filter(v => v.url !== selectedMovie.url && titleKey(v) === titleKey(selectedMovie))} item={selectedMovie} onClose={() => setSelectedMovie(null)} onPlay={(subtitles, first) => { setSelectedMovie(null); playVod(selectedMovie, 'movie', { subtitles, first }) }} onPlayChannel={(channel, variants) => { setSelectedMovie(null); onPlay(channel, variants) }} />}
-      {selectedSeries && <SeriesDrawer series={selectedSeries} onClose={() => setSelectedSeries(null)} onPlay={item => { setSelectedSeries(null); playVod(item, 'episode') }} />}
+      {selectedSeries && <SeriesDrawer key={selectedSeries.id} series={selectedSeries} onClose={() => setSelectedSeries(null)} onPlay={item => { setSelectedSeries(null); playVod(item, 'episode') }} />}
     </div>
   )
 }
@@ -622,14 +630,18 @@ function TitleDrawer({ item, alternatives, onClose, onPlay, onPlayChannel }: { i
   )
 }
 
-function SeriesDrawer({ series, onClose, onPlay }: { series: VodSeries; onClose: () => void; onPlay: (item: VodItem) => void }) {
+function SeriesDrawer({ series: opened, onClose, onPlay }: { series: VodSeries; onClose: () => void; onPlay: (item: VodItem) => void }) {
   const [season, setSeason] = useState<number | undefined>()
   const [seasons, setSeasons] = useState<{ season: number; episode_count: number }[]>([])
   const [items, setItems] = useState<VodItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [current, setCurrent] = useState<VodSeries | null>(null)
   const requestRef = useRef(0)
   const dialogRef = useDrawer(onClose)
+  // A série salva na biblioteca guarda a capa do dia em que foi salva. A ficha
+  // que vem com os episódios é a atual e completa a que abriu a página.
+  const series = { ...opened, meta: current?.meta ?? opened.meta, logo: current?.logo || opened.logo }
   const title = series.meta?.title || series.title
 
   const loadSeason = useCallback(async (selectedSeason?: number) => {
@@ -643,6 +655,7 @@ function SeriesDrawer({ series, onClose, onPlay }: { series: VodSeries; onClose:
       if (!response.available) throw new Error('Os episódios desta série ainda não estão disponíveis.')
       setSeasons(response.seasons)
       setItems(response.items)
+      setCurrent(response.series)
       setSeason(response.season)
     } catch (err) {
       if (requestId === requestRef.current) setError(err instanceof Error ? err.message : String(err))
@@ -662,10 +675,10 @@ function SeriesDrawer({ series, onClose, onPlay }: { series: VodSeries; onClose:
   return (
     <div className="pt-safe pb-safe pr-safe fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm" onMouseDown={event => { if (event.currentTarget === event.target) onClose() }}>
       <aside ref={dialogRef} role="dialog" aria-modal="true" aria-label={`Episódios de ${series.title}`} tabIndex={-1} className="h-full w-full max-w-2xl overflow-y-auto border-l border-white/10 bg-[#0b0b12] shadow-2xl">
-        <header className="sticky top-0 z-10 flex items-start gap-4 border-b border-white/10 bg-[#0b0b12]/95 p-5 backdrop-blur-xl"><div className="h-24 w-16 flex-shrink-0 overflow-hidden rounded-lg"><PosterImage logo={series.logo} title={title} meta={series.meta} sizes="64px" /></div><div className="min-w-0 flex-1"><div className="text-[10px] font-black uppercase tracking-[0.22em] text-violet-300">Série</div><h2 className="mt-1 text-2xl font-black leading-tight">{title}</h2><div className="mt-2 text-xs text-ink-500">{series.season_count} temporadas · {series.episode_count} episódios{series.meta?.status ? ` · ${series.meta.status}` : ''}</div></div><button onClick={onClose} aria-label="Fechar série" className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 text-ink-400 hover:text-white"><X /></button></header>
+        <header className="sticky top-0 z-10 flex items-start gap-4 border-b border-white/10 bg-[#0b0b12]/95 p-5 backdrop-blur-xl"><div className="h-24 w-16 flex-shrink-0 overflow-hidden rounded-lg"><PosterImage key={`${series.meta?.poster_path}|${series.logo}`} logo={series.logo} title={title} meta={series.meta} sizes="64px" /></div><div className="min-w-0 flex-1"><div className="text-[10px] font-black uppercase tracking-[0.22em] text-violet-300">Série</div><h2 className="mt-1 text-2xl font-black leading-tight">{title}</h2><div className="mt-2 text-xs text-ink-500">{series.season_count} temporadas · {series.episode_count} episódios{series.meta?.status ? ` · ${series.meta.status}` : ''}</div></div><button onClick={onClose} aria-label="Fechar série" className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 text-ink-400 hover:text-white"><X /></button></header>
         <Backdrop meta={series.meta} />
         {(series.meta || series.audio) && <div className="border-b border-white/10 p-5"><MetaDetails meta={series.meta} genres={series.genres} audio={series.audio} accent="violet" /></div>}
-        <div className="p-5"><SaveButton entry={{kind:"series", item:series}}/><div className="my-5 flex gap-2 overflow-x-auto">{seasons.map(item => <button key={item.season} onClick={() => void loadSeason(item.season)} aria-pressed={season === item.season} className={`min-h-10 flex-shrink-0 rounded-lg px-4 text-xs font-black ${season === item.season ? 'bg-violet-500 text-white' : 'border border-white/10 text-ink-400'}`}>Temporada {item.season} <span className="opacity-60">({item.episode_count})</span></button>)}</div>{loading ? <div className="py-16 text-center text-sm text-ink-500">Carregando episódios…</div> : error ? <div className="py-16 text-center" role="alert"><p className="text-sm text-red-200">{error}</p><button onClick={() => void loadSeason(season)} className="mt-4 min-h-10 rounded-lg border border-red-300/20 px-4 text-xs font-black text-red-100">Tentar novamente</button></div> : items.length === 0 ? <div className="py-16 text-center text-sm text-ink-500">Nenhum episódio encontrado nesta temporada.</div> : <div className="space-y-2">{items.map(item => <button key={item.id} onClick={() => onPlay(item)} className="group flex min-h-16 w-full items-center gap-4 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 text-left transition hover:border-violet-400/35 hover:bg-violet-500/10"><span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-violet-500/15 text-violet-300 group-hover:bg-violet-500 group-hover:text-white"><Play size={14} fill="currentColor" /></span><span className="min-w-0 flex-1"><strong className="line-clamp-1 text-sm">{item.title}</strong><span className="mt-1 block text-[11px] text-ink-500">Episódio {item.episode ?? '—'} {item.quality ? `· ${item.quality}` : ''}</span></span></button>)}</div>}</div>
+        <div className="p-5"><SaveButton entry={{kind:"series", item:series}}/><div className="my-5 flex gap-2 overflow-x-auto">{seasons.map(item => <button key={item.season} onClick={() => void loadSeason(item.season)} aria-pressed={season === item.season} className={`min-h-10 flex-shrink-0 rounded-lg px-4 text-xs font-black ${season === item.season ? 'bg-violet-500 text-white' : 'border border-white/10 text-ink-400'}`}>Temporada {item.season} <span className="opacity-60">({item.episode_count})</span></button>)}</div>{loading ? <div className="py-16 text-center text-sm text-ink-500">Carregando episódios…</div> : error ? <div className="py-16 text-center" role="alert"><p className="text-sm text-red-200">{error}</p><button onClick={() => void loadSeason(season)} className="mt-4 min-h-10 rounded-lg border border-red-300/20 px-4 text-xs font-black text-red-100">Tentar novamente</button></div> : items.length === 0 ? <div className="py-16 text-center text-sm text-ink-500">Nenhum episódio encontrado nesta temporada.</div> : <div className="space-y-2">{items.map(item => { const label = episodeLabel(item); const number = `Episódio ${item.episode ?? '—'}`; return <button key={item.id} onClick={() => onPlay(item)} className="group flex min-h-16 w-full items-center gap-4 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 text-left transition hover:border-violet-400/35 hover:bg-violet-500/10"><span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-violet-500/15 text-violet-300 group-hover:bg-violet-500 group-hover:text-white"><Play size={14} fill="currentColor" /></span><span className="min-w-0 flex-1"><strong className="line-clamp-1 text-sm">{label}</strong><span className="mt-1 block text-[11px] text-ink-500">{[label !== number && number, item.quality].filter(Boolean).join(' · ')}</span></span></button> })}</div>}</div>
       </aside>
     </div>
   )

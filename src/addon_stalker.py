@@ -165,6 +165,8 @@ class Secrets:
         era começo de palavra.
         """
         text = value[:_MAX_TEXT] if isinstance(value, str) else ""
+        # Surrogate isolado (``\\ud800`` no JSON) não cabe em UTF-8.
+        text = re.sub(r"[\ud800-\udfff]", " ", text)
         for _pass in range(_MAX_PASSES):
             clean = addon_contract.clean_text(text, _MAX_TEXT)
             clean = addon_contract.clean_text(self._pattern.sub("", clean), _MAX_TEXT)
@@ -538,7 +540,11 @@ class Portal:
         name = secrets.text(row.get("name"), 200)
         command = row.get("cmd")
         command = command.strip() if isinstance(command, str) else ""
-        if not name or not 0 < len(command) <= _MAX_LINK or not _valid(command):
+        if (
+            not name
+            or not 0 < len(command) <= _MAX_LINK
+            or not addon_contract.encodable(command)
+        ):
             return None
         group = groups.get(str(row.get("tv_genre_id")), "")
         if _flag(row.get("censored")):
@@ -548,7 +554,7 @@ class Portal:
         if (
             not isinstance(logo, str)
             or len(logo) > _MAX_LINK
-            or not _valid(logo)
+            or not addon_contract.encodable(logo)
             or secrets.reveals(logo)
         ):
             logo = ""
@@ -638,11 +644,6 @@ def _rank(failure: AddonFetchError) -> int:
     """Código HTTP vale menos que qualquer resposta do portal."""
     category = failure.category
     return _REASONS.index(category) if category in _REASONS else -1
-
-
-def _valid(text: str) -> bool:
-    """Sem surrogate isolado: ``\\ud800`` no JSON não vira UTF-8."""
-    return not re.search(r"[\ud800-\udfff]", text)
 
 
 def _adult_group(name: str) -> str:

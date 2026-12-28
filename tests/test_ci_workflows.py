@@ -193,6 +193,32 @@ def test_coverage_gate_is_enforced_in_ci() -> None:
     assert "-W error" in run
 
 
+def test_python_suite_runs_in_parallel_with_a_hashed_xdist() -> None:
+    """COV-21: os dois extremos da matriz usam todos os núcleos do runner."""
+    for name in ("pytest", "pytest-versions"):
+        run = "\n".join(step.get("run", "") for step in _ci_jobs()[name]["steps"])
+        assert "-n auto --dist worksteal" in run, name
+        assert "-W error" in run, name
+    action = (ACTIONS / "setup-python-env" / "action.yml").read_text(encoding="utf-8")
+    assert (
+        "pip install --require-hashes --no-deps "
+        "-r .github/ci-tools/requirements-xdist.txt" in action
+    )
+
+
+def test_hub_e2e_runs_every_playwright_project() -> None:
+    """Grupo do Playwright fora da matriz seria E2E que o CI deixa de rodar."""
+    config = (ROOT / "apps/hub/playwright.config.ts").read_text(encoding="utf-8")
+    projects = re.findall(r"\{ name: '(\w+)'", config)
+    job = _ci_jobs()["hub-e2e"]
+    assert job["strategy"]["matrix"]["project"] == projects
+    assert len(projects) == 3
+    # O último é o complemento dos outros: nenhum arquivo fica sem grupo.
+    assert "testIgnore: [recovery, fallbacks]" in config
+    run = "\n".join(step.get("run", "") for step in job["steps"])
+    assert '--project="$PROJECT"' in run
+
+
 def test_bun_cache_has_a_single_writer() -> None:
     writers = []
     for path in _workflow_files():
@@ -368,6 +394,7 @@ def test_production_python_dependencies_are_hash_pinned() -> None:
         "deploy/docker/requirements-docker.txt",
         "deploy/docker/requirements-build.txt",
         ".github/ci-tools/requirements-audit.txt",
+        ".github/ci-tools/requirements-xdist.txt",
     ):
         text = (ROOT / name).read_text(encoding="utf-8")
         blocks = re.split(r"\n(?=[A-Za-z0-9])", text.split("\n\n")[-1].strip())

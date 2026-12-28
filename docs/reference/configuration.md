@@ -190,8 +190,15 @@ minha-fonte|https://servidor.tv/lista.m3u|brasil|autenticada via env
 
 ### Addons
 
-Os addons instalados ficam em `data/addons.db`, não em `config/`. A única
-variável é `STREAMWORKS_ADDON_ALLOWED_HOSTS`: hosts (nome ou IP, separados
+Os addons instalados ficam em `data/addons.db`, não em `config/`.
+
+`STREAMWORKS_HUB_URL` é o endereço em que o celular abre a PWA deste servidor
+(por exemplo `https://hub.exemplo.ts.net`). Ela entra no QR que a TV mostra em
+[Instalar por código](../architecture/addons.md#instalar-por-código). Sem ela,
+o QR usa o endereço da LAN quando a TV fala direto com o servidor; pelo gateway
+a TV mostra só o código.
+
+`STREAMWORKS_ADDON_ALLOWED_HOSTS` lista os hosts (nome ou IP, separados
 por vírgula ou espaço) que o servidor aceita em `http` e em rede interna,
 para um addon próprio na LAN. Sem ela, só addons `https` em endereço público.
 Guia em [Addons](../integrations/addons.md).
@@ -398,7 +405,8 @@ Só 27% das entradas publicadas trazem `tvg-country`, então `regions` sozinho
 deixava os recortes por país quase vazios. `classified` usa a mesma
 `classify_category` da normalização, que reconstrói país e gênero a partir da
 curadoria de `channel_countries.txt`, do título, do sufixo do `tvg-id`, do grupo e
-da fonte:
+da fonte. Sem nenhum desses sinais, o nome de uma emissora brasileira conhecida
+(TV Senado, TV Câmara, RedeTV!) dá `br`:
 
 | Chave            | Valores                                                        |
 | ---------------- | -------------------------------------------------------------- |
@@ -700,6 +708,17 @@ Um canal ao vivo sem país não herda a maioria da lista. A exceção são os
 blocos de filmes do acervo linear (`Filmes - <gênero>`) de fontes
 predominantemente brasileiras. O VOD segue separado. A classificação depende
 dos metadados, sem inspeção do conteúdo audiovisual.
+
+Para manter também as emissoras internacionais de notícias (Al Jazeera, BBC
+News, France 24, Euronews, DW...), acrescente `world-news`:
+`IPTV_COUNTRY_SCOPE=br,us-sports,world-news`. Ele aceita só as linhas de
+`config/channel_countries.txt` com a nota `world-news` no terceiro campo
+(`qa|al-jazeera|world-news`), reconhecidas pelo título, e grava em `tvg-country`
+o país da emissora, mesmo que a lista declare outro. Os demais canais desses
+países continuam fora, e canais generalistas da curadoria, como a RAI Italia, não
+têm a nota. Para incluir uma emissora, acrescente a linha com a nota. Sem
+`world-news` no ajuste, essas emissoras ficam fora do recorte por serem
+estrangeiras. O valor também funciona sem `us-sports`.
 
 Para voltar ao recorte anterior, use `br`. Incluir `us` libera o país inteiro.
 

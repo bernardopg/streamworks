@@ -57,12 +57,18 @@ O CI é o **GitHub Actions** hospedado (`.github/workflows/`, detalhes em
 comandos abaixo são a reprodução local dos gates, não um substituto do check
 `CI ok` do PR.
 
-O pipeline só passa com os comandos abaixo. Rode-os **antes** de dizer que um
-trabalho terminou; eles são baratos e nenhum é opcional.
+O pipeline só passa com os comandos abaixo, e nenhum é opcional.
+
+**Ciclo recomendado:** na máquina, rode só os testes do que mudou
+(`pytest tests/test_<módulo>.py -q -W error`) e, no fim, uma vez, `ruff`, `mypy`
+e os testes dos módulos tocados. A suíte completa e o piso de cobertura ficam
+com o CI do PR, que roda as duas versões do Python em paralelo. O trabalho só
+termina com o `CI ok` verde. Rode a suíte completa na máquina quando a mudança
+for transversal (`tests/conftest.py`, dependências) ou não houver PR.
 
 ```bash
-pytest tests -q --tb=short -W error --ignore=tests/test_benchmarks.py \
-  --cov=src --cov-branch --cov-fail-under=93
+pytest tests -q --tb=short -W error -n auto --dist worksteal \
+  --ignore=tests/test_benchmarks.py --cov=src --cov-branch --cov-fail-under=93
 ruff check src tests tools
 ruff format --check src tests tools
 mypy src
@@ -80,6 +86,12 @@ cd apps/android && ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daem
 
 `pytest` (gate de cobertura) roda na imagem **3.11**; `pytest-versions` reexecuta
 a suíte na **3.15**. Vale o piso: não use sintaxe ou tipagem indisponível em 3.11.
+
+`-n auto` é do `pytest-xdist`, instalado uma vez no `.venv` com
+`python -m pip install --require-hashes --no-deps -r .github/ci-tools/requirements-xdist.txt`.
+Cada processo pega testes de qualquer arquivo, em qualquer ordem: teste novo não
+usa porta fixa, arquivo fora de `tmp_path` nem global de módulo sem `monkeypatch`,
+e o valor de `parametrize` não pode mudar entre execuções (hora, `set`, sorteio).
 
 ## Armadilhas que já reprovaram o pipeline
 
@@ -270,9 +282,9 @@ hierarquia roadmap → milestone → épico → tarefa.
 ## Antes de declarar concluído
 
 1. Rode os gates da tabela para o que você tocou (ou diga explicitamente que não
-   rodou e por quê).
+   rodou e por quê). A suíte completa pode ficar com o CI do PR.
 2. Se adicionou código em `src/`, confirme `TOTAL ... 93%` ou mais na saída da
-   cobertura.
+   cobertura, na máquina ou no job `pytest` do PR.
 3. Se mexeu em `apps/hub`, rode `npm run build` — `build-hub` depende de
    `eslint`, `typescript` e `vitest`.
 4. Se a mudança fecha passo ou critério de uma tarefa de `.tasks/`, atualize a

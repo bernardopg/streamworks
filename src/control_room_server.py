@@ -720,6 +720,7 @@ import addon_fetch  # noqa: E402
 import addon_hub  # noqa: E402
 import addon_list_artwork  # noqa: E402
 import addon_lists  # noqa: E402
+import addon_pairing  # noqa: E402
 import addon_torrent  # noqa: E402
 from addon_registry import AddonRegistry  # noqa: E402
 import device_tokens  # noqa: E402
@@ -4676,19 +4677,27 @@ def _live_view(
 
 def _warm_catalog(store: ChannelStore) -> None:
     """Carrega no boot o que responde às telas: o índice ou, sem ele, a loja."""
-    index = _active_channel_index()
+    index = _request_index("playlists=functional")
     if index is None:
         store.refresh()
         return
-    _live_view(index, *_live_selection("functional")).facets(channel_index.Filters())
+    index.facets(channel_index.Filters())
 
 
-def _request_index(query: str) -> channel_index.ChannelIndex | None:
+def _request_index(
+    query: str, *, ended: bool = False
+) -> channel_index.ChannelIndex | None:
+    """Índice das listas pedidas, sem os jogos que já terminaram (CAT-10).
+
+    ``ended`` mantém os encerrados: a busca por chave atende favoritos e
+    histórico, que não somem quando o jogo acaba.
+    """
     index = _active_channel_index()
-    selection = parse_qs(query).get("playlists")
-    if index is None or not selection:
-        return index
-    return _live_view(index, *_live_selection(selection[0]))
+    if index is None:
+        return None
+    if selection := parse_qs(query).get("playlists"):
+        index = _live_view(index, *_live_selection(selection[0]))
+    return index if ended else index.ongoing(time.time())
 
 
 def _active_channel_index() -> channel_index.ChannelIndex | None:
@@ -4939,17 +4948,23 @@ def _index_group(
 
 
 def _index_categories(
-    index: channel_index.ChannelIndex, *, filtered: bool = False
+    index: channel_index.ChannelIndex, *, filtered: bool = False, country: str = ""
 ) -> list[dict]:
-    """Abas = categorias com canais funcionando, mais destaque e "todos"."""
-    filters = channel_index.Filters()
+    """Abas = categorias com canais funcionando, mais destaque e "todos".
+
+    ``country`` é o filtro de ``/api/channel-groups``: quem lista as categorias
+    com um país recebe aqui o mesmo total da lista (CAT-10).
+    """
+    filters = _index_filters({"country": country})
     counts = {item["value"]: item["count"] for item in index.facets(filters)["genre"]}
     tabs = [
         {
             "slug": "destaque",
             "title": "Em Destaque",
-            "count": len(_index_featured_groups(index, channel_index.Filters()))
-            if filtered
+            "count": len(
+                _index_featured_groups(index, _index_filters({"country": country}))
+            )
+            if filtered or country
             else 24,
         }
     ]
@@ -5646,6 +5661,8 @@ _MUTATING_PATHS = {
     PLAYBACK_EVENTS_PATH,
     # Instalar, alterar e remover addon: só com o token de controle.
     *_ADDON_POST_PATHS,
+    # Instalar addon na TV por código (ADD-05).
+    *addon_pairing.DEVICE_SCOPES,
     # Lista por arquivo: corpo grande, só pela LAN com o token do Hub.
     addon_lists.UPLOAD_PATH,
     *_PIPELINE_ENDPOINTS,
@@ -5664,6 +5681,8 @@ _DEVICE_SCOPED_PATHS = {
     # ADD-05: instalar, alterar e remover addon pelo aparelho, só com o
     # escopo "addons", que não vem no token padrão.
     **dict.fromkeys(_ADDON_POST_PATHS, "addons"),
+    # A TV pede o código e recebe a URL com o escopo padrão; enviar é "addons".
+    **addon_pairing.DEVICE_SCOPES,
 }
 
 
@@ -8259,7 +8278,7 @@ def _playlists_payload(store: ChannelStore | None = None) -> dict:
         )
     index = _active_channel_index()
     if index is not None:
-        live = _live_view(index, *_live_selection("functional"))
+        live = _live_view(index, *_live_selection("functional")).ongoing(time.time())
         # Contar canais distintos depois da filtragem. O M3U também inclui
         # filmes e várias fontes da mesma emissora.
         working = live.query(channel_index.Filters(), limit=len(live.cards)).cards
@@ -8277,7 +8296,7 @@ def _playlists_payload(store: ChannelStore | None = None) -> dict:
                 item["live_entries"] = len(
                     {by_url[url] for url in urls if url in by_url}
                 )
-        us = _live_view(index, *_live_selection("us-sports"))
+        us = _live_view(index, *_live_selection("us-sports")).ongoing(time.time())
         items.append(
             {
                 "slug": "us-sports",
@@ -8625,6 +8644,10 @@ def _addon_hub() -> addon_hub.AddonHub:
                 ),
             )
         return _ADDON_HUB[1]
+
+
+#: Códigos abertos para instalar addon na TV: só na memória, de propósito.
+_ADDON_PAIRING = addon_pairing.PairingDesk()
 
 
 def _new_list_store() -> addon_lists.ListStore:
@@ -9044,6 +9067,8 @@ def make_handler(
                 text = query.get("q", [""])[0].strip()
                 country = query.get("country", [""])[0].strip()
                 genre = query.get("genre", [""])[0].strip()
+                # CAT-09: ``title`` pede A–Z; sem ele, a ordem padrão.
+                sort = query.get("sort", [""])[0].strip()
                 if parsed.path.endswith("/recordings"):
                     result = vod_store.recordings(
                         query=text,
@@ -9051,6 +9076,7 @@ def make_handler(
                         genre=genre,
                         limit=limit,
                         offset=offset,
+                        sort=sort,
                     )
                 else:
                     result = vod_store.movies(
@@ -9062,6 +9088,7 @@ def make_handler(
                         limit=limit,
                         offset=offset,
                         view=query.get("view", [""])[0],
+                        sort=sort,
                     )
                 json_response(self, {"ok": True, **result})
                 return
@@ -9081,6 +9108,7 @@ def make_handler(
                     limit=limit,
                     offset=offset,
                     view=query.get("view", [""])[0],
+                    sort=query.get("sort", [""])[0].strip(),
                 )
                 json_response(self, {"ok": True, **result})
                 return
@@ -9119,17 +9147,20 @@ def make_handler(
                 and (index := _request_index(parsed.query)) is not None
             ):
                 categories_index = index
+                categories_query = _flat_query(parse_qs(parsed.query))
+                categories_country = categories_query.get("country", "")
                 _index_route(
                     self,
                     index,
                     parsed.path,
-                    {},
+                    {"country": categories_country} if categories_country else {},
                     lambda: {
                         "ok": True,
                         "run_id": categories_index.run_id,
                         "categories": _index_categories(
                             categories_index,
-                            filtered="playlists" in parse_qs(parsed.query),
+                            filtered="playlists" in categories_query,
+                            country=categories_country,
                         ),
                         "source": "channel_index",
                     },
@@ -9173,7 +9204,7 @@ def make_handler(
             if parsed.path == "/api/channel-groups/lookup":
                 lookup_query = parse_qs(parsed.query)
                 keys = _lookup_keys(lookup_query.get("keys", [""])[0])
-                index = _request_index(parsed.query)
+                index = _request_index(parsed.query, ended=True)
                 if index is not None:
                     # Sem ``memo``: cada pessoa pede as próprias chaves, e
                     # achar os cards custa um dicionário por chave.
@@ -9791,6 +9822,16 @@ def make_handler(
                     status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                 )
                 return
+            if (
+                parsed.path in addon_pairing.DEVICE_SCOPES
+                and size > addon_pairing.MAX_BODY_BYTES
+            ):
+                json_response(
+                    self,
+                    {"ok": False, "error": "corpo grande demais"},
+                    status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                )
+                return
             if parsed.path == addon_lists.UPLOAD_PATH:
                 self._addon_list_upload(parsed, size)
                 return
@@ -9959,6 +10000,24 @@ def make_handler(
                     )
                     json_response(
                         self, addon_body, status=addon_status, cache_control="no-store"
+                    )
+                    return
+
+                if parsed.path in addon_pairing.DEVICE_SCOPES:
+                    pair_status, pair_body = addon_pairing.handle_post(
+                        _ADDON_PAIRING,
+                        _addon_hub().registry.inspect,
+                        parsed.path,
+                        payload,
+                        page=lambda code: addon_pairing.page_url(
+                            code,
+                            configured=os.environ.get("STREAMWORKS_HUB_URL", ""),
+                            host=self.headers.get("Host", ""),
+                            proto=self.headers.get("X-Forwarded-Proto", ""),
+                        ),
+                    )
+                    json_response(
+                        self, pair_body, status=pair_status, cache_control="no-store"
                     )
                     return
 

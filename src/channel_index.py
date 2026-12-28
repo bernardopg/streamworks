@@ -31,6 +31,7 @@ import json
 import re
 import sqlite3
 import threading
+import time
 import unicodedata
 from array import array
 from bisect import bisect_right
@@ -44,6 +45,7 @@ from sys import intern
 from typing import Any
 
 import channel_families
+import sports_events
 import validation_outcome
 
 SCHEMA_VERSION = 1
@@ -456,6 +458,9 @@ class ChannelIndex:
         self.generation = ""
         self._memo: dict[Hashable, Any] = {}
         self._memo_lock = threading.Lock()
+        #: Último recorte sem eventos encerrados e quantos ele tirou.
+        #: ``None`` é o próprio índice: guardá-lo aqui o prenderia num ciclo.
+        self._ongoing: tuple[int, ChannelIndex | None] = (0, None)
 
     def _dimension_bits(self) -> dict[str, dict[str, int]]:
         positions: dict[str, dict[str, array[int]]] = {
@@ -486,12 +491,59 @@ class ChannelIndex:
             for position, variant in enumerate(card.variants, offset):
                 if keep(card, variant):
                     kept.append(position)
+        return self._masked(_bits(kept, self._width))
+
+    def _masked(self, accepted: int) -> ChannelIndex:
         clone = copy(self)
         for name in _DERIVED:
             clone.__dict__.pop(name, None)
-        clone._mask = self._mask & _bits(kept, self._width)
+        clone._mask = self._mask & accepted
         clone._reset()
         return clone
+
+    @cached_property
+    def _event_ends(self) -> list[tuple[float, int]]:
+        """``(fim, fonte)`` dos eventos de esporte com data no nome, por fim."""
+        now = time.time()
+        ends = []
+        for offset, card in zip(self._offsets, self._cards, strict=True):
+            if card.genre != "esportes" and not card.sports:
+                continue
+            for position, variant in enumerate(card.variants, offset):
+                end = sports_events.event_end(
+                    str(variant.get("title") or card.name),
+                    country=str(variant.get("country", "")),
+                    now=now,
+                )
+                if end is not None:
+                    ends.append((end, position))
+        return sorted(ends)
+
+    def ongoing(self, now: float) -> ChannelIndex:
+        """Recorte sem as fontes de eventos que já terminaram (CAT-10).
+
+        As rotas contam e listam por ele, então o número da categoria e a lista
+        saem do mesmo conjunto. Só o último recorte fica guardado: cada um leva
+        as próprias respostas, e o conjunto só cresce até o próximo run.
+        """
+        ended = bisect_right(self._event_ends, now, key=lambda event: event[0])
+        with self._memo_lock:
+            count, view = self._ongoing
+        if count == ended:
+            return view or self
+        gone = _bits(
+            (position for _, position in self._event_ends[:ended]), self._width
+        )
+        view = None
+        if gone & self._mask:
+            view = self._masked(self._low & ~gone)
+            view.generation = f"{self.generation}-e{ended}"
+            # Evento não é emissora: a lista delas não muda, e refazê-la
+            # varreria todos os cards.
+            view.__dict__["networks"] = self.networks
+        with self._memo_lock:
+            self._ongoing = (ended, view)
+        return view or self
 
     @cached_property
     def cards(self) -> list[Card]:

@@ -105,7 +105,8 @@ construído: ele existe porque o Dependabot não atualiza imagens citadas em
 `FROM`. Os jobs leem a imagem com `tools/ci/ci_image.sh <estágio>`.
 
 O job `hub-e2e` compila o renderer e executa Chromium e Electron com Playwright
-em Linux headless. O smoke Web cobre recuperação de backend em inicialização; o
+em Linux headless. Ele roda em três runners, um por grupo do `projects` de
+`apps/hub/playwright.config.ts`; arquivo novo cai no grupo `demais`. O smoke Web cobre recuperação de backend em inicialização; o
 smoke Electron reutiliza o mesmo perfil em dois starts e verifica a bridge,
 token de controle, IPCs e URL final. O job também monta o pacote Linux
 (`npm run package:linux:dir`), e `packagedElectron.spec.ts` o abre com a pasta
@@ -185,7 +186,9 @@ juntos; se uma versão nova trouxer uma dependência que não está no arquivo, 
 `docker-deps`, o `portable-python` ou o `pip-audit` falham no próprio PR, e o
 arquivo é regenerado com `uv pip compile --generate-hashes` (comando no
 cabeçalho de cada arquivo). `requirements-dev.txt` fixa só versão: é ambiente
-de CI e desenvolvimento, nunca é distribuído.
+de CI e desenvolvimento, nunca é distribuído. O
+`.github/ci-tools/requirements-xdist.txt` é instalado por cima dele com
+`--no-deps`, por isso não repete o pin do `pytest`.
 
 ## Matriz de versões suportadas
 
@@ -197,7 +200,8 @@ de CI e desenvolvimento, nunca é distribuído.
 | Java | 27 (Temurin, `setup-android`) | Roda o Gradle; AGP 9.5 + Kotlin 2.4 compilam com `JavaVersion.VERSION_26` |
 
 O job `pytest` mede cobertura no piso. O `pytest-versions` repete a suíte
-na versão mais nova do Python.
+na versão mais nova do Python. Os dois usam `pytest-xdist` com um processo por
+núcleo do runner (`-n auto --dist worksteal`).
 
 ## Ensaio do pipeline em contêiner
 

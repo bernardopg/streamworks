@@ -224,9 +224,11 @@ jobs:
       # são a única prova de que 3.11 continua funcionando. O topo da matriz é
       # coberto por `pytest-versions`.
       - uses: ./.github/actions/setup-python-env
+      # Um processo por núcleo; `worksteal` redistribui a fila de quem atrasa.
+      # O pytest-cov soma os processos antes de conferir o piso.
       - name: pytest (gate de 93% com branch coverage)
         run: |
-          pytest tests -q --tb=short -W error \
+          pytest tests -q --tb=short -W error -n auto --dist worksteal \
             --ignore=tests/test_benchmarks.py \
             --junitxml=pytest-report.xml --cov=src --cov-branch \
             --cov-fail-under=93 --cov-report=xml --cov-report=lcov:python.lcov \
@@ -267,7 +269,7 @@ jobs:
           python-version: "3.15"
       - run: python --version
       - run: |
-          pytest tests -q --tb=short -W error \
+          pytest tests -q --tb=short -W error -n auto --dist worksteal \
             --ignore=tests/test_benchmarks.py --junitxml=pytest-report.xml
 
   python-benchmarks:
@@ -401,9 +403,15 @@ jobs:
           exit "$rc"
 
   hub-e2e:
-    name: Hub E2E (Chromium + Electron)
+    name: Hub E2E (${{ matrix.project }})
+    # Os grupos são os `projects` do playwright.config.ts; juntos cobrem todos
+    # os arquivos de e2e/ (tests/test_ci_workflows.py confere os nomes).
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [recuperacao, alternativas, demais]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -431,13 +439,14 @@ jobs:
       - working-directory: apps/hub
         env:
           STREAMWORKS_HUB_PACKAGE: dist/linux-unpacked
+          PROJECT: ${{ matrix.project }}
         run: |
           npm run package:linux:dir
-          xvfb-run --auto-servernum npm run test:e2e
+          xvfb-run --auto-servernum npm run test:e2e -- --project="$PROJECT"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: hub-e2e-results
+          name: hub-e2e-results-${{ matrix.project }}
           compression-level: 0
           path: apps/hub/test-results/
           retention-days: 7

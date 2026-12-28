@@ -64,8 +64,7 @@ _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]{1,64})?$")
 _INFO_HASH_RE = re.compile(r"^(?:[0-9a-fA-F]{40}|[A-Za-z2-7]{32})$")
 _YOUTUBE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _LANG_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$")
-#: Controles e surrogate isolado, que o JSON aceita e o UTF-8 e o SQLite não.
-_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f\ud800-\udfff]+")
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]+")
 
 
 _QUALITY_RULES = (
@@ -278,6 +277,19 @@ def valid_content_id(value: object) -> str:
     return candidate
 
 
+def encodable(value: object) -> bool:
+    """O texto (ou documento) cabe em UTF-8?
+
+    JSON aceita um surrogate isolado (``U+D800``), que o Python lê e o UTF-8
+    recusa: sem esta conferência a falha só aparece ao gravar ou responder.
+    """
+    try:
+        json.dumps(value, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def normalize_base_url(url: object) -> str:
     """Devolve a base do addon a partir do que o usuário colou.
 
@@ -291,6 +303,8 @@ def normalize_base_url(url: object) -> str:
     candidate = url.strip()
     if not candidate or len(candidate) > MAX_URL_LENGTH:
         raise AddonContractError("URL do addon vazia ou longa demais")
+    if not encodable(candidate):
+        raise AddonContractError("URL do addon com caractere inválido")
     if _CONTROL_RE.search(candidate) or " " in candidate:
         raise AddonContractError("URL do addon com caractere inválido")
     if candidate.lower().startswith("stremio://"):
