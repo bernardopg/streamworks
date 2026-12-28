@@ -109,3 +109,27 @@ it('reconhece o backend, o job e os ajustes sem expor valores de segredo', async
     expect(secret).not.toHaveProperty('value')
   }
 })
+
+it('conecta um servidor remoto, toca pelo proxy e devolve o progresso', async () => {
+  const form = { kind: 'jellyfin', name: 'Casa', url: 'http://jf.invalid', username: 'Ana', password: 'x' } as const
+  expect((await api.testRemoteServer(form)).server.libraries).toContain('Filmes')
+  const added = (await api.addRemoteServer(form)).addon
+  expect(added).toMatchObject({ name: 'Casa', enabled: true })
+  expect((await api.loginRemoteServer(added?.id ?? '', { username: 'Ana', password: 'x' })).ok).toBe(true)
+  const contract = (name: string) => JSON.parse(readFileSync(resolve(__dirname, '../../../../../../tests/fixtures/contracts', name + '.json'), 'utf8'))
+  const [stream] = contract('addons-streams-remote').streams as api.AddonStream[]
+  expect(api.isServerStream(stream.url ?? '')).toBe(true)
+  expect(api.serverStreamUrl(stream.url)).toBe(window.location.origin + stream.url)
+  expect(await api.reportRemoteProgress({ stream: stream.url ?? '', event: 'pause', position: 1, duration: 2 }, true)).toBe(true)
+  const servers = contract('addons-with-servers').servers as Record<string, api.RemoteServerInfo>
+  expect(servers[added?.id ?? '']).toMatchObject({ kind: 'jellyfin', credential: true, progress: true })
+  const login = await api.startPlexLogin()
+  expect(login.link).toBe('https://plex.tv/link')
+  expect((await api.fetchPlexLogin(login.flow)).servers).toMatchObject([{ name: 'Casa', owned: true }])
+  await api.cancelPlexLogin(login.flow)
+})
+
+it('o progresso que não chega não derruba a reprodução', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('rede')))
+  expect(await api.reportRemoteProgress({ stream: '/x', event: 'stop', position: 1, duration: 2 })).toBe(false)
+})

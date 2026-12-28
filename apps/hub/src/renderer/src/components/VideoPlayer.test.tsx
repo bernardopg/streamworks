@@ -81,9 +81,9 @@ function makeEmitter() {
 vi.mock('@/api/client', () => ({
   // Os testes instalam window.electron fake, então o player segue o caminho Electron.
   isElectron: () => Boolean((window as unknown as { electron?: unknown }).electron),
-  isServerStream: (url: string) => url.includes('/api/addons/torrent/'),
+  isServerStream: (url: string) => /\/api\/addons\/(torrent|remote)\//.test(url),
   proxyUrl: (url: string, context?: string) =>
-    url.includes('/api/addons/torrent/') ? url : (window as unknown as { electron?: unknown }).electron
+    /\/api\/addons\/(torrent|remote)\//.test(url) ? url : (window as unknown as { electron?: unknown }).electron
       ? `iptv://stream?url=${encodeURIComponent(url)}${context ? `&context=${context}` : ''}`
       : `/hls-proxy?url=${encodeURIComponent(url)}`,
   hlsTsProxyUrl: (url: string, context?: string) =>
@@ -95,6 +95,7 @@ vi.mock('@/api/client', () => ({
       ? `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}${context ? `&context=${context}` : ''}`
       : `/stream-transcode?url=${encodeURIComponent(url)}${vod ? '&vod=1' : ''}`,
   fetchAddonStreams: vi.fn(),
+  reportRemoteProgress: vi.fn().mockResolvedValue(true),
   fetchChannels: vi.fn(),
   fetchGuide: vi.fn().mockResolvedValue({ ok: true, ready: true, guide: {} }),
   apiProbe: vi.fn().mockResolvedValue({ ok: true, status: 200 }),
@@ -1391,6 +1392,30 @@ describe('VideoPlayer - probe e estados de erro', () => {
     const url = 'http://backend.test/api/addons/torrent/bilhete.1.9.ab/filme.mp4'
     renderPlayer({ channel: channel({ url }) })
     await waitFor(() => expect(getVideo().getAttribute('src')).toBe(url))
+  })
+
+  it('servidor remoto: pede o endereço de agora e devolve por ele o progresso', async () => {
+    removeElectron()
+    const { fetchAddonStreams, reportRemoteProgress } = await import('@/api/client')
+    const saved = 'http://backend.test/api/addons/remote/velho.1.a.b/video.mp4'
+    const fresh = 'http://backend.test/api/addons/remote/novo.2.a.b/video.mp4'
+    vi.mocked(fetchAddonStreams).mockResolvedValueOnce({
+      ok: true, addons: [],
+      streams: [{ addon: 'servidor.1', name: 'Original', title: 'a', playable: true, url: fresh } as never],
+    })
+    const temporary = { type: 'movie', id: 'servidor:1:movie:x', addon: 'servidor.1', name: 'Original', title: 'a', position: 0 }
+    const base = channel()
+    const { unmount } = renderPlayer({ channel: { ...base, url: saved, temporary, catalog: { ...base.catalog, kind: 'movie' } } })
+    await waitFor(() => expect(getVideo().getAttribute('src')).toBe(fresh))
+    const video = getVideo()
+    Object.defineProperty(video, 'duration', { configurable: true, value: 600 })
+    Object.defineProperty(video, 'currentTime', { configurable: true, writable: true, value: 30 })
+    fireEvent(video, new Event('playing'))
+    fireEvent(video, new Event('pause'))
+    unmount()
+    expect(vi.mocked(reportRemoteProgress).mock.calls.map(([report]) => [report.stream, report.event, report.position])).toEqual([
+      [fresh, 'start', 30], [fresh, 'pause', 30], [fresh, 'stop', 30],
+    ])
   })
 
   function manifestError(code: number, errorCode: string) {
