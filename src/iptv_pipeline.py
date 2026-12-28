@@ -105,6 +105,7 @@ from iptv_vod_metadata import enrich_from_env, title_restorer
 import channel_families
 import channel_reference
 import publish_guard
+from notice_slates import is_slate_detail
 from daily_network import DailyNetwork
 from stage_resources import StageResources
 import validation_outcome
@@ -10022,6 +10023,45 @@ def _apply_functional_hysteresis(
     }
 
 
+def _recheck_notice_slates(entries: Sequence[Entry], timeout: int) -> set[str]:
+    """Quais dos canais no ar continuam mostrando a placa numa segunda leitura.
+
+    Um painel no limite de conexões da conta pode mostrar "OFFLINE" por um
+    minuto; por isso a releitura usa uma conexão por host. Quem falhar de outro
+    jeito não conta como placa e segue para a sonda ativa.
+    """
+    if not entries:
+        return set()
+    feedback(f"validate: segunda leitura de {len(entries)} placas de aviso no ar")
+    pairs: list[tuple[str, str | None, dict[str, str]]] = [
+        (entry.url, extract_auth(entry.url)[1], entry_playback_headers(entry))
+        for entry in entries
+    ]
+
+    async def keep_going(_outcome: HttpValidationResult) -> None:
+        """Liga o modo contínuo: só nele o prazo do lote cancela os pedidos."""
+
+    with operation_phase("validate.notice_slates"):
+        checked, _stats = run_http_validation_batch(
+            on_live=keep_going,
+            urls=pairs,
+            timeout_seconds=max(
+                1, min(timeout, DEFAULT_HTTP_PREFLIGHT_TIMEOUT_EFFECTIVE)
+            ),
+            user_agent=USER_AGENT,
+            max_connections=16,
+            max_per_host=1,
+            max_bytes=max(1024, DEFAULT_HTTP_MAX_BYTES),
+            batch_deadline_seconds=DEFAULT_HTTP_PREFLIGHT_BATCH_DEADLINE,
+        )
+    back = {
+        url for url, outcome in checked.items() if not is_slate_detail(outcome.detail)
+    }
+    still = {entry.url for entry in entries} - back
+    feedback(f"validate: placas confirmadas={len(still)} voltaram={len(back)}")
+    return still
+
+
 def _summarize_validation_outcomes(
     results: list[tuple[Entry, bool, str]],
     *,
@@ -12143,11 +12183,23 @@ def validate_playlist(
 
     # O que está no ar só sai com dois testes. As transitórias já passaram pela
     # 2ª passagem; aqui entram o 404, a recusa, o resultado de cache e o cofre.
+    # A placa de aviso abre e decodifica: a sonda ativa a aprovaria. O segundo
+    # teste dela é outra leitura do começo do vídeo, e só quem deixou de
+    # mostrar a placa segue para a sonda.
+    still_slates = _recheck_notice_slates(
+        [
+            entry
+            for entry, ok, detail in results
+            if not ok and entry.url in on_air and is_slate_detail(detail)
+        ],
+        timeout,
+    )
     published_retry = [
         (index, entry, detail)
         for index, (entry, ok, detail) in enumerate(results)
         if not ok
         and entry.url in on_air
+        and entry.url not in still_slates
         and "deferred_retry=" not in detail
         and not entry_uses_drm(entry)
         and (
@@ -12348,6 +12400,9 @@ def validate_playlist(
     valid, grace_stats = _apply_functional_hysteresis(results, on_air, confirmed_dead)
     if CURRENT_DIR.parent.parent.name == ".staging":
         publish_guard.write_confirmed_dead(CURRENT_DIR, confirmed_dead & on_air)
+        publish_guard.write_confirmed_dead(
+            CURRENT_DIR, still_slates, publish_guard.NOTICE_SLATE_FILE
+        )
     if grace_stats["held"] or grace_stats["expired"]:
         feedback(
             f"validate: histerese manteve {grace_stats['held']:,} streams no "
