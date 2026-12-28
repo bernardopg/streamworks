@@ -17,7 +17,7 @@ contém somente instalação, visão geral e comandos de entrada.
 - [Organograma dos pipelines](architecture/pipelines-organograma.html) — visão interativa de fontes, streams, EPG, logos, catálogo e operações.
 - [Topologia da operação](architecture/minimal-topology.md) — por que os timers ficam e o que saiu.
 - [Playback](architecture/playback.md) — HLS, MPEG-TS, DASH, transcode e mpv.
-- [Addons: arquitetura](architecture/addons.md) — contrato, agregador, motor de torrent e riscos.
+- [Addons: arquitetura](architecture/addons.md) — contrato, agregador, motor de torrent, contas debrid e riscos.
 - [Autenticação do catálogo e contrato v2](catalog-auth-v2.md) — modelo de ameaça, tokens e chunks.
 
 ## Operação e referência
