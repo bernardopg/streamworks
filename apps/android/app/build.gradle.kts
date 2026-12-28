@@ -203,8 +203,8 @@ dependencies {
     implementation("androidx.media3:media3-cast:1.11.1")
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     baselineProfile(project(":baselineprofile"))
-    implementation("androidx.fragment:fragment-ktx:1.9.1")
-    implementation("androidx.mediarouter:mediarouter:1.9.0")
+    implementation("androidx.fragment:fragment-ktx:1.9.2")
+    implementation("androidx.mediarouter:mediarouter:1.9.1")
     implementation("com.google.android.gms:play-services-cast-framework:23.0.0")
 
     // Rede + serialização + imagens.
