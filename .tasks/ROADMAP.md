@@ -59,7 +59,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M5 — Pipeline em memória limitada | 7 | 1 | 3 | 64% |
 | M6 — Configuração ao vivo | 7 | 1 | 0 | 88% |
 | M7 — Hub e PWA: plataforma e distribuição | 11 | 1 | 5 | 65% |
-| M8 — Addons, provedores do usuário e servidores remotos | 15 | 4 | 7 | 58% |
+| M8 — Addons, provedores do usuário e servidores remotos | 15 | 5 | 6 | 58% |
 | M9 — Catálogo único classificado e em produção | 12 | 1 | 1 | 86% |
 | M10 — Operação contínua e observável | 4 | 1 | 2 | 57% |
 | M11 — App nativo para iOS por sideload | 0 | 0 | 6 | 0% |
@@ -80,7 +80,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | [S09](sprints/S09.md) | 2027-03-25 a 2027-04-07 | 6/7 | 1 | 86% |
 | [S10](sprints/S10.md) | 2027-04-08 a 2027-04-21 | 4/6 | 1 | 67% |
 | [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | 1/6 | 1 | 17% |
-| [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 3/11 | 1 | 27% |
+| [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 3/11 | 2 | 27% |
 | [S13](sprints/S13.md) | 2027-01-11 a 2027-01-24 | 0/5 | 0 | 0% |
 | [S14](sprints/S14.md) | 2027-01-11 a 2027-01-24 | 0/8 | 0 | 0% |
 | [S15](sprints/S15.md) | 2026-12-27 a 2027-01-10 | 13/18 | 1 | 72% |
