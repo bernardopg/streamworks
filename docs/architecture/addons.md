@@ -362,13 +362,16 @@ guarda, relê e serve os canais como os das outras listas. Tipo `stalker` em
   os outros. Falha no meio mantém os canais anteriores.
 - **Link:** `create_link` a cada `GET /api/addons/streams`, sem cache. O stream
   leva `expires: true`, campo novo e aditivo: o player do Hub pede outro link a
-  cada abertura e a cada reconexão, até seis vezes sem o canal firmar. Canal sem link responde uma lista vazia e não conta como falha.
+  cada abertura e a cada reconexão, até seis vezes sem o canal firmar. Depois
+  do ar, o caminho de reserva (proxy, conversão) também recebe o link novo. Canal sem link responde uma lista vazia e não conta como falha.
 - **Guia:** `get_epg_info` vira XMLTV na hora e entra no índice das listas,
   pelo `xmltv_id` do canal ou por um id próprio.
 - **Credencial:** portal e MAC ficam em `data/addon_lists.db`. O MAC vai no
   cookie e o token no cabeçalho; os dois só seguem um redirecionamento no
   mesmo servidor. Nome, grupo, logo e guia passam por um filtro que tira o
-  MAC, em qualquer escrita aceita no cadastro, o host e o token da sessão. O link do fluxo é repassado como o portal o fez.
+  MAC, em qualquer escrita aceita no cadastro, o host e os últimos tokens,
+  também no meio de palavras e codificados. Portal que usa token com menos de 8
+  caracteres é recusado, porque filtrá-lo apagaria pedaço de nome. O link do fluxo é repassado como o portal o fez.
 
 ### Outros formatos de playlist
 
