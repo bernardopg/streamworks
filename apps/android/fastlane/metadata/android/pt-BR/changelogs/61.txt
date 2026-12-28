@@ -1,0 +1,1 @@
+O StreamWorks 1.28.0 abre mais rápido e monta o catálogo na TV em cerca de 1 minuto. O Cinema começa pelos destaques, mostra capa e episódios das séries e emenda o próximo. Addons entram na TV por QR ou código. O player troca de canal pela lista ao lado e pelos números do controle, e a busca junta canais, filmes e séries.
