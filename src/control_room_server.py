@@ -720,6 +720,7 @@ import addon_fetch  # noqa: E402
 import addon_hub  # noqa: E402
 import addon_list_artwork  # noqa: E402
 import addon_lists  # noqa: E402
+import addon_pairing  # noqa: E402
 import addon_torrent  # noqa: E402
 from addon_registry import AddonRegistry  # noqa: E402
 import device_tokens  # noqa: E402
@@ -5640,6 +5641,8 @@ _MUTATING_PATHS = {
     PLAYBACK_EVENTS_PATH,
     # Instalar, alterar e remover addon: só com o token de controle.
     *_ADDON_POST_PATHS,
+    # Instalar addon na TV por código (ADD-05).
+    *addon_pairing.DEVICE_SCOPES,
     # Lista por arquivo: corpo grande, só pela LAN com o token do Hub.
     addon_lists.UPLOAD_PATH,
     *_PIPELINE_ENDPOINTS,
@@ -5658,6 +5661,8 @@ _DEVICE_SCOPED_PATHS = {
     # ADD-05: instalar, alterar e remover addon pelo aparelho, só com o
     # escopo "addons", que não vem no token padrão.
     **dict.fromkeys(_ADDON_POST_PATHS, "addons"),
+    # A TV pede o código e recebe a URL com o escopo padrão; enviar é "addons".
+    **addon_pairing.DEVICE_SCOPES,
 }
 
 
@@ -8620,6 +8625,10 @@ def _addon_hub() -> addon_hub.AddonHub:
         return _ADDON_HUB[1]
 
 
+#: Códigos abertos para instalar addon na TV: só na memória, de propósito.
+_ADDON_PAIRING = addon_pairing.PairingDesk()
+
+
 def _new_list_store() -> addon_lists.ListStore:
     """Listas do usuário com as fichas do TMDB ligadas (ADD-17)."""
     lists = addon_lists.ListStore(DATA_DIR)
@@ -9784,6 +9793,16 @@ def make_handler(
                     status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                 )
                 return
+            if (
+                parsed.path in addon_pairing.DEVICE_SCOPES
+                and size > addon_pairing.MAX_BODY_BYTES
+            ):
+                json_response(
+                    self,
+                    {"ok": False, "error": "corpo grande demais"},
+                    status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                )
+                return
             if parsed.path == addon_lists.UPLOAD_PATH:
                 self._addon_list_upload(parsed, size)
                 return
@@ -9952,6 +9971,24 @@ def make_handler(
                     )
                     json_response(
                         self, addon_body, status=addon_status, cache_control="no-store"
+                    )
+                    return
+
+                if parsed.path in addon_pairing.DEVICE_SCOPES:
+                    pair_status, pair_body = addon_pairing.handle_post(
+                        _ADDON_PAIRING,
+                        _addon_hub().registry.inspect,
+                        parsed.path,
+                        payload,
+                        page=lambda code: addon_pairing.page_url(
+                            code,
+                            configured=os.environ.get("STREAMWORKS_HUB_URL", ""),
+                            host=self.headers.get("Host", ""),
+                            proto=self.headers.get("X-Forwarded-Proto", ""),
+                        ),
+                    )
+                    json_response(
+                        self, pair_body, status=pair_status, cache_control="no-store"
                     )
                     return
 

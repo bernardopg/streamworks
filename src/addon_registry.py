@@ -244,6 +244,21 @@ class AddonRegistry:
             raise AddonContractError(addon_fetch.error_message(exc.category)) from exc
         return addon_contract.parse_manifest(body)
 
+    def inspect(
+        self, url: object, *, internal: bool = False
+    ) -> tuple[str, dict[str, Any]]:
+        """Confere a URL e o manifesto sem instalar: ``(base, manifesto)``.
+
+        É a validação inteira da instalação (forma da URL, guarda de rede,
+        manifesto). O envio por código (ADD-05) usa a mesma.
+        """
+        base_url = str(url) if internal else addon_contract.normalize_base_url(url)
+        manifest = self._load_manifest(base_url)
+        if manifest.get("configuration_required") and not internal:
+            # A URL digitada é do próprio usuário: devolvê-la não vaza nada.
+            raise AddonNeedsConfiguration(addon_contract.configure_url(base_url))
+        return base_url, manifest
+
     def install(self, url: object, *, internal: bool = False) -> dict[str, Any]:
         """Instala (ou reinstala com outra configuração) um addon por URL.
 
@@ -251,11 +266,7 @@ class AddonRegistry:
         ``internal://…`` quem atende é o próprio servidor: a URL não vem do
         usuário e não passa pela normalização de URL de addon.
         """
-        base_url = str(url) if internal else addon_contract.normalize_base_url(url)
-        manifest = self._load_manifest(base_url)
-        if manifest.get("configuration_required") and not internal:
-            # A URL digitada é do próprio usuário: devolvê-la não vaza nada.
-            raise AddonNeedsConfiguration(addon_contract.configure_url(base_url))
+        base_url, manifest = self.inspect(url, internal=internal)
         now = int(self._clock())
         encoded = json.dumps(manifest, ensure_ascii=False, sort_keys=True)
         with self._connect() as connection:

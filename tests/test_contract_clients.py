@@ -11,6 +11,7 @@ from pathlib import Path
 
 import addon_fetch
 import addon_hub
+import addon_pairing
 import catalog_v3
 import channel_index
 import control_room_server as crs
@@ -198,6 +199,20 @@ def test_real_responses(tmp_path, monkeypatch):
             registry, fetch=fetch, clock=clock, stream_guard=lambda _: True
         )
         monkeypatch.setattr(crs, "_ADDON_HUB", (tmp_path, hub))
+        monkeypatch.setenv("STREAMWORKS_HUB_URL", "http://192.168.0.10:8472")
+        # Segredos sintéticos: regenerar os exemplos não grava bilhete real.
+        pair_secrets = iter(
+            ["bilhete-sintetico-do-aparelho", "recibo-sintetico-de-quem-enviou"]
+        )
+        monkeypatch.setattr(
+            crs,
+            "_ADDON_PAIRING",
+            addon_pairing.PairingDesk(
+                clock=clock,
+                make_code=lambda: "KTR4X9",
+                make_secret=lambda: next(pair_secrets),
+            ),
+        )
         seen = set()
 
         def request(route, body=None):
@@ -376,6 +391,20 @@ def test_real_responses(tmp_path, monkeypatch):
             capture("addons/update", {"id": key, "enabled": False})
             capture("addons/refresh", {"id": key})
             capture("addons/remove", {"id": key})
+            pair = capture("addons/pair", {})
+            ticket = {"ticket": pair["ticket"]}
+            capture("addons/pair/status", ticket)
+            sent = capture(
+                "addons/pair/send",
+                {"code": pair["code"], "url": "https://cinema.invalid/manifest.json"},
+            )
+            capture("addons/pair/status", ticket, name="addons-pair-status-received")
+            capture("addons/pair/finish", {**ticket, "installed": True})
+            capture(
+                "addons/pair/status",
+                {"receipt": sent["receipt"]},
+                name="addons-pair-status-installed",
+            )
         assert seen == set(FIXTURES.glob("*.json"))
 
 

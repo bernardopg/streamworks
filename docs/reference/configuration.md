@@ -190,8 +190,15 @@ minha-fonte|https://servidor.tv/lista.m3u|brasil|autenticada via env
 
 ### Addons
 
-Os addons instalados ficam em `data/addons.db`, não em `config/`. A única
-variável é `STREAMWORKS_ADDON_ALLOWED_HOSTS`: hosts (nome ou IP, separados
+Os addons instalados ficam em `data/addons.db`, não em `config/`.
+
+`STREAMWORKS_HUB_URL` é o endereço em que o celular abre a PWA deste servidor
+(por exemplo `https://hub.exemplo.ts.net`). Ela entra no QR que a TV mostra em
+[Instalar por código](../architecture/addons.md#instalar-por-código). Sem ela,
+o QR usa o endereço da LAN quando a TV fala direto com o servidor; pelo gateway
+a TV mostra só o código.
+
+`STREAMWORKS_ADDON_ALLOWED_HOSTS` lista os hosts (nome ou IP, separados
 por vírgula ou espaço) que o servidor aceita em `http` e em rede interna,
 para um addon próprio na LAN. Sem ela, só addons `https` em endereço público.
 Guia em [Addons](../integrations/addons.md).
