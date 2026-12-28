@@ -269,13 +269,18 @@ export default function App() {
         setCategoryData(prev => {
           const next = new Map(prev)
           next.set(slug, {
-            category: cat,
+            category: { ...cat, count: res.total },
             groups: res.groups,
             countries: res.countries ?? [],
             loaded: true,
           })
           return next
         })
+        // O menu repete o total da lista: entre as duas respostas um jogo pode
+        // terminar, e o número mudava ao abrir a categoria.
+        setCategories(prev => prev.some(item => item.slug === slug && item.count !== res.total)
+          ? prev.map(item => (item.slug === slug ? { ...item, count: res.total } : item))
+          : prev)
       } else {
         requestedCategorySlugs.current.delete(slug)
       }
