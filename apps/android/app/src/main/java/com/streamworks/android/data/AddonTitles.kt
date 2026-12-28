@@ -303,6 +303,19 @@ private fun AddonStream.playerLabel(): String {
         .filter { it.isNotEmpty() }.distinct().joinToString(" · ")
 }
 
+/** Fontes com o mesmo rótulo ganham número: quatro linhas "StreamWorks" não dizem qual já falhou. */
+private fun List<ChannelVariant>.numberRepeatedLabels(): List<ChannelVariant> {
+    val total = groupingBy { it.addonLabel }.eachCount()
+    val seen = mutableMapOf<String, Int>()
+    return map {
+        val label = it.addonLabel.orEmpty()
+        if (label.isEmpty() || total[label] == 1) return@map it
+        val number = (seen[label] ?: 0) + 1
+        seen[label] = number
+        it.copy(addonLabel = "$label ($number)")
+    }
+}
+
 private val KNOWN_QUALITIES = setOf("4K", "FHD", "HD", "SD")
 
 /**
@@ -326,7 +339,7 @@ fun List<AddonStream>.toPlaybackGroup(title: VodTitle, name: String): ChannelGro
                 addonLabel = stream.playerLabel(),
                 headers = stream.headers,
             ).also { AddonClearKeyStore.put(stream.url, stream.clear_keys) }
-        }
+        }.numberRepeatedLabels()
     val primary = variants.firstOrNull() ?: return null
     return ChannelGroup(
         key = title.id, display_name = name, brand = "", logo = title.logo, group = "Addons",

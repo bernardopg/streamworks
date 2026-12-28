@@ -464,7 +464,8 @@ internal fun CatalogScreen(
                 sections.SaveableStateProvider(if (tv) "tv" else section.name) {
                     if (navigation != null) LaunchedEffect(section) { navigation.restore(section) }
                     // Antes: a altura do título da fileira mais o espaço até os cartões.
-                    TvFocusMargin(before = 52.dp, after = 18.dp) { CatalogList(tv,
+                    // Na busca a barra fica por cima da lista, e o foco precisa parar abaixo dela.
+                    TvFocusMargin(before = if (searchOpen) 120.dp else 52.dp, after = 18.dp) { CatalogList(tv,
                         Modifier.fillMaxSize()
                             .then(if (tvSearch == null || overlayOpen || settingsOpen) Modifier else
                                 Modifier.tvSearchKeys({ vm.query.value }, { tvSearch.cancel(); vm.setQuery(it) }, {

@@ -15,7 +15,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.streamworks.android.data.AddonPairService
 import com.streamworks.android.data.AddonPairStatus
@@ -113,7 +115,11 @@ internal fun AddonPairContent(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (page.isNotEmpty()) PairQr(page)
                 Column(Modifier.weight(1f)) {
-                    Text(code, color = SW.VioletSoft, style = MaterialTheme.typography.headlineMedium)
+                    // Lido do sofá e copiado letra a letra no celular.
+                    Text(
+                        code, color = SW.TextPrimary, fontSize = 44.sp, lineHeight = 52.sp,
+                        fontWeight = FontWeight.Bold, letterSpacing = 4.sp, maxLines = 1, softWrap = false,
+                    )
                     Text("Hub → Configurações → Addons → Enviar para a TV", color = SW.TextSecondary)
                 }
             }
