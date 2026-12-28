@@ -55,7 +55,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M1 — Cobertura medida e publicada | 3 | 1 | 0 | 75% |
 | M2 — Lacunas de unidade fechadas | 9 | 0 | 0 | 100% |
 | M3 — App completo testado de verdade | 4 | 1 | 4 | 44% |
-| M4 — App Android premium: Android 7+, TV e celular | 14 | 6 | 18 | 37% |
+| M4 — App Android premium: Android 7+, TV e celular | 14 | 7 | 17 | 37% |
 | M5 — Pipeline em memória limitada | 6 | 1 | 4 | 55% |
 | M6 — Configuração ao vivo | 7 | 1 | 0 | 88% |
 | M7 — Hub e PWA: plataforma e distribuição | 10 | 2 | 5 | 59% |
@@ -83,7 +83,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 3/11 | 1 | 27% |
 | [S13](sprints/S13.md) | 2027-01-11 a 2027-01-24 | 0/5 | 0 | 0% |
 | [S14](sprints/S14.md) | 2027-01-11 a 2027-01-24 | 0/8 | 0 | 0% |
-| [S15](sprints/S15.md) | 2026-12-27 a 2027-01-10 | 0/17 | 1 | 0% |
+| [S15](sprints/S15.md) | 2026-12-27 a 2027-01-10 | 0/17 | 2 | 0% |
 <!-- board:end progress -->
 
 ## M13 — Saneamento dos pipelines

@@ -1023,14 +1023,23 @@ como comparação.
 
 Caixa (Android 7.1.2, 1 GB), app de teste em release com R8, dados limpos a cada
 rodada, as 85 listas do aplicativo: 38.798 entradas viram 28.581 canais. O tempo
-vai da abertura da activity até o catálogo pronto, pelo log do app.
+vai da abertura da activity até o fim do agrupamento, pelo log do app.
 
-| Versão | Total | Só o agrupamento |
+| Versão | Até o fim do agrupamento | Só o agrupamento |
 | --- | --- | --- |
 | 1.27.1 | mais de 30 min (interrompido) | — |
 | Condição de texto antes de cada regex | 515 s | — |
 | `Matcher` reaproveitado e resumo por lista | 133 s | — |
-| Versão final | **82 s** | 37 s (36,6 / 36,9 / 36,6) |
+| Regex só quando a condição passa | 82 s | 37 s (36,6 / 36,9 / 36,6) |
+
+O fim do agrupamento não é o fim da espera. A tela inicial só abria depois de o
+catálogo ir para o disco, e o serializador gravava 512 bytes por vez. Com o
+código compilado (AOT), até a tela inicial ("Fully drawn"):
+
+| Versão | Até a tela inicial | Gravar 29 MB |
+| --- | --- | --- |
+| Antes do tampão | 141,7 s (uma rodada, com ~13 s de amostragem de pilhas) | ~70 s |
+| Tampão de 64 KB e tela antes do cache | **71 s** (74,5 / 71,5 / 71,3) | ~7 s, com a tela já em uso |
 
 O tempo não estava na regex, e sim no registro de memória nativa que o Android 7
 faz por `Matcher`: a cada poucos milhares ele força uma coleta de lixo de ~640 ms.

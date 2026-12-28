@@ -84,7 +84,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 ### Alterado
 
 - Android: montar o catálogo sem servidor numa caixa com Android 7 caiu de mais
-  de 30 minutos para menos de 2, com os mesmos canais e grupos.
+  de 30 minutos para cerca de 1min15s, com os mesmos canais e grupos.
 - Android: Filmes e Séries alternam entre Destaques e A–Z quando o servidor
   oferece as duas ordens.
 - Android: o player mostra a fonte de um addon pela qualidade, pelo idioma e pelo
@@ -128,6 +128,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Android: o formulário de conexão com o servidor não some mais quando o catálogo
+  fica pronto no meio da digitação.
 - Esportes: jogos já encerrados saem da lista, e no Hub o contador da categoria é
   sempre o total da lista.
 - Países e categorias: a Al Jazeera e outras emissoras internacionais deixam de
