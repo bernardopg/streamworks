@@ -12,8 +12,8 @@ resposta normal.
 
 from __future__ import annotations
 
+import email
 import json
-import re
 import threading
 import time
 from collections.abc import Iterator
@@ -251,8 +251,12 @@ def _parameters(content_type: str, body: bytes, query: str) -> dict[str, Any]:
     if content_type.startswith("application/json"):
         return {**fields, **json.loads(body)}
     if content_type.startswith("multipart/form-data"):
-        parts = re.findall(r'name="([^"]+)"\r\n\r\n(.*?)\r\n--', body.decode(), re.S)
-        return {**fields, **dict(parts)}
+        head = f"Content-Type: {content_type}\r\n\r\n".encode()
+        for part in email.message_from_bytes(head + body).walk():
+            name = part.get_param("name", header="content-disposition")
+            if isinstance(name, str):
+                fields[name] = part.get_payload()
+        return fields
     form = parse_qs(body.decode())
     return {**fields, **{k: v[0] if len(v) == 1 else v for k, v in form.items()}}
 
