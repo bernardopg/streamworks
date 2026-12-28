@@ -32,7 +32,7 @@ completo (trilho, overscan, escala por largura, tipografia) no [plano](../../doc
 
 ## Critérios de aceite
 
-- [ ] Do herói ao canal tocando em ≤ 5 teclas, gravado no emulador e na caixa.
+- [ ] Do herói ao canal tocando em ≤ 5 teclas, gravado no emulador e na caixa. — Medido na caixa em 2026-12-28: de um favorito do Início ao canal tocando, 2 teclas; do Início ao primeiro canal do Ao vivo, 6, porque a ficha do canal vem antes do player. Com o guia no ar, o Ao vivo abre nas fileiras de programas, e não no herói; por isso o caminho a partir do herói não foi medido. Falta decidir se o critério passa a valer para o Início.
 - [x] Herói parado enquanto focado; OK abre o canal mostrado.
 - [ ] Nenhuma tela do celular muda (snapshots).
 
