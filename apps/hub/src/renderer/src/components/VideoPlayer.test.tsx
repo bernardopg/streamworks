@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { vi, describe, it, onTestFinished, expect, beforeEach, afterEach } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import type { AppContextValue } from '@/context/AppContext'
-import { fetchGuide } from '@/api/client'
-import { LiveSession } from '@/lib/liveRecovery'
+import { apiPlay, fetchAddonStreams, fetchGuide } from '@/api/client'
+import type { AddonStream } from '@/api/client'
+import { LiveSession, MAX_LINK_RENEWALS } from '@/lib/liveRecovery'
 import { resetGuideCache } from '@/lib/guide'
 import { makeAppContext } from '../../test/appContext'
 import { fetchChannels } from '@/api/client'
@@ -93,6 +94,7 @@ vi.mock('@/api/client', () => ({
     (window as unknown as { electron?: unknown }).electron
       ? `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}${context ? `&context=${context}` : ''}`
       : `/stream-transcode?url=${encodeURIComponent(url)}${vod ? '&vod=1' : ''}`,
+  fetchAddonStreams: vi.fn(),
   fetchChannels: vi.fn(),
   fetchGuide: vi.fn().mockResolvedValue({ ok: true, ready: true, guide: {} }),
   apiProbe: vi.fn().mockResolvedValue({ ok: true, status: 200 }),
@@ -777,6 +779,143 @@ describe('VideoPlayer - recuperação após iniciar', () => {
     act(() => vi.advanceTimersByTime(1_000))
     stallThenMove()
     expect(video.currentTime).toBe(71)
+  })
+
+  describe('link que vence (portal Stalker)', () => {
+    const identity = { type: 'tv', id: 'lista:0:tv:1', addon: 'lista.0', name: 'Portal', title: 'Canal', position: 0 }
+    const listed = 'http://live.test/lista.m3u8'
+    const link = (n: number) => `http://live.test/link${n}.m3u8`
+    const portal = (overrides: Partial<Channel> = {}) => channel({ id: 'portal', url: listed, temporary: identity, ...overrides })
+    const answer = (url?: string) => ({
+      ok: true, addons: [],
+      streams: [
+        { addon: 'outro', name: 'Portal', title: 'Canal', url: 'http://outro.test/x', playable: true },
+        ...(url ? [{ addon: 'lista.0', name: 'Portal', title: 'Canal', url, playable: true }] : []),
+      ] as AddonStream[],
+    })
+    const opened = () => h.hlsInstances.map(hls => decodeURIComponent(hls.loadSource.mock.calls[0]?.[0] ?? '').split('url=')[1])
+    /** O portal entrega link1, link2… ou, com `false`, nada. */
+    const delivers = (on = true) => vi.mocked(fetchAddonStreams).mockImplementation(async () => {
+      const count = vi.mocked(fetchAddonStreams).mock.calls.length
+      return answer(on ? link(count) : undefined)
+    })
+    const settle = async (ms = 0) => {
+      for (let i = 0; i < 3; i++) await act(async () => { await vi.advanceTimersByTimeAsync(i ? 0 : ms) })
+      await act(() => vi.dynamicImportSettled())
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    }
+    const open = (variants?: ChannelVariant[]) => onAir(
+      { channel: portal(), variants },
+      () => expect(h.hlsInstances).toHaveLength(1),
+      () => { fireEvent(getVideo(), new Event('loadeddata')) },
+    )
+    beforeEach(() => { vi.mocked(fetchAddonStreams).mockReset() })
+
+    it('cada abertura e cada volta ao ar usa um link novo', async () => {
+      delivers()
+      const { video } = await open()
+      expect(fetchAddonStreams).toHaveBeenCalledWith('tv', 'lista:0:tv:1', expect.any(AbortSignal), undefined)
+      expect(opened()).toEqual([link(1)])
+      for (const turn of [2, 3]) {
+        playFor(video, 11)
+        fireEvent(video, new Event('ended'))
+        await settle()
+        expect(opened()).toHaveLength(turn)
+        expect(opened().at(-1)).toBe(link(turn))
+        fireEvent(video, new Event('loadeddata'))
+      }
+      expect(screen.queryByText('Fonte indisponível')).not.toBeInTheDocument()
+    })
+
+    it('queda antes de firmar desce ao relay da mesma fonte, com link novo', async () => {
+      delivers()
+      renderPlayer({ channel: portal() })
+      await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+      const video = getVideo()
+      Object.defineProperty(video, 'paused', { configurable: true, value: false })
+      vi.useFakeTimers()
+      fireEvent(video, new Event('loadeddata'))
+      // Dois avisos da mesma queda pedem um link só.
+      fireEvent(video, new Event('ended'))
+      fireEvent(video, new Event('ended'))
+      await settle()
+      expect(fetchAddonStreams).toHaveBeenCalledTimes(2)
+      expect(h.mpegtsPlayers).toHaveLength(1)
+      expect(decodeURIComponent(h.mpegtsPlayers[0].url)).toContain(link(2))
+    })
+
+    it('portal que para de entregar links tem um limite de pedidos', async () => {
+      delivers()
+      const { video, onPlay } = await open()
+      playFor(video, 11)
+      delivers(false)
+      vi.mocked(fetchAddonStreams).mockClear()
+      fireEvent(video, new Event('ended'))
+      await settle()
+      for (let i = 0; i < 40; i++) await settle(5000)
+      expect(fetchAddonStreams).toHaveBeenCalledTimes(MAX_LINK_RENEWALS)
+      expect(screen.getByText('Fonte indisponível')).toBeInTheDocument()
+      expect(onPlay).not.toHaveBeenCalled()
+      // O link vencido não foi aberto de novo.
+      expect(opened()).toEqual([link(1)])
+      // Um toque recomeça a conta.
+      delivers()
+      fireEvent.click(screen.getAllByRole('button', { name: 'Testar novamente' })[0])
+      await settle()
+      expect(h.hlsInstances).toHaveLength(2)
+    })
+
+    it('se o portal não entrega link, a fonte de endereço fixo assume', async () => {
+      delivers()
+      const fixed = channel({ id: 'fixa', url: 'http://example.test/fixa.m3u8' }) as ChannelVariant
+      const variants = [portal() as ChannelVariant, fixed]
+      const { video, onPlay } = await open(variants)
+      delivers(false)
+      fireEvent(video, new Event('ended'))
+      await settle()
+      expect(onPlay).toHaveBeenCalledExactlyOnceWith(fixed, 'inline', variants)
+    })
+
+    it('sem link novo, o da ficha vale uma única tentativa', async () => {
+      vi.mocked(fetchAddonStreams).mockRejectedValue(new Error('fora do ar'))
+      const { video } = await open()
+      expect(opened()).toEqual([listed])
+      playFor(video, 11)
+      fireEvent(video, new Event('ended'))
+      for (let i = 0; i < 30; i++) await settle(5000)
+      expect(opened()).toEqual([listed])
+      expect(screen.getByText('Fonte indisponível')).toBeInTheDocument()
+    })
+
+    it('trocar de canal durante o pedido não abre o link antigo', async () => {
+      let finish: (value: ReturnType<typeof answer>) => void = () => {}
+      vi.mocked(fetchAddonStreams).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      const { switchChannel } = renderPlayer({ channel: portal() })
+      await waitFor(() => expect(fetchAddonStreams).toHaveBeenCalled())
+      switchChannel(channel())
+      expect(vi.mocked(fetchAddonStreams).mock.calls[0][2]?.aborted).toBe(true)
+      finish(answer(link(1)))
+      await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+      expect(opened()).toEqual([channel().url])
+    })
+
+    it.each([true, false])('mpv abre com o link novo (entregue: %s)', async on => {
+      delivers(on)
+      const electron = installElectron()
+      const expected = on ? link(1) : listed
+      renderPlayer({ channel: portal(), mode: 'mpv' })
+      await waitFor(() => expect(electron.mpvPlay).toHaveBeenCalledWith(expected, 'Globo HD', undefined, true))
+      expect(apiPlay).not.toHaveBeenCalled()
+    })
+
+    it('stream de endereço fixo nunca passa por aqui', async () => {
+      const { video } = await startLive()
+      playFor(video, 11)
+      fireEvent(video, new Event('ended'))
+      await settle()
+      expect(opened()).toEqual(['http://example.test/globo.m3u8', 'http://example.test/globo.m3u8'])
+      expect(fetchAddonStreams).not.toHaveBeenCalled()
+    })
   })
 
   it('player nativo (iPhone, iPad) que cai no ar recarrega o mesmo endereço', async () => {

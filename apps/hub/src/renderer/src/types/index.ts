@@ -67,6 +67,20 @@ export interface Channel {
    * mostra este nome enquanto existir.
    */
   card_name?: string;
+  /** O link vence: o player pede outro por aqui antes de cada abertura. */
+  temporary?: TemporaryStream;
+}
+
+/** Identificação de um stream de addon cujo link vence (portal Stalker). */
+export interface TemporaryStream {
+  type: string;
+  id: string;
+  alt?: string[];
+  addon: string;
+  name: string;
+  title: string;
+  /** Posição entre os streams iguais (mesmo addon, nome e título). */
+  position: number;
 }
 
 /** Uma das fontes de um título do Cinema, na ordem em que o player as tenta. */

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, Play } from 'lucide-react'
 import { fetchAddonStreams, fetchAddonSubtitles } from '@/api/client'
 import type { AddonReport, AddonStream, AddonSubtitle } from '@/api/client'
@@ -76,17 +76,23 @@ export function subtitleTracks(stream: AddonSubtitle[], shared: AddonSubtitle[],
  * Os streams que tocam, como fontes do mesmo título. Cada um tem id próprio: o
  * player marca por id as fontes que já falharam antes de tentar a seguinte.
  */
-export function streamVariants(streams: AddonStream[], title: SourceTitle, shared: AddonSubtitle[], names: Record<string, string>): Map<AddonStream, ChannelVariant> {
+export function streamVariants(streams: AddonStream[], title: SourceTitle, shared: AddonSubtitle[], names: Record<string, string>, asked?: { type: string; id: string; alt?: string[] }): Map<AddonStream, ChannelVariant> {
   const variants = new Map<AddonStream, ChannelVariant>()
   for (const stream of streams) {
     if (!stream.playable || !stream.url) continue
     const index = variants.size
+    // Link que vence: o player pede outro ao abrir e ao reconectar.
+    const same = streams.filter(item => item.addon === stream.addon && item.name === stream.name && item.title === stream.title)
+    const temporary = stream.expires && asked
+      ? { temporary: { ...asked, addon: stream.addon, name: stream.name, title: stream.title, position: same.indexOf(stream) } }
+      : {}
     variants.set(stream, {
       ...streamChannel(stream, title, subtitleTracks(stream.subtitles ?? [], shared, names)),
       id: `addon:${title.id}#${index}`,
       // O progresso é do título, não do stream: troca de fonte retoma do ponto.
       progress_key: addonProgressKey(title.kind, title.id),
       label: [stream.addon_name, stream.name].filter(Boolean).join(' · '),
+      ...temporary,
     })
   }
   return variants
@@ -160,30 +166,14 @@ export default function AddonSources({ type, id, alt, title, heading = 'Streams'
     return [...groups.entries()]
   }, [streams])
   const failed = reports.filter(report => report.status !== 'ok')
-  const variants = useMemo(() => streamVariants(streams ?? [], title, shared, names), [streams, title, shared, names])
-  const renewal = useRef<AbortController | null>(null)
-  useEffect(() => () => renewal.current?.abort(), [])
-  const play = async (stream: AddonStream) => {
-    let chosen = variants.get(stream)
+  const variants = useMemo(() => streamVariants(streams ?? [], title, shared, names, { type, id, ...(altKey ? { alt: altKey.split('\n') } : {}) }), [streams, title, shared, names, type, id, altKey])
+  const play = (stream: AddonStream) => {
+    const chosen = variants.get(stream)
     if (!chosen) return
-    if (stream.expires) {
-      // O link do portal vence: o da lista pode ter minutos. Pede outro agora e,
-      // se não vier, tenta o que já tem.
-      // Ficha fechada ou outro toque no meio: este pedido não abre o player.
-      renewal.current?.abort()
-      const request = renewal.current = new AbortController()
-      try {
-        const position = (streams ?? []).filter(item => item.addon === stream.addon).indexOf(stream)
-        const renewed = (await fetchAddonStreams(type, id, request.signal)).streams.filter(item => item.addon === stream.addon)[position]
-        if (renewed?.playable && renewed.url) chosen = { ...chosen, url: renewed.url }
-      } catch { /* segue com o link da lista */ }
-      if (request.signal.aborted) return
-    }
-    const current = chosen
     if (series && stream.binge_group) rememberBingeGroup(series, stream.binge_group)
     const all = [...variants.values()]
     // O escolhido primeiro: se falhar, o player segue pela ordem do servidor.
-    onPlay(current, all.length > 1 ? [current, ...all.filter(variant => variant.id !== current.id)] : undefined)
+    onPlay(chosen, all.length > 1 ? [chosen, ...all.filter(variant => variant !== chosen)] : undefined)
   }
 
   if (quiet && !error && (streams === null || (streams.length === 0 && failed.length === 0))) return null
@@ -203,7 +193,7 @@ export default function AddonSources({ type, id, alt, title, heading = 'Streams'
                 key={`${key}-${index}`}
                 stream={stream}
                 sameRelease={Boolean(binge) && stream.binge_group === binge}
-                onPlay={() => void play(stream)}
+                onPlay={() => play(stream)}
               />
             ))}
           </ul>

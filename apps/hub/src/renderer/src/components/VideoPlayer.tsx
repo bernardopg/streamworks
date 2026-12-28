@@ -29,6 +29,7 @@ import SubtitleControl from './SubtitleControl'
 import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiPlay, isElectron, isServerStream } from '@/api/client'
 import { probeStream } from '@/lib/streamProbe'
 import { LIVE_REOPEN_CONVERTED_MS, LIVE_REOPEN_TIMEOUT_MS, LiveSession, whenOnline } from '@/lib/liveRecovery'
+import { renewTemporaryUrl } from '@/lib/temporaryStream'
 import { formatPlaybackClock } from '@/lib/format'
 import { displayTitle, friendlySourceName, resolutionLabel, sourceLabels } from '@/lib/display'
 import { formatClock, useGuide } from '@/lib/guide'
@@ -336,6 +337,8 @@ export default function VideoPlayer({
   // voltar a uma que acabou de falhar.
   const triedSourcesRef = useRef<Set<string>>(new Set())
   const liveSessionRef = useRef(new LiveSession())
+  // Links que vencem já abertos aqui: repetir um deles só repete a falha.
+  const openedLinksRef = useRef<Set<string>>(new Set())
   // Reabre a fonte atual a partir de um temporizador, sem recriar o callback.
   const reloadRef = useRef<(jump?: { offset: number; total: number }) => void>(() => {})
   // AUD-19: a tentativa atual (abrir o canal ou "Tentar novamente"). Ela
@@ -488,7 +491,7 @@ export default function VideoPlayer({
     let url = channel.url.trim()
     // TS original quando o probe trocou para o HLS da mesma origem.
     let negotiatedFrom: string | null = null
-    const kind = detectKind(url)
+    let kind = detectKind(url)
     let playbackContext: string | undefined
     let proxied = proxyUrl(url)
 
@@ -512,8 +515,11 @@ export default function VideoPlayer({
       // Canal que já esteve no ar: volta sozinho, na melhor fonte disponível,
       // sem tela de erro. O teto de tentativas abaixo é da primeira abertura.
       if (!isVod && !recording && session.wasOnAir) {
-        const target = session.next(variants, channel.id, session.now())
-        if (target) {
+        // Esgotados os pedidos de link, só as fontes de endereço fixo seguem na volta.
+        const spent = Boolean(channel.temporary) && session.linksExhausted
+        const pool = spent ? variants?.filter(v => !v.temporary) : variants
+        const target = spent && !pool?.length ? null : session.next(pool, channel.id, session.now())
+        if (target && !(spent && target.id === channel.id)) {
           const variant = variants?.find(v => v.id === target.id)
           setStatus('loading')
           setConnectionNote(navigator.onLine === false ? 'Sem rede; o canal volta com ela…' : 'A transmissão caiu; reconectando ao vivo…')
@@ -523,7 +529,8 @@ export default function VideoPlayer({
               watchRef.current.meter.switched()
               onPlay(variant, 'inline', variants)
             } else reloadRef.current()
-          }, target.delayMs)
+          // Cada volta custa um pedido ao portal: elas se espaçam.
+          }, target.delayMs * (channel.temporary ? Math.max(session.linksAsked, 1) : 1))
           return
         }
       }
@@ -554,6 +561,36 @@ export default function VideoPlayer({
           ? `${msg} (${triedSourcesRef.current.size} fontes tentadas)`
           : msg,
       )
+    }
+
+    // O link do portal vence: cada abertura e cada volta ao ar pede outro.
+    const renewLink = async (): Promise<boolean> => {
+      if (!channel.temporary || !session.renewLink()) return false
+      const request = new AbortController()
+      loadCleanupRef.current.push(() => request.abort())
+      try {
+        const renewed = await renewTemporaryUrl(channel.temporary, request.signal)
+        if (!stillCurrent()) return false
+        if (negotiatedFrom) negotiatedFrom = renewed
+        else {
+          url = renewed
+          proxied = proxyUrl(url, playbackContext)
+        }
+        return true
+      } catch { return false }
+    }
+    if (channel.temporary) {
+      if (fresh) session.resetLinks()
+      const listed = url
+      const renewed = await renewLink()
+      if (!stillCurrent()) return
+      // Sem link novo, o da ficha ainda vale uma tentativa, se ninguém o abriu.
+      if (!renewed && openedLinksRef.current.has(listed)) {
+        showError('O portal não entregou um link novo para este canal.')
+        return
+      }
+      openedLinksRef.current.add(url).add(listed)
+      kind = detectKind(url)
     }
 
     if (!url) {
@@ -718,10 +755,24 @@ export default function VideoPlayer({
     // Queda com o canal no ar. A origem que reinicia volta em segundos: reabrir
     // o mesmo caminho é mais rápido que descer para o relay ou o FFmpeg, e não
     // deixa o canal preso num caminho pior.
+    let renewing = false
     const lost = (reason?: string, stoppedAt?: number) => {
-      if (!stillCurrent()) return
+      if (!stillCurrent() || renewing) return
       if (recorded()) recording = true
       whenPlaying(() => {
+        if (channel.temporary && !recording) {
+          // Com crédito de vídeo estável, `insist` refaz a carga inteira. Sem
+          // ele, desce ao próximo caminho da fonte, também com link novo.
+          if (session.dropped(session.now(), stoppedAt)) { insist(() => {}, reason); return }
+          renewing = true
+          void renewLink().then(renewed => {
+            renewing = false
+            if (!stillCurrent()) return
+            if (renewed) recoverLive(reason)
+            else finalError(reason)
+          })
+          return
+        }
         if (!recording && reopenPath && session.dropped(session.now(), stoppedAt)) insist(reopenPath, reason)
         else recoverLive(reason)
       })
@@ -746,6 +797,12 @@ export default function VideoPlayer({
       setStatus('loading')
       setConnectionNote(prev => prev.endsWith(RECONNECT_NOTE) ? prev : prev + RECONNECT_NOTE)
       afterNetwork(async () => {
+        if (channel.temporary) {
+          // O motor guarda o endereço antigo: outra carga pede o link e abre com ele.
+          autoLoadRef.current = true
+          reloadRef.current()
+          return
+        }
         // Pelo FFmpeg, uma lista ainda encerrada tocaria de novo os últimos
         // segundos, com cara de canal no ar.
         if (slowPath && fromList && session.live.has(channel.id)) {
@@ -1460,7 +1517,7 @@ export default function VideoPlayer({
       const original = negotiatedFrom
       playHls(() => {
         setConnectionNote(prev => `${prev} · HLS falhou, voltando ao MPEG-TS`)
-        playMpegTs(original)
+        playMpegTs(negotiatedFrom ?? original)
       })
     } else if (effectiveKind === 'hls') {
       if (isElectron()) {
@@ -1525,7 +1582,7 @@ export default function VideoPlayer({
         tryNormalizedHls()
       }
     }
-  }, [clientId, channel.url, channel.id, channel.source, channel.headers, channel.clear_keys, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod, closeWatch])
+  }, [clientId, channel.url, channel.id, channel.source, channel.headers, channel.clear_keys, channel.temporary, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod, closeWatch])
 
   // Trocar de canal (outro grupo de variantes) zera o histórico de tentativas;
   // alternar entre fontes do mesmo grupo preserva.
@@ -1558,19 +1615,23 @@ export default function VideoPlayer({
   }, [status, paused, buffering])
 
   const openMpv = useCallback(async () => {
-    loadSeqRef.current += 1
+    const seq = ++loadSeqRef.current
     destroyPlayers()
     setStatus('mpv')
     setErrorMsg('')
     setConnectionNote('Entregando stream para o mpv...')
     try {
+      const url = channel.temporary
+        ? await renewTemporaryUrl(channel.temporary, new AbortController().signal).catch(() => channel.url)
+        : channel.url
+      if (seq !== loadSeqRef.current) return
       if (window.electron) {
-        const result = await window.electron.mpvPlay(channel.url, channel.title, channel.headers, !isVod)
+        const result = await window.electron.mpvPlay(url, channel.title, channel.headers, !isVod)
         if (!result.ok) throw new Error(result.error || 'mpv não retornou sucesso')
         setConnectionNote('mpv abriu em uma janela externa')
       } else {
         // Modo web (iPad na LAN): o backend abre o mpv na máquina do servidor.
-        await apiPlay(channel.url, channel.title, !isVod)
+        await apiPlay(url, channel.title, !isVod)
         setConnectionNote('mpv abriu no desktop que roda o servidor')
       }
     } catch (err) {

@@ -123,55 +123,25 @@ describe('AddonSources', () => {
     }), undefined)
   })
 
-  describe('link que vence (portal Stalker)', () => {
-    const expiring: AddonStream = { ...stream, name: 'Portal', url: 'http://live.exemplo.invalid/1?t=velho', expires: true, subtitles: [] }
-    const answer = (...streams: AddonStream[]) => ({ ok: true, streams, addons: [] })
-    const open = async (onPlay: () => void) => {
-      const view = render(<AddonSources type="tv" id="lista:0:tv:1" title={title} onPlay={onPlay} />)
-      fireEvent.click(await screen.findByRole('button', { name: 'Assistir Portal' }))
-      return view
-    }
-
-    it('pede outro link na hora de tocar', async () => {
-      const other = { ...stream, name: 'Fixo', addon: 'org.exemplo.dois' }
-      vi.mocked(fetchAddonStreams)
-        .mockResolvedValueOnce(answer(other, expiring))
-        .mockResolvedValueOnce(answer(other, { ...expiring, url: 'http://live.exemplo.invalid/1?t=novo' }))
-      const onPlay = vi.fn()
-      await open(onPlay)
-      await waitFor(() => expect(onPlay).toHaveBeenCalledTimes(1))
-      expect(onPlay.mock.calls[0][0].url).toBe('http://live.exemplo.invalid/1?t=novo')
-      expect(onPlay.mock.calls[0][1].map((variant: { url: string }) => variant.url)).toEqual([
-        'http://live.exemplo.invalid/1?t=novo', stream.url,
-      ])
+  it('stream de link que vence leva ao player o que é preciso para pedir outro', async () => {
+    const expiring: AddonStream = { ...stream, name: 'Portal', title: 'Canal', url: 'http://live.exemplo.invalid/1', expires: true, subtitles: [] }
+    vi.mocked(fetchAddonStreams).mockResolvedValue({
+      ok: true,
+      streams: [expiring, { ...stream, name: 'Fixo', addon: 'org.exemplo.dois' }, { ...expiring, url: 'http://live.exemplo.invalid/2' }],
+      addons: [],
     })
-
-    it('toca o link da lista se o portal não entrega outro', async () => {
-      vi.mocked(fetchAddonStreams).mockResolvedValueOnce(answer(expiring)).mockResolvedValueOnce(answer())
-      const onPlay = vi.fn()
-      await open(onPlay)
-      await waitFor(() => expect(onPlay.mock.calls[0]?.[0].url).toBe(expiring.url))
-      vi.mocked(fetchAddonStreams).mockRejectedValueOnce(new Error('fora do ar'))
-      fireEvent.click(screen.getByRole('button', { name: 'Assistir Portal' }))
-      await waitFor(() => expect(onPlay).toHaveBeenCalledTimes(2))
-      expect(onPlay.mock.calls[1][0].url).toBe(expiring.url)
-    })
-
-    it('ficha fechada durante o pedido não abre o player', async () => {
-      let finish: (value: ReturnType<typeof answer>) => void = () => {}
-      vi.mocked(fetchAddonStreams)
-        .mockResolvedValueOnce(answer(expiring))
-        .mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
-      const onPlay = vi.fn()
-      const view = await open(onPlay)
-      const signal = vi.mocked(fetchAddonStreams).mock.calls[1][2]
-      view.unmount()
-      expect(signal?.aborted).toBe(true)
-      finish(answer(expiring))
-      await Promise.resolve()
-      await Promise.resolve()
-      expect(onPlay).not.toHaveBeenCalled()
-    })
+    const onPlay = vi.fn()
+    render(<AddonSources type="tv" id="lista:0:tv:1" alt={['tmdb:1']} title={title} onPlay={onPlay} />)
+    const buttons = await screen.findAllByRole('button', { name: 'Assistir Portal' })
+    fireEvent.click(buttons[1])
+    const [chosen, sources] = onPlay.mock.calls[0]
+    const identity = { type: 'tv', id: 'lista:0:tv:1', alt: ['tmdb:1'], addon: 'org.exemplo.um', name: 'Portal', title: 'Canal' }
+    expect(chosen.temporary).toEqual({ ...identity, position: 1 })
+    expect(sources.map((source: { temporary?: unknown }) => source.temporary)).toEqual([
+      { ...identity, position: 1 }, { ...identity, position: 0 }, undefined,
+    ])
+    // Quem pede o link é o player, ao abrir: a ficha não gasta um a mais.
+    expect(fetchAddonStreams).toHaveBeenCalledTimes(1)
   })
 
   it('entrega os outros streams que tocam como fontes, com o escolhido primeiro', async () => {
