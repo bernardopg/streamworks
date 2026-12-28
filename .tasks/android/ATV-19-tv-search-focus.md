@@ -9,7 +9,7 @@ milestone: M4
 sprint: S15
 tags: [android, tv, busca]
 related_tasks: [ATV-11, ATV-18]
-last_updated: 2026-12-27
+last_updated: 2026-12-28
 ---
 ## Descrição
 
@@ -17,13 +17,13 @@ Na caixa de TV, escolher uma sugestão devolve o foco ao teclado na tela. São 8
 
 ## Passos de implementação
 
-- [ ] Ao escolher uma sugestão ou confirmar a busca, levar o foco ao primeiro resultado (`TvKeyboard.kt`, `TopSearchBars.kt`).
-- [ ] Sem resultado, manter o foco no teclado e dizer que nada foi encontrado.
-- [ ] Aceitar letras, números, espaço e apagar de um teclado físico, sem perder as setas do controle.
+- [x] Ao escolher uma sugestão ou confirmar a busca, levar o foco ao primeiro resultado (`TvKeyboard.kt`, `TopSearchBars.kt`). — `SearchScreenFocus.kt`, também na busca do Cinema.
+- [x] Sem resultado, manter o foco no teclado e dizer que nada foi encontrado.
+- [x] Aceitar letras, números, espaço e apagar de um teclado físico, sem perder as setas do controle. — `tvSearchKeys` em `TvKeyboard.kt`.
 
 ## Critérios de aceite
 
-- [ ] Da sugestão ao primeiro resultado: no máximo 1 tecla, em teste Compose.
-- [ ] Teste de tecla física escrevendo e apagando no campo.
+- [x] Da sugestão ao primeiro resultado: no máximo 1 tecla, em teste Compose. — `TvSearchInputTest`.
+- [x] Teste de tecla física escrevendo e apagando no campo. — `TvSearchInputTest`.
 - [ ] Conferido na caixa só com teclas.
 - [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.

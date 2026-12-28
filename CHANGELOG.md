@@ -9,6 +9,15 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Android TV: instala addons por QR ou código curto, sem digitar, e mostra se a
+  instalação deu certo. Precisa de um servidor com acesso por aparelho.
+- Android: o Cinema diz quais addons não responderam e traz os atrasados sem
+  pedir de novo os que já vieram.
+- Android: a página da série mostra a capa e o nome dos episódios. Sem os dados,
+  usa a arte gerada e "Episódio N".
+- Android: "Atualizar" mostra o andamento e o resultado.
+- Android TV: a busca aceita teclado físico, e a sugestão ou a busca confirmada
+  leva direto ao primeiro resultado.
 - Site e documentação do Hub mostram o guia de programação e a troca
   automática de fonte quando a primeira falha.
 - Hub: quando um addon demora ou falha, o Cinema e a busca dizem qual foi e
@@ -71,6 +80,16 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Android: montar o catálogo sem servidor numa caixa com Android 7 caiu de mais
+  de 30 minutos para menos de 2, com os mesmos canais e grupos.
+- Android: Filmes e Séries alternam entre Destaques e A–Z quando o servidor
+  oferece as duas ordens.
+- Android: o player mostra a fonte de um addon pela qualidade, pelo idioma e pelo
+  nome, em vez de "Fonte N".
+- Android: as mensagens de "Conexões" dizem o que houve e o que fazer, e na TV os
+  botões têm contorno de foco.
+- Android: a categoria aberta continua à vista na fileira, e o número de canais
+  respeita o país escolhido.
 - Cinema: Filmes, Séries e Programas abrem pelos títulos com capa, melhor nota e
   mais recentes, na mesma ordem no Hub e no Android. A ordem A–Z virou opção no
   Hub.

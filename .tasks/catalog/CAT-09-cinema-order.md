@@ -25,5 +25,5 @@ Cinema abre em ordem alfabética, começando por títulos com "#". Programas com
 
 - [x] Teste: a primeira página só tem título com capa, quando houver bastante. — `test_first_page_has_only_covers_when_there_are_enough`.
 - [x] Teste: nenhuma repetição ou falta entre páginas. — `test_pages_neither_repeat_nor_skip`.
-- [ ] Hub e Android mostram a mesma primeira página.
+- [x] Hub e Android mostram a mesma primeira página. — o app usa a ordem do servidor e oferece Destaques e A–Z.
 - [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
