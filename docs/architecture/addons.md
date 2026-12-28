@@ -134,8 +134,36 @@ token padrão: o dono o marca ao emitir. Pelo gateway elas chegam em
 `POST /catalog/api/addons*`, sem cookie nem token de controle.
 
 Módulos: `src/addon_contract.py` (validação, sem rede), `src/addon_fetch.py`
-(busca com guarda de SSRF), `src/addon_registry.py` (SQLite) e
-`src/addon_hub.py` (agregador e rotas).
+(busca com guarda de SSRF), `src/addon_registry.py` (SQLite),
+`src/addon_hub.py` (agregador e rotas) e `src/addon_late.py` (catálogo que
+passa do prazo).
+
+### Addon que não respondeu
+
+`/api/addons/catalog`, `/search` e `/catalogs` trazem `unanswered` (ADD-24):
+uma lista, vazia quando todos responderam, com um item por addon que faltou.
+Cliente antigo ignora o campo.
+
+| Campo | Conteúdo |
+| --- | --- |
+| `addon`, `addon_name` | id e nome do addon. A URL nunca aparece |
+| `status` | `timeout`, `circuit` (em pausa), `network`, `blocked`, `invalid`, `http_<código>`… |
+| `reason` | motivo curto em pt-BR, para mostrar como "nome: motivo" |
+| `pending` | `true` quando o servidor continua buscando em segundo plano |
+| `catalogs` | fileiras que faltaram: `type`, `id`, `name`, `section` |
+
+- **O aparelho espera 8 s, como antes.** O pedido lento segue por até 30 s e
+  entra no cache; a próxima leitura já traz o catálogo. Uma nova tentativa
+  nesse intervalo espera pelo mesmo pedido, sem abrir outro no addon.
+- **No máximo oito pedidos seguem em segundo plano.** Os outros param nos 8 s
+  (`pending: false`), para um addon lento com muitas fileiras não segurar os
+  demais.
+- **Resposta atrasada fica pelo menos 120 s no cache**, mesmo com `no-store`:
+  sem isso ela nunca seria lida.
+- **Nova tentativa:** peça só as fileiras de `catalogs`, em
+  `/api/addons/catalog/{addon}/{type}/{id}` (com `?q=` se veio da busca). Em
+  `/catalogs` o motivo é sempre a pausa: releia a lista e mantenha as fileiras
+  abertas.
 
 ## Seções do Cinema
 
