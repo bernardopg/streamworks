@@ -1,8 +1,6 @@
 package com.streamworks.android.ui
 
 import com.streamworks.android.ui.theme.Radius
-import com.streamworks.android.ui.theme.DensityClass
-import com.streamworks.android.ui.theme.LocalDensityClass
 import com.streamworks.android.ui.theme.Space
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -265,7 +263,7 @@ fun PosterCard(
     guideTime: Long? = null,
     savedProgress: Float? = null,
     categoryTitle: String? = null,
-    aspect: ChannelAspect = if (LocalDensityClass.current == DensityClass.TV) ChannelAspect.WIDE else ChannelAspect.TOUCH,
+    aspect: ChannelAspect = if (LocalFormFactor.current == FormFactor.TV) ChannelAspect.WIDE else ChannelAspect.TOUCH,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val haptic = rememberHaptics()
