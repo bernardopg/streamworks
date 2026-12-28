@@ -31,6 +31,8 @@ interface Props {
 
 type Tab = 'movies' | 'series' | 'recordings'
 
+const SORT_OPTIONS = [{ value: 'title', label: 'A–Z' }]
+
 const EMPTY_SUMMARY: VodSummary = {
   ok: true,
   available: false,
@@ -106,6 +108,10 @@ export default function CinemaPanel({ onPlay, onResume = onPlay, kids }: Props) 
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [country, setCountry] = useState('')
   const [genre, setGenre] = useState('')
+  // Quem ordena é o servidor. A escolha só aparece se ele tem a ordem padrão:
+  // o servidor antigo só sabe A–Z.
+  const [sort, setSort] = useState<'' | 'title'>('')
+  const [sortable, setSortable] = useState(false)
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -176,12 +182,13 @@ export default function CinemaPanel({ onPlay, onResume = onPlay, kids }: Props) 
       // O deslocamento é o que o servidor já entregou, não o que está em tela:
       // títulos repetidos são recolhidos na grade.
       const offset = append ? fetchedRef.current : 0
-      const options = { q: debouncedQuery, country, genre: activeGenre, section, limit: 60, offset }
+      const options = { q: debouncedQuery, country, genre: activeGenre, section, sort: sort || undefined, limit: 60, offset }
       const response = tab === 'movies'
         ? await fetchVodMovies(options)
         : (tab === 'recordings' ? await fetchVodRecordings(options) : await fetchVodSeries(options))
       if (requestId !== listRequestRef.current) return
       if (!response.available) throw new Error('O catálogo VOD ainda não está disponível.')
+      if (response.sort === 'featured') setSortable(true)
       fetchedRef.current = offset + response.items.length
       setFetched(fetchedRef.current)
       if (tab === 'series') {
@@ -202,9 +209,9 @@ export default function CinemaPanel({ onPlay, onResume = onPlay, kids }: Props) 
         setLoadingMore(false)
       }
     }
-  }, [activeGenre, country, debouncedQuery, section, tab])
+  }, [activeGenre, country, debouncedQuery, section, sort, tab])
 
-  useEffect(() => (vodHidden ? undefined : deferEffect(() => load(false))), [tab, debouncedQuery, country, activeGenre, section, vodHidden]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => (vodHidden ? undefined : deferEffect(() => load(false))), [tab, debouncedQuery, country, activeGenre, section, sort, vodHidden]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Capas dos cartões de seção: uma busca por seção. As fileiras dos addons e
   // o resumo do catálogo chegam em momentos diferentes, e a seção pode ganhar
@@ -323,6 +330,7 @@ export default function CinemaPanel({ onPlay, onResume = onPlay, kids }: Props) 
               {countryOptions.length > 0 && <FilterDropdown label="País" options={countryOptions} value={country} onChange={setCountry} />}
               {/* A seção já é um conjunto de gêneros: o filtro de gênero some nela. */}
               {!section && genreOptions.length > 0 && <FilterDropdown label="Gênero" options={genreOptions} value={genre} onChange={setGenre} />}
+              {sortable && <FilterDropdown label="Ordem" options={SORT_OPTIONS} value={sort} onChange={value => setSort(value === 'title' ? 'title' : '')} allLabel="Destaques" />}
             </div>
           </div>
         </div>

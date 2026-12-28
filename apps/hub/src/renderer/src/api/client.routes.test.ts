@@ -26,6 +26,7 @@ describe('rotas do cliente HTTP', () => {
     ['fetchVodSummary', () => client.fetchVodSummary(), '/api/vod/summary?view=titles'],
     ['fetchVodSources', () => client.fetchVodSources('vod_a/b'), '/api/vod/sources?id=vod_a%2Fb'],
     ['fetchVodMovies vazio', () => client.fetchVodMovies(), '/api/vod/movies?view=titles'],
+    ['fetchVodMovies A–Z', () => client.fetchVodMovies({ sort: 'title' }), '/api/vod/movies?sort=title&view=titles'],
     ['fetchVodMovies filtros', () => client.fetchVodMovies({ q: 'a', country: 'br', genre: 'Drama', limit: 10, offset: 0 }), '/api/vod/movies?q=a&country=br&genre=Drama&limit=10&offset=0&view=titles'],
     ['fetchVodRecordings', () => client.fetchVodRecordings({ limit: 5 }), '/api/vod/recordings?limit=5'],
     ['fetchVodSeries', () => client.fetchVodSeries({ offset: 20 }), '/api/vod/series?offset=20&view=titles'],

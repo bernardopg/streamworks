@@ -9037,6 +9037,8 @@ def make_handler(
                 text = query.get("q", [""])[0].strip()
                 country = query.get("country", [""])[0].strip()
                 genre = query.get("genre", [""])[0].strip()
+                # CAT-09: ``title`` pede A–Z; sem ele, a ordem padrão.
+                sort = query.get("sort", [""])[0].strip()
                 if parsed.path.endswith("/recordings"):
                     result = vod_store.recordings(
                         query=text,
@@ -9044,6 +9046,7 @@ def make_handler(
                         genre=genre,
                         limit=limit,
                         offset=offset,
+                        sort=sort,
                     )
                 else:
                     result = vod_store.movies(
@@ -9055,6 +9058,7 @@ def make_handler(
                         limit=limit,
                         offset=offset,
                         view=query.get("view", [""])[0],
+                        sort=sort,
                     )
                 json_response(self, {"ok": True, **result})
                 return
@@ -9074,6 +9078,7 @@ def make_handler(
                     limit=limit,
                     offset=offset,
                     view=query.get("view", [""])[0],
+                    sort=query.get("sort", [""])[0].strip(),
                 )
                 json_response(self, {"ok": True, **result})
                 return
