@@ -43,3 +43,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "StreamworksAndroid"
 include(":app")
+include(":baselineprofile")

@@ -3,6 +3,7 @@ import java.net.URISyntaxException
 
 plugins {
     id("com.android.application")
+    id("androidx.baselineprofile")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("jacoco")
@@ -200,7 +201,8 @@ dependencies {
     implementation("androidx.media3:media3-ui-compose:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("androidx.media3:media3-cast:1.11.1")
-    implementation("androidx.leanback:leanback:1.2.0")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    baselineProfile(project(":baselineprofile"))
     implementation("androidx.fragment:fragment-ktx:1.9.1")
     implementation("androidx.mediarouter:mediarouter:1.9.0")
     implementation("com.google.android.gms:play-services-cast-framework:23.0.0")
@@ -265,6 +267,23 @@ dependencies {
             add("androidLintTool", coordinate) {
                 because("advisories nas dependências do lint do AGP")
             }
+        }
+    }
+}
+
+baselineProfile {
+    automaticGenerationDuringBuild = false
+    saveInSrc = true
+}
+
+// O plugin copia o manifesto de release ao criar as variantes. Só depois
+// dessa cópia podemos acrescentar a atividade com o catálogo offline.
+androidComponents.finalizeDsl { config ->
+    for (variant in listOf("nonMinifiedRelease", "benchmarkRelease")) {
+        config.sourceSets.getByName(variant).apply {
+            kotlin.directories += "src/performance/java"
+            manifest.srcFile("src/performance/AndroidManifest.xml")
+            assets.srcDir("src/androidTest/assets")
         }
     }
 }

@@ -9,6 +9,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Android: perfil de inicialização e navegação para celular e TV, com medição
+  noturna da abertura a frio e da rolagem em catálogo local.
 - Android TV: instala addons por QR ou código curto, sem digitar, e mostra se a
   instalação deu certo. Precisa de um servidor com acesso por aparelho.
 - Addons (experimental): portal Stalker/MAG, por endereço e MAC, em "Sua lista ou

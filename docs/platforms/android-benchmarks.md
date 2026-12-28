@@ -1049,3 +1049,42 @@ PSS ao fim: 126–127 MB.
 As versões intermediárias foram medidas com a caixa e o notebook sob carga; valem
 como ordem de grandeza. A saída das 85 listas é idêntica byte a byte à da versão
 anterior, na JVM.
+
+## UX-10 — perfil compartilhado e orçamento no emulador (2026-12-28)
+
+A variante de coleta (`nonMinifiedRelease`) e a de medição
+(`benchmarkRelease`, com R8) incluem a `BenchmarkActivity`. Ela monta a
+`StreamworksRoot` com 24 categorias de 12 canais e o vídeo local do teste de
+addons. A entrada offline do `CatalogViewModel` evita a sincronização. O
+release normal não recebe essa atividade, o catálogo nem a mídia de teste.
+
+No celular, a coleta abre a tela inicial, rola, escolhe um cartão, abre a
+ficha e aciona o player. A TV usa a mesma AVD com o modo de TV do Compose e
+teclas do D-pad até o player. Para atualizar o perfil, use uma AVD descartável
+API 33 ou superior como único aparelho conectado. Os APKs de coleta usam o
+mesmo identificador do app. Na pasta `apps/android`, execute
+`./gradlew :app:generateReleaseBaselineProfile --no-daemon -PstreamworksCatalogUrl=`
+e confira o diff em `app/src/release/generated/baselineProfiles/`. A geração
+automática fica desligada para compilar o release sem aparelho. O R8 reescreve
+as regras para o DEX final e o ProfileInstaller atende a partir da API 24.
+
+O workflow Desempenho Android roda às 06h27 UTC ou por disparo manual.
+Exige o perfil instalado e mede cinco rodadas por cenário em API 34.
+Os tetos de 6.000 ms para a mediana até o primeiro quadro e 250 ms para o
+p90 de CPU por quadro durante a rolagem detectam regressões graves no
+runner compartilhado. O artefato mantém JSON, traces e logs por 30 dias.
+A abertura inclui a montagem do catálogo sintético. As metas de tempo até a
+tela utilizável, fluidez e memória do [design](android-design.md) continuam
+dependendo da medição do release no aparelho físico.
+
+### Validação local em 2026-12-28
+
+A AVD API 37 completou as duas jornadas de coleta (190,4 s). A união das
+regras por classe e método, sem a atividade de teste, produziu 26.828 regras.
+O APK release sem assinatura contém 15.919 bytes de perfil e 2.140 bytes
+de metadados. O launcher de TV e o banner continuam no manifesto.
+
+Em `benchmarkRelease` com `CompilationMode.Partial(BaselineProfileMode.Require)`,
+a mediana até o primeiro quadro foi de 1.616,1 ms e o p90 de CPU por quadro
+foi de 130,2 ms. O verificador do workflow aceitou o JSON das duas medições.
+Não houve rodada sem perfil nem medição no Moto G7 nesta coleta.

@@ -1,0 +1,72 @@
+name: Desempenho Android
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "27 6 * * *"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  benchmark:
+    name: Abertura e rolagem (API 34)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      AVD_IMAGE: system-images;android-34;default;x86_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-android-emulator
+      - uses: ./.github/actions/setup-android
+        with:
+          cache-key: android-sdk-emulator-api34
+          sdk-packages: emulator ${{ env.AVD_IMAGE }}
+      - working-directory: apps/android
+        run: |
+          ./gradlew :app:assembleBenchmarkRelease :baselineprofile:assembleBenchmarkRelease \
+            --no-daemon -PstreamworksCatalogUrl=
+      - run: tools/ci/android_emulator_boot.sh emulator.log "$AVD_IMAGE"
+      - name: Medir com o perfil obrigatório
+        run: |
+          adb install -r -t apps/android/app/build/outputs/apk/benchmarkRelease/*.apk
+          adb install -r -t apps/android/baselineprofile/build/outputs/apk/benchmarkRelease/*.apk
+          adb shell am instrument -w -e class com.streamworks.benchmark.HomeBenchmark \
+            -e androidx.benchmark.suppressErrors EMULATOR \
+            com.streamworks.benchmark/androidx.test.runner.AndroidJUnitRunner | tee instrumentation.log
+          adb pull /sdcard/Android/media/com.streamworks.benchmark results
+          grep -Eq '^OK \(2 tests\)' instrumentation.log
+      - name: Conferir medianas e percentis
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          report, = Path("results").rglob("*benchmarkData.json")
+          tests = {b["name"]: b for b in json.loads(report.read_text())["benchmarks"]}
+          for case, metric, stat, limit in [
+              ("coldStart", "timeToInitialDisplayMs", "median", 6000),
+              ("scroll", "frameDurationCpuMs", "P90", 250),
+          ]:
+              section = "sampledMetrics" if case == "scroll" else "metrics"
+              value = tests[case][section][metric][stat]
+              print(f"{case} {metric} {stat} = {value} ms (teto {limit} ms)")
+              if not 0 < value <= limit:
+                  raise SystemExit(f"Fora do orçamento: {case}")
+          PY
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-benchmark-${{ github.run_id }}
+          path: |
+            emulator.log
+            instrumentation.log
+            results/
+          retention-days: 30
+          if-no-files-found: error
