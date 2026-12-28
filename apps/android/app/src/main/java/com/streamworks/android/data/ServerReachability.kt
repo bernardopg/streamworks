@@ -63,14 +63,14 @@ internal const val LEGACY_PROBE_PATH = "/api/catalog-v2/manifest"
 
 /** Resposta HTTP não comprova saúde dos containers ou acesso aos streams. */
 internal fun serverResponseLabel(code: Int, sentToken: Boolean = false): String = when (code) {
-    in 200..299 -> "Servidor respondeu HTTP $code · catálogo liberado para este aparelho"
+    in 200..299 -> "Conectado. O catálogo está liberado para este aparelho."
     401, 403 -> if (sentToken) {
-        "Servidor respondeu HTTP $code · token deste aparelho recusado; emita outro no Hub"
+        "Código de acesso recusado. Gere outro no Hub e conecte de novo."
     } else {
-        "Servidor respondeu HTTP $code · catálogo exige token de aparelho (permissão)"
+        "Este aparelho precisa de permissão. Informe o código de acesso do Hub."
     }
-    in 300..399 -> "Servidor respondeu HTTP $code · confirme o endereço sem redirecionamento"
-    else -> "Servidor respondeu HTTP $code · serviço indisponível ou rota incorreta"
+    in 300..399 -> "O servidor mudou de endereço. Informe o endereço final."
+    else -> "Catálogo indisponível. Confira o endereço e tente mais tarde."
 }
 
 /**
@@ -80,6 +80,6 @@ internal fun serverResponseLabel(code: Int, sentToken: Boolean = false): String 
  */
 internal fun serverFailureLabel(error: IOException): String = when (error) {
     is javax.net.ssl.SSLException ->
-        "Certificado do servidor recusado · use um certificado de autoridade conhecida (ex.: Let's Encrypt)"
-    else -> "Servidor não alcançado · verifique DNS, VPN e endereço"
+        "Não foi possível confirmar a identidade do servidor. Peça ajuda a quem cuida dele."
+    else -> "O servidor não respondeu. Confira a rede e o endereço e tente de novo."
 }

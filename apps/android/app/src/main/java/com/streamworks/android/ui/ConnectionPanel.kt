@@ -46,6 +46,11 @@ internal fun ConnectionPanel(
     indexProbing: Boolean = false,
     onRetryIndex: () -> Unit = {},
     onCinema: (() -> Unit)? = null,
+    checkServer: suspend (android.content.Context, String) -> String = { context, address ->
+        // O código de acesso fica fora da tela e é lido fora da thread principal.
+        val bearer = withContext(Dispatchers.IO) { CatalogCredentialStore(context).bearerToken() }
+        ServerReachability.check(address, bearer)
+    },
 ) {
     val context = LocalContext.current
     val connections = remember(context) { deviceConnections(context.applicationContext) }
@@ -54,50 +59,63 @@ internal fun ConnectionPanel(
     var serverResult by remember(base) { mutableStateOf<String?>(null) }
     LaunchedEffect(base, checking) {
         if (checking) {
-            // Token lido fora da thread principal (Keystore); nunca exibido.
-            val bearer = withContext(Dispatchers.IO) { CatalogCredentialStore(context).bearerToken() }
-            serverResult = ServerReachability.check(base, bearer)
+            serverResult = checkServer(context, base)
             checking = false
         }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Dispositivo e servidor", color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
+        Text("Rede e catálogo", color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
         Text("${network.transport} · ${if (network.vpn) "VPN ativa" else "VPN não detectada"}", color = SW.TextSecondary)
         Text(catalogConnectionLabel(base, snapshot.origin, progress.phase.name), color = SW.TextMuted)
         // ATV-16: contagem e idade do catálogo saíram do cabeçalho da TV; quem
         // opera o aparelho lê aqui, nos dois formatos.
         Text(catalogSummary(snapshot), color = SW.TextMuted, style = MaterialTheme.typography.bodySmall)
         Text(
-            "VPN ativa não confirma login no Tailscale. O endereço da máquina precisa ser acessível pelo dispositivo. " +
-                "Cast exige que a TV também alcance a URL do vídeo; a VPN do celular não é compartilhada com a TV.",
+            if (LocalFormFactor.current == FormFactor.TV) "Se usa o Tailscale, confira se entrou na sua conta nesta TV."
+            else "Para transmitir, a TV também precisa ter acesso ao vídeo. Se usa o Tailscale, confira a conta nos dois aparelhos.",
             color = SW.TextMuted, style = MaterialTheme.typography.bodySmall,
         )
-        OutlinedButton(modifier = Modifier.tvFocusHalo(24), onClick = {
+        ConnectionAction("Abrir Tailscale ou ajustes de VPN") {
             openExternal(context, context.packageManager.getLaunchIntentForPackage("com.tailscale.ipn")
                 ?: Intent(Settings.ACTION_VPN_SETTINGS))
-        }) { Text("Abrir Tailscale / configurações de VPN") }
+        }
         if (base.isNotBlank()) {
-            OutlinedButton(modifier = Modifier.tvFocusHalo(24), onClick = { checking = true }, enabled = !checking || LocalFormFactor.current == FormFactor.TV) {
-                Text(if (checking) "Testando conexão…" else "Testar conexão com a máquina")
+            ConnectionAction(if (checking) "Testando conexão…" else "Testar conexão", enabled = !checking) {
+                serverResult = null
+                checking = true
             }
             serverResult?.let { Text("Último teste: $it", color = SW.TextSecondary, style = MaterialTheme.typography.bodySmall) }
             IndexStatus(indexCapability, indexCategories, indexProbing, onRetryIndex)
-            OutlinedButton(modifier = Modifier.tvFocusHalo(24), onClick = onSyncPreferences) { Text("Sincronizar favoritos com o Hub") }
+            ConnectionAction("Atualizar favoritos com o Hub", onClick = onSyncPreferences)
             preferencesSync?.let {
-                Text("Favoritos: $it", color = SW.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                val message = when (it) {
+                    "Favoritos atualizados a partir do Hub", "Favoritos enviados ao Hub", "Favoritos em dia com o Hub" -> it
+                    else -> "Não foi possível atualizar os favoritos. Confira o acesso ao servidor e tente de novo."
+                }
+                Text(message, color = SW.TextSecondary, style = MaterialTheme.typography.bodySmall)
             }
             // O Cinema abre a tela do app. Antes este botão abria o Hub no
             // navegador: na TV isso caía no seletor "Abrir com" do Android.
             if (onCinema != null) {
-                OutlinedButton(modifier = Modifier.fillMaxWidth().tvFocusHalo(24), onClick = onCinema) { Text(CINEMA_BUTTON) }
+                ConnectionAction(CINEMA_BUTTON, Modifier.fillMaxWidth(), onClick = onCinema)
             }
-            Text("Hub no navegador · autenticação própria do servidor", color = SW.TextMuted, style = MaterialTheme.typography.labelMedium)
+            Text("O Hub abre no navegador e pode pedir que você entre de novo.", color = SW.TextMuted, style = MaterialTheme.typography.labelMedium)
             for ((route, label) in connectionBrowserLinks(nativeCinema = onCinema != null)) {
-                OutlinedButton(modifier = Modifier.fillMaxWidth().tvFocusHalo(24), onClick = {
+                ConnectionAction(label, Modifier.fillMaxWidth()) {
                     remoteHubUrl(base, route)?.let { openExternal(context, Intent(Intent.ACTION_VIEW, it.toUri())) }
-                }) { Text(label) }
+                }
             }
         }
+    }
+}
+
+/** Na TV o mesmo botão de Configurações mantém foco inclusive durante o teste. */
+@Composable
+private fun ConnectionAction(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    if (LocalFormFactor.current == FormFactor.TV) {
+        TvSettingsAction(label) { if (enabled) onClick() }
+    } else {
+        OutlinedButton(modifier = modifier.tvFocusHalo(24), enabled = enabled, onClick = onClick) { Text(label) }
     }
 }
 
@@ -117,10 +135,10 @@ internal fun IndexStatus(capability: IndexCapability?, categories: Int, probing:
             style = MaterialTheme.typography.bodySmall,
         )
     }
-    OutlinedButton(modifier = Modifier.tvFocusHalo(24), onClick = onRetry) { Text(INDEX_RETRY_LABEL) }
+    ConnectionAction(INDEX_RETRY_LABEL, enabled = !probing, onClick = onRetry)
 }
 
-internal const val INDEX_RETRY_LABEL = "Verificar o índice de canais"
+internal const val INDEX_RETRY_LABEL = "Verificar canais"
 
 /**
  * Estado do índice de canais em uma frase, para quem opera o aparelho. Nulo
@@ -128,25 +146,25 @@ internal const val INDEX_RETRY_LABEL = "Verificar o índice de canais"
  * As listas da tela ainda vêm do catálogo do aparelho em todos os casos.
  */
 internal fun indexStatusLabel(capability: IndexCapability?, categories: Int, probing: Boolean): String? = when {
-    probing -> "Verificando o índice de canais do servidor…"
+    probing -> "Procurando canais no servidor…"
     capability == null -> null
     capability is IndexCapability.Available -> when {
         // Resposta sem a lista (304): o índice existe, a contagem não veio.
-        categories <= 0 -> "Índice de canais do servidor disponível."
-        categories == 1 -> "Índice de canais do servidor disponível · 1 categoria."
-        else -> "Índice de canais do servidor disponível · $categories categorias."
+        categories <= 0 -> "Lista de canais disponível."
+        categories == 1 -> "Lista de canais disponível · 1 categoria."
+        else -> "Lista de canais disponível · $categories categorias."
     }
     capability == IndexCapability.CredentialRefused ->
-        "O servidor recusou o token deste aparelho ao consultar o índice de canais. " +
-            "Confira o token e verifique de novo pelo botão abaixo."
+        "O servidor recusou o acesso deste aparelho. " +
+            "Confira o código de acesso e escolha Verificar canais."
     capability is IndexCapability.MobileCatalog -> when {
-        capability.permanent -> "Este servidor não tem o índice de canais. O app usa o catálogo do aparelho."
+        capability.permanent -> "Este servidor não oferece uma lista de canais. O app usa o catálogo do aparelho."
         capability.error is IndexError.NotOffered ->
-            "O servidor ainda não montou o índice de canais. " +
-                "O app usa o catálogo do aparelho e verifica de novo na próxima atualização do catálogo."
+            "A lista ainda não está pronta. " +
+                "O app usa o catálogo do aparelho e tenta de novo na próxima atualização."
         else ->
-            "O servidor não respondeu sobre o índice de canais. " +
-                "O app usa o catálogo do aparelho e verifica de novo na próxima atualização do catálogo."
+            "O servidor não respondeu. " +
+                "O app usa o catálogo do aparelho e tenta de novo na próxima atualização."
     }
     else -> null
 }
