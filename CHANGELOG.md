@@ -11,6 +11,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 - Android TV: instala addons por QR ou código curto, sem digitar, e mostra se a
   instalação deu certo. Precisa de um servidor com acesso por aparelho.
+- Addons (experimental): portal Stalker/MAG, por endereço e MAC, em "Sua lista ou
+  conta" no Hub. Traz canais ao vivo e guia, e entra desligado até ser
+  habilitado em Addons.
 - Android: o Cinema diz quais addons não responderam e traz os atrasados sem
   pedir de novo os que já vieram.
 - Android: a página da série mostra a capa e o nome dos episódios. Sem os dados,
