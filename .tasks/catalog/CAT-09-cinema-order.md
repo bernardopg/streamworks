@@ -27,3 +27,7 @@ Cinema abre em ordem alfabética, começando por títulos com "#". Programas com
 - [x] Teste: nenhuma repetição ou falta entre páginas. — `test_pages_neither_repeat_nor_skip`.
 - [x] Hub e Android mostram a mesma primeira página. — o app usa a ordem do servidor e oferece Destaques e A–Z.
 - [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
+
+## Notas
+
+- 2026-12-28: no catálogo de verdade, Destaques abria por títulos obscuros com nota 9 no IMDb e poucas dezenas de votos. A nota do IMDb passou a pesar pelos votos do TMDB, e o voto neutro subiu de 100 para 500. A primeira página agora traz títulos conhecidos em Filmes e em Séries.

@@ -103,6 +103,7 @@ import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
 import com.streamworks.android.catalog.SyncPhase
 import com.streamworks.android.catalog.SyncProgress
+import com.streamworks.android.catalog.groupName
 import com.streamworks.android.data.DiagnosticsLogger
 import com.streamworks.android.player.CaptionSize
 import com.streamworks.android.player.PipState
@@ -281,7 +282,7 @@ fun PlayerOverlay(
             val behind = !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
             if (target.url == (controller.openUrl ?: currentUrl)) onRetry() else onPickVariant(target.url)
             if (behind) controller.openBehindScreen(
-                target.url, group.display_name, group.group.ifBlank { group.brand },
+                target.url, group.display_name, group.groupName.ifBlank { group.brand },
                 group.variants.firstOrNull { it.url == target.url }?.headers.orEmpty(),
             )
         }
@@ -406,7 +407,7 @@ fun PlayerOverlay(
         }
     }
 
-    val subtitle = group.group.ifBlank { group.brand }
+    val subtitle = group.groupName.ifBlank { group.brand }
     val variant = group.variants.firstOrNull { it.url == currentUrl } ?: group.primary
 
     Box(
@@ -687,7 +688,7 @@ private fun ZapBanner(group: ChannelGroup, position: Pair<Int, Int>?, modifier: 
             Text(
                 listOfNotNull(
                     group.country.ifBlank { null }?.let(SourceChoice::editionLabel),
-                    group.group.ifBlank { null },
+                    group.groupName.ifBlank { null },
                     position?.let { (index, total) -> "${index + 1} de $total" },
                 ).joinToString("  ·  "),
                 color = SW.TextMuted,

@@ -78,8 +78,13 @@ def test_score_weighs_votes_and_age() -> None:
     assert vod_order.score({}, 2027, 2026) == vod_order.NEUTRAL_RATING
     # Voto sem nota não derruba o título para perto de zero.
     assert vod_order.score({"vote_count": 500}, 2026, 2026) == vod_order.NEUTRAL_RATING
-    # A nota do IMDb vale sem contagem de votos.
-    assert vod_order.score({"imdb_rating": 9.0}, 2026, 2026) > 8
+    # A nota do IMDb chega sem votos: ajuda um pouco, mas não vence um conhecido.
+    unknown = vod_order.score({"imdb_rating": 9.6}, 2026, 2026)
+    assert vod_order.NEUTRAL_RATING < unknown
+    assert unknown < vod_order.score(famous, 2016, 2026)
+    # Com as duas notas vale a média, no peso dos votos do TMDB.
+    both = vod_order.score({**famous, "imdb_rating": 9.0}, 2026, 2026)
+    assert vod_order.score(famous, 2026, 2026) < both < 8.5
 
 
 @pytest.mark.parametrize("view", ["", VIEW_TITLES])

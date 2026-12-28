@@ -9,6 +9,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Android: o app abre mais rápido desde a instalação, com um perfil do que é
+  usado ao iniciar e navegar. Numa caixa com Android 7 a abertura caiu de 1,8 s
+  para 1,0 s; num celular de 2019, de 0,48 s para 0,36 s, com menos memória.
 - Android TV: instala addons por QR ou código curto, sem digitar, e mostra se a
   instalação deu certo. Precisa de um servidor com acesso por aparelho.
 - Addons (experimental): portal Stalker/MAG, por endereço e MAC, em "Sua lista ou
@@ -128,6 +131,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Android: cartões, fichas e player mostram o nome da categoria ("Notícias", "TV
+  Aberta"), e não o código dela ("noticias", "abertos").
 - Android: o formulário de conexão com o servidor não some mais quando o catálogo
   fica pronto no meio da digitação.
 - Esportes: jogos já encerrados saem da lista, e no Hub o contador da categoria é

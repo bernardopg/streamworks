@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.isRadio
+import com.streamworks.android.catalog.groupName
 import kotlinx.coroutines.delay
 
 /**
@@ -203,7 +204,7 @@ fun HeroTv(
                     CountryBadge(current.country)
                     if (!current.isRadio) QualityBadge(current.quality)
                     Text(
-                        listOf(current.brand, current.group, sourcesLabel(remember(current) { SourceChoice.playableCount(current) }))
+                        listOf(current.brand, current.groupName, sourcesLabel(remember(current) { SourceChoice.playableCount(current) }))
                             .filter { it.isNotBlank() }.distinct().joinToString("  ·  "),
                         color = SW.TextSecondary,
                         style = MaterialTheme.typography.bodyLarge,
@@ -292,7 +293,7 @@ private fun PhoneHero(
     val height = with(androidx.compose.ui.platform.LocalDensity.current) { window.height.toDp() } *
         if (wide) .46f else .56f
     val margin = if (config.smallestScreenWidthDp >= 600) 24.dp else 16.dp
-    val category = card.group.takeUnless { it.equals(card.display_name, ignoreCase = true) }.orEmpty()
+    val category = card.groupName.takeUnless { it.equals(card.display_name, ignoreCase = true) }.orEmpty()
     val tones = remember(card) { mutableStateOf(SW.brandColors(category.ifBlank { card.key })) }
     val low = LocalDeviceProfile.current.tier == DeviceTier.LOW
     val logo: @Composable () -> Unit = {

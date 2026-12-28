@@ -1049,3 +1049,69 @@ PSS ao fim: 126–127 MB.
 As versões intermediárias foram medidas com a caixa e o notebook sob carga; valem
 como ordem de grandeza. A saída das 85 listas é idêntica byte a byte à da versão
 anterior, na JVM.
+
+## UX-10 — perfil compartilhado e orçamento no emulador (2026-12-28)
+
+A variante de coleta (`nonMinifiedRelease`) e a de medição
+(`benchmarkRelease`, com R8) incluem a `BenchmarkActivity`. Ela monta a
+`StreamworksRoot` com 24 categorias de 12 canais e o vídeo local do teste de
+addons. A entrada offline do `CatalogViewModel` evita a sincronização. O
+release normal não recebe essa atividade, o catálogo nem a mídia de teste.
+
+No celular, a coleta abre a tela inicial, rola, escolhe um cartão, abre a
+ficha e aciona o player. A TV usa a mesma AVD com o modo de TV do Compose e
+teclas do D-pad até o player. Para atualizar o perfil, use uma AVD descartável
+API 33 ou superior como único aparelho conectado. Os APKs de coleta usam o
+mesmo identificador do app. Na pasta `apps/android`, execute
+`./gradlew :app:generateReleaseBaselineProfile --no-daemon -PstreamworksCatalogUrl=`
+e confira o diff em `app/src/release/generated/baselineProfiles/`. A geração
+automática fica desligada para compilar o release sem aparelho. O R8 reescreve
+as regras para o DEX final e o ProfileInstaller atende a partir da API 24.
+
+O workflow Desempenho Android roda às 06h27 UTC ou por disparo manual.
+Exige o perfil instalado e mede cinco rodadas por cenário em API 34.
+Os tetos de 6.000 ms para a mediana até o primeiro quadro e 250 ms para o
+p90 de CPU por quadro durante a rolagem detectam regressões graves no
+runner compartilhado. O artefato mantém JSON, traces e logs por 30 dias.
+A abertura inclui a montagem do catálogo sintético. As metas de tempo até a
+tela utilizável, fluidez e memória do [design](android-design.md) continuam
+dependendo da medição do release no aparelho físico.
+
+### Validação local em 2026-12-28
+
+A AVD API 37 completou as duas jornadas de coleta (190,4 s). A união das
+regras por classe e método, sem a atividade de teste, produziu 26.828 regras.
+O APK release sem assinatura contém 15.919 bytes de perfil e 2.140 bytes
+de metadados. O launcher de TV e o banner continuam no manifesto.
+
+Em `benchmarkRelease` com `CompilationMode.Partial(BaselineProfileMode.Require)`,
+a mediana até o primeiro quadro foi de 1.616,1 ms e o p90 de CPU por quadro
+foi de 130,2 ms. O verificador do workflow aceitou o JSON das duas medições.
+
+### Medição em aparelho físico (2026-12-28)
+
+App de teste em release com R8. "Só o perfil" é `speed-profile`, o estado a que o
+Android chega sozinho depois de instalar; "compilação total" é `speed`.
+
+Caixa (Android 7.1.2, 1 GB), cinco aberturas a frio e 72 teclas de rolagem na tela
+Ao vivo:
+
+| Versão | Abertura (mediana) | Quadros lentos | p50 / p90 |
+| --- | --- | --- | --- |
+| Sem perfil, recém-instalado | 1.825 ms | 82% | 53 / 101 ms |
+| Sem perfil, compilação total | 1.610 ms | 60% | 36 / 61 ms |
+| **Só o perfil** | **996 ms** | 56% | 34 / 61 ms |
+
+A abertura fica abaixo da meta de 1,5 s. A fluidez não chega aos 10% de quadros
+lentos: o limite da caixa é a GPU, como na medição da ATV-09.
+
+Moto G7 (API 35), `tools/android_bench.sh phone`, medianas:
+
+| Versão | Abertura | Tela completa | Quadros lentos | p50 / p90 | PSS parado |
+| --- | --- | --- | --- | --- | --- |
+| 1.27.1 publicada, compilação total | 561 ms | 819 ms | 12,6% | 40 / 48 ms | 136 MB |
+| Candidata sem perfil, compilação total | 484 ms | 617 ms | 10,8% | 32 / 44 ms | 131 MB |
+| **Candidata, só o perfil** | **362 ms** | **493 ms** | 9,7% | 36 / 44 ms | 113 MB |
+
+A 1.27.1 é o app do dono, com outro catálogo e outros recentes: a comparação com
+ela é indicação. As duas candidatas usam os mesmos dados.

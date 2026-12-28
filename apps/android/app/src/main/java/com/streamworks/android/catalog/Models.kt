@@ -109,6 +109,19 @@ data class ChannelGroup(
 /** Rádio: o agrupamento, no servidor e no aparelho, põe esta marca em todas. */
 val ChannelGroup.isRadio: Boolean get() = brand == "RADIO"
 
+/** Nomes do servidor para os códigos de grupo do catálogo publicado. */
+private val GROUP_NAMES = mapOf(
+    "abertos" to "TV Aberta", "ciencia" to "Ciência", "compras" to "Compras", "documentarios" to "Documentários",
+    "educacao" to "Educação", "entretenimento" to "Entretenimento", "esportes" to "Esportes", "filmes" to "Filmes",
+    "infantil" to "Infantil", "musica" to "Música", "noticias" to "Notícias", "outros" to "Outros",
+    "radio" to "Rádios", "religiosos" to "Religiosos", "series" to "Séries",
+)
+
+/** Grupo como a tela mostra: o catálogo guarda o código ("noticias"). */
+fun groupName(group: String): String = GROUP_NAMES[group] ?: group
+
+val ChannelGroup.groupName: String get() = groupName(group)
+
 /** Categoria com contagem de grupos. Espelha /api/categories. */
 @Serializable
 data class Category(
