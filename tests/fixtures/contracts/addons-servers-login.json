@@ -1,0 +1,32 @@
+{
+  "addon": {
+    "adult": false,
+    "adult_allowed": false,
+    "catalogs": 4,
+    "checked_at": 1700000000,
+    "configurable": false,
+    "description": "Jellyfin 12.4.0: 3 bibliotecas.",
+    "enabled": true,
+    "failures": 0,
+    "health": "ok",
+    "id": "servidor.0123456789",
+    "installed_at": 1700000000,
+    "last_error": "",
+    "last_error_message": "",
+    "logo": "",
+    "name": "Casa",
+    "p2p": false,
+    "position": 1,
+    "resources": [
+      "catalog",
+      "meta",
+      "stream"
+    ],
+    "types": [
+      "movie",
+      "series"
+    ],
+    "version": "1.0.0"
+  },
+  "ok": true
+}

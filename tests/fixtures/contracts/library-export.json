@@ -42,5 +42,6 @@
       "updated_at": 1700000000000
     }
   },
-  "version": 1
+  "version": 1,
+  "waiting": []
 }

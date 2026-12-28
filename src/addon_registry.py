@@ -62,6 +62,13 @@ CREATE TABLE IF NOT EXISTS addons (
 """
 
 
+#: Troca a URL e o manifesto de um addon instalado e zera a pausa por falhas.
+_REPLACE = (
+    "UPDATE addons SET url = ?, manifest = ?, checked_at = ?, "
+    "failures = 0, circuit_until = 0, last_error = '' WHERE key = ?"
+)
+
+
 class AddonNotFound(LookupError):
     """Id de addon que não está instalado."""
 
@@ -280,11 +287,7 @@ class AddonRegistry:
                 "SELECT 1 FROM addons WHERE key = ?", (manifest["id"],)
             ).fetchone()
             if existing:
-                connection.execute(
-                    "UPDATE addons SET url = ?, manifest = ?, checked_at = ?, "
-                    "failures = 0, circuit_until = 0, last_error = '' WHERE key = ?",
-                    (base_url, encoded, now, manifest["id"]),
-                )
+                connection.execute(_REPLACE, (base_url, encoded, now, manifest["id"]))
             else:
                 count, last = connection.execute(
                     "SELECT COUNT(*), COALESCE(MAX(position), -1) FROM addons"
@@ -309,6 +312,23 @@ class AddonRegistry:
         self.clear_cache(manifest["id"])
         return self.get(manifest["id"]).public(self._clock())
 
+    def replace(self, key: str, url: str, manifest: dict[str, Any]) -> dict[str, Any]:
+        """Troca a URL e o manifesto de um addon interno, sem rede.
+
+        Para o provedor que já conferiu o manifesto antes de trocar a credencial.
+        A URL nova dá outra identidade ao cache: uma resposta atrasada da
+        anterior é gravada numa chave que ninguém mais lê.
+        """
+        encoded = json.dumps(manifest, ensure_ascii=False, sort_keys=True)
+        with self._connect() as connection:
+            changed = connection.execute(
+                _REPLACE, (url, encoded, int(self._clock()), key)
+            ).rowcount
+        if not changed:
+            raise AddonNotFound(key)
+        self.clear_cache(key)
+        return self.get(key).public(self._clock())
+
     def configure_url(self, key: str) -> str:
         """Página de configuração de um addon instalado.
 
@@ -329,7 +349,14 @@ class AddonRegistry:
         now = int(self._clock())
         encoded = json.dumps(manifest, ensure_ascii=False, sort_keys=True)
         with self._connect() as connection:
-            if manifest["id"] == key:
+            current = connection.execute(
+                "SELECT 1 FROM addons WHERE key = ? AND url = ?", (key, addon.url)
+            ).fetchone()
+            if current is None:
+                # Removido ou reconfigurado durante a leitura: este manifesto é
+                # da configuração anterior.
+                pass
+            elif manifest["id"] == key:
                 connection.execute(
                     "UPDATE addons SET manifest = ?, checked_at = ? WHERE key = ?",
                     (encoded, now, key),
@@ -342,7 +369,8 @@ class AddonRegistry:
                     (manifest["id"], addon.url, encoded, addon.position, now, now),
                 )
         self.clear_cache(key)
-        return self.get(manifest["id"]).public(self._clock())
+        found = key if current is None else manifest["id"]
+        return self.get(found).public(self._clock())
 
     def stale(self) -> list[str]:
         """Addons habilitados com manifesto conferido há mais de 24 h."""
