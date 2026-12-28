@@ -1,0 +1,87 @@
+{
+  "available": true,
+  "items": [
+    {
+      "audio": "",
+      "country": "BR",
+      "episode": 1,
+      "episode_title": null,
+      "genre": "",
+      "headers": {},
+      "id": "vod_ed964cc11bb4d544164d",
+      "language": "",
+      "logo": "",
+      "quality": "",
+      "season": 2,
+      "source": "fixture",
+      "source_count": 1,
+      "sources": [
+        {
+          "audio": "",
+          "headers": {},
+          "id": "vod_ed964cc11bb4d544164d",
+          "language": "",
+          "quality": "",
+          "source": "fixture",
+          "title": "Minha Série S02E01",
+          "url": "https://vod.example/series/show/S02E01.mp4"
+        }
+      ],
+      "title": "Minha Série S02E01",
+      "url": "https://vod.example/series/show/S02E01.mp4",
+      "year": null
+    }
+  ],
+  "ok": true,
+  "season": 2,
+  "seasons": [
+    {
+      "episode_count": 1,
+      "season": 1
+    },
+    {
+      "episode_count": 1,
+      "season": 2
+    }
+  ],
+  "series": {
+    "audio": "",
+    "country": "BR",
+    "episode_count": 2,
+    "genre": "",
+    "genres": [],
+    "id": "series_358771498bcb5680fb9e",
+    "language": "",
+    "logo": "",
+    "meta": {
+      "backdrop_path": "/fundo-da-serie.jpg",
+      "cast": [],
+      "certification": "12",
+      "directors": [],
+      "episodes": 2,
+      "genres": [
+        "Drama"
+      ],
+      "imdb_id": "tt0000101",
+      "imdb_rating": null,
+      "metascore": null,
+      "network": "Rede Sintética",
+      "original_title": "My Show",
+      "overview": "Uma série sintética para o contrato.",
+      "poster_path": "/capa-da-serie.jpg",
+      "rt": "",
+      "runtime": 45,
+      "seasons": 2,
+      "status": "Ended",
+      "title": "Minha Série",
+      "tmdb_id": 101,
+      "vote": 7.5,
+      "vote_count": 40,
+      "year": 2020
+    },
+    "season_count": 2,
+    "title": "Minha Série",
+    "year": null
+  },
+  "view": "titles"
+}

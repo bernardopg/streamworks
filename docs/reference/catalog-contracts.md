@@ -60,6 +60,23 @@ parte que tem ficha própria no TMDB mostra a dela. O episódio
 que uma fonte põe em estante adulta fica numa série própria, sem se misturar à
 homônima comum. Gravação não tem cópia: `sources` dela é só ela.
 
+### Página da série
+
+`/api/vod/series/<id>/episodes` traz tudo o que a página precisa (exemplos em
+`tests/fixtures/contracts/vod-series-episodes.json` e
+`vod-series-episodes-unnamed.json`):
+
+- **Capa:** `series.meta.poster_path` é o caminho no TMDB
+  (`https://image.tmdb.org/t/p/w342<poster_path>`), e `backdrop_path` é o fundo.
+  `meta` é `null` sem ficha, e os caminhos podem vir vazios. Depois vale
+  `series.logo`, a capa que a fonte declarou, ou `""`. Sem nenhuma, o cliente
+  usa a arte gerada. Os mesmos campos vêm em cada item de `/api/vod/series`.
+- **Nome do episódio:** `items[].episode_title`, sem o nome da série, o código
+  "S01E02" nem marcas de áudio e qualidade. É `null` quando nem a fonte nem o
+  TMDB têm o nome, e o cliente escreve "Episódio N" com `items[].episode`. O
+  servidor nunca inventa esse texto. O campo ausente indica servidor anterior:
+  o cliente continua lendo `title`.
+
 A resposta em visão de títulos traz `"view": "titles"`. Sem esse campo, o
 servidor ou o snapshot é anterior ao agrupamento e a lista vem no formato
 antigo, uma linha por URL: o cliente trata cada item como título de uma fonte.

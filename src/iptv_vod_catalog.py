@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import cinema_sections
+import vod_episode_names
 from iptv_vod import item_id as vod_item_id
 from iptv_playback_headers import sanitize_playback_headers
 from iptv_vod_metadata import audio_flag, lookup_cached, match_key
@@ -1016,13 +1017,15 @@ class VodCatalog:
         page = self._title_page(
             connection, "series", [dict(series)], total=1, limit=1, offset=0
         )
+        found = list(items.values())
+        vod_episode_names.attach(found, page["items"][0], selected)
         return {
             "available": True,
             "view": VIEW_TITLES,
             "series": page["items"][0],
             "season": selected,
             "seasons": seasons,
-            "items": list(items.values()),
+            "items": found,
         }
 
     def episodes(
@@ -1061,12 +1064,15 @@ class VodCatalog:
                 "ORDER BY COALESCE(episode,999999),title_search,id",
                 (series_id, selected),
             ).fetchall()
+            page = self._with_meta(connection, [series], "series")[0]
+            found = [self._with_headers(row) for row in rows]
+            vod_episode_names.attach(found, page, selected)
             return {
                 "available": True,
-                "series": self._with_meta(connection, [series], "series")[0],
+                "series": page,
                 "season": selected,
                 "seasons": seasons,
-                "items": [self._with_headers(row) for row in rows],
+                "items": found,
             }
         finally:
             connection.close()
