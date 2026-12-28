@@ -49,6 +49,7 @@ MESSAGES = {
     "auth": "a autorização venceu ou foi retirada: conecte de novo",
     "app": "o serviço recusou o identificador do aplicativo",
     "unavailable": "o serviço está fora do ar",
+    "paused": "a conta está pausada",
     "refused": "o serviço recusou o pedido",
 }
 
@@ -248,6 +249,10 @@ class _Service(ABC):
         """Troca o ``refresh_token`` por tokens novos."""
 
     @abstractmethod
+    def identity(self, token: str) -> str:
+        """Id da conta que não muda com o nome; vazio se a resposta não o traz."""
+
+    @abstractmethod
     def scrobble(self, token: str, action: str, title: Mapping[str, Any]) -> None:
         """Envia ``start``, ``pause`` ou ``stop`` de um título identificado."""
 
@@ -344,6 +349,16 @@ class Trakt(_Service):
             raise ServiceError("auth")
         self._check(status, headers)
         return _tokens(body)
+
+    def identity(self, token: str) -> str:
+        status, headers, body = self._call(
+            "GET", f"{self.api}/users/settings", headers=self._headers(token)
+        )
+        self._check(status, headers)
+        # O ``slug`` vem do nome da pessoa e muda com ele: só o ``uuid`` serve.
+        user = body.get("user") if isinstance(body, dict) else None
+        ids = user.get("ids") if isinstance(user, dict) else None
+        return _text(ids.get("uuid"), 100) if isinstance(ids, dict) else ""
 
     def scrobble(self, token: str, action: str, title: Mapping[str, Any]) -> None:
         ids = title["ids"]
@@ -446,6 +461,18 @@ class Simkl(_Service):
 
     def refresh(self, refresh_token: str) -> Tokens:
         raise ServiceError("auth")
+
+    def identity(self, token: str) -> str:
+        status, headers, body = self._call(
+            "POST",
+            self._url("/users/settings"),
+            headers=self._headers(token),
+            payload={},
+        )
+        self._check(status, headers)
+        account = body.get("account") if isinstance(body, dict) else None
+        found = account.get("id") if isinstance(account, dict) else None
+        return str(found) if type(found) is int and found > 0 else ""
 
     def scrobble(self, token: str, action: str, title: Mapping[str, Any]) -> None:
         payload: dict[str, Any] = {"progress": title["progress"]}

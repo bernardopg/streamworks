@@ -9,8 +9,12 @@ usuário) e sem a pessoa conectar a conta, nada sai do servidor.
 - **Fila:** o pedido do player termina assim que o evento é gravado; uma thread
   entrega. Com o serviço fora, a fila espera com intervalo crescente e
   sobrevive a reinício. Tem limite de tamanho e de idade.
-- **Sem repetir:** cada título tem no máximo um evento de andamento e um de
-  "assistido" na fila, e uma reprodução (``session``) só marca o título uma vez.
+- **Conta:** a fila e o registro do que já saiu pertencem a uma conexão
+  (``owner``). Entrar de novo só os aproveita se o serviço confirmar que é a
+  mesma conta; senão são descartados, para uma pessoa não receber o que outra viu.
+- **Desligado é silêncio:** com a conta pausada nada sai, nem renovação de token.
+- **Sem repetir:** cada título tem no máximo um evento de andamento na fila, e uma
+  reprodução (``session``) só marca o título como assistido uma vez.
   Se a resposta se perdeu, o serviço reconhece a repetição com 409 por cerca de
   uma hora; depois disso o evento é descartado, porque reenviá-lo poderia
   marcar o título duas vezes.
@@ -22,6 +26,7 @@ import contextlib
 import json
 import os
 import re
+import secrets
 import sqlite3
 import threading
 import time
@@ -50,10 +55,18 @@ WATCHLIST_PATH = "/api/tracking/watchlist"
 CONNECT_PATH = "/api/tracking/connect"
 POLL_PATH = "/api/tracking/poll"
 UPDATE_PATH = "/api/tracking/update"
+CANCEL_PATH = "/api/tracking/cancel"
 DISCONNECT_PATH = "/api/tracking/disconnect"
 SCROBBLE_PATH = "/api/tracking/scrobble"
 GET_PATHS = (STATUS_PATH, WATCHLIST_PATH)
-POST_PATHS = (CONNECT_PATH, POLL_PATH, UPDATE_PATH, DISCONNECT_PATH, SCROBBLE_PATH)
+POST_PATHS = (
+    CONNECT_PATH,
+    POLL_PATH,
+    CANCEL_PATH,
+    UPDATE_PATH,
+    DISCONNECT_PATH,
+    SCROBBLE_PATH,
+)
 MAX_BODY_BYTES = 16_384
 
 ACTIONS = ("start", "pause", "stop")
@@ -80,6 +93,8 @@ _TITLE_RE = re.compile(
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
     service TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    identity TEXT NOT NULL,
     access TEXT NOT NULL,
     refresh TEXT NOT NULL,
     expires_at INTEGER NOT NULL,
@@ -91,15 +106,17 @@ CREATE TABLE IF NOT EXISTS accounts (
 CREATE TABLE IF NOT EXISTS queue (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     service TEXT NOT NULL,
+    owner TEXT NOT NULL,
     title_key TEXT NOT NULL,
     watched INTEGER NOT NULL,
+    session TEXT NOT NULL,
     action TEXT NOT NULL,
     payload TEXT NOT NULL,
     created_at REAL NOT NULL,
     next_try REAL NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0,
     uncertain_at REAL NOT NULL DEFAULT 0,
-    UNIQUE (service, title_key, watched)
+    UNIQUE (service, title_key, watched, session)
 );
 CREATE TABLE IF NOT EXISTS done (
     service TEXT NOT NULL,
@@ -296,14 +313,29 @@ class Tracker:
             status = "pending"
         if status == "pending":
             return {"status": status, "interval": int(login.interval)}
+        identity = self._identity(service, tokens) if tokens is not None else ""
         with self._token_lock:
             # Cancelado ou recomeçado enquanto o serviço respondia: não vale mais.
             if not self._drop_login(service.id, login):
                 return {"status": "cancelled"}
             if tokens is not None:
-                self._save(service.id, tokens)
+                self._save(service.id, tokens, identity)
         self.resume()
         return {"status": "connected" if status == "ok" else status}
+
+    def cancel(self, name: object) -> None:
+        """Desiste do login em curso. Uma conta já conectada fica como está."""
+        service = self._service(name)
+        with self._lock:
+            self._logins.pop(service.id, None)
+
+    @staticmethod
+    def _identity(service: _Service, tokens: Tokens) -> str:
+        try:
+            return service.identity(tokens.access)
+        except ServiceError:
+            # Sem confirmação o login vale, mas a fila anterior é descartada.
+            return ""
 
     def _drop_login(self, service: str, login: _Login) -> bool:
         with self._lock:
@@ -315,21 +347,36 @@ class Tracker:
     def _expires_at(self, tokens: Tokens) -> int:
         return int(self._clock()) + tokens.expires_in if tokens.expires_in else 0
 
-    def _save(self, service: str, tokens: Tokens) -> None:
+    def _save(self, service: str, tokens: Tokens, identity: str) -> None:
         with self._connect() as db:
+            previous = db.execute(
+                "SELECT owner, identity FROM accounts WHERE service = ?", (service,)
+            ).fetchone()
+            same = bool(identity and previous and previous["identity"] == identity)
+            owner = previous["owner"] if same else secrets.token_hex(8)
             db.execute(
-                "INSERT INTO accounts (service, access, refresh, expires_at, "
-                "connected_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (service) DO UPDATE "
-                "SET access = excluded.access, refresh = excluded.refresh, "
-                "expires_at = excluded.expires_at, needs_login = 0, last_error = ''",
+                "INSERT INTO accounts (service, owner, identity, access, refresh, "
+                "expires_at, connected_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (service) DO UPDATE SET owner = excluded.owner, "
+                "identity = excluded.identity, access = excluded.access, "
+                "refresh = excluded.refresh, expires_at = excluded.expires_at, "
+                "needs_login = 0, last_error = ''",
                 (
                     service,
+                    owner,
+                    identity,
                     tokens.access,
                     tokens.refresh,
                     self._expires_at(tokens),
                     int(self._clock()),
                 ),
             )
+            if not same:
+                for table in ("queue", "done"):
+                    db.execute(
+                        f"DELETE FROM {table} WHERE service = ?",  # noqa: S608
+                        (service,),
+                    )
         self._watchlists.pop(service, None)
 
     def update(self, name: object, enabled: object) -> None:
@@ -368,14 +415,19 @@ class Tracker:
 
     # -- credencial --------------------------------------------------------
 
-    def _token(self, service: _Service, *, rejected: str = "") -> str:
+    def _token(self, service: _Service, *, rejected: str = "", owner: str = "") -> str:
         """Token de acesso válido, renovado quando está para vencer.
 
         ``rejected`` é o token que o serviço acabou de recusar: se outra thread
         já o trocou, vale o novo, sem gastar o ``refresh_token`` outra vez.
+        ``owner`` é a conexão dona do evento: outra conta não o entrega.
         """
         with self._token_lock:
             row = self._account(service.id)
+            if row is not None and (
+                not row["enabled"] or (owner and row["owner"] != owner)
+            ):
+                raise ServiceError("paused")
             if row is None or row["needs_login"]:
                 raise ServiceError("auth")
             stale = 0 < row["expires_at"] <= self._clock() + REFRESH_BEFORE
@@ -397,17 +449,19 @@ class Tracker:
                 )
             return tokens.access
 
-    def _authorized(self, service: _Service, call: Callable[[str], Any]) -> Any:
+    def _authorized(
+        self, service: _Service, call: Callable[[str], Any], owner: str = ""
+    ) -> Any:
         """``call(token)``; um 401 renova o token e tenta uma vez mais."""
         token = ""
         try:
-            token = self._token(service)
+            token = self._token(service, owner=owner)
             try:
                 return call(token)
             except ServiceError as exc:
                 if exc.category != "auth":
                     raise
-                return call(self._token(service, rejected=token))
+                return call(self._token(service, rejected=token, owner=owner))
         except ServiceError as exc:
             if exc.category == "auth":
                 self._note(service.id, "auth", needs_login=True)
@@ -425,8 +479,11 @@ class Tracker:
 
     def watchlist(self, name: object) -> list[dict[str, Any]]:
         service = self._service(name)
-        if self._account(service.id) is None:
+        account = self._account(service.id)
+        if account is None:
             raise TrackingError("conta não conectada", HTTPStatus.CONFLICT)
+        if not account["enabled"]:
+            raise TrackingError("conta pausada", HTTPStatus.CONFLICT)
         now = self._clock()
         cached = self._watchlists.get(service.id)
         if cached and now - cached[0] < WATCHLIST_TTL:
@@ -465,8 +522,8 @@ class Tracker:
         accepted = 0
         now = self._clock()
         with self._connect() as db:
-            for (service,) in db.execute(
-                "SELECT service FROM accounts WHERE enabled = 1"
+            for service, owner in db.execute(
+                "SELECT service, owner FROM accounts WHERE enabled = 1"
             ).fetchall():
                 done = db.execute(
                     "SELECT 1 FROM done WHERE service = ? AND title_key = ? "
@@ -486,20 +543,24 @@ class Tracker:
                         "INSERT INTO done VALUES (?, ?, ?, ?)",
                         (service, key, session, now),
                     )
-                db.execute(
-                    "INSERT OR IGNORE INTO queue (service, title_key, watched, "
-                    "action, payload, created_at, next_try) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                stored = db.execute(
+                    "INSERT OR IGNORE INTO queue (service, owner, title_key, watched, "
+                    "session, action, payload, created_at, next_try) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         service,
+                        owner,
                         key,
                         int(watched),
+                        # O andamento é um só por título, de qualquer reprodução.
+                        session if watched else "",
                         sent_as,
                         payload,
                         now,
                         max(now, self._hold.get(service, 0)),
                     ),
                 )
-                accepted += 1
+                accepted += stored.rowcount
                 # Cheia, a fila perde primeiro o andamento, depois o mais antigo.
                 db.execute(
                     "DELETE FROM queue WHERE service = ? AND id NOT IN (SELECT id "
@@ -536,7 +597,7 @@ class Tracker:
             )
             # Conta que precisa entrar de novo guarda a fila e espera.
             row = db.execute(
-                "SELECT queue.* FROM queue JOIN accounts USING (service) "  # noqa: S608
+                "SELECT queue.* FROM queue JOIN accounts USING (service, owner) "  # noqa: S608
                 "WHERE accounts.enabled = 1 AND accounts.needs_login = 0 "
                 f"AND service IN ({marks}) ORDER BY next_try, id LIMIT 1",
                 ready,
@@ -551,10 +612,16 @@ class Tracker:
         title = json.loads(row["payload"])
         try:
             self._authorized(
-                service, lambda token: service.scrobble(token, row["action"], title)
+                service,
+                lambda token: service.scrobble(token, row["action"], title),
+                row["owner"],
             )
         except ServiceError as exc:
             if exc.category == "auth":
+                return
+            if exc.category == "paused":
+                # Pausada ou trocada depois de o evento sair da fila.
+                self._forget(row)
                 return
             self._note(service.id, exc.category)
             if exc.retry:
@@ -562,6 +629,9 @@ class Tracker:
                 return
         else:
             self._note(service.id, "")
+        self._forget(row)
+
+    def _forget(self, row: sqlite3.Row) -> None:
         with self._connect() as db:
             # Pelo id: um evento novo do mesmo título já é outra linha.
             db.execute("DELETE FROM queue WHERE id = ?", (row["id"],))
@@ -647,7 +717,9 @@ def handle_post(tracker: Tracker, path: str, payload: object) -> Response:
             return tracker.poll(name)
         if path == SCROBBLE_PATH:
             return {"accepted": tracker.scrobble(data)}
-        if path == UPDATE_PATH:
+        if path == CANCEL_PATH:
+            tracker.cancel(name)
+        elif path == UPDATE_PATH:
             tracker.update(name, data.get("enabled"))
         else:
             tracker.disconnect(name)

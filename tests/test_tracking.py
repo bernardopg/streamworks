@@ -80,6 +80,10 @@ def login(tracker, service, clock, name="trakt"):
     assert tracker.poll(name) == {"status": "connected"}
 
 
+def paths(service):
+    return [path.split("?")[0] for _, path, _, _ in service.requests]
+
+
 def event(action="start", position=10.0, *, key=MOVIE, session=SESSION, **record):
     return {
         "action": action,
@@ -128,7 +132,8 @@ def test_device_login(tracker, service, clock) -> None:
     service.approved = True
     clock.now += 10
     assert tracker.poll("trakt") == {"status": "connected"}
-    assert service.requests[-1][3] == {
+    assert paths(service)[-1] == "/users/settings"
+    assert service.requests[-2][3] == {
         "code": DEVICE,
         "client_id": CLIENT,
         "client_secret": SECRET,
@@ -222,7 +227,7 @@ def test_client_secret_is_optional(tmp_path, service, clock) -> None:
         tmp_path, clock, credential=lambda key: CLIENT if key.endswith("_ID") else ""
     )
     login(tracker, service, clock)
-    assert "client_secret" not in service.requests[-1][3]
+    assert "client_secret" not in service.requests[-2][3]
 
 
 def test_verification_link_only_from_the_service(tracker, service) -> None:
@@ -686,6 +691,106 @@ def test_worker_survives_a_database_error(tmp_path, clock, monkeypatch) -> None:
     tracker.resume()
     assert calls.acquire(timeout=5)
     tracker.close()
+
+
+# -- troca de conta, pausa e cancelamento ----------------------------------------
+
+
+@pytest.mark.parametrize("name", ["trakt", "simkl"])
+@pytest.mark.parametrize(
+    ("account", "delivered"),
+    [("conta-sintetica-a", 1), ("conta-sintetica-b", 0), (None, 0)],
+)
+def test_queue_belongs_to_the_account(
+    tracker, service, clock, name, account, delivered
+) -> None:
+    login(tracker, service, clock, name)
+    service.fail("/scrobble/", (503, None, {}))
+    tracker.scrobble(event("stop", 95))
+    tracker.deliver_due()
+    assert state(tracker, name)["pending"] == 1
+    service.account = account
+    login(tracker, service, clock, name)
+    clock.now += tracking.FIRST_RETRY
+    tracker.deliver_due()
+    assert len(service.scrobbles) == delivered
+    # A outra conta não herda o "já marcado": a mesma reprodução conta para ela.
+    assert tracker.scrobble(event("stop", 95)) == 1 - delivered
+
+
+def test_unconfirmed_identity_discards_the_queue(tracker, service, clock) -> None:
+    login(tracker, service, clock)
+    service.fail("/scrobble/", (503, None, {}))
+    tracker.scrobble(event("stop", 95))
+    tracker.deliver_due()
+    service.fail("/users/settings", (500, None, {}))
+    login(tracker, service, clock)
+    assert state(tracker)["connected"] and state(tracker)["pending"] == 0
+
+
+def test_event_in_flight_does_not_reach_another_account(
+    tracker, service, clock
+) -> None:
+    login(tracker, service, clock)
+    tracker.scrobble(event("stop", 95))
+    row, _ = tracker._next()
+    service.account = "conta-sintetica-b"
+    login(tracker, service, clock)
+    tracker._deliver(row)
+    assert service.scrobbles == [] and state(tracker)["error"] == ""
+
+
+@pytest.mark.parametrize("name", ["trakt", "simkl"])
+def test_paused_account_makes_no_request(tracker, service, clock, name) -> None:
+    service.expires_in = 60  # qualquer uso do token o renovaria
+    login(tracker, service, clock, name)
+    tracker.scrobble(event("stop", 95))
+    row, _ = tracker._next()
+    tracker.update(name, False)
+    calls = len(service.requests)
+    tracker._deliver(row)  # já tinha saído da fila quando a pessoa pausou
+    tracker.deliver_due()
+    with pytest.raises(tracking.TrackingError, match="pausada"):
+        tracker.watchlist(name)
+    assert tracker.scrobble(event("stop", 95, session="sessao-0002")) == 0
+    assert len(service.requests) == calls
+    assert not state(tracker, name)["needs_login"]
+
+
+def test_cached_watchlist_is_not_served_while_paused(tracker, service, clock) -> None:
+    login(tracker, service, clock)
+    tracker.watchlist("trakt")
+    tracker.update("trakt", False)
+    with pytest.raises(tracking.TrackingError, match="pausada"):
+        tracker.watchlist("trakt")
+
+
+def test_cancelling_a_new_login_keeps_the_account(tracker, service, clock) -> None:
+    login(tracker, service, clock)
+    service.fail("/scrobble/", (503, None, {}))
+    tracker.scrobble(event("stop", 95))
+    tracker.deliver_due()
+    tracker.connect("trakt")
+    status, body = tracking.handle_post(
+        tracker, tracking.CANCEL_PATH, {"service": "trakt"}
+    )
+    assert status == 200
+    assert body["services"][0]["connected"] and body["services"][0]["pending"] == 1
+    clock.now += 60
+    assert tracker.poll("trakt") == {"status": "expired"}
+    tracker.deliver_due()
+    assert len(service.scrobbles) == 1
+
+
+def test_two_playbacks_while_offline_are_two_deliveries(
+    tracker, service, clock
+) -> None:
+    login(tracker, service, clock)
+    first, second = event("stop", 95), event("stop", 90, session="sessao-0002")
+    assert [tracker.scrobble(item) for item in (first, second, second)] == [1, 1, 0]
+    assert state(tracker)["pending"] == 2
+    tracker.deliver_due()
+    assert [body["progress"] for _, body in service.scrobbles] == [95.0, 90.0]
 
 
 # -- rotas e segredo ----------------------------------------------------------

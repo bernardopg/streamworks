@@ -531,6 +531,7 @@ def test_real_responses(tmp_path, monkeypatch):
             )
             monkeypatch.setattr(crs, "_TRACKING", (tmp_path, tracker))
             account = {"service": "trakt"}
+            capture("tracking/cancel", account)
             capture("tracking/connect", account)
             now[0] += 5
             watched.approved = True

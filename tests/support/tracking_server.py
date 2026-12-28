@@ -31,6 +31,8 @@ class Service:
         self.access = ACCESS
         self.refresh = REFRESH
         self.expires_in = 604800
+        #: Conta que responde pelo token; ``None`` imita resposta sem o id.
+        self.account = "conta-sintetica-a"
         self.release = threading.Event()
         self.url = ""
 
@@ -76,6 +78,11 @@ class Service:
             return 200, {"result": "OK", "access_token": self.access}
         if bearer != f"Bearer {self.access}":
             return 401, None
+        if path == "/users/settings":
+            if method == "POST":
+                number = sum((self.account or "").encode())
+                return 200, {"account": {"id": number or None}}
+            return 200, {"user": {"ids": {"slug": "pessoa", "uuid": self.account}}}
         if path.startswith("/scrobble/"):
             self.scrobbles.append((path.rsplit("/", 1)[1], body))
             return 201, {"action": "scrobble"}
