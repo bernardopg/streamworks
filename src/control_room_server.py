@@ -715,6 +715,7 @@ from iptv_logo import (  # noqa: E402
 )
 from iptv_vod_catalog import VodCatalog  # noqa: E402
 import hub_guide  # noqa: E402
+import addon_debrid  # noqa: E402
 import addon_export  # noqa: E402
 import addon_fetch  # noqa: E402
 import addon_hub  # noqa: E402
@@ -5663,6 +5664,8 @@ _MUTATING_PATHS = {
     *_ADDON_POST_PATHS,
     # Instalar addon na TV por código (ADD-05).
     *addon_pairing.DEVICE_SCOPES,
+    # ADD-07: link do debrid e teste da chave.
+    *addon_debrid.POST_PATHS,
     # Lista por arquivo: corpo grande, só pela LAN com o token do Hub.
     addon_lists.UPLOAD_PATH,
     *_PIPELINE_ENDPOINTS,
@@ -5683,6 +5686,9 @@ _DEVICE_SCOPED_PATHS = {
     **dict.fromkeys(_ADDON_POST_PATHS, "addons"),
     # A TV pede o código e recebe a URL com o escopo padrão; enviar é "addons".
     **addon_pairing.DEVICE_SCOPES,
+    # ADD-07: quem lê os streams pede o link do que vai tocar. Testar a chave,
+    # como trocá-la, continua só com o token de controle.
+    addon_debrid.RESOLVE_PATH: "catalog",
 }
 
 
@@ -8641,6 +8647,10 @@ def _addon_hub() -> addon_hub.AddonHub:
                     fetch=fetch,
                     # ADD-08: só existe com STREAMWORKS_TORRENT_URL definida.
                     torrent=addon_torrent.TorrentEngine.from_env(),
+                    # ADD-07: a chave é lida a cada uso; trocar vale na hora.
+                    debrid=addon_debrid.DebridDesk(
+                        lambda key: secret_store.get(CONFIG_DIR, key)
+                    ),
                 ),
             )
         return _ADDON_HUB[1]
@@ -10000,6 +10010,24 @@ def make_handler(
                     )
                     json_response(
                         self, addon_body, status=addon_status, cache_control="no-store"
+                    )
+                    return
+
+                if parsed.path in addon_debrid.POST_PATHS:
+                    debrid_status, debrid_body = addon_debrid.handle_post(
+                        _addon_hub().debrid,
+                        parsed.path,
+                        payload,
+                        cancelled=lambda: addon_debrid.client_gone(self.connection),
+                    )
+                    if debrid_status == HTTPStatus.OK and "url" in debrid_body:
+                        # A sonda e o proxy só aceitam URL conhecida.
+                        relay.remember(debrid_body["url"])
+                    json_response(
+                        self,
+                        debrid_body,
+                        status=debrid_status,
+                        cache_control="no-store",
                     )
                     return
 

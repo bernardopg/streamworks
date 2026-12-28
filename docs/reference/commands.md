@@ -252,7 +252,8 @@ streamworks vod-recheck [--titles N] [--timeout N] [--workers N] [--max-per-host
 
 Testa as fontes dos filmes mais votados no TMDB, as reproduções que falharam e
 o que já vinha falhando. Quem falha em dois dias diferentes some do Cinema até
-abrir de novo. O daily o roda no fim, com 1.000 filmes
+abrir de novo. A conta de painel que cai inteira cede a vez às fontes vivas já
+no primeiro dia. O daily o roda no fim, com 1.000 filmes
 (`STREAMWORKS_VOD_RECHECK_TITLES`; 0 desliga) e teto de 20 minutos
 (`STREAMWORKS_VOD_RECHECK_TIMEOUT`, em segundos). Detalhes em
 [vod-streaming.md](../operations/vod-streaming.md).

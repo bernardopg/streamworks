@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.clickable
@@ -115,11 +117,11 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
             onClose,
             backFocus,
         )
-        if (state.loading && state.addons.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = SW.Violet)
+        if (state.loading && state.addons.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = Space.dp8), color = SW.Violet)
         state.error?.let { StateMessage(it, "Tentar novamente", vm::loadAddons, SW.Rose) }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = Space.dp24)) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.widthIn(max = 760.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.dp8), modifier = Modifier.widthIn(max = 760.dp)) {
                     Text(
                         "O StreamWorks não distribui nem recomenda addons. O que um addon entrega é responsabilidade de quem o instalou. " +
                             if (state.standalone) "Sem servidor, o addon vê o endereço IP deste aparelho e o título consultado."
@@ -130,7 +132,7 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                     Text("Áudio preferido", color = SW.TextSecondary, style = MaterialTheme.typography.labelLarge)
                     FlowRow(
                         if (tv && canInstall) Modifier.focusProperties { down = addonField } else Modifier,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(Space.dp8),
                     ) {
                         AddonPreferences.AUDIO_CHOICES.forEach { choice ->
                             AddonAction(audioPreferenceLabel(choice), enabled = true, primary = state.addonAudio == choice) { vm.setAddonAudio(choice) }
@@ -215,16 +217,16 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
             }
             items(state.addons, key = { it.id }) { addon ->
                 Column(
-                    Modifier.fillMaxWidth().widthIn(max = 760.dp).background(SW.GlassFill, RoundedCornerShape(14.dp))
+                    Modifier.fillMaxWidth().widthIn(max = 760.dp).background(SW.GlassFill, RoundedCornerShape(Radius.Card.dp))
                         // Só leitura, o cartão não tem botão: sem foco próprio, o
                         // controle não descia e 13 de 18 addons ficavam fora da tela.
-                        .then(if (state.canManageAddons) Modifier else Modifier.focusHalo(14).focusable())
+                        .then(if (state.canManageAddons) Modifier else Modifier.focusHalo(Radius.Card).focusable())
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     // Lista do usuário: tipo e contagens no lugar da versão e da descrição do addon interno.
                     val list = state.addonLists[addon.id]
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.dp8)) {
                         Text(addon.name.ifBlank { addon.id }, color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         if (list == null && addon.version.isNotBlank()) Text("v${addon.version}", color = SW.TextMuted, style = MaterialTheme.typography.labelSmall)
                         Text(addonHealthLabel(addon), color = if (addon.enabled && addon.health == "ok") SW.Emerald else SW.Rose, style = MaterialTheme.typography.labelMedium)
@@ -237,7 +239,7 @@ internal fun AddonsScreen(state: RemoteHubState, vm: RemoteHubViewModel, onClose
                         addonSummary(addon).takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextMuted, style = MaterialTheme.typography.labelMedium) }
                     }
                     if (addon.health != "ok" && addon.last_error_message.isNotBlank()) Text("Última falha: ${addon.last_error_message}.", color = SW.Rose, style = MaterialTheme.typography.labelMedium)
-                    if (state.canManageAddons) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    if (state.canManageAddons) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(Space.dp8), modifier = Modifier.padding(top = Space.dp4)) {
                         AddonAction(if (addon.enabled) "Desabilitar" else "Habilitar", enabled = !state.addonBusy) {
                             confirming = null
                             vm.setAddonEnabled(addon.id, !addon.enabled)
@@ -273,8 +275,8 @@ private fun ListForm(state: RemoteHubState, vm: RemoteHubViewModel) {
     }
     val ready = name.isNotBlank() && if (account) looksLikeListUrl(server) && username.isNotBlank() && password.isNotEmpty() else looksLikeListUrl(url)
     Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp).background(SW.GlassFill, RoundedCornerShape(14.dp)).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().padding(top = Space.dp8).background(SW.GlassFill, RoundedCornerShape(Radius.Card.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.dp8),
     ) {
         Text("Sua lista ou conta", color = SW.TextPrimary, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Text(
@@ -362,8 +364,8 @@ internal fun AddonAction(label: String, enabled: Boolean, primary: Boolean = fal
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.Bold,
         modifier = modifier
-            .background(fill, RoundedCornerShape(12.dp))
-            .focusHalo(12)
+            .background(fill, RoundedCornerShape(Radius.Poster.dp))
+            .focusHalo(Radius.Poster)
             .clickable(interactionSource = null, indication = null, enabled = enabled || tv) { if (enabled) onClick() }
             .then(if (enabled) Modifier else Modifier.semantics { disabled() })
             .padding(horizontal = 18.dp, vertical = 11.dp),

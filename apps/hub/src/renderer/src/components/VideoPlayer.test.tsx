@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { vi, describe, it, onTestFinished, expect, beforeEach, afterEach } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import type { AppContextValue } from '@/context/AppContext'
-import { apiPlay, fetchAddonStreams, fetchGuide } from '@/api/client'
+import { apiPlay, fetchAddonStreams, fetchGuide, resolveDebrid } from '@/api/client'
 import type { AddonStream } from '@/api/client'
 import { LiveSession, MAX_LINK_RENEWALS } from '@/lib/liveRecovery'
 import { resetGuideCache } from '@/lib/guide'
@@ -95,6 +95,7 @@ vi.mock('@/api/client', () => ({
       ? `iptv://stream?mode=hls-transcode&url=${encodeURIComponent(url)}${context ? `&context=${context}` : ''}`
       : `/stream-transcode?url=${encodeURIComponent(url)}${vod ? '&vod=1' : ''}`,
   fetchAddonStreams: vi.fn(),
+  resolveDebrid: vi.fn(),
   fetchChannels: vi.fn(),
   fetchGuide: vi.fn().mockResolvedValue({ ok: true, ready: true, guide: {} }),
   apiProbe: vi.fn().mockResolvedValue({ ok: true, status: 200 }),
@@ -779,6 +780,93 @@ describe('VideoPlayer - recuperação após iniciar', () => {
     act(() => vi.advanceTimersByTime(1_000))
     stallThenMove()
     expect(video.currentTime).toBe(71)
+  })
+
+  describe('torrent pela conta debrid (ADD-07)', () => {
+    const debrid = { info_hash: 'a'.repeat(40), file_idx: 3, filename: 'lua.mp4', name: 'TorBox' }
+    const signed = 'https://cdn.example.test/lua.mp4?assinatura=x'
+    const movie = (overrides: Partial<Channel> = {}) => channel({ id: 'addon:tt1#0', url: '', debrid, catalog: { country: '', language: '', kind: 'movie', genre: '', quality: 'HD', validation_status: 'ok' }, ...overrides })
+    /** Pedido que só termina quando o teste manda, ou quando é abortado. */
+    const pending = () => {
+      let finish: (url: string) => void = () => {}
+      vi.mocked(resolveDebrid).mockImplementation((_stream, signal) => new Promise((done, fail) => {
+        finish = url => done({ url, name: 'TorBox' })
+        signal.addEventListener('abort', () => fail(new DOMException('abortado', 'AbortError')))
+      }))
+      return (url: string) => finish(url)
+    }
+    beforeEach(() => { vi.mocked(resolveDebrid).mockReset() })
+
+    it('espera o link, toca como HTTP e não o entrega à biblioteca', async () => {
+      const finish = pending()
+      const saveVodProgress = vi.fn()
+      renderPlayer({ channel: movie(), context: { saveVodProgress } })
+      expect(await screen.findByText('Pedindo ao debrid')).toBeInTheDocument()
+      expect(screen.getByText('Pedindo o link à sua conta TorBox…', { selector: 'p' })).toBeInTheDocument()
+      expect(resolveDebrid).toHaveBeenCalledWith(debrid, expect.any(AbortSignal))
+      const video = getVideo()
+      await act(async () => finish(signed))
+      await waitFor(() => expect(decodeURIComponent(video.src)).toContain(signed))
+      expect(screen.queryByRole('button', { name: 'Cancelar pedido' })).not.toBeInTheDocument()
+      Object.defineProperty(video, 'duration', { configurable: true, value: 600 })
+      video.currentTime = 90
+      fireEvent(video, new Event('loadeddata'))
+      fireEvent(video, new Event('pause'))
+      await waitFor(() => expect(saveVodProgress).toHaveBeenCalled())
+      expect(JSON.stringify(saveVodProgress.mock.calls)).not.toContain('assinatura')
+    })
+
+    it('cancelar aborta o pedido e não pula para a próxima fonte', async () => {
+      const finish = pending()
+      const other = { ...channel({ id: 'outra' }), label: 'Outra' } as ChannelVariant
+      const { onPlay } = renderPlayer({ channel: movie(), variants: [{ ...movie(), label: 'Debrid' } as ChannelVariant, other] })
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancelar pedido' }))
+      expect(vi.mocked(resolveDebrid).mock.calls[0][1].aborted).toBe(true)
+      expect(screen.getAllByText('Pedido cancelado').length).toBeGreaterThan(0)
+      expect(screen.queryByText('Fonte indisponível')).not.toBeInTheDocument()
+      await act(async () => finish(signed))
+      expect(onPlay).not.toHaveBeenCalled()
+      // Tentar de novo faz outro pedido.
+      fireEvent.click(screen.getByRole('button', { name: 'Testar novamente' }))
+      expect(await screen.findByText('Pedindo ao debrid')).toBeInTheDocument()
+      expect(resolveDebrid).toHaveBeenCalledTimes(2)
+    })
+
+    it('fechar o player no meio também cancela', async () => {
+      pending()
+      const { unmount } = renderPlayer({ channel: movie() })
+      await screen.findByText('Pedindo ao debrid')
+      unmount()
+      expect(vi.mocked(resolveDebrid).mock.calls[0][1].aborted).toBe(true)
+    })
+
+    it('sem o motor ligado, a falha mostra o motivo e nada toca por P2P', async () => {
+      vi.mocked(resolveDebrid).mockRejectedValue(new Error('TorBox: a chave foi recusada'))
+      renderPlayer({ channel: movie() })
+      expect(await screen.findByText('TorBox: a chave foi recusada')).toBeInTheDocument()
+      expect(getVideo().getAttribute('src')).toBeNull()
+    })
+
+    it('com o motor ligado, a falha passa ao torrent e avisa', async () => {
+      const ticket = 'http://backend.test/api/addons/torrent/b.1.9.ab/lua.mp4'
+      vi.mocked(resolveDebrid).mockRejectedValue('fora do ar')
+      renderPlayer({ channel: movie({ url: ticket }) })
+      await waitFor(() => expect(getVideo().src).toBe(ticket))
+      expect(screen.getByText('fora do ar. Tocando pelo motor de torrent do servidor (P2P).')).toBeInTheDocument()
+    })
+
+    it('mpv recebe o link; sem ele, o motor; sem os dois, o erro', async () => {
+      const electron = installElectron()
+      vi.mocked(resolveDebrid).mockResolvedValueOnce({ url: signed, name: 'TorBox' })
+      renderPlayer({ channel: movie(), mode: 'mpv' }).unmount()
+      renderPlayer({ channel: movie(), mode: 'mpv' })
+      await waitFor(() => expect(electron.mpvPlay).toHaveBeenCalledWith(signed, expect.any(String), undefined, false))
+      vi.mocked(resolveDebrid).mockRejectedValue(new Error('TorBox: fora do cache'))
+      renderPlayer({ channel: movie({ id: 'b', url: 'http://backend.test/api/addons/torrent/t/x' }), mode: 'mpv' })
+      await waitFor(() => expect(electron.mpvPlay).toHaveBeenLastCalledWith('http://backend.test/api/addons/torrent/t/x', expect.any(String), undefined, false))
+      renderPlayer({ channel: movie({ id: 'c' }), mode: 'mpv' })
+      expect(await screen.findByText('Não foi possível abrir no mpv: TorBox: fora do cache')).toBeInTheDocument()
+    })
   })
 
   describe('link que vence (portal Stalker)', () => {

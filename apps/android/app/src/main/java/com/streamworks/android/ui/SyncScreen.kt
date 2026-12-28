@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import android.app.Activity
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -105,7 +107,7 @@ fun SyncScreen(
     onFormOpen: (Boolean) -> Unit = {},
 ) {
     Column(
-        Modifier.fillMaxSize().safeAreaPadding().imePadding().verticalScroll(rememberScrollState()).padding(32.dp),
+        Modifier.fillMaxSize().safeAreaPadding().imePadding().verticalScroll(rememberScrollState()).padding(Space.dp32),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -123,9 +125,9 @@ fun SyncScreen(
         if (progress.phase == SyncPhase.ERROR) {
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(SW.Rose.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .clip(RoundedCornerShape(Radius.Card.dp))
+                    .background(SW.Rose.copy(alpha = 0.10f), RoundedCornerShape(Radius.Card.dp))
+                    .padding(horizontal = Space.dp16, vertical = Space.dp12),
             ) {
                 Text(
                     if (progress.serverUnavailable) "Servidor indisponível. Confira a conexão." else progress.error ?: "Falha ao sincronizar",
@@ -141,9 +143,9 @@ fun SyncScreen(
                     .background(SW.Violet, RoundedCornerShape(13.dp))
                     .focusHalo(13)
                     .clickable(onClick = onRetry).phoneTarget()
-                    .padding(horizontal = 22.dp, vertical = 12.dp),
+                    .padding(horizontal = 22.dp, vertical = Space.dp12),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(Space.dp8),
             ) {
                 Icon(Icons.Filled.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                 Text("Tentar de novo", color = Color.White, style = MaterialTheme.typography.labelLarge)
@@ -202,15 +204,15 @@ internal fun ControlRoomPanel(
 
     Row(
         Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(SW.GlassFill, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(Radius.Poster.dp))
+            .background(SW.GlassFill, RoundedCornerShape(Radius.Poster.dp))
             .then(if (LocalFormFactor.current == FormFactor.TV) Modifier.fillMaxWidth() else Modifier)
             .focusRequester(toggle)
-            .focusHalo(12)
+            .focusHalo(Radius.Poster)
             .clickable { expanded = !expanded }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.dp8),
     ) {
         Box(
             Modifier
@@ -258,11 +260,11 @@ internal fun ControlRoomPanel(
                     keyboardActions = KeyboardActions(onDone = { onSave(draft, allowCleartext, tokenDraft) }),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(SW.appBackground, RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(Radius.Chip.dp))
+                        .background(SW.appBackground, RoundedCornerShape(Radius.Chip.dp))
                         // Campo focado pelo D-pad precisa aparecer (ATV-11).
-                        .focusHalo(10)
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        .focusHalo(Radius.Chip)
+                        .padding(horizontal = Space.dp12, vertical = Space.dp12),
                 )
                 Spacer(Modifier.height(10.dp))
                 BasicTextField(
@@ -292,27 +294,27 @@ internal fun ControlRoomPanel(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(SW.appBackground, RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(Radius.Chip.dp))
+                        .background(SW.appBackground, RoundedCornerShape(Radius.Chip.dp))
                         // Campo focado pelo D-pad precisa aparecer (ATV-11).
-                        .focusHalo(10)
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        .focusHalo(Radius.Chip)
+                        .padding(horizontal = Space.dp12, vertical = Space.dp12),
                 )
                 Spacer(Modifier.height(10.dp))
             }
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .focusHalo(10)
+                    .focusHalo(Radius.Chip)
                     .then(if (LocalFormFactor.current == FormFactor.TV) Modifier.semantics {
                         toggleableState = androidx.compose.ui.state.ToggleableState(allowCleartext)
                     } else Modifier)
                     .clickable { allowCleartext = !allowCleartext }
                     .phoneTarget()
                     // Sem a folga, o halo do D-pad ficava em cima do texto na TV.
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = Space.dp12, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(Space.dp8),
             ) {
                 Box(
                     Modifier
@@ -469,11 +471,11 @@ fun SyncErrorBanner(progress: SyncProgress, builtAt: Long, onRetry: () -> Unit) 
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 18.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(SW.Rose.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
-            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            .clip(RoundedCornerShape(Radius.Card.dp))
+            .background(SW.Rose.copy(alpha = 0.10f), RoundedCornerShape(Radius.Card.dp))
+            .padding(start = Space.dp16, end = Space.dp8, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.dp12),
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge, maxLines = titleLines(2), overflow = TextOverflow.Ellipsis)

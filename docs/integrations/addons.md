@@ -30,7 +30,7 @@ entrega é responsabilidade de quem o instalou.
 | Addons sem servidor (standalone) | sim, no Android: [veja abaixo](#android-sem-servidor) |
 | Instalação na TV por QR ou código | servidor e Hub (desktop e PWA): [como enviar](#enviar-para-a-tv-por-código). A tela na TV ainda não ([ADD-05](../../.tasks/addons/ADD-05-android-tv.md)) |
 | Torrents (`infoHash`): motor no servidor | sim, com o motor ligado (ADD-08, desligado por padrão): [como ligar](#motor-de-torrent). Sem ele, o stream aparece como indisponível |
-| Torrents (`infoHash`): debrid | ainda não (ADD-07) |
+| Torrents (`infoHash`): conta debrid | Hub (desktop e PWA), com a sua conta: [como usar](#conta-debrid). No Android ainda não |
 
 ## Instalar
 
@@ -180,6 +180,39 @@ vale para o próximo título que a tiver.
 
 No Android e na TV, o botão de legendas do player liga a primeira legenda do
 título (português vem na frente). Ainda não há escolha entre várias línguas.
+
+## Conta debrid
+
+Com uma conta sua na Real-Debrid, AllDebrid, Premiumize ou TorBox, um torrent
+que o serviço já tem pronto toca como link comum, sem P2P neste servidor.
+
+1. Copie a chave de API na página da sua conta no serviço.
+2. No Hub, abra **Configurações → Addons → Contas debrid**, escolha
+   **Definir** no serviço, cole a chave e guarde.
+3. Escolha **Testar**: o Hub mostra se a conta está ativa e até quando.
+
+A chave fica só no servidor. A tela mostra "Definida" ou "Ausente", nunca o
+valor. **Trocar** substitui a chave e **Revogar** a apaga deste servidor; para
+invalidá-la de vez, troque-a também no site do serviço. Quem prefere o `.env`
+usa `REALDEBRID_API_KEY`, `ALLDEBRID_API_KEY`, `PREMIUMIZE_API_KEY` e
+`TORBOX_API_KEY`; a chave definida no Hub vence a do `.env`.
+
+O que esperar:
+
+- O selo **Em cache** aparece quando o serviço confirma que tem o título.
+  Real-Debrid e AllDebrid não informam isso: a fonte aparece sem o selo, e o
+  player descobre ao abrir.
+- Ao abrir, o player pede o link e mostra **Cancelar pedido** enquanto espera.
+- Título fora do cache não é baixado para a sua conta: escolha outra fonte.
+- O torrent que tocou fica na sua conta do serviço (menos na Premiumize). O que
+  falhou ou foi cancelado é removido.
+- Se o motor de torrent estiver ligado e o debrid falhar, o player passa a ele
+  e avisa. Com o motor desligado, nada toca por P2P.
+- O serviço vê o título e o endereço IP do servidor. Muitos limitam a conta a
+  um IP por vez; o Hub desktop baixa pelo próprio computador.
+
+Os quatro serviços ainda não foram conferidos com uma conta real: veja
+[o que falta provar](../architecture/addons.md#não-provado-contra-o-serviço-real).
 
 ## Motor de torrent
 

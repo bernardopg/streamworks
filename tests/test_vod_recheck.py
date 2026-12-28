@@ -69,7 +69,7 @@ class Cinema:
         self.publish("run-1")
         self.asked: list[str] = []
 
-    def publish(self, run_id: str) -> None:
+    def publish(self, run_id: str, extra: list[Entry] | None = None) -> None:
         folder = self.playlists / "vod-snapshots" / run_id
         folder.mkdir(parents=True)
         self.database = folder / "vod.db"
@@ -83,6 +83,7 @@ class Cinema:
                     for number, url in enumerate(EPISODES, 1)
                 ),
                 _entry(EPISODE_COPY, "Novela S01E02", "series"),
+                *(extra or []),
             ],
             self.database,
             run_id=run_id,
@@ -127,7 +128,7 @@ class Cinema:
         )
 
     def movies(self, view: str = VIEW_TITLES) -> dict[str, list[str]]:
-        page = self.catalog.movies(view=view)
+        page = self.catalog.movies(view=view, limit=100)
         assert page["total"] == len(page["items"])
         return {
             item["title"]: [source["url"] for source in item.get("sources", [item])]
@@ -275,6 +276,10 @@ def test_list_of_the_generation_with_wrong_shape_is_ignored(cinema: Cinema) -> N
     assert vod_recheck.load_dead(cinema.dead, "run-1") == {}
     cinema.dead.write_text(json.dumps({**base, "items": {}, "titles": {}}))
     assert vod_recheck.load_dead(cinema.dead, "run-1") == {}
+    cinema.dead.write_text(
+        json.dumps({**base, "items": {}, "titles": [], "origins": []})
+    )
+    assert vod_recheck.load_dead(cinema.dead, "run-1") == {}
     assert vod_recheck.load_dead(cinema.dead, "") == {}
 
 
@@ -340,3 +345,125 @@ def test_command_needs_a_published_generation(
     monkeypatch.setattr(iptv_ops, "ROOT", tmp_path)
     with pytest.raises(RuntimeError, match="geração VOD"):
         iptv_ops._run_vod_recheck(argparse.Namespace())
+
+
+PANEL = "http://painel.example:8080"
+OTHER = "http://outro.example"
+
+
+def _panel(kind: str, number: int, account: str = "conta/senha") -> str:
+    return f"{PANEL}/{kind}/{account}/{number}.mp4"
+
+
+@pytest.fixture
+def panel(cinema: Cinema, monkeypatch: pytest.MonkeyPatch) -> Cinema:
+    """Uma conta com 60 filmes e 60 episódios; metade dos filmes tem cópia."""
+    monkeypatch.setattr(vod_recheck, "MIN_SAMPLE", 10)
+    extra = [_entry(_panel("movie", n), f"Filme {n:02}") for n in range(60)]
+    extra += [_entry(f"{OTHER}/f{n}.mp4", f"Filme {n:02}") for n in range(30)]
+    extra += [
+        _entry(_panel("series", n), f"Saga S01E{n + 1:02}", "series") for n in range(60)
+    ]
+    for number in range(60):
+        cinema.cache.store(
+            "movie",
+            match_key(f"Filme {number:02}")[0],
+            {
+                "tmdb_id": 100 + number,
+                "imdb_id": f"tt{100 + number}",
+                "title": f"Filme {number:02}",
+                "original_title": f"Filme {number:02}",
+                "year": 2020,
+                "genres": [],
+                "vote_count": 50 + number,
+            },
+        )
+    cinema.publish("run-painel", extra)
+    return cinema
+
+
+def _series(cinema: Cinema, view: str = VIEW_TITLES) -> set[str]:
+    page = cinema.catalog.series(view=view)
+    assert page["total"] == len(page["items"])
+    return {item["title"] for item in page["items"]}
+
+
+def _everything(kind: str) -> set[str]:
+    return {_panel(kind, number) for number in range(60)}
+
+
+def test_fallen_account_yields_at_once_and_leaves_on_the_second_day(
+    panel: Cinema,
+) -> None:
+    down = _everything("movie") | _everything("series")
+
+    # Só parte dos filmes é testada; a conta inteira cede a vez às cópias.
+    first = panel.check(MONDAY, down, titles=40)
+    movies = panel.movies()
+    assert (first["origins_down"], first["hidden_titles"]) == (2, 0)
+    assert movies["Filme 00"] == [f"{OTHER}/f0.mp4"]
+    assert movies["Filme 59"] == [_panel("movie", 59)]
+    assert _series(panel) == {"Novela", "Saga"}
+
+    second = panel.check(TUESDAY, down, titles=40)
+    assert (second["origins_down"], second["hidden_titles"]) == (2, 31)
+    assert {f"Filme {n:02}" for n in range(30)} <= set(panel.movies())
+    assert "Filme 59" not in panel.movies()
+    assert _series(panel) == _series(panel, view="") == {"Novela"}
+    assert "example" not in panel.dead.read_text()
+
+    # A conta respondeu: tudo volta no mesmo dia.
+    third = panel.check(WEDNESDAY, set(), titles=40)
+    assert (third["origins_down"], third["dead_sources"]) == (0, 0)
+    assert len(panel.movies()["Filme 00"]) == 2
+    assert _series(panel) == {"Novela", "Saga"}
+
+
+def test_episodes_need_their_own_proof(panel: Cinema) -> None:
+    for day in (MONDAY, TUESDAY):
+        summary = panel.check(day, _everything("movie"), titles=60)
+    assert summary["origins_down"] == 1
+    assert _series(panel) == {"Novela", "Saga"}
+
+
+def test_skipped_account_keeps_the_last_proof(panel: Cinema) -> None:
+    down = _everything("movie") | _everything("series")
+    panel.check(MONDAY, down, titles=60)
+    before = json.loads(panel.dead.read_text())["origins"]
+
+    def skipped(targets: list[tuple[str, dict[str, str]]]) -> Mapping[str, bool]:
+        return {url: True for url, _ in targets if url not in down}
+
+    panel.check(TUESDAY, set(), titles=60, probe=skipped)
+    assert json.loads(panel.dead.read_text())["origins"] == before
+
+
+def test_account_is_kept_while_part_of_it_answers(panel: Cinema) -> None:
+    # 54 de 60 fora do ar são 90%: cada endereço responde por si.
+    down = {_panel("movie", number) for number in range(54)}
+    summary = panel.check(MONDAY, down, titles=60, max_failure_pct=80.0)
+    assert summary["origins_down"] == 0
+
+
+def test_big_account_down_is_not_taken_for_a_local_outage(panel: Cinema) -> None:
+    down = _everything("movie")
+    summary = panel.check(MONDAY, down, titles=60, max_failure_pct=50.0)
+    # 60 de 90 falharam, mas as outras origens responderam.
+    assert summary["failed"] * 2 > summary["tested"]
+    assert "skipped" not in summary
+
+    everything = down | {f"{OTHER}/f{number}.mp4" for number in range(30)}
+    assert "rede" in panel.check(TUESDAY, everything, titles=60)["skipped"]
+
+
+def test_origin_separates_account_host_and_kind() -> None:
+    movie = vod_recheck.origin("movie", _panel("movie", 1))
+    assert movie == vod_recheck.origin("movie", _panel("movie", 2))
+    others = {
+        vod_recheck.origin("episode", _panel("series", 1)),
+        vod_recheck.origin("movie", _panel("movie", 1, "conta/outra")),
+        vod_recheck.origin("movie", _panel("movie", 1).replace("8080", "8081")),
+        vod_recheck.origin("movie", "https://a.example/movie/popular.mp4"),
+    }
+    assert len(others | {movie}) == 5
+    assert vod_recheck.origin("movie", "http://[quebrado/x") == ""
