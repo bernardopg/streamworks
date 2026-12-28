@@ -15,6 +15,8 @@ import socket
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import iptv_pipeline  # noqa: E402
@@ -33,12 +35,27 @@ _PROXY_VARS = (
 )
 
 
+@pytest.fixture(autouse=True)
+def _module_state_survives_the_reload(monkeypatch):
+    """Devolve as globais do módulo como estavam antes do teste.
+
+    Um segundo ``reload`` no fim do teste não servia: rodava com o ambiente do
+    teste ainda ativo e deixava ``DEFAULT_ACTIVE_PROBE`` desligado, e as classes
+    trocadas, para todo teste seguinte do mesmo processo. A dependência de
+    ``monkeypatch`` faz a restauração vir antes da dele.
+    """
+    saved = dict(vars(iptv_pipeline))
+    yield
+    vars(iptv_pipeline).clear()
+    vars(iptv_pipeline).update(saved)
+
+
 def _reload_with_env(monkeypatch, **env):
     """Recarrega o módulo com um ambiente de proxy controlado.
 
     As globais de proxy (_ALL_PROXY, DEFAULT_ACTIVE_PROBE, ...) são resolvidas em
-    tempo de import, então a cobertura exige reimportar o módulo. Restauramos o
-    módulo original no teardown do monkeypatch.
+    tempo de import, então a cobertura exige reimportar o módulo. A fixture
+    ``_module_state_survives_the_reload`` devolve o original.
     """
     torsocks = env.pop("_torsocks", None)
     # O reload com SOCKS no ambiente troca socket.create_connection global;
@@ -63,10 +80,6 @@ def _reload_with_env(monkeypatch, **env):
     return importlib.reload(iptv_pipeline)
 
 
-def _restore(module_backup) -> None:
-    importlib.reload(module_backup)
-
-
 # --------------------------------------------------------------------------- #
 # _harden_socks_dns — normalização anti-DNS-leak
 # --------------------------------------------------------------------------- #
@@ -74,34 +87,22 @@ def _restore(module_backup) -> None:
 
 def test_socks5_rewritten_to_socks5h(monkeypatch) -> None:
     mod = _reload_with_env(monkeypatch, ALL_PROXY="socks5://127.0.0.1:9050")
-    try:
-        assert mod._ALL_PROXY == "socks5h://127.0.0.1:9050"
-    finally:
-        _restore(iptv_pipeline)
+    assert mod._ALL_PROXY == "socks5h://127.0.0.1:9050"
 
 
 def test_socks4_rewritten_to_socks4a(monkeypatch) -> None:
     mod = _reload_with_env(monkeypatch, all_proxy="socks4://127.0.0.1:9050")
-    try:
-        assert mod._ALL_PROXY == "socks4a://127.0.0.1:9050"
-    finally:
-        _restore(iptv_pipeline)
+    assert mod._ALL_PROXY == "socks4a://127.0.0.1:9050"
 
 
 def test_socks5h_left_untouched(monkeypatch) -> None:
     mod = _reload_with_env(monkeypatch, ALL_PROXY="socks5h://10.0.0.1:1080")
-    try:
-        assert mod._ALL_PROXY == "socks5h://10.0.0.1:1080"
-    finally:
-        _restore(iptv_pipeline)
+    assert mod._ALL_PROXY == "socks5h://10.0.0.1:1080"
 
 
 def test_http_proxy_scheme_not_rewritten(monkeypatch) -> None:
     mod = _reload_with_env(monkeypatch, HTTP_PROXY="http://proxy.lan:3128")
-    try:
-        assert mod._HTTP_PROXY == "http://proxy.lan:3128"
-    finally:
-        _restore(iptv_pipeline)
+    assert mod._HTTP_PROXY == "http://proxy.lan:3128"
 
 
 # --------------------------------------------------------------------------- #
@@ -111,29 +112,20 @@ def test_http_proxy_scheme_not_rewritten(monkeypatch) -> None:
 
 def test_socks_detected_and_parsed(monkeypatch) -> None:
     mod = _reload_with_env(monkeypatch, ALL_PROXY="socks5h://127.0.0.1:9050")
-    try:
-        assert mod.is_socks_proxy_configured() is True
-        assert mod._socks_settings() == (5, "127.0.0.1", 9050)
-    finally:
-        _restore(iptv_pipeline)
+    assert mod.is_socks_proxy_configured() is True
+    assert mod._socks_settings() == (5, "127.0.0.1", 9050)
 
 
 def test_socks4_type_parsed(monkeypatch) -> None:
     mod = _reload_with_env(monkeypatch, ALL_PROXY="socks4a://198.51.100.9:1080")
-    try:
-        ptype, host, port = mod._socks_settings()
-        assert (ptype, host, port) == (4, "198.51.100.9", 1080)
-    finally:
-        _restore(iptv_pipeline)
+    ptype, host, port = mod._socks_settings()
+    assert (ptype, host, port) == (4, "198.51.100.9", 1080)
 
 
 def test_no_socks_when_only_http_proxy(monkeypatch) -> None:
     mod = _reload_with_env(monkeypatch, HTTP_PROXY="http://proxy.lan:3128")
-    try:
-        assert mod.is_socks_proxy_configured() is False
-        assert mod._socks_settings() is None
-    finally:
-        _restore(iptv_pipeline)
+    assert mod.is_socks_proxy_configured() is False
+    assert mod._socks_settings() is None
 
 
 # --------------------------------------------------------------------------- #
@@ -143,24 +135,18 @@ def test_no_socks_when_only_http_proxy(monkeypatch) -> None:
 
 def test_loopback_and_private_are_bypassed(monkeypatch) -> None:
     mod = _reload_with_env(monkeypatch, ALL_PROXY="socks5h://127.0.0.1:9050")
-    try:
-        assert mod._is_no_proxy_host("127.0.0.1") is True
-        assert mod._is_no_proxy_host("localhost") is True
-        assert mod._is_no_proxy_host("::1") is True
-        assert mod._is_no_proxy_host("192.168.1.10") is True
-        assert mod._is_no_proxy_host("10.0.0.5") is True
-        assert mod._is_no_proxy_host("") is True
-    finally:
-        _restore(iptv_pipeline)
+    assert mod._is_no_proxy_host("127.0.0.1") is True
+    assert mod._is_no_proxy_host("localhost") is True
+    assert mod._is_no_proxy_host("::1") is True
+    assert mod._is_no_proxy_host("192.168.1.10") is True
+    assert mod._is_no_proxy_host("10.0.0.5") is True
+    assert mod._is_no_proxy_host("") is True
 
 
 def test_public_host_not_bypassed(monkeypatch) -> None:
     mod = _reload_with_env(monkeypatch, ALL_PROXY="socks5h://127.0.0.1:9050")
-    try:
-        assert mod._is_no_proxy_host("example.com") is False
-        assert mod._is_no_proxy_host("1.2.3.4") is False
-    finally:
-        _restore(iptv_pipeline)
+    assert mod._is_no_proxy_host("example.com") is False
+    assert mod._is_no_proxy_host("1.2.3.4") is False
 
 
 def test_no_proxy_suffix_match(monkeypatch) -> None:
@@ -169,12 +155,9 @@ def test_no_proxy_suffix_match(monkeypatch) -> None:
         ALL_PROXY="socks5h://127.0.0.1:9050",
         NO_PROXY="corp.example",
     )
-    try:
-        assert mod._is_no_proxy_host("corp.example") is True
-        assert mod._is_no_proxy_host("api.corp.example") is True
-        assert mod._is_no_proxy_host("corp.example.evil.com") is False
-    finally:
-        _restore(iptv_pipeline)
+    assert mod._is_no_proxy_host("corp.example") is True
+    assert mod._is_no_proxy_host("api.corp.example") is True
+    assert mod._is_no_proxy_host("corp.example.evil.com") is False
 
 
 # --------------------------------------------------------------------------- #
@@ -187,11 +170,8 @@ def test_active_probe_disabled_under_socks_without_torsocks(monkeypatch) -> None
     mod = _reload_with_env(
         monkeypatch, ALL_PROXY="socks5h://127.0.0.1:9050", _torsocks=False
     )
-    try:
-        assert mod.USE_TORSOCKS_FOR_FFMPEG is False
-        assert mod.DEFAULT_ACTIVE_PROBE is False
-    finally:
-        _restore(iptv_pipeline)
+    assert mod.USE_TORSOCKS_FOR_FFMPEG is False
+    assert mod.DEFAULT_ACTIVE_PROBE is False
 
 
 def test_active_probe_enabled_under_socks_with_torsocks(monkeypatch) -> None:
@@ -199,19 +179,13 @@ def test_active_probe_enabled_under_socks_with_torsocks(monkeypatch) -> None:
     mod = _reload_with_env(
         monkeypatch, ALL_PROXY="socks5h://127.0.0.1:9050", _torsocks=True
     )
-    try:
-        assert mod.USE_TORSOCKS_FOR_FFMPEG is True
-        assert mod.DEFAULT_ACTIVE_PROBE is True
-    finally:
-        _restore(iptv_pipeline)
+    assert mod.USE_TORSOCKS_FOR_FFMPEG is True
+    assert mod.DEFAULT_ACTIVE_PROBE is True
 
 
 def test_active_probe_enabled_without_proxy(monkeypatch) -> None:
     mod = _reload_with_env(monkeypatch)
-    try:
-        assert mod.DEFAULT_ACTIVE_PROBE is True
-    finally:
-        _restore(iptv_pipeline)
+    assert mod.DEFAULT_ACTIVE_PROBE is True
 
 
 def test_active_probe_override_forces_on_under_socks(monkeypatch) -> None:
@@ -220,18 +194,12 @@ def test_active_probe_override_forces_on_under_socks(monkeypatch) -> None:
         ALL_PROXY="socks5h://127.0.0.1:9050",
         IPTV_ACTIVE_PROBE="1",
     )
-    try:
-        assert mod.DEFAULT_ACTIVE_PROBE is True
-    finally:
-        _restore(iptv_pipeline)
+    assert mod.DEFAULT_ACTIVE_PROBE is True
 
 
 def test_active_probe_override_forces_off_without_proxy(monkeypatch) -> None:
     mod = _reload_with_env(monkeypatch, IPTV_ACTIVE_PROBE="0")
-    try:
-        assert mod.DEFAULT_ACTIVE_PROBE is False
-    finally:
-        _restore(iptv_pipeline)
+    assert mod.DEFAULT_ACTIVE_PROBE is False
 
 
 # --------------------------------------------------------------------------- #
@@ -252,12 +220,9 @@ def test_reload_under_socks_keeps_true_original_connection(monkeypatch) -> None:
     fake_socks.SOCKS4 = 4
     fake_socks.socksocket = object
     monkeypatch.setitem(sys.modules, "socks", fake_socks)
-    try:
-        _reload_with_env(monkeypatch, ALL_PROXY="socks5h://127.0.0.1:9050")
-        first_patch = socket.create_connection
-        assert first_patch is not original
-        mod = importlib.reload(iptv_pipeline)
-        assert mod._ORIG_CREATE_CONNECTION is original
-        assert socket.create_connection._streamworks_original is original
-    finally:
-        _restore(iptv_pipeline)
+    _reload_with_env(monkeypatch, ALL_PROXY="socks5h://127.0.0.1:9050")
+    first_patch = socket.create_connection
+    assert first_patch is not original
+    mod = importlib.reload(iptv_pipeline)
+    assert mod._ORIG_CREATE_CONNECTION is original
+    assert socket.create_connection._streamworks_original is original

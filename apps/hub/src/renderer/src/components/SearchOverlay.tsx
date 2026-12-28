@@ -3,8 +3,10 @@ import type { LucideIcon } from 'lucide-react'
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react'
 import type { Channel, ChannelGroup, ChannelVariant, VodItem, VodSeries } from '@/types'
 import { fetchChannelGroups, fetchVodMovies, fetchVodSeries, listImage, searchAddons } from '@/api/client'
-import type { AddonItem } from '@/api/client'
+import type { AddonItem, AddonMiss, AddonSearchRow } from '@/api/client'
 import { useAppContext } from '@/context/AppContext'
+import { missText, retrySearch } from '@/lib/addonMisses'
+import AddonNotice from './AddonNotice'
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
 import CountryBadge from './CountryBadge'
@@ -35,7 +37,7 @@ type Hit =
   /** Título de um addon: abre a ficha dele no Cinema, com as fontes. */
   | { kind: 'addon'; id: string; title: string; item: AddonItem; addonName: string; rowName: string }
 
-type AddonRows = Awaited<ReturnType<typeof searchAddons>>['rows']
+type AddonRows = AddonSearchRow[]
 
 /** A busca dos addons exige ao menos duas letras (o servidor recusa menos). */
 const ADDON_MIN_QUERY = 2
@@ -169,10 +171,16 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries, onOpenAdd
   // O que os addons acharam para o texto atual, em todos os escopos: trocar de
   // escopo só filtra, sem perguntar aos addons de novo.
   const [addonRows, setAddonRows] = useState<AddonRows>([])
+  // ADD-24: addons que passaram do prazo ou falharam nesta busca.
+  const [addonMisses, setAddonMisses] = useState<AddonMiss[]>([])
   const [addonLoading, setAddonLoading] = useState(false)
   const addonQueryRef = useRef('')
   const addonSeqRef = useRef(0)
   const addonHits = useMemo(() => addonHitsFor(addonRows, scope), [addonRows, scope])
+  const missesHere = useMemo(
+    () => addonMisses.filter(miss => miss.catalogs.some(catalog => addonScope(catalog.type, catalog.section) === scope)),
+    [addonMisses, scope],
+  )
   // Catálogo próprio primeiro, addons depois: as setas percorrem os dois.
   const hits = useMemo(() => [...results, ...addonHits], [results, addonHits])
   const inputRef = useRef<HTMLInputElement>(null)
@@ -224,6 +232,7 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries, onOpenAdd
     addonQueryRef.current = text
     const seq = ++addonSeqRef.current
     setAddonRows([])
+    setAddonMisses([])
     if (text.length < ADDON_MIN_QUERY) {
       setAddonLoading(false)
       return
@@ -231,13 +240,24 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries, onOpenAdd
     setAddonLoading(true)
     try {
       const res = await searchAddons(text)
-      if (addonSeqRef.current === seq) setAddonRows(res.ok ? res.rows ?? [] : [])
+      if (addonSeqRef.current !== seq) return
+      setAddonRows(res.ok ? res.rows ?? [] : [])
+      setAddonMisses(res.unanswered ?? [])
     } catch {
       /* sem addons, servidor antigo ou addon fora do ar: fica só o catálogo */
     } finally {
       if (addonSeqRef.current === seq) setAddonLoading(false)
     }
   }, [])
+
+  /** Pergunta de novo só a quem faltou; o que já veio fica na tela. */
+  const retryAddons = async () => {
+    const seq = addonSeqRef.current
+    const again = await retrySearch(addonMisses, addonQueryRef.current)
+    if (addonSeqRef.current !== seq) return
+    setAddonRows(rows => [...rows, ...again.rows])
+    setAddonMisses(again.misses)
+  }
 
   const search = useCallback(async (q: string, where: SearchScope) => {
     const seq = ++requestSeqRef.current
@@ -623,6 +643,10 @@ export default function SearchOverlay({ onClose, onPlay, onOpenSeries, onOpenAdd
                 </div>
               )}
           </section>
+        )}
+
+        {query.trim() && missesHere.length > 0 && (
+          <div className="mt-3"><AddonNotice text={missText(missesHere)} onRetry={retryAddons} /></div>
         )}
 
         {!query.trim() && (

@@ -1,0 +1,14 @@
+{
+  "addon": {
+    "description": "",
+    "id": "org.invalid.cinema",
+    "logo": "",
+    "name": "Cinema",
+    "version": "1.0.0"
+  },
+  "error": "",
+  "expires_in": 300,
+  "ok": true,
+  "status": "received",
+  "url": "https://cinema.invalid/manifest.json"
+}

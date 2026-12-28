@@ -405,6 +405,16 @@ def _failure_from_response(status: int, content_type: str, body: bytes) -> Failu
     return failure
 
 
+def _task_cancelled() -> bool:
+    """A tarefa atual recebeu ``cancel()``, por exemplo pelo prazo do lote.
+
+    Um ``CancelledError`` pode surgir sem isso, quando só um future interno (do
+    resolvedor DNS) foi cancelado. Esse continua sendo falha de uma URL.
+    """
+    task = asyncio.current_task()
+    return task is not None and task.cancelling() > 0
+
+
 def _failure_from_exception(exc: BaseException) -> FailureKind:
     if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
         return FailureKind.TIMEOUT
@@ -727,9 +737,13 @@ class AsyncHttpClient:
                 )
                 manifest_url = _RESPONSE_URL.get() or url
             except BaseException as exc:
-                # No modo legado mantemos a classificação anterior. Na janela
-                # o cancelamento precisa chegar ao dono do prazo do lote.
-                if self.streaming and not isinstance(exc, Exception):
+                # O cancelamento precisa chegar ao dono do prazo do lote. Engolido
+                # aqui, o worker seguia para a próxima URL e a chamada só voltava
+                # depois da fila inteira. Fora do cancelamento, o modo legado
+                # mantém a classificação anterior.
+                if not isinstance(exc, Exception) and (
+                    self.streaming or _task_cancelled()
+                ):
                     raise
                 failure = _failure_from_exception(exc)
                 stages.append(
@@ -855,7 +869,9 @@ class AsyncHttpClient:
                             headers=headers,
                         )
                     except BaseException as exc:
-                        if self.streaming and not isinstance(exc, Exception):
+                        if not isinstance(exc, Exception) and (
+                            self.streaming or _task_cancelled()
+                        ):
                             raise
                         failure = _failure_from_exception(exc)
                         stages.append(

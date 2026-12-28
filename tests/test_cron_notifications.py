@@ -42,6 +42,8 @@ def _notify(tmp_path: Path, *args: str, status: str = "200", body: str = '{"ok":
         env={
             **os.environ,
             "PATH": f"{fake_bin}:{os.environ['PATH']}",
+            # Sem a raiz, a fila de envio ia para /opt/streamworks/data.
+            "STREAMWORKS_ROOT": str(tmp_path),
             "STREAMWORKS_ENV_FILE": str(env_file),
             "STREAMWORKS_TELEGRAM_LOG": str(sent),
             "FAKE_HTTP_STATUS": status,

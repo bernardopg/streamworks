@@ -381,7 +381,7 @@ describe('CategoryGrid - COV-07: bordas', () => {
     vi.mocked(fetchChannelGroups).mockResolvedValue({ ok: true, total: 0, offset: 0, limit: 60, groups: [], countries: [] })
     const favorite = make('fav', 'Favorito Esporte', 'BR')
     const { onClearBrand } = renderGrid(
-      { groups: [make('a', 'Canal A', 'BR')] },
+      { groups: [make('a', 'Canal A', 'BR')], category: { slug: 'esportes', title: 'Esportes', count: 1 } },
       {
         favorites: [favorite.primary],
         favoriteEntries: [{ key: favorite.key, channel: favorite.primary, addedAt: 1 }],
@@ -389,6 +389,8 @@ describe('CategoryGrid - COV-07: bordas', () => {
       },
     )
     expect(screen.getByRole('heading', { name: 'Favoritos' })).toBeInTheDocument()
+    // O favorito fora da lista não muda o total, que é o mesmo do menu.
+    expect(screen.getByRole('heading', { level: 2 }).nextElementSibling).toHaveTextContent(/^1$/)
     fireEvent.change(screen.getByPlaceholderText('Buscar em Esportes'), { target: { value: 'nada disso' } })
     expect(await screen.findByText('Nenhum canal encontrado')).toBeInTheDocument()
     expect(fetchChannelGroups).toHaveBeenCalledWith(expect.objectContaining({ q: 'nada disso' }))

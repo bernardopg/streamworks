@@ -366,14 +366,15 @@ def test_movie_catalog_lists_searches_filters_and_pages(
     names = [meta["name"] for meta in page["metas"]]
     # O título adulto só apareceria com o gênero escolhido, que não é servido.
     # As duas cópias do "Filme de Ação" são um título só.
-    assert names == ["Comédia Nacional (2024)", "Filme de Ação"]
+    # O que tem capa e nota vem antes (CAT-09).
+    assert names == ["Filme de Ação", "Comédia Nacional (2024)"]
     with_meta = next(m for m in page["metas"] if m["name"] == "Filme de Ação")
     assert with_meta["poster"] == "https://image.tmdb.org/t/p/w342/poster.jpg"
     assert with_meta["releaseInfo"] == "2025"
     assert with_meta["genres"] == ["Ação", "Aventura"]
     assert with_meta["description"] == "Sinopse sintética."
     assert with_meta["imdbRating"] == "7.5"
-    plain = page["metas"][0]
+    plain = page["metas"][1]
     assert plain["genres"] == ["Comédia"] and "poster" not in plain
     assert plain["id"].startswith("streamworks:movie:vod_")
 
@@ -388,7 +389,7 @@ def test_movie_catalog_lists_searches_filters_and_pages(
     # Manifesto antigo em cache no cliente: a estante vira o gênero único.
     assert names_for({"genre": "Filmes | Comédia"}) == ["Comédia Nacional (2024)"]
     assert names_for({"genre": "Estante sem gênero"}) == []
-    assert names_for({"skip": "1"}) == ["Filme de Ação"]
+    assert names_for({"skip": "1"}) == ["Comédia Nacional (2024)"]
     assert len(names_for({"skip": "abc"})) == 2
     assert names_for({"skip": "100"}) == []
 
@@ -826,7 +827,7 @@ def test_exported_addon_installs_in_the_aggregator(
     ]
     movies = hub.catalog(addon_export.ADDON_ID, "movie", addon_export.CATALOG_MOVIES)
     assert len(movies["items"]) == 2
-    copies = hub.streams("movie", movies["items"][1]["id"])["streams"]
+    copies = hub.streams("movie", movies["items"][0]["id"])["streams"]
     assert len(copies) == 2
     series_id = hub.catalog(
         addon_export.ADDON_ID, "series", addon_export.CATALOG_SERIES

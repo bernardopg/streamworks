@@ -474,7 +474,8 @@ def test_published_database_carries_no_dead_weight(tmp_path: Path) -> None:
         )
         assert connection.execute("PRAGMA freelist_count").fetchone() == (0,)
     assert ids == [("tt0111161",), ("",), ("",)]
-    assert len(title_indexes) == 3
+    # O quarto é o da ordem padrão (CAT-09): só tipo e posição, sem o título.
+    assert len(title_indexes) == 4
     assert all("WHERE kind<>'episode'" in sql for sql in title_indexes.values())
     assert [path.name for path in tmp_path.iterdir()] == ["vod.db"]
 
@@ -641,7 +642,7 @@ def test_section_filters_movies_and_series_by_its_genres(tmp_path: Path) -> None
 
     desenhos = catalog.movies(section="desenho")
     assert desenhos["total"] == 2
-    assert titles(desenhos) == ["Desenho Dois (2022)", "Desenho Um (2023)"]
+    assert titles(desenhos) == ["Desenho Um (2023)", "Desenho Dois (2022)"]
     assert titles(catalog.movies(section="novelinha")) == ["Novelinha Um"]
     animes = catalog.series(section="anime")
     assert animes["total"] == 2 and titles(animes) == ["Lamina Dois", "Lamina Um"]

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CinemaPanel, { withoutRepeatedTitles } from './CinemaPanel'
 import * as api from '@/api/client'
@@ -156,6 +156,31 @@ beforeEach(() => {
 })
 
 describe('CinemaPanel', () => {
+  it('pede a ordem do servidor e oferece A–Z como opção', async () => {
+    const page = { ok: true, available: true, total: 2, offset: 0, limit: 60 }
+    const last = { ...movie, id: 'vod_z', title: 'Zebra', url: 'https://vod.example/z.mp4' }
+    const first = { ...movie, id: 'vod_a', title: 'Abelha', url: 'https://vod.example/a.mp4' }
+    vi.mocked(api.fetchVodMovies).mockImplementation(async opts => opts?.sort === 'title'
+      ? { ...page, sort: 'title', items: [first, last] }
+      : { ...page, sort: 'featured', items: [last, first] })
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    const shown = () => screen.getAllByRole('button', { name: /^(Zebra|Abelha)$/ }).map(card => card.getAttribute('aria-label'))
+
+    await screen.findByRole('button', { name: 'Zebra' })
+    expect(shown()).toEqual(['Zebra', 'Abelha'])
+    fireEvent.click(screen.getByRole('button', { name: /ordem/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'A–Z' }))
+    await waitFor(() => expect(shown()).toEqual(['Abelha', 'Zebra']))
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtro Ordem' }))
+    await waitFor(() => expect(shown()).toEqual(['Zebra', 'Abelha']))
+  })
+
+  it('não oferece a ordem quando o servidor só tem a alfabética', async () => {
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    await screen.findByRole('button', { name: /filme teste/i })
+    expect(screen.queryByRole('button', { name: /ordem/i })).not.toBeInTheDocument()
+  })
+
   it('lista filmes do catálogo separado e envia a mídia ao player', async () => {
     const onPlay = vi.fn()
     render(<CinemaPanel onPlay={onPlay} />)
@@ -716,6 +741,25 @@ describe('CinemaPanel - COV-07: bordas', () => {
     const dialog = screen.getByRole('dialog')
     fireEvent.mouseDown(dialog.parentElement as HTMLElement)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('série salva sem capa ganha a da resposta, e o episódio mostra nome ou número', async () => {
+    vi.mocked(api.fetchVodEpisodes).mockResolvedValue({
+      ok: true, available: true, season: 1, seasons: [{ season: 1, episode_count: 2 }],
+      series: { ...series, meta: { ...tmdbMeta, title: 'Série Teste', poster_path: '/capa.jpg' } },
+      items: [
+        { ...episode, title: 'Série Teste S01E01', episode_title: 'A Chegada', quality: 'HD' },
+        { ...episode, id: 'episode_2', title: 'Série Teste S01E02', episode: 2, episode_title: null, quality: 'HD' },
+      ],
+    })
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    act(() => openSeries(series))
+    const dialog = await screen.findByRole('dialog', { name: /episódios de série teste/i })
+    expect(await within(dialog).findByText('A Chegada')).toBeInTheDocument()
+    expect(within(dialog).getByText('Episódio 1 · HD')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /^Episódio 2\s*HD$/ })).toBeInTheDocument()
+    expect(dialog).not.toHaveTextContent('S01E0')
+    expect(dialog.querySelector('header img')).toHaveAttribute('src', expect.stringContaining('/capa.jpg'))
   })
 
   it('falha do resumo com valor cru também vira mensagem', async () => {

@@ -26,6 +26,7 @@ describe('rotas do cliente HTTP', () => {
     ['fetchVodSummary', () => client.fetchVodSummary(), '/api/vod/summary?view=titles'],
     ['fetchVodSources', () => client.fetchVodSources('vod_a/b'), '/api/vod/sources?id=vod_a%2Fb'],
     ['fetchVodMovies vazio', () => client.fetchVodMovies(), '/api/vod/movies?view=titles'],
+    ['fetchVodMovies A–Z', () => client.fetchVodMovies({ sort: 'title' }), '/api/vod/movies?sort=title&view=titles'],
     ['fetchVodMovies filtros', () => client.fetchVodMovies({ q: 'a', country: 'br', genre: 'Drama', limit: 10, offset: 0 }), '/api/vod/movies?q=a&country=br&genre=Drama&limit=10&offset=0&view=titles'],
     ['fetchVodRecordings', () => client.fetchVodRecordings({ limit: 5 }), '/api/vod/recordings?limit=5'],
     ['fetchVodSeries', () => client.fetchVodSeries({ offset: 20 }), '/api/vod/series?offset=20&view=titles'],
@@ -145,6 +146,7 @@ describe('rotas do cliente HTTP - COV-07: filtros, configuração e addons', () 
     ['fetchAddonCatalogs', () => client.fetchAddonCatalogs(), '/api/addons/catalogs'],
     ['fetchAddonCatalog', () => client.fetchAddonCatalog({ addon: 'a/b', type: 'movie', id: 'top' }), '/api/addons/catalog/a%2Fb/movie/top'],
     ['fetchAddonCatalog página', () => client.fetchAddonCatalog({ addon: 'a', type: 'movie', id: 'top' }, { skip: 100, genre: 'Drama' }), '/api/addons/catalog/a/movie/top?skip=100&genre=Drama'],
+    ['fetchAddonCatalog busca', () => client.fetchAddonCatalog({ addon: 'a', type: 'movie', id: 'top' }, { search: 'o senhor' }), '/api/addons/catalog/a/movie/top?q=o+senhor'],
     ['searchAddons', () => client.searchAddons('o senhor'), '/api/addons/search?q=o%20senhor'],
     ['fetchAddonMeta', () => client.fetchAddonMeta('series', 'tt1:1'), '/api/addons/meta/series/tt1%3A1'],
     ['fetchAddonStreams', () => client.fetchAddonStreams('movie', 'tt1'), '/api/addons/streams/movie/tt1'],
@@ -164,6 +166,8 @@ describe('rotas do cliente HTTP - COV-07: filtros, configuração e addons', () 
     ['updateAddon', () => client.updateAddon('a', { enabled: false, position: 2 }), '/api/addons/update', { id: 'a', enabled: false, position: 2 }],
     ['removeAddon', () => client.removeAddon('a'), '/api/addons/remove', { id: 'a' }],
     ['refreshAddon', () => client.refreshAddon('a'), '/api/addons/refresh', { id: 'a' }],
+    ['sendAddonToTv', () => client.sendAddonToTv('KTR4X9', 'https://addon.test/manifest.json'), '/api/addons/pair/send', { code: 'KTR4X9', url: 'https://addon.test/manifest.json' }],
+    ['fetchAddonPairStatus', () => client.fetchAddonPairStatus('recibo'), '/api/addons/pair/status', { receipt: 'recibo' }],
     ['configureAddon', () => client.configureAddon('a'), '/api/addons/configure', { id: 'a' }],
   ])('%s faz POST com o corpo certo', async (_name, call, expected, payload) => {
     await call()

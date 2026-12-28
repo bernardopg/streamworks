@@ -95,6 +95,8 @@ export interface VodItem {
   source: string;
   season?: number | null;
   episode?: number | null;
+  /** Nome do episódio; `null` quando ninguém o tem, ausente em servidor antigo. */
+  episode_title?: string | null;
   audio?: string;
   meta?: VodMeta | null;
   /** Visão por título: gêneros canônicos, o principal primeiro. */
@@ -162,6 +164,8 @@ export interface VodSummary {
 export interface VodListResponse<T> {
   ok: boolean;
   available: boolean;
+  /** Ordem entregue; ausente em servidor anterior à ordem padrão. */
+  sort?: 'featured' | 'title';
   total: number;
   offset: number;
   limit: number;

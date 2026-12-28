@@ -353,11 +353,12 @@ export default function CategoryGrid({
   // Só o servidor com índice único manda contagens: o servidor antigo segue
   // com os filtros de antes.
   const hasCatalog = Object.keys(catalogFacets).length > 0
-  // Sem filtro, o total da categoria (o mesmo número da sidebar); com filtro,
-  // o que já veio do servidor, com "+" enquanto houver mais páginas.
+  // Sem filtro, o total da categoria (o mesmo número da sidebar), sem somar o
+  // favorito que não está na lista; com filtro, o que já veio do servidor, com
+  // "+" enquanto houver mais páginas.
   const countLabel = filtered
     ? (serverTotal != null ? String(serverTotal) : loadingMore && visibleCount === 0 ? '…' : `${visibleCount}${hasMore ? '+' : ''}`)
-    : String(Math.max(category.count, visibleCount))
+    : String(category.count || visibleCount)
 
   return (
     <section className="mx-auto w-full max-w-[1600px] animate-fade-in" aria-label={category.title}>

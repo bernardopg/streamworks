@@ -149,10 +149,41 @@ test('addon que responde lixo não derruba o servidor nem a fileira do outro', a
 
   await page.goto(`${backend.baseUrl}/app/#/cinema`)
   const shelf = page.getByRole('region', { name: 'Dos seus addons' })
+  // ADD-24: a fileira que faltou diz de quem é e o motivo, sem a URL.
+  await expect(shelf.getByRole('status')).toHaveText('Cinema Ruim: respondeu com erro')
   await shelf.getByRole('button', { name: 'Abrir Lua Sintética' }).click()
   const details = page.getByRole('dialog', { name: 'Detalhes de Lua Sintética' })
   // O addon ruim também responde por este título; a fonte inválida some.
   await expect(details.getByRole('button', { name: /^Assistir / })).toHaveCount(2)
   expect(backend.originRequests()).toContain('GET /ruim/stream/movie/tt1234567.json')
   expect((await page.request.get(`${backend.baseUrl}/api/state`)).status()).toBe(200)
+})
+
+test('addon enviado pelo código chega à TV e o Hub mostra que ela instalou', async ({ page }) => {
+  // O teste faz o papel da TV; o cookie da PWA vale nas chamadas dela.
+  await page.goto(`${backend.baseUrl}/app/`)
+  const tv = async (path: string, data: object = {}) =>
+    (await page.request.post(`${backend.baseUrl}/api/addons/pair${path}`, { data })).json()
+  const { code, ticket } = await tv('')
+
+  // O endereço do QR abre a tela certa com o código no campo.
+  await page.goto(`${backend.baseUrl}/app/#/addon-code/${code}`)
+  const form = page.getByRole('form', { name: 'Enviar addon para a TV' })
+  await expect(form.getByLabel('Código da TV')).toHaveValue(code)
+  await expect(form.getByLabel('Endereço para enviar')).toBeInViewport()
+  const send = async (folder: string) => {
+    await form.getByLabel('Endereço para enviar').fill(`${backend.originUrl}/${folder}/manifest.json`)
+    await form.getByRole('button', { name: 'Enviar para a TV' }).click()
+  }
+  // Manifesto ruim não gasta o código.
+  await send('lixo')
+  await expect(form.getByRole('alert')).toBeVisible()
+  expect((await tv('/status', { ticket })).status).toBe('waiting')
+
+  await send('bom')
+  await expect(form.getByRole('status')).toContainText('Cinema Bom conferido e enviado')
+  expect((await tv('/status', { ticket })).url).toBe(`${backend.originUrl}/bom/manifest.json`)
+  await tv('/finish', { ticket, installed: true })
+  await expect(form.getByRole('status')).toContainText('Cinema Bom foi instalado na TV.')
+  expect(backend.serverLog()).not.toContain(code)
 })
