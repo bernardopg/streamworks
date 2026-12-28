@@ -123,6 +123,57 @@ describe('AddonSources', () => {
     }), undefined)
   })
 
+  describe('link que vence (portal Stalker)', () => {
+    const expiring: AddonStream = { ...stream, name: 'Portal', url: 'http://live.exemplo.invalid/1?t=velho', expires: true, subtitles: [] }
+    const answer = (...streams: AddonStream[]) => ({ ok: true, streams, addons: [] })
+    const open = async (onPlay: () => void) => {
+      const view = render(<AddonSources type="tv" id="lista:0:tv:1" title={title} onPlay={onPlay} />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Assistir Portal' }))
+      return view
+    }
+
+    it('pede outro link na hora de tocar', async () => {
+      const other = { ...stream, name: 'Fixo', addon: 'org.exemplo.dois' }
+      vi.mocked(fetchAddonStreams)
+        .mockResolvedValueOnce(answer(other, expiring))
+        .mockResolvedValueOnce(answer(other, { ...expiring, url: 'http://live.exemplo.invalid/1?t=novo' }))
+      const onPlay = vi.fn()
+      await open(onPlay)
+      await waitFor(() => expect(onPlay).toHaveBeenCalledTimes(1))
+      expect(onPlay.mock.calls[0][0].url).toBe('http://live.exemplo.invalid/1?t=novo')
+      expect(onPlay.mock.calls[0][1].map((variant: { url: string }) => variant.url)).toEqual([
+        'http://live.exemplo.invalid/1?t=novo', stream.url,
+      ])
+    })
+
+    it('toca o link da lista se o portal não entrega outro', async () => {
+      vi.mocked(fetchAddonStreams).mockResolvedValueOnce(answer(expiring)).mockResolvedValueOnce(answer())
+      const onPlay = vi.fn()
+      await open(onPlay)
+      await waitFor(() => expect(onPlay.mock.calls[0]?.[0].url).toBe(expiring.url))
+      vi.mocked(fetchAddonStreams).mockRejectedValueOnce(new Error('fora do ar'))
+      fireEvent.click(screen.getByRole('button', { name: 'Assistir Portal' }))
+      await waitFor(() => expect(onPlay).toHaveBeenCalledTimes(2))
+      expect(onPlay.mock.calls[1][0].url).toBe(expiring.url)
+    })
+
+    it('ficha fechada durante o pedido não abre o player', async () => {
+      let finish: (value: ReturnType<typeof answer>) => void = () => {}
+      vi.mocked(fetchAddonStreams)
+        .mockResolvedValueOnce(answer(expiring))
+        .mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      const onPlay = vi.fn()
+      const view = await open(onPlay)
+      const signal = vi.mocked(fetchAddonStreams).mock.calls[1][2]
+      view.unmount()
+      expect(signal?.aborted).toBe(true)
+      finish(answer(expiring))
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(onPlay).not.toHaveBeenCalled()
+    })
+  })
+
   it('entrega os outros streams que tocam como fontes, com o escolhido primeiro', async () => {
     vi.mocked(fetchAddonStreams).mockResolvedValue({
       ok: true,

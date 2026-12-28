@@ -65,6 +65,11 @@ it('liga catálogo, busca, ficha, reprodução e legenda do addon', async () => 
   expect(await api.sendPlaybackEvents([])).toBe(200)
 })
 
+it('adiciona o portal Stalker, que entra desabilitado', async () => {
+  const input = { kind: 'stalker', name: 'Meu portal', portal: 'http://portal.invalid/c/', mac: '00:1A:79:AB:CD:EF' } as const
+  expect((await api.createAddonList(input)).addon).toMatchObject({ name: 'Meu portal', enabled: false })
+})
+
 it('reconhece o backend, o job e os ajustes sem expor valores de segredo', async () => {
   expect((await api.fetchBackendState()).capabilities).toContain('scoped_job_control')
   const job = await api.startValidate()

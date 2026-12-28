@@ -1056,6 +1056,8 @@ export interface AddonStream {
   /** ADD-08: torrent tocado pelo motor do servidor, e o aviso que o acompanha. */
   p2p?: boolean
   notice?: string
+  /** ADD-09: o link vence (portal Stalker): peça os streams de novo ao tocar. */
+  expires?: boolean
 }
 
 export interface AddonReport {
@@ -1069,9 +1071,9 @@ export interface AddonReport {
 /** `configure_url`: o addon precisa ser configurado antes (`configurationRequired`). */
 type AddonResult = { ok: boolean; addon?: AddonRecord; error?: string; configure_url?: string }
 
-/** ADD-09: addon que é uma lista do usuário (M3U, conta Xtream ou lista do Saimo). */
+/** ADD-09: addon que é uma lista do usuário (M3U, conta Xtream, portal Stalker ou lista do Saimo). */
 export interface AddonListInfo {
-  kind: 'm3u' | 'xtream' | 'file' | 'saimo' | 'fast'
+  kind: 'm3u' | 'xtream' | 'file' | 'saimo' | 'fast' | 'stalker'
   live: number
   movies: number
   series: number
@@ -1090,6 +1092,8 @@ export type AddonListInput =
   /** ADD-20: canais FAST direto da origem; não há URL do usuário. */
   | { kind: 'fast'; name: string; provider: 'pluto' }
   | { kind: 'xtream'; name: string; server: string; username: string; password: string }
+  /** Portal Stalker/MAG, experimental: o addon entra desabilitado. */
+  | { kind: 'stalker'; name: string; portal: string; mac: string }
   | { kind: 'file'; name: string; file: File; guide?: string }
 
 export async function fetchAddons(signal?: AbortSignal): Promise<{

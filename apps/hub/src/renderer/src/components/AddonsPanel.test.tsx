@@ -107,6 +107,29 @@ describe('AddonsPanel', () => {
     expect(await screen.findByText('Conta adicionada.')).toBeInTheDocument()
   })
 
+  it('portal Stalker entra desligado, com o selo de experimental, e é ligado no cartão', async () => {
+    const portal: AddonRecord = { ...list, name: 'Meu portal', enabled: false }
+    vi.mocked(fetchAddons)
+      .mockResolvedValueOnce({ ok: true, addons: [], limits: { addons: 32 } })
+      .mockResolvedValue({ ok: true, addons: [portal], limits: { addons: 32 }, lists: { [portal.id]: { ...listInfo, kind: 'stalker', live: 5, movies: 0, guide: true } } })
+    vi.mocked(createAddonList).mockResolvedValue({ ok: true, addon: portal })
+    vi.mocked(updateAddon).mockResolvedValue({ ok: true, addon: portal })
+    render(<AddonsPanel backendReady={true} />)
+    await screen.findByText('Nenhum addon instalado')
+    fireEvent.click(screen.getByRole('radio', { name: 'Portal Stalker' }))
+    fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Meu portal' } })
+    fireEvent.change(screen.getByLabelText('Endereço do portal'), { target: { value: 'http://portal.exemplo.invalid/c/' } })
+    fireEvent.change(screen.getByLabelText('MAC do aparelho'), { target: { value: '00:1A:79:AB:CD:EF' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }))
+    expect(await screen.findByText(/Portal adicionado, ainda desligado/)).toBeInTheDocument()
+    expect(await screen.findByText('Experimental')).toBeInTheDocument()
+    expect(screen.getByText('5 canais · com guia')).toBeInTheDocument()
+    const enabled = screen.getByRole('checkbox', { name: 'Habilitado' })
+    expect(enabled).not.toBeChecked()
+    fireEvent.click(enabled)
+    await waitFor(() => expect(updateAddon).toHaveBeenCalledWith(portal.id, { enabled: true }))
+  })
+
   it('addon que exige configuração não instala e mostra a página dele como link', async () => {
     listed()
     const page = 'https://addon.exemplo.invalid/configure'
