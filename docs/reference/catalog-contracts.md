@@ -32,6 +32,14 @@ O resumo traz `sections`, as seções do Cinema com títulos (`id`, `label`,
 `section=<id>`. A regra está em
 [Seções do Cinema](../architecture/addons.md#seções-do-cinema).
 
+As três listas (`movies`, `series` e `recordings`) chegam na ordem padrão,
+gravada no snapshot por `vod_order.py`: títulos com capa antes dos sem capa e,
+entre eles, a nota ponderada pelos votos menos um desconto pela idade. Em
+Programas, os comerciais ficam por último. `sort=title` pede A–Z. O campo
+`sort` da resposta diz a ordem entregue (`featured` ou `title`); snapshot
+anterior à ordem padrão responde sempre `title`. A posição é única em cada
+geração, então as páginas não repetem nem pulam título.
+
 ### Um título, várias fontes (`view=titles`)
 
 A mesma obra chega por várias listas. A partir do schema 3 do `vod.db`, o

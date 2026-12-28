@@ -162,6 +162,8 @@ export interface VodSummary {
 export interface VodListResponse<T> {
   ok: boolean;
   available: boolean;
+  /** Ordem entregue; ausente em servidor anterior à ordem padrão. */
+  sort?: 'featured' | 'title';
   total: number;
   offset: number;
   limit: number;

@@ -156,6 +156,31 @@ beforeEach(() => {
 })
 
 describe('CinemaPanel', () => {
+  it('pede a ordem do servidor e oferece A–Z como opção', async () => {
+    const page = { ok: true, available: true, total: 2, offset: 0, limit: 60 }
+    const last = { ...movie, id: 'vod_z', title: 'Zebra', url: 'https://vod.example/z.mp4' }
+    const first = { ...movie, id: 'vod_a', title: 'Abelha', url: 'https://vod.example/a.mp4' }
+    vi.mocked(api.fetchVodMovies).mockImplementation(async opts => opts?.sort === 'title'
+      ? { ...page, sort: 'title', items: [first, last] }
+      : { ...page, sort: 'featured', items: [last, first] })
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    const shown = () => screen.getAllByRole('button', { name: /^(Zebra|Abelha)$/ }).map(card => card.getAttribute('aria-label'))
+
+    await screen.findByRole('button', { name: 'Zebra' })
+    expect(shown()).toEqual(['Zebra', 'Abelha'])
+    fireEvent.click(screen.getByRole('button', { name: /ordem/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'A–Z' }))
+    await waitFor(() => expect(shown()).toEqual(['Abelha', 'Zebra']))
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtro Ordem' }))
+    await waitFor(() => expect(shown()).toEqual(['Zebra', 'Abelha']))
+  })
+
+  it('não oferece a ordem quando o servidor só tem a alfabética', async () => {
+    render(<CinemaPanel onPlay={vi.fn()} />)
+    await screen.findByRole('button', { name: /filme teste/i })
+    expect(screen.queryByRole('button', { name: /ordem/i })).not.toBeInTheDocument()
+  })
+
   it('lista filmes do catálogo separado e envia a mídia ao player', async () => {
     const onPlay = vi.fn()
     render(<CinemaPanel onPlay={onPlay} />)

@@ -339,6 +339,8 @@ function vodListPath(kind: 'movies' | 'series' | 'recordings', opts: {
   genre?: string
   /** ADD-23: id de uma seção do Cinema; só filmes e séries a entendem. */
   section?: string
+  /** `title` = A–Z; sem ele, a ordem padrão do servidor (capa, nota e ano). */
+  sort?: 'title'
   limit?: number
   offset?: number
 }): string {
@@ -347,6 +349,7 @@ function vodListPath(kind: 'movies' | 'series' | 'recordings', opts: {
   if (opts.country) params.set('country', opts.country)
   if (opts.genre) params.set('genre', opts.genre)
   if (opts.section) params.set('section', opts.section)
+  if (opts.sort) params.set('sort', opts.sort)
   if (opts.limit != null) params.set('limit', String(opts.limit))
   if (opts.offset != null) params.set('offset', String(opts.offset))
   if (kind !== 'recordings') params.set('view', 'titles')

@@ -10,6 +10,7 @@ Este módulo acrescenta ao banco, na geração do snapshot:
   em que ordem o player deve tentá-la;
 - ``series_aliases``: o id antigo de uma série que foi unida a outra;
 - ``title_tags``: gênero canônico, seção e país de cada título;
+- ``list_order``: a posição de cada título na ordem padrão (``vod_order``);
 - ``metadata.summary_*``: o resumo do Cinema já calculado.
 
 Nada sai de ``items``: a visão por URL continua disponível para os clientes
@@ -30,6 +31,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import cinema_sections
+import vod_order
 from iptv_vod_metadata import audio_flag, lookup_cached, match_key
 
 ADULT = "Adultos"
@@ -688,6 +690,7 @@ def finish(connection: sqlite3.Connection, cache: Path | None = None) -> dict[st
         # Gravação não tem cópia: sem título próprio, todas dividiriam o vazio.
         connection.execute("UPDATE items SET title_id=id WHERE title_id=''")
         _tag_series(connection, cache)
+        vod_order.rank(connection, cache)
     finally:
         connection.row_factory = factory
     connection.execute("CREATE INDEX idx_items_title ON items(title_id, source_rank)")
