@@ -51,7 +51,8 @@ permitem, sem transformar o app num executor de código de terceiros.
    HTTP. Motor no Android fica para depois de medido na caixa de 1 GB.
 6. **Addon do Kodi não roda aqui.** A ponte com o Kodi continua sendo a
    existente (`docs/integrations/kodi.md`): M3U e XMLTV publicados e "abrir no
-   Kodi". Um addon de vídeo do Kodi para o StreamWorks é tarefa à parte (ADD-13).
+   Kodi". No sentido contrário, o Kodi tem um addon de vídeo que lê o
+   StreamWorks (ADD-13), descrito em [Addon do Kodi](kodi-addon.md).
 
 ## Contrato
 
@@ -648,7 +649,7 @@ a lei bloqueiam não ganham contorno no app.
 | 10 | Servidores remotos: Jellyfin/Emby, Plex, WebDAV e SMB (NAS) | Control Room e Android | ADD-10 |
 | 11 | Progresso e listas: Trakt/SIMKL e sincronização entre aparelhos | Control Room, Hub, Android | ADD-11 |
 | 12 | SDK, addon de exemplo, verificador e o catálogo do StreamWorks como addon | `tools/addon_sdk/`, `src/addon_check.py`, `src/addon_export.py`, docs | ADD-12 |
-| 13 | Ponte com o Kodi: addon de vídeo que consome o StreamWorks | repositório do addon | ADD-13 |
+| 13 | Ponte com o Kodi: addon de vídeo que consome o StreamWorks | `integrations/kodi/`, `tools/build_kodi_addon.py` | ADD-13 |
 | 14 | Testes de contrato, fuzzing, E2E e documentação de uso | tudo | ADD-14 |
 
 Ordem: 1 → 2 → 3 → 5 e 4 → 6 → 9 → 7 → 8 → 10 → 11 → 12 → 13, com a 14

@@ -32,7 +32,7 @@ contém somente instalação, visão geral e comandos de entrada.
 - [Inventário de VOD em disco](operations/vod-streaming.md) — SQLite temporário do merge e do normalize, espaço exigido e plano das fontes separadas.
 - [Dashboard do control-room](operations/control-room.md) — seções, modo offline, payload e testes de browser.
 - [Observabilidade](operations/observability.md) — Telegram, watchdog, métricas e diagnóstico.
-- [Kodi](integrations/kodi.md) — IPTV Simple e inputstreams.
+- [Kodi](integrations/kodi.md) — addon de vídeo, IPTV Simple e inputstreams.
 - [Addons](integrations/addons.md) — instalar por URL, limites, addon na rede local e addon de exemplo.
 - [CI/CD e releases](ci-cd-release.md) — pipelines, regras do `main`, auto-merge, fuzzing, artefatos, releases e AUR.
 

@@ -29,4 +29,4 @@ Addon do Kodi não roda no app. O caminho inverso é útil: um addon de vídeo d
 
 ## Notas
 
-Desenho, decisões e limites em [addons.md](../../docs/architecture/addons.md).
+Desenho, decisões e limites em [kodi-addon.md](../../docs/architecture/kodi-addon.md).
