@@ -25,6 +25,7 @@ import androidx.media3.common.Player
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
+import com.streamworks.android.ui.CHANNEL_NUMBER_DELAY_MS
 import com.streamworks.android.ui.VOD_ID_PREFIX
 import com.streamworks.android.data.GuideEntry
 import com.streamworks.android.data.GuideInfo
@@ -187,6 +188,13 @@ class PlayerOverlayTest {
         throw AssertionError("$path não tocou: $state", timeout)
     }
 
+    /**
+     * Vence o prazo do número digitado. Ele corre no relógio do Compose, que no
+     * aparelho só anda um quadro (16 ms) por volta da espera: num emulador
+     * lento, os 1,8 s passavam dos 5 s de relógio real.
+     */
+    private fun passNumberDelay() = compose.mainClock.advanceTimeBy(CHANNEL_NUMBER_DELAY_MS)
+
     private fun key(code: Int) {
         pressKey(code)
         compose.waitForIdle()
@@ -320,12 +328,14 @@ class PlayerOverlayTest {
         key(KeyEvent.KEYCODE_1)
         key(KeyEvent.KEYCODE_NUMPAD_2)
         compose.onNodeWithText("Canal 12").assertExists()
+        passNumberDelay()
         waitForPlayer(5_000) { played == listOf("c12") }
 
         // Fora da lista: diz até onde ela vai e não troca.
         key(KeyEvent.KEYCODE_9)
         key(KeyEvent.KEYCODE_9)
         compose.onNodeWithText("Esta lista vai até o 12").assertExists()
+        passNumberDelay()
         waitForPlayer(5_000) { !shows("Esta lista vai até o 12") }
         compose.runOnIdle { assertEquals(listOf("c12"), played) }
     }
