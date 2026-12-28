@@ -1540,3 +1540,39 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   já estava lá e o foco está fora. Regressão em `RowStartTest.kt`,
   `rowAtTheStartStaysAtTheStart`; falta conferir na caixa
   ([ATV-26](../android/ATV-26-row-offset-after-reorder.md)).
+
+## Aparelho atrasado apagava os favoritos feitos nos outros
+
+- Onde: `save`, em `src/hub_preferences.py`; achado na revisão do PR #329, em
+  2026-12-28. O defeito é anterior a ele.
+- Ambiente: dois ou mais aparelhos no mesmo servidor.
+- Esperado: abrir um canal num aparelho atrasado só mexe nos recentes. Observado:
+  o documento dele, com marca mais nova, trocava a lista de favoritos inteira, e
+  os feitos nos outros sumiam.
+- Causa confirmada: favoritos, recentes e navegação têm uma marca só, a do
+  documento.
+- Correção (2026-12-28, PR #329): `/api/preferences` devolve `revision`, o Hub a
+  envia de volta, e o servidor não troca nada se a lista mudou depois. Regressão
+  em `test_watch_progress.py`,
+  `test_late_device_does_not_replace_favorites_it_never_read`, e em
+  `useLibrary.test.tsx`.
+- Limite: o app Android 1.28 e o Hub anterior não mandam a revisão e seguem a
+  regra antiga. Cenário: favorite um canal no Hub; no celular, sem sincronizar
+  antes, abra outro canal; o envio do celular retira o favorito. Proposta: o app
+  guardar a `revision` da última leitura, enviá-la e juntar as listas quando a
+  resposta vier com `saved: false`, como `rebaseFavorites` no Hub.
+
+## Recentes ainda sincronizam a URL de filme e de addon
+
+- Onde: `history` de `/api/preferences`, gravado por `pushHistory` em
+  `apps/hub/src/renderer/src/lib/library.ts` e pelo app Android; achado na revisão
+  do PR #329, em 2026-12-28.
+- Esperado: o documento guarda só o que identifica o título. Observado: o item
+  leva a URL e os cabeçalhos do stream, que podem conter credencial.
+- Causa confirmada: `decodeChannel`, em `PreferencesSync.kt`, descarta canal com
+  `url` vazia. Se o Hub parasse de mandá-la, o app 1.28 leria a lista sem esses
+  itens e, no envio seguinte, os apagaria para todos.
+- Sem correção. O progresso, a exportação e a "Minha lista" não levam a URL.
+- Proposta: o app passar a aceitar item de VOD e de addon sem `url`, buscando as
+  fontes pelo id. Depois de essa versão ser a mínima em uso, o Hub deixa de mandar
+  a URL e os cabeçalhos.

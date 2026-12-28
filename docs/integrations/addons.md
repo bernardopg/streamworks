@@ -284,7 +284,7 @@ você começa, pausa e termina um filme ou episódio, e o Cinema mostra a sua li
 | O que é enviado | Só título com id do IMDb ou do TMDB: os de addon que usam esses ids e os do catálogo com ficha. Canal ao vivo nunca é enviado |
 | Assistido | A partir de 80%. Antes disso, parar conta como pausa |
 | Serviço fora do ar | Os eventos esperam no servidor e saem quando ele volta, com a hora da entrega |
-| Pausar ou sair | Desmarque a opção para parar de enviar. **Desconectar** apaga o token e a fila do servidor; revogue também o aplicativo no site do serviço |
+| Pausar ou sair | Desmarque a opção e nenhum pedido sai para o serviço. **Desconectar** apaga o token e a fila do servidor; revogue também o aplicativo no site do serviço |
 | Lista "Para assistir" | Abre a ficha pelos seus addons, então precisa de um que conheça ids do IMDb |
 
 O recurso foi testado com serviços sintéticos, não com contas de verdade.
@@ -298,7 +298,10 @@ lista de addons, sem endereço de stream, senha nem token.
   progresso vale o registro mais novo de cada título.
 - Addon configurado, com caminho próprio na URL ou criado a partir de uma lista
   sua vai só com o nome. Instale-o de novo com a sua URL.
-- Favorito importado volta a tocar quando o Hub encontra o canal no catálogo.
+- Favorito cujo canal não está no catálogo fica guardado no servidor e aparece na
+  lista quando o canal voltar.
+- Se não houver espaço para tudo, o que você já tem fica, e o resumo diz quantos
+  itens do arquivo ficaram de fora.
 
 ## Sua lista M3U ou conta Xtream
 

@@ -41,9 +41,15 @@ para registro:
 - **Opcionais:** `kind`, `title`, `logo`, `ids` (até seis outras fontes do
   mesmo título), `series_id`, `series_title`, `season`, `episode`,
   `addon_type`, `imdb` e `tmdb` (em episódio, os da série).
-- **Sem URL de stream.** Ela vence, muda de fonte e costuma levar credencial. O
+- **Sem URL de stream no progresso.** Ela vence, muda de fonte e costuma levar credencial. O
   servidor só guarda os campos acima; capa com usuário, senha ou consulta na
   URL é descartada. Cada aparelho busca as fontes de agora pelo id.
+
+O **histórico** é a exceção que continua: `history` ainda leva a URL e os
+cabeçalhos de filme e título de addon, como antes. O app Android 1.28 descarta
+item sem `url` (`PreferencesDocument.decodeChannel`) e regrava a lista sem ele,
+então tirá-los agora apagaria esses recentes. O registro está em
+[BUGS.md](../../.tasks/testing/BUGS.md).
 
 O id `vod_…` vem da fonte e pode mudar quando o catálogo é refeito. `ids`
 cobre a troca enquanto uma das fontes conhecidas continuar publicada.
@@ -54,8 +60,12 @@ Vence a marca mais nova **por título**. O `updated_at` do documento só decide
 favoritos, recentes e navegação: um aparelho com os favoritos atrasados ainda
 entrega o filme que acabou de ver.
 
-`watch_progress.merge` é o máximo de uma ordem total sobre os registros (marca,
-excluído, concluído, posição, conteúdo). Por isso é comutativa, associativa e
+`watch_progress.merge` é o máximo de uma ordem total sobre os registros: marca,
+excluído, concluído, posição, duração e, por fim, o conteúdo campo a campo, com
+texto comparado em UTF-16. O Hub usa a mesma ordem (`lib/progressOrder.ts`), e os
+dois lados leem os mesmos casos em `tests/fixtures/progress-order.json`: num
+empate de marca, servidor e aparelhos ficam com o mesmo registro. A mesclagem é
+comutativa, associativa e
 idempotente, o que `tests/test_watch_progress.py` confere com Hypothesis. O que
 depende do relógio e a poda ficam fora dela.
 
@@ -68,21 +78,71 @@ depende do relógio e a poda ficam fora dela.
 | Documento anterior ao campo | `vod_progress` é convertido na leitura, sem a URL |
 | Cliente que não conhece `progress` | Ausência nunca é exclusão: o que ele não manda fica como está |
 
+### Versões misturadas
+
 O Hub anterior à ADD-11 lê e grava `vod_progress`. O servidor continua a
 aceitá-lo (só entra o que for mais novo) e devolve nele os 50 títulos do catálogo
-mais recentes em andamento, sem URL. Naquele Hub, tirar um título da lista não
+mais recentes em andamento, sem URL, enquanto couberem no
+1 MiB que o servidor antigo aceita. Naquele Hub, tirar um título da lista não
 chega aos outros aparelhos, porque o formato não distingue exclusão de
 desconhecimento.
 
+O contrário também acontece: Hub novo com servidor antigo. Enquanto o documento
+recebido não trouxer `progress`, o Hub manda os 200 títulos mais recentes em
+andamento no formato legado, com a posição nova. Se o servidor voltar de versão
+com a página aberta, a primeira resposta dele sem `progress` faz o Hub reenviar
+tudo.
+
+### Favoritos: a revisão lida
+
+Favoritos são trocados por inteiro, então um aparelho atrasado que só abriu um
+canal apagava os favoritos feitos nos outros. A resposta de `/api/preferences`
+traz agora `revision`, que identifica a lista, e o Hub a devolve no `POST`:
+
+- igual à corrente: vale a regra da marca do documento;
+- diferente: nada é trocado (`saved: false`). O Hub junta a lista do servidor com
+  o que mudou nele desde a última leitura e envia de novo;
+- ausente: regra antiga, para os clientes atuais.
+
+`revision` fica ao lado de `preferences`, não dentro. O Android devolve o
+documento que acabou de ler junto com a lista **dele**, e uma revisão ali diria
+que ele viu favoritos que nunca mesclou.
+
 ### Limites e poda
 
-- 1.000 títulos, lápides inclusive, e 256 KiB de JSON. Acima disso saem os mais
-  antigos. O limite é separado do 1 MiB do resto do documento, para um filme não
+- 1.000 títulos, lápides inclusive, e 256 KiB de JSON. Acima do número saem os
+  mais antigos. Acima do tamanho saem primeiro capa, nomes e outras fontes,
+  começando pelos já vistos e mais antigos; a posição é a última coisa a sair.
+  Título que o servidor não guardou não é reenviado até ser visto de novo. O limite é separado do 1 MiB do resto do documento, para um filme não
   impedir de salvar um favorito.
 - A lápide dura 90 dias. Um aparelho desligado há mais tempo pode trazer de volta
   um título excluído.
 - O corpo aceito pelo gateway em `/catalog/api/preferences` subiu de 1 para
-  2 MB, porque o Android devolve o documento inteiro.
+  2 MB, porque o Android devolve o documento inteiro. O servidor recusa corpo
+  acima de 2 MiB com 413, também fora do gateway.
+
+### Voltar para a versão anterior
+
+O arquivo continua legível pela 1.28: favoritos, recentes, navegação e os títulos
+em andamento da cópia legada. O teste usa o módulo daquela versão
+(`tests/support/hub_preferences_1_28.py`). Ela descarta o campo `progress` na
+primeira gravação.
+
+Antes da primeira gravação migrada, o servidor copia o original para
+`data/hub-preferences.antes-do-progresso-<data em ms>.json` (0600). Arquivo que
+não dá para ler também é copiado, com `ilegivel` no nome. Se a cópia falhar, nada
+é gravado. As cópias nunca são apagadas e, como o original, podem conter URL com
+credencial.
+
+Para recuperar também os títulos de addon e as posições do momento da migração:
+
+1. pare o servidor;
+2. guarde o `hub-preferences.json` atual com outro nome;
+3. copie o arquivo `antes-do-progresso` para `hub-preferences.json`;
+4. suba a versão anterior.
+
+O que mudou depois da migração fica só no arquivo guardado no passo 2. Um
+aparelho aberto com marca mais nova publica a lista dele em seguida.
 
 ### Quando grava
 
@@ -107,7 +167,8 @@ com a marca mais nova:
 
 O seguinte vem de `/api/vod/series/<id>/episodes` ou da ficha do addon, e
 episódio com data de estreia no futuro não aparece. São até oito séries, as mais
-recentes; a consulta só se repete quando muda a lista de episódios vistos.
+recentes, com três consultas ao mesmo tempo. Cada uma custa um pedido, ou dois
+quando a temporada acabou: 16 no pior caso. A consulta só se repete quando muda a lista de episódios vistos.
 Episódio visto antes da ADD-11 não tem registro e não conta.
 
 ## Exportar e importar
@@ -118,14 +179,22 @@ Episódio visto antes da ADD-11 não tem registro e não conta.
 devolve o resumo.
 
 - Favorito sai sem URL, cabeçalho nem nome da fonte. URL de lista leva usuário e
-  senha no caminho, e não há como reconhecer todas. O Hub reencontra o canal pela
-  chave do grupo.
+  senha no caminho, e não há como reconhecer todas.
+- Capa só sai de serviço público conhecido (TMDB, Metahub, TheTVDB, Amazon). A de
+  painel de lista leva a credencial no caminho, como o stream.
 - A URL de um addon só sai quando é a raiz do servidor
   (`https://host/manifest.json`), porque no protocolo a configuração é um pedaço
   do caminho. Host com cara de identificador também fica de fora. Nos outros
   casos vai o nome, com `needs_url`.
-- Importar só acrescenta: favorito que já existe fica como está, o progresso
-  passa pela mesma mesclagem e lápide no arquivo é ignorada.
+- Importar só acrescenta, numa operação só: favorito e título que já existem não
+  saem, nem para dar lugar aos do arquivo. Os novos entram do mais recente ao mais
+  antigo até acabar o espaço, e o resumo conta o que ficou gravado (`over_limit` é
+  o que não coube). Lápide no arquivo é ignorada.
+- O canal do favorito é resolvido no catálogo durante a importação, sem trocar de
+  país. O que não está no catálogo espera em `data/hub-favorites-waiting.json`,
+  fora do documento, e entra na lista quando o canal reaparece: a leitura das
+  preferências confere uma vez por catálogo novo. Um favorito com `url` vazia no
+  documento seria apagado pelo Android 1.28. A exportação inclui os que esperam.
 - O servidor não instala addon pelo arquivo. O Hub mostra as URLs no resumo e,
   depois da confirmação, usa a rota comum de instalação, com a mesma guarda de
   rede.
@@ -140,6 +209,12 @@ conectada. Nenhum identificador vem embutido.
   ficam em `data/tracking.db` (0600), como as contas das listas em `addons.db`. A
   API diz conectado ou não. O código de dispositivo do login fica só na memória.
   Mensagem de erro é sempre texto nosso: a do serviço pode repetir o token.
+- **Desligado é silêncio.** Com a conta pausada nenhum pedido sai: nem entrega,
+  nem lista, nem renovação. O estado é conferido de novo na hora de usar o token.
+- **A fila é da conta.** Ao entrar, o servidor pergunta quem é: `user.ids.uuid` no
+  Trakt, `account.id` no SIMKL. Entrar de novo na mesma conta mantém a fila. Conta
+  diferente, ou que o serviço não confirmou, descarta a fila e o registro do que
+  já saiu. Cancelar um login não mexe na conta que já existe.
 - **Rede.** Os pedidos usam `addon_fetch.exchange`: mesma guarda de SSRF, tamanho
   e prazo da busca de addons, e redirecionamento é falha, porque o pedido leva
   credencial.
@@ -163,7 +238,7 @@ espera o serviço.
 | Regra | Valor |
 | --- | --- |
 | Tamanho | 200 por serviço; sai primeiro o andamento, depois o "assistido" mais antigo |
-| Por título | Um evento de andamento e um de "assistido"; o novo andamento substitui o anterior |
+| Por título | Um evento de andamento, substituído pelo seguinte, e um "assistido" por reprodução |
 | Validade | início 5 min, pausa 24 h, assistido 30 dias |
 | Nova tentativa | 30 s, dobrando até 1 h, ou o `Retry-After` do serviço |
 
@@ -199,6 +274,9 @@ Confira com uma conta real, antes de anunciar o recurso:
 - login do Trakt sem `client_secret` e o `redirect_uri` da renovação;
 - corpo do scrobble de episódio no SIMKL (`season` e `number`) e o formato da
   lista "para assistir";
+- o caminho do id da conta (`user.ids.uuid` no Trakt) e o método de
+  `/users/settings` no SIMKL. Sem o id, a única consequência é descartar a fila ao
+  entrar de novo;
 - os 50 min de reconhecimento de repetição.
 
 ## App Android
@@ -216,7 +294,9 @@ Para sincronizar o progresso o app precisará:
 2. usar as chaves acima: `vod:vod_…` vira `vod_…`, e título de addon é
    `addon:<movie|episode>:<id>`;
 3. tirar da lista com `deleted`, nunca omitindo o título;
-4. gravar com marca maior que a do registro conhecido e adotar a da resposta;
-5. aceitar favorito com `url` vazia, que uma importação produz até o Hub
-   reencontrar o canal. Hoje `decodeChannel` o ignora, e um envio seguinte do app
-   o tiraria do documento.
+4. gravar com marca maior que a do registro conhecido, adotar a da resposta e
+   desempatar pela ordem de `tests/fixtures/progress-order.json`;
+5. guardar a `revision` lida, enviá-la no `POST` e mesclar a lista quando a
+   resposta for `saved: false`. Até lá, um Android atrasado ainda troca a lista
+   inteira;
+6. aceitar item de histórico sem `url`, para ela poder sair do documento.
