@@ -45,13 +45,99 @@ object ChannelGrouping {
     )
     private val GLUED_QUALITY_RE = Regex("""(?<=\d)(UHD|FHD|HD|SD)\b""", RegexOption.IGNORE_CASE)
 
+    // ---- Condições antes das regexes ---------------------------------------
+    //
+    // No Android 7 da caixa de TV, cada busca de regex cria um objeto com memória
+    // nativa, e essa memória chama o coletor de lixo: montar o catálogo no
+    // aparelho passava minutos coletando (ATV-22). Cada condição abaixo é
+    // necessária para a regex casar em texto comum ([isCommonText]); o resto
+    // vai sempre à regex, então o resultado não muda.
+
+    /** Espaço para qualquer um dos `\s` (Java e ICU). */
+    private fun isSpace(c: Char): Boolean = c.isWhitespace() || c == '\u0085'
+
+    private fun hasDoubleSpace(t: String): Boolean {
+        if (!isCommonText(t)) return true
+        for (i in 1 until t.length) if (isSpace(t[i]) && isSpace(t[i - 1])) return true
+        return false
+    }
+
+    /** Dígito seguido da primeira letra de UHD, FHD, HD ou SD. */
+    private fun hasGluedQuality(t: String): Boolean {
+        if (!isCommonText(t)) return true
+        for (i in 1 until t.length) {
+            val c = t[i]
+            if (c in "uUfFhHsS" && t[i - 1].isDigit()) return true
+        }
+        return false
+    }
+
+    private fun hasSpacedZero(t: String): Boolean {
+        for (i in 1 until t.length) if (t[i] == '0' && isSpace(t[i - 1])) return true
+        return false
+    }
+
+    private fun isEdgeNoise(c: Char): Boolean = isSpace(c) || c in "-|•·:"
+
+    private fun squeeze(t: String): String = if (hasDoubleSpace(t)) MULTISPACE_RE.replace(t, " ") else t
+
+    private fun stripEdgeNoise(t: String): String =
+        if (!isCommonText(t) || isEdgeNoise(t.firstOrNull() ?: 'a') || isEdgeNoise(t.lastOrNull() ?: 'a')) EDGE_NOISE_RE.replace(t, "") else t
+
+    private fun stripFastNumber(t: String): String =
+        if (!isCommonText(t) || (t.length > 3 && t[0].isDigit() && t[1].isDigit() && t[2].isDigit())) {
+            FAST_CHANNEL_NUMBER_RE.replace(t, "")
+        } else {
+            t
+        }
+
+    private fun stripCodec(t: String): String =
+        if (!isCommonText(t) || "26" in t || t.contains("hevc", ignoreCase = true)) CODEC_SUFFIX_RE.replace(t, "") else t
+
+    private fun stripSuperscript(t: String): String = if (isAscii(t)) t else SUPERSCRIPT_RE.replace(t, "")
+
+    private fun stripVariantTag(t: String): String =
+        if ('(' in t || '[' in t) VARIANT_TAG_RE.replace(t, "") else t
+
+    private val QUALITY_HINTS = listOf("hd", "4k", "sd", "hq", "hevc", "2160", "1080", "720", "480", "26")
+
+    /** Tira os selos de qualidade e a palavra "alt". */
+    private fun stripQualityAndAlt(t: String): String {
+        if (!isCommonText(t)) return ALT_FEED_RE.replace(QUALITY_TOKEN_RE.replace(t, " "), " ")
+        val lower = t.lowercase(Locale.ROOT)
+        var out = t
+        if (QUALITY_HINTS.any { it in lower }) out = QUALITY_TOKEN_RE.replace(out, " ")
+        if ("alt" in lower) out = ALT_FEED_RE.replace(out, " ")
+        return out
+    }
+
+    /** "Sportv 01" vira "Sportv" e "Sportv 02" vira "Sportv 2". */
+    private fun unpadNumbers(title: String): String {
+        if (!hasSpacedZero(title)) return title
+        val t = PADDED_FIRST_CHANNEL_RE.replace(title, "")
+        return PADDED_NUM_RE.replace(t) { it.groupValues[1] }
+    }
+
+    private fun splitGluedNumber(t: String): String =
+        if (!isCommonText(t) || t.lastOrNull()?.isDigit() == true) {
+            GLUED_NUM_RE.replace(t) { "${it.groupValues[1]} ${it.groupValues[2]}" }
+        } else {
+            t
+        }
+
+    /** Emoji e símbolos viram espaço; título ASCII não tem nenhum. */
+    private fun decorToSpace(t: String): String =
+        if (isAscii(t)) t else DECOR_SYMBOL_RE.replace(NON_BMP_RE.replace(t, " "), " ")
+
     /** Tira código, posição e carimbo que o provedor pendura no nome. */
     fun stripProviderNoise(title: String): String {
         var t = title
-        val stripped = PROVIDER_CODE_RE.replace(t, "")
-        if (stripped != t) t = POSITION_PREFIX_RE.replace(stripped, "")
-        t = PROVIDER_TAG_RE.replace(t, "")
-        return GLUED_QUALITY_RE.replace(t) { " ${it.groupValues[1]}" }
+        if ('_' in t) {
+            val stripped = PROVIDER_CODE_RE.replace(t, "")
+            if (stripped != t) t = POSITION_PREFIX_RE.replace(stripped, "")
+        }
+        if (!isCommonText(t) || '|' in t || t.contains("ixp", ignoreCase = true)) t = PROVIDER_TAG_RE.replace(t, "")
+        return if (hasGluedQuality(t)) GLUED_QUALITY_RE.replace(t) { " ${it.groupValues[1]}" } else t
     }
 
     private val LEAKED_EXTINF = Regex("\",(?=\\S)")
@@ -121,6 +207,7 @@ object ChannelGrouping {
     private val PREMIERE_QUALIFIER_RE = Regex("""\d|CLUBE|FC$""")
     private val BR_SPORT_RE = Regex("""BRSPORTS?(\d{0,3})""")
     private val BR_SPORT_BRAND_RE = Regex("""BRSPORTS?""")
+    private val BR_ONLY_STARTS = listOf("DAZN", "CAZETV", "NSPORTS")
     private val BR_ONLY_RE = Regex("""(?:DAZN|CAZETV|NSPORTS)\d{0,3}""")
     private val FIRST_CHANNEL_RE = Regex("""(ESPN|SPORTV|SPORTTV|DAZN|CAZETV)0*1""")
     private val XSPORTS_RE = Regex("""XSPORTS?(\d{0,3})""")
@@ -134,22 +221,27 @@ object ChannelGrouping {
     // Grafias do mesmo canal de esporte (mesma lista de _KEY_REWRITES do
     // control_room_server.py): sinais extras do SporTV, NBA Pass, jogos avulsos
     // da MLS, Furacão TV, Trace/Hard Knocks/FloGrappling e NFL/NHL Network.
-    private val KEY_REWRITES: List<Pair<Regex, String>> = listOf(
-        Regex("""SPORTV(\d{1,2})SINALEXTRA""") to "SPORTV$1",
-        Regex("""NBAPASS(\d{0,3})""") to "NBALEAGUEPASS$1",
-        Regex("""MLS0*(\d{1,2})[A-Z].*VS.*""") to "MLSSEASONPASS$1",
-        Regex("""FURACAOTV""") to "REDEFURACAO",
-        Regex("""TRACESPORTS?STARS""") to "TRACESPORTSTARS",
-        Regex("""HARDKNOCKS?(?:FIGHT(?:ING|CHAMPIONSHIP))?""") to "HARDKNOCKSFIGHTING",
-        Regex("""TNAWRESTLING\w*""") to "TNAWRESTLING",
-        Regex("""PFL(?:MMA|PROFESSIONALFIGHTERSLEAGUE)""") to "PFLMMA",
-        Regex("""\d{3,4}NSPORTS""") to "NSPORTS",
-        Regex("""\d{3,4}CAZETV(\d{0,2})""") to "CAZETV$1",
-        Regex("""OFF""") to "CANALOFF",
-        Regex("""FLOGRAPP?LI+NG(?:EVENTOS)?""") to "FLOGRAPPLING",
-        Regex("""NFLNETWORK\w*""") to "NFLNETWORK",
-        Regex("""NHLNETWORK\w*""") to "NHLNETWORK",
-        Regex("""(?:\d{3,5})?FIFAPLUS""") to "FIFA+",
+    // `literal` está em toda chave que a regex aceita e evita testá-la à toa.
+    private class KeyRewrite(val literal: String, pattern: String, val replacement: String) {
+        val pattern = Regex(pattern)
+    }
+
+    private val KEY_REWRITES = listOf(
+        KeyRewrite("SINALEXTRA", """SPORTV(\d{1,2})SINALEXTRA""", "SPORTV$1"),
+        KeyRewrite("NBAPASS", """NBAPASS(\d{0,3})""", "NBALEAGUEPASS$1"),
+        KeyRewrite("MLS", """MLS0*(\d{1,2})[A-Z].*VS.*""", "MLSSEASONPASS$1"),
+        KeyRewrite("FURACAOTV", """FURACAOTV""", "REDEFURACAO"),
+        KeyRewrite("TRACESPORT", """TRACESPORTS?STARS""", "TRACESPORTSTARS"),
+        KeyRewrite("HARDKNOCK", """HARDKNOCKS?(?:FIGHT(?:ING|CHAMPIONSHIP))?""", "HARDKNOCKSFIGHTING"),
+        KeyRewrite("TNAWRESTLING", """TNAWRESTLING\w*""", "TNAWRESTLING"),
+        KeyRewrite("PFL", """PFL(?:MMA|PROFESSIONALFIGHTERSLEAGUE)""", "PFLMMA"),
+        KeyRewrite("NSPORTS", """\d{3,4}NSPORTS""", "NSPORTS"),
+        KeyRewrite("CAZETV", """\d{3,4}CAZETV(\d{0,2})""", "CAZETV$1"),
+        KeyRewrite("OFF", """OFF""", "CANALOFF"),
+        KeyRewrite("FLOGRAP", """FLOGRAPP?LI+NG(?:EVENTOS)?""", "FLOGRAPPLING"),
+        KeyRewrite("NFLNETWORK", """NFLNETWORK\w*""", "NFLNETWORK"),
+        KeyRewrite("NHLNETWORK", """NHLNETWORK\w*""", "NHLNETWORK"),
+        KeyRewrite("FIFAPLUS", """(?:\d{3,5})?FIFAPLUS""", "FIFA+"),
     )
 
     private val KEY_ALIASES = mapOf(
@@ -162,6 +254,8 @@ object ChannelGrouping {
     // Marcas internacionais com edição por país no nome: "ESPN Brasil 4" é a
     // edição brasileira do ESPN 4. Lista fechada: "TV Brasil" é nome próprio.
     private const val EDITION_BRANDS = "ESPN|DAZN|FOXSPORTS|TNTSPORTS|ELEVENSPORTS|DISNEY\\+?|STAR\\+"
+    private val EDITION_BRAND_STARTS =
+        listOf("ESPN", "DAZN", "FOXSPORTS", "TNTSPORTS", "ELEVENSPORTS", "DISNEY", "STAR+")
     private const val EDITION_NAMES = "BRASIL|BRAZIL|ARGENTINA|MEXICO|CHILE|COLOMBIA|PORTUGAL|ESPANA" +
         "|BRA|ARG|MEX|CHI|COL|LATINAMERICA|LATAM|LATIN|LAM|SUR|CENTRO|NORTE"
     private val EDITION_RE = Regex("($EDITION_BRANDS)($EDITION_NAMES)(\\d{0,3})")
@@ -215,6 +309,7 @@ object ChannelGrouping {
 
     /** Separa "Dazn 01 Br" em ("BR", "Dazn 01"). */
     fun splitCountrySuffix(title: String): Pair<String, String> {
+        if (isCommonText(title) && (title.length < 4 || !isSpace(title[title.length - 3]))) return "" to title
         val m = COUNTRY_SUFFIX_RE.find(title) ?: return "" to title
         return countryCode(m.groupValues[1]) to title.substring(0, m.range.first).trim()
     }
@@ -227,6 +322,7 @@ object ChannelGrouping {
      * país em vez de ser descartado.
      */
     fun splitPipePrefix(title: String): Pair<String, String> {
+        if ('|' !in title) return "" to title
         val m = PIPE_PREFIX_RE.find(title) ?: return "" to title
         val stripped = title.removeRange(m.range).trim()
         if (stripped.isEmpty() || stripped == title.trim()) return "" to title
@@ -239,8 +335,12 @@ object ChannelGrouping {
 
     private fun isAscii(text: String): Boolean = text.none { it.code >= 0x80 }
 
+    private val md5 = object : ThreadLocal<MessageDigest>() {
+        override fun initialValue(): MessageDigest = MessageDigest.getInstance("MD5")
+    }
+
     fun channelId(url: String): String {
-        val digest = MessageDigest.getInstance("MD5").digest(url.toByteArray())
+        val digest = checkNotNull(md5.get()).digest(url.toByteArray())
         // Sem String.format: chamado 16 vezes por canal, ele era um terço do
         // tempo de montar o catálogo na caixa de TV.
         val out = StringBuilder(12)
@@ -254,7 +354,7 @@ object ChannelGrouping {
     fun isGarbageTitle(title: String): Boolean {
         if (title.length > 250) return true
         val tl = title.lowercase(Locale.ROOT)
-        return GARBAGE_MARKERS.any { it in tl } || LEAKED_EXTINF.containsMatchIn(title)
+        return GARBAGE_MARKERS.any { it in tl } || ("\"," in title && LEAKED_EXTINF.containsMatchIn(title))
     }
 
     /**
@@ -267,6 +367,12 @@ object ChannelGrouping {
      * ("KBS 신사와 아가씨", "KBS 무슨일이") colapsavam todos no card "KBS".
      */
     private fun fixMojibake(s: String): String {
+        // UTF-8 lido errado começa por um byte líder (Â a ô) seguido de um byte
+        // de continuação. "São" não passa daqui; só o suspeito paga os codecs.
+        val first = s.indexOfFirst { it.code >= 0x80 }
+        if (first < 0 || s[first].code !in 0xC2..0xF4) return s
+        val next = s.getOrNull(first + 1)?.code ?: return s
+        if (next < 0x80 || next in 0xC0..0xFF) return s
         for (name in listOf("windows-1252", "ISO-8859-1")) {
             runCatching {
                 val encoder = charset(name).newEncoder()
@@ -284,10 +390,10 @@ object ChannelGrouping {
     }
 
     fun cleanTitle(title: String): String {
-        var t = TITLE_BULLET_RE.replace(title, "").trim()
-        t = TITLE_PIPE_CC_RE.replace(t, "").trim()
-        t = CODEC_SUFFIX_RE.replace(t, "").trim()
-        t = MULTISPACE_RE.replace(t, " ").trim()
+        var t = (if (isAscii(title)) title else TITLE_BULLET_RE.replace(title, "")).trim()
+        if ('|' in t) t = TITLE_PIPE_CC_RE.replace(t, "").trim()
+        t = stripCodec(t).trim()
+        t = squeeze(t).trim()
         // Título só com ASCII não tem mojibake nem versalete para trocar.
         val ascii = isAscii(t)
         val fixed = if (ascii) t else fixMojibake(t)
@@ -300,7 +406,7 @@ object ChannelGrouping {
         }
         // Versaletes ("Globo sᴘ") são enfeite: sem a troca viravam outro card.
         if (!ascii) t = t.map { SMALL_CAPS[it] ?: it }.joinToString("")
-        t = FAST_CHANNEL_NUMBER_RE.replace(t, "")
+        t = stripFastNumber(t)
         return t.ifBlank { title.trim() }
     }
 
@@ -321,6 +427,7 @@ object ChannelGrouping {
      * o seletor e o nome-base divergia do backend.
      */
     private fun stripAccents(text: String): String {
+        if (isAscii(text)) return text
         val normalized = Normalizer.normalize(text, Normalizer.Form.NFKD)
         val out = StringBuilder(normalized.length)
         var i = 0
@@ -353,6 +460,21 @@ object ChannelGrouping {
     // custo dominante do sync (28k canais, chamado 3×/canal entre key/brand/display).
     private val basePartsCache =
         java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
+    private val brandCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val displayCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /**
+     * Solta os títulos guardados na montagem. Quem consulta depois calcula de
+     * novo só o que mostra; na caixa de 1 GB os caches inteiros não cabem à toa.
+     */
+    fun forgetTitles() {
+        basePartsCache.clear()
+        groupKeyCache.clear()
+        brandCache.clear()
+        displayCache.clear()
+        ChannelFamilies.forgetTitles()
+    }
+
+    private val sourceNameCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val groupKeyCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
 
     /**
@@ -372,21 +494,15 @@ object ChannelGrouping {
     private fun computeBaseNameParts(cleanTitle: String): Pair<String, String> {
         val (prefixCountry, afterPrefix) = splitCountryPrefix(cleanTitle)
         val (pipeCountry, afterPipe) = splitPipePrefix(afterPrefix)
-        var t = SUPERSCRIPT_RE.replace(FAST_CHANNEL_NUMBER_RE.replace(stripProviderNoise(afterPipe), ""), "")
-        t = VARIANT_TAG_RE.replace(t, "")
-        t = QUALITY_TOKEN_RE.replace(t, " ")
-        t = ALT_FEED_RE.replace(t, " ")
-        t = EDGE_NOISE_RE.replace(t, "")
-        t = MULTISPACE_RE.replace(t, " ").trim()
+        var t = stripSuperscript(stripFastNumber(stripProviderNoise(afterPipe)))
+        t = stripQualityAndAlt(stripVariantTag(t))
+        t = squeeze(stripEdgeNoise(t)).trim()
         // O país sai antes da normalização do número: "Dazn 01 Br" é o "Dazn 01"
         // brasileiro, e ambos precisam terminar no mesmo nome-base "DAZN".
         val (suffixCountry, withoutCountry) = splitCountrySuffix(t)
-        t = EDGE_NOISE_RE.replace(withoutCountry, "").trim()
-        t = PADDED_FIRST_CHANNEL_RE.replace(t, "")
-        t = PADDED_NUM_RE.replace(t) { it.groupValues[1] }
+        t = unpadNumbers(stripEdgeNoise(withoutCountry).trim())
         t = stripAccents(t).uppercase(Locale.ROOT)
-        t = GLUED_NUM_RE.replace(t) { "${it.groupValues[1]} ${it.groupValues[2]}" }
-        t = MULTISPACE_RE.replace(t, " ").trim()
+        t = squeeze(splitGluedNumber(t)).trim()
         val base = t.ifBlank { stripAccents(cleanTitle).uppercase(Locale.ROOT).trim() }
         val country = prefixCountry.ifEmpty { pipeCountry }.ifEmpty { suffixCountry }
         return country to base
@@ -409,28 +525,42 @@ object ChannelGrouping {
     private fun groupParts(cleanTitle: String): Pair<String, String> =
         groupKeyCache.getOrPut(cleanTitle) { computeGroupParts(cleanTitle) }
 
+    /** Tira pontuação e espaço; `+`, `&` e `_` ficam ([KEY_PUNCT_RE]). */
+    private fun compactKey(name: String): String {
+        if (!isAscii(name)) return WHITESPACE_RE.replace(KEY_PUNCT_RE.replace(name, ""), "").trim()
+        if (name.all(::isAsciiKeyChar)) return name
+        return name.filter(::isAsciiKeyChar)
+    }
+
+    private fun withoutSpaces(text: String): String =
+        if (isCommonText(text) && text.none(::isSpace)) text else WHITESPACE_RE.replace(text, "")
+
+    private fun isAsciiKeyChar(c: Char): Boolean =
+        c in 'A'..'Z' || c in '0'..'9' || c in 'a'..'z' || c == '+' || c == '&' || c == '_'
+
+    private fun hasEditionBrand(key: String): Boolean = EDITION_BRAND_STARTS.any { key.startsWith(it) }
+
     private fun computeGroupParts(cleanTitle: String): Pair<String, String> {
         // Os símbolos saem ANTES do nome-base: o NFKD de stripAccents decompõe
         // letras cercadas em letras normais (Ⓢ → S), e aí "XSport Ⓢ" viraria
         // "XSPORTS" e colidiria com o XSPORTS brasileiro.
         var (country, withoutCountry) = splitCountryPrefix(cleanTitle)
-        val stripped = DECOR_SYMBOL_RE.replace(NON_BMP_RE.replace(withoutCountry, " "), " ")
+        val stripped = decorToSpace(withoutCountry)
         var key = ""
         if (stripped.isNotBlank()) {
             val (suffixCountry, base) = baseNameParts(stripped)
             if (country.isEmpty()) country = suffixCountry
             key = base
         }
-        key = KEY_PUNCT_RE.replace(key, "")
-        key = WHITESPACE_RE.replace(key, "").trim()
+        key = compactKey(key)
         // Grafias Band Sports/BandSports/Band Esporte apontam para a mesma grade.
-        BAND_SPORTS_RE.matchEntire(key)?.let { key = "BANDSPORTS${it.groupValues[1]}" }
+        if (key.startsWith("BAND")) BAND_SPORTS_RE.matchEntire(key)?.let { key = "BANDSPORTS${it.groupValues[1]}" }
         // "Premiere Clubes" é o Premiere 1, escrito de três formas pelas fontes
         // ("Premiere Clubes", "Premiere 1", "Premiere 01 Clubes") mais o nome
         // antigo "Premiere FC". "Premiere" sozinho fica de fora: não dá para
         // afirmar que é o canal 1.
         // O nome sozinho ("Premiere", "Premeire") não diz qual canal é.
-        if (key == "PFC" || PREMIERE_QUALIFIER_RE.containsMatchIn(key)) {
+        if (key.startsWith("P") && (key == "PFC" || PREMIERE_QUALIFIER_RE.containsMatchIn(key))) {
             PREMIERE_RE.matchEntire(key)?.let {
                 val raw = it.groupValues[1].ifEmpty { it.groupValues[2] }
                 val number = raw.trimStart('0').ifEmpty { if (raw.isEmpty()) "" else "1" }
@@ -441,29 +571,31 @@ object ChannelGrouping {
                 }
             }
         }
-        EDITION_RE.matchEntire(key)?.let {
-            if (country.isEmpty()) country = editionCountry(it.groupValues[2])
-            key = it.groupValues[1] + it.groupValues[3]
-        } ?: EDITION_AFTER_RE.matchEntire(key)?.let {
-            if (country.isEmpty()) country = editionCountry(it.groupValues[3])
-            key = it.groupValues[1] + it.groupValues[2]
+        if (hasEditionBrand(key)) {
+            EDITION_RE.matchEntire(key)?.let {
+                if (country.isEmpty()) country = editionCountry(it.groupValues[2])
+                key = it.groupValues[1] + it.groupValues[3]
+            } ?: EDITION_AFTER_RE.matchEntire(key)?.let {
+                if (country.isEmpty()) country = editionCountry(it.groupValues[3])
+                key = it.groupValues[1] + it.groupValues[2]
+            }
         }
         key = KEY_ALIASES[key] ?: key
-        KEY_REWRITES.firstOrNull { (pattern, _) -> pattern.matches(key) }?.let { (pattern, replacement) ->
-            key = pattern.replace(key, replacement)
+        KEY_REWRITES.firstOrNull { it.literal in key && it.pattern.matches(key) }?.let {
+            key = it.pattern.replace(key, it.replacement)
         }
         // "XSport" e "X Sports" são o mesmo canal; o 2 segue separado.
-        XSPORTS_RE.matchEntire(key)?.let { key = "XSPORTS${it.groupValues[1]}" }
-        DAZN_SPORTS_RE.matchEntire(key)?.let { key = "DAZN${it.groupValues[1]}" }
+        if (key.startsWith("XSPORT")) XSPORTS_RE.matchEntire(key)?.let { key = "XSPORTS${it.groupValues[1]}" }
+        if (key.startsWith("DAZNSPORT")) DAZN_SPORTS_RE.matchEntire(key)?.let { key = "DAZN${it.groupValues[1]}" }
         // "BR SPORT N" é como algumas listas brasileiras rebatizam o ESPN N.
-        BR_SPORT_RE.matchEntire(key)?.let {
+        if (key.startsWith("BRSPORT")) BR_SPORT_RE.matchEntire(key)?.let {
             key = "ESPN${it.groupValues[1]}"
             country = "BR"
         }
         // Canais que só existem no Brasil: a edição vem do canal, não da fonte.
-        if (BR_ONLY_RE.matches(key)) country = "BR"
+        if (BR_ONLY_STARTS.any { key.startsWith(it) } && BR_ONLY_RE.matches(key)) country = "BR"
         // Nessas famílias o canal 1 é o nome sem número: "ESPN 1" é o ESPN.
-        FIRST_CHANNEL_RE.matchEntire(key)?.let { key = it.groupValues[1] }
+        if (key.endsWith('1')) FIRST_CHANNEL_RE.matchEntire(key)?.let { key = it.groupValues[1] }
         if (key.isEmpty()) key = channelBaseName(withoutCountry)
         return country to key
     }
@@ -473,30 +605,47 @@ object ChannelGrouping {
      *
      * Agrupa famílias: ESPN / "BR: ESPN" / "ESPN 2" → 'ESPN'. Usado na sidebar.
      */
-    fun channelBrand(cleanTitle: String): String {
+    fun channelBrand(cleanTitle: String): String =
+        brandCache.getOrPut(cleanTitle) { computeBrand(cleanTitle) }
+
+    private fun computeBrand(cleanTitle: String): String {
         // A família do registro vence: ESPN Premium, Extra e U caem em "ESPN".
         ChannelFamilies.familyForKey(channelGroupKey(cleanTitle))?.let { return it.brand }
         // Fora do registro, emoji e símbolos saem antes do nome-base, como na
         // chave: "SporTV 3 🇧🇷" rendia a marca "SPORTV 3 🇧🇷".
         val withoutCountry = splitCountryPrefix(cleanTitle).second
-        val stripped = DECOR_SYMBOL_RE.replace(NON_BMP_RE.replace(withoutCountry, " "), " ")
+        val stripped = decorToSpace(withoutCountry)
         var base = if (stripped.isNotBlank()) channelBaseName(stripped) else ""
-        base = MULTISPACE_RE.replace(BRAND_PUNCT_RE.replace(base, " "), " ")
-        base = BRAND_EDGE_RE.replace(base, "").ifEmpty { channelBaseName(cleanTitle) }
-        val brand = TRAILING_NUM_RE.replace(base, "").trim()
+        if (base.any { !isBrandChar(it) }) base = BRAND_PUNCT_RE.replace(base, " ")
+        base = squeeze(base)
+        if (!isCommonText(base) || isBrandEdge(base.firstOrNull() ?: 'a') || isBrandEdge(base.lastOrNull() ?: 'a')) {
+            base = BRAND_EDGE_RE.replace(base, "")
+        }
+        base = base.ifEmpty { channelBaseName(cleanTitle) }
+        val brand = (if (!isCommonText(base) || base.lastOrNull()?.isDigit() == true) TRAILING_NUM_RE.replace(base, "") else base).trim()
         // "Premiere Clubes" é programação da mesma emissora: um filtro só.
         if (brand == "PREMIERE" || brand.startsWith("PREMIERE ")) return "PREMIERE"
-        val compactBrand = WHITESPACE_RE.replace(brand, "")
-        if (BAND_BRAND_RE.matchEntire(compactBrand) != null) return "BAND SPORTS"
-        (EDITION_RE.matchEntire(compactBrand) ?: EDITION_AFTER_RE.matchEntire(WHITESPACE_RE.replace(base, "")))?.let {
-            return it.groupValues[1].replace(Regex("SPORTS$"), " SPORTS")
+        val compactBrand = withoutSpaces(brand)
+        if (compactBrand.startsWith("BAND") && BAND_BRAND_RE.matches(compactBrand)) return "BAND SPORTS"
+        if (hasEditionBrand(compactBrand)) {
+            val edition = EDITION_RE.matchEntire(compactBrand) ?: EDITION_AFTER_RE.matchEntire(withoutSpaces(base))
+            if (edition != null) {
+                val name = edition.groupValues[1]
+                return if (name.endsWith("SPORTS")) name.removeSuffix("SPORTS") + " SPORTS" else name
+            }
         }
-        if (DAZN_BRAND_RE.matchEntire(compactBrand) != null) return "DAZN"
-        if (PREMIERE_RE.matches(compactBrand)) return "PREMIERE"
-        if (BR_SPORT_BRAND_RE.matches(compactBrand)) return "ESPN"
+        if (compactBrand.startsWith("DAZNSPORT") && DAZN_BRAND_RE.matches(compactBrand)) return "DAZN"
+        if (compactBrand.startsWith("P") && PREMIERE_RE.matches(compactBrand)) return "PREMIERE"
+        if (compactBrand.startsWith("BRSPORT") && BR_SPORT_BRAND_RE.matches(compactBrand)) return "ESPN"
         if (compactBrand in KEY_ALIASES) return "DESIMPEDIDOS"
         return brand.ifBlank { base }
     }
+
+    /** Caractere ASCII que [BRAND_PUNCT_RE] mantém; o resto passa pela regex. */
+    private fun isBrandChar(c: Char): Boolean =
+        c in 'A'..'Z' || c in '0'..'9' || c in 'a'..'z' || c == ' ' || c in "_+&'/.:!?-"
+
+    private fun isBrandEdge(c: Char): Boolean = isSpace(c) || c in ".:!?/'-"
 
     // Enfeite nas pontas do nome do card ("☆ Drive Channel 🇧🇷"), como o
     // `_DISPLAY_EDGE_DECOR_RE` do servidor. Só as pontas: "Canal+" e "Yes!"
@@ -504,15 +653,14 @@ object ChannelGrouping {
     private const val EDGE_DECOR_CLASS =
         """[\s\p{Z}\x{10000}-\x{10FFFF}\u2190-\u2bff\u2600-\u27bf\ufe0f]"""
     private val DISPLAY_EDGE_DECOR_RE = Regex("^$EDGE_DECOR_CLASS+|$EDGE_DECOR_CLASS+$")
-    private val NON_LETTER_RE = Regex("[^A-Z]")
 
     /** Quantidade de emoji e símbolo decorativo num nome (`_decor_noise_score`). */
     fun decorNoiseScore(name: String): Int =
-        NON_BMP_RE.findAll(name).count() + DECOR_SYMBOL_RE.findAll(name).count()
+        if (isAscii(name)) 0 else NON_BMP_RE.findAll(name).count() + DECOR_SYMBOL_RE.findAll(name).count()
 
     /** Nome do card sem enfeite nas pontas; vazio volta o original. */
     fun tidyDisplayName(name: String): String =
-        DISPLAY_EDGE_DECOR_RE.replace(name, "").trim().ifEmpty { name }
+        if (isAscii(name)) name.trim().ifEmpty { name } else DISPLAY_EDGE_DECOR_RE.replace(name, "").trim().ifEmpty { name }
 
     /**
      * Nome do card de um grupo: a grafia mais limpa entre as variantes, como
@@ -522,8 +670,9 @@ object ChannelGrouping {
      */
     fun pickDisplayName(candidates: List<String>): String {
         if (candidates.isEmpty()) return ""
+        if (candidates.size == 1) return tidyDisplayName(candidates[0])
         val official = candidates.filter {
-            NON_LETTER_RE.replace(stripAccents(it).uppercase(), "") !in KEY_ALIASES
+            stripAccents(it).uppercase().filter { c -> c in 'A'..'Z' } !in KEY_ALIASES
         }
         val best = official.ifEmpty { candidates }.minWith(
             compareBy<String>({ decorNoiseScore(it) }, { it.codePointCount(0, it.length) }),
@@ -532,23 +681,19 @@ object ChannelGrouping {
     }
 
     /** Nome humano: remove qualidade/tags mas preserva acentos e capitalização. */
-    fun channelDisplayName(cleanTitle: String): String {
+    fun channelDisplayName(cleanTitle: String): String =
+        displayCache.getOrPut(cleanTitle) { computeDisplayName(cleanTitle) }
+
+    private fun computeDisplayName(cleanTitle: String): String {
         val (_, withoutCountry) = splitCountryPrefix(cleanTitle)
-        var t = FAST_CHANNEL_NUMBER_RE.replace(stripProviderNoise(splitPipePrefix(withoutCountry).second), "")
-        t = SUPERSCRIPT_RE.replace(t, "")
-        t = VARIANT_TAG_RE.replace(t, "")
-        t = QUALITY_TOKEN_RE.replace(t, " ")
-        t = ALT_FEED_RE.replace(t, " ")
-        t = EDGE_NOISE_RE.replace(t, "")
-        t = MULTISPACE_RE.replace(t, " ").trim()
+        var t = stripFastNumber(stripProviderNoise(splitPipePrefix(withoutCountry).second))
+        t = stripQualityAndAlt(stripVariantTag(stripSuperscript(t)))
+        t = squeeze(stripEdgeNoise(t)).trim()
         // O país também sai do fim: a edição é sinalizada pelo distintivo do card.
         t = splitCountrySuffix(t).second
-        t = EDGE_NOISE_RE.replace(t, "").trim()
+        t = stripEdgeNoise(t).trim()
         // Mesma normalização do nome-base: o card não anuncia "Sportv 01".
-        t = PADDED_FIRST_CHANNEL_RE.replace(t, "")
-        t = PADDED_NUM_RE.replace(t) { it.groupValues[1] }
-        t = GLUED_NUM_RE.replace(t) { "${it.groupValues[1]} ${it.groupValues[2]}" }
-        t = MULTISPACE_RE.replace(t, " ").trim()
+        t = squeeze(splitGluedNumber(unpadNumbers(t))).trim()
         return t.ifBlank { cleanTitle.trim() }
     }
 
@@ -570,13 +715,13 @@ object ChannelGrouping {
             val key = channelGroupKey(clean)
             keys.add(key)
             val bare = splitCountrySuffix(splitPipePrefix(clean).second).second
-            PADDED_FAMILY_RE.find(bare)?.let {
+            if (hasSpacedZero(bare)) PADDED_FAMILY_RE.find(bare)?.let {
                 paddedStems.add(
                     stripAccents(it.groupValues[1]).uppercase(Locale.ROOT).trim(),
                 )
             }
-            val one = TRAILING_ONE_RE.find(baseNameParts(clean).second)
-            if (one != null && key.endsWith("1")) candidates[key] = one.groupValues[1]
+            val one = if (key.endsWith("1")) TRAILING_ONE_RE.find(baseNameParts(clean).second) else null
+            if (one != null) candidates[key] = one.groupValues[1]
         }
         val aliases = LinkedHashMap<String, String>()
         for ((key, stem) in candidates) {
@@ -603,7 +748,10 @@ object ChannelGrouping {
     private val COUNTRY_TOKEN_RE = Regex("^[a-z]{2}$")
 
     /** Nome legível da fonte; "Fonte" quando nada sobra do nome técnico. */
-    fun friendlySourceName(slug: String): String {
+    fun friendlySourceName(slug: String): String =
+        sourceNameCache.getOrPut(slug) { computeSourceName(slug) }
+
+    private fun computeSourceName(slug: String): String {
         val tokens = slug.trim().lowercase().split(SOURCE_SPLIT_RE).filter { it.isNotEmpty() }
         var start = 0
         var country = false
@@ -636,8 +784,8 @@ object ChannelGrouping {
     fun variantLabel(ch: Channel): String {
         val quality = ch.quality
         val source = friendlySourceName(ch.source)
-        val tag = VARIANT_TAG_RE.find(ch.title)?.value?.trim().orEmpty()
-        val sup = SUPERSCRIPT_RE.find(ch.title)?.value.orEmpty()
+        val tag = if ('(' in ch.title || '[' in ch.title) VARIANT_TAG_RE.find(ch.title)?.value?.trim().orEmpty() else ""
+        val sup = if (isAscii(ch.title)) "" else SUPERSCRIPT_RE.find(ch.title)?.value.orEmpty()
         val extra = when {
             tag.isNotEmpty() -> " $tag"
             sup.isNotEmpty() -> " alt$sup"
@@ -741,7 +889,7 @@ object ChannelGrouping {
         // BR ou US declarado vence a regra por nome, que põe todo DAZN no Brasil.
         if (declared == "BR" || declared == "US") return declared
         channelEdition(title).ifEmpty { declared }.ifEmpty { null }?.let { return it }
-        NETWORK_ID_RE.find(attrs["tvg-id"].orEmpty().trim())?.let { id ->
+        attrs["tvg-id"].orEmpty().trim().takeIf { '.' in it }?.let { NETWORK_ID_RE.find(it) }?.let { id ->
             val feed = id.groupValues[2].lowercase(Locale.ROOT)
             // "ESPN.us@Brazil": a rede é americana, a edição é a brasileira.
             val network = id.groupValues[1].uppercase(Locale.ROOT)
@@ -751,6 +899,7 @@ object ChannelGrouping {
             if (network == "US" && sourceGroup.startsWith("country/br/")) return ""
             if (network !in NOT_COUNTRY_IDS) isoCountry(network).ifEmpty { null }?.let { return it }
         }
+        if (!sourceGroup.startsWith("country/")) return ""
         return SINGLE_COUNTRY_SOURCE_RE.find(sourceGroup)?.let { isoCountry(it.groupValues[1]) }.orEmpty()
     }
 

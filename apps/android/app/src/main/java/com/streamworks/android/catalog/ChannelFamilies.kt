@@ -59,13 +59,29 @@ object ChannelFamilies {
         val order: Int,
     )
 
+    /** Uma regex só para a lista: quem não casa com nenhuma paga uma busca, não uma por item. */
+    private fun anyOf(patterns: List<String>): TextFinder? =
+        patterns.takeIf { it.isNotEmpty() }?.joinToString("|") { "(?:$it)" }?.let { TextFinder("(?iu)$it") }
+
+    /** Um `Matcher` por thread, reaproveitado: criar um por título é o que pesa na caixa de TV. */
+    class TextFinder(pattern: String) {
+        private val compiled = Regex(pattern).toPattern()
+        private val matcher = object : ThreadLocal<java.util.regex.Matcher>() {
+            override fun initialValue(): java.util.regex.Matcher = compiled.matcher("")
+        }
+
+        fun foundIn(text: String): Boolean = checkNotNull(matcher.get()).reset(text).find()
+    }
+
     class Registry(
         val families: List<Family>,
-        val radioGroups: List<Regex>,
-        val radioTitles: List<Regex>,
+        /** Casa quando alguma família casa; evita testar uma a uma. */
+        val anyFamily: Regex?,
+        val radioGroups: TextFinder?,
+        val radioTitles: TextFinder?,
         val radioBlockedShelves: Set<String>,
-        val adultGroups: List<Regex>,
-        val adultTitles: List<Regex>,
+        val adultGroups: TextFinder?,
+        val adultTitles: TextFinder?,
         /** palavra-chave → id da família dona. */
         val keywordOwner: Map<String, String>,
     )
@@ -94,12 +110,14 @@ object ChannelFamilies {
         }
         return Registry(
             families = families,
+            anyFamily = families.takeIf { it.isNotEmpty() }
+                ?.let { list -> Regex(list.joinToString("|") { "(?:${it.keys.pattern})" }) },
             // (?iu): o re.I do Python ignora caixa também fora do ASCII ("RÁDIO").
-            radioGroups = raw.radio.groups.map { Regex("(?iu)$it") },
-            radioTitles = raw.radio.titles.map { Regex("(?iu)$it") },
+            radioGroups = anyOf(raw.radio.groups),
+            radioTitles = anyOf(raw.radio.titles),
             radioBlockedShelves = raw.radio.blocked_shelves.toSet(),
-            adultGroups = raw.adult.groups.map { Regex("(?iu)$it") },
-            adultTitles = raw.adult.titles.map { Regex("(?iu)$it") },
+            adultGroups = anyOf(raw.adult.groups),
+            adultTitles = anyOf(raw.adult.titles),
             keywordOwner = owner,
         )
     }
@@ -117,16 +135,27 @@ object ChannelFamilies {
     /** Família dona da chave de card, ou `null`. */
     fun familyForKey(key: String): Family? {
         val hit = familyCache.getOrPut(key) {
-            registry.families.firstOrNull { it.keys.matches(key) } ?: NONE
+            val reg = registry
+            if (reg.anyFamily?.matches(key) != true) NONE else reg.families.first { it.keys.matches(key) }
         }
         return hit as? Family
     }
 
+    // O mesmo título é consultado várias vezes na montagem, e poucos grupos se
+    // repetem em milhares de canais.
+    private val radioGroupCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val radioTitleCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val adultGroupCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    internal fun forgetTitles() = radioTitleCache.clear()
+
+    private fun TextFinder?.found(text: String): Boolean = this != null && foundIn(text)
+
     /** Estação de rádio: grupo de rádio, frequência AM/FM ou "Rádio ..." no título. */
     fun isRadio(title: String, group: String = ""): Boolean {
         val reg = registry
-        if (group.isNotEmpty() && reg.radioGroups.any { it.containsMatchIn(group) }) return true
-        return reg.radioTitles.any { it.containsMatchIn(title) }
+        if (group.isNotEmpty() && radioGroupCache.getOrPut(group) { reg.radioGroups.found(group) }) return true
+        return radioTitleCache.getOrPut(title) { reg.radioTitles.found(title) }
     }
 
     fun radioBlocked(shelf: String): Boolean = shelf in registry.radioBlockedShelves
@@ -134,8 +163,8 @@ object ChannelFamilies {
     /** Conteúdo adulto pelos marcadores locais do registro (grupo ou título). */
     fun isAdult(title: String, group: String = ""): Boolean {
         val reg = registry
-        if (group.isNotEmpty() && reg.adultGroups.any { it.containsMatchIn(group) }) return true
-        return reg.adultTitles.any { it.containsMatchIn(title) }
+        if (group.isNotEmpty() && adultGroupCache.getOrPut(group) { reg.adultGroups.found(group) }) return true
+        return reg.adultTitles.found(title)
     }
 
     /**
