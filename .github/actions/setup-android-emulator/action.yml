@@ -24,7 +24,8 @@ runs:
     - name: Bibliotecas do emulador
       shell: bash
       run: |
-        sudo apt-get update -qq
+        # O espelho já ficou parado 14 minutos: corte e tente de novo.
+        sudo timeout 90 apt-get update -qq || sudo timeout 90 apt-get update -qq
         sudo apt-get install -y -qq --no-install-recommends \
           libasound2t64 libdbus-1-3 libfontconfig1 libfreetype6 libgl1 libnss3 \
           libpulse0 libx11-6 libx11-xcb1 libxcb1 libxcomposite1 libxcursor1 \
