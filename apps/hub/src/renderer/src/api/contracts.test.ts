@@ -48,6 +48,8 @@ it('resolve a fonte do episódio pelo id publicado', async () => {
   expect(episodes.series?.id).toBe(series.id)
   const [episode] = episodes.items
   expect(episode.episode).toBe(1)
+  expect(episode.episode_title).toBe('A Chegada')
+  expect(episodes.series?.meta?.poster_path).toBe('/capa-da-serie.jpg')
   const [source] = (await api.fetchVodSources(episode.id)).items
   expect(source.url).toBe('https://vod.example/series/show/S01E01.mp4')
   expect(episode.sources?.[0].url).toBe(source.url)
