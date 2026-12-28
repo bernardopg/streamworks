@@ -1,0 +1,45 @@
+{
+  "addons": [
+    {
+      "enabled": true,
+      "id": "lista.0123456789",
+      "name": "Meu portal",
+      "needs_url": true
+    }
+  ],
+  "exported_at": 1700000000000,
+  "favorites": [
+    {
+      "addedAt": 1,
+      "channel": {
+        "genre": "",
+        "group": "",
+        "id": "news",
+        "logo": "",
+        "quality": "HD",
+        "source": "",
+        "title": "news",
+        "tvg_id": "news.br",
+        "url": ""
+      },
+      "key": "NEWS"
+    }
+  ],
+  "format": "streamworks-library",
+  "progress": {
+    "addon:episode:tt7654321:1:2": {
+      "addon_type": "series",
+      "duration": 3600.0,
+      "episode": 2,
+      "finished": false,
+      "kind": "episode",
+      "position": 1830.5,
+      "season": 1,
+      "series_id": "tt7654321",
+      "series_title": "Maré",
+      "title": "Maré · T1E2",
+      "updated_at": 1700000000000
+    }
+  },
+  "version": 1
+}

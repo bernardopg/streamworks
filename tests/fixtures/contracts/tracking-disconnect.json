@@ -1,0 +1,32 @@
+{
+  "ok": true,
+  "services": [
+    {
+      "configured": true,
+      "connected": false,
+      "enabled": false,
+      "error": "",
+      "id": "trakt",
+      "keys": [
+        "TRAKT_CLIENT_ID",
+        "TRAKT_CLIENT_SECRET"
+      ],
+      "name": "Trakt",
+      "needs_login": false,
+      "pending": 0
+    },
+    {
+      "configured": true,
+      "connected": false,
+      "enabled": false,
+      "error": "",
+      "id": "simkl",
+      "keys": [
+        "SIMKL_CLIENT_ID"
+      ],
+      "name": "SIMKL",
+      "needs_login": false,
+      "pending": 0
+    }
+  ]
+}

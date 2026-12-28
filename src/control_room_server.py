@@ -729,6 +729,8 @@ import config_entities  # noqa: E402
 import config_sync  # noqa: E402
 import iptv_vod_sources  # noqa: E402
 import hub_preferences  # noqa: E402
+import library_transfer  # noqa: E402
+import tracking  # noqa: E402
 import runtime_settings  # noqa: E402
 import runtime_config  # noqa: E402
 import secret_store  # noqa: E402
@@ -5665,11 +5667,25 @@ _MUTATING_PATHS = {
     *addon_pairing.DEVICE_SCOPES,
     # Lista por arquivo: corpo grande, só pela LAN com o token do Hub.
     addon_lists.UPLOAD_PATH,
+    # ADD-11: conta do Trakt e do SIMKL, scrobble e importação da biblioteca.
+    *tracking.POST_PATHS,
+    library_transfer.IMPORT_PATH,
     *_PIPELINE_ENDPOINTS,
 }
 #: Leituras com dados pessoais (favoritos guardam URLs com credenciais): exigem
 #: o mesmo token de controle das mutações, que a PWA recebe por cookie.
-_PRIVATE_READ_PATHS = {"/api/preferences", "/api/devices"}
+_PRIVATE_READ_PATHS = {
+    "/api/preferences",
+    "/api/devices",
+    *tracking.GET_PATHS,
+    library_transfer.EXPORT_PATH,
+}
+#: Corpo máximo das rotas novas, conferido antes de ler.
+_BODY_LIMITS = {
+    **dict.fromkeys(addon_pairing.DEVICE_SCOPES, addon_pairing.MAX_BODY_BYTES),
+    **dict.fromkeys(tracking.POST_PATHS, tracking.MAX_BODY_BYTES),
+    library_transfer.IMPORT_PATH: library_transfer.MAX_BODY_BYTES,
+}
 #: HUB-F5-ANDROID: rotas que também aceitam o bearer de um aparelho com o
 #: escopo indicado. Gestão de aparelhos (/api/devices*) continua só com o
 #: token de controle.
@@ -6065,6 +6081,9 @@ def _preference_logo_urls() -> frozenset[str]:
     for entry in progress.values() if isinstance(progress, dict) else []:
         if isinstance(entry, dict):
             channels.append(entry.get("channel"))
+    # ADD-11: o registro de progresso tem a própria capa.
+    titles = document.get("progress")
+    channels.extend(titles.values() if isinstance(titles, dict) else [])
     urls: set[str] = set()
     for channel in channels:
         if not isinstance(channel, dict):
@@ -8646,6 +8665,24 @@ def _addon_hub() -> addon_hub.AddonHub:
         return _ADDON_HUB[1]
 
 
+_TRACKING_LOCK = threading.Lock()
+_TRACKING: tuple[Path, tracking.Tracker] | None = None
+
+
+def _tracker() -> tracking.Tracker:
+    """Trakt e SIMKL do ``DATA_DIR`` atual (ADD-11)."""
+    global _TRACKING
+    with _TRACKING_LOCK:
+        if _TRACKING is None or _TRACKING[0] != DATA_DIR:
+            _TRACKING = (
+                DATA_DIR,
+                tracking.Tracker(
+                    DATA_DIR, lambda key: secret_store.get(CONFIG_DIR, key).strip()
+                ),
+            )
+        return _TRACKING[1]
+
+
 #: Códigos abertos para instalar addon na TV: só na memória, de propósito.
 _ADDON_PAIRING = addon_pairing.PairingDesk()
 
@@ -9685,6 +9722,27 @@ def make_handler(
                 )
                 return
 
+            if parsed.path in tracking.GET_PATHS:
+                if not _authorized_private_read(self, parsed.path):
+                    return
+                track_code, track_body = tracking.handle_get(
+                    _tracker(), parsed.path, parse_qs(parsed.query)
+                )
+                json_response(
+                    self, track_body, status=track_code, cache_control="no-store"
+                )
+                return
+
+            if parsed.path == library_transfer.EXPORT_PATH:
+                if not _authorized_private_read(self, parsed.path):
+                    return
+                json_response(
+                    self,
+                    library_transfer.export(DATA_DIR, _addon_hub().registry),
+                    cache_control="no-store",
+                )
+                return
+
             if parsed.path == "/api/preferences":
                 if not _authorized_private_read(self, parsed.path):
                     return
@@ -9822,10 +9880,7 @@ def make_handler(
                     status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                 )
                 return
-            if (
-                parsed.path in addon_pairing.DEVICE_SCOPES
-                and size > addon_pairing.MAX_BODY_BYTES
-            ):
+            if size > _BODY_LIMITS.get(parsed.path, size):
                 json_response(
                     self,
                     {"ok": False, "error": "corpo grande demais"},
@@ -10089,8 +10144,42 @@ def make_handler(
                     )
                     return
 
+                if parsed.path in tracking.POST_PATHS:
+                    track_code, track_body = tracking.handle_post(
+                        _tracker(), parsed.path, payload
+                    )
+                    json_response(
+                        self, track_body, status=track_code, cache_control="no-store"
+                    )
+                    return
+
+                if parsed.path == library_transfer.IMPORT_PATH:
+                    try:
+                        summary = library_transfer.import_document(
+                            DATA_DIR,
+                            _addon_hub().registry,
+                            payload.get("document"),
+                            apply=payload.get("apply") is True,
+                        )
+                    except ValueError as exc:
+                        json_response(
+                            self, {"ok": False, "error": str(exc)}, status=400
+                        )
+                        return
+                    json_response(
+                        self, {"ok": True, **summary}, cache_control="no-store"
+                    )
+                    return
+
                 if parsed.path == "/api/preferences":
                     try:
+                        # ADD-11: durante a reprodução vai só o progresso.
+                        if "progress" in payload and "preferences" not in payload:
+                            merged = hub_preferences.merge_progress(
+                                DATA_DIR, payload["progress"]
+                            )
+                            json_response(self, {"ok": True, "progress": merged})
+                            return
                         saved, current = hub_preferences.save(
                             DATA_DIR, payload.get("preferences")
                         )
@@ -11002,6 +11091,8 @@ def main() -> int:
         daemon=True,
         name="catalog-v2-warm",
     ).start()
+    # ADD-11: scrobble que ficou na fila quando o servidor parou.
+    _tracker().resume()
     if freshness.alerts_enabled():
         freshness.start_alert_loop(ROOT, _server_shutting_down)
     try:
@@ -11057,6 +11148,7 @@ def main() -> int:
         _server_shutting_down.set()
         _stop_transcode_sessions()
         _terminate_current_job()
+        _tracker().close()
         server.server_close()
         iptv_events.emit(
             "process",

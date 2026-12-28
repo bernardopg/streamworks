@@ -57,11 +57,17 @@ Resolver = Callable[[str, int], list[str]]
 
 
 class AddonFetchError(Exception):
-    """Falha de rede ou de política; ``category`` é segura para log e API."""
+    """Falha de rede ou de política; ``category`` é segura para log e API.
+
+    ``sent`` diz se o pedido chegou a sair (o servidor pode tê-lo processado) e
+    ``status`` traz o HTTP quando a falha veio depois dele, no corpo.
+    """
 
     def __init__(self, category: str) -> None:
         super().__init__(category)
         self.category = category
+        self.sent = False
+        self.status = 0
 
 
 def error_message(category: str) -> str:
@@ -325,6 +331,72 @@ def _same_service(url: str, other: str) -> bool:
     )
 
 
+def _connection(
+    url: str,
+    *,
+    allowed: frozenset[str],
+    resolver: Resolver,
+    clock: Callable[[], float],
+    deadline: float,
+    allow_http: bool = False,
+) -> tuple[http.client.HTTPConnection, str]:
+    """Conexão presa ao endereço conferido, com prazo, e o alvo do pedido."""
+    host, port, addresses, tls = checked_address(
+        url,
+        allowed=allowed,
+        resolver=lambda name, number: _resolve_within(
+            resolver, name, number, deadline - clock()
+        ),
+        allow_http=allow_http,
+    )
+    remaining = deadline - clock()
+    if remaining <= 0:
+        raise AddonFetchError("timeout")
+    parsed = urlsplit(url)
+    target = parsed.path or "/"
+    if parsed.query:
+        target += f"?{parsed.query}"
+    connection: http.client.HTTPConnection = (
+        _PinnedHTTPSConnection(host, port, addresses, remaining)
+        if tls
+        else _PinnedHTTPConnection(host, port, addresses, remaining)
+    )
+    connection.response_class = lambda sock, *args, **options: (  # type: ignore[assignment]
+        http.client.HTTPResponse(
+            cast(socket.socket, _DeadlineSocket(sock, deadline, clock)),
+            *args,
+            **options,
+        )
+    )
+    return connection, target
+
+
+def _read_body(
+    response: http.client.HTTPResponse,
+    sink: Callable[[bytes], object],
+    *,
+    limit: int,
+    clock: Callable[[], float],
+    deadline: float,
+) -> None:
+    declared = response.getheader("Content-Length") or ""
+    if declared.isdigit() and int(declared) > limit:
+        raise AddonFetchError("too_large")
+    total = 0
+    # ``_DeadlineReader`` confere o prazo ao ler; aqui entra o tempo de
+    # quem grava, inclusive o do último bloco.
+    while True:
+        chunk = response.read(min(_CHUNK, limit + 1 - total))
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise AddonFetchError("too_large")
+        sink(chunk)
+        if clock() > deadline:
+            raise AddonFetchError("timeout")
+
+
 def _get(
     url: str,
     sink: Callable[[bytes], object],
@@ -347,32 +419,13 @@ def _get(
     deadline = clock() + timeout
     current = url
     for _hop in range(MAX_REDIRECTS + 1):
-        host, port, addresses, tls = checked_address(
+        connection, target = _connection(
             current,
             allowed=hosts,
-            resolver=lambda name, number: _resolve_within(
-                resolver, name, number, deadline - clock()
-            ),
+            resolver=resolver,
+            clock=clock,
+            deadline=deadline,
             allow_http=allow_http,
-        )
-        remaining = deadline - clock()
-        if remaining <= 0:
-            raise AddonFetchError("timeout")
-        parsed = urlsplit(current)
-        target = parsed.path or "/"
-        if parsed.query:
-            target += f"?{parsed.query}"
-        connection: http.client.HTTPConnection = (
-            _PinnedHTTPSConnection(host, port, addresses, remaining)
-            if tls
-            else _PinnedHTTPConnection(host, port, addresses, remaining)
-        )
-        connection.response_class = lambda sock, *args, **options: (  # type: ignore[assignment]
-            http.client.HTTPResponse(
-                cast(socket.socket, _DeadlineSocket(sock, deadline, clock)),
-                *args,
-                **options,
-            )
         )
         response: http.client.HTTPResponse | None = None
         try:
@@ -401,22 +454,7 @@ def _get(
                 continue
             if response.status != 200:
                 raise AddonFetchError(f"http_{response.status}")
-            declared = response.getheader("Content-Length") or ""
-            if declared.isdigit() and int(declared) > limit:
-                raise AddonFetchError("too_large")
-            total = 0
-            # ``_DeadlineReader`` confere o prazo ao ler; aqui entra o tempo de
-            # quem grava, inclusive o do último bloco.
-            while True:
-                chunk = response.read(min(_CHUNK, limit + 1 - total))
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > limit:
-                    raise AddonFetchError("too_large")
-                sink(chunk)
-                if clock() > deadline:
-                    raise AddonFetchError("timeout")
+            _read_body(response, sink, limit=limit, clock=clock, deadline=deadline)
             return parse_max_age(response.getheader("Cache-Control"))
         except TimeoutError as exc:
             raise AddonFetchError("timeout") from exc
@@ -486,3 +524,72 @@ def download(
         accept="*/*",
         headers=headers,
     )
+
+
+def exchange(
+    method: str,
+    url: str,
+    *,
+    headers: Mapping[str, str],
+    body: bytes | None = None,
+    limit: int,
+    timeout: float,
+    allowed: frozenset[str] | None = None,
+    resolver: Resolver = _resolve,
+    clock: Callable[[], float] = time.monotonic,
+) -> tuple[int, Mapping[str, str], bytes]:
+    """Pedido a uma API com credencial: ``(status, cabeçalhos, corpo)``.
+
+    As guardas são as de :func:`fetch`, com duas diferenças: qualquer status
+    volta para quem chamou, porque numa API ele tem significado, e
+    redirecionamento é falha. O pedido leva token e corpo, que não podem seguir
+    para outro endereço.
+    """
+    deadline = clock() + timeout
+    connection, target = _connection(
+        url,
+        allowed=allowed_hosts() if allowed is None else allowed,
+        resolver=resolver,
+        clock=clock,
+        deadline=deadline,
+    )
+    response: http.client.HTTPResponse | None = None
+    chunks: list[bytes] = []
+    sent = False
+
+    def failure(category: str) -> AddonFetchError:
+        error = AddonFetchError(category)
+        error.sent = sent
+        error.status = response.status if response is not None else 0
+        return error
+
+    try:
+        connection.connect()
+        sent = True
+        connection.request(
+            method,
+            target,
+            body=body,
+            headers={
+                "User-Agent": USER_AGENT,
+                "Accept": "application/json",
+                "Accept-Encoding": "identity",
+                **headers,
+            },
+        )
+        response = connection.getresponse()
+        if 300 <= response.status < 400:
+            raise failure("redirect")
+        _read_body(response, chunks.append, limit=limit, clock=clock, deadline=deadline)
+        received = {name.lower(): value for name, value in response.getheaders()}
+        return response.status, received, b"".join(chunks)
+    except AddonFetchError as exc:
+        raise failure(exc.category) from exc
+    except TimeoutError as exc:
+        raise failure("timeout") from exc
+    except (OSError, http.client.HTTPException) as exc:
+        raise failure("network") from exc
+    finally:
+        if response is not None:
+            response.close()
+        connection.close()

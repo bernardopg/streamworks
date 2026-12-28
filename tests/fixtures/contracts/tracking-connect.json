@@ -1,0 +1,7 @@
+{
+  "expires_in": 600,
+  "interval": 5,
+  "ok": true,
+  "user_code": "AB12CD34",
+  "verification_url": "https://trakt.tv/activate"
+}
