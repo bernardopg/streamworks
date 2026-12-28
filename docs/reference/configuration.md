@@ -629,7 +629,11 @@ manutenção em `validation.json`.
 | `TMDB_API_TOKEN` | — | Token de leitura (v4) do TMDB. Sem ele, `vod-enrich` e o hook pós-VOD não rodam. |
 | `OMDB_API_KEY` | — | Opcional. Acrescenta notas IMDb, Rotten Tomatoes e Metacritic. |
 
-No Docker, as duas ficam em `deploy/docker/.env` (fora do git, permissão `600`).
+As contas debrid usam `REALDEBRID_API_KEY`, `ALLDEBRID_API_KEY`,
+`PREMIUMIZE_API_KEY` e `TORBOX_API_KEY`, todas opcionais. O caminho normal é
+defini-las no Hub: [Conta debrid](../integrations/addons.md#conta-debrid).
+
+No Docker, as duas primeiras ficam em `deploy/docker/.env` (fora do git, permissão `600`).
 
 ### Execuções e snapshots
 

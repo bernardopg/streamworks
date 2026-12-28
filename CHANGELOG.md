@@ -7,6 +7,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Addons (experimental): torrents (`infoHash`) tocam no Hub e na PWA pela sua conta Real-Debrid, AllDebrid, Premiumize ou TorBox, sem P2P no servidor. A chave se define, testa e revoga em Configurações → Addons. Nenhum dos quatro serviços foi conferido com uma conta real, e o app Android ainda não usa esse caminho (ADD-07).
+- Addons: selo "Em cache" nas fontes que o serviço confirma ter prontas, e pedido de link que se pode cancelar no player.
+
 ### Corrigido
 
 - Android: na TV e no celular, a fileira "Esportes a seguir" continua no começo quando a ordem dos canais muda com o guia. Antes ela podia reabrir rolada até o fim. Fileira que a pessoa rolou, ou com o foco dentro, não se move (ATV-26).
