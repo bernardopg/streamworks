@@ -537,3 +537,62 @@ def test_late_device_does_not_replace_favorites_it_never_read(tmp_path, clock) -
     assert saved is True and current["favorites"] == [{"key": "globo"}]
     # Cliente anterior, sem revisão: regra antiga.
     assert hub_preferences.save(tmp_path, {"updated_at": 4})[0] is True
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"updated_at": 1, "favorites": [{"x": "x" * hub_preferences.MAX_BYTES}]},
+        {"updated_at": 1, "favorites": [{}] * 501},
+        {"updated_at": 1, "favorites": [], "history": [{}] * 101},
+        {"updated_at": -1, "favorites": []},
+        {"updated_at": 1, "favorites": [{"x": "\ud800"}]},
+        {"updated_at": 1, "favorites": [], "progress": {"vod_a": {"updated_at": 1}}},
+    ],
+)
+def test_unreadable_document_is_never_written(tmp_path, broken) -> None:
+    hub_preferences.save(tmp_path, {"updated_at": 1, "favorites": [{"key": "globo"}]})
+    before = hub_preferences.path_for(tmp_path).read_bytes()
+    document = {**hub_preferences.empty(), **broken}
+    with pytest.raises(hub_preferences.PreferencesError, match="recusada"):
+        hub_preferences._write(tmp_path, document)
+    assert hub_preferences.path_for(tmp_path).read_bytes() == before
+
+
+def test_the_1_28_rule_is_the_one_that_version_uses(tmp_path) -> None:
+    """A regra copiada em ``_readable_by_1_28`` e o módulo da 1.28.0 concordam."""
+    base = {"updated_at": 1, "favorites": [], "history": [], "vod_progress": {}}
+    room = hub_preferences.MAX_BYTES - len(json.dumps(base))
+    cases = [
+        base,
+        {**base, "favorites": [{}] * 500},
+        {**base, "favorites": [{}] * 501},
+        {**base, "history": [0] * 100},
+        {**base, "history": [0] * 101},
+        {**base, "vod_progress": {str(i): 0 for i in range(1000)}},
+        {**base, "vod_progress": {str(i): 0 for i in range(1001)}},
+        {**base, "favorites": ["x" * (room - 2)]},
+        {**base, "favorites": ["x" * (room - 1)]},
+        {**base, "workspace": {"a": "x" * (384 * 1024 - 9)}},
+        {**base, "workspace": {"a": "x" * (384 * 1024 - 8)}},
+    ]
+    verdicts = []
+    for document in cases:
+        try:
+            old_server.validate(document)
+            verdicts.append(True)
+        except old_server.PreferencesError:
+            verdicts.append(False)
+        assert hub_preferences._readable_by_1_28(document) is verdicts[-1]
+    assert verdicts.count(True) == 6
+
+
+def test_the_1_28_refuses_the_body_the_new_hub_sends(tmp_path) -> None:
+    """Trocado o servidor com a página aberta, nada é gravado nele."""
+    body = {"updated_at": 9, "favorites": [], "history": [], "vod_progress": None}
+    old_server.save(tmp_path, {"updated_at": 1, "vod_progress": {"vod_a": legacy(1)}})
+    with pytest.raises(old_server.PreferencesError, match="vod_progress"):
+        old_server.save(tmp_path, body)
+    assert "vod_a" in old_server.load(tmp_path)["vod_progress"]
+    assert hub_preferences.save(tmp_path, body)[0] is True
+    assert "vod_a" in hub_preferences.load(tmp_path)["progress"]

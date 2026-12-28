@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import time
+from contextlib import closing
 from functools import partial
 
 import control_room_server as crs
@@ -11,6 +13,7 @@ import hub_preferences
 import library_transfer
 import pytest
 from addon_registry import AddonRegistry
+from support import hub_preferences_1_28 as old_server
 from support.addon_server import MANIFEST
 from test_control_room_http_contracts import Store, payload, request, server_for
 
@@ -148,6 +151,22 @@ def test_url_that_may_carry_a_credential_is_not_shared(url) -> None:
     assert library_transfer.shareable_url(url) == ""
 
 
+def announce(port, path, size):
+    """Status de um pedido que anuncia ``size`` bytes e ainda não os mandou.
+
+    O servidor recusa pelo cabeçalho; mandar o corpo inteiro daria conexão
+    interrompida em parte das execuções.
+    """
+    with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as link:
+        link.putrequest("POST", path)
+        link.putheader(crs.CONTROL_TOKEN_HEADER, crs.CONTROL_TOKEN)
+        link.putheader("Content-Length", str(size))
+        link.endheaders()
+        with link.getresponse() as response:
+            response.read()
+            return response.status
+
+
 def exported(**changes):
     return {
         "format": "streamworks-library",
@@ -249,7 +268,8 @@ def test_export_and_import_restore_an_empty_server(tmp_path, registry) -> None:
     empty = AddonRegistry(other)
     library_transfer.import_document(other, empty, document, apply=True, **NOTHING)
     restored = library_transfer.export(other, empty)
-    assert restored["favorites"] == document["favorites"]
+    # Sem catálogo, os favoritos esperam; nenhum some.
+    assert restored["waiting"] == document["favorites"]
     assert restored["progress"] == document["progress"]
 
 
@@ -264,16 +284,24 @@ def test_import_stops_at_the_favorites_limit(tmp_path) -> None:
     assert summary["favorites"] == {
         "new": 1,
         "existing": 0,
-        "waiting": 0,
-        "over_limit": 1,
+        "waiting": 1,
+        "over_limit": 0,
     }
     assert len(hub_preferences.load(tmp_path)["favorites"]) == 500
-    # Sem espaço na lista também não há espaço na espera.
+    # O que não coube na lista espera por uma vaga, sem URL.
+    assert [entry["key"] for entry in hub_preferences.parked(tmp_path)] == ["b"]
+    assert hub_preferences.parked(tmp_path)[0]["channel"]["url"] == ""
+    # A espera também tem limite, e o resumo conta o que ficou de fora.
+    many = exported(favorites=[{"key": f"e{i}", "channel": {}} for i in range(500)])
     summary = library_transfer.import_document(
-        tmp_path, registry, document, apply=True, **NOTHING
+        tmp_path, registry, many, apply=True, **NOTHING
     )
-    assert summary["favorites"]["over_limit"] == 1
-    assert hub_preferences.parked(tmp_path) == []
+    assert summary["favorites"] == {
+        "new": 0,
+        "existing": 0,
+        "waiting": 499,
+        "over_limit": 1,
+    }
 
 
 @pytest.mark.parametrize(
@@ -373,8 +401,9 @@ def test_android_1_28_keeps_every_imported_favorite(tmp_path) -> None:
         tmp_path, registry, document, apply=True, **catalog("globo")
     )
     assert again["favorites"]["existing"] == 2
-    exported_again = library_transfer.export(tmp_path, registry)["favorites"]
-    assert {entry["key"] for entry in exported_again} == set(keys)
+    copy = library_transfer.export(tmp_path, registry)
+    assert [entry["key"] for entry in copy["favorites"]] == ["globo"]
+    assert [entry["key"] for entry in copy["waiting"]] == ["sumido"]
 
     library_transfer.release(tmp_path, **NOTHING)
     assert len(hub_preferences.load(tmp_path)["favorites"]) == 1
@@ -479,8 +508,7 @@ def test_preferences_body_limit_is_enforced_by_the_server(
     with server_for() as (port, _store):
         send = partial(request, port, "POST", "/api/preferences", token=True)
         assert send(raw=body.ljust(limit))[0] == 200
-        status, _, raw = send(raw=body.ljust(limit + 1))
-        assert status == 413 and "grande demais" in payload(raw)["error"]
+        assert announce(port, "/api/preferences", limit + 1) == 413
 
 
 def test_waiting_favorite_enters_the_list_when_the_catalog_brings_it(
@@ -523,6 +551,148 @@ def test_waiting_favorite_enters_the_list_when_the_catalog_brings_it(
     monkeypatch.setattr(crs, "_ADDON_HUB", None)
 
 
+def test_full_export_comes_back_whole(tmp_path, monkeypatch) -> None:
+    """500 na lista e 500 em espera, com nomes longos, pela rota de verdade."""
+    names = [f"a{i:03}" for i in range(500)], [f"e{i:03}" for i in range(500)]
+    long = {"title": "ç" * 200, "group": "ã" * 100, "genre": "é" * 60}
+    listed, waiting = (
+        [{"key": k, "channel": {"id": k, **long}, "addedAt": 1} for k in part]
+        for part in names
+    )
+    registry = AddonRegistry(tmp_path)
+    everything = catalog(*names[0], *names[1])
+    for part, sources in ((waiting, NOTHING), (listed, everything)):
+        library_transfer.import_document(
+            tmp_path, registry, exported(favorites=part), apply=True, **sources
+        )
+    document = library_transfer.export(tmp_path, registry)
+    assert [len(document[name]) for name in ("favorites", "waiting")] == [500, 500]
+
+    other = tmp_path / "outro"
+    monkeypatch.setattr(crs, "DATA_DIR", other)
+    monkeypatch.setattr(crs, "_ADDON_HUB", None)
+    store = Store()
+    store.lookup_groups = everything["groups"]
+    with server_for(store) as (port, _store):
+        body = {"document": document, "apply": True}
+        status, _, raw = request(
+            port, "POST", library_transfer.IMPORT_PATH, body, token=True
+        )
+        assert status == 200
+        assert payload(raw)["favorites"] == {
+            "new": 500,
+            "existing": 0,
+            "waiting": 500,
+            "over_limit": 0,
+        }
+        assert payload(raw)["ignored"] == 0
+    copy = library_transfer.export(other, AddonRegistry(other))
+    assert copy["favorites"] == document["favorites"]
+    assert copy["waiting"] == document["waiting"]
+    monkeypatch.setattr(crs, "_ADDON_HUB", None)
+
+
+def full_but_one(entry, spare: int):
+    """499 favoritos que, com ``entry``, deixam ``spare`` bytes livres em 1 MiB."""
+    favorites = [{"key": f"f{i:03}", "x": "x" * 2050} for i in range(499)]
+    document = {
+        "updated_at": 999_999_999_999,
+        "favorites": [*favorites, entry],
+        "history": [],
+        "vod_progress": {},
+    }
+    size = len(json.dumps(document, ensure_ascii=False).encode())
+    favorites[0]["x"] += "x" * (hub_preferences.MAX_BYTES - spare - size)
+    return favorites
+
+
+@pytest.mark.parametrize(("spare", "fits"), [(0, False), (1, True)])
+@pytest.mark.parametrize("waited", [False, True])
+def test_longer_stamp_does_not_push_the_document_over_the_limit(
+    tmp_path, spare, fits, waited
+) -> None:
+    """A marca nova tem um algarismo a mais que a salva."""
+    registry = AddonRegistry(tmp_path)
+    entry = {"key": "novo", "channel": channel("novo"), "addedAt": 7}
+    sources = catalog("novo")
+    clean = library_transfer._favorite(entry)
+    (listed,), _ = library_transfer.resolve([clean], **sources)
+    favorites = full_but_one(listed, spare)
+    hub_preferences.save(
+        tmp_path,
+        {
+            "updated_at": 999_999_999_999,
+            "favorites": favorites,
+            "progress": {"vod_a": point(1)},
+        },
+    )
+    document = exported(favorites=[entry])
+    if waited:
+        library_transfer.import_document(
+            tmp_path, registry, document, apply=True, **NOTHING
+        )
+        library_transfer.release(tmp_path, **sources)
+    else:
+        summary = library_transfer.import_document(
+            tmp_path, registry, document, apply=True, **sources
+        )
+        assert summary["favorites"]["new"] == int(fits)
+        assert summary["favorites"]["waiting"] == int(not fits)
+    for reader in (hub_preferences, old_server):
+        assert len(reader.load(tmp_path)["favorites"]) == 499 + fits
+    assert len(hub_preferences.parked(tmp_path)) == int(not fits)
+    assert "vod_a" in hub_preferences.load(tmp_path)["progress"]
+
+
+@pytest.mark.parametrize("broken", ["principal", "espera"])
+def test_interrupted_release_loses_and_repeats_nothing(
+    tmp_path, monkeypatch, broken
+) -> None:
+    document = exported(favorites=[{"key": "a", "channel": channel("a")}])
+    args = tmp_path, AddonRegistry(tmp_path), document
+    library_transfer.import_document(*args, apply=True, **NOTHING)
+    target = {
+        "principal": hub_preferences.path_for(tmp_path),
+        "espera": hub_preferences.parked_path(tmp_path),
+    }[broken]
+    replace = hub_preferences.os.replace
+
+    def failing(source, destination):
+        if destination == target:
+            raise OSError("disco cheio")
+        replace(source, destination)
+
+    def everywhere():
+        listed = hub_preferences.load(tmp_path)["favorites"]
+        return {e["key"] for e in [*listed, *hub_preferences.parked(tmp_path)]}
+
+    for attempt in (
+        partial(library_transfer.release, tmp_path, **catalog("a")),
+        partial(library_transfer.import_document, *args, apply=True, **catalog("a")),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(hub_preferences.os, "replace", failing)
+            with pytest.raises(OSError, match="disco cheio"):
+                attempt()
+        assert everywhere() == {"a"}
+    copy = library_transfer.export(tmp_path, AddonRegistry(tmp_path))
+    assert len(copy["favorites"]) + len(copy["waiting"]) == 1
+    library_transfer.release(tmp_path, **catalog("a"))
+    assert len(hub_preferences.load(tmp_path)["favorites"]) == 1
+    assert hub_preferences.parked(tmp_path) == []
+
+
+def test_unreadable_waiting_list_is_copied_before_it_is_replaced(tmp_path) -> None:
+    path = hub_preferences.parked_path(tmp_path)
+    path.write_text('{"favorites": [')
+    document = exported(favorites=[{"key": "a", "channel": channel("a")}])
+    library_transfer.import_document(
+        tmp_path, AddonRegistry(tmp_path), document, apply=True, **NOTHING
+    )
+    (copy,) = tmp_path.glob("hub-favorites-waiting.ilegivel-*.json")
+    assert copy.read_text() == '{"favorites": ['
+
+
 def test_routes(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(crs, "DATA_DIR", tmp_path)
     monkeypatch.setattr(crs, "_ADDON_HUB", None)
@@ -541,8 +711,7 @@ def test_routes(tmp_path, monkeypatch) -> None:
         assert status == 200 and payload(raw)["applied"] is False
         status, _, raw = request(port, "POST", load, {"document": 3}, token=True)
         assert status == 400 and "exportação" in payload(raw)["error"]
-        big = b"x" * (library_transfer.MAX_BODY_BYTES + 1)
-        assert request(port, "POST", load, raw=big, token=True)[0] == 413
+        assert announce(port, load, library_transfer.MAX_BODY_BYTES + 1) == 413
 
         # Durante a reprodução vai só o progresso, pela rota das preferências.
         sent = {"progress": {"vod_a": point(50, 99)}}

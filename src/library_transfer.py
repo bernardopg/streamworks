@@ -36,7 +36,8 @@ FORMAT = "streamworks-library"
 VERSION = 1
 EXPORT_PATH = "/api/library/export"
 IMPORT_PATH = "/api/library/import"
-MAX_BODY_BYTES = 2 * 1024 * 1024
+#: Lista e espera cheias (1 MiB cada), progresso e addons, com folga.
+MAX_BODY_BYTES = 4 * 1024 * 1024
 
 _CHANNEL_TEXT = {"title": 200, "group": 100, "genre": 60, "tvg_id": 200}
 _QUALITIES = {"SD", "HD", "FHD", "4K"}
@@ -242,14 +243,21 @@ def _addons(registry: AddonRegistry) -> list[dict[str, Any]]:
 
 def export(data_dir: Path, registry: AddonRegistry) -> dict[str, Any]:
     document = hub_preferences.load(data_dir)
-    # O favorito em espera também é da pessoa: sem ele, a cópia o perderia.
-    entries = [*document["favorites"], *hub_preferences.parked(data_dir)]
-    favorites = [_favorite(entry) for entry in entries]
+    favorites = [entry for entry in map(_favorite, document["favorites"]) if entry]
+    listed = {entry["key"] for entry in favorites}
+    # O favorito em espera também é da pessoa: sem ele, a cópia o perderia. Vai à
+    # parte, porque a lista cheia mais a espera passam do limite de uma lista.
+    waiting = [
+        entry
+        for entry in map(_favorite, hub_preferences.parked(data_dir))
+        if entry and entry["key"] not in listed
+    ]
     return {
         "format": FORMAT,
         "version": VERSION,
         "exported_at": int(time.time() * 1000),
-        "favorites": [entry for entry in favorites if entry],
+        "favorites": favorites,
+        "waiting": waiting,
         "progress": _progress(document["progress"]),
         "addons": _addons(registry),
     }
@@ -266,26 +274,30 @@ def _validate(raw: object) -> dict[str, Any]:
             "arquivo de uma versão mais nova do StreamWorks: atualize o servidor"
         )
     favorites = raw.get("favorites", [])
+    waiting = raw.get("waiting", [])
     progress = raw.get("progress", {})
     addons = raw.get("addons", [])
     if (
         not isinstance(favorites, list)
+        or not isinstance(waiting, list)
         or not isinstance(progress, Mapping)
         or not isinstance(addons, list)
     ):
         raise TransferError("arquivo de exportação danificado")
     if (
-        len(favorites) > hub_preferences.COLLECTION_LIMITS["favorites"]
+        max(len(favorites), len(waiting))
+        > hub_preferences.COLLECTION_LIMITS["favorites"]
         or len(progress) > watch_progress.MAX_TITLES
         or len(addons) > addon_contract.MAX_ADDONS
     ):
         raise TransferError("o arquivo tem itens demais")
     return {
-        "favorites": [entry for entry in map(_favorite, favorites) if entry],
+        # Os da lista primeiro: se faltar vaga, quem espera são os que já esperavam.
+        "favorites": [e for e in map(_favorite, [*favorites, *waiting]) if e],
         # Importar não apaga: uma lápide no arquivo não vale.
         "progress": _progress(watch_progress.clean(progress)),
         "addons": addons,
-        "total": len(favorites) + len(progress),
+        "total": len(favorites) + len(waiting) + len(progress),
     }
 
 
@@ -309,6 +321,13 @@ def _addon_plan(addons: list[Any], installed: set[str]) -> list[dict[str, Any]]:
     return plan
 
 
+def _channels(
+    entries: list[dict[str, Any]], groups: Groups, vod_item: VodItem
+) -> dict[str, Any]:
+    found, _ = resolve(entries, groups, vod_item)
+    return {entry["key"]: entry["channel"] for entry in found}
+
+
 def import_document(
     data_dir: Path,
     registry: AddonRegistry,
@@ -322,9 +341,12 @@ def import_document(
     document = _validate(raw)
     unique = {entry["key"]: entry for entry in reversed(document["favorites"])}
     entries = list(reversed(unique.values()))
-    found, missing = resolve(entries, groups, vod_item)
     summary = hub_preferences.import_library(
-        data_dir, found, missing, document["progress"], apply=apply
+        data_dir,
+        entries,
+        _channels(entries, groups, vod_item),
+        document["progress"],
+        apply=apply,
     )
     # A mesma chave duas vezes no arquivo: a segunda já está na lista.
     summary["favorites"]["existing"] += len(document["favorites"]) - len(entries)
@@ -344,6 +366,5 @@ def release(data_dir: Path, groups: Groups, vod_item: VodItem) -> None:
     entries = [
         entry for entry in map(_favorite, hub_preferences.parked(data_dir)) if entry
     ]
-    found, _ = resolve(entries, groups, vod_item)
-    if found:
-        hub_preferences.release_parked(data_dir, found)
+    # Mesmo sem canal novo: tira da espera o que uma interrupção deixou nos dois.
+    hub_preferences.release_parked(data_dir, _channels(entries, groups, vod_item))

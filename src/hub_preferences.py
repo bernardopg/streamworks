@@ -67,7 +67,10 @@ def _now_ms() -> int:
 
 
 def _size(value: object) -> int:
-    return len(json.dumps(value, ensure_ascii=False).encode("utf-8"))
+    try:
+        return len(json.dumps(value, ensure_ascii=False).encode("utf-8"))
+    except UnicodeEncodeError as exc:
+        raise PreferencesError("texto com caractere invalido") from exc
 
 
 def load(data_dir: Path) -> dict[str, Any]:
@@ -122,6 +125,10 @@ def validate(document: object) -> dict[str, Any]:
     for name, limit in COLLECTION_LIMITS.items():
         default: object = {} if name == "vod_progress" else []
         value = document.get(name, default)
+        if name == "vod_progress" and value is None:
+            # O Hub atual manda nulo de propósito: o servidor 1.28 o recusa sem
+            # gravar, em vez de trocar o progresso dele por um mapa vazio.
+            value = default
         expected = dict if name == "vod_progress" else list
         if not isinstance(value, expected):
             raise PreferencesError(f"{name} invalido")
@@ -212,10 +219,12 @@ def parked_path(data_dir: Path) -> Path:
 
 
 def parked(data_dir: Path) -> list[dict[str, Any]]:
-    """Favoritos importados à espera do canal reaparecer no catálogo."""
+    """Favoritos importados à espera de canal no catálogo ou de vaga na lista."""
     try:
         raw = json.loads(parked_path(data_dir).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError):
+        # Ilegível: a próxima gravação guarda uma cópia antes. Outra falha de
+        # leitura sobe, para ninguém regravar por cima do que não leu.
         return []
     entries = raw.get("favorites") if isinstance(raw, dict) else None
     return [
@@ -229,72 +238,91 @@ def _keys(entries: list[Any]) -> set[Any]:
     return {entry.get("key") for entry in entries if isinstance(entry, dict)}
 
 
-def _append(
-    current: dict[str, Any], entries: list[dict[str, Any]]
-) -> tuple[dict[str, Any], int]:
-    """``(documento, quantos não couberam)``; o que já existe não é tocado."""
+def _append(current: dict[str, Any], entries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Documento com os favoritos que couberem no fim; os de antes não mudam."""
     favorites = list(current["favorites"])
-    rest = {k: v for k, v in current.items() if k != "progress"}
-    used = _size({**rest, "vod_progress": {}})
-    left_out = 0
-    for entry in entries:
-        used += _size(entry) + 2
-        if len(favorites) >= COLLECTION_LIMITS["favorites"] or used > MAX_BYTES:
-            used -= _size(entry) + 2
-            left_out += 1
-        else:
-            favorites.append(entry)
-    if len(favorites) == len(current["favorites"]):
-        return current, left_out
-    # Marca nova: os aparelhos adotam a lista que cresceu.
+    # Marca nova: os aparelhos adotam a lista que cresceu. Entra na conta do
+    # espaço, porque pode ter mais algarismos que a anterior.
     stamp = max(_now_ms(), int(current["updated_at"]) + 1)
-    return {**current, "favorites": favorites, "updated_at": stamp}, left_out
+    rest = {k: v for k, v in current.items() if k != "progress"}
+    used = _size({**rest, "vod_progress": {}, "updated_at": stamp})
+    for entry in entries:
+        cost = _size(entry) + 2
+        if len(favorites) < COLLECTION_LIMITS["favorites"] and (
+            used + cost <= MAX_BYTES
+        ):
+            favorites.append(entry)
+            used += cost
+    if len(favorites) == len(current["favorites"]):
+        return current
+    return {**current, "favorites": favorites, "updated_at": stamp}
+
+
+def _within_parking(
+    held: list[dict[str, Any]], entries: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Os que ainda cabem na espera, que tem os mesmos limites da lista."""
+    used = _size(held)
+    kept: list[dict[str, Any]] = []
+    for entry in entries:
+        cost = _size(entry) + 2
+        if len(held) + len(kept) < COLLECTION_LIMITS["favorites"] and (
+            used + cost <= MAX_BYTES
+        ):
+            kept.append(entry)
+            used += cost
+    return kept
 
 
 def import_library(
     data_dir: Path,
-    found: list[dict[str, Any]],
-    missing: list[dict[str, Any]],
+    entries: list[dict[str, Any]],
+    channels: dict[str, Any],
     progress: watch_progress.Progress,
     *,
     apply: bool,
 ) -> dict[str, dict[str, int]]:
     """Acrescenta favoritos e progresso sem tirar nada, numa operação só.
 
-    ``found`` são os favoritos com o canal de agora; ``missing``, os que ficam em
-    espera. O resumo é contado sobre o que fica gravado, inclusive sem ``apply``,
-    que faz a mesma conta e não grava.
+    ``channels`` traz o canal de agora por chave. O favorito sem canal, ou sem
+    vaga na lista, fica em espera. O resumo é contado sobre o que fica gravado,
+    inclusive sem ``apply``, que faz a mesma conta e não grava.
+
+    O documento vai primeiro e a espera depois: interrompida no meio, a
+    importação pode ser repetida, e nada se perde nem se repete.
     """
     with _LOCK:
         current = load(data_dir)
         waiting = parked(data_dir)
-        listed = _keys(current["favorites"])
-        fresh = [entry for entry in found if entry["key"] not in listed]
-        document, left_out = _append(current, fresh)
-        held = _keys(waiting) - _keys(document["favorites"])
-        still = [entry for entry in waiting if entry["key"] in held]
-        room = COLLECTION_LIMITS["favorites"] - len(document["favorites"]) - len(still)
-        late = [
-            entry
-            for entry in missing
-            if entry["key"] not in listed and entry["key"] not in held
-        ]
-        parking = late[: max(0, room)]
+        before = _keys(current["favorites"])
+        document = _append(
+            current,
+            [
+                {**entry, "channel": channels[entry["key"]]}
+                for entry in entries
+                if entry["key"] in channels and entry["key"] not in before
+            ],
+        )
+        listed = _keys(document["favorites"])
+        still = [entry for entry in waiting if entry["key"] not in listed]
+        late = [entry for entry in entries if entry["key"] not in listed | _keys(still)]
+        parking = _within_parking(still, late)
         known = current["progress"]
         merged, over = watch_progress.add_within(known, progress, _now_ms())
         if apply:
-            if still + parking != waiting:
-                _write_parked(data_dir, still + parking)
             if document is not current or merged != known:
                 _write(data_dir, _with_progress(document, merged))
+            if still + parking != waiting:
+                _write_parked(data_dir, still + parking)
+    added = len(document["favorites"]) - len(current["favorites"])
     new = len(merged) - len(known)
     updated = sum(merged[key] != record for key, record in known.items())
     return {
         "favorites": {
-            "new": len(document["favorites"]) - len(current["favorites"]),
-            "existing": len(found) + len(missing) - len(fresh) - len(late),
+            "new": added,
+            "existing": len(entries) - added - len(late),
             "waiting": len(parking),
-            "over_limit": left_out + len(late) - len(parking),
+            "over_limit": len(late) - len(parking),
         },
         "progress": {
             "new": new,
@@ -305,18 +333,24 @@ def import_library(
     }
 
 
-def release_parked(data_dir: Path, found: list[dict[str, Any]]) -> None:
-    """Põe na lista os favoritos em espera cujo canal voltou ao catálogo."""
+def release_parked(data_dir: Path, channels: dict[str, Any]) -> None:
+    """Põe na lista os favoritos em espera cujo canal está no catálogo."""
     with _LOCK:
         waiting = parked(data_dir)
-        held = _keys(waiting)
         current = load(data_dir)
-        listed = _keys(current["favorites"])
-        ready = [e for e in found if e["key"] in held and e["key"] not in listed]
-        document, _ = _append(current, ready)
+        before = _keys(current["favorites"])
+        document = _append(
+            current,
+            [
+                {**entry, "channel": channels[entry["key"]]}
+                for entry in waiting
+                if entry["key"] in channels and entry["key"] not in before
+            ],
+        )
         if document is not current:
             _write(data_dir, _with_progress(document, current["progress"]))
-        # Só sai da espera o que está na lista: sem espaço, continua guardado.
+        # Só sai da espera o que já está gravado na lista: sem espaço, ou se a
+        # gravação acima falhar, continua guardado.
         listed = _keys(document["favorites"])
         still = [entry for entry in waiting if entry["key"] not in listed]
         if still != waiting:
@@ -341,6 +375,8 @@ def _preserve(target: Path) -> None:
         return
     try:
         document = json.loads(raw)
+        if target.name == PARKED_NAME:
+            return
         validate(document)
         if "progress" in document:
             return
@@ -369,10 +405,49 @@ def _encode(document: dict[str, Any]) -> bytes:
     return json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode()
 
 
+def _readable_by_1_28(document: dict[str, Any]) -> bool:
+    """As regras com que a 1.28.0 lê o arquivo; fora delas, ela lê vazio.
+
+    Estão escritas à parte das de agora de propósito: mudar um limite aqui não
+    muda o que a versão antiga aceita. ``tests/support/hub_preferences_1_28.py``
+    é o módulo daquela versão, e os testes comparam os dois.
+    """
+    known = {
+        name: document[name]
+        for name in ("updated_at", "favorites", "history", "vod_progress", "workspace")
+        if name in document
+    }
+    return (
+        len(known["favorites"]) <= 500
+        and len(known["history"]) <= 100
+        and len(known["vod_progress"]) <= 1000
+        and len(json.dumps(known.get("workspace", {})).encode()) <= 384 * 1024
+        and _size(known) <= 1024 * 1024
+    )
+
+
 def _write(data_dir: Path, document: dict[str, Any]) -> None:
+    """Único lugar que troca o documento.
+
+    Relê o que vai gravar, pelas regras desta versão e pelas da 1.28.0, antes da
+    troca atômica. As duas tratam um arquivo fora das regras como vazio, então
+    recusar a gravação é sempre melhor do que fazê-la.
+    """
+    try:
+        raw = _encode(document)
+        final = json.loads(raw)
+        again = validate(final)
+        intact = _encode({**again, "vod_progress": final["vod_progress"]}) == _encode(
+            {name: final[name] for name in again}
+        )
+    except ValueError as exc:
+        raise PreferencesError("gravação recusada: documento ilegível") from exc
+    if not intact or not _readable_by_1_28(final):
+        raise PreferencesError("gravação recusada: documento fora dos limites")
     _preserve(path_for(data_dir))
-    _replace(path_for(data_dir), _encode(document))
+    _replace(path_for(data_dir), raw)
 
 
 def _write_parked(data_dir: Path, entries: list[dict[str, Any]]) -> None:
+    _preserve(parked_path(data_dir))
     _replace(parked_path(data_dir), _encode({"favorites": entries}))
