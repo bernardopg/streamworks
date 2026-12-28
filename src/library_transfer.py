@@ -4,13 +4,16 @@ O arquivo leva favoritos, progresso e a lista de addons, sem segredo:
 
 - favorito e progresso saem sem URL de stream, cabeçalho nem nome da fonte: a
   URL de lista leva usuário e senha no caminho, e não há como reconhecer todas.
-  Quem importa reencontra o canal pela chave do grupo;
+  Quem importa reencontra o canal no catálogo pela chave do grupo;
+- a capa só sai quando é de um serviço público conhecido: a de painel de lista
+  leva credencial no caminho, como o stream;
 - a URL de um addon só sai quando é a raiz do servidor. No protocolo, a
   configuração (às vezes com token) é um pedaço do caminho. Nos outros casos
   vai o nome, e a pessoa cola a URL de novo.
 
-Importar nunca apaga: favorito que já existe fica como está, e o progresso
-passa pela mesma mesclagem dos aparelhos. O arquivo não é confiável: só entram
+Importar nunca apaga: favorito que já existe fica como está, e no progresso só
+entra o que couber no espaço que sobra. Favorito cujo canal não está no catálogo
+fica em espera no servidor, fora da lista que os aparelhos leem. O arquivo não é confiável: só entram
 os campos conhecidos. Os addons não são instalados aqui; a tela mostra a lista
 e instala cada um pela rota comum, que confere a URL e o manifesto.
 """
@@ -19,7 +22,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -39,6 +42,20 @@ _CHANNEL_TEXT = {"title": 200, "group": 100, "genre": 60, "tvg_id": 200}
 _QUALITIES = {"SD", "HD", "FHD", "4K"}
 #: Rótulo de host comprido demais para ser nome: costuma ser id ou token.
 _OPAQUE_LABEL_RE = re.compile(r"(?=[^.]*\d)[a-z0-9-]{20,}", re.IGNORECASE)
+#: Capas públicas, sem credencial no caminho.
+_PUBLIC_IMAGES = {
+    "image.tmdb.org",
+    "images.metahub.space",
+    "live.metahub.space",
+    "episodes.metahub.space",
+    "artworks.thetvdb.com",
+    "m.media-amazon.com",
+}
+_EDITION_RE = re.compile(r"^(.+)@([A-Z]{2,5})$")
+
+#: ``chaves -> grupos do catálogo`` e ``id -> filme ou episódio``.
+Groups = Callable[[list[str]], Mapping[str, Mapping[str, Any]]]
+VodItem = Callable[[str], Mapping[str, Any] | None]
 
 
 class TransferError(ValueError):
@@ -49,6 +66,14 @@ def _text(value: object, limit: int) -> str:
     if not isinstance(value, str) or "://" in value:
         return ""
     return "".join(char for char in value if char.isprintable())[:limit]
+
+
+def public_cover(value: object) -> str:
+    """Capa de serviço público conhecido, ou vazio."""
+    logo = watch_progress.safe_logo(value)
+    if not logo.startswith("https://"):
+        return ""
+    return logo if (urlsplit(logo).hostname or "").lower() in _PUBLIC_IMAGES else ""
 
 
 def shareable_url(value: object) -> str:
@@ -87,6 +112,15 @@ def _favorite(entry: object) -> dict[str, Any] | None:
     catalog = channel.get("catalog")
     kind = catalog.get("kind") if isinstance(catalog, Mapping) else None
     quality = channel.get("quality")
+    country = channel.get("country")
+    raw_ids = channel.get("source_ids")
+    ids = [
+        found
+        for found in map(
+            watch_progress.safe_id, raw_ids if isinstance(raw_ids, list) else []
+        )
+        if found
+    ][:6]
     return {
         "key": key,
         "addedAt": int(added)
@@ -99,14 +133,96 @@ def _favorite(entry: object) -> dict[str, Any] | None:
                 for name, limit in _CHANNEL_TEXT.items()
             },
             "url": "",
-            "logo": watch_progress.safe_logo(channel.get("logo")),
+            "logo": public_cover(channel.get("logo")),
             "source": "",
             "quality": quality
             if isinstance(quality, str) and quality in _QUALITIES
             else "HD",
+            # Sem a edição, "ESPN" dos Estados Unidos voltaria como a do Brasil.
+            **({"country": _text(country, 5)} if isinstance(country, str) else {}),
+            **({"source_ids": ids} if ids else {}),
             **({"catalog": {"kind": kind}} if kind in watch_progress.KINDS else {}),
         },
     }
+
+
+def _progress(records: watch_progress.Progress) -> watch_progress.Progress:
+    """Registros sem lápide e só com capa pública."""
+    return {
+        key: {
+            name: value
+            for name, value in record.items()
+            if name != "logo" or public_cover(value)
+        }
+        for key, record in records.items()
+        if not record.get("deleted")
+    }
+
+
+def _group_channel(entry: Mapping[str, Any], groups: Groups) -> dict[str, Any] | None:
+    """Canal de agora do favorito, sem trocar a edição dele por outra.
+
+    A mesma regra de ``resolveFavorite`` no Hub: a chave exata, a sem sufixo e a
+    do país salvo, desde que o país do card seja o do favorito.
+    """
+    key = entry["key"]
+    channel = entry["channel"]
+    edition = _EDITION_RE.match(key)
+    country = channel.get("country")
+    saved = country.upper() if isinstance(country, str) else None
+    if edition:
+        keys = [key, edition[1]]
+        wanted: str | None = "" if edition[2] == "ZZ" else edition[2]
+    else:
+        keys = [key, *([f"{key}@{saved or 'ZZ'}"] if saved not in {None, "BR"} else [])]
+        wanted = saved
+    found = groups(keys)
+    for name in keys:
+        group = found.get(name)
+        if not group:
+            continue
+        if wanted is not None and str(group.get("country") or "").upper() != wanted:
+            continue
+        for option in (group.get("primary"), *(group.get("variants") or [])):
+            if isinstance(option, Mapping) and option.get("url"):
+                return {k: v for k, v in option.items() if k != "group_raw"}
+    return None
+
+
+def _vod_channel(entry: Mapping[str, Any], vod_item: VodItem) -> dict[str, Any] | None:
+    channel = entry["channel"]
+    for name in dict.fromkeys(
+        (entry["key"], channel["id"], *channel.get("source_ids", []))
+    ):
+        item = vod_item(name) if name.startswith("vod_") else None
+        if item and item.get("url"):
+            return {
+                **channel,
+                "title": channel["title"] or str(item.get("title") or ""),
+                "url": item["url"],
+                "logo": channel["logo"] or str(item.get("logo") or ""),
+                "source": str(item.get("source") or ""),
+                **({"headers": item["headers"]} if item.get("headers") else {}),
+            }
+    return None
+
+
+def resolve(
+    entries: list[dict[str, Any]], groups: Groups, vod_item: VodItem
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """``(com o canal de agora, sem canal no catálogo)``. Nunca inventa URL."""
+    found, missing = [], []
+    for entry in entries:
+        channel = (
+            _vod_channel(entry, vod_item)
+            if entry["key"].startswith("vod_")
+            else _group_channel(entry, groups)
+        )
+        if channel is None:
+            missing.append(entry)
+        else:
+            found.append({**entry, "channel": channel})
+    return found, missing
 
 
 def _addons(registry: AddonRegistry) -> list[dict[str, Any]]:
@@ -126,17 +242,15 @@ def _addons(registry: AddonRegistry) -> list[dict[str, Any]]:
 
 def export(data_dir: Path, registry: AddonRegistry) -> dict[str, Any]:
     document = hub_preferences.load(data_dir)
-    favorites = [_favorite(entry) for entry in document["favorites"]]
+    # O favorito em espera também é da pessoa: sem ele, a cópia o perderia.
+    entries = [*document["favorites"], *hub_preferences.parked(data_dir)]
+    favorites = [_favorite(entry) for entry in entries]
     return {
         "format": FORMAT,
         "version": VERSION,
         "exported_at": int(time.time() * 1000),
         "favorites": [entry for entry in favorites if entry],
-        "progress": {
-            key: record
-            for key, record in document["progress"].items()
-            if not record.get("deleted")
-        },
+        "progress": _progress(document["progress"]),
         "addons": _addons(registry),
     }
 
@@ -168,12 +282,8 @@ def _validate(raw: object) -> dict[str, Any]:
         raise TransferError("o arquivo tem itens demais")
     return {
         "favorites": [entry for entry in map(_favorite, favorites) if entry],
-        "progress": {
-            key: record
-            for key, record in watch_progress.clean(progress).items()
-            # Importar não apaga: uma lápide no arquivo não vale.
-            if not record.get("deleted")
-        },
+        # Importar não apaga: uma lápide no arquivo não vale.
+        "progress": _progress(watch_progress.clean(progress)),
         "addons": addons,
         "total": len(favorites) + len(progress),
     }
@@ -200,44 +310,40 @@ def _addon_plan(addons: list[Any], installed: set[str]) -> list[dict[str, Any]]:
 
 
 def import_document(
-    data_dir: Path, registry: AddonRegistry, raw: object, *, apply: bool
+    data_dir: Path,
+    registry: AddonRegistry,
+    raw: object,
+    *,
+    apply: bool,
+    groups: Groups,
+    vod_item: VodItem,
 ) -> dict[str, Any]:
     """Resumo do que muda; com ``apply``, mescla favoritos e progresso."""
     document = _validate(raw)
-    current = hub_preferences.load(data_dir)
-    keys = {
-        entry.get("key") for entry in current["favorites"] if isinstance(entry, Mapping)
-    }
-    fresh: dict[str, dict[str, Any]] = {}
-    for entry in document["favorites"]:
-        if entry["key"] not in keys:
-            fresh.setdefault(entry["key"], entry)
-    room = hub_preferences.COLLECTION_LIMITS["favorites"] - len(current["favorites"])
-    added = list(fresh.values())[: max(0, room)]
-
-    known = current["progress"]
-    arrived = document["progress"]
-    merged = watch_progress.receive(known, arrived, int(time.time() * 1000))
-    new = sum(key not in known for key in arrived)
-    updated = sum(key in known and merged[key] != known[key] for key in arrived)
-    if apply:
-        hub_preferences.add_favorites(data_dir, added)
-        hub_preferences.merge_progress(data_dir, arrived)
-    valid = len(document["favorites"]) + len(arrived)
+    unique = {entry["key"]: entry for entry in reversed(document["favorites"])}
+    entries = list(reversed(unique.values()))
+    found, missing = resolve(entries, groups, vod_item)
+    summary = hub_preferences.import_library(
+        data_dir, found, missing, document["progress"], apply=apply
+    )
+    # A mesma chave duas vezes no arquivo: a segunda já está na lista.
+    summary["favorites"]["existing"] += len(document["favorites"]) - len(entries)
+    valid = len(document["favorites"]) + len(document["progress"])
     return {
         "applied": apply,
-        "favorites": {
-            "new": len(added),
-            "existing": len(document["favorites"]) - len(fresh),
-            "over_limit": len(fresh) - len(added),
-        },
-        "progress": {
-            "new": new,
-            "updated": updated,
-            "unchanged": len(arrived) - new - updated,
-        },
+        **summary,
         "ignored": document["total"] - valid,
         "addons": _addon_plan(
             document["addons"], {addon.key for addon in registry.all()}
         ),
     }
+
+
+def release(data_dir: Path, groups: Groups, vod_item: VodItem) -> None:
+    """Confere se o canal de algum favorito em espera voltou ao catálogo."""
+    entries = [
+        entry for entry in map(_favorite, hub_preferences.parked(data_dir)) if entry
+    ]
+    found, _ = resolve(entries, groups, vod_item)
+    if found:
+        hub_preferences.release_parked(data_dir, found)

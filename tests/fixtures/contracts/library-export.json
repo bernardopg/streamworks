@@ -12,6 +12,7 @@
     {
       "addedAt": 1,
       "channel": {
+        "country": "BR",
         "genre": "",
         "group": "",
         "id": "news",

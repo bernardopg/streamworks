@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import json
 import threading
+from pathlib import Path
 
 import hub_preferences
 import pytest
 import watch_progress as wp
 from hypothesis import given
 from hypothesis import strategies as st
+from support import hub_preferences_1_28 as old_server
 
 NOW = 1_800_000_000_000
+FIXTURES = Path(__file__).parent / "fixtures"
 
 records = st.one_of(
     st.fixed_dictionaries(
@@ -136,15 +139,43 @@ def test_prune_drops_old_tombstones_and_the_oldest_titles() -> None:
     assert "vod_4" not in kept and "vod_5" in kept
 
 
-def test_prune_respects_the_byte_limit() -> None:
+def test_names_leave_before_any_position() -> None:
+    """Mil títulos com nomes longos passam do limite; nenhum ponto se perde."""
     heavy = {
-        f"vod_{index}": point(index, title="ç" * 200, series_title="ã" * 200)
+        f"vod_{index}": point(
+            index,
+            index / 10,
+            title="ç" * 200,
+            series_title="ã" * 200,
+            logo="https://img.example.test/" + "a" * 300,
+            finished=index % 2 == 0,
+        )
         for index in range(wp.MAX_TITLES)
     }
     kept = wp.prune(wp.clean(heavy), NOW)
+    assert len(json.dumps(kept, ensure_ascii=False).encode()) <= wp.MAX_BYTES
+    assert len(kept) == wp.MAX_TITLES
+    assert all(kept[key]["position"] == heavy[key]["position"] for key in heavy)
+    # Os nomes que sobram são os dos mais novos ainda em andamento.
+    assert "title" in kept["vod_999"] and "title" not in kept["vod_0"]
+    assert wp.prune(kept, NOW) == kept
+
+
+def test_prune_drops_positions_only_when_nothing_else_is_left() -> None:
+    long = {f"{index:04}" + "k" * 250: point(index) for index in range(wp.MAX_TITLES)}
+    kept = wp.prune(wp.clean(long), NOW)
     size = len(json.dumps(kept, ensure_ascii=False).encode())
-    assert wp.MAX_BYTES * 0.95 < size <= wp.MAX_BYTES
-    assert f"vod_{wp.MAX_TITLES - 1}" in kept and "vod_0" not in kept
+    assert wp.MAX_BYTES * 0.98 < size <= wp.MAX_BYTES
+    assert min(kept)[:4] > "0000" and max(kept)[:4] == "0999"
+
+
+def test_tie_break_is_the_one_the_hub_uses() -> None:
+    cases = json.loads((FIXTURES / "progress-order.json").read_text(encoding="utf-8"))
+    assert len(cases) > 10
+    for item in cases:
+        winner, loser = wp.clean_record(item["winner"]), wp.clean_record(item["loser"])
+        assert wp.newest(winner, loser) == winner, item["case"]
+        assert wp.newest(loser, winner) == winner, item["case"]
 
 
 @pytest.mark.parametrize(
@@ -340,7 +371,7 @@ def test_full_documents_still_accept_favorites(tmp_path, clock) -> None:
     saved, _ = hub_preferences.save(tmp_path, {"updated_at": 2, "favorites": big})
     document = hub_preferences.load(tmp_path)
     assert saved and len(document["favorites"]) == 500
-    assert len(document["progress"]) > 500
+    assert len(document["progress"]) == wp.MAX_TITLES
     with pytest.raises(hub_preferences.PreferencesError, match="1 MiB"):
         hub_preferences.validate({"vod_progress": {"a": "x" * 1_100_000}})
 
@@ -391,3 +422,118 @@ def test_android_echo_with_an_old_copy_changes_no_progress(tmp_path, clock) -> N
     assert saved and current["favorites"] == [{"key": "globo"}]
     assert current["progress"]["vod_a"]["position"] == 90
     assert current["progress"]["vod_b"]["deleted"] is True
+
+
+# -- volta de versão -----------------------------------------------------------
+
+
+def nearly_full() -> list[dict[str, str]]:
+    """500 favoritos que deixam menos de 2 KB no documento de 1 MiB."""
+    entry = {"key": "f000", "x": "x" * 2070}
+    rest = len(json.dumps({"updated_at": 1, "favorites": [entry] * 500}))
+    entry["x"] += "x" * ((hub_preferences.MAX_BYTES - rest - 1800) // 500)
+    return [{**entry, "key": f"f{index:03}"} for index in range(500)]
+
+
+def test_previous_version_still_reads_a_full_document(tmp_path, clock) -> None:
+    progress = {f"vod_{i}": point(NOW - i, title="t" * 100) for i in range(51)}
+    favorites = nearly_full()
+    hub_preferences.save(
+        tmp_path, {"updated_at": 1, "favorites": favorites, "progress": progress}
+    )
+    document = old_server.load(tmp_path)
+    assert document["favorites"] == favorites
+    # Sobra espaço para alguns títulos, não para os 50.
+    assert 0 < len(document["vod_progress"]) < 10
+    assert "vod_0" in document["vod_progress"]
+
+
+def test_original_file_is_kept_before_the_first_migrated_write(tmp_path, clock) -> None:
+    path = hub_preferences.path_for(tmp_path)
+    original = json.dumps(
+        {
+            "updated_at": 3,
+            "favorites": [{"key": "globo"}],
+            "vod_progress": {"addon:movie:tt1234567": legacy(9)},
+        }
+    )
+    path.write_text(original)
+    hub_preferences.load(tmp_path)
+    assert list(tmp_path.iterdir()) == [path]  # ler não muda nada
+    hub_preferences.merge_progress(tmp_path, {"vod_a": point(NOW)})
+    hub_preferences.merge_progress(tmp_path, {"vod_a": point(NOW, 70)})
+    (copy,) = tmp_path.glob("*.antes-do-progresso-*.json")
+    assert copy.read_text() == original
+    assert copy.stat().st_mode & 0o777 == 0o600
+    # A volta documentada: a cópia no lugar do arquivo, com a versão anterior.
+    path.write_bytes(copy.read_bytes())
+    restored = old_server.load(tmp_path)
+    assert restored["favorites"] == [{"key": "globo"}]
+    url = restored["vod_progress"]["addon:movie:tt1234567"]["channel"]["url"]
+    assert url.startswith("https://")
+
+
+def test_downgrade_and_new_upgrade_keep_favorites_and_progress(tmp_path, clock) -> None:
+    hub_preferences.save(
+        tmp_path,
+        {
+            "updated_at": 1,
+            "favorites": [{"key": "globo"}],
+            "progress": {"vod_a": point(NOW - 5)},
+        },
+    )
+    old = old_server.load(tmp_path)
+    old_server.save(
+        tmp_path,
+        {**old, "updated_at": 2, "favorites": [*old["favorites"], {"key": "sbt"}]},
+    )
+    document = hub_preferences.load(tmp_path)
+    assert [entry["key"] for entry in document["favorites"]] == ["globo", "sbt"]
+    assert document["progress"]["vod_a"]["position"] == 60
+
+
+def test_unreadable_file_is_copied_instead_of_lost(tmp_path, clock) -> None:
+    path = hub_preferences.path_for(tmp_path)
+    path.write_text('{"updated_at": 1, "favorites": [')
+    hub_preferences.merge_progress(tmp_path, {"vod_a": point(NOW)})
+    (copy,) = tmp_path.glob("*.ilegivel-*.json")
+    assert copy.read_text() == '{"updated_at": 1, "favorites": ['
+
+
+def test_nothing_is_written_when_the_copy_fails(tmp_path, clock, monkeypatch) -> None:
+    path = hub_preferences.path_for(tmp_path)
+    path.write_text('{"updated_at": 1, "favorites": [{"key": "globo"}]}')
+
+    def full(*_args):
+        raise OSError("disco cheio")
+
+    monkeypatch.setattr(hub_preferences.os, "replace", full)
+    with pytest.raises(OSError, match="disco cheio"):
+        hub_preferences.merge_progress(tmp_path, {"vod_a": point(NOW)})
+    assert "globo" in path.read_text() and list(tmp_path.iterdir()) == [path]
+
+
+# -- revisão dos favoritos -------------------------------------------------------
+
+
+def test_late_device_does_not_replace_favorites_it_never_read(tmp_path, clock) -> None:
+    hub_preferences.save(tmp_path, {"updated_at": 1, "favorites": [{"key": "globo"}]})
+    seen = hub_preferences.revision(hub_preferences.load(tmp_path))
+    both = [{"key": "globo"}, {"key": "sbt"}]
+    hub_preferences.save(tmp_path, {"updated_at": 2, "favorites": both}, seen)
+    late = {
+        "updated_at": 3,
+        "favorites": [{"key": "globo"}],
+        "history": [{"id": "h"}],
+        "progress": {"vod_a": point(NOW)},
+    }
+    saved, current = hub_preferences.save(tmp_path, late, seen)
+    assert saved is False and current["favorites"] == both
+    assert current["progress"]["vod_a"]["position"] == 60
+    # Lida a versão corrente, a troca vale; progresso novo não a invalida.
+    saved, current = hub_preferences.save(
+        tmp_path, late, hub_preferences.revision(current)
+    )
+    assert saved is True and current["favorites"] == [{"key": "globo"}]
+    # Cliente anterior, sem revisão: regra antiga.
+    assert hub_preferences.save(tmp_path, {"updated_at": 4})[0] is True

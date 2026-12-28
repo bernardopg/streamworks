@@ -21,6 +21,7 @@ import secrets
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -36,7 +37,7 @@ from contextlib import contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from functools import lru_cache
+from functools import lru_cache, partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -5685,6 +5686,8 @@ _BODY_LIMITS = {
     **dict.fromkeys(addon_pairing.DEVICE_SCOPES, addon_pairing.MAX_BODY_BYTES),
     **dict.fromkeys(tracking.POST_PATHS, tracking.MAX_BODY_BYTES),
     library_transfer.IMPORT_PATH: library_transfer.MAX_BODY_BYTES,
+    # Favoritos e navegação (1 MiB) mais o progresso (256 KiB), com folga.
+    "/api/preferences": 2 * 1024 * 1024,
 }
 #: HUB-F5-ANDROID: rotas que também aceitam o bearer de um aparelho com o
 #: escopo indicado. Gestão de aparelhos (/api/devices*) continua só com o
@@ -8665,6 +8668,47 @@ def _addon_hub() -> addon_hub.AddonHub:
         return _ADDON_HUB[1]
 
 
+def _library_groups(store: ChannelStore, keys: list[str]) -> Mapping[str, Any]:
+    """Cards de agora por chave, como em ``/api/channel-groups/lookup``."""
+    index = _active_channel_index()
+    if index is None:
+        return store.lookup_groups(keys)
+    groups: Mapping[str, Any] = _index_lookup(index, keys)["groups"]
+    return groups
+
+
+_RELEASED: tuple[object, ...] = ()
+
+
+def _release_favorites(store: ChannelStore, vod_store: VodCatalog) -> None:
+    """ADD-11: favorito importado entra na lista quando o canal reaparece.
+
+    Confere uma vez por catálogo, ou a cada 10 min quando ele não tem run.
+    """
+    global _RELEASED
+    try:
+        waiting = hub_preferences.parked_path(DATA_DIR).stat().st_mtime_ns
+    except OSError:
+        return
+    stamp = (
+        DATA_DIR,
+        waiting,
+        store.published_run_id(),
+        vod_store.run_id(),
+        int(time.time() // 600),
+    )
+    if stamp == _RELEASED:
+        return
+    _RELEASED = stamp
+    try:
+        library_transfer.release(
+            DATA_DIR, partial(_library_groups, store), vod_store.item
+        )
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        # A leitura das preferências não pode falhar por causa da espera.
+        print(f"[warn] favoritos em espera: {type(exc).__name__}", file=sys.stderr)
+
+
 _TRACKING_LOCK = threading.Lock()
 _TRACKING: tuple[Path, tracking.Tracker] | None = None
 
@@ -9746,9 +9790,15 @@ def make_handler(
             if parsed.path == "/api/preferences":
                 if not _authorized_private_read(self, parsed.path):
                     return
+                _release_favorites(store, vod_store)
+                saved_document = hub_preferences.load(DATA_DIR)
                 json_response(
                     self,
-                    {"ok": True, "preferences": hub_preferences.load(DATA_DIR)},
+                    {
+                        "ok": True,
+                        "preferences": saved_document,
+                        "revision": hub_preferences.revision(saved_document),
+                    },
                     cache_control="no-store",
                 )
                 return
@@ -10160,6 +10210,8 @@ def make_handler(
                             _addon_hub().registry,
                             payload.get("document"),
                             apply=payload.get("apply") is True,
+                            groups=partial(_library_groups, store),
+                            vod_item=vod_store.item,
                         )
                     except ValueError as exc:
                         json_response(
@@ -10181,7 +10233,9 @@ def make_handler(
                             json_response(self, {"ok": True, "progress": merged})
                             return
                         saved, current = hub_preferences.save(
-                            DATA_DIR, payload.get("preferences")
+                            DATA_DIR,
+                            payload.get("preferences"),
+                            payload.get("revision"),
                         )
                     except hub_preferences.PreferencesError as exc:
                         json_response(
@@ -10189,7 +10243,13 @@ def make_handler(
                         )
                         return
                     json_response(
-                        self, {"ok": True, "saved": saved, "preferences": current}
+                        self,
+                        {
+                            "ok": True,
+                            "saved": saved,
+                            "preferences": current,
+                            "revision": hub_preferences.revision(current),
+                        },
                     )
                     return
 

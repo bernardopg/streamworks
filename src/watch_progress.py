@@ -151,15 +151,34 @@ def clean(raw: object) -> Progress:
     return found
 
 
+#: Texto que só enfeita a tela, na ordem em que sai quando falta espaço.
+DISPLAY_FIELDS = ("logo", "series_title", "title", "ids")
+
+
 def _order(record: Record) -> tuple[Any, ...]:
-    # A marca decide. O resto só desempata, sempre do mesmo jeito: exclusão,
-    # concluído, posição maior e, por fim, o próprio conteúdo.
+    """A ordem que decide o conflito, a mesma de ``lib/progressOrder.ts``.
+
+    A marca decide. O resto só desempata: excluído, concluído, posição e, por
+    fim, o conteúdo, campo a campo. Os textos são comparados em UTF-16, que é
+    como o JavaScript compara. Os casos dos dois lados estão em
+    ``tests/fixtures/progress-order.json``.
+    """
     return (
         record["updated_at"],
         record.get("deleted") is True,
         record.get("finished") is True,
         record.get("position", 0),
-        json.dumps(record, sort_keys=True, ensure_ascii=False),
+        record.get("duration", 0),
+        *(record.get(name, -1) for name in ("season", "episode", "tmdb")),
+        *(
+            str(record.get(name, "")).encode("utf-16-be")
+            for name in ("kind", "series_id", "addon_type", "imdb")
+        ),
+        "\n".join(record.get("ids", ())).encode("utf-16-be"),
+        *(
+            str(record.get(name, "")).encode("utf-16-be")
+            for name in ("title", "series_title", "logo")
+        ),
     )
 
 
@@ -175,6 +194,16 @@ def merge(left: Progress, right: Progress) -> Progress:
     return merged
 
 
+def _capped(progress: Progress, now_ms: int, ceiling: int) -> Progress:
+    limit = now_ms + FUTURE_TOLERANCE_MS
+    return {
+        key: {**record, "updated_at": ceiling}
+        if record["updated_at"] > limit
+        else record
+        for key, record in progress.items()
+    }
+
+
 def receive(current: Progress, incoming: Progress, now_ms: int) -> Progress:
     """Mescla o que chegou, com o relógio do servidor como teto.
 
@@ -183,21 +212,23 @@ def receive(current: Progress, incoming: Progress, now_ms: int) -> Progress:
     estava salvo no futuro (o relógio do servidor é que voltou) fica um
     instante atrás, para a escrita que chega agora valer.
     """
-    limit = now_ms + FUTURE_TOLERANCE_MS
+    return merge(
+        _capped(current, now_ms, now_ms - 1), _capped(incoming, now_ms, now_ms)
+    )
 
-    def capped(progress: Progress, ceiling: int) -> Progress:
-        return {
-            key: {**record, "updated_at": ceiling}
-            if record["updated_at"] > limit
-            else record
-            for key, record in progress.items()
-        }
 
-    return merge(capped(current, now_ms - 1), capped(incoming, now_ms))
+def _cost(key: str, record: Record) -> int:
+    # Chave, dois-pontos, vírgula e espaços do JSON.
+    return _size(key) + _size(record) + 4
 
 
 def prune(progress: Progress, now_ms: int) -> Progress:
-    """Tira lápide vencida e, acima dos limites, os títulos mais antigos."""
+    """Tira lápide vencida e faz o mapa caber nos limites.
+
+    Acima do número de títulos saem os mais antigos. Acima do tamanho sai
+    primeiro o que só enfeita a tela (capa, nomes, outras fontes), dos já
+    vistos e mais antigos para os demais; a posição é a última coisa a sair.
+    """
     ordered = sorted(
         (
             (key, record)
@@ -208,16 +239,60 @@ def prune(progress: Progress, now_ms: int) -> Progress:
         ),
         key=lambda item: (item[1]["updated_at"], item[0]),
         reverse=True,
-    )
-    kept: Progress = {}
-    used = 2
-    for key, record in ordered[:MAX_TITLES]:
-        # Chave, dois-pontos, vírgula e espaços do JSON.
-        used += _size(key) + _size(record) + 4
-        if used > MAX_BYTES:
+    )[:MAX_TITLES]
+    kept = dict(ordered)
+    used = 2 + sum(_cost(key, record) for key, record in ordered)
+    if used <= MAX_BYTES:
+        return kept
+    oldest = [key for key, _ in reversed(ordered)]
+    # ``sorted`` é estável: dentro de cada grupo segue do mais antigo ao mais novo.
+    victims = sorted(oldest, key=lambda key: not kept[key].get("finished"))
+    for name in DISPLAY_FIELDS:
+        for key in victims:
+            if used <= MAX_BYTES:
+                return kept
+            if name in kept[key]:
+                lighter = {k: v for k, v in kept[key].items() if k != name}
+                used += _cost(key, lighter) - _cost(key, kept[key])
+                kept[key] = lighter
+    for key in oldest:
+        if used <= MAX_BYTES:
             break
-        kept[key] = record
+        used -= _cost(key, kept.pop(key))
     return kept
+
+
+def add_within(
+    known: Progress, incoming: Progress, now_ms: int
+) -> tuple[Progress, set[str]]:
+    """Mescla uma importação sem tirar nada do que já existia.
+
+    Devolve o resultado e as chaves que não couberam. O que existe só muda
+    para uma versão mais nova do mesmo título; os novos entram, do mais recente
+    ao mais antigo, enquanto houver espaço.
+    """
+    result = dict(known)
+    used = 2 + sum(_cost(key, record) for key, record in known.items())
+    left_out: set[str] = set()
+    arrived = _capped(incoming, now_ms, now_ms)
+    for key in sorted(arrived, key=lambda k: (-arrived[k]["updated_at"], k)):
+        current = result.get(key)
+        record = arrived[key]
+        if current is not None and newest(current, record) == current:
+            continue
+        before = _cost(key, current) if current is not None else 0
+        bare = {k: v for k, v in record.items() if k not in DISPLAY_FIELDS}
+        if current is not None:
+            bare |= {k: current[k] for k in DISPLAY_FIELDS if k in current}
+        for candidate in (record, bare):
+            total = used - before + _cost(key, candidate)
+            if total <= MAX_BYTES and (current is not None or len(result) < MAX_TITLES):
+                result[key] = candidate
+                used = total
+                break
+        else:
+            left_out.add(key)
+    return result, left_out
 
 
 def active(progress: Progress) -> Progress:
@@ -275,19 +350,22 @@ def from_legacy(raw: object, known: Progress, now_ms: int) -> Progress:
     return found
 
 
-def to_legacy(progress: Progress) -> dict[str, Any]:
+def to_legacy(progress: Progress, room: int) -> dict[str, Any]:
     """Os títulos do catálogo em andamento no formato do Hub antigo.
 
     Sem URL: ele a busca pelo id. Título de addon fica de fora, porque aquele
-    Hub só sabia tocar a URL guardada.
+    Hub só sabia tocar a URL guardada. ``room`` é o que sobra, em bytes, no
+    documento que o servidor antigo aceita: passar dele o faria tratar o arquivo
+    inteiro como corrompido.
     """
     recent = sorted(
         (item for item in active(progress).items() if item[0].startswith("vod_")),
         key=lambda item: (item[1]["updated_at"], item[0]),
         reverse=True,
     )[:LEGACY_LIMIT]
-    return {
-        key: {
+    view: dict[str, Any] = {}
+    for key, record in recent:
+        entry = {
             "channel": {
                 "id": key,
                 "title": record.get("title", ""),
@@ -304,5 +382,8 @@ def to_legacy(progress: Progress) -> dict[str, Any]:
             "duration": record["duration"],
             "updatedAt": record["updated_at"],
         }
-        for key, record in recent
-    }
+        room -= _cost(key, entry)
+        if room < 0:
+            break
+        view[key] = entry
+    return view

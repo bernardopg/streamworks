@@ -11,12 +11,14 @@
   "favorites": {
     "existing": 1,
     "new": 0,
-    "over_limit": 0
+    "over_limit": 0,
+    "waiting": 0
   },
   "ignored": 0,
   "ok": true,
   "progress": {
     "new": 0,
+    "over_limit": 0,
     "unchanged": 1,
     "updated": 0
   }

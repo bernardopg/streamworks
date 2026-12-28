@@ -59,10 +59,10 @@ def test_validate_rejects_bad_documents(document, message) -> None:
 
 
 def test_save_cleans_temporary_file_when_write_fails(tmp_path, monkeypatch) -> None:
-    def broken_dump(*_args, **_kwargs):
+    def broken_replace(*_args, **_kwargs):
         raise OSError("disco cheio")
 
-    monkeypatch.setattr(hub_preferences.json, "dump", broken_dump)
+    monkeypatch.setattr(hub_preferences.os, "replace", broken_replace)
     with pytest.raises(OSError, match="disco cheio"):
         hub_preferences.save(tmp_path, {"updated_at": 1})
     assert list(tmp_path.iterdir()) == []
