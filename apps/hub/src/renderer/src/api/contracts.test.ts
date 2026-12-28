@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as api from './client'
+import { missText, retrySearch } from '@/lib/addonMisses'
 
 // Intercepte só o transporte. A expansão dos grupos compactos e a verificação
 // da versão do backend continuam passando pelo mesmo cliente usado pela tela.
@@ -63,6 +64,17 @@ it('liga catálogo, busca, ficha, reprodução e legenda do addon', async () => 
   expect((await api.fetchAddonStreams(item.type, item.id)).streams[0].url).toBe('https://video.invalid/lua.mp4')
   expect((await api.fetchAddonSubtitles(item.type, item.id)).subtitles[0].lang).toBe('pt')
   expect(await api.sendPlaybackEvents([])).toBe(200)
+})
+
+it('lê o addon que não respondeu e monta a nova tentativa só do que faltou', async () => {
+  const contract = (name: string) => JSON.parse(readFileSync(resolve(__dirname, '../../../../../../tests/fixtures/contracts', name + '.json'), 'utf8'))
+  const late = contract('addons-search-late').unanswered as api.AddonMiss[]
+  expect(missText(late)).toBe('Cinema Lento: demorou a responder')
+  expect(missText(contract('addons-catalog-late').unanswered)).toBe('Cinema Lento: demorou a responder')
+  expect(missText(contract('addons-catalogs-paused').unanswered)).toBe('Cinema Lento: em pausa após falhas seguidas')
+  const again = await retrySearch(late, 'Lua')
+  expect(again.misses).toEqual([])
+  expect(again.rows).toMatchObject([{ addon: 'org.invalid.lento', addon_name: 'Cinema Lento', id: 'filmes', section: 'movie', items: [{ name: 'Lua' }] }])
 })
 
 it('reconhece o backend, o job e os ajustes sem expor valores de segredo', async () => {

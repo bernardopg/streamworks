@@ -145,6 +145,7 @@ describe('rotas do cliente HTTP - COV-07: filtros, configuração e addons', () 
     ['fetchAddonCatalogs', () => client.fetchAddonCatalogs(), '/api/addons/catalogs'],
     ['fetchAddonCatalog', () => client.fetchAddonCatalog({ addon: 'a/b', type: 'movie', id: 'top' }), '/api/addons/catalog/a%2Fb/movie/top'],
     ['fetchAddonCatalog página', () => client.fetchAddonCatalog({ addon: 'a', type: 'movie', id: 'top' }, { skip: 100, genre: 'Drama' }), '/api/addons/catalog/a/movie/top?skip=100&genre=Drama'],
+    ['fetchAddonCatalog busca', () => client.fetchAddonCatalog({ addon: 'a', type: 'movie', id: 'top' }, { search: 'o senhor' }), '/api/addons/catalog/a/movie/top?q=o+senhor'],
     ['searchAddons', () => client.searchAddons('o senhor'), '/api/addons/search?q=o%20senhor'],
     ['fetchAddonMeta', () => client.fetchAddonMeta('series', 'tt1:1'), '/api/addons/meta/series/tt1%3A1'],
     ['fetchAddonStreams', () => client.fetchAddonStreams('movie', 'tt1'), '/api/addons/streams/movie/tt1'],

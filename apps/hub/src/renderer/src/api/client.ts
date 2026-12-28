@@ -1008,6 +1008,24 @@ export interface AddonItem {
   source?: 'own' | 'none'
 }
 
+/**
+ * ADD-24: addon que passou do prazo ou falhou, e as fileiras que faltaram por
+ * isso. `pending`: o servidor segue buscando, e a próxima leitura pode já trazer.
+ * Servidor antigo não manda a lista.
+ */
+export interface AddonMiss {
+  addon: string
+  addon_name: string
+  status: string
+  /** Motivo curto, pronto para a tela: "demorou a responder". */
+  reason: string
+  pending: boolean
+  catalogs: { type: string; id: string; name: string; section?: string }[]
+}
+
+/** Fileira de uma busca nos addons, já com o que ela achou. */
+export type AddonSearchRow = Pick<AddonCatalogRow, 'addon' | 'addon_name' | 'type' | 'id' | 'name' | 'section'> & { items: AddonItem[] }
+
 export interface AddonVideo {
   id: string
   title: string
@@ -1144,7 +1162,7 @@ export async function configureAddon(id: string): Promise<{ ok: boolean; configu
   return post('/api/addons/configure', { id })
 }
 
-export async function fetchAddonCatalogs(signal?: AbortSignal): Promise<{ ok: boolean; catalogs: AddonCatalogRow[]; sections?: AddonSection[] }> {
+export async function fetchAddonCatalogs(signal?: AbortSignal): Promise<{ ok: boolean; catalogs: AddonCatalogRow[]; sections?: AddonSection[]; unanswered?: AddonMiss[] }> {
   return get('/api/addons/catalogs', signal)
 }
 
@@ -1154,12 +1172,13 @@ function addonPath(...parts: string[]): string {
 
 export async function fetchAddonCatalog(
   row: Pick<AddonCatalogRow, 'addon' | 'type' | 'id'>,
-  opts: { skip?: number; genre?: string } = {},
+  opts: { skip?: number; genre?: string; search?: string } = {},
   signal?: AbortSignal,
-): Promise<{ ok: boolean; items: AddonItem[]; has_more?: boolean; next_skip?: number; error?: string }> {
+): Promise<{ ok: boolean; items: AddonItem[]; has_more?: boolean; next_skip?: number; error?: string; unanswered?: AddonMiss[] }> {
   const params = new URLSearchParams()
   if (opts.skip) params.set('skip', String(opts.skip))
   if (opts.genre) params.set('genre', opts.genre)
+  if (opts.search) params.set('q', opts.search)
   const query = params.toString()
   return get(`${addonPath('catalog', row.addon, row.type, row.id)}${query ? `?${query}` : ''}`, signal)
 }
@@ -1167,7 +1186,7 @@ export async function fetchAddonCatalog(
 export async function searchAddons(
   text: string,
   signal?: AbortSignal,
-): Promise<{ ok: boolean; rows: (Pick<AddonCatalogRow, 'addon' | 'addon_name' | 'type' | 'id' | 'name' | 'section'> & { items: AddonItem[] })[] }> {
+): Promise<{ ok: boolean; rows: AddonSearchRow[]; unanswered?: AddonMiss[] }> {
   return get(`/api/addons/search?q=${encodeURIComponent(text)}`, signal)
 }
 
