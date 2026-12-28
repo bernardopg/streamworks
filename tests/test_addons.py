@@ -130,8 +130,9 @@ def test_manifest_vectors(vector: dict[str, Any]) -> None:
         expect["p2p"],
         expect["configurable"],
     )
-    if "logo" in expect:
-        assert parsed["logo"] == expect["logo"]
+    for field in ("logo", "name", "description"):
+        if field in expect:
+            assert parsed[field] == expect[field]
 
 
 @pytest.mark.parametrize(

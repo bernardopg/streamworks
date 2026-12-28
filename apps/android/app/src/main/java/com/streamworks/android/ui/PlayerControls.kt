@@ -102,6 +102,31 @@ private const val LIVE_DVR_MIN_MS = 120_000L
 private const val LIVE_EDGE_TOLERANCE_MS = 15_000L
 
 /**
+ * Até aqui o botão de legenda passa de uma língua para a outra. Com mais, ele
+ * só liga e desliga, e a língua se escolhe nas configurações: um título de
+ * addon com 24 legendas pedia 24 toques para desligar.
+ */
+internal const val MAX_CYCLED_CAPTIONS = 3
+
+internal fun captionGroups(player: Player): List<Tracks.Group> =
+    player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
+
+internal fun captionsOn(player: Player): Boolean =
+    captionGroups(player).any { it.isSelected } && C.TRACK_TYPE_TEXT !in player.trackSelectionParameters.disabledTrackTypes
+
+internal fun captionLabel(group: Tracks.Group): String {
+    val format = group.getTrackFormat(0)
+    return format.label ?: format.language?.ifBlank { null } ?: "padrão"
+}
+
+/** Liga a legenda [group], ou desliga todas com `null`. */
+internal fun selectCaption(player: Player, group: Tracks.Group?) {
+    val parameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, group == null)
+    if (group != null) parameters.setOverrideForType(androidx.media3.common.TrackSelectionOverride(group.mediaTrackGroup, 0))
+    player.trackSelectionParameters = parameters.build()
+}
+
+/**
  * Controles sobre o vídeo no modelo do app do YouTube: somem sozinhos, um
  * toque mostra/oculta, dois toques nas metades buscam ±10 s. Brilho (esquerda)
  * e volume (direita) são sliders verticais como no app da Netflix, visíveis
@@ -123,6 +148,7 @@ internal fun PlayerControls(
     onZap: ((Int) -> Unit)? = null,
     onInfo: (() -> Unit)? = null,
     onChannels: (() -> Unit)? = null,
+    onDigit: ((Int) -> Unit)? = null,
     // O painel e o cartão por cima do vídeo devolvem o foco para cá ao fechar.
     rootFocus: FocusRequester = remember { FocusRequester() },
 ) {
@@ -192,7 +218,6 @@ internal fun PlayerControls(
                 return@LaunchedEffect
             }
         }
-        // Carregando: o spinner ocupa o lugar do play; o foco fica no vídeo.
         focusPlayPending = false
     }
     // O player abre por cima do catálogo, na mesma composição: sem pedir o
@@ -249,6 +274,11 @@ internal fun PlayerControls(
             // Qualquer tecla com os controles na tela adia o auto-ocultar.
             .onPreviewKeyEvent { if (visible) poke(); false }
             .onKeyEvent { event ->
+                val digit = channelDigit(event.key.nativeKeyCode)
+                if (digit != null && onDigit != null) {
+                    if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) onDigit(digit)
+                    return@onKeyEvent true
+                }
                 val action = playerKeyAction(
                     keyCode = event.key.nativeKeyCode,
                     navigating = visible && !rootFocused,
@@ -347,17 +377,17 @@ internal fun PlayerControls(
                                 val languages = textGroups.map { it.getTrackFormat(0).language.orEmpty() }
                                 val current = textGroups.indexOfFirst { it.isSelected }.takeIf { captionsOn && it >= 0 }
                                 if (current == null) captionStart = com.streamworks.android.data.captionStart(languages, prefs.subtitleLanguage)
-                                val next = com.streamworks.android.data.nextCaption(languages.size, current, captionStart)
-                                val parameters = player.trackSelectionParameters.buildUpon()
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, next == null)
-                                if (next != null) {
-                                    parameters.setOverrideForType(androidx.media3.common.TrackSelectionOverride(textGroups[next].mediaTrackGroup, 0))
-                                    prefs.subtitleLanguage = languages[next]
+                                val many = languages.size > MAX_CYCLED_CAPTIONS
+                                val next = if (many && current != null) null
+                                    else com.streamworks.android.data.nextCaption(languages.size, current, captionStart)
+                                selectCaption(player, next?.let(textGroups::get))
+                                if (next != null) prefs.subtitleLanguage = languages[next]
+                                notice = when {
+                                    next == null -> "Legendas desativadas"
+                                    many -> "Legenda: ${captionLabel(textGroups[next])}. Outras ${textGroups.size - 1} em Configurações"
+                                    textGroups.size > 1 -> "Legenda: ${captionLabel(textGroups[next])} (${next + 1} de ${textGroups.size})"
+                                    else -> "Legenda: ${captionLabel(textGroups[next])}"
                                 }
-                                player.trackSelectionParameters = parameters.build()
-                                notice = if (next == null) "Legendas desativadas"
-                                    else "Legenda: ${textGroups[next].getTrackFormat(0).label ?: languages[next].ifBlank { "padrão" }}" +
-                                        if (textGroups.size > 1) " (${next + 1} de ${textGroups.size})" else ""
                             }
                         }
                         ControlIcon(Icons.Filled.Settings, "Configurações do player") { poke(); onSettings() }
@@ -369,13 +399,15 @@ internal fun PlayerControls(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (seekable) ControlIcon(Icons.Filled.Replay10, "Voltar 10 segundos", size = if (tv) 36 else 30) { poke(); seekBy(-DOUBLE_TAP_SEEK_MS) }
-                        // Carregando: o spinner do player ocupa o centro, como no YouTube.
-                        // Pausado em buffering, o play continua disponível.
-                        if (buffering && playWhenReady) Spacer(Modifier.size(if (landscape) 64.dp else 56.dp)) else Box(
+                        // Carregando: o spinner do player ocupa o centro, como no YouTube, e
+                        // o pausar fica dentro dele. Quando o botão saía da árvore, o foco do
+                        // controle pulava para "Voltar 10 segundos" (caixa, 2026-12-27).
+                        val loading = buffering && playWhenReady
+                        Box(
                             Modifier
                                 .size(if (landscape) 64.dp else 56.dp)
                                 .clip(CircleShape)
-                                .background(Color(0x66000000))
+                                .background(if (loading) Color.Transparent else Color(0x66000000))
                                 .focusRequester(playFocus)
                                 .focusHalo(if (landscape) 32 else 28)
                                 .clickable(enabled = player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)) {
@@ -388,7 +420,7 @@ internal fun PlayerControls(
                                 if (playWhenReady) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                 contentDescription = if (playWhenReady) "Pausar" else "Reproduzir",
                                 tint = Color.White,
-                                modifier = Modifier.size(if (landscape) 40.dp else 34.dp),
+                                modifier = Modifier.size(if (loading) 20.dp else if (landscape) 40.dp else 34.dp),
                             )
                         }
                         if (seekable) ControlIcon(Icons.Filled.Forward10, "Avançar 10 segundos", size = if (tv) 36 else 30) { poke(); seekBy(DOUBLE_TAP_SEEK_MS) }

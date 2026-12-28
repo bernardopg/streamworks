@@ -12,6 +12,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -64,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import com.streamworks.android.catalog.ChannelGroup
 import kotlinx.coroutines.delay
 
@@ -186,6 +190,45 @@ internal suspend fun requestFocusSoon(target: FocusRequester): Boolean {
         if (runCatching { target.requestFocus() }.getOrDefault(false)) return true
     }
     return false
+}
+
+// ---- Só áudio ------------------------------------------------------------
+
+/** Há som e nenhuma imagem; sem faixa nenhuma o conteúdo ainda está abrindo. */
+internal fun isAudioOnly(tracks: Tracks): Boolean =
+    tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.containsType(C.TRACK_TYPE_VIDEO)
+
+/** Rádio não tem imagem: sem isto a tela ficava preta, sem dizer o que toca. */
+@Composable
+internal fun AudioOnlyArt(player: Player, group: ChannelGroup) {
+    var audioOnly by remember(player) { mutableStateOf(isAudioOnly(player.currentTracks)) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) { audioOnly = isAudioOnly(tracks) }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    if (!audioOnly) return
+    // No terço de cima: o meio é do botão de pausar.
+    BoxWithConstraints(Modifier.fillMaxSize().testTag("audio-only"), contentAlignment = Alignment.TopCenter) {
+        val height = maxHeight
+        Column(
+            // Os controles e a sessão de mídia já anunciam o nome.
+            Modifier.padding(top = height * 0.1f).widthIn(max = 480.dp).clearAndSetSemantics { },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ChannelLogo(
+                logo = group.logo,
+                name = group.display_name,
+                fallbackKey = group.key,
+                modifier = Modifier.size(height * 0.24f).clip(RoundedCornerShape(16.dp)),
+                fallbackLogos = group.variants.map { it.logo },
+            )
+            Text(group.display_name, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 // ---- Lista de canais -----------------------------------------------------

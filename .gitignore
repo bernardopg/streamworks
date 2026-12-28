@@ -111,3 +111,6 @@ CLAUDE.md
 .codex
 
 htmlcov/
+
+# Inspeções visuais do app (capturas do aparelho do dono)
+/.report/

@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -15,8 +16,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -24,9 +27,15 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.util.concurrent.Futures
@@ -37,10 +46,12 @@ import com.streamworks.android.ui.ChannelListPanel
 import com.streamworks.android.ui.FormFactor
 import com.streamworks.android.ui.LocalFormFactor
 import com.streamworks.android.ui.PlayerControls
+import com.streamworks.android.ui.PlayerSettingsSheet
 import com.streamworks.android.ui.StreamworksTheme
 import com.streamworks.android.ui.TvFocusIndication
 import com.streamworks.android.ui.UpNext
 import com.streamworks.android.ui.UpNextPrompt
+import com.streamworks.android.ui.isAudioOnly
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -54,23 +65,44 @@ class PlayerPanelsTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     /** Player parado num ponto escolhido: o teste não depende de rede nem de codec. */
-    private class FixedPlayer(private val live: Boolean) : SimpleBasePlayer(Looper.getMainLooper()) {
+    private class FixedPlayer(private val live: Boolean, private val captions: Int = 0) : SimpleBasePlayer(Looper.getMainLooper()) {
         var positionMs = 0L
         var ended = false
+        var loading = false
+        private var wanted = true
+        private var parameters = TrackSelectionParameters.DEFAULT
+        private val texts = (1..captions).map { TrackGroup("t$it", Format.Builder().setSampleMimeType("text/vtt").setLanguage("l$it").setLabel("Língua $it").build()) }
+
+        /** Como no ExoPlayer: a faixa escolhida é a do override, se legendas não estão desligadas. */
+        private fun tracks() = Tracks(
+            texts.map { group ->
+                val on = C.TRACK_TYPE_TEXT !in parameters.disabledTrackTypes && group in parameters.overrides
+                Tracks.Group(group, false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(on))
+            },
+        )
+        val selected: String? get() = tracks().groups.firstOrNull { it.isSelected }?.getTrackFormat(0)?.label
         override fun getState(): State = State.Builder()
             .setAvailableCommands(Player.Commands.Builder().addAllCommands().build())
-            .setPlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-            .setPlaybackState(if (ended) Player.STATE_ENDED else Player.STATE_READY)
+            .setPlayWhenReady(wanted, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .setPlaybackState(if (ended) Player.STATE_ENDED else if (loading) Player.STATE_BUFFERING else Player.STATE_READY)
+            .setTrackSelectionParameters(parameters)
             .setPlaylist(
                 listOf(
-                    MediaItemData.Builder("item").setMediaItem(MediaItem.EMPTY)
+                    MediaItemData.Builder("item").setMediaItem(MediaItem.EMPTY).setTracks(tracks())
                         .setLiveConfiguration(if (live) MediaItem.LiveConfiguration.UNSET else null)
                         .setDurationUs(if (live) androidx.media3.common.C.TIME_UNSET else 1_800_000_000L).build(),
                 ),
             )
             .setContentPositionMs(positionMs)
             .build()
-        override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> = Futures.immediateVoidFuture()
+        override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+            wanted = playWhenReady
+            return Futures.immediateVoidFuture()
+        }
+        override fun handleSetTrackSelectionParameters(trackSelectionParameters: TrackSelectionParameters): ListenableFuture<*> {
+            parameters = trackSelectionParameters
+            return Futures.immediateVoidFuture()
+        }
         fun moveTo(position: Long, atEnd: Boolean = false) { positionMs = position; ended = atEnd; invalidateState() }
     }
 
@@ -204,5 +236,94 @@ class PlayerPanelsTest {
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.onNodeWithContentDescription("Fechar player").assertExists()
         compose.runOnIdle { assertEquals(1, played) }
+    }
+
+    @Composable
+    private fun Tv(content: @Composable () -> Unit) = StreamworksTheme {
+        CompositionLocalProvider(LocalFormFactor provides FormFactor.TV, LocalIndication provides TvFocusIndication) { content() }
+    }
+
+    /** O pausar saía da tela ao carregar, e o foco pulava para "Voltar 10 segundos". */
+    @Test
+    fun loadingKeepsThePauseButtonFocusedAndUsable() {
+        val player = FixedPlayer(live = false).apply { loading = true }
+        compose.setContent {
+            Tv {
+                PlayerControls(
+                    player, "Filme", "", landscape = true, casting = false, onClose = {}, onPip = null,
+                    onRotate = {}, onSettings = {}, castButton = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        val focused = { label: String ->
+            compose.waitUntil(5_000) { compose.onAllNodes(isFocused().and(hasContentDescription(label).or(hasAnyDescendant(hasContentDescription(label))))).fetchSemanticsNodes().isNotEmpty() }
+        }
+        focused("Pausar")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        focused("Reproduzir")
+        compose.runOnIdle { assertEquals(false, player.playWhenReady) }
+    }
+
+    @Test
+    fun captionButtonCyclesFewLanguagesButOnlyTogglesMany() {
+        val few = FixedPlayer(live = false, captions = 2)
+        val many = FixedPlayer(live = false, captions = 24)
+        var player by mutableStateOf(few)
+        compose.setContent {
+            Tv {
+                PlayerControls(
+                    player, "Filme", "", landscape = true, casting = false, onClose = {}, onPip = null,
+                    onRotate = {}, onSettings = {}, castButton = {},
+                )
+            }
+        }
+        fun press() {
+            compose.onNode(hasContentDescription("Ativar legendas").or(hasContentDescription("Desativar legendas"))).performClick()
+            compose.waitForIdle()
+        }
+        press()
+        compose.runOnIdle { assertEquals("Língua 1", few.selected) }
+        press()
+        compose.runOnIdle { assertEquals("Língua 2", few.selected) }
+        press()
+        compose.runOnIdle { assertEquals(null, few.selected) }
+
+        compose.runOnIdle { player = many }
+        press()
+        compose.runOnIdle { assertTrue(many.selected != null) }
+        compose.onNodeWithText("Outras 23 em Configurações", substring = true).assertExists()
+        press()
+        compose.runOnIdle { assertEquals(null, many.selected) }
+    }
+
+    /** A folha abria pela metade e as linhas de baixo recebiam o foco fora da tela. */
+    @Test
+    fun settingsSheetReachesTheLastLanguageAndTheReportRowOnScreen() {
+        val player = FixedPlayer(live = false, captions = 24)
+        var dismissed = 0
+        compose.setContent {
+            Tv { PlayerSettingsSheet(player, channels.first(), channels.first().primary.url, {}, {}, { dismissed++ }) }
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN, times = 40)
+        awaitFocusOn("Reportar fonte ruim e trocar")
+        compose.onNodeWithText("Reportar fonte ruim e trocar").assertIsDisplayed()
+        // Acima dela ficam os três tamanhos de legenda.
+        key(KeyEvent.KEYCODE_DPAD_UP, times = 4)
+        awaitFocusOn("Língua 24")
+        compose.onNodeWithText("Língua 24").assertIsDisplayed()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals("Língua 24", player.selected); assertEquals(1, dismissed) }
+    }
+
+    @Test
+    fun onlySoundWithoutImageCountsAsAudio() {
+        fun tracks(vararg mimes: String) = Tracks(
+            mimes.map { Tracks.Group(TrackGroup(Format.Builder().setSampleMimeType(it).build()), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true)) },
+        )
+        assertTrue(isAudioOnly(tracks("audio/mp4a-latm")))
+        assertTrue(!isAudioOnly(tracks("audio/mp4a-latm", "video/avc")))
+        assertTrue(!isAudioOnly(Tracks.EMPTY))
     }
 }

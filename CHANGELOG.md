@@ -47,6 +47,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   e em filmes, inclusive nos convertidos, e lembra a língua para o próximo
   título. Antes tocava sempre a primeira faixa.
 
+- Android TV: os números do controle trocam para o canal daquela posição na
+  lista, com o nome na tela antes da troca.
+- Android: rádio mostra a logo e o nome da estação no player, em vez da tela
+  preta, e o botão passa a ser "Ouvir".
+- Android: enquanto uma fonte demora a abrir, o player diz qual está tentando e
+  quantas há. A língua da legenda se escolhe também nos ajustes; com mais de
+  três, o botão de legenda só liga e desliga.
+
 ### Alterado
 
 - Cinema: o banco de filmes e séries publicado a cada run ficou 48% menor, com o
@@ -81,6 +89,22 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Android TV: os ajustes do player abrem inteiros. Antes abriam pela metade e as
+  linhas de baixo recebiam o foco fora da tela.
+- Android TV: a lista de addons rola até o fim com o controle também no aparelho
+  que só lê os addons. Antes parava no quinto.
+- Android: título de addon para depois de três fontes que não abrem e deixa a
+  escolha com quem assiste; depois de um 4K que falhou, tenta outra qualidade.
+  Antes passava minutos só com o círculo girando.
+- Android: o botão de pausar continua na tela, e com o foco, enquanto o vídeo
+  carrega.
+- Android TV: o contorno do cartão focado não encosta mais no nome, na
+  programação e no ano. No Cinema, o ano fica alinhado na fileira.
+- Android e servidor: sinopse e nome de addon com `&amp;` e outras entidades
+  HTML aparecem como texto normal.
+- Android: o filtro de país mostra o nome de todos os países, não o código.
+- Pipeline: a logo que uma fonte repete em canais sem relação entre si deixa de
+  ser usada. O canal recebe a logo dele ou fica com as iniciais.
 - Android TV: voltar de uma categoria leva o foco à categoria de onde se saiu,
   no topo da tela. Antes a lista ficava no meio e o foco pulava para o menu.
 - Android TV: "Compartilhar diagnóstico" sem nenhum app que receba o arquivo

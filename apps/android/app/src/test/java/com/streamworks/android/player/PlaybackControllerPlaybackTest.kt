@@ -229,14 +229,17 @@ class PlaybackControllerPlaybackTest {
         playback.setMedia(url("/filme-a"), "Filme", "", resumePlayback = true, progressKey = "vod:1")
         awaitPlaying()
         assertFalse("filme não é canal", playback.liveHasPlayed)
+        // Pausado: a saída de áudio falsa consome o filme inteiro de uma vez.
+        player.pause()
         player.seekTo(42_000)
-        awaitMain("salto feito") { player.playbackState == Player.STATE_READY && player.currentPosition >= 42_000 }
+        awaitMain("salto feito") { player.playbackState == Player.STATE_READY && player.currentPosition == 42_000L }
         playback.stopAndClear()
 
         // Outra fonte do mesmo título retoma do mesmo ponto.
         playback.setMedia(url("/filme-b"), "Filme", "", resumePlayback = true, progressKey = "vod:1")
+        // Antes de tocar, pelo mesmo motivo: depois a posição já pode ser a do fim.
+        assertEquals(42_000L, player.currentPosition)
         awaitPlaying()
-        assertTrue("posição ${player.currentPosition}", player.currentPosition in 42_000..60_000)
 
         // Quem termina o filme recomeça do início.
         player.seekTo(119_500)

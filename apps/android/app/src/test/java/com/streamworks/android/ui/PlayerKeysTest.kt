@@ -151,4 +151,13 @@ class PlayerKeysTest {
         assertEquals(1, zapIndex(list, fromHistory))
         assertEquals("c", zapTarget(list, fromHistory, 1)?.key)
     }
+
+    @Test
+    fun digitsComeFromBothKeyRowsAndNothingElse() {
+        assertEquals(0, channelDigit(KeyEvent.KEYCODE_0))
+        assertEquals(9, channelDigit(KeyEvent.KEYCODE_9))
+        assertEquals(7, channelDigit(KeyEvent.KEYCODE_NUMPAD_7))
+        assertEquals(null, channelDigit(KeyEvent.KEYCODE_STAR))
+        assertEquals(null, channelDigit(KeyEvent.KEYCODE_DPAD_CENTER))
+    }
 }

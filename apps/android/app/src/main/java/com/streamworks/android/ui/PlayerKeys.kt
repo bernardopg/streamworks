@@ -89,6 +89,13 @@ fun playerKeyAction(
     }
 }
 
+/** Algarismo da tecla, na fileira de números ou no teclado numérico; `null` para as outras. */
+fun channelDigit(keyCode: Int): Int? = when (keyCode) {
+    in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_0
+    in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> keyCode - KeyEvent.KEYCODE_NUMPAD_0
+    else -> null
+}
+
 /**
  * Passo da busca conforme a tecla é segurada: `repeatCount` cresce a cada
  * repetição do sistema (~20 por segundo), e o passo dobra a cada 10

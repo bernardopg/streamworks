@@ -51,6 +51,7 @@ import com.streamworks.android.catalog.Category
 import com.streamworks.android.catalog.CatalogSnapshot
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isRoot
@@ -443,6 +444,17 @@ class TvFocusTest {
         compose.onNodeWithText("Nome · 1").assertIsFocused()
     }
 
+    /** Só leitura, os cartões não têm botão: sem foco próprio a lista parava no quinto addon. */
+    @Test fun readOnlyAddonListScrollsToTheLastOne() {
+        val addons = (1..18).map { com.streamworks.android.data.InstalledAddon(id = "a$it", name = "Addon $it", description = "Descrição $it", version = "1.0.0") }
+        val vm = RemoteHubViewModel(compose.activity.application)
+        compose.setContent { Tv { com.streamworks.android.ui.AddonsScreen(RemoteHubState(addons = addons), vm, {}) } }
+        enterFromTop()
+        key(KeyEvent.KEYCODE_DPAD_DOWN, times = 24)
+        compose.onNodeWithText("Addon 18").assertIsDisplayed()
+        compose.onNode(isFocused() and hasAnyDescendant(hasText("Addon 18"))).assertExists()
+    }
+
     @Test fun trappedScreenRecoversFocusWhenTheFocusedItemDisappears() {
         var shown by mutableStateOf(true)
         compose.setContent {
@@ -815,6 +827,14 @@ class TvFocusTest {
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.runOnIdle { assertEquals("dois", shown.key) }
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("Assistir") and isFocused()).fetchSemanticsNodes().size == 1 }
+    }
+
+    @Test fun radioDetailsOfferToListenWithoutAVideoQuality() {
+        val station = group("RADIOFIXTURE", "Rádio Fixture", "fonte").copy(brand = "RADIO", quality = "SD")
+        compose.setContent { Tv { ChannelDetailsPage(station, false, {}, {}, {}, {}) } }
+        compose.onNodeWithText("Ouvir").assertExists()
+        compose.onNodeWithText("Assistir").assertDoesNotExist()
+        compose.onNodeWithText("SD").assertDoesNotExist()
     }
 
     // ---- Toque (celular): a página tem o próprio voltar ----------------------

@@ -61,6 +61,8 @@ class AddonContractVectorsTest {
             assertEquals(label, expect.getValue("p2p").jsonPrimitive.boolean, parsed.p2p)
             assertEquals(label, expect.getValue("configurable").jsonPrimitive.boolean, parsed.configurable)
             expect["logo"]?.let { assertEquals(label, it.jsonPrimitive.content, parsed.logo) }
+            expect["name"]?.let { assertEquals(label, it.jsonPrimitive.content, parsed.name) }
+            expect["description"]?.let { assertEquals(label, it.jsonPrimitive.content, parsed.description) }
         }
     }
 

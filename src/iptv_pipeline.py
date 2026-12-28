@@ -124,6 +124,7 @@ from iptv_logo import (
     logo_candidates,
     normalize_logo_reference,
     run_logo_scan,
+    shared_placeholder_logos,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -8615,7 +8616,7 @@ def _apply_logo_overrides(
 
     Por padrão só preenche atributos ausentes. URLs presentes em
     ``replace_existing`` tiveram a logo declarada comprovadamente inacessível e
-    podem substituí-la pelo fallback validado.
+    podem substituí-la pelo fallback validado; com fallback vazio, a perdem.
     """
     replace_existing = replace_existing or set()
     if not overrides:
@@ -8642,6 +8643,9 @@ def _apply_logo_overrides(
             tmp.unlink(missing_ok=True)
         changed_total += changed
     return changed_total
+
+
+_LOGO_ATTR_RE = re.compile(r'\s+tvg-logo="[^"]*"')
 
 
 def _logo_override_lines(
@@ -8679,17 +8683,15 @@ def _logo_override_lines(
                 continue
             logo = overrides.get(stripped)
             extinf = pending[0]
-            if logo:
+            if logo is not None:
                 if 'tvg-logo="' in extinf:
                     if stripped in replace_existing:
-                        pending[0] = re.sub(
-                            r'\s+tvg-logo="[^"]*"',
-                            f' tvg-logo="{escape_attr(logo)}"',
-                            extinf,
-                            count=1,
+                        attribute = f' tvg-logo="{escape_attr(logo)}"' if logo else ""
+                        pending[0] = _LOGO_ATTR_RE.sub(
+                            attribute.replace("\\", r"\\"), extinf, count=1
                         )
                         changed += 1
-                elif match := _EXTINF_HEAD_RE.match(extinf):
+                elif logo and (match := _EXTINF_HEAD_RE.match(extinf)):
                     head, sep, rest = match.groups()
                     glue = " " if sep == " " else ","
                     pending[0] = f'{head} tvg-logo="{escape_attr(logo)}"{glue}{rest}'
@@ -9003,6 +9005,23 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
         raise FileNotFoundError(f"playlist nao encontrada: {input_file}")
     source = SourceSpec(input_file.stem, str(input_file), "normalized", "logo", "logo")
     entries = list(iter_playlist_file(input_file, source))
+    # Logo que a fonte repete em canais sem relação entre si vale como ausente:
+    # o canal segue para os índices e, sem nada lá, fica com as iniciais.
+    placeholder_logos = shared_placeholder_logos(
+        (entry.title, logo)
+        for entry in entries
+        if (logo := str(entry.attrs.get("tvg-logo", "")).strip())
+    )
+    placeholder_urls: set[str] = set()
+    for entry in entries:
+        if str(entry.attrs.get("tvg-logo", "")).strip() in placeholder_logos:
+            del entry.attrs["tvg-logo"]
+            placeholder_urls.add(entry.url)
+    if placeholder_urls:
+        feedback(
+            f"logos: {len(placeholder_logos)} logos genéricas de fonte retiradas "
+            f"de {len(placeholder_urls)} streams"
+        )
     declared = [
         (entry, logo)
         for entry in entries
@@ -9498,11 +9517,13 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
                 )
 
     adopted_lines = 0
-    if DEFAULT_LOGO_ADOPT and adopted_logos and current_pipeline_run() is not None:
+    # Vazio tira o atributo: a logo genérica sai mesmo sem substituta.
+    overrides = {url: "" for url in placeholder_urls} | adopted_logos
+    if DEFAULT_LOGO_ADOPT and overrides and current_pipeline_run() is not None:
         # Só durante um daily (staging): as playlists ainda não foram publicadas
         # no snapshot, então a adoção entra na mesma geração atômica.
         adopted_lines = _apply_logo_overrides(
-            adopted_logos, replace_existing=replace_existing_logos
+            overrides, replace_existing=replace_existing_logos | placeholder_urls
         )
         feedback(
             f"logos: {len(adopted_logos)} streams adotaram logo acessível "
@@ -9582,6 +9603,8 @@ def scan_logos(input_file: Path | None = None) -> dict[str, object]:
             "adopted_logos": len(adopted_logos),
             "replaced_declared_logos": len(replace_existing_logos),
             "adopted_lines": adopted_lines,
+            "placeholder_logos": len(placeholder_logos),
+            "placeholder_logo_streams": len(placeholder_urls),
             "zero_access_hosts": len(zero_access_hosts),
             "suppressed_logo_observations": suppressed_observations,
             "suppressed_logo_hosts": len(suppressed_hosts),

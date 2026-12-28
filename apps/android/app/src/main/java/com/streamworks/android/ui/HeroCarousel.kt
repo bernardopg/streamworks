@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.streamworks.android.catalog.ChannelGroup
+import com.streamworks.android.catalog.isRadio
 import kotlinx.coroutines.delay
 
 /**
@@ -200,7 +201,7 @@ fun HeroTv(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     CountryBadge(current.country)
-                    QualityBadge(current.quality)
+                    if (!current.isRadio) QualityBadge(current.quality)
                     Text(
                         listOf(current.brand, current.group, sourcesLabel(remember(current) { SourceChoice.playableCount(current) }))
                             .filter { it.isNotBlank() }.distinct().joinToString("  ·  "),

@@ -68,6 +68,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import coil3.compose.AsyncImagePainter
 import com.streamworks.android.catalog.ChannelGroup
+import com.streamworks.android.catalog.isRadio
 import com.streamworks.android.data.GuideEntry
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.snapshotFlow
@@ -240,6 +241,9 @@ private val POSTER_BADGE_BAND = 32.dp
  */
 private val POSTER_W_TV = 216.dp
 
+/** Distância entre o texto do cartão e a borda do pôster na TV, para o contorno do foco não encostar nele. */
+internal val TV_CARD_TEXT_INSET = 4.dp
+
 @Composable
 fun PosterCard(
     group: ChannelGroup,
@@ -268,6 +272,10 @@ fun PosterCard(
     // e uma animação compostos por cartão sem efeito visível pelo controle, e
     // a composição de uma fileira nova é o que atrasa o quadro na caixa.
     val pressed = if (tv) false else interaction.collectIsPressedAsState().value
+
+    // O texto fica para dentro do pôster: o contorno do foco tem 3 dp e encostava
+    // na primeira letra do nome e da programação (caixa, 2026-12-27).
+    val textInset = if (tv) TV_CARD_TEXT_INSET else 0.dp
 
     Column(
         modifier
@@ -307,7 +315,7 @@ fun PosterCard(
                 Modifier.align(Alignment.BottomStart).padding(7.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                QualityBadge(group.quality)
+                if (!group.isRadio) QualityBadge(group.quality)
                 CountryBadge(group.country)
             }
             if (multi) {
@@ -336,7 +344,7 @@ fun PosterCard(
             }
         }
         if (!tv && savedProgress != null) ProgrammeBar(savedProgress)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = textInset), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 group.display_name,
                 modifier = Modifier.weight(1f).padding(end = 4.dp),
@@ -377,12 +385,12 @@ fun PosterCard(
             }
             guide.now?.let {
                 Text("Agora · ${it.title}", color = SW.TextSecondary, style = MaterialTheme.typography.labelLarge,
-                    maxLines = titleLines(), overflow = TextOverflow.Ellipsis)
+                    maxLines = titleLines(), overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = textInset))
             }
             guide.next?.let {
                 val prefix = if (guideTime != null) com.streamworks.android.data.formatClock(it.start) else "A seguir"
                 Text("$prefix · ${it.title}", color = SW.TextMuted, style = MaterialTheme.typography.labelLarge,
-                    maxLines = titleLines(), overflow = TextOverflow.Ellipsis)
+                    maxLines = titleLines(), overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = textInset))
             }
         }
         // TV: a segunda linha repetia o nome em maiúsculas ("SBT NEWS") ou
@@ -446,7 +454,7 @@ fun SearchResultRow(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                 CountryBadge(group.country)
-                QualityBadge(group.quality)
+                if (!group.isRadio) QualityBadge(group.quality)
                 if (group.qualities.size > 1) {
                     Text(group.qualities.joinToString("/"), color = SW.TextFaint, style = MaterialTheme.typography.labelSmall)
                 }

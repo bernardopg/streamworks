@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -24,6 +25,7 @@ import androidx.media3.common.Player
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.ChannelVariant
+import com.streamworks.android.ui.CHANNEL_NUMBER_DELAY_MS
 import com.streamworks.android.ui.VOD_ID_PREFIX
 import com.streamworks.android.data.GuideEntry
 import com.streamworks.android.data.GuideInfo
@@ -78,6 +80,8 @@ class PlayerOverlayTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 if (request.url.encodedPath in onAir) MockResponse.Builder().code(200).body(wav(60)).build()
+                else if (request.url.encodedPath == "/lenta") MockResponse.Builder().code(200).body(wav(60))
+                    .headersDelay(4, java.util.concurrent.TimeUnit.SECONDS).build()
                 else MockResponse.Builder().code(404).build()
         }
         server.start()
@@ -183,6 +187,13 @@ class PlayerOverlayTest {
         }
         throw AssertionError("$path não tocou: $state", timeout)
     }
+
+    /**
+     * Vence o prazo do número digitado. Ele corre no relógio do Compose, que no
+     * aparelho só anda um quadro (16 ms) por volta da espera: num emulador
+     * lento, os 1,8 s passavam dos 5 s de relógio real.
+     */
+    private fun passNumberDelay() = compose.mainClock.advanceTimeBy(CHANNEL_NUMBER_DELAY_MS)
 
     private fun key(code: Int) {
         pressKey(code)
@@ -304,5 +315,49 @@ class PlayerOverlayTest {
         compose.onNodeWithText("Canal Segundo").performClick()
         compose.runOnIdle { assertEquals(listOf("segundo"), played) }
         waitForPlayer(5_000) { compose.onAllNodesWithTag("channel-list").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun remoteDigitsGoToThatPositionOfTheList() {
+        onAir += "/canal"
+        val channels = listOf(card(source("/canal", "HD"))) +
+            (2..12).map { card(source("/c$it", "HD"), key = "c$it", name = "Canal $it") }
+        open(channels.first(), tv = true, channels = channels)
+        awaitPlaying("/canal")
+
+        key(KeyEvent.KEYCODE_1)
+        key(KeyEvent.KEYCODE_NUMPAD_2)
+        compose.onNodeWithText("Canal 12").assertExists()
+        passNumberDelay()
+        waitForPlayer(5_000) { played == listOf("c12") }
+
+        // Fora da lista: diz até onde ela vai e não troca.
+        key(KeyEvent.KEYCODE_9)
+        key(KeyEvent.KEYCODE_9)
+        compose.onNodeWithText("Esta lista vai até o 12").assertExists()
+        passNumberDelay()
+        waitForPlayer(5_000) { !shows("Esta lista vai até o 12") }
+        compose.runOnIdle { assertEquals(listOf("c12"), played) }
+    }
+
+    @Test
+    fun slowSourceSaysWhichOneIsOpening() {
+        open(card(source("/caida", "HD"), source("/lenta", "HD")), tv = true)
+        awaitText("Abrindo a fonte 2 de 2…")
+        // Com os controles na tela, o texto fica abaixo do botão, não atrás dele.
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForPlayer(5_000) { compose.onAllNodesWithContentDescription("Pausar").fetchSemanticsNodes().isNotEmpty() }
+        val pause = compose.onNodeWithContentDescription("Pausar").fetchSemanticsNode().boundsInRoot
+        val label = compose.onNodeWithText("Abrindo a fonte 2 de 2…").fetchSemanticsNode().boundsInRoot
+        assertTrue("texto em $label sob o botão em $pause", label.top >= pause.bottom)
+        awaitPlaying("/lenta")
+        waitForPlayer(5_000) { !shows("Abrindo a fonte 2 de 2…") }
+    }
+
+    @Test
+    fun soundWithoutImageShowsTheStationInsteadOfABlackScreen() {
+        onAir += "/radio"
+        open(card(source("/radio", "SD"), name = "Rádio Fixture"), tv = true)
+        waitForPlayer(15_000) { compose.onAllNodesWithTag("audio-only").fetchSemanticsNodes().isNotEmpty() }
     }
 }

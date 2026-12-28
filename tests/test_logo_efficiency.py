@@ -106,3 +106,78 @@ def test_malformed_host_cannot_abort_other_queues():
 
     urls = ["https://[invalid/logo", "https://tv.example/image"]
     assert list(_interleave_logo_hosts(urls)) == urls
+
+
+_MARKER = "https://fonte.example/marcador.jpg"
+_UNRELATED = [
+    "Alpha TV",
+    "Beira Rio",
+    "Cozinha Livre",
+    "Doc Mundo",
+    "Esporte Norte",
+    "Fazenda 24h",
+    "Gospel Sul",
+    "Horizonte",
+]
+
+
+def test_shared_logo_is_a_placeholder_only_across_unrelated_names():
+    network = "https://rede.example/rede.png"
+    rows = [(f"{name} • Brasil", _MARKER) for name in _UNRELATED]
+    rows += [
+        (f"Rede Fixture {city}", network)
+        for city in "Recife Natal Belém Manaus".split()
+    ]
+    rows += [
+        (f"Fixture {city} HD", network) for city in "Bauru Santos Sorocaba Jau".split()
+    ]
+    # Poucos nomes não provam nada, e o mesmo nome repetido conta uma vez só.
+    rows += [(name, "https://fonte.example/poucos.png") for name in _UNRELATED[:7]]
+    rows += [("Canal Único", "https://fonte.example/um.png")] * 20
+    # Só palavras genéricas também é um nome: não derruba a contagem.
+    rows += [("TV Brasil HD", _MARKER)]
+
+    assert logo.shared_placeholder_logos(rows) == {_MARKER}
+
+
+def test_scan_drops_placeholder_logo_and_adopts_the_real_one(project_env, monkeypatch):
+    current = project_env["current"]
+    lines = ["#EXTM3U"]
+    for number, name in enumerate(_UNRELATED):
+        lines.append(f'#EXTINF:-1 tvg-id="c{number}.br" tvg-logo="{_MARKER}",{name}')
+        lines.append(f"https://stream.example/{number}.m3u8")
+    lines.append(
+        '#EXTINF:-1 tvg-id="p.br" tvg-logo="https://fonte.example/p.png",Próprio'
+    )
+    lines.append("https://stream.example/proprio.m3u8")
+    playlist = current / "normalized.m3u"
+    playlist.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    index = logo.TvLogoIndex.from_paths(
+        ["countries/brazil/horizonte-br.png"], tree_sha="sha"
+    )
+    monkeypatch.setattr(pipeline, "load_tv_logo_index", lambda *_a, **_k: index)
+    asked: set[str] = set()
+
+    def fake_scan(**kwargs):
+        urls = set(kwargs["urls"])
+        asked.update(urls)
+        return {
+            url: logo.LogoResult(url, "accessible", "image/png", 9, "a" * 64, 200)
+            for url in urls
+        }
+
+    monkeypatch.setattr(pipeline, "run_logo_scan", fake_scan)
+    run = pipeline.PipelineRun.create([])
+    monkeypatch.setattr(pipeline, "current_pipeline_run", lambda: run)
+
+    report = pipeline.scan_logos(playlist)
+
+    assert (report["placeholder_logos"], report["placeholder_logo_streams"]) == (1, 8)
+    assert _MARKER not in asked
+    rewritten = playlist.read_text(encoding="utf-8")
+    assert _MARKER not in rewritten
+    assert '#EXTINF:-1 tvg-id="c0.br",Alpha TV' in rewritten
+    assert 'tvg-logo="https://fonte.example/p.png",Próprio' in rewritten
+    horizon = next(line for line in rewritten.splitlines() if "Horizonte" in line)
+    assert "horizonte-br.png" in horizon
