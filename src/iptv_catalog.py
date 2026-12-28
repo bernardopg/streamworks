@@ -1016,11 +1016,16 @@ def load_channel_countries(path: Path) -> dict[str, str]:
     O valor sai em minúsculas ("uk" vira "gb" pelo alias) para casar com o que
     ``classify_category`` escreve no catálogo.
     """
-    countries: dict[str, str] = {}
+    return {slug: country for country, slug, _note in _curation_rows(path)}
+
+
+def _curation_rows(path: Path) -> list[tuple[str, str, str]]:
+    """Linhas válidas da curadoria: ``(país, slug, nota)``."""
+    rows: list[tuple[str, str, str]] = []
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
-        return countries
+        return rows
     for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
@@ -1034,8 +1039,8 @@ def load_channel_countries(path: Path) -> dict[str, str]:
         country = _COUNTRY_ALIASES.get(raw_country, raw_country)
         if country not in _COUNTRY_LABELS:
             continue
-        countries[slug] = country
-    return countries
+        rows.append((country, slug, parts[2].casefold() if len(parts) == 3 else ""))
+    return rows
 
 
 @lru_cache(maxsize=4)
@@ -1055,6 +1060,10 @@ def channel_countries(path: Path | None = None) -> Mapping[str, str]:
     return _channel_countries_cached(str(target), stat.st_mtime_ns, stat.st_size)
 
 
+#: Avisos que as listas do iptv-org penduram no título e não são nome do canal.
+_LIST_TAG_RE = re.compile(r"\s*\[(?:not 24/7|geo-blocked)\]", re.I)
+
+
 def channel_country(
     title: str,
     tvg_id: str = "",
@@ -1072,11 +1081,42 @@ def channel_country(
     if not curated:
         return ""
     for slug in channel_lookup_slugs(
-        title, tvg_id=tvg_id, country_code="", source=source
+        _LIST_TAG_RE.sub("", title), tvg_id=tvg_id, country_code="", source=source
     ):
         if code := curated.get(slug):
             return code
     return ""
+
+
+#: Nota da curadoria que marca a emissora internacional de notícias e valor de
+#: ``IPTV_COUNTRY_SCOPE`` que a aceita.
+WORLD_NEWS = "world-news"
+
+
+@lru_cache(maxsize=4)
+def _world_news_cached(path: str, mtime_ns: int, size: int) -> dict[str, str]:
+    del mtime_ns, size  # a assinatura só existe para invalidar a entrada
+    return {
+        slug: country
+        for country, slug, note in _curation_rows(Path(path))
+        if note == WORLD_NEWS
+    }
+
+
+def world_news_country(title: str, source: str = "") -> str:
+    """País da emissora internacional de notícias, ou ``""`` se não for uma.
+
+    Só o título decide: listas copiam ``tvg-id`` de outro canal, e aqui ele
+    abriria o recorte de país para um canal qualquer.
+    """
+    try:
+        stat = COUNTRY_CURATION_PATH.stat()
+    except OSError:
+        return ""
+    marked = _world_news_cached(
+        str(COUNTRY_CURATION_PATH), stat.st_mtime_ns, stat.st_size
+    )
+    return channel_country(title, "", source, marked)
 
 
 _FLAG_RE = re.compile("([\U0001f1e6-\U0001f1ff])([\U0001f1e6-\U0001f1ff])")

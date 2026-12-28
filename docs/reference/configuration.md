@@ -702,6 +702,17 @@ blocos de filmes do acervo linear (`Filmes - <gênero>`) de fontes
 predominantemente brasileiras. O VOD segue separado. A classificação depende
 dos metadados, sem inspeção do conteúdo audiovisual.
 
+Para manter também as emissoras internacionais de notícias (Al Jazeera, BBC
+News, France 24, Euronews, DW...), acrescente `world-news`:
+`IPTV_COUNTRY_SCOPE=br,us-sports,world-news`. Ele aceita só as linhas de
+`config/channel_countries.txt` com a nota `world-news` no terceiro campo
+(`qa|al-jazeera|world-news`), reconhecidas pelo título, e grava em `tvg-country`
+o país da emissora, mesmo que a lista declare outro. Os demais canais desses
+países continuam fora, e canais generalistas da curadoria, como a RAI Italia, não
+têm a nota. Para incluir uma emissora, acrescente a linha com a nota. Sem
+`world-news` no ajuste, essas emissoras ficam fora do recorte por serem
+estrangeiras. O valor também funciona sem `us-sports`.
+
 Para voltar ao recorte anterior, use `br`. Incluir `us` libera o país inteiro.
 
 ### Rate limiting por host
