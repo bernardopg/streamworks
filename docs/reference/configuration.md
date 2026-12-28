@@ -398,7 +398,8 @@ Só 27% das entradas publicadas trazem `tvg-country`, então `regions` sozinho
 deixava os recortes por país quase vazios. `classified` usa a mesma
 `classify_category` da normalização, que reconstrói país e gênero a partir da
 curadoria de `channel_countries.txt`, do título, do sufixo do `tvg-id`, do grupo e
-da fonte:
+da fonte. Sem nenhum desses sinais, o nome de uma emissora brasileira conhecida
+(TV Senado, TV Câmara, RedeTV!) dá `br`:
 
 | Chave            | Valores                                                        |
 | ---------------- | -------------------------------------------------------------- |

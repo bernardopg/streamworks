@@ -175,6 +175,7 @@ def test_index_country_rescues_brazilian_channel_without_entry_signal(
     "TV Cultura" de uma lista sem sinal de país ficava ``unknown`` no
     normalize, mas o índice do Hub a resolve como BR pelo catálogo de
     referência. O filtro agora pergunta o país ao mesmo código do índice.
+    O exemplo é sintético: a TV Cultura passou a ser reconhecida antes (CAT-11).
     """
     import control_room_server
 
@@ -182,22 +183,22 @@ def test_index_country_rescues_brazilian_channel_without_entry_signal(
 
     def channel(entry, metadata):
         found = real(entry, metadata)
-        if found is not None and entry.title == "TV Cultura":
+        if found is not None and entry.title == "TV Exemplo":
             found["catalog"]["country"] = "br"
         return found
 
     monkeypatch.setattr(control_room_server, "_channel_from_entry", channel)
     monkeypatch.setenv("IPTV_COUNTRY_SCOPE", "br")
     _master(
-        '#EXTINF:-1 iptv-source="lista-mista" group-title="Abertos",TV Cultura\n'
-        "https://cultura.example/live.m3u8\n",
+        '#EXTINF:-1 iptv-source="lista-mista" group-title="Abertos",TV Exemplo\n'
+        "https://exemplo.example/live.m3u8\n",
         SEM_PAIS.format(n=1),
         AR.format(n=1),
     )
 
     report = pipeline.normalize_playlist(scope="linear")
 
-    assert _linear_urls() == ["https://cultura.example/live.m3u8"]
+    assert _linear_urls() == ["https://exemplo.example/live.m3u8"]
     assert report["country_from_index"] == 1
     assert report["dropped_country_scope"] == 2
 
