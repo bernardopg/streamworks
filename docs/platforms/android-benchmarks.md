@@ -1087,4 +1087,31 @@ de metadados. O launcher de TV e o banner continuam no manifesto.
 Em `benchmarkRelease` com `CompilationMode.Partial(BaselineProfileMode.Require)`,
 a mediana até o primeiro quadro foi de 1.616,1 ms e o p90 de CPU por quadro
 foi de 130,2 ms. O verificador do workflow aceitou o JSON das duas medições.
-Não houve rodada sem perfil nem medição no Moto G7 nesta coleta.
+
+### Medição em aparelho físico (2026-12-28)
+
+App de teste em release com R8. "Só o perfil" é `speed-profile`, o estado a que o
+Android chega sozinho depois de instalar; "compilação total" é `speed`.
+
+Caixa (Android 7.1.2, 1 GB), cinco aberturas a frio e 72 teclas de rolagem na tela
+Ao vivo:
+
+| Versão | Abertura (mediana) | Quadros lentos | p50 / p90 |
+| --- | --- | --- | --- |
+| Sem perfil, recém-instalado | 1.825 ms | 82% | 53 / 101 ms |
+| Sem perfil, compilação total | 1.610 ms | 60% | 36 / 61 ms |
+| **Só o perfil** | **996 ms** | 56% | 34 / 61 ms |
+
+A abertura fica abaixo da meta de 1,5 s. A fluidez não chega aos 10% de quadros
+lentos: o limite da caixa é a GPU, como na medição da ATV-09.
+
+Moto G7 (API 35), `tools/android_bench.sh phone`, medianas:
+
+| Versão | Abertura | Tela completa | Quadros lentos | p50 / p90 | PSS parado |
+| --- | --- | --- | --- | --- | --- |
+| 1.27.1 publicada, compilação total | 561 ms | 819 ms | 12,6% | 40 / 48 ms | 136 MB |
+| Candidata sem perfil, compilação total | 484 ms | 617 ms | 10,8% | 32 / 44 ms | 131 MB |
+| **Candidata, só o perfil** | **362 ms** | **493 ms** | 9,7% | 36 / 44 ms | 113 MB |
+
+A 1.27.1 é o app do dono, com outro catálogo e outros recentes: a comparação com
+ela é indicação. As duas candidatas usam os mesmos dados.

@@ -48,3 +48,6 @@ na execução noturna, sem prolongar os checks obrigatórios dos PRs. Metas no [
 - O Macrobenchmark local com perfil obrigatório passou nos dois cenários
   da API 37. O verificador do workflow aceitou o JSON real (mediana de
   1.616,1 ms até o primeiro quadro e p90 de CPU de 130,2 ms na rolagem).
+- 2026-12-28 — Medição física. Moto G7: abertura 484 → 362 ms, tela completa
+  617 → 493 ms e PSS 131 → 113 MB com o perfil. Caixa: 1.825 ms recém-instalada
+  → 996 ms. Tabelas em [android-benchmarks.md](../../docs/platforms/android-benchmarks.md).
