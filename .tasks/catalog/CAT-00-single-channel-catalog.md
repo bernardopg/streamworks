@@ -33,6 +33,10 @@ liberação parcial do cofre.
 - [x] [CAT-06](CAT-06-index-memory.md): Índice no host com memória e carga sob controle
 - [x] [CAT-07](CAT-07-editions.md): Edições do mesmo canal: card por país ou card global
 - [x] [CAT-08](CAT-08-android-display-names.md): Nomes de card no Android iguais aos do Hub
+- [ ] [CAT-09](CAT-09-cinema-order.md): Cinema e Programas abrem pelo que interessa, não por símbolos
+- [ ] [CAT-10](CAT-10-finished-sports-events.md): Esportes não mostra jogo encerrado e o contador não muda ao abrir
+- [ ] [CAT-11](CAT-11-channel-country-fixes.md): País certo para emissoras conhecidas
+- [ ] [CAT-12](CAT-12-overlapping-categories.md): América Latina e Canais Oficiais deixam de ser a mesma lista
 
 ## Critérios de aceite
 
