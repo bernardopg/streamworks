@@ -25,6 +25,11 @@ dois testes definitivos no mesmo run ou a carência inteira de falhas. De um dia
 para o outro saem de 4% a 8% das variantes, e sem esse desconto um limite de 1%
 seguraria todo daily. Acima de ``IPTV_PUBLISH_MAX_DEAD_PCT`` o desconto não
 vale: morte em massa costuma ser defeito nosso ou queda de rede.
+
+A placa de aviso ("OFFLINE", serviço encerrado) tem prova e teto próprios. Ela é
+reconhecida pelo conteúdo, não pela falta de resposta, e uma placa nova na lista
+tira centenas de canais de uma vez: somada às mortes do dia, passaria do teto e
+seguraria um daily bom.
 """
 
 from __future__ import annotations
@@ -52,6 +57,8 @@ POOL_FILE = "normalized.m3u"
 SCOPE_EXCLUDED_FILE = "scope_excluded.txt"
 #: Identidades (hash) que estavam no ar e morreram com prova nesta rodada.
 CONFIRMED_DEAD_FILE = "confirmed_dead.txt"
+#: Mesmo formato, para quem estava no ar e agora só mostra uma placa de aviso.
+NOTICE_SLATE_FILE = "notice_slates.txt"
 #: Teto (em %) de mortes provadas que a trava aceita descontar.
 DEFAULT_MAX_DEAD_PCT = 10.0
 
@@ -222,15 +229,17 @@ def _identity(url: str) -> bytes:
     return hashlib.sha256(canonicalize_stream_url(url).cache_key.encode()).digest()
 
 
-def write_confirmed_dead(directory: Path, urls: Iterable[str]) -> None:
+def write_confirmed_dead(
+    directory: Path, urls: Iterable[str], name: str = CONFIRMED_DEAD_FILE
+) -> None:
     """Grava a prova por hash; o endereço pode conter credencial."""
     lines = sorted(_identity(url).hex() + "\n" for url in urls)
-    (directory / CONFIRMED_DEAD_FILE).write_text("".join(lines), encoding="utf-8")
+    (directory / name).write_text("".join(lines), encoding="utf-8")
 
 
-def _confirmed_dead(directory: Path) -> set[bytes]:
+def _confirmed_dead(directory: Path, name: str = CONFIRMED_DEAD_FILE) -> set[bytes]:
     try:
-        text = (directory / CONFIRMED_DEAD_FILE).read_text(encoding="utf-8")
+        text = (directory / name).read_text(encoding="utf-8")
     except OSError:
         return set()
     return {
@@ -344,8 +353,13 @@ def evaluate(
                 }
     # As outras categorias já descontadas nunca chegaram ao pool; quem morreu
     # chegou e foi testado, então os conjuntos não se cruzam.
-    dead = (_confirmed_dead(candidate_dir) & old_ids) - new_ids if pool_after else set()
-    if dead and new_ids:
+    slates: set[bytes] = set()
+    for key, name in (("slates", NOTICE_SLATE_FILE), ("dead", CONFIRMED_DEAD_FILE)):
+        if not pool_after or not new_ids:
+            break
+        dead = (_confirmed_dead(candidate_dir, name) & old_ids) - new_ids - slates
+        if not dead:
+            continue
         count = len(dead)
         cap = max_dead_pct()
         accepted = count < eligible and count * 100 <= cap * eligible
@@ -354,7 +368,9 @@ def evaluate(
             eligible -= count
             before -= count
             drop = _drop_pct(before, after) or 0.0
-        result["dead"] = {
+            if key == "slates":
+                slates = dead
+        result[key] = {
             "confirmed": count,
             "limit_pct": cap,
             "accepted": accepted,
@@ -429,9 +445,14 @@ def message(run_id: str, guard: Mapping[str, Any]) -> str:
             f"perdas elegíveis: {_fmt(migration['missing'])} de "
             f"{_fmt(migration['eligible'])}"
         )
-    if dead := guard.get("dead"):
+    for key, label in (
+        ("slates", "Placas de aviso no lugar do canal"),
+        ("dead", "Mortes confirmadas por reteste"),
+    ):
+        if not (dead := guard.get(key)):
+            continue
         lines.append(
-            f"Mortes confirmadas por reteste: {_fmt(dead['confirmed'])}"
+            f"{label}: {_fmt(dead['confirmed'])}"
             + (
                 ""
                 if dead["accepted"]

@@ -638,6 +638,16 @@ conta da trava, até `IPTV_PUBLISH_MAX_DEAD_PCT` (10%) do publicado; a prova fic
 em `confirmed_dead.txt`, por hash, no staging do run. O que sumiu sem prova conta
 como perda. Um run segurado não altera a carência de falhas dos canais no ar.
 
+O canal que responde com uma **placa de aviso** ("OFFLINE", "Stream Not on Air",
+serviço encerrado) também sai. O vídeo abre e decodifica, então quem o reconhece
+é o preflight, pelas placas listadas em `src/notice_slates.py`. Quem está no ar
+ganha uma segunda leitura no mesmo run, com uma conexão por host, porque um
+painel cheio mostra a placa por alguns minutos. Quem continua com ela sai da
+conta da trava com prova (`notice_slates.txt`) e teto próprios, também de
+`IPTV_PUBLISH_MAX_DEAD_PCT`. A classe é `notice_slate`, e o canal volta a ser
+testado em até 3 dias. Para incluir uma placa, veja-a na tela e passe os
+primeiros bytes do vídeo por `keyframe_digest`.
+
 O inventário de VOD do mesmo merge (`vod-merged.m3u`) é a exceção: ele vai para
 `current/` mesmo com o daily segurado, porque o job semanal tem trava própria e
 leria a lista da véspera. Nesse job, os títulos publicados de uma origem que
