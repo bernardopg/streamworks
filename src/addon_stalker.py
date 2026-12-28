@@ -87,7 +87,7 @@ def account_url(portal: str, mac: str) -> str:
 def _secrets(account: str) -> re.Pattern[str]:
     """O que não pode aparecer em texto nenhum: o MAC e o host do portal."""
     portal, _, address = account.partition("#mac=")
-    mac = r"(?:[:.-]|%3A)?".join(address.split(":"))
+    mac = r"(?:[:.-]|%3A)?".join(map(re.escape, address.split(":")))
     host = re.escape(urlsplit(portal).hostname or "")
     return re.compile(rf"{mac}|(?<!\w){host}(?![\w-])", re.IGNORECASE)
 
