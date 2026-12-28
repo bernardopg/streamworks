@@ -63,6 +63,7 @@
 	# passam, como nas preferências.
 	@device_addons {
 		path /catalog/api/addons /catalog/api/addons/update /catalog/api/addons/remove /catalog/api/addons/refresh /catalog/api/addons/configure /catalog/api/addons/lists \
+			/catalog/api/addons/servers /catalog/api/addons/servers/* \
 			/catalog/api/addons/pair /catalog/api/addons/pair/status /catalog/api/addons/pair/send /catalog/api/addons/pair/finish
 		method POST
 	}
@@ -86,7 +87,7 @@
 	# aceita o bearer com o escopo padrão "catalog". Só POST, corpo pequeno;
 	# cookie e token de controle não passam, como nas preferências.
 	@device_playback {
-		path /catalog/api/playback-events
+		path /catalog/api/playback-events /catalog/api/addons/progress
 		method POST
 	}
 	handle @device_playback {

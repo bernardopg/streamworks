@@ -1,0 +1,45 @@
+{
+  "addons": [
+    {
+      "count": 1,
+      "id": "servidor.0123456789",
+      "message": "",
+      "name": "Casa",
+      "status": "ok"
+    }
+  ],
+  "hidden_adult": 0,
+  "ok": true,
+  "streams": [
+    {
+      "addon": "servidor.0123456789",
+      "addon_name": "Casa",
+      "audio": "",
+      "binge_group": "servidor.0123456789:Original 1080p",
+      "clear_keys": {},
+      "drm": "",
+      "expires": true,
+      "filename": "",
+      "headers": {},
+      "kind": "url",
+      "name": "Original 1080p",
+      "not_web_ready": false,
+      "playable": true,
+      "quality": "FHD",
+      "reason": "",
+      "size": 10240,
+      "subtitles": [
+        {
+          "id": "0",
+          "label": "Português",
+          "lang": "por",
+          "track": "/api/addons/subtitle?url=%2Fapi%2Faddons%2Fremote%2F0123456789.0.eJyLVipW0lFQ0g_LTEnNL9ZPy8zJTTUAAv1cQ_3g0qSSzJKc1GJ9I30D_eCSotTEXL3iohKlWADE1REy.e8262cf508a325ae025d83900982e704%2Flegenda.srt",
+          "url": "/api/addons/remote/0123456789.0.eJyLVipW0lFQ0g_LTEnNL9ZPy8zJTTUAAv1cQ_3g0qSSzJKc1GJ9I30D_eCSotTEXL3iohKlWADE1REy.e8262cf508a325ae025d83900982e704/legenda.srt"
+        }
+      ],
+      "title": "Filme 1080p · mp4 · h264 · aac",
+      "url": "/api/addons/remote/0123456789.1700043200.eJyLVipT0lFQ0g_LTEnNL9ZPy8zJTTUAAv3ikqLUxFy93AIT--KSxJLMZNuSotJUtdzUlMzE4PzSouRUzxTbXEO1gpzEyuDU4uLM_DygQLEhyDS4KSBOLlgILJGWmFOcGgsAotAk2Q.90453d1becc9e36e1da49ab6a6a6523f/video.mp4",
+      "web_ready": true
+    }
+  ]
+}

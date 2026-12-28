@@ -1,0 +1,8 @@
+{
+  "code": "AB12",
+  "expires_in": 900,
+  "flow": "login-sintetico",
+  "link": "https://plex.tv/link",
+  "ok": true,
+  "poll_seconds": 3
+}
