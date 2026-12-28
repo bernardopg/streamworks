@@ -891,13 +891,16 @@ def test_older_clients_get_no_relative_address(
     body = {
         "streams": [
             {"url": known["poster"], "playable": True},
+            # Fonte que se resolve depois (debrid) já vem na frente do torrent.
+            {"kind": "infoHash", "playable": False},
             {"url": "https://cdn.invalid/a.mp4", "playable": True},
         ]
     }
     remote_servers._for_older_clients(body)
-    assert [item.get("url") for item in body["streams"]] == [
-        "https://cdn.invalid/a.mp4",
+    assert [item.get("url", item.get("reason")) for item in body["streams"]] == [
         None,
+        "https://cdn.invalid/a.mp4",
+        remote_servers.OUTDATED_REASON,
     ]
 
 

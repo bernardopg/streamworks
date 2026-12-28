@@ -1170,12 +1170,12 @@ def _for_older_clients(body: dict[str, Any]) -> None:
     streams = body.get("streams")
     if not streams:
         return
-    for stream in streams:
-        if addon_contract.server_path(stream.get("url")):
-            del stream["url"]
-            stream.update(playable=False, reason=OUTDATED_REASON, subtitles=[])
-    # O que toca vem primeiro, como o agregador deixou.
-    streams.sort(key=lambda stream: not stream["playable"])
+    refused = [s for s in streams if addon_contract.server_path(s.get("url"))]
+    for stream in refused:
+        del stream["url"]
+        stream.update(playable=False, reason=OUTDATED_REASON, subtitles=[])
+    # Só as recusadas vão para o fim; a ordem das outras é do agregador.
+    body["streams"] = [s for s in streams if s not in refused] + refused
 
 
 def handle_get(
