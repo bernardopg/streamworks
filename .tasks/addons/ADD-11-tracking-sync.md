@@ -30,4 +30,4 @@ Continuar assistindo em qualquer aparelho e, para quem usa, scrobble em serviço
 
 ## Notas
 
-Desenho, decisões e limites em [addons.md](../../docs/architecture/addons.md).
+Desenho, decisões e limites em [library-sync.md](../../docs/architecture/library-sync.md).

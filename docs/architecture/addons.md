@@ -646,7 +646,7 @@ a lei bloqueiam não ganham contorno no app.
 | 8 | Motor de torrent no servidor (HTTP com `Range`) | contêiner próprio | ADD-08 |
 | 9 | Provedores embutidos: lista M3U, conta Xtream Codes, portal Stalker, guia XMLTV | Android standalone e Control Room | ADD-09 |
 | 10 | Servidores remotos: Jellyfin/Emby, Plex, WebDAV e SMB (NAS) | Control Room e Android | ADD-10 |
-| 11 | Progresso e listas: Trakt/SIMKL e sincronização entre aparelhos | Control Room, Hub, Android | ADD-11 |
+| 11 | [Progresso e listas](library-sync.md): Trakt/SIMKL e sincronização entre aparelhos | Control Room, Hub, Android | ADD-11 |
 | 12 | SDK, addon de exemplo, verificador e o catálogo do StreamWorks como addon | `tools/addon_sdk/`, `src/addon_check.py`, `src/addon_export.py`, docs | ADD-12 |
 | 13 | Ponte com o Kodi: addon de vídeo que consome o StreamWorks | repositório do addon | ADD-13 |
 | 14 | Testes de contrato, fuzzing, E2E e documentação de uso | tudo | ADD-14 |

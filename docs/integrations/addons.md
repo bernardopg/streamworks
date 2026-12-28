@@ -259,6 +259,46 @@ separadamente.
 - **Progresso:** o ponto em que você parou é do título (`addon:tipo:id`), não da
   fonte: trocar de fonte ou abrir por outro addon retoma do mesmo ponto. No
   Hub, o título aparece em "Continuar assistindo" no Cinema.
+- **Entre aparelhos:** pause num navegador ou no Hub desktop e continue no
+  outro que usa o mesmo servidor. A posição chega ao pausar, ao fechar e a cada
+  20 s; o outro aparelho a busca ao abrir a página, ao voltar para ela e a cada
+  minuto. O app Android ainda não envia nem lê a posição.
+- **Próximos episódios:** quando você termina um episódio, o seguinte aparece
+  nessa fileira do Cinema. Se parou no meio, a série fica em "Continuar
+  assistindo".
+
+## Trakt e SIMKL
+
+Opcional e desligado por padrão. Conectado, o servidor conta ao serviço quando
+você começa, pausa e termina um filme ou episódio, e o Cinema mostra a sua lista
+**Para assistir**.
+
+1. Crie um aplicativo na sua conta do Trakt ou do SIMKL.
+2. Em **Configurações → Ajustes → Segredos**, defina `TRAKT_CLIENT_ID` (e
+   `TRAKT_CLIENT_SECRET`, se o Trakt lhe deu um) ou `SIMKL_CLIENT_ID`.
+3. Em **Configurações → Biblioteca**, toque em **Conectar**, abra o endereço
+   mostrado e digite o código. A sua senha não passa pelo StreamWorks.
+
+| Regra | Detalhe |
+| --- | --- |
+| O que é enviado | Só título com id do IMDb ou do TMDB: os de addon que usam esses ids e os do catálogo com ficha. Canal ao vivo nunca é enviado |
+| Assistido | A partir de 80%. Antes disso, parar conta como pausa |
+| Serviço fora do ar | Os eventos esperam no servidor e saem quando ele volta, com a hora da entrega |
+| Pausar ou sair | Desmarque a opção para parar de enviar. **Desconectar** apaga o token e a fila do servidor; revogue também o aplicativo no site do serviço |
+| Lista "Para assistir" | Abre a ficha pelos seus addons, então precisa de um que conheça ids do IMDb |
+
+O recurso foi testado com serviços sintéticos, não com contas de verdade.
+
+## Exportar e importar a biblioteca
+
+Em **Configurações → Biblioteca**. O arquivo JSON leva favoritos, progresso e a
+lista de addons, sem endereço de stream, senha nem token.
+
+- **Importar** mostra antes o que muda e só acrescenta: nada é apagado, e no
+  progresso vale o registro mais novo de cada título.
+- Addon configurado, com caminho próprio na URL ou criado a partir de uma lista
+  sua vai só com o nome. Instale-o de novo com a sua URL.
+- Favorito importado volta a tocar quando o Hub encontra o canal no catálogo.
 
 ## Sua lista M3U ou conta Xtream
 
