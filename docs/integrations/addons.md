@@ -295,6 +295,17 @@ remove a lista, mas não a cria.
 | Guia | O `url-tvg` do cabeçalho da lista, o endereço informado no formulário ou, na conta Xtream, o `xmltv.php` do painel. Ele se soma ao guia do servidor pelo `tvg-id` do canal: o player mostra o programa atual e o próximo. Só canais com `tvg-id` entram, e o endereço do guia (que leva a credencial) não sai do servidor |
 | Programas anteriores (catch-up) | Na conta Xtream, canal com arquivo (`tv_archive` no `player_api.php`, até 7 dias) lista na ficha os programas que já passaram, pelo guia. Cada um toca pela URL `timeshift` do painel, no fuso que o próprio painel informa |
 
+### Pluto TV
+
+Em **Sua lista ou conta**, escolha **Pluto TV** e dê um nome; não há endereço
+para colar. Canais, logos e guia vêm direto da origem, na região do servidor,
+e cada abertura de canal usa uma sessão nova. Se a origem falhar, os canais já
+carregados continuam e o motivo aparece no cartão, sem afetar os outros addons.
+
+A opção só existe no Hub. O celular e a TV mostram e tocam o que o Hub criou.
+Samsung TV Plus, Plex, Tubi e Roku Channel não entraram; o motivo está no
+[levantamento](../architecture/addons.md#levantamento-das-outras-origens).
+
 ### Portal Stalker (experimental)
 
 Alguns provedores entregam um endereço de portal e pedem o MAC do aparelho,

@@ -19,8 +19,8 @@ Os canais FAST chegam hoje por listas de terceiros, que somem (um repositório c
 
 - [x] Levantar a API do Pluto TV e registrar a decisão em `docs/architecture/addons.md`. `api.pluto.tv/v2/channels` entrega canais, categoria, logo, fluxo HLS e programação numa chamada sem login; a API nova (`boot.pluto.tv` + `service-channels`) exige token de sessão por pedido e não traz nada a mais para este uso. Samsung TV Plus e Plex não foram levantados.
 - [x] Provedor embutido "Pluto TV" como addon interno: catálogo por categoria, stream HLS com os parâmetros de sessão e guia convertido para o índice do Hub. `src/addon_fast.py`, tipo `fast` no `ListStore` (`_load_fast`, `_guide_fetch`) e opção "Pluto TV" no formulário do Hub.
-- [ ] Mesmo molde para as outras origens que passarem no levantamento.
-- [ ] O pipeline deixa de depender das listas de terceiros dessas origens (`fetch_fast_pluto` já existe; unificar).
+- [x] Mesmo molde para as outras origens que passarem no levantamento. Samsung TV Plus, Plex, Tubi e Roku Channel foram reprovadas em 2026-12-28; motivos e fontes em `docs/architecture/addons.md`, "Levantamento das outras origens". As APIs e os termos oficiais não foram acessados: a rede da máquina os recusa.
+- [ ] O pipeline deixa de depender das listas de terceiros dessas origens (`fetch_fast_pluto` já existe; unificar). Parcial: `src/fast_pluto.py` é o cliente único e o M3U não mudou (`tests/test_fast_pluto.py`). As listas de terceiros seguem em `config/`, porque falta comparar os canais na máquina de cálculo (`docs/reference/configuration.md`, "Entradas do Pluto TV que ainda vêm de terceiros").
 
 ## Critérios de aceite
 
@@ -33,3 +33,4 @@ Os canais FAST chegam hoje por listas de terceiros, que somem (um repositório c
 
 - 2026-12-12: primeira fatia, só o Pluto TV. Ficam abertos: as outras origens (Samsung TV Plus, Plex), que precisam do próprio levantamento, e a unificação com o `fetch_fast_pluto` do pipeline, que usa a API com token e grava M3U para o daily.
 - O formulário do celular e da TV ainda não tem a opção; o aparelho mostra e toca o provedor criado pelo Hub (rótulo "Canais FAST").
+- 2026-12-28: levantamento das outras origens e cliente único. A troca das listas do Pluto em `config/` depende do dono.

@@ -459,6 +459,8 @@ streamworks discover-fast [--provider pluto] [--limit N]
 
 A região é inferida pelo IP de saída — combine com `ALL_PROXY`/Tor para gerar a
 lista de outro país. As URLs HLS são montadas com os `stitcherParams` da sessão.
+Origem com erro ou sem canal na região termina com erro e mantém o arquivo do dia.
+O cliente é o mesmo do provedor "Pluto TV" do Hub (`src/fast_pluto.py`).
 Exemplo de fluxo diário: `streamworks discover-fast && streamworks merge && streamworks validate`.
 
 ---

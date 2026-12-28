@@ -145,6 +145,50 @@ Na stack Docker, `tools/docker/setup_local.sh` (com
 nome ou URL. Uma linha já existente, mesmo comentada, é preservada para que uma
 implantação não reative quarentenas nem apague fontes adicionadas pela operação.
 
+### Entradas do Pluto TV que ainda vêm de terceiros
+
+O Pluto TV é a única origem FAST com cliente próprio (`src/fast_pluto.py`;
+levantamento em [`architecture/addons.md`](../architecture/addons.md)). Em
+2026-12-28 estas entradas ativas do repositório ainda dependem de quem publica
+a lista:
+
+| Arquivo | Entrada | Publicada por |
+| --- | --- | --- |
+| `sources.txt` | `br-pluto`, `mx-pluto`, `us-pluto`, `fr-pluto`, `it-pluto`, `de-pluto`, `uk-pluto` | iptv-org |
+| `sources.txt` | `br-iprtl-pluto` | iprtl |
+| `sources.txt` | `br-llorchico-pluto` | Llorchico |
+| `sources.txt`, só em parte Pluto | `br-newclews`, `global-freetv-zz-movies`, `global-prendly-nzm`, `br-rogerioronin-canais` | os donos das listas |
+| `epgs.txt` | `mjh-pluto-all`, `mjh-pluto-br` | i.mjh.nz |
+
+As listas mistas saíram do comentário de cada entrada; outra lista comunitária
+pode ter canal do Pluto sem dizer.
+
+Nenhuma foi trocada, porque falta provar que a origem direta entrega os mesmos
+canais:
+
+- `discover-fast` traz só a região do IP de saída, uma por vez. As listas
+  cobrem sete países;
+- nenhum job agendado chama `discover-fast`: tirar as listas hoje tiraria os
+  canais do daily;
+- `service-stitcher.clusters.pluto.tv`, `stitcher-ipv4.pluto.tv` e
+  `prd.pluto.tv` estão em `blocked_hosts.txt`. Se o boot indicar um deles, o
+  `normalize` descarta tudo o que o `discover-fast` gravou;
+- `profiles.json` escolhe por nome de fonte (`br-pluto`). A saída direta entra
+  como `pluto_br`, no grupo `fast-pluto`, e nenhum perfil a cita.
+
+Para conferir, na máquina de cálculo, e só então trocar:
+
+1. Rode `streamworks discover-fast` e compare os nomes e o id do canal no
+   caminho do fluxo de `data/raw/<data>/fast-pluto/pluto_br.m3u` com os de
+   `br-pluto` e `br-llorchico-pluto` do mesmo dia. O `tvg-id` não serve de
+   chave: cada lista pode usar o seu.
+2. Veja o host dos endereços gravados. Se estiver na lista de bloqueio, teste
+   uma amostra no player antes de tirar o bloqueio.
+3. Com os mesmos canais tocando, inclua `discover-fast` entre `fetch` e
+   `merge` no job, ponha `pluto_br` nos perfis e desative as entradas do
+   Brasil. A configuração em uso é a de `STREAMWORKS_CONFIG_DIR`, não a do
+   repositório.
+
 ### Quarentena, revive e arquivamento pelo operador
 
 Uma linha comentada com URL tem dois significados, e o pipeline os separa pela

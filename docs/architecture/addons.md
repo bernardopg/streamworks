@@ -420,9 +420,11 @@ ADD-20), tipo `fast` em `POST /api/addons/lists`
 - **Pluto TV:** `api.pluto.tv/v2/channels` devolve, numa chamada sem login,
   os canais da região do IP de saída do servidor, com categoria, logo,
   endereço HLS e a programação das próximas 12 horas.
-- **Fluxo:** o endereço vem com os campos de sessão em branco; cada carga
-  preenche um identificador de aparelho e de sessão próprios. A releitura a
-  cada 12 horas renova os dois.
+- **Fluxo:** o endereço vem com os campos de sessão em branco. Cada pedido de
+  stream preenche um identificador de aparelho e de sessão novos e leva
+  `expires: true`, o mesmo campo do portal Stalker: o player do Hub pede outro
+  endereço ao abrir e ao reconectar. A sessão nova é montada no servidor, sem
+  chamar a origem.
 - **Guia:** a programação da mesma resposta vira XMLTV na hora
   (`pluto_xmltv`) e entra no índice de guia das listas pelo id
   `<slug>.plutotv`.
@@ -433,8 +435,97 @@ Medido em 2026-12-12 a partir da máquina de cálculo: 189 canais em 22
 categorias, carga em 1,8 s, guia "agora" casado e 8 de 8 fluxos de uma
 amostra respondendo.
 
-Samsung TV Plus e Plex ficaram fora desta fatia: a origem de cada um precisa
-do mesmo levantamento (API, sessão, região e termos de uso) antes de entrar.
+#### Um cliente para o Hub e para o pipeline
+
+`src/fast_pluto.py` é o único código que fala com o Pluto TV: endereços,
+validação e conversão de canal e de programação. `src/addon_fast.py` monta os
+itens e o XMLTV do Hub; `fetch_fast_pluto` (`streamworks discover-fast`) grava
+o M3U do pipeline.
+
+- **Dois endereços, um formato:** o Hub usa o catálogo sem token
+  (`api.pluto.tv/v2/channels`) e o pipeline usa a sessão com token
+  (`boot.pluto.tv`). As duas respostas viram o mesmo `Channel`. O pipeline não
+  passou para o catálogo porque o servidor do fluxo e o logo vêm de campos
+  diferentes, e não foi possível provar contra o serviço real que os valores
+  são iguais. `tvg-id`, nome, grupo, logo e endereço são a identidade do canal.
+- **Transporte de quem chama:** o Hub usa a busca segura de `addon_fetch`. O
+  pipeline usa `http_text`, que segue `ALL_PROXY` para escolher a região; o
+  cliente confere os servidores que o boot indica (só `https` e sem
+  credencial, ou host liberado em `STREAMWORKS_ADDON_ALLOWED_HOSTS`) antes de
+  mandar o token.
+- **Identidade:** `tests/test_fast_pluto.py` compara, byte a byte, o M3U de
+  agora com o gravado pelo código anterior sobre a mesma resposta sintética.
+- **Mudou no pipeline:** região sem canal, JSON inválido ou resposta acima de
+  64 MB agora são erro e deixam o arquivo do dia como estava. Antes, a região
+  vazia gravava um M3U só com o cabeçalho.
+
+#### Levantamento das outras origens
+
+Feito em 2026-12-28. A regra: API pública da própria origem, sem login, sem
+contornar proteção e sem se passar por outro aplicativo. **Nenhuma das quatro
+passou**, então nenhum provedor novo entrou.
+
+**Limite do levantamento:** a rede da máquina usada recusa os endereços das
+quatro origens. Nenhuma API foi chamada e nenhum termo foi lido na página
+oficial. O que está abaixo vem de trechos devolvidos por busca e da
+documentação de projetos de terceiros. "Não confirmado" quer dizer que não
+apareceu fonte.
+
+| Origem | API pública documentada | O que os projetos de terceiros usam | Validade do endereço | Decisão |
+| --- | --- | --- | --- | --- |
+| Samsung TV Plus | Não encontrada | Espelho de terceiro para canais, logos e guia, e um encurtador para o fluxo; nenhum projeto visto fala com a Samsung [1][2] | Muda a cada abertura; prazo não confirmado [2] | Reprovada |
+| Plex | Não encontrada; um projeto chama o endereço de "API interna" [3] | Canais, grade e fluxo com `X-Plex-Token`, anônimo ou de conta [2][3][4] | Token anônimo de cerca de 6 horas, segundo a busca [4]; fluxo assinado a cada abertura [2] | Reprovada |
+| Tubi | Não encontrada | Canais tirados da página `/live`; guia e fluxo num endereço interno do site [2] | Fluxo assinado e curto, pedido a cada abertura; prazo não confirmado [2] | Reprovada |
+| Roku Channel | Não encontrada | Canais no endereço interno do site; o fluxo exige sessão anônima com estado e um pedido por abertura [2] | Assinado por abertura; prazo não confirmado [2] | Reprovada |
+
+| Origem | Países | Termos de uso |
+| --- | --- | --- |
+| Samsung TV Plus | 24 em 2022 [5]; lista atual não confirmada | Os termos dos EUA e do Reino Unido proíbem acesso automatizado (scripts, rastreadores) e fora da interface da Samsung, e limitam a região [6][7] |
+| Plex | Varia por país; lista não confirmada | Não confirmado: a busca não devolveu o texto oficial |
+| Tubi | EUA, Canadá, Reino Unido, Austrália e México, segundo um guia [8] | Robôs e rastreadores proibidos, segundo o resumo da ToS;DR [9] |
+| Roku Channel | EUA, Canadá e Reino Unido, segundo um guia [8] | Os termos do site proíbem robôs sem autorização [10]; os do canal limitam a aparelhos e players autorizados pela Roku [11] |
+
+Motivos da reprovação:
+
+- **Samsung TV Plus:** o que existe é lista e encurtador de terceiros, a
+  dependência que esta tarefa quer tirar. Falar direto com o serviço esbarra
+  nos termos.
+- **Plex:** depende de token do aplicativo num endereço interno, sem
+  documentação para uso externo. Há relatos de HTTP 403 no uso anônimo [12].
+- **Tubi:** seria extrair a página e usar o endereço interno do site, contra
+  os termos. Um projeto informa que o fluxo passou a pedir usuário e senha em
+  setembro de 2026 [13].
+- **Roku Channel:** exige reproduzir a sessão do player da Roku, e parte dos
+  canais tem DRM [14].
+
+**O Pluto TV e a mesma regra:** a versão europeia dos termos também exige
+autorização prévia para acesso por robô ou script [15], e o endereço do fluxo é
+montado com os campos do player web (`appName=web`). Um projeto afirma que os
+fluxos pedem token desde 2026-01-26 [16]; a medição de 2026-12-12, acima, tocou
+sem ele. O provedor já existia e ficou como estava: mantê-lo é decisão do dono.
+
+Uma origem volta à mesa se publicar API para terceiros ou der autorização por
+escrito.
+
+Fontes, consultadas em 2026-12-28 (as marcadas com "busca" só foram vistas em
+trecho): [1] <https://github.com/matthuisman/samsung-tvplus-for-channels>
+(busca); [2] <https://github.com/TheBinaryNinja/masqueradarr>;
+[3] <https://github.com/dpopham/plex-iptv-channels> (busca);
+[4] <https://github.com/BuddyChewChew/plex-alt-fast-channels> (busca);
+[5] <https://en.wikipedia.org/wiki/Samsung_TV_Plus> (busca);
+[6] <https://terms-us.samsungtvpm.com/US/TV_Plus_US_tos_202105_eng.html>
+(busca, versão de 2021);
+[7] <https://terms.samsungconsent.com/qr44tugzbt/TC/1.1/GBR/GBR_eng.html>
+(busca); [8] <https://livenettv.mn/guides/free-live-tv-apps-alternatives> e
+outros guias sem vínculo com as origens (busca);
+[9] <https://edit.tosdr.org/documents/7991> (busca);
+[10] <https://docs.roku.com/api/v1/published/tos/en/IE/text> (busca);
+[11] <https://docs.roku.com/published/therokuchannel-userstermsandconditions/en/us>
+(busca, cópia antiga); [12] <https://github.com/BuddyChewChew/plex> (busca);
+[13] <https://github.com/BuddyChewChew/tubi-scraper> (busca);
+[14] <https://github.com/kineticman/FastChannels/issues/95> (busca);
+[15] <https://legal.paramount.com/uk/en/plutotv/terms-of-use> (busca);
+[16] <https://github.com/4v3ngR/pluto_tv_scraper>.
 
 ### Portal Stalker
 
