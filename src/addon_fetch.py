@@ -20,6 +20,7 @@ entra na mensagem: URL de addon configurado costuma carregar token.
 from __future__ import annotations
 
 import http.client
+import io
 import ipaddress
 import os
 import re
@@ -27,7 +28,7 @@ import socket
 import ssl
 import time
 from collections.abc import Callable, Mapping
-from typing import BinaryIO
+from typing import Any, BinaryIO, cast
 from urllib.parse import urljoin, urlsplit
 
 USER_AGENT = "StreamWorks-addons/1"
@@ -171,18 +172,67 @@ def _connect_any(
     """
     failure: OSError = OSError("sem endereço para conectar")
     # Com mais de um endereço, nenhum pode gastar o prazo inteiro sozinho.
-    attempt = timeout
-    if timeout is not None and len(addresses) > 1:
-        attempt = min(timeout, CONNECT_ATTEMPT_SECONDS)
+    deadline = None if timeout is None else time.monotonic() + timeout
     for address in addresses:
+        # O prazo é do conjunto: três endereços mudos não somam três prazos.
+        left = None if deadline is None else deadline - time.monotonic()
+        if left is not None and left <= 0:
+            raise TimeoutError
+        attempt = left
+        if left is not None and len(addresses) > 1:
+            attempt = min(left, CONNECT_ATTEMPT_SECONDS)
         try:
             connection = socket.create_connection((address, port), attempt)
         except OSError as exc:
             failure = exc
             continue
-        connection.settimeout(timeout)
+        if deadline is not None:
+            connection.settimeout(max(deadline - time.monotonic(), 0.001))
         return connection
     raise failure
+
+
+class _DeadlineReader(io.RawIOBase):
+    """Leitura do socket em que cada espera vale só o que resta do prazo.
+
+    O timeout do socket recomeça a cada byte: um servidor que manda um byte de
+    vez em quando segurava a leitura muito além do prazo, no cabeçalho, no
+    tamanho de cada bloco ou no corpo.
+    """
+
+    def __init__(
+        self, sock: socket.socket, deadline: float, clock: Callable[[], float]
+    ) -> None:
+        self._sock = sock
+        self._raw = sock.makefile("rb", buffering=0)
+        self._deadline = deadline
+        self._clock = clock
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int | None:
+        remaining = self._deadline - self._clock()
+        if remaining <= 0:
+            raise TimeoutError
+        self._sock.settimeout(remaining)
+        return cast(io.RawIOBase, self._raw).readinto(buffer)
+
+    def close(self) -> None:
+        self._raw.close()
+        super().close()
+
+
+class _DeadlineSocket:
+    """O que ``HTTPResponse`` usa do socket: só ``makefile``."""
+
+    def __init__(
+        self, sock: socket.socket, deadline: float, clock: Callable[[], float]
+    ) -> None:
+        self._reader = _DeadlineReader(sock, deadline, clock)
+
+    def makefile(self, _mode: str) -> io.BufferedReader:
+        return io.BufferedReader(self._reader)
 
 
 class _PinnedHTTPConnection(http.client.HTTPConnection):
@@ -270,6 +320,13 @@ def _get(
             if tls
             else _PinnedHTTPConnection(host, port, addresses, remaining)
         )
+        connection.response_class = lambda sock, *args, **options: (  # type: ignore[assignment]
+            http.client.HTTPResponse(
+                cast(socket.socket, _DeadlineSocket(sock, deadline, clock)),
+                *args,
+                **options,
+            )
+        )
         response: http.client.HTTPResponse | None = None
         try:
             connection.request(
@@ -301,9 +358,8 @@ def _get(
             if declared.isdigit() and int(declared) > limit:
                 raise AddonFetchError("too_large")
             total = 0
+            # O prazo é conferido a cada leitura do socket (``_DeadlineReader``).
             while True:
-                if clock() > deadline:
-                    raise AddonFetchError("timeout")
                 chunk = response.read(min(_CHUNK, limit + 1 - total))
                 if not chunk:
                     break
