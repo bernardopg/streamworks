@@ -96,6 +96,23 @@ describe('AddonListForm', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ kind: 'fast', name: 'Pluto TV', provider: 'pluto' }))
   })
 
+  it('envia o portal Stalker com o aviso de experimental e limpa as credenciais', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(true)
+    render(<AddonListForm disabled={false} busy={false} onSubmit={onSubmit} />)
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: 'Portal Stalker' }))
+    expect(screen.getByRole('note')).toHaveTextContent(/Recurso experimental.*O portal entra desligado/)
+    for (const label of ['URL da lista', 'Servidor', 'Guia XMLTV (opcional)']) expect(screen.queryByLabelText(label)).not.toBeInTheDocument()
+    fill('Nome', ' Portal ')
+    fill('Endereço do portal', ' http://portal.exemplo.invalid/c/ ')
+    expect(screen.getByRole('button', { name: 'Adicionar' })).toBeDisabled()
+    fill('MAC do aparelho', ' 00:1a:79:ab:cd:ef ')
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }))
+    await waitFor(() => expect(screen.getByLabelText('MAC do aparelho')).toHaveValue(''))
+    expect(screen.getByLabelText('Endereço do portal')).toHaveValue('')
+    expect(onSubmit).toHaveBeenCalledWith({ kind: 'stalker', name: 'Portal', portal: 'http://portal.exemplo.invalid/c/', mac: '00:1a:79:ab:cd:ef' })
+  })
+
   it('o envio de arquivo aceita os formatos que o servidor lê', () => {
     render(<AddonListForm disabled={false} busy={false} onSubmit={vi.fn()} />)
     fireEvent.click(screen.getByRole('radio', { name: 'Arquivo' }))

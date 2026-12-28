@@ -29,6 +29,7 @@ import SubtitleControl from './SubtitleControl'
 import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiPlay, isElectron, isServerStream } from '@/api/client'
 import { probeStream } from '@/lib/streamProbe'
 import { LIVE_REOPEN_CONVERTED_MS, LIVE_REOPEN_TIMEOUT_MS, LiveSession, whenOnline } from '@/lib/liveRecovery'
+import { renewTemporaryUrl } from '@/lib/temporaryStream'
 import { formatPlaybackClock } from '@/lib/format'
 import { displayTitle, friendlySourceName, resolutionLabel, sourceLabels } from '@/lib/display'
 import { formatClock, useGuide } from '@/lib/guide'
@@ -336,6 +337,8 @@ export default function VideoPlayer({
   // voltar a uma que acabou de falhar.
   const triedSourcesRef = useRef<Set<string>>(new Set())
   const liveSessionRef = useRef(new LiveSession())
+  // Links que vencem já abertos aqui: repetir um deles só repete a falha.
+  const openedLinksRef = useRef<Set<string>>(new Set())
   // Reabre a fonte atual a partir de um temporizador, sem recriar o callback.
   const reloadRef = useRef<(jump?: { offset: number; total: number }) => void>(() => {})
   // AUD-19: a tentativa atual (abrir o canal ou "Tentar novamente"). Ela
@@ -488,7 +491,7 @@ export default function VideoPlayer({
     let url = channel.url.trim()
     // TS original quando o probe trocou para o HLS da mesma origem.
     let negotiatedFrom: string | null = null
-    const kind = detectKind(url)
+    let kind = detectKind(url)
     let playbackContext: string | undefined
     let proxied = proxyUrl(url)
 
@@ -512,8 +515,11 @@ export default function VideoPlayer({
       // Canal que já esteve no ar: volta sozinho, na melhor fonte disponível,
       // sem tela de erro. O teto de tentativas abaixo é da primeira abertura.
       if (!isVod && !recording && session.wasOnAir) {
-        const target = session.next(variants, channel.id, session.now())
-        if (target) {
+        // Esgotados os pedidos de link, só as fontes de endereço fixo seguem na volta.
+        const spent = Boolean(channel.temporary) && session.linksExhausted
+        const pool = spent ? variants?.filter(v => !v.temporary) : variants
+        const target = spent && !pool?.length ? null : session.next(pool, channel.id, session.now())
+        if (target && !(spent && target.id === channel.id)) {
           const variant = variants?.find(v => v.id === target.id)
           setStatus('loading')
           setConnectionNote(navigator.onLine === false ? 'Sem rede; o canal volta com ela…' : 'A transmissão caiu; reconectando ao vivo…')
@@ -523,7 +529,8 @@ export default function VideoPlayer({
               watchRef.current.meter.switched()
               onPlay(variant, 'inline', variants)
             } else reloadRef.current()
-          }, target.delayMs)
+          // Cada volta custa um pedido ao portal: elas se espaçam.
+          }, target.delayMs * (channel.temporary ? Math.max(session.linksAsked, 1) : 1))
           return
         }
       }
@@ -554,6 +561,73 @@ export default function VideoPlayer({
           ? `${msg} (${triedSourcesRef.current.size} fontes tentadas)`
           : msg,
       )
+    }
+
+    // Os caminhos de reserva são montados na abertura e guardam o endereço de
+    // então. Cada motor traduz o que recebeu para o link de agora; sem link que
+    // vence o mapa fica vazio e nada muda.
+    const replaced = new Map<string, string>()
+    const replaceLink = (from: string, to: string) => {
+      if (from === to) return
+      for (const [old, now] of replaced) if (now === from) replaced.set(old, to)
+      replaced.set(from, to)
+    }
+    const currentAddress = (address: string): string => {
+      for (const [old, now] of replaced) {
+        if (address === old) return now
+        const [before, after] = address.split(`url=${encodeURIComponent(old)}`)
+        if (after === '' || after?.startsWith('&')) return `${before}url=${encodeURIComponent(now)}${after}`
+      }
+      return address
+    }
+    // O canal foi ao ar com o link atual: ele já não serve para outra abertura.
+    let aired = false
+    // O link do portal vence: cada abertura e cada volta ao ar pede outro.
+    const renewLink = async (): Promise<boolean> => {
+      if (!channel.temporary || !session.renewLink()) return false
+      const request = new AbortController()
+      loadCleanupRef.current.push(() => request.abort())
+      try {
+        const renewed = await renewTemporaryUrl(channel.temporary, request.signal)
+        if (!stillCurrent()) return false
+        let address = renewed
+        if (negotiatedFrom) {
+          // Tocava o HLS da mesma origem: o do link novo sai de outra sonda.
+          const probe = await probeStream(renewed, channel.headers, { fresh: true })
+          if (!stillCurrent()) return false
+          if (probe.ok && probe.playbackUrl) address = probe.playbackUrl
+          replaceLink(negotiatedFrom, renewed)
+          negotiatedFrom = renewed
+        }
+        replaceLink(url, address)
+        url = address
+        proxied = proxyUrl(url, playbackContext)
+        openedLinksRef.current.add(renewed)
+        aired = false
+        return true
+      } catch { return false }
+    }
+    /** Passa ao próximo caminho da fonte; depois do ar, com link novo. */
+    const descend = (next: () => void) => {
+      if (!channel.temporary || !aired || next === finalError) { next(); return }
+      void renewLink().then(renewed => {
+        if (!stillCurrent()) return
+        if (renewed) next()
+        else finalError()
+      })
+    }
+    if (channel.temporary) {
+      if (fresh) session.resetLinks()
+      const listed = url
+      const renewed = await renewLink()
+      if (!stillCurrent()) return
+      // Sem link novo, o da ficha ainda vale uma tentativa, se ninguém o abriu.
+      if (!renewed && openedLinksRef.current.has(listed)) {
+        showError('O portal não entregou um link novo para este canal.')
+        return
+      }
+      openedLinksRef.current.add(url).add(listed)
+      kind = detectKind(url)
     }
 
     if (!url) {
@@ -746,6 +820,12 @@ export default function VideoPlayer({
       setStatus('loading')
       setConnectionNote(prev => prev.endsWith(RECONNECT_NOTE) ? prev : prev + RECONNECT_NOTE)
       afterNetwork(async () => {
+        if (channel.temporary) {
+          // O motor guarda o endereço antigo: outra carga pede o link e abre com ele.
+          autoLoadRef.current = true
+          reloadRef.current()
+          return
+        }
         // Pelo FFmpeg, uma lista ainda encerrada tocaria de novo os últimos
         // segundos, com cara de canal no ar.
         if (slowPath && fromList && session.live.has(channel.id)) {
@@ -777,6 +857,7 @@ export default function VideoPlayer({
           startupMs: performance.now() - attemptRef.current.start,
         })
       }
+      aired = true
       if (isVod || monitoringLive) return
       monitoringLive = true
       if (recorded()) recording = true
@@ -848,14 +929,15 @@ export default function VideoPlayer({
       playRequested = false
       originRefusing = false
       whenPlaying(() => {
-        if (navigator.onLine === false) afterNetwork(open, 0)
-        else open()
+        if (navigator.onLine === false) afterNetwork(() => descend(open), 0)
+        else descend(open)
       })
     }
 
-    const tryMpegTs = async (src: string, onFail: () => void, relay?: string) => {
+    const tryMpegTs = async (address: string, onFail: () => void, relay?: string) => {
       const mpegts = await loadMpegts()
       if (!stillCurrent()) return
+      const src = currentAddress(address)
       if (!mpegts.isSupported()) {
         onFail(); return
       }
@@ -876,7 +958,7 @@ export default function VideoPlayer({
         if (mpegtsRef.current) { destroyMpegts(mpegtsRef.current); mpegtsRef.current = null }
         recoverLive = finalError
         if (network && relay) viaProxy(src, 'mse', () => { void tryMpegTs(relay, onFail) })
-        else onFail()
+        else descend(onFail)
       }
       recoverLive = () => failOnce()
       reopenPath = fail => { void tryMpegTs(src, fail, relay) }
@@ -967,9 +1049,10 @@ export default function VideoPlayer({
       })
     }
 
-    const tryHls = async (src: string, onFail: () => void, onUnsupported = onFail, relay?: string, repeated = false) => {
+    const tryHls = async (address: string, onFail: () => void, onUnsupported = onFail, relay?: string, repeated = false) => {
       const Hls = await loadHls()
       if (!stillCurrent()) return
+      const src = currentAddress(address)
       if (!Hls.isSupported()) { onFail(); return }
       video.dataset.streamEngine = src.includes('/stream-transcode?') ? 'hls-ffmpeg' : 'hls'
       let failed = false
@@ -980,14 +1063,14 @@ export default function VideoPlayer({
           startupTimer = null
         }
       }
-      const failOnce = (fallback = onFail) => {
+      const failOnce = (fallback = onFail, step = descend) => {
         if (failed || !stillCurrent()) return
         failed = true
         clearStartupTimer()
         if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null }
         for (const cleanup of loadCleanupRef.current.splice(0)) cleanup()
         recoverLive = finalError
-        fallback()
+        step(fallback)
       }
       // Live travado ou encerrado tenta o próximo caminho da mesma fonte.
       recoverLive = () => failOnce()
@@ -998,7 +1081,8 @@ export default function VideoPlayer({
       stallTimeoutMs = converted ? LIVE_STALL_TIMEOUT_MS : DIRECT_STALL_TIMEOUT_MS
       const networkFailure = () => {
         if (!relay) { failOnce(); return }
-        failOnce(() => viaProxy(src, 'mse', () => { void tryHls(relay, onFail, onUnsupported) }))
+        // `viaProxy` pede o link depois de uma pausa ou da volta da rede.
+        failOnce(() => viaProxy(src, 'mse', () => { void tryHls(relay, onFail, onUnsupported) }), run => run())
       }
       const webTranscode = converted && !isElectron() && src.includes(`&clientId=${clientId}`)
       const hls = new Hls({
@@ -1057,7 +1141,7 @@ export default function VideoPlayer({
         setHlsLevels(data.levels.map(l => ({ height: l.height ?? 0, bitrate: l.bitrate ?? 0 })))
         setHlsCurrentLevel(-1)
         startPlayback()
-        startupTimer ??= window.setTimeout(failOnce, 8000)
+        startupTimer ??= window.setTimeout(() => failOnce(), 8000)
       })
       hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_e, data) => {
         const options = audioOptions(data.audioTracks)
@@ -1121,7 +1205,8 @@ export default function VideoPlayer({
       })
     }
 
-    const tryNative = (src: string, onFail: () => void, timeoutMs = 10000, retries = 0, noPicture?: () => void, relay?: string) => {
+    const tryNative = (address: string, onFail: () => void, timeoutMs = 10000, retries = 0, noPicture?: () => void, relay?: string) => {
+      const src = currentAddress(address)
       let failed = false
       let ready = false
       // A duração da saída do FFmpeg nada diz da transmissão; só a lista HLS diz
@@ -1168,7 +1253,7 @@ export default function VideoPlayer({
           tryNative(src, onFail, timeoutMs, retries - 1, noPicture)
           return
         }
-        onFail()
+        descend(onFail)
       }
       const onMediaError = () => { if (monitoringLive && !relay) lost(); else onErr(false) }
       // Metadados não comprovam decodificação; erros posteriores ainda precisam do fallback.
@@ -1197,7 +1282,7 @@ export default function VideoPlayer({
           if (failed || !stillCurrent()) return
           failed = true
           cleanup()
-          noPicture()
+          descend(noPicture)
         }))
       }
       loadCleanupRef.current.push(cleanup)
@@ -1209,9 +1294,10 @@ export default function VideoPlayer({
       startPlayback()
     }
 
-    const tryDash = async (src: string, onFail: (drm?: boolean) => void) => {
+    const tryDash = async (address: string, onFail: (drm?: boolean) => void) => {
       const dashjs = await loadDashjs()
       if (!stillCurrent()) return
+      const src = currentAddress(address)
       let failed = false
       // Referência local: os handlers abaixo podem disparar durante o próprio
       // initialize(), antes de dashRef receber o player. Liberar pelo ref
@@ -1232,7 +1318,8 @@ export default function VideoPlayer({
         if (dashRef.current === player) dashRef.current = null
         destroyDash(player)
         player = null
-        onFail(drm)
+        if (drm) onFail(true)
+        else descend(() => onFail())
       }
       recoverLive = () => failOnce()
       reopenPath = fail => { void tryDash(src, drm => { if (drm) onFail(true); else fail() }) }
@@ -1525,7 +1612,7 @@ export default function VideoPlayer({
         tryNormalizedHls()
       }
     }
-  }, [clientId, channel.url, channel.id, channel.source, channel.headers, channel.clear_keys, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod, closeWatch])
+  }, [clientId, channel.url, channel.id, channel.source, channel.headers, channel.clear_keys, channel.temporary, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod, closeWatch])
 
   // Trocar de canal (outro grupo de variantes) zera o histórico de tentativas;
   // alternar entre fontes do mesmo grupo preserva.
@@ -1558,19 +1645,23 @@ export default function VideoPlayer({
   }, [status, paused, buffering])
 
   const openMpv = useCallback(async () => {
-    loadSeqRef.current += 1
+    const seq = ++loadSeqRef.current
     destroyPlayers()
     setStatus('mpv')
     setErrorMsg('')
     setConnectionNote('Entregando stream para o mpv...')
     try {
+      const url = channel.temporary
+        ? await renewTemporaryUrl(channel.temporary, new AbortController().signal).catch(() => channel.url)
+        : channel.url
+      if (seq !== loadSeqRef.current) return
       if (window.electron) {
-        const result = await window.electron.mpvPlay(channel.url, channel.title, channel.headers, !isVod)
+        const result = await window.electron.mpvPlay(url, channel.title, channel.headers, !isVod)
         if (!result.ok) throw new Error(result.error || 'mpv não retornou sucesso')
         setConnectionNote('mpv abriu em uma janela externa')
       } else {
         // Modo web (iPad na LAN): o backend abre o mpv na máquina do servidor.
-        await apiPlay(channel.url, channel.title, !isVod)
+        await apiPlay(url, channel.title, !isVod)
         setConnectionNote('mpv abriu no desktop que roda o servidor')
       }
     } catch (err) {

@@ -300,7 +300,7 @@ def test_add_refuses_bad_input_and_leaves_nothing(
     lists: ListStore, download: FakeDownload
 ) -> None:
     with pytest.raises(AddonContractError, match="tipo"):
-        lists.add("stalker", "x", LIST_URL)
+        lists.add("desconhecido", "x", LIST_URL)
     with pytest.raises(AddonContractError, match="nome"):
         lists.add("m3u", "  ", LIST_URL)
     download.body = "<html>manutenção</html>"

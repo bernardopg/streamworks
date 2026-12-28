@@ -9,7 +9,7 @@ milestone: M8
 sprint: S04
 tags: [addons, iptv, android]
 related_tasks: [ADD-01]
-last_updated: 2026-12-12
+last_updated: 2026-12-28
 ---
 ## Descrição
 
@@ -19,7 +19,7 @@ O que todo player de IPTV aceita: o usuário cola a própria lista ou conta. Ent
 
 - [x] Lista M3U por URL ou arquivo, várias ao mesmo tempo, com atualização agendada e `M3uParser` existente. — servidor: `ListStore.add`/`add_file`, até 8 listas, releitura a cada 12 h (arquivo não se relê). Envio por `POST /api/addons/lists/upload`, gravado em disco aos poucos.
 - [x] Conta Xtream Codes (`player_api.php`): ao vivo, filmes, séries, EPG curto e catch-up (`timeshift`). — lista `m3u_plus`; guia pelo `xmltv.php`; arquivo por `get_live_streams` (`tv_archive`); programas anteriores na ficha do canal, tocando pela URL `timeshift` no fuso do painel (`server_info.time_now`).
-- [ ] Portal Stalker/MAG (MAC + URL), atrás de uma interface própria e desligado até ser testado com um portal sintético.
+- [x] Portal Stalker/MAG (MAC + URL), atrás de uma interface própria e desligado até ser testado com um portal sintético. — `src/addon_stalker.py`, conferido contra o portal sintético de `tests/support/stalker_portal.py` (`tests/test_addon_stalker.py`, `tests/test_addon_deadline.py`).
 - [x] Guia XMLTV do usuário somado ao guia do servidor; mapeamento por `tvg_id`. — `ListStore.guide_lookup` (dois índices `hub_guide.GuideIndex`: agora/depois e dias passados dos canais com arquivo); `/api/guide` completa o que o guia do servidor não tem, também pelo id do canal da lista.
 - [x] Credenciais cifradas no aparelho; no servidor, segredo (CFG-03). URLs com usuário e senha nunca em log. — servidor: a URL fica só em `data/addon_lists.db` (0600) e não sai em API, log ou erro. Aparelho: a URL da lista e da conta ficam em `LocalAddonRegistry` (`EncryptedSharedPreferences`, chave no Keystore); a tela recebe só nome e contagens.
 - [ ] Limites para a caixa de 1 GB: listas grandes em streaming, sem carregar tudo em memória. — servidor feito: pico de 1,7 MB de memória na carga, igual com 10 mil, 40 mil e 200 mil entradas (medido em 2026-12-08; `tests/test_addon_lists.py` confere dois tamanhos). Aparelho: `LocalListStore` lê linha a linha (linha com teto de 64 KB) e grava canais, filmes e episódios em arquivos na área privada; consultar é ler o arquivo do tipo pedido. Falta medir na caixa.
@@ -69,3 +69,8 @@ o `StreamWorks-addons/1` do baixador. Dois limites apareceram: a lista tem
 ADD-15), e nenhum canal traz `tvg-id`, então o guia do painel não casa por
 esse campo. O daily do pipeline não é lugar para conta: o validador abre
 dezenas de conexões por host e a conta aceita uma ou duas.
+
+2026-12-28: portal Stalker no servidor e no Hub, com prazo total por leitura e
+endereço do canal pedido só na hora de tocar. Nomes vindos do portal perdem
+etiquetas HTML e links antes de aparecer na tela. O prazo é conferido depois de
+cada bloco lido; não interrompe a escrita do bloco, que vai para arquivo local.

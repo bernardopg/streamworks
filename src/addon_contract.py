@@ -747,6 +747,9 @@ def parse_stream(item: object) -> dict[str, Any] | None:
         # DRM com servidor de licença (Widevine, PlayReady): não toca aqui.
         "drm": clean_text(hints.get("drm"), 24),
     }
+    if hints.get("expires") is True:
+        # ADD-09: o link vence; o app pede os streams de novo ao tocar.
+        stream["expires"] = True
     described = f"{stream['name']} {stream['title']} {stream['filename']}"
     stream["quality"] = stream_quality(described)
     stream["audio"] = stream_audio(described)

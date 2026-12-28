@@ -23,7 +23,7 @@ const RESOURCE_LABEL: Record<string, string> = {
   subtitles: 'legendas',
 }
 
-const LIST_KIND: Record<AddonListInfo['kind'], string> = { m3u: 'Lista M3U', xtream: 'Conta Xtream', file: 'Arquivo enviado', saimo: 'Lista do Saimo', fast: 'Canais FAST' }
+const LIST_KIND: Record<AddonListInfo['kind'], string> = { m3u: 'Lista M3U', xtream: 'Conta Xtream', file: 'Arquivo enviado', saimo: 'Lista do Saimo', fast: 'Canais FAST', stalker: 'Portal Stalker' }
 
 function listSummary(info: AddonListInfo): string {
   const parts = [
@@ -171,7 +171,7 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
       <AddonListForm
         disabled={!backendReady || addons.length >= limit}
         busy={busy}
-        onSubmit={input => run(() => createAddonList(input), input.kind === 'fast' ? 'Canais adicionados.' : input.kind === 'xtream' ? 'Conta adicionada.' : input.kind === 'file' ? 'Lista enviada.' : 'Lista adicionada.')}
+        onSubmit={input => run(() => createAddonList(input), input.kind === 'fast' ? 'Canais adicionados.' : input.kind === 'xtream' ? 'Conta adicionada.' : input.kind === 'stalker' ? 'Portal adicionado, ainda desligado. Marque Habilitado no cartão dele para usar.' : input.kind === 'file' ? 'Lista enviada.' : 'Lista adicionada.')}
       />
 
       <AddonTvForm disabled={!backendReady} />
@@ -228,6 +228,7 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
                       ? <span className="rounded-full border border-violet-400/30 bg-violet-500/10 px-2 py-0.5 text-[10px] font-bold text-violet-200">{LIST_KIND[list.kind] ?? 'Lista'}</span>
                       : <span className="font-mono text-[10px] text-ink-500">v{addon.version}</span>}
                     <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${health.tone}`}>{health.label}</span>
+                    {list?.kind === 'stalker' && <span className="rounded-full border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-200">Experimental</span>}
                     {addon.p2p && <span className="rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-200" title="Entrega torrents: o IP do servidor entra no enxame">P2P</span>}
                     {addon.adult && <span className="rounded-full border border-pink-400/30 bg-pink-500/10 px-2 py-0.5 text-[10px] font-bold text-pink-200">Adulto</span>}
                   </div>

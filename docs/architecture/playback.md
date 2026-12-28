@@ -55,6 +55,9 @@ player nativo. A lógica pura fica em `lib/liveRecovery.ts` e em
    No Android vale também com a tela apagada ou o app em segundo plano.
 3. **Dar a volta na lista.** Com todas caídas, tenta a que caiu há mais tempo a
    cada 5 s, sem tela de erro, por até 10 min.
+   No stream de link que vence (portal Stalker), a volta ao ar refaz a carga
+   com um link novo, e cada caminho de reserva usado depois do ar troca o
+   endereço antes de abrir. Os outros streams não passam por essa troca.
 4. **Sem rede**, espera a rede voltar sem gastar tentativa nem prazo.
 5. **Pausado**, espera o play. O canal que cai durante a pausa não volta a tocar
    sozinho, e a pausa durante a reabertura também vale.

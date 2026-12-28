@@ -68,6 +68,11 @@ it('liga catálogo, busca, ficha, reprodução e legenda do addon', async () => 
   expect(await api.sendPlaybackEvents([])).toBe(200)
 })
 
+it('adiciona o portal Stalker, que entra desabilitado', async () => {
+  const input = { kind: 'stalker', name: 'Meu portal', portal: 'http://portal.invalid/c/', mac: '00:1A:79:AB:CD:EF' } as const
+  expect((await api.createAddonList(input)).addon).toMatchObject({ name: 'Meu portal', enabled: false })
+})
+
 it('lê o addon que não respondeu e monta a nova tentativa só do que faltou', async () => {
   const contract = (name: string) => JSON.parse(readFileSync(resolve(__dirname, '../../../../../../tests/fixtures/contracts', name + '.json'), 'utf8'))
   const late = contract('addons-search-late').unanswered as api.AddonMiss[]
