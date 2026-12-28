@@ -423,14 +423,17 @@ e caixas de TV com 1 GB têm plano próprio em
 
 Na TV o app abre em modo de controle remoto: o foco anda pelo D-pad, com
 contorno no item focado, e nada depende de toque. Ele entra pelo launcher
-Leanback e roda a partir do Android 7.0, inclusive em caixas de 1 GB.
+Leanback e roda a partir do Android 7.0, inclusive em caixas de 1 GB. As
+capturas abaixo vêm de uma caixa de 1 GB com Android 7.1, ligada a um servidor
+de demonstração: canais, filmes e programação são inventados.
 
 <p align="center">
-  <img src="../assets/screenshots/android-tv-inicio.png" alt="Tela inicial do app na TV, com o canal em destaque focado pelo controle remoto" width="48%" />
-  <img src="../assets/screenshots/android-tv-busca.png" alt="Busca na TV com o teclado do próprio app e os resultados para cnn" width="48%" />
+  <img src="../assets/screenshots/android-tv-inicio.png" alt="Tela inicial do app na TV, com o menu lateral, os favoritos e os canais assistidos recentemente" width="48%" />
+  <img src="../assets/screenshots/android-tv-busca.png" alt="Busca na TV com os canais encontrados e o resultado focado pelo controle remoto" width="48%" />
 </p>
 <p align="center">
-  <img src="../assets/screenshots/android-tv-guia.png" alt="Painel do canal no player da TV, com o programa de agora, a barra de progresso e o próximo" width="48%" />
+  <img src="../assets/screenshots/android-tv-guia.png" alt="Ficha do canal na TV, com o programa de agora, a barra de progresso, o próximo programa e as fontes" width="48%" />
+  <img src="../assets/screenshots/android-tv-cinema.png" alt="Cinema na TV, com os pôsteres dos filmes, as abas de séries e programas e a ordem por destaques ou de A a Z" width="48%" />
 </p>
 
 | Tecla | No player |

@@ -42,8 +42,9 @@ celular. Desenho, medições e ordem no [plano](../../docs/platforms/android-tv-
 - [x] [ATV-21](ATV-21-refresh-feedback-active-chip.md): Atualizar dá retorno e o chip da categoria ativa fica visível
 - [x] [ATV-22](ATV-22-standalone-catalog-build.md): Montagem do catálogo no aparelho em segundos, não em meia hora
 - [x] [ATV-23](ATV-23-series-page-art-episodes.md): Página da série com capa e nome dos episódios
-- [ ] [ATV-24](ATV-24-release-visual-check.md): Inspeção visual da candidata à 1.28.0 na TV
-- [ ] [ATV-25](ATV-25-debug-build-codec-crash.md): App de depuração fecha num canal que a versão de publicação toca
+- [x] [ATV-24](ATV-24-release-visual-check.md): Inspeção visual da candidata à 1.28.0 na TV
+- [x] [ATV-25](ATV-25-debug-build-codec-crash.md): App de depuração fecha num canal que a versão de publicação toca
+- [ ] [ATV-26](ATV-26-row-offset-after-reorder.md): fileira do Ao vivo reabre deslocada quando a ordem dos canais muda
 
 ## Critérios de aceite
 
