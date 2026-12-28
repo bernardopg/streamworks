@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { configureAddon, createAddonList, fetchAddons, installAddon, refreshAddon, removeAddon, updateAddon } from '@/api/client'
+import { addRemoteServer, configureAddon, createAddonList, fetchAddons, installAddon, loginRemoteServer, refreshAddon, removeAddon, testRemoteServer, updateAddon } from '@/api/client'
 import { stashAddonLink } from '@/lib/addonLink'
 import type { AddonListInfo, AddonRecord } from '@/api/client'
 import AddonsPanel from './AddonsPanel'
@@ -13,6 +13,9 @@ vi.mock('@/api/client', () => ({
   updateAddon: vi.fn(),
   removeAddon: vi.fn(),
   refreshAddon: vi.fn(),
+  addRemoteServer: vi.fn(),
+  loginRemoteServer: vi.fn(),
+  testRemoteServer: vi.fn(),
   fetchDebridServices: vi.fn(async () => ({ ok: true, services: [] })),
 }))
 
@@ -86,6 +89,54 @@ describe('AddonsPanel', () => {
     expect(await screen.findByText('Lista relida.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Remover Minha lista' }))
     expect(await screen.findByText('Lista removida, com a credencial.')).toBeInTheDocument()
+  })
+
+  it('conecta, testa, entra de novo e remove um servidor remoto', async () => {
+    const server: AddonRecord = { ...addon, id: 'servidor.0123456789', name: 'Casa', description: 'Jellyfin 12.4.0: 2 bibliotecas.' }
+    const nas: AddonRecord = { ...server, id: 'servidor.9876543210', name: 'NAS', description: 'WebDAV: 1 biblioteca.' }
+    const info = { user: 'ana', credential: true, api_key: false, progress: true, partial: false, error: '' }
+    vi.mocked(fetchAddons).mockResolvedValue({
+      ok: true,
+      addons: [server, nas],
+      limits: { addons: 32 },
+      servers: {
+        [server.id]: { kind: 'jellyfin', ...info },
+        [nas.id]: { kind: 'webdav', ...info, user: '', credential: false, progress: false, partial: true, error: 'o addon respondeu HTTP 500' },
+      },
+    })
+    vi.mocked(addRemoteServer).mockResolvedValue({ ok: true, addon: server })
+    vi.mocked(testRemoteServer).mockResolvedValue({ ok: true, server: { product: 'Jellyfin', version: '12.4.0', libraries: ['Filmes'] } })
+    vi.mocked(loginRemoteServer).mockResolvedValue({ ok: true, addon: server })
+    vi.mocked(refreshAddon).mockResolvedValue({ ok: true, addon: server })
+    vi.mocked(removeAddon).mockResolvedValue({ ok: true })
+    render(<AddonsPanel backendReady={true} />)
+    expect(await screen.findByText('Usuário ana · credencial guardada · devolve o progresso')).toBeInTheDocument()
+    expect(screen.getByText('sem progresso no servidor')).toBeInTheDocument()
+    expect(screen.getByText(/passa do limite de leitura/)).toBeInTheDocument()
+    expect(screen.getByText(/Último teste ou leitura: o addon respondeu HTTP 500/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar Jellyfin, Emby, Plex ou WebDAV' }))
+    fireEvent.change(screen.getByLabelText('Nome do servidor'), { target: { value: 'Casa' } })
+    fireEvent.change(screen.getByLabelText('Endereço do servidor'), { target: { value: 'https://jf.exemplo.invalid' } })
+    fireEvent.change(screen.getByLabelText('Usuário do servidor'), { target: { value: 'ana' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar' }))
+    expect(await screen.findByText(/Servidor conectado/)).toBeInTheDocument()
+    expect(addRemoteServer).toHaveBeenCalledWith({ kind: 'jellyfin', name: 'Casa', url: 'https://jf.exemplo.invalid', username: 'ana', password: '' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Testar Casa' }))
+    expect(await screen.findByText('Casa respondeu: Jellyfin 12.4.0.')).toBeInTheDocument()
+    expect(testRemoteServer).toHaveBeenCalledWith({ id: server.id })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar de novo em Casa' }))
+    fireEvent.change(screen.getByLabelText('Usuário do servidor'), { target: { value: 'bia' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }))
+    expect(await screen.findByText('Credencial trocada.')).toBeInTheDocument()
+    expect(loginRemoteServer).toHaveBeenCalledWith(server.id, { username: 'bia', password: '' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Atualizar Casa' }))
+    expect(await screen.findByText('Bibliotecas relidas.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Remover Casa' }))
+    expect(await screen.findByText('Servidor removido, com a credencial.')).toBeInTheDocument()
   })
 
   it('adiciona uma lista M3U e uma conta Xtream pelo formulário', async () => {

@@ -65,6 +65,8 @@ describe('listImage', () => {
     expect(listImage('http://img.exemplo.invalid/a b.jpg')).toBe('/api/logo-proxy?url=http%3A%2F%2Fimg.exemplo.invalid%2Fa%20b.jpg')
     expect(listImage(' https://img.exemplo.invalid/a.jpg ')).toBe('https://img.exemplo.invalid/a.jpg')
     expect(listImage('')).toBe('')
+    // ADD-10: capa de servidor remoto vem como caminho do próprio backend.
+    expect(listImage('/api/addons/remote/a.0.b.c/imagem')).toBe('/api/addons/remote/a.0.b.c/imagem')
     expect(listImage(undefined)).toBe('')
     expect(listImage(null)).toBe('')
   })

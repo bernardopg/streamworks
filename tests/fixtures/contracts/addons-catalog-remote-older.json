@@ -1,0 +1,63 @@
+{
+  "addon": {
+    "count": 3,
+    "id": "servidor.0123456789",
+    "message": "",
+    "name": "Casa",
+    "status": "ok"
+  },
+  "has_more": false,
+  "items": [
+    {
+      "addon": "servidor.0123456789",
+      "background": "",
+      "description": "Sinopse sintética.",
+      "genres": [
+        "Drama"
+      ],
+      "id": "servidor:0123456789:movie:filme0000",
+      "imdb_rating": "7.2",
+      "name": "Filme 0000",
+      "poster": "",
+      "poster_shape": "poster",
+      "release_info": "2000",
+      "runtime": "10 min",
+      "type": "movie"
+    },
+    {
+      "addon": "servidor.0123456789",
+      "background": "",
+      "description": "Sinopse sintética.",
+      "genres": [
+        "Drama"
+      ],
+      "id": "servidor:0123456789:movie:filme0001",
+      "imdb_rating": "7.2",
+      "name": "Filme 0001",
+      "poster": "",
+      "poster_shape": "poster",
+      "release_info": "2001",
+      "runtime": "10 min",
+      "type": "movie"
+    },
+    {
+      "addon": "servidor.0123456789",
+      "background": "",
+      "description": "Sinopse sintética.",
+      "genres": [
+        "Drama"
+      ],
+      "id": "servidor:0123456789:movie:filme0002",
+      "imdb_rating": "7.2",
+      "name": "Filme 0002",
+      "poster": "",
+      "poster_shape": "poster",
+      "release_info": "2002",
+      "runtime": "10 min",
+      "type": "movie"
+    }
+  ],
+  "next_skip": 3,
+  "ok": true,
+  "unanswered": []
+}
