@@ -1,7 +1,7 @@
 ---
 id: SITE-01
 title: "Site: capturas novas com o player do StreamWorks em destaque"
-status: In Progress
+status: Done
 assignee: bernardopg
 priority: Medium
 milestone: M7
