@@ -56,6 +56,12 @@ repos:
         entry: .venv/bin/python -m pytest tests -q --tb=short -W error
         language: system
         args:
+          # pytest-xdist: instalação no cabeçalho de
+          # .github/ci-tools/requirements-xdist.txt.
+          - -n
+          - auto
+          - --dist
+          - worksteal
           - --ignore=tests/test_benchmarks.py
           - --cov=src
           - --cov-branch

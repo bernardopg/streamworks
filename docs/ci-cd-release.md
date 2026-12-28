@@ -185,7 +185,9 @@ juntos; se uma versão nova trouxer uma dependência que não está no arquivo, 
 `docker-deps`, o `portable-python` ou o `pip-audit` falham no próprio PR, e o
 arquivo é regenerado com `uv pip compile --generate-hashes` (comando no
 cabeçalho de cada arquivo). `requirements-dev.txt` fixa só versão: é ambiente
-de CI e desenvolvimento, nunca é distribuído.
+de CI e desenvolvimento, nunca é distribuído. O
+`.github/ci-tools/requirements-xdist.txt` é instalado por cima dele com
+`--no-deps`, por isso não repete o pin do `pytest`.
 
 ## Matriz de versões suportadas
 
@@ -197,7 +199,8 @@ de CI e desenvolvimento, nunca é distribuído.
 | Java | 27 (Temurin, `setup-android`) | Roda o Gradle; AGP 9.5 + Kotlin 2.4 compilam com `JavaVersion.VERSION_26` |
 
 O job `pytest` mede cobertura no piso. O `pytest-versions` repete a suíte
-na versão mais nova do Python.
+na versão mais nova do Python. Os dois usam `pytest-xdist` com um processo por
+núcleo do runner (`-n auto --dist worksteal`).
 
 ## Ensaio do pipeline em contêiner
 

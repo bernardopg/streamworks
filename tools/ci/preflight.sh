@@ -114,7 +114,13 @@ fi
 
 if [ "$RUN_PYTHON" -eq 1 ]; then
   step "pytest com piso de cobertura (93%)"
-  run "$PY" -m pytest tests -q --tb=short -W error \
+  # O pytest-xdist não vem no extra `dev`: o pin com hash é o mesmo do CI.
+  if [ "$RUN_LIST" -eq 0 ] && ! "$PY" -c 'import xdist' 2>/dev/null; then
+    echo "erro: pytest-xdist ausente no .venv. O comando está no cabeçalho de" \
+      ".github/ci-tools/requirements-xdist.txt" >&2
+    exit 2
+  fi
+  run "$PY" -m pytest tests -q --tb=short -W error -n auto --dist worksteal \
     --ignore=tests/test_benchmarks.py \
     --cov=src --cov-branch --cov-fail-under=93 --cov-report=term
 fi

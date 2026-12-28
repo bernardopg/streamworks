@@ -224,9 +224,11 @@ jobs:
       # são a única prova de que 3.11 continua funcionando. O topo da matriz é
       # coberto por `pytest-versions`.
       - uses: ./.github/actions/setup-python-env
+      # Um processo por núcleo; `worksteal` redistribui a fila de quem atrasa.
+      # O pytest-cov soma os processos antes de conferir o piso.
       - name: pytest (gate de 93% com branch coverage)
         run: |
-          pytest tests -q --tb=short -W error \
+          pytest tests -q --tb=short -W error -n auto --dist worksteal \
             --ignore=tests/test_benchmarks.py \
             --junitxml=pytest-report.xml --cov=src --cov-branch \
             --cov-fail-under=93 --cov-report=xml --cov-report=lcov:python.lcov \
@@ -267,7 +269,7 @@ jobs:
           python-version: "3.15"
       - run: python --version
       - run: |
-          pytest tests -q --tb=short -W error \
+          pytest tests -q --tb=short -W error -n auto --dist worksteal \
             --ignore=tests/test_benchmarks.py --junitxml=pytest-report.xml
 
   python-benchmarks:
