@@ -482,6 +482,17 @@ passou no teste diz isso ("FHD · lista · Falhou"). O proxy de stream libera
 as URLs do índice, e o proxy de logo, os logos dos cards. `GET
 /api/catalog.m3u?<filtros>` exporta qualquer combinação como playlist.
 
+Jogo encerrado sai de todas essas rotas (`sports_events.py`). O nome do canal
+de Esportes diz a data e a hora ("Time A x Time B 27/12 às 21h30"); seis horas
+depois, a fonte deixa de aparecer e de contar. Sem data confiável o canal fica,
+e na dúvida entre dia/mês e mês/dia, ou sobre o fuso, vale a leitura que termina
+mais tarde. O ETag muda quando um jogo termina. A busca por chave
+(`/api/channel-groups/lookup`) mantém os encerrados, para o favorito não sumir.
+
+`/api/categories` conta o mesmo conjunto que `/api/channel-groups` lista. Quem
+lista com `country=XX` pede as categorias com o mesmo `country=XX`; sem ele, a
+contagem é de todos os países.
+
 Sem índice (ou com índice de outro run), vale o `ChannelStore` de antes. O
 Android segue no catálogo móvel; consumir esta API é o passo seguinte.
 

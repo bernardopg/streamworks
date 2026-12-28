@@ -4676,19 +4676,27 @@ def _live_view(
 
 def _warm_catalog(store: ChannelStore) -> None:
     """Carrega no boot o que responde às telas: o índice ou, sem ele, a loja."""
-    index = _active_channel_index()
+    index = _request_index("playlists=functional")
     if index is None:
         store.refresh()
         return
-    _live_view(index, *_live_selection("functional")).facets(channel_index.Filters())
+    index.facets(channel_index.Filters())
 
 
-def _request_index(query: str) -> channel_index.ChannelIndex | None:
+def _request_index(
+    query: str, *, ended: bool = False
+) -> channel_index.ChannelIndex | None:
+    """Índice das listas pedidas, sem os jogos que já terminaram (CAT-10).
+
+    ``ended`` mantém os encerrados: a busca por chave atende favoritos e
+    histórico, que não somem quando o jogo acaba.
+    """
     index = _active_channel_index()
-    selection = parse_qs(query).get("playlists")
-    if index is None or not selection:
-        return index
-    return _live_view(index, *_live_selection(selection[0]))
+    if index is None:
+        return None
+    if selection := parse_qs(query).get("playlists"):
+        index = _live_view(index, *_live_selection(selection[0]))
+    return index if ended else index.ongoing(time.time())
 
 
 def _active_channel_index() -> channel_index.ChannelIndex | None:
@@ -4939,17 +4947,23 @@ def _index_group(
 
 
 def _index_categories(
-    index: channel_index.ChannelIndex, *, filtered: bool = False
+    index: channel_index.ChannelIndex, *, filtered: bool = False, country: str = ""
 ) -> list[dict]:
-    """Abas = categorias com canais funcionando, mais destaque e "todos"."""
-    filters = channel_index.Filters()
+    """Abas = categorias com canais funcionando, mais destaque e "todos".
+
+    ``country`` é o filtro de ``/api/channel-groups``: quem lista as categorias
+    com um país recebe aqui o mesmo total da lista (CAT-10).
+    """
+    filters = _index_filters({"country": country})
     counts = {item["value"]: item["count"] for item in index.facets(filters)["genre"]}
     tabs = [
         {
             "slug": "destaque",
             "title": "Em Destaque",
-            "count": len(_index_featured_groups(index, channel_index.Filters()))
-            if filtered
+            "count": len(
+                _index_featured_groups(index, _index_filters({"country": country}))
+            )
+            if filtered or country
             else 24,
         }
     ]
@@ -8253,7 +8267,7 @@ def _playlists_payload(store: ChannelStore | None = None) -> dict:
         )
     index = _active_channel_index()
     if index is not None:
-        live = _live_view(index, *_live_selection("functional"))
+        live = _live_view(index, *_live_selection("functional")).ongoing(time.time())
         # Contar canais distintos depois da filtragem. O M3U também inclui
         # filmes e várias fontes da mesma emissora.
         working = live.query(channel_index.Filters(), limit=len(live.cards)).cards
@@ -8271,7 +8285,7 @@ def _playlists_payload(store: ChannelStore | None = None) -> dict:
                 item["live_entries"] = len(
                     {by_url[url] for url in urls if url in by_url}
                 )
-        us = _live_view(index, *_live_selection("us-sports"))
+        us = _live_view(index, *_live_selection("us-sports")).ongoing(time.time())
         items.append(
             {
                 "slug": "us-sports",
@@ -9117,17 +9131,20 @@ def make_handler(
                 and (index := _request_index(parsed.query)) is not None
             ):
                 categories_index = index
+                categories_query = _flat_query(parse_qs(parsed.query))
+                categories_country = categories_query.get("country", "")
                 _index_route(
                     self,
                     index,
                     parsed.path,
-                    {},
+                    {"country": categories_country} if categories_country else {},
                     lambda: {
                         "ok": True,
                         "run_id": categories_index.run_id,
                         "categories": _index_categories(
                             categories_index,
-                            filtered="playlists" in parse_qs(parsed.query),
+                            filtered="playlists" in categories_query,
+                            country=categories_country,
                         ),
                         "source": "channel_index",
                     },
@@ -9171,7 +9188,7 @@ def make_handler(
             if parsed.path == "/api/channel-groups/lookup":
                 lookup_query = parse_qs(parsed.query)
                 keys = _lookup_keys(lookup_query.get("keys", [""])[0])
-                index = _request_index(parsed.query)
+                index = _request_index(parsed.query, ended=True)
                 if index is not None:
                     # Sem ``memo``: cada pessoa pede as próprias chaves, e
                     # achar os cards custa um dicionário por chave.

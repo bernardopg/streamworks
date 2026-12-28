@@ -66,7 +66,7 @@ vi.mock('@/components/Sidebar', () => ({
       <button onClick={onClearHistory}>Clear history</button>
       {nowPlaying && <div>Now: {nowPlaying.title}</div>}
       {categories.map(category => (
-        <button key={category.slug} onClick={() => onSelectCategory(category.slug)}>
+        <button key={category.slug} data-testid={`menu-${category.slug}`} data-count={category.count} onClick={() => onSelectCategory(category.slug)}>
           {category.title}
         </button>
       ))}
@@ -277,6 +277,18 @@ describe('App', () => {
     expect(screen.queryByText('Backend indisponível')).toBeNull()
     await user.click(screen.getByText('Explorar canais'))
     expect(window.location.hash).toBe('#/live/destaque')
+  })
+
+  it('o menu e o título da categoria mostram o total da lista aberta', async () => {
+    window.history.replaceState(null, '', '#/live/esportes')
+    vi.mocked(fetchCategories).mockResolvedValue({ ok: true, categories: categories.map(item => ({ ...item, count: 109 })) })
+    vi.mocked(fetchChannelGroups).mockResolvedValue({ ok: true, total: 141, offset: 0, limit: 60, groups: [groupOf('esportes', 'Canal')] })
+    render(<App />)
+    const heading = await screen.findByRole('heading', { level: 2, name: 'Esportes' }, { timeout: 4000 })
+    expect(heading.nextElementSibling).toHaveTextContent(/^141$/)
+    expect(screen.getByTestId('menu-esportes')).toHaveAttribute('data-count', '141')
+    // As outras categorias não foram abertas: ficam com o próprio número.
+    expect(screen.getByTestId('menu-todos')).toHaveAttribute('data-count', '109')
   })
 
   it('carrega categorias sem hero, abre player pelo card e fecha pelo Escape', async () => {
