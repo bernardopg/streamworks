@@ -124,12 +124,14 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
             val search by vm.searchOpen.collectAsStateWithLifecycle()
             touchSection(category, focus, search, remoteDestination)
         }
+        // Quem está digitando o endereço não perde o texto quando o catálogo fica pronto.
+        var connecting by remember { mutableStateOf(false) }
         val catalog: @Composable () -> Unit = {
             // Ficha ou player abertos por cima: ao fechar, o foco volta ao cartão.
             if (!isInPip) OverlayFocusHost(
                 overlayOpen = details != null || nowPlaying != null || (tvRoot && remoteDestination != null),
                 modifier = Modifier.behindOverlay(details != null || nowPlaying != null || remoteDestination != null),
-            ) { when (snap) {
+            ) { when (snap.takeUnless { connecting }) {
                 null -> SyncScreen(
                     progress,
                     onRetry = vm::sync,
@@ -138,10 +140,12 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
                     endpointError = endpointError,
                     onSaveEndpoint = vm::saveControlRoomUrl,
                     onClearEndpoint = vm::clearControlRoomUrl,
+                    ready = snap != null,
+                    onFormOpen = { connecting = it },
                 )
                 else -> CatalogScreen(
                     vm,
-                    snap,
+                    snap!!,
                     controlRoomUrl,
                     catalogTokenConfigured,
                     endpointError,
@@ -166,7 +170,7 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
         }
         if (navigation == null) catalog() else TouchFrame(
             section,
-            visible = snap != null && !isInPip && nowPlaying == null && details == null &&
+            visible = snap != null && !connecting && !isInPip && nowPlaying == null && details == null &&
                 navigation.detail == null && !navigation.settings &&
                 (remoteDestination == null || section == TouchSection.CINEMA),
             navigate = { navigation.select(section, it) },

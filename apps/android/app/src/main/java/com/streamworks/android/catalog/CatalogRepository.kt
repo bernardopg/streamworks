@@ -333,8 +333,10 @@ class CatalogRepository(
                 origin = "embedded",
             )
 
-            writeCached(snap)
+            // A tela não espera o disco: na caixa de TV gravar tudo leva tempo.
             _snapshot.value = snap
+            runCatching { writeCached(snap) }
+                .onFailure { DiagnosticsLogger.logError("catalog", "cache_write_failed", it) }
             DiagnosticsLogger.log(
                 "catalog",
                 "sync_finished",
@@ -488,8 +490,12 @@ class CatalogRepository(
         val stream = file.startWrite()
         try {
             // Serialização incremental evita duplicar o catálogo como String
-            // UTF-16 e ByteArray; a gravação continua atômica.
-            json.encodeToStream(snapshot, stream)
+            // UTF-16 e ByteArray; a gravação continua atômica. Sem o tampão, o
+            // serializador grava 512 bytes por vez: um minuto na caixa de TV.
+            stream.buffered(CACHE_BUFFER_BYTES).let { out ->
+                json.encodeToStream(snapshot, out)
+                out.flush()
+            }
             file.finishWrite(stream)
         } catch (error: Exception) {
             file.failWrite(stream)
@@ -529,6 +535,7 @@ class CatalogRepository(
         const val V2_MANIFEST_MAX_BYTES = PublishedCatalogClient.V2_MANIFEST_MAX_BYTES
         const val V2_CHUNK_MAX_BYTES = PublishedCatalogClient.V2_CHUNK_MAX_BYTES
         const val V2_MAX_CHUNKS = PublishedCatalogClient.V2_MAX_CHUNKS
+        const val CACHE_BUFFER_BYTES = 64 * 1024
         const val NETWORK_WAIT_MS = 20_000L
         const val SYNC_MAX_RETRIES = 3
         const val SYNC_BACKOFF_BASE_MS = 2_000L

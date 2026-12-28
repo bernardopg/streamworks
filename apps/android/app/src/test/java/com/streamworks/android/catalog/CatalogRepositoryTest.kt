@@ -109,6 +109,18 @@ class CatalogRepositoryTest {
     }
 
     @Test
+    fun catalogStaysOnScreenWhenTheCacheCannotBeWritten() = runBlocking<Unit> {
+        // Pasta no lugar do arquivo temporário: a gravação falha como em disco cheio.
+        java.io.File(context.filesDir, "catalog.json.new/ocupado").mkdirs()
+        answers["/lista.m3u"] = { ok(playlist("Canal Local" to "https://fixture.invalid/l.m3u8")) }
+        val repo = standalone(source("lista"))
+        assertTrue(repo.sync().isSuccess)
+        assertEquals(setOf("Canal Local"), titles(repo.snapshot.value!!))
+        assertEquals(SyncPhase.DONE, repo.progress.value.phase)
+        assertFalse(cache.exists())
+    }
+
+    @Test
     fun standaloneSyncMergesSourcesAndKeepsTheOnesThatAnswered() = runBlocking<Unit> {
         answers["/a.m3u"] = {
             ok(playlist("Jornal Um" to "https://fixture.invalid/1.m3u8", "Fita" to "rtmp://fixture.invalid/2"))
