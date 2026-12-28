@@ -1,5 +1,8 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Motion
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.heading
@@ -83,7 +86,7 @@ fun HeroCarousel(
     LaunchedEffect(pool, pressed, focusInside) {
         if (!heroAutoAdvance(profile.tier, pool.size, focusInside, pressed)) return@LaunchedEffect
         repeat(pool.lastIndex) {
-            delay(5200)
+            delay(Motion.HeroMs)
             index = (index + 1) % pool.size
         }
     }
@@ -140,7 +143,7 @@ fun HeroTv(
         LaunchedEffect(pool, pressed, focusInside) {
             if (!heroAutoAdvance(profile.tier, pool.size, focusInside, pressed)) return@LaunchedEffect
             repeat(pool.lastIndex) {
-                delay(7000)
+                delay(Motion.TvHeroMs)
                 index = (index + 1) % pool.size
             }
         }
@@ -175,12 +178,12 @@ fun HeroTv(
     ) {
         Box(Modifier.fillMaxSize().logoBackground(
             androidx.compose.ui.graphics.RectangleShape, profile.tier == DeviceTier.LOW,
-        ) { tones.value }.background(Color(0x6606060B)))
+        ) { tones.value }.background(SW.Ink40))
 
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 14.dp),
+            Modifier.fillMaxSize().padding(horizontal = Space.dp24, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(32.dp),
+            horizontalArrangement = Arrangement.spacedBy(Space.dp32),
         ) {
             Column(
                 Modifier.weight(1f),
@@ -213,17 +216,17 @@ fun HeroTv(
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.dp12), verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         Modifier
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(Radius.Poster.dp))
                             .background(SW.Violet)
                             .focusRequester(playFocus)
-                            .focusHalo(12)
+                            .focusHalo(Radius.Poster)
                             .clickable(onClickLabel = "Assistir ${current.display_name}") { onPlay(current) }
-                            .padding(horizontal = 26.dp, vertical = 12.dp),
+                            .padding(horizontal = 26.dp, vertical = Space.dp12),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(Space.dp8),
                     ) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
                         Text("Assistir", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -292,7 +295,7 @@ private fun PhoneHero(
     val wide = window.width > window.height
     val height = with(androidx.compose.ui.platform.LocalDensity.current) { window.height.toDp() } *
         if (wide) .46f else .56f
-    val margin = if (config.smallestScreenWidthDp >= 600) 24.dp else 16.dp
+    val margin = if (config.smallestScreenWidthDp >= 600) Space.dp24 else Space.dp16
     val category = card.groupName.takeUnless { it.equals(card.display_name, ignoreCase = true) }.orEmpty()
     val tones = remember(card) { mutableStateOf(SW.brandColors(category.ifBlank { card.key })) }
     val low = LocalDeviceProfile.current.tier == DeviceTier.LOW
@@ -301,13 +304,13 @@ private fun PhoneHero(
             card.logo, card.display_name, category.ifBlank { card.key },
             Modifier.size((height * .36f).coerceIn(96.dp, 200.dp)).clip(RoundedCornerShape(24.dp)),
             fallbackLogos = remember(card) { card.variants.map { it.logo } },
-            imagePadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+            imagePadding = androidx.compose.foundation.layout.PaddingValues(Space.dp16),
             largeInitials = !wide,
             onPalette = { tones.value = it },
         )
     }
     val details: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.dp8)) {
             Text(card.display_name, Modifier.fillMaxWidth().semantics { heading() }, color = SW.TextPrimary,
                 style = if (wide) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displayMedium,
                 maxLines = titleLines(2), overflow = TextOverflow.Ellipsis)
@@ -315,7 +318,7 @@ private fun PhoneHero(
                 ?: listOf(category, card.quality).filter { it.isNotBlank() }.joinToString("  ·  ")
             if (metadata.isNotEmpty()) Text(metadata, color = SW.TextSecondary, style = MaterialTheme.typography.bodyLarge,
                 maxLines = titleLines(), overflow = TextOverflow.Ellipsis)
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = Space.dp4), horizontalArrangement = Arrangement.spacedBy(Space.dp12)) {
                 Row(
                     Modifier.weight(1f).clip(CircleShape).background(SW.Violet)
                         .focusHalo(24).clickable(onClickLabel = "Assistir ${card.display_name}", onClick = onPlay).phoneTarget(),
@@ -338,7 +341,7 @@ private fun PhoneHero(
                     Text("Minha lista", color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge)
                 }
             }
-            if (count > 1) Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp),
+            if (count > 1) Row(Modifier.align(Alignment.CenterHorizontally).padding(top = Space.dp8),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(count) {
                     Box(Modifier.size(if (it == index) 18.dp else 6.dp, 3.dp).clip(CircleShape)
@@ -355,12 +358,12 @@ private fun PhoneHero(
         // Altura mínima: a fonte ampliada pode empurrar a fileira para baixo.
         val body = Modifier.fillMaxWidth().heightIn(min = height)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-            .padding(start = margin, end = margin, top = 64.dp, bottom = 8.dp)
-        if (wide) Row(body, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            .padding(start = margin, end = margin, top = 64.dp, bottom = Space.dp8)
+        if (wide) Row(body, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.dp24)) {
             Box(Modifier.weight(1f)) { details() }
             logo()
         } else Column(body, verticalArrangement = Arrangement.SpaceBetween) {
-            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) { logo() }
+            Box(Modifier.fillMaxWidth().padding(vertical = Space.dp12), contentAlignment = Alignment.Center) { logo() }
             details()
         }
     }

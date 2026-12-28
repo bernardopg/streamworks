@@ -81,7 +81,10 @@ export function subtitleTracks(stream: AddonSubtitle[], shared: AddonSubtitle[],
 export function streamVariants(streams: AddonStream[], title: SourceTitle, shared: AddonSubtitle[], names: Record<string, string>, asked?: { type: string; id: string; alt?: string[] }): Map<AddonStream, ChannelVariant> {
   const variants = new Map<AddonStream, ChannelVariant>()
   for (const stream of streams) {
-    if (!stream.playable || !stream.url) continue
+    const debrid = stream.debrid && stream.info_hash
+      ? { debrid: { info_hash: stream.info_hash, file_idx: stream.file_idx ?? null, filename: stream.filename, name: stream.debrid.name } }
+      : undefined
+    if (!debrid && (!stream.playable || !stream.url)) continue
     const index = variants.size
     // Link que vence: o player pede outro ao abrir e ao reconectar.
     const same = streams.filter(item => item.addon === stream.addon && item.name === stream.name && item.title === stream.title)
@@ -95,6 +98,7 @@ export function streamVariants(streams: AddonStream[], title: SourceTitle, share
       progress_key: addonProgressKey(title.kind, title.id),
       label: [stream.addon_name, stream.name].filter(Boolean).join(' · '),
       ...temporary,
+      ...debrid,
     })
   }
   return variants
@@ -211,6 +215,7 @@ export default function AddonSources({ type, id, alt, title, heading = 'Streams'
 
 function StreamRow({ stream, sameRelease, onPlay }: { stream: AddonStream; sameRelease: boolean; onPlay: () => void }) {
   const details = [formatSize(stream.size), stream.playable && stream.web_ready === false ? 'pode precisar de conversão' : ''].filter(Boolean).join(' · ')
+  const debrid = stream.info_hash ? stream.debrid : undefined
   const external = stream.kind === 'externalUrl'
     ? stream.external_url
     : stream.kind === 'ytId' ? `https://www.youtube.com/watch?v=${stream.yt_id}` : ''
@@ -221,13 +226,16 @@ function StreamRow({ stream, sameRelease, onPlay }: { stream: AddonStream; sameR
           <span className="truncate text-sm font-bold text-ink-50">{stream.name || (stream.kind === 'infoHash' ? 'Torrent' : 'Stream')}</span>
           {stream.quality && <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink-100">{stream.quality}</span>}
           {stream.audio && <span className="rounded bg-violet-400/15 px-1.5 py-0.5 text-[10px] font-bold text-violet-200">{AUDIO_LABEL[stream.audio]}</span>}
+          {debrid?.cached && <span className="rounded bg-sky-400/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-200" title={`Pronto na sua conta ${debrid.name}`}>Em cache</span>}
           {sameRelease && <span className="rounded bg-emerald-400/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">Mesma fonte do episódio anterior</span>}
         </div>
         {stream.title && <div className="line-clamp-3 whitespace-pre-line text-xs text-ink-400">{stream.title}</div>}
-        {(details || stream.reason) && <div className="mt-0.5 text-[11px] text-ink-500">{stream.reason || details}</div>}
-        {stream.p2p && stream.notice && <div className="mt-0.5 text-[11px] text-amber-200/80">{stream.notice}</div>}
+        {debrid
+          ? <div className="mt-0.5 text-[11px] text-ink-500">{[details, debrid.cached ? `pela sua conta ${debrid.name}` : `${debrid.name} não informa se está em cache; o player pede ao abrir`].filter(Boolean).join(' · ')}</div>
+          : (details || stream.reason) && <div className="mt-0.5 text-[11px] text-ink-500">{stream.reason || details}</div>}
+        {stream.p2p && stream.notice && <div className="mt-0.5 text-[11px] text-amber-200/80">{debrid ? `Se o debrid falhar: ${stream.notice}` : stream.notice}</div>}
       </div>
-      {stream.playable
+      {stream.playable || debrid
         ? <button onClick={onPlay} aria-label={`Assistir ${stream.name || 'stream'}`} className="flex min-h-10 flex-shrink-0 items-center gap-1.5 rounded-lg bg-violet-400 px-3 text-xs font-black text-black transition hover:bg-violet-300"><Play size={14} fill="currentColor" />Assistir</button>
         : external
           ? <a href={external} target="_blank" rel="noreferrer noopener" className="flex min-h-10 flex-shrink-0 items-center gap-1.5 rounded-lg border border-white/15 px-3 text-xs font-black text-ink-100 transition hover:bg-white/10"><ExternalLink size={14} />Abrir fora</a>

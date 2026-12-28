@@ -6,6 +6,7 @@ import type {
   ChannelGroup,
   ChannelGroupsResponse,
   ChannelsResponse,
+  DebridStream,
   KodiStatusResponse,
   OperationsOverviewResponse,
   PresetsResponse,
@@ -82,13 +83,14 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 /** `keepalive` deixa o pedido terminar com a página fechando (corpo de até 64 KB). */
-async function post<T>(path: string, payload?: unknown, keepalive = false): Promise<T> {
+async function post<T>(path: string, payload?: unknown, signal?: AbortSignal, keepalive = false): Promise<T> {
   const res = await fetch(`${apiBase()}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...controlHeaders() },
     credentials: 'include',
     body: payload == null ? undefined : JSON.stringify(payload),
     ...(keepalive ? { keepalive } : {}),
+    ...(signal ? { signal } : {}),
   })
   return decodeResponse<T>(res)
 }
@@ -303,7 +305,7 @@ export async function saveProgress(
   progress: Record<string, ProgressRecord>,
   keepalive = false,
 ): Promise<{ ok: boolean; progress?: Record<string, ProgressRecord> }> {
-  return post('/api/preferences', { progress }, keepalive)
+  return post('/api/preferences', { progress }, undefined, keepalive)
 }
 
 export interface TrackingService {
@@ -366,7 +368,7 @@ export interface ScrobbleEvent {
 }
 
 export async function sendScrobble(event: ScrobbleEvent, keepalive = false): Promise<{ ok: boolean; accepted: number }> {
-  return post('/api/tracking/scrobble', event, keepalive)
+  return post('/api/tracking/scrobble', event, undefined, keepalive)
 }
 
 export async function fetchWatchlist(service: string): Promise<{ ok: boolean; items: TrackingTitle[] }> {
@@ -1198,6 +1200,39 @@ export interface AddonStream {
   notice?: string
   /** ADD-09: o link vence (portal Stalker): peça os streams de novo ao tocar. */
   expires?: boolean
+  /** Torrent (`kind: infoHash`): o que `resolveDebrid` precisa. */
+  info_hash?: string
+  file_idx?: number | null
+  /**
+   * ADD-07: uma conta debrid pode entregar este torrent. `cached: null` quer
+   * dizer que o serviço não informa: só pedindo o link para saber.
+   */
+  debrid?: { service: string; name: string; cached: true | null }
+}
+
+/** ADD-07: conta debrid; a chave se define e revoga em `changeSecret(secret)`. */
+export interface DebridService {
+  id: string
+  name: string
+  secret: string
+  defined: boolean
+  /** O serviço informa o que está em cache; sem isso não há selo. */
+  cache_check: boolean
+}
+
+export async function fetchDebridServices(signal?: AbortSignal): Promise<{ ok: boolean; services: DebridService[] }> {
+  return get('/api/addons/debrid', signal)
+}
+
+/** Confere a chave e a assinatura. `expires_at`: época em segundos, ou 0. */
+export async function testDebridKey(service: string): Promise<{ ok: boolean; name: string; expires_at: number }> {
+  return post('/api/addons/debrid/test', { service })
+}
+
+/** Link HTTPS do torrent pela conta debrid; abortar `signal` cancela no servidor. */
+export async function resolveDebrid(stream: DebridStream, signal: AbortSignal): Promise<{ url: string; name: string }> {
+  const { info_hash, file_idx, filename } = stream
+  return post('/api/addons/resolve', { info_hash, file_idx, filename }, signal)
 }
 
 export interface AddonReport {

@@ -11,6 +11,7 @@ from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
+import addon_debrid
 import addon_fetch
 import addon_hub
 import addon_lists
@@ -25,6 +26,7 @@ import tracking
 import tracking_services
 from addon_registry import AddonRegistry
 from support.addon_server import MANIFEST, RESOURCES, addon_server
+from support.debrid_server import KEYS, READY, debrid_server
 from support.stalker_portal import MAC, stalker_portal
 from support.tracking_server import CLIENT, tracking_server
 from test_channel_index import _FakeGuide, _guide_cards, _programme
@@ -231,6 +233,7 @@ def test_real_responses(tmp_path, monkeypatch):
         addon_server() as (base, _),
         stalker_portal() as portal,
         tracking_server() as watched,
+        debrid_server() as debrid,
         server_for(Catalog(card)) as (port, _store),
     ):
         answer = threading.Event()
@@ -258,7 +261,19 @@ def test_real_responses(tmp_path, monkeypatch):
         fetch = lists.wrap(fetch)
         registry = AddonRegistry(tmp_path, fetch=fetch, clock=clock)
         hub = addon_hub.AddonHub(
-            registry, fetch=fetch, clock=clock, stream_guard=lambda _: True
+            registry,
+            fetch=fetch,
+            clock=clock,
+            stream_guard=lambda _: True,
+            # ADD-07: só a TorBox tem chave; o link é sintético e fixo.
+            debrid=addon_debrid.DebridDesk(
+                lambda key: KEYS["torbox"] if key == "TORBOX_API_KEY" else "",
+                guard=lambda _url: True,
+            ),
+        )
+        monkeypatch.setenv(addon_debrid.ENV_ORIGIN, debrid.origin)
+        monkeypatch.setattr(
+            debrid, "link", lambda name: f"https://cdn.example.test/{name}?assinatura=x"
         )
         monkeypatch.setattr(crs, "_ADDON_HUB", (tmp_path, hub))
         monkeypatch.setenv("STREAMWORKS_HUB_URL", "http://192.168.0.10:8472")
@@ -461,6 +476,18 @@ def test_real_responses(tmp_path, monkeypatch):
             capture("addons/search?q=Lua")
             for resource in ("meta", "streams", "subtitles"):
                 capture(f"addons/{resource}/movie/tt1234567", name="addons-" + resource)
+            capture("addons/debrid")
+            capture("addons/debrid/test", {"service": "torbox"})
+            capture("addons/resolve", {"info_hash": READY, "file_idx": 3})
+            with monkeypatch.context() as patch:
+                torrent = {"infoHash": READY, "fileIdx": 3, "name": "Lua"}
+                patch.setitem(RESOURCES, "stream", {"streams": [torrent]})
+                registry.clear_cache(key)
+                (stream,) = capture(
+                    "addons/streams/movie/tt1234567", name="addons-streams-debrid"
+                )["streams"]
+                assert stream["debrid"]["cached"] is True
+                registry.clear_cache(key)
             # ADD-24: um addon que passa do prazo e, depois, um em pausa.
             slow = json.loads(request("addons", {"url": "https://lento.invalid"}))
             late = f"addons/catalog/{slow['addon']['id']}/movie/filmes"

@@ -71,6 +71,20 @@ export interface Channel {
   title_ref?: TitleRef;
   /** O link vence: o player pede outro por aqui antes de cada abertura. */
   temporary?: TemporaryStream;
+  /**
+   * ADD-07: torrent que a conta debrid entrega. O player pede o link ao abrir;
+   * `url` fica vazia, ou é o motor de torrent quando ele está ligado.
+   */
+  debrid?: DebridStream;
+}
+
+/** O que o servidor precisa para resolver um torrent pela conta debrid. */
+export interface DebridStream {
+  info_hash: string;
+  file_idx: number | null;
+  filename: string;
+  /** Nome do serviço, para o texto da espera. */
+  name: string;
 }
 
 /**

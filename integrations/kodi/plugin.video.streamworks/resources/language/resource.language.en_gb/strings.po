@@ -1,0 +1,204 @@
+# StreamWorks language file
+# Addon Name: StreamWorks
+# Addon id: plugin.video.streamworks
+# Addon Provider: Bernardo Pinto Gomes
+msgid ""
+msgstr ""
+"Project-Id-Version: plugin.video.streamworks\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: en_GB\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgctxt "#30001"
+msgid "Live TV"
+msgstr ""
+
+msgctxt "#30002"
+msgid "Cinema"
+msgstr ""
+
+msgctxt "#30003"
+msgid "Favourites"
+msgstr ""
+
+msgctxt "#30004"
+msgid "Search"
+msgstr ""
+
+msgctxt "#30005"
+msgid "Settings"
+msgstr ""
+
+msgctxt "#30006"
+msgid "Movies"
+msgstr ""
+
+msgctxt "#30007"
+msgid "Series"
+msgstr ""
+
+msgctxt "#30008"
+msgid "Movies by genre"
+msgstr ""
+
+msgctxt "#30009"
+msgid "Series by genre"
+msgstr ""
+
+msgctxt "#30010"
+msgid "Channels"
+msgstr ""
+
+msgctxt "#30011"
+msgid "Season"
+msgstr ""
+
+msgctxt "#30012"
+msgid "Next page"
+msgstr ""
+
+msgctxt "#30013"
+msgid "Now"
+msgstr ""
+
+msgctxt "#30014"
+msgid "Next"
+msgstr ""
+
+msgctxt "#30020"
+msgid "Nothing here"
+msgstr ""
+
+msgctxt "#30021"
+msgid "This server has no movies or series published"
+msgstr ""
+
+msgctxt "#30022"
+msgid "No source answered. Try again later."
+msgstr ""
+
+msgctxt "#30023"
+msgid "Server without HTTPS"
+msgstr ""
+
+msgctxt "#30024"
+msgid "This address does not use HTTPS. The device token and what you watch travel in the clear, and anyone on the way can read them. Continue only on a network you trust."
+msgstr ""
+
+msgctxt "#30025"
+msgid "Connection cancelled: the address does not use HTTPS"
+msgstr ""
+
+msgctxt "#30026"
+msgid "Connected. Channels in the catalogue: %d."
+msgstr ""
+
+msgctxt "#30027"
+msgid "Connected, but the catalogue is empty."
+msgstr ""
+
+msgctxt "#30028"
+msgid "Token accepted: favourites available."
+msgstr ""
+
+msgctxt "#30029"
+msgid "Favourites unavailable: the token is missing, was revoked or lacks the \"preferences\" scope."
+msgstr ""
+
+msgctxt "#30040"
+msgid "Enter the server address in the settings."
+msgstr ""
+
+msgctxt "#30041"
+msgid "Invalid server address. Example: https://server.example/catalog"
+msgstr ""
+
+msgctxt "#30042"
+msgid "Invalid token. Paste it again, with no spaces or line breaks."
+msgstr ""
+
+msgctxt "#30043"
+msgid "The server refused the token (401). Issue another one in the Hub, under Settings > Devices."
+msgstr ""
+
+msgctxt "#30044"
+msgid "The server refused this address (403). On the local network, use the IP address instead of a name."
+msgstr ""
+
+msgctxt "#30045"
+msgid "The server answered, but not as StreamWorks (404). Outside the local network the address ends in /catalog."
+msgstr ""
+
+msgctxt "#30046"
+msgid "Too many requests. Wait a little and try again."
+msgstr ""
+
+msgctxt "#30047"
+msgid "The server failed to answer. Check the StreamWorks server."
+msgstr ""
+
+msgctxt "#30048"
+msgid "The server redirects to another address. Enter the final address in the settings."
+msgstr ""
+
+msgctxt "#30049"
+msgid "Could not establish a secure connection. Check the certificate; if the server does not use HTTPS, start the address with http://"
+msgstr ""
+
+msgctxt "#30050"
+msgid "The server took too long to answer"
+msgstr ""
+
+msgctxt "#30051"
+msgid "Could not reach the server. Check whether it is on and the network."
+msgstr ""
+
+msgctxt "#30052"
+msgid "The server answer is too large"
+msgstr ""
+
+msgctxt "#30053"
+msgid "The server sent an answer this add-on does not understand"
+msgstr ""
+
+msgctxt "#30100"
+msgid "Server"
+msgstr ""
+
+msgctxt "#30101"
+msgid "Server address"
+msgstr ""
+
+msgctxt "#30102"
+msgid "https://server.example/catalog from outside, or http://IP:8472 on the local network"
+msgstr ""
+
+msgctxt "#30103"
+msgid "Device token"
+msgstr ""
+
+msgctxt "#30104"
+msgid "Issued in the Hub, under Settings > Devices. It is shown only once."
+msgstr ""
+
+msgctxt "#30105"
+msgid "Test connection"
+msgstr ""
+
+msgctxt "#30106"
+msgid "Saves the settings and asks the server for the catalogue and favourites"
+msgstr ""
+
+msgctxt "#30110"
+msgid "Playback"
+msgstr ""
+
+msgctxt "#30111"
+msgid "Allow streams on the local network"
+msgstr ""
+
+msgctxt "#30112"
+msgid "Off, sources that point to private addresses are skipped. The StreamWorks server itself is always allowed."
+msgstr ""

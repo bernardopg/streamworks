@@ -41,6 +41,16 @@ SECRETS = {
         "Identificador do aplicativo que você cria na sua conta do SIMKL.",
         "immediate",
     ),
+    # ADD-07: contas debrid do usuário, também no cartão da tela de Addons.
+    **{
+        key: (name, f"Chave de API da conta {name}, para tocar torrents.", "immediate")
+        for key, name in (
+            ("REALDEBRID_API_KEY", "Real-Debrid"),
+            ("ALLDEBRID_API_KEY", "AllDebrid"),
+            ("PREMIUMIZE_API_KEY", "Premiumize"),
+            ("TORBOX_API_KEY", "TorBox"),
+        )
+    },
     CATALOG: ("Catálogo", "Tokens de leitura separados por vírgula.", "immediate"),
     CONTROL: (
         "Controle",

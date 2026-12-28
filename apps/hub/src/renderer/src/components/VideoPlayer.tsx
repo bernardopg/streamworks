@@ -26,7 +26,7 @@ import SeekBar from './SeekBar'
 import { audioOptions, preferredAudio, watchNativeAudio, type AudioMenu, type AudioOption, type RawAudioTrack } from '@/lib/audioTracks'
 import AudioTrackControl from './AudioTrackControl'
 import SubtitleControl from './SubtitleControl'
-import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiPlay, isElectron, isServerStream } from '@/api/client'
+import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiPlay, isElectron, isServerStream, resolveDebrid } from '@/api/client'
 import { probeStream } from '@/lib/streamProbe'
 import { LIVE_REOPEN_CONVERTED_MS, LIVE_REOPEN_TIMEOUT_MS, LiveSession, whenOnline } from '@/lib/liveRecovery'
 import { renewTemporaryUrl } from '@/lib/temporaryStream'
@@ -355,6 +355,11 @@ export default function VideoPlayer({
   const [status, setStatus] = useState<Status>('loading')
   const [errorMsg, setErrorMsg] = useState('')
   const [connectionNote, setConnectionNote] = useState('')
+  // ADD-07: pedido do link ao debrid. O link fica só na memória do player.
+  const [debrid, setDebrid] = useState<{ id: string; phase: 'asking' | 'ready' | 'cancelled'; url: string } | null>(null)
+  const debridLinkRef = useRef<{ id: string; url: string } | null>(null)
+  const cancelDebridRef = useRef<() => void>(() => {})
+  const debridPhase = debrid?.id === channel.id ? debrid.phase : null
   const [volume, setVolume] = useState(() => {
     try { return parseFloat(localStorage.getItem('iptv_volume') ?? '1') || 1 } catch { return 1 }
   })
@@ -392,7 +397,8 @@ export default function VideoPlayer({
   const pauseWatchRef = useRef<() => void>(() => {})
   const hideTimerRef = useRef<number | null>(null)
   const { mpvAvailable, vodProgressFor, saveVodProgress, flushVodProgress } = useAppContext()
-  const streamKind = detectKind(channel.url)
+  const address = (debrid?.id === channel.id && debrid.url) || channel.url
+  const streamKind = detectKind(address)
   const isVod = ['movie', 'episode', 'recording'].includes(channel.catalog?.kind ?? '')
   const [videoHeight, setVideoHeight] = useState(0)
   const [pictureInPicture, setPictureInPicture] = useState(false)
@@ -629,6 +635,46 @@ export default function VideoPlayer({
       }
       openedLinksRef.current.add(url).add(listed)
       kind = detectKind(url)
+    }
+
+    if (channel.debrid) {
+      const known = debridLinkRef.current
+      // Buscar no filme convertido recarrega: o link desta abertura ainda vale.
+      if (!fresh && known?.id === channel.id) url = known.url
+      else {
+        const request = new AbortController()
+        loadCleanupRef.current.push(() => request.abort())
+        cancelDebridRef.current = () => {
+          if (!stillCurrent()) return
+          // Desistir não é falha da fonte: nada de tentar a próxima sozinho.
+          loadSeqRef.current += 1
+          destroyPlayers()
+          setDebrid({ id: channel.id, phase: 'cancelled', url: '' })
+          setConnectionNote('Pedido cancelado')
+          setErrorMsg('Você cancelou o pedido do link. Tente de novo ou escolha outra fonte.')
+          setStatus('error')
+        }
+        setDebrid({ id: channel.id, phase: 'asking', url: '' })
+        setConnectionNote(`Pedindo o link à sua conta ${channel.debrid.name}…`)
+        try {
+          url = (await resolveDebrid(channel.debrid, request.signal)).url
+          if (!stillCurrent()) return
+          debridLinkRef.current = { id: channel.id, url }
+        } catch (error) {
+          if (!stillCurrent()) return
+          const reason = error instanceof Error ? error.message : String(error)
+          // `url` só existe aqui com o motor de torrent ligado pelo usuário.
+          if (!url) {
+            setDebrid(null)
+            showError(reason, 'debrid')
+            return
+          }
+          setStreamNote(`${reason}. Tocando pelo motor de torrent do servidor (P2P).`)
+        }
+      }
+      setDebrid({ id: channel.id, phase: 'ready', url })
+      kind = detectKind(url)
+      proxied = proxyUrl(url)
     }
 
     if (!url) {
@@ -1613,7 +1659,7 @@ export default function VideoPlayer({
         tryNormalizedHls()
       }
     }
-  }, [clientId, channel.url, channel.id, channel.source, channel.headers, channel.clear_keys, channel.temporary, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod, closeWatch])
+  }, [clientId, channel.url, channel.id, channel.source, channel.headers, channel.clear_keys, channel.temporary, channel.debrid, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod, closeWatch])
 
   // Trocar de canal (outro grupo de variantes) zera o histórico de tentativas;
   // alternar entre fontes do mesmo grupo preserva.
@@ -1654,7 +1700,13 @@ export default function VideoPlayer({
     try {
       const url = channel.temporary
         ? await renewTemporaryUrl(channel.temporary, new AbortController().signal).catch(() => channel.url)
-        : channel.url
+        // Sem o debrid, a URL só existe com o motor de torrent ligado.
+        : channel.debrid
+          ? await resolveDebrid(channel.debrid, new AbortController().signal).then(link => link.url, error => {
+            if (channel.url) return channel.url
+            throw error
+          })
+          : channel.url
       if (seq !== loadSeqRef.current) return
       if (window.electron) {
         const result = await window.electron.mpvPlay(url, channel.title, channel.headers, !isVod)
@@ -2406,9 +2458,12 @@ export default function VideoPlayer({
                       <div className={`rounded-full border-2 border-violet-400 border-t-transparent animate-spin ${dock ? 'h-4 w-4' : 'h-7 w-7'}`} />
                     </div>
                     <div className={`mb-1 text-lg font-black text-white ${dock ? 'sr-only' : ''}`}>
-                      {status === 'probing' ? 'Validando origem' : 'Abrindo stream'}
+                      {debridPhase === 'asking' ? 'Pedindo ao debrid' : status === 'probing' ? 'Validando origem' : 'Abrindo stream'}
                     </div>
                     {!minimized && <p className="text-sm leading-relaxed text-ink-400">{connectionNote || 'Testando a fonte antes de conectar o player.'}</p>}
+                    {debridPhase === 'asking' && !dock && (
+                      <button type="button" onClick={() => cancelDebridRef.current()} className="btn-ghost mt-3 min-h-11 text-sm">Cancelar pedido</button>
+                    )}
                   </div>
                 </div>
               )}
@@ -2424,7 +2479,7 @@ export default function VideoPlayer({
                 <div className="absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_center,rgba(239,68,68,0.10),transparent_45%),rgba(5,5,8,0.96)] px-6">
                   <div className="w-full max-w-xl rounded-3xl border border-red-500/20 bg-bg-surface/90 p-6 text-center shadow-card backdrop-blur-xl">
                     <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-red-500/25 bg-red-500/10 text-2xl">!</div>
-                    <div className="mb-1 text-xl font-black text-white">Fonte indisponível</div>
+                    <div className="mb-1 text-xl font-black text-white">{debridPhase === 'cancelled' ? 'Pedido cancelado' : 'Fonte indisponível'}</div>
                     <div className="mb-4 text-xs font-bold uppercase tracking-[0.22em] text-red-300/80">{connectionNote || kindLabel(streamKind)}</div>
                     <p className="mx-auto mb-5 max-w-lg text-sm leading-relaxed text-ink-400">{errorMsg}</p>
                     <div className="flex flex-wrap justify-center gap-3">
@@ -2502,7 +2557,7 @@ export default function VideoPlayer({
                         position={playbackPosition}
                         duration={playbackDuration}
                         onSeek={handleSeek}
-                        deferScrub={isVod && looksProgressive(channel.url) && !isServerStream(channel.url)}
+                        deferScrub={isVod && looksProgressive(address) && !isServerStream(address)}
                         formatTime={formatPlaybackTime}
                       />
                       <span className="w-12 font-mono text-[11px] text-ink-300">{formatPlaybackTime(playbackDuration)}</span>

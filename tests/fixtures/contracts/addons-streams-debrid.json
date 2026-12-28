@@ -1,0 +1,43 @@
+{
+  "addons": [
+    {
+      "count": 1,
+      "id": "org.invalid.cinema",
+      "message": "",
+      "name": "Cinema",
+      "status": "ok"
+    }
+  ],
+  "hidden_adult": 0,
+  "ok": true,
+  "streams": [
+    {
+      "addon": "org.invalid.cinema",
+      "addon_name": "Cinema",
+      "audio": "",
+      "binge_group": "",
+      "clear_keys": {},
+      "debrid": {
+        "cached": true,
+        "name": "TorBox",
+        "service": "torbox"
+      },
+      "drm": "",
+      "file_idx": 3,
+      "filename": "",
+      "headers": {},
+      "info_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "kind": "infoHash",
+      "name": "Lua",
+      "not_web_ready": false,
+      "playable": false,
+      "quality": "",
+      "reason": "toca pela sua conta debrid; atualize o aplicativo para usar",
+      "size": null,
+      "subtitles": [],
+      "title": "",
+      "trackers": [],
+      "web_ready": true
+    }
+  ]
+}

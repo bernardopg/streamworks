@@ -1,5 +1,6 @@
 package com.streamworks.android
 
+import com.streamworks.android.ui.theme.Motion
 import android.app.ActivityManager
 import android.content.Context
 import androidx.compose.foundation.LocalIndication
@@ -19,6 +20,8 @@ import com.streamworks.android.ui.StreamworksRoot
 import com.streamworks.android.ui.StreamworksTheme
 import com.streamworks.android.ui.resolveDeviceProfile
 import com.streamworks.android.ui.DeviceTier
+import com.streamworks.android.ui.theme.LocalDensityClass
+import com.streamworks.android.ui.theme.densityClassFor
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.memory.MemoryCache
@@ -35,7 +38,8 @@ fun StreamworksApp(
     StreamworksTheme {
         BoxWithConstraints {
             val context = LocalContext.current
-            val profile = resolveDeviceProfile(context, maxWidth.value.toInt())
+            val widthDp = maxWidth.value.toInt()
+            val profile = resolveDeviceProfile(context, widthDp)
             val lowTier = profile.tier == DeviceTier.LOW
             // Na TV todo clickable ganha um véu de foco visível para o D-pad;
             // no celular a indicação do tema (ripple) continua a mesma.
@@ -44,6 +48,7 @@ fun StreamworksApp(
             val indication = if (formFactor == FormFactor.TV) TvFocusIndication else LocalIndication.current
             CompositionLocalProvider(
                 LocalDeviceProfile provides profile,
+                LocalDensityClass provides densityClassFor(widthDp, formFactor),
                 LocalFormFactor provides formFactor,
                 LocalIndication provides indication,
             ) {
@@ -76,7 +81,7 @@ internal fun logoImageLoader(context: coil3.PlatformContext, lowTier: Boolean, f
     ImageLoader.Builder(context)
         .apply {
             // Na TV e no LOW não sobrepor duas imagens na GPU.
-            if (!lowTier && formFactor == FormFactor.PHONE) crossfade(160)
+            if (!lowTier && formFactor == FormFactor.PHONE) crossfade(Motion.ImageFadeMs)
             if (lowTier) {
                 // A cadeia de interceptadores (chave, cache de memória,
                 // mapeamento) rodava no Main.immediate a cada logo de cada

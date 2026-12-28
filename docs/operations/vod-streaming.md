@@ -141,8 +141,22 @@ continua abrindo, com todas as fontes. Host pulado ou resposta 429 não conta
 como falha. Se mais da metade falhar de uma vez, o problema é a rede local e
 nada muda.
 
+O teste cobre cerca de 1% das fontes, mas uma conta de painel que cai leva
+centenas de milhares delas. Por isso o reteste também julga a **origem**: host
+e conta, separados por filme e episódio.
+
+- Origem com 95% ou mais de falha em pelo menos 20 testes está fora do ar. Se os
+  filmes de uma conta caem, os episódios dela ganham uma amostra de 20 em vez
+  de herdar o resultado.
+- No primeiro dia, as fontes dela somem só dos títulos que têm outra viva. O
+  player deixa de começar por uma fonte que falha, e nada sai do Cinema.
+- No segundo dia somem todas, com os filmes e as séries que só tinham essa
+  origem. Um teste com resposta boa traz tudo de volta.
+- A trava de rede local olha as outras origens. Uma conta grande fora do ar não
+  impede o reteste, desde que 50 endereços de outras sirvam de testemunha.
+
 O banco publicado não é alterado. O resultado é `playlists/vod-dead.json`, com
-ids e datas, sem endereço, e a publicação o leva ao host. A lista só vale para
+ids, datas e o hash das origens, sem endereço, e a publicação o leva ao host. A lista só vale para
 a geração em que foi medida. O run semanal recebe os hashes por
 `data/vod-recheck/recheck.txt`, testa cada endereço e decide de novo.
 

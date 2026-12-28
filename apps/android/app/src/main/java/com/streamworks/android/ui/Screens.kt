@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.imePadding
@@ -604,7 +606,7 @@ internal fun CatalogScreen(
                     .focusProperties { onExit = { if (settingsOpen && !overlayOpen) cancelFocusChange() } }
                     .focusGroup()
                     .verticalScroll(rememberScrollState())
-                    .padding(24.dp),
+                    .padding(Space.dp24),
             ) {
                 Column(Modifier.fillMaxWidth()) {
                     Row(
@@ -698,15 +700,15 @@ internal fun CatalogScreen(
             visible = exitArmed,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter).safeAreaPadding().padding(bottom = 12.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).safeAreaPadding().padding(bottom = Space.dp12),
         ) {
             Text(
                 "Aperte voltar de novo para sair",
                 color = SW.TextPrimary,
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(androidx.compose.ui.graphics.Color(0xE60D0D18))
+                    .clip(RoundedCornerShape(Radius.Poster.dp))
+                    .background(SW.Surface90)
                     .padding(horizontal = 18.dp, vertical = 10.dp),
             )
         }
@@ -725,7 +727,7 @@ internal fun RefreshNotice(request: CatalogRefresh, modifier: Modifier = Modifie
     }
     Text(
         text, color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge,
-        modifier = modifier.padding(12.dp).background(SW.Elevated, RoundedCornerShape(12.dp))
+        modifier = modifier.padding(Space.dp12).background(SW.Elevated, RoundedCornerShape(Radius.Poster.dp))
             .padding(horizontal = 18.dp, vertical = 10.dp),
     )
 }

@@ -228,6 +228,7 @@ Para relatar uma vulnerabilidade, use o
 apps/hub/        Electron + React + PWA (a mesma UI no desktop e no browser)
 apps/android/    app nativo para Android e Android TV
 src/             pipeline, servidor (control room) e CLI em Python
+integrations/    addon de vídeo do Kodi
 config/          fontes, filtros e perfis de playlist
 deploy/docker/   stack do servidor
 docs/            documentação por plataforma e responsabilidade
