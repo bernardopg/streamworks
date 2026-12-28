@@ -5562,11 +5562,17 @@ def _user_agent_label(user_agent: str) -> str:
 
 
 _PATH_TOKEN_RE = re.compile(r"/addon/[^/\s?]+")
+_QUERY_URL_RE = re.compile(r"([?&]url=)[^&\s\"]+")
 
 
 def _redact_path_token(text: str) -> str:
-    """Tira do log o token que o addon exportado carrega no caminho."""
-    return _PATH_TOKEN_RE.sub("/addon/[token]", text)
+    """Tira do log o que é credencial no pedido.
+
+    O token que o addon exportado carrega no caminho e a ``url`` da consulta
+    dos proxies: a do stream leva usuário e senha da conta Xtream, ou o MAC do
+    portal Stalker.
+    """
+    return _QUERY_URL_RE.sub(r"\1[url]", _PATH_TOKEN_RE.sub("/addon/[token]", text))
 
 
 def _log_http_event(
@@ -8607,6 +8613,7 @@ def _addon_hub() -> addon_hub.AddonHub:
             fetch = lists.wrap(addon_fetch.fetch)
             registry = AddonRegistry(DATA_DIR, fetch=fetch)
             lists.on_reload = registry.clear_cache
+            lists.enabled = lambda: [addon.key for addon in registry.active()]
             _ADDON_LISTS = (DATA_DIR, lists)
             _ADDON_HUB = (
                 DATA_DIR,

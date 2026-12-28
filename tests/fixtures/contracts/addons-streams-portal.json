@@ -1,0 +1,37 @@
+{
+  "addons": [
+    {
+      "count": 1,
+      "id": "lista.0123456789",
+      "message": "",
+      "name": "Meu portal",
+      "status": "ok"
+    }
+  ],
+  "hidden_adult": 0,
+  "ok": true,
+  "streams": [
+    {
+      "addon": "lista.0123456789",
+      "addon_name": "Meu portal",
+      "audio": "",
+      "binge_group": "",
+      "clear_keys": {},
+      "drm": "",
+      "expires": true,
+      "filename": "",
+      "headers": {},
+      "kind": "url",
+      "name": "Meu portal",
+      "not_web_ready": true,
+      "playable": true,
+      "quality": "HD",
+      "reason": "",
+      "size": null,
+      "subtitles": [],
+      "title": "Canal Um HD",
+      "url": "http://live.exemplo.invalid/play/1?play_token=8",
+      "web_ready": false
+    }
+  ]
+}

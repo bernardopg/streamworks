@@ -244,12 +244,15 @@ class AddonRegistry:
             raise AddonContractError(addon_fetch.error_message(exc.category)) from exc
         return addon_contract.parse_manifest(body)
 
-    def install(self, url: object, *, internal: bool = False) -> dict[str, Any]:
+    def install(
+        self, url: object, *, internal: bool = False, enabled: bool = True
+    ) -> dict[str, Any]:
         """Instala (ou reinstala com outra configuração) um addon por URL.
 
         ``internal`` é para provedor embutido (lista do usuário), cuja base
         ``internal://…`` quem atende é o próprio servidor: a URL não vem do
-        usuário e não passa pela normalização de URL de addon.
+        usuário e não passa pela normalização de URL de addon. ``enabled``
+        vale só para addon novo: reinstalar não muda a escolha do usuário.
         """
         base_url = str(url) if internal else addon_contract.normalize_base_url(url)
         manifest = self._load_manifest(base_url)
@@ -277,9 +280,17 @@ class AddonRegistry:
                         f"limite de {addon_contract.MAX_ADDONS} addons instalados"
                     )
                 connection.execute(
-                    "INSERT INTO addons (key, url, manifest, position, installed_at, "
-                    "checked_at) VALUES (?, ?, ?, ?, ?, ?)",
-                    (manifest["id"], base_url, encoded, last + 1, now, now),
+                    "INSERT INTO addons (key, url, manifest, position, enabled, "
+                    "installed_at, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        manifest["id"],
+                        base_url,
+                        encoded,
+                        last + 1,
+                        int(enabled),
+                        now,
+                        now,
+                    ),
                 )
         self.clear_cache(manifest["id"])
         return self.get(manifest["id"]).public(self._clock())
