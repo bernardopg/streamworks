@@ -617,6 +617,15 @@ describe('App', () => {
     sessionStorage.clear()
   })
 
+  it('QR da TV guarda o código e abre Configurações', async () => {
+    window.history.replaceState(null, '', '#/addon-code/KTR4X9')
+    render(<App />)
+    expect(await screen.findByText('Settings panel')).toBeInTheDocument()
+    expect(window.location.hash).toBe('#/operations/settings')
+    expect(sessionStorage.getItem('streamworks.pendingAddonCode')).toBe('KTR4X9')
+    sessionStorage.clear()
+  })
+
   it('no Electron, o link streamworks://addon do sistema chega pelo bridge', async () => {
     const url = 'https://addon.exemplo.invalid/cfg/manifest.json'
     let notify: () => void = () => undefined

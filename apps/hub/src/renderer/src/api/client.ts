@@ -1160,6 +1160,37 @@ export async function refreshAddon(id: string): Promise<AddonResult> {
   return post('/api/addons/refresh', { id })
 }
 
+/** ADD-05: em que pé está a instalação por código na TV. */
+export type AddonPairStatus = 'waiting' | 'received' | 'installed' | 'failed' | 'cancelled' | 'expired'
+
+export interface AddonPairAddon {
+  id: string
+  name: string
+  version: string
+  description: string
+  logo: string
+}
+
+export type AddonPairSent =
+  | { ok: true; status: 'received'; receipt: string; expires_in: number; poll_seconds: number; addon: AddonPairAddon }
+  | { ok: false; error: string; configure_url?: string }
+
+/** Envia a URL de um addon à TV que mostra `code`; quem instala é a TV. */
+export async function sendAddonToTv(code: string, url: string): Promise<AddonPairSent> {
+  return post('/api/addons/pair/send', { code, url })
+}
+
+/** O que a TV fez com o addon enviado, pelo recibo do envio. */
+export async function fetchAddonPairStatus(receipt: string): Promise<{
+  ok: boolean
+  status: AddonPairStatus
+  expires_in: number
+  addon: AddonPairAddon | null
+  error: string
+}> {
+  return post('/api/addons/pair/status', { receipt })
+}
+
 /** Página de configuração de um addon instalado (abre no navegador). */
 export async function configureAddon(id: string): Promise<{ ok: boolean; configure_url?: string; error?: string }> {
   return post('/api/addons/configure', { id })
