@@ -134,6 +134,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Android TV: o resultado em foco na busca não fica mais cortado sob o campo.
 - Android TV: quando um addon responde após "Tentar de novo", o foco vai para o
   primeiro título, e no Cinema o cartão em foco cabe inteiro na tela.
+- Android: fontes de addon com o mesmo nome ganham número na lista do player.
 - Android: episódio cujo nome só repete o da série ("Série_ Título S01E03")
   aparece como "Episódio 3".
 - Android: cartões, fichas e player mostram o nome da categoria ("Notícias", "TV

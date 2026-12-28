@@ -39,4 +39,12 @@ class AddonSourceLabelTest {
         compose.onNodeWithText("pt-BR").performClick()
         compose.runOnIdle { assertEquals("https://video.invalid/1", selected) }
     }
+
+    @Test fun repeatedNamesAreNumbered() {
+        val group = listOf("Cinema", "Outro", "Cinema").mapIndexed { i, name ->
+            AddonStream(addon_name = name, playable = true, url = "https://video.invalid/$i")
+        }.toPlaybackGroup(VodTitle(id = "addon:movie:um", title = "Um"), "Um")!!
+        val sources = SourceChoice.playable(group)
+        assertEquals(listOf("Cinema (1)", "Outro", "Cinema (2)"), sources.map { SourceChoice.rowLabel(sources, it) })
+    }
 }
