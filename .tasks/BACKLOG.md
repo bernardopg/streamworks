@@ -220,6 +220,13 @@ corrente no lugar da tarefa de produto.
    sonda IPC ou o estado do player.
 2. Teste que falha antes da correção; corrigir mantendo os fallbacks.
 
+## Revisão de 2026-12-27 — caminho da 1.28.0
+
+A inspeção visual do app na TV deixou 22 achados. Os que seguiam abertos e as
+pendências sem tarefa viraram ATV-19 a ATV-25, ADD-24, ADD-25, CAT-09 a CAT-12,
+PIPE-09, PIPE-10, COV-21 e OPS-07, todas no [S15](sprints/S15.md). Os achados
+1 a 7, 10, 13, 16 e 17 já estão corrigidos no `main`.
+
 ## Riscos
 
 | Risco | Efeito | Mitigação |
