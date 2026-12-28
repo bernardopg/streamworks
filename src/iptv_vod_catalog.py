@@ -132,7 +132,7 @@ class VodCatalog:
         self._dead_titles = "[]"
 
     def _dead(self) -> tuple[dict[str, str], str]:
-        """Itens e títulos (em JSON, para o SQL) que o reteste tirou do ar."""
+        """Itens, e filmes e séries (em JSON, para o SQL), que saíram do ar."""
         path = self.pointer_path.with_name(DEAD_FILE)
         try:
             mtime = path.stat().st_mtime
@@ -771,6 +771,10 @@ class VodCatalog:
                     genre=genre,
                     section=section,
                 )
+                dead, dead_titles = self._dead()
+                if dead:
+                    where += " AND id NOT IN (SELECT value FROM json_each(?))"
+                    params.append(dead_titles)
                 total = connection.execute(
                     f"SELECT COUNT(*) FROM series WHERE {where}", params
                 ).fetchone()[0]
@@ -795,6 +799,10 @@ class VodCatalog:
                 hidden=self._hidden_genres(connection, "series"),
                 section_genres=self._section_genres(connection, "series", section),
             )
+            dead, dead_titles = self._dead()
+            if dead:
+                where += " AND id NOT IN (SELECT value FROM json_each(?))"
+                params.append(dead_titles)
             total = int(
                 connection.execute(
                     f"SELECT COUNT(*) FROM series WHERE {where}", params
