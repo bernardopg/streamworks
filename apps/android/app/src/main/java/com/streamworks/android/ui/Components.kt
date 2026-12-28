@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -52,7 +54,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +72,8 @@ import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.isRadio
 import com.streamworks.android.catalog.groupName
 import com.streamworks.android.data.GuideEntry
+import com.streamworks.android.data.VodTitle
+import com.streamworks.android.data.addonRef
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.focus.onFocusChanged
@@ -94,7 +97,7 @@ internal fun sourcesLabel(count: Int): String = if (count == 1) "1 fonte" else "
 internal class LogoPlaceholderStyle(val background: List<Color>, val initials: Color)
 
 /** Uma instância por cor de marca e uma da TV: a escolha não aloca por cartão. */
-private val BRAND_PLACEHOLDERS = SW.brandGradients.map { LogoPlaceholderStyle(it, Color.White.copy(alpha = 0.92f)) }
+private val BRAND_PLACEHOLDERS = SW.brandGradients.map { LogoPlaceholderStyle(it, SW.BrandInitials) }
 private val TV_PLACEHOLDER = LogoPlaceholderStyle(listOf(SW.PlaceholderFill, SW.PlaceholderFill), SW.PlaceholderInitials)
 
 /**
@@ -175,8 +178,6 @@ fun ChannelLogo(
 
 // ---- Badges --------------------------------------------------------------
 
-private val QUALITY_FILL = SW.Emerald.copy(alpha = 0.16f).compositeOver(SW.Ink)
-
 @Composable
 fun QualityBadge(quality: String, modifier: Modifier = Modifier) {
     // Sem qualidade conhecida (títulos do Cinema), a pílula verde ficava vazia.
@@ -185,7 +186,7 @@ fun QualityBadge(quality: String, modifier: Modifier = Modifier) {
         modifier
             // Forma no fundo, sem recorte: o texto nunca toca os cantos.
             // Tinta escura por baixo: o fundo do cartão pode ser claro.
-            .background(QUALITY_FILL, RoundedCornerShape(6.dp))
+            .background(SW.QualityFill, RoundedCornerShape(Radius.Badge.dp))
             .padding(horizontal = 7.dp, vertical = 3.dp),
     ) {
         Text(quality, color = SW.Emerald, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
@@ -198,7 +199,7 @@ fun CountryBadge(country: String, modifier: Modifier = Modifier) {
     val code = SourceChoice.editionCode(country) ?: return
     Box(
         modifier
-            .background(Color(0xCC06060B), RoundedCornerShape(6.dp))
+            .background(SW.Ink80, RoundedCornerShape(Radius.Badge.dp))
             .padding(horizontal = 7.dp, vertical = 3.dp),
     ) {
         Text(
@@ -246,6 +247,11 @@ private val POSTER_W_TV = 216.dp
 /** Distância entre o texto do cartão e a borda do pôster na TV, para o contorno do foco não encostar nele. */
 internal val TV_CARD_TEXT_INSET = 4.dp
 
+enum class ChannelAspect(val ratio: Float) {
+    WIDE(16f / 9f),
+    TOUCH(16f / 10f),
+}
+
 @Composable
 fun PosterCard(
     group: ChannelGroup,
@@ -257,6 +263,7 @@ fun PosterCard(
     guideTime: Long? = null,
     savedProgress: Float? = null,
     categoryTitle: String? = null,
+    aspect: ChannelAspect = if (LocalFormFactor.current == FormFactor.TV) ChannelAspect.WIDE else ChannelAspect.TOUCH,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val haptic = rememberHaptics()
@@ -269,7 +276,7 @@ fun PosterCard(
     // vão no próprio fundo (sem recorte) e o favorito sai do cartão: no
     // controle ele é marcado pela ficha, e o cartão só mostra o coração.
     val tv = LocalFormFactor.current == FormFactor.TV
-    val posterShape = RoundedCornerShape(14.dp)
+    val posterShape = RoundedCornerShape(Radius.Card.dp)
     // Escala e brilho de toque só existem no celular. Na TV eram dois estados
     // e uma animação compostos por cartão sem efeito visível pelo controle, e
     // a composição de uma fileira nova é o que atrasa o quadro na caixa.
@@ -283,7 +290,7 @@ fun PosterCard(
         modifier
             .width(if (tv) POSTER_W_TV else POSTER_W)
             .then(if (tv) Modifier else Modifier.pressableScale(interaction))
-            .focusHalo(16, clip = false)
+            .focusHalo(Radius.Panel, clip = false)
             .clickable(interactionSource = interaction, indication = null, onClickLabel = "Abrir ${group.display_name}") { haptic(); onClick(group) }
             // TV: o contorno de foco é desenhado na borda do cartão e cortava a
             // primeira letra e a base do título.
@@ -293,7 +300,7 @@ fun PosterCard(
         Box(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(if (tv) 16f / 9f else 16f / 10f)
+                .aspectRatio(aspect.ratio)
                 .then(if (tv) Modifier else Modifier.clip(posterShape))
                 .then(if (pressed) Modifier.neonGlow(SW.Violet, 14, 0.5f) else Modifier)
                 // Na TV o fundo do logo já cobre o pôster inteiro: este era pintado
@@ -309,13 +316,13 @@ fun PosterCard(
                 shape = posterShape,
                 // Faixa livre embaixo para os selos: logos largos ("desimpedidos",
                 // "NSports") ficavam por baixo do "SD" e do "N fontes".
-                imagePadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = POSTER_BADGE_BAND),
+                imagePadding = PaddingValues(start = Space.dp12, end = Space.dp12, top = 10.dp, bottom = POSTER_BADGE_BAND),
                 tv = tv,
             )
             // O país fica com os selos: na linha do nome, cortava o nome do canal.
             Row(
                 Modifier.align(Alignment.BottomStart).padding(7.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(Space.dp4),
             ) {
                 if (!group.isRadio) QualityBadge(group.quality)
                 CountryBadge(group.country)
@@ -325,7 +332,7 @@ fun PosterCard(
                     Modifier
                         .align(Alignment.BottomEnd)
                         .padding(7.dp)
-                        .background(Color(0xCC06060B), RoundedCornerShape(6.dp))
+                        .background(SW.Ink80, RoundedCornerShape(Radius.Badge.dp))
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                 ) {
                     if (tv) {
@@ -349,7 +356,7 @@ fun PosterCard(
         Row(Modifier.fillMaxWidth().padding(horizontal = textInset), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 group.display_name,
-                modifier = Modifier.weight(1f).padding(end = 4.dp),
+                modifier = Modifier.weight(1f).padding(end = Space.dp4),
                 color = SW.TextPrimary,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = titleLines(if (tv) 1 else 2),
@@ -366,8 +373,8 @@ fun PosterCard(
                 Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(Color(0x6606060B))
-                    .focusHalo(14)
+                    .background(SW.Ink40)
+                    .focusHalo(Radius.Card)
                     .semantics { stateDescription = if (isFavorite) "Nos favoritos" else "Fora dos favoritos" }
                     .clickable { haptic(); onToggleFavorite(group) },
                 contentAlignment = Alignment.Center,
@@ -422,22 +429,22 @@ fun SearchResultRow(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 18.dp, vertical = 5.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .glassSurface(18, strong = true)
-            .focusHalo(18)
+            .clip(RoundedCornerShape(Radius.Sheet.dp))
+            .glassSurface(Radius.Sheet, strong = true)
+            .focusHalo(Radius.Sheet)
             .clickable { haptic(); onClick() }
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.dp12),
     ) {
         ChannelLogo(
             logo = group.logo,
             name = group.display_name,
             fallbackKey = group.key,
-            modifier = Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)),
+            modifier = Modifier.size(64.dp).clip(RoundedCornerShape(Radius.Card.dp)),
             fallbackLogos = group.variants.map { it.logo },
         )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.dp4)) {
             Text(
                 group.display_name,
                 color = SW.TextPrimary,
@@ -466,7 +473,7 @@ fun SearchResultRow(
             Modifier
                 .phoneTarget().size(38.dp)
                 .clip(CircleShape)
-                .background(Color(0x3306060B))
+                .background(SW.Ink20)
                 .focusHalo(19)
                 .semantics { stateDescription = if (isFavorite) "Nos favoritos" else "Fora dos favoritos" }
                 .clickable { haptic(); onToggleFavorite() },
@@ -540,7 +547,7 @@ fun CategoryRail(
             Text(title, modifier = if (onSeeAll == null) Modifier else Modifier.weight(1f),
                 color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge)
             if (onSeeAll != null) Text("Ver tudo",
-                Modifier.focusHalo(8).clickable(onClickLabel = "Ver tudo em $title", onClick = onSeeAll).phoneTextTarget(),
+                Modifier.focusHalo(Radius.Small).clickable(onClickLabel = "Ver tudo em $title", onClick = onSeeAll).phoneTextTarget(),
                 color = SW.VioletSoft, style = MaterialTheme.typography.labelLarge)
         }
         // Na TV, voltar a uma fileira pelo D-pad devolve o foco ao último
@@ -584,7 +591,7 @@ fun CategoryRail(
 @Composable
 private fun PosterPlaceholder(modifier: Modifier = Modifier) {
     val tv = LocalFormFactor.current == FormFactor.TV
-    Box(modifier.width(if (tv) POSTER_W_TV else POSTER_W).height(96.dp).clip(RoundedCornerShape(14.dp)).shimmer())
+    Box(modifier.width(if (tv) POSTER_W_TV else POSTER_W).height(96.dp).clip(RoundedCornerShape(Radius.Card.dp)).shimmer())
 }
 
 fun LazyListScope.posterGrid(
@@ -624,7 +631,7 @@ fun LazyListScope.posterGrid(
         }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(Space.dp12),
         ) {
             rowItems.forEach { g ->
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
@@ -645,7 +652,7 @@ fun LazyListScope.posterGrid(
     if (loadingMore) item(key = "$keyPrefix-loading-more") {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(Space.dp12),
         ) {
             repeat(columns) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) { PosterPlaceholder(Modifier.fillMaxWidth()) }
@@ -664,9 +671,9 @@ fun EmptyState(
     Column(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 56.dp),
+            .padding(horizontal = Space.dp32, vertical = Space.dp56),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.dp12),
     ) {
         Box(
             Modifier
@@ -695,15 +702,15 @@ fun CategoryChip(label: String, count: Int, selected: Boolean, modifier: Modifie
     val bg = if (selected) SW.Violet else SW.GlassFill
     Box(
         modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(Radius.Chip.dp))
             .then(if (selected && !(LocalFormFactor.current == FormFactor.TV && LocalDeviceProfile.current.tier == DeviceTier.LOW)) Modifier.neonGlow(SW.Violet, 10, 0.35f) else Modifier)
-            .background(bg, RoundedCornerShape(10.dp))
-            .then(if (selected) Modifier else Modifier.glassSurface(10))
-            .focusHalo(10)
+            .background(bg, RoundedCornerShape(Radius.Chip.dp))
+            .then(if (selected) Modifier else Modifier.glassSurface(Radius.Chip))
+            .focusHalo(Radius.Chip)
             .semantics { this.selected = selected }
             .clickable { haptic(); onClick() }
             .phoneTextTarget()
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = Space.dp12, vertical = 7.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
@@ -714,7 +721,7 @@ fun CategoryChip(label: String, count: Int, selected: Boolean, modifier: Modifie
             if (count > 0) {
                 Text(
                     "$count",
-                    color = if (selected) Color.White.copy(alpha = 0.7f) else SW.TextFaint,
+                    color = if (selected) SW.SelectedCount else SW.TextFaint,
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
@@ -737,16 +744,90 @@ fun ShimmerRail(label: String) {
         )
         LazyRow(
             contentPadding = PaddingValues(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(Space.dp12),
             userScrollEnabled = false,
         ) {
             items(5) {
                 Column(Modifier.width(if (LocalFormFactor.current == FormFactor.TV) POSTER_W_TV else POSTER_W), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(14.dp)).shimmer())
+                    Box(Modifier.fillMaxWidth().aspectRatio(ChannelAspect.TOUCH.ratio).clip(RoundedCornerShape(Radius.Card.dp)).shimmer())
                     Box(Modifier.fillMaxWidth(0.8f).height(13.dp).clip(RoundedCornerShape(4.dp)).shimmer())
                     Box(Modifier.fillMaxWidth(0.5f).height(11.dp).clip(RoundedCornerShape(4.dp)).shimmer())
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun VodPoster(item: VodTitle, onOpen: (VodTitle) -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(Radius.Poster.dp)
+    val badge = when (item.source) {
+        "own" -> "No catálogo"
+        "none" -> "Sem fonte"
+        else -> null
+    }?.takeIf { item.addonRef() != null }
+    val unavailable = badge != null && item.source == "none"
+    val textInset = if (LocalFormFactor.current == FormFactor.TV) TV_CARD_TEXT_INSET else 0.dp
+    Column(
+        modifier
+            .then(if (badge == null) Modifier else Modifier.semantics { stateDescription = badge })
+            .focusHalo(Radius.Card)
+            // Só o contorno, como no cartão da tela inicial: o véu do foco
+            // deixava o título embaixo do pôster turvo na TV.
+            .clickable(interactionSource = null, indication = null) { onOpen(item) }
+            // Mais que isso embaixo e, com "Continue assistindo" na tela, o cartão passa
+            // da área visível da TV: a grade não rola e o contorno do foco sai cortado.
+            .padding(Space.dp4),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(SW.Elevated, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            val poster = tmdbImage(item.meta?.poster_path.orEmpty(), "w342") ?: item.logo.takeIf { it.startsWith("http") }
+            // A inicial fica sempre por baixo: capa que não carrega (URL morta)
+            // deixava a caixa vazia, diferente do título que não tem capa.
+            Text((item.displayTitle().firstOrNull { it.isLetterOrDigit() } ?: '?').uppercase(), modifier = Modifier.clearAndSetSemantics { }, color = SW.TextFaint, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
+            if (poster != null) {
+                AsyncImage(poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(shape))
+            }
+            if (unavailable) Box(Modifier.fillMaxSize().background(SW.Ink.copy(alpha = 0.55f), shape))
+            if (badge != null) Text(
+                badge,
+                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
+                    .background(if (unavailable) SW.Ink else SW.Emerald, RoundedCornerShape(Radius.Badge.dp))
+                    .padding(horizontal = 6.dp, vertical = 3.dp).clearAndSetSemantics { },
+                color = if (unavailable) Color.White else SW.Ink,
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+            )
+            if (item.season_count > 0) Box(
+                Modifier.align(Alignment.BottomStart).padding(6.dp).background(SW.Ink.copy(alpha = 0.82f), RoundedCornerShape(Radius.Badge.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
+            ) { Text(if (item.season_count == 1) "1 temporada" else "${item.season_count} temporadas", color = SW.TextSecondary, style = MaterialTheme.typography.labelSmall) }
+        }
+        Text(item.displayTitle(), color = SW.TextPrimary, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = titleLines(2), overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = textInset))
+        item.subtitleLine().takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = textInset)) }
+    }
+}
+
+@Composable
+internal fun PlayerTextButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    primary: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(Radius.Chip.dp))
+            .then(if (primary) Modifier.background(SW.Violet, RoundedCornerShape(Radius.Chip.dp)) else Modifier.glassSurface(Radius.Chip))
+            .focusHalo(Radius.Chip)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge)
     }
 }

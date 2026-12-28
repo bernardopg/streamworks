@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,7 +54,7 @@ internal fun StatsScreen(state: RemoteHubState, onRetry: () -> Unit, onClose: ()
         when {
             stats != null -> StatsContent(stats)
             state.error != null -> StateMessage(state.error, "Tentar novamente", onRetry, SW.Rose)
-            else -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 12.dp), color = SW.Violet)
+            else -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = Space.dp12), color = SW.Violet)
         }
     }
 }
@@ -71,8 +73,8 @@ private fun StatsContent(stats: PipelineStats) {
     val last = stats.history.lastOrNull()
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = Space.dp8, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.dp16),
     ) {
         stats.performance?.alerts?.takeIf { it.isNotEmpty() }?.let { alerts ->
             item(key = "alerts") {
@@ -87,8 +89,8 @@ private fun StatsContent(stats: PipelineStats) {
                 // numa linha na TV. Com largura mínima fixa sobrava uma faixa vazia.
                 val tv = LocalFormFactor.current == FormFactor.TV
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Space.dp12),
+                    verticalArrangement = Arrangement.spacedBy(Space.dp12),
                     maxItemsInEachRow = if (tv) 6 else 2,
                 ) {
                     val kpi = Modifier.weight(1f)
@@ -147,8 +149,8 @@ private fun StatsBlock(title: String?, content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(SW.Elevated, RoundedCornerShape(16.dp))
-            .focusHalo(16)
+            .background(SW.Elevated, RoundedCornerShape(Radius.Panel.dp))
+            .focusHalo(Radius.Panel)
             .focusable()
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -162,8 +164,8 @@ private fun StatsBlock(title: String?, content: @Composable () -> Unit) {
 private fun Kpi(modifier: Modifier, label: String, value: String, hint: String) {
     Column(
         modifier
-            .background(SW.GlassFill, RoundedCornerShape(12.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .background(SW.GlassFill, RoundedCornerShape(Radius.Poster.dp))
+            .padding(horizontal = Space.dp16, vertical = Space.dp12),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(label, color = SW.TextMuted, style = MaterialTheme.typography.labelMedium)
@@ -177,7 +179,7 @@ private fun Kpi(modifier: Modifier, label: String, value: String, hint: String) 
 private fun BarRow(label: String, fraction: Float, value: String, extra: String?) {
     // No celular (~290 dp úteis) as colunas fixas da TV estouravam a linha.
     val tv = LocalFormFactor.current == FormFactor.TV
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (tv) 12.dp else 8.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (tv) Space.dp12 else Space.dp8)) {
         Text(label, color = SW.TextSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(if (tv) 140.dp else 96.dp))
         Box(Modifier.weight(1f).height(10.dp).background(SW.GlassFill, RoundedCornerShape(5.dp))) {
             Box(Modifier.fillMaxWidth(fraction.coerceIn(0.02f, 1f)).height(10.dp).background(SW.Violet, RoundedCornerShape(5.dp)))
@@ -193,7 +195,7 @@ private fun SourceList(title: String, sources: List<SourceStat>, value: (SourceS
     if (sources.isEmpty()) return
     Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
     sources.forEach { s ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.dp12)) {
             Text(s.source, color = SW.TextSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text(value(s), color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
         }

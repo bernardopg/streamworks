@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
@@ -354,7 +356,7 @@ internal fun PlayerControls(
                         ),
                 ) {
                     Row(
-                        Modifier.align(Alignment.TopStart).readingGroup(-1f).fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                        Modifier.align(Alignment.TopStart).readingGroup(-1f).fillMaxWidth().padding(horizontal = Space.dp4, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         ControlIcon(Icons.Filled.KeyboardArrowDown, "Fechar player", size = 28) { onClose() }
@@ -395,7 +397,7 @@ internal fun PlayerControls(
 
                     Row(
                         Modifier.align(Alignment.Center).readingGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(if (landscape) 56.dp else 36.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (landscape) Space.dp56 else 36.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (seekable) ControlIcon(Icons.Filled.Replay10, "Voltar 10 segundos", size = if (tv) 36 else 30) { poke(); seekBy(-DOUBLE_TAP_SEEK_MS) }
@@ -439,19 +441,19 @@ internal fun PlayerControls(
                     Column(Modifier.align(Alignment.BottomCenter).readingGroup(1f).fillMaxWidth()) {
                         // Na TV o título fica embaixo: no topo ele caía sobre o placar
                         // e o relógio do jogo e não dava para ler nenhum dos dois.
-                        if (tv) Column(Modifier.padding(start = if (live) 16.dp else 12.dp, end = 12.dp, bottom = 4.dp)) { PlayerTitle(title, subtitle) }
+                        if (tv) Column(Modifier.padding(start = if (live) Space.dp16 else Space.dp12, end = Space.dp12, bottom = Space.dp4)) { PlayerTitle(title, subtitle) }
                         Row(
-                            Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+                            Modifier.fillMaxWidth().padding(start = Space.dp12, end = Space.dp4),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (live) {
                                 val atEdge = !seekable || duration - position <= LIVE_EDGE_TOLERANCE_MS
                                 Row(
                                     Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .focusHalo(6)
+                                        .clip(RoundedCornerShape(Radius.Badge.dp))
+                                        .focusHalo(Radius.Badge)
                                         .phoneTarget().clickable(enabled = !atEdge) { poke(); player.seekToDefaultPosition() }
-                                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                                        .padding(horizontal = Space.dp4, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
@@ -476,7 +478,7 @@ internal fun PlayerControls(
                             if (!tv) ControlIcon(Icons.Filled.ScreenRotation, if (landscape) "Girar para retrato" else "Girar para paisagem", size = 22) { poke(); onRotate() }
                         }
                         if (seekable) {
-                            SeekBar(position, buffered, duration, Modifier.padding(horizontal = 12.dp)) { target ->
+                            SeekBar(position, buffered, duration, Modifier.padding(horizontal = Space.dp12)) { target ->
                                 poke()
                                 player.seekTo(target)
                                 position = target
@@ -492,9 +494,9 @@ internal fun PlayerControls(
                 Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 52.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xCC0D0D18))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .clip(RoundedCornerShape(Radius.Chip.dp))
+                    .background(SW.Surface80)
+                    .padding(horizontal = 14.dp, vertical = Space.dp8),
             ) { Text(it, color = Color.White, style = MaterialTheme.typography.labelLarge) }
         }
     }
@@ -638,7 +640,7 @@ private fun VerticalLevel(
             setProgress { target -> onChange(target.coerceIn(0f, 1f)); true }
         },
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.dp8),
     ) {
         BoxWithConstraints(
             Modifier

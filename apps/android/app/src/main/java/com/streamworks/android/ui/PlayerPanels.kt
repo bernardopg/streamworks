@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -154,13 +156,13 @@ internal fun UpNextPrompt(player: Player, next: UpNext, videoFocus: FocusRequest
     Column(
         modifier
             .safeAreaPadding()
-            .padding(end = 16.dp, bottom = 84.dp)
+            .padding(end = Space.dp16, bottom = 84.dp)
             .widthIn(max = 340.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xF20D0D18))
-            .padding(16.dp)
+            .clip(RoundedCornerShape(Radius.Card.dp))
+            .background(SW.Surface95)
+            .padding(Space.dp16)
             .testTag("up-next"),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.dp4),
     ) {
         Text(
             if (left == 0) "Abrindo o próximo episódio" else "Próximo episódio em $left s",
@@ -217,13 +219,13 @@ internal fun AudioOnlyArt(player: Player, group: ChannelGroup) {
             // Os controles e a sessão de mídia já anunciam o nome.
             Modifier.padding(top = height * 0.1f).widthIn(max = 480.dp).clearAndSetSemantics { },
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.dp8),
         ) {
             ChannelLogo(
                 logo = group.logo,
                 name = group.display_name,
                 fallbackKey = group.key,
-                modifier = Modifier.size(height * 0.24f).clip(RoundedCornerShape(16.dp)),
+                modifier = Modifier.size(height * 0.24f).clip(RoundedCornerShape(Radius.Panel.dp)),
                 fallbackLogos = group.variants.map { it.logo },
             )
             Text(group.display_name, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -264,7 +266,7 @@ internal fun ChannelListPanel(
                 Modifier
                     .fillMaxHeight()
                     .width(if (tv) 400.dp else 320.dp)
-                    .background(Color(0xF20D0D18))
+                    .background(SW.Surface95)
                     // O painel recebe os toques dele: sem isto, tocar entre duas linhas o fechava.
                     .pointerInput(Unit) { detectTapGestures { } }
                     // Só as bordas que tocam a tela têm margem de segurança.
@@ -276,9 +278,9 @@ internal fun ChannelListPanel(
             ) {
                 Text(
                     "Canais", color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 8.dp),
+                    modifier = Modifier.padding(start = Space.dp16, top = 14.dp, bottom = Space.dp8),
                 )
-                LazyColumn(state = list, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                LazyColumn(state = list, contentPadding = PaddingValues(horizontal = Space.dp8, vertical = Space.dp4)) {
                     itemsIndexed(channels, key = { _, channel -> channel.key }) { index, channel ->
                         LaunchedEffect(index) { onShown(index) }
                         val playing = index == currentIndex
@@ -298,12 +300,12 @@ private fun ChannelListRow(channel: ChannelGroup, number: Int, playing: Boolean,
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(Radius.Chip.dp))
             .then(if (playing) Modifier.background(SW.GlassFillStrong) else Modifier)
-            .focusHalo(10)
+            .focusHalo(Radius.Chip)
             .clickable(onClick = onClick)
             .semantics { selected = playing }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = Space.dp8, vertical = Space.dp8),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -312,9 +314,9 @@ private fun ChannelListRow(channel: ChannelGroup, number: Int, playing: Boolean,
             logo = channel.logo,
             name = channel.display_name,
             fallbackKey = channel.key,
-            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)),
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(Radius.Small.dp)),
             fallbackLogos = channel.variants.map { it.logo },
-            imagePadding = PaddingValues(4.dp),
+            imagePadding = PaddingValues(Space.dp4),
         )
         Column(Modifier.weight(1f)) {
             Text(channel.display_name, color = SW.TextPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
