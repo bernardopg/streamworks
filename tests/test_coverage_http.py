@@ -176,17 +176,93 @@ def test_batch_scope_reuses_runner_and_replaces_client_on_new_config(base):
     assert first[f"{base}/ok.ts"].ok and second[f"{base}/ok.ts"].ok
 
 
-def test_batch_deadline_cancels_unfinished_workers(base):
-    async def scenario():
-        return await validate_http_urls(
-            [(f"{base}/slow.ts", None)], batch_deadline_seconds=0.05, **BATCH
-        )
+async def _with_mute_server(scenario):
+    """Servidor que responde ``/ok*`` e fica mudo no resto.
 
-    results, _ = asyncio.run(scenario())
-    # O worker cancelado não bloqueia o lote; a URL sai como falha.
-    late = results[f"{base}/slow.ts"]
-    assert late.ok is False
-    assert "CancelledError" in late.detail
+    ``/live*`` devolve um manifesto cujo segmento cai no lado mudo. Devolve o
+    resultado de ``scenario(base, pedidos)`` e a lista de caminhos pedidos.
+    """
+    requested: list[str] = []
+    released = asyncio.Event()
+
+    async def handle(reader, writer):
+        head = await reader.readuntil(b"\r\n\r\n")
+        path = head.split(b" ", 2)[1].decode()
+        requested.append(path)
+        body = b""
+        if path.startswith("/ok"):
+            body = b"stream-data"
+        elif path.startswith("/live"):
+            body = b"#EXTM3U\n#EXTINF:5,\nmudo-segmento.ts\n"
+        if body:
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n"
+                b"Connection: close\r\nContent-Length: %d\r\n\r\n%b" % (len(body), body)
+            )
+            await writer.drain()
+        else:
+            await released.wait()
+        writer.close()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    try:
+        return await scenario(f"http://127.0.0.1:{port}"), requested
+    finally:
+        released.set()
+        server.close()
+
+
+@pytest.mark.parametrize("mute", ["/mudo", "/live.m3u8?"])
+def test_batch_deadline_without_on_live_stops_the_whole_queue(mute):
+    """O prazo do lote encerra a chamada com a fila ainda cheia (PIPE-10).
+
+    Sem ``on_live`` o cancelamento virava falha da URL e o worker pegava a
+    próxima: com 2 conexões e 10 URLs mudas, a volta levava 40 s.
+    """
+
+    async def scenario(base):
+        started = time.monotonic()
+        results, hosts = await validate_http_urls(
+            [(f"{base}/ok.ts", None)] + [(f"{base}{mute}{n}", None) for n in range(10)],
+            batch_deadline_seconds=0.5,
+            **{**BATCH, "timeout_seconds": 5},
+        )
+        return base, results, hosts, time.monotonic() - started
+
+    (base, results, hosts, elapsed), requested = asyncio.run(
+        _with_mute_server(scenario)
+    )
+    # Um único prazo de rede já levaria 5 s.
+    assert elapsed < 4
+    # O que respondeu fica; o que não respondeu sai ausente, e não como falha:
+    # quem chama trata a ausência como inconclusiva e sonda a URL de novo.
+    assert list(results) == [f"{base}/ok.ts"]
+    assert results[f"{base}/ok.ts"].ok is True
+    # Só as duas URLs em voo saíram para a rede, e a vaga do host foi devolvida.
+    assert sorted({path for path in requested if path.startswith(mute)}) == [
+        f"{mute}0",
+        f"{mute}1",
+    ]
+    assert hosts["127.0.0.1"]["active"] == 0
+
+
+def test_inner_cancellation_without_deadline_is_a_failure_of_one_url(base, monkeypatch):
+    """Future interno cancelado (resolvedor DNS) não pode derrubar o lote."""
+    get = AsyncHttpClient.get_limited
+
+    async def flaky(self, url, **kwargs):
+        if url.endswith("/slow.ts"):
+            raise asyncio.CancelledError
+        return await get(self, url, **kwargs)
+
+    monkeypatch.setattr(AsyncHttpClient, "get_limited", flaky)
+    results, _ = run_http_validation_batch(
+        urls=[(f"{base}/slow.ts", None), (f"{base}/ok.ts", None)], **BATCH
+    )
+    failed = results[f"{base}/slow.ts"]
+    assert (failed.ok, failed.detail) == (False, "CancelledError")
+    assert results[f"{base}/ok.ts"].ok is True
 
 
 def test_empty_download_batch():
