@@ -462,6 +462,20 @@ O endereço e o token do servidor ainda são digitados no campo de texto do
 sistema; em caixa sem teclado Leanback, use um teclado USB ou o `adb`.
 Histórico das decisões em [Android 7+ e Android TV](android-tv-plan.md).
 
+### Android 7.0 ou mais novo
+
+O mesmo APK atende celular, tablet e TV a partir do Android 7.0 (API 24). O que
+muda nas versões antigas:
+
+| Recurso | Android 7.x | Alternativa |
+| --- | --- | --- |
+| Picture-in-Picture | Não existe antes da API 26; o botão não aparece | — |
+| Google Cast | Só com Google Play Services; caixa sem GMS não transmite nem recebe | Use o app direto na TV |
+| Tailscale oficial | O app atual exige Android 8.0 | Endereço da LAN ou o `tailscaled` oficial para Linux (ARM) como daemon, em aparelho com root; ver [Android 7+ e Android TV](android-tv-plan.md) |
+
+Sem servidor, o app monta o catálogo no próprio aparelho e não depende de
+nenhum dos três.
+
 ## Stack
 
 - Kotlin, Jetpack Compose e Material 3.

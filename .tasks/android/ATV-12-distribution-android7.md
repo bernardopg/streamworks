@@ -19,11 +19,11 @@ barra regressão), em vez de um flavor `legacy`. Falta comunicar e publicar.
 ## Passos de implementação
 
 - [x] Decisão registrada no plano: APK único com `minSdk` 24.
-- [ ] `docs/platforms/android.md` e `android-distribution.md`: "Android 7.0 ou mais novo", caminho do Tailscale no 7.x e limites (sem PiP, sem Cast sem GMS).
+- [x] `docs/platforms/android.md` e `android-distribution.md`: "Android 7.0 ou mais novo", caminho do Tailscale no 7.x e limites (sem PiP, sem Cast sem GMS).
 - [x] Site: tag "Android 7+" no card do Android (2026-12-04).
 - [ ] Banner do lançador conferido no Android TV e no Google TV.
 - [ ] CHANGELOG e release com o APK; versão nova.
-- [ ] Capturas da TV para o site (pendência da SITE-01).
+- [x] Capturas da TV para o site (pendência da SITE-01). Feitas em 2026-12-28.
 
 ## Critérios de aceite
 
