@@ -69,6 +69,7 @@ import kotlinx.coroutines.withContext
 import coil3.compose.AsyncImagePainter
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.isRadio
+import com.streamworks.android.catalog.groupName
 import com.streamworks.android.data.GuideEntry
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.snapshotFlow
@@ -301,7 +302,7 @@ fun PosterCard(
             ChannelLogo(
                 group.logo,
                 group.display_name,
-                group.group.ifBlank { group.key },
+                group.groupName.ifBlank { group.key },
                 Modifier.fillMaxSize(),
                 fallbackLogos = remember(group.variants) { group.variants.map { it.logo } },
                 shape = posterShape,
@@ -397,7 +398,7 @@ fun PosterCard(
         // mostrava o id técnico da fonte ("br-m3u-cl"). Na tela de 3 metros é
         // ruído, custa uma chamada de desenho por cartão e corta o título do
         // cartão focado na última fileira visível.
-        val subtitle = categoryTitle?.takeIf { it.isNotBlank() } ?: group.group
+        val subtitle = categoryTitle?.takeIf { it.isNotBlank() } ?: group.groupName
         if (!tv && guide == null && subtitle.isNotBlank() && !subtitle.equals(group.display_name, ignoreCase = true)) Text(
             subtitle,
             color = SW.TextMuted,
@@ -444,7 +445,7 @@ fun SearchResultRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                listOf(group.brand, group.group, sourcesLabel(remember(group) { SourceChoice.playableCount(group) }))
+                listOf(group.brand, group.groupName, sourcesLabel(remember(group) { SourceChoice.playableCount(group) }))
                     .filter { it.isNotBlank() }
                     .joinToString("  ·  "),
                 color = SW.TextMuted,

@@ -60,6 +60,7 @@ import com.streamworks.android.catalog.CatalogSnapshot
 import com.streamworks.android.catalog.ChannelGroup
 import com.streamworks.android.catalog.isRadio
 import com.streamworks.android.catalog.ChannelVariant
+import com.streamworks.android.catalog.groupName
 import com.streamworks.android.data.GuideInfo
 import com.streamworks.android.data.VodTitle
 import kotlinx.coroutines.delay
@@ -127,7 +128,7 @@ fun ChannelDetailsPage(
                     CountryBadge(group.country)
                     if (!group.isRadio) QualityBadge(group.quality)
                     Text(
-                        listOf(group.group, sourcesLabel(sources.size)).filter { it.isNotBlank() }.joinToString("  ·  "),
+                        listOf(group.groupName, sourcesLabel(sources.size)).filter { it.isNotBlank() }.joinToString("  ·  "),
                         color = SW.TextSecondary,
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = titleLines(),

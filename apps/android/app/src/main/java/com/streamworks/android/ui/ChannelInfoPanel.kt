@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.streamworks.android.catalog.ChannelGroup
+import com.streamworks.android.catalog.groupName
 import com.streamworks.android.data.GuideInfo
 import com.streamworks.android.data.GuideProgramme
 import com.streamworks.android.data.programmeProgress
@@ -31,7 +32,7 @@ import com.streamworks.android.data.programmeWindow
 /** Linha de identificação do painel: categoria, qualidade, fonte e posição. */
 internal fun channelInfoLine(group: ChannelGroup, quality: String, sourceName: String?, position: Pair<Int, Int>?): String =
     listOfNotNull(
-        group.group.ifBlank { null },
+        group.groupName.ifBlank { null },
         quality.ifBlank { null },
         sourceName,
         position?.let { (index, total) -> "canal ${index + 1} de $total" },

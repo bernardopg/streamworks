@@ -116,7 +116,7 @@ internal fun captionsOn(player: Player): Boolean =
 
 internal fun captionLabel(group: Tracks.Group): String {
     val format = group.getTrackFormat(0)
-    return format.label ?: format.language?.ifBlank { null } ?: "padrão"
+    return format.label ?: format.language?.ifBlank { null } ?: "Padrão"
 }
 
 /** Liga a legenda [group], ou desliga todas com `null`. */
@@ -464,7 +464,7 @@ internal fun PlayerControls(
                                 }
                             } else if (duration > 0) {
                                 Text(
-                                    "${com.streamworks.android.player.playbackTime(position)} / ${com.streamworks.android.player.playbackTime(duration)}",
+                                    "${com.streamworks.android.player.playbackTime(position.coerceAtMost(duration))} / ${com.streamworks.android.player.playbackTime(duration)}",
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelLarge.tabular(),
                                 )
