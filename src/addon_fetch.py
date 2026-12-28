@@ -26,6 +26,7 @@ import os
 import re
 import socket
 import ssl
+import threading
 import time
 from collections.abc import Callable, Mapping
 from typing import Any, BinaryIO, cast
@@ -49,6 +50,7 @@ ERROR_MESSAGES = {
     # Portal Stalker (ADD-09): quem fala com ele é ``addon_stalker``.
     "portal_refused": "o portal recusou este MAC ou a conta está bloqueada",
     "portal_invalid": "o portal respondeu algo que não é o esperado",
+    "portal_short_token": "o portal usa um token de sessão com menos de 8 caracteres",
 }
 
 Resolver = Callable[[str, int], list[str]]
@@ -81,6 +83,46 @@ def allowed_hosts(raw: str | None = None) -> frozenset[str]:
 def _resolve(host: str, port: int) -> list[str]:
     infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     return list(dict.fromkeys(str(info[4][0]) for info in infos))
+
+
+#: Resoluções de nome ao mesmo tempo. ``getaddrinfo`` não aceita prazo: a
+#: thread que ficou para trás termina quando o sistema desiste, e até lá ocupa
+#: uma destas vagas.
+MAX_RESOLVING = 16
+_RESOLVING = threading.BoundedSemaphore(MAX_RESOLVING)
+
+
+def _resolve_within(
+    resolver: Resolver, host: str, port: int, seconds: float
+) -> list[str]:
+    """``resolver`` com prazo: passou de ``seconds``, a espera acaba."""
+    limit = time.monotonic() + seconds
+    slots = _RESOLVING
+    if seconds <= 0 or not slots.acquire(timeout=seconds):
+        raise AddonFetchError("timeout")
+    found: list[list[str]] = []
+    failed: list[BaseException] = []
+    done = threading.Event()
+
+    def work() -> None:
+        try:
+            found.append(resolver(host, port))
+        except BaseException as exc:  # vai para quem espera
+            failed.append(exc)
+        finally:
+            slots.release()
+            done.set()
+
+    try:
+        threading.Thread(target=work, name="addon-dns", daemon=True).start()
+    except RuntimeError as exc:  # sem thread para abrir: a vaga volta
+        slots.release()
+        raise AddonFetchError("network") from exc
+    if not done.wait(max(limit - time.monotonic(), 0)):
+        raise AddonFetchError("timeout")
+    if failed:
+        raise failed[0]
+    return found[0]
 
 
 def _public_address(raw: str) -> bool:
@@ -306,7 +348,12 @@ def _get(
     current = url
     for _hop in range(MAX_REDIRECTS + 1):
         host, port, addresses, tls = checked_address(
-            current, allowed=hosts, resolver=resolver, allow_http=allow_http
+            current,
+            allowed=hosts,
+            resolver=lambda name, number: _resolve_within(
+                resolver, name, number, deadline - clock()
+            ),
+            allow_http=allow_http,
         )
         remaining = deadline - clock()
         if remaining <= 0:
@@ -358,7 +405,8 @@ def _get(
             if declared.isdigit() and int(declared) > limit:
                 raise AddonFetchError("too_large")
             total = 0
-            # O prazo é conferido a cada leitura do socket (``_DeadlineReader``).
+            # ``_DeadlineReader`` confere o prazo ao ler; aqui entra o tempo de
+            # quem grava, inclusive o do último bloco.
             while True:
                 chunk = response.read(min(_CHUNK, limit + 1 - total))
                 if not chunk:
@@ -367,6 +415,8 @@ def _get(
                 if total > limit:
                     raise AddonFetchError("too_large")
                 sink(chunk)
+                if clock() > deadline:
+                    raise AddonFetchError("timeout")
             return parse_max_age(response.getheader("Cache-Control"))
         except TimeoutError as exc:
             raise AddonFetchError("timeout") from exc

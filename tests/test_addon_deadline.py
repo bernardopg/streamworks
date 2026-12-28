@@ -125,6 +125,109 @@ def test_silent_addresses_share_one_deadline(monkeypatch: pytest.MonkeyPatch) ->
     assert len(attempts) == 2 and attempts[1] < 0.05
 
 
+def test_a_slow_resolver_is_inside_the_deadline() -> None:
+    release = threading.Event()
+
+    def slow(_host: str, _port: int) -> list[str]:
+        release.wait(5)
+        return ["127.0.0.1"]
+
+    try:
+        for reader in ("fetch", "download"):
+            started = time.monotonic()
+            with pytest.raises(AddonFetchError, match="timeout"):
+                if reader == "fetch":
+                    addon_fetch.fetch(
+                        "https://a.invalid/", limit=9, timeout=0.05, resolver=slow
+                    )
+                else:
+                    addon_fetch.download(
+                        "http://a.invalid/",
+                        io.BytesIO(),
+                        limit=9,
+                        timeout=0.05,
+                        resolver=slow,
+                    )
+            assert time.monotonic() - started < 0.2
+    finally:
+        release.set()
+
+
+def test_stuck_resolvers_do_not_pile_up_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(addon_fetch, "_RESOLVING", threading.BoundedSemaphore(2))
+    release = threading.Event()
+    asked: list[str] = []
+
+    def stuck(host: str, _port: int) -> list[str]:
+        asked.append(host)
+        release.wait(5)
+        return ["11.0.0.1"]
+
+    try:
+        for number in range(5):
+            with pytest.raises(AddonFetchError, match="timeout"):
+                addon_fetch._resolve_within(stuck, f"h{number}", 80, 0.02)
+        assert asked == ["h0", "h1"]
+    finally:
+        release.set()
+    # As vagas voltam quando o sistema enfim responde.
+    assert addon_fetch._resolve_within(lambda *_: ["11.0.0.2"], "h", 80, 2) == [
+        "11.0.0.2"
+    ]
+
+
+def test_resolver_failures_keep_their_meaning(monkeypatch: pytest.MonkeyPatch) -> None:
+    def missing(_host: str, _port: int) -> list[str]:
+        raise OSError("não existe")
+
+    with pytest.raises(AddonFetchError, match="network"):
+        addon_fetch.fetch("https://a.invalid/", limit=9, timeout=2, resolver=missing)
+    with pytest.raises(AddonFetchError, match="timeout"):
+        addon_fetch._resolve_within(missing, "h", 80, 0)
+
+    slots = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(addon_fetch, "_RESOLVING", slots)
+
+    def refuse(_thread: threading.Thread) -> None:
+        raise RuntimeError("sem threads")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", refuse)
+        with pytest.raises(AddonFetchError, match="network"):
+            addon_fetch._resolve_within(missing, "h", 80, 1)
+    assert slots.acquire(blocking=False)
+
+
+@pytest.mark.parametrize("sized", [True, False])
+def test_a_slow_target_does_not_end_in_success(sized: bool) -> None:
+    class Slow(io.BytesIO):
+        def write(self, data: bytes) -> int:  # type: ignore[override]
+            time.sleep(0.15)
+            return super().write(data)
+
+    def answer(connection: socket.socket, _line: bytes) -> None:
+        length = b"Content-Length: 5\r\n" if sized else b""
+        connection.sendall(HEAD + length + b"\r\nlento")
+
+    with tcp_server(answer) as base:
+        with pytest.raises(AddonFetchError, match="timeout"):
+            addon_fetch.download(
+                f"{base}/", Slow(), limit=99, timeout=0.05, allowed=HOSTS
+            )
+
+
+def test_reading_after_the_deadline_does_not_wait() -> None:
+    near, far = socket.socketpair()
+    with near, far:
+        far.sendall(b"x")
+        reader = addon_fetch._DeadlineReader(near, 10.0, lambda: 10.0)
+        with pytest.raises(TimeoutError):
+            reader.read(1)
+        reader.close()
+
+
 def test_connection_without_a_deadline() -> None:
     with tcp_server(lambda _connection, _line: None) as base:
         port = int(base.rsplit(":", 1)[1])
