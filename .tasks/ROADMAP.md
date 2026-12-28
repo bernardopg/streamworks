@@ -41,9 +41,9 @@ o que sobrou.
 | [S09](sprints/S09.md) a [S10](sprints/S10.md) | 2027-03-25 a 2027-04-21 | M6 | Configuração ao vivo; Safari e iPad |
 | [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | M8 | Debrid, torrent e servidores remotos |
 | [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | M3 | App completo testado de verdade |
-| [S13](sprints/S13.md) | 2027-05-20 a 2027-06-02 | M11 | App iOS: stack, cliente mínimo, `.ipa` e reassinatura pelo Tailscale |
+| [S13](sprints/S13.md) | 2027-01-11 a 2027-01-24 | M11 | **Próximo.** App iOS: stack, cliente mínimo, `.ipa` e reassinatura pelo Tailscale |
 | [S15](sprints/S15.md) | 2026-12-27 a 2027-01-10 | M4, M5, M8, M9, M10 | **Agora:** release 1.28.0; passa na frente do S03 |
-| [S14](sprints/S14.md) | 2027-06-03 a 2027-06-16 | M12, M11 | App na TV Samsung Q80AA; validação do iOS no iPhone |
+| [S14](sprints/S14.md) | 2027-01-11 a 2027-01-24 | M12, M11 | **Próximo.** App na TV Samsung Q80AA; validação do iOS no iPhone |
 
 <!-- board:begin progress -->
 ## Progresso
@@ -81,8 +81,8 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | [S10](sprints/S10.md) | 2027-04-08 a 2027-04-21 | 4/6 | 1 | 67% |
 | [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | 1/6 | 1 | 17% |
 | [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 3/11 | 1 | 27% |
-| [S13](sprints/S13.md) | 2027-05-20 a 2027-06-02 | 0/5 | 0 | 0% |
-| [S14](sprints/S14.md) | 2027-06-03 a 2027-06-16 | 0/8 | 0 | 0% |
+| [S13](sprints/S13.md) | 2027-01-11 a 2027-01-24 | 0/5 | 0 | 0% |
+| [S14](sprints/S14.md) | 2027-01-11 a 2027-01-24 | 0/8 | 0 | 0% |
 | [S15](sprints/S15.md) | 2026-12-27 a 2027-01-10 | 0/17 | 1 | 0% |
 <!-- board:end progress -->
 
