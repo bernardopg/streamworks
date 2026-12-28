@@ -358,15 +358,18 @@ def test_snapshot_keeps_previous_file_when_nothing_was_indexed(tmp_path) -> None
 @pytest.mark.parametrize(
     "content",
     [
+        # ``mtime`` fixo: o nome do teste sai do conteúdo e não pode mudar entre
+        # os processos do pytest-xdist.
         b"nao e gzip",
-        gzip.compress(b"nao e json"),
-        gzip.compress(b'{"schema": "outro/v1"}'),
-        gzip.compress(b'{"schema": "streamworks-guide/v1", "built_at": 1}'),
+        gzip.compress(b"nao e json", mtime=0),
+        gzip.compress(b'{"schema": "outro/v1"}', mtime=0),
+        gzip.compress(b'{"schema": "streamworks-guide/v1", "built_at": 1}', mtime=0),
         gzip.compress(
             b'{"schema": "streamworks-guide/v1", "built_at": 1, "errors": [],'
-            b' "aliases": {}, "programmes": {"a": [[1, 2]]}}'
+            b' "aliases": {}, "programmes": {"a": [[1, 2]]}}',
+            mtime=0,
         ),
-        gzip.compress(b"[1, 2]"),
+        gzip.compress(b"[1, 2]", mtime=0),
     ],
 )
 def test_invalid_snapshot_falls_back_to_local_build(tmp_path, content) -> None:

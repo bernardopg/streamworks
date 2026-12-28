@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import itertools
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -25,8 +27,41 @@ def make_m3u(*entries: tuple[str, str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+@pytest.fixture(scope="session")
+def _disposable_dir(tmp_path_factory) -> Callable[[str], Path]:
+    """Diretório novo a cada chamada, sob uma pasta só deste processo.
+
+    ``tmp_path_factory.mktemp`` lista a pasta base inteira a cada chamada. As
+    fixtures automáticas abaixo criam pastas em todos os testes; na base, elas
+    deixavam cada ``tmp_path`` seguinte mais lento.
+    """
+    base = tmp_path_factory.mktemp("disposable")
+    numbers = itertools.count()
+
+    def make(name: str) -> Path:
+        path = base / f"{name}-{next(numbers)}"
+        path.mkdir()
+        return path
+
+    return make
+
+
 @pytest.fixture(autouse=True)
-def _control_room_state_is_disposable(tmp_path_factory, monkeypatch):
+def _process_files_are_disposable(_disposable_dir, monkeypatch):
+    """Trava e trilha de eventos por teste, para a suíte rodar em paralelo.
+
+    Os scripts de ``tools/ci`` põem as travas em ``$XDG_RUNTIME_DIR`` ou, sem
+    ele, em ``/tmp``: dois processos do pytest-xdist disputavam a mesma trava de
+    exportação. A trilha do Control Room ia para ``logs/events/`` do repositório.
+    """
+    import iptv_events
+
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(_disposable_dir("runtime")))
+    monkeypatch.setattr(iptv_events, "EVENTS_DIR", _disposable_dir("events"))
+
+
+@pytest.fixture(autouse=True)
+def _control_room_state_is_disposable(_disposable_dir, monkeypatch):
     """Impede que qualquer teste publique snapshot dentro do repositório.
 
     ``control_room_server`` adota a playlist de ``current/`` publicando um
@@ -38,7 +73,7 @@ def _control_room_state_is_disposable(tmp_path_factory, monkeypatch):
     """
     import control_room_server as crs
 
-    root = tmp_path_factory.mktemp("control-room-state")
+    root = _disposable_dir("control-room-state")
     monkeypatch.setattr(crs, "SNAPSHOTS_DIR", root / "snapshots")
     monkeypatch.setattr(crs, "CURRENT_SNAPSHOT_POINTER", root / "current.json")
     monkeypatch.setattr(crs, "REPORTS_DIR", root / "reports")
@@ -102,7 +137,7 @@ def _no_real_torrent_engine(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _pipeline_state_is_disposable(tmp_path_factory, monkeypatch):
+def _pipeline_state_is_disposable(_disposable_dir, monkeypatch):
     """Mesma proteção para o estado de produção lido pelo ``iptv_pipeline``.
 
     ``data/`` e ``playlists/`` do repositório são bind mounts do backend Docker.
@@ -114,7 +149,7 @@ def _pipeline_state_is_disposable(tmp_path_factory, monkeypatch):
     """
     import iptv_pipeline as pip
 
-    root = tmp_path_factory.mktemp("pipeline-state")
+    root = _disposable_dir("pipeline-state")
     for name, path in {
         "FUNCTIONAL_GRACE_PATH": root / "functional_grace.json",
         "PERFORMANCE_HISTORY_PATH": root / "performance_history.json",
