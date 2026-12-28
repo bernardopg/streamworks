@@ -733,11 +733,11 @@ class ListStore:
         key = self._new("file", name, "", guide)
         try:
             self._store(key, raw)
-        except AddonContractError:
+            self._index_images(key)
+            self.guide_dirty()
+        except BaseException:
             self.forget(self.addon_id(key))
             raise
-        self._index_images(key)
-        self.guide_dirty()
         return key
 
     def add(self, kind: object, name: object, url: str, guide: str = "") -> str:
@@ -751,7 +751,9 @@ class ListStore:
         except addon_fetch.AddonFetchError as exc:
             self.forget(self.addon_id(key))
             raise AddonContractError(error_message(exc.category)) from exc
-        except AddonContractError:
+        except BaseException:
+            # Qualquer falha: a linha guarda a credencial e, sem addon, ocuparia
+            # uma vaga que o usuário não tem como remover.
             self.forget(self.addon_id(key))
             raise
         return key
@@ -1102,12 +1104,14 @@ class ListStore:
         portal = self._portal(key, url)
 
         def items() -> Iterator[dict[str, Any]]:
-            for item in portal.channels(key):
+            for item in portal.channels(
+                key, max_items=MAX_ITEMS, max_bytes=LIST_MAX_BYTES
+            ):
                 yield {**item, "logo": _image(item["logo"])}
 
         self._spool(key, items())
         try:
-            guide = any(portal.guide(1).values())
+            guide = portal.has_guide()
         except addon_fetch.AddonFetchError:
             return  # sem guia os canais tocam; vale o que já se sabia dele
         with self._connect() as connection:
@@ -1967,7 +1971,7 @@ def create(lists: ListStore, payload: object) -> str:
     elif kind == "stalker":
         url, guide = stalker_url(payload.get("portal"), payload.get("mac")), ""
         label = payload.get("name")
-        if isinstance(label, str) and addon_stalker.reveals(url, label):
+        if isinstance(label, str) and addon_stalker.Secrets(url).reveals(label):
             raise AddonContractError(
                 "o nome aparece nas telas: não ponha nele o portal nem o MAC"
             )
@@ -2015,6 +2019,9 @@ def handle_post(
         except AddonContractError as exc:
             lists.forget(lists.addon_id(key))
             return error(HTTPStatus.BAD_REQUEST, exc)
+        except BaseException:
+            lists.forget(lists.addon_id(key))
+            raise
         return HTTPStatus.OK, {"ok": True, "addon": addon}
     addon_id = payload.get("id") if isinstance(payload, dict) else None
     key = lists.key_of(addon_id)
@@ -2049,4 +2056,7 @@ def handle_upload(
     except AddonContractError as exc:
         lists.forget(lists.addon_id(key))
         return HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)}
+    except BaseException:
+        lists.forget(lists.addon_id(key))
+        raise
     return HTTPStatus.OK, {"ok": True, "addon": addon}

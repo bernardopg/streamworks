@@ -125,7 +125,11 @@ def stalker_portal():
                 elif isinstance(found, bytes):
                     body = found
                 else:
-                    body = json.dumps({"js": found}).encode()
+                    # ``{token}`` numa resposta vira o token de quem pediu.
+                    token = self.headers.get("Authorization", "").removeprefix(
+                        "Bearer "
+                    )
+                    body = json.dumps({"js": found}).replace("{token}", token).encode()
             self.send_response(status)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()

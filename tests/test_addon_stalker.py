@@ -307,7 +307,8 @@ def test_a_portal_that_repeats_the_page_does_not_loop(portal: Portal) -> None:
 
 def test_pages_have_a_ceiling(portal: Portal, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(addon_stalker, "MAX_PAGES", 1)
-    assert names(portal) == ["Canal Um HD", "Canal Dois"]
+    with pytest.raises(AddonFetchError, match="too_large"):
+        names(portal)
 
 
 def test_odd_rows_are_skipped_and_credentials_leave_the_texts(portal: Portal) -> None:
@@ -351,6 +352,177 @@ def test_censored_channel_in_a_censored_genre_keeps_one_group(portal: Portal) ->
     assert groups == {"Noite 18+ XXX"}
 
 
+def test_the_token_of_the_answering_session_leaves_every_text(
+    lists: ListStore, hub: addon_hub.AddonHub, portal: Portal
+) -> None:
+    portal.genres = [{"id": "1", "title": "Grupo {token}"}]
+    portal.channels = [
+        channel(1, "Um {token}", logo="https://img.exemplo.invalid/1?t={token}"),
+        channel(2, "Dois &amp;#84;OKEN1", logo="https://img.exemplo.invalid/%54OKEN1"),
+        channel(3, "Três {token}", logo="https://img.exemplo.invalid/3.png"),
+    ]
+    portal.guide = {
+        "1": [
+            {
+                "name": "Programa {token}",
+                "start_timestamp": NOW - 60,
+                "stop_timestamp": NOW + 60,
+            }
+        ]
+    }
+    addon_id = create(lists, hub, portal)[1]["addon"]["id"]
+    enable(lists, hub, addon_id)
+    page = hub.catalog(addon_id, "tv", "canais")
+    assert "TOKEN" not in json.dumps([page, hub.catalogs()])
+    assert [item["name"] for item in page["items"]] == ["Um", "Dois", "Três"]
+    assert [item["poster"] for item in page["items"]] == [
+        "",
+        "",
+        "https://img.exemplo.invalid/3.png",
+    ]
+    first = page["items"][0]["id"]
+    assert lists.guide_lookup([first])[first]["now"]["title"] == "Programa"  # type: ignore[index]
+
+
+def test_a_renewed_token_is_filtered_from_its_own_answers(portal: Portal) -> None:
+    portal.channels = [channel(n, f"C{n} {{token}}") for n in range(1, 6)]
+    channels = session(portal).channels("0123456789")
+    found = [next(channels), next(channels)]
+    portal.expire()
+    found += channels
+    assert portal.tokens == 2
+    assert [item["name"] for item in found] == ["C1", "C2", "C3", "C4", "C5"]
+
+
+def test_a_short_token_is_filtered_only_as_a_word() -> None:
+    secrets = addon_stalker.Secrets("http://p.exemplo.invalid/#mac=" + MAC, "A1")
+    assert secrets.text("Canal A1 da FAA12", 60) == "Canal da FAA12"
+    assert secrets.reveals("https://img.exemplo.invalid/?t=A1")
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "00 1A 79 AB CD EF",
+        "00:1a:79:ab:cd:ef",
+        "001A.79AB.CDEF",
+        "0 0 - 1 A : 79AB CD\u00a0EF",
+        "00&#58;1A&#58;79&#58;AB&#58;CD&#58;EF",
+        "00&amp;#58;1A&amp;#58;79:AB:CD:EF",
+        "00:1A:79:00:1A:79:AB:CD:EFAB:CD:EF",
+    ],
+)
+def test_every_accepted_form_of_the_mac_is_filtered(written: str) -> None:
+    secrets = addon_stalker.Secrets("http://p.exemplo.invalid/#mac=" + MAC)
+    # O corte vem depois do filtro: um MAC no limite não sobra pela metade.
+    assert secrets.text(f"Conta {written}", 12) == "Conta"
+    assert secrets.reveals(written)
+
+
+def test_text_that_never_settles_is_dropped() -> None:
+    secrets = addon_stalker.Secrets("http://p.exemplo.invalid/#mac=" + MAC)
+    nested = "&" + "amp;" * 40 + "#58;"
+    assert secrets.text(nested, 60) == ""
+    assert secrets.reveals(nested)
+    assert addon_stalker.normalize_mac("00:1A:79:AB:CD:E\ufb00") == ""
+
+
+def test_limits_apply_while_reading_and_keep_the_old_list(
+    lists: ListStore,
+    hub: addon_hub.AddonHub,
+    portal: Portal,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    addon_id = create(lists, hub, portal)[1]["addon"]["id"]
+    portal.channels = [channel(n, f"Novo {n}") for n in range(1, 41)]
+    for name, value in (("MAX_ITEMS", 5), ("LIST_MAX_BYTES", 1000)):
+        portal.calls.clear()
+        with monkeypatch.context() as patch:
+            patch.setattr(addon_lists, name, value)
+            status, body = addon_lists.handle_post(
+                lists, hub, "/api/addons/refresh", {"id": addon_id}
+            )
+        assert (status, body["error"]) == (502, "a lista passou do limite de tamanho")
+        # Parou cedo: não leu as 20 páginas para só então descartar.
+        assert portal.actions().count("get_ordered_list") <= 5
+        assert lists.public()[addon_id]["live"] == 5
+    _status, listed = lists.respond(
+        lists.key_of(addon_id), ["catalog", "tv", "canais.json"]
+    )
+    assert listed["metas"][0]["name"] == "Canal Um HD"
+
+
+def test_the_limit_itself_is_accepted(portal: Portal) -> None:
+    assert len(list(session(portal).channels("0123456789", max_items=5))) == 5
+
+
+def test_invalid_unicode_is_refused(
+    lists: ListStore, hub: addon_hub.AddonHub, portal: Portal
+) -> None:
+    bad = "\ud800"
+    portal.channels = [channel(1, "Só este", cmd=f"ffmpeg http://localhost/{bad}")]
+    status, body = create(lists, hub, portal)
+    assert (status, body["error"]) == (400, "a lista não tem canais reconhecidos")
+    assert lists.public() == {}
+    portal.channels += [
+        channel(
+            2, f"Nome{bad}", logo=f"https://img.exemplo.invalid/{bad}", xmltv_id=bad
+        )
+    ]
+    status, body = create(lists, hub, portal, name=f"Meu{bad}portal")
+    assert status == 200 and body["addon"]["name"] == "Meu portal"
+    ((only,),) = [
+        lists.respond(lists.key_of(body["addon"]["id"]), p)[1]["metas"]
+        for p in [["catalog", "tv", "canais.json"]]
+    ]
+    assert only["name"] == "Nome" and "poster" not in only
+
+
+def test_any_failure_while_creating_leaves_no_credential(
+    lists: ListStore,
+    hub: addon_hub.AddonHub,
+    portal: Portal,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(*_args: object, **_options: object) -> None:
+        raise RuntimeError("disco cheio")
+
+    upload = ({"name": "Arquivo"}, "#EXTINF:-1,Um\nhttp://x.exemplo.invalid/1.ts\n")
+    for owner, method in (
+        (lists, "_index_images"),
+        (hub.registry, "install"),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, method, broken)
+            with pytest.raises(RuntimeError):
+                create(lists, hub, portal)
+            with pytest.raises(RuntimeError):
+                addon_lists.handle_upload(
+                    lists, hub, upload[0], io.BytesIO(upload[1].encode())
+                )
+        assert lists.public() == {}
+    assert create(lists, hub, portal)[0] == 200
+
+
+@pytest.mark.parametrize("mark", [True, 1, "1", "true", "True"])
+def test_censored_accepts_booleans(portal: Portal, mark: Any) -> None:
+    portal.genres = [
+        {"id": "1", "title": "Geral", "censored": False},
+        {"id": "2", "title": "Noite", "censored": mark},
+    ]
+    portal.channels = [
+        channel(1, "Livre", censored="false"),
+        channel(2, "Do gênero", "2"),
+        channel(3, "Do canal", censored=mark),
+    ]
+    items = session(portal).channels("0123456789")
+    assert [item["grp"] for item in items] == [
+        "Geral",
+        "Noite 18+ XXX",
+        "Geral 18+ XXX",
+    ]
+
+
 # -- link e guia -------------------------------------------------------------
 
 
@@ -386,7 +558,8 @@ def test_guide_becomes_xmltv(portal: Portal) -> None:
     ) in text
     # O PHP devolve ``[]`` quando não há guia.
     portal.guide = []  # type: ignore[assignment]
-    assert session(portal).guide() == {}
+    assert session(portal).has_guide() is False
+    assert b"<programme" not in session(portal).xmltv([("1", "um.br")])
 
 
 # -- como addon --------------------------------------------------------------
@@ -524,7 +697,13 @@ def test_guide_is_optional(
 def test_label_with_a_credential_is_refused(
     lists: ListStore, hub: addon_hub.AddonHub, portal: Portal
 ) -> None:
-    for name in (f"Conta {MAC.lower()}", "Portal 127.0.0.1"):
+    for name in (
+        f"Conta {MAC.lower()}",
+        "Portal 127.0.0.1",
+        MAC.replace(":", "&#58;"),
+        MAC.replace(":", "&amp;#x3a;"),
+        MAC.replace(":", " "),
+    ):
         status, body = create(lists, hub, portal, name=name)
         assert status == 400 and "não ponha nele" in body["error"]
         assert MAC not in body["error"] and "127.0.0.1" not in body["error"]

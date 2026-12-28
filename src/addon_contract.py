@@ -64,7 +64,8 @@ _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]{1,64})?$")
 _INFO_HASH_RE = re.compile(r"^(?:[0-9a-fA-F]{40}|[A-Za-z2-7]{32})$")
 _YOUTUBE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _LANG_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$")
-_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]+")
+#: Controles e surrogate isolado, que o JSON aceita e o UTF-8 e o SQLite não.
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f\ud800-\udfff]+")
 
 
 _QUALITY_RULES = (

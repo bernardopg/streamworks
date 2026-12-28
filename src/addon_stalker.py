@@ -26,8 +26,8 @@ import re
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from typing import Any, TypeVar
-from urllib.parse import quote, urlencode, urlsplit
+from typing import Any, Generic, NamedTuple, TypeVar
+from urllib.parse import quote, unquote, urlencode, urlsplit
 from xml.sax.saxutils import escape, quoteattr
 
 import addon_contract
@@ -53,6 +53,11 @@ _SMALL_BYTES = 1024 * 1024
 _PAGE_BYTES = 4 * 1024 * 1024
 _GUIDE_BYTES = 32 * 1024 * 1024
 _MAX_LINK = 2000
+#: Texto do portal lido antes do corte final; e quantas vezes ele é decodificado.
+_MAX_TEXT = 8192
+_MAX_PASSES = 8
+#: Token menor que isto só é filtrado como palavra: "1" apagaria todo "1".
+_LONG_TOKEN = 6
 #: 2100-01-01: acima disso o horário do guia é lixo.
 _MAX_EPOCH = 4_102_444_800
 
@@ -60,7 +65,7 @@ _USER_AGENT = (
     "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) "
     "MAG200 stbapp ver: 2 rev: 250 Safari/533.3"
 )
-_MAC_RE = re.compile(r"[0-9A-F]{12}")
+_MAC_RE = re.compile(r"[0-9A-Fa-f]{12}")
 _TOKEN_RE = re.compile(r"[\x21-\x7e]{1,512}")
 #: Marca de grupo adulto que as listas já escondem.
 _ADULT_MARK = "18+ XXX"
@@ -73,9 +78,10 @@ def normalize_mac(value: object) -> str:
     """``00:1A:79:AB:CD:EF`` a partir do que o usuário digitou, ou vazio."""
     if not isinstance(value, str):
         return ""
-    digits = re.sub(r"[\s:.-]", "", value).upper()
+    digits = re.sub(r"[\s:.-]", "", value)
     if not _MAC_RE.fullmatch(digits):
         return ""
+    digits = digits.upper()
     return ":".join(digits[index : index + 2] for index in range(0, 12, 2))
 
 
@@ -84,17 +90,50 @@ def account_url(portal: str, mac: str) -> str:
     return f"{portal}#mac={mac}"
 
 
-def _secrets(account: str) -> re.Pattern[str]:
-    """O que não pode aparecer em texto nenhum: o MAC e o host do portal."""
-    portal, _, address = account.partition("#mac=")
-    mac = r"(?:[:.-]|%3A)?".join(map(re.escape, address.split(":")))
-    host = re.escape(urlsplit(portal).hostname or "")
-    return re.compile(rf"{mac}|(?<!\w){host}(?![\w-])", re.IGNORECASE)
+class Secrets:
+    """O que não pode aparecer em texto nenhum: MAC, host do portal e token."""
 
+    def __init__(self, account: str, token: str = "") -> None:
+        portal, _, address = account.partition("#mac=")
+        # Todo separador que ``normalize_mac`` ignora, em qualquer posição.
+        digits = re.sub(r"[^0-9A-Za-z]", "", address)
+        mac = r"(?:[\s:.+-]|%3A|%20|%2D|%2E)*".join(map(re.escape, digits))
+        host = re.escape(urlsplit(portal).hostname or "")
+        found = [mac, rf"(?<!\w){host}(?![\w-])"]
+        for form in dict.fromkeys((token, quote(token, safe=""))) if token else ():
+            secret = re.escape(form)
+            found.append(
+                secret if len(token) >= _LONG_TOKEN else rf"(?<!\w){secret}(?!\w)"
+            )
+        self._pattern = re.compile("|".join(found), re.IGNORECASE)
 
-def reveals(account: str, text: str) -> bool:
-    """O texto leva o MAC ou o host do portal?"""
-    return bool(_secrets(account).search(text))
+    def text(self, value: object, limit: int) -> str:
+        """Texto do portal sem as credenciais (há portal que põe o MAC no nome).
+
+        O filtro vem antes do corte e só para quando nada mais muda: quem lê
+        adiante decodifica as entidades de novo, e ``&amp;#58;`` viraria ``:``
+        depois de conferido.
+        """
+        text = value[:_MAX_TEXT] if isinstance(value, str) else ""
+        for _pass in range(_MAX_PASSES):
+            clean = addon_contract.clean_text(text, _MAX_TEXT)
+            clean = addon_contract.clean_text(self._pattern.sub("", clean), _MAX_TEXT)
+            if clean == text:
+                return text[:limit].strip()
+            text = clean
+        return ""
+
+    def reveals(self, value: str) -> bool:
+        """O texto leva uma credencial, mesmo codificada (entidade ou ``%xx``)?"""
+        text = value
+        for _pass in range(_MAX_PASSES):
+            if self._pattern.search(text):
+                return True
+            plain = addon_contract.clean_text(unquote(text), len(text))
+            if plain == text:
+                return False
+            text = plain
+        return True
 
 
 def endpoints(portal: str) -> list[str]:
@@ -115,6 +154,11 @@ def endpoints(portal: str) -> list[str]:
     else:
         found.append(f"{origin}/stalker_portal/server/load.php")
     return found
+
+
+def _flag(value: object) -> bool:
+    """Marca do portal: ``1``, ``"1"``, ``true`` ou ``"true"``."""
+    return value is True or str(value).lower() == "true" or _number(value) != 0
 
 
 def _number(value: object) -> int:
@@ -164,6 +208,14 @@ def _guide(value: Any) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+class Reply(NamedTuple, Generic[T]):
+    """Uma resposta e a sessão que a recebeu: o token pode ser renovado depois."""
+
+    value: T
+    secrets: Secrets
+    size: int
+
+
 class Portal:
     """A sessão com um portal: um token por vez, renovado quando vence."""
 
@@ -174,20 +226,13 @@ class Portal:
         *,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._account = account
         self._portal, _, self._mac = account.partition("#mac=")
         self._download = download
         self._clock = clock
         self._lock = threading.Lock()
         self._endpoints = endpoints(self._portal)
         self._token = ""
-        self._secret_re = _secrets(account)
-
-    # -- texto que sai ---------------------------------------------------------
-
-    def _text(self, value: object, limit: int) -> str:
-        """Texto do portal sem as credenciais (há portal que põe o MAC no nome)."""
-        text = addon_contract.clean_text(value, limit)
-        return addon_contract.clean_text(self._secret_re.sub("", text), limit)
 
     # -- pedidos ---------------------------------------------------------------
 
@@ -199,8 +244,8 @@ class Portal:
         *,
         limit: int,
         deadline: float,
-    ) -> Any:
-        """O ``js`` de uma resposta do portal."""
+    ) -> tuple[Any, int]:
+        """O ``js`` de uma resposta do portal e o tamanho dela em bytes."""
         remaining = deadline - self._clock()
         if remaining <= 0:
             raise AddonFetchError("timeout")
@@ -235,7 +280,7 @@ class Portal:
             raise AddonFetchError(INVALID) from exc
         if not isinstance(payload, dict) or "js" not in payload:
             raise AddonFetchError(INVALID)
-        return payload["js"]
+        return payload["js"], len(raw)
 
     def _handshake(self, endpoint: str, deadline: float) -> str:
         """Token novo, já ativado pelo perfil."""
@@ -246,7 +291,7 @@ class Portal:
                 {"type": "stb", "action": "handshake", "token": ""},
                 limit=_SMALL_BYTES,
                 deadline=deadline,
-            )
+            )[0]
         )
         token = answer.get("token")
         # O token vai num cabeçalho: nada de quebra de linha.
@@ -266,11 +311,11 @@ class Portal:
                 },
                 limit=_SMALL_BYTES,
                 deadline=deadline,
-            )
+            )[0]
         )
         # ``status`` sozinho não basta: há portal que manda 1 para conta boa. A
         # mensagem não é repassada, porque costuma citar o MAC.
-        if _number(profile.get("blocked")) or (
+        if _flag(profile.get("blocked")) or (
             _number(profile.get("status"))
             and (profile.get("block_msg") or profile.get("msg"))
         ):
@@ -317,15 +362,16 @@ class Portal:
         *,
         limit: int,
         deadline: float,
-    ) -> T:
+    ) -> Reply[T]:
         """Um pedido autenticado; token recusado é renovado uma vez."""
         renewed = False
         while True:
             endpoint, token = self._session(deadline)
             try:
-                return pick(
-                    self._get(endpoint, token, params, limit=limit, deadline=deadline)
+                answer, size = self._get(
+                    endpoint, token, params, limit=limit, deadline=deadline
                 )
+                return Reply(pick(answer), Secrets(self._account, token), size)
             except AddonFetchError as exc:
                 if exc.category not in _RENEWABLE:
                     raise
@@ -339,24 +385,32 @@ class Portal:
 
     # -- conteúdo --------------------------------------------------------------
 
-    def channels(self, key: str) -> Iterator[dict[str, Any]]:
-        """Canais do portal como itens da lista ``key``, página a página."""
+    def channels(
+        self, key: str, *, max_items: int = 600_000, max_bytes: int = 256 * 1024 * 1024
+    ) -> Iterator[dict[str, Any]]:
+        """Canais do portal como itens da lista ``key``, página a página.
+
+        Passar de ``max_items`` canais, de ``max_bytes`` somados ou do teto de
+        páginas aborta a leitura: quem chama descarta o que já veio.
+        """
         deadline = self._clock() + LOAD_SECONDS
         groups: dict[str, str] = {}
-        for row in self._call(
+        genres = self._call(
             {"type": "itv", "action": "get_genres"},
             _genres,
             limit=_SMALL_BYTES,
             deadline=deadline,
-        ):
-            name = self._text(row.get("title"), 60)
+        )
+        for row in genres.value:
+            name = genres.secrets.text(row.get("title"), 60)
             groups[str(row.get("id"))] = (
-                _adult_group(name) if _number(row.get("censored")) else name
+                _adult_group(name) if _flag(row.get("censored")) else name
             )
         seen: set[str] = set()
         received = 0
+        left = max_bytes - genres.size
         for page in range(1, MAX_PAGES + 1):
-            rows, total = self._call(
+            reply = self._call(
                 {
                     "type": "itv",
                     "action": "get_ordered_list",
@@ -366,17 +420,21 @@ class Portal:
                     "p": str(page),
                 },
                 _page,
-                limit=_PAGE_BYTES,
+                limit=max(0, min(_PAGE_BYTES, left)),
                 deadline=deadline,
             )
+            rows, total = reply.value
+            left -= reply.size
             fresh = 0
             for row in rows:
                 ref = _identifier(row.get("id")) if isinstance(row, dict) else ""
                 if not ref or ref in seen:
                     continue
+                if len(seen) >= max_items:
+                    raise AddonFetchError("too_large")
                 seen.add(ref)
                 fresh += 1
-                item = self._item(key, ref, row, groups)
+                item = self._item(key, ref, row, groups, reply.secrets)
                 if item is not None:
                     yield item
             received += len(rows)
@@ -384,21 +442,32 @@ class Portal:
             # que o total anunciado seja maior: ele conta canais escondidos.
             if not fresh or (total and received >= total):
                 return
+        raise AddonFetchError("too_large")
 
+    @staticmethod
     def _item(
-        self, key: str, ref: str, row: dict[str, Any], groups: Mapping[str, str]
+        key: str,
+        ref: str,
+        row: dict[str, Any],
+        groups: Mapping[str, str],
+        secrets: Secrets,
     ) -> dict[str, Any] | None:
-        name = self._text(row.get("name"), 200)
+        name = secrets.text(row.get("name"), 200)
         command = row.get("cmd")
         command = command.strip() if isinstance(command, str) else ""
-        if not name or not 0 < len(command) <= _MAX_LINK:
+        if not name or not 0 < len(command) <= _MAX_LINK or not _valid(command):
             return None
         group = groups.get(str(row.get("tv_genre_id")), "")
-        if _number(row.get("censored")):
+        if _flag(row.get("censored")):
             group = _adult_group(group)
         logo = row.get("logo")
-        # Logo com caminho relativo ou no host do portal entregaria o endereço.
-        if not isinstance(logo, str) or self._secret_re.search(logo):
+        # Logo no host do portal, ou com MAC ou token, entregaria a credencial.
+        if (
+            not isinstance(logo, str)
+            or len(logo) > _MAX_LINK
+            or not _valid(logo)
+            or secrets.reveals(logo)
+        ):
             logo = ""
         return {
             "id": hashlib.sha256(f"stalker:{ref}".encode()).hexdigest()[:16],
@@ -414,7 +483,7 @@ class Portal:
             "season": None,
             "episode": None,
             # O ``c`` separa o número: ``guide_key`` apaga "720" e "1080" soltos.
-            "tvg_id": self._text(row.get("xmltv_id"), 200) or f"portal.{key}c{ref}",
+            "tvg_id": secrets.text(row.get("xmltv_id"), 200) or f"portal.{key}c{ref}",
             "stream_ref": ref,
             "archive_days": 0,
         }
@@ -432,9 +501,13 @@ class Portal:
             _link,
             limit=_SMALL_BYTES,
             deadline=self._clock() + LINK_SECONDS,
-        )
+        ).value
 
-    def guide(self, hours: int = GUIDE_HOURS) -> dict[str, Any]:
+    def has_guide(self) -> bool:
+        """O portal tem programação de algum canal agora?"""
+        return any(self._guide(1).value.values())
+
+    def _guide(self, hours: int = GUIDE_HOURS) -> Reply[dict[str, Any]]:
         """Programação por id de canal; vazia se o portal não tem guia."""
         return self._call(
             {"type": "itv", "action": "get_epg_info", "period": str(hours)},
@@ -445,7 +518,7 @@ class Portal:
 
     def xmltv(self, channels: Iterable[tuple[str, str]]) -> bytes:
         """O guia em XMLTV para os canais ``(id no portal, id no guia)``."""
-        data = self.guide()
+        data, secrets, _size = self._guide()
         lines = ['<?xml version="1.0" encoding="UTF-8"?>', "<tv>"]
         done: set[str] = set()
         for ref, guide_id in channels:
@@ -456,23 +529,29 @@ class Portal:
             done.add(guide_id)
             for row in rows:
                 if isinstance(row, dict):
-                    lines.extend(self._programme(guide_id, row))
+                    lines.extend(self._programme(guide_id, row, secrets))
         return "\n".join([*lines, "</tv>"]).encode("utf-8")
 
-    def _programme(self, guide_id: str, row: dict[str, Any]) -> list[str]:
+    @staticmethod
+    def _programme(guide_id: str, row: dict[str, Any], secrets: Secrets) -> list[str]:
         # Só o horário em segundos: o de texto vem no fuso do portal.
         start = _number(row.get("start_timestamp"))
         stop = _number(row.get("stop_timestamp"))
-        title = self._text(row.get("name"), 200)
+        title = secrets.text(row.get("name"), 200)
         if not title or not 0 < start < stop < _MAX_EPOCH:
             return []
-        description = self._text(row.get("descr"), 600)
+        description = secrets.text(row.get("descr"), 600)
         return [
             f"<programme start={quoteattr(_stamp(start))} "
             f"stop={quoteattr(_stamp(stop))} channel={quoteattr(guide_id)}>"
             f"<title>{escape(title)}</title><desc>{escape(description)}</desc>"
             "</programme>"
         ]
+
+
+def _valid(text: str) -> bool:
+    """Sem surrogate isolado: ``\\ud800`` no JSON não vira UTF-8."""
+    return not re.search(r"[\ud800-\udfff]", text)
 
 
 def _adult_group(name: str) -> str:
