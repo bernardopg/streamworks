@@ -30,6 +30,7 @@ def test_save_is_last_writer_wins_and_private(tmp_path) -> None:
         "favorites": [{"key": "espn"}],
         "history": [],
         "vod_progress": {},
+        "progress": {},
     }
     mode = stat.S_IMODE(hub_preferences.path_for(tmp_path).stat().st_mode)
     assert mode == 0o600
