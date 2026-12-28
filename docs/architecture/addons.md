@@ -225,7 +225,8 @@ diferença: a lista habilita, ordena, busca e remove como qualquer addon.
   agregador sabe que página incompleta é a última.
 
 `POST /api/addons/lists` (`{kind: "m3u", name, url}`, `{kind: "xtream",
-name, server, username, password}` ou `{kind: "saimo", name, url}` ou `{kind: "fast", name, provider}`) cria a
+name, server, username, password}` ou `{kind: "saimo", name, url}` ou `{kind: "fast", name, provider}`
+ou `{kind: "stalker", name, portal, mac}`) cria a
 lista e a instala. Aceita o token
 de controle ou o bearer de aparelho com o escopo `addons`, como as outras
 escritas. Remover o addon apaga os itens e a credencial.
@@ -336,6 +337,37 @@ amostra respondendo.
 
 Samsung TV Plus e Plex ficaram fora desta fatia: a origem de cada um precisa
 do mesmo levantamento (API, sessão, região e termos de uso) antes de entrar.
+
+### Portal Stalker
+
+`src/addon_stalker.py` (ADD-09, experimental) fala com o portal; `ListStore`
+guarda, relê e serve os canais como os das outras listas. Tipo `stalker` em
+`POST /api/addons/lists` (`{kind: "stalker", name, portal, mac}`).
+
+- **Desligado por padrão:** o addon entra com `enabled: false`. Fora da carga
+  que o usuário pede (adicionar e atualizar), nada chama o portal até ele
+  habilitar: o agregador já ignora addon desabilitado, e o guia das listas
+  consulta o registro antes de pedir a programação.
+- **Endereço da API:** o usuário cola o endereço da tela (`…/c/`). O handshake
+  tenta `portal.php` e `server/load.php` ao lado dela, e o que responder fica
+  em memória.
+- **Token:** um por portal, só em memória. O handshake pede o token e o perfil
+  o ativa. HTTP 401 ou 403, "Authorization failed" ou resposta fora do formato
+  renovam o token uma vez e repetem o pedido. Só há um handshake por vez,
+  porque em muitos portais o token novo derruba o anterior.
+- **Canais:** `get_genres` e `get_ordered_list` página a página, até o total,
+  uma página vazia ou uma repetida, com prazo de 5 minutos para a lista
+  inteira. Gênero ou canal `censored` vai para um grupo adulto, escondido como
+  os outros. Falha no meio mantém os canais anteriores.
+- **Link:** `create_link` a cada `GET /api/addons/streams`, sem cache. O stream
+  leva `expires: true`, campo novo e aditivo: o Hub pede os streams de novo ao
+  tocar. Canal sem link responde uma lista vazia e não conta como falha.
+- **Guia:** `get_epg_info` vira XMLTV na hora e entra no índice das listas,
+  pelo `xmltv_id` do canal ou por um id próprio.
+- **Credencial:** portal e MAC ficam em `data/addon_lists.db`. O MAC vai no
+  cookie e o token no cabeçalho; os dois só seguem um redirecionamento no
+  mesmo servidor. Nome, grupo, logo e guia passam por um filtro que tira o
+  MAC e o host. O link do fluxo é repassado como o portal o fez.
 
 ### Outros formatos de playlist
 
