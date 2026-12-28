@@ -724,29 +724,6 @@ private fun ChannelNumberBanner(typed: String, channel: ChannelGroup?, total: In
     }
 }
 
-@Composable
-internal fun PlayerTextButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    primary: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier
-            .clip(RoundedCornerShape(Radius.Chip.dp))
-            .then(if (primary) Modifier.background(SW.Violet, RoundedCornerShape(Radius.Chip.dp)) else Modifier.glassSurface(Radius.Chip))
-            .focusHalo(Radius.Chip)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-        Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge)
-    }
-}
-
 /** Folha de ajustes da engrenagem: fonte, áudio e denúncia, como no YouTube. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

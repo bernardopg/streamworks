@@ -179,7 +179,7 @@ private fun Kpi(modifier: Modifier, label: String, value: String, hint: String) 
 private fun BarRow(label: String, fraction: Float, value: String, extra: String?) {
     // No celular (~290 dp úteis) as colunas fixas da TV estouravam a linha.
     val tv = LocalFormFactor.current == FormFactor.TV
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (tv) 12.dp else 8.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (tv) Space.dp12 else Space.dp8)) {
         Text(label, color = SW.TextSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(if (tv) 140.dp else 96.dp))
         Box(Modifier.weight(1f).height(10.dp).background(SW.GlassFill, RoundedCornerShape(5.dp))) {
             Box(Modifier.fillMaxWidth(fraction.coerceIn(0.02f, 1f)).height(10.dp).background(SW.Violet, RoundedCornerShape(5.dp)))

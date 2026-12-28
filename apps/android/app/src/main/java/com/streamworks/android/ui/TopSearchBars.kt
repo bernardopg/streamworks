@@ -84,7 +84,7 @@ fun SearchBar(
                 .weight(1f)
                 .clip(RoundedCornerShape(Radius.Card.dp))
                 .glassSurface(Radius.Card, strong = true)
-                .padding(horizontal = 8.dp, vertical = if (readOnly) 12.dp else 0.dp)
+                .padding(horizontal = Space.dp8, vertical = if (readOnly) Space.dp12 else 0.dp)
                 .phoneTarget(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),

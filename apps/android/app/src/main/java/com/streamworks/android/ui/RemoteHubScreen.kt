@@ -11,8 +11,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -648,8 +646,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.PosterGrid(state: Rem
         state = grid,
         modifier = Modifier.weight(1f),
         contentPadding = PaddingValues(top = Space.dp12, bottom = Space.dp24),
-        horizontalArrangement = Arrangement.spacedBy(if (tv) 18.dp else 12.dp),
-        verticalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (tv) 18.dp else Space.dp12),
+        verticalArrangement = Arrangement.spacedBy(if (tv) Space.dp20 else Space.dp16),
     ) {
         items(state.items, key = { it.id }) { item ->
             VodPoster(item, onOpen, focusFor(item).onFocusChanged { if (it.isFocused) focusedId = item.id })
@@ -657,57 +655,6 @@ private fun androidx.compose.foundation.layout.ColumnScope.PosterGrid(state: Rem
         if (state.loading && state.items.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = Space.dp8), color = SW.Violet)
         }
-    }
-}
-
-@Composable
-private fun VodPoster(item: VodTitle, onOpen: (VodTitle) -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(Radius.Poster.dp)
-    val badge = when (item.source) {
-        "own" -> "No catálogo"
-        "none" -> "Sem fonte"
-        else -> null
-    }?.takeIf { item.addonRef() != null }
-    val unavailable = badge != null && item.source == "none"
-    val textInset = if (LocalFormFactor.current == FormFactor.TV) TV_CARD_TEXT_INSET else 0.dp
-    Column(
-        modifier
-            .then(if (badge == null) Modifier else Modifier.semantics { stateDescription = badge })
-            .focusHalo(Radius.Card)
-            // Só o contorno, como no cartão da tela inicial: o véu do foco
-            // deixava o título embaixo do pôster turvo na TV.
-            .clickable(interactionSource = null, indication = null) { onOpen(item) }
-            // Mais que isso embaixo e, com "Continue assistindo" na tela, o cartão passa
-            // da área visível da TV: a grade não rola e o contorno do foco sai cortado.
-            .padding(Space.dp4),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(SW.Elevated, shape),
-            contentAlignment = Alignment.Center,
-        ) {
-            val poster = tmdbImage(item.meta?.poster_path.orEmpty(), "w342") ?: item.logo.takeIf { it.startsWith("http") }
-            // A inicial fica sempre por baixo: capa que não carrega (URL morta)
-            // deixava a caixa vazia, diferente do título que não tem capa.
-            Text((item.displayTitle().firstOrNull { it.isLetterOrDigit() } ?: '?').uppercase(), modifier = Modifier.clearAndSetSemantics { }, color = SW.TextFaint, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
-            if (poster != null) {
-                AsyncImage(poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(shape))
-            }
-            if (unavailable) Box(Modifier.fillMaxSize().background(SW.Ink.copy(alpha = 0.55f), shape))
-            if (badge != null) Text(
-                badge,
-                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
-                    .background(if (unavailable) SW.Ink else SW.Emerald, RoundedCornerShape(Radius.Badge.dp))
-                    .padding(horizontal = 6.dp, vertical = 3.dp).clearAndSetSemantics { },
-                color = if (unavailable) Color.White else SW.Ink,
-                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
-            )
-            if (item.season_count > 0) Box(
-                Modifier.align(Alignment.BottomStart).padding(6.dp).background(SW.Ink.copy(alpha = 0.82f), RoundedCornerShape(Radius.Badge.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
-            ) { Text(if (item.season_count == 1) "1 temporada" else "${item.season_count} temporadas", color = SW.TextSecondary, style = MaterialTheme.typography.labelSmall) }
-        }
-        Text(item.displayTitle(), color = SW.TextPrimary, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = titleLines(2), overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = textInset))
-        item.subtitleLine().takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = textInset)) }
     }
 }
 

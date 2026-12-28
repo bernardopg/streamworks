@@ -82,6 +82,11 @@ fun resolveDeviceProfile(context: Context, widthDp: Int): DeviceProfile {
         else -> DeviceTier.MID
     }
 
+    return deviceProfileFor(tier, widthDp)
+}
+
+/** A prévia usa as mesmas colunas e reduções de custo do aparelho. */
+internal fun deviceProfileFor(tier: DeviceTier, widthDp: Int): DeviceProfile {
     val posterColumns = when {
         widthDp >= 1100 -> 5
         widthDp >= 840 -> 4

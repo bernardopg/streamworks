@@ -397,7 +397,7 @@ internal fun PlayerControls(
 
                     Row(
                         Modifier.align(Alignment.Center).readingGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(if (landscape) 56.dp else 36.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (landscape) Space.dp56 else 36.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (seekable) ControlIcon(Icons.Filled.Replay10, "Voltar 10 segundos", size = if (tv) 36 else 30) { poke(); seekBy(-DOUBLE_TAP_SEEK_MS) }
@@ -441,7 +441,7 @@ internal fun PlayerControls(
                     Column(Modifier.align(Alignment.BottomCenter).readingGroup(1f).fillMaxWidth()) {
                         // Na TV o título fica embaixo: no topo ele caía sobre o placar
                         // e o relógio do jogo e não dava para ler nenhum dos dois.
-                        if (tv) Column(Modifier.padding(start = if (live) 16.dp else 12.dp, end = 12.dp, bottom = 4.dp)) { PlayerTitle(title, subtitle) }
+                        if (tv) Column(Modifier.padding(start = if (live) Space.dp16 else Space.dp12, end = Space.dp12, bottom = Space.dp4)) { PlayerTitle(title, subtitle) }
                         Row(
                             Modifier.fillMaxWidth().padding(start = Space.dp12, end = Space.dp4),
                             verticalAlignment = Alignment.CenterVertically,

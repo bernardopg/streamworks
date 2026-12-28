@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.compositeOver
 
 /**
  * Design system "Cinema OLED" — fiel ao app Electron (.impeccable.md).
@@ -45,6 +46,9 @@ object CinemaColors {
     val TextSecondary = Color(0xFFCDC6E8)
     val TextMuted = Color(0xFF8E86B0)
     val TextFaint = Color(0xFF5B5580)
+    val SelectedCount = Color.White.copy(alpha = 0.7f)
+    val BrandInitials = Color.White.copy(alpha = 0.92f)
+    val QualityFill = Emerald.copy(alpha = 0.16f).compositeOver(Ink)
 
     // Placa do cartão sem logo na TV (ATV-16): neutra, para não disputar a
     // fileira com os logos de verdade. O celular segue com a cor de marca.
