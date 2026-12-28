@@ -69,8 +69,8 @@ for transversal (`tests/conftest.py`, dependências) ou não houver PR.
 ```bash
 pytest tests -q --tb=short -W error -n auto --dist worksteal \
   --ignore=tests/test_benchmarks.py --cov=src --cov-branch --cov-fail-under=93
-ruff check src tests tools
-ruff format --check src tests tools
+ruff check src tests tools integrations
+ruff format --check src tests tools integrations
 mypy src
 yamllint .github
 docker run --rm -v "$PWD:/repo" -w /repo "$(tools/ci/ci_image.sh actionlint)"
@@ -138,7 +138,7 @@ e o valor de `parametrize` não pode mudar entre execuções (hora, `set`, sorte
 
 | Mudança                                  | Gates obrigatórios                                                      |
 | ---------------------------------------- | ----------------------------------------------------------------------- |
-| `src/`, `tests/`, `tools/*.py`           | `ruff check`, `ruff format --check`, `mypy src`, `pytest` com cobertura |
+| `src/`, `tests/`, `tools/*.py`, `integrations/` | `ruff check`, `ruff format --check`, `mypy src`, `pytest` com cobertura |
 | `tools/**/*.sh`                          | `shellcheck` (0.12.x)                                                   |
 | `apps/hub/**`                            | `npm run lint`, `typecheck`, `test:coverage`, `build`                   |
 | `.github/**`, `*.yml`                    | `yamllint`, `actionlint`, `zizmor`, `pytest tests/test_ci_workflows.py` |

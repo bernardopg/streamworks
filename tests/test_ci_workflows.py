@@ -139,6 +139,14 @@ def test_release_secrets_only_reach_jobs_in_the_release_environment() -> None:
                 )
 
 
+def test_release_ships_the_kodi_addon_under_the_signed_checksums() -> None:
+    steps = _load(WORKFLOWS / "release.yml")["jobs"]["release-manifest"]["steps"]
+    script = next(run for step in steps if "SHA256SUMS" in (run := step.get("run", "")))
+    built = script.index("tools/build_kodi_addon.py")
+    listed = script.index("plugin.video.*.zip addons.xml; do")
+    assert built < listed < script.index("> SHA256SUMS")
+
+
 def test_dry_run_never_publishes() -> None:
     jobs = _load(WORKFLOWS / "release.yml")["jobs"]
     assert jobs["publish-release"]["if"] == "needs.prepare.outputs.publish == 'true'"
