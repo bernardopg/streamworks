@@ -11,6 +11,9 @@ class CinemaLabelsTest {
         // Caixa MXQ, 2026-12-05: a lista mostrava "#blackAF S01E02" em todas as linhas.
         assertEquals("Episódio 2", episodeLabel(VodTitle(id = "e", title = "#blackAF S01E02", episode = 2), "#blackAF"))
         assertEquals("O começo", episodeLabel(VodTitle(id = "e", title = "#blackAF - S01E01 - O começo", episode = 1), "#blackAF"))
+        for (title in listOf("Império_ O Inicio S01E03", "Império - O Início S01E03", "IMPÉRIO O Início S01 E03")) {
+            assertEquals("Episódio 3", episodeLabel(VodTitle(id = "e", title = title, episode = 3), "Império: O Início"))
+        }
         assertEquals("Piloto", episodeLabel(VodTitle(id = "e", title = "Piloto", episode = 1), "Série X"))
         assertEquals("Episódio ?", episodeLabel(VodTitle(id = "e", title = "Série X s2e10"), "Série X"))
     }

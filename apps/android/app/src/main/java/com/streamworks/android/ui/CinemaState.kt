@@ -66,7 +66,7 @@ internal fun episodeLabel(ep: VodTitle, seriesTitle: String): String {
     val fallback = "Episódio ${ep.episode ?: "?"}"
     ep.episode_title?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
     val prefix = seriesTitle.trim()
-    val separators = charArrayOf(' ', '-', '–', '—', ':', '·', '|', '.')
+    val separators = charArrayOf(' ', '-', '–', '—', ':', '·', '|', '.', '_')
     // Há fonte que repete a série depois do código: "Série S01E01 - Série - Título".
     val named = dropSeries(ep.displayTitle().trim(), prefix).trim(*separators)
     val coded = named.replaceFirst(episodeCode, "").trim(*separators)
@@ -76,17 +76,34 @@ internal fun episodeLabel(ep: VodTitle, seriesTitle: String): String {
 
 /** Tira o nome da série do começo, também quando as aspas dele mudam de forma. */
 private fun dropSeries(title: String, prefix: String): String =
-    withoutSeriesPrefix(title, prefix)
-        ?: withoutSeriesPrefix(title.trimStart(*QUOTES), prefix.trim(*QUOTES))?.trimStart(*QUOTES)
-        ?: title
+    withoutSeriesPrefix(title, prefix)?.trimStart(*QUOTES) ?: title
 
 /** O título sem o nome da série na frente, ou nulo quando ele não começa por ela. */
 private fun withoutSeriesPrefix(title: String, prefix: String): String? {
-    if (prefix.isEmpty() || !title.startsWith(prefix, ignoreCase = true)) return null
-    val rest = title.drop(prefix.length)
+    val rest = title.drop(prefixEnd(title, prefix) ?: return null)
     // "Anatomia" não é a série "Ana" seguida de "tomia".
     return rest.takeUnless { it.firstOrNull()?.isLetterOrDigit() == true }
 }
+
+/**
+ * Onde [prefix] termina em [title], só com letras e números: a ficha diz
+ * "Império: O Início", e a fonte escreve "Império_ O Inicio S01E01".
+ */
+private fun prefixEnd(title: String, prefix: String): Int? {
+    var at = 0
+    var matched = false
+    for (wanted in prefix) {
+        if (!wanted.isLetterOrDigit()) continue
+        while (at < title.length && !title[at].isLetterOrDigit()) at++
+        if (at == title.length || plain(title[at]) != plain(wanted)) return null
+        at++
+        matched = true
+    }
+    return at.takeIf { matched }
+}
+
+private fun plain(char: Char): Char =
+    java.text.Normalizer.normalize(char.toString(), java.text.Normalizer.Form.NFD).first().lowercaseChar()
 
 private val QUOTES = charArrayOf('"', '\'', '“', '”', '‘', '’', '`', '´')
 

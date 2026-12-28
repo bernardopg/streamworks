@@ -124,6 +124,39 @@ class TvSearchInputTest {
         compose.onNodeWithText("Arena").assertIsFocused()
     }
 
+    @Test fun retriedAddonSendsTheFocusToItsFirstPoster() {
+        val cinema = RemoteHubViewModel(compose.activity.application)
+        val missing = listOf(com.streamworks.android.data.AddonCatalogRow("a", "movie", "1", "Lento"))
+        var state by mutableStateOf(RemoteHubState(kind = "addons", hasAddons = true, missingRows = missing))
+        compose.setContent {
+            StreamworksTheme {
+                CompositionLocalProvider(LocalFormFactor provides FormFactor.TV) { CinemaScreen(state, cinema, {}, {}) }
+            }
+        }
+        compose.mainClock.advanceTimeBy(160)
+        activate("Tentar de novo")
+        compose.runOnIdle { state = state.copy(loading = true) }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            state = state.copy(loading = false, missingRows = emptyList(), items = listOf(com.streamworks.android.data.VodTitle("a", "Arena")))
+        }
+        compose.mainClock.advanceTimeBy(240)
+        compose.onNodeWithText("Arena").assertIsFocused()
+    }
+
+    @Test fun orderSharesTheLineOfTheTabs() {
+        val cinema = RemoteHubViewModel(compose.activity.application)
+        val state = RemoteHubState(canSort = true, items = listOf(com.streamworks.android.data.VodTitle("a", "Arena")))
+        compose.setContent {
+            StreamworksTheme {
+                CompositionLocalProvider(LocalFormFactor provides FormFactor.TV) { CinemaScreen(state, cinema, {}, {}) }
+            }
+        }
+        val tab = compose.onNodeWithText("Filmes").getBoundsInRoot()
+        val order = compose.onNodeWithText("Destaques").getBoundsInRoot()
+        assertEquals(tab.top.value, order.top.value, 1f)
+    }
+
     @Test fun physicalKeysAndRemoteShareTheQueryUntilConfirmation() {
         open()
         compose.onNodeWithContentDescription("1").assertIsFocused()

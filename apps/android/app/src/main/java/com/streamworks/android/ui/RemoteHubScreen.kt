@@ -383,6 +383,14 @@ internal fun CinemaScreen(
         }
         confirmed = null
     }
+    // "Tentar de novo" some quando o addon responde: o foco segue para o catálogo
+    // que chegou, e não para a seta de voltar.
+    var retried by remember { mutableStateOf(false) }
+    LaunchedEffect(state.loading, state.missingRows.isEmpty()) {
+        if (state.loading || !retried) return@LaunchedEffect
+        retried = false
+        if (keyboardFocus && state.missingRows.isEmpty() && state.items.isNotEmpty()) requestFocusSoon(firstPoster)
+    }
     fun closeSearch() {
         confirmed = null
         query = ""
@@ -465,22 +473,29 @@ internal fun CinemaScreen(
                 )
                 LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
             }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-                items(tabs, key = { it.first }) { (kind, title) ->
-                    SelectChip(title, kind == state.kind, { vm.load(kind, query) }, if (kind == entryTab) Modifier.focusRequester(firstTab) else Modifier)
+            val sort: @Composable () -> Unit = {
+                fun order(alphabetical: Boolean) {
+                    if (state.alphabetical == alphabetical) return
+                    posters.requestScrollToItem(0)
+                    vm.sortTitles(alphabetical)
                 }
-            }
-            if (state.canSort && state.kind != "addons") {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    fun order(alphabetical: Boolean) {
-                        if (state.alphabetical == alphabetical) return
-                        posters.requestScrollToItem(0)
-                        vm.sortTitles(alphabetical)
-                    }
                     SelectChip("Destaques", !state.alphabetical, { order(false) })
                     SelectChip("A–Z", state.alphabetical, { order(true) })
                 }
             }
+            val sortable = state.canSort && state.kind != "addons"
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                    items(tabs, key = { it.first }) { (kind, title) ->
+                        SelectChip(title, kind == state.kind, { vm.load(kind, query) }, if (kind == entryTab) Modifier.focusRequester(firstTab) else Modifier)
+                    }
+                }
+                // Na TV a ordem divide a linha das abas: numa linha só dela, o título
+                // do cartão em foco saía cortado embaixo da tela.
+                if (sortable && tvSearch) sort()
+            }
+            if (sortable && !tvSearch) sort()
             // ADD-23: a seção filtra as fileiras; a busca já olha todos os addons.
             if (state.kind == ADDONS_TAB.first && state.sections.isNotEmpty() && state.query.isBlank()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
@@ -527,7 +542,10 @@ internal fun CinemaScreen(
         if (state.loading && state.items.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = SW.Violet)
         state.error?.let { StateMessage(it, "Tentar novamente", ::retry, SW.Rose, !searchOpen || series != null) }
         val showMissing = series == null && state.kind == "addons" && state.missingRows.isNotEmpty()
-        if (showMissing) AddonRetry(state.missingRows, state.loading, vm::retryAddon)
+        if (showMissing) AddonRetry(state.missingRows, state.loading) { onlyPending ->
+            if (!onlyPending) retried = true
+            vm.retryAddon(onlyPending)
+        }
         if (!showMissing && state.error == null && !state.loading && state.items.isEmpty()) {
             StateMessage(state.message ?: if (state.query.isNotBlank()) "Nada encontrado para \"${state.query}\"." else "Nenhum título disponível aqui.", "Tentar novamente", ::retry, requestFocus = !searchOpen || series != null)
         }
@@ -545,7 +563,7 @@ internal fun CinemaScreen(
             when {
                 it.id == returnId -> Modifier.focusRequester(returnFocus)
                 series != null && it.id == firstId -> Modifier.focusRequester(firstEpisode)
-                tvSearch && searchOpen && it.id == firstId -> Modifier.focusRequester(firstPoster)
+                it.id == firstId -> Modifier.focusRequester(firstPoster)
                 else -> Modifier
             }
         }
