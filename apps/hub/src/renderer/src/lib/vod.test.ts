@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/api/client'
 import type { Channel, ChannelVariant, VodItem, VodSource } from '@/types'
-import { asChannel, MAX_SOURCE_IDS, progressEntry, resumeVod, vodPlayback, withProgress } from './vod'
+import { asChannel, episodeLabel, MAX_SOURCE_IDS, progressEntry, resumeVod, vodPlayback, withProgress } from './vod'
 
 vi.mock('@/api/client', () => ({ fetchVodSources: vi.fn() }))
 
@@ -15,6 +15,16 @@ const movie = {
 } as VodItem
 
 const saved = asChannel(movie, 'movie') as Channel
+
+describe('episodeLabel', () => {
+  it('usa o nome, depois o número e, no servidor antigo, o título', () => {
+    const item = { ...movie, title: 'Série S01E02', episode: 2 }
+    expect(episodeLabel({ ...item, episode_title: 'A Ilha' })).toBe('A Ilha')
+    expect(episodeLabel({ ...item, episode_title: null })).toBe('Episódio 2')
+    expect(episodeLabel({ ...item, episode_title: null, episode: null })).toBe('Série S01E02')
+    expect(episodeLabel(item)).toBe('Série S01E02')
+  })
+})
 
 describe('vodPlayback', () => {
   it('entrega só o canal quando o título tem uma fonte', () => {

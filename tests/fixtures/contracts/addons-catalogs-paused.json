@@ -1,0 +1,35 @@
+{
+  "catalogs": [
+    {
+      "addon": "org.invalid.cinema",
+      "addon_name": "Cinema",
+      "genres": [],
+      "id": "filmes",
+      "name": "Filmes",
+      "paged": false,
+      "search": true,
+      "search_only": false,
+      "section": "movie",
+      "type": "movie"
+    }
+  ],
+  "ok": true,
+  "sections": [],
+  "unanswered": [
+    {
+      "addon": "org.invalid.lento",
+      "addon_name": "Cinema Lento",
+      "catalogs": [
+        {
+          "id": "filmes",
+          "name": "Filmes",
+          "section": "movie",
+          "type": "movie"
+        }
+      ],
+      "pending": false,
+      "reason": "em pausa após falhas seguidas",
+      "status": "circuit"
+    }
+  ]
+}

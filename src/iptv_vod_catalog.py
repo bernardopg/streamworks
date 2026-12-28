@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import cinema_sections
+import vod_episode_names
 from iptv_vod import item_id as vod_item_id
 from iptv_playback_headers import sanitize_playback_headers
 from iptv_vod_metadata import audio_flag, lookup_cached, match_key
@@ -24,6 +25,9 @@ ADULT_GENRE = cinema_sections.ADULT_GENRE
 #: Visão por título: uma obra com as fontes em ``sources``. Sem ela, a API
 #: devolve uma linha por URL, como os clientes antigos esperam.
 VIEW_TITLES = "titles"
+#: Ordem da lista: a padrão (``vod_order``) ou a alfabética, que é opção.
+SORT_FEATURED = "featured"
+SORT_TITLE = "title"
 #: Fontes entregues por título. O player tenta poucas; o resto só pesaria.
 MAX_SOURCES = 12
 
@@ -369,6 +373,25 @@ class VodCatalog:
             )
         )
 
+    def _order(
+        self, connection: _Connection, table: str, sort: str
+    ) -> tuple[str, dict[str, str]]:
+        """``ORDER BY`` da lista e o campo ``sort`` da resposta.
+
+        Snapshot gerado antes da ordem padrão não tem ``list_order``: segue em
+        A–Z, e a resposta diz isso para o cliente não oferecer a escolha.
+        """
+        if sort != SORT_TITLE and self._memo(
+            connection,
+            f"ordered:{table}",
+            lambda: any(
+                row[1] == "list_order"
+                for row in connection.execute(f"PRAGMA table_info({table})")
+            ),
+        ):
+            return "list_order", {"sort": SORT_FEATURED}
+        return "title_search,id", {"sort": SORT_TITLE}
+
     def has_url(self, url: str) -> bool:
         """Diz se ``url`` pertence à geração VOD publicada.
 
@@ -552,9 +575,11 @@ class VodCatalog:
         *,
         limit: int,
         offset: int,
+        sort: str,
         **filters: str,
     ) -> dict[str, Any]:
         where, params = self._title_where("movie", **filters)
+        order, sorted_by = self._order(connection, "titles", sort)
         dead, dead_titles = self._dead()
         if dead:
             where += " AND id NOT IN (SELECT value FROM json_each(?))"
@@ -564,7 +589,7 @@ class VodCatalog:
         ).fetchone()[0]
         rows = connection.execute(
             "SELECT id,title,year,genres,source_count FROM titles "
-            f"WHERE {where} ORDER BY title_search,id LIMIT ? OFFSET ?",
+            f"WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
             (*params, limit, offset),
         ).fetchall()
         sources = self._sources(connection, [row["id"] for row in rows])
@@ -584,9 +609,10 @@ class VodCatalog:
                     "sources": [_public_source(source) for source in own],
                 }
             )
-        return self._title_page(
+        page = self._title_page(
             connection, "movie", items, total=total, limit=limit, offset=offset
         )
+        return {**page, **sorted_by}
 
     def _title_page(
         self,
@@ -624,6 +650,7 @@ class VodCatalog:
         limit: int = 60,
         offset: int = 0,
         view: str = "",
+        sort: str = "",
     ) -> dict[str, Any]:
         connection = self._connect()
         if connection is None:
@@ -638,6 +665,7 @@ class VodCatalog:
                     section=section,
                     limit=limit,
                     offset=offset,
+                    sort=sort,
                 )
             where, params = self._where(
                 query=query,
@@ -656,10 +684,11 @@ class VodCatalog:
                     f"SELECT COUNT(*) FROM items WHERE {where}", params
                 ).fetchone()[0]
             )
+            order, sorted_by = self._order(connection, "items", sort)
             rows = connection.execute(
                 "SELECT id,title,year,country,language,genre,quality,logo,url,source"
                 + self._header_column(connection)
-                + f"FROM items WHERE {where} ORDER BY title_search,id LIMIT ? OFFSET ?",
+                + f"FROM items WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
                 (*params, limit, offset),
             ).fetchall()
             return {
@@ -667,6 +696,7 @@ class VodCatalog:
                 "total": total,
                 "offset": offset,
                 "limit": limit,
+                **sorted_by,
                 "items": self._with_meta(connection, rows, "movie"),
             }
         finally:
@@ -680,6 +710,7 @@ class VodCatalog:
         genre: str = "",
         limit: int = 60,
         offset: int = 0,
+        sort: str = "",
     ) -> dict[str, Any]:
         connection = self._connect()
         if connection is None:
@@ -697,10 +728,11 @@ class VodCatalog:
                     f"SELECT COUNT(*) FROM items WHERE {where}", params
                 ).fetchone()[0]
             )
+            order, sorted_by = self._order(connection, "items", sort)
             rows = connection.execute(
                 "SELECT id,title,year,country,language,genre,quality,logo,url,source"
                 + self._header_column(connection)
-                + f"FROM items WHERE {where} ORDER BY title_search,id LIMIT ? OFFSET ?",
+                + f"FROM items WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
                 (*params, limit, offset),
             ).fetchall()
             return {
@@ -708,6 +740,7 @@ class VodCatalog:
                 "total": total,
                 "offset": offset,
                 "limit": limit,
+                **sorted_by,
                 "items": self._with_meta(connection, rows, "recording"),
             }
         finally:
@@ -723,11 +756,13 @@ class VodCatalog:
         limit: int = 60,
         offset: int = 0,
         view: str = "",
+        sort: str = "",
     ) -> dict[str, Any]:
         connection = self._connect()
         if connection is None:
             return {"available": False, "total": 0, "items": []}
         try:
+            order, sorted_by = self._order(connection, "series", sort)
             if view == VIEW_TITLES and self._grouped(connection):
                 where, params = self._title_where(
                     "series",
@@ -741,10 +776,10 @@ class VodCatalog:
                 ).fetchone()[0]
                 rows = connection.execute(
                     f"SELECT {_SERIES_TITLE_COLUMNS} FROM series WHERE {where} "
-                    "ORDER BY title_search,id LIMIT ? OFFSET ?",
+                    f"ORDER BY {order} LIMIT ? OFFSET ?",
                     (*params, limit, offset),
                 ).fetchall()
-                return self._title_page(
+                page = self._title_page(
                     connection,
                     "series",
                     [dict(row) for row in rows],
@@ -752,6 +787,7 @@ class VodCatalog:
                     limit=limit,
                     offset=offset,
                 )
+                return {**page, **sorted_by}
             where, params = self._where(
                 query=query,
                 country=country,
@@ -766,7 +802,7 @@ class VodCatalog:
             )
             rows = connection.execute(
                 f"SELECT id,title,year,country,language,genre,logo,episode_count,season_count "
-                f"FROM series WHERE {where} ORDER BY title_search,id LIMIT ? OFFSET ?",
+                f"FROM series WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
                 (*params, limit, offset),
             ).fetchall()
             return {
@@ -774,6 +810,7 @@ class VodCatalog:
                 "total": total,
                 "offset": offset,
                 "limit": limit,
+                **sorted_by,
                 "items": self._with_meta(connection, rows, "series"),
             }
         finally:
@@ -1016,13 +1053,15 @@ class VodCatalog:
         page = self._title_page(
             connection, "series", [dict(series)], total=1, limit=1, offset=0
         )
+        found = list(items.values())
+        vod_episode_names.attach(found, page["items"][0], selected, self.metadata_db)
         return {
             "available": True,
             "view": VIEW_TITLES,
             "series": page["items"][0],
             "season": selected,
             "seasons": seasons,
-            "items": list(items.values()),
+            "items": found,
         }
 
     def episodes(
@@ -1061,12 +1100,15 @@ class VodCatalog:
                 "ORDER BY COALESCE(episode,999999),title_search,id",
                 (series_id, selected),
             ).fetchall()
+            page = self._with_meta(connection, [series], "series")[0]
+            found = [self._with_headers(row) for row in rows]
+            vod_episode_names.attach(found, page, selected, self.metadata_db)
             return {
                 "available": True,
-                "series": self._with_meta(connection, [series], "series")[0],
+                "series": page,
                 "season": selected,
                 "seasons": seasons,
-                "items": [self._with_headers(row) for row in rows],
+                "items": found,
             }
         finally:
             connection.close()

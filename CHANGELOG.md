@@ -9,6 +9,18 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Hub: quando um addon demora ou falha, o Cinema e a busca dizem qual foi e
+  oferecem "Tentar de novo", sem refazer o que já veio. O catálogo atrasado
+  termina em segundo plano no servidor e aparece na próxima leitura.
+- Addons na TV por código (servidor e Hub): a TV pede um código curto de uso
+  único, e "Enviar para a TV", em Configurações → Addons, manda a URL do addon
+  por ele. O servidor confere o manifesto e a rede antes, e o Hub mostra se a TV
+  instalou. `STREAMWORKS_HUB_URL` (opcional) põe o endereço da PWA no QR.
+- Cinema: a página da série mostra o nome dos episódios, lido da fonte ou do
+  TMDB, e a capa atual da série. Sem ficha, vale a imagem que mais se repete
+  entre os episódios.
+- Pipeline: `IPTV_COUNTRY_SCOPE` aceita `world-news`, que mantém as emissoras
+  internacionais de notícias com o país verdadeiro, sem abrir os países inteiros.
 - Hub: aliases de canais, fontes de EPG e seeds da descoberta são editados em
   Configurações, com validação, motivo, importação em lote e desfazer.
 - Pipeline: as listas que só têm filmes e séries ficam em `sources-vod.txt` e
@@ -57,6 +69,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 
+- Cinema: Filmes, Séries e Programas abrem pelos títulos com capa, melhor nota e
+  mais recentes, na mesma ordem no Hub e no Android. A ordem A–Z virou opção no
+  Hub.
 - Cinema: o banco de filmes e séries publicado a cada run ficou 48% menor, com o
   mesmo conteúdo.
 - Guia: canal que a fonte publica sem `tvg-id` conhecido ganha a programação
@@ -89,6 +104,16 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Esportes: jogos já encerrados saem da lista, e no Hub o contador da categoria é
+  sempre o total da lista.
+- Países e categorias: a Al Jazeera e outras emissoras internacionais deixam de
+  aparecer como brasileiras, a TV Senado e outras emissoras do Brasil ganham o
+  país, e "América Latina" não repete mais os canais de "Canais Oficiais".
+- Pipeline: o prazo de um lote de validação HTTP vale também sem a janela
+  contínua. Antes, um servidor que não respondia segurava a fila inteira.
+- Pipeline: canal que só mostra uma placa de aviso ("OFFLINE", "Stream Not on
+  Air" ou o encerramento da Pluto TV) e playlist terminada sem nenhum trecho não
+  passam mais como canal no ar.
 - Android TV: os ajustes do player abrem inteiros. Antes abriam pela metade e as
   linhas de baixo recebiam o foco fora da tela.
 - Android TV: a lista de addons rola até o fim com o controle também no aparelho

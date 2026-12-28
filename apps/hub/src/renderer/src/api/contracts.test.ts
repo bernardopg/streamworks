@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as api from './client'
+import { missText, retrySearch } from '@/lib/addonMisses'
 
 // Intercepte só o transporte. A expansão dos grupos compactos e a verificação
 // da versão do backend continuam passando pelo mesmo cliente usado pela tela.
@@ -48,6 +49,8 @@ it('resolve a fonte do episódio pelo id publicado', async () => {
   expect(episodes.series?.id).toBe(series.id)
   const [episode] = episodes.items
   expect(episode.episode).toBe(1)
+  expect(episode.episode_title).toBe('A Chegada')
+  expect(episodes.series?.meta?.poster_path).toBe('/capa-da-serie.jpg')
   const [source] = (await api.fetchVodSources(episode.id)).items
   expect(source.url).toBe('https://vod.example/series/show/S01E01.mp4')
   expect(episode.sources?.[0].url).toBe(source.url)
@@ -63,6 +66,25 @@ it('liga catálogo, busca, ficha, reprodução e legenda do addon', async () => 
   expect((await api.fetchAddonStreams(item.type, item.id)).streams[0].url).toBe('https://video.invalid/lua.mp4')
   expect((await api.fetchAddonSubtitles(item.type, item.id)).subtitles[0].lang).toBe('pt')
   expect(await api.sendPlaybackEvents([])).toBe(200)
+})
+
+it('lê o addon que não respondeu e monta a nova tentativa só do que faltou', async () => {
+  const contract = (name: string) => JSON.parse(readFileSync(resolve(__dirname, '../../../../../../tests/fixtures/contracts', name + '.json'), 'utf8'))
+  const late = contract('addons-search-late').unanswered as api.AddonMiss[]
+  expect(missText(late)).toBe('Cinema Lento: demorou a responder')
+  expect(missText(contract('addons-catalog-late').unanswered)).toBe('Cinema Lento: demorou a responder')
+  expect(missText(contract('addons-catalogs-paused').unanswered)).toBe('Cinema Lento: em pausa após falhas seguidas')
+  const again = await retrySearch(late, 'Lua')
+  expect(again.misses).toEqual([])
+  expect(again.rows).toMatchObject([{ addon: 'org.invalid.lento', addon_name: 'Cinema Lento', id: 'filmes', section: 'movie', items: [{ name: 'Lua' }] }])
+})
+
+it('envia o addon à TV pelo código e acompanha pelo recibo', async () => {
+  const sent = await api.sendAddonToTv('KTR4X9', 'https://cinema.invalid/manifest.json')
+  if (!sent.ok) throw new Error(sent.error)
+  expect(sent).toMatchObject({ status: 'received', poll_seconds: 3, addon: { name: 'Cinema' } })
+  expect(sent.receipt).toEqual(expect.any(String))
+  expect(await api.fetchAddonPairStatus(sent.receipt)).toMatchObject({ status: 'waiting', addon: null, error: '' })
 })
 
 it('reconhece o backend, o job e os ajustes sem expor valores de segredo', async () => {

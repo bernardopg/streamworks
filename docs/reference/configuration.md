@@ -190,8 +190,15 @@ minha-fonte|https://servidor.tv/lista.m3u|brasil|autenticada via env
 
 ### Addons
 
-Os addons instalados ficam em `data/addons.db`, não em `config/`. A única
-variável é `STREAMWORKS_ADDON_ALLOWED_HOSTS`: hosts (nome ou IP, separados
+Os addons instalados ficam em `data/addons.db`, não em `config/`.
+
+`STREAMWORKS_HUB_URL` é o endereço em que o celular abre a PWA deste servidor
+(por exemplo `https://hub.exemplo.ts.net`). Ela entra no QR que a TV mostra em
+[Instalar por código](../architecture/addons.md#instalar-por-código). Sem ela,
+o QR usa o endereço da LAN quando a TV fala direto com o servidor; pelo gateway
+a TV mostra só o código.
+
+`STREAMWORKS_ADDON_ALLOWED_HOSTS` lista os hosts (nome ou IP, separados
 por vírgula ou espaço) que o servidor aceita em `http` e em rede interna,
 para um addon próprio na LAN. Sem ela, só addons `https` em endereço público.
 Guia em [Addons](../integrations/addons.md).
@@ -398,7 +405,8 @@ Só 27% das entradas publicadas trazem `tvg-country`, então `regions` sozinho
 deixava os recortes por país quase vazios. `classified` usa a mesma
 `classify_category` da normalização, que reconstrói país e gênero a partir da
 curadoria de `channel_countries.txt`, do título, do sufixo do `tvg-id`, do grupo e
-da fonte:
+da fonte. Sem nenhum desses sinais, o nome de uma emissora brasileira conhecida
+(TV Senado, TV Câmara, RedeTV!) dá `br`:
 
 | Chave            | Valores                                                        |
 | ---------------- | -------------------------------------------------------------- |
@@ -701,6 +709,17 @@ blocos de filmes do acervo linear (`Filmes - <gênero>`) de fontes
 predominantemente brasileiras. O VOD segue separado. A classificação depende
 dos metadados, sem inspeção do conteúdo audiovisual.
 
+Para manter também as emissoras internacionais de notícias (Al Jazeera, BBC
+News, France 24, Euronews, DW...), acrescente `world-news`:
+`IPTV_COUNTRY_SCOPE=br,us-sports,world-news`. Ele aceita só as linhas de
+`config/channel_countries.txt` com a nota `world-news` no terceiro campo
+(`qa|al-jazeera|world-news`), reconhecidas pelo título, e grava em `tvg-country`
+o país da emissora, mesmo que a lista declare outro. Os demais canais desses
+países continuam fora, e canais generalistas da curadoria, como a RAI Italia, não
+têm a nota. Para incluir uma emissora, acrescente a linha com a nota. Sem
+`world-news` no ajuste, essas emissoras ficam fora do recorte por serem
+estrangeiras. O valor também funciona sem `us-sports`.
+
 Para voltar ao recorte anterior, use `br`. Incluir `us` libera o país inteiro.
 
 ### Rate limiting por host
@@ -818,7 +837,7 @@ verificação de reprodução.
 | `IPTV_STREAM_VAULT_PROBATION_PCT` | `5` | Porcentagem dos streams em descanso que voltam à validação a cada run, sorteada por dia e URL. `0` desliga. |
 | `IPTV_STREAM_VAULT_PROBATION_KNOWN_PCT` | `25` | A mesma fatia para canais de família do registro (`src/channel_families.json`): Premiere, SporTV, ESPN... |
 | `IPTV_PUBLISH_MAX_DROP_PCT` | `10` | Trava do daily (AUD-52): queda de publicados acima desta porcentagem, contra o snapshot de `current.json`, grava o snapshot sem trocar o ponteiro e termina o run como segurado (exit 3). `0` desliga. Medido em 30 pares de dailies: a pior queda normal foi 5,4%. |
-| `IPTV_PUBLISH_MAX_DEAD_PCT` | `10` | Teto de mortes provadas que a trava do daily desconta. O canal no ar que reprova ganha um segundo teste no mesmo run; se os dois forem definitivos, ou se ele esgotar a carência de falhas, sai do publicado sem contar como perda. Acima do teto nada é descontado, porque morte em massa costuma ser defeito nosso ou queda de rede. `0` desliga o desconto. |
+| `IPTV_PUBLISH_MAX_DEAD_PCT` | `10` | Teto de mortes provadas que a trava do daily desconta. O canal no ar que reprova ganha um segundo teste no mesmo run; se os dois forem definitivos, ou se ele esgotar a carência de falhas, sai do publicado sem contar como perda. Acima do teto nada é descontado, porque morte em massa costuma ser defeito nosso ou queda de rede. As placas de aviso têm conta separada, com o mesmo teto. `0` desliga o desconto. |
 | `IPTV_LINEAR_CARRY_DAYS` | `7` | Dias que um canal no ar continua no pool depois que a fonte dele sumiu. A validação testa cada um todo dia. Vale também para o canal cujo host foi bloqueado automaticamente: ele passa pelo teste e só sai com a morte provada. |
 | `IPTV_PUBLISH_ALLOW_DROP` | `0` | Com `1`, o daily publica mesmo acima da trava. Para liberar um run já segurado sem refazer o daily, use `streamworks cli publish-held --run-id RUN_ID`. |
 | `IPTV_FULL_GATE_MODE` | `enforcing` | `enforcing` grava `quality-*.json` e bloqueia promoção quando o gate falha; `audit` apenas avisa. |

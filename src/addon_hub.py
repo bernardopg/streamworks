@@ -2,7 +2,8 @@
 
 Cada addon habilitado é consultado em paralelo, com prazo próprio (8 s para
 catálogo e ficha, 12 s para streams e legendas). A resposta é parcial quando
-um addon falha ou estoura o prazo, e diz qual foi. Respostas boas ficam em
+um addon falha ou estoura o prazo, e diz qual foi; o catálogo atrasado termina
+em segundo plano (:mod:`addon_late`). Respostas boas ficam em
 cache no disco pelo tempo que o addon pedir em ``Cache-Control``, limitado a
 um teto por recurso.
 
@@ -19,7 +20,7 @@ import os
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from http import HTTPStatus
 from typing import Any
@@ -27,6 +28,7 @@ from urllib.parse import quote, unquote
 
 import addon_contract
 import addon_fetch
+import addon_late
 import addon_torrent
 import cinema_sections
 from addon_contract import AddonContractError
@@ -67,7 +69,8 @@ LOCAL_NAME = "StreamWorks"
 LocalStreams = Callable[[str, tuple[str, ...]], list[dict[str, Any]]]
 #: ``(tipo, ids) -> ids`` dos títulos que o catálogo da casa tem.
 LocalTitles = Callable[[str, list[str]], set[str]]
-_MAX_WORKERS = 8
+#: Oito no prazo normal, como sempre, mais os que podem seguir em segundo plano.
+_MAX_WORKERS = 8 + addon_late.BACKGROUND_SLOTS
 _MAX_SUBTITLE_URLS = 4000
 
 Response = tuple[int, dict[str, Any]]
@@ -92,6 +95,7 @@ class AddonHub:
         self._pool: ThreadPoolExecutor | None = None
         self._pool_lock = threading.Lock()
         self._refreshing = threading.Lock()
+        self._late = addon_late.LateJobs()
         self._subtitle_lock = threading.Lock()
         self._subtitle_urls: dict[str, None] = {}
 
@@ -145,6 +149,9 @@ class AddonHub:
         content_type: str,
         content_id: str,
         extra: Mapping[str, str] | None = None,
+        *,
+        timeout: float | None = None,
+        late: Callable[[], bool] = lambda: False,
     ) -> Any:
         url = addon_contract.resource_url(
             addon.url, resource, content_type, content_id, extra
@@ -156,7 +163,7 @@ class AddonHub:
             body, max_age = self._fetch(
                 url,
                 limit=addon_contract.RESPONSE_MAX_BYTES,
-                timeout=_TIMEOUTS[resource],
+                timeout=_TIMEOUTS[resource] if timeout is None else timeout,
             )
             payload = _PARSERS[resource](body)
         except addon_fetch.AddonFetchError as exc:
@@ -168,6 +175,11 @@ class AddonHub:
         self.registry.record_success(addon.key)
         default, ceiling = CACHE_TTL[resource]
         ttl = default if max_age is None else min(max_age, ceiling)
+        if late():
+            ttl = max(ttl, addon_late.LATE_CACHE_SECONDS)
+            # Removido enquanto respondia: gravar recriaria a pasta apagada.
+            if all(kept.key != addon.key for kept in self.registry.all()):
+                return payload
         if ttl > 0:
             self._cache_write(addon, url, payload, ttl)
         return payload
@@ -178,7 +190,6 @@ class AddonHub:
         resource: str,
         content_type: str,
         content_id: str,
-        extras: Mapping[str, Mapping[str, str]] | None = None,
         ids: Mapping[str, str] | None = None,
     ) -> list[tuple[Addon, str, Any]]:
         """Consulta ``addons`` em paralelo; devolve ``(addon, status, dado)``.
@@ -196,7 +207,6 @@ class AddonHub:
                 resource,
                 content_type,
                 (ids or {}).get(addon.key, content_id),
-                (extras or {}).get(addon.key),
             )
         if futures:
             wait(futures.values(), timeout=_TIMEOUTS[resource] + 1.0)
@@ -214,6 +224,50 @@ class AddonHub:
                 except addon_fetch.AddonFetchError as exc:
                     results.append((addon, exc.category, None))
         return results
+
+    def _ask_catalogs(
+        self, asks: Sequence[tuple[Addon, Mapping[str, Any], Mapping[str, str]]]
+    ) -> list[tuple[str, list[dict[str, Any]], bool]]:
+        """Pede ``(addon, catálogo, extra)`` em paralelo, na mesma ordem.
+
+        Devolve ``(status, itens, em segundo plano?)``. A espera é o prazo do
+        catálogo; o pedido que passa dele continua sem ninguém esperando.
+        """
+        now = self._clock()
+        timeout = _TIMEOUTS["catalog"]
+
+        def start(
+            addon: Addon, catalog: Mapping[str, Any], extra: Mapping[str, str]
+        ) -> addon_late.Job:
+            content = (catalog["type"], catalog["id"])
+            return self._late.start(
+                self._executor(),
+                (addon.key, addon.url, *content, *sorted(extra.items())),
+                lambda limit, late: self._query(
+                    addon, "catalog", *content, extra, timeout=limit, late=late
+                ),
+                timeout,
+            )
+
+        jobs = [None if ask[0].circuit_open(now) else start(*ask) for ask in asks]
+        futures = [job.future for job in jobs if job is not None]
+        if futures:
+            wait(futures, timeout=timeout)
+        answers: list[tuple[str, list[dict[str, Any]], bool]] = []
+        for job in jobs:
+            if job is None:
+                answers.append(("circuit", [], False))
+            elif not job.future.done():
+                answers.append(("timeout", [], self._late.give_up(job)))
+            else:
+                try:
+                    # Cópia: dois leitores podem dividir o mesmo pedido, e cada
+                    # um marca os itens com o que sabe do título.
+                    items = [dict(item) for item in job.future.result()]
+                    answers.append(("ok", items, False))
+                except addon_fetch.AddonFetchError as exc:
+                    answers.append((exc.category, [], False))
+        return answers
 
     @staticmethod
     def _report(addon: Addon, status: str, count: int) -> dict[str, Any]:
@@ -257,8 +311,13 @@ class AddonHub:
         """Fileiras que os addons habilitados oferecem, na ordem do usuário."""
         now = self._clock()
         rows: list[dict[str, Any]] = []
+        paused: list[tuple[Addon, Mapping[str, Any], str, bool]] = []
         for addon in self.registry.active():
             if addon.circuit_open(now):
+                paused += [
+                    (addon, catalog, "circuit", False)
+                    for catalog in addon.manifest.get("catalogs") or []
+                ]
                 continue
             for catalog in addon.manifest.get("catalogs") or []:
                 section = cinema_sections.for_catalog(
@@ -286,7 +345,12 @@ class AddonHub:
             for section in cinema_sections.IDS
             if section in shown
         ]
-        return {"ok": True, "catalogs": rows, "sections": sections}
+        return {
+            "ok": True,
+            "catalogs": rows,
+            "sections": sections,
+            "unanswered": addon_late.unanswered(paused),
+        }
 
     def _declared_catalog(
         self, addon: Addon, content_type: str, catalog_id: str
@@ -320,15 +384,16 @@ class AddonHub:
             extra["skip"] = str(skip)
         if "search" in declared["required"] and "search" not in extra:
             raise AddonContractError("este catálogo só responde a uma busca")
-        ((_addon, status, items),) = self._fan_out(
-            [addon], "catalog", content_type, catalog_id, {addon.key: extra}
-        )
+        ((status, items, pending),) = self._ask_catalogs([(addon, declared, extra)])
         if status != "ok":
             return {
                 "ok": False,
                 "error": addon_fetch.error_message(status),
                 "addon": self._report(addon, status, 0),
                 "items": [],
+                "unanswered": addon_late.unanswered(
+                    [(addon, declared, status, pending)]
+                ),
             }
         for item in items:
             item["addon"] = addon.key
@@ -345,6 +410,7 @@ class AddonHub:
             "items": items,
             "has_more": bool(items) and "skip" in declared["extra"] and not short,
             "next_skip": skip + len(items),
+            "unanswered": [],
         }
 
     def _mark_sources(
@@ -382,33 +448,19 @@ class AddonHub:
         text = addon_contract.clean_text(query, 200)
         if len(text) < 2:
             raise AddonContractError("busca curta demais")
-        now = self._clock()
-        jobs: list[tuple[Addon, dict[str, Any], Future[Any]]] = []
-        for addon in self.registry.active():
-            if addon.circuit_open(now):
-                continue
-            for catalog in addon.manifest.get("catalogs") or []:
-                if "search" not in catalog["extra"]:
-                    continue
-                future = self._executor().submit(
-                    self._query,
-                    addon,
-                    "catalog",
-                    catalog["type"],
-                    catalog["id"],
-                    {"search": text},
-                )
-                jobs.append((addon, catalog, future))
-        if jobs:
-            wait([job[2] for job in jobs], timeout=CATALOG_TIMEOUT_SECONDS + 1.0)
+        asks = [
+            (addon, catalog, {"search": text})
+            for addon in self.registry.active()
+            for catalog in addon.manifest.get("catalogs") or []
+            if "search" in catalog["extra"]
+        ]
         rows: list[dict[str, Any]] = []
-        for addon, catalog, future in jobs:
-            if not future.done():
-                future.cancel()
-                continue
-            try:
-                items = future.result()
-            except addon_fetch.AddonFetchError:
+        misses: list[tuple[Addon, Mapping[str, Any], str, bool]] = []
+        for (addon, catalog, _extra), (status, items, pending) in zip(
+            asks, self._ask_catalogs(asks), strict=True
+        ):
+            if status != "ok":
+                misses.append((addon, catalog, status, pending))
                 continue
             if not items:
                 continue
@@ -428,7 +480,12 @@ class AddonHub:
                     "items": items[:60],
                 }
             )
-        return {"ok": True, "query": text, "rows": rows}
+        return {
+            "ok": True,
+            "query": text,
+            "rows": rows,
+            "unanswered": addon_late.unanswered(misses),
+        }
 
     def _supporting(
         self,

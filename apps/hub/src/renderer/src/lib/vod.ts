@@ -17,6 +17,16 @@ export function tmdbImage(path: string | undefined, width: string): string {
   return path ? `${TMDB_IMAGE}${width}${path}` : ''
 }
 
+/**
+ * Nome do episódio na página da série. Sem nome na fonte e no TMDB o servidor
+ * manda `null`, e o texto é daqui. O servidor antigo não manda o campo: vale o
+ * título cru, como antes.
+ */
+export function episodeLabel(item: VodItem): string {
+  if (item.episode_title) return item.episode_title
+  return item.episode_title === null && item.episode != null ? `Episódio ${item.episode}` : item.title
+}
+
 /** Título do catálogo VOD no formato que o player e a biblioteca usam. */
 export function asChannel(item: VodItem, kind: VodKind): Channel {
   const quality = ['SD', 'HD', 'FHD', '4K'].includes(item.quality ?? '')

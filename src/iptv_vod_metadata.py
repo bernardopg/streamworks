@@ -1174,6 +1174,14 @@ class MetadataCache:
                 ),
             )
 
+    def dated(self, kind: str) -> dict[str, tuple[float, dict[str, Any]]]:
+        """Tudo o que há do tipo: ``chave -> (quando, conteúdo)``."""
+        with contextlib.closing(self._connect()) as connection, connection:
+            rows = connection.execute(
+                "SELECT key,fetched_at,payload FROM meta WHERE kind=?", (kind,)
+            ).fetchall()
+        return {str(key): (float(at), json.loads(raw)) for key, at, raw in rows}
+
     def current_matches(self, kind: str) -> set[str]:
         """Chaves cuja ficha foi casada com as regras de hoje."""
         with contextlib.closing(self._connect()) as connection, connection:
@@ -1798,6 +1806,48 @@ def omdb_refresh_from_env(
     return refresh_omdb(MetadataCache(cache_path), client, limit=limit, log=log)
 
 
+def _enrich_episodes(
+    vod_db: Path,
+    cache: MetadataCache,
+    client: TmdbClient,
+    *,
+    log: Callable[[str], None],
+    budget: int | None = None,
+    budgets: Mapping[str, int] | None = None,
+    workers: int = 8,
+    refresh: bool = False,
+    **_: Any,
+) -> dict[str, int]:
+    """Nome dos episódios, dentro do orçamento de séries e do teto de tempo.
+
+    Só o ``--budget 0`` escrito no comando ("todas") tira o teto de tempo: no
+    run do pipeline ele vale sempre.
+    """
+    # O módulo dos nomes lê o cache de fichas, que mora aqui.
+    import vod_episode_names
+
+    limit = (budgets or {}).get("series", budget)
+    if limit is None:
+        limit = vod_episode_names.SERIES_BUDGET
+    elif limit:
+        limit = max(1, min(limit, vod_episode_names.SERIES_BUDGET))
+    try:
+        return vod_episode_names.enrich(
+            vod_db,
+            cache,
+            client,
+            budget=limit,
+            workers=workers,
+            refresh=refresh,
+            max_seconds=None if budget == 0 else vod_episode_names.MAX_SECONDS,
+            log=log,
+        )
+    except sqlite3.Error as exc:
+        # As fichas já foram gravadas: o nome do episódio não as reprova.
+        log(f"vod-episodes ignorado: {exc}")
+        return {}
+
+
 def enrich_from_env(
     vod_db: Path,
     cache_path: Path,
@@ -1833,9 +1883,12 @@ def enrich_from_env(
         kwargs["budgets"] = budgets
         state["budgets"] = budgets
     try:
-        summary = enrich_catalog(
-            vod_db, MetadataCache(cache_path), client, log=progress, **kwargs
-        )
+        cache = MetadataCache(cache_path)
+        summary = enrich_catalog(vod_db, cache, client, log=progress, **kwargs)
+        if "series" in state["kinds"]:
+            state["episodes"] = _enrich_episodes(
+                vod_db, cache, client, log=progress, **kwargs
+            )
     except Exception as exc:
         state.update(
             status="failed",

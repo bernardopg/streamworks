@@ -4,14 +4,39 @@
     {
       "audio": "",
       "country": "BR",
-      "episode_count": 1,
+      "episode_count": 2,
       "genre": "",
       "genres": [],
       "id": "series_358771498bcb5680fb9e",
       "language": "",
       "logo": "",
-      "meta": null,
-      "season_count": 1,
+      "meta": {
+        "backdrop_path": "/fundo-da-serie.jpg",
+        "cast": [],
+        "certification": "12",
+        "directors": [],
+        "episodes": 2,
+        "genres": [
+          "Drama"
+        ],
+        "imdb_id": "tt0000101",
+        "imdb_rating": null,
+        "metascore": null,
+        "network": "Rede Sintética",
+        "original_title": "My Show",
+        "overview": "Uma série sintética para o contrato.",
+        "poster_path": "/capa-da-serie.jpg",
+        "rt": "",
+        "runtime": 45,
+        "seasons": 2,
+        "status": "Ended",
+        "title": "Minha Série",
+        "tmdb_id": 101,
+        "vote": 7.5,
+        "vote_count": 40,
+        "year": 2020
+      },
+      "season_count": 2,
       "title": "Minha Série",
       "year": null
     }
@@ -19,6 +44,7 @@
   "limit": 60,
   "offset": 0,
   "ok": true,
+  "sort": "featured",
   "total": 1,
   "view": "titles"
 }

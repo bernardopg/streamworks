@@ -12,7 +12,7 @@ import DeviceTokensPanel from './DeviceTokensPanel'
 import AddonsPanel from './AddonsPanel'
 import { validateFields } from '@/lib/configItems'
 import { deferEffect } from '@/lib/deferEffect'
-import { ADDON_LINK_EVENT, peekAddonLink } from '@/lib/addonLink'
+import { ADDON_LINK_EVENT, peekAddonLink, peekTvCode } from '@/lib/addonLink'
 import { audioPreference, setAudioPreference } from '@/lib/addonPreferences'
 import type { AudioPreference } from '@/lib/addonPreferences'
 
@@ -375,8 +375,8 @@ function ConfigItemsTab({ kind, backendReady }: { kind: Extract<ConfigItemKind, 
 }
 
 export default function SettingsPanel({ backendReady }: Props) {
-  // Link de addon recebido abre direto na aba Addons.
-  const [tab, setTab] = useState<Tab>(() => (peekAddonLink() ? 'addons' : 'ajustes'))
+  // Link de addon ou código da TV recebido abre direto na aba Addons.
+  const [tab, setTab] = useState<Tab>(() => (peekAddonLink() || peekTvCode() ? 'addons' : 'ajustes'))
   useEffect(() => {
     const open = () => setTab('addons')
     window.addEventListener(ADDON_LINK_EVENT, open)

@@ -482,6 +482,17 @@ passou no teste diz isso ("FHD · lista · Falhou"). O proxy de stream libera
 as URLs do índice, e o proxy de logo, os logos dos cards. `GET
 /api/catalog.m3u?<filtros>` exporta qualquer combinação como playlist.
 
+Jogo encerrado sai de todas essas rotas (`sports_events.py`). O nome do canal
+de Esportes diz a data e a hora ("Time A x Time B 27/12 às 21h30"); seis horas
+depois, a fonte deixa de aparecer e de contar. Sem data confiável o canal fica,
+e na dúvida entre dia/mês e mês/dia, ou sobre o fuso, vale a leitura que termina
+mais tarde. O ETag muda quando um jogo termina. A busca por chave
+(`/api/channel-groups/lookup`) mantém os encerrados, para o favorito não sumir.
+
+`/api/categories` conta o mesmo conjunto que `/api/channel-groups` lista. Quem
+lista com `country=XX` pede as categorias com o mesmo `country=XX`; sem ele, a
+contagem é de todos os países.
+
 Sem índice (ou com índice de outro run), vale o `ChannelStore` de antes. O
 Android segue no catálogo móvel; consumir esta API é o passo seguinte.
 
@@ -637,6 +648,16 @@ morte provada (dois testes definitivos, ou a carência de falhas esgotada) sai d
 conta da trava, até `IPTV_PUBLISH_MAX_DEAD_PCT` (10%) do publicado; a prova fica
 em `confirmed_dead.txt`, por hash, no staging do run. O que sumiu sem prova conta
 como perda. Um run segurado não altera a carência de falhas dos canais no ar.
+
+O canal que responde com uma **placa de aviso** ("OFFLINE", "Stream Not on Air",
+serviço encerrado) também sai. O vídeo abre e decodifica, então quem o reconhece
+é o preflight, pelas placas listadas em `src/notice_slates.py`. Quem está no ar
+ganha uma segunda leitura no mesmo run, com uma conexão por host, porque um
+painel cheio mostra a placa por alguns minutos. Quem continua com ela sai da
+conta da trava com prova (`notice_slates.txt`) e teto próprios, também de
+`IPTV_PUBLISH_MAX_DEAD_PCT`. A classe é `notice_slate`, e o canal volta a ser
+testado em até 3 dias. Para incluir uma placa, veja-a na tela e passe os
+primeiros bytes do vídeo por `keyframe_digest`.
 
 O inventário de VOD do mesmo merge (`vod-merged.m3u`) é a exceção: ele vai para
 `current/` mesmo com o daily segurado, porque o job semanal tem trava própria e

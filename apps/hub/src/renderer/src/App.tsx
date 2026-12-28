@@ -29,7 +29,7 @@ import { resumeVod, withProgress } from '@/lib/vod'
 import { openAddonTitle, openSeries } from '@/lib/cinemaIntent'
 import { CINEMA_SLUG, LIVE_SLUG, OPERATIONS_SLUG, PLAYLISTS_SLUG, parseRoute, routeHash } from '@/lib/routes'
 import type { OperationsTab } from '@/lib/routes'
-import { ADDON_SETTINGS_HASH, addonUrlFromHash, stashAddonLink } from '@/lib/addonLink'
+import { ADDON_SETTINGS_HASH, addonUrlFromHash, stashAddonLink, stashTvCode, tvCodeFromHash } from '@/lib/addonLink'
 import { useBackToClose } from '@/hooks/useBackToClose'
 
 const OperationsPanel = lazy(() => import('@/components/OperationsPanel'))
@@ -269,13 +269,18 @@ export default function App() {
         setCategoryData(prev => {
           const next = new Map(prev)
           next.set(slug, {
-            category: cat,
+            category: { ...cat, count: res.total },
             groups: res.groups,
             countries: res.countries ?? [],
             loaded: true,
           })
           return next
         })
+        // O menu repete o total da lista: entre as duas respostas um jogo pode
+        // terminar, e o número mudava ao abrir a categoria.
+        setCategories(prev => prev.some(item => item.slug === slug && item.count !== res.total)
+          ? prev.map(item => (item.slug === slug ? { ...item, count: res.total } : item))
+          : prev)
       } else {
         requestedCategorySlugs.current.delete(slug)
       }
@@ -577,6 +582,12 @@ export default function App() {
         window.location.replace(ADDON_SETTINGS_HASH)
         return
       }
+      const tvCode = tvCodeFromHash(window.location.hash)
+      if (tvCode) {
+        stashTvCode(tvCode)
+        window.location.replace(ADDON_SETTINGS_HASH)
+        return
+      }
       // Voltar que só fecha o player ou a busca não muda a página de baixo.
       if (window.location.hash === syncedHash.current) return
       syncedHash.current = window.location.hash
@@ -589,7 +600,7 @@ export default function App() {
     }
     window.addEventListener('hashchange', syncRoute)
     window.addEventListener('popstate', syncRoute)
-    if (addonUrlFromHash(window.location.hash)) syncRoute()
+    if (addonUrlFromHash(window.location.hash) || tvCodeFromHash(window.location.hash)) syncRoute()
     return () => {
       window.removeEventListener('hashchange', syncRoute)
       window.removeEventListener('popstate', syncRoute)

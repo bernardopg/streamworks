@@ -559,6 +559,18 @@ _COUNTRY_RULES = (
     ("hk", re.compile(r"香港")),
     ("cn", re.compile(r"中国|中國|大陆|大陸|央视|衛視|卫视")),
 )
+#: Emissoras brasileiras que o nome do país não denuncia. É o último recurso: só
+#: vale quando nenhum outro sinal deu país, porque há homônimas fora do Brasil
+#: (a TV do Senado chileno, a TV Cámara paraguaia) e estas chegam com ``tvg-id``,
+#: grupo ou fonte do próprio país. Não cabem em ``channel_countries.txt``: ele
+#: vence todos os sinais e o slug perde o "TV", o que juntaria "TV Senado" à
+#: "Senado TV" argentina (CAT-11).
+_BRAZILIAN_BROADCASTER_RE = re.compile(
+    r"\b(?:tv (?:senado|c[aâ]mara|justi[cç]a|cultura|aparecida|escola|gazeta)"
+    r"|canal gov|rede ?tv|rede ?vida|globonews|band ?news|band ?sports"
+    r"|can[cç][aã]o nova|jovem pan)\b",
+    re.I,
+)
 _LANGUAGE_RULES = (
     ("pt", re.compile(r"\b(?:portugu[eê]s|dublado|legendado|brasil)", re.I)),
     ("en", re.compile(r"\b(?:english|eng\b|usa|united states)", re.I)),
@@ -887,6 +899,9 @@ _COUNTRY_LABELS = {
     "za": "África do Sul",
     "hk": "Hong Kong",
     "tw": "Taiwan",
+    # Sem rótulo o país é descartado: a referência dizia "qa" para a Al Jazeera e
+    # o Hub a mostrava sem país ou com o da fonte (CAT-11).
+    "qa": "Catar",
 }
 
 CANONICAL_GROUP_FALLBACK = "Geral"
@@ -1001,11 +1016,16 @@ def load_channel_countries(path: Path) -> dict[str, str]:
     O valor sai em minúsculas ("uk" vira "gb" pelo alias) para casar com o que
     ``classify_category`` escreve no catálogo.
     """
-    countries: dict[str, str] = {}
+    return {slug: country for country, slug, _note in _curation_rows(path)}
+
+
+def _curation_rows(path: Path) -> list[tuple[str, str, str]]:
+    """Linhas válidas da curadoria: ``(país, slug, nota)``."""
+    rows: list[tuple[str, str, str]] = []
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
-        return countries
+        return rows
     for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
@@ -1019,8 +1039,8 @@ def load_channel_countries(path: Path) -> dict[str, str]:
         country = _COUNTRY_ALIASES.get(raw_country, raw_country)
         if country not in _COUNTRY_LABELS:
             continue
-        countries[slug] = country
-    return countries
+        rows.append((country, slug, parts[2].casefold() if len(parts) == 3 else ""))
+    return rows
 
 
 @lru_cache(maxsize=4)
@@ -1040,6 +1060,10 @@ def channel_countries(path: Path | None = None) -> Mapping[str, str]:
     return _channel_countries_cached(str(target), stat.st_mtime_ns, stat.st_size)
 
 
+#: Avisos que as listas do iptv-org penduram no título e não são nome do canal.
+_LIST_TAG_RE = re.compile(r"\s*\[(?:not 24/7|geo-blocked)\]", re.I)
+
+
 def channel_country(
     title: str,
     tvg_id: str = "",
@@ -1057,11 +1081,42 @@ def channel_country(
     if not curated:
         return ""
     for slug in channel_lookup_slugs(
-        title, tvg_id=tvg_id, country_code="", source=source
+        _LIST_TAG_RE.sub("", title), tvg_id=tvg_id, country_code="", source=source
     ):
         if code := curated.get(slug):
             return code
     return ""
+
+
+#: Nota da curadoria que marca a emissora internacional de notícias e valor de
+#: ``IPTV_COUNTRY_SCOPE`` que a aceita.
+WORLD_NEWS = "world-news"
+
+
+@lru_cache(maxsize=4)
+def _world_news_cached(path: str, mtime_ns: int, size: int) -> dict[str, str]:
+    del mtime_ns, size  # a assinatura só existe para invalidar a entrada
+    return {
+        slug: country
+        for country, slug, note in _curation_rows(Path(path))
+        if note == WORLD_NEWS
+    }
+
+
+def world_news_country(title: str, source: str = "") -> str:
+    """País da emissora internacional de notícias, ou ``""`` se não for uma.
+
+    Só o título decide: listas copiam ``tvg-id`` de outro canal, e aqui ele
+    abriria o recorte de país para um canal qualquer.
+    """
+    try:
+        stat = COUNTRY_CURATION_PATH.stat()
+    except OSError:
+        return ""
+    marked = _world_news_cached(
+        str(COUNTRY_CURATION_PATH), stat.st_mtime_ns, stat.st_size
+    )
+    return channel_country(title, "", source, marked)
 
 
 _FLAG_RE = re.compile("([\U0001f1e6-\U0001f1ff])([\U0001f1e6-\U0001f1ff])")
@@ -1170,8 +1225,8 @@ def classify_category(
     language = _attr(attrs, "tvg-language", "language").casefold() or "unknown"
     # Ordem de confiança: curadoria humana (config/channel_countries.txt),
     # atributo explícito, marca no título, sufixo do tvg-id, nome do
-    # país/emissora no título ou grupo e, por último, a convenção de nome do
-    # grupo e da fonte. A curadoria vem primeiro porque existe justamente para
+    # país/emissora no título ou grupo, a convenção de nome do grupo e da fonte
+    # e, se nada disso existir, a emissora brasileira conhecida. A curadoria vem primeiro porque existe justamente para
     # os casos em que todos os sinais concordam em ERRAR (lista brasileira
     # republicando canal de fora sob o prefixo ``br-`` da fonte).
     curated = channel_country(corrected, _attr(attrs, "tvg-id"), source)
@@ -1189,6 +1244,10 @@ def classify_category(
                 break
     if country == "unknown":
         country = _structured_country(group, "", source) or "unknown"
+    if country == "unknown" and _BRAZILIAN_BROADCASTER_RE.search(
+        " ".join((corrected, _attr(attrs, "tvg-name")))
+    ):
+        country = "br"
     for candidate, pattern in _LANGUAGE_RULES:
         if language == "unknown" and pattern.search(lowered):
             language = candidate

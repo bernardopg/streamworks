@@ -6,22 +6,26 @@ import http.client
 import json
 import os
 import re
+import threading
 from contextlib import closing
 from pathlib import Path
 
 import addon_fetch
 import addon_hub
+import addon_pairing
+import addon_registry
 import catalog_v3
 import channel_index
 import control_room_server as crs
 import pytest
 from addon_registry import AddonRegistry
-from support.addon_server import addon_server
+from support.addon_server import MANIFEST, RESOURCES, addon_server
 from test_channel_index import _FakeGuide, _guide_cards, _programme
 from test_control_room_http_contracts import Store, server_for
 from iptv_pipeline import Entry
 from iptv_vod import build_vod_database
 from iptv_vod_catalog import VOD_SNAPSHOT_CONTRACT
+from iptv_vod_metadata import MetadataCache
 from test_playback_stats import event
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,6 +93,33 @@ class Catalog(Store):
         return self.live.get_channels(**kwargs)
 
 
+#: Ficha sintética da série, com a capa que a página dela mostra (ATV-23).
+SHEET = {
+    "tmdb_id": 101,
+    "imdb_id": "tt0000101",
+    "poster_path": "/capa-da-serie.jpg",
+    "backdrop_path": "/fundo-da-serie.jpg",
+    "title": "Minha Série",
+    "original_title": "My Show",
+    "year": 2020,
+    "overview": "Uma série sintética para o contrato.",
+    "genres": ["Drama"],
+    "runtime": 45,
+    "seasons": 2,
+    "episodes": 2,
+    "status": "Ended",
+    "network": "Rede Sintética",
+    "certification": "12",
+    "vote": 7.5,
+    "vote_count": 40,
+    "directors": [],
+    "cast": [],
+    "imdb_rating": None,
+    "metascore": None,
+    "rt": "",
+}
+
+
 def publish_vod(root):
     folder = root / "playlists/vod-snapshots/run-http"
     folder.mkdir(parents=True)
@@ -103,7 +134,9 @@ def publish_vod(root):
             attrs={"iptv-vod-kind": kind, "tvg-country": "BR"},
         )
         for kind, path, title in [
-            ("series", "series/show/S01E01", "Minha Série S01E01"),
+            ("series", "series/show/S01E01", "Minha Série S01E01 - A Chegada"),
+            # Sem nome na fonte nem no TMDB: a segunda temporada mostra a ausência.
+            ("series", "series/show/S02E01", "Minha Série S02E01"),
             ("movie", "movie/lua", "Lua"),
             ("recording", "recording/jornal", "Jornal"),
         ]
@@ -131,6 +164,7 @@ def test_real_responses(tmp_path, monkeypatch):
     monkeypatch.setattr(crs, "_update_state", idle)
     monkeypatch.setattr(crs, "ROOT", tmp_path)
     monkeypatch.setattr(crs, "CURRENT_DIR", tmp_path / "current")
+    monkeypatch.setattr(crs, "VOD_METADATA_CACHE", tmp_path / "vod_metadata.db")
     monkeypatch.setattr(crs.runtime_config, "now", lambda: "2023-11-14T22:13:20+00:00")
     monkeypatch.setattr(
         crs, "_streamworks_command", lambda label: ["streamworks", label]
@@ -181,8 +215,16 @@ def test_real_responses(tmp_path, monkeypatch):
     )
 
     with addon_server() as (base, _), server_for(Catalog(card)) as (port, _store):
+        answer = threading.Event()
 
         def fetch(url, **kwargs):
+            if url == "https://lento.invalid/manifest.json":
+                document = {**MANIFEST, "id": "org.invalid.lento"}
+                document["name"] = "Cinema Lento"
+                return json.dumps(document).encode(), None
+            if url.startswith("https://lento.invalid/"):
+                answer.wait(10)
+                return json.dumps(RESOURCES["catalog"]).encode(), None
             assert url.startswith("https://cinema.invalid/")
             return addon_fetch.fetch(
                 base + "/ok/" + url.removeprefix("https://cinema.invalid/"),
@@ -198,6 +240,20 @@ def test_real_responses(tmp_path, monkeypatch):
             registry, fetch=fetch, clock=clock, stream_guard=lambda _: True
         )
         monkeypatch.setattr(crs, "_ADDON_HUB", (tmp_path, hub))
+        monkeypatch.setenv("STREAMWORKS_HUB_URL", "http://192.168.0.10:8472")
+        # Segredos sintéticos: regenerar os exemplos não grava bilhete real.
+        pair_secrets = iter(
+            ["bilhete-sintetico-do-aparelho", "recibo-sintetico-de-quem-enviou"]
+        )
+        monkeypatch.setattr(
+            crs,
+            "_ADDON_PAIRING",
+            addon_pairing.PairingDesk(
+                clock=clock,
+                make_code=lambda: "KTR4X9",
+                make_secret=lambda: next(pair_secrets),
+            ),
+        )
         seen = set()
 
         def request(route, body=None):
@@ -316,11 +372,20 @@ def test_real_responses(tmp_path, monkeypatch):
             capture(
                 "catalog-v3/parts/" + v3["parts"][0]["sha256"], name="catalog-v3-parts"
             )
+            # Só agora: "state" acima registra o aviso de host sem fichas.
+            MetadataCache(crs.VOD_METADATA_CACHE).store("series", "minha serie", SHEET)
             series = capture("vod/series?view=titles")["items"][0]
             episodes = capture(
                 f"vod/series/{series['id']}/episodes?view=titles",
                 name="vod-series-episodes",
             )
+            assert series["meta"]["poster_path"] == SHEET["poster_path"]
+            assert episodes["items"][0]["episode_title"] == "A Chegada"
+            unnamed = capture(
+                f"vod/series/{series['id']}/episodes?season=2&view=titles",
+                name="vod-series-episodes-unnamed",
+            )
+            assert unnamed["items"][0]["episode_title"] is None
             capture("vod/sources?id=" + episodes["items"][0]["id"])
             capture(
                 "preferences",
@@ -373,9 +438,40 @@ def test_real_responses(tmp_path, monkeypatch):
             capture("addons/search?q=Lua")
             for resource in ("meta", "streams", "subtitles"):
                 capture(f"addons/{resource}/movie/tt1234567", name="addons-" + resource)
+            # ADD-24: um addon que passa do prazo e, depois, um em pausa.
+            slow = json.loads(request("addons", {"url": "https://lento.invalid"}))
+            late = f"addons/catalog/{slow['addon']['id']}/movie/filmes"
+            with monkeypatch.context() as patch:
+                patch.setitem(addon_hub._TIMEOUTS, "catalog", 0.5)
+                try:
+                    capture(late, name="addons-catalog-late")
+                    capture("addons/search?q=Lua", name="addons-search-late")
+                finally:
+                    answer.set()
+            assert json.loads(request(late))["items"][0]["name"] == "Lua"
+            assert json.loads(request("addons/search?q=Lua"))["unanswered"] == []
+            monkeypatch.setattr(addon_registry, "FAILURE_WINDOW_SECONDS", 0)
+            for _ in range(addon_registry.FAILURES_TO_OPEN):
+                registry.record_failure(slow["addon"]["id"], "timeout")
+            capture("addons/catalogs", name="addons-catalogs-paused")
+            request("addons/remove", {"id": slow["addon"]["id"]})
             capture("addons/update", {"id": key, "enabled": False})
             capture("addons/refresh", {"id": key})
             capture("addons/remove", {"id": key})
+            pair = capture("addons/pair", {})
+            ticket = {"ticket": pair["ticket"]}
+            capture("addons/pair/status", ticket)
+            sent = capture(
+                "addons/pair/send",
+                {"code": pair["code"], "url": "https://cinema.invalid/manifest.json"},
+            )
+            capture("addons/pair/status", ticket, name="addons-pair-status-received")
+            capture("addons/pair/finish", {**ticket, "installed": True})
+            capture(
+                "addons/pair/status",
+                {"receipt": sent["receipt"]},
+                name="addons-pair-status-installed",
+            )
         assert seen == set(FIXTURES.glob("*.json"))
 
 

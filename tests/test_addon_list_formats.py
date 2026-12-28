@@ -80,7 +80,9 @@ def catalog(lists: ListStore, key: str, kind: str, catalog_id: str) -> list[dict
 @pytest.mark.parametrize(
     ("head", "expected"),
     [
-        (gzip.compress(b"#EXTM3U"), formats.GZIP),
+        # ``mtime`` fixo: o conteúdo vira nome do teste, e com a hora no
+        # cabeçalho cada processo do pytest-xdist coletava um nome diferente.
+        (gzip.compress(b"#EXTM3U", mtime=0), formats.GZIP),
         (b"\xef\xbb\xbf  [playlist]\nFile1=x", formats.PLS),
         (b"[PLAYLIST]\n", formats.PLS),
         (b'<?xml version="1.0"?>\n<playlist xmlns="x">', formats.XSPF),

@@ -444,12 +444,8 @@
   {
     "slug": "latam-sul",
     "title": "América do Sul",
-    "description": "Todos os países da América do Sul em fontes oficiais.",
+    "description": "Países de língua espanhola da América do Sul em fontes oficiais. O Brasil tem seção própria.",
     "sources": [
-      "iptv-org-br",
-      "br-pluto",
-      "br-samsung",
-      "br-m3u-cl",
       "iptv-org-ar",
       "ar-pluto",
       "ar-m3u-cl",
@@ -495,12 +491,8 @@
   {
     "slug": "latam-priority",
     "title": "LATAM Priority",
-    "description": "Brasil, Argentina, México e Colômbia em fontes oficiais e comunitárias confiáveis.",
+    "description": "Argentina, México e Colômbia em fontes oficiais e comunitárias confiáveis. O Brasil tem seção própria.",
     "sources": [
-      "iptv-org-br",
-      "br-pluto",
-      "br-samsung",
-      "br-m3u-cl",
       "iptv-org-ar",
       "ar-pluto",
       "ar-m3u-cl",
