@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchAddonCatalog, fetchAddonCatalogs, fetchAddonMeta, searchAddons } from '@/api/client'
-import type { AddonCatalogRow, AddonItem } from '@/api/client'
+import type { AddonCatalogRow, AddonItem, AddonMiss } from '@/api/client'
 import AddonShelf, { airedAt } from './AddonShelf'
 import { openAddonTitle, peekAddonTitle } from '@/lib/cinemaIntent'
 
@@ -48,6 +48,12 @@ const item: AddonItem = {
   imdb_rating: '7.5',
   runtime: '',
 }
+
+const slow: AddonMiss = {
+  addon: 'org.exemplo.lento', addon_name: 'Addon Lento', status: 'timeout', reason: 'demorou a responder', pending: true,
+  catalogs: [{ type: 'movie', id: 'filmes', name: 'Filmes', section: 'movie' }],
+}
+const paused: AddonMiss = { ...slow, status: 'circuit', reason: 'em pausa após falhas seguidas', pending: false }
 
 function ready(...catalogs: AddonCatalogRow[]) {
   vi.mocked(fetchAddonCatalogs).mockResolvedValue({ ok: true, catalogs })
@@ -132,6 +138,113 @@ describe('AddonShelf', () => {
     expect(await screen.findByText('o addon não respondeu a tempo')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
     expect(await screen.findByRole('button', { name: 'Abrir Filme <i>Um</i>' })).toBeInTheDocument()
+  })
+
+  it('ADD-24: a fileira diz qual addon demorou e só ela é pedida de novo', async () => {
+    const other = { ...row, addon: slow.addon, addon_name: slow.addon_name, id: 'filmes', name: 'Lentos' }
+    ready(row, other)
+    vi.mocked(fetchAddonCatalog).mockImplementation(async asked => asked.addon === slow.addon
+      ? { ok: false, items: [], error: 'o addon não respondeu a tempo', unanswered: [slow] }
+      : { ok: true, items: [item] })
+    render(<AddonShelf onPlay={vi.fn()} />)
+    expect(await screen.findByText('Addon Lento: demorou a responder')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Abrir Filme <i>Um</i>' })).toBeInTheDocument()
+
+    vi.mocked(fetchAddonCatalog).mockClear()
+    vi.mocked(fetchAddonCatalog).mockResolvedValue({ ok: true, items: [{ ...item, id: 'sx:9', name: 'Chegou' }] })
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    expect(await screen.findByRole('button', { name: 'Abrir Chegou' })).toBeInTheDocument()
+    expect(vi.mocked(fetchAddonCatalog).mock.calls).toEqual([[other, { skip: 0 }]])
+    expect(screen.queryByText(/demorou a responder/)).not.toBeInTheDocument()
+  })
+
+  it('ADD-24: falha em "Mais" mantém os títulos e repete só a página que faltou', async () => {
+    ready(row)
+    vi.mocked(fetchAddonCatalog)
+      .mockResolvedValueOnce({ ok: true, items: [item], has_more: true, next_skip: 1 })
+      .mockResolvedValueOnce({ ok: false, items: [], unanswered: [slow] })
+      .mockResolvedValueOnce({ ok: true, items: [{ ...item, id: 'sx:2', name: 'Filme Dois' }], has_more: false })
+    render(<AddonShelf onPlay={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Mais' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Tentar de novo' }))
+    expect(screen.getByRole('button', { name: 'Abrir Filme <i>Um</i>' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Abrir Filme Dois' })).toBeInTheDocument()
+    expect(vi.mocked(fetchAddonCatalog).mock.calls.map(call => call[1]?.skip)).toEqual([0, 1, 1])
+    expect(screen.getByRole('button', { name: 'Abrir Filme <i>Um</i>' })).toBeInTheDocument()
+  })
+
+  it('ADD-24: addon em pausa é avisado, e as fileiras abertas não são refeitas quando ele volta', async () => {
+    ready(row)
+    vi.mocked(fetchAddonCatalogs).mockResolvedValue({ ok: true, catalogs: [row], unanswered: [paused] })
+    const { rerender } = render(<AddonShelf onPlay={vi.fn()} />)
+    expect(await screen.findByText('Addon Lento: em pausa após falhas seguidas')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Abrir Filme <i>Um</i>' })).toBeInTheDocument()
+    rerender(<AddonShelf onPlay={vi.fn()} section="anime" />)
+    expect(screen.queryByText(/em pausa/)).not.toBeInTheDocument()
+    rerender(<AddonShelf onPlay={vi.fn()} section="movie" />)
+    expect(screen.getByText(/em pausa/)).toBeInTheDocument()
+    rerender(<AddonShelf onPlay={vi.fn()} />)
+    expect(await screen.findByRole('button', { name: 'Abrir Filme <i>Um</i>' })).toBeInTheDocument()
+
+    vi.mocked(fetchAddonCatalog).mockClear()
+    const back = { ...row, addon: slow.addon, addon_name: slow.addon_name, id: 'filmes', name: 'Voltou' }
+    vi.mocked(fetchAddonCatalogs).mockResolvedValue({ ok: true, catalogs: [{ ...row }, back], unanswered: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    expect(await screen.findByText('Voltou')).toBeInTheDocument()
+    await waitFor(() => expect(vi.mocked(fetchAddonCatalog).mock.calls).toEqual([[back, { skip: 0 }]]))
+    expect(screen.queryByText(/em pausa/)).not.toBeInTheDocument()
+  })
+
+  it('ADD-24: avisa mesmo quando todos os addons estão em pausa', async () => {
+    vi.mocked(fetchAddonCatalogs).mockResolvedValue({ ok: true, catalogs: [], unanswered: [paused] })
+    render(<AddonShelf onPlay={vi.fn()} />)
+    expect(await screen.findByRole('status')).toHaveTextContent('Addon Lento: em pausa após falhas seguidas')
+  })
+
+  it('ADD-24: a busca avisa quem faltou e a nova tentativa junta só o que falta', async () => {
+    ready(row)
+    const broken: AddonMiss = { ...slow, addon: 'org.exemplo.quebrado', addon_name: 'Quebrado', reason: 'respondeu com erro', pending: false,
+      catalogs: [slow.catalogs[0], { ...slow.catalogs[0], id: 'outros' }] }
+    vi.mocked(searchAddons).mockResolvedValue({ ok: true, rows: [{ ...row, items: [{ ...item, id: 'sx:9', name: 'Achado' }] }], unanswered: [slow, broken] })
+    render(<AddonShelf onPlay={vi.fn()} />)
+    fireEvent.change(await screen.findByLabelText('Buscar nos addons'), { target: { value: 'achado' } })
+    expect(await screen.findByText('Addon Lento: demorou a responder · Quebrado: respondeu com erro')).toBeInTheDocument()
+
+    vi.mocked(fetchAddonCatalog).mockReset()
+    vi.mocked(fetchAddonCatalog).mockImplementation(async asked => {
+      if (asked.addon === slow.addon) return { ok: true, items: [{ ...item, id: 'sx:10', name: 'Atrasado' }] }
+      if (asked.id === 'outros') throw new Error('rede')
+      return { ok: false, items: [] }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    expect(await screen.findByRole('button', { name: 'Abrir Atrasado' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Abrir Achado' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/^Quebrado: respondeu com erro$/)
+    expect(vi.mocked(fetchAddonCatalog).mock.calls.map(([asked, opts]) => [asked.addon, asked.id, opts])).toEqual([
+      ['org.exemplo.lento', 'filmes', { search: 'achado' }],
+      ['org.exemplo.quebrado', 'filmes', { search: 'achado' }],
+      ['org.exemplo.quebrado', 'outros', { search: 'achado' }],
+    ])
+    expect(searchAddons).toHaveBeenCalledTimes(1)
+  })
+
+  it('ADD-24: a nova tentativa de uma busca antiga não mexe na busca atual', async () => {
+    ready(row)
+    vi.mocked(searchAddons).mockResolvedValueOnce({ ok: true, rows: [], unanswered: [slow] })
+    render(<AddonShelf onPlay={vi.fn()} />)
+    const input = await screen.findByLabelText('Buscar nos addons')
+    fireEvent.change(input, { target: { value: 'antiga' } })
+    const retry = await screen.findByRole('button', { name: 'Tentar de novo' })
+    expect(screen.queryByText(/Nenhum addon encontrou/)).not.toBeInTheDocument()
+    let answer!: (value: { ok: boolean; items: AddonItem[] }) => void
+    vi.mocked(fetchAddonCatalog).mockReturnValue(new Promise(resolve => { answer = resolve }))
+    fireEvent.click(retry)
+    expect(await screen.findByRole('button', { name: 'Tentando…' })).toBeDisabled()
+    vi.mocked(searchAddons).mockResolvedValue({ ok: true, rows: [{ ...row, items: [{ ...item, name: 'Nova' }] }] })
+    fireEvent.change(input, { target: { value: 'nova' } })
+    expect(await screen.findByRole('button', { name: 'Abrir Nova' })).toBeInTheDocument()
+    await act(async () => answer({ ok: true, items: [{ ...item, name: 'Velha' }] }))
+    expect(screen.queryByRole('button', { name: 'Abrir Velha' })).not.toBeInTheDocument()
   })
 
   it('some com a fileira vazia', async () => {

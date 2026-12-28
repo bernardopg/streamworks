@@ -149,6 +149,8 @@ test('addon que responde lixo não derruba o servidor nem a fileira do outro', a
 
   await page.goto(`${backend.baseUrl}/app/#/cinema`)
   const shelf = page.getByRole('region', { name: 'Dos seus addons' })
+  // ADD-24: a fileira que faltou diz de quem é e o motivo, sem a URL.
+  await expect(shelf.getByRole('status')).toHaveText('Cinema Ruim: respondeu com erro')
   await shelf.getByRole('button', { name: 'Abrir Lua Sintética' }).click()
   const details = page.getByRole('dialog', { name: 'Detalhes de Lua Sintética' })
   // O addon ruim também responde por este título; a fonte inválida some.
