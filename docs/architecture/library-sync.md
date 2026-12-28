@@ -72,7 +72,7 @@ depende do relógio e a poda ficam fora dela.
 | Caso | O que acontece |
 | --- | --- |
 | Relógio adiantado | Marca mais de 2 min à frente vira a hora do servidor. A resposta devolve a marca aceita e o Hub a adota, para não reenviar a errada |
-| Relógio atrasado | O Hub grava sempre com marca maior que a do registro que ele está substituindo |
+| Relógio atrasado | O Hub grava sempre com marca maior que a última conhecida, no título e no documento (favoritos, recentes e navegação) |
 | Relógio do servidor corrigido para trás | O registro salvo no futuro fica 1 ms atrás da escrita que chega |
 | Exclusão | O registro vira `{"updated_at", "deleted": true}` e vence o aparelho atrasado. Assistir de novo depois vale |
 | Documento anterior ao campo | `vod_progress` é convertido na leitura, sem a URL |
@@ -87,11 +87,33 @@ mais recentes em andamento, sem URL, enquanto couberem no
 chega aos outros aparelhos, porque o formato não distingue exclusão de
 desconhecimento.
 
-O contrário também acontece: Hub novo com servidor antigo. Enquanto o documento
-recebido não trouxer `progress`, o Hub manda os 200 títulos mais recentes em
-andamento no formato legado, com a posição nova. Se o servidor voltar de versão
-com a página aberta, a primeira resposta dele sem `progress` faz o Hub reenviar
-tudo.
+O contrário também acontece: Hub novo com servidor 1.28, que troca o progresso
+inteiro pelo que recebe.
+
+- O Hub relê o servidor antes de cada envio e devolve tudo o que ele tinha,
+  inclusive o que não entende. Muda só o que foi visto depois neste aparelho; sai só
+  o que a pessoa terminou ou tirou da lista nele e, acima dos 1.000 títulos que
+  aquele servidor aceita, o mais antigo. Título novo que não cabe no 1 MiB espera
+  no aparelho. O que outro Hub 1.28 excluiu pode voltar, porque o formato não
+  registra a exclusão.
+- Para o servidor atual, `vod_progress` vai nulo. Se um 1.28 tomou o lugar dele com
+  a página aberta, ele recusa o documento inteiro (400) e não grava nada. O Hub
+  relê, reconhece o formato e envia de novo. Fechar a página no meio não perde
+  nada.
+
+### Um só ponto de escrita
+
+Uma versão que não consegue validar o arquivo o lê como vazio. Por isso toda troca
+do documento passa por `hub_preferences._write`, que relê o conteúdo final pelas
+regras desta versão e pelas da 1.28.0, inclusive o tamanho em bytes, antes da troca
+atômica. Se alguma delas o recusaria, a gravação falha e o arquivo fica como estava.
+
+`tests/test_preferences_never_lose_data.py` confere a invariante com sequências
+aleatórias de semente fixa: importar, gravar de cliente antigo e novo, soltar
+favorito em espera, falha de escrita e volta de versão, com os limites reduzidos
+para o documento viver perto deles. Favorito e progresso só somem por ação da pessoa
+ou pela poda descrita abaixo. A volta de versão tem uma perda conhecida: ao gravar,
+a 1.28.0 só mantém os títulos da cópia legada.
 
 ### Favoritos: a revisão lida
 
@@ -174,7 +196,7 @@ Episódio visto antes da ADD-11 não tem registro e não conta.
 ## Exportar e importar
 
 `GET /api/library/export` devolve `{"format": "streamworks-library",
-"version": 1, "favorites", "progress", "addons"}`.
+"version": 1, "favorites", "waiting", "progress", "addons"}`.
 `POST /api/library/import` recebe `{"document", "apply"}`; sem `apply` só
 devolve o resumo.
 
@@ -192,9 +214,13 @@ devolve o resumo.
   o que não coube). Lápide no arquivo é ignorada.
 - O canal do favorito é resolvido no catálogo durante a importação, sem trocar de
   país. O que não está no catálogo espera em `data/hub-favorites-waiting.json`,
-  fora do documento, e entra na lista quando o canal reaparece: a leitura das
+  fora do documento, e entra na lista quando o canal reaparece. O que não coube nos
+  500 da lista espera por uma vaga no mesmo lugar, que tem os mesmos limites: a leitura das
   preferências confere uma vez por catálogo novo. Um favorito com `url` vazia no
-  documento seria apagado pelo Android 1.28. A exportação inclui os que esperam.
+  documento seria apagado pelo Android 1.28. O documento é gravado antes da espera: interrompida no meio, a operação pode
+  ser repetida sem perder nem duplicar.
+- A exportação leva a lista em `favorites` e os que esperam em `waiting`, então a
+  de uma biblioteca cheia volta inteira. O corpo da importação vai até 4 MiB.
 - O servidor não instala addon pelo arquivo. O Hub mostra as URLs no resumo e,
   depois da confirmação, usa a rota comum de instalação, com a mesma guarda de
   rede.
@@ -210,11 +236,14 @@ conectada. Nenhum identificador vem embutido.
   API diz conectado ou não. O código de dispositivo do login fica só na memória.
   Mensagem de erro é sempre texto nosso: a do serviço pode repetir o token.
 - **Desligado é silêncio.** Com a conta pausada nenhum pedido sai: nem entrega,
-  nem lista, nem renovação. O estado é conferido de novo na hora de usar o token.
+  nem lista, nem renovação. O estado é conferido de novo depois de renovar o token e na hora da entrega.
+  Pausar, trocar e desconectar esperam a entrega em curso (até 15 s): quando
+  terminam, nada mais sai.
 - **A fila é da conta.** Ao entrar, o servidor pergunta quem é: `user.ids.uuid` no
   Trakt, `account.id` no SIMKL. Entrar de novo na mesma conta mantém a fila. Conta
   diferente, ou que o serviço não confirmou, descarta a fila e o registro do que
-  já saiu. Cancelar um login não mexe na conta que já existe.
+  já saiu. A lista "para assistir" também é da conexão que a pediu: resposta atrasada da
+  conta anterior é descartada. Cancelar um login não mexe na conta que já existe.
 - **Rede.** Os pedidos usam `addon_fetch.exchange`: mesma guarda de SSRF, tamanho
   e prazo da busca de addons, e redirecionamento é falha, porque o pedido leva
   credencial.
