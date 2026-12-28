@@ -277,6 +277,19 @@ def valid_content_id(value: object) -> str:
     return candidate
 
 
+def encodable(value: object) -> bool:
+    """O texto (ou documento) cabe em UTF-8?
+
+    JSON aceita um surrogate isolado (``U+D800``), que o Python lê e o UTF-8
+    recusa: sem esta conferência a falha só aparece ao gravar ou responder.
+    """
+    try:
+        json.dumps(value, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def normalize_base_url(url: object) -> str:
     """Devolve a base do addon a partir do que o usuário colou.
 
@@ -290,6 +303,8 @@ def normalize_base_url(url: object) -> str:
     candidate = url.strip()
     if not candidate or len(candidate) > MAX_URL_LENGTH:
         raise AddonContractError("URL do addon vazia ou longa demais")
+    if not encodable(candidate):
+        raise AddonContractError("URL do addon com caractere inválido")
     if _CONTROL_RE.search(candidate) or " " in candidate:
         raise AddonContractError("URL do addon com caractere inválido")
     if candidate.lower().startswith("stremio://"):

@@ -242,7 +242,10 @@ class AddonRegistry:
             )
         except addon_fetch.AddonFetchError as exc:
             raise AddonContractError(addon_fetch.error_message(exc.category)) from exc
-        return addon_contract.parse_manifest(body)
+        manifest = addon_contract.parse_manifest(body)
+        if not addon_contract.encodable(manifest):
+            raise AddonContractError("manifesto com caractere inválido")
+        return manifest
 
     def inspect(
         self, url: object, *, internal: bool = False
