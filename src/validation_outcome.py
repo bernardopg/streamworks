@@ -15,7 +15,7 @@ pergunta aqui:
   aberto, DRM sem player, descanso no cofre);
 - ``is_transient``: a falha merece retry; é "não sei", não "morto";
 - ``classify``: a classe operacional (``functional``, ``not_tested``,
-  ``transient``, ``dead_http``...);
+  ``transient``, ``dead_http``, ``notice_slate``...);
 - ``loss_reason``: o motivo da perda no índice de canais e no funil do país,
   derivado da classe, com o descanso no cofre separado;
 - ``transient_total``: o total de transitórios de um relatório de validação.
@@ -27,6 +27,8 @@ pipeline.
 from __future__ import annotations
 
 from collections.abc import Mapping
+
+from notice_slates import is_slate_detail
 
 #: Prefixos do detalhe de um stream que não foi testado no run.
 SKIP_PREFIXES = (
@@ -138,6 +140,9 @@ def classify(ok: bool, detail: str, *, drm: bool = False) -> str:
         return "unsupported_drm"
     if is_untested_skip(detail):
         return "not_tested"
+    if is_slate_detail(detail):
+        # O servidor respondeu com um vídeo de aviso no lugar do canal.
+        return "notice_slate"
     if is_transient(detail):
         return "transient"
     if "401" in lowered:

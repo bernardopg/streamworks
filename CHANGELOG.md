@@ -89,6 +89,9 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Pipeline: canal que só mostra uma placa de aviso ("OFFLINE", "Stream Not on
+  Air" ou o encerramento da Pluto TV) e playlist terminada sem nenhum trecho não
+  passam mais como canal no ar.
 - Android TV: os ajustes do player abrem inteiros. Antes abriam pela metade e as
   linhas de baixo recebiam o foco fora da tela.
 - Android TV: a lista de addons rola até o fim com o controle também no aparelho

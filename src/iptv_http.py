@@ -26,6 +26,8 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import aiohttp
 
+import notice_slates
+
 
 def _drop_orphan_dns_errors(
     loop: asyncio.AbstractEventLoop, context: dict[str, object]
@@ -487,6 +489,23 @@ def _manifest_probe_reference(body: bytes, *, truncated: bool = False) -> str | 
     return references[-1]
 
 
+def _content_rejection(body: bytes) -> str:
+    """Motivo para recusar um corpo que respondeu bem mas não é o canal.
+
+    Vale para a playlist HLS, para a filha do master e para o vídeo.
+    """
+    if not body.lstrip().startswith(b"#EXTM3U"):
+        slate = notice_slates.slate_in_video(body)
+        return f"{notice_slates.DETAIL_PREFIX}{slate}" if slate else ""
+    text = body.decode("utf-8", errors="replace")
+    if slate := notice_slates.slate_in_playlist(text):
+        return f"{notice_slates.DETAIL_PREFIX}{slate}"
+    # Só com o fim declarado: sem ele a leitura pode ter parado no cabeçalho.
+    if "#EXT-X-ENDLIST" in text and _manifest_probe_reference(body) is None:
+        return "empty_hls_playlist"
+    return ""
+
+
 def _keepalive_seconds() -> float:
     """Quanto uma conexão ociosa fica no pool do aiohttp (padrão 2 s).
 
@@ -606,6 +625,8 @@ class AsyncHttpClient:
                     )
                     state.retry_until = max(state.retry_until, time.monotonic() + delay)
             body = await response.content.read(self.max_bytes)
+            if len(body) < notice_slates.HEAD_BYTES and notice_slates.is_mpeg_ts(body):
+                body = await self._fill_video_head(response, body)
             _RESPONSE_URL.set(str(response.url))
             return (
                 response.status,
@@ -613,6 +634,25 @@ class AsyncHttpClient:
                 body,
                 round((time.monotonic() - started) * 1000, 2),
             )
+
+    async def _fill_video_head(
+        self, response: aiohttp.ClientResponse, body: bytes
+    ) -> bytes:
+        """Completa o começo do vídeo quando a primeira leitura veio curta.
+
+        Só o bastante para reconhecer uma placa de aviso. Um fluxo lento não
+        reprova por isso: vencido o prazo, vale o que já chegou.
+        """
+        try:
+            async with asyncio.timeout(1.0):
+                while len(body) < notice_slates.HEAD_BYTES:
+                    chunk = await response.content.read(self.max_bytes - len(body))
+                    if not chunk:
+                        break
+                    body += chunk
+        except (TimeoutError, aiohttp.ClientError):
+            pass
+        return body
 
     async def get_with_retries(
         self,
@@ -760,6 +800,27 @@ class AsyncHttpClient:
                 )
             )
             hls = _is_hls(url, content_type, body)
+
+            def reject_content(
+                reason: str, elapsed_ms: float, code: int, size: int
+            ) -> HttpValidationResult:
+                nonlocal failure
+                failure = FailureKind.CONTENT_INVALID
+                stages.append(
+                    StageResult(
+                        "manifest_or_range",
+                        False,
+                        elapsed_ms,
+                        failure,
+                        reason,
+                        code,
+                        size,
+                    )
+                )
+                return HttpValidationResult(url, False, tuple(stages), failure, reason)
+
+            if reason := _content_rejection(body):
+                return reject_content(reason, 0.0, status, len(body))
             if hls:
                 if not body.lstrip().startswith(b"#EXTM3U"):
                     failure = FailureKind.CONTENT_INVALID
@@ -833,6 +894,10 @@ class AsyncHttpClient:
                             tuple(stages),
                             failure,
                             f"segment_http={segment_status}",
+                        )
+                    if reason := _content_rejection(segment_body):
+                        return reject_content(
+                            reason, segment_elapsed, segment_status, len(segment_body)
                         )
                     stages.append(
                         StageResult(
