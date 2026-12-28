@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
@@ -63,8 +65,8 @@ internal fun TouchFrame(
         if (show && rail) {
             Column(
                 Modifier.width(104.dp).fillMaxHeight().background(SW.Ink).statusBarsPadding()
-                    .selectableGroup().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .selectableGroup().verticalScroll(rememberScrollState()).padding(vertical = Space.dp12),
+                verticalArrangement = Arrangement.spacedBy(Space.dp8),
             ) {
                 TouchSection.entries.forEach { Tab(it, section, Modifier.fillMaxWidth(), navigate) }
             }
@@ -88,7 +90,7 @@ private fun Tab(item: TouchSection, section: TouchSection, modifier: Modifier, n
     val selected = item == section
     Column(
         modifier.sizeIn(minWidth = 48.dp, minHeight = 56.dp).testTag("nav-${item.label}")
-            .focusHalo(14)
+            .focusHalo(Radius.Card)
             .selectable(selected, role = Role.Tab) { navigate(item) }
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -96,7 +98,7 @@ private fun Tab(item: TouchSection, section: TouchSection, modifier: Modifier, n
     ) {
         Box(
             Modifier.size(48.dp, 28.dp)
-                .then(if (selected) Modifier.background(SW.VioletDeep, RoundedCornerShape(16.dp)) else Modifier),
+                .then(if (selected) Modifier.background(SW.VioletDeep, RoundedCornerShape(Radius.Panel.dp)) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             Icon(item.action.icon, null, tint = if (selected) SW.TextPrimary else SW.TextSecondary, modifier = Modifier.size(20.dp))

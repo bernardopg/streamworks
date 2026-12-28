@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Motion
+import com.streamworks.android.ui.theme.Radius
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
@@ -121,8 +123,8 @@ fun Modifier.pressableScale(
     val animated by androidx.compose.animation.core.animateFloatAsState(
         targetValue = target,
         animationSpec = androidx.compose.animation.core.spring(
-            dampingRatio = 0.55f,
-            stiffness = 620f,
+            dampingRatio = Motion.PressDamping,
+            stiffness = Motion.PressStiffness,
         ),
         label = "pressScale",
     )
@@ -136,7 +138,7 @@ fun Modifier.pressableScale(
  * saber onde se está. `radius` deve ser o mesmo do `clip` do componente: o
  * `border` desenha por dentro dos limites e acompanha os cantos.
  */
-fun Modifier.focusHalo(radius: Int = 14, clip: Boolean = true): Modifier = composed {
+fun Modifier.focusHalo(radius: Int = Radius.Card, clip: Boolean = true): Modifier = composed {
     val focused = remember { mutableStateOf(false) }
     val tv = LocalFormFactor.current == FormFactor.TV
     // Dentro de um OverlayFocusHost, o item lembra que foi o último focado,

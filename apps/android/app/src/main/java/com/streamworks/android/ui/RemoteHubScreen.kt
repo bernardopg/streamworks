@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.runtime.withFrameNanos
@@ -255,12 +257,12 @@ internal fun RoundAction(icon: ImageVector, label: String, onClick: () -> Unit, 
 internal fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier
-            .background(if (selected) SW.Violet else SW.GlassFill, RoundedCornerShape(10.dp))
-            .focusHalo(10)
+            .background(if (selected) SW.Violet else SW.GlassFill, RoundedCornerShape(Radius.Chip.dp))
+            .focusHalo(Radius.Chip)
             .semantics { this.selected = selected }
             .clickable(interactionSource = null, indication = null, onClick = onClick)
             .phoneTextTarget()
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .padding(horizontal = Space.dp16, vertical = 9.dp),
     ) {
         Text(label, color = if (selected) Color.White else SW.TextSecondary, style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
     }
@@ -269,14 +271,14 @@ internal fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit, m
 @Composable
 internal fun StateMessage(text: String, actionLabel: String?, onAction: () -> Unit, color: Color = SW.TextSecondary, requestFocus: Boolean = true) {
     val focus = remember { FocusRequester() }
-    Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.dp16)) {
         Text(text, color = color, style = MaterialTheme.typography.bodyLarge)
         if (actionLabel != null) {
             Box(
                 Modifier
                     .focusRequester(focus)
-                    .background(SW.Violet, RoundedCornerShape(12.dp))
-                    .focusHalo(12)
+                    .background(SW.Violet, RoundedCornerShape(Radius.Poster.dp))
+                    .focusHalo(Radius.Poster)
                     .clickable(interactionSource = null, indication = null, onClick = onAction)
                     .phoneTextTarget()
                     .padding(horizontal = 22.dp, vertical = 11.dp),
@@ -450,7 +452,7 @@ internal fun CinemaScreen(
                     color = if (query.isEmpty()) SW.TextMuted else SW.TextPrimary,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).background(SW.GlassFill, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = Space.dp8).background(SW.GlassFill, RoundedCornerShape(Radius.Poster.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
                 )
                 TvKeyboard(
                     query, ::edit, Modifier.fillMaxWidth().focusRequester(keyboard).padding(bottom = 10.dp),
@@ -514,7 +516,7 @@ internal fun CinemaScreen(
                 }) {
                     ChannelLogo(
                         poster.orEmpty(), series.displayTitle(), series.id,
-                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)),
+                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Radius.Small.dp)),
                         fallbackLogos = listOf(series.logo), imagePadding = PaddingValues(0.dp),
                     )
                 }
@@ -533,13 +535,13 @@ internal fun CinemaScreen(
         }
         if (series == null && !searchOpen && state.query.isBlank() && recent.cards.isNotEmpty()) {
             Text("Continue assistindo", color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.dp8), contentPadding = PaddingValues(vertical = Space.dp8)) {
                 items(recent.cards, key = recent::itemKey) { title ->
                     SelectChip(title.display_name, false, { onPlay(title) })
                 }
             }
         }
-        if (state.loading && state.items.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = SW.Violet)
+        if (state.loading && state.items.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = Space.dp8), color = SW.Violet)
         state.error?.let { StateMessage(it, "Tentar novamente", ::retry, SW.Rose, !searchOpen || series != null) }
         val showMissing = series == null && state.kind == "addons" && state.missingRows.isNotEmpty()
         if (showMissing) AddonRetry(state.missingRows, state.loading) { onlyPending ->
@@ -645,7 +647,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.PosterGrid(state: Rem
         GridCells.Adaptive(if (tv) 150.dp else 108.dp),
         state = grid,
         modifier = Modifier.weight(1f),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(top = Space.dp12, bottom = Space.dp24),
         horizontalArrangement = Arrangement.spacedBy(if (tv) 18.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (tv) 20.dp else 16.dp),
     ) {
@@ -653,14 +655,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.PosterGrid(state: Rem
             VodPoster(item, onOpen, focusFor(item).onFocusChanged { if (it.isFocused) focusedId = item.id })
         }
         if (state.loading && state.items.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = SW.Violet)
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = Space.dp8), color = SW.Violet)
         }
     }
 }
 
 @Composable
 private fun VodPoster(item: VodTitle, onOpen: (VodTitle) -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(Radius.Poster.dp)
     val badge = when (item.source) {
         "own" -> "No catálogo"
         "none" -> "Sem fonte"
@@ -671,13 +673,13 @@ private fun VodPoster(item: VodTitle, onOpen: (VodTitle) -> Unit, modifier: Modi
     Column(
         modifier
             .then(if (badge == null) Modifier else Modifier.semantics { stateDescription = badge })
-            .focusHalo(14)
+            .focusHalo(Radius.Card)
             // Só o contorno, como no cartão da tela inicial: o véu do foco
             // deixava o título embaixo do pôster turvo na TV.
             .clickable(interactionSource = null, indication = null) { onOpen(item) }
             // Mais que isso embaixo e, com "Continue assistindo" na tela, o cartão passa
             // da área visível da TV: a grade não rola e o contorno do foco sai cortado.
-            .padding(4.dp),
+            .padding(Space.dp4),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
@@ -695,13 +697,13 @@ private fun VodPoster(item: VodTitle, onOpen: (VodTitle) -> Unit, modifier: Modi
             if (badge != null) Text(
                 badge,
                 modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
-                    .background(if (unavailable) SW.Ink else SW.Emerald, RoundedCornerShape(6.dp))
+                    .background(if (unavailable) SW.Ink else SW.Emerald, RoundedCornerShape(Radius.Badge.dp))
                     .padding(horizontal = 6.dp, vertical = 3.dp).clearAndSetSemantics { },
                 color = if (unavailable) Color.White else SW.Ink,
                 style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
             )
             if (item.season_count > 0) Box(
-                Modifier.align(Alignment.BottomStart).padding(6.dp).background(SW.Ink.copy(alpha = 0.82f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
+                Modifier.align(Alignment.BottomStart).padding(6.dp).background(SW.Ink.copy(alpha = 0.82f), RoundedCornerShape(Radius.Badge.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
             ) { Text(if (item.season_count == 1) "1 temporada" else "${item.season_count} temporadas", color = SW.TextSecondary, style = MaterialTheme.typography.labelSmall) }
         }
         Text(item.displayTitle(), color = SW.TextPrimary, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = titleLines(2), overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = textInset))
@@ -716,20 +718,20 @@ private fun androidx.compose.foundation.layout.ColumnScope.EpisodeGrid(state: Re
         GridCells.Adaptive(if (tv) 300.dp else 260.dp),
         state = grid,
         modifier = Modifier.weight(1f),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(top = Space.dp12, bottom = Space.dp24),
+        horizontalArrangement = Arrangement.spacedBy(Space.dp12),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(state.items, key = { it.id }) { ep ->
             Row(
                 focusFor(ep)
                     .fillMaxWidth()
-                    .background(SW.Elevated, RoundedCornerShape(12.dp))
-                    .focusHalo(12)
+                    .background(SW.Elevated, RoundedCornerShape(Radius.Poster.dp))
+                    .focusHalo(Radius.Poster)
                     .clickable(interactionSource = null, indication = null) { onOpen(ep) }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = Space.dp12),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(Space.dp12),
             ) {
                 val label = episodeLabel(ep, state.series?.displayTitle().orEmpty())
                 if (ep.episode != null && label != "Episódio ${ep.episode}") {
@@ -773,14 +775,14 @@ internal fun VodDetail(
         }
         val poster = detailPoster(item, series)
         val heading: @Composable () -> Unit = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.dp8)) {
                 Text(if (item.episode != null && series != null) series.displayTitle() else item.displayTitle(), color = SW.TextPrimary, style = if (tv) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 titleFacts(item).takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextSecondary, style = MaterialTheme.typography.titleSmall) }
                 item.episode?.let { Text(episodeHeading(item, series), color = SW.TextMuted, style = MaterialTheme.typography.labelLarge) }
             }
         }
         val actions: @Composable (Modifier) -> Unit = { mod ->
-            Row(mod, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(mod, horizontalArrangement = Arrangement.spacedBy(Space.dp12), verticalAlignment = Alignment.CenterVertically) {
                 // Enquanto busca os streams o botão segue habilitado e só ignora
                 // o clique: desabilitado, ele largava o foco.
                 PlayButton(
@@ -792,10 +794,10 @@ internal fun VodDetail(
                     Modifier
                         .focusRequester(closeFocus)
                         .heightIn(min = 48.dp)
-                        .background(SW.GlassFill, RoundedCornerShape(14.dp))
-                        .focusHalo(14)
+                        .background(SW.GlassFill, RoundedCornerShape(Radius.Card.dp))
+                        .focusHalo(Radius.Card)
                         .clickable(interactionSource = null, indication = null, onClick = onClose)
-                        .padding(horizontal = 22.dp, vertical = 12.dp),
+                        .padding(horizontal = 22.dp, vertical = Space.dp12),
                     contentAlignment = Alignment.Center,
                 ) { Text("Voltar", color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge) }
             }
@@ -825,17 +827,17 @@ internal fun VodDetail(
         val posterImage: @Composable (Modifier) -> Unit = { mod ->
             if (poster != null) AsyncImage(
                 poster, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = mod.aspectRatio(2f / 3f).background(SW.Elevated, RoundedCornerShape(14.dp)),
+                modifier = mod.aspectRatio(2f / 3f).background(SW.Elevated, RoundedCornerShape(Radius.Card.dp)),
             )
         }
         if (tv) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeAreaPadding().padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeAreaPadding().padding(vertical = Space.dp12),
+                verticalArrangement = Arrangement.spacedBy(Space.dp20),
             ) {
-                Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(Space.dp32)) {
                     posterImage(Modifier.width(220.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.dp12)) {
                         heading()
                         actions(Modifier.padding(vertical = 6.dp))
                         overview()
@@ -847,11 +849,11 @@ internal fun VodDetail(
             // Celular: em coluna, com botões e sinopse na largura toda. Lado a
             // lado a sinopse ficava numa faixa estreita e sobrava meia tela.
             Column(
-                Modifier.fillMaxSize().safeAreaPadding().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                Modifier.fillMaxSize().safeAreaPadding().verticalScroll(rememberScrollState()).padding(vertical = Space.dp12),
+                verticalArrangement = Arrangement.spacedBy(Space.dp20),
             ) {
-                Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(Space.dp16)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.dp16), verticalAlignment = Alignment.Bottom) {
                         posterImage(Modifier.width(128.dp))
                         Box(Modifier.weight(1f)) { heading() }
                     }

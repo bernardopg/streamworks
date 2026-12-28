@@ -1,5 +1,6 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Space
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -106,13 +107,13 @@ internal fun AddonPairContent(
         }
     }
     Column(
-        Modifier.background(SW.Elevated).verticalScroll(rememberScrollState()).padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.background(SW.Elevated).verticalScroll(rememberScrollState()).padding(Space.dp16),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.dp8),
     ) {
         Text("Instalar sem digitar", color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge)
         Text(step.text, color = SW.TextPrimary)
         if (step == PairStep.WAITING) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.dp12)) {
                 if (page.isNotEmpty()) PairQr(page)
                 Column(Modifier.weight(1f)) {
                     // Lido do sofá e copiado letra a letra no celular.
@@ -124,7 +125,7 @@ internal fun AddonPairContent(
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.dp8)) {
             if (step == PairStep.EXPIRED || step == PairStep.REFUSED || step == PairStep.FAILED) {
                 AddonAction("Gerar novo código", true, primary = true) { attempt++ }
             }

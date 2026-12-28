@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,7 +43,7 @@ fun TopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.dp8)) {
             BrandMark(32.dp)
             Column(Modifier.weight(1f)) {
                 Text(title, color = SW.TextPrimary, style = MaterialTheme.typography.titleLarge, maxLines = titleLines(), overflow = TextOverflow.Ellipsis)
@@ -73,15 +75,15 @@ fun SearchBar(
             .fillMaxWidth()
             .background(SW.Ink)
             .safeAreaPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = Space.dp16, vertical = Space.dp8),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
             Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(14.dp))
-                .glassSurface(14, strong = true)
+                .clip(RoundedCornerShape(Radius.Card.dp))
+                .glassSurface(Radius.Card, strong = true)
                 .padding(horizontal = 8.dp, vertical = if (readOnly) 12.dp else 0.dp)
                 .phoneTarget(),
             verticalAlignment = Alignment.CenterVertically,
@@ -132,7 +134,7 @@ fun SearchBar(
             "Cancelar",
             color = SW.VioletSoft,
             style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.clip(RoundedCornerShape(8.dp)).focusHalo(8).clickable(onClick = onClose).phoneTextTarget().padding(6.dp),
+            modifier = Modifier.clip(RoundedCornerShape(Radius.Small.dp)).focusHalo(Radius.Small).clickable(onClick = onClose).phoneTextTarget().padding(6.dp),
         )
     }
 }

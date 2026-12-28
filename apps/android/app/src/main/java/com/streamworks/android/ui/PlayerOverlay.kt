@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import androidx.compose.foundation.focusGroup
 import com.streamworks.android.data.GuideInfo
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -479,9 +481,9 @@ fun PlayerOverlay(
                         Box(
                             Modifier
                                 .align(Alignment.Center)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xCC0D0D18))
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                .clip(RoundedCornerShape(Radius.Poster.dp))
+                                .background(SW.Surface80)
+                                .padding(horizontal = 14.dp, vertical = Space.dp8),
                         ) {
                             Text("Transmitindo na TV", color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge)
                         }
@@ -539,7 +541,7 @@ fun PlayerOverlay(
                                 .fillMaxSize()
                                 .background(Color(0xE6000000))
                                 .errorZapKeys(zap)
-                                .padding(20.dp),
+                                .padding(Space.dp20),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -578,7 +580,7 @@ fun PlayerOverlay(
             ) {
                 // Título abaixo do vídeo, como no YouTube em retrato.
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+                    Modifier.fillMaxWidth().padding(start = Space.dp16, end = Space.dp8, top = Space.dp12, bottom = Space.dp4),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -596,11 +598,11 @@ fun PlayerOverlay(
                         if (nextUrl != null) onPickVariant(nextUrl)
                     }
                 }
-                controller.castNotice?.let { Text(it, modifier = Modifier.padding(horizontal = 16.dp), color = SW.Rose, style = MaterialTheme.typography.bodySmall) }
+                controller.castNotice?.let { Text(it, modifier = Modifier.padding(horizontal = Space.dp16), color = SW.Rose, style = MaterialTheme.typography.bodySmall) }
                 // Mesma conta do selo do cartão e da ficha (ATV-16).
                 if (remember(group) { SourceChoice.playableCount(group) } > 1) {
                     Spacer(Modifier.height(14.dp))
-                    SourceSelector(group, variant, Modifier.padding(horizontal = 16.dp)) { onPickVariant(it.url) }
+                    SourceSelector(group, variant, Modifier.padding(horizontal = Space.dp16)) { onPickVariant(it.url) }
                 }
 
                 // Relacionados preenchem o espaço abaixo do player (browse enquanto assiste).
@@ -609,7 +611,7 @@ fun PlayerOverlay(
                     SectionLabel("Mais de $subtitle", SW.Emerald)
                     Spacer(Modifier.height(10.dp))
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        contentPadding = PaddingValues(horizontal = Space.dp16),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(relatedGroups, key = { it.key }) { g: ChannelGroup ->
@@ -653,9 +655,9 @@ fun PlayerOverlay(
 @Composable
 private fun SectionLabel(text: String, accent: Color) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().padding(horizontal = Space.dp16),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.dp8),
     ) {
         Box(Modifier.size(3.dp, 15.dp).clip(RoundedCornerShape(2.dp)).background(accent))
         Text(text, color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
@@ -667,12 +669,12 @@ private fun ZapBanner(group: ChannelGroup, position: Pair<Int, Int>?, modifier: 
     Row(
         modifier
             .safeAreaPadding()
-            .padding(16.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xE60D0D18))
+            .padding(Space.dp16)
+            .clip(RoundedCornerShape(Radius.Card.dp))
+            .background(SW.Surface90)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.dp12),
     ) {
         position?.let { (index, _) ->
             Text("${index + 1}", color = SW.VioletSoft, style = MaterialTheme.typography.headlineSmall)
@@ -681,7 +683,7 @@ private fun ZapBanner(group: ChannelGroup, position: Pair<Int, Int>?, modifier: 
             logo = group.logo,
             name = group.display_name,
             fallbackKey = group.key,
-            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
+            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(Radius.Chip.dp)),
             fallbackLogos = group.variants.map { it.logo },
         )
         Column {
@@ -706,12 +708,12 @@ private fun ChannelNumberBanner(typed: String, channel: ChannelGroup?, total: In
     Row(
         modifier
             .safeAreaPadding()
-            .padding(16.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xE60D0D18))
+            .padding(Space.dp16)
+            .clip(RoundedCornerShape(Radius.Card.dp))
+            .background(SW.Surface90)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.dp12),
     ) {
         Text(typed, color = SW.VioletSoft, style = MaterialTheme.typography.headlineSmall)
         Text(
@@ -732,9 +734,9 @@ internal fun PlayerTextButton(
 ) {
     Row(
         modifier
-            .clip(RoundedCornerShape(10.dp))
-            .then(if (primary) Modifier.background(SW.Violet, RoundedCornerShape(10.dp)) else Modifier.glassSurface(10))
-            .focusHalo(10)
+            .clip(RoundedCornerShape(Radius.Chip.dp))
+            .then(if (primary) Modifier.background(SW.Violet, RoundedCornerShape(Radius.Chip.dp)) else Modifier.glassSurface(Radius.Chip))
+            .focusHalo(Radius.Chip)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -780,7 +782,7 @@ internal fun PlayerSettingsSheet(
                 if (runCatching { initial.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
             }
         }
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = Space.dp12)) {
             val current = group.variants.firstOrNull { it.url == currentUrl } ?: group.primary
             val editions = SourceChoice.editions(group)
             // ATV-16: na TV a folha lista as mesmas linhas da ficha, uma por
@@ -792,7 +794,7 @@ internal fun PlayerSettingsSheet(
             if (current.addonLabel != null || ((tv || SourceChoice.hasIndividualSources(group)) && sources.size > 1)) {
                 SheetHeading("Fonte")
                 val rows = remember(sources) { sources.map { SourceChoice.rowParts(sources, it) } }
-                Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(horizontal = Space.dp12), verticalArrangement = Arrangement.spacedBy(Space.dp8)) {
                     sources.forEachIndexed { index, source ->
                         val playing = source.url == current.url
                         SourceRow(
@@ -855,7 +857,7 @@ internal fun PlayerSettingsSheet(
             }
             Spacer(Modifier.height(6.dp))
             Row(
-                Modifier.fillMaxWidth().focusHalo(0).clickable(onClick = onReport).padding(horizontal = 20.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth().focusHalo(0).clickable(onClick = onReport).padding(horizontal = Space.dp20, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -870,7 +872,7 @@ internal fun PlayerSettingsSheet(
 private fun SheetHeading(text: String) {
     Text(
         text.uppercase(),
-        modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = Space.dp20, top = 10.dp, bottom = Space.dp4),
         color = SW.TextFaint,
         style = MaterialTheme.typography.labelSmall,
     )
@@ -879,7 +881,7 @@ private fun SheetHeading(text: String) {
 @Composable
 private fun SheetRow(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
-        modifier.fillMaxWidth().focusHalo(0).clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
+        modifier.fillMaxWidth().focusHalo(0).clickable(onClick = onClick).padding(horizontal = Space.dp20, vertical = Space.dp12),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -902,7 +904,7 @@ private fun SourceSelector(
         val sources = remember(group) { SourceChoice.playable(group) }
         if (sources.size > 1) Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionLabel("Fonte", SW.VioletSoft)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.dp8)) {
                 items(sources, key = { it.url }) { source ->
                     ChoiceChip(SourceChoice.rowLabel(sources, source), active = source.url == current.url) { onPick(source) }
                 }
@@ -914,7 +916,7 @@ private fun SourceSelector(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (editions.size > 1) {
             SectionLabel("Edição", SW.VioletSoft)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.dp8)) {
                 items(editions, key = { "edition-$it" }) { edition ->
                     ChoiceChip(SourceChoice.editionLabel(edition), active = edition == current.country) {
                         SourceChoice.pick(group, edition, current.quality)?.let(onPick)
@@ -923,7 +925,7 @@ private fun SourceSelector(
             }
         }
         SectionLabel("Qualidade", SW.VioletSoft)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.dp8)) {
             items(SourceChoice.qualities(group, current.country), key = { "quality-$it" }) { quality ->
                 ChoiceChip(quality, active = quality == current.quality) {
                     SourceChoice.pick(group, current.country, quality)?.let(onPick)
@@ -944,7 +946,7 @@ private fun ChoiceChip(text: String, active: Boolean, onClick: () -> Unit) {
             .then(if (active) Modifier.background(SW.Violet, RoundedCornerShape(13.dp)) else Modifier.glassSurface(13))
             .focusHalo(13)
             .clickable { haptic(); onClick() }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = Space.dp16, vertical = 10.dp),
         color = if (active) Color.White else SW.TextSecondary,
         style = MaterialTheme.typography.labelLarge,
         maxLines = 1,
@@ -975,9 +977,9 @@ internal fun SourceRow(
             .glassSurface(13)
             .focusHalo(13)
             .clickable { haptic(); onClick() }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = Space.dp16, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.dp8),
     ) {
         if (selected) Icon(Icons.Filled.Check, contentDescription = "Selecionada", tint = SW.VioletSoft, modifier = Modifier.size(18.dp))
         // Addons trazem o rótulo inteiro, inclusive o idioma.
