@@ -1,7 +1,7 @@
 ---
 id: ATV-25
 title: "App de depuração fecha num canal que a versão de publicação toca"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: ATV-00
 priority: Low
@@ -24,7 +24,7 @@ Na conferência de 2026-12-27, o build de depuração fechou ao abrir um canal e
 
 - [x] Causa registrada com a pilha. — ver Notas.
 - [x] Correção com teste de regressão, se houver defeito no app. — não se aplica.
-- [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
+- [x] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`. — PR #312, 2026-12-28.
 
 ## Notas
 

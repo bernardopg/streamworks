@@ -209,7 +209,7 @@ services:
     <<: *hardening
     profiles: ["torrent"]
     logging: *logging
-    image: ghcr.io/yourok/torrserver@sha256:3931b898b70cd30364efaebf1432fe4691237f33279653c534ee68dc1a412d4a
+    image: ghcr.io/yourok/torrserver@sha256:75e1427188bafa0e184ba96e7c7fabb0042cf2827d0d8c7aeb53e88ba10aece7
     environment:
       TS_PORT: "8090"
       TS_DONTKILL: "1"

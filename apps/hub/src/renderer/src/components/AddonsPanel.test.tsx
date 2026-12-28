@@ -16,6 +16,7 @@ vi.mock('@/api/client', () => ({
   addRemoteServer: vi.fn(),
   loginRemoteServer: vi.fn(),
   testRemoteServer: vi.fn(),
+  fetchDebridServices: vi.fn(async () => ({ ok: true, services: [] })),
 }))
 
 const addon: AddonRecord = {

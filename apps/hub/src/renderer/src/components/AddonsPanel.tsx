@@ -5,6 +5,7 @@ import type { AddonListInfo, AddonRecord, RemoteServerInfo } from '@/api/client'
 import AddonListForm from './AddonListForm'
 import AddonTvForm from './AddonTvForm'
 import RemoteServerForm from './RemoteServerForm'
+import DebridPanel from './DebridPanel'
 import { deferEffect } from '@/lib/deferEffect'
 import { ADDON_LINK_EVENT, takeAddonLink } from '@/lib/addonLink'
 
@@ -205,6 +206,8 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
         )}
 
       <AddonTvForm disabled={!backendReady} />
+
+      <DebridPanel backendReady={backendReady} />
 
       {configure && (
         <div role="status" className="space-y-2 rounded-xl border border-violet-400/25 bg-violet-500/10 p-3 text-xs leading-relaxed text-violet-100">

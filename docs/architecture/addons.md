@@ -3,8 +3,8 @@
 Estado: **caminho com servidor implementado** no Hub, no Android e na TV
 (contrato, registro, agregador, tela de Addons, fileiras no Cinema, seletor
 de fontes e legendas, desde a 1.22.0), mais o verificador e o catálogo
-exportado como addon. Faltam os resolvedores de torrent, os provedores
-embutidos e o modo standalone do Android. As tarefas estão no épico
+exportado como addon e a resolução de torrent por conta debrid (Hub).
+Faltam os provedores embutidos e o modo standalone do Android. As tarefas estão no épico
 [ADD-00](../../.tasks/addons/ADD-00-addons-platform.md); o guia de uso é
 [integrations/addons.md](../integrations/addons.md).
 
@@ -51,7 +51,8 @@ permitem, sem transformar o app num executor de código de terceiros.
    HTTP. Motor no Android fica para depois de medido na caixa de 1 GB.
 6. **Addon do Kodi não roda aqui.** A ponte com o Kodi continua sendo a
    existente (`docs/integrations/kodi.md`): M3U e XMLTV publicados e "abrir no
-   Kodi". Um addon de vídeo do Kodi para o StreamWorks é tarefa à parte (ADD-13).
+   Kodi". No sentido contrário, o Kodi tem um addon de vídeo que lê o
+   StreamWorks (ADD-13), descrito em [Addon do Kodi](kodi-addon.md).
 
 ## Contrato
 
@@ -90,7 +91,7 @@ Tratamento de cada tipo de stream:
 | Stream | Tratamento |
 | --- | --- |
 | `url` (HTTP, HLS, DASH) | toca no player nativo; `proxyHeaders.request` passa por `StreamHeaders.sanitize` (mesma lista de cabeçalhos permitidos do catálogo) |
-| `infoHash` | com o motor de torrent ligado (ADD-08), toca pelo servidor, com o aviso de P2P; sem o motor, aparece desabilitado com o motivo. Debrid é ADD-07 |
+| `infoHash` | com o motor de torrent ligado (ADD-08), toca pelo servidor, com o aviso de P2P; sem o motor, aparece desabilitado com o motivo. Com uma conta debrid, o item traz `debrid` e o player pede o link: [Resolvedores debrid](#resolvedores-debrid-add-07) |
 | `externalUrl` | abre fora do app (navegador ou app do sistema), com confirmação |
 | `ytId` | abre no app do YouTube quando existir; senão é ocultado |
 
@@ -122,11 +123,12 @@ Todas atrás do bearer do aparelho quando chegam pelo gateway.
 `streams` e `subtitles` aceitam `?alt=<id>` (repetível): os outros ids do
 mesmo título. Cada addon recebe o primeiro id que declara aceitar, o que liga
 um título do VOD próprio (TMDB) a addons que usam `tt…` (IMDb). Os streams
-saem ordenados (HTTP tocável, torrent pelo motor do servidor, externo e, por último, torrent sem motor; dentro de cada
+saem ordenados (HTTP tocável, torrent em cache no debrid, torrent pelo motor do servidor ou por debrid que não informa o cache, externo e, por último, torrent sem quem o entregue; dentro de cada
 grupo, da melhor qualidade para a pior) e trazem `quality`, `audio` e
 `web_ready`, lidos do texto do addon.
 | `GET /api/addons/torrent/<bilhete>/<nome>` | o arquivo do torrent, com `Range`, vindo do motor do servidor (ADD-08). O bilhete assinado sai de `/api/addons/streams` e é a credencial: o player não manda cabeçalho |
-| `POST /api/addons/resolve` | resolve `infoHash` por debrid; ainda não existe (ADD-07) |
+| `POST /api/addons/resolve` | resolve `infoHash` pela conta debrid do usuário: [Resolvedores debrid](#resolvedores-debrid-add-07) |
+| `GET /api/addons/debrid`, `POST /api/addons/debrid/test` | contas debrid (definida ou ausente) e o teste de uma chave (só token de controle) |
 | `POST /api/addons/pair`, `/pair/status`, `/pair/send`, `/pair/finish` | leva a URL de um addon até a TV por um código curto: [Instalar por código](#instalar-por-código) |
 
 As quatro rotas de escrita aceitam o token de controle ou o bearer de um
@@ -654,7 +656,7 @@ a lei bloqueiam não ganham contorno no app.
 | 10 | Servidores remotos: Jellyfin/Emby, Plex, WebDAV e SMB (NAS) | Control Room e Android | ADD-10 |
 | 11 | Progresso e listas: Trakt/SIMKL e sincronização entre aparelhos | Control Room, Hub, Android | ADD-11 |
 | 12 | SDK, addon de exemplo, verificador e o catálogo do StreamWorks como addon | `tools/addon_sdk/`, `src/addon_check.py`, `src/addon_export.py`, docs | ADD-12 |
-| 13 | Ponte com o Kodi: addon de vídeo que consome o StreamWorks | repositório do addon | ADD-13 |
+| 13 | Ponte com o Kodi: addon de vídeo que consome o StreamWorks | `integrations/kodi/`, `tools/build_kodi_addon.py` | ADD-13 |
 | 14 | Testes de contrato, fuzzing, E2E e documentação de uso | tudo | ADD-14 |
 
 Ordem: 1 → 2 → 3 → 5 e 4 → 6 → 9 → 7 → 8 → 10 → 11 → 12 → 13, com a 14
@@ -714,6 +716,127 @@ Riscos que ficam com quem liga o motor:
   stream.
 - **Android standalone** não tem motor: sem servidor, torrent segue
   desabilitado.
+
+## Resolvedores debrid (ADD-07)
+
+Com uma conta debrid do usuário, um `infoHash` vira um link HTTPS comum, sem
+P2P no servidor nem no aparelho. O código é `src/addon_debrid.py`; as chaves
+ficam em `src/secret_store.py`.
+
+### Decisão: ordem entre debrid e motor
+
+1. Stream HTTP direto.
+2. Torrent **em cache no debrid** (o serviço confirmou).
+3. Motor de torrent local, **se o usuário o ligou**, no mesmo nível do torrent
+   em que o serviço não informa o cache (Real-Debrid e AllDebrid).
+4. O que abre fora do app e, por fim, o torrent que ninguém entrega.
+
+Quando um stream tem os dois caminhos, o player tenta o debrid e só depois o
+motor, com aviso na tela. **Nunca há queda do debrid para P2P com o motor
+desligado:** o item só tem `url` quando o motor existe e responde; sem ela, a
+falha do debrid é mostrada como falha.
+
+### Contrato
+
+`Resolver` tem dois métodos: `available(hashes)` devolve `True`, `False` ou
+`None` (desconhecido) por hash; `resolve(hash, file_idx)` devolve o link ou um
+erro estável. Desconhecido nunca vira "sim" nem "não": o item aparece sem o
+selo "em cache", e só o pedido diz se toca.
+
+Em `/api/addons/streams`, o item que uma conta pode entregar ganha
+`debrid: {service, name, cached}`, com `cached` valendo `true` ou `null`.
+`playable` continua querendo dizer "tem `url`", então um cliente que não
+conhece o campo mostra o item como indisponível, com o motivo, em vez de abrir
+um endereço vazio.
+
+`POST /api/addons/resolve` recebe `info_hash`, `file_idx` (ou `null`) e
+`filename` (`behaviorHints.filename`, opcional) e responde `url`, `filename`,
+`size`, `service` e `name`. A URL entra na lista que a sonda e o proxy
+aceitam, como a de qualquer stream de addon. A rota aceita o token de controle
+ou o bearer do aparelho com o escopo `catalog`, o mesmo que lê os streams.
+
+| `code` | HTTP | Quando |
+| --- | --- | --- |
+| `not_configured` | 409 | nenhuma conta definida |
+| `invalid_key` | 409 | o serviço recusou a chave |
+| `expired` | 402 | conta sem assinatura ativa |
+| `refused` | 409 | o serviço bloqueou a conta ou o IP do servidor |
+| `rate_limited` | 429 | limite de pedidos ou de uso; `retry_after` em segundos quando se sabe |
+| `not_cached` | 404 | o título não está pronto, ou o serviço o recusa |
+| `no_video` | 422 | o torrent não tem vídeo, ou o índice não existe |
+| `unavailable` | 502 | serviço fora do ar, lento ou com resposta inválida |
+| `cancelled` | 408 | quem pediu fechou a conexão |
+| `bad_request` | 400 | hash, índice ou nome inválido |
+
+Nenhum erro é 401: para o aparelho, 401 significa que a credencial **dele**
+não vale. Com mais de uma conta, o servidor tenta primeiro a que confirmou o
+cache; se todas falham, responde o erro que o usuário pode corrigir.
+
+### Regras
+
+- **Só o que está em cache.** Um título que o serviço teria de baixar não vira
+  download na conta: a resposta é `not_cached`.
+- **Conta limpa.** A conta é listada antes de acrescentar. Se a chamada falha
+  ou é cancelada, o que ela criou é removido, e o que já estava lá nunca é.
+  Quando a resposta do acréscimo se perde, a conta é listada de novo para
+  achar o torrent. Remoção que falha é repetida no próximo pedido (só na
+  memória: reiniciar o servidor esquece). O torrent que tocou fica na conta,
+  porque o link depende dele, e o próximo pedido o reaproveita.
+- **Arquivo certo.** O nome que o addon mandou decide primeiro, depois o
+  `file_idx`, depois o maior vídeo, como no motor. O nome vem antes porque a
+  AllDebrid e a Premiumize não documentam a ordem em que listam os arquivos.
+  Sem nome, num pacote com vários vídeos, o índice pode apontar outro episódio.
+- **Prazos.** 10 s por pedido, 25 s por serviço e 40 s no total. A consulta de
+  disponibilidade tem 4 s e fica 5 min em cache (até 4096 títulos por conta).
+- **Limite de taxa próprio**, abaixo do publicado, e pausa pelo `Retry-After`
+  sem nova tentativa.
+- **Cancelamento.** O player aborta o pedido; o servidor percebe a conexão
+  fechada entre um passo e outro e limpa a conta.
+- **Segredo.** A chave só vai ao serviço, por HTTPS, sem seguir
+  redirecionamento. Mensagens de erro são fixas: o texto do serviço é
+  descartado. Link que contenha a chave é recusado. O Hub não grava o link:
+  o "continuar assistindo" guarda o `infoHash` e pede outro.
+
+### O que cada serviço oferece
+
+| Serviço | Consulta de cache | Limite publicado → usado | Fluxo |
+| --- | --- | --- | --- |
+| [Real-Debrid](https://api.real-debrid.com/) | não: `/torrents/instantAvailability` saiu e responde o erro 37 | 250/min → 200/min | `addMagnet`, `info`, `selectFiles` (só o arquivo), `info`, `unrestrict/link`; remove com `torrents/delete` |
+| [AllDebrid](https://docs.alldebrid.com/) | não: `/magnet/instant` saiu; o `ready` do envio só existe depois de acrescentar | 12/s e 600/min → 8/s e 400/min | `/v4/magnet/upload`, `/v4/magnet/files`, `/v4/link/unlock` (e `/link/delayed`); lista em `/v4.1/magnet/status` |
+| [Premiumize](https://www.premiumize.me/api) | sim: `/cache/check` | não publicado → 60/min | `/transfer/directdl`, que não guarda nada na conta |
+| [TorBox](https://api-docs.torbox.app/) | sim: `/torrents/checkcached` | 300/min → 200/min | `/torrents/createtorrent` com `add_only_if_cached`, `/torrents/mylist`, `/torrents/requestdl` |
+
+### Não provado contra o serviço real
+
+O desenvolvimento não teve conta nem acesso de rede às quatro APIs. O formato
+veio de trechos das páginas oficiais acima, do SDK oficial da TorBox
+(`@torbox/torbox-api`) e do código de um cliente aberto em uso
+([StremThru](https://github.com/MunifTanjim/stremthru)); os testes usam um
+servidor sintético (`tests/support/debrid_server.py`). Confira com uma conta
+de verdade, em especial:
+
+- a retirada das consultas da Real-Debrid e da AllDebrid, relatada por
+  clientes abertos, e não por um aviso oficial encontrado;
+- os textos de erro da Premiumize, que não tem código de erro;
+- quanto a Real-Debrid demora para marcar como `downloaded` um torrent em
+  cache (o servidor espera 5 s);
+- se a ordem dos `files` da Real-Debrid e da TorBox é a do torrent;
+- se o link vale para outro IP. No navegador e na TV pelo proxy, quem baixa é
+  o servidor que pediu; no Hub desktop e no Android com reprodução direta, é o
+  aparelho.
+
+### O que falta no Android
+
+O app ainda não chama a rota: mostra o item como indisponível. Ele precisa
+ler `debrid` no stream, mostrar o selo só com `cached: true`, chamar
+`POST /catalog/api/addons/resolve` ao abrir (o gateway já deixa passar, com o
+bearer do aparelho), permitir cancelar fechando a conexão, tocar `url` como
+HTTP e nunca gravá-la, e cair para a `url` do motor só quando ela vier no
+item. No modo standalone não há servidor, então não há debrid.
+
+`STREAMWORKS_DEBRID_TEST_ORIGIN` troca a origem das quatro APIs por
+`<origem>/<serviço>` e existe só para os testes; o host também precisa estar
+em `STREAMWORKS_ADDON_ALLOWED_HOSTS`.
 
 ## Dependências e pré-requisitos
 

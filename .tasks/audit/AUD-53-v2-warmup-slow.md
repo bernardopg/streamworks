@@ -1,7 +1,7 @@
 ---
 id: AUD-53
 title: "Aquecimento do catálogo v2 leva 100 s com montagem de 4 s"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, médio, control-room, catalogo-v2]
 related_tasks: [AUD-14, AUD-18, AUD-54]
-last_updated: 2026-12-27
+last_updated: 2026-12-28
 ---
 ## Descrição
 
@@ -39,7 +39,7 @@ Medir antes de mudar: registrar no log do control-room a espera pelos locks, a c
 
 - [x] Linha de log por pedido de manifesto com espera de lock, carga do snapshot, montagem e serialização, em ms.
 - [x] Medir uma publicação real com o log novo e registrar aqui a fase que domina.
-- [ ] Corrigir a fase dominante e medir de novo no mesmo método.
+- [x] Corrigir a fase dominante e medir de novo no mesmo método.
 
 ## Critérios de aceite
 
@@ -54,7 +54,7 @@ Medir antes de mudar: registrar no log do control-room a espera pelos locks, a c
 |---|---|---|---|
 | Aquecimento do v2 depois de publicar | 101,8 s (run `c208589e`) | ≤ 15 s | linha `catálogo v2 aquecido` do job de publicação |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
 - [x] Merge no `main` com o `CI ok` verde.
 
@@ -89,3 +89,7 @@ Medir antes de mudar: registrar no log do control-room a espera pelos locks, a c
   esperar o v2; no das 06:48, com o código anterior, essa espera foi de 17,6 s.
   A ronda montou o v2 em segundo plano em 27,5 s, porque ainda há demanda
   registrada. Falta conferir a publicação de um run novo (daily de 28/12).
+
+- 2026-12-28, publicação do run novo `06afad3f`: 39 s do começo ao fim (04:10:08
+  a 04:10:47), sem a espera do v2. A etapa que levava 101,8 s deixou de existir
+  no caminho da publicação.

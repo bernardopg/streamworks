@@ -1,7 +1,7 @@
 ---
 id: SITE-01
 title: "Site: capturas novas com o player do StreamWorks em destaque"
-status: In Progress
+status: Done
 assignee: bernardopg
 priority: Medium
 milestone: M7
@@ -25,7 +25,7 @@ como o "como funciona", não como a vitrine.
 
 - [x] Roteiro de capturas do player: catálogo e busca, canal ao vivo tocando, guia de programação (EPG), VOD, favoritos e categorias, fallback de playback em ação. Feito: catálogo e busca, canal ao vivo tocando (Android), VOD tocando (Hub), ficha de filme, grades por categoria e modalidade, fontes alternativas do canal. Em 2026-12-28, o guia e a sequência Principal → Reserva foram registrados no Hub (evidência nas notas).
 - [x] Capturas do Hub desktop (Electron) e do PWA no navegador, em tamanho de tela comum e no celular. Hub a 1440×900 @2x (`hub-*.png`); PWA no iPhone 390×844 @3x e no iPad em paisagem 1180×820 @2x (`pwa-*.png`).
-- [ ] Capturas do app Android no celular e na TV (Leanback), com controle remoto. Celular feito num Moto G7 físico (`android-*.png`, inclusive o player em paisagem); falta a TV com Leanback.
+- [x] Capturas do app Android no celular e na TV (Leanback), com controle remoto. Celular feito num Moto G7 físico (`android-*.png`, inclusive o player em paisagem). TV feita em 2026-12-28 numa caixa de 1 GB com Android 7.1, só por teclas (`android-tv-{inicio,busca,guia,cinema}.png`).
 - [x] Dados de demonstração sintéticos: nenhuma URL de fonte real, credencial ou canal identificável do homelab nas imagens. As primeiras capturas usam o catálogo real, mas os nomes de fontes privadas foram apagados das telas, e o endereço do backend no topo do Hub virou "backend local". Ficaram só canais abertos e a lista pública `iptv-org`.
 - [x] Salvar as capturas em `docs/assets/screenshots/` em PNG otimizado, com nomes por plataforma e tela. A primeira leva teve 16 PNGs com paleta, de 40 a 510 KB. As cinco composições com molduras de aparelho e a logo estão em `docs/assets/mockups/*.webp`.
 - [x] Página inicial: galeria com abas do player primeiro; hero e destaques falando de assistir, com o pipeline como seção de bastidores. O hero mostra a composição "todas as telas", a nova seção `#assistir` traz as quatro composições, a galeria tem dez abas (nove do player e a Control room por último) e "Como funciona" virou bastidores.
@@ -63,3 +63,6 @@ como o "como funciona", não como a vitrine.
 - No build local, o Chromium abriu as abas Guia e Troca de fonte com imagens
   carregadas e sem rolagem horizontal em 1440 e 390 px. A publicação acima
   corresponde à versão anterior.
+- As capturas de TV usam o build de publicação do código da 1.28.0, ligado a um
+  servidor de demonstração isolado: 26 canais, 12 filmes, logos, pôsteres e
+  guia inventados. Substituem as da interface anterior ao menu lateral.

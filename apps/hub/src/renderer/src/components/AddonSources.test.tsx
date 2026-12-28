@@ -56,6 +56,34 @@ describe('AddonSources', () => {
     expect(onPlay.mock.calls[0][0].url).toBe('http://backend.test/api/addons/torrent/b.1.9.ab/f.mp4')
   })
 
+  it('torrent da conta debrid: selo só quando o serviço confirma o cache (ADD-07)', async () => {
+    const torrent = { ...stream, kind: 'infoHash' as const, url: undefined, playable: false, reason: 'atualize o aplicativo', subtitles: [], headers: {}, info_hash: 'a'.repeat(40), file_idx: 0, filename: 'lua.mkv' }
+    vi.mocked(fetchAddonSubtitles).mockResolvedValue({ ok: true, subtitles: [] })
+    vi.mocked(fetchAddonStreams).mockResolvedValue({
+      ok: true,
+      streams: [
+        { ...torrent, name: 'Pronto', debrid: { service: 'torbox', name: 'TorBox', cached: true } },
+        { ...torrent, name: 'Talvez', file_idx: undefined, debrid: { service: 'realdebrid', name: 'Real-Debrid', cached: null }, playable: true, url: 'http://backend.test/api/addons/torrent/b/f', p2p: true, notice: 'P2P pelo servidor' },
+        { ...torrent, name: 'Fora' },
+      ],
+      addons: [],
+    })
+    const onPlay = vi.fn()
+    render(<AddonSources type="movie" id="tt1" title={title} onPlay={onPlay} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Assistir Pronto' }))
+    const [chosen, variants] = onPlay.mock.calls[0]
+    expect(chosen).toMatchObject({ url: '', debrid: { info_hash: torrent.info_hash, file_idx: 0, filename: 'lua.mkv', name: 'TorBox' } })
+    expect(variants).toHaveLength(2)
+    expect(variants[1].debrid.file_idx).toBeNull()
+    expect(screen.getAllByText('Em cache')).toHaveLength(1)
+    expect(screen.getByText(/pela sua conta TorBox/)).toBeInTheDocument()
+    expect(screen.getByText(/Real-Debrid não informa se está em cache/)).toBeInTheDocument()
+    expect(screen.getByText('Se o debrid falhar: P2P pelo servidor')).toBeInTheDocument()
+    // Sem conta que o entregue, continua indisponível e com o motivo.
+    expect(screen.queryByRole('button', { name: 'Assistir Fora' })).not.toBeInTheDocument()
+    expect(screen.getByText('atualize o aplicativo')).toBeInTheDocument()
+  })
+
   beforeEach(() => {
     vi.resetAllMocks()
     vi.mocked(fetchAddonSubtitles).mockResolvedValue({ ok: true, subtitles: [] })

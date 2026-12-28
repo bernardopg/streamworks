@@ -1526,3 +1526,17 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   do job. Regressão em `test_coverage_transcode.py`,
   `test_server_shutdown_stops_the_conversion_that_is_still_running`.
 - Limite: se o servidor for morto com `SIGKILL`, a conversão continua.
+
+## Fileira do Ao vivo reabria deslocada na TV
+
+- Onde: `CardRow`, em `apps/android/app/src/main/java/com/streamworks/android/ui/Interactions.kt`;
+  visto na caixa em 2026-12-28, ao refazer as capturas do site.
+- Ambiente: Android TV 7.1, catálogo de demonstração, guia com programas de uma
+  hora.
+- Esperado: ao voltar para Ao vivo, "Esportes a seguir" começa no primeiro
+  canal. Observado: depois de a ordem mudar, a fileira abre rolada até o fim.
+- Causa confirmada: a posição segue a chave do primeiro item visível.
+- Correção (2026-12-28): `KeepRowAtStart` pede o começo da fileira quando ela
+  já estava lá e o foco está fora. Regressão em `RowStartTest.kt`,
+  `rowAtTheStartStaysAtTheStart`; falta conferir na caixa
+  ([ATV-26](../android/ATV-26-row-offset-after-reorder.md)).

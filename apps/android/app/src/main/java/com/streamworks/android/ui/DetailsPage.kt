@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -114,7 +116,7 @@ fun ChannelDetailsPage(
     BackHandler(onBack = onClose)
     FocusTrap(Modifier.fillMaxSize().background(SW.Ink).testTag("channel-details"), initial = playFocus) {
         val heading: @Composable () -> Unit = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.dp8)) {
                 Text(
                     group.display_name,
                     Modifier.semantics { heading() },
@@ -148,15 +150,15 @@ fun ChannelDetailsPage(
             if (found != GuideInfo.Unavailable) GuideBlock(
                 found, now,
                 Modifier.fillMaxWidth().widthIn(max = 720.dp)
-                    .background(SW.Elevated, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 14.dp),
+                    .background(SW.Elevated, RoundedCornerShape(Radius.Panel.dp)).padding(horizontal = Space.dp16, vertical = 14.dp),
             )
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Box(Modifier.fillMaxWidth()) {
                 ChannelArt(group, tv) {
                     if (tv) Column(
-                        Modifier.fillMaxWidth(0.6f).safeAreaPadding().padding(start = 18.dp, top = 12.dp, bottom = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        Modifier.fillMaxWidth(0.6f).safeAreaPadding().padding(start = 18.dp, top = Space.dp12, bottom = Space.dp4),
+                        verticalArrangement = Arrangement.spacedBy(Space.dp16),
                     ) {
                         heading()
                         actions()
@@ -167,7 +169,7 @@ fun ChannelDetailsPage(
             Column(
                 if (tv) Modifier.padding(top = 18.dp, start = TV_OVERSCAN_HORIZONTAL, end = TV_OVERSCAN_HORIZONTAL, bottom = TV_OVERSCAN_VERTICAL)
                 else Modifier.padding(top = 14.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(Space.dp20),
             ) {
                 if (!tv) Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     heading()
@@ -230,11 +232,11 @@ internal fun PlayButton(text: String, modifier: Modifier = Modifier, enabled: Bo
     Row(
         modifier
             .heightIn(min = 48.dp)
-            .background(if (enabled) SW.Violet else SW.GlassFill, RoundedCornerShape(14.dp))
-            .focusHalo(14)
+            .background(if (enabled) SW.Violet else SW.GlassFill, RoundedCornerShape(Radius.Card.dp))
+            .focusHalo(Radius.Card)
             .clickable(interactionSource = null, indication = null, enabled = enabled) { haptic(); onClick() }
-            .padding(horizontal = 26.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            .padding(horizontal = 26.dp, vertical = Space.dp12),
+        horizontalArrangement = Arrangement.spacedBy(Space.dp8, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
@@ -269,7 +271,7 @@ private fun FavoriteButton(favorite: Boolean, onToggle: () -> Unit) {
 private fun BackCircle(onClose: () -> Unit) {
     Box(
         Modifier.safeAreaPadding().padding(10.dp).size(48.dp).clip(CircleShape)
-            .background(Color(0x9906060B)).focusHalo(24).clickable(onClick = onClose),
+            .background(SW.Ink60).focusHalo(24).clickable(onClick = onClose),
         contentAlignment = Alignment.Center,
     ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar", tint = Color.White, modifier = Modifier.size(22.dp)) }
 }
@@ -304,7 +306,7 @@ internal fun SourceCards(
                             .background(SW.Elevated, RoundedCornerShape(13.dp))
                             .focusHalo(13)
                             .clickable(interactionSource = null, indication = null) { haptic(); onPick(source) }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = Space.dp16, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Text(parts.last(), color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)

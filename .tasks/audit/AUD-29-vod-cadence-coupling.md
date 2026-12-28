@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, vod, fase-3]
 related_tasks: [PIPE-03, AUD-01]
-last_updated: 2026-12-27
+last_updated: 2026-12-28
 ---
 ## Descrição
 
@@ -37,6 +37,7 @@ O job VOD busca as próprias fontes VOD (PIPE-03), e o gate compara títulos dis
 - [x] Gate do VOD por títulos distintos (do `funnel.json`).
 - [x] Fetch próprio das fontes VOD, desacoplado do daily (PIPE-03).
 - [x] Revalidação incremental diária dos títulos publicados mais vistos.
+- [ ] Tirar por inteiro a origem (host e conta) que caiu, sem esperar o run semanal.
 
 ## Critérios de aceite
 
@@ -45,6 +46,7 @@ O job VOD busca as próprias fontes VOD (PIPE-03), e o gate compara títulos dis
 Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regressão falha sem a correção.
 
 - [x] Teste: entrada com metade das URLs e os mesmos títulos não retém o run.
+- [x] Teste: conta que cai cede a vez às fontes vivas no primeiro dia e sai no segundo; episódio exige prova própria (`tests/test_vod_recheck.py`).
 - [x] Teste: queda real de títulos acima do limiar retém.
 
 ### Benchmark
@@ -76,3 +78,15 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
   catálogo. Filmes e séries distintos: 28.870 e 9.826, contra 28.850 e 9.827 no
   run anterior; a trava não reteve o run. Falta o segundo daily com o reteste
   para medir a idade máxima de um título morto.
+
+- 2026-12-28, segundo reteste em produção: 1.506 de 9.596 endereços fora do ar
+  (15,7%), contra 2,7% na véspera. Uma única conta responde por 1.391: ela caiu
+  depois do run semanal e devolve 404 a tudo, inclusive à própria API. Ela tem
+  289.091 das 962.286 fontes do Cinema e é a primeira opção em 104 mil. O
+  reteste só esconderia os endereços testados; o resto ficaria até 03/01.
+- Correção: a origem que falha em 95% ou mais de pelo menos 20 testes sai
+  inteira. No ensaio com o catálogo publicado (9 s, sem rede), 273.756 fontes
+  cedem a vez no primeiro dia, sem esconder título. No segundo saem 289.091
+  fontes, 145 filmes (141 adultos) e 658 séries que só tinham essa conta. Tudo
+  volta no teste em que a conta responder.
+- Falta medir o segundo dia em produção (daily de 29/12).

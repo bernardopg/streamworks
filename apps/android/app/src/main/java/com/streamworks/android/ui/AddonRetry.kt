@@ -1,5 +1,6 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Space
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,7 +9,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.unit.dp
 import com.streamworks.android.data.AddonBackend
 import com.streamworks.android.data.AddonCatalogRow
 import com.streamworks.android.data.MAX_ADDON_ROWS
@@ -97,7 +97,7 @@ internal fun AddonRetry(rows: List<AddonCatalogRow>, loading: Boolean, retry: (B
             retry(true)
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.dp8), verticalAlignment = Alignment.CenterVertically) {
         Text(missingMessage(rows), modifier = Modifier.weight(1f), color = SW.TextSecondary, maxLines = 3,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         AddonAction("Tentar de novo", enabled = !loading) { retry(false) }

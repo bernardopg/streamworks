@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,21 +68,21 @@ internal fun ChannelInfoPanel(
     Column(
         modifier
             .safeAreaPadding()
-            .padding(16.dp)
+            .padding(Space.dp16)
             .widthIn(max = 720.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xF00D0D18))
+            .clip(RoundedCornerShape(Radius.Panel.dp))
+            .background(SW.Surface94)
             .padding(horizontal = 18.dp, vertical = 14.dp)
             .testTag("channel-info-panel"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.dp12)) {
             ChannelLogo(
                 logo = group.logo,
                 name = group.display_name,
                 fallbackKey = group.key,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)),
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(Radius.Chip.dp)),
                 fallbackLogos = group.variants.map { it.logo },
             )
             Column(Modifier.weight(1f)) {
@@ -108,7 +110,7 @@ internal fun GuideBlock(guide: GuideInfo?, nowSeconds: Long, modifier: Modifier 
 
 @Composable
 private fun ProgrammeRow(label: String, programme: GuideProgramme, progress: Float?) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.dp4)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label.uppercase(), color = if (progress != null) SW.VioletSoft else SW.TextMuted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
             Text(programmeWindow(programme), color = SW.TextMuted, style = MaterialTheme.typography.labelMedium)

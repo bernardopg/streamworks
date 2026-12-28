@@ -301,6 +301,7 @@ healthcheck falhar (AUD-12). Detalhes em
 | Pacote Linux | `.deb`, `.rpm`, `.pacman` | instalação nativa |
 | Arquivo Linux | `.tar.xz`, `.zip` | instalação e espelhamento manual |
 | Android | `.apk`, `.aab` | instalação e publicação em loja |
+| Kodi 21 | `plugin.video.streamworks-<versão>.zip`, `addons.xml` | addon de vídeo ([kodi.md](integrations/kodi.md)); a versão é a do `addon.xml`, não a da release |
 | Arch Linux/AUR | `PKGBUILD`, `SRCINFO` | pacote `streamworks-bin` (o `SRCINFO` da release é o `.SRCINFO` do AUR; o GitHub não aceita asset com ponto inicial) |
 | Integridade | `SHA256SUMS`, `SHA256SUMS.asc`, `.asc` de cada binário | verificação dos downloads |
 | Cadeia de suprimentos | SBOM CycloneDX, atestação SLSA | inventário e proveniência |
