@@ -605,7 +605,9 @@ private fun VodPoster(item: VodTitle, onOpen: (VodTitle) -> Unit, modifier: Modi
             // Só o contorno, como no cartão da tela inicial: o véu do foco
             // deixava o título embaixo do pôster turvo na TV.
             .clickable(interactionSource = null, indication = null) { onOpen(item) }
-            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 7.dp),
+            // Mais que isso embaixo e, com "Continue assistindo" na tela, o cartão passa
+            // da área visível da TV: a grade não rola e o contorno do foco sai cortado.
+            .padding(4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
