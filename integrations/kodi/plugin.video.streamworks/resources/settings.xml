@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<settings version="1">
+    <section id="plugin.video.streamworks">
+        <category id="server" label="30100" help="">
+            <group id="1" label="30100">
+                <setting id="server" type="string" label="30101" help="30102">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>30101</heading>
+                    </control>
+                </setting>
+                <setting id="token" type="string" label="30103" help="30104">
+                    <level>0</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <heading>30103</heading>
+                        <hidden>true</hidden>
+                    </control>
+                </setting>
+                <setting id="test" type="action" label="30105" help="30106">
+                    <level>0</level>
+                    <data>RunPlugin(plugin://plugin.video.streamworks/?action=test)</data>
+                    <control type="button" format="action">
+                        <close>true</close>
+                    </control>
+                </setting>
+                <setting id="insecure_confirmed" type="string" label="30101" help="">
+                    <level>4</level>
+                    <default></default>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <visible>false</visible>
+                    <control type="edit" format="string">
+                        <heading>30101</heading>
+                    </control>
+                </setting>
+            </group>
+        </category>
+        <category id="playback" label="30110" help="">
+            <group id="1" label="30110">
+                <setting id="allow_local_streams" type="boolean" label="30111" help="30112">
+                    <level>0</level>
+                    <default>false</default>
+                    <control type="toggle"/>
+                </setting>
+            </group>
+        </category>
+    </section>
+</settings>

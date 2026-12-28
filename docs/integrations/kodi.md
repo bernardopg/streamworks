@@ -1,4 +1,91 @@
-# StreamWorks + Kodi IPTV Simple
+# StreamWorks no Kodi
+
+Há dois caminhos, e eles podem conviver no mesmo Kodi:
+
+| | Addon `plugin.video.streamworks` | Ponte M3U/XMLTV (IPTV Simple) |
+| --- | --- | --- |
+| Onde aparece | Addons de vídeo | TV, com a grade do Kodi |
+| Ao vivo | por categoria, com o programa de agora e o próximo | todos os canais, com guia completo, grupos e troca por número |
+| Filmes, séries e busca | sim | não |
+| Favoritos do Hub | sim, só leitura | não |
+| Fonte que caiu | tenta a próxima do mesmo canal | cada entrada da playlist é uma fonte |
+| Acesso | endereço do servidor e token de aparelho | playlist no disco, NAS ou HTTP |
+
+Use a **ponte** para assistir TV com controle remoto: trocar de canal com as
+setas, ver a grade e os recursos de PVR do Kodi. Use o **addon** para Cinema,
+busca e favoritos, ou quando o Kodi está fora da rede do servidor.
+
+## Addon de vídeo
+
+### Instalar
+
+Requer Kodi 21 (Omega) e um servidor StreamWorks no ar.
+
+1. Gere o pacote no checkout com `python tools/build_kodi_addon.py`. O zip sai
+   em `dist/kodi/`, com a soma ao lado
+   (`cd dist/kodi && sha256sum -c *.sha256`). A publicação na release ainda não
+   existe.
+2. No Kodi, ligue *Configurações → Sistema → Addons → Fontes desconhecidas*.
+3. Em *Addons → Instalar a partir de um arquivo zip*, escolha
+   `plugin.video.streamworks-<versão>.zip`.
+4. No Hub, em **Configurações → Aparelhos**, emita um token para este Kodi. O
+   padrão (`catalog` e `preferences`) basta. Pela CLI:
+   `streamworks cli device-token create --label "Kodi da sala"`.
+5. Nas configurações do addon, informe o endereço e o token e use
+   **Testar conexão**.
+
+| Onde está o Kodi | Endereço |
+| --- | --- |
+| Fora da rede, pelo gateway | `https://<host>/catalog` |
+| Na rede local, direto no Control Room | `http://<IP>:8472` (IP, não nome) |
+
+Sem `http://` ou `https://`, vale HTTPS. Um endereço sem HTTPS pede confirmação
+uma vez, porque o token passa sem proteção pela rede.
+
+O `inputstream.adaptive` é usado para HLS e DASH quando está instalado. Ele
+acompanha o Kodi em Windows, macOS e Android; em distribuições Linux costuma
+ser um pacote à parte (`kodi-inputstream-adaptive` no Debian e no Ubuntu).
+
+### Atualizar
+
+Instale o zip novo por cima, pelo mesmo menu: endereço e token ficam. Não há
+atualização automática, porque ela exige um repositório do Kodi publicado. Para
+tirar o acesso, revogue o aparelho no Hub.
+
+### Limites
+
+- Favoritos são só leitura: marque e desmarque no Hub ou no app Android. Item
+  salvo de addon (Stremio) não aparece, nem os catálogos de addons e as listas
+  do usuário.
+- Não há progresso compartilhado com o Hub, legenda externa nem seletor manual
+  de fonte. O Kodi guarda o próprio ponto de retomada.
+- O guia mostra o programa de agora e o próximo. A grade completa é da ponte.
+- Fonte em endereço de rede local é pulada, salvo no próprio servidor. A opção
+  **Permitir fontes na rede local** libera.
+- DASH com chave (ClearKey) ou DRM não é tratado.
+- O addon não registra token nem URL de stream, mas **o Kodi registra a URL da
+  fonte** no `kodi.log` quando ela não abre, e sempre com o log de depuração
+  ligado. Essa URL pode trazer a credencial da fonte: revise o arquivo antes de
+  compartilhá-lo. O token do servidor não aparece nele.
+- O token fica em texto puro no perfil do Kodi
+  (`userdata/addon_data/plugin.video.streamworks/settings.xml`), como em todo
+  addon. Emita um por aparelho.
+
+### Mensagens de erro
+
+| Mensagem | O que fazer |
+| --- | --- |
+| O servidor recusou o token (401) | emitir outro token no Hub |
+| O servidor recusou este endereço (403) | usar o IP do servidor, não o nome |
+| Não respondeu como StreamWorks (404) | conferir o `/catalog` no fim do endereço |
+| O servidor redireciona | informar o endereço final |
+| Conexão segura falhou | conferir o certificado ou começar com `http://` |
+| Nenhuma fonte respondeu | todas as fontes do canal ou título falharam |
+
+O desenho e as decisões estão em
+[Addon de vídeo do Kodi](../architecture/kodi-addon.md).
+
+## Ponte M3U/XMLTV: IPTV Simple
 
 O StreamWorks configura o Kodi para consumir a playlist validada, por padrão
 `playlists/current/functional.m3u` dentro do checkout.

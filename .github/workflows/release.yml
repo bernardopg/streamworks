@@ -287,13 +287,18 @@ jobs:
           mkdir -p release-metadata
           syft dir:. -o "cyclonedx-json=release-metadata/StreamWorks-${VERSION}.cdx.json"
           cp CHANGELOG.md LICENSE release-metadata/
+          # Addon do Kodi (ADD-13): o SHA256SUMS assinado cobre o zip, então as
+          # somas avulsas do empacotador não vão para a release.
+          python3 tools/build_kodi_addon.py --output "$RUNNER_TEMP/kodi"
+          cp "$RUNNER_TEMP"/kodi/*.zip "$RUNNER_TEMP/kodi/addons.xml" release-metadata/
           cd release-metadata
           for file in \
             ../release-native/* \
             ../release-archives/* \
             ../release-android/* \
             ../release-aur/* \
-            CHANGELOG.md LICENSE StreamWorks-*.cdx.json; do
+            CHANGELOG.md LICENSE StreamWorks-*.cdx.json \
+            plugin.video.*.zip addons.xml; do
             test -f "$file" || continue
             sha256sum "$file"
           done | sed 's#  \(.*/\)\?#  #' > SHA256SUMS
