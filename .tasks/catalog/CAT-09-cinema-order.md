@@ -9,7 +9,7 @@ milestone: M9
 sprint: S15
 tags: [catalogo, vod]
 related_tasks: [ADD-23, AUD-28]
-last_updated: 2026-12-27
+last_updated: 2026-12-28
 ---
 ## Descrição
 
@@ -17,13 +17,13 @@ Cinema abre em ordem alfabética, começando por títulos com "#". Programas com
 
 ## Passos de implementação
 
-- [ ] Definir a ordem padrão com o que o catálogo já tem: capa, nota, ano e data de entrada. Título que começa por símbolo não ganha a frente.
-- [ ] Aplicar no servidor, para Hub e Android receberem a mesma ordem.
-- [ ] Manter a ordem A–Z como opção e a paginação estável.
+- [x] Definir a ordem padrão com o que o catálogo já tem: capa, nota, ano e data de entrada. Título que começa por símbolo não ganha a frente. — capa, nota ponderada pelos votos e ano, em `src/vod_order.py`. A data de entrada ficou fora: o catálogo é refeito a cada geração e não a guarda.
+- [x] Aplicar no servidor, para Hub e Android receberem a mesma ordem. — coluna `list_order` no snapshot de VOD.
+- [x] Manter a ordem A–Z como opção e a paginação estável. — `sort=title` e seletor "Ordem" no Hub.
 
 ## Critérios de aceite
 
-- [ ] Teste: a primeira página só tem título com capa, quando houver bastante.
-- [ ] Teste: nenhuma repetição ou falta entre páginas.
+- [x] Teste: a primeira página só tem título com capa, quando houver bastante. — `test_first_page_has_only_covers_when_there_are_enough`.
+- [x] Teste: nenhuma repetição ou falta entre páginas. — `test_pages_neither_repeat_nor_skip`.
 - [ ] Hub e Android mostram a mesma primeira página.
 - [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
