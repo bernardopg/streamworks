@@ -6,17 +6,19 @@ import http.client
 import json
 import os
 import re
+import threading
 from contextlib import closing
 from pathlib import Path
 
 import addon_fetch
 import addon_hub
+import addon_registry
 import catalog_v3
 import channel_index
 import control_room_server as crs
 import pytest
 from addon_registry import AddonRegistry
-from support.addon_server import addon_server
+from support.addon_server import MANIFEST, RESOURCES, addon_server
 from test_channel_index import _FakeGuide, _guide_cards, _programme
 from test_control_room_http_contracts import Store, server_for
 from iptv_pipeline import Entry
@@ -181,8 +183,16 @@ def test_real_responses(tmp_path, monkeypatch):
     )
 
     with addon_server() as (base, _), server_for(Catalog(card)) as (port, _store):
+        answer = threading.Event()
 
         def fetch(url, **kwargs):
+            if url == "https://lento.invalid/manifest.json":
+                document = {**MANIFEST, "id": "org.invalid.lento"}
+                document["name"] = "Cinema Lento"
+                return json.dumps(document).encode(), None
+            if url.startswith("https://lento.invalid/"):
+                answer.wait(10)
+                return json.dumps(RESOURCES["catalog"]).encode(), None
             assert url.startswith("https://cinema.invalid/")
             return addon_fetch.fetch(
                 base + "/ok/" + url.removeprefix("https://cinema.invalid/"),
@@ -373,6 +383,23 @@ def test_real_responses(tmp_path, monkeypatch):
             capture("addons/search?q=Lua")
             for resource in ("meta", "streams", "subtitles"):
                 capture(f"addons/{resource}/movie/tt1234567", name="addons-" + resource)
+            # ADD-24: um addon que passa do prazo e, depois, um em pausa.
+            slow = json.loads(request("addons", {"url": "https://lento.invalid"}))
+            late = f"addons/catalog/{slow['addon']['id']}/movie/filmes"
+            with monkeypatch.context() as patch:
+                patch.setitem(addon_hub._TIMEOUTS, "catalog", 0.5)
+                try:
+                    capture(late, name="addons-catalog-late")
+                    capture("addons/search?q=Lua", name="addons-search-late")
+                finally:
+                    answer.set()
+            assert json.loads(request(late))["items"][0]["name"] == "Lua"
+            assert json.loads(request("addons/search?q=Lua"))["unanswered"] == []
+            monkeypatch.setattr(addon_registry, "FAILURE_WINDOW_SECONDS", 0)
+            for _ in range(addon_registry.FAILURES_TO_OPEN):
+                registry.record_failure(slow["addon"]["id"], "timeout")
+            capture("addons/catalogs", name="addons-catalogs-paused")
+            request("addons/remove", {"id": slow["addon"]["id"]})
             capture("addons/update", {"id": key, "enabled": False})
             capture("addons/refresh", {"id": key})
             capture("addons/remove", {"id": key})
