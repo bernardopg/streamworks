@@ -1,0 +1,14 @@
+{
+  "addon": {
+    "description": "",
+    "id": "org.invalid.cinema",
+    "logo": "",
+    "name": "Cinema",
+    "version": "1.0.0"
+  },
+  "expires_in": 300,
+  "ok": true,
+  "poll_seconds": 3,
+  "receipt": "recibo-sintetico-de-quem-enviou",
+  "status": "received"
+}

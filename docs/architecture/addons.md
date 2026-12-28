@@ -127,6 +127,7 @@ grupo, da melhor qualidade para a pior) e trazem `quality`, `audio` e
 `web_ready`, lidos do texto do addon.
 | `GET /api/addons/torrent/<bilhete>/<nome>` | o arquivo do torrent, com `Range`, vindo do motor do servidor (ADD-08). O bilhete assinado sai de `/api/addons/streams` e é a credencial: o player não manda cabeçalho |
 | `POST /api/addons/resolve` | resolve `infoHash` por debrid; ainda não existe (ADD-07) |
+| `POST /api/addons/pair`, `/pair/status`, `/pair/send`, `/pair/finish` | leva a URL de um addon até a TV por um código curto: [Instalar por código](#instalar-por-código) |
 
 As quatro rotas de escrita aceitam o token de controle ou o bearer de um
 aparelho com o escopo `addons` (`device_tokens.SCOPES`), que fica fora do
@@ -164,6 +165,73 @@ Cliente antigo ignora o campo.
   `/api/addons/catalog/{addon}/{type}/{id}` (com `?q=` se veio da busca). Em
   `/catalogs` o motivo é sempre a pausa: releia a lista e mantenha as fileiras
   abertas.
+
+### Instalar por código
+
+A TV mostra um código (e um QR); quem está no Hub, na PWA ou no app do celular
+digita o código e a URL do addon; a TV recebe a URL e instala (ADD-05). O
+servidor só leva a URL de um lado ao outro: **quem instala é a TV**, no
+registro que ela usa (o do aparelho ou, com o escopo `addons`, o do servidor
+por `POST /api/addons`). Módulo: `src/addon_pairing.py`. Exemplos em
+`tests/fixtures/contracts/addons-pair*.json`.
+
+| Rota (só `POST`) | Quem chama | Credencial | Corpo | Resposta |
+| --- | --- | --- | --- | --- |
+| `/api/addons/pair` | TV | bearer de aparelho com escopo `catalog` | `{}` | `code`, `ticket`, `expires_in`, `poll_seconds`, `page_url` |
+| `/api/addons/pair/status` | TV | idem | `{ticket}` | `status`, `expires_in`, `addon`, `error` e, só em `received`, `url` |
+| `/api/addons/pair/send` | Hub, PWA, celular | token de controle ou bearer com escopo `addons` | `{code, url}` | `status: "received"`, `receipt`, `addon`, `expires_in`, `poll_seconds` |
+| `/api/addons/pair/status` | Hub, PWA, celular | token de controle ou bearer com escopo `catalog` | `{receipt}` | igual à da TV, sem `url` |
+| `/api/addons/pair/finish` | TV | bearer com escopo `catalog` | `{ticket, installed, error?}` | `status` final |
+
+As três rotas da TV também aceitam o token de controle. Pelo gateway elas
+ficam em `POST /catalog/api/addons/pair*`. Tudo é `POST` para que código,
+bilhete e URL nunca apareçam em caminho, histórico ou log de pedidos.
+
+| `status` | Significado | O que a TV faz |
+| --- | --- | --- |
+| `waiting` | ninguém enviou ainda | espera `poll_seconds` e consulta de novo |
+| `received` | a URL chegou; `url` e `addon` vêm na resposta | instala e chama `finish` |
+| `installed` | a TV instalou | fim |
+| `failed` | a TV recebeu e não instalou; `error` diz por quê | fim |
+| `cancelled` | a TV saiu da tela antes do envio (`finish` com `installed: false`) | fim |
+| `expired` | venceu, ou o bilhete é desconhecido | oferece um código novo |
+
+- `code` tem 6 caracteres de `23456789BCDFGHJKMNPQRSTVWXZ`: sem os que se
+  confundem na tela da TV e sem vogais. Quem digita pode usar minúsculas,
+  espaço e hífen; a TV pode mostrar `KTR 4X9`.
+- `ticket` e `receipt` são segredos de 256 bits. O código não consulta nada:
+  quem o vê na tela só pode enviar, e só com credencial de gestão.
+- Prazos vêm em segundos restantes, não em data: relógio de caixa de TV erra.
+- `page_url` é o endereço da PWA com o código (`/app/#/addon-code/<código>`),
+  para o QR. Sai de `STREAMWORKS_HUB_URL`; sem ela, do endereço que a TV usou,
+  quando ela fala direto com o servidor na LAN. Vem **vazio** quando o servidor
+  não sabe o próprio endereço, como pelo gateway sem a variável: a TV mostra só
+  o código e o caminho "Hub → Configurações → Addons → Enviar para a TV".
+- `addon` traz `id`, `name`, `version`, `description` e `logo`, ou `null`
+  antes do envio.
+
+Defesas:
+
+- **Vida e uso:** o código vale 5 minutos e um envio aceito. Depois do envio a
+  TV tem mais 5 minutos para buscar a URL, que é apagada no `finish` ou no
+  vencimento. Até o `finish` a TV pode repetir a consulta: uma resposta perdida
+  no Wi-Fi não perde o envio.
+- **Força bruta:** além da credencial de gestão, 10 códigos errados em 5
+  minutos, somando todos os clientes, bloqueiam novos envios (429) até a janela
+  passar. São 387 milhões de códigos possíveis.
+- **Por código:** no máximo 5 envios recusados (URL ruim, addon fora do ar);
+  no quinto o código é descartado. No máximo 32 códigos abertos.
+- **Rede:** o envio passa pela mesma normalização de URL, pela mesma guarda de
+  SSRF e pelo mesmo validador de manifesto de `POST /api/addons`. URL recusada
+  não chega à TV e o código continua valendo. Addon com `configurationRequired`
+  responde `ok: false` com `configure_url`, como na instalação.
+- **Segredo:** tudo fica na memória do processo; reiniciar o servidor invalida
+  os códigos. Nada vai para disco nem log.
+
+Erros vêm com `ok: false` e `error` em português: 400 (corpo ou URL), 401
+(credencial), 404 (código errado, usado ou vencido: a mesma mensagem para os
+três), 409 (`finish` repetido ou vencido) e 429 (bloqueio ou códigos demais,
+com `retry_in` em segundos).
 
 ## Seções do Cinema
 
