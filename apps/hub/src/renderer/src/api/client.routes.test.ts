@@ -164,6 +164,8 @@ describe('rotas do cliente HTTP - COV-07: filtros, configuração e addons', () 
     ['updateAddon', () => client.updateAddon('a', { enabled: false, position: 2 }), '/api/addons/update', { id: 'a', enabled: false, position: 2 }],
     ['removeAddon', () => client.removeAddon('a'), '/api/addons/remove', { id: 'a' }],
     ['refreshAddon', () => client.refreshAddon('a'), '/api/addons/refresh', { id: 'a' }],
+    ['sendAddonToTv', () => client.sendAddonToTv('KTR4X9', 'https://addon.test/manifest.json'), '/api/addons/pair/send', { code: 'KTR4X9', url: 'https://addon.test/manifest.json' }],
+    ['fetchAddonPairStatus', () => client.fetchAddonPairStatus('recibo'), '/api/addons/pair/status', { receipt: 'recibo' }],
     ['configureAddon', () => client.configureAddon('a'), '/api/addons/configure', { id: 'a' }],
   ])('%s faz POST com o corpo certo', async (_name, call, expected, payload) => {
     await call()

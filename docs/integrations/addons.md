@@ -28,7 +28,7 @@ entrega é responsabilidade de quem o instalou.
 | Aba Addons no Cinema do app Android e da TV, com o servidor | Android e Android TV: grade, busca, séries e reprodução com troca de fonte |
 | Gerir addons pelo app Android (instalar por URL, habilitar, remover) | celular; a TV lista, habilita e remove. Exige o escopo `addons` no token do aparelho |
 | Addons sem servidor (standalone) | sim, no Android: [veja abaixo](#android-sem-servidor) |
-| Instalação na TV por QR ou código | ainda não ([ADD-05](../../.tasks/addons/ADD-05-android-tv.md)) |
+| Instalação na TV por QR ou código | servidor e Hub (desktop e PWA): [como enviar](#enviar-para-a-tv-por-código). A tela na TV ainda não ([ADD-05](../../.tasks/addons/ADD-05-android-tv.md)) |
 | Torrents (`infoHash`): motor no servidor | sim, com o motor ligado (ADD-08, desligado por padrão): [como ligar](#motor-de-torrent). Sem ele, o stream aparece como indisponível |
 | Torrents (`infoHash`): debrid | ainda não (ADD-07) |
 
@@ -67,6 +67,25 @@ de conferir o endereço:
   dos sites de addon abrem a tela **Addons** com a URL no campo. Um QR com o
   link, lido pela câmera do sistema, faz o mesmo. A TV não recebe links: no
   modo com servidor, o addon instalado pelo celular ou pelo Hub aparece nela.
+
+### Enviar para a TV por código
+
+Para instalar na TV sem digitar a URL no controle:
+
+1. Na TV, abra a instalação por código. Ela mostra um código de 6 caracteres,
+   que vale 5 minutos, e um QR quando o servidor sabe o endereço do Hub.
+2. No Hub ou na PWA **do mesmo servidor**, abra **Configurações → Addons →
+   Enviar para a TV** e digite o código. O QR abre essa tela com o código já no
+   campo.
+3. Cole o endereço do manifesto e toque em **Enviar para a TV**. O servidor
+   confere o manifesto; se algo estiver errado, corrija e envie de novo com o
+   mesmo código (até 5 vezes).
+4. A tela avisa quando a TV instalar, ou por que ela não instalou.
+
+O código só serve para enviar um addon, uma vez, e só a quem já pode instalar
+addons. Depois de 10 códigos errados, o envio fica bloqueado por até 5 minutos.
+Para o QR funcionar quando a TV usa o gateway, defina `STREAMWORKS_HUB_URL`
+([configuração](../reference/configuration.md#addons)).
 
 Pela linha de comando, na máquina que roda o servidor:
 

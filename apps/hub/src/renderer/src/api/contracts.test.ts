@@ -65,6 +65,14 @@ it('liga catálogo, busca, ficha, reprodução e legenda do addon', async () => 
   expect(await api.sendPlaybackEvents([])).toBe(200)
 })
 
+it('envia o addon à TV pelo código e acompanha pelo recibo', async () => {
+  const sent = await api.sendAddonToTv('KTR4X9', 'https://cinema.invalid/manifest.json')
+  if (!sent.ok) throw new Error(sent.error)
+  expect(sent).toMatchObject({ status: 'received', poll_seconds: 3, addon: { name: 'Cinema' } })
+  expect(sent.receipt).toEqual(expect.any(String))
+  expect(await api.fetchAddonPairStatus(sent.receipt)).toMatchObject({ status: 'waiting', addon: null, error: '' })
+})
+
 it('reconhece o backend, o job e os ajustes sem expor valores de segredo', async () => {
   expect((await api.fetchBackendState()).capabilities).toContain('scoped_job_control')
   const job = await api.startValidate()
