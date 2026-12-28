@@ -105,7 +105,8 @@ construído: ele existe porque o Dependabot não atualiza imagens citadas em
 `FROM`. Os jobs leem a imagem com `tools/ci/ci_image.sh <estágio>`.
 
 O job `hub-e2e` compila o renderer e executa Chromium e Electron com Playwright
-em Linux headless. O smoke Web cobre recuperação de backend em inicialização; o
+em Linux headless. Ele roda em três runners, um por grupo do `projects` de
+`apps/hub/playwright.config.ts`; arquivo novo cai no grupo `demais`. O smoke Web cobre recuperação de backend em inicialização; o
 smoke Electron reutiliza o mesmo perfil em dois starts e verifica a bridge,
 token de controle, IPCs e URL final. O job também monta o pacote Linux
 (`npm run package:linux:dir`), e `packagedElectron.spec.ts` o abre com a pasta
