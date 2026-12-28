@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import android.view.InputDevice
 import android.view.KeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -137,9 +139,9 @@ internal fun TvKeyboard(
                                 .weight(if (key == TvKey.Space) 3f else if (wide) 1.6f else 1f)
                                 .height(40.dp)
                                 .then(if (rowIndex == 0 && index == 0) Modifier.focusRequester(first) else Modifier)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (active) SW.Violet else SW.GlassFill, RoundedCornerShape(10.dp))
-                                .focusHalo(10)
+                                .clip(RoundedCornerShape(Radius.Chip.dp))
+                                .background(if (active) SW.Violet else SW.GlassFill, RoundedCornerShape(Radius.Chip.dp))
+                                .focusHalo(Radius.Chip)
                                 .semantics { contentDescription = tvKeyDescription(key, symbols) }
                                 .clickable {
                                     when (key) {
@@ -156,8 +158,8 @@ internal fun TvKeyboard(
                     if (rowIndex == rows.lastIndex && onSubmit != null) {
                         Box(
                             Modifier.weight(1.6f).height(40.dp)
-                                .background(SW.Violet, RoundedCornerShape(10.dp))
-                                .focusHalo(10).clickable(onClick = onSubmit),
+                                .background(SW.Violet, RoundedCornerShape(Radius.Chip.dp))
+                                .focusHalo(Radius.Chip).clickable(onClick = onSubmit),
                             contentAlignment = Alignment.Center,
                         ) { Text("Buscar", color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge) }
                     }
@@ -184,9 +186,9 @@ internal fun TvServerField(label: String, value: String, secret: Boolean = false
     val visible = if (secret) "•".repeat(value.length) else value
     Text(
         if (visible.isEmpty()) label else "$label · $visible",
-        modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(SW.GlassFill, RoundedCornerShape(10.dp))
-            .focusRequester(field).focusHalo(10)
-            .clickable { editing = true }.padding(12.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.Chip.dp)).background(SW.GlassFill, RoundedCornerShape(Radius.Chip.dp))
+            .focusRequester(field).focusHalo(Radius.Chip)
+            .clickable { editing = true }.padding(Space.dp12),
         color = SW.TextPrimary, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
     )
     if (editing) {
@@ -196,8 +198,8 @@ internal fun TvServerField(label: String, value: String, secret: Boolean = false
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
         ) {
             Column(
-                Modifier.fillMaxWidth(0.85f).background(SW.Surface, RoundedCornerShape(16.dp)).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth(0.85f).background(SW.Surface, RoundedCornerShape(Radius.Panel.dp)).padding(Space.dp16),
+                verticalArrangement = Arrangement.spacedBy(Space.dp8),
             ) {
                 Text(visible.takeLast(60).ifEmpty { label }, color = SW.TextPrimary, maxLines = 1)
                 TvKeyboard(value, onChange, layout = TvKeyboardLayout.FULL)

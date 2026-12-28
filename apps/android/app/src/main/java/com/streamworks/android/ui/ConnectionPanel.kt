@@ -1,5 +1,6 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Space
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.core.net.toUri
@@ -20,7 +21,6 @@ import androidx.compose.runtime.setValue
 import com.streamworks.android.data.ServerReachability
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamworks.android.catalog.CatalogSnapshot
 import com.streamworks.android.catalog.IndexCapability
@@ -63,7 +63,7 @@ internal fun ConnectionPanel(
             checking = false
         }
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.dp8)) {
         Text("Rede e catálogo", color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
         Text("${network.transport} · ${if (network.vpn) "VPN ativa" else "VPN não detectada"}", color = SW.TextSecondary)
         Text(catalogConnectionLabel(base, snapshot.origin, progress.phase.name), color = SW.TextMuted)

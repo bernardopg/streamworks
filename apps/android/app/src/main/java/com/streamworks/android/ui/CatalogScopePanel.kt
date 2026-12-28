@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,25 +49,25 @@ internal fun CatalogScopePanel(
     progress: SyncProgress,
     onSelect: (String) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.dp8)) {
         Text("Catálogo", color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium)
         Text(
             "Em uso: ${catalogScopeLabel(delivered)}. ${catalogScopeHint(delivered)}",
             color = SW.TextSecondary,
             style = MaterialTheme.typography.bodySmall,
         )
-        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(Space.dp8)) {
             for (choice in CATALOG_SCOPE_CHOICES) {
                 val chosen = choice == preference
                 val badge = catalogScopeBadge(choice, preference, delivered)
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(Radius.Card.dp))
                         .background(if (chosen) SW.GlassFillStrong else SW.GlassFill)
-                        .focusHalo(14)
+                        .focusHalo(Radius.Card)
                         .selectable(selected = chosen, role = Role.RadioButton) { onSelect(choice) }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = Space.dp16, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -115,23 +117,23 @@ class SearchScopeFocus {
  */
 @Composable
 internal fun SearchAllCountriesAction(updating: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(Radius.Card.dp)
     val base = modifier
         .fillMaxWidth()
-        .padding(horizontal = 18.dp, vertical = 8.dp)
+        .padding(horizontal = 18.dp, vertical = Space.dp8)
         .clip(shape)
         .background(SW.GlassFillStrong)
     if (updating) {
-        Column(base.padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Column(base.padding(horizontal = Space.dp16, vertical = 14.dp)) {
             Text("Atualizando o catálogo…", color = SW.TextSecondary, style = MaterialTheme.typography.labelLarge)
         }
         return
     }
     Column(
         base
-            .focusHalo(14)
+            .focusHalo(Radius.Card)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = Space.dp16, vertical = Space.dp12),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text("Buscar em todos os países", color = SW.TextPrimary, style = MaterialTheme.typography.labelLarge)

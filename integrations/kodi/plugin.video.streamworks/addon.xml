@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="plugin.video.streamworks" name="StreamWorks" version="0.1.0" provider-name="Bernardo Pinto Gomes">
+    <requires>
+        <import addon="xbmc.python" version="3.0.1"/>
+        <import addon="inputstream.adaptive" version="21.0.0" optional="true"/>
+    </requires>
+    <extension point="xbmc.python.pluginsource" library="main.py">
+        <provides>video</provides>
+    </extension>
+    <extension point="xbmc.addon.metadata">
+        <summary lang="en_GB">Live TV, movies and series from your StreamWorks server</summary>
+        <summary lang="pt_BR">TV ao vivo, filmes e séries do seu servidor StreamWorks</summary>
+        <description lang="en_GB">Browse the catalogue published by your own StreamWorks server: live channels by category with what is on now, movies, series, search and the favourites you already saved in the Hub. It needs a running StreamWorks server and a device token issued by it.</description>
+        <description lang="pt_BR">Navegue pelo catálogo publicado pelo seu próprio servidor StreamWorks: canais ao vivo por categoria com o programa de agora, filmes, séries, busca e os favoritos já salvos no Hub. É preciso ter um servidor StreamWorks no ar e um token de aparelho emitido por ele.</description>
+        <disclaimer lang="en_GB">This add-on hosts and includes no content. It only shows what your own server publishes.</disclaimer>
+        <disclaimer lang="pt_BR">Este addon não hospeda nem inclui conteúdo. Ele só mostra o que o seu próprio servidor publica.</disclaimer>
+        <language>pt en</language>
+        <platform>all</platform>
+        <license>MIT</license>
+        <website>https://streamworks.bebitterbebetter.com.br/</website>
+        <source>https://github.com/bernardopg/streamworks</source>
+        <assets>
+            <icon>resources/media/icon.png</icon>
+            <fanart>resources/media/fanart.jpg</fanart>
+        </assets>
+        <news>0.1.0: first version / primeira versão</news>
+    </extension>
+</addon>

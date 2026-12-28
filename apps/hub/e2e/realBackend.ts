@@ -151,6 +151,8 @@ export interface RealBackendOptions {
    * vai como está, para simular resposta inválida). Libera a origem para addons.
    */
   addonFiles?: (originUrl: string) => Record<string, unknown>
+  /** Ambiente extra do servidor, a partir da origem local. */
+  env?: (originUrl: string) => Record<string, string>
   /** Certificado (PEM) da origem HTTPS sintética, em que o servidor passa a confiar. */
   originCertificate?: string
 }
@@ -305,6 +307,7 @@ export async function startRealBackend(options: RealBackendOptions = {}): Promis
     PYTHONUNBUFFERED: '1',
     // Rede interna é recusada por padrão; só o teste de addon a libera.
     ...(options.addonFiles ? { STREAMWORKS_ADDON_ALLOWED_HOSTS: '127.0.0.1' } : {}),
+    ...options.env?.(origin.url),
     ...(options.originCertificate ? { SSL_CERT_FILE: options.originCertificate } : {}),
   }
   mkdirSync(env.HOME)
