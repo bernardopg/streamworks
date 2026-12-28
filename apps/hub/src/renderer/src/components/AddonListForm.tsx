@@ -67,7 +67,7 @@ export default function AddonListForm({ disabled, busy, onSubmit }: Props) {
         <h3 className="text-xs font-black uppercase tracking-wider text-ink-200">Sua lista ou conta</h3>
         <div role="radiogroup" aria-label="Tipo" className="ml-auto flex flex-wrap rounded-lg border border-white/10 p-0.5 text-xs">
           {([['m3u', 'Lista M3U'], ['file', 'Arquivo'], ['xtream', 'Conta Xtream'], ['stalker', 'Portal Stalker'], ['saimo', 'Saimo'], ['fast', 'Pluto TV']] as const).map(([value, label]) => (
-            <button key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => setKind(value)} className={`rounded-md px-3 py-1.5 font-bold transition ${kind === value ? 'bg-violet-500 text-white' : 'text-ink-400 hover:text-ink-100'}`}>{label}</button>
+            <button key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => setKind(value)} className={`rounded-md px-3 py-1.5 font-bold transition touch:min-h-11 ${kind === value ? 'bg-violet-500 text-white' : 'text-ink-400 hover:text-ink-100'}`}>{label}</button>
           ))}
         </div>
       </div>
