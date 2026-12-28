@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/api/client'
-import type { Channel, ChannelVariant, VodItem, VodSource } from '@/types'
-import { asChannel, episodeLabel, MAX_SOURCE_IDS, progressEntry, resumeVod, vodPlayback, withProgress } from './vod'
+import type { Channel, ChannelVariant, VodItem, VodSeries, VodSource } from '@/types'
+import { asChannel, episodeLabel, episodeRef, MAX_SOURCE_IDS, progressEntry, resumeVod, vodPlayback, withProgress } from './vod'
 
 vi.mock('@/api/client', () => ({ fetchVodSources: vi.fn() }))
 
@@ -23,6 +23,17 @@ describe('episodeLabel', () => {
     expect(episodeLabel({ ...item, episode_title: null })).toBe('Episódio 2')
     expect(episodeLabel({ ...item, episode_title: null, episode: null })).toBe('Série S01E02')
     expect(episodeLabel(item)).toBe('Série S01E02')
+  })
+})
+
+describe('episodeRef', () => {
+  it('leva a série, o número e os ids públicos dela', () => {
+    const series = { id: 's1', title: 'serie crua', meta: { title: 'Maré', imdb_id: 'tt7654321', tmdb_id: 9 } } as VodSeries
+    const ref = episodeRef(series, { ...movie, season: 1, episode: 2 })
+    expect(ref).toEqual({ series_id: 's1', series_title: 'Maré', season: 1, episode: 2, imdb: 'tt7654321', tmdb: 9 })
+    expect(vodPlayback(movie, 'episode', undefined, ref)[0].title_ref).toEqual(ref)
+    expect(episodeRef({ ...series, meta: null }, movie)).toEqual({ series_id: 's1', series_title: 'serie crua' })
+    expect(asChannel({ ...movie, meta: series.meta }, 'movie').title_ref).toEqual({ imdb: 'tt7654321', tmdb: 9 })
   })
 })
 

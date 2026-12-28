@@ -173,7 +173,9 @@ describe('library', () => {
     expect(library.saveVodProgress(state, movie, Number.NaN, 10, 2)).toBe(state)
     expect(library.saveVodProgress(library.EMPTY_LIBRARY, movie, 5, 1200, 2)).toBe(library.EMPTY_LIBRARY)
     state = library.saveVodProgress(state, movie, 1190, 1200, 3)
-    expect(state.vodProgress).toEqual({})
+    expect(state.vodProgress.m).toMatchObject({ finished: true, position: 1190 })
+    expect(library.continueWatching(state)).toEqual([])
+    state = library.EMPTY_LIBRARY
 
     for (let i = 0; i < library.MAX_VOD_PROGRESS + 2; i += 1) {
       state = library.saveVodProgress(state, channel(`m${i}`), 100, 1000, i)
@@ -181,5 +183,64 @@ describe('library', () => {
     expect(Object.keys(state.vodProgress)).toHaveLength(library.MAX_VOD_PROGRESS)
     expect(state.vodProgress.m0).toBeUndefined()
     expect(library.continueWatching(state)[0].channel.id).toBe(`m${library.MAX_VOD_PROGRESS + 1}`)
+  })
+
+  it('título assistido ou tirado da lista guarda o registro e só volta se for visto de novo', () => {
+    const movie = channel('m')
+    let state = library.saveVodProgress(library.EMPTY_LIBRARY, movie, 600, 1200, 10)
+    // Relógio atrasado: a posição nova ainda vence a que ela substitui.
+    state = library.saveVodProgress(state, movie, 700, 1200, 5)
+    expect(state.vodProgress.m).toMatchObject({ position: 700, updatedAt: 11 })
+    state = library.saveVodProgress(state, movie, 0, 1200, 20)
+    expect(state.vodProgress.m).toMatchObject({ deleted: true, updatedAt: 20 })
+    expect(library.resumePoint(state, 'm')).toBeUndefined()
+    expect(library.saveVodProgress(state, movie, 3, 1200, 21)).toBe(state)
+    // Um aparelho atrasado não ressuscita o título.
+    expect(library.mergeProgress(state, { m: { updated_at: 15, position: 90, duration: 1200 } })).toBe(state)
+    state = library.saveVodProgress(state, movie, 1199, 1200, 30)
+    expect(library.saveVodProgress(state, movie, 1200, 1200, 31)).toBe(state)
+    expect(library.saveVodProgress(state, movie, 4, 1200, 31)).toBe(state)
+    expect(library.resumePoint(library.saveVodProgress(state, movie, 60, 1200, 40), 'm')?.position).toBe(60)
+  })
+
+  it('o registro sincronizado não leva URL nem cabeçalho e volta com a URL só deste aparelho', () => {
+    const episode: Channel = {
+      ...channel('addon:episode:tt1:1:2'), card_name: 'Série · T1E2', url: 'https://p.example.test/usuario/senha/1.mp4',
+      headers: { Authorization: 'senha' }, catalog: { kind: 'episode' }, source_ids: ['vod_b'],
+      title_ref: { series_id: 'tt1', season: 1, episode: 2, addon_type: 'series' },
+    }
+    const state = library.saveVodProgress(library.EMPTY_LIBRARY, episode, 600, 1200, 1)
+    const entry = state.vodProgress[episode.id]
+    const record = library.toRecord(entry)
+    expect(JSON.stringify(record)).not.toContain('senha')
+    expect(record).toEqual({
+      updated_at: 1, position: 600, duration: 1200, finished: false, kind: 'episode', title: 'Série · T1E2', logo: '',
+      ids: ['vod_b'], series_id: 'tt1', season: 1, episode: 2, addon_type: 'series',
+    })
+    const elsewhere = library.fromRecord(episode.id, record)
+    expect(elsewhere.channel).toMatchObject({ id: episode.id, url: '', group: 'Addons', catalog: { kind: 'episode' }, title_ref: episode.title_ref })
+    expect(library.fromRecord(episode.id, { ...record, updated_at: 2 }, entry).channel.url).toBe(episode.url)
+    expect(library.toRecord({ ...entry, deleted: true })).toEqual({ updated_at: 1, deleted: true })
+    expect(library.fromRecord('vod_x', { updated_at: 3, deleted: true })).toMatchObject({ deleted: true, position: 0, channel: { id: 'vod_x' } })
+  })
+
+  it('a resposta do servidor corrige a marca enviada e respeita o que mudou depois', () => {
+    const movie = channel('m')
+    const sent = library.saveVodProgress(library.EMPTY_LIBRARY, movie, 600, 1200, 9_000)
+    const record = library.toRecord(sent.vodProgress.m)
+    const corrected = library.settleProgress(sent, sent.vodProgress, { m: { ...record, updated_at: 50 } })
+    expect(corrected.vodProgress.m.updatedAt).toBe(50)
+    expect(library.settleProgress(sent, sent.vodProgress, { m: record })).toBe(sent)
+    const moved = library.saveVodProgress(sent, movie, 700, 1200, 9_100)
+    expect(library.settleProgress(moved, sent.vodProgress, { m: { ...record, updated_at: 50 } })).toBe(moved)
+    // Outro aparelho viu depois: o registro dele vale.
+    expect(library.settleProgress(moved, sent.vodProgress, { m: { ...record, position: 900, updated_at: 9_900 } }).vodProgress.m.position).toBe(900)
+  })
+
+  it('manda só o que o servidor não tem, do mais novo para o mais antigo', () => {
+    let state = library.EMPTY_LIBRARY
+    for (const [id, stamp] of [['a', 1], ['b', 2], ['c', 3]] as const) state = library.saveVodProgress(state, channel(id), 60, 100, stamp)
+    expect(Object.keys(library.pendingProgress(state, new Map([['b', 2]]), 9))).toEqual(['c', 'a'])
+    expect(Object.keys(library.pendingProgress(state, new Map(), 1))).toEqual(['c'])
   })
 })

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, Play } from 'lucide-react'
 import { fetchAddonStreams, fetchAddonSubtitles } from '@/api/client'
 import type { AddonReport, AddonStream, AddonSubtitle } from '@/api/client'
-import type { Channel, ChannelVariant, SubtitleTrack } from '@/types'
+import type { Channel, ChannelVariant, SubtitleTrack, TitleRef } from '@/types'
 import { addonProgressKey, audioPreference, bingeGroupFor, rememberBingeGroup } from '@/lib/addonPreferences'
 
 // ADD-03/ADD-06: os streams que os addons do usuário têm para um título,
@@ -17,6 +17,8 @@ export interface SourceTitle {
   genre: string
   /** `live`: canal ao vivo (guia no player, sem progresso). */
   kind: 'movie' | 'episode' | 'live'
+  /** ADD-11: série, temporada e ids, para o progresso e o próximo episódio. */
+  ref?: TitleRef
 }
 
 interface Props {
@@ -111,6 +113,7 @@ export function streamChannel(stream: AddonStream, title: SourceTitle, subtitles
     source: stream.addon_name,
     quality,
     tvg_id: title.id,
+    ...(title.ref ? { title_ref: title.ref } : {}),
     subtitles: subtitles.length ? subtitles : undefined,
     catalog: {
       country: '',

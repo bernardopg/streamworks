@@ -1,6 +1,6 @@
 import { workspace as normalize } from './workspace'
-import type { PreferencesDocument } from '@/api/client'
-import type { Channel, ChannelGroup } from '@/types'
+import type { PreferencesDocument, ProgressRecord } from '@/api/client'
+import type { Channel, ChannelGroup, TitleRef } from '@/types'
 
 // Biblioteca pessoal do Hub: favoritos, recentes e progresso de VOD.
 //
@@ -16,7 +16,8 @@ const LEGACY_HISTORY_KEY = 'iptv_history_v1'
 
 export const MAX_FAVORITES = 500
 export const MAX_HISTORY = 20
-export const MAX_VOD_PROGRESS = 200
+/** O mesmo limite do servidor (`watch_progress.MAX_TITLES`). */
+export const MAX_VOD_PROGRESS = 1000
 /** Abaixo disso não vale "continuar"; acima, o título conta como assistido. */
 export const VOD_RESUME_MIN_SECONDS = 30
 export const VOD_FINISHED_RATIO = 0.95
@@ -33,6 +34,10 @@ export interface VodProgress {
   position: number
   duration: number
   updatedAt: number
+  /** Assistido até o fim: sai de "continuar" e conta para o próximo episódio. */
+  finished?: boolean
+  /** Tirado da lista. O registro fica, para outro aparelho não o trazer de volta. */
+  deleted?: boolean
 }
 
 export interface LibraryState {
@@ -147,24 +152,117 @@ export function saveLibrary(state: LibraryState): void {
   }
 }
 
+/** Favoritos, recentes e navegação. O progresso tem gravação própria, por título. */
 export function toDocument(state: LibraryState): PreferencesDocument {
   return {
     workspace: state.workspace,
     updated_at: state.updatedAt,
     favorites: state.favorites,
     history: state.history,
-    vod_progress: state.vodProgress,
+    vod_progress: {},
   }
 }
 
 export function fromDocument(document: PreferencesDocument): LibraryState {
-  return sanitize({
+  const state = sanitize({
     workspace: document.workspace,
     updatedAt: document.updated_at,
     favorites: document.favorites as FavoriteEntry[],
     history: document.history as Channel[],
-    vodProgress: document.vod_progress as Record<string, VodProgress>,
+    // Servidor anterior à ADD-11 só tem o campo antigo.
+    vodProgress: document.progress ? {} : document.vod_progress as Record<string, VodProgress>,
   })
+  return document.progress ? mergeProgress(state, document.progress) : state
+}
+
+/** O título como vai para o servidor: o que o identifica, nunca a URL nem os cabeçalhos. */
+export function toRecord(entry: VodProgress): ProgressRecord {
+  if (entry.deleted) return { updated_at: entry.updatedAt, deleted: true }
+  const { channel } = entry
+  return {
+    ...channel.title_ref,
+    updated_at: entry.updatedAt,
+    position: entry.position,
+    duration: entry.duration,
+    finished: Boolean(entry.finished),
+    kind: channel.catalog?.kind,
+    title: channel.card_name || channel.title,
+    logo: channel.logo,
+    ...(channel.source_ids?.length ? { ids: channel.source_ids } : {}),
+  }
+}
+
+const REF_FIELDS = ['series_id', 'series_title', 'season', 'episode', 'addon_type', 'imdb', 'tmdb'] as const
+
+/**
+ * O registro do servidor no formato da biblioteca. Se este aparelho já tocou o
+ * título, a URL dele fica: é um atalho local, que não sai daqui.
+ */
+export function fromRecord(key: string, record: ProgressRecord, local?: VodProgress): VodProgress {
+  const ref = Object.fromEntries(REF_FIELDS.filter(name => record[name] != null).map(name => [name, record[name]])) as TitleRef
+  const channel = completeChannel({
+    group: key.startsWith('addon:') ? 'Addons' : 'Cinema',
+    quality: 'HD',
+    tvg_id: key,
+    ...local?.channel,
+    id: key,
+    title: record.title || local?.channel.title || '',
+    logo: record.logo || local?.channel.logo || '',
+    ...(record.kind ? { catalog: { ...local?.channel.catalog, kind: record.kind } } : {}),
+    ...(record.ids?.length ? { source_ids: record.ids } : {}),
+    ...(Object.keys(ref).length ? { title_ref: ref } : {}),
+  } as Channel)
+  return {
+    channel,
+    position: record.position ?? 0,
+    duration: record.duration ?? 0,
+    updatedAt: record.updated_at,
+    ...(record.finished ? { finished: true } : {}),
+    ...(record.deleted ? { deleted: true } : {}),
+  }
+}
+
+/** Vence a marca mais nova por título; sem mudança, devolve o mesmo estado. */
+export function mergeProgress(state: LibraryState, records: Record<string, ProgressRecord>): LibraryState {
+  const newer = Object.entries(records).filter(([key, record]) => record.updated_at > (state.vodProgress[key]?.updatedAt ?? -1))
+  if (!newer.length) return state
+  const vodProgress = { ...state.vodProgress }
+  for (const [key, record] of newer) vodProgress[key] = fromRecord(key, record, vodProgress[key])
+  return { ...state, vodProgress: prune(vodProgress) }
+}
+
+/**
+ * Aplica a resposta do servidor aos títulos enviados. A marca que ele devolve
+ * vale mesmo sendo menor: é a deste relógio adiantado, corrigida. Título que
+ * mudou enquanto o envio corria fica como está e vai no próximo.
+ */
+export function settleProgress(
+  state: LibraryState,
+  sent: Record<string, VodProgress>,
+  records: Record<string, ProgressRecord>,
+): LibraryState {
+  const vodProgress = { ...state.vodProgress }
+  let changed = false
+  for (const [key, record] of Object.entries(records)) {
+    if (vodProgress[key] !== sent[key] || record.updated_at === sent[key]?.updatedAt) continue
+    vodProgress[key] = fromRecord(key, record, vodProgress[key])
+    changed = true
+  }
+  return mergeProgress(changed ? { ...state, vodProgress } : state, records)
+}
+
+/** Títulos que o servidor ainda não tem, os mais recentes primeiro. */
+export function pendingProgress(state: LibraryState, known: Map<string, number>, limit: number): Record<string, VodProgress> {
+  return Object.fromEntries(Object.entries(state.vodProgress)
+    .filter(([key, entry]) => entry.updatedAt > (known.get(key) ?? -1))
+    .sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
+    .slice(0, limit))
+}
+
+function prune(vodProgress: Record<string, VodProgress>): Record<string, VodProgress> {
+  const entries = Object.entries(vodProgress)
+  if (entries.length <= MAX_VOD_PROGRESS) return vodProgress
+  return Object.fromEntries(entries.sort(([, a], [, b]) => b.updatedAt - a.updatedAt).slice(0, MAX_VOD_PROGRESS))
 }
 
 export function favoriteKeys(state: LibraryState): Set<string> {
@@ -251,7 +349,11 @@ export function clearHistory(state: LibraryState, now = Date.now()): LibraryStat
 const SAME_TITLE_MIN_RATIO = 0.5
 const NOTICE_MAX_SECONDS = 600
 
-/** Grava a posição de um VOD; perto do fim ou no começo, remove o "continuar". */
+/**
+ * Grava a posição de um VOD. Perto do fim, o título fica como assistido; no
+ * começo, sai do "continuar". A marca passa sempre da que este aparelho já viu:
+ * com o relógio atrasado, a posição nova perderia para a que ela substitui.
+ */
 export function saveVodProgress(
   state: LibraryState,
   channel: Channel,
@@ -260,21 +362,32 @@ export function saveVodProgress(
   now = Date.now(),
 ): LibraryState {
   if (!Number.isFinite(position) || !Number.isFinite(duration) || duration <= 0) return state
-  const known = state.vodProgress[channel.id]?.duration ?? 0
-  if (duration < NOTICE_MAX_SECONDS && duration < known * SAME_TITLE_MIN_RATIO) return state
-  const done = position < VOD_RESUME_MIN_SECONDS || position / duration >= VOD_FINISHED_RATIO
-  const vodProgress = { ...state.vodProgress }
-  if (done) {
-    if (!(channel.id in vodProgress)) return state
-    delete vodProgress[channel.id]
+  const known = state.vodProgress[channel.id]
+  if (duration < NOTICE_MAX_SECONDS && duration < (known?.duration ?? 0) * SAME_TITLE_MIN_RATIO) return state
+  const finished = position / duration >= VOD_FINISHED_RATIO
+  let entry: VodProgress
+  const updatedAt = Math.max(now, (known?.updatedAt ?? 0) + 1)
+  if (finished) {
+    if (known?.finished) return state
+    entry = { channel, position, duration, updatedAt, finished }
+  } else if (position < VOD_RESUME_MIN_SECONDS) {
+    // Rever o começo de um título assistido não o desmarca.
+    if (!known || known.deleted || known.finished) return state
+    entry = { channel: known.channel, position: 0, duration: 0, updatedAt, deleted: true }
   } else {
-    vodProgress[channel.id] = { channel, position, duration, updatedAt: now }
-    const ordered = Object.entries(vodProgress).sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
-    for (const [id] of ordered.slice(MAX_VOD_PROGRESS)) delete vodProgress[id]
+    entry = { channel, position, duration, updatedAt }
   }
-  return { ...state, vodProgress, updatedAt: now }
+  return { ...state, vodProgress: prune({ ...state.vodProgress, [channel.id]: entry }) }
+}
+
+/** O ponto de um título em andamento; assistido ou tirado da lista não tem. */
+export function resumePoint(state: LibraryState, id: string): VodProgress | undefined {
+  const entry = state.vodProgress[id]
+  return entry && !entry.finished && !entry.deleted ? entry : undefined
 }
 
 export function continueWatching(state: LibraryState): VodProgress[] {
-  return Object.values(state.vodProgress).sort((a, b) => b.updatedAt - a.updatedAt)
+  return Object.values(state.vodProgress)
+    .filter(entry => !entry.finished && !entry.deleted)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
 }

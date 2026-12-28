@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { fetchPreferences, savePreferences } from '@/api/client'
+import { fetchPreferences, savePreferences, saveProgress } from '@/api/client'
 import type { Channel, ChannelGroup } from '@/types'
 import * as library from '@/lib/library'
 import type { LibraryState, VodProgress } from '@/lib/library'
@@ -7,6 +7,15 @@ import { deferEffect } from '@/lib/deferEffect'
 
 /** Espera após a última mudança antes de publicar no backend. */
 export const LIBRARY_SYNC_DEBOUNCE_MS = 1500
+/** Intervalo mínimo entre gravações do progresso no servidor durante a reprodução. */
+export const PROGRESS_SYNC_INTERVAL_MS = 20_000
+/** Servidor fora do ar: o progresso fica no aparelho e tenta de novo. */
+export const PROGRESS_RETRY_MS = 60_000
+/** Com a tela aberta, de quanto em quanto tempo busca o que outro aparelho viu. */
+export const LIBRARY_POLL_MS = 60_000
+const PROGRESS_BATCH = 200
+/** O navegador limita a 64 KB o pedido que sobrevive ao fechamento da página. */
+const PROGRESS_CLOSING_BATCH = 30
 
 export interface LibraryApi {
   workspace?: library.LibraryState['workspace']
@@ -24,6 +33,12 @@ export interface LibraryApi {
   continueWatching: VodProgress[]
   vodProgressFor: (id: string) => VodProgress | undefined
   saveVodProgress: (channel: Channel, position: number, duration: number) => void
+  /** Manda já ao servidor o que falta: ao pausar, sair do player ou fechar a página. */
+  flushVodProgress?: () => void
+  /** Busca agora o documento do servidor (depois de importar a biblioteca). */
+  syncNow?: () => Promise<void>
+  /** Todos os títulos com registro, assistidos inclusive (para o próximo episódio). */
+  titleProgress?: Record<string, VodProgress>
 }
 
 /**
@@ -34,19 +49,72 @@ export interface LibraryApi {
  */
 export function useLibrary(syncEnabled: boolean): LibraryApi {
   const [state, setState] = useState<LibraryState>(() => library.loadLibrary())
+  // O estado de agora, fora do ciclo de render: fechar a página não espera por ele.
+  const stateRef = useRef(state)
+  const update = useCallback((change: (current: LibraryState) => LibraryState) => {
+    stateRef.current = change(stateRef.current)
+    setState(stateRef.current)
+  }, [])
   // `updatedAt` do último documento que o servidor confirmou ou entregou.
   const syncedAtRef = useRef<number | null>(null)
   const disabledRef = useRef(false)
   // Incrementa a cada pull: reavalia o push mesmo sem mudança local.
   const [pullCount, setPullCount] = useState(0)
+  // Marca de cada título no servidor; `null` até ele dizer que conhece o progresso.
+  const progressStamps = useRef<Map<string, number> | null>(null)
+  const progressTimer = useRef<number | undefined>(undefined)
+  const progressNotBefore = useRef(0)
 
   useEffect(() => { library.saveLibrary(state) }, [state])
+
+  const pushProgress = useCallback((closing = false) => {
+    window.clearTimeout(progressTimer.current)
+    progressTimer.current = undefined
+    const known = progressStamps.current
+    if (!known) return
+    const sent = library.pendingProgress(stateRef.current, known, closing ? PROGRESS_CLOSING_BATCH : PROGRESS_BATCH)
+    const keys = Object.keys(sent)
+    if (!keys.length) return
+    progressNotBefore.current = Date.now() + PROGRESS_SYNC_INTERVAL_MS
+    const records = Object.fromEntries(keys.map(key => [key, library.toRecord(sent[key])]))
+    saveProgress(records, closing)
+      .then(response => {
+        if (!response.ok || !response.progress) throw new Error('progresso recusado')
+        // Título que o servidor podou não volta na resposta: conta como entregue.
+        for (const key of keys) known.set(key, response.progress[key]?.updated_at ?? sent[key].updatedAt)
+        update(current => library.settleProgress(current, sent, response.progress!))
+      })
+      .catch(() => { progressNotBefore.current = Date.now() + PROGRESS_RETRY_MS })
+      // Reavalia o que sobrou, inclusive depois de uma falha.
+      .finally(() => setPullCount(count => count + 1))
+  }, [update])
+
+  useEffect(() => {
+    const known = progressStamps.current
+    if (!syncEnabled || !known || progressTimer.current !== undefined) return
+    if (!Object.keys(library.pendingProgress(state, known, 1)).length) return
+    progressTimer.current = window.setTimeout(pushProgress, Math.max(0, progressNotBefore.current - Date.now()))
+  }, [pullCount, pushProgress, state, syncEnabled])
+  useEffect(() => () => window.clearTimeout(progressTimer.current), [])
+
+  const flushVodProgress = useCallback(() => {
+    library.saveLibrary(stateRef.current)
+    pushProgress(true)
+  }, [pushProgress])
 
   const adoptServer = useCallback((document: Parameters<typeof library.fromDocument>[0]) => {
     const next = library.fromDocument(document)
     syncedAtRef.current = next.updatedAt
-    setState(current => (next.updatedAt > current.updatedAt ? next : current))
-  }, [])
+    if (document.progress) {
+      progressStamps.current = new Map(Object.entries(document.progress).map(([key, record]) => [key, record.updated_at]))
+    }
+    update(current => {
+      // O progresso é mesclado por título, qualquer que seja a idade do documento.
+      const merged = document.progress ? library.mergeProgress(current, document.progress) : current
+      if (next.updatedAt <= current.updatedAt) return merged
+      return { ...next, vodProgress: document.progress ? merged.vodProgress : next.vodProgress }
+    })
+  }, [update])
 
   const pull = useCallback(async () => {
     if (disabledRef.current) return
@@ -57,8 +125,9 @@ export function useLibrary(syncEnabled: boolean): LibraryApi {
       // push publica o que este aparelho tem.
       adoptServer(response.preferences)
       setPullCount(count => count + 1)
-    } catch {
-      disabledRef.current = true
+    } catch (error) {
+      // `TypeError` é a rede que caiu: volta sozinha. O resto é recusa do servidor.
+      if (!(error instanceof TypeError)) disabledRef.current = true
     }
   }, [adoptServer])
 
@@ -67,8 +136,10 @@ export function useLibrary(syncEnabled: boolean): LibraryApi {
     const cancel = deferEffect(pull)
     const onVisible = () => { if (document.visibilityState === 'visible') void pull() }
     document.addEventListener('visibilitychange', onVisible)
+    const timer = window.setInterval(onVisible, LIBRARY_POLL_MS)
     return () => {
       cancel()
+      window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [pull, syncEnabled])
@@ -84,7 +155,7 @@ export function useLibrary(syncEnabled: boolean): LibraryApi {
           if (response.saved) syncedAtRef.current = state.updatedAt
           else adoptServer(response.preferences)
         })
-        .catch(() => { disabledRef.current = true })
+        .catch(error => { if (!(error instanceof TypeError)) disabledRef.current = true })
     }, LIBRARY_SYNC_DEBOUNCE_MS)
     return () => window.clearTimeout(timer)
   }, [adoptServer, pullCount, state, syncEnabled])
@@ -94,26 +165,26 @@ export function useLibrary(syncEnabled: boolean): LibraryApi {
   const continueWatching = useMemo(() => library.continueWatching(state), [state])
 
   const isFavorite = useCallback((group: ChannelGroup) => library.groupIsFavorite(keys, group), [keys])
-  const toggleFavorite = useCallback((group: ChannelGroup) => setState(current => library.toggleFavorite(current, group)), [])
+  const toggleFavorite = useCallback((group: ChannelGroup) => update(current => library.toggleFavorite(current, group)), [update])
   const refreshFavorites = useCallback((resolved: Record<string, ChannelGroup>) => {
-    setState(current => library.refreshFavorites(current, resolved))
-  }, [])
+    update(current => library.refreshFavorites(current, resolved))
+  }, [update])
   const importFavorites = useCallback((items: unknown[]) => {
-    const result = library.importFavorites(state, items)
-    setState(result.state)
+    const result = library.importFavorites(stateRef.current, items)
+    update(() => result.state)
     return result.imported
-  }, [state])
-  const pushHistory = useCallback((channel: Channel) => setState(current => library.pushHistory(current, channel)), [])
-  const removeHistory = useCallback((id: string) => setState(current => library.removeHistory(current, id)), [])
-  const clearHistory = useCallback(() => setState(current => library.clearHistory(current)), [])
-  const vodProgressFor = useCallback((id: string) => state.vodProgress[id], [state.vodProgress])
+  }, [update])
+  const pushHistory = useCallback((channel: Channel) => update(current => library.pushHistory(current, channel)), [update])
+  const removeHistory = useCallback((id: string) => update(current => library.removeHistory(current, id)), [update])
+  const clearHistory = useCallback(() => update(current => library.clearHistory(current)), [update])
+  const vodProgressFor = useCallback((id: string) => library.resumePoint(state, id), [state])
   const saveVodProgress = useCallback((channel: Channel, position: number, duration: number) => {
-    setState(current => library.saveVodProgress(current, channel, position, duration))
-  }, [])
+    update(current => library.saveVodProgress(current, channel, position, duration))
+  }, [update])
 
   return {
     workspace: state.workspace,
-    customize: patch => setState(current => ({
+    customize: patch => update(current => ({
       ...current, workspace: { ...current.workspace, ...patch }, updatedAt: Math.max(Date.now(), current.updatedAt + 1),
     })),
     favorites,
@@ -129,5 +200,8 @@ export function useLibrary(syncEnabled: boolean): LibraryApi {
     continueWatching,
     vodProgressFor,
     saveVodProgress,
+    flushVodProgress,
+    syncNow: pull,
+    titleProgress: state.vodProgress,
   }
 }

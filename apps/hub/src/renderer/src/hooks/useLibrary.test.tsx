@@ -1,14 +1,16 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchPreferences, savePreferences } from '@/api/client'
+import { fetchPreferences, savePreferences, saveProgress } from '@/api/client'
+import type { ProgressRecord } from '@/api/client'
 import type { Channel } from '@/types'
 import { channelToGroup } from '@/lib/groups'
 import { LIBRARY_KEY } from '@/lib/library'
-import { LIBRARY_SYNC_DEBOUNCE_MS, useLibrary } from './useLibrary'
+import { LIBRARY_POLL_MS, LIBRARY_SYNC_DEBOUNCE_MS, PROGRESS_RETRY_MS, PROGRESS_SYNC_INTERVAL_MS, useLibrary } from './useLibrary'
 
 vi.mock('@/api/client', () => ({
   fetchPreferences: vi.fn(),
   savePreferences: vi.fn(),
+  saveProgress: vi.fn(),
 }))
 
 function channel(id: string): Channel {
@@ -21,6 +23,7 @@ beforeEach(() => {
   localStorage.clear()
   vi.mocked(fetchPreferences).mockReset()
   vi.mocked(savePreferences).mockReset()
+  vi.mocked(saveProgress).mockReset()
 })
 
 afterEach(() => vi.useRealTimers())
@@ -117,5 +120,82 @@ describe('useLibrary', () => {
     act(() => result.current.pushHistory(channel('c')))
     await act(async () => { await vi.advanceTimersByTimeAsync(LIBRARY_SYNC_DEBOUNCE_MS + 10) })
     expect(savePreferences).toHaveBeenCalledTimes(2)
+  })
+
+  const withProgress = (progress: Record<string, ProgressRecord> = {}) => ({ ok: true, preferences: { ...emptyDocument, progress } })
+  const echo = () => vi.mocked(saveProgress).mockImplementation(async progress => ({ ok: true, progress }))
+  const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+  it('grava o progresso em intervalos e na hora ao pausar, sem mexer nos favoritos', async () => {
+    vi.useFakeTimers()
+    vi.mocked(fetchPreferences).mockResolvedValue(withProgress())
+    echo()
+    const { result } = renderHook(() => useLibrary(true))
+    await tick(1)
+    for (let second = 0; second < 20; second += 5) {
+      act(() => result.current.saveVodProgress(channel('m'), 100 + second, 900))
+      await tick(4_900)
+    }
+    expect(saveProgress).toHaveBeenCalledTimes(1)
+    await tick(PROGRESS_SYNC_INTERVAL_MS)
+    expect(saveProgress).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(saveProgress).mock.calls[1][0].m).toMatchObject({ position: 115, duration: 900 })
+    expect(JSON.stringify(vi.mocked(saveProgress).mock.calls)).not.toContain('http://x/')
+
+    act(() => { result.current.saveVodProgress(channel('m'), 130, 900); result.current.flushVodProgress?.() })
+    // O terceiro pedido sobrevive ao fechamento da página.
+    expect(vi.mocked(saveProgress).mock.calls[2]).toEqual([expect.objectContaining({ m: expect.objectContaining({ position: 130 }) }), true])
+    expect(JSON.parse(localStorage.getItem(LIBRARY_KEY)!).vodProgress.m.position).toBe(130)
+    await tick(1)
+    result.current.flushVodProgress?.()
+    expect(saveProgress).toHaveBeenCalledTimes(3)
+    expect(savePreferences).not.toHaveBeenCalled()
+  })
+
+  it('continua do ponto de outro aparelho mesmo com o documento mais antigo', async () => {
+    vi.useFakeTimers()
+    vi.mocked(fetchPreferences).mockResolvedValue(withProgress())
+    vi.mocked(savePreferences).mockImplementation(async preferences => ({ ok: true, saved: true, preferences }))
+    const { result } = renderHook(() => useLibrary(true))
+    await tick(1)
+    act(() => result.current.pushHistory(channel('h')))
+    vi.mocked(fetchPreferences).mockResolvedValue(withProgress({ vod_a: { updated_at: 5, position: 321, duration: 900, kind: 'movie', title: 'Lua' } }))
+    await tick(LIBRARY_POLL_MS)
+    expect(result.current.vodProgressFor('vod_a')).toMatchObject({ position: 321, channel: { title: 'Lua', url: '' } })
+    expect(result.current.history).toHaveLength(1)
+    expect(result.current.titleProgress?.vod_a).toBeDefined()
+    // O que veio do servidor não volta para ele.
+    expect(saveProgress).not.toHaveBeenCalled()
+  })
+
+  it('adota o documento mais novo sem perder o que só este aparelho viu', async () => {
+    localStorage.setItem(LIBRARY_KEY, JSON.stringify({ updatedAt: 1, favorites: [], history: [], vodProgress: { m: { channel: channel('m'), position: 60, duration: 900, updatedAt: 4 } } }))
+    vi.mocked(fetchPreferences).mockResolvedValue({ ok: true, preferences: { ...withProgress().preferences, updated_at: 99, favorites: [{ key: 'S', channel: channel('s'), addedAt: 1 }] } })
+    echo()
+    const { result } = renderHook(() => useLibrary(true))
+    await waitFor(() => expect(result.current.favorites).toHaveLength(1))
+    expect(result.current.vodProgressFor('m')?.position).toBe(60)
+    await waitFor(() => expect(saveProgress).toHaveBeenCalledTimes(1))
+  })
+
+  it('servidor fora do ar: guarda no aparelho e manda quando ele volta', async () => {
+    vi.useFakeTimers()
+    vi.mocked(fetchPreferences).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(withProgress())
+    vi.mocked(saveProgress).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce({ ok: false })
+      .mockImplementation(async () => ({ ok: true, progress: {} }))
+    const { result } = renderHook(() => useLibrary(true))
+    await tick(1)
+    act(() => result.current.saveVodProgress(channel('m'), 100, 900))
+    await tick(LIBRARY_POLL_MS)
+    await tick(1)
+    expect(saveProgress).toHaveBeenCalledTimes(1)
+    await tick(PROGRESS_RETRY_MS)
+    expect(saveProgress).toHaveBeenCalledTimes(2)
+    await tick(PROGRESS_RETRY_MS)
+    expect(saveProgress).toHaveBeenCalledTimes(3)
+    // O servidor podou o título: conta como entregue e não é reenviado.
+    await tick(3 * PROGRESS_RETRY_MS)
+    expect(saveProgress).toHaveBeenCalledTimes(3)
+    expect(result.current.vodProgressFor('m')?.position).toBe(100)
   })
 })
