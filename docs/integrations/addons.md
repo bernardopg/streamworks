@@ -293,7 +293,7 @@ aparelhos MAG.
 | Regra | Detalhe |
 | --- | --- |
 | O que entra | Canais ao vivo, por gênero, e o guia, se o portal tiver um. Filmes, séries e programas anteriores do portal ficam de fora |
-| Link | O endereço de cada canal vence, então o servidor pede outro ao portal quando você abre e quando toca o canal |
+| Link | O endereço de cada canal vence, então o servidor pede outro ao portal quando você abre a ficha, quando toca o canal e quando a transmissão cai |
 | Credencial | O endereço do portal e o MAC ficam no mesmo banco das contas Xtream. Eles não voltam em API, log, nome de canal ou mensagem de erro, e o servidor recusa um nome de portal que os contenha. O link do canal é a exceção: quem o monta é o portal, às vezes com o próprio endereço e o MAC, e o player precisa dele |
 | Logos | Logo hospedado no próprio portal não aparece, porque o endereço dele revelaria o portal |
 | Uso ao mesmo tempo | Muitos portais aceitam um aparelho por MAC: tocar aqui pode derrubar o aparelho de verdade |
