@@ -24,6 +24,7 @@ from test_control_room_http_contracts import Store, server_for
 from iptv_pipeline import Entry
 from iptv_vod import build_vod_database
 from iptv_vod_catalog import VOD_SNAPSHOT_CONTRACT
+from iptv_vod_metadata import MetadataCache
 from test_playback_stats import event
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,6 +92,33 @@ class Catalog(Store):
         return self.live.get_channels(**kwargs)
 
 
+#: Ficha sintética da série, com a capa que a página dela mostra (ATV-23).
+SHEET = {
+    "tmdb_id": 101,
+    "imdb_id": "tt0000101",
+    "poster_path": "/capa-da-serie.jpg",
+    "backdrop_path": "/fundo-da-serie.jpg",
+    "title": "Minha Série",
+    "original_title": "My Show",
+    "year": 2020,
+    "overview": "Uma série sintética para o contrato.",
+    "genres": ["Drama"],
+    "runtime": 45,
+    "seasons": 2,
+    "episodes": 2,
+    "status": "Ended",
+    "network": "Rede Sintética",
+    "certification": "12",
+    "vote": 7.5,
+    "vote_count": 40,
+    "directors": [],
+    "cast": [],
+    "imdb_rating": None,
+    "metascore": None,
+    "rt": "",
+}
+
+
 def publish_vod(root):
     folder = root / "playlists/vod-snapshots/run-http"
     folder.mkdir(parents=True)
@@ -105,7 +133,9 @@ def publish_vod(root):
             attrs={"iptv-vod-kind": kind, "tvg-country": "BR"},
         )
         for kind, path, title in [
-            ("series", "series/show/S01E01", "Minha Série S01E01"),
+            ("series", "series/show/S01E01", "Minha Série S01E01 - A Chegada"),
+            # Sem nome na fonte nem no TMDB: a segunda temporada mostra a ausência.
+            ("series", "series/show/S02E01", "Minha Série S02E01"),
             ("movie", "movie/lua", "Lua"),
             ("recording", "recording/jornal", "Jornal"),
         ]
@@ -133,6 +163,7 @@ def test_real_responses(tmp_path, monkeypatch):
     monkeypatch.setattr(crs, "_update_state", idle)
     monkeypatch.setattr(crs, "ROOT", tmp_path)
     monkeypatch.setattr(crs, "CURRENT_DIR", tmp_path / "current")
+    monkeypatch.setattr(crs, "VOD_METADATA_CACHE", tmp_path / "vod_metadata.db")
     monkeypatch.setattr(crs.runtime_config, "now", lambda: "2023-11-14T22:13:20+00:00")
     monkeypatch.setattr(
         crs, "_streamworks_command", lambda label: ["streamworks", label]
@@ -326,11 +357,20 @@ def test_real_responses(tmp_path, monkeypatch):
             capture(
                 "catalog-v3/parts/" + v3["parts"][0]["sha256"], name="catalog-v3-parts"
             )
+            # Só agora: "state" acima registra o aviso de host sem fichas.
+            MetadataCache(crs.VOD_METADATA_CACHE).store("series", "minha serie", SHEET)
             series = capture("vod/series?view=titles")["items"][0]
             episodes = capture(
                 f"vod/series/{series['id']}/episodes?view=titles",
                 name="vod-series-episodes",
             )
+            assert series["meta"]["poster_path"] == SHEET["poster_path"]
+            assert episodes["items"][0]["episode_title"] == "A Chegada"
+            unnamed = capture(
+                f"vod/series/{series['id']}/episodes?season=2&view=titles",
+                name="vod-series-episodes-unnamed",
+            )
+            assert unnamed["items"][0]["episode_title"] is None
             capture("vod/sources?id=" + episodes["items"][0]["id"])
             capture(
                 "preferences",
