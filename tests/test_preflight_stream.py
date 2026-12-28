@@ -155,9 +155,14 @@ def test_same_verdicts_and_retry_after(project_env, monkeypatch, origin):
     }
 
 
-def test_deadline_does_not_duplicate_live(project_env, monkeypatch, origin):
+@pytest.mark.parametrize("stream", [False, True])
+def test_deadline_does_not_duplicate_live(project_env, monkeypatch, origin, stream):
+    """Quem não respondeu no prazo vai ao probe ativo, com ou sem janela.
+
+    Sem a janela, a URL lenta saía reprovada como ``CancelledError`` (PIPE-10).
+    """
     monkeypatch.setattr(pipeline, "DEFAULT_HTTP_PREFLIGHT_BATCH_DEADLINE", 0.15)
-    report = run_case(project_env, monkeypatch, origin, ["fast", "slow"], True)
+    report = run_case(project_env, monkeypatch, origin, ["fast", "slow"], stream)
     assert report["valid"] == report["total_checked"] == 2
     assert report["async_http"]["deadline_deferred"] == 1
     assert sorted(p for e, p, _ in origin[1] if e == "probe") == ["/fast", "/slow"]
