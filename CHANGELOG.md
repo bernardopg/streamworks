@@ -9,6 +9,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Site e documentação do Hub mostram o guia de programação e a troca
+  automática de fonte quando a primeira falha.
 - Hub: quando um addon demora ou falha, o Cinema e a busca dizem qual foi e
   oferecem "Tentar de novo", sem refazer o que já veio. O catálogo atrasado
   termina em segundo plano no servidor e aparece na próxima leitura.

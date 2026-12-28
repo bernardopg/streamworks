@@ -66,7 +66,26 @@ publicado, os arquivos para download, o pipeline nem o Cinema.
   <img src="../assets/screenshots/hub-player.png" alt="Player do Hub tocando um filme sob demanda com barra de progresso e controles" width="92%" />
 </p>
 
+### Quando a primeira fonte falha
+
+Abra o painel do canal e procure a marca **Atual** em **Fontes & qualidade**.
+Neste exemplo, o Hub verifica a fonte Principal do canal Prisma Lunar. Ela
+responde com erro 404 e o Hub passa automaticamente para a Reserva. A marca
+muda de linha e a resolução aparece quando o vídeo começa a tocar.
+
+<p align="center">
+  <img src="../assets/screenshots/hub-fonte-principal.png" alt="Antes da troca, o Hub verifica a fonte Principal do canal Prisma Lunar" width="48%" />
+  <img src="../assets/screenshots/hub-fallback.png" alt="Depois da troca automática, o vídeo toca pela fonte Reserva em 720p" width="48%" />
+</p>
+
 ## Dados pessoais e guia
+
+No **Guia**, compare os horários de **Agora** e **A seguir** por categoria.
+Selecione a linha do canal para abrir o player.
+
+<p align="center">
+  <img src="../assets/screenshots/hub-guia.png" alt="Guia com a programação atual e a próxima de TV aberta, notícias e documentários" width="92%" />
+</p>
 
 Favoritos, recentes e progresso de VOD ficam no `localStorage` e, com o
 backend pronto, em `data/hub-preferences.json` via `GET`/`POST
