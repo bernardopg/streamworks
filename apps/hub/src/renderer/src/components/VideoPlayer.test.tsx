@@ -844,6 +844,115 @@ describe('VideoPlayer - recuperação após iniciar', () => {
       expect(decodeURIComponent(h.mpegtsPlayers[0].url)).toContain(link(2))
     })
 
+    describe('nenhum caminho de reserva reabre o link anterior', () => {
+      const ts = (n: number) => `https://live.test/link${n}.ts`
+      const at = (url: string, n: number, make: (n: number) => string) => {
+        const plain = decodeURIComponent(url)
+        expect(plain).toContain(make(n))
+        for (let old = 0; old < n; old++) expect(plain).not.toContain(make(old))
+      }
+      /** Abre `listado`, põe no ar e devolve o vídeo com o relógio na mão. */
+      const air = async (make: (n: number) => string, ready: () => void) => {
+        vi.mocked(fetchAddonStreams).mockImplementation(async () => answer(make(vi.mocked(fetchAddonStreams).mock.calls.length)))
+        const view = renderPlayer({ channel: portal({ url: make(0) }) })
+        await waitFor(ready)
+        const video = getVideo()
+        Object.defineProperty(video, 'paused', { configurable: true, value: false })
+        vi.useFakeTimers()
+        fireEvent(video, new Event('loadeddata'))
+        return { ...view, video }
+      }
+
+      it('MPEG-TS no desktop: a conversão recebe o link novo', async () => {
+        const { video } = await air(ts, () => expect(h.mpegtsPlayers).toHaveLength(1))
+        at(h.mpegtsPlayers[0].url, 1, ts)
+        const opened = vi.spyOn(video, 'src', 'set')
+        h.mpegtsPlayers[0].emit('mpegtsError')
+        await settle()
+        expect(opened).toHaveBeenCalledTimes(1)
+        expect(opened.mock.calls[0][0]).toContain('mode=hls-transcode')
+        at(opened.mock.calls[0][0], 2, ts)
+        expect(fetchAddonStreams).toHaveBeenCalledTimes(2)
+      })
+
+      it('MPEG-TS na web: proxy, conversão e player nativo recebem o link novo', async () => {
+        removeElectron()
+        const { video } = await air(ts, () => expect(h.mpegtsPlayers).toHaveLength(1))
+        // Direto da origem; a queda de rede no ar troca para o proxy.
+        expect(h.mpegtsPlayers[0].url).toBe(ts(1))
+        h.mpegtsPlayers[0].emit('mpegtsError', 'NetworkError')
+        await settle()
+        expect(h.mpegtsPlayers).toHaveLength(2)
+        expect(h.mpegtsPlayers[1].url).toContain('/hls-proxy')
+        at(h.mpegtsPlayers[1].url, 2, ts)
+        fireEvent(video, new Event('loadeddata'))
+        h.mpegtsPlayers[1].emit('mpegtsError')
+        await settle()
+        expect(h.hlsInstances).toHaveLength(1)
+        const converted = h.hlsInstances[0].loadSource.mock.calls[0][0]
+        expect(converted).toContain('/stream-transcode')
+        at(converted, 3, ts)
+        fireEvent(video, new Event('loadeddata'))
+        const opened = vi.spyOn(video, 'src', 'set')
+        h.hlsInstances[0].emit('hlsError', 'hlsError', { fatal: true })
+        await settle()
+        at(opened.mock.calls[0][0], 4, ts)
+        expect(fetchAddonStreams).toHaveBeenCalledTimes(4)
+      })
+
+      it('timestamps repetidos no ar também passam à conversão com link novo', async () => {
+        const { video } = await air(ts, () => expect(h.mpegtsPlayers).toHaveLength(1))
+        const opened = vi.spyOn(video, 'src', 'set')
+        act(() => { for (let i = 0; i < 500 && !opened.mock.calls.length; i++) for (const log of [...h.logListeners]) log('warn', 'dtsCorrection: overlap.') })
+        await settle()
+        at(opened.mock.calls[0][0], 2, ts)
+      })
+
+      it('HLS na web: o proxy depois da origem recebe o link novo', async () => {
+        removeElectron()
+        const list = (n: number) => `https://hls.test/link${n}.m3u8`
+        await air(list, () => expect(h.hlsInstances).toHaveLength(1))
+        expect(h.hlsInstances[0].loadSource).toHaveBeenCalledWith(list(1))
+        h.hlsInstances[0].emit('hlsError', 'event', { fatal: true, type: 'networkError' })
+        await settle()
+        at(h.hlsInstances[1].loadSource.mock.calls[0][0], 2, list)
+        expect(fetchAddonStreams).toHaveBeenCalledTimes(2)
+      })
+
+      it('DASH na web: a conversão recebe o link novo', async () => {
+        removeElectron()
+        const mpd = (n: number) => `https://dash.test/link${n}.mpd`
+        await air(mpd, () => expect(h.dashPlayers[0]?.initialize).toHaveBeenCalled())
+        h.dashPlayers[0].emit('dashPlaybackError')
+        await settle()
+        at(h.hlsInstances[0].loadSource.mock.calls[0][0], 2, mpd)
+      })
+
+      it('HLS negociado: o MPEG-TS original e a lista nova saem do link novo', async () => {
+        const playlist = (n: number) => `https://live.test/link${n}.m3u8`
+        const probe = vi.fn(async (url: string) => ({ ok: true, status: 200, contentType: 'application/x-mpegurl', playbackUrl: url.replace('.ts', '.m3u8') }))
+        installElectron({ streamProbe: probe })
+        await air(ts, () => expect(h.hlsInstances).toHaveLength(1))
+        at(h.hlsInstances[0].loadSource.mock.calls[0][0], 1, playlist)
+        h.hlsInstances[0].emit('hlsError', 'hlsError', { fatal: true })
+        await settle()
+        expect(h.mpegtsPlayers).toHaveLength(1)
+        at(h.mpegtsPlayers[0].url, 2, ts)
+        expect(probe.mock.calls.map(call => call[0])).toEqual([ts(1), ts(2)])
+      })
+
+      it('na abertura, os caminhos de reserva dividem um link só', async () => {
+        vi.mocked(fetchAddonStreams).mockImplementation(async () => answer(ts(vi.mocked(fetchAddonStreams).mock.calls.length)))
+        renderPlayer({ channel: portal({ url: ts(0) }) })
+        await waitFor(() => expect(h.mpegtsPlayers).toHaveLength(1))
+        const opened = vi.spyOn(getVideo(), 'src', 'set')
+        h.mpegtsPlayers[0].emit('mpegtsError')
+        await waitFor(() => expect(opened).toHaveBeenCalled())
+        at(opened.mock.calls[0][0], 1, ts)
+        expect(fetchAddonStreams).toHaveBeenCalledTimes(1)
+      })
+    })
+
     it('portal que para de entregar links tem um limite de pedidos', async () => {
       delivers()
       const { video, onPlay } = await open()

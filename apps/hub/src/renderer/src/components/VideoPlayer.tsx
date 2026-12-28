@@ -563,6 +563,25 @@ export default function VideoPlayer({
       )
     }
 
+    // Os caminhos de reserva são montados na abertura e guardam o endereço de
+    // então. Cada motor traduz o que recebeu para o link de agora; sem link que
+    // vence o mapa fica vazio e nada muda.
+    const replaced = new Map<string, string>()
+    const replaceLink = (from: string, to: string) => {
+      if (from === to) return
+      for (const [old, now] of replaced) if (now === from) replaced.set(old, to)
+      replaced.set(from, to)
+    }
+    const currentAddress = (address: string): string => {
+      for (const [old, now] of replaced) {
+        if (address === old) return now
+        const [before, after] = address.split(`url=${encodeURIComponent(old)}`)
+        if (after === '' || after?.startsWith('&')) return `${before}url=${encodeURIComponent(now)}${after}`
+      }
+      return address
+    }
+    // O canal foi ao ar com o link atual: ele já não serve para outra abertura.
+    let aired = false
     // O link do portal vence: cada abertura e cada volta ao ar pede outro.
     const renewLink = async (): Promise<boolean> => {
       if (!channel.temporary || !session.renewLink()) return false
@@ -571,13 +590,31 @@ export default function VideoPlayer({
       try {
         const renewed = await renewTemporaryUrl(channel.temporary, request.signal)
         if (!stillCurrent()) return false
-        if (negotiatedFrom) negotiatedFrom = renewed
-        else {
-          url = renewed
-          proxied = proxyUrl(url, playbackContext)
+        let address = renewed
+        if (negotiatedFrom) {
+          // Tocava o HLS da mesma origem: o do link novo sai de outra sonda.
+          const probe = await probeStream(renewed, channel.headers, { fresh: true })
+          if (!stillCurrent()) return false
+          if (probe.ok && probe.playbackUrl) address = probe.playbackUrl
+          replaceLink(negotiatedFrom, renewed)
+          negotiatedFrom = renewed
         }
+        replaceLink(url, address)
+        url = address
+        proxied = proxyUrl(url, playbackContext)
+        openedLinksRef.current.add(renewed)
+        aired = false
         return true
       } catch { return false }
+    }
+    /** Passa ao próximo caminho da fonte; depois do ar, com link novo. */
+    const descend = (next: () => void) => {
+      if (!channel.temporary || !aired || next === finalError) { next(); return }
+      void renewLink().then(renewed => {
+        if (!stillCurrent()) return
+        if (renewed) next()
+        else finalError()
+      })
     }
     if (channel.temporary) {
       if (fresh) session.resetLinks()
@@ -755,24 +792,10 @@ export default function VideoPlayer({
     // Queda com o canal no ar. A origem que reinicia volta em segundos: reabrir
     // o mesmo caminho é mais rápido que descer para o relay ou o FFmpeg, e não
     // deixa o canal preso num caminho pior.
-    let renewing = false
     const lost = (reason?: string, stoppedAt?: number) => {
-      if (!stillCurrent() || renewing) return
+      if (!stillCurrent()) return
       if (recorded()) recording = true
       whenPlaying(() => {
-        if (channel.temporary && !recording) {
-          // Com crédito de vídeo estável, `insist` refaz a carga inteira. Sem
-          // ele, desce ao próximo caminho da fonte, também com link novo.
-          if (session.dropped(session.now(), stoppedAt)) { insist(() => {}, reason); return }
-          renewing = true
-          void renewLink().then(renewed => {
-            renewing = false
-            if (!stillCurrent()) return
-            if (renewed) recoverLive(reason)
-            else finalError(reason)
-          })
-          return
-        }
         if (!recording && reopenPath && session.dropped(session.now(), stoppedAt)) insist(reopenPath, reason)
         else recoverLive(reason)
       })
@@ -834,6 +857,7 @@ export default function VideoPlayer({
           startupMs: performance.now() - attemptRef.current.start,
         })
       }
+      aired = true
       if (isVod || monitoringLive) return
       monitoringLive = true
       if (recorded()) recording = true
@@ -905,14 +929,15 @@ export default function VideoPlayer({
       playRequested = false
       originRefusing = false
       whenPlaying(() => {
-        if (navigator.onLine === false) afterNetwork(open, 0)
-        else open()
+        if (navigator.onLine === false) afterNetwork(() => descend(open), 0)
+        else descend(open)
       })
     }
 
-    const tryMpegTs = async (src: string, onFail: () => void, relay?: string) => {
+    const tryMpegTs = async (address: string, onFail: () => void, relay?: string) => {
       const mpegts = await loadMpegts()
       if (!stillCurrent()) return
+      const src = currentAddress(address)
       if (!mpegts.isSupported()) {
         onFail(); return
       }
@@ -933,7 +958,7 @@ export default function VideoPlayer({
         if (mpegtsRef.current) { destroyMpegts(mpegtsRef.current); mpegtsRef.current = null }
         recoverLive = finalError
         if (network && relay) viaProxy(src, 'mse', () => { void tryMpegTs(relay, onFail) })
-        else onFail()
+        else descend(onFail)
       }
       recoverLive = () => failOnce()
       reopenPath = fail => { void tryMpegTs(src, fail, relay) }
@@ -1024,9 +1049,10 @@ export default function VideoPlayer({
       })
     }
 
-    const tryHls = async (src: string, onFail: () => void, onUnsupported = onFail, relay?: string, repeated = false) => {
+    const tryHls = async (address: string, onFail: () => void, onUnsupported = onFail, relay?: string, repeated = false) => {
       const Hls = await loadHls()
       if (!stillCurrent()) return
+      const src = currentAddress(address)
       if (!Hls.isSupported()) { onFail(); return }
       video.dataset.streamEngine = src.includes('/stream-transcode?') ? 'hls-ffmpeg' : 'hls'
       let failed = false
@@ -1037,14 +1063,14 @@ export default function VideoPlayer({
           startupTimer = null
         }
       }
-      const failOnce = (fallback = onFail) => {
+      const failOnce = (fallback = onFail, step = descend) => {
         if (failed || !stillCurrent()) return
         failed = true
         clearStartupTimer()
         if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null }
         for (const cleanup of loadCleanupRef.current.splice(0)) cleanup()
         recoverLive = finalError
-        fallback()
+        step(fallback)
       }
       // Live travado ou encerrado tenta o próximo caminho da mesma fonte.
       recoverLive = () => failOnce()
@@ -1055,7 +1081,8 @@ export default function VideoPlayer({
       stallTimeoutMs = converted ? LIVE_STALL_TIMEOUT_MS : DIRECT_STALL_TIMEOUT_MS
       const networkFailure = () => {
         if (!relay) { failOnce(); return }
-        failOnce(() => viaProxy(src, 'mse', () => { void tryHls(relay, onFail, onUnsupported) }))
+        // `viaProxy` pede o link depois de uma pausa ou da volta da rede.
+        failOnce(() => viaProxy(src, 'mse', () => { void tryHls(relay, onFail, onUnsupported) }), run => run())
       }
       const webTranscode = converted && !isElectron() && src.includes(`&clientId=${clientId}`)
       const hls = new Hls({
@@ -1114,7 +1141,7 @@ export default function VideoPlayer({
         setHlsLevels(data.levels.map(l => ({ height: l.height ?? 0, bitrate: l.bitrate ?? 0 })))
         setHlsCurrentLevel(-1)
         startPlayback()
-        startupTimer ??= window.setTimeout(failOnce, 8000)
+        startupTimer ??= window.setTimeout(() => failOnce(), 8000)
       })
       hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_e, data) => {
         const options = audioOptions(data.audioTracks)
@@ -1178,7 +1205,8 @@ export default function VideoPlayer({
       })
     }
 
-    const tryNative = (src: string, onFail: () => void, timeoutMs = 10000, retries = 0, noPicture?: () => void, relay?: string) => {
+    const tryNative = (address: string, onFail: () => void, timeoutMs = 10000, retries = 0, noPicture?: () => void, relay?: string) => {
+      const src = currentAddress(address)
       let failed = false
       let ready = false
       // A duração da saída do FFmpeg nada diz da transmissão; só a lista HLS diz
@@ -1225,7 +1253,7 @@ export default function VideoPlayer({
           tryNative(src, onFail, timeoutMs, retries - 1, noPicture)
           return
         }
-        onFail()
+        descend(onFail)
       }
       const onMediaError = () => { if (monitoringLive && !relay) lost(); else onErr(false) }
       // Metadados não comprovam decodificação; erros posteriores ainda precisam do fallback.
@@ -1254,7 +1282,7 @@ export default function VideoPlayer({
           if (failed || !stillCurrent()) return
           failed = true
           cleanup()
-          noPicture()
+          descend(noPicture)
         }))
       }
       loadCleanupRef.current.push(cleanup)
@@ -1266,9 +1294,10 @@ export default function VideoPlayer({
       startPlayback()
     }
 
-    const tryDash = async (src: string, onFail: (drm?: boolean) => void) => {
+    const tryDash = async (address: string, onFail: (drm?: boolean) => void) => {
       const dashjs = await loadDashjs()
       if (!stillCurrent()) return
+      const src = currentAddress(address)
       let failed = false
       // Referência local: os handlers abaixo podem disparar durante o próprio
       // initialize(), antes de dashRef receber o player. Liberar pelo ref
@@ -1289,7 +1318,8 @@ export default function VideoPlayer({
         if (dashRef.current === player) dashRef.current = null
         destroyDash(player)
         player = null
-        onFail(drm)
+        if (drm) onFail(true)
+        else descend(() => onFail())
       }
       recoverLive = () => failOnce()
       reopenPath = fail => { void tryDash(src, drm => { if (drm) onFail(true); else fail() }) }
@@ -1517,7 +1547,7 @@ export default function VideoPlayer({
       const original = negotiatedFrom
       playHls(() => {
         setConnectionNote(prev => `${prev} · HLS falhou, voltando ao MPEG-TS`)
-        playMpegTs(negotiatedFrom ?? original)
+        playMpegTs(original)
       })
     } else if (effectiveKind === 'hls') {
       if (isElectron()) {
