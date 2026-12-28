@@ -29,7 +29,7 @@ runs em produção fica no backlog local.
 - [ ] [PIPE-07](PIPE-07-catalog-persist-cost.md): Custo de catálogo e serialização no merge e no normalize
 - [x] [PIPE-08](PIPE-08-consumption-quality.md): Qualidade de consumo: startup, logos, EPG e VOD
 - [ ] [PIPE-09](PIPE-09-notice-slates.md): Placa de aviso não passa como canal no ar
-- [ ] [PIPE-10](PIPE-10-batch-deadline-legacy.md): Prazo do lote vale também sem `on_live`
+- [x] [PIPE-10](PIPE-10-batch-deadline-legacy.md): Prazo do lote vale também sem `on_live`
 
 ## Critérios de aceite
 

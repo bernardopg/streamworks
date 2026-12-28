@@ -37,11 +37,11 @@ celular. Desenho, medições e ordem no [plano](../../docs/platforms/android-tv-
 - [x] [ATV-16](ATV-16-tv-home-defects.md): Defeitos da tela inicial na TV vistos na caixa em 2026-12-13
 - [ ] [ATV-17](ATV-17-hub-parity-live-home.md): Paridade com o Hub: "No ar agora" e início com favoritos e recentes
 - [ ] [ATV-18](ATV-18-state-based-textfield.md): Campos de texto no BasicTextField com TextFieldState
-- [ ] [ATV-19](ATV-19-tv-search-focus.md): Busca na TV: foco vai para os resultados e teclado físico digita
-- [ ] [ATV-20](ATV-20-connections-copy-focus.md): Conexões: foco visível nos botões e textos sem termo técnico
-- [ ] [ATV-21](ATV-21-refresh-feedback-active-chip.md): Atualizar dá retorno e o chip da categoria ativa fica visível
-- [ ] [ATV-22](ATV-22-standalone-catalog-build.md): Montagem do catálogo no aparelho em segundos, não em meia hora
-- [ ] [ATV-23](ATV-23-series-page-art-episodes.md): Página da série com capa e nome dos episódios
+- [x] [ATV-19](ATV-19-tv-search-focus.md): Busca na TV: foco vai para os resultados e teclado físico digita
+- [x] [ATV-20](ATV-20-connections-copy-focus.md): Conexões: foco visível nos botões e textos sem termo técnico
+- [x] [ATV-21](ATV-21-refresh-feedback-active-chip.md): Atualizar dá retorno e o chip da categoria ativa fica visível
+- [x] [ATV-22](ATV-22-standalone-catalog-build.md): Montagem do catálogo no aparelho em segundos, não em meia hora
+- [x] [ATV-23](ATV-23-series-page-art-episodes.md): Página da série com capa e nome dos episódios
 - [ ] [ATV-24](ATV-24-release-visual-check.md): Inspeção visual da candidata à 1.28.0 na TV
 - [ ] [ATV-25](ATV-25-debug-build-codec-crash.md): App de depuração fecha num canal que a versão de publicação toca
 

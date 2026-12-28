@@ -1,7 +1,7 @@
 ---
 id: CAT-09
 title: "Cinema e Programas abrem pelo que interessa, não por símbolos"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: CAT-00
 priority: High
@@ -26,7 +26,7 @@ Cinema abre em ordem alfabética, começando por títulos com "#". Programas com
 - [x] Teste: a primeira página só tem título com capa, quando houver bastante. — `test_first_page_has_only_covers_when_there_are_enough`.
 - [x] Teste: nenhuma repetição ou falta entre páginas. — `test_pages_neither_repeat_nor_skip`.
 - [x] Hub e Android mostram a mesma primeira página. — o app usa a ordem do servidor e oferece Destaques e A–Z.
-- [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
+- [x] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`. — PRs #306, #307 e #310, CI verde.
 
 ## Notas
 

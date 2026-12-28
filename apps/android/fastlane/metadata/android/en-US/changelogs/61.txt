@@ -1,0 +1,1 @@
+StreamWorks 1.28.0 opens faster and builds the catalog on a TV box in about one minute. Cinema starts with highlights, shows series art and episode names, and plays the next episode. Add-ons install on TV by QR or short code. The player switches channels from a side list or the number keys, and search covers channels, movies and series.

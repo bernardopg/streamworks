@@ -43,8 +43,8 @@ nem distribui addons. Desenho em [addons.md](../../docs/architecture/addons.md).
 - [ ] [ADD-21](ADD-21-acestream-usenet.md): AceStream e Usenet (NZB) como tipos de stream
 - [x] [ADD-22](ADD-22-saimo-android.md): Android: lista do Saimo e fontes alternativas no aparelho
 - [x] [ADD-23](ADD-23-cinema-sections.md): Seções do Cinema: Animes, Doramas, Novelas, Novelinhas e Desenhos
-- [ ] [ADD-24](ADD-24-slow-addon-notice.md): Addon lento avisa e entra quando responde
-- [ ] [ADD-25](ADD-25-source-names-in-player.md): Ajustes do player mostram idioma e qualidade de cada fonte
+- [x] [ADD-24](ADD-24-slow-addon-notice.md): Addon lento avisa e entra quando responde
+- [x] [ADD-25](ADD-25-source-names-in-player.md): Ajustes do player mostram idioma e qualidade de cada fonte
 
 ## Critérios de aceite
 

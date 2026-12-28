@@ -1,7 +1,7 @@
 ---
 id: CAT-12
 title: "América Latina e Canais Oficiais deixam de ser a mesma lista"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: CAT-00
 priority: Medium
@@ -24,4 +24,4 @@ As duas categorias mostram quase os mesmos canais. (Achado 22.)
 
 - [x] Teste mede a interseção das duas listas em catálogo sintético. — `tests/test_shelf_overlap.py`.
 - [x] Hub e Android com as mesmas categorias. — o mesmo teste compara os perfis das duas prateleiras.
-- [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
+- [x] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`. — PR #306, CI verde.

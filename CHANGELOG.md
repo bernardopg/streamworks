@@ -7,6 +7,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.28.0] - 2026-12-28
+
 ### Adicionado
 
 - Android: o app abre mais rápido desde a instalação, com um perfil do que é
@@ -60,7 +62,6 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   classificação, as fontes por idioma e qualidade e títulos parecidos.
 - Android: a busca junta canais, filmes e séries, com buscas recentes e
   sugestões por categoria.
-
 - Hub: Configurações mostra as alterações que ainda não chegaram à máquina que
   roda os jobs e as que foram recusadas, com o motivo.
 - Cinema: nas fileiras dos addons, o cartão diz quando o título está no catálogo
@@ -75,7 +76,6 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Hub: o player troca a faixa de áudio (dublado, original) em canais HLS e DASH
   e em filmes, inclusive nos convertidos, e lembra a língua para o próximo
   título. Antes tocava sempre a primeira faixa.
-
 - Android TV: os números do controle trocam para o canal daquela posição na
   lista, com o nome na tela antes da troca.
 - Android: rádio mostra a logo e o nome da estação no player, em vez da tela
@@ -134,6 +134,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Android TV: o resultado em foco na busca não fica mais cortado sob o campo.
 - Android TV: quando um addon responde após "Tentar de novo", o foco vai para o
   primeiro título, e no Cinema o cartão em foco cabe inteiro na tela.
+- Android TV: canal fora do ar não prende mais quem assiste. Na tela de erro, as
+  teclas de canal e as setas para cima e para baixo vão ao canal vizinho.
 - Android: fontes de addon com o mesmo nome ganham número na lista do player.
 - Android: episódio cujo nome só repete o da série ("Série_ Título S01E03")
   aparece como "Episódio 3".

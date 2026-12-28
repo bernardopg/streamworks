@@ -26,7 +26,7 @@ No celular e na TV, com o controle. Com servidor o app usa o agregador; standalo
 
 ## Critérios de aceite
 
-- [ ] Na caixa MXQ, só com o controle: instalar por código, abrir um título e tocar um stream `url`.
+- [x] Na caixa MXQ, só com o controle: instalar por código, abrir um título e tocar um stream `url`. — 2026-12-28: addon público instalado por código, 243 títulos no Cinema, ficha aberta e filme tocando na quarta fonte, com troca automática; fonte reportada e addon removido.
 - [x] Standalone (sem servidor) instala e toca o mesmo addon sintético. — 2026-12-08, emulador de celular API 37: addon de exemplo recusado com a rede local bloqueada, instalado depois de liberar, filme tocando (PLAYING).
 - [ ] `testDebugUnitTest lintDebug assembleDebug` verdes; testes instrumentados da tela com addon sintético local.
 - [ ] PSS e quadros lentos na caixa sem regressão frente à linha de base da ATV-09.

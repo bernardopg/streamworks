@@ -1,7 +1,7 @@
 ---
 id: ATV-21
 title: "Atualizar dá retorno e o chip da categoria ativa fica visível"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: ATV-00
 priority: Medium
@@ -24,5 +24,5 @@ O botão Atualizar não mostra que começou nem que terminou. Em categorias do f
 
 - [x] Teste Compose dos três resultados do Atualizar. — `CatalogFeedbackTest`.
 - [x] Teste Compose: com a última categoria ativa, o chip dela está na tela. — `CatalogFeedbackTest`.
-- [ ] Celular sem regressão.
-- [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
+- [x] Celular sem regressão. — 2026-12-28, Moto G7: Início, Ao vivo, Cinema, Minha lista, Buscar e Configurações.
+- [x] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`. — PR #307, CI verde.

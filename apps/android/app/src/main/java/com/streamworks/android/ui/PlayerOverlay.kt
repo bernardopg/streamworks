@@ -538,6 +538,7 @@ fun PlayerOverlay(
                             Modifier
                                 .fillMaxSize()
                                 .background(Color(0xE6000000))
+                                .errorZapKeys(zap)
                                 .padding(20.dp),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally,

@@ -1,7 +1,7 @@
 ---
 id: ADD-24
 title: "Addon lento avisa e entra quando responde"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: ADD-00
 priority: High
@@ -26,4 +26,4 @@ Na aba Addons, a primeira abertura trouxe 222 títulos e a segunda 443: o catál
 - [x] Teste do agregador com um addon sintético lento e um que falha. — `test_search_names_the_slow_and_the_broken_addon`.
 - [x] Exemplo de contrato em `tests/fixtures/contracts/`. — `addons-catalog-late.json`, `addons-search-late.json`, `addons-catalogs-paused.json`.
 - [x] Teste do aviso no Hub e no Android. — `AddonRetryTest` no Android; testes da busca e do Cinema no Hub.
-- [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
+- [x] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`. — PRs #306 e #307, CI verde.

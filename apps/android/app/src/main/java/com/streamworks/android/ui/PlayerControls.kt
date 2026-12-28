@@ -697,3 +697,18 @@ internal class RotationController(private val activity: Activity) {
         activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 }
+
+/**
+ * Trocar de canal na tela de erro: os controles saem dela, e o canal fora do ar
+ * prendia quem assiste até fechar o player. Os botões ficam numa linha só, então
+ * cima e baixo continuam livres para o canal, como no vídeo.
+ */
+internal fun Modifier.errorZapKeys(onZap: ((Int) -> Unit)?): Modifier = if (onZap == null) this else onKeyEvent { event ->
+    val step = when (playerKeyAction(event.key.nativeKeyCode, navigating = false, seekable = false, canZap = true)) {
+        PlayerKeyAction.CHANNEL_NEXT -> 1
+        PlayerKeyAction.CHANNEL_PREVIOUS -> -1
+        else -> return@onKeyEvent false
+    }
+    if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) onZap(step)
+    true
+}

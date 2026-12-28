@@ -1,7 +1,7 @@
 ---
 id: CAT-10
 title: "Esportes não mostra jogo encerrado e o contador não muda ao abrir"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: CAT-00
 priority: High
@@ -24,4 +24,4 @@ Esportes abre com jogos já encerrados, sem logo. O contador do chip vai de 109 
 
 - [x] Testes com nomes sintéticos: passado, em andamento, futuro e sem data, inclusive virada de ano e fuso. — `test_index_hides_only_finished_events`, `test_missing_year_is_the_nearest_across_new_year`.
 - [x] Teste: contador do chip igual ao total da lista. — `CatalogFeedbackTest`.
-- [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
+- [x] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`. — PRs #306 e #307, CI verde.
