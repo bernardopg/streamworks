@@ -26,7 +26,7 @@ import re
 import socket
 import ssl
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import BinaryIO
 from urllib.parse import urljoin, urlsplit
 
@@ -45,6 +45,9 @@ ERROR_MESSAGES = {
     "network": "não foi possível conectar ao addon",
     "invalid": "o addon respondeu algo que não é o esperado",
     "circuit": "addon em pausa depois de falhas seguidas",
+    # Portal Stalker (ADD-09): quem fala com ele é ``addon_stalker``.
+    "portal_refused": "o portal recusou este MAC ou a conta está bloqueada",
+    "portal_invalid": "o portal respondeu algo que não é o esperado",
 }
 
 Resolver = Callable[[str, int], list[str]]
@@ -217,6 +220,19 @@ def parse_max_age(cache_control: str | None) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def _same_service(url: str, other: str) -> bool:
+    """``other`` é o mesmo servidor de ``url``, sem perder o TLS?"""
+    first, second = urlsplit(url), urlsplit(other)
+    if first.hostname != second.hostname:
+        return False
+    return (first.scheme, first.port) == (second.scheme, second.port) or (
+        first.scheme == "http"
+        and second.scheme == "https"
+        and first.port in {None, 80}
+        and second.port in {None, 443}
+    )
+
+
 def _get(
     url: str,
     sink: Callable[[bytes], object],
@@ -228,8 +244,13 @@ def _get(
     clock: Callable[[], float],
     allow_http: bool,
     accept: str,
+    headers: Mapping[str, str] | None = None,
 ) -> int | None:
-    """``GET url`` entregando o corpo a ``sink``; devolve o ``max-age``."""
+    """``GET url`` entregando o corpo a ``sink``; devolve o ``max-age``.
+
+    ``headers`` pode levar credencial (portal Stalker): só vai ao servidor de
+    ``url``, e um redirecionamento para outro perde esses cabeçalhos.
+    """
     hosts = allowed_hosts() if allowed is None else allowed
     deadline = clock() + timeout
     current = url
@@ -249,6 +270,7 @@ def _get(
             if tls
             else _PinnedHTTPConnection(host, port, addresses, remaining)
         )
+        response: http.client.HTTPResponse | None = None
         try:
             connection.request(
                 "GET",
@@ -257,6 +279,7 @@ def _get(
                     "User-Agent": USER_AGENT,
                     "Accept": accept,
                     "Accept-Encoding": "identity",
+                    **(headers or {}),
                 },
             )
             response = connection.getresponse()
@@ -264,7 +287,10 @@ def _get(
                 # O destino é conferido no próximo giro como qualquer URL:
                 # https, DNS público e conexão no endereço conferido.
                 try:
+                    previous = current
                     current = urljoin(current, response.getheader("Location") or "")
+                    if headers and not _same_service(previous, current):
+                        headers = None
                 except ValueError as exc:
                     # Location malformado pode falhar antes de checked_address.
                     raise AddonFetchError("blocked") from exc
@@ -291,6 +317,10 @@ def _get(
         except (OSError, http.client.HTTPException) as exc:
             raise AddonFetchError("network") from exc
         finally:
+            # Sem ``keep-alive`` o socket é da resposta: fechar só a conexão o
+            # deixava aberto até o coletor passar, quando o corpo não foi lido.
+            if response is not None:
+                response.close()
             connection.close()
     raise AddonFetchError("redirect")
 
@@ -329,6 +359,7 @@ def download(
     allowed: frozenset[str] | None = None,
     resolver: Resolver = _resolve,
     clock: Callable[[], float] = time.monotonic,
+    headers: Mapping[str, str] | None = None,
 ) -> None:
     """``GET url`` gravando em ``target``, sem guardar o corpo na memória.
 
@@ -347,4 +378,5 @@ def download(
         clock=clock,
         allow_http=True,
         accept="*/*",
+        headers=headers,
     )
