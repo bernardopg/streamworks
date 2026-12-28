@@ -196,7 +196,11 @@ class Tracker:
         self._deliver_lock = threading.Lock()
         self._ready = False
         self._logins: dict[str, _Login] = {}
-        self._watchlists: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        #: Preso à conexão que o pediu: ``serviço -> (owner, hora, títulos)``.
+        self._watchlists: dict[str, tuple[str, float, list[dict[str, Any]]]] = {}
+        #: Fechado durante cada entrega. Pausar, trocar e desconectar esperam por
+        #: ele: quando terminam, nenhum scrobble da conta anterior sai mais.
+        self._gate = threading.Lock()
         #: Até quando cada serviço pediu (ou precisa de) silêncio.
         self._hold: dict[str, float] = {}
         self._wake = threading.Event()
@@ -348,7 +352,7 @@ class Tracker:
         return int(self._clock()) + tokens.expires_in if tokens.expires_in else 0
 
     def _save(self, service: str, tokens: Tokens, identity: str) -> None:
-        with self._connect() as db:
+        with self._gate, self._connect() as db:
             previous = db.execute(
                 "SELECT owner, identity FROM accounts WHERE service = ?", (service,)
             ).fetchone()
@@ -385,7 +389,7 @@ class Tracker:
             raise TrackingError("enabled deve ser verdadeiro ou falso")
         if self._account(service.id) is None:
             raise TrackingError("conta não conectada", HTTPStatus.CONFLICT)
-        with self._connect() as db:
+        with self._gate, self._connect() as db:
             db.execute(
                 "UPDATE accounts SET enabled = ? WHERE service = ?",
                 (int(enabled), service.id),
@@ -403,7 +407,7 @@ class Tracker:
             self._watchlists.pop(service.id, None)
             if not self.db_path.exists():
                 return
-            with self._connect() as db:
+            with self._gate, self._connect() as db:
                 for table in ("accounts", "queue", "done"):
                     db.execute(
                         f"DELETE FROM {table} WHERE service = ?",  # noqa: S608
@@ -415,20 +419,23 @@ class Tracker:
 
     # -- credencial --------------------------------------------------------
 
-    def _token(self, service: _Service, *, rejected: str = "", owner: str = "") -> str:
+    def _check(self, service: str, owner: str) -> sqlite3.Row:
+        """A conta, se ainda é a mesma conexão e está ligada."""
+        row = self._account(service)
+        if row is None or not row["enabled"] or row["owner"] != owner:
+            raise ServiceError("paused")
+        return row
+
+    def _token(self, service: _Service, owner: str, rejected: str = "") -> str:
         """Token de acesso válido, renovado quando está para vencer.
 
         ``rejected`` é o token que o serviço acabou de recusar: se outra thread
         já o trocou, vale o novo, sem gastar o ``refresh_token`` outra vez.
-        ``owner`` é a conexão dona do evento: outra conta não o entrega.
+        ``owner`` é a conexão dona do pedido: outra conta não o atende.
         """
         with self._token_lock:
-            row = self._account(service.id)
-            if row is not None and (
-                not row["enabled"] or (owner and row["owner"] != owner)
-            ):
-                raise ServiceError("paused")
-            if row is None or row["needs_login"]:
+            row = self._check(service.id, owner)
+            if row["needs_login"]:
                 raise ServiceError("auth")
             stale = 0 < row["expires_at"] <= self._clock() + REFRESH_BEFORE
             if not stale and row["access"] != rejected:
@@ -437,42 +444,48 @@ class Tracker:
                 raise ServiceError("auth")
             tokens = service.refresh(row["refresh"])
             with self._connect() as db:
+                # Guardado mesmo se a conta foi pausada enquanto isso: o
+                # ``refresh_token`` anterior já não vale.
                 db.execute(
                     "UPDATE accounts SET access = ?, refresh = ?, expires_at = ? "
-                    "WHERE service = ?",
+                    "WHERE service = ? AND owner = ?",
                     (
                         tokens.access,
                         tokens.refresh or row["refresh"],
                         self._expires_at(tokens),
                         service.id,
+                        owner,
                     ),
                 )
+            self._check(service.id, owner)
             return tokens.access
 
     def _authorized(
-        self, service: _Service, call: Callable[[str], Any], owner: str = ""
+        self, service: _Service, owner: str, call: Callable[[str], Any]
     ) -> Any:
         """``call(token)``; um 401 renova o token e tenta uma vez mais."""
-        token = ""
         try:
-            token = self._token(service, owner=owner)
+            token = self._token(service, owner)
             try:
                 return call(token)
             except ServiceError as exc:
                 if exc.category != "auth":
                     raise
-                return call(self._token(service, rejected=token, owner=owner))
+                return call(self._token(service, owner, rejected=token))
         except ServiceError as exc:
             if exc.category == "auth":
-                self._note(service.id, "auth", needs_login=True)
+                self._note(service.id, owner, "auth", needs_login=True)
             raise
 
-    def _note(self, service: str, error: str, *, needs_login: bool = False) -> None:
+    def _note(
+        self, service: str, owner: str, error: str, *, needs_login: bool = False
+    ) -> None:
         with self._connect() as db:
+            # Uma resposta atrasada da conta anterior não marca a de agora.
             db.execute(
                 "UPDATE accounts SET last_error = ?, "
-                "needs_login = MAX(needs_login, ?) WHERE service = ?",
-                (error, int(needs_login), service),
+                "needs_login = MAX(needs_login, ?) WHERE service = ? AND owner = ?",
+                (error, int(needs_login), service, owner),
             )
 
     # -- lista para assistir -----------------------------------------------
@@ -484,12 +497,29 @@ class Tracker:
             raise TrackingError("conta não conectada", HTTPStatus.CONFLICT)
         if not account["enabled"]:
             raise TrackingError("conta pausada", HTTPStatus.CONFLICT)
+        owner = str(account["owner"])
         now = self._clock()
         cached = self._watchlists.get(service.id)
-        if cached and now - cached[0] < WATCHLIST_TTL:
-            return cached[1]
-        items: list[dict[str, Any]] = self._authorized(service, service.watchlist)
-        self._watchlists[service.id] = (now, items)
+        if cached and cached[0] == owner and now - cached[1] < WATCHLIST_TTL:
+            return cached[2]
+
+        def check() -> None:
+            self._check(service.id, owner)
+
+        try:
+            items: list[dict[str, Any]] = self._authorized(
+                service, owner, lambda token: service.watchlist(token, check)
+            )
+            # A conta pode ter sido trocada enquanto o serviço respondia: a lista
+            # de uma pessoa não vai para a tela nem para o cache da outra.
+            check()
+        except ServiceError as exc:
+            if exc.category != "paused":
+                raise
+            raise TrackingError(
+                "a conta mudou durante a consulta: tente de novo", HTTPStatus.CONFLICT
+            ) from exc
+        self._watchlists[service.id] = (owner, now, items)
         return items
 
     # -- fila --------------------------------------------------------------
@@ -609,13 +639,16 @@ class Tracker:
 
     def _deliver(self, row: sqlite3.Row) -> None:
         service = self.services[row["service"]]
+        owner = row["owner"]
         title = json.loads(row["payload"])
+
+        def send(token: str) -> None:
+            with self._gate:
+                self._check(service.id, owner)
+                service.scrobble(token, row["action"], title)
+
         try:
-            self._authorized(
-                service,
-                lambda token: service.scrobble(token, row["action"], title),
-                row["owner"],
-            )
+            self._authorized(service, owner, send)
         except ServiceError as exc:
             if exc.category == "auth":
                 return
@@ -623,12 +656,12 @@ class Tracker:
                 # Pausada ou trocada depois de o evento sair da fila.
                 self._forget(row)
                 return
-            self._note(service.id, exc.category)
+            self._note(service.id, owner, exc.category)
             if exc.retry:
                 self._postpone(row, exc)
                 return
         else:
-            self._note(service.id, "")
+            self._note(service.id, owner, "")
         self._forget(row)
 
     def _forget(self, row: sqlite3.Row) -> None:

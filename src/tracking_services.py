@@ -257,8 +257,8 @@ class _Service(ABC):
         """Envia ``start``, ``pause`` ou ``stop`` de um título identificado."""
 
     @abstractmethod
-    def watchlist(self, token: str) -> list[dict[str, Any]]:
-        """Títulos que a pessoa marcou para assistir."""
+    def watchlist(self, token: str, check: Callable[[], None]) -> list[dict[str, Any]]:
+        """Títulos marcados para assistir; ``check`` roda antes de cada pedido."""
 
 
 def _tokens(body: Any) -> Tokens:
@@ -382,12 +382,13 @@ class Trakt(_Service):
         if status != 409:
             self._check(status, headers)
 
-    def watchlist(self, token: str) -> list[dict[str, Any]]:
+    def watchlist(self, token: str, check: Callable[[], None]) -> list[dict[str, Any]]:
         found: list[dict[str, Any]] = []
         for kind, group, field in (
             ("movie", "movies", "movie"),
             ("series", "shows", "show"),
         ):
+            check()
             status, headers, body = self._call(
                 "GET",
                 f"{self.api}/sync/watchlist/{group}?page=1&limit=100",
@@ -498,13 +499,14 @@ class Simkl(_Service):
             raise ServiceError("rate_limit", retry=True, retry_after=20)
         self._check(status, headers)
 
-    def watchlist(self, token: str) -> list[dict[str, Any]]:
+    def watchlist(self, token: str, check: Callable[[], None]) -> list[dict[str, Any]]:
         found: list[dict[str, Any]] = []
         for kind, group, field in (
             ("movie", "movies", "movie"),
             ("series", "shows", "show"),
             ("series", "anime", "show"),
         ):
+            check()
             status, headers, body = self._call(
                 "GET",
                 self._url(f"/sync/all-items/{group}/plantowatch"),

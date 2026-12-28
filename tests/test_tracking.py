@@ -587,10 +587,11 @@ def test_outage_during_renewal_does_not_disconnect(tracker, service, clock) -> N
 def test_parallel_requests_renew_the_token_once(tracker, service, clock) -> None:
     login(tracker, service, clock)
     trakt = tracker.services["trakt"]
+    owner = tracker._account("trakt")["owner"]
     found = []
     workers = [
         threading.Thread(
-            target=lambda: found.append(tracker._token(trakt, rejected=ACCESS))
+            target=lambda: found.append(tracker._token(trakt, owner, rejected=ACCESS))
         )
         for _ in range(4)
     ]
@@ -763,6 +764,101 @@ def test_cached_watchlist_is_not_served_while_paused(tracker, service, clock) ->
     tracker.update("trakt", False)
     with pytest.raises(tracking.TrackingError, match="pausada"):
         tracker.watchlist("trakt")
+
+
+@pytest.mark.parametrize("name", ["trakt", "simkl"])
+def test_late_watchlist_of_the_previous_account_is_dropped(
+    tracker, service, clock, name
+) -> None:
+    login(tracker, service, clock, name)
+    kind = type(tracker.services[name])
+    original = kind.watchlist
+
+    def slow(self, token, check):
+        found = original(self, token, check)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(kind, "watchlist", original)
+            service.account = "conta-sintetica-b"
+            login(tracker, service, clock, name)
+        return found
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(kind, "watchlist", slow)
+        with pytest.raises(tracking.TrackingError, match="conta mudou"):
+            tracker.watchlist(name)
+    path = "/sync/watchlist/movies" if name == "trakt" else "/sync/all-items/movies"
+    calls = sum(path in item for item in paths(service))
+    assert tracker.watchlist(name)[0]["title"] == "Lua"
+    # A lista da conta nova foi pedida de novo, não lida do cache.
+    assert sum(path in item for item in paths(service)) == calls + 1
+    assert not state(tracker, name)["needs_login"]
+
+
+def test_watchlist_stops_between_requests_when_paused(tracker, service, clock) -> None:
+    login(tracker, service, clock)
+    original = service.answer
+
+    def answer(method, path, body, bearer):
+        if path == "/sync/watchlist/movies":
+            tracker.update("trakt", False)
+        return original(method, path, body, bearer)
+
+    service.answer = answer
+    with pytest.raises(tracking.TrackingError, match="conta mudou"):
+        tracker.watchlist("trakt")
+    assert "/sync/watchlist/shows" not in paths(service)
+
+
+@pytest.mark.parametrize("change", ["pausa", "troca"])
+@pytest.mark.parametrize("reason", ["vencido", "recusado"])
+def test_change_during_the_renewal_stops_the_delivery(
+    tracker, service, clock, monkeypatch, change, reason
+) -> None:
+    service.expires_in = 60 if reason == "vencido" else 604800
+    login(tracker, service, clock)
+    if reason == "recusado":
+        service.fail("/scrobble/", (401, None, {}))
+    tracker.scrobble(event("stop", 95))
+    original = Trakt.refresh
+
+    def refresh(self, token):
+        tokens = original(self, token)
+        if change == "pausa":
+            tracker.update("trakt", False)
+        else:
+            with tracker._connect() as db:
+                db.execute("UPDATE accounts SET owner = 'outra'")
+        return tokens
+
+    monkeypatch.setattr(Trakt, "refresh", refresh)
+    tracker.deliver_due()
+    assert service.scrobbles == []
+    assert state(tracker)["pending"] == 0 and not state(tracker)["needs_login"]
+
+
+def test_pause_waits_for_the_delivery_in_progress(tracker, service, clock) -> None:
+    """Quando ``update`` volta, nada mais sai."""
+    login(tracker, service, clock)
+    tracker.scrobble(event("stop", 95))
+    service.fail("/scrobble/", "slow")
+    delivery = threading.Thread(target=tracker.deliver_due)
+    delivery.start()
+    while "/scrobble/stop" not in paths(service):
+        time.sleep(0.005)
+    pause = threading.Thread(target=tracker.update, args=("trakt", False))
+    pause.start()
+    pause.join(timeout=0.2)
+    assert pause.is_alive()
+    service.release.set()
+    pause.join(timeout=5)
+    delivery.join(timeout=5)
+    assert not state(tracker)["enabled"]
+
+
+def test_late_error_does_not_mark_the_new_account(tracker, service, clock) -> None:
+    login(tracker, service, clock)
+    tracker._note("trakt", "conexao-anterior", "auth", needs_login=True)
+    assert not state(tracker)["needs_login"] and state(tracker)["error"] == ""
 
 
 def test_cancelling_a_new_login_keeps_the_account(tracker, service, clock) -> None:
