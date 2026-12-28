@@ -1535,5 +1535,8 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   hora.
 - Esperado: ao voltar para Ao vivo, "Esportes a seguir" começa no primeiro
   canal. Observado: depois de a ordem mudar, a fileira abre rolada até o fim.
-- Causa provável: a posição segue a chave do primeiro item visível.
-- Situação: aberto, em [ATV-26](../android/ATV-26-row-offset-after-reorder.md).
+- Causa confirmada: a posição segue a chave do primeiro item visível.
+- Correção (2026-12-28): `KeepRowAtStart` pede o começo da fileira quando ela
+  já estava lá e o foco está fora. Regressão em `RowStartTest.kt`,
+  `rowAtTheStartStaysAtTheStart`; falta conferir na caixa
+  ([ATV-26](../android/ATV-26-row-offset-after-reorder.md)).

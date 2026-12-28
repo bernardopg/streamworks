@@ -73,6 +73,7 @@ import com.streamworks.android.catalog.groupName
 import com.streamworks.android.data.GuideEntry
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.flow.collectLatest
 
 // ---- Logo / fallback -----------------------------------------------------
@@ -525,7 +526,11 @@ fun CategoryRail(
     loadGuide: (suspend (List<ChannelGroup>) -> Map<String, GuideEntry>)? = null,
 ) {
     if (groups.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+    val rowFocus = remember { RowFocus() }
+    Column(
+        Modifier.onFocusChanged { rowFocus.inside = it.hasFocus },
+        verticalArrangement = Arrangement.spacedBy(11.dp),
+    ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -542,6 +547,7 @@ fun CategoryRail(
         // cartão dela, não ao que estiver mais perto na vertical.
         val tv = LocalFormFactor.current == FormFactor.TV
         val row = rememberLazyListState()
+        KeepRowAtStart(row, itemKey(groups.first()), rowFocus)
         val guide = remember(groups, loadGuide) { mutableStateOf(emptyMap<String, GuideEntry>()) }
         if (tv && loadGuide != null) LaunchedEffect(row, groups, loadGuide) {
             // Uma janela por lote, sem recompor por pixel nem abrir uma conexão por cartão.

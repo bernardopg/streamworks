@@ -6,6 +6,10 @@ workflow `Release` do GitHub Actions e anexados à GitHub Release, com
 em `apps/android/fastlane/metadata/android/*/changelogs/`. Este documento decide **quais lojas** fazem sentido, em que
 ordem, e os passos concretos — incluindo as mudanças no workflow de release.
 
+Um só APK serve Android 7.0 (API 24) ou mais novo, no celular e na TV. Os
+limites das versões antigas estão em
+[Android 7.0 ou mais novo](android.md#android-70-ou-mais-novo).
+
 ## A restrição que decide tudo
 
 O app embarca `assets/sources.txt` com 88 fontes M3U de terceiros (canais
