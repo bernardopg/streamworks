@@ -1,5 +1,6 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -77,7 +78,7 @@ internal fun TvRail(
     Column(
         Modifier.safeAreaPadding().readingGroup(-1f)
             .width(if (expanded) TV_RAIL_OPEN else TV_RAIL_ICON)
-            .background(SW.Surface, RoundedCornerShape(16.dp))
+            .background(SW.Surface, RoundedCornerShape(Radius.Panel.dp))
             .onFocusChanged {
                 expanded = it.hasFocus
             }
@@ -95,11 +96,11 @@ internal fun TvRail(
             Row(
                 Modifier.fillMaxWidth().height(TV_RAIL_ICON)
                     // Os outros já estão sobre o fundo do trilho.
-                    .then(if (current) Modifier.background(SW.Violet, RoundedCornerShape(12.dp)) else Modifier)
+                    .then(if (current) Modifier.background(SW.Violet, RoundedCornerShape(Radius.Poster.dp)) else Modifier)
                     .testTag("rail-${action.name}")
                     .semantics { selected = current }
                     .focusRequester(rail.targets.getValue(action))
-                    .focusHalo(12)
+                    .focusHalo(Radius.Poster)
                     .clickable { onSelect(action) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -115,6 +116,6 @@ internal fun TvRail(
 internal fun TvSettingsAction(label: String, onClick: () -> Unit) {
     Text(
         label, color = SW.TextPrimary, style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.fillMaxWidth().focusHalo(12).clickable(onClick = onClick).padding(14.dp),
+        modifier = Modifier.fillMaxWidth().focusHalo(Radius.Poster).clickable(onClick = onClick).padding(14.dp),
     )
 }

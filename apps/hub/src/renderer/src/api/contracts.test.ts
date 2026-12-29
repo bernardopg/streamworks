@@ -68,6 +68,18 @@ it('liga catálogo, busca, ficha, reprodução e legenda do addon', async () => 
   expect(await api.sendPlaybackEvents([])).toBe(200)
 })
 
+it('conta debrid: lista, testa e resolve o torrent sem expor a chave', async () => {
+  const { services } = await api.fetchDebridServices()
+  const torbox = services.find(service => service.defined)
+  expect(torbox).toEqual({ id: 'torbox', name: 'TorBox', secret: 'TORBOX_API_KEY', defined: true, cache_check: true })
+  expect(await api.testDebridKey('torbox')).toMatchObject({ name: 'TorBox', expires_at: expect.any(Number) })
+  const contract = JSON.parse(readFileSync(resolve(__dirname, '../../../../../../tests/fixtures/contracts/addons-streams-debrid.json'), 'utf8'))
+  const [stream] = contract.streams as api.AddonStream[]
+  expect(stream).toMatchObject({ playable: false, debrid: { name: 'TorBox', cached: true } })
+  const link = await api.resolveDebrid({ info_hash: stream.info_hash!, file_idx: stream.file_idx!, filename: '', name: 'TorBox' }, new AbortController().signal)
+  expect(link.url).toMatch(/^https:/)
+})
+
 it('adiciona o portal Stalker, que entra desabilitado', async () => {
   const input = { kind: 'stalker', name: 'Meu portal', portal: 'http://portal.invalid/c/', mac: '00:1A:79:AB:CD:EF' } as const
   expect((await api.createAddonList(input)).addon).toMatchObject({ name: 'Meu portal', enabled: false })
@@ -108,4 +120,34 @@ it('reconhece o backend, o job e os ajustes sem expor valores de segredo', async
     expect(secret.defined).toBe(false)
     expect(secret).not.toHaveProperty('value')
   }
+})
+
+it('conecta um servidor remoto, toca pelo proxy e devolve o progresso', async () => {
+  const form = { kind: 'jellyfin', name: 'Casa', url: 'http://jf.invalid', username: 'Ana', password: 'x' } as const
+  expect((await api.testRemoteServer(form)).server.libraries).toContain('Filmes')
+  const added = (await api.addRemoteServer(form)).addon
+  expect(added).toMatchObject({ name: 'Casa', enabled: true })
+  expect((await api.loginRemoteServer(added?.id ?? '', { username: 'Ana', password: 'x' })).ok).toBe(true)
+  const contract = (name: string) => JSON.parse(readFileSync(resolve(__dirname, '../../../../../../tests/fixtures/contracts', name + '.json'), 'utf8'))
+  const [stream] = contract('addons-streams-remote').streams as api.AddonStream[]
+  expect(stream.playable && api.isServerStream(stream.url ?? '')).toBe(true)
+  // O Hub declara `remote=1` (rotas conferidas em client.routes.test.ts); quem não declara recebe o motivo.
+  const [older] = contract('addons-streams-remote-older').streams as api.AddonStream[]
+  expect(older).toMatchObject({ playable: false, reason: expect.stringContaining('atualize o aplicativo') })
+  expect(older.url).toBeUndefined()
+  const [item] = contract('addons-catalog-remote').items as api.AddonItem[]
+  expect(api.listImage(item.poster)).toBe(item.poster)
+  expect(api.serverStreamUrl(stream.url)).toBe(window.location.origin + stream.url)
+  expect(await api.reportRemoteProgress({ stream: stream.url ?? '', event: 'pause', position: 1, duration: 2 }, true)).toBe(true)
+  const servers = contract('addons-with-servers').servers as Record<string, api.RemoteServerInfo>
+  expect(servers[added?.id ?? '']).toMatchObject({ kind: 'jellyfin', credential: true, progress: true })
+  const login = await api.startPlexLogin()
+  expect(login.link).toBe('https://plex.tv/link')
+  expect((await api.fetchPlexLogin(login.flow)).servers).toMatchObject([{ name: 'Casa', owned: true }])
+  await api.cancelPlexLogin(login.flow)
+})
+
+it('o progresso que não chega não derruba a reprodução', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('rede')))
+  expect(await api.reportRemoteProgress({ stream: '/x', event: 'stop', position: 1, duration: 2 })).toBe(false)
 })

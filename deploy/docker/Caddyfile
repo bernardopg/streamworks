@@ -60,10 +60,13 @@
 	# emitir o token; o token padrão só lê. A exceção é receber por código
 	# (addons/pair, pair/status, pair/finish), que não altera o servidor e aceita
 	# o escopo "catalog". Cookie e token de controle não
-	# passam, como nas preferências.
+	# passam, como nas preferências. addons/resolve (ADD-07) devolve o link de um
+	# título pela conta debrid e também aceita o escopo "catalog".
 	@device_addons {
 		path /catalog/api/addons /catalog/api/addons/update /catalog/api/addons/remove /catalog/api/addons/refresh /catalog/api/addons/configure /catalog/api/addons/lists \
-			/catalog/api/addons/pair /catalog/api/addons/pair/status /catalog/api/addons/pair/send /catalog/api/addons/pair/finish
+			/catalog/api/addons/servers /catalog/api/addons/servers/* \
+			/catalog/api/addons/pair /catalog/api/addons/pair/status /catalog/api/addons/pair/send /catalog/api/addons/pair/finish \
+			/catalog/api/addons/resolve
 		method POST
 	}
 	handle @device_addons {
@@ -86,7 +89,7 @@
 	# aceita o bearer com o escopo padrão "catalog". Só POST, corpo pequeno;
 	# cookie e token de controle não passam, como nas preferências.
 	@device_playback {
-		path /catalog/api/playback-events
+		path /catalog/api/playback-events /catalog/api/addons/progress
 		method POST
 	}
 	handle @device_playback {

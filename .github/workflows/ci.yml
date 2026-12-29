@@ -165,8 +165,8 @@ jobs:
       - uses: ./.github/actions/setup-python-env
         with:
           install: ruff
-      - run: ruff check --output-format=github src tests tools
-      - run: ruff format --check src tests tools
+      - run: ruff check --output-format=github src tests tools integrations
+      - run: ruff format --check src tests tools integrations
 
   mypy:
     name: Mypy

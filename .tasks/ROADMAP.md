@@ -55,35 +55,35 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M1 — Cobertura medida e publicada | 3 | 1 | 0 | 75% |
 | M2 — Lacunas de unidade fechadas | 9 | 0 | 0 | 100% |
 | M3 — App completo testado de verdade | 4 | 1 | 4 | 44% |
-| M4 — App Android premium: Android 7+, TV e celular | 19 | 6 | 13 | 50% |
-| M5 — Pipeline em memória limitada | 7 | 1 | 3 | 64% |
+| M4 — App Android premium: Android 7+, TV e celular | 22 | 6 | 11 | 56% |
+| M5 — Pipeline em memória limitada | 8 | 0 | 3 | 73% |
 | M6 — Configuração ao vivo | 7 | 1 | 0 | 88% |
-| M7 — Hub e PWA: plataforma e distribuição | 10 | 2 | 5 | 59% |
-| M8 — Addons, provedores do usuário e servidores remotos | 15 | 4 | 7 | 58% |
-| M9 — Catálogo único classificado e em produção | 12 | 1 | 1 | 86% |
-| M10 — Operação contínua e observável | 4 | 1 | 2 | 57% |
+| M7 — Hub e PWA: plataforma e distribuição | 11 | 1 | 5 | 65% |
+| M8 — Addons, provedores do usuário e servidores remotos | 15 | 6 | 5 | 58% |
+| M9 — Catálogo único classificado e em produção | 13 | 1 | 0 | 93% |
+| M10 — Operação contínua e observável | 5 | 1 | 1 | 71% |
 | M11 — App nativo para iOS por sideload | 0 | 0 | 6 | 0% |
 | M12 — StreamWorks na TV Samsung (Tizen) | 0 | 0 | 7 | 0% |
-| M13 — Saneamento dos pipelines | 50 | 0 | 7 | 88% |
+| M13 — Saneamento dos pipelines | 52 | 0 | 5 | 91% |
 
 | Sprint | Datas | Done | In Progress | Progresso |
 |---|---|---|---|---|
-| [S00](sprints/S00.md) | 2026-12-11 a 2026-12-24 | 51/58 | 0 | 88% |
+| [S00](sprints/S00.md) | 2026-12-11 a 2026-12-24 | 53/58 | 0 | 91% |
 | [S01](sprints/S01.md) | 2026-12-03 a 2026-12-16 | 12/13 | 1 | 92% |
 | [S02](sprints/S02.md) | 2026-12-17 a 2026-12-30 | 14/20 | 3 | 70% |
 | [S03](sprints/S03.md) | 2026-12-31 a 2027-01-13 | 3/7 | 3 | 43% |
 | [S04](sprints/S04.md) | 2027-01-14 a 2027-01-27 | 5/10 | 3 | 50% |
 | [S05](sprints/S05.md) | 2027-01-28 a 2027-02-10 | 8/12 | 1 | 67% |
-| [S06](sprints/S06.md) | 2027-02-11 a 2027-02-24 | 2/9 | 2 | 22% |
+| [S06](sprints/S06.md) | 2027-02-11 a 2027-02-24 | 3/9 | 1 | 33% |
 | [S07](sprints/S07.md) | 2027-02-25 a 2027-03-10 | 5/6 | 0 | 83% |
 | [S08](sprints/S08.md) | 2027-03-11 a 2027-03-24 | 5/7 | 0 | 71% |
 | [S09](sprints/S09.md) | 2027-03-25 a 2027-04-07 | 6/7 | 1 | 86% |
 | [S10](sprints/S10.md) | 2027-04-08 a 2027-04-21 | 4/6 | 1 | 67% |
-| [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | 1/6 | 1 | 17% |
-| [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 3/11 | 1 | 27% |
+| [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | 1/6 | 2 | 17% |
+| [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 3/11 | 2 | 27% |
 | [S13](sprints/S13.md) | 2027-01-11 a 2027-01-24 | 0/5 | 0 | 0% |
 | [S14](sprints/S14.md) | 2027-01-11 a 2027-01-24 | 0/8 | 0 | 0% |
-| [S15](sprints/S15.md) | 2026-12-27 a 2027-01-10 | 11/17 | 1 | 65% |
+| [S15](sprints/S15.md) | 2026-12-27 a 2027-01-10 | 17/18 | 0 | 94% |
 <!-- board:end progress -->
 
 ## M13 — Saneamento dos pipelines

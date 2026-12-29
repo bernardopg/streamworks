@@ -27,6 +27,7 @@ from typing import Any
 from urllib.parse import quote, unquote
 
 import addon_contract
+import addon_debrid
 import addon_fetch
 import addon_late
 import addon_torrent
@@ -60,6 +61,9 @@ _PARSERS: dict[str, Callable[[bytes], Any]] = {
 _TORRENT_REASON = (
     "torrent precisa de um resolvedor (debrid ou motor), ainda indisponível"
 )
+#: Aplicativo que ainda não chama ``/api/addons/resolve`` mostra este texto.
+_DEBRID_REASON = "toca pela sua conta debrid; atualize o aplicativo para usar"
+_UNCACHED_REASON = "fora do cache do debrid, e o motor de torrent está desligado"
 _PRIVATE_REASON = "endereço de rede interna; libere o host no servidor para tocar"
 _DRM_REASON = "protegido por DRM ({drm}): não há servidor de licença"
 #: Como as fontes do próprio catálogo aparecem na lista de streams.
@@ -85,10 +89,13 @@ class AddonHub:
         clock: Callable[[], float] = time.time,
         stream_guard: Callable[[str], bool] = addon_fetch.stream_url_allowed,
         torrent: addon_torrent.TorrentEngine | None = None,
+        debrid: addon_debrid.DebridDesk | None = None,
     ) -> None:
         self.registry = registry
         #: Motor de torrent do servidor (ADD-08); sem ele, ``infoHash`` não toca.
         self.torrent = torrent
+        #: Contas debrid do usuário (ADD-07); sem chave, nada muda nos streams.
+        self.debrid = debrid
         self._fetch = fetch
         self._clock = clock
         self._stream_guard = stream_guard
@@ -594,17 +601,41 @@ class AddonHub:
                 )
 
         def reachable(url: str) -> bool:
+            # ADD-10: servidor do usuário, já conferido por quem fala com ele.
+            if addon_contract.server_path(url):
+                return True
             # Uma checagem (e um DNS) por host, não por stream.
             origin = "/".join(url.split("/", 3)[:3])
             if origin not in guarded:
                 guarded[origin] = self._stream_guard(url)
             return guarded[origin]
 
+        def rank(item: Mapping[str, Any]) -> int:
+            # HTTP direto; debrid em cache, que é HTTP com um passo a mais; e o
+            # que demora a começar: motor de torrent (que ainda gasta a banda
+            # de casa) e debrid que só responde pedindo.
+            if item["kind"] != "infoHash":
+                return 0 if item["playable"] else 3
+            if "debrid" in item:
+                return 1 if item["debrid"]["cached"] else 2
+            return 2 if item["playable"] else 4
+
         # Uma sonda ao motor por pedido de streams, não por stream.
         p2p = self.torrent if self.torrent and self.torrent.available() else None
-        for addon, status, found in self._fan_out(
-            addons, "stream", content_type, content_id, ids=ids
-        ):
+        answers = self._fan_out(addons, "stream", content_type, content_id, ids=ids)
+        offers = (
+            self.debrid.offers(
+                [
+                    stream["info_hash"]
+                    for _addon, _status, found in answers
+                    for stream in found or []
+                    if stream["kind"] == "infoHash"
+                ]
+            )
+            if self.debrid
+            else {}
+        )
+        for addon, status, found in answers:
             reports.append(self._report(addon, status, len(found or [])))
             adult_addon = bool(addon.manifest.get("adult")) and addon.adult_allowed
             for stream in found or []:
@@ -615,6 +646,13 @@ class AddonHub:
                     continue
                 reason = _TORRENT_REASON if stream["kind"] == "infoHash" else ""
                 playable = stream["kind"] == "url"
+                if stream.get("info_hash") in offers:
+                    offer = offers[stream["info_hash"]]
+                    reason = _DEBRID_REASON if offer else _UNCACHED_REASON
+                    if offer:
+                        # ADD-07: ``playable`` continua dizendo se há ``url``;
+                        # este se resolve em ``POST /api/addons/resolve``.
+                        stream = {**stream, "debrid": offer}
                 if stream["kind"] == "infoHash" and p2p:
                     # ADD-08: o aparelho toca pelo servidor; o caminho é do
                     # Control Room e leva o bilhete que autoriza o stream.
@@ -661,13 +699,7 @@ class AddonHub:
         # ordem dos addons e a que cada addon escolheu.
         streams.sort(
             key=lambda item: (
-                # HTTP direto antes do torrent pelo servidor, que demora a
-                # começar e gasta a banda de casa.
-                (1 if item["kind"] == "infoHash" else 0)
-                if item["playable"]
-                else 3
-                if item["kind"] == "infoHash"
-                else 2,
+                rank(item),
                 0 if binge and item.get("binge_group") == binge else 1,
                 -addon_contract.QUALITY_RANK.get(item["quality"], 0),
                 0 if not audio or item.get("audio") in {audio, "dual"} else 1,
@@ -765,6 +797,9 @@ def handle_get(
             return HTTPStatus.OK, hub.installed()
         if parts == ["catalogs"]:
             return HTTPStatus.OK, hub.catalogs()
+        if parts == ["debrid"]:
+            desk = hub.debrid or addon_debrid.DebridDesk(lambda _key: "")
+            return HTTPStatus.OK, desk.public()
         if parts == ["search"]:
             return HTTPStatus.OK, hub.search(_first(query, "q"), owned=local_titles)
         if len(parts) == 4 and parts[0] == "catalog":

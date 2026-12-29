@@ -1,0 +1,12 @@
+{
+  "expires_in": 599,
+  "ok": true,
+  "servers": [
+    {
+      "id": "maquina1",
+      "name": "Casa",
+      "owned": true
+    }
+  ],
+  "status": "authorized"
+}

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowDown, ArrowUp, ExternalLink, Puzzle, RefreshCw, Settings2, Trash2 } from 'lucide-react'
-import { configureAddon, createAddonList, fetchAddons, installAddon, refreshAddon, removeAddon, updateAddon } from '@/api/client'
-import type { AddonListInfo, AddonRecord } from '@/api/client'
+import { ArrowDown, ArrowUp, ExternalLink, KeyRound, PlugZap, Puzzle, RefreshCw, Server, Settings2, Trash2 } from 'lucide-react'
+import { addRemoteServer, configureAddon, createAddonList, fetchAddons, installAddon, loginRemoteServer, refreshAddon, removeAddon, testRemoteServer, updateAddon } from '@/api/client'
+import type { AddonListInfo, AddonRecord, RemoteServerInfo } from '@/api/client'
 import AddonListForm from './AddonListForm'
 import AddonTvForm from './AddonTvForm'
+import RemoteServerForm from './RemoteServerForm'
+import DebridPanel from './DebridPanel'
 import { deferEffect } from '@/lib/deferEffect'
 import { ADDON_LINK_EVENT, takeAddonLink } from '@/lib/addonLink'
 
@@ -25,6 +27,9 @@ const RESOURCE_LABEL: Record<string, string> = {
 
 const LIST_KIND: Record<AddonListInfo['kind'], string> = { m3u: 'Lista M3U', xtream: 'Conta Xtream', file: 'Arquivo enviado', saimo: 'Lista do Saimo', fast: 'Canais FAST', stalker: 'Portal Stalker' }
 
+const SERVER_KIND: Record<RemoteServerInfo['kind'], string> = { jellyfin: 'Jellyfin / Emby', plex: 'Plex', webdav: 'WebDAV' }
+const ICON_BUTTON = 'flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30 touch:h-11 touch:w-11'
+
 function listSummary(info: AddonListInfo): string {
   const parts = [
     [info.live, 'canal', 'canais'],
@@ -44,6 +49,9 @@ function message(error: unknown): string {
 export default function AddonsPanel({ backendReady }: { backendReady: boolean }) {
   const [addons, setAddons] = useState<AddonRecord[]>([])
   const [lists, setLists] = useState<Record<string, AddonListInfo>>({})
+  const [servers, setServers] = useState<Record<string, RemoteServerInfo>>({})
+  // Quadro de servidor aberto: '' conecta um novo; um id entra de novo nele.
+  const [serverForm, setServerForm] = useState<string | null>(null)
   const [limit, setLimit] = useState(32)
   const [url, setUrl] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -60,6 +68,7 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
       const res = await fetchAddons()
       setAddons(res.addons ?? [])
       setLists(res.lists ?? {})
+      setServers(res.servers ?? {})
       setLimit(res.limits?.addons ?? 32)
       setLoaded(true)
     } catch (e) {
@@ -130,6 +139,12 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
     })
   }
 
+  const testServer = (addon: AddonRecord) => run(async () => {
+    const res = await testRemoteServer({ id: addon.id })
+    setNotice(`${addon.name} respondeu: ${[res.server.product, res.server.version].filter(Boolean).join(' ')}.`)
+    return res
+  })
+
   return (
     <div className="max-w-3xl space-y-5">
       <div className="space-y-2 text-xs leading-relaxed text-ink-500">
@@ -174,7 +189,25 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
         onSubmit={input => run(() => createAddonList(input), input.kind === 'fast' ? 'Canais adicionados.' : input.kind === 'xtream' ? 'Conta adicionada.' : input.kind === 'stalker' ? 'Portal adicionado, ainda desligado. Marque Habilitado no cartão dele para usar.' : input.kind === 'file' ? 'Lista enviada.' : 'Lista adicionada.')}
       />
 
+      {serverForm === ''
+        ? (
+          <RemoteServerForm
+            disabled={!backendReady || addons.length >= limit}
+            busy={busy}
+            onSubmit={(_credential, server) => run(() => addRemoteServer(server), 'Servidor conectado. As bibliotecas estão no Cinema.')}
+            onClose={() => setServerForm(null)}
+          />
+        )
+        : (
+          <button type="button" disabled={!backendReady || addons.length >= limit} onClick={() => setServerForm('')} className="flex min-h-11 w-full items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.02] px-3 text-left text-xs font-black uppercase tracking-wider text-ink-200 transition hover:bg-white/[0.06] disabled:opacity-50">
+            <Server size={16} aria-hidden="true" />
+            Conectar Jellyfin, Emby, Plex ou WebDAV
+          </button>
+        )}
+
       <AddonTvForm disabled={!backendReady} />
+
+      <DebridPanel backendReady={backendReady} />
 
       {configure && (
         <div role="status" className="space-y-2 rounded-xl border border-violet-400/25 bg-violet-500/10 p-3 text-xs leading-relaxed text-violet-100">
@@ -213,6 +246,7 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
           const health = HEALTH[addon.health] ?? HEALTH.ok
           const hiddenAdult = addon.adult && !addon.adult_allowed
           const list = lists[addon.id]
+          const server = servers[addon.id]
           return (
             <li key={addon.id} className={`rounded-2xl border border-white/10 bg-white/[0.03] p-3 transition ${addon.enabled ? '' : 'opacity-60'}`}>
               <div className="flex flex-wrap items-start gap-3">
@@ -226,7 +260,9 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
                     <h3 className="truncate text-sm font-black text-ink-50">{addon.name}</h3>
                     {list
                       ? <span className="rounded-full border border-violet-400/30 bg-violet-500/10 px-2 py-0.5 text-[10px] font-bold text-violet-200">{LIST_KIND[list.kind] ?? 'Lista'}</span>
-                      : <span className="font-mono text-[10px] text-ink-500">v{addon.version}</span>}
+                      : server
+                        ? <span className="rounded-full border border-violet-400/30 bg-violet-500/10 px-2 py-0.5 text-[10px] font-bold text-violet-200">{SERVER_KIND[server.kind] ?? 'Servidor'}</span>
+                        : <span className="font-mono text-[10px] text-ink-500">v{addon.version}</span>}
                     <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${health.tone}`}>{health.label}</span>
                     {list?.kind === 'stalker' && <span className="rounded-full border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-200">Experimental</span>}
                     {addon.p2p && <span className="rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-200" title="Entrega torrents: o IP do servidor entra no enxame">P2P</span>}
@@ -235,7 +271,18 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
                   {list
                     ? <p className="mt-1 text-xs text-ink-400">{listSummary(list)}</p>
                     : addon.description && <p className="mt-1 line-clamp-2 text-xs text-ink-400">{addon.description}</p>}
-                  {!list && (
+                  {server && (
+                    <p className="mt-1 text-[11px] text-ink-500">
+                      {[
+                        server.user && `Usuário ${server.user}`,
+                        server.credential && 'credencial guardada',
+                        server.progress ? 'devolve o progresso' : 'sem progresso no servidor',
+                      ].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
+                  {server?.partial && <p className="mt-1 text-[11px] text-amber-200/80">A pasta passa do limite de leitura: só uma parte dos vídeos entrou.</p>}
+                  {server?.error && <p className="mt-1 text-[11px] text-amber-200/80">Último teste ou leitura: {server.error}.</p>}
+                  {!list && !server && (
                     <p className="mt-1 text-[11px] text-ink-500">
                       {addon.resources.map(name => RESOURCE_LABEL[name] ?? name).join(' · ')}
                       {addon.catalogs > 0 && ` · ${addon.catalogs} ${addon.catalogs === 1 ? 'fileira' : 'fileiras'}`}
@@ -253,10 +300,27 @@ export default function AddonsPanel({ backendReady }: { backendReady: boolean })
                   {addon.configurable && !list && (
                     <button type="button" aria-label={`Configurar ${addon.name}`} disabled={busy} onClick={() => void openConfigure(addon)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30 touch:h-11 touch:w-11"><Settings2 size={15} /></button>
                   )}
-                  <button type="button" aria-label={`Atualizar ${addon.name}`} disabled={busy} onClick={() => void run(() => refreshAddon(addon.id), list ? 'Lista relida.' : 'Manifesto atualizado.')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30 touch:h-11 touch:w-11"><RefreshCw size={15} /></button>
-                  <button type="button" aria-label={`Remover ${addon.name}`} disabled={busy} onClick={() => void run(() => removeAddon(addon.id), list ? 'Lista removida, com a credencial.' : 'Addon removido.')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-400/20 text-red-300 transition hover:bg-red-500/10 disabled:opacity-30 touch:h-11 touch:w-11"><Trash2 size={15} /></button>
+                  {server && (
+                    <>
+                      <button type="button" aria-label={`Testar ${addon.name}`} disabled={busy} onClick={() => void testServer(addon)} className={ICON_BUTTON}><PlugZap size={15} /></button>
+                      <button type="button" aria-label={`Entrar de novo em ${addon.name}`} disabled={busy} onClick={() => setServerForm(addon.id)} className={ICON_BUTTON}><KeyRound size={15} /></button>
+                    </>
+                  )}
+                  <button type="button" aria-label={`Atualizar ${addon.name}`} disabled={busy} onClick={() => void run(() => refreshAddon(addon.id), list ? 'Lista relida.' : server ? 'Bibliotecas relidas.' : 'Manifesto atualizado.')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-ink-300 transition hover:bg-white/10 disabled:opacity-30 touch:h-11 touch:w-11"><RefreshCw size={15} /></button>
+                  <button type="button" aria-label={`Remover ${addon.name}`} disabled={busy} onClick={() => void run(() => removeAddon(addon.id), list ? 'Lista removida, com a credencial.' : server ? 'Servidor removido, com a credencial.' : 'Addon removido.')} className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-400/20 text-red-300 transition hover:bg-red-500/10 disabled:opacity-30 touch:h-11 touch:w-11"><Trash2 size={15} /></button>
                 </div>
               </div>
+              {server && serverForm === addon.id && (
+                <div className="mt-3">
+                  <RemoteServerForm
+                    disabled={!backendReady}
+                    busy={busy}
+                    known={{ kind: server.kind, name: addon.name }}
+                    onSubmit={credential => run(() => loginRemoteServer(addon.id, credential), 'Credencial trocada.')}
+                    onClose={() => setServerForm(null)}
+                  />
+                </div>
+              )}
               <div className="mt-3 flex flex-wrap gap-4 border-t border-white/5 pt-3 text-xs text-ink-300">
                 <label className="flex cursor-pointer items-center gap-2">
                   <input type="checkbox" checked={addon.enabled} disabled={busy} onChange={event => void run(() => updateAddon(addon.id, { enabled: event.target.checked }))} className="h-4 w-4 accent-violet-500" />

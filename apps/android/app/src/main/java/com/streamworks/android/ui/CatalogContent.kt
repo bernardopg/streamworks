@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Radius
+import com.streamworks.android.ui.theme.Space
 import android.app.Activity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -176,7 +178,7 @@ internal fun LazyListScope.homeContent(
         }
         item(key = "focus-$homeFocus") {
             if (library.cards.isEmpty()) {
-                Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(Space.dp12)) {
                     Text(emptyMessage, color = SW.TextSecondary)
                     CategoryChip("Ao vivo", 0, true, onClick = onLive)
                 }
@@ -234,11 +236,11 @@ internal fun LazyListScope.homeContent(
         }
         if (libraryOnly && (favoriteCards.cards.isNotEmpty() || recents.cards.isNotEmpty())) return
         item(key = "explore") {
-            Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(Space.dp12)) {
                 if (favoriteCards.cards.isEmpty() && recents.cards.isEmpty()) {
                     Text("Seus favoritos e canais recentes aparecerão aqui.", color = SW.TextSecondary)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.dp12)) {
                     CategoryChip("Ao vivo", 0, true, onClick = onLive)
                     CategoryChip("Cinema", 0, false) { vm.openRemote("cinema") }
                 }
@@ -399,7 +401,7 @@ private fun LazyListScope.pagedCategory(
                 notice,
                 color = SW.TextMuted,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = Space.dp8),
             )
         }
     }
@@ -413,9 +415,9 @@ private fun SuggestionChip(label: String, onClick: () -> Unit) {
         color = SW.TextSecondary,
         style = MaterialTheme.typography.labelLarge,
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .glassSurface(12)
-            .focusHalo(12)
+            .clip(RoundedCornerShape(Radius.Poster.dp))
+            .glassSurface(Radius.Poster)
+            .focusHalo(Radius.Poster)
             .clickable { haptic(); onClick() }
             .phoneTextTarget()
             .padding(horizontal = 14.dp, vertical = 9.dp),
@@ -481,7 +483,7 @@ internal fun LazyListScope.searchContent(
         if (searchHistory.isNotEmpty()) {
             item(key = "search-recent-head") {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = Space.dp4),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -490,7 +492,7 @@ internal fun LazyListScope.searchContent(
                         "Limpar",
                         color = SW.VioletSoft,
                         style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.tvFocusHalo(8).clickable { vm.clearSearchHistory() }.phoneTextTarget().padding(6.dp),
+                        modifier = Modifier.tvFocusHalo(Radius.Small).clickable { vm.clearSearchHistory() }.phoneTextTarget().padding(6.dp),
                     )
                 }
             }
@@ -513,7 +515,7 @@ internal fun LazyListScope.searchContent(
                     .clip(RoundedCornerShape(22.dp))
                     .glassSurface(22, strong = true)
                     .padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(Space.dp12),
             ) {
                 SearchSuggestions(categories) { vm.setQualityFilter(null); choose(it) }
             }

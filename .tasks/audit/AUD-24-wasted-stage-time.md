@@ -1,7 +1,7 @@
 ---
 id: AUD-24
 title: "Tempo gasto à toa em merge, normalize e perfis"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: AUD-00
 priority: Medium
@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, pipeline, fase-3]
 related_tasks: [PIPE-02, PIPE-07]
-last_updated: 2026-12-27
+last_updated: 2026-12-28
 ---
 ## Descrição
 
@@ -57,9 +57,9 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 | Profiles | 449 s | ≤ 120 s | idem |
 | `catalog.db` | 15,8 GB | < 5 GB | `du` |
 
-- [ ] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Linha de base e resultado medidos no mesmo método, com o run de produção citado aqui.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
+- [x] Merge no `main` com o `CI ok` verde.
 
 ## Notas
 
@@ -71,3 +71,7 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
 
 - 2026-12-27, daily `aa2266cb`: merge 337 s, normalize 95 s e perfis 12 s, dentro das metas de 600, 450 e 120 s.
 - 2026-12-27, `catalog.db`: estava em 8,3 GB. Runs VOD antigos tinham mais da metade das validações da janela de 60 runs, que nenhuma série lê. Com eles só na janela curta, a poda numa cópia do banco de produção foi de 8,30 GB para 3,78 GB em 375 s, de 4,39 para 0,55 milhão de variantes, sem referência quebrada. A primeira tentativa passou de 30 minutos: cada variante apagada varria tabelas sem índice atrás de referências. Falta ver o mesmo na retenção das 09:00 e no merge seguinte.
+
+- 2026-12-28, daily `06afad3f`, mesmo relatório da linha de base: merge 308 s,
+  normalize 101 s, perfis 22 s (com 41 perfis) e `catalog.db` com 3,8 GB depois
+  da retenção. As quatro metas foram batidas.

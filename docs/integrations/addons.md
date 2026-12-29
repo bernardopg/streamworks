@@ -30,7 +30,7 @@ entrega é responsabilidade de quem o instalou.
 | Addons sem servidor (standalone) | sim, no Android: [veja abaixo](#android-sem-servidor) |
 | Instalação na TV por QR ou código | servidor e Hub (desktop e PWA): [como enviar](#enviar-para-a-tv-por-código). A tela na TV ainda não ([ADD-05](../../.tasks/addons/ADD-05-android-tv.md)) |
 | Torrents (`infoHash`): motor no servidor | sim, com o motor ligado (ADD-08, desligado por padrão): [como ligar](#motor-de-torrent). Sem ele, o stream aparece como indisponível |
-| Torrents (`infoHash`): debrid | ainda não (ADD-07) |
+| Torrents (`infoHash`): conta debrid | Hub (desktop e PWA), com a sua conta: [como usar](#conta-debrid). No Android ainda não |
 
 ## Instalar
 
@@ -181,6 +181,39 @@ vale para o próximo título que a tiver.
 No Android e na TV, o botão de legendas do player liga a primeira legenda do
 título (português vem na frente). Ainda não há escolha entre várias línguas.
 
+## Conta debrid
+
+Com uma conta sua na Real-Debrid, AllDebrid, Premiumize ou TorBox, um torrent
+que o serviço já tem pronto toca como link comum, sem P2P neste servidor.
+
+1. Copie a chave de API na página da sua conta no serviço.
+2. No Hub, abra **Configurações → Addons → Contas debrid**, escolha
+   **Definir** no serviço, cole a chave e guarde.
+3. Escolha **Testar**: o Hub mostra se a conta está ativa e até quando.
+
+A chave fica só no servidor. A tela mostra "Definida" ou "Ausente", nunca o
+valor. **Trocar** substitui a chave e **Revogar** a apaga deste servidor; para
+invalidá-la de vez, troque-a também no site do serviço. Quem prefere o `.env`
+usa `REALDEBRID_API_KEY`, `ALLDEBRID_API_KEY`, `PREMIUMIZE_API_KEY` e
+`TORBOX_API_KEY`; a chave definida no Hub vence a do `.env`.
+
+O que esperar:
+
+- O selo **Em cache** aparece quando o serviço confirma que tem o título.
+  Real-Debrid e AllDebrid não informam isso: a fonte aparece sem o selo, e o
+  player descobre ao abrir.
+- Ao abrir, o player pede o link e mostra **Cancelar pedido** enquanto espera.
+- Título fora do cache não é baixado para a sua conta: escolha outra fonte.
+- O torrent que tocou fica na sua conta do serviço (menos na Premiumize). O que
+  falhou ou foi cancelado é removido.
+- Se o motor de torrent estiver ligado e o debrid falhar, o player passa a ele
+  e avisa. Com o motor desligado, nada toca por P2P.
+- O serviço vê o título e o endereço IP do servidor. Muitos limitam a conta a
+  um IP por vez; o Hub desktop baixa pelo próprio computador.
+
+Os quatro serviços ainda não foram conferidos com uma conta real: veja
+[o que falta provar](../architecture/addons.md#não-provado-contra-o-serviço-real).
+
 ## Motor de torrent
 
 Com o motor ligado, um stream de torrent toca como qualquer outro: o servidor
@@ -318,6 +351,37 @@ aparelhos MAG.
 | Uso ao mesmo tempo | Muitos portais aceitam um aparelho por MAC: tocar aqui pode derrubar o aparelho de verdade |
 
 O recurso foi testado com um portal sintético, não com um de verdade.
+
+## Seu servidor: Jellyfin, Emby, Plex ou WebDAV
+
+Em **Configurações → Addons → Conectar Jellyfin, Emby, Plex ou WebDAV**. As
+bibliotecas de filmes e séries viram fileiras no Cinema e entram na busca.
+
+| Servidor | O que informar |
+| --- | --- |
+| Jellyfin / Emby | endereço e usuário com senha, ou uma chave de API (com o nome do usuário, se houver mais de um) |
+| Plex | gere o código, digite-o em [plex.tv/link](https://plex.tv/link) e escolha o servidor. O código vale até 15 minutos |
+| WebDAV | endereço da pasta de vídeos e usuário com senha, um token, ou nada se ela for aberta |
+
+- **Servidor na rede local ou em `http`:** libere o host antes, como em
+  [Addon na rede local](#addon-na-rede-local). No Plex, libere o IP dele.
+- **Testar** confere sem salvar. No cartão, a tomada testa de novo, a chave troca
+  a credencial (quando o token vence; as capas já salvas nos favoritos param de abrir) e a lixeira remove tudo, com a credencial.
+- **Progresso:** o ponto em que você parou vai para o Jellyfin, o Emby ou o Plex
+  ao pausar e ao fechar. O StreamWorks ainda não lê a posição que está lá.
+- **Conversão:** o que o navegador não toca é convertido pelo servidor de origem.
+  WebDAV só guarda arquivos: prefira MP4 com H.264 e AAC.
+- **Nomes no WebDAV:** `Nome (2015).mp4` vira filme e `Série S01E02.mkv`, ou
+  `Série/Season 01/S01E02.mkv`, vira episódio. Legenda com o mesmo nome
+  (`Nome (2015).pt.srt`) aparece no player. A pasta é relida a cada 12 horas ou
+  no botão de atualizar; os limites são 6 níveis e 20 mil arquivos.
+- **SMB:** monte o compartilhamento e publique a pasta por WebDAV ou Jellyfin.
+- **Android e TV:** as fileiras aparecem sem capa, e a ficha pede para atualizar o
+  aplicativo: os títulos ainda não tocam.
+
+Plex não encerra a sessão a pedido: depois de remover, revogue o StreamWorks em
+**Aparelhos Autorizados** na sua conta. O que foi testado está em
+[Servidores remotos](../architecture/remote-servers.md#o-que-foi-conferido-e-contra-o-quê).
 
 ## Onde ficam os dados
 

@@ -1,5 +1,7 @@
 package com.streamworks.android.ui
 
+import com.streamworks.android.ui.theme.Motion
+import com.streamworks.android.ui.theme.Radius
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
@@ -40,6 +42,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.foundation.border
@@ -79,6 +82,11 @@ fun resolveDeviceProfile(context: Context, widthDp: Int): DeviceProfile {
         else -> DeviceTier.MID
     }
 
+    return deviceProfileFor(tier, widthDp)
+}
+
+/** A prévia usa as mesmas colunas e reduções de custo do aparelho. */
+internal fun deviceProfileFor(tier: DeviceTier, widthDp: Int): DeviceProfile {
     val posterColumns = when {
         widthDp >= 1100 -> 5
         widthDp >= 840 -> 4
@@ -120,8 +128,8 @@ fun Modifier.pressableScale(
     val animated by androidx.compose.animation.core.animateFloatAsState(
         targetValue = target,
         animationSpec = androidx.compose.animation.core.spring(
-            dampingRatio = 0.55f,
-            stiffness = 620f,
+            dampingRatio = Motion.PressDamping,
+            stiffness = Motion.PressStiffness,
         ),
         label = "pressScale",
     )
@@ -135,7 +143,7 @@ fun Modifier.pressableScale(
  * saber onde se está. `radius` deve ser o mesmo do `clip` do componente: o
  * `border` desenha por dentro dos limites e acompanha os cantos.
  */
-fun Modifier.focusHalo(radius: Int = 14, clip: Boolean = true): Modifier = composed {
+fun Modifier.focusHalo(radius: Int = Radius.Card, clip: Boolean = true): Modifier = composed {
     val focused = remember { mutableStateOf(false) }
     val tv = LocalFormFactor.current == FormFactor.TV
     // Dentro de um OverlayFocusHost, o item lembra que foi o último focado,
@@ -235,6 +243,29 @@ private val TvRowsCache = LazyLayoutCacheWindow(
 private val TvCardsCache = LazyLayoutCacheWindow(
     aheadFraction = 0.35f, behindFraction = 0.35f, isNonScrollCachingEnabled = true,
 )
+
+/** Se o foco está dentro da fileira. Fora do estado do Compose: ninguém recompõe por ele. */
+internal class RowFocus { var inside = false }
+
+/**
+ * Mantém no começo a fileira que já estava no começo quando a ordem muda.
+ *
+ * A lista segue a chave do primeiro cartão visível. Em "Esportes a seguir" esse
+ * cartão vai para o fim quando o programa dele começa, e a rolagem ia junto
+ * (ATV-26). Fileira que a pessoa rolou, ou com o foco dentro, não se move.
+ */
+@Composable
+internal fun KeepRowAtStart(row: LazyListState, firstKey: Any, focus: RowFocus) {
+    val shown = remember(row) { arrayOf(firstKey) }
+    SideEffect {
+        if (shown[0] == firstKey) return@SideEffect
+        shown[0] = firstKey
+        // Antes da medição: a posição ainda é a da ordem antiga.
+        if (row.firstVisibleItemIndex == 0 && row.firstVisibleItemScrollOffset == 0 && !focus.inside) {
+            row.requestScrollToItem(0)
+        }
+    }
+}
 
 /** Cartões de uma fileira; na TV o foco volta ao último cartão usado. */
 @Composable

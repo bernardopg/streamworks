@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "server": {
+    "libraries": [
+      "Filmes",
+      "Séries",
+      "Tudo"
+    ],
+    "product": "Jellyfin",
+    "version": "12.4.0"
+  }
+}

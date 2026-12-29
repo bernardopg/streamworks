@@ -1,7 +1,7 @@
 ---
 id: ATV-24
 title: "Inspeção visual da candidata à 1.28.0 na TV"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: ATV-00
 priority: High
@@ -25,7 +25,7 @@ Repetir a inspeção de 2026-12-27 com a candidata e cobrir o que ficou de fora:
 
 - [x] Relatório local com uma captura por achado e o resultado de cada um. — capturas locais, fora do Git.
 - [x] Nenhum defeito novo de playback ou de foco sem tarefa. — os achados foram corrigidos nesta release; ver Notas.
-- [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
+- [x] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`. — PR #312, 2026-12-28.
 
 ## Notas
 

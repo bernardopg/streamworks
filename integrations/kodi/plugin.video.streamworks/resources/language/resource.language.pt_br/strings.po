@@ -1,0 +1,204 @@
+# StreamWorks language file
+# Addon Name: StreamWorks
+# Addon id: plugin.video.streamworks
+# Addon Provider: Bernardo Pinto Gomes
+msgid ""
+msgstr ""
+"Project-Id-Version: plugin.video.streamworks\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: pt_BR\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgctxt "#30001"
+msgid "Live TV"
+msgstr "TV ao vivo"
+
+msgctxt "#30002"
+msgid "Cinema"
+msgstr "Cinema"
+
+msgctxt "#30003"
+msgid "Favourites"
+msgstr "Favoritos"
+
+msgctxt "#30004"
+msgid "Search"
+msgstr "Buscar"
+
+msgctxt "#30005"
+msgid "Settings"
+msgstr "Configurações"
+
+msgctxt "#30006"
+msgid "Movies"
+msgstr "Filmes"
+
+msgctxt "#30007"
+msgid "Series"
+msgstr "Séries"
+
+msgctxt "#30008"
+msgid "Movies by genre"
+msgstr "Filmes por gênero"
+
+msgctxt "#30009"
+msgid "Series by genre"
+msgstr "Séries por gênero"
+
+msgctxt "#30010"
+msgid "Channels"
+msgstr "Canais"
+
+msgctxt "#30011"
+msgid "Season"
+msgstr "Temporada"
+
+msgctxt "#30012"
+msgid "Next page"
+msgstr "Próxima página"
+
+msgctxt "#30013"
+msgid "Now"
+msgstr "Agora"
+
+msgctxt "#30014"
+msgid "Next"
+msgstr "A seguir"
+
+msgctxt "#30020"
+msgid "Nothing here"
+msgstr "Nada por aqui"
+
+msgctxt "#30021"
+msgid "This server has no movies or series published"
+msgstr "Este servidor não tem filmes nem séries publicados"
+
+msgctxt "#30022"
+msgid "No source answered. Try again later."
+msgstr "Nenhuma fonte respondeu. Tente mais tarde."
+
+msgctxt "#30023"
+msgid "Server without HTTPS"
+msgstr "Servidor sem HTTPS"
+
+msgctxt "#30024"
+msgid "This address does not use HTTPS. The device token and what you watch travel in the clear, and anyone on the way can read them. Continue only on a network you trust."
+msgstr "Este endereço não usa HTTPS. O token do aparelho e o que você assiste passam sem proteção, e quem estiver no caminho consegue ler. Continue só em uma rede de confiança."
+
+msgctxt "#30025"
+msgid "Connection cancelled: the address does not use HTTPS"
+msgstr "Conexão cancelada: o endereço não usa HTTPS"
+
+msgctxt "#30026"
+msgid "Connected. Channels in the catalogue: %d."
+msgstr "Conectado. Canais no catálogo: %d."
+
+msgctxt "#30027"
+msgid "Connected, but the catalogue is empty."
+msgstr "Conectado, mas o catálogo está vazio."
+
+msgctxt "#30028"
+msgid "Token accepted: favourites available."
+msgstr "Token aceito: favoritos disponíveis."
+
+msgctxt "#30029"
+msgid "Favourites unavailable: the token is missing, was revoked or lacks the \"preferences\" scope."
+msgstr "Favoritos indisponíveis: o token falta, foi revogado ou não tem o escopo \"preferences\"."
+
+msgctxt "#30040"
+msgid "Enter the server address in the settings."
+msgstr "Informe o endereço do servidor nas configurações."
+
+msgctxt "#30041"
+msgid "Invalid server address. Example: https://server.example/catalog"
+msgstr "Endereço do servidor inválido. Exemplo: https://servidor.example/catalog"
+
+msgctxt "#30042"
+msgid "Invalid token. Paste it again, with no spaces or line breaks."
+msgstr "Token inválido. Cole de novo, sem espaços nem quebras de linha."
+
+msgctxt "#30043"
+msgid "The server refused the token (401). Issue another one in the Hub, under Settings > Devices."
+msgstr "O servidor recusou o token (401). Emita outro no Hub, em Configurações > Aparelhos."
+
+msgctxt "#30044"
+msgid "The server refused this address (403). On the local network, use the IP address instead of a name."
+msgstr "O servidor recusou este endereço (403). Na rede local, use o IP em vez de um nome."
+
+msgctxt "#30045"
+msgid "The server answered, but not as StreamWorks (404). Outside the local network the address ends in /catalog."
+msgstr "O servidor respondeu, mas não como StreamWorks (404). Fora da rede local, o endereço termina em /catalog."
+
+msgctxt "#30046"
+msgid "Too many requests. Wait a little and try again."
+msgstr "Pedidos demais. Espere um pouco e tente de novo."
+
+msgctxt "#30047"
+msgid "The server failed to answer. Check the StreamWorks server."
+msgstr "O servidor falhou ao responder. Confira o servidor StreamWorks."
+
+msgctxt "#30048"
+msgid "The server redirects to another address. Enter the final address in the settings."
+msgstr "O servidor redireciona para outro endereço. Informe o endereço final nas configurações."
+
+msgctxt "#30049"
+msgid "Could not establish a secure connection. Check the certificate; if the server does not use HTTPS, start the address with http://"
+msgstr "Não foi possível abrir uma conexão segura. Confira o certificado; se o servidor não usa HTTPS, comece o endereço com http://"
+
+msgctxt "#30050"
+msgid "The server took too long to answer"
+msgstr "O servidor demorou demais para responder"
+
+msgctxt "#30051"
+msgid "Could not reach the server. Check whether it is on and the network."
+msgstr "Não foi possível falar com o servidor. Confira se ele está ligado e a rede."
+
+msgctxt "#30052"
+msgid "The server answer is too large"
+msgstr "A resposta do servidor é grande demais"
+
+msgctxt "#30053"
+msgid "The server sent an answer this add-on does not understand"
+msgstr "O servidor mandou uma resposta que o addon não entende"
+
+msgctxt "#30100"
+msgid "Server"
+msgstr "Servidor"
+
+msgctxt "#30101"
+msgid "Server address"
+msgstr "Endereço do servidor"
+
+msgctxt "#30102"
+msgid "https://server.example/catalog from outside, or http://IP:8472 on the local network"
+msgstr "https://servidor.example/catalog de fora, ou http://IP:8472 na rede local"
+
+msgctxt "#30103"
+msgid "Device token"
+msgstr "Token do aparelho"
+
+msgctxt "#30104"
+msgid "Issued in the Hub, under Settings > Devices. It is shown only once."
+msgstr "Emitido no Hub, em Configurações > Aparelhos. Só aparece uma vez."
+
+msgctxt "#30105"
+msgid "Test connection"
+msgstr "Testar conexão"
+
+msgctxt "#30106"
+msgid "Saves the settings and asks the server for the catalogue and favourites"
+msgstr "Salva as configurações e pede o catálogo e os favoritos ao servidor"
+
+msgctxt "#30110"
+msgid "Playback"
+msgstr "Reprodução"
+
+msgctxt "#30111"
+msgid "Allow streams on the local network"
+msgstr "Permitir fontes na rede local"
+
+msgctxt "#30112"
+msgid "Off, sources that point to private addresses are skipped. The StreamWorks server itself is always allowed."
+msgstr "Desligado, fontes que apontam para endereço privado são puladas. O próprio servidor StreamWorks é sempre permitido."

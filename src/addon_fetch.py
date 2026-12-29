@@ -29,7 +29,7 @@ import ssl
 import threading
 import time
 from collections.abc import Callable, Mapping
-from typing import Any, BinaryIO, cast
+from typing import Any, BinaryIO, NamedTuple, cast
 from urllib.parse import urljoin, urlsplit
 
 USER_AGENT = "StreamWorks-addons/1"
@@ -51,6 +51,13 @@ ERROR_MESSAGES = {
     "portal_refused": "o portal recusou este MAC ou a conta está bloqueada",
     "portal_invalid": "o portal respondeu algo que não é o esperado",
     "portal_short_token": "o portal usa um token de sessão com menos de 8 caracteres",
+    # Servidores remotos (ADD-10): quem fala com eles é ``remote_servers``.
+    "remote_auth": "o servidor recusou a credencial; entre de novo",
+    "remote_invalid": "o endereço não respondeu como o servidor escolhido",
+    "remote_moved": "o servidor redirecionou para outro endereço; use o endereço final",
+    "remote_user": "informe o nome de um usuário do servidor para a chave de API",
+    "remote_plex_unreachable": "nenhum endereço deste servidor Plex respondeu; na "
+    "rede local, libere o IP dele em STREAMWORKS_ADDON_ALLOWED_HOSTS",
 }
 
 Resolver = Callable[[str, int], list[str]]
@@ -164,6 +171,9 @@ def checked_address(
         addresses = resolver(host, port)
     except OSError as exc:
         raise AddonFetchError("network") from exc
+    except UnicodeError as exc:
+        # Nome que o DNS não representa: parte vazia ou com mais de 63 letras.
+        raise AddonFetchError("blocked") from exc
     if not addresses:
         raise AddonFetchError("network")
     if not trusted and not all(_public_address(address) for address in addresses):
@@ -325,6 +335,32 @@ def _same_service(url: str, other: str) -> bool:
     )
 
 
+def _pinned_connection(
+    host: str,
+    port: int,
+    addresses: list[str],
+    tls: bool,
+    *,
+    deadline: float,
+    clock: Callable[[], float],
+) -> http.client.HTTPConnection:
+    """Conexão no endereço já conferido, com a resposta lida dentro do prazo."""
+    remaining = max(deadline - clock(), 0.001)
+    connection: http.client.HTTPConnection = (
+        _PinnedHTTPSConnection(host, port, addresses, remaining)
+        if tls
+        else _PinnedHTTPConnection(host, port, addresses, remaining)
+    )
+    connection.response_class = lambda sock, *args, **options: (  # type: ignore[assignment]
+        http.client.HTTPResponse(
+            cast(socket.socket, _DeadlineSocket(sock, deadline, clock)),
+            *args,
+            **options,
+        )
+    )
+    return connection
+
+
 def _get(
     url: str,
     sink: Callable[[bytes], object],
@@ -362,17 +398,8 @@ def _get(
         target = parsed.path or "/"
         if parsed.query:
             target += f"?{parsed.query}"
-        connection: http.client.HTTPConnection = (
-            _PinnedHTTPSConnection(host, port, addresses, remaining)
-            if tls
-            else _PinnedHTTPConnection(host, port, addresses, remaining)
-        )
-        connection.response_class = lambda sock, *args, **options: (  # type: ignore[assignment]
-            http.client.HTTPResponse(
-                cast(socket.socket, _DeadlineSocket(sock, deadline, clock)),
-                *args,
-                **options,
-            )
+        connection = _pinned_connection(
+            host, port, addresses, tls, deadline=deadline, clock=clock
         )
         response: http.client.HTTPResponse | None = None
         try:
@@ -418,6 +445,9 @@ def _get(
                 if clock() > deadline:
                     raise AddonFetchError("timeout")
             return parse_max_age(response.getheader("Cache-Control"))
+        except UnicodeError as exc:
+            # ``Location`` com acento sem codificar: não cabe na linha do pedido.
+            raise AddonFetchError("blocked") from exc
         except TimeoutError as exc:
             raise AddonFetchError("timeout") from exc
         except (OSError, http.client.HTTPException) as exc:
@@ -486,3 +516,81 @@ def download(
         accept="*/*",
         headers=headers,
     )
+
+
+class Reply(NamedTuple):
+    """Resposta de uma API, com qualquer status; nomes de cabeçalho minúsculos."""
+
+    status: int
+    headers: dict[str, str]
+    body: bytes
+
+
+def exchange(
+    method: str,
+    url: str,
+    *,
+    limit: int,
+    timeout: float,
+    body: bytes | None = None,
+    headers: Mapping[str, str] | None = None,
+    allowed: frozenset[str] | None = None,
+    resolver: Resolver = _resolve,
+    clock: Callable[[], float] = time.monotonic,
+) -> Reply:
+    """Um pedido a uma API com credencial do usuário (debrid, ADD-07).
+
+    Mesma guarda de :func:`fetch` (https, DNS público, conexão no endereço
+    conferido, tamanho e prazo total), com duas diferenças: o status de erro
+    volta para quem chamou, que precisa do corpo e do ``Retry-After``, e
+    nenhum redirecionamento é seguido, porque o pedido leva a chave.
+    """
+    deadline = clock() + timeout
+    host, port, addresses, tls = checked_address(
+        url,
+        allowed=allowed_hosts() if allowed is None else allowed,
+        resolver=lambda name, number: _resolve_within(
+            resolver, name, number, deadline - clock()
+        ),
+    )
+    connection = _pinned_connection(
+        host, port, addresses, tls, deadline=deadline, clock=clock
+    )
+    parsed = urlsplit(url)
+    target = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+    response: http.client.HTTPResponse | None = None
+    try:
+        connection.request(
+            method,
+            target,
+            body=body,
+            headers={
+                "User-Agent": USER_AGENT,
+                "Accept": "application/json",
+                "Accept-Encoding": "identity",
+                **(headers or {}),
+            },
+        )
+        response = connection.getresponse()
+        if response.status in {301, 302, 303, 307, 308}:
+            raise AddonFetchError("redirect")
+        raw = response.read(limit + 1)
+        if len(raw) > limit:
+            raise AddonFetchError("too_large")
+        return Reply(
+            response.status,
+            {name.lower(): value for name, value in response.getheaders()},
+            raw,
+        )
+    except TimeoutError as exc:
+        raise AddonFetchError("timeout") from exc
+    except (OSError, http.client.HTTPException) as exc:
+        raise AddonFetchError("network") from exc
+    except ValueError:
+        # Caractere proibido num cabeçalho: a mensagem do Python cita o valor,
+        # que é a chave, então a causa não segue adiante.
+        raise AddonFetchError("invalid") from None
+    finally:
+        if response is not None:
+            response.close()
+        connection.close()
