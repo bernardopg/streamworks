@@ -81,7 +81,7 @@ como addon novo.
 | --- | --- | --- |
 | Catálogo | `/catalog/{type}/{id}.json`, `/catalog/{type}/{id}/{extra}.json` | `metas[]`: `id`, `type`, `name`, `poster`, `posterShape`, `releaseInfo`, `genres`, `description` |
 | Ficha | `/meta/{type}/{id}.json` | `meta` com `videos[]` (`id`, `title`, `season`, `episode`, `released`, `thumbnail`) |
-| Streams | `/stream/{type}/{id}.json` | `streams[]`, um dos campos: `url`, `infoHash` (+ `fileIdx`, `sources`), `externalUrl`, `ytId`; mais `name`, `title`/`description`, `subtitles[]`, `behaviorHints` (`notWebReady`, `bingeGroup`, `proxyHeaders.request`, `videoSize`, `filename`) |
+| Streams | `/stream/{type}/{id}.json` | `streams[]`, um dos campos: `url`, `infoHash` (+ `fileIdx`, `sources`), `nzbUrl`, `externalUrl`, `ytId`; mais `name`, `title`/`description`, `subtitles[]`, `behaviorHints` (`notWebReady`, `bingeGroup`, `proxyHeaders.request`, `videoSize`, `filename`) |
 | Legendas | `/subtitles/{type}/{id}.json` | `subtitles[]`: `id`, `url`, `lang` |
 | Ao vivo (extensão) | `/streamworks/live.json` | `channels[]`: `id`, `name`, `logo`, `group`, `tvg_id`, `streams[]` |
 | Guia (extensão) | `/streamworks/epg/{ids}.json` | mesmo formato de `/api/guide` (`now`, `next`) |
@@ -94,6 +94,7 @@ Tratamento de cada tipo de stream:
 | `infoHash` | com o motor de torrent ligado (ADD-08), toca pelo servidor, com o aviso de P2P; sem o motor, aparece desabilitado com o motivo. Com uma conta debrid, o item traz `debrid` e o player pede o link: [Resolvedores debrid](#resolvedores-debrid-add-07) |
 | `externalUrl` | abre fora do app (navegador ou app do sistema), com confirmação |
 | `ytId` | abre no app do YouTube quando existir; senão é ocultado |
+| `acestream://<id>` e `nzbUrl` | precisam de resolvedor: [AceStream e NZB](#acestream-e-nzb-add-21) |
 
 ### Onde ficam os dados
 
@@ -129,6 +130,8 @@ grupo, da melhor qualidade para a pior) e trazem `quality`, `audio` e
 | `GET /api/addons/torrent/<bilhete>/<nome>` | o arquivo do torrent, com `Range`, vindo do motor do servidor (ADD-08). O bilhete assinado sai de `/api/addons/streams` e é a credencial: o player não manda cabeçalho |
 | `POST /api/addons/resolve` | resolve `infoHash` pela conta debrid do usuário: [Resolvedores debrid](#resolvedores-debrid-add-07) |
 | `GET /api/addons/debrid`, `POST /api/addons/debrid/test` | contas debrid (definida ou ausente) e o teste de uma chave (só token de controle) |
+| `GET /api/addons/acestream`, `POST /api/addons/acestream/test` e `/stop` | motor AceStream (definido ou ausente), o teste dele (só token de controle) e o fim de uma sessão |
+| `GET /api/addons/acestream/<bilhete>/<arquivo>` | lista HLS e segmentos vindos do motor AceStream. Como no torrent, o bilhete é a credencial |
 | `POST /api/addons/pair`, `/pair/status`, `/pair/send`, `/pair/finish` | leva a URL de um addon até a TV por um código curto: [Instalar por código](#instalar-por-código) |
 
 As quatro rotas de escrita aceitam o token de controle ou o bearer de um
@@ -759,6 +762,7 @@ ou o bearer do aparelho com o escopo `catalog`, o mesmo que lê os streams.
 | `not_cached` | 404 | o título não está pronto, ou o serviço o recusa |
 | `no_video` | 422 | o torrent não tem vídeo, ou o índice não existe |
 | `unavailable` | 502 | serviço fora do ar, lento ou com resposta inválida |
+| `no_usenet` | 409 | NZB numa conta que não aceita Usenet |
 | `cancelled` | 408 | quem pediu fechou a conexão |
 | `bad_request` | 400 | hash, índice ou nome inválido |
 
@@ -831,6 +835,130 @@ item. No modo standalone não há servidor, então não há debrid.
 `STREAMWORKS_DEBRID_TEST_ORIGIN` troca a origem das quatro APIs por
 `<origem>/<serviço>` e existe só para os testes; o host também precisa estar
 em `STREAMWORKS_ADDON_ALLOWED_HOSTS`.
+
+## AceStream e NZB (ADD-21)
+
+Dois tipos que addons da comunidade devolvem e que só tocam por algo que o
+usuário configurou: um motor AceStream ou uma conta debrid com Usenet. O
+código é `src/addon_acestream.py` (motor e sessões), `src/addon_debrid.py`
+(NZB nas contas) e `src/addon_resolvers.py` (ofertas e rota de resolução).
+
+### Como os addons os descrevem
+
+| Tipo | Campo | Fonte | O que é aceito |
+| --- | --- | --- | --- |
+| NZB | `nzbUrl` | [Stream Object do SDK](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/stream.md) | `http` ou `https`, com a mesma validação e a mesma guarda de rede interna das outras URLs. `ftp`, que o protocolo admite, não. `servers` traz usuário e senha de Usenet: é ignorado e nunca repassado |
+| AceStream | `url` com `acestream://<id>` | sem campo no protocolo; é o que [um addon publicado](https://github.com/benedyktdryl/live-tv) faz | id de exatamente 40 hexadecimais. `externalUrl` com o mesmo esquema também vale, por ser o campo do que abre fora do app |
+
+URL HTTP no mesmo item vence os dois. Formato fora disso é descartado, como
+antes.
+
+### Contrato
+
+Em `/api/addons/streams`, `kind` pode ser `acestream` (com `ace_id`) ou `nzb`
+(com `nzb_id`). Os dois vêm **sempre com `playable: false` e sem `url`**: um
+aplicativo que não os conhece mostra o item indisponível, com o motivo. Quando
+há quem entregue, o item traz `resolver: {service, name, cached}`, com `cached`
+valendo `true` ou `null`, como em `debrid`. AceStream traz ainda `p2p` e
+`notice`, o aviso do IP.
+
+`POST /api/addons/resolve` aceita `{kind, id, filename}`, com o `ace_id` ou o
+`nzb_id`, e responde como no torrent. Sem `kind`, a rota continua a da ADD-07.
+No AceStream, `url` é um caminho do servidor. O `nzb_id` é um resumo do
+endereço, que costuma levar a chave do indexador; o endereço fica na memória
+do servidor, e um id desconhecido (servidor reiniciado, por exemplo) responde
+410 `unknown_source`: é só abrir o título de novo.
+
+Ordem na lista: NZB em cache junto do torrent em cache; NZB sem resposta de
+cache junto do torrent nessa situação; AceStream depois, com o que abre fora do
+app; por último, o que ninguém entrega. Cada tipo só usa o próprio caminho: um
+NZB que falha não vira torrent nem AceStream. O player do Hub nunca passa
+sozinho para um AceStream: ele só abre quando o usuário o escolhe.
+
+### Motor AceStream
+
+O motor é do usuário, em `ACESTREAM_ENGINE_URL` (tela de Addons ou `.env`).
+API: [Start Playback](https://docs.acestream.net/developers/start-playback/) e
+[API Reference](https://docs.acestream.net/developers/api-reference/).
+
+| Passo | Pedido ao motor |
+| --- | --- |
+| Teste e saúde (30 s em memória) | `GET /webui/api/service?method=get_version`: não abre transmissão |
+| Abrir | `GET /ace/manifest.m3u8?content_id=<id>&format=json&pid=<sessão>`, que devolve `playback_url`, `stat_url` e `command_url` |
+| Esperar | lê `playback_url` até haver segmento, por até 45 s; no fim do prazo, `stat_url` diz se faltaram participantes |
+| Tocar | lista e segmentos por `/api/addons/acestream/<bilhete>/…` |
+| Encerrar | `command_url?method=stop` |
+
+- **Rede local só com permissão.** O host precisa estar em
+  `STREAMWORKS_ADDON_ALLOWED_HOSTS`, a mesma lista dos addons da rede. Sem
+  isso, o motivo na tela diz o que fazer.
+- **O motor não escolhe o destino.** Todo endereço que ele devolve, no JSON ou
+  na lista, precisa ter o esquema, o host e a porta do próprio motor e ficar em
+  `/ace/`, fora das rotas de controle. Um que não cumpra derruba a resposta
+  inteira. Redirecionamento não é seguido.
+- **O aparelho não vê o motor.** A lista sai com nomes da sessão no lugar dos
+  endereços. O bilhete é HMAC, vale 12 h e some do log de acesso. Tipo de
+  conteúdo que não seja áudio ou vídeo vira `application/octet-stream`.
+- **Sessões.** No máximo 2 ao mesmo tempo (`STREAMWORKS_ACESTREAM_SESSIONS`, de
+  1 a 8). O player encerra ao fechar, trocar de fonte ou sair da página; a
+  esquecida é encerrada depois de 120 s sem pedido, por uma varredura que não
+  depende de outro acesso. Trocar ou remover o motor encerra as abertas.
+- **Memória.** Cada segmento passa inteiro pela memória, com teto de 64 MiB.
+
+Erros: `not_configured`, `bad_address` e `blocked` (409), `busy` (429),
+`no_peers` (404), `slow` (504), `offline`, `invalid`, `foreign` e `refused`
+(502), `cancelled` (408), `ended` (410), `ticket` (403) e `missing` (404).
+
+### NZB pelas contas
+
+| Serviço | Usenet | Fluxo |
+| --- | --- | --- |
+| [TorBox](https://api-docs.torbox.app/docs/usenet) | sim | `usenet/checkcached` (MD5 do endereço), `usenet/createusenetdownload` com `add_only_if_cached`, `usenet/mylist`, `usenet/requestdl`; remove com `usenet/controlusenetdownload` |
+| [Premiumize](https://www.premiumize.me/api) | sim | `transfer/create`, `transfer/list` por até 5 s, `item/details` ou `folder/list`; remove com `transfer/delete` e `item/delete` |
+| Real-Debrid, AllDebrid | não | respondem "não aceita Usenet", sem pedido ao serviço |
+
+- **O serviço recebe o endereço do NZB**, com a chave do indexador que houver
+  nele, e é ele quem o baixa. O endereço não pode ser um redirecionamento.
+- **TorBox:** ausência em `checkcached` conta como "não sei", porque o serviço
+  não diz se normaliza o endereço antes do MD5. O envio tem limite publicado de
+  60 por hora; o servidor para em 50.
+- **Premiumize não tem consulta de cache nem envio "só se em cache" para NZB.**
+  O servidor cria a transferência e a remove se ela não terminar em 5 s, então
+  um NZB fora do cache começa a baixar e é interrompido. A pasta de uma
+  transferência com vários arquivos só é lida se tiver o nome dela, e nunca é
+  apagada: pode ser do usuário. Se a resposta da criação se perder, a
+  transferência fica na conta, porque a lista não diz de que endereço veio.
+
+### Não provado contra o serviço real
+
+Não houve motor AceStream, conta nem acesso de rede às páginas oficiais: o
+formato veio de trechos delas num buscador, do SDK do Stremio e do SDK oficial
+da TorBox no npm. Os testes usam `tests/support/acestream_server.py` e
+`tests/support/debrid_server.py`. Confira, em especial:
+
+- se o motor monta os endereços com o host do pedido. Se responder com outro
+  (`127.0.0.1` atrás de um proxy, por exemplo), o servidor recusa;
+- se todo segmento fica em `/ace/`, e se motor antigo aceita `content_id` (a
+  documentação antiga usa `id`);
+- o formato de erro do motor e os codecs: não há conversão, então HEVC, AC-3 ou
+  MP2 dependem do aparelho;
+- na Premiumize, se `src` aceita o endereço de um NZB, o `id` na resposta de
+  `transfer/create` e os campos `file_id` e `folder_id`. A API oficial cita NZB
+  de passagem, sem dizer isso com todas as letras;
+- na TorBox, a resposta a um NZB fora do cache.
+
+### O que falta no Android
+
+Com servidor, o app mostra os dois tipos como indisponíveis. Para tocar, ele
+precisa ler `resolver`, `nzb_id` e `ace_id`; mostrar `notice` antes de abrir um
+AceStream e nunca abri-lo sozinho; chamar `POST /catalog/api/addons/resolve` com
+`kind` e `id`, cancelando pelo fechamento da conexão; resolver o caminho de
+`url` contra o gateway, como faz com o torrent; pedir de novo ao reconectar, sem
+gravar o endereço; e chamar `POST /catalog/api/addons/acestream/stop` com `{url}`
+ao fechar. O gateway já deixa as duas rotas passarem. No modo standalone, o
+contrato do aparelho continua descartando os dois tipos; os vetores
+compartilhados (`stream_vectors.json`) não mudaram, e os casos novos estão em
+`tests/test_addon_acestream.py`.
 
 ## Dependências e pré-requisitos
 

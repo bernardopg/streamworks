@@ -633,6 +633,12 @@ As contas debrid usam `REALDEBRID_API_KEY`, `ALLDEBRID_API_KEY`,
 `PREMIUMIZE_API_KEY` e `TORBOX_API_KEY`, todas opcionais. O caminho normal é
 defini-las no Hub: [Conta debrid](../integrations/addons.md#conta-debrid).
 
+`ACESTREAM_ENGINE_URL` aponta para o seu
+[motor AceStream](../integrations/addons.md#motor-acestream) (sem ela, não há
+motor), e `STREAMWORKS_ACESTREAM_SESSIONS` limita as transmissões ao mesmo
+tempo (padrão 2, de 1 a 8). O host do motor precisa estar em
+`STREAMWORKS_ADDON_ALLOWED_HOSTS`.
+
 No Docker, as duas primeiras ficam em `deploy/docker/.env` (fora do git, permissão `600`).
 
 ### Execuções e snapshots
