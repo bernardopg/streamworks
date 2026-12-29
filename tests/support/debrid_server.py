@@ -272,13 +272,13 @@ class Debrid:
         account = self.usenet["torbox"]
         answer: Any = None
         if route == "usenet/checkcached":
-            ready = {hashlib.md5(url.encode()).hexdigest() for url in self.nzb_cached}
+            ready = {_nzb_hash(url) for url in self.nzb_cached}
             answer = [{"hash": h} for h in data["hash"].split(",") if h in ready]
         elif route == "usenet/mylist":
             answer = [
                 {
                     "id": int(i),
-                    "hash": hashlib.md5(row["url"].encode()).hexdigest(),
+                    "hash": _nzb_hash(row["url"]),
                     "original_url": row["url"],
                     "download_present": row["url"] in self.nzb_cached,
                     "files": [
@@ -321,6 +321,11 @@ class Debrid:
         if isinstance(found, list):
             return found.pop(0) if found else None
         return found
+
+
+def _nzb_hash(url: str) -> str:
+    """A TorBox identifica o NZB pelo MD5 do endereço; não é uso de segurança."""
+    return hashlib.md5(url.encode(), usedforsecurity=False).hexdigest()
 
 
 def _folder(rows: list[dict[str, Any]]) -> dict[str, Any]:
