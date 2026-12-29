@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { apiProbe, fetchAddonCatalogs, fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands, fetchVodSources, lookupChannelGroups, fetchVodMovies, fetchVodSummary } from '@/api/client'
+import { fetchAddonStreams, apiProbe, fetchAddonCatalogs, fetchBackendState, fetchCategories, fetchChannelGroups, fetchCategoryBrands, fetchVodSources, lookupChannelGroups, fetchVodMovies, fetchVodSummary } from '@/api/client'
 import type { AddonItem } from '@/api/client'
 import type { Category, Channel, ChannelGroup, ChannelVariant, VodSeries } from '@/types'
 import { useAppContext } from '@/context/AppContext'
@@ -10,6 +10,7 @@ import { takeAddonTitle, takeSeries } from '@/lib/cinemaIntent'
 import { channelToGroup } from '@/lib/groups'
 
 vi.mock('@/api/client', () => ({
+  fetchTracking: () => Promise.resolve({ ok: true, services: [] }),
   apiProbe: vi.fn().mockResolvedValue({ ok: true }),
   isServerStream: () => false,
   fetchBackendState: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock('@/api/client', () => ({
   fetchVodRecordings: vi.fn(),
   fetchVodSummary: vi.fn(),
   fetchAddonCatalogs: vi.fn(),
+  fetchAddonStreams: vi.fn(),
   apiBase: () => '',
 }))
 
@@ -543,6 +545,27 @@ describe('App', () => {
     expect(fetchVodSources).toHaveBeenCalledWith('vod_a', expect.any(AbortSignal))
     const { history } = JSON.parse(localStorage.getItem('iptv_library_v2') ?? '{}') as { history: Channel[] }
     expect(history.map(item => item.url)).toEqual(['http://example.test/novo.mp4'])
+  })
+
+  it('título de addon começado em outro aparelho pede os streams; sem nenhum, abre a ficha', async () => {
+    const user = userEvent.setup()
+    const saved = { ...channel('addon:movie:tt1234567', 'Lua'), url: '', catalog: { kind: 'movie' } } as Channel
+    localStorage.setItem('iptv_library_v2', JSON.stringify({
+      updatedAt: 1, favorites: [], history: [],
+      vodProgress: { [saved.id]: { channel: saved, position: 900, duration: 6000, updatedAt: 1 } },
+    }))
+    const stream = { addon: 'a', addon_name: 'A', kind: 'url', name: 'HD', title: '', url: 'http://example.test/agora.mp4', headers: {}, playable: true, subtitles: [] }
+    vi.mocked(fetchAddonStreams).mockResolvedValueOnce({ ok: true, streams: [stream as never], addons: [] })
+      .mockResolvedValueOnce({ ok: true, streams: [], addons: [] })
+    window.history.replaceState(null, '', '#/resume')
+    render(<App />)
+    const resume = await screen.findByRole('button', { name: 'Continuar Lua' })
+    await user.click(resume)
+    expect(await screen.findByRole('dialog', { name: /player mock lua/i })).toBeInTheDocument()
+    expect(screen.getByText('Progresso addon:movie:tt1234567')).toBeInTheDocument()
+    await user.click(resume)
+    await waitFor(() => expect(window.location.hash).toBe('#/cinema'))
+    expect(takeAddonTitle()).toMatchObject({ id: 'tt1234567', type: 'movie', name: 'Lua' })
   })
 
   it('a troca automática de fonte não cancela o filme que a pessoa acabou de pedir', async () => {

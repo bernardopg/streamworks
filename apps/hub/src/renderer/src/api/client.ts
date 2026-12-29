@@ -14,6 +14,7 @@ import type {
   ResolverStream,
   RunHistoryResponse,
   RunInsights,
+  TitleRef,
   VodEpisodesResponse,
   VodItem,
   VodSource,
@@ -92,12 +93,14 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return decodeResponse<T>(res)
 }
 
-async function post<T>(path: string, payload?: unknown, signal?: AbortSignal): Promise<T> {
+/** `keepalive` deixa o pedido terminar com a página fechando (corpo de até 64 KB). */
+async function post<T>(path: string, payload?: unknown, signal?: AbortSignal, keepalive = false): Promise<T> {
   const res = await fetch(`${apiBase()}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...controlHeaders() },
     credentials: 'include',
     body: payload == null ? undefined : JSON.stringify(payload),
+    ...(keepalive ? { keepalive } : {}),
     ...(signal ? { signal } : {}),
   })
   return decodeResponse<T>(res)
@@ -254,7 +257,24 @@ export interface PreferencesDocument {
   updated_at: number
   favorites: unknown[]
   history: unknown[]
-  vod_progress: Record<string, unknown>
+  /** Campo da 1.28. Nulo no envio: o servidor atual o ignora e o 1.28 recusa o documento. */
+  vod_progress: Record<string, unknown> | null
+  /** ADD-11: progresso por título; servidor antigo não manda. */
+  progress?: Record<string, ProgressRecord>
+}
+
+/** Um título no documento sincronizado. Sem URL de stream. */
+export interface ProgressRecord extends TitleRef {
+  updated_at: number
+  deleted?: boolean
+  position?: number
+  duration?: number
+  finished?: boolean
+  kind?: string
+  title?: string
+  logo?: string
+  /** Outras fontes do mesmo título no catálogo. */
+  ids?: string[]
 }
 
 /**
@@ -277,14 +297,114 @@ export async function sendPlaybackEvents(events: unknown[], keepalive = false): 
   }
 }
 
-export async function fetchPreferences(): Promise<{ ok: boolean; preferences: PreferencesDocument }> {
+export async function fetchPreferences(): Promise<{ ok: boolean; preferences: PreferencesDocument; revision?: string }> {
   return get('/api/preferences')
 }
 
 export async function savePreferences(
   preferences: PreferencesDocument,
-): Promise<{ ok: boolean; saved: boolean; preferences: PreferencesDocument }> {
-  return post('/api/preferences', { preferences })
+  /** A lista de favoritos que este aparelho leu; se ela mudou, o servidor não a troca. */
+  revision?: string,
+): Promise<{ ok: boolean; saved: boolean; preferences: PreferencesDocument; revision?: string }> {
+  return post('/api/preferences', { preferences, ...(revision ? { revision } : {}) })
+}
+
+/**
+ * Grava só o progresso, durante a reprodução. A resposta diz como ficou cada
+ * título: a marca que o servidor aceitou ou o registro mais novo de outro aparelho.
+ */
+export async function saveProgress(
+  progress: Record<string, ProgressRecord>,
+  keepalive = false,
+): Promise<{ ok: boolean; progress?: Record<string, ProgressRecord> }> {
+  return post('/api/preferences', { progress }, undefined, keepalive)
+}
+
+export interface TrackingService {
+  id: string
+  name: string
+  /** O Client ID está definido em Segredos. */
+  configured: boolean
+  keys: string[]
+  connected: boolean
+  enabled: boolean
+  needs_login: boolean
+  /** Eventos esperando o serviço voltar. */
+  pending: number
+  error: string
+}
+
+export interface TrackingTitle {
+  kind: 'movie' | 'series'
+  title: string
+  year: number | null
+  imdb: string
+  tmdb: number | null
+}
+
+export async function fetchTracking(): Promise<{ ok: boolean; services: TrackingService[] }> {
+  return get('/api/tracking')
+}
+
+export async function connectTracking(service: string): Promise<{
+  ok: boolean; user_code: string; verification_url: string; expires_in: number; interval: number
+}> {
+  return post('/api/tracking/connect', { service })
+}
+
+export async function pollTracking(service: string): Promise<{
+  ok: boolean; status: 'pending' | 'connected' | 'denied' | 'expired' | 'cancelled'; interval?: number
+}> {
+  return post('/api/tracking/poll', { service })
+}
+
+export async function updateTracking(service: string, enabled: boolean): Promise<{ ok: boolean; services: TrackingService[] }> {
+  return post('/api/tracking/update', { service, enabled })
+}
+
+/** Desiste do login em curso; a conta já conectada fica como está. */
+export async function cancelTracking(service: string): Promise<{ ok: boolean; services: TrackingService[] }> {
+  return post('/api/tracking/cancel', { service })
+}
+
+/** Apaga a conta e a fila. */
+export async function disconnectTracking(service: string): Promise<{ ok: boolean; services: TrackingService[] }> {
+  return post('/api/tracking/disconnect', { service })
+}
+
+export interface ScrobbleEvent {
+  action: 'start' | 'pause' | 'stop'
+  key: string
+  session: string
+  progress: ProgressRecord
+}
+
+export async function sendScrobble(event: ScrobbleEvent, keepalive = false): Promise<{ ok: boolean; accepted: number }> {
+  return post('/api/tracking/scrobble', event, undefined, keepalive)
+}
+
+export async function fetchWatchlist(service: string): Promise<{ ok: boolean; items: TrackingTitle[] }> {
+  return get(`/api/tracking/watchlist?service=${encodeURIComponent(service)}`)
+}
+
+export async function exportLibrary(): Promise<Record<string, unknown>> {
+  return get('/api/library/export')
+}
+
+export interface LibraryImportSummary {
+  ok: boolean
+  applied: boolean
+  /** `waiting`: sem canal no catálogo ou sem vaga; entra na lista quando houver. */
+  favorites: { new: number; existing: number; waiting: number; over_limit: number }
+  progress: { new: number; updated: number; unchanged: number; over_limit: number }
+  /** Itens do arquivo que não têm um formato válido. */
+  ignored: number
+  addons: { id: string; name: string; url: string; state: 'new' | 'installed' | 'needs_url' }[]
+}
+
+/** Sem `apply`, só confere o arquivo e diz o que mudaria. */
+export async function importLibrary(document: unknown, apply = false): Promise<LibraryImportSummary> {
+  return post('/api/library/import', { document, apply })
 }
 
 /** HUB-F5-ANDROID: credencial por aparelho (o segredo só volta na criação). */

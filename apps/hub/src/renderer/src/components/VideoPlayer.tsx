@@ -40,6 +40,7 @@ import { displayTitle, friendlySourceName, resolutionLabel, sourceLabels } from 
 import { formatClock, useGuide } from '@/lib/guide'
 import { isAppleMobile, useMediaQuery } from '@/lib/media'
 import { progressEntry } from '@/lib/vod'
+import { createScrobbler } from '@/lib/tracking'
 import { appleNativeShowsVideo, hlsJsDropsTrack, sourcePlaylistState, watchNativePicture } from '@/lib/hlsCodecs'
 import * as presentation from '@/lib/videoPresentation'
 import { useAppContext } from '@/context/AppContext'
@@ -408,7 +409,7 @@ export default function VideoPlayer({
   /** Escuta de pausa e play da carga atual; sobrevive às reaberturas dela. */
   const pauseWatchRef = useRef<() => void>(() => {})
   const hideTimerRef = useRef<number | null>(null)
-  const { mpvAvailable, vodProgressFor, saveVodProgress } = useAppContext()
+  const { mpvAvailable, vodProgressFor, saveVodProgress, flushVodProgress } = useAppContext()
   const address = (debrid?.id === channel.id && debrid.url) || channel.url
   const streamKind = detectKind(address)
   const isVod = ['movie', 'episode', 'recording'].includes(channel.catalog?.kind ?? '')
@@ -1826,21 +1827,39 @@ export default function VideoPlayer({
       resumed = true
       video.currentTime = resumeAt
     }
-    const save = () => {
+    const entry = progressEntry(channel)
+    const point = () => {
       const windowInfo = vodWindow.current
       const duration = windowInfo?.total || video.duration
-      if (Number.isFinite(duration) && duration > 0 && video.currentTime > 0) {
-        saveVodProgress(progressEntry(channel), video.currentTime + (windowInfo?.offset ?? 0), duration)
-      }
+      if (!Number.isFinite(duration) || duration <= 0 || video.currentTime <= 0) return null
+      return { position: video.currentTime + (windowInfo?.offset ?? 0), duration }
     }
+    const save = () => {
+      const now = point()
+      if (now) saveVodProgress(entry, now.position, now.duration)
+    }
+    // ADD-11: o intervalo grava no aparelho e o servidor recebe em ritmo menor;
+    // pausar, sair do player e fechar a página mandam na hora.
+    const saveNow = () => { save(); flushVodProgress?.() }
+    const scrobbler = createScrobbler(entry, point)
+    const onPlaying = () => scrobbler.notify('start')
+    const onPause = () => { saveNow(); scrobbler.notify('pause') }
+    const onHidden = () => { if (document.visibilityState === 'hidden') saveNow() }
+    const onLeave = () => { saveNow(); scrobbler.close() }
     video.addEventListener('loadedmetadata', resume)
-    video.addEventListener('pause', save)
+    video.addEventListener('playing', onPlaying)
+    video.addEventListener('pause', onPause)
+    document.addEventListener('visibilitychange', onHidden)
+    window.addEventListener('pagehide', onLeave)
     const timer = window.setInterval(() => { if (!video.paused) save() }, VOD_PROGRESS_INTERVAL_MS)
     return () => {
-      save()
+      onLeave()
       window.clearInterval(timer)
       video.removeEventListener('loadedmetadata', resume)
-      video.removeEventListener('pause', save)
+      video.removeEventListener('playing', onPlaying)
+      video.removeEventListener('pause', onPause)
+      document.removeEventListener('visibilitychange', onHidden)
+      window.removeEventListener('pagehide', onLeave)
     }
     // A posição salva só importa ao abrir o título; regravá-la não reinicia.
     // eslint-disable-next-line react-hooks/exhaustive-deps

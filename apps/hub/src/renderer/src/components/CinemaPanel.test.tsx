@@ -8,6 +8,7 @@ import { openSeries, peekSeries } from '@/lib/cinemaIntent'
 import type { Channel, VodSource } from '@/types'
 
 vi.mock('@/api/client', () => ({
+  fetchTracking: () => Promise.resolve({ ok: true, services: [] }),
   fetchVodSummary: vi.fn(),
   fetchVodMovies: vi.fn(),
   fetchVodRecordings: vi.fn(),
