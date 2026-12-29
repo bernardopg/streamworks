@@ -123,6 +123,8 @@ class Session:
     origin: str
     used: float
     ready: bool = False
+    #: A parada já foi pedida ao motor; muda só sob a trava.
+    halted: bool = False
     playback: str = ""
     command: str = ""
     files: OrderedDict[str, str] = field(default_factory=OrderedDict)
@@ -291,17 +293,18 @@ class AceEngine:
         self._arm()
         try:
             self._open(session, ace_id, cancelled)
+            with self._lock:
+                # A última leitura demora: quem pediu pode ter desistido nela.
+                if cancelled():
+                    raise EngineError("cancelled")
+                if session.id not in self._sessions:
+                    # O motor foi trocado ou removido enquanto ela abria.
+                    raise EngineError("ended")
+                session.used = self._clock()
+                session.ready = True
         except BaseException:
             self._close(session)
             raise
-        with self._lock:
-            session.used = self._clock()
-            session.ready = True
-            kept = session.id in self._sessions
-        if not kept:
-            # O motor foi trocado ou removido enquanto a transmissão abria.
-            self._halt(session)
-            raise EngineError("ended")
         return f"{ROUTE}{self._ticket(session.id)}/index.m3u8"
 
     def _open(
@@ -346,14 +349,17 @@ class AceEngine:
         )
 
     def _close(self, session: Session) -> None:
-        with self._lock:
-            if self._sessions.pop(session.id, None) is None:
-                return
-        self._halt(session)
+        """Tira do registro e para no motor, uma vez só por sessão.
 
-    def _halt(self, session: Session) -> None:
-        if not session.command:
-            return
+        A parada não depende do registro: a varredura pode ter tirado de lá uma
+        sessão que ainda abria, sem saber como pará-la. Quem a abriu chega aqui
+        depois, já com o endereço de parada.
+        """
+        with self._lock:
+            self._sessions.pop(session.id, None)
+            if session.halted or not session.command:
+                return
+            session.halted = True
         mark = "&" if "?" in session.command else "?"
         try:
             url = f"{session.origin}{session.command}{mark}method=stop"

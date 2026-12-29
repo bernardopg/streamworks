@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import http.client
+import io
 import json
 import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import addon_acestream
@@ -364,7 +366,7 @@ def test_expiry_does_not_depend_on_another_request(engine, monkeypatch):
     client.close()
 
 
-def test_changing_the_engine_ends_the_old_sessions(engine, fake):
+def test_changing_the_engine_ends_the_old_sessions(engine, fake, monkeypatch):
     address = [engine.origin]
     client = AceEngine(lambda: address[0], clock=fake.clock, sleep=fake.sleep)
     client.start(ACE_ID)
@@ -373,15 +375,81 @@ def test_changing_the_engine_ends_the_old_sessions(engine, fake):
     # E a que ainda estava abrindo também não sobra no motor.
     address[0] = engine.origin
     engine.buffering = 1
-
-    def removed() -> bool:
-        address[0] = ""
-        client.sweep()
-        return False
-
-    assert failure(lambda: client.start(ACE_ID, removed)).code == "ended"
-    assert engine.sessions == set()
+    monkeypatch.setattr(client, "_sleep", lambda _s: (address.clear(), client.sweep()))
+    monkeypatch.setattr(client, "_address", lambda: address[0] if address else "")
+    assert failure(lambda: client.start(ACE_ID)).code == "ended"
+    assert engine.sessions == set() and len(engine.stopped) == 2
     client.close()
+
+
+class Scripted:
+    """Transporte que roda uma ação num ponto exato da abertura."""
+
+    def __init__(self, client: AceEngine, **actions: Callable[[], None]) -> None:
+        self.real = client._transport
+        self.actions = actions
+        client._transport = self
+
+    def __call__(self, method: str, url: str, **options: Any) -> addon_fetch.Reply:
+        reply = self.real(method, url, **options)
+        step = "playlist" if "/ace/m/" in url else "start" if "pid=" in url else ""
+        if action := self.actions.get(step):
+            action()
+        return reply
+
+
+def test_cancelling_during_the_first_good_playlist_frees_the_slot(client, engine):
+    """O motor respondeu bem, mas quem pediu saiu enquanto ele respondia."""
+    gone = threading.Event()
+    Scripted(client, playlist=gone.set)
+    error = failure(lambda: client.start(ACE_ID, gone.is_set))
+    assert error.code == "cancelled"
+    assert engine.routes().count("playlist") == 1
+    assert engine.routes().count("stop") == 1
+    assert client.public()["sessions"] == 0 and engine.sessions == set()
+
+
+def broken() -> None:
+    raise addon_fetch.AddonFetchError("network")
+
+
+@pytest.mark.parametrize("step", ["start", "playlist"])
+@pytest.mark.parametrize(("fails", "code"), [(True, "offline"), (False, "ended")])
+def test_engine_removed_while_opening_is_stopped_once(
+    client, engine, monkeypatch, step, fails, code
+):
+    """Removido antes ou depois de se conhecer o endereço de parada."""
+
+    def remove() -> None:
+        monkeypatch.setattr(client, "_address", lambda: "")
+        assert client.sweep() == 1
+        if fails and step == "playlist":
+            broken()
+
+    actions = {step: remove}
+    if fails and step == "start":
+        actions["playlist"] = broken
+    Scripted(client, **actions)
+    assert failure(lambda: client.start(ACE_ID)).code == code
+    assert engine.routes().count("stop") == 1
+    assert engine.sessions == set()
+
+
+def test_every_way_out_stops_exactly_once(client, engine):
+    """Prazo, erro e fechamento repetido, cada um com uma parada."""
+    engine.buffering, engine.peers = 10_000, 0
+    assert failure(lambda: client.start(ACE_ID)).code == "no_peers"
+    assert engine.routes().count("stop") == 1
+    engine.buffering = 0
+    Scripted(client, playlist=broken)
+    assert failure(lambda: client.start(ACE_ID)).code == "offline"
+    assert engine.routes().count("stop") == 2
+    client._transport = client._transport.real
+    url = client.start(ACE_ID)
+    client.stop(url)
+    client.stop(url)
+    client.close()
+    assert engine.routes().count("stop") == 3
 
 
 def test_session_is_closed_once(client, engine):
@@ -623,6 +691,52 @@ def test_closing_the_connection_cancels(server, engine):
         assert time.monotonic() < limit
         time.sleep(0.02)
     assert engine.sessions == set()
+
+
+def test_answer_that_nobody_received_ends_the_session(server, engine, monkeypatch):
+    port, _known = server
+    define(port, engine.origin)
+    real = crs.json_response
+
+    def lost(handler, payload, *args, **options):
+        real(handler, payload, *args, **options)
+        return False
+
+    monkeypatch.setattr(crs, "json_response", lost)
+    assert call(port, addon_debrid.RESOLVE_PATH, RESOLVE, token=True)[0] == 200
+    assert wait_until(lambda: engine.stopped)
+    # Resposta sem transmissão não tem o que encerrar.
+    engine.faults["start"] = (500, {}, b"")
+    assert call(port, addon_debrid.RESOLVE_PATH, RESOLVE, token=True)[0] == 502
+    assert len(engine.stopped) == 1
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_json_response_says_whether_it_was_delivered(fails):
+    handler = SimpleNamespace(
+        headers={},
+        command="GET",
+        wfile=io.BytesIO(),
+        send_response=lambda *_a: None,
+        send_header=lambda *_a: None,
+        end_headers=lambda: None,
+    )
+    if fails:
+        handler.wfile = SimpleNamespace(write=broken_pipe)
+    assert crs.json_response(handler, {"ok": True}) is not fails
+
+
+def broken_pipe(_data: bytes) -> None:
+    raise BrokenPipeError
+
+
+def wait_until(done: Callable[[], object]) -> bool:
+    limit = threading.Event()
+    for _ in range(500):
+        if done():
+            return True
+        limit.wait(0.01)
+    return False
 
 
 def test_engine_address_and_ticket_do_not_leak(

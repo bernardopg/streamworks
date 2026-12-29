@@ -58,6 +58,11 @@ class Resolvers:
     def close(self) -> None:
         self.engine.close()
 
+    def undelivered(self, body: Mapping[str, Any]) -> None:
+        """A resposta não chegou: encerra a transmissão que ela anunciava."""
+        if body.get("service") == "acestream":
+            self.engine.stop(body["url"])
+
     def _remember(self, url: str) -> str:
         key = addon_debrid.nzb_key(url)
         with self._lock:

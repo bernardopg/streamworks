@@ -6571,7 +6571,8 @@ def json_response(
     *,
     etag: str | None = None,
     cache_control: str | None = None,
-) -> None:
+) -> bool:
+    """Responde em JSON; falso quando quem pediu já não recebia."""
     with _v2_phase("serialization"):
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     if (
@@ -6579,7 +6580,7 @@ def json_response(
         and etag
         and not_modified_response(handler, etag, cache_control)
     ):
-        return
+        return True
     # Grupos de canais passam de 400 KB em JSON; na PWA pela LAN isso pesa.
     compressed = len(raw) >= _GZIP_MIN_BYTES and _accepts_gzip(handler)
     if compressed:
@@ -6603,7 +6604,8 @@ def json_response(
     except (BrokenPipeError, ConnectionResetError):
         # Client disconnected after headers were prepared (for example a short
         # health check that closes the socket early).
-        return
+        return False
+    return True
 
 
 def json_bytes_response(
@@ -10206,12 +10208,14 @@ def make_handler(
                     if str(debrid_body.get("url", "")).startswith("http"):
                         # A sonda e o proxy só aceitam URL conhecida.
                         relay.remember(debrid_body["url"])
-                    json_response(
+                    if not json_response(
                         self,
                         debrid_body,
                         status=debrid_status,
                         cache_control="no-store",
-                    )
+                    ):
+                        # ADD-21: ninguém recebeu o endereço para encerrar.
+                        _addon_hub().resolvers.undelivered(debrid_body)
                     return
 
                 if parsed.path in addon_pairing.DEVICE_SCOPES:
