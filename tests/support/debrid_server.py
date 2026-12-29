@@ -13,7 +13,6 @@ resposta normal.
 from __future__ import annotations
 
 import email
-import hashlib
 import json
 import threading
 import time
@@ -34,6 +33,12 @@ MISSING = "b" * 40
 NZB_KEY = "chave-do-indexador-0123456789"
 NZB_READY = f"https://indexador.example.test/lua.nzb?apikey={NZB_KEY}"
 NZB_MISSING = f"https://indexador.example.test/sol.nzb?apikey={NZB_KEY}"
+#: A TorBox identifica o NZB pelo MD5 do endereço. Valores fixos, feitos fora do
+#: código testado: se ``addon_debrid.nzb_key`` mudar, o servidor não o reconhece.
+NZB_HASHES = {
+    NZB_READY: "56c13167daad8b23f976367547712157",
+    NZB_MISSING: "d034fb17a37372b7c5d3c2b2b34c7d3b",
+}
 #: Na ordem do torrent: o índice 0 não é vídeo e o 1 é a amostra.
 FILES = [
     ("Lua/leia.txt", 10),
@@ -272,13 +277,13 @@ class Debrid:
         account = self.usenet["torbox"]
         answer: Any = None
         if route == "usenet/checkcached":
-            ready = {_nzb_hash(url) for url in self.nzb_cached}
+            ready = {NZB_HASHES[url] for url in self.nzb_cached}
             answer = [{"hash": h} for h in data["hash"].split(",") if h in ready]
         elif route == "usenet/mylist":
             answer = [
                 {
                     "id": int(i),
-                    "hash": _nzb_hash(row["url"]),
+                    "hash": NZB_HASHES[row["url"]],
                     "original_url": row["url"],
                     "download_present": row["url"] in self.nzb_cached,
                     "files": [
@@ -321,11 +326,6 @@ class Debrid:
         if isinstance(found, list):
             return found.pop(0) if found else None
         return found
-
-
-def _nzb_hash(url: str) -> str:
-    """A TorBox identifica o NZB pelo MD5 do endereço; não é uso de segurança."""
-    return hashlib.md5(url.encode(), usedforsecurity=False).hexdigest()
 
 
 def _folder(rows: list[dict[str, Any]]) -> dict[str, Any]:
