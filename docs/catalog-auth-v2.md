@@ -163,15 +163,15 @@ streamworks cli device-token revoke --id <id>
   nenhuma outra mutação nem a gestão de aparelhos, que continua exigindo o
   token de controle.
 - O gateway publica `/catalog/api/preferences` só com `GET`/`POST`, corpo de
-  até 1 MB e sem repassar `Cookie`, `X-IPTV-Control-Token` nem `Origin`.
+  até 2 MB e sem repassar `Cookie`, `X-IPTV-Control-Token` nem `Origin`.
 - `IPTV_CATALOG_READ_TOKENS` continua valendo para leitura do catálogo; com
   modo `required` basta haver tokens globais **ou** aparelhos cadastrados.
 
 No Android, informe o endpoint `https://<gateway>/catalog` e o token do
 aparelho. O app sincroniza favoritos e recentes com o Hub (última escrita
 vence pelo `updated_at`, como na PWA) depois de cada sincronização do catálogo
-e 2 s após uma mudança local; `vod_progress` e campos desconhecidos do
-documento são preservados. Um token só de catálogo recebe 401 em
+e 2 s após uma mudança local; `vod_progress`, `progress` e campos
+desconhecidos do documento são preservados. Um token só de catálogo recebe 401 em
 `/api/preferences`: o app mostra o motivo e suspende novas tentativas até o
 token ser trocado.
 

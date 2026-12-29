@@ -1,0 +1,20 @@
+{
+  "items": [
+    {
+      "imdb": "tt1234567",
+      "kind": "movie",
+      "title": "Lua",
+      "tmdb": 603,
+      "year": 2020
+    },
+    {
+      "imdb": "tt7654321",
+      "kind": "series",
+      "title": "Maré",
+      "tmdb": null,
+      "year": 2021
+    }
+  ],
+  "ok": true,
+  "service": "trakt"
+}

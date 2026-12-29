@@ -64,11 +64,17 @@ Resolver = Callable[[str, int], list[str]]
 
 
 class AddonFetchError(Exception):
-    """Falha de rede ou de política; ``category`` é segura para log e API."""
+    """Falha de rede ou de política; ``category`` é segura para log e API.
+
+    Em :func:`exchange`, ``sent`` diz se o pedido pode ter chegado ao servidor e
+    ``status`` traz o HTTP quando a falha veio depois dele.
+    """
 
     def __init__(self, category: str) -> None:
         super().__init__(category)
         self.category = category
+        self.sent = False
+        self.status = 0
 
 
 def error_message(category: str) -> str:
@@ -538,7 +544,7 @@ def exchange(
     resolver: Resolver = _resolve,
     clock: Callable[[], float] = time.monotonic,
 ) -> Reply:
-    """Um pedido a uma API com credencial do usuário (debrid, ADD-07).
+    """Um pedido a uma API com credencial do usuário (debrid, ADD-07; Trakt e SIMKL, ADD-11).
 
     Mesma guarda de :func:`fetch` (https, DNS público, conexão no endereço
     conferido, tamanho e prazo total), com duas diferenças: o status de erro
@@ -559,7 +565,18 @@ def exchange(
     parsed = urlsplit(url)
     target = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
     response: http.client.HTTPResponse | None = None
+    sent = False
+
+    def failure(category: str) -> AddonFetchError:
+        error = AddonFetchError(category)
+        error.sent = sent
+        error.status = response.status if response is not None else 0
+        return error
+
     try:
+        # Separado do pedido: conexão recusada é certeza de que nada chegou.
+        connection.connect()
+        sent = True
         connection.request(
             method,
             target,
@@ -573,23 +590,23 @@ def exchange(
         )
         response = connection.getresponse()
         if response.status in {301, 302, 303, 307, 308}:
-            raise AddonFetchError("redirect")
+            raise failure("redirect")
         raw = response.read(limit + 1)
         if len(raw) > limit:
-            raise AddonFetchError("too_large")
+            raise failure("too_large")
         return Reply(
             response.status,
             {name.lower(): value for name, value in response.getheaders()},
             raw,
         )
     except TimeoutError as exc:
-        raise AddonFetchError("timeout") from exc
+        raise failure("timeout") from exc
     except (OSError, http.client.HTTPException) as exc:
-        raise AddonFetchError("network") from exc
+        raise failure("network") from exc
     except ValueError:
         # Caractere proibido num cabeçalho: a mensagem do Python cita o valor,
         # que é a chave, então a causa não segue adiante.
-        raise AddonFetchError("invalid") from None
+        raise failure("invalid") from None
     finally:
         if response is not None:
             response.close()

@@ -27,6 +27,7 @@ import { deferEffect } from '@/lib/deferEffect'
 import { useMediaQuery } from '@/lib/media'
 import { resumeVod, withProgress } from '@/lib/vod'
 import { openAddonTitle, openSeries } from '@/lib/cinemaIntent'
+import { addonItem, addonPlayback, needsAddonStreams } from '@/lib/addonPlayback'
 import { CINEMA_SLUG, LIVE_SLUG, OPERATIONS_SLUG, PLAYLISTS_SLUG, parseRoute, routeHash } from '@/lib/routes'
 import type { OperationsTab } from '@/lib/routes'
 import { ADDON_SETTINGS_HASH, addonUrlFromHash, stashAddonLink, stashTvCode, tvCodeFromHash } from '@/lib/addonLink'
@@ -365,6 +366,21 @@ export default function App() {
   // Início, favoritos e recentes guardam uma fonte só. Filme salvo busca as
   // fontes atuais antes de tocar, porque a URL guardada pode ter morrido.
   const openSaved = useCallback((channel: Channel, mode: 'inline' | 'mpv' = 'inline', variants?: ChannelVariant[]) => {
+    // ADD-11: título de addon começado em outro aparelho vem sem a URL.
+    if (!variants?.length && needsAddonStreams(channel)) {
+      const open = beginOpening()
+      const item = addonItem(channel)
+      const request = playRequest.current
+      void addonPlayback(channel).then(found => {
+        if (found) open(found[0], found[1], mode)
+        else if (item && playRequest.current === request) {
+          // Nenhum stream tocável agora: a ficha mostra o motivo de cada addon.
+          openAddonTitle(item)
+          window.location.hash = '#/cinema'
+        }
+      })
+      return
+    }
     if (variants?.length || !channel.id.startsWith('vod_')) return openPlayer(channel, mode, variants)
     const play = beginOpening()
     void resumeVod(channel).then(([current, sources]) => play(current, sources, mode))
