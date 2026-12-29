@@ -70,7 +70,7 @@ const app = Object.assign(new EventEmitter(), {
   setName: vi.fn(), commandLine: { appendSwitch: vi.fn() },
   isReady: () => true, whenReady: () => Promise.resolve(),
   requestSingleInstanceLock: vi.fn(() => true), quit: vi.fn(), exit: vi.fn(),
-  setAsDefaultProtocolClient: vi.fn(),
+  setAsDefaultProtocolClient: vi.fn(), setDesktopName: vi.fn(),
 })
 
 vi.mock('electron', () => ({
@@ -130,6 +130,7 @@ beforeEach(() => {
   vi.stubEnv('IPTV_CONTROL_TOKEN', undefined)
   vi.stubEnv('ELECTRON_RENDERER_URL', undefined)
   vi.stubEnv('STREAMWORKS_CLOSE_TO_TRAY', '0')
+  vi.stubEnv('FLATPAK_ID', undefined)
   vi.stubEnv('PYTHONPATH', 'ignorar')
   vi.stubEnv('XDG_CACHE_HOME', home)
   for (const signal of signals) for (const listener of process.listeners(signal)) listeners.add(listener)
@@ -274,6 +275,7 @@ it.skipIf(process.platform !== 'linux')('copia o runtime no perfil e não execut
   // A atualização traz a lista nova sem trocar a que a pessoa editou.
   expect(cpSync).toHaveBeenCalledWith(expect.any(String), join(home, 'workspace', 'config'), { recursive: true, force: false })
   expect(app.setAsDefaultProtocolClient).toHaveBeenCalledWith('streamworks')
+  expect(app.setDesktopName).toHaveBeenCalledWith('streamworks.desktop')
   expect(await invoke('updates:request', null)).toMatchObject({ enabled: true })
   expect(update).not.toHaveBeenCalled()
   await invoke('updates:request', 'release')
@@ -282,6 +284,21 @@ it.skipIf(process.platform !== 'linux')('copia o runtime no perfil e não execut
   expect(update).toHaveBeenCalledWith('install')
   await vi.advanceTimersByTimeAsync(30000)
   expect(checkUpdates).toHaveBeenCalledOnce()
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, deixa bandeja, esquema e atualização para o sistema', async () => {
+  app.isPackaged = true
+  vi.stubEnv('FLATPAK_ID', 'br.com.bebitterbebetter.streamworks')
+  await boot()
+  expect(app.setDesktopName).toHaveBeenCalledWith('br.com.bebitterbebetter.streamworks.desktop')
+  expect(menu).not.toHaveBeenCalled()
+  expect(app.setAsDefaultProtocolClient).not.toHaveBeenCalled()
+  expect(await invoke('updates:request', 'status')).toBeNull()
+  expect(await invoke('window:get-preferences')).toEqual({ minimizeToTray: false, trayAvailable: false, flatpak: true })
+  // Temporários em disco, e o token de controle continua chegando ao backend.
+  const { env } = spawn.mock.calls[0][2]
+  expect(env.TMPDIR).toBe(join(home, 'streamworks-tmp'))
+  expect(env.IPTV_CONTROL_TOKEN).toBeTruthy()
 })
 
 it('isola o Python, propaga logs e aguarda o grupo do filho sair', async () => {

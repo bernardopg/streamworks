@@ -3,6 +3,7 @@ import { writeSync } from "fs";
 import { join } from "path";
 import { ADDON_LINK_SCHEME, findAddonLink } from "./addonLink";
 import { createWindow, loadDesktopWindowPreferences, setupTray, showMainWindow } from "./desktop";
+import { flatpakId } from "./flatpak";
 import { deliverAddonLink, registerIpc, startUpdates } from "./ipc";
 import { setupIptvProtocol } from "./iptvProtocol";
 import { launcherReply } from "./launcher";
@@ -30,7 +31,8 @@ if (process.platform === "linux" && app.isPackaged && !process.env.XDG_CACHE_HOM
 }
 if (process.platform === "linux") {
   const linuxApp = app as typeof app & { setDesktopName?: (name: string) => void };
-  linuxApp.setDesktopName?.("streamworks.desktop");
+  // No Flatpak o .desktop tem o nome do ID; é por ele que o Wayland acha o ícone.
+  linuxApp.setDesktopName?.(`${flatpakId() ?? "streamworks"}.desktop`);
   app.commandLine.appendSwitch("class", "streamworks");
 }
 
@@ -105,8 +107,10 @@ if (!hasSingleInstanceLock) {
     // Em desenvolvimento o executável é o Electron genérico: registrar o
     // esquema apontaria o sistema para ele. O pacote (AUR, AppImage, deb)
     // registra pelo arquivo .desktop e aqui.
-    if (app.isPackaged) app.setAsDefaultProtocolClient(ADDON_LINK_SCHEME);
-    if (app.isPackaged && process.platform === "linux") startUpdates();
+    // No Flatpak, o .desktop exportado registra o esquema e a loja atualiza o app.
+    const flatpak = flatpakId();
+    if (app.isPackaged && !flatpak) app.setAsDefaultProtocolClient(ADDON_LINK_SCHEME);
+    if (app.isPackaged && !flatpak && process.platform === "linux") startUpdates();
     loadDesktopWindowPreferences();
     setupIptvProtocol();
     startPythonServer();
@@ -139,7 +143,8 @@ if (!hasSingleInstanceLock) {
       callback(isAllowedPermission(permission, webContents.getURL(), trustedRendererOptions()));
     });
 
-    setupTray();
+    // Sem permissão para o StatusNotifier, a janela "minimizada" sumiria.
+    if (!flatpak) setupTray();
     createWindow();
     beginBackendReadyPolling();
 

@@ -665,8 +665,8 @@ declare global {
       mpvCheck: () => Promise<{ available: boolean }>;
       shellOpen: (url: string) => Promise<{ ok: boolean; error?: string }>;
       streamProbe: (url: string, headers?: Record<string, string>) => Promise<StreamProbeResult>;
-      getWindowPreferences: () => Promise<{ minimizeToTray: boolean; trayAvailable: boolean }>;
-      setMinimizeToTray: (enabled: boolean) => Promise<{ minimizeToTray: boolean; trayAvailable: boolean }>;
+      getWindowPreferences: () => Promise<{ minimizeToTray: boolean; trayAvailable: boolean; flatpak?: boolean }>;
+      setMinimizeToTray: (enabled: boolean) => Promise<{ minimizeToTray: boolean; trayAvailable: boolean; flatpak?: boolean }>;
       windowMinimize: () => Promise<void>;
       windowToggleMaximize: () => Promise<{ maximized: boolean }>;
       windowClose: () => Promise<void>;

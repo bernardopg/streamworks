@@ -2,6 +2,7 @@ import { app, BrowserWindow, Menu, nativeImage, screen, session, Tray, type Even
 import { existsSync } from "fs";
 import { join } from "path";
 import { emitEvent } from "./events";
+import { flatpakId } from "./flatpak";
 import { secureWebPreferences } from "./securityPolicy";
 import { probeExistingBackend } from "./pythonBackend";
 import { BACKEND_URL, PROCESS_STARTED_AT, ROOT, WINDOW_ICON_PATH, beginQuit, isQuitting, isTrustedRenderer, openExternalSafe, pushLog } from "./runtime";
@@ -76,11 +77,22 @@ function trackWindowState(win: BrowserWindow): void {
   });
 }
 
-export function windowPreferencesSnapshot(): { minimizeToTray: boolean; trayAvailable: boolean } {
-  return { minimizeToTray: minimizeToTrayEnabled, trayAvailable: tray !== null };
+interface WindowPreferencesSnapshot {
+  minimizeToTray: boolean;
+  trayAvailable: boolean;
+  /** Só aparece no Flatpak: a interface explica o que o sandbox não alcança. */
+  flatpak?: true;
 }
 
-export function setMinimizeToTray(enabled: boolean): { minimizeToTray: boolean; trayAvailable: boolean } {
+export function windowPreferencesSnapshot(): WindowPreferencesSnapshot {
+  return {
+    minimizeToTray: minimizeToTrayEnabled,
+    trayAvailable: tray !== null,
+    ...(flatpakId() ? { flatpak: true } : {}),
+  };
+}
+
+export function setMinimizeToTray(enabled: boolean): WindowPreferencesSnapshot {
   minimizeToTrayEnabled = enabled;
   const saved = persistWindowPreferences();
   if (!saved) pushLog("main", "não foi possível salvar preferência de minimizar para a bandeja", "warn");

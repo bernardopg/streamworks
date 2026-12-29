@@ -275,6 +275,7 @@ describe('SettingsPanel — editor e preferências locais', () => {
     const second = render(<SettingsPanel backendReady={true} />)
     await user.click(screen.getByRole('button', { name: 'Desktop' }))
     expect(await screen.findByText(/bandeja do sistema não está disponível/)).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Limites do Flatpak' })).not.toBeInTheDocument()
     second.unmount()
 
     window.electron = {

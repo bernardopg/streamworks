@@ -9,6 +9,7 @@ import {
   isCompatibleBackendState,
   terminateChildProcess,
 } from "./backendLifecycle";
+import { flatpakBackendEnvironment } from "./flatpak";
 import { BOOT_ID, emitEvent, setEventsRoot } from "./events";
 
 export const CONTROL_TOKEN = randomBytes(32).toString("base64url");
@@ -441,7 +442,7 @@ function sanitizedPythonEnvironment(): NodeJS.ProcessEnv {
   // Backend herda o boot_id do Hub: os eventos dos dois processos ficam na
   // mesma linha do tempo do diagnóstico.
   env.IPTV_BOOT_ID = BOOT_ID;
-  return env;
+  return { ...env, ...flatpakBackendEnvironment() };
 }
 
 // ── Rede de segurança para o backend Python órfão ───────────────────────────
