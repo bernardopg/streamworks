@@ -56,7 +56,6 @@ def test_only_the_api34_image_blocks_the_merge():
     } == {
         "system-images;android-24;android-tv;x86": True,
         "system-images;android-34;default;x86_64": False,
-        "system-images;android-37.0;default;x86_64": True,
         "system-images;android-37.2;default;x86_64": True,
     }
     assert "android-emulator-smoke" in jobs["ci-ok"]["needs"]

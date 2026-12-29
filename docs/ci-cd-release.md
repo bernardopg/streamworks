@@ -17,6 +17,7 @@ removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
     scorecard.yml            OpenSSF Scorecard na aba Security
     automerge.yml            auto-merge dos PRs do mantenedor e do Dependabot
     fuzz.yml                 fuzzing com Atheris (M3U, EPG, HLS, config); em PR e semanal
+    android-benchmark.yml    Macrobenchmark do app Android; noturno, com histórico
     coverage.yml             cobertura de todos os componentes; noturno, relatório e Pages
   actions/                   setup compartilhado (Python, Hub, Android)
   ci-images/Dockerfile       pins por digest das imagens de ferramenta
@@ -37,6 +38,7 @@ removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
 | Domingo 02:17 (São Paulo) e `workflow_dispatch` | `Pipeline em escala` com fontes sintéticas, fora do gate de PR |
 | Toda segunda 03:00 (São Paulo) | `Auditoria`, `CodeQL` e `Scorecard` contra o `main` parado |
 | Toda noite 03:41 (São Paulo) e `workflow_dispatch` | `Coverage` no `main`, se entrou commit desde o último relatório completo |
+| Toda noite 03:27 (São Paulo) e `workflow_dispatch` | `Desempenho Android`: abertura e rolagem num AVD API 34, comparadas com a mediana das últimas execuções ([detalhes](platforms/android-benchmarks.md#histórico-e-regressão)) |
 | Push no `main` que toca o site ou os documentos, todo dia 06:30 (São Paulo) e `workflow_dispatch` | `Site`: build do Astro e deploy na Hostinger, se o site no ar não estiver no commit atual |
 
 O `Coverage` não é gate de merge: o PR continua barrado pelo
@@ -262,11 +264,24 @@ precisa da regra udev que libera o dispositivo ao usuário do runner, e
 — apenas mais lento e instável.
 
 A linha API 34 continua obrigatória no `main`, nas tags e nos PRs que tocam
-Android ou CI. A linha experimental TV API 24 (x86, 1 GiB, D-pad) roda
-só `TvFocusTest` e tolera falha sem cancelar a API 34. Cada linha usa um
-runner por até 45 minutos, com cache do SDK e artifact de logs separados.
-Antes de tornar a TV obrigatória, medir duração e instabilidade em dez
-execuções e observar uma semana estável. Veja o [roteiro local](platforms/android.md#smoke-de-foco-no-android-tv-api-24).
+Android ou CI. As outras são experimentais: toleram falha sem cancelar a API 34.
+Cada linha usa um runner por até 45 minutos, com cache do SDK e artifact de logs
+(com o logcat, quando reprova).
+
+| Linha | Imagem | O que roda |
+| --- | --- | --- |
+| `api34` | `android-34;default;x86_64` | a suíte inteira; obrigatória |
+| `tv24` | `android-24;android-tv;x86`, 1 GiB, D-pad | `TvFocusTest` |
+| `api37` | `android-37.2;default;x86_64` | a suíte inteira, menos as classes da linha de baixo |
+| `api37-player` | a mesma | `PlayerOverlayTest`, `PlayerPanelsTest` e `TouchNavigationTest` |
+
+A API 37 vai em dois runners porque o `CI ok` espera a matriz toda: num só, ela
+terminou 64 s depois da API 34. A imagem é a 37.2, e não a 37.0, porque o SELinux
+da 37.0 nega ao serviço ClearKey os buffers do decodificador e o
+`ClearKeyPlaybackTest` só passa ali com `setenforce 0`.
+
+Antes de tornar a TV obrigatória, observar uma semana estável, que termina em
+2027-01-03. Veja o [roteiro local](platforms/android.md#smoke-de-foco-no-android-tv-api-24).
 
 ## Catálogo local e cutover
 

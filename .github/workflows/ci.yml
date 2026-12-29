@@ -574,12 +574,17 @@ jobs:
           - profile: tv24
             image: system-images;android-24;android-tv;x86
             experimental: true
-          # O pacote traz a versão menor no nome; `android-37` não existe.
+          # O pacote traz a versão menor no nome; `android-37` não existe. A
+          # imagem 37.0 não serve: o SELinux dela nega ao ClearKey os buffers do
+          # decodificador, e o teste de DASH cifrado só passa em modo permissivo.
+          # A suíte vai em duas partes porque inteira terminaria depois da API 34
+          # e atrasaria o `CI ok`, que espera a matriz toda.
           - profile: api37
-            image: system-images;android-37.0;default;x86_64
-            experimental: true
-          - profile: api372
             image: system-images;android-37.2;default;x86_64
+            experimental: true
+          - profile: api37-player
+            image: system-images;android-37.2;default;x86_64
+            sdk: api37
             experimental: true
     env:
       AVD_IMAGE: ${{ matrix.image }}
@@ -595,7 +600,7 @@ jobs:
       - uses: ./.github/actions/setup-android-emulator
       - uses: ./.github/actions/setup-android
         with:
-          cache-key: android-sdk-emulator-${{ matrix.profile }}
+          cache-key: android-sdk-emulator-${{ matrix.sdk || matrix.profile }}
           sdk-packages: emulator ${{ matrix.image }}
       # Compila antes do AVD: Gradle e emulador simultâneos deixavam o shell
       # Android sem resposta e o ddmlib perdia até o nível de API do aparelho.
@@ -608,10 +613,17 @@ jobs:
           adb install -r -t apps/android/app/build/outputs/apk/debug/app-debug.apk
           adb install -r -t \
             apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          filters=()
-          if [[ "$AVD_PROFILE" == tv24 ]]; then
-            filters=(-e class com.streamworks.android.TvFocusTest)
-          fi
+          # A mesma lista entra num lado e sai do outro: teste novo nunca fica
+          # fora das duas partes da API 37.
+          player=com.streamworks.android.PlayerOverlayTest
+          player+=,com.streamworks.android.PlayerPanelsTest
+          player+=,com.streamworks.android.TouchNavigationTest
+          case "$AVD_PROFILE" in
+            tv24) filters=(-e class com.streamworks.android.TvFocusTest) ;;
+            api37) filters=(-e notClass "$player") ;;
+            api37-player) filters=(-e class "$player") ;;
+            *) filters=() ;;
+          esac
           adb shell am instrument -w "${filters[@]}" \
             com.streamworks.android.debug.test/androidx.test.runner.AndroidJUnitRunner |
             tee instrumentation.log
@@ -621,23 +633,6 @@ jobs:
           # quanto em crash do processo. Aceitar N positivo evita quebrar o
           # gate ao ampliar a suíte.
           grep -Eq '^OK \([1-9][0-9]* tests?\)$' instrumentation.log
-      # Diagnóstico temporário (ClearKey na API 37).
-      - if: failure() && matrix.profile != 'api34'
-        run: |
-          clearkey() {
-            adb logcat -c
-            echo "SELinux: $(adb shell getenforce)"
-            adb shell am instrument -w -e class com.streamworks.android.ClearKeyPlaybackTest \
-              com.streamworks.android.debug.test/androidx.test.runner.AndroidJUnitRunner |
-              grep -E '^OK|^Tests run|AssertionError' || true
-            adb logcat -d | grep -E 'avc: +denied|ERROR_DRM|CryptoException' | cut -c1-300 | tail -n 20 || true
-          }
-          adb shell getprop ro.build.fingerprint
-          clearkey
-          adb root
-          adb wait-for-device
-          adb shell setenforce 0
-          clearkey
       # O log da instrumentação já sai no passo dela.
       - if: failure()
         run: |

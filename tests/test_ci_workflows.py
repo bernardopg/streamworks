@@ -166,11 +166,37 @@ def test_android_debug_starts_without_waiting_for_lint() -> None:
     assert set(jobs["android-emulator-smoke"]["needs"]) == {"changes", "android-debug"}
 
 
-def test_only_the_tv_emulator_filters_the_suite() -> None:
-    """ATV-02: o celular API 37 roda os mesmos testes da API 34."""
+def test_api37_parts_cover_the_same_suite_as_api34() -> None:
+    """ATV-02: a API 37 roda em dois runners sem deixar teste de fora."""
+    import subprocess
+
     job = _ci_jobs()["android-emulator-smoke"]
     script = next(s["run"] for s in job["steps"] if "am instrument" in s.get("run", ""))
-    assert re.findall(r"== (\w+) \]\]", script) == ["tv24"]
+    # O `adb` falso imprime os argumentos e um resultado que o passo aceita.
+    mock = "adb() { echo \"adb $*\"; echo 'OK (1 test)'; }; tee() { cat; }\n"
+    filters = {}
+    for profile in (row["profile"] for row in job["strategy"]["matrix"]["include"]):
+        run = subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", mock + script.split("# `am instr")[0]],
+            env={"AVD_PROFILE": profile},
+            text=True,
+            capture_output=True,
+        )
+        assert run.returncode == 0, run.stderr
+        found = re.search(r"instrument -w ?(.*) com\.\S+Runner", run.stdout)
+        assert found, run.stdout
+        filters[profile] = found.group(1).split()
+    player = filters["api37-player"][2]
+    assert filters == {
+        "api34": [],
+        "tv24": ["-e", "class", "com.streamworks.android.TvFocusTest"],
+        "api37": ["-e", "notClass", player],
+        "api37-player": ["-e", "class", player],
+    }
+    # Classe renomeada sairia de uma parte sem entrar na outra.
+    tests = ROOT / "apps/android/app/src/sharedTest/java"
+    for name in player.split(","):
+        assert (tests / f"{name.replace('.', '/')}.kt").is_file(), name
 
 
 def test_benchmark_history_ignores_forks_and_expired_artifacts(tmp_path: Path) -> None:
