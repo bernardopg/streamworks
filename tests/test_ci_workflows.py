@@ -166,18 +166,9 @@ def test_android_debug_starts_without_waiting_for_lint() -> None:
     assert set(jobs["android-emulator-smoke"]["needs"]) == {"changes", "android-debug"}
 
 
-def test_only_the_api34_emulator_blocks_the_merge() -> None:
-    """ATV-02: a TV API 24 e o celular API 37 rodam sem reprovar o `CI ok`."""
+def test_only_the_tv_emulator_filters_the_suite() -> None:
+    """ATV-02: o celular API 37 roda os mesmos testes da API 34."""
     job = _ci_jobs()["android-emulator-smoke"]
-    assert job["continue-on-error"] == "${{ matrix.experimental }}"
-    assert job["strategy"]["fail-fast"] is False
-    profiles = {p["profile"]: p for p in job["strategy"]["matrix"]["include"]}
-    assert {name: p["experimental"] for name, p in profiles.items()} == {
-        "api34": False,
-        "tv24": True,
-        "api37": True,
-    }
-    # Só a TV filtra a suíte: a API 37 roda os mesmos testes da API 34.
     script = next(s["run"] for s in job["steps"] if "am instrument" in s.get("run", ""))
     assert re.findall(r"== (\w+) \]\]", script) == ["tv24"]
 

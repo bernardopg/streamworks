@@ -45,7 +45,7 @@ def test_scale_gate():
             scale.check_peak(peak, 1000, events)
 
 
-def test_tv_is_only_experimental_image():
+def test_only_the_api34_image_blocks_the_merge():
     jobs = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())["jobs"]
     job = jobs["android-emulator-smoke"]
     assert job["continue-on-error"] == "${{ matrix.experimental }}"
@@ -56,6 +56,8 @@ def test_tv_is_only_experimental_image():
     } == {
         "system-images;android-24;android-tv;x86": True,
         "system-images;android-34;default;x86_64": False,
+        "system-images;android-37.0;default;x86_64": True,
+        "system-images;android-37.2;default;x86_64": True,
     }
     assert "android-emulator-smoke" in jobs["ci-ok"]["needs"]
 
