@@ -30,5 +30,5 @@ Dois tipos de stream que addons da comunidade devolvem e o contrato ainda não t
 ## Notas
 
 - 2026-12-29: primeira entrega, no Hub e na PWA. Nada foi conferido contra um
-  motor AceStream nem contra conta TorBox ou Premiumize reais. O app Android
-  ainda não chama o resolvedor: mostra a fonte como indisponível, com o motivo.
+  motor AceStream nem contra conta TorBox ou Premiumize reais.
+- 2026-12-29: Android e TV resolvem NZB e pedem confirmação antes de abrir AceStream. A troca automática pula o motor e a saída pede a parada da sessão. Falta validar com o controle físico e motor real.

@@ -171,28 +171,82 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         listOf(row.addon to "Id", row.type to "Tipo", row.id to "Catálogo").forEach { (value, what) -> requireAddonPart(value, what) }
         // Repete só a fileira ausente, inclusive quando veio da busca.
         val params = if (row.query.isBlank()) emptyMap() else mapOf("q" to row.query)
-        return json.decodeFromString(request("api/addons/catalog", params, maxBytes = ADDON_MAX_BYTES, checkOk = false, segments = listOf(row.addon, row.type, row.id)))
+        val page = json.decodeFromString<AddonPage>(request("api/addons/catalog", params + ("remote" to "1"), maxBytes = ADDON_MAX_BYTES, checkOk = false, segments = listOf(row.addon, row.type, row.id)))
+        return page.copy(items = page.items.map { it.copy(poster = artwork(it.poster), background = artwork(it.background)) })
     }
 
     override suspend fun addonSearch(query: String): AddonSearch {
         require(query.trim().length in 2..200) { "Busca curta demais" }
-        return json.decodeFromString(request("api/addons/search", mapOf("q" to query.trim()), maxBytes = ADDON_MAX_BYTES))
+        val result = json.decodeFromString<AddonSearch>(request("api/addons/search", mapOf("q" to query.trim(), "remote" to "1"), maxBytes = ADDON_MAX_BYTES))
+        return result.copy(rows = result.rows.map { row -> row.copy(items = row.items.map { it.copy(poster = artwork(it.poster), background = artwork(it.background)) }) })
     }
 
     override suspend fun addonMeta(type: String, id: String): AddonMeta? {
         requireAddonPart(type, "Tipo"); requireAddonPart(id, "Id")
-        return json.decodeFromString<AddonMetaEnvelope>(request("api/addons/meta", maxBytes = ADDON_MAX_BYTES, checkOk = false, segments = listOf(type, id))).meta
+        return json.decodeFromString<AddonMetaEnvelope>(request("api/addons/meta", mapOf("remote" to "1"), maxBytes = ADDON_MAX_BYTES, checkOk = false, segments = listOf(type, id))).meta
+            ?.let { meta ->
+                meta.copy(poster = artwork(meta.poster), background = artwork(meta.background),
+                    videos = meta.videos.map { it.copy(thumbnail = artwork(it.thumbnail)) })
+            }
     }
 
     /** `audio` (`dub`/`leg`) e `binge` (grupo do episódio anterior) mudam só a ordem. */
     override suspend fun addonStreams(type: String, id: String, audio: String, binge: String): List<AddonStream> {
         requireAddonPart(type, "Tipo"); requireAddonPart(id, "Id")
+        val occurrences = mutableMapOf<Triple<String, String, String>, Int>()
+        return rawStreams(type, id, audio, binge).map { stream ->
+            val prepare = when (stream.kind) {
+                "infoHash" -> stream.debrid != null && stream.info_hash.isNotBlank()
+                "acestream" -> stream.resolver != null && stream.ace_id.isNotBlank()
+                "nzb" -> stream.resolver != null && stream.nzb_id.isNotBlank()
+                else -> stream.playable && stream.url.startsWith(REMOTE_PATH)
+            }
+            when {
+                prepare -> {
+                    val occurrence = if (stream.url.startsWith(REMOTE_PATH)) {
+                        val key = stream.edition()
+                        val index = occurrences[key] ?: 0
+                        occurrences[key] = index + 1
+                        index
+                    } else 0
+                    stream.copy(url = "", preparation = AddonSource(this, stream, type, id, occurrence))
+                }
+                stream.url.startsWith(SERVER_STREAM_PATH) -> stream.copy(url = serverStreamUrl(stream.url))
+                else -> stream
+            }
+        }
+    }
+
+    private fun artwork(url: String) = if (url.startsWith(REMOTE_PATH)) serverStreamUrl(url) else url
+
+    internal suspend fun rawStreams(type: String, id: String, audio: String = "", binge: String = ""): List<AddonStream> {
         val params = buildMap {
+            put("remote", "1")
             if (audio in setOf("dub", "leg")) put("audio", audio)
             if (binge.isNotBlank() && binge.length <= 120) put("binge", binge)
         }
         return json.decodeFromString<AddonStreams>(request("api/addons/streams", params = params, maxBytes = ADDON_MAX_BYTES, segments = listOf(type, id))).streams
-            .map { stream -> if (stream.url.startsWith(SERVER_STREAM_PATH)) stream.copy(url = serverStreamUrl(stream.url)) else stream }
+    }
+
+    internal fun mediaClient(client: OkHttpClient) =
+        client.forGateway(baseUrl.toString(), validatedHttpToken(catalogToken()))
+
+    internal suspend fun playbackEvent(ace: Boolean, body: String) {
+        request(if (ace) "api/addons/acestream/stop" else "api/addons/progress", body = body)
+    }
+
+    // Nunca propaga o campo error nem exceções do parser, que podem conter o link.
+    internal suspend fun resolve(body: String): String {
+        val builder = Request.Builder().url(baseUrl.newBuilder().addPathSegments("api/addons/resolve").build())
+            .post(body.toRequestBody("application/json".toMediaType()))
+        validatedHttpToken(catalogToken()).takeIf { it.isNotBlank() }?.let { builder.header("Authorization", "Bearer $it") }
+        return patientClient.newBuilder().readTimeout(200, TimeUnit.SECONDS).build().withCancellableResponse(builder.build()) {
+            if (it.code == 401 || it.code == 403) throw ResolutionFailure("unauthorized")
+            val reply = runCatching { json.decodeFromString<ResolutionReply>(it.peekBody(65536).string()) }
+                .getOrNull() ?: throw ResolutionFailure()
+            if (!it.isSuccessful || !reply.ok) throw ResolutionFailure(reply.code)
+            reply.url
+        }
     }
 
     /**

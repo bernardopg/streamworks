@@ -180,8 +180,19 @@ fun PlayerOverlay(
 ) {
     var error by remember(currentUrl, reloadToken) { mutableStateOf<String?>(null) }
     var playerState by remember(currentUrl, reloadToken) { mutableStateOf(PlayerState.BUFFERING) }
+    val variant = group.variants.firstOrNull { it.url == currentUrl } ?: group.primary
+    val preparing = currentUrl.startsWith(com.streamworks.android.data.ADDON_HANDLE) &&
+        group.key.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX)
+    val session = if (preparing) androidx.compose.runtime.key(variant.addonSource, currentUrl, reloadToken) {
+        prepareAddon(controller, group, variant.addonSource, onPlayRelated, onClose) {
+            playerState = PlayerState.ERROR
+            error = it
+        }
+    } else null
     var autoTried by remember(currentUrl, reloadToken) { mutableStateOf(false) }
+    var renewed by remember(currentUrl) { mutableStateOf(false) }
     var autoTries by remember(group.key) { mutableStateOf(0) }
+    if (preparing && session == null && error == null) return
     var showSettings by remember { mutableStateOf(false) }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val casting = controller.isCasting
@@ -323,6 +334,12 @@ fun PlayerOverlay(
         }
     }
     fun playbackFailed(message: String) {
+        // Uma reconexão com bilhete novo antes da queda normal para a reserva.
+        if (session != null && variant.addonSource?.ace == false && !renewed) {
+            renewed = true
+            onRetry()
+            return
+        }
         if (SourceChoice.isTitle(group) && !casting && controller.openUrl == currentUrl) {
             vodHistory.failed(group.key, currentUrl, controller.canAssessVodSource())
         }
@@ -410,8 +427,6 @@ fun PlayerOverlay(
     }
 
     val subtitle = group.groupName.ifBlank { group.brand }
-    val variant = group.variants.firstOrNull { it.url == currentUrl } ?: group.primary
-
     Box(
         Modifier
             .fillMaxSize()
@@ -431,7 +446,8 @@ fun PlayerOverlay(
                     (if (immersive || isInPip) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    StreamPlayer(
+                    if (!preparing || session != null) StreamPlayer(
+                        session = session,
                         controller = controller,
                         url = currentUrl,
                         title = group.display_name,

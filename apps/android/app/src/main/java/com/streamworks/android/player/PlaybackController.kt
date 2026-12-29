@@ -33,6 +33,8 @@ import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleExtractor
 import com.streamworks.android.data.AddonClearKeyStore
+import com.streamworks.android.data.AddonSession
+import com.streamworks.android.data.forGateway
 import com.streamworks.android.data.CatalogCredentialStore
 import com.streamworks.android.data.ControlRoomEndpoint
 import com.streamworks.android.data.DiagnosticsLogger
@@ -188,6 +190,17 @@ class PlaybackController(context: Context) {
 
     private var currentItem: MediaItem? = null
     private var currentUrl: String? = null
+    private var addonSession: AddonSession? = null
+    internal val hasAddonSession get() = addonSession != null
+
+    internal fun finishAddon(session: AddonSession) {
+        if (addonSession === session) stopAndClear() else session.close(0, 0)
+    }
+
+    private fun endAddon() {
+        addonSession?.close(activePlayer.currentPosition, activePlayer.duration)
+        addonSession = null
+    }
     private var currentReloadToken: Long = 0
     private var currentHeaders: Map<String, String> = emptyMap()
     private var currentSubtitles: List<ExternalSubtitle> = emptyList()
@@ -232,11 +245,12 @@ class PlaybackController(context: Context) {
     private var currentProgressKey: String? = null
     private fun saveProgress() {
         // A do título primeiro; a da fonte reencontra o ponto se o título mudar de id.
-        val keys = listOfNotNull(currentProgressKey, currentUrl).ifEmpty { return }
+        val keys = listOfNotNull(currentProgressKey, currentUrl.takeUnless { hasAddonSession }).ifEmpty { return }
         // Não sobrescreve o ponto anterior com o zero transitório de outro item
         // ou do receiver enquanto o destino ainda está carregando.
         val state = activePlayer.playbackState
-        if (resumable && activePlayer.duration > 0 && (state == Player.STATE_READY || state == Player.STATE_ENDED)) {
+        if (resumable && activePlayer.duration > 0 &&
+            (state == Player.STATE_READY || state == Player.STATE_ENDED || (hasAddonSession && activePlayer.playerError != null && activePlayer.currentPosition > 0))) {
             progressStore.save(keys, activePlayer.currentPosition, activePlayer.duration)
         }
     }
@@ -245,6 +259,7 @@ class PlaybackController(context: Context) {
         override fun run() {
             if (resumable && activePlayer.isPlaying) {
                 saveProgress()
+                addonSession?.report("progress", activePlayer.currentPosition, activePlayer.duration)
                 progressHandler.postDelayed(this, 10000)
             }
         }
@@ -253,7 +268,10 @@ class PlaybackController(context: Context) {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             progressHandler.removeCallbacks(progressTick)
             if (resumable && activePlayer.isPlaying) progressHandler.postDelayed(progressTick, 10000)
-            else saveProgress()
+            else {
+                saveProgress()
+                if (!activePlayer.playWhenReady) addonSession?.report("pause", activePlayer.currentPosition, activePlayer.duration)
+            }
         }
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
             if (reason == Player.DISCONTINUITY_REASON_SEEK && !ownSeek) {
@@ -355,6 +373,7 @@ class PlaybackController(context: Context) {
         url: String, title: String, subtitle: String, reloadToken: Long = 0, headers: Map<String, String> = emptyMap(),
         resumePlayback: Boolean = false, subtitles: List<ExternalSubtitle> = emptyList(), progressKey: String? = null,
         progressAliases: List<String> = emptyList(),
+        session: AddonSession? = null,
     ) {
         val cleanHeaders = StreamHeaders.sanitize(headers)
         val opened = openedBehindScreen && url == currentUrl && cleanHeaders == currentHeaders &&
@@ -367,13 +386,18 @@ class PlaybackController(context: Context) {
         }
         if (!shouldReplaceMedia(url, reloadToken, currentUrl, currentReloadToken, activePlayer.mediaItemCount > 0) && cleanHeaders == currentHeaders) return
         saveProgress()
-        if (isCasting && cleanHeaders.isNotEmpty()) {
+        endAddon()
+        if (isCasting && (cleanHeaders.isNotEmpty() || session != null)) {
             currentItem = null // Não recarrega a URL anterior com contexto do próximo item.
             switchTo(localPlayer)
             castNoticeState.value = "Esta fonte exige headers privados. Reprodução mantida no dispositivo; o receptor Cast padrão não aceita esses headers."
         } else castNoticeState.value = null
         currentHeaders = cleanHeaders
-        currentSubtitles = subtitles
+        addonSession = session
+        currentSubtitles = if (session == null || session.subtitles.isEmpty()) subtitles else {
+            session.subtitles.map { ExternalSubtitle(session.api.subtitleProxyUrl(it.url), it.lang, it.label) } +
+                subtitles.filterNot { it.url.contains("%2Fapi%2Faddons%2Fremote%2F", ignoreCase = true) }
+        }
         if (url == currentUrl && reloadToken != currentReloadToken) {
             activePlayer.stop()
             activePlayer.clearMediaItems()
@@ -395,11 +419,12 @@ class PlaybackController(context: Context) {
         // Headers privados podem não valer no caminho HLS; mantém a URL publicada.
         val hlsCandidate = if (resumable || cleanHeaders.isNotEmpty()) null else xtreamHlsCandidate(url)
         fallbackTsUrl = hlsCandidate?.let { url }
-        load(hlsCandidate ?: url, metadata)
+        load(session?.url ?: hlsCandidate ?: url, metadata)
         // Em segundo plano o Android pode recusar; o serviço que já roda continua.
         runCatching { appContext.startService(android.content.Intent(appContext, MediaPlaybackService::class.java)) }
             .onFailure { DiagnosticsLogger.log("player", "service_start_refused", mapOf("reason" to it.javaClass.simpleName)) }
         if (resumable) activePlayer.seekTo(currentProgressKey?.let { progressStore.claim(it, progressAliases) } ?: progressStore.read(url))
+        session?.report("start", activePlayer.currentPosition, activePlayer.duration)
     }
 
     private var openedBehindScreen = false
@@ -719,7 +744,7 @@ class PlaybackController(context: Context) {
                 chain.proceed(scoped)
             }.build() else okHttp
         val dataSourceFactory = DefaultDataSource.Factory(appContext,
-            OkHttpDataSource.Factory(sourceClient).setUserAgent(currentHeaders["User-Agent"] ?: UA)
+            OkHttpDataSource.Factory(addonSession?.api?.mediaClient(sourceClient) ?: sourceClient).setUserAgent(currentHeaders["User-Agent"] ?: UA)
                 .setDefaultRequestProperties(currentHeaders),
         )
         return withSubtitles(when (kind) {
@@ -770,8 +795,7 @@ class PlaybackController(context: Context) {
                 .setLanguage(subtitle.lang)
                 .setLabel(subtitle.label)
                 .build()
-            val http = OkHttpDataSource.Factory(okHttp).setUserAgent(UA)
-            if (token.isNotBlank()) http.setDefaultRequestProperties(mapOf("Authorization" to "Bearer $token"))
+            val http = OkHttpDataSource.Factory(okHttp.forGateway(server, token)).setUserAgent(UA)
             val source: androidx.media3.datasource.DataSource.Factory = if (local) androidx.media3.datasource.FileDataSource.Factory() else http
             ProgressiveMediaSource.Factory(source, ExtractorsFactory { arrayOf(SubtitleExtractor(parsers.create(format), format)) })
                 .createMediaSource(MediaItem.fromUri(subtitle.url))
@@ -780,7 +804,7 @@ class PlaybackController(context: Context) {
     }
 
     fun switchTo(target: Player) {
-        if (target === castPlayer && currentHeaders.isNotEmpty()) {
+        if (target === castPlayer && (currentHeaders.isNotEmpty() || hasAddonSession)) {
             castNoticeState.value = "Esta fonte exige headers privados. Use a reprodução local; o receptor Cast padrão não recebe credenciais da fonte."
             return
         }
@@ -822,6 +846,7 @@ class PlaybackController(context: Context) {
     /** Stops hidden audio/video when the overlay is dismissed. */
     fun stopAndClear() {
         saveProgress()
+        endAddon()
         attempts.end()
         automaticUrl = null
         resumable = false
@@ -847,6 +872,7 @@ class PlaybackController(context: Context) {
 
     fun release() {
         saveProgress()
+        endAddon()
         attempts.end()
         progressHandler.removeCallbacks(progressTick)
         cancelRecovery()

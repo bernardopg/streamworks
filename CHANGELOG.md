@@ -9,9 +9,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
-- Addons (experimental): torrents (`infoHash`) tocam no Hub e na PWA pela sua conta Real-Debrid, AllDebrid, Premiumize ou TorBox, sem P2P no servidor. A chave se define, testa e revoga em Configurações → Addons. Nenhum dos quatro serviços foi conferido com uma conta real, e o app Android ainda não usa esse caminho (ADD-07).
+- Android e TV com servidor: reprodução por conta debrid e NZB, AceStream com confirmação de P2P e bibliotecas Jellyfin, Emby, Plex e WebDAV com legendas. A preparação pode ser cancelada e a retomada pede um novo link (ADD-07, ADD-10, ADD-21).
+
+- Addons (experimental): torrents (`infoHash`) tocam no Hub e na PWA pela sua conta Real-Debrid, AllDebrid, Premiumize ou TorBox, sem P2P no servidor. A chave se define, testa e revoga em Configurações → Addons. Nenhum dos quatro serviços foi conferido com uma conta real (ADD-07).
 - Addons: selo "Em cache" nas fontes que o serviço confirma ter prontas, e pedido de link que se pode cancelar no player.
-- Addons (experimental): Jellyfin, Emby, Plex e pastas WebDAV viram fileiras no Cinema do Hub e da PWA, com ficha, busca e legendas. O ponto em que você parou volta para o servidor de origem, menos no WebDAV, que não guarda posição. O login do Plex por PIN ainda não foi conferido com uma conta real, e no app Android esses títulos aparecem sem tocar (ADD-10).
+- Addons (experimental): Jellyfin, Emby, Plex e pastas WebDAV viram fileiras no Cinema do Hub e da PWA, com ficha, busca e legendas. O ponto em que você parou volta para o servidor de origem, menos no WebDAV, que não guarda posição. O login do Plex por PIN ainda não foi conferido com uma conta real (ADD-10).
 - Addons (experimental): fontes AceStream tocam no Hub e na PWA pelo seu motor AceStream, definido em Configurações → Addons. Sem motor, a fonte aparece desabilitada com o motivo. Ainda não foi conferido com um motor real (ADD-21).
 - Addons (experimental): fontes NZB (Usenet) tocam pela sua conta TorBox ou Premiumize. Ainda não foi conferido com uma conta real (ADD-21).
 - Kodi: addon de vídeo para o Kodi 21 (`plugin.video.streamworks`), com canais ao vivo por categoria e o programa de agora, filmes, séries, busca e os favoritos do Hub, usando o token de aparelho. O zip passa a sair em cada release. A ponte por M3U e XMLTV continua igual (ADD-13).
