@@ -11,6 +11,7 @@ import type {
   OperationsOverviewResponse,
   PresetsResponse,
   RemoteStatusResponse,
+  ResolverStream,
   RunHistoryResponse,
   RunInsights,
   VodEpisodesResponse,
@@ -450,20 +451,20 @@ export async function apiStop(): Promise<void> {
   await post('/api/stop')
 }
 
-const SERVER_STREAM_PATH = '/api/addons/torrent/'
+const SERVER_STREAM_PATHS = ['/api/addons/torrent/', '/api/addons/acestream/']
 
 /**
- * ADD-08: stream que o próprio servidor entrega (torrent pelo motor). Já vem da
- * origem do backend, com `Range`: não passa pelo proxy nem pela sonda, que
+ * ADD-08 e ADD-21: stream que o próprio servidor entrega (torrent ou AceStream
+ * pelo motor). Já vem da origem do backend: não passa pelo proxy nem pela sonda, que
  * faria o motor baixar o começo do arquivo duas vezes.
  */
 export function isServerStream(url: string): boolean {
-  return url.includes(SERVER_STREAM_PATH)
+  return SERVER_STREAM_PATHS.some(path => url.includes(path))
 }
 
 /** O servidor devolve só o caminho; quem sabe a origem do backend é o cliente. */
 export function serverStreamUrl(url: string | undefined): string | undefined {
-  if (!url?.startsWith(SERVER_STREAM_PATH)) return url
+  if (!url || !SERVER_STREAM_PATHS.some(path => url.startsWith(path))) return url
   return `${apiBase() || window.location.origin}${url}`
 }
 
@@ -1054,7 +1055,7 @@ export interface AddonSubtitle {
 }
 
 export interface AddonStream {
-  kind: 'url' | 'infoHash' | 'externalUrl' | 'ytId'
+  kind: 'url' | 'infoHash' | 'externalUrl' | 'ytId' | 'acestream' | 'nzb'
   name: string
   title: string
   headers: Record<string, string>
@@ -1089,6 +1090,11 @@ export interface AddonStream {
    * dizer que o serviço não informa: só pedindo o link para saber.
    */
   debrid?: { service: string; name: string; cached: true | null }
+  /** ADD-21: o que `resolveStream` manda para NZB e para AceStream. */
+  nzb_id?: string
+  ace_id?: string
+  /** Quem entrega o NZB ou o AceStream; ausente, a fonte não toca (`reason`). */
+  resolver?: { service: string; name: string; cached: true | null }
 }
 
 /** ADD-07: conta debrid; a chave se define e revoga em `changeSecret(secret)`. */
@@ -1099,6 +1105,8 @@ export interface DebridService {
   defined: boolean
   /** O serviço informa o que está em cache; sem isso não há selo. */
   cache_check: boolean
+  /** ADD-21: a conta também resolve NZB. */
+  usenet?: boolean
 }
 
 export async function fetchDebridServices(signal?: AbortSignal): Promise<{ ok: boolean; services: DebridService[] }> {
@@ -1114,6 +1122,47 @@ export async function testDebridKey(service: string): Promise<{ ok: boolean; nam
 export async function resolveDebrid(stream: DebridStream, signal: AbortSignal): Promise<{ url: string; name: string }> {
   const { info_hash, file_idx, filename } = stream
   return post('/api/addons/resolve', { info_hash, file_idx, filename }, signal)
+}
+
+/** ADD-21: motor AceStream do usuário. O endereço só sobe, em `changeSecret(secret)`. */
+export interface AcestreamEngine {
+  ok: boolean
+  secret: string
+  defined: boolean
+  sessions: number
+  limit: number
+  notice: string
+}
+
+export async function fetchAcestreamEngine(signal?: AbortSignal): Promise<AcestreamEngine> {
+  return get('/api/addons/acestream', signal)
+}
+
+/** Pergunta a versão ao motor; não abre transmissão. */
+export async function testAcestreamEngine(): Promise<{ ok: boolean; version: string }> {
+  return post('/api/addons/acestream/test', {})
+}
+
+let releasing: Promise<unknown> = Promise.resolve()
+
+/** Encerra no motor a transmissão que tocava; vale também com a página fechando. */
+export function releaseAcestream(url: string): void {
+  releasing = fetch(`${apiBase()}/api/addons/acestream/stop`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...controlHeaders() },
+    credentials: 'include',
+    body: JSON.stringify({ url }),
+    keepalive: true,
+  }).catch(() => { /* a sessão esquecida vence por prazo no servidor */ })
+}
+
+/** Endereço do NZB ou do AceStream; abortar `signal` cancela no servidor. */
+export async function resolveStream(stream: ResolverStream, signal: AbortSignal): Promise<{ url: string; name: string }> {
+  // Reabrir a fonte encerra a sessão anterior, que ainda ocuparia uma vaga.
+  await releasing
+  const { kind, id, filename } = stream
+  const found = await post<{ url: string; name: string }>('/api/addons/resolve', { kind, id, filename }, signal)
+  return { ...found, url: serverStreamUrl(found.url)! }
 }
 
 export interface AddonReport {

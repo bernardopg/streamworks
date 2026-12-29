@@ -84,6 +84,36 @@ describe('AddonSources', () => {
     expect(screen.getByText('atualize o aplicativo')).toBeInTheDocument()
   })
 
+  it('NZB e AceStream: selo por tipo, aviso de P2P e motivo sem quem entregue (ADD-21)', async () => {
+    const pending = { ...stream, url: undefined, playable: false, reason: 'atualize o aplicativo', subtitles: [], headers: {}, size: null, title: '' }
+    const notice = 'P2P: o IP da máquina do motor fica visível a outros participantes'
+    vi.mocked(fetchAddonStreams).mockResolvedValue({
+      ok: true,
+      streams: [
+        { ...pending, kind: 'nzb', name: 'Jornal', nzb_id: 'n1', filename: 'lua.mkv', resolver: { service: 'torbox', name: 'TorBox', cached: true } },
+        { ...pending, kind: 'acestream', name: 'Jogo', ace_id: 'c'.repeat(40), p2p: true, notice, resolver: { service: 'acestream', name: 'AceStream', cached: null } },
+        { ...pending, kind: 'acestream', name: 'Parado', ace_id: 'd'.repeat(40), p2p: true, notice, reason: 'nenhum motor AceStream configurado' },
+        // Servidor que anuncia quem entrega, mas não o id: não há o que pedir.
+        { ...pending, kind: 'nzb', name: 'Sem id', resolver: { service: 'torbox', name: 'TorBox', cached: null } },
+      ],
+      addons: [],
+    })
+    const onPlay = vi.fn()
+    render(<AddonSources type="movie" id="tt1" title={title} onPlay={onPlay} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Assistir Jogo' }))
+    const [chosen, variants] = onPlay.mock.calls[0]
+    expect(chosen).toMatchObject({ url: '', resolver: { kind: 'acestream', id: 'c'.repeat(40), name: 'AceStream' } })
+    expect(variants).toHaveLength(2)
+    expect(variants[1]).toMatchObject({ url: '', resolver: { kind: 'nzb', id: 'n1', filename: 'lua.mkv', name: 'TorBox' } })
+    expect(screen.getAllByText('AceStream')).toHaveLength(2)
+    expect(screen.getAllByText('Usenet')).toHaveLength(2)
+    expect(screen.getAllByText('Em cache')).toHaveLength(1)
+    expect(screen.getAllByText(notice)).toHaveLength(2)
+    expect(screen.getByText(/só quando você escolher/)).toBeInTheDocument()
+    expect(screen.getByText('nenhum motor AceStream configurado')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Assistir Parado' })).not.toBeInTheDocument()
+  })
+
   beforeEach(() => {
     vi.resetAllMocks()
     vi.mocked(fetchAddonSubtitles).mockResolvedValue({ ok: true, subtitles: [] })

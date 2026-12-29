@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { vi, describe, it, onTestFinished, expect, beforeEach, afterEach } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import type { AppContextValue } from '@/context/AppContext'
-import { apiPlay, fetchAddonStreams, fetchGuide, resolveDebrid } from '@/api/client'
+import { apiPlay, fetchAddonStreams, fetchGuide, releaseAcestream, resolveDebrid, resolveStream } from '@/api/client'
 import type { AddonStream } from '@/api/client'
 import { LiveSession, MAX_LINK_RENEWALS } from '@/lib/liveRecovery'
 import { resetGuideCache } from '@/lib/guide'
@@ -81,9 +81,9 @@ function makeEmitter() {
 vi.mock('@/api/client', () => ({
   // Os testes instalam window.electron fake, então o player segue o caminho Electron.
   isElectron: () => Boolean((window as unknown as { electron?: unknown }).electron),
-  isServerStream: (url: string) => url.includes('/api/addons/torrent/'),
+  isServerStream: (url: string) => /\/api\/addons\/(torrent|acestream)\//.test(url),
   proxyUrl: (url: string, context?: string) =>
-    url.includes('/api/addons/torrent/') ? url : (window as unknown as { electron?: unknown }).electron
+    /\/api\/addons\/(torrent|acestream)\//.test(url) ? url : (window as unknown as { electron?: unknown }).electron
       ? `iptv://stream?url=${encodeURIComponent(url)}${context ? `&context=${context}` : ''}`
       : `/hls-proxy?url=${encodeURIComponent(url)}`,
   hlsTsProxyUrl: (url: string, context?: string) =>
@@ -96,6 +96,8 @@ vi.mock('@/api/client', () => ({
       : `/stream-transcode?url=${encodeURIComponent(url)}${vod ? '&vod=1' : ''}`,
   fetchAddonStreams: vi.fn(),
   resolveDebrid: vi.fn(),
+  resolveStream: vi.fn(),
+  releaseAcestream: vi.fn(),
   fetchChannels: vi.fn(),
   fetchGuide: vi.fn().mockResolvedValue({ ok: true, ready: true, guide: {} }),
   apiProbe: vi.fn().mockResolvedValue({ ok: true, status: 200 }),
@@ -866,6 +868,60 @@ describe('VideoPlayer - recuperação após iniciar', () => {
       await waitFor(() => expect(electron.mpvPlay).toHaveBeenLastCalledWith('http://backend.test/api/addons/torrent/t/x', expect.any(String), undefined, false))
       renderPlayer({ channel: movie({ id: 'c' }), mode: 'mpv' })
       expect(await screen.findByText('Não foi possível abrir no mpv: TorBox: fora do cache')).toBeInTheDocument()
+    })
+  })
+
+  describe('NZB e AceStream (ADD-21)', () => {
+    const ticket = (n = 1) => `http://backend.test/api/addons/acestream/s${n}.1.ab/index.m3u8`
+    const resolver = { kind: 'acestream' as const, id: 'c'.repeat(40), filename: '', name: 'AceStream' }
+    const ace = (overrides: Partial<Channel> = {}) => channel({ id: 'ace', url: '', resolver, ...overrides })
+    beforeEach(() => {
+      h.hlsSupported = true
+      h.hlsInstances.length = 0
+      vi.mocked(resolveStream).mockReset().mockResolvedValue({ url: ticket(), name: 'AceStream' })
+      vi.mocked(releaseAcestream).mockReset()
+    })
+
+    it('toca o HLS do servidor e encerra a sessão ao fechar', async () => {
+      const { unmount } = renderPlayer({ channel: ace() })
+      await waitFor(() => expect(h.hlsInstances[0]?.loadSource).toHaveBeenCalledWith(ticket()))
+      expect(resolveStream).toHaveBeenCalledWith(resolver, expect.any(AbortSignal))
+      expect(releaseAcestream).not.toHaveBeenCalled()
+      unmount()
+      expect(vi.mocked(releaseAcestream).mock.calls).toEqual([[ticket()]])
+    })
+
+    it('mostra a espera, e cancelar encerra o que ficou pronto depois', async () => {
+      let finish: (found: { url: string; name: string }) => void = () => {}
+      vi.mocked(resolveStream).mockImplementation(() => new Promise(done => { finish = done }))
+      renderPlayer({ channel: ace() })
+      expect(await screen.findByText('Abrindo no AceStream')).toBeInTheDocument()
+      expect(screen.getByText(/pelo seu motor AceStream \(P2P\)/, { selector: 'p' })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancelar pedido' }))
+      expect(vi.mocked(resolveStream).mock.calls[0][1].aborted).toBe(true)
+      await act(async () => finish({ url: ticket(), name: 'AceStream' }))
+      expect(releaseAcestream).toHaveBeenCalledWith(ticket())
+      expect(h.hlsInstances).toHaveLength(0)
+    })
+
+    it('falha do motor mostra o motivo; tentar de novo abre outra sessão', async () => {
+      renderPlayer({ channel: ace() })
+      await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+      vi.mocked(resolveStream).mockRejectedValue(new Error('ninguém está transmitindo'))
+      h.hlsInstances[0].emit('hlsError', 'hlsError', { fatal: true, type: 'networkError', details: 'manifestLoadError' })
+      fireEvent.click(await screen.findByRole('button', { name: 'Testar novamente' }))
+      expect(await screen.findByText('ninguém está transmitindo')).toBeInTheDocument()
+      expect(resolveStream).toHaveBeenCalledTimes(2)
+      expect(releaseAcestream).toHaveBeenCalledTimes(1)
+    })
+
+    it('AceStream nunca é a reserva de outra fonte', async () => {
+      vi.mocked(resolveStream).mockRejectedValue(new Error('TorBox: fora do cache'))
+      const nzb = channel({ id: 'nzb', url: '', resolver: { kind: 'nzb', id: 'n1', filename: '', name: 'TorBox' } })
+      const { onPlay } = renderPlayer({ channel: nzb, variants: [nzb, ace()].map(item => ({ ...item, label: item.id }) as ChannelVariant) })
+      expect(await screen.findByText('TorBox: fora do cache')).toBeInTheDocument()
+      expect(onPlay).not.toHaveBeenCalled()
+      expect(resolveStream).toHaveBeenCalledTimes(1)
     })
   })
 
