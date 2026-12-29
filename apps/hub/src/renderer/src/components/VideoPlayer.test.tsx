@@ -260,6 +260,7 @@ function channel(overrides: Partial<Channel> = {}): Channel {
 interface ElectronMock {
   streamProbe: ReturnType<typeof vi.fn>
   mpvPlay: ReturnType<typeof vi.fn>
+  onMpvClosed?: (cb: (url: string) => void) => () => void
 }
 
 function installElectron(overrides: Partial<ElectronMock> = {}): ElectronMock {
@@ -900,6 +901,39 @@ describe('VideoPlayer - recuperação após iniciar', () => {
       window.dispatchEvent(new Event('pagehide'))
       expect(vi.mocked(releaseAcestream).mock.calls).toEqual([[ticket(), true]])
       uninstall()
+    })
+
+    it('no mpv, a sessão dura até ele fechar, e não até o painel fechar', async () => {
+      let closed: (url: string) => void = () => {}
+      const electron = installElectron({ onMpvClosed: vi.fn(cb => { closed = cb; return () => {} }) })
+      const { unmount } = renderPlayer({ channel: ace(), mode: 'mpv' })
+      await waitFor(() => expect(electron.mpvPlay).toHaveBeenCalledWith(ticket(), expect.any(String), undefined, true))
+      unmount()
+      expect(releaseAcestream).not.toHaveBeenCalled()
+      closed('http://outro.test/x')
+      expect(releaseAcestream).not.toHaveBeenCalled()
+      closed(ticket())
+      expect(vi.mocked(releaseAcestream).mock.calls).toEqual([[ticket()]])
+    })
+
+    it('no mpv, a resolução que chega tarde é encerrada sem abrir nada', async () => {
+      const electron = installElectron()
+      let finish: (found: { url: string; name: string }) => void = () => {}
+      vi.mocked(resolveStream).mockImplementation(() => new Promise(done => { finish = done }))
+      const { unmount } = renderPlayer({ channel: ace(), mode: 'mpv' })
+      await waitFor(() => expect(resolveStream).toHaveBeenCalledTimes(1))
+      unmount()
+      expect(vi.mocked(resolveStream).mock.calls[0][1].aborted).toBe(true)
+      await act(async () => finish({ url: ticket(), name: 'AceStream' }))
+      expect(vi.mocked(releaseAcestream).mock.calls).toEqual([[ticket()]])
+      expect(electron.mpvPlay).not.toHaveBeenCalled()
+    })
+
+    it('mpv que não abre devolve a vaga', async () => {
+      installElectron({ mpvPlay: vi.fn().mockResolvedValue({ ok: false, error: 'mpv ausente' }) })
+      renderPlayer({ channel: ace(), mode: 'mpv' })
+      expect(await screen.findByText('Não foi possível abrir no mpv: mpv ausente')).toBeInTheDocument()
+      expect(vi.mocked(releaseAcestream).mock.calls).toEqual([[ticket()]])
     })
 
     it('mostra a espera, e cancelar encerra o que ficou pronto depois', async () => {

@@ -706,6 +706,8 @@ declare global {
         live?: boolean,
       ) => Promise<{ ok: boolean; error?: string }>;
       mpvCheck: () => Promise<{ available: boolean }>;
+      /** A janela do mpv que tocava esta URL fechou. */
+      onMpvClosed?: (cb: (url: string) => void) => () => void;
       shellOpen: (url: string) => Promise<{ ok: boolean; error?: string }>;
       streamProbe: (url: string, headers?: Record<string, string>) => Promise<StreamProbeResult>;
       getWindowPreferences: () => Promise<{ minimizeToTray: boolean; trayAvailable: boolean }>;

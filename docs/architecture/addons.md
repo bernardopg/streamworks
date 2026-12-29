@@ -879,7 +879,9 @@ Ordem na lista: NZB em cache junto do torrent em cache; NZB sem resposta de
 cache junto do torrent nessa situação; AceStream depois, com o que abre fora do
 app; por último, o que ninguém entrega. Cada tipo só usa o próprio caminho: um
 NZB que falha não vira torrent nem AceStream. O player do Hub nunca passa
-sozinho para um AceStream: ele só abre quando o usuário o escolhe.
+sozinho para um AceStream: ele só abre quando o usuário o escolhe. O mesmo vale
+para "continuar assistindo" e para o próximo episódio: sem outra fonte, abre a
+ficha.
 
 ### Motor AceStream
 
@@ -908,7 +910,12 @@ API: [Start Playback](https://docs.acestream.net/developers/start-playback/) e
 - **Sessões.** No máximo 2 ao mesmo tempo (`STREAMWORKS_ACESTREAM_SESSIONS`, de
   1 a 8). O player encerra ao fechar, trocar de fonte ou sair da página; a
   esquecida é encerrada depois de 120 s sem pedido, por uma varredura que não
-  depende de outro acesso. Trocar ou remover o motor encerra as abertas.
+  depende de outro acesso. Trocar ou remover o motor encerra as abertas. Quem
+  abre uma transmissão pede a parada uma vez em todo caminho de saída, desde que
+  o motor tenha informado o endereço de parada; sem ele, resta o prazo do motor.
+- **mpv.** A transmissão entregue ao mpv dura até ele fechar, não até o painel do
+  Hub fechar. No desktop o processo principal avisa; na web, o Hub lê o estado do
+  mpv do servidor a cada 10 s, só com a página aberta.
 - **Memória.** Cada segmento passa inteiro pela memória, com teto de 64 MiB.
 
 Erros: `not_configured`, `bad_address` e `blocked` (409), `busy` (429),

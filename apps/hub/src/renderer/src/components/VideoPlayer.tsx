@@ -33,6 +33,7 @@ import SubtitleControl from './SubtitleControl'
 import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiPlay, isElectron, isServerStream, releaseAcestream, resolveDebrid, resolveStream } from '@/api/client'
 import { probeStream } from '@/lib/streamProbe'
 import { LIVE_REOPEN_CONVERTED_MS, LIVE_REOPEN_TIMEOUT_MS, LiveSession, whenOnline } from '@/lib/liveRecovery'
+import { holdForMpv } from '@/lib/mpvEngineSession'
 import { renewTemporaryUrl } from '@/lib/temporaryStream'
 import { useRemoteProgress } from '@/hooks/useRemoteProgress'
 import { formatPlaybackClock } from '@/lib/format'
@@ -1730,17 +1731,25 @@ export default function VideoPlayer({
     setStatus('mpv')
     setErrorMsg('')
     setConnectionNote('Entregando stream para o mpv...')
+    const viaEngine = channel.resolver?.kind === 'acestream'
+    const request = new AbortController()
+    loadCleanupRef.current.push(() => request.abort())
+    let release = () => {}
     try {
       const url = channel.temporary
         ? await renewTemporaryUrl(channel.temporary, new AbortController().signal).catch(() => channel.url)
         // Sem o debrid, a URL só existe com o motor de torrent ligado.
         : channel.debrid || channel.resolver
-          ? await askLink(channel, new AbortController().signal).then(link => link.url, error => {
+          ? await askLink(channel, request.signal).then(link => link.url, error => {
             if (channel.url) return channel.url
             throw error
           })
           : channel.url
-      if (seq !== loadSeqRef.current) return
+      if (viaEngine) release = holdForMpv(url)
+      if (seq !== loadSeqRef.current) {
+        release()
+        return
+      }
       if (window.electron) {
         const result = await window.electron.mpvPlay(url, channel.title, channel.headers, !isVod)
         if (!result.ok) throw new Error(result.error || 'mpv não retornou sucesso')
@@ -1751,6 +1760,8 @@ export default function VideoPlayer({
         setConnectionNote('mpv abriu no desktop que roda o servidor')
       }
     } catch (err) {
+      release()
+      if (seq !== loadSeqRef.current) return
       const msg = err instanceof Error ? err.message : String(err)
       setStatus('error')
       setConnectionNote('mpv falhou')
