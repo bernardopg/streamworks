@@ -26,6 +26,21 @@ SECRETS = {
         "Sincronize a credencial no gateway externo e recrie o serviço.",
         "restart",
     ),
+    "TRAKT_CLIENT_ID": (
+        "Trakt: Client ID",
+        "Identificador do aplicativo que você cria na sua conta do Trakt.",
+        "immediate",
+    ),
+    "TRAKT_CLIENT_SECRET": (
+        "Trakt: Client Secret",
+        "Segredo do mesmo aplicativo. Deixe ausente se o Trakt não deu um.",
+        "immediate",
+    ),
+    "SIMKL_CLIENT_ID": (
+        "SIMKL: Client ID",
+        "Identificador do aplicativo que você cria na sua conta do SIMKL.",
+        "immediate",
+    ),
     # ADD-07: contas debrid do usuário, também no cartão da tela de Addons.
     **{
         key: (name, f"Chave de API da conta {name}, para tocar torrents.", "immediate")

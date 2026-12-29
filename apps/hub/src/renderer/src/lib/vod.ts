@@ -1,5 +1,5 @@
 import { fetchVodSources } from '@/api/client'
-import type { Channel, ChannelVariant, VodItem, VodSource } from '@/types'
+import type { Channel, ChannelVariant, TitleRef, VodItem, VodMeta, VodSeries, VodSource } from '@/types'
 import type { VodProgress } from './library'
 
 const TMDB_IMAGE = 'https://image.tmdb.org/t/p/'
@@ -27,8 +27,27 @@ export function episodeLabel(item: VodItem): string {
   return item.episode_title === null && item.episode != null ? `Episódio ${item.episode}` : item.title
 }
 
+/** Ids públicos da ficha, os que o Trakt e o SIMKL conhecem. */
+function publicIds(meta: VodMeta | null | undefined): TitleRef {
+  return {
+    ...(meta?.imdb_id ? { imdb: meta.imdb_id } : {}),
+    ...(meta?.tmdb_id ? { tmdb: meta.tmdb_id } : {}),
+  }
+}
+
+/** ADD-11: a que série o episódio pertence; sem número ele não tem próximo. */
+export function episodeRef(series: VodSeries, item: VodItem): TitleRef {
+  return {
+    ...publicIds(series.meta),
+    series_id: series.id,
+    series_title: series.meta?.title || series.title,
+    ...(item.season != null ? { season: item.season } : {}),
+    ...(item.episode != null ? { episode: item.episode } : {}),
+  }
+}
+
 /** Título do catálogo VOD no formato que o player e a biblioteca usam. */
-export function asChannel(item: VodItem, kind: VodKind): Channel {
+export function asChannel(item: VodItem, kind: VodKind, ref: TitleRef = kind === 'movie' ? publicIds(item.meta) : {}): Channel {
   const quality = ['SD', 'HD', 'FHD', '4K'].includes(item.quality ?? '')
     ? item.quality as Channel['quality']
     : 'HD'
@@ -45,6 +64,7 @@ export function asChannel(item: VodItem, kind: VodKind): Channel {
     quality,
     tvg_id: item.id,
     ...(item.audio ? { audio: item.audio } : {}),
+    ...(Object.keys(ref).length ? { title_ref: ref } : {}),
     catalog: {
       country: item.country,
       language: item.language,
@@ -64,11 +84,11 @@ function sourceLabel(source: VodSource): string {
  * O que entregar ao player: a melhor fonte e as outras, para ele cair na
  * seguinte quando uma falha. O progresso é do título, não da fonte.
  */
-export function vodPlayback(item: VodItem, kind: VodKind, first?: string): VodPlayback {
+export function vodPlayback(item: VodItem, kind: VodKind, first?: string, ref?: TitleRef): VodPlayback {
   const sources = item.sources ?? []
-  if (sources.length < 2) return [asChannel(item, kind)]
+  if (sources.length < 2) return [asChannel(item, kind, ref)]
   const variants = sources.map((source): ChannelVariant => ({
-    ...asChannel({ ...item, ...source, language: source.language || item.language }, kind),
+    ...asChannel({ ...item, ...source, language: source.language || item.language }, kind, ref),
     progress_key: item.id,
     card_name: item.meta?.title || item.title,
     label: sourceLabel(source),

@@ -635,6 +635,17 @@ defini-las no Hub: [Conta debrid](../integrations/addons.md#conta-debrid).
 
 No Docker, as duas primeiras ficam em `deploy/docker/.env` (fora do git, permissão `600`).
 
+### Trakt e SIMKL
+
+Opcionais. Vazias, o recurso fica desligado. Também podem ser definidas em
+Configurações → Ajustes → Segredos, que vence o ambiente.
+
+| Variável | Padrão | Descrição |
+| --- | --- | --- |
+| `TRAKT_CLIENT_ID` | — | Client ID do aplicativo que você cria no Trakt. |
+| `TRAKT_CLIENT_SECRET` | — | Client Secret do mesmo aplicativo, se o Trakt deu um. |
+| `SIMKL_CLIENT_ID` | — | Client ID do aplicativo que você cria no SIMKL. |
+
 ### Execuções e snapshots
 
 Cada estágio operacional recebe um `run_id` UUID, presente nos relatórios e no

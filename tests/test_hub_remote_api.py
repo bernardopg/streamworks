@@ -244,7 +244,12 @@ def test_logo_proxy_accepts_cinema_artwork_and_saved_logos(
                 "lixo",
             ],
             "vod_progress": {
-                "v": {"channel": {"id": "v", "logo": "https://cdn.vod.test/p.jpg"}},
+                "v": {
+                    "channel": {"id": "v", "logo": "https://cdn.vod.test/p.jpg"},
+                    "position": 60,
+                    "duration": 100,
+                    "updatedAt": 1,
+                },
                 "ruim": "lixo",
             },
         },

@@ -1,0 +1,234 @@
+[
+  {
+    "case": "marca mais nova",
+    "winner": {
+      "updated_at": 11,
+      "position": 1,
+      "duration": 100,
+      "finished": false
+    },
+    "loser": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false
+    }
+  },
+  {
+    "case": "excluído vence no empate",
+    "winner": {
+      "updated_at": 10,
+      "deleted": true
+    },
+    "loser": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false
+    }
+  },
+  {
+    "case": "concluído vence posição maior",
+    "winner": {
+      "updated_at": 10,
+      "position": 1,
+      "duration": 100,
+      "finished": true
+    },
+    "loser": {
+      "updated_at": 10,
+      "position": 99,
+      "duration": 100,
+      "finished": false
+    }
+  },
+  {
+    "case": "posição maior",
+    "winner": {
+      "updated_at": 10,
+      "position": 60.1,
+      "duration": 100,
+      "finished": false
+    },
+    "loser": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false
+    }
+  },
+  {
+    "case": "duração maior",
+    "winner": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 101,
+      "finished": false
+    },
+    "loser": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false
+    }
+  },
+  {
+    "case": "número presente",
+    "winner": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false,
+      "season": 0
+    },
+    "loser": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false
+    }
+  },
+  {
+    "case": "episódio 10 depois do 9",
+    "winner": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false,
+      "episode": 10
+    },
+    "loser": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false,
+      "episode": 9
+    }
+  },
+  {
+    "case": "texto presente",
+    "winner": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false,
+      "title": "Lua"
+    },
+    "loser": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false
+    }
+  },
+  {
+    "case": "acento depois de letra",
+    "winner": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false,
+      "title": "á"
+    },
+    "loser": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false,
+      "title": "z"
+    }
+  },
+  {
+    "case": "prefixo perde",
+    "winner": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false,
+      "title": "Lua Nova"
+    },
+    "loser": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false,
+      "title": "Lua"
+    }
+  },
+  {
+    "case": "UTF-16, não código Unicode",
+    "winner": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false,
+      "title": "￮"
+    },
+    "loser": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false,
+      "title": "🌙"
+    }
+  },
+  {
+    "case": "tipo antes do título",
+    "winner": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false,
+      "kind": "movie",
+      "title": "a"
+    },
+    "loser": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false,
+      "kind": "episode",
+      "title": "z"
+    }
+  },
+  {
+    "case": "outras fontes",
+    "winner": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false,
+      "ids": [
+        "vod_a",
+        "vod_b"
+      ]
+    },
+    "loser": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false,
+      "ids": [
+        "vod_a"
+      ]
+    }
+  },
+  {
+    "case": "capa por último",
+    "winner": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false,
+      "title": "b"
+    },
+    "loser": {
+      "updated_at": 10,
+      "position": 60,
+      "duration": 100,
+      "finished": false,
+      "title": "a",
+      "logo": "https://z.example.test/z.jpg"
+    }
+  }
+]

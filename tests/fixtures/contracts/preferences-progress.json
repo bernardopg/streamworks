@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "progress": {
+    "addon:episode:tt7654321:1:2": {
+      "addon_type": "series",
+      "duration": 3600.0,
+      "episode": 2,
+      "finished": false,
+      "kind": "episode",
+      "position": 1830.5,
+      "season": 1,
+      "series_id": "tt7654321",
+      "series_title": "Maré",
+      "title": "Maré · T1E2",
+      "updated_at": 1700000000000
+    }
+  }
+}
