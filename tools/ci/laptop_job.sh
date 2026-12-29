@@ -56,6 +56,27 @@ write_schedule() {
 }
 write_schedule
 
+# OPS-08: o notebook liga antes do Wi-Fi e às vezes está no ponto de acesso do
+# celular. O porteiro espera a rede e adia o job que gastaria o plano de dados;
+# o batimento retoma os adiados. Falha do porteiro nunca impede o job.
+network_gate() {
+  local data_dir
+  data_dir="$(grep -E '^STREAMWORKS_DATA_DIR=' "${REPO}/deploy/docker/.env" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '"')"
+  if [ -z "$data_dir" ] || [ ! -d "${data_dir}/run-state" ]; then
+    return 0
+  fi
+  python3 "${REPO}/tools/ci/network_gate.py" --state "${data_dir}/run-state/network-deferred" "$@"
+}
+
+resume_deferred() {
+  local deferred
+  while IFS= read -r deferred; do
+    echo "rede de volta: retomando ${deferred}" >&2
+    systemctl --user start --no-block "streamworks-job@${deferred}.service" ||
+      echo "não foi possível retomar ${deferred}" >&2
+  done < <(network_gate resume)
+}
+
 job="${1:-}"
 slot=""
 script=""
@@ -86,12 +107,22 @@ case "$job" in
   watchdog) script="watchdog.sh" ;;
   # Mantenha o publish manual e os timers antigos durante a transição.
   publish) exec "${REPO}/tools/ci/publish_to_host.sh" ;;
-  heartbeat) exec "${REPO}/tools/ci/publish_to_host.sh" --heartbeat ;;
+  heartbeat)
+    resume_deferred
+    exec "${REPO}/tools/ci/publish_to_host.sh" --heartbeat
+    ;;
   *)
     echo "uso: $0 <daily|full|vod|guide|source-health|host-block|retention|backup|watchdog|publish|heartbeat>" >&2
     exit 2
     ;;
 esac
+
+# Antes da imagem: o build também baixa. Adiado não é falha da unit.
+gate_rc=0
+network_gate gate "$job" || gate_rc=$?
+if [ "$gate_rc" -eq 75 ]; then
+  exit 0
+fi
 
 # A imagem leva o código (COPY no Dockerfile): sem rebuild, um merge no main só
 # valeria quando alguém lembrasse de rodar "docker compose build". Aqui a
