@@ -8,7 +8,7 @@ milestone: M10
 sprint: S02
 tags: [epic, ops, deploy]
 related_tasks: [CAT-01]
-last_updated: 2026-12-09
+last_updated: 2026-12-29
 ---
 ## Descrição
 
@@ -27,6 +27,7 @@ publicação, avisos quando algo falha e versões visíveis.
 - [x] [OPS-05](OPS-05-route-latency.md): Latência do proxy de logo e das rotas do índice no log e no painel
 - [ ] [OPS-06](OPS-06-codeql-kotlin-override.md): CodeQL sem override de Kotlin quando o extrator aceitar o Kotlin do app
 - [x] [OPS-07](OPS-07-release-1-28-0.md): Publicar a 1.28.0 e atualizar os aparelhos
+- [ ] [OPS-08](OPS-08-laptop-network.md): Jobs do notebook esperam a rede e não gastam o plano do celular
 
 ## Critérios de aceite
 
