@@ -23,21 +23,31 @@ export interface LiveOrigin {
   url: string
   set: (channel: string, mode: LiveMode) => void
   requests: () => string[]
+  /** Segundo da transmissão que está indo ao ar agora. */
+  position: (channel: string) => number
   close: () => Promise<void>
 }
 
 const CLIP_SECONDS = 180
+/** Faixa na imagem com o segundo da transmissão em binário (o bit menor à
+ * esquerda, branco é 1): diz o que está na tela, qualquer que seja o player. */
+export const CLOCK = { bits: 8, top: 110, height: 20 }
 const WINDOW = 6
 
 interface State { mode: LiveMode; since: number; heldAt: number }
 
-export async function startLiveOrigin(port = 0): Promise<LiveOrigin> {
+const H264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-profile:v', 'baseline']
+/** Nenhum navegador toca: o Hub precisa converter. */
+export const MPEG2 = ['-c:v', 'mpeg2video', '-q:v', '4', '-pix_fmt', 'yuv420p']
+
+export async function startLiveOrigin(port = 0, codec = H264): Promise<LiveOrigin> {
   const dir = mkdtempSync(join(tmpdir(), 'streamworks-live-'))
   const made = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y',
     '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=25',
     '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100',
-    '-t', String(CLIP_SECONDS), '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
-    '-profile:v', 'baseline', '-g', '25', '-c:a', 'aac', '-b:a', '64k',
+    '-f', 'lavfi', '-i', `color=size=${CLOCK.bits}x2:rate=25,format=gray,geq=lum='if(mod(floor(T/pow(2,X)),2),255,0)',scale=320:${CLOCK.height}:flags=neighbor`,
+    '-filter_complex', `[0][2]overlay=0:${CLOCK.top}[v]`, '-map', '[v]', '-map', '1',
+    '-t', String(CLIP_SECONDS), ...codec, '-g', '25', '-c:a', 'aac', '-b:a', '64k',
     '-f', 'hls', '-hls_time', '1', '-hls_list_size', '0',
     '-hls_segment_filename', join(dir, 'seg%d.ts'), join(dir, 'all.m3u8')])
   if (made.status !== 0) {
@@ -119,6 +129,7 @@ export async function startLiveOrigin(port = 0): Promise<LiveOrigin> {
     url: `http://127.0.0.1:${address.port}`,
     set,
     requests: () => [...requests],
+    position: name => (Date.now() - state(name).since) / 1000,
     close: async () => {
       server.closeAllConnections()
       await new Promise<void>(done => server.close(() => done()))
