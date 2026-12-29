@@ -3,6 +3,18 @@ import { fetchBackendState, releaseAcestream } from '@/api/client'
 /** Intervalo entre as leituras do mpv do servidor, no modo web. */
 export const MPV_POLL_MS = 10_000
 
+/** Transmissão que o único mpv do servidor segura agora, no modo web. */
+let onServer = () => {}
+
+/**
+ * Na web há um só mpv, o do servidor, e abrir outro endereço o tira do atual.
+ * Chame antes de pedir a próxima transmissão: a vaga da anterior continuaria
+ * presa até a próxima leitura do mpv, e o pedido novo voltaria "ocupado".
+ */
+export function releaseServerMpv(): void {
+  onServer()
+}
+
 /**
  * ADD-21: transmissão AceStream entregue ao mpv. O mpv vive fora do player do
  * Hub, então fechar o painel não a encerra: quem encerra é o fim do mpv. No
@@ -18,6 +30,7 @@ export function holdForMpv(url: string): () => void {
     if (released) return
     released = true
     stopWatching()
+    if (onServer === release) onServer = () => {}
     releaseAcestream(url)
   }
   if (window.electron) {
@@ -33,5 +46,6 @@ export function holdForMpv(url: string): () => void {
     }).catch(() => { /* sem resposta não é mpv fechado; o servidor tem o próprio prazo */ })
   }, MPV_POLL_MS)
   stopWatching = () => window.clearInterval(timer)
+  onServer = release
   return release
 }

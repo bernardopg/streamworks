@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { fetchBackendState, releaseAcestream } from '@/api/client'
 import type { BackendStateResponse, MpvState } from '@/types'
-import { holdForMpv, MPV_POLL_MS } from './mpvEngineSession'
+import { holdForMpv, MPV_POLL_MS, releaseServerMpv } from './mpvEngineSession'
 
 vi.mock('@/api/client', () => ({ fetchBackendState: vi.fn(), releaseAcestream: vi.fn() }))
 
@@ -55,4 +55,21 @@ it('no desktop, o aviso do mpv encerra uma vez e solta a escuta', () => {
   window.electron = {} as Window['electron']
   holdForMpv(URL_)()
   expect(releaseAcestream).toHaveBeenCalledTimes(2)
+})
+
+it('na web, a próxima transmissão encerra a anterior uma vez, sem esperar a leitura', async () => {
+  state(playing)
+  holdForMpv(URL_)
+  releaseServerMpv()
+  releaseServerMpv()
+  expect(vi.mocked(releaseAcestream).mock.calls).toEqual([[URL_]])
+  await polls(3)
+  expect(fetchBackendState).not.toHaveBeenCalled()
+})
+
+it('no desktop, cada mpv tem a própria janela e a anterior continua', () => {
+  window.electron = {} as Window['electron']
+  holdForMpv(URL_)
+  releaseServerMpv()
+  expect(releaseAcestream).not.toHaveBeenCalled()
 })

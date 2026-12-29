@@ -33,7 +33,7 @@ import SubtitleControl from './SubtitleControl'
 import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiPlay, isElectron, isServerStream, releaseAcestream, resolveDebrid, resolveStream } from '@/api/client'
 import { probeStream } from '@/lib/streamProbe'
 import { LIVE_REOPEN_CONVERTED_MS, LIVE_REOPEN_TIMEOUT_MS, LiveSession, whenOnline } from '@/lib/liveRecovery'
-import { holdForMpv } from '@/lib/mpvEngineSession'
+import { holdForMpv, releaseServerMpv } from '@/lib/mpvEngineSession'
 import { renewTemporaryUrl } from '@/lib/temporaryStream'
 import { useRemoteProgress } from '@/hooks/useRemoteProgress'
 import { formatPlaybackClock } from '@/lib/format'
@@ -1735,6 +1735,7 @@ export default function VideoPlayer({
     const request = new AbortController()
     loadCleanupRef.current.push(() => request.abort())
     let release = () => {}
+    if (viaEngine) releaseServerMpv()
     try {
       const url = channel.temporary
         ? await renewTemporaryUrl(channel.temporary, new AbortController().signal).catch(() => channel.url)

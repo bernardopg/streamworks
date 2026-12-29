@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { vi, describe, it, onTestFinished, expect, beforeEach, afterEach } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import type { AppContextValue } from '@/context/AppContext'
+import { releaseServerMpv } from '@/lib/mpvEngineSession'
 import { apiPlay, fetchAddonStreams, fetchGuide, releaseAcestream, resolveDebrid, resolveStream } from '@/api/client'
 import type { AddonStream } from '@/api/client'
 import { LiveSession, MAX_LINK_RENEWALS } from '@/lib/liveRecovery'
@@ -914,6 +915,23 @@ describe('VideoPlayer - recuperação após iniciar', () => {
       expect(releaseAcestream).not.toHaveBeenCalled()
       closed(ticket())
       expect(vi.mocked(releaseAcestream).mock.calls).toEqual([[ticket()]])
+    })
+
+    it('no mpv do servidor, abrir outra transmissão solta a anterior antes de pedir a nova', async () => {
+      removeElectron()
+      const first = renderPlayer({ channel: ace(), mode: 'mpv' })
+      await waitFor(() => expect(apiPlay).toHaveBeenCalledWith(ticket(), expect.any(String), true))
+      first.unmount()
+      expect(releaseAcestream).not.toHaveBeenCalled()
+      vi.mocked(resolveStream).mockReset().mockImplementation(async () => {
+        // O servidor recusa a segunda enquanto a primeira ocupa a vaga.
+        if (!vi.mocked(releaseAcestream).mock.calls.length) throw new Error('ocupado')
+        return { url: ticket(2), name: 'AceStream' }
+      })
+      renderPlayer({ channel: ace({ id: 'ace2' }), mode: 'mpv' })
+      await waitFor(() => expect(apiPlay).toHaveBeenCalledWith(ticket(2), expect.any(String), true))
+      expect(vi.mocked(releaseAcestream).mock.calls).toEqual([[ticket()]])
+      releaseServerMpv()
     })
 
     it('no mpv, a resolução que chega tarde é encerrada sem abrir nada', async () => {
