@@ -56,7 +56,7 @@ from typing import (
     TypeVar,
     cast,
 )
-from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlparse, urlsplit
+from urllib.parse import parse_qsl, unquote, urljoin, urlparse, urlsplit
 
 from iptv_playback_headers import playback_headers, split_playback_url
 from urllib.request import OpenerDirector, ProxyHandler, Request, build_opener, urlopen
@@ -106,6 +106,8 @@ from iptv_vod_metadata import DEFAULT_STATE_PATH as VOD_ENRICH_STATE
 from iptv_vod_metadata import enrich_from_env, title_restorer
 import channel_families
 import channel_reference
+import addon_fetch
+import fast_pluto
 import publish_guard
 from notice_slates import is_slate_detail
 from daily_network import DailyNetwork
@@ -4202,12 +4204,16 @@ def _decode_http_bytes(raw: bytes, content_type: str = "") -> str:
 
 
 def http_text(
-    url: str, timeout: int = 45, extra_headers: dict[str, str] | None = None
+    url: str,
+    timeout: int = 45,
+    extra_headers: dict[str, str] | None = None,
+    max_bytes: int = 0,
 ) -> str:
     """Baixa URL como texto via curl (fallback urllib); detecta charset do Content-Type.
 
     *extra_headers* adiciona cabeçalhos arbitrários (ex.: `Authorization: Bearer ...`
-    para APIs que exigem token de sessão).
+    para APIs que exigem token de sessão). *max_bytes* > 0 recusa a resposta que
+    passar disso, em vez de cortá-la.
     """
     clean_url, auth = extract_auth(url)
     extra_headers = extra_headers or {}
@@ -4239,6 +4245,8 @@ def http_text(
             cmd += ["-H", f"Authorization: {auth}"]
         for name, value in extra_headers.items():
             cmd += ["-H", f"{name}: {value}"]
+        if max_bytes > 0:
+            cmd += ["--max-filesize", str(max_bytes)]
         # curl lê HTTP_PROXY / HTTPS_PROXY / NO_PROXY automaticamente do ambiente
         cmd.append(clean_url)
         try:
@@ -4263,7 +4271,9 @@ def http_text(
     opener = _build_urllib_opener()
     open_fn = opener.open if opener else urlopen
     with open_fn(req, timeout=timeout) as resp:
-        raw = resp.read()
+        raw = resp.read(max_bytes + 1) if max_bytes > 0 else resp.read()
+        if 0 < max_bytes < len(raw):
+            raise RuntimeError("resposta passou do limite de tamanho")
         return _decode_http_bytes(raw, resp.headers.get("Content-Type", ""))
 
 
@@ -5178,7 +5188,6 @@ DEFAULT_DISCOVER_MAX_LINKS = int(os.environ.get("IPTV_DISCOVER_MAX_LINKS", "1500
 # das APIs públicas dos serviços FAST. A saída é escrita na mesma árvore que o
 # fetch produz (data/raw/<data>/<grupo>/), então o merge subsequente já a inclui.
 # --------------------------------------------------------------------------- #
-_PLUTO_BOOT_URL = "https://boot.pluto.tv/v4/start"
 
 
 def _pluto_boot(timeout: int = 25) -> dict:
@@ -5186,91 +5195,51 @@ def _pluto_boot(timeout: int = 25) -> dict:
 
     A região é inferida pelo IP de saída (útil com proxy/Tor num país-alvo).
     """
-    query = urlencode(
-        {
-            "appName": "web",
-            "appVersion": "7",
-            "deviceVersion": "120",
-            "deviceModel": "web",
-            "deviceMake": "chrome",
-            "deviceType": "web",
-            "clientID": str(uuid.uuid4()),
-            "clientModelNumber": "1",
-            "serverSideAds": "false",
-        }
-    )
-    return json.loads(http_text(f"{_PLUTO_BOOT_URL}?{query}", timeout=max(10, timeout)))
+    return fast_pluto.boot(http_text, timeout=max(10, timeout))
 
 
 def fetch_fast_pluto(limit: int = 0, out_root: Path | None = None) -> dict:
     """Gera um M3U dos canais FAST do Pluto TV e escreve em data/raw/<data>/fast-pluto/.
 
-    Retorna dict com contagem, país detectado e caminho de saída. As URLs HLS são
-    montadas com os `stitcherParams` da sessão (menos `serverSideAds`, que o
-    stitcher rejeita duplicado). Reexecutar sobrescreve o arquivo do dia.
+    Retorna dict com contagem, país detectado e caminho de saída. A busca e a
+    conversão são as de ``fast_pluto``, o mesmo cliente do provedor do Hub; aqui
+    só se monta o M3U. ``tvg-id``, nome, grupo e logo são a identidade do canal
+    no catálogo: ``tests/test_fast_pluto.py`` compara com a saída anterior.
+    Reexecutar sobrescreve o arquivo do dia; origem com erro ou sem canal na
+    região levanta exceção e deixa o arquivo anterior como estava.
     """
-    boot = _pluto_boot()
-    servers = boot.get("servers", {})
-    stitcher = servers.get("stitcher", "")
-    channels_srv = servers.get("channels", "")
-    token = boot.get("sessionToken", "")
-    if not (stitcher and channels_srv and token):
-        raise RuntimeError("pluto boot incompleto (sem stitcher/channels/token)")
-    # stitcherParams sem serverSideAds (duplicaria o header do stitcher → HTTP 400)
-    param_pairs = [
-        (k, v)
-        for k, v in parse_qsl(boot.get("stitcherParams", ""), keep_blank_values=True)
-        if k != "serverSideAds"
-    ]
-    params = urlencode(param_pairs)
-    country = dict(param_pairs).get("country", "??")
-
-    guide = http_text(
-        f"{channels_srv}/v2/guide/channels?offset=0&limit=1000&sort=number:asc",
-        timeout=30,
-        extra_headers={"Authorization": f"Bearer {token}"},
-    )
-    # o endpoint às vezes responde {"data": [...]}, às vezes uma lista direta
-    payload = json.loads(guide)
-    channels = payload.get("data", []) if isinstance(payload, dict) else payload
-    channels = [c for c in channels if isinstance(c, dict)]
+    session = fast_pluto.session(_pluto_boot())
+    channels = fast_pluto.session_channels(http_text, session, timeout=30)
+    country = session.country
+    selected = channels[:limit] if limit > 0 else channels
+    # Sem isto o M3U sairia cheio de canais que só tocam o aviso do Pluto.
+    if fast_pluto.only_notice(
+        addon_fetch.download,
+        (session.stream_url(channel.stream) for channel in selected),
+    ):
+        raise fast_pluto.PlutoError(fast_pluto.NOTICE)
 
     out_root = out_root or (RAW_DIR / today_str())
-    out_dir = out_root / "fast-pluto"
-    out_path = out_dir / f"pluto_{country.lower()}.m3u"
+    out_path = out_root / "fast-pluto" / f"pluto_{country.lower()}.m3u"
     ensure_parent(out_path)
 
-    written = 0
     lines = ["#EXTM3U"]
-    for ch in channels:
-        if limit and written >= limit:
-            break
-        path = (ch.get("stitched") or {}).get("path")
-        if not path:
-            continue
-        name = ch.get("name") or ch.get("slug") or "Pluto"
-        number = ch.get("number", "")
-        logo = ""
-        for img in ch.get("images", []) or []:
-            if isinstance(img, dict) and img.get("type") in {"colorLogoPNG", "logo"}:
-                logo = img.get("url", "")
-                break
-        tvg_id = f"{ch.get('slug', '')}.plutotv"
-        url = f"{stitcher}{path}?{params}"
+    for channel in selected:
+        name = channel.name or channel.slug or "Pluto"
+        logo = channel.logos[0] if channel.logos else ""
         lines.append(
-            f'#EXTINF:-1 tvg-id="{tvg_id}" tvg-name="{name}" '
-            f'tvg-logo="{logo}" tvg-chno="{number}" '
+            f'#EXTINF:-1 tvg-id="{channel.slug}.plutotv" tvg-name="{name}" '
+            f'tvg-logo="{logo}" tvg-chno="{channel.number}" '
             f'group-title="Pluto TV {country}",{name}'
         )
-        lines.append(url)
-        written += 1
+        lines.append(session.stream_url(channel.stream))
 
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    feedback(f"discover-fast pluto: {written} canais ({country}) → {out_path}")
+    feedback(f"discover-fast pluto: {len(selected)} canais ({country}) → {out_path}")
     return {
         "provider": "pluto",
         "country": country,
-        "channels": written,
+        "channels": len(selected),
         "output": str(out_path),
     }
 

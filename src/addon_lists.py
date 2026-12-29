@@ -56,6 +56,7 @@ import addon_list_formats
 import addon_saimo
 import addon_stalker
 import cinema_sections
+import fast_pluto
 import hub_guide
 from addon_contract import AddonContractError
 from iptv_playback_headers import (
@@ -201,6 +202,7 @@ _ERRORS = {
     "too_large": "a lista passou do limite de tamanho",
     "redirect": "o servidor da lista redirecionou vezes demais",
     "invalid": "a lista não tem canais reconhecidos",
+    "fast_notice": fast_pluto.NOTICE,
     **{
         category: addon_fetch.ERROR_MESSAGES[category]
         for category in (
@@ -1075,22 +1077,17 @@ class ListStore:
             raw.seek(0)
             return raw.read().decode("utf-8", "replace").splitlines()
 
-    def _fast_rows(self, raw: BinaryIO) -> Iterator[Any]:
-        raw.seek(0)
-        return addon_list_formats.iter_json_rows(raw)
-
     def _load_fast(self, key: str, url: str) -> None:
         """Canais FAST direto da origem (``addon_fast``, ADD-20)."""
         if addon_fast.provider(url) != addon_fast.PLUTO:
             raise AddonContractError("provedor FAST desconhecido")
-        with tempfile.TemporaryFile() as raw:
-            self._download(
-                addon_fast.pluto_api_url(self._clock()),
-                raw,
-                limit=addon_fast.API_MAX_BYTES,
-                timeout=DOWNLOAD_TIMEOUT_SECONDS,
-            )
-            self._save(key, addon_fast.parse_pluto(self._fast_rows(raw)), {})
+        with fast_pluto.catalog_rows(
+            self._download, self._clock(), timeout=DOWNLOAD_TIMEOUT_SECONDS
+        ) as rows:
+            channels = list(addon_fast.parse_pluto(rows))
+        if fast_pluto.only_notice(self._download, (item["url"] for item in channels)):
+            raise addon_fetch.AddonFetchError("fast_notice")
+        self._save(key, channels, {})
         with self._connect() as connection:
             # O guia vem da mesma origem; o endereço interno diz qual.
             connection.execute(
@@ -1366,14 +1363,10 @@ class ListStore:
     def _guide_fetch(self, url: str) -> bytes:
         if addon_fast.provider(url) == addon_fast.PLUTO:
             # A programação do provedor FAST vira XMLTV na hora.
-            with tempfile.TemporaryFile() as raw:
-                self._download(
-                    addon_fast.pluto_api_url(self._clock()),
-                    raw,
-                    limit=addon_fast.API_MAX_BYTES,
-                    timeout=GUIDE_TIMEOUT_SECONDS,
-                )
-                return addon_fast.pluto_xmltv(self._fast_rows(raw))
+            with fast_pluto.catalog_rows(
+                self._download, self._clock(), timeout=GUIDE_TIMEOUT_SECONDS
+            ) as rows:
+                return addon_fast.pluto_xmltv(rows)
         if url.startswith(addon_stalker.GUIDE_BASE):
             return self._portal_guide(url[len(addon_stalker.GUIDE_BASE) :])
         buffer = io.BytesIO()
@@ -1918,6 +1911,7 @@ class ListStore:
         if not rows:
             return None
         streams = []
+        fast = listing["kind"] == "fast"
         for row in rows:
             # A fonte principal e, nas listas com várias fontes por título
             # (Saimo), as alternativas, na ordem da lista.
@@ -1945,10 +1939,15 @@ class ListStore:
                     hints["clearKeys"] = source["clear_keys"]
                 if source.get("drm"):
                     hints["drm"] = source["drm"]
+                if fast:
+                    # A sessão gravada na carga vence: cada pedido leva outra.
+                    hints["expires"] = True
                 label = source.get("label") or ""
                 streams.append(
                     {
-                        "url": source["url"],
+                        "url": addon_fast.tap_url(source["url"])
+                        if fast
+                        else source["url"],
                         # O seletor de fontes mostra "lista · nome": o rótulo
                         # da fonte (qualidade, dublado) entra ali (ADD-22).
                         "name": label or listing["name"],

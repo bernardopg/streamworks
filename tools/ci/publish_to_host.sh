@@ -150,8 +150,13 @@ fi
 
 # OPS-08: fora da rede de casa o alias da LAN não responde. O recibo segue com o
 # nome principal, porque o host é o mesmo: trocar de caminho não republica tudo.
-if [ -n "$FALLBACK" ] && ! "${SSH[@]}" "$HOST" true 2>/dev/null; then
-  echo "$(stamp) host principal sem resposta; tentando o caminho alternativo" >&2
+# Sem nenhum caminho, uma mensagem só: antes cada passo esperava os seus 10 s.
+if ! "${SSH[@]}" "$HOST" true 2>/dev/null; then
+  if [ -z "$FALLBACK" ] || ! "${SSH[@]}" "$FALLBACK" true 2>/dev/null; then
+    echo "$(stamp) host de publicação sem resposta; nada enviado, o próximo batimento tenta de novo" >&2
+    exit 1
+  fi
+  echo "$(stamp) host principal sem resposta; seguindo pelo caminho alternativo" >&2
   HOST="$FALLBACK"
   # O deploy_host.sh, no fim, usa a mesma conexão.
   export STREAMWORKS_PUBLISH_HOST="$HOST"

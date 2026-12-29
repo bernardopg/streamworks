@@ -9,7 +9,7 @@ milestone: M5
 sprint: S15
 tags: [pipeline, validacao]
 related_tasks: [CAT-10]
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 ---
 ## Descrição
 
@@ -32,3 +32,4 @@ Canais que só mostram "OFFLINE", "Stream Not on Air" ou o encerramento da Pluto
   2.052 s da validação. A trava contou as placas à parte (limite próprio de 10%)
   e publicou: 10.274 fontes, contra 11.110. Sem as placas e as 710 fontes com
   morte confirmada, o resto cresceu 3,9%.
+- 2026-12-29: a placa ainda passava quando a playlist chegava em pedaços; o preflight agora lê a playlist inteira (`_fill_playlist`; detalhes em `.tasks/testing/BUGS.md`).

@@ -848,6 +848,31 @@ def test_publish_takes_the_other_path_when_the_lan_does_not_answer(
     assert hosts[0] == "host" and set(hosts[1:]) == {"outro"}
 
 
+@pytest.mark.parametrize("fallback", ["", "outro"])
+def test_publish_stops_at_once_when_no_path_answers(tmp_path: Path, fallback) -> None:
+    """OPS-08: sem rede, uma tentativa por caminho e uma mensagem só."""
+    env, data, _remote = _publish_env(tmp_path)
+    seen = tmp_path / "hosts"
+    ssh = tmp_path / "bin" / "ssh"
+    ssh.write_text(
+        '#!/usr/bin/env bash\nwhile [ "${1:-}" = -o ]; do shift 2; done\n'
+        f'echo "$1" >> {seen}\necho "ssh: sem rota" >&2\nexit 255\n',
+        encoding="utf-8",
+    )
+    with Path(env["STREAMWORKS_ENV_FILE"]).open("a", encoding="utf-8") as handle:
+        handle.write(f"STREAMWORKS_PUBLISH_HOST_FALLBACK={fallback}\n")
+
+    result = _run("publish_to_host.sh", env=env)
+
+    assert result.returncode == 1
+    assert len(result.stderr.splitlines()) == 1
+    assert "nada enviado" in result.stderr
+    paths = ["host", fallback] if fallback else ["host"]
+    assert seen.read_text(encoding="utf-8").split() == paths
+    # Sem recibo, a próxima chamada não pula o envio.
+    assert not (data / ".publish-receipt").exists()
+
+
 def test_publish_ships_vod_metadata_cache_when_it_changes(tmp_path: Path) -> None:
     """AUD-07: as fichas do Cinema chegam ao host e trocam por rename.
 
