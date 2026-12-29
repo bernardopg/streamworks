@@ -635,8 +635,10 @@ class AsyncHttpClient:
                     )
                     state.retry_until = max(state.retry_until, time.monotonic() + delay)
             body = await response.content.read(self.max_bytes)
-            if len(body) < notice_slates.HEAD_BYTES and notice_slates.is_mpeg_ts(body):
-                body = await self._fill_video_head(response, body)
+            if body.lstrip().startswith(b"#EXTM3U"):
+                body = await self._fill_playlist(response, body)
+            elif notice_slates.is_mpeg_ts(body):
+                body = await self._fill(response, body, notice_slates.HEAD_BYTES)
             _RESPONSE_URL.set(str(response.url))
             return (
                 response.status,
@@ -645,17 +647,32 @@ class AsyncHttpClient:
                 round((time.monotonic() - started) * 1000, 2),
             )
 
-    async def _fill_video_head(
+    async def _fill_playlist(
         self, response: aiohttp.ClientResponse, body: bytes
     ) -> bytes:
-        """Completa o começo do vídeo quando a primeira leitura veio curta.
+        """Lê a playlist HLS até o fim, ou até o teto de bytes.
 
-        Só o bastante para reconhecer uma placa de aviso. Um fluxo lento não
-        reprova por isso: vencido o prazo, vale o que já chegou.
+        Uma leitura devolve só o que já chegou. Parada no cabeçalho, a playlist
+        passava sem conferir trecho nem placa; parada no meio de uma linha, o
+        endereço cortado virava um falso HTTP 4xx. Se o prazo vencer antes do
+        fim, a linha incompleta sai.
+        """
+        body = await self._fill(response, body, self.max_bytes)
+        if len(body) < self.max_bytes and not response.content.at_eof():
+            body = body[: body.rfind(b"\n") + 1] or body
+        return body
+
+    async def _fill(
+        self, response: aiohttp.ClientResponse, body: bytes, size: int
+    ) -> bytes:
+        """Completa até ``size`` bytes quando a primeira leitura veio curta.
+
+        No vídeo, só o bastante para reconhecer uma placa de aviso. Um fluxo
+        lento não reprova por isso: vencido o prazo, vale o que já chegou.
         """
         try:
             async with asyncio.timeout(1.0):
-                while len(body) < notice_slates.HEAD_BYTES:
+                while len(body) < size:
                     chunk = await response.content.read(self.max_bytes - len(body))
                     if not chunk:
                         break

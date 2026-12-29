@@ -11,6 +11,7 @@ from typing import Any, BinaryIO
 
 import addon_fast
 import addon_lists
+import fast_pluto
 import pytest
 from addon_contract import AddonContractError
 from addon_fetch import AddonFetchError
@@ -92,7 +93,7 @@ def get(lists: ListStore, key: str, path: str) -> dict[str, Any]:
 
 
 def test_api_url_asks_for_the_next_hours() -> None:
-    assert addon_fast.pluto_api_url(NOW, hours=6) == (
+    assert fast_pluto.catalog_url(NOW, hours=6) == (
         "https://api.pluto.tv/v2/channels"
         "?start=2027-01-15T08%3A00%3A00.000Z&stop=2027-01-15T14%3A00%3A00.000Z"
     )
@@ -139,7 +140,8 @@ def test_timelines_become_xmltv() -> None:
     assert xml.startswith('<?xml version="1.0"') and xml.endswith("</tv>")
 
 
-def test_the_provider_becomes_a_list_with_guide(tmp_path: Path) -> None:
+def test_the_provider_becomes_a_list_with_guide(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(fast_pluto, "only_notice", lambda get_text, urls: False)
     origin = Origin()
     lists = ListStore(
         tmp_path, download=origin, clock=lambda: NOW, start_thread=lambda job: job()
@@ -149,7 +151,7 @@ def test_the_provider_becomes_a_list_with_guide(tmp_path: Path) -> None:
     )
     info = lists.public()[lists.addon_id(key)]
     assert (info["kind"], info["live"], info["guide"]) == ("fast", 3, True)
-    assert origin.calls == [addon_fast.pluto_api_url(NOW)]
+    assert origin.calls == [fast_pluto.catalog_url(NOW)]
     manifest = get(lists, key, "manifest.json")
     assert manifest["description"] == "Canais FAST: 3 canais, 0 filmes e 0 séries."
     channels = get(lists, key, "catalog/tv/canais/genre=Filmes.json")["metas"]
