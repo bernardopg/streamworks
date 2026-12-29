@@ -26,7 +26,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Android TV: o banner do app no lançador mostra o nome StreamWorks. Antes havia três barras no lugar do texto (ATV-12).
 - Android: na TV e no celular, a fileira "Esportes a seguir" continua no começo quando a ordem dos canais muda com o guia. Antes ela podia reabrir rolada até o fim. Fileira que a pessoa rolou, ou com o foco dentro, não se move (ATV-26).
 - Cinema: quando uma conta de origem cai inteira, os filmes e episódios passam a começar por outra fonte já no reteste do mesmo dia. Se ela continuar fora no dia seguinte, saem da lista os títulos que só tinham essa fonte, e voltam sozinhos quando ela responder. Antes, a maior parte ficava até o run semanal.
-- Operação: os jobs da máquina de cálculo esperam a internet depois de ligar e não rodam pelo ponto de acesso do celular; o que foi adiado roda sozinho quando a rede volta. Antes, o daily atrasado disparava sem Wi-Fi, falhava em segundos e o dia ficava sem run (OPS-08).
+- Operação: os jobs da máquina de cálculo esperam a internet depois de ligar e não rodam pelo ponto de acesso do celular; o que foi adiado roda sozinho quando a rede volta. Antes, o daily atrasado disparava sem Wi-Fi, falhava em segundos e o dia ficava sem run (OPS-08). Sem caminho até o servidor, a publicação para com uma mensagem só, em vez de tentar cada passo.
 
 ### Segurança
 
