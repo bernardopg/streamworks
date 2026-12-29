@@ -15,7 +15,9 @@ A origem tem dois endereços, e cada saída continua no seu:
 
 As duas respostas viram o mesmo :class:`Channel`. O transporte é de quem chama:
 o Hub passa a busca segura de ``addon_fetch``; o pipeline passa ``http_text``,
-que segue o proxy configurado para escolher a região.
+que segue o proxy configurado para escolher a região. A conferência do aviso usa
+sempre ``addon_fetch``, sem proxy: a playlist é que escolhe o próximo endereço.
+Se só o proxy tem saída, ninguém responde e a lista segue como antes.
 
 Desde 2026 o servidor de fluxo responde a quem não é um aplicativo do Pluto com
 um clipe de aviso ("That's a wrap!") no lugar do canal, com HTTP 200 e playlist
@@ -25,6 +27,8 @@ ninguém receber uma lista em que nenhum canal toca.
 
 from __future__ import annotations
 
+import io
+import itertools
 import json
 import re
 import tempfile
@@ -33,6 +37,7 @@ import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
+from http.client import HTTPException
 from typing import Any, BinaryIO
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 
@@ -46,8 +51,9 @@ BOOT_URL = "https://boot.pluto.tv/v4/start"
 #: Horas de programação pedidas a cada carga (agora e as próximas).
 GUIDE_HOURS = 12
 MAX_BYTES = 64 * 1024 * 1024
-#: Canais conferidos por carga e teto de cada playlist HLS lida.
+#: Conferência do aviso: canais por carga, prazo do total e teto da playlist.
 NOTICE_SAMPLE = 3
+NOTICE_SECONDS = 20.0
 PLAYLIST_BYTES = 1024 * 1024
 NOTICE = "o Pluto TV mostra um aviso no lugar dos canais fora dos aplicativos dele"
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,80}$")
@@ -208,28 +214,47 @@ def programmes(row: Mapping[str, Any]) -> Iterator[Programme]:
 # -- aviso no lugar do canal -------------------------------------------------
 
 
-def _shows_notice(get_text: Callable[[str], str], url: str) -> bool:
+def _shows_notice(read: Callable[[str], str], url: str) -> bool:
     """O canal toca o clipe de aviso? Playlist principal e a primeira variante."""
-    text = get_text(url)
+    text = read(url)
     if "#EXT-X-STREAM-INF" in text:
         lines = (line.strip() for line in text.splitlines())
         variant = next((line for line in lines if line and line[0] != "#"), "")
-        text = get_text(urljoin(url, variant))
+        text = read(urljoin(url, variant))
+    if "#EXTINF" not in text:
+        # Página de erro ou corpo vazio com HTTP 200 não é canal que toca.
+        raise ValueError("resposta sem trecho de vídeo")
     return bool(notice_slates.slate_in_playlist(text))
 
 
-def only_notice(get_text: Callable[[str], str], urls: Iterable[str]) -> bool:
+def only_notice(
+    download: Callable[..., None],
+    urls: Iterable[str],
+    clock: Callable[[], float] = time.monotonic,
+) -> bool:
     """Todos os canais da amostra que responderam mostram o aviso?
 
-    Falha de rede não prova nada: sem resposta nenhuma, a lista segue o caminho
-    de sempre.
+    ``download`` é o de ``addon_fetch``: a playlist escolhe o endereço da
+    variante, e ele recusa rede privada também depois de redirecionar. Falha de
+    rede não prova nada: sem resposta nenhuma, a lista segue o caminho de
+    sempre. A conferência toda cabe em ``NOTICE_SECONDS``.
     """
+    deadline = clock() + NOTICE_SECONDS
+
+    def read(url: str) -> str:
+        left = deadline - clock()
+        if left <= 0:
+            raise TimeoutError
+        body = io.BytesIO()
+        download(url, body, limit=PLAYLIST_BYTES, timeout=min(left, 10.0))
+        return body.getvalue().decode("utf-8", "replace")
+
     seen = False
-    for url in list(urls)[:NOTICE_SAMPLE]:
+    for url in itertools.islice(urls, NOTICE_SAMPLE):
         try:
-            if not _shows_notice(get_text, url):
+            if not _shows_notice(read, url):
                 return False
-        except (addon_fetch.AddonFetchError, OSError, RuntimeError, ValueError):
+        except (addon_fetch.AddonFetchError, HTTPException, OSError, ValueError):
             continue
         seen = True
     return seen
@@ -371,7 +396,9 @@ def session_channels(
     # O endereço às vezes responde {"data": [...]}, às vezes uma lista direta.
     rows = payload.get("data") if isinstance(payload, dict) else payload
     found = [channel(row) for row in rows] if isinstance(rows, list) else []
-    channels = [item for item in found if item is not None]
+    # Aqui o fluxo é um caminho no servidor da sessão; endereço completo colado
+    # depois dele daria uma URL com dois servidores.
+    channels = [item for item in found if item and item.stream.startswith("/")]
     if not channels:
         raise PlutoError(f"o pluto não entregou canais para a região {opened.country}")
     return channels

@@ -1077,11 +1077,6 @@ class ListStore:
             raw.seek(0)
             return raw.read().decode("utf-8", "replace").splitlines()
 
-    def _playlist(self, url: str) -> str:
-        buffer = io.BytesIO()
-        self._download(url, buffer, limit=fast_pluto.PLAYLIST_BYTES, timeout=10.0)
-        return buffer.getvalue().decode("utf-8", "replace")
-
     def _load_fast(self, key: str, url: str) -> None:
         """Canais FAST direto da origem (``addon_fast``, ADD-20)."""
         if addon_fast.provider(url) != addon_fast.PLUTO:
@@ -1090,7 +1085,7 @@ class ListStore:
             self._download, self._clock(), timeout=DOWNLOAD_TIMEOUT_SECONDS
         ) as rows:
             channels = list(addon_fast.parse_pluto(rows))
-        if fast_pluto.only_notice(self._playlist, (item["url"] for item in channels)):
+        if fast_pluto.only_notice(self._download, (item["url"] for item in channels)):
             raise addon_fetch.AddonFetchError("fast_notice")
         self._save(key, channels, {})
         with self._connect() as connection:

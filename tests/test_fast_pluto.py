@@ -8,6 +8,7 @@ from __future__ import annotations
 import functools
 import json
 import re
+from http.client import IncompleteRead
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -287,29 +288,68 @@ SLATE = CHANNEL.replace("filme_1500", "x_ptv_takedownslates_all_1500")
         # Falha de rede não prova nada, mas não esconde o aviso dos demais.
         ([fast_pluto.addon_fetch.AddonFetchError("timeout"), SLATE], True),
         ([fast_pluto.addon_fetch.AddonFetchError("timeout"), OSError("x")], False),
+        # Página de erro, corpo vazio e conexão cortada também não provam nada.
+        (["", "<html>manutenção</html>", SLATE], True),
+        ([IncompleteRead(b""), SLATE], True),
         ([], False),
     ],
 )
 def test_a_list_with_only_the_notice_is_recognized(children, expected):
-    def get_text(url: str) -> str:
+    def download(url: str, target: Any, **_options: Any) -> None:
         number, _, rest = url.removeprefix("https://fluxo.example.invalid/").partition(
             "/"
         )
         if rest == "master.m3u8":
-            return MASTER
+            target.write(MASTER.encode())
+            return
         assert rest == "baixa/playlist.m3u8?sid=1"
         answer = children[int(number)]
         if isinstance(answer, Exception):
             raise answer
-        return answer
+        target.write(answer.encode())
 
     urls = (f"https://fluxo.example.invalid/{i}/master.m3u8" for i in range(9))
     urls = [url for url, _child in zip(urls, children, strict=False)]
-    assert fast_pluto.only_notice(get_text, urls) is expected
+    assert fast_pluto.only_notice(download, urls) is expected
 
 
 def test_a_media_playlist_without_variants_is_read_directly():
-    assert fast_pluto.only_notice(lambda _url: SLATE, ["https://a.example.invalid/"])
+    def download(_url: str, target: Any, **_options: Any) -> None:
+        target.write(SLATE.encode())
+
+    assert fast_pluto.only_notice(download, ["https://a.example.invalid/"])
+
+
+def test_the_whole_check_has_one_deadline():
+    now, given = [0.0], []
+
+    def download(_url: str, _target: Any, *, timeout: float, **_options: Any) -> None:
+        given.append(timeout)
+        now[0] += timeout
+        raise TimeoutError
+
+    urls = [f"https://a.example.invalid/{i}" for i in range(3)]
+    assert not fast_pluto.only_notice(download, urls, clock=lambda: now[0])
+    assert given == [10.0, 10.0] and now[0] == fast_pluto.NOTICE_SECONDS
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "10.0.0.1", "[::1]"])
+def test_a_variant_in_a_private_network_is_never_requested(host, monkeypatch):
+    monkeypatch.delenv("STREAMWORKS_ADDON_ALLOWED_HOSTS", raising=False)
+    asked: list[str] = []
+
+    def download(url: str, target: Any, **options: Any) -> None:
+        asked.append(url)
+        if url.startswith("https://a."):
+            target.write(MASTER.replace("baixa/", f"http://{host}/baixa/").encode())
+            return
+        with pytest.raises(addon_fetch.AddonFetchError) as refused:
+            addon_fetch.download(url, target, **options)
+        assert refused.value.category == "blocked"
+        raise refused.value
+
+    assert not fast_pluto.only_notice(download, ["https://a.example.invalid/m.m3u8"])
+    assert len(asked) == 2
 
 
 def test_the_notice_is_an_error_and_keeps_what_was_there(origin, lists, monkeypatch):
@@ -338,6 +378,37 @@ def test_the_pipeline_does_not_write_a_list_of_notices(origin, tmp_path, monkeyp
     with pytest.raises(fast_pluto.PlutoError, match="mostra um aviso"):
         iptv_pipeline.fetch_fast_pluto(out_root=tmp_path)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_the_limit_is_checked_on_the_channels_that_would_be_written(
+    origin, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(fast_pluto, "only_notice", ONLY_NOTICE)
+    monkeypatch.setattr(
+        fast_pluto.Session, "stream_url", lambda self, path: f"{origin.base}{path}"
+    )
+    paths = [f"/fluxo/{number}" for number in (1, 2)]
+    origin.answers[GUIDE] = {
+        "data": [
+            {"slug": path[-1], "name": path, "stitched": {"path": path}}
+            for path in paths
+        ]
+    }
+    origin.answers.update(zip(paths, (SLATE.encode(), CHANNEL.encode()), strict=True))
+    assert iptv_pipeline.fetch_fast_pluto(out_root=tmp_path)["channels"] == 2
+    with pytest.raises(fast_pluto.PlutoError, match="mostra um aviso"):
+        iptv_pipeline.fetch_fast_pluto(limit=1, out_root=tmp_path / "um")
+
+
+def test_a_full_address_in_the_session_does_not_join_two_servers(origin):
+    guide = {"data": [catalog_row(1), {"slug": "b", "stitched": {"path": "/b.m3u8"}}]}
+    session = fast_pluto.Session(
+        "https://f.invalid", "https://c.invalid", "t", "", "BR"
+    )
+    channels = fast_pluto.session_channels(
+        lambda *_a, **_k: json.dumps(guide), session, timeout=1
+    )
+    assert [item.stream for item in channels] == ["/b.m3u8"]
 
 
 # -- o provedor do Hub contra o servidor sintético ---------------------------

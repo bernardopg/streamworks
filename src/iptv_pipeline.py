@@ -106,6 +106,7 @@ from iptv_vod_metadata import DEFAULT_STATE_PATH as VOD_ENRICH_STATE
 from iptv_vod_metadata import enrich_from_env, title_restorer
 import channel_families
 import channel_reference
+import addon_fetch
 import fast_pluto
 import publish_guard
 from notice_slates import is_slate_detail
@@ -5210,10 +5211,11 @@ def fetch_fast_pluto(limit: int = 0, out_root: Path | None = None) -> dict:
     session = fast_pluto.session(_pluto_boot())
     channels = fast_pluto.session_channels(http_text, session, timeout=30)
     country = session.country
+    selected = channels[:limit] if limit > 0 else channels
     # Sem isto o M3U sairia cheio de canais que só tocam o aviso do Pluto.
     if fast_pluto.only_notice(
-        lambda url: http_text(url, timeout=10, max_bytes=fast_pluto.PLAYLIST_BYTES),
-        (session.stream_url(channel.stream) for channel in channels),
+        addon_fetch.download,
+        (session.stream_url(channel.stream) for channel in selected),
     ):
         raise fast_pluto.PlutoError(fast_pluto.NOTICE)
 
@@ -5221,7 +5223,6 @@ def fetch_fast_pluto(limit: int = 0, out_root: Path | None = None) -> dict:
     out_path = out_root / "fast-pluto" / f"pluto_{country.lower()}.m3u"
     ensure_parent(out_path)
 
-    selected = channels[:limit] if limit > 0 else channels
     lines = ["#EXTM3U"]
     for channel in selected:
         name = channel.name or channel.slug or "Pluto"

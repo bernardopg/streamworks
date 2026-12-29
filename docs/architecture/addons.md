@@ -459,7 +459,9 @@ Por isso:
 - `fast_pluto.only_notice` lê a playlist de até três canais. Se todos os que
   responderam mostram o aviso, a carga falha com o motivo. Provedor novo não é
   criado; no que já existe, os canais anteriores ficam e o cartão mostra o
-  erro. Falha de rede não conta como aviso;
+  erro. Falha de rede, página HTML ou corpo vazio não contam como aviso, e a
+  conferência toda dura no máximo 20 s. Ela usa a busca protegida de
+  `addon_fetch`, porque é a playlist que escolhe o endereço da variante;
 - `streamworks discover-fast` termina com erro e não grava M3U.
 
 Se o Pluto voltar a liberar os fluxos, a releitura de 12 horas recupera o
