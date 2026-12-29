@@ -33,8 +33,7 @@ MISSING = "b" * 40
 NZB_KEY = "chave-do-indexador-0123456789"
 NZB_READY = f"https://indexador.example.test/lua.nzb?apikey={NZB_KEY}"
 NZB_MISSING = f"https://indexador.example.test/sol.nzb?apikey={NZB_KEY}"
-#: A TorBox identifica o NZB pelo MD5 do endereço. Valores fixos, feitos fora do
-#: código testado: se ``addon_debrid.nzb_key`` mudar, o servidor não o reconhece.
+#: MD5 de cada endereço, como a TorBox o identifica (calculado com ``md5sum``).
 NZB_HASHES = {
     NZB_READY: "56c13167daad8b23f976367547712157",
     NZB_MISSING: "d034fb17a37372b7c5d3c2b2b34c7d3b",
@@ -277,13 +276,13 @@ class Debrid:
         account = self.usenet["torbox"]
         answer: Any = None
         if route == "usenet/checkcached":
-            ready = {NZB_HASHES[url] for url in self.nzb_cached}
+            ready = {_nzb_hash(url) for url in self.nzb_cached}
             answer = [{"hash": h} for h in data["hash"].split(",") if h in ready]
         elif route == "usenet/mylist":
             answer = [
                 {
                     "id": int(i),
-                    "hash": NZB_HASHES[row["url"]],
+                    "hash": _nzb_hash(row["url"]),
                     "original_url": row["url"],
                     "download_present": row["url"] in self.nzb_cached,
                     "files": [
@@ -326,6 +325,10 @@ class Debrid:
         if isinstance(found, list):
             return found.pop(0) if found else None
         return found
+
+
+def _nzb_hash(url: str) -> str:
+    return NZB_HASHES.get(url, "0" * 32)
 
 
 def _folder(rows: list[dict[str, Any]]) -> dict[str, Any]:
