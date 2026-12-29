@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import threading
 import time
 from contextlib import closing
 from functools import partial
@@ -590,6 +591,33 @@ def test_full_export_comes_back_whole(tmp_path, monkeypatch) -> None:
     assert copy["favorites"] == document["favorites"]
     assert copy["waiting"] == document["waiting"]
     monkeypatch.setattr(crs, "_ADDON_HUB", None)
+
+
+def test_export_does_not_lose_a_favorite_released_meanwhile(
+    tmp_path, monkeypatch
+) -> None:
+    """Outro aparelho abre a biblioteca enquanto a cópia é montada."""
+    registry = AddonRegistry(tmp_path)
+    waiting = exported(favorites=[{"key": "a", "channel": {"id": "a"}, "addedAt": 1}])
+    library_transfer.import_document(tmp_path, registry, waiting, apply=True, **NOTHING)
+    channels = {"a": {"id": "a", "title": "A"}}
+    release = threading.Thread(
+        target=hub_preferences.release_parked, args=(tmp_path, channels)
+    )
+    original = hub_preferences.parked
+
+    def parked(data_dir):
+        if threading.current_thread() is not release:
+            release.start()
+            # Sem a trava, termina aqui, entre as duas leituras.
+            release.join(timeout=0.3)
+        return original(data_dir)
+
+    monkeypatch.setattr(hub_preferences, "parked", parked)
+    document = library_transfer.export(tmp_path, registry)
+    release.join(timeout=5)
+    assert not release.is_alive()
+    assert [len(document[name]) for name in ("favorites", "waiting")] == [0, 1]
 
 
 def full_but_one(entry, spare: int):

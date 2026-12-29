@@ -645,6 +645,9 @@ class Tracker:
         def send(token: str) -> None:
             with self._gate:
                 self._check(service.id, owner)
+                # Pausar apaga a fila, e religar não traz de volta o que saiu.
+                if not self._queued(row):
+                    raise ServiceError("paused")
                 service.scrobble(token, row["action"], title)
 
         try:
@@ -663,6 +666,11 @@ class Tracker:
         else:
             self._note(service.id, owner, "")
         self._forget(row)
+
+    def _queued(self, row: sqlite3.Row) -> bool:
+        with self._connect() as db:
+            found = db.execute("SELECT 1 FROM queue WHERE id = ?", (row["id"],))
+            return found.fetchone() is not None
 
     def _forget(self, row: sqlite3.Row) -> None:
         with self._connect() as db:

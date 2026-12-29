@@ -234,6 +234,16 @@ def parked(data_dir: Path) -> list[dict[str, Any]]:
     ]
 
 
+def snapshot(data_dir: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """A biblioteca e a espera do mesmo instante.
+
+    Lidas em separado, um favorito liberado no meio não estaria em nenhuma das
+    duas: já fora da espera e ainda fora da lista que foi lida antes.
+    """
+    with _LOCK:
+        return load(data_dir), parked(data_dir)
+
+
 def _keys(entries: list[Any]) -> set[Any]:
     return {entry.get("key") for entry in entries if isinstance(entry, dict)}
 

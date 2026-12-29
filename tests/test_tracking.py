@@ -809,7 +809,7 @@ def test_watchlist_stops_between_requests_when_paused(tracker, service, clock) -
     assert "/sync/watchlist/shows" not in paths(service)
 
 
-@pytest.mark.parametrize("change", ["pausa", "troca"])
+@pytest.mark.parametrize("change", ["pausa", "pausa e volta", "troca"])
 @pytest.mark.parametrize("reason", ["vencido", "recusado"])
 def test_change_during_the_renewal_stops_the_delivery(
     tracker, service, clock, monkeypatch, change, reason
@@ -823,11 +823,13 @@ def test_change_during_the_renewal_stops_the_delivery(
 
     def refresh(self, token):
         tokens = original(self, token)
-        if change == "pausa":
-            tracker.update("trakt", False)
-        else:
+        if change == "troca":
             with tracker._connect() as db:
                 db.execute("UPDATE accounts SET owner = 'outra'")
+        else:
+            tracker.update("trakt", False)
+            # Religada, a conta aceita eventos novos; o que a pausa apagou não.
+            tracker.update("trakt", change == "pausa e volta")
         return tokens
 
     monkeypatch.setattr(Trakt, "refresh", refresh)

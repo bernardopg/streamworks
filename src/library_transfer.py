@@ -242,14 +242,14 @@ def _addons(registry: AddonRegistry) -> list[dict[str, Any]]:
 
 
 def export(data_dir: Path, registry: AddonRegistry) -> dict[str, Any]:
-    document = hub_preferences.load(data_dir)
+    document, parked = hub_preferences.snapshot(data_dir)
     favorites = [entry for entry in map(_favorite, document["favorites"]) if entry]
     listed = {entry["key"] for entry in favorites}
     # O favorito em espera também é da pessoa: sem ele, a cópia o perderia. Vai à
     # parte, porque a lista cheia mais a espera passam do limite de uma lista.
     waiting = [
         entry
-        for entry in map(_favorite, hub_preferences.parked(data_dir))
+        for entry in map(_favorite, parked)
         if entry and entry["key"] not in listed
     ]
     return {
