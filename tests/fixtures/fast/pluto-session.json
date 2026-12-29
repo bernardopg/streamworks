@@ -1,0 +1,51 @@
+{
+  "boot": {
+    "servers": {
+      "stitcher": "https://fluxo.example.invalid",
+      "channels": "https://canais.example.invalid"
+    },
+    "sessionToken": "token-sintetico",
+    "stitcherParams": "country=BR&sid=sessao&deviceId=aparelho&deviceDNT=&serverSideAds=false&deviceType=web"
+  },
+  "guide": {
+    "data": [
+      {
+        "id": "000000000000000000000001",
+        "name": "Canal Um",
+        "slug": "canal-um",
+        "number": 10,
+        "category": "Filmes",
+        "stitched": {"path": "/stitch/hls/channel/1/master.m3u8"},
+        "images": [
+          {"type": "featuredImage", "url": "https://img.example.invalid/destaque.png"},
+          {"type": "logo", "url": "https://img.example.invalid/1.png"},
+          {"type": "colorLogoPNG", "url": "https://img.example.invalid/1-cor.png"}
+        ]
+      },
+      {
+        "name": "Notícias & Ação  24h, ao vivo",
+        "slug": "noticias-e-acao",
+        "number": 20,
+        "isStitched": true,
+        "stitched": {"path": "/stitch/hls/channel/2/master.m3u8"},
+        "images": [{"type": "colorLogoPNG", "url": "http://img.example.invalid/2.png"}]
+      },
+      {"name": "Sem fluxo", "slug": "sem-fluxo", "number": 30, "stitched": {}},
+      {"name": "Fluxo nulo", "slug": "fluxo-nulo", "number": 31, "stitched": null},
+      {
+        "slug": "so-o-slug",
+        "stitched": {"path": "/stitch/hls/channel/4/master.m3u8"},
+        "images": null
+      },
+      {
+        "name": "Slug Estranho",
+        "slug": "Slug_Estranho!",
+        "number": 50,
+        "stitched": {"path": "/stitch/hls/channel/5/master.m3u8"},
+        "images": ["texto", {"type": "logo"}]
+      },
+      {"stitched": {"path": "/stitch/hls/channel/6/master.m3u8"}, "images": []},
+      "lixo"
+    ]
+  }
+}

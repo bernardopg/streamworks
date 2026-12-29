@@ -33,7 +33,7 @@ tailnet.
       é falha da unit. O batimento retoma os adiados.
 - [x] `publish_to_host.sh` aceita `STREAMWORKS_PUBLISH_HOST_FALLBACK`, com o
       recibo preso ao host e não ao caminho.
-- [ ] Definir o caminho alternativo no `.env` da máquina de cálculo.
+- [x] Definir o caminho alternativo no `.env` da máquina de cálculo (2026-12-29).
 
 ## Critérios de aceite
 
@@ -53,3 +53,7 @@ tailnet.
   isso o gateway fixo dele entra na regra.
 - Runs pedidos no Hub ou no bot não passam pelo porteiro: foram pedidos por uma
   pessoa.
+- 2026-12-29, na máquina de cálculo, fora de casa: o batimento das 17:18 achou o
+  alias da LAN sem resposta, publicou pelo caminho alternativo e atualizou o
+  servidor para `b9527c37` às 17:22:53 (4 min 41 s, com a troca da imagem). Os
+  batimentos anteriores do dia falhavam. Falta o job adiado e retomado em casa.
