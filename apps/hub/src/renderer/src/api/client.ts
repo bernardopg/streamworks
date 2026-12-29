@@ -32,7 +32,7 @@ export function isElectron(): boolean {
 }
 
 export function apiBase(): string {
-  return isElectron() ? 'http://127.0.0.1:8472' : ''
+  return isElectron() ? (window.electron!.backendUrl ?? 'http://127.0.0.1:8472') : ''
 }
 
 /** ADD-10: vídeo, legenda e capa de um servidor remoto, pelo proxy com bilhete. */
@@ -59,7 +59,7 @@ export function listImage(url: string | undefined | null): string {
 // Host exibido nos chips de status da UI: no navegador o backend é a própria
 // origem que serve a PWA (porta configurável), não o padrão do Electron.
 export function backendHost(): string {
-  return isElectron() ? '127.0.0.1:8472' : window.location.host
+  return isElectron() ? new URL(apiBase()).host : window.location.host
 }
 
 function controlHeaders(): HeadersInit {

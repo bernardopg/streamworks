@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -56,4 +57,27 @@ it('sem cache definido, não muda o ambiente do backend', async () => {
   vi.stubEnv('XDG_CACHE_HOME', undefined)
   const { flatpakBackendEnvironment } = await import('./flatpak')
   expect(flatpakBackendEnvironment()).toEqual({})
+})
+
+const listen = (port: number) => new Promise<Server>((done, fail) => {
+  const server = createServer().once('error', fail)
+  server.listen(port, '127.0.0.1', () => done(server))
+})
+
+it('guarda a porta própria, troca quando ela está ocupada e nunca escolhe a comum', async () => {
+  const { flatpakBackendPort } = await import('./flatpak')
+  const file = join(cache, 'backend-port')
+  writeFileSync(file, 'lixo')
+  const first = await flatpakBackendPort(cache)
+  expect(first).not.toBe(8472)
+  expect(readFileSync(file, 'utf8')).toBe(String(first))
+  expect(await flatpakBackendPort(cache)).toBe(first)
+  const other = await listen(first)
+  try {
+    const next = await flatpakBackendPort(cache)
+    expect(next).not.toBe(first)
+    expect(readFileSync(file, 'utf8')).toBe(String(next))
+  } finally {
+    other.close()
+  }
 })

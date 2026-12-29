@@ -131,6 +131,7 @@ beforeEach(() => {
   vi.stubEnv('ELECTRON_RENDERER_URL', undefined)
   vi.stubEnv('STREAMWORKS_CLOSE_TO_TRAY', '0')
   vi.stubEnv('FLATPAK_ID', undefined)
+  vi.stubEnv('STREAMWORKS_BACKEND_URL', undefined)
   vi.stubEnv('PYTHONPATH', 'ignorar')
   vi.stubEnv('XDG_CACHE_HOME', home)
   for (const signal of signals) for (const listener of process.listeners(signal)) listeners.add(listener)
@@ -158,6 +159,12 @@ afterEach(() => {
   vi.unstubAllEnvs()
   rmSync(home, { recursive: true, force: true })
 })
+/** O Flatpak escolhe a porta com um soquete de verdade, fora do relógio falso. */
+const realImmediate = setImmediate
+async function childAt(index: number) {
+  for (let turn = 0; turn < 500 && !children[index]; turn += 1) await new Promise(done => realImmediate(done))
+  return { child: children[index], port: Number(spawn.mock.calls[index][1].at(-1)) }
+}
 async function boot() {
   await import('./index')
   await vi.advanceTimersByTimeAsync(0)
@@ -289,16 +296,48 @@ it.skipIf(process.platform !== 'linux')('copia o runtime no perfil e não execut
 it.skipIf(process.platform !== 'linux')('no Flatpak, deixa bandeja, esquema e atualização para o sistema', async () => {
   app.isPackaged = true
   vi.stubEnv('FLATPAK_ID', 'br.com.bebitterbebetter.streamworks')
-  await boot()
+  await import('./index')
+  await childAt(0)
+  await vi.advanceTimersByTimeAsync(0)
   expect(app.setDesktopName).toHaveBeenCalledWith('br.com.bebitterbebetter.streamworks.desktop')
   expect(menu).not.toHaveBeenCalled()
   expect(app.setAsDefaultProtocolClient).not.toHaveBeenCalled()
-  expect(await invoke('updates:request', 'status')).toBeNull()
-  expect(await invoke('window:get-preferences')).toEqual({ minimizeToTray: false, trayAvailable: false, flatpak: true })
+  const own = { sender: { getURL: () => `${process.env.STREAMWORKS_BACKEND_URL}/app/` } }
+  expect(await handlers.get('updates:request')!(own, 'status')).toBeNull()
+  expect(await handlers.get('window:get-preferences')!(own)).toEqual({ minimizeToTray: false, trayAvailable: false, flatpak: true })
+  // A página da porta comum seria a de outra instalação.
+  await expect(invoke('window:get-preferences')).rejects.toThrow(IPC_UNTRUSTED_ORIGIN)
   // Temporários em disco, e o token de controle continua chegando ao backend.
   const { env } = spawn.mock.calls[0][2]
   expect(env.TMPDIR).toBe(join(home, 'streamworks-tmp'))
   expect(env.IPTV_CONTROL_TOKEN).toBeTruthy()
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, ignora o Hub nativo da 8472 e só confia no backend que abriu', async () => {
+  app.isPackaged = true
+  vi.stubEnv('FLATPAK_ID', 'br.com.bebitterbebetter.streamworks')
+  // O backend nativo está no ar e é compatível: `backend` responde a tudo.
+  await import('./index')
+  const { child, port } = await childAt(0)
+  expect(port).not.toBe(8472)
+  await vi.advanceTimersByTimeAsync(900)
+  expect(backend).not.toHaveBeenCalled()
+  expect(windows[0].loadURL).not.toHaveBeenCalled()
+  // Outro programa pegou a porta: sobe de novo, sem reaproveitar ninguém.
+  child.stderr.emit('data', '[error] porta em uso (Address already in use)')
+  child.emit('close', 98)
+  await vi.advanceTimersByTimeAsync(750)
+  const second = await childAt(1)
+  expect(backend).not.toHaveBeenCalled()
+  second.child.stdout.emit('data', `http://127.0.0.1:${second.port}/\n`)
+  await vi.advanceTimersByTimeAsync(600)
+  expect(windows[0].loadURL).toHaveBeenCalledWith(`http://127.0.0.1:${second.port}/app/`)
+  expect(process.env.STREAMWORKS_BACKEND_URL).toBe(`http://127.0.0.1:${second.port}`)
+  expect(backend.mock.calls.every(([url]) => String(url).startsWith(`http://127.0.0.1:${second.port}/`))).toBe(true)
+  // Com a janela carregada, o backend que cai volta na mesma porta.
+  second.child.emit('close', 1)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect((await childAt(2)).port).toBe(second.port)
 })
 
 it('isola o Python, propaga logs e aguarda o grupo do filho sair', async () => {

@@ -3,13 +3,13 @@ import { app, net, Notification } from "electron";
 import { spawn, type ChildProcess } from "child_process";
 import { cpSync, existsSync, mkdirSync } from "fs";
 import { join } from "path";
-import { BACKEND_HOST, BACKEND_PORT, BACKEND_URL, ROOT, WINDOW_ICON_PATH, beginQuit, isQuitting, pushLog } from "./runtime";
+import { BACKEND_HOST, BACKEND_PORT, BACKEND_URL, ROOT, WINDOW_ICON_PATH, beginQuit, isQuitting, pushLog, setBackendPort } from "./runtime";
 import {
   isBackendPortConflict,
   isCompatibleBackendState,
   terminateChildProcess,
 } from "./backendLifecycle";
-import { flatpakBackendEnvironment } from "./flatpak";
+import { flatpakBackendEnvironment, flatpakBackendPort, flatpakId } from "./flatpak";
 import { BOOT_ID, emitEvent, setEventsRoot } from "./events";
 
 export const CONTROL_TOKEN = randomBytes(32).toString("base64url");
@@ -21,6 +21,10 @@ const PACKAGED_PYTHON_PATH = join(process.resourcesPath, "python", "bin", "pytho
 let packagedWorkspaceRoot: string | null | undefined;
 let pythonServer: ChildProcess | null = null;
 let backendPortConflictHandled = false;
+// O backend filho imprime a própria URL depois de abrir a porta. No Flatpak, só
+// essa linha autoriza falar com a porta: ela prova que quem atende é o filho.
+let ownBackendListening = false;
+let ownBackendConfirmed = false;
 let externalBackendResponding = false;
 let readyNotificationSent = false;
 let backendRestartTimer: ReturnType<typeof setTimeout> | null = null;
@@ -40,6 +44,7 @@ export async function probeExistingBackend(
   requireWebApp = false,
   requireCompatible = false,
 ): Promise<boolean> {
+  if (flatpakId() && !ownBackendListening) return false;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), BACKEND_PROBE_TIMEOUT_MS);
   timeout.unref();
@@ -204,6 +209,12 @@ function scheduleBackendRestart(reason: string): void {
   backendRestartTimer = setTimeout(() => {
     backendRestartTimer = null;
     if (isQuitting || backendPortConflictHandled) return;
+    // Outro programa pegou a porta entre a escolha e a abertura. Depois que a
+    // janela carregou, a porta não muda: o backend tenta de novo na mesma.
+    if (flatpakId() && !ownBackendConfirmed) {
+      void startOwnBackend();
+      return;
+    }
     startPythonServer();
     beginBackendReadyPolling();
   }, delay);
@@ -262,6 +273,20 @@ function prepareBackendWorkspace(): string | null {
   }
 }
 
+/** Flatpak: escolhe uma porta só deste app antes de subir o backend. */
+export async function startOwnBackend(): Promise<void> {
+  try {
+    setBackendPort(await flatpakBackendPort(app.getPath("userData")));
+  } catch (err: unknown) {
+    const detail = err instanceof Error ? err.message : String(err);
+    pushLog("main", `backend não iniciado: ${detail}`, "error");
+    return;
+  }
+  if (isQuitting) return;
+  startPythonServer();
+  beginBackendReadyPolling();
+}
+
 export function startPythonServer(): void {
   if (pythonServer) return;
   stopExternalBackendWatchdog();
@@ -315,6 +340,7 @@ export function startPythonServer(): void {
     },
   );
   pythonServer = child;
+  ownBackendListening = false;
   const spawnedAt = Date.now();
   emitEvent("process", "backend_spawn", {
     ok: true,
@@ -326,6 +352,10 @@ export function startPythonServer(): void {
   child.stdout?.on("data", (data) => {
     const line = data.toString().trim();
     if (line) {
+      if (pythonServer === child && line.split("\n").includes(`${BACKEND_URL}/`)) {
+        ownBackendListening = true;
+        ownBackendConfirmed = true;
+      }
       console.log("[server]", line);
       pushLog("server", line);
     }
@@ -337,7 +367,7 @@ export function startPythonServer(): void {
     // EADDRINUSE é um fluxo recuperável: o Hub reaproveita o backend já ativo.
     // Não espelhar a linha crua "[error]" no Debug evita um falso alarme e a
     // mensagem consolidada abaixo descreve o estado que realmente importa.
-    if (isBackendPortConflict(null, text)) {
+    if (!flatpakId() && isBackendPortConflict(null, text)) {
       console.info("[server] backend já ativo; verificando instância existente");
       void handleBackendPortConflict();
       return;
@@ -358,7 +388,9 @@ export function startPythonServer(): void {
     });
   });
   child.on("close", (code) => {
-    const portConflict = isBackendPortConflict(code);
+    // No Flatpak, porta ocupada é falha comum: reinicia em vez de reaproveitar.
+    const portConflict = !flatpakId() && isBackendPortConflict(code);
+    if (pythonServer === child) ownBackendListening = false;
     console.log(
       portConflict
         ? `[main] backend filho encerrou: porta ${BACKEND_PORT} já atendida`

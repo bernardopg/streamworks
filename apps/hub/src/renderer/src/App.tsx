@@ -228,7 +228,7 @@ export default function App() {
         await waitForRetry(jitter, controller.signal)
       }
       if (!controller.signal.aborted) {
-        setError('Servidor IPTV indisponível. O Electron tentou iniciar o backend Python em 127.0.0.1:8472, mas não recebeu resposta.')
+        setError('Servidor IPTV indisponível. O Electron tentou iniciar o backend Python, mas não recebeu resposta.')
         setBackendBootstrapComplete(true)
       }
     }

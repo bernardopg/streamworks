@@ -6,7 +6,7 @@ const LIMITS = [
   ['Docker e agendamentos', 'O Hub não controla contêineres nem timers do computador. A coleta roda quando você pede.'],
   ['Kodi', 'O Hub não alcança o Kodi instalado no sistema. A aba Kodi fica desligada.'],
   ['Bandeja', 'Fechar a janela encerra o Hub.'],
-  ['Atualizações', 'Quem atualiza é o Flatpak, pela loja do sistema ou por “flatpak update”.'],
+  ['Atualizações', 'O Hub não se atualiza sozinho. Baixe o arquivo .flatpak da versão nova e instale por cima; seus dados ficam.'],
 ] as const
 
 /** Verdadeiro quando o Hub desktop roda dentro do Flatpak. */

@@ -7,10 +7,18 @@ import { isTrustedRendererUrl } from "./securityPolicy";
 // `__dirname` vem do electron-vite 6, que o injeta no ESM do processo main
 // (`import.meta.dirname`); declará-lo aqui duplicava o identificador.
 export const PROCESS_STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);
-export const BACKEND_PORT = 8472;
+export let BACKEND_PORT = 8472;
 export const BACKEND_HOST = "127.0.0.1";
 export const ROOT = join(__dirname, "..", "..", "..", "..");
-export const BACKEND_URL = `http://${BACKEND_HOST}:${BACKEND_PORT}`;
+export let BACKEND_URL = `http://${BACKEND_HOST}:${BACKEND_PORT}`;
+
+/** Só o Flatpak troca a porta, antes de abrir a janela; o preload lê a URL. */
+export function setBackendPort(port: number): void {
+  BACKEND_PORT = port;
+  BACKEND_URL = `http://${BACKEND_HOST}:${port}`;
+  process.env.STREAMWORKS_BACKEND_URL = BACKEND_URL;
+}
+
 const RENDERER_ICON_PATH = join(__dirname, "..", "renderer", "icons", "icon-512.png");
 export const WINDOW_ICON_PATH = [
   ...(app.isPackaged ? [RENDERER_ICON_PATH] : []),

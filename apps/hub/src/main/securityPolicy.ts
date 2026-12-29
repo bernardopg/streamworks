@@ -86,7 +86,7 @@ export function secureWebPreferences(preload: string): {
   }
 }
 
-export function contentSecurityPolicy(development: boolean): string {
+export function contentSecurityPolicy(development: boolean, backendUrl = 'http://127.0.0.1:8472'): string {
   const scriptPolicy = development
     ? "script-src 'self' 'unsafe-inline'"
     : "script-src 'self'"
@@ -94,9 +94,9 @@ export function contentSecurityPolicy(development: boolean): string {
     "default-src 'self'",
     scriptPolicy,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' http://127.0.0.1:8472 http://localhost:* https: data: blob:",
+    `img-src 'self' ${backendUrl} http://localhost:* https: data: blob:`,
     "media-src 'self' iptv: http: https: blob: data:",
-    "connect-src 'self' http://127.0.0.1:8472 http://localhost:* ws://localhost:* ws://127.0.0.1:* iptv: http: https: blob: data:",
+    `connect-src 'self' ${backendUrl} http://localhost:* ws://localhost:* ws://127.0.0.1:* iptv: http: https: blob: data:`,
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

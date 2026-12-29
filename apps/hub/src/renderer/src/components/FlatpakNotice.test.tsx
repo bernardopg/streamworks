@@ -24,7 +24,7 @@ it('Configurações explica o que o sandbox não alcança', async () => {
   render(<SettingsPanel backendReady={false} />)
   await userEvent.click(screen.getByRole('button', { name: 'Desktop' }))
   const notice = await screen.findByRole('region', { name: 'Limites do Flatpak' })
-  for (const limit of ['mpv externo', 'VPN', 'Docker e agendamentos', 'Kodi', 'Bandeja', 'flatpak update']) {
+  for (const limit of ['mpv externo', 'VPN', 'Docker e agendamentos', 'Kodi', 'Bandeja', 'não se atualiza sozinho']) {
     expect(notice).toHaveTextContent(limit)
   }
 })

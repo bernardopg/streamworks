@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.on("addon:link", listener);
     return () => ipcRenderer.removeListener("addon:link", listener);
   },
+  backendUrl: process.env.STREAMWORKS_BACKEND_URL ?? "http://127.0.0.1:8472",
   controlToken: process.env.IPTV_CONTROL_TOKEN ?? "",
   platform: process.platform,
 });

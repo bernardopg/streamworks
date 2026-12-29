@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, rmSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { createServer } from "net";
 import { join } from "path";
 
 /**
@@ -36,4 +37,41 @@ export function flatpakBackendEnvironment(): Record<string, string> {
     IPTV_TRANSCODE_HLS_DIR: join(temporary, "transcode"),
     STREAMWORKS_PIPELINE_LOCK: join(temporary, "pipeline.lock"),
   };
+}
+
+/** Fora da 8472, que é dos outros pacotes e do servidor em Docker. */
+const PREFERRED_PORT = 18472;
+
+function freePort(port: number): Promise<number | null> {
+  return new Promise(resolve => {
+    const server = createServer();
+    server.once("error", () => resolve(null));
+    server.listen(port, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => resolve(typeof address === "object" && address ? address.port : null));
+    });
+  });
+}
+
+/**
+ * Porta do backend deste Flatpak. O sandbox divide o 127.0.0.1 com o sistema:
+ * na porta comum, o Hub usaria o backend, e os dados, de outra instalação.
+ *
+ * A escolha fica no perfil porque o navegador separa as preferências locais por
+ * porta. Se ela estiver ocupada, o sistema dá outra.
+ */
+export async function flatpakBackendPort(profile: string): Promise<number> {
+  const file = join(profile, "backend-port");
+  let saved = PREFERRED_PORT;
+  try {
+    const stored = Number(readFileSync(file, "utf8"));
+    if (Number.isInteger(stored) && stored > 1023 && stored < 65536) saved = stored;
+  } catch {
+    // Primeira abertura.
+  }
+  const port = (await freePort(saved)) ?? (await freePort(0));
+  if (port === null) throw new Error("nenhuma porta local livre para o backend");
+  mkdirSync(profile, { recursive: true });
+  writeFileSync(file, String(port));
+  return port;
 }

@@ -689,6 +689,8 @@ declare global {
       onServerLog: (cb: (entry: LogEntry) => void) => () => void;
       takeAddonLink?: () => Promise<string | null>;
       onAddonLink?: (cb: () => void) => () => void;
+      /** Muda só no Flatpak, que usa uma porta própria. */
+      backendUrl?: string;
       controlToken: string;
       platform: string;
     };
