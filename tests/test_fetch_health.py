@@ -182,7 +182,7 @@ def test_fetch_records_the_failure_class_before_the_cache_recovery(
 
 
 def test_dead_fetch_is_suggested_and_archived_with_the_operator_tag(
-    project_env,
+    project_env, monkeypatch
 ) -> None:
     sources = iptv_pipeline.CONFIG_DIR / "sources.txt"
     sources.write_text(
@@ -216,10 +216,14 @@ def test_dead_fetch_is_suggested_and_archived_with_the_operator_tag(
         "# gama|https://x.test/gama.m3u|g|Gama (quarentena: 0% valido)",
         "delta|https://x.test/delta.m3u|g|Delta",
     ]
-    # A etiqueta é a da AUD-43: o revive automático não enxerga a linha.
-    assert "alfa" not in {
-        str(c.get("config_name")) for c in iptv_pipeline.suggest_revival()
-    }
+    # A etiqueta é a da AUD-43: o revive automático não enxerga a linha. Toda
+    # fonte sondada responde bem, então só a quarentena comum vira candidata.
+    monkeypatch.setattr(
+        iptv_pipeline,
+        "probe_playlist_health",
+        lambda url, **_kw: {"url": url, "entries": 10, "success_pct": 100.0},
+    )
+    assert [c["config_name"] for c in iptv_pipeline.suggest_revival()] == ["gama"]
     # Aplicar de novo não acha a linha ativa: nada muda.
     assert iptv_pipeline.apply_dead_fetch_archive(suggestions) == 0
 

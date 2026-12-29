@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -117,7 +118,7 @@ class _FixtureHandler(BaseHTTPRequestHandler):
 def _server():
     _FixtureHandler.retry_count = 0
     server = ThreadingHTTPServer(("127.0.0.1", 0), _FixtureHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     return server, f"http://127.0.0.1:{server.server_port}"
 
@@ -1128,7 +1129,7 @@ def _idle_sockets(client: AsyncHttpClient) -> int:
 
 
 def _keepalive_scenario(monkeypatch, value: str | None) -> tuple[int, int]:
-    """Sockets ociosos logo depois de uma resposta e após 1 s, com servidor keep-alive."""
+    """Sockets ociosos logo depois de uma resposta e em até 1 s, com servidor keep-alive."""
     from aiohttp import web
 
     if value is None:
@@ -1151,7 +1152,9 @@ def _keepalive_scenario(monkeypatch, value: str | None) -> tuple[int, int]:
             async with AsyncHttpClient(timeout_seconds=2, user_agent="test") as client:
                 await client.get_limited(f"http://127.0.0.1:{port}/ok.m3u8")
                 right_after = _idle_sockets(client)
-                await asyncio.sleep(1.0)
+                deadline = time.monotonic() + 1.0
+                while _idle_sockets(client) and time.monotonic() < deadline:
+                    await asyncio.sleep(0.02)
                 return right_after, _idle_sockets(client)
         finally:
             await runner.cleanup()

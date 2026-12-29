@@ -134,7 +134,7 @@ def _handler(motor: FakeMotor) -> type[BaseHTTPRequestHandler]:
 def motor() -> Iterator[tuple[FakeMotor, str]]:
     state = FakeMotor()
     server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(state))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     try:
         yield state, f"http://127.0.0.1:{server.server_port}"

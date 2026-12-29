@@ -12,6 +12,13 @@ from test_control_room_http_contracts import payload, request, server_for
 
 ROUTE = "/internal/pipeline-queue"
 SCRIPT = Path(__file__).resolve().parents[1] / "tools/ci/pipeline_queue_watch.py"
+# O vigia inteiro, com as pausas entre consultas 50× mais curtas.
+FAST_SLEEP = """
+import runpy, sys, time
+pause = time.sleep
+time.sleep = lambda seconds: pause(seconds / 50)
+runpy.run_path(sys.argv[1], run_name="__main__")
+"""
 
 
 @pytest.fixture
@@ -47,10 +54,12 @@ def test_signal_is_private_and_opaque(pending):
 
 def test_watch_triggers_heartbeat(pending, tmp_path, monkeypatch):
     ready = threading.Event()
+    reads = []
     original = crs._queue_signal
 
     def signal():
         result = original()
+        reads.append(result)
         ready.set()
         return result
 
@@ -63,7 +72,7 @@ def test_watch_triggers_heartbeat(pending, tmp_path, monkeypatch):
     calls = tmp_path / "calls"
     with server_for() as (port, _):
         with subprocess.Popen(
-            [sys.executable, str(SCRIPT)],
+            [sys.executable, "-c", FAST_SLEEP, str(SCRIPT)],
             cwd=tmp_path,
             env={
                 "PATH": str(tmp_path),
@@ -86,7 +95,11 @@ def test_watch_triggers_heartbeat(pending, tmp_path, monkeypatch):
                 elapsed = time.monotonic() - start
                 print(f"pedido até systemctl: {elapsed:.3f}s")
                 assert elapsed < 30
-                time.sleep(1.2)
+                # Mais três consultas com o mesmo pedido não o disparam de novo.
+                seen = len(reads)
+                while len(reads) < seen + 3 and time.monotonic() - start < 30:
+                    time.sleep(0.02)
+                assert len(reads) >= seen + 3
                 assert calls.read_text().splitlines() == [
                     "--user start streamworks-job@heartbeat.service"
                 ]
