@@ -24,7 +24,6 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Android TV: o banner do app no lançador mostra o nome StreamWorks. Antes havia três barras no lugar do texto (ATV-12).
 - Android: na TV e no celular, a fileira "Esportes a seguir" continua no começo quando a ordem dos canais muda com o guia. Antes ela podia reabrir rolada até o fim. Fileira que a pessoa rolou, ou com o foco dentro, não se move (ATV-26).
 - Cinema: quando uma conta de origem cai inteira, os filmes e episódios passam a começar por outra fonte já no reteste do mesmo dia. Se ela continuar fora no dia seguinte, saem da lista os títulos que só tinham essa fonte, e voltam sozinhos quando ela responder. Antes, a maior parte ficava até o run semanal.
-
 - Operação: os jobs da máquina de cálculo esperam a internet depois de ligar e não rodam pelo ponto de acesso do celular; o que foi adiado roda sozinho quando a rede volta. Antes, o daily atrasado disparava sem Wi-Fi, falhava em segundos e o dia ficava sem run (OPS-08).
 
 ### Segurança
@@ -3586,7 +3585,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.26.0...main
+[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.28.0...main
+
+[1.28.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.28.0
+
+[1.27.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.27.0
 [1.26.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.26.0
 [1.25.1]: https://github.com/bernardopg/streamworks/releases/tag/v1.25.1
 [1.25.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.25.0
