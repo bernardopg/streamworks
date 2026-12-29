@@ -71,13 +71,31 @@ it('liga catálogo, busca, ficha, reprodução e legenda do addon', async () => 
 it('conta debrid: lista, testa e resolve o torrent sem expor a chave', async () => {
   const { services } = await api.fetchDebridServices()
   const torbox = services.find(service => service.defined)
-  expect(torbox).toEqual({ id: 'torbox', name: 'TorBox', secret: 'TORBOX_API_KEY', defined: true, cache_check: true })
+  expect(torbox).toEqual({ id: 'torbox', name: 'TorBox', secret: 'TORBOX_API_KEY', defined: true, cache_check: true, usenet: true })
   expect(await api.testDebridKey('torbox')).toMatchObject({ name: 'TorBox', expires_at: expect.any(Number) })
   const contract = JSON.parse(readFileSync(resolve(__dirname, '../../../../../../tests/fixtures/contracts/addons-streams-debrid.json'), 'utf8'))
   const [stream] = contract.streams as api.AddonStream[]
   expect(stream).toMatchObject({ playable: false, debrid: { name: 'TorBox', cached: true } })
   const link = await api.resolveDebrid({ info_hash: stream.info_hash!, file_idx: stream.file_idx!, filename: '', name: 'TorBox' }, new AbortController().signal)
   expect(link.url).toMatch(/^https:/)
+})
+
+it('NZB e AceStream: chegam sem endereço e tocam pelo pedido ao servidor', async () => {
+  const engine = await api.fetchAcestreamEngine()
+  expect(engine).toMatchObject({ defined: true, secret: 'ACESTREAM_ENGINE_URL', notice: expect.stringContaining('IP') })
+  expect((await api.testAcestreamEngine()).version).toBe('3.2.3')
+  const contract = JSON.parse(readFileSync(resolve(__dirname, '../../../../../../tests/fixtures/contracts/addons-streams-resolver.json'), 'utf8'))
+  const streams = contract.streams as api.AddonStream[]
+  expect(streams.map(stream => [stream.kind, stream.playable, stream.url, stream.resolver?.cached])).toEqual([
+    ['nzb', false, undefined, true],
+    ['acestream', false, undefined, null],
+  ])
+  expect(streams[0].nzb_id).toBeTruthy()
+  expect(streams[1].ace_id).toHaveLength(40)
+  for (const name of ['addons-resolve-nzb', 'addons-resolve-acestream']) {
+    const found = JSON.parse(readFileSync(resolve(__dirname, '../../../../../../tests/fixtures/contracts', name + '.json'), 'utf8'))
+    expect(found).toMatchObject({ ok: true, url: expect.any(String), name: expect.any(String) })
+  }
 })
 
 it('adiciona o portal Stalker, que entra desabilitado', async () => {

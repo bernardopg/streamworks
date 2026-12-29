@@ -17,6 +17,7 @@ vi.mock('@/api/client', () => ({
   loginRemoteServer: vi.fn(),
   testRemoteServer: vi.fn(),
   fetchDebridServices: vi.fn(async () => ({ ok: true, services: [] })),
+  fetchAcestreamEngine: vi.fn(async () => { throw new Error('HTTP 404') }),
 }))
 
 const addon: AddonRecord = {

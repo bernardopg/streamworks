@@ -1,0 +1,69 @@
+{
+  "addons": [
+    {
+      "count": 2,
+      "id": "org.invalid.cinema",
+      "message": "",
+      "name": "Cinema",
+      "status": "ok"
+    }
+  ],
+  "hidden_adult": 0,
+  "ok": true,
+  "streams": [
+    {
+      "addon": "org.invalid.cinema",
+      "addon_name": "Cinema",
+      "audio": "",
+      "binge_group": "",
+      "clear_keys": {},
+      "drm": "",
+      "filename": "",
+      "headers": {},
+      "kind": "nzb",
+      "name": "Lua NZB",
+      "not_web_ready": false,
+      "nzb_id": "56c13167daad8b23f976367547712157",
+      "playable": false,
+      "quality": "",
+      "reason": "toca pela sua conta TorBox; atualize o aplicativo para usar",
+      "resolver": {
+        "cached": true,
+        "name": "TorBox",
+        "service": "torbox"
+      },
+      "size": null,
+      "subtitles": [],
+      "title": "",
+      "web_ready": true
+    },
+    {
+      "ace_id": "cccccccccccccccccccccccccccccccccccccccc",
+      "addon": "org.invalid.cinema",
+      "addon_name": "Cinema",
+      "audio": "",
+      "binge_group": "",
+      "clear_keys": {},
+      "drm": "",
+      "filename": "",
+      "headers": {},
+      "kind": "acestream",
+      "name": "Lua ao vivo",
+      "not_web_ready": false,
+      "notice": "P2P: o IP da máquina do motor fica visível a outros participantes",
+      "p2p": true,
+      "playable": false,
+      "quality": "",
+      "reason": "toca pelo seu motor AceStream; atualize o aplicativo para usar",
+      "resolver": {
+        "cached": null,
+        "name": "AceStream",
+        "service": "acestream"
+      },
+      "size": null,
+      "subtitles": [],
+      "title": "",
+      "web_ready": true
+    }
+  ]
+}

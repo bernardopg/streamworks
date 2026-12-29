@@ -35,7 +35,7 @@ it('expõe só as duas pontes e encaminha argumentos, respostas e erros sem o ev
     takeAddonLink: ['addon:take-link'],
   }
   expect(Object.keys(api).sort()).toEqual([
-    ...Object.keys(calls), 'onServerLog', 'onAddonLink', 'controlToken', 'platform',
+    ...Object.keys(calls), 'onServerLog', 'onAddonLink', 'onMpvClosed', 'controlToken', 'platform',
   ].sort())
   expect(api.controlToken).toBe('sintetico')
   expect(api.platform).toBe(process.platform)
@@ -52,6 +52,7 @@ it('expõe só as duas pontes e encaminha argumentos, respostas e erros sem o ev
   for (const [subscribe, channel, args] of [
     [api.onServerLog, 'server:log', [{ text: 'pronto' }]],
     [api.onAddonLink, 'addon:link', []],
+    [api.onMpvClosed, 'mpv:closed', ['https://media.invalid/a']],
     [updates.subscribe, 'updates:changed', [{ enabled: true }]],
   ] as const) {
     const listener = vi.fn()

@@ -716,6 +716,7 @@ from iptv_logo import (  # noqa: E402
 )
 from iptv_vod_catalog import VodCatalog  # noqa: E402
 import hub_guide  # noqa: E402
+import addon_acestream  # noqa: E402
 import addon_debrid  # noqa: E402
 import addon_export  # noqa: E402
 import addon_fetch  # noqa: E402
@@ -723,6 +724,7 @@ import addon_hub  # noqa: E402
 import addon_list_artwork  # noqa: E402
 import addon_lists  # noqa: E402
 import addon_pairing  # noqa: E402
+import addon_resolvers  # noqa: E402
 import addon_torrent  # noqa: E402
 import remote_servers  # noqa: E402
 from addon_registry import AddonRegistry  # noqa: E402
@@ -5582,6 +5584,7 @@ def _user_agent_label(user_agent: str) -> str:
 
 
 _PATH_TOKEN_RE = re.compile(r"/addon(?:s/remote)?/[^/\s?]+")
+_ACE_TICKET_RE = re.compile(re.escape(addon_acestream.ROUTE) + r"[0-9a-f]+\.[^/\s?]+")
 _QUERY_URL_RE = re.compile(r"([?&]url=)[^&\s\"]+")
 
 
@@ -5592,6 +5595,7 @@ def _redact_path_token(text: str) -> str:
     dos proxies: a do stream leva usuário e senha da conta Xtream, ou o MAC do
     portal Stalker.
     """
+    text = _ACE_TICKET_RE.sub(addon_acestream.ROUTE + "[bilhete]", text)
     return _QUERY_URL_RE.sub(r"\1[url]", _PATH_TOKEN_RE.sub("/addon/[token]", text))
 
 
@@ -5674,8 +5678,8 @@ _MUTATING_PATHS = {
     *addon_pairing.DEVICE_SCOPES,
     # ADD-10: posição do filme, para o servidor de origem.
     remote_servers.PROGRESS_PATH,
-    # ADD-07: link do debrid e teste da chave.
-    *addon_debrid.POST_PATHS,
+    # ADD-07 e ADD-21: link do debrid ou do motor AceStream, e os testes.
+    *addon_resolvers.POST_PATHS,
     # Lista por arquivo: corpo grande, só pela LAN com o token do Hub.
     addon_lists.UPLOAD_PATH,
     # ADD-11: conta do Trakt e do SIMKL, scrobble e importação da biblioteca.
@@ -5716,6 +5720,8 @@ _DEVICE_SCOPED_PATHS = {
     # ADD-07: quem lê os streams pede o link do que vai tocar. Testar a chave,
     # como trocá-la, continua só com o token de controle.
     addon_debrid.RESOLVE_PATH: "catalog",
+    # ADD-21: e quem tocou pelo motor AceStream encerra a própria sessão.
+    addon_acestream.STOP_PATH: "catalog",
 }
 
 
@@ -5917,9 +5923,11 @@ def _catalog_read_protected(handler: BaseHTTPRequestHandler, path: str) -> bool:
         ("/api/catalog-snapshot", "/api/catalog-v2/", "/api/catalog-v3/")
     ):
         return True
-    if path.startswith((addon_torrent.ROUTE, remote_servers.ROUTE)):
+    if path.startswith(
+        (addon_torrent.ROUTE, addon_acestream.ROUTE, remote_servers.ROUTE)
+    ):
         # O player não manda o bearer; o bilhete assinado no caminho, que só
-        # sai de /api/addons/streams (autenticado), é a credencial.
+        # sai de rota autenticada, é a credencial.
         return False
     via_gateway = getattr(handler, "headers", {}).get(GATEWAY_HEADER, "") == "1"
     return via_gateway and path.startswith(GATEWAY_PROTECTED_PREFIXES)
@@ -6563,7 +6571,8 @@ def json_response(
     *,
     etag: str | None = None,
     cache_control: str | None = None,
-) -> None:
+) -> bool:
+    """Responde em JSON; falso quando quem pediu já não recebia."""
     with _v2_phase("serialization"):
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     if (
@@ -6571,7 +6580,7 @@ def json_response(
         and etag
         and not_modified_response(handler, etag, cache_control)
     ):
-        return
+        return True
     # Grupos de canais passam de 400 KB em JSON; na PWA pela LAN isso pesa.
     compressed = len(raw) >= _GZIP_MIN_BYTES and _accepts_gzip(handler)
     if compressed:
@@ -6595,7 +6604,8 @@ def json_response(
     except (BrokenPipeError, ConnectionResetError):
         # Client disconnected after headers were prepared (for example a short
         # health check that closes the socket early).
-        return
+        return False
+    return True
 
 
 def json_bytes_response(
@@ -8684,6 +8694,10 @@ def _addon_hub() -> addon_hub.AddonHub:
                     debrid=addon_debrid.DebridDesk(
                         lambda key: secret_store.get(CONFIG_DIR, key)
                     ),
+                    # ADD-21: idem para o endereço do motor AceStream.
+                    acestream=addon_acestream.AceEngine(
+                        lambda: secret_store.get(CONFIG_DIR, addon_acestream.SECRET)
+                    ),
                 ),
             )
         return _ADDON_HUB[1]
@@ -8908,6 +8922,21 @@ def torrent_response(
         stream.copy_to(handler.wfile)
 
 
+def acestream_response(
+    handler: BaseHTTPRequestHandler, engine: addon_acestream.AceEngine, path: str
+) -> None:
+    """``GET /api/addons/acestream/<bilhete>/<arquivo>``: lista ou segmento."""
+    try:
+        media = engine.read(path)
+    except addon_acestream.EngineError as exc:
+        body = addon_acestream.error_body(exc)
+        json_response(handler, body, status=exc.status, cache_control="no-store")
+        return
+    _write_binary_response(
+        handler, media.body, content_type=media.content_type, cache_control="no-store"
+    )
+
+
 #: Conexão ociosa entre pedidos fecha depois disto (cada uma prende uma thread).
 _KEEPALIVE_IDLE_SECONDS = 15
 _STREAMING_PATH_PREFIXES = (
@@ -9022,7 +9051,7 @@ def make_handler(
                         else "",
                         duration_ms=elapsed_ms,
                         ok=bool(status) and status < 500,
-                        path=path,
+                        path=_redact_path_token(path),
                         method=getattr(self, "command", ""),
                         status=status,
                         bytes=self._bytes,
@@ -9740,6 +9769,10 @@ def make_handler(
                 torrent_response(self, _addon_hub().torrent, parsed.path)
                 return
 
+            if parsed.path.startswith(addon_acestream.ROUTE):
+                acestream_response(self, _addon_hub().resolvers.engine, parsed.path)
+                return
+
             if parsed.path.startswith(remote_servers.ROUTE):
                 remote_servers.serve(
                     self, _remote_servers(), parsed.path, _send_cors_headers
@@ -10165,22 +10198,24 @@ def make_handler(
                     )
                     return
 
-                if parsed.path in addon_debrid.POST_PATHS:
-                    debrid_status, debrid_body = addon_debrid.handle_post(
-                        _addon_hub().debrid,
+                if parsed.path in addon_resolvers.POST_PATHS:
+                    debrid_status, debrid_body = addon_resolvers.handle_post(
+                        _addon_hub().resolvers,
                         parsed.path,
                         payload,
                         cancelled=lambda: addon_debrid.client_gone(self.connection),
                     )
-                    if debrid_status == HTTPStatus.OK and "url" in debrid_body:
+                    if str(debrid_body.get("url", "")).startswith("http"):
                         # A sonda e o proxy só aceitam URL conhecida.
                         relay.remember(debrid_body["url"])
-                    json_response(
+                    if not json_response(
                         self,
                         debrid_body,
                         status=debrid_status,
                         cache_control="no-store",
-                    )
+                    ):
+                        # ADD-21: ninguém recebeu o endereço para encerrar.
+                        _addon_hub().resolvers.undelivered(debrid_body)
                     return
 
                 if parsed.path in addon_pairing.DEVICE_SCOPES:
