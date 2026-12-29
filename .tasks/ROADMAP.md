@@ -61,7 +61,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M7 — Hub e PWA: plataforma e distribuição | 11 | 1 | 5 | 65% |
 | M8 — Addons, provedores do usuário e servidores remotos | 15 | 6 | 5 | 58% |
 | M9 — Catálogo único classificado e em produção | 13 | 1 | 0 | 93% |
-| M10 — Operação contínua e observável | 5 | 1 | 1 | 71% |
+| M10 — Operação contínua e observável | 5 | 1 | 2 | 62% |
 | M11 — App nativo para iOS por sideload | 0 | 0 | 6 | 0% |
 | M12 — StreamWorks na TV Samsung (Tizen) | 0 | 0 | 7 | 0% |
 | M13 — Saneamento dos pipelines | 52 | 0 | 5 | 91% |
@@ -79,7 +79,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | [S08](sprints/S08.md) | 2027-03-11 a 2027-03-24 | 5/7 | 0 | 71% |
 | [S09](sprints/S09.md) | 2027-03-25 a 2027-04-07 | 6/7 | 1 | 86% |
 | [S10](sprints/S10.md) | 2027-04-08 a 2027-04-21 | 4/6 | 1 | 67% |
-| [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | 1/6 | 2 | 17% |
+| [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | 1/7 | 2 | 14% |
 | [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 3/11 | 2 | 27% |
 | [S13](sprints/S13.md) | 2027-01-11 a 2027-01-24 | 0/5 | 0 | 0% |
 | [S14](sprints/S14.md) | 2027-01-11 a 2027-01-24 | 0/8 | 0 | 0% |
