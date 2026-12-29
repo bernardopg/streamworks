@@ -56,7 +56,9 @@ jobs:
           flatpak install --user --noninteractive ./build/flatpak/*.flatpak
           flatpak info --user "$ID"
           flatpak info --user --show-permissions "$ID"
-          flatpak run "$ID" --version
+          ls -l build/flatpak/*.flatpak
+          # O Zypak fala com o portal do Flatpak pelo barramento de sessão.
+          dbus-run-session -- flatpak run "$ID" --version
       # Só diagnóstico: a conversão de vídeo depende do FFmpeg do runtime.
       - run: |
           flatpak run --command=sh "$ID" <<'SH'
