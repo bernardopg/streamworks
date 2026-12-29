@@ -166,6 +166,78 @@ def test_android_debug_starts_without_waiting_for_lint() -> None:
     assert set(jobs["android-emulator-smoke"]["needs"]) == {"changes", "android-debug"}
 
 
+def test_only_the_api34_emulator_blocks_the_merge() -> None:
+    """ATV-02: a TV API 24 e o celular API 37 rodam sem reprovar o `CI ok`."""
+    job = _ci_jobs()["android-emulator-smoke"]
+    assert job["continue-on-error"] == "${{ matrix.experimental }}"
+    assert job["strategy"]["fail-fast"] is False
+    profiles = {p["profile"]: p for p in job["strategy"]["matrix"]["include"]}
+    assert {name: p["experimental"] for name, p in profiles.items()} == {
+        "api34": False,
+        "tv24": True,
+        "api37": True,
+    }
+    # Só a TV filtra a suíte: a API 37 roda os mesmos testes da API 34.
+    script = next(s["run"] for s in job["steps"] if "am instrument" in s.get("run", ""))
+    assert re.findall(r"== (\w+) \]\]", script) == ["tv24"]
+
+
+def test_benchmark_history_ignores_forks_and_expired_artifacts(tmp_path: Path) -> None:
+    """UX-10: o ramo segue o próprio histórico ou o do `main`, nunca o de um fork."""
+    import subprocess
+
+    workflow = _load(WORKFLOWS / "android-benchmark.yml")
+    job = workflow["jobs"]["benchmark"]
+    assert job["permissions"] == {"actions": "read", "contents": "read"}
+    assert workflow["concurrency"].get("cancel-in-progress", False) is False
+    script = next(
+        s["run"] for s in job["steps"] if "gh run download" in s.get("run", "")
+    )
+
+    def artifact(
+        run: int, branch: str, *, fork: bool = False, expired: bool = False
+    ) -> dict[str, Any]:
+        return {
+            "expired": expired,
+            "created_at": f"2026-12-{run:02d}T06:40:00Z",
+            "workflow_run": {
+                "id": run,
+                "head_branch": branch,
+                "repository_id": 1,
+                "head_repository_id": 2 if fork else 1,
+            },
+        }
+
+    main = [artifact(12, "main"), artifact(11, "main"), artifact(20, "outro")]
+    noise = [artifact(30, "main", fork=True), artifact(29, "main", expired=True)]
+    # O `jq` faz o papel do filtro embutido no `gh`.
+    mock = """
+    gh() {
+        if [ "$1" = api ]; then jq -r "$4" <<< "$RESPONSE"; else echo "baixou $3"; fi
+    }
+    """
+    for branch, artifacts, expected in [
+        ("main", main + noise, "baixou 12"),
+        ("ramo", main + noise, "baixou 12"),
+        ("ramo", [artifact(10, "ramo"), *main], "baixou 10"),
+        ("main", [artifact(20, "outro"), *noise], "Nenhuma execução anterior"),
+    ]:
+        run = subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", mock + script],
+            cwd=tmp_path,
+            env={
+                "GITHUB_REPOSITORY": "example/test",
+                "GITHUB_REF_NAME": branch,
+                "HISTORY": job["env"]["HISTORY"],
+                "RESPONSE": json.dumps({"artifacts": artifacts}),
+            },
+            text=True,
+            capture_output=True,
+        )
+        assert run.returncode == 0, run.stderr
+        assert run.stdout.startswith(expected), (branch, run.stdout)
+
+
 def test_python_floor_and_top_of_matrix() -> None:
     """3.11 é o piso de `requires-python`; 3.15 é o topo coberto à parte."""
     action = _load(ACTIONS / "setup-python-env" / "action.yml")
