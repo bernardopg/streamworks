@@ -812,6 +812,42 @@ def test_publish_ships_the_dead_list_of_the_cinema(tmp_path: Path) -> None:
     assert shipped.read_text(encoding="utf-8") == '{"items": {}}'
 
 
+def test_publish_takes_the_other_path_when_the_lan_does_not_answer(
+    tmp_path: Path,
+) -> None:
+    """OPS-08: fora de casa a publicação segue pela tailnet, sem republicar."""
+    env, data, remote = _publish_env(tmp_path)
+    seen = tmp_path / "hosts"
+    ssh = tmp_path / "bin" / "ssh"
+    ssh.write_text(
+        '#!/usr/bin/env bash\nwhile [ "${1:-}" = -o ]; do shift 2; done\n'
+        f'host="$1"; shift; echo "$host" >> {seen}\n'
+        f'if [ "$host" = host ] && [ -e {tmp_path}/fora ]; then exit 255; fi\n'
+        'exec bash -c "$*"\n',
+        encoding="utf-8",
+    )
+    with Path(env["STREAMWORKS_ENV_FILE"]).open("a", encoding="utf-8") as handle:
+        handle.write("STREAMWORKS_PUBLISH_HOST_FALLBACK=outro\n")
+
+    assert _run("publish_to_host.sh", env=env).returncode == 0
+    assert set(seen.read_text(encoding="utf-8").split()) == {"host"}
+
+    # O recibo é do host, não do caminho: em outra rede, nada a republicar.
+    (tmp_path / "fora").touch()
+    seen.unlink()
+    assert _run("publish_to_host.sh", "--if-changed", env=env).returncode == 0
+    assert not seen.exists()
+
+    dead = data.parent / "playlists" / "vod-dead.json"
+    dead.write_text('{"items": {}}', encoding="utf-8")
+    result = _run("publish_to_host.sh", env=env)
+    assert result.returncode == 0, result.stderr
+    assert "caminho alternativo" in result.stderr
+    assert (remote / "playlists" / "vod-dead.json").exists()
+    hosts = seen.read_text(encoding="utf-8").split()
+    assert hosts[0] == "host" and set(hosts[1:]) == {"outro"}
+
+
 def test_publish_ships_vod_metadata_cache_when_it_changes(tmp_path: Path) -> None:
     """AUD-07: as fichas do Cinema chegam ao host e trocam por rename.
 
