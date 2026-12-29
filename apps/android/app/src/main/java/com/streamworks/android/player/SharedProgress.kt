@@ -20,14 +20,66 @@ internal fun progressId(key: String): String? {
     }
 }
 
-private fun JsonObject.number(name: String) = (get(name) as? JsonPrimitive)?.doubleOrNull
-private fun JsonObject.flag(name: String) = (get(name) as? JsonPrimitive)?.booleanOrNull == true
-private fun JsonObject.text(name: String) = (get(name) as? JsonPrimitive)?.contentOrNull.orEmpty()
-internal val JsonObject.stamp get() = (get("updated_at") as? JsonPrimitive)?.longOrNull ?: 0L
-private fun JsonObject.ids() = (get("ids") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+private fun JsonObject.number(name: String) = (get(name) as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+private fun JsonObject.flag(name: String) = (get(name) as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true
+private fun JsonObject.text(name: String) = (get(name) as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull.orEmpty()
+internal val JsonObject.stamp get() = number("updated_at")?.toLong() ?: 0L
+private fun JsonObject.ids() = (get("ids") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull }
 internal val JsonObject.durationMs get() = ((number("duration") ?: 0.0) * 1000).roundToLong()
 internal val JsonObject.point get() = if (flag("finished") || flag("deleted")) 0L
     else ((number("position") ?: 0.0) * 1000).roundToLong()
+
+private val limits = mapOf("title" to 200, "series_title" to 200, "series_id" to 200, "addon_type" to 40, "imdb" to 16, "logo" to 400)
+private val control = Regex("[\\x00-\\x1f\\x7f]")
+private val imdb = Regex("tt[0-9]{5,12}")
+
+/** Mesma lista de campos de watch_progress.clean_record. Nunca copiar o objeto recebido. */
+internal fun JsonObject.cleanProgress(): JsonObject? {
+    if ((number("updated_at") ?: -1.0) !in 0.0..1e15) return null
+    if (flag("deleted")) return buildJsonObject {
+        put("updated_at", stamp)
+        put("deleted", true)
+    }
+    if ((number("duration") ?: 0.0) !in 1.0..604800.0 || (number("position") ?: -1.0) !in 0.0..604800.0) return null
+    val raw = this
+    return buildJsonObject {
+        put("updated_at", raw.stamp)
+        put("position", raw.getValue("position"))
+        put("duration", raw.getValue("duration"))
+        put("finished", raw.flag("finished"))
+        val kind = raw.text("kind")
+        if (kind in listOf("movie", "episode", "recording")) put("kind", kind)
+        for ((field, limit) in limits) {
+            val value = raw.text(field)
+            if (value.isEmpty()) continue
+            when (field) {
+                "logo" -> {
+                    if (value.length > limit) continue
+                    val uri = runCatching { java.net.URI(value) }.getOrNull() ?: continue
+                    if (uri.scheme !in listOf("https", "http") || uri.host == null ||
+                        uri.userInfo != null || uri.query != null || uri.fragment != null) continue
+                }
+                "series_id", "addon_type" -> if (!safeId(value)) continue
+                "imdb" -> if (!imdb.matches(value)) continue
+            }
+            put(field, control.replace(value, " ").take(limit).dropLastWhile { it.isHighSurrogate() })
+        }
+        for (field in listOf("season", "episode", "tmdb")) {
+            val value = raw.number(field) ?: continue
+            if (value in 0.0..1e9) put(field, value.toLong())
+        }
+        val ids = raw.ids().filter(::safeId).take(6)
+        if (ids.isNotEmpty()) put("ids", JsonArray(ids.map(::JsonPrimitive)))
+    }
+}
+
+private fun safeId(id: String) = id.length in 1..256 && "://" !in id && !control.containsMatchIn(id)
+
+internal fun cleanProgressMap(records: JsonObject) = buildJsonObject {
+    for ((key, value) in records) {
+        if (safeId(key)) (value as? JsonObject)?.cleanProgress()?.let { put(key, it) }
+    }
+}
 
 /** Mesma ordem total do Hub e de watch_progress._order, inclusive texto UTF-16. */
 internal val progressOrder = compareBy<JsonObject>(
@@ -39,19 +91,22 @@ internal val progressOrder = compareBy<JsonObject>(
 )
 
 /**
- * Uma entrada por título, no mesmo arquivo do ponto local. A marca de envio
+ * Uma entrada por título em cada servidor. A marca de envio
  * pendente muda na mesma edição que a posição. Só a sincronização varre o mapa.
  */
-internal class SharedProgress(private val prefs: SharedPreferences) {
-    private fun record(id: String) = prefs.getString(RECORD + id, null)?.let { Json.parseToJsonElement(it).jsonObject }
+internal class SharedProgress(private val prefs: SharedPreferences, val server: String? = null) {
+    private fun record(id: String) = prefs.getString(RECORD + id, null)?.let { Json.parseToJsonElement(it).jsonObject.cleanProgress() }
 
     fun latest(keys: List<String>): JsonObject? = keys.mapNotNull(::progressId).distinct()
         .flatMap { id -> listOfNotNull(record(id), prefs.getString(ALIAS + id, null)?.let(::record)) }
         .maxWithOrNull(progressOrder)
 
-    fun save(id: String, position: Long, duration: Long, now: Long, aliases: List<String>): Boolean = synchronized(prefs) {
+    fun save(id: String, position: Long, duration: Long, now: Long, aliases: List<String>, previous: JsonObject? = null): Boolean = synchronized(prefs) {
         if (duration !in 1000..604800000L || position !in 0..604800000L) return false
-        val known = latest(listOf(id) + aliases)
+        val sources = (listOf(id) + aliases).mapNotNull(::progressId).distinct()
+        val known = listOfNotNull(latest(sources), previous).maxWithOrNull(progressOrder)
+        val related = (sources + sources.mapNotNull { prefs.getString(ALIAS + it, null) } +
+            known?.ids().orEmpty().mapNotNull(::progressId)).distinct().filter { it != id }
         if (duration < 600000 && duration < (known?.durationMs ?: 0) / 2) return false
         val finished = position >= duration * 0.95
         val deleted = !finished && position < 5000
@@ -61,18 +116,21 @@ internal class SharedProgress(private val prefs: SharedPreferences) {
         val next = buildJsonObject {
             put("updated_at", maxOf(now, (known?.stamp ?: 0) + 1))
             if (deleted) put("deleted", true) else {
-                known?.forEach { (key, value) -> if (key !in MUTABLE_FIELDS) put(key, value) }
+                known?.forEach { (key, value) -> if (key in limits || key in METADATA) put(key, value) }
                 put("position", position / 1000.0)
                 put("duration", duration / 1000.0)
                 put("finished", finished)
                 if (id.startsWith("addon:")) put("kind", id.split(':', limit = 3)[1])
-                val ids = (aliases.mapNotNull(::progressId) + known?.ids().orEmpty()).distinct().filter { it != id }.take(6)
+                val ids = related.take(6)
                 if (ids.isNotEmpty()) put("ids", JsonArray(ids.map(::JsonPrimitive)))
             }
         }
         prefs.edit {
-            putString(RECORD + id, next.toString())
-            putBoolean(DIRTY + id, true)
+            // A lápide não leva ids. Cada fonte precisa de sua própria marca.
+            for (key in if (deleted) related + id else listOf(id)) {
+                putString(RECORD + key, next.toString())
+                if (server != "") putBoolean(DIRTY + key, true)
+            }
             next.ids().forEach { putString(ALIAS + it, id) }
         }
         changes.update { it + 1 }
@@ -87,14 +145,12 @@ internal class SharedProgress(private val prefs: SharedPreferences) {
         val aliases = mutableMapOf<String, String>()
         for (id in sent?.keys ?: records.keys) {
             if (progressId(id) != id) continue
-            val local = (snapshot[RECORD + id] as? String)?.let { Json.parseToJsonElement(it).jsonObject }
-            val remote = records[id] as? JsonObject
+            val local = (snapshot[RECORD + id] as? String)?.let { Json.parseToJsonElement(it).jsonObject.cleanProgress() }
+            val remote = (records[id] as? JsonObject)?.cleanProgress()
             if (sent != null && local != sent[id]) continue
             if (sent == null && local != null && remote != null && progressOrder.compare(local, remote) > 0) continue
             // Podado: fica local até nova reprodução.
             val accepted = remote ?: local?.takeIf { sent != null } ?: continue
-            if (accepted.stamp < 0 || !accepted.flag("deleted") &&
-                ((accepted.number("duration") ?: 0.0) !in 1.0..604800.0 || (accepted.number("position") ?: -1.0) !in 0.0..604800.0)) continue
             if (accepted == local && snapshot[DIRTY + id] != true) continue
             writes[id] = accepted.toString()
             for (alias in accepted.ids().take(6)) {
@@ -117,20 +173,29 @@ internal class SharedProgress(private val prefs: SharedPreferences) {
                 }
             }
         }
-        if (changed) changes.update { it + 1 }
+        if (changed) {
+            changes.update { it + 1 }
+            prune()
+        }
     }
 
     fun pending(): JsonObject {
         val snapshot = prefs.all
-        val keys = snapshot.keys.filter { it.startsWith(RECORD) }
-        // Normalmente só o filme em reprodução mudou. Não desserializar a
-        // biblioteca inteira outra vez para montar o envio dele.
-        if (keys.size <= MAX_TITLES) return buildJsonObject {
-            for (key in keys) {
-                val id = key.removePrefix(RECORD)
-                if (snapshot[DIRTY + id] == true) put(id, Json.parseToJsonElement(snapshot[key] as String))
+        return buildJsonObject {
+            for ((key, dirty) in snapshot) {
+                if (dirty != true || !key.startsWith(DIRTY)) continue
+                val id = key.removePrefix(DIRTY)
+                val raw = snapshot[RECORD + id] as? String ?: continue
+                Json.parseToJsonElement(raw).jsonObject.cleanProgress()?.let { put(id, it) }
             }
         }
+    }
+
+    /** Executada em IO pela sincronização, inclusive no modo sem servidor. */
+    fun prune() {
+        val snapshot = prefs.all
+        val keys = snapshot.keys.filter { it.startsWith(RECORD) }
+        if (keys.size <= MAX_TITLES) return
         val entries = keys.associateWith {
             Json.parseToJsonElement(snapshot[it] as String).jsonObject
         }
@@ -145,12 +210,6 @@ internal class SharedProgress(private val prefs: SharedPreferences) {
                     remove(key)
                     remove(DIRTY + key.removePrefix(RECORD))
                 }
-            }
-        }
-        return buildJsonObject {
-            for (key in newest.take(MAX_TITLES)) {
-                val id = key.removePrefix(RECORD)
-                if (snapshot[DIRTY + id] == true) put(id, entries.getValue(key))
             }
         }
     }
@@ -173,6 +232,6 @@ internal class SharedProgress(private val prefs: SharedPreferences) {
         private const val ALIAS = "alias:"
         private const val RECORD = "record:"
         private const val DIRTY = "dirty:"
-        private val MUTABLE_FIELDS = setOf("updated_at", "position", "duration", "finished", "deleted", "url", "headers", "ids")
+        private val METADATA = setOf("kind", "season", "episode", "tmdb")
     }
 }

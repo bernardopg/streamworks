@@ -322,12 +322,28 @@ Só as mudanças vão no POST de `progress`, com intervalo de 20 s durante a
 reprodução. Pausar, sair, trocar de título e ir para segundo plano antecipam
 o envio. Sem rede ou com servidor sem `progress`, o ponto fica no aparelho
 para a próxima sincronização compatível. O documento antigo continua levando
-`vod_progress` e os campos desconhecidos.
+`vod_progress` e os campos desconhecidos. Dentro de `progress`, o Android
+aplica a lista de campos e os limites de `watch_progress.clean_record` tanto
+na leitura quanto nos dois tipos de envio.
 
 A partir de 95% o título fica concluído. Voltar aos primeiros 5 s de um
 título em andamento grava uma exclusão. Uma resposta que corrige o relógio
 vale apenas para a versão enviada. Se o player avançou enquanto esperava,
 o ponto novo continua pendente. Canais ao vivo não entram no mapa.
+
+Cada endereço base normalizado tem seu próprio arquivo de progresso e
+pendências. Trocar o endereço, desconectar ou reparear cancela a sincronização
+em curso. Ao voltar ao mesmo servidor, o app pode reenviar o que ficou
+pendente nele. A cópia local do que foi assistido neste aparelho permite
+retomar depois da troca, sem importar registros recebidos de outro servidor.
+O primeiro pareamento não publica o histórico do modo sem servidor. Só uma
+nova reprodução com o servidor configurado cria uma pendência para ele.
+
+O ponto das versões até a 1.28 participa da primeira gravação com sua duração
+e data originais. Ao excluir, o Android envia uma lápide por id associado
+conhecido, pois uma lápide não carrega `ids` e o servidor mescla por chave.
+A sincronização poda os arquivos locais em segundo plano mesmo sem servidor
+ou com uma versão antiga, mantendo os mil títulos mais recentes por arquivo.
 
 Continuam pendentes no Android a mesclagem de favoritos por `revision` e a
 leitura de itens de histórico sem `url`.

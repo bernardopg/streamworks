@@ -267,6 +267,64 @@ class CatalogViewModelTest {
 
     // ---- Favoritos e recentes ------------------------------------------------
 
+    @Test fun progressStaysWithItsServerAcrossDisconnectAndFirstPairing() {
+        val endpoint = ControlRoomEndpoint(app)
+        val device = com.streamworks.android.player.PlaybackProgress(app)
+        device.save(listOf("vod:vod_offline"), 37000, 120000)
+        endpoint.save(base, true).getOrThrow()
+        assertTrue(device.shared.pending().isEmpty())
+        assertEquals(37000L, device.read("vod:vod_offline"))
+        device.save(listOf("vod:vod_a"), 42000, 120000)
+        device.shared.merge(kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"vod_remote":{"updated_at":1,"duration":120,"position":50}}""",
+        ) as kotlinx.serialization.json.JsonObject)
+        endpoint.clear()
+        assertTrue(device.shared.pending().isEmpty())
+        endpoint.save(base + "other", true).getOrThrow()
+        assertTrue(device.shared.pending().isEmpty())
+        assertEquals(42000L, device.read("vod:vod_a"))
+        assertEquals(0L, device.read("vod:vod_remote"))
+        endpoint.save(base, true).getOrThrow()
+        assertEquals(setOf("vod_a"), device.shared.pending().keys)
+        assertEquals(50000L, device.read("vod:vod_remote"))
+    }
+
+    @Test fun repairingCancelsThePreviousPreferencesRead() {
+        val path = "/api/preferences"
+        answer(path, preferences(0))
+        val vm = paired()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val started = java.util.concurrent.CountDownLatch(1)
+        answers[path] = {
+            started.countDown()
+            release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            ok("""{"ok":true,"preferences":{"updated_at":0,"progress":{"vod_old":{"position":42,"duration":120,"updated_at":1}}}}""")
+        }
+        val old = vm.syncPreferences()
+        try {
+            awaitMain("pedido anterior") { started.count == 0L }
+            answer(path, preferences(0))
+            vm.saveControlRoomUrl(base, true, TOKEN)
+            awaitMain("cancelamento do pedido anterior") { old.isCancelled }
+        } finally {
+            release.countDown()
+        }
+        settled(vm)
+        assertEquals(0L, com.streamworks.android.player.PlaybackProgress(app).read("vod:vod_old"))
+    }
+
+    @Test fun standalonePrunesWithoutCallingPending() {
+        open()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val device = com.streamworks.android.player.PlaybackProgress(app)
+        device.save(listOf("vod:vod_0"), 42000, 120000)
+        val initial = System.currentTimeMillis()
+        awaitMain("data distinta") { System.currentTimeMillis() > initial }
+        for (index in 1..1000) device.save(listOf("vod:vod_$index"), 42000, 120000)
+        awaitMain("poda local") { device.shared.latest(listOf("vod:vod_0")) == null }
+        assertEquals(42000L, device.read("vod:vod_1000"))
+    }
+
     @Test
     fun foregroundAndPauseUseThePreferencesRouteWithoutTouchingFavorites() {
         val path = "/api/preferences"

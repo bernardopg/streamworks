@@ -50,6 +50,12 @@ Desenho, decisões e limites em [library-sync.md](../../docs/architecture/librar
   retomada no player, a saída após exclusão remota e o canal ao vivo.
   A prova entre aparelhos físicos e as medições continuam pendentes.
 
+- Revisão de 2026-12-29. Sete regressões reproduzidas na JVM antes da
+  correção em `SharedProgressTest` e `CatalogViewModelTest`: isolamento por
+  servidor, campos privados, três casos da migração do ponto legado, exclusão
+  por outra fonte e poda sem servidor. Conferir também no roteiro abaixo
+  que trocar o endereço não publica o progresso anterior.
+
 ### Prova em aparelhos (pendente)
 
 1. Parear celular e TV com o mesmo servidor isolado, catálogo, addon e

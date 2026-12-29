@@ -198,6 +198,7 @@ class CatalogViewModel internal constructor(
             _endpointError.value = normalized.exceptionOrNull()?.message ?: "URL inválida"
             return@launch
         }
+        invalidatePreferences()
         syncJob?.cancelAndJoin()
         // Daqui até o fim da troca nenhuma sonda do índice sai: um clique em
         // "Verificar o índice de canais" mandaria o token novo ao endereço
@@ -236,6 +237,8 @@ class CatalogViewModel internal constructor(
         } finally {
             // Endereço ou token novos: o que se sabia do índice era do
             // servidor anterior; a sincronização pedida acima traz a sonda.
+            changingServer = false
+            SharedProgress.changes.value++
             indexCatalog.onServerChanged()
         }
     }
@@ -271,6 +274,7 @@ class CatalogViewModel internal constructor(
 
     /** Volta ao modo standalone e reconstrói do catálogo embarcado. */
     fun clearControlRoomUrl() = viewModelScope.launch {
+        invalidatePreferences()
         syncJob?.cancelAndJoin()
         indexCatalog.onServerChanging()
         indexLibrary.onServerChanged()
@@ -284,6 +288,8 @@ class CatalogViewModel internal constructor(
             DiagnosticsLogger.log("endpoint", "control_room_cleared")
             sync()
         } finally {
+            changingServer = false
+            SharedProgress.changes.value++
             indexCatalog.onServerChanged()
         }
     }
@@ -293,6 +299,15 @@ class CatalogViewModel internal constructor(
     val preferencesSync: StateFlow<String?> = _preferencesSync.asStateFlow()
     private val playbackProgress = PlaybackProgress(app)
     private val preferencesMutex = Mutex()
+    private var changingServer = false
+    private var pairing = 0L
+    private var activePreferences: Job? = null
+
+    private suspend fun invalidatePreferences() {
+        changingServer = true
+        pairing++
+        activePreferences?.cancelAndJoin()
+    }
     private var preferencesBlockedForToken = false
 
     /**
@@ -348,9 +363,12 @@ class CatalogViewModel internal constructor(
      */
     fun syncPreferences() = viewModelScope.launch {
         val base = controlRoomUrl.value
-        if (base.isBlank() || preferencesBlockedForToken) return@launch
+        val generation = pairing
         preferencesMutex.withLock {
-            if (preferencesBlockedForToken || base != controlRoomUrl.value) return@withLock
+            if (changingServer || generation != pairing || base != controlRoomUrl.value) return@withLock
+            activePreferences = coroutineContext[Job]
+            kotlinx.coroutines.withContext(Dispatchers.IO) { playbackProgress.prune(base) }
+            if (base.isBlank() || preferencesBlockedForToken) return@withLock
             runCatching {
                 // Uma troca de servidor entre GET e POST não pode mandar a
                 // credencial nova para o endereço anterior.
@@ -381,12 +399,15 @@ class CatalogViewModel internal constructor(
                     }
                     PreferencesDecision.IN_SYNC -> "Favoritos em dia com o Hub"
                 }
-                client.syncProgress(document, playbackProgress.shared)
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    client.syncProgress(document, playbackProgress.forServer(base))
+                }
                 message
             }.onSuccess { message ->
                 _preferencesSync.value = message
                 DiagnosticsLogger.log("preferences", "synced")
             }.onFailure { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
                 if (error is PreferencesUnauthorized) preferencesBlockedForToken = true
                 _preferencesSync.value = PublishedCatalogClient.requestFailureMessage(error, "Falha ao sincronizar favoritos")
                 DiagnosticsLogger.log("preferences", "sync_failed", mapOf("kind" to error.javaClass.simpleName))

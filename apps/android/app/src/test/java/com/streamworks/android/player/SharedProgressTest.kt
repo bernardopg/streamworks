@@ -22,6 +22,45 @@ class SharedProgressTest {
     private val store = PlaybackProgress(disk) { time }
     private fun records(record: JsonElement) = JsonObject(mapOf(id to record))
 
+    private fun legacy() {
+        val hash = playbackHash(key)
+        disk.edit().putLong(hash, 45000).putLong("$hash:duration", 3600000).putLong("$hash:at", 500).apply()
+    }
+
+    @Test fun legacyRestartDeletes() {
+        legacy()
+        store.save(listOf(key), 0, 3600000)
+        assertEquals(0L, store.read(key))
+        assertEquals(JsonPrimitive(true), store.shared.pending().getValue(id).jsonObject["deleted"])
+    }
+
+    @Test fun legacyTrailerCannotReplaceMovie() {
+        legacy()
+        time = 600
+        store.save(listOf(key), 12000, 60000)
+        assertEquals(45000L, store.read(key))
+        assertTrue(store.shared.pending().isEmpty())
+    }
+
+    @Test fun legacyClockDoesNotBlockSeek() {
+        legacy()
+        store.save(listOf(key), 65000, 3600000)
+        assertEquals(65000L, store.read(key))
+        assertEquals(501L, store.shared.pending().getValue(id).jsonObject.stamp)
+    }
+
+    @Test fun removingThroughSecondSourceAlsoDeletesFirstOnPeer() {
+        val peer = PlaybackProgress(MemoryPreferences())
+        store.save(listOf(key, "vod:vod_b"), 42000, 120000)
+        val first = store.shared.pending()
+        peer.shared.merge(first)
+        store.shared.merge(first, first)
+        store.save(listOf("vod:vod_b"), 0, 120000)
+        peer.shared.merge(store.shared.pending())
+        assertEquals(0L, peer.read(key))
+        assertEquals(0L, peer.read("vod:vod_b"))
+    }
+
     @Test fun ticksAreSpacedAndPauseBypassesTheInterval() {
         assertTrue(SharedProgress.request(true, 100))
         for (time in 101L..20099L step 1000) assertFalse(SharedProgress.request(false, time))
@@ -42,23 +81,50 @@ class SharedProgressTest {
         }
     }
 
-    @Test fun episodeContractAndUnknownFieldsSurvivePlayback() {
+    @Test fun episodeKeepsOnlyContractFields() {
         val response = fixture("contracts/preferences-progress").jsonObject.getValue("progress").jsonObject
         val local = "addon:series:tt7654321:1:2"
         val wire = response.keys.single()
         val original = response.getValue(wire).jsonObject
-        val extended = JsonObject(original + ("future" to JsonPrimitive("ok")))
+        val extended = JsonObject(original + buildJsonObject {
+            put("future", "secret")
+            put("url", "https://secret.invalid")
+            put("headers", buildJsonObject { put("Authorization", "secret") })
+            put("logo", "https://cover.invalid/?secret")
+            put("title", "a".repeat(250))
+        })
         store.shared.merge(JsonObject(mapOf(wire to extended)))
+        assertFalse(disk.values.toString().contains("secret"))
         assertEquals(1830500, store.claim(local, emptyList()))
         store.save(listOf(local, "https://private.invalid/video"), 1900000, 3600000)
         val next = store.shared.pending().getValue(wire).jsonObject
         assertEquals(1700000000001L, next.stamp)
         assertEquals(1900000L, next.point)
-        assertEquals(extended["future"], next["future"])
+        assertFalse(disk.values.toString().contains("secret"))
+        assertEquals(200, next.getValue("title").jsonPrimitive.content.length)
+        assertFalse("future" in next)
         assertEquals(original["series_id"], next["series_id"])
         assertFalse(next.toString().contains("private"))
         assertNull(progressId("addon:movie:https://private.invalid/video"))
         assertNull(progressId("news"))
+    }
+
+    @Test fun wholeDocumentAlsoFiltersProgressBeforePostingFavorites() {
+        val raw = Json.parseToJsonElement(
+            """{"future":true,"progress":{"vod_a":{"position":1,"duration":10,"updated_at":2,
+                "logo":"https://name:secret@image.invalid/logo","imdb":"secret","tmdb":-1,
+                "series_id":"https://secret.invalid","addon_type":"${"x".repeat(60)}",
+                "ids":["https://secret.invalid","vod_b"],"extra":"secret","kind":"secret"},
+                "vod_bad":{"deleted":true,"updated_at":3,"url":"secret"},
+                "vod_invalid":{"position":-1,"updated_at":1,"duration":10}}}""",
+        ).jsonObject
+        val built = PreferencesDocument.build(raw, 5, emptyList(), emptyList())
+        assertEquals(JsonPrimitive(true), built["future"])
+        val progress = built.getValue("progress").jsonObject
+        assertFalse("secret" in progress.toString())
+        assertEquals(setOf("vod_a", "vod_bad"), progress.keys)
+        assertEquals(40, progress.getValue(id).jsonObject.getValue("addon_type").jsonPrimitive.content.length)
+        assertEquals(JsonArray(listOf(JsonPrimitive("vod_b"))), progress.getValue(id).jsonObject["ids"])
     }
 
     @Test fun delayedReplyNeverErasesLaterSeekAndAcceptedClockReplacesFuture() {

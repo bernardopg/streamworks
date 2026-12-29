@@ -3,6 +3,9 @@ package com.streamworks.android.player
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import com.streamworks.android.data.ControlRoomEndpoint
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.security.MessageDigest
 
 internal fun playbackHash(key: String) = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -10,11 +13,28 @@ internal fun playbackHash(key: String) = MessageDigest.getInstance("SHA-256").di
 /** Fontes antigas continuam identificadas só pelo hash, nunca pela URL. */
 internal class PlaybackProgress(
     private val preferences: SharedPreferences,
+    private val context: Context? = null,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    constructor(context: Context) : this(context.getSharedPreferences("streamworks_vod_progress", Context.MODE_PRIVATE))
+    constructor(context: Context) : this(context.getSharedPreferences("streamworks_vod_progress", Context.MODE_PRIVATE), context.applicationContext)
 
-    val shared = SharedProgress(preferences)
+    private val local = SharedProgress(preferences, if (context == null) null else "")
+    private var cached = local
+    val shared get() = context?.let { forServer(ControlRoomEndpoint(it).url.value) } ?: local
+
+    fun forServer(base: String): SharedProgress {
+        if (base.isEmpty() || context == null) return local
+        if (cached.server != base) {
+            val file = "streamworks_progress_" + playbackHash(base)
+            cached = SharedProgress(context.getSharedPreferences(file, Context.MODE_PRIVATE), base)
+        }
+        return cached
+    }
+
+    fun prune(base: String) {
+        local.prune()
+        if (base.isNotBlank()) forServer(base).prune()
+    }
 
     private fun position(hash: String) = preferences.getLong(hash, 0).coerceAtLeast(0)
     private fun duration(hash: String) = preferences.getLong(hash + DURATION, 0)
@@ -27,7 +47,8 @@ internal class PlaybackProgress(
     }
 
     private fun newest(key: String, aliases: List<String>, old: String?) =
-        shared.latest(listOf(key) + aliases)?.takeIf { old == null || it.stamp >= savedAt(old) }
+        (shared.latest(listOf(key) + aliases) ?: local.latest(listOf(key) + aliases))
+            ?.takeIf { old == null || it.stamp >= savedAt(old) }
 
     /**
      * Posição do título [key], que pode estar guardada por uma das fontes
@@ -75,7 +96,21 @@ internal class PlaybackProgress(
     fun save(keys: List<String>, position: Long, duration: Long, flush: Boolean = true) {
         val id = progressId(keys.first())
         if (id != null) {
-            val changed = shared.save(id, position, duration, now(), keys.drop(1))
+            val aliases = keys.drop(1)
+            val old = latestHash(keys.first(), aliases)
+            val legacy = old?.let {
+                buildJsonObject {
+                    put("updated_at", savedAt(it))
+                    put("position", position(it) / 1000.0)
+                    put("duration", duration(it) / 1000.0)
+                }
+            }
+            val target = shared
+            val date = now()
+            val changed = target.save(id, position, duration, date, aliases, legacy)
+            // Só o ponto assistido aqui acompanha a troca de servidor. A cópia
+            // local não recebe metadados remotos nem entra em nenhum envio.
+            if (target !== local && changed) local.save(id, position, duration, date, aliases, legacy)
             if (changed || flush) SharedProgress.request(flush)
             return
         }

@@ -1,6 +1,7 @@
 package com.streamworks.android.data
 
 import com.streamworks.android.catalog.Channel
+import com.streamworks.android.player.cleanProgressMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -104,7 +105,8 @@ object PreferencesDocument {
         }
         return buildJsonObject {
             base?.forEach { (name, value) ->
-                if (name !in setOf("updated_at", "favorites", "history")) put(name, value)
+                if (name == "progress" && value is JsonObject) put(name, cleanProgressMap(value))
+                else if (name !in setOf("progress", "updated_at", "favorites", "history")) put(name, value)
             }
             if (base?.containsKey("vod_progress") != true) put("vod_progress", JsonObject(emptyMap()))
             put("updated_at", updatedAt)
@@ -132,7 +134,8 @@ class PreferencesSyncClient(
     private val client: OkHttpClient = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).build(),
 ) {
-    private val url = ControlRoomEndpoint.normalize(base, allowCleartext = true).getOrThrow().trimEnd('/') + "/api/preferences"
+    private val server = ControlRoomEndpoint.normalize(base, allowCleartext = true).getOrThrow().trimEnd('/')
+    private val url = "$server/api/preferences"
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun fetch(): JsonObject = call(null)
@@ -142,6 +145,7 @@ class PreferencesSyncClient(
 
     internal suspend fun syncProgress(document: JsonObject, store: com.streamworks.android.player.SharedProgress) =
         withContext(Dispatchers.IO) {
+            check(store.server == null || store.server == server)
             val remote = document["progress"] as? JsonObject ?: return@withContext
             store.merge(remote)
             val sent = store.pending()
