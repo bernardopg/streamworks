@@ -259,11 +259,23 @@ def test_measure_stream(project_env, monkeypatch, origin):
 
 
 def test_retry_after_get_and_invalid_header(project_env, monkeypatch, origin):
+    # O cabeçalho só admite segundos inteiros: o relógio da espera anda 5× mais
+    # rápido, e o caminho cabeçalho -> prazo -> espera continua o de produção.
+    real_delay = iptv_http._retry_delay
+    asked = []
+
+    def faster(value):
+        asked.append(value)
+        return real_delay(value) / 5
+
+    monkeypatch.setattr(iptv_http, "_retry_delay", faster)
     monkeypatch.setattr(pipeline, "DEFAULT_HTTP_RETRIES", 1)
     report = run_case(project_env, monkeypatch, origin, ["limited"], True)
+    monkeypatch.setattr(iptv_http, "_retry_delay", real_delay)
+    assert asked == ["1", "1"]
     attempts = [t for e, _, t in origin[1] if e == "get"]
     assert len(attempts) == 2
-    assert attempts[1] - attempts[0] >= 1
+    assert attempts[1] - attempts[0] >= 0.2
     assert report["total_checked"] == report["invalid"] == 1
     assert iptv_http._retry_delay("invalid") == 0
     monkeypatch.setattr(time, "time", lambda: 0)

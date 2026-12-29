@@ -528,7 +528,7 @@ class _AddonHandler(BaseHTTPRequestHandler):
 @pytest.fixture
 def local_addon() -> Iterator[str]:
     server = ThreadingHTTPServer(("127.0.0.1", 0), _AddonHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     try:
         yield f"http://127.0.0.1:{server.server_address[1]}"

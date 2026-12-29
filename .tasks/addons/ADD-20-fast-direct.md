@@ -1,7 +1,7 @@
 ---
 id: ADD-20
 title: "Provedores FAST direto da origem (Pluto TV, Samsung TV Plus, Plex)"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: ADD-00
 priority: Low
@@ -28,7 +28,7 @@ Os canais FAST chegam hoje por listas de terceiros, que somem (um repositório c
 - [x] Com a origem sintética de teste, o provedor lista os canais, devolve o fluxo e mostra "agora". `tests/test_addon_fast.py::test_the_provider_becomes_a_list_with_guide`. Com a origem real, em 2026-12-12: 189 canais em 22 categorias em 1,8 s, guia "agora" casado e 8 de 8 fluxos de uma amostra respondendo. Tocar no player não foi conferido, e era aí que estava o defeito: ver a nota de 2026-12-29.
 - [x] Origem fora do ar não derruba os outros addons e o erro aparece no card. A releitura que falha mantém os canais e guarda o erro (mesmo teste); provedor desconhecido e origem vazia são recusados (`test_unknown_provider_and_empty_origin_are_refused`).
 - [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. `ruff check`, `ruff format --check`, `mypy src`, pytest 3.11 com cobertura (3.770 passed, TOTAL 99%; `addon_fast.py` em 96%), Hub `lint`/`typecheck`/`test:coverage` (659 passed)/`build`, `./gradlew testDebugUnitTest lintDebug assembleDebug` (exit 0), site `npm test`/`build`, `tasks_check`, gitleaks na árvore.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde (#333, `dbe14a68`, 2026-12-29).
 
 ## Notas
 
