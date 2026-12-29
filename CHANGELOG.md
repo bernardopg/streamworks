@@ -20,6 +20,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Android: ao trocar de servidor, a permissão de usar HTTP dada ao servidor anterior não volta mais ligada no novo, e o código de pareamento é apagado quando o formulário fecha ou o servidor é desligado. Os campos de busca, endereço e código passaram para a forma nova do Compose, sem mudança visual (ATV-18).
+
 - Addons: o provedor Pluto TV e o `streamworks discover-fast` avisam quando a origem entrega só um clipe de aviso no lugar dos canais, em vez de criar uma lista em que nada toca. Lista que já existe mantém os canais e mostra o motivo no cartão (ADD-20).
 - Validação: playlist HLS que o servidor manda em pedaços é lida inteira. Antes, só o começo contava: um aviso podia passar como canal, e um endereço cortado podia reprovar canal bom.
 - Favoritos: um Hub com a lista atrasada não apaga mais os favoritos feitos em outro aparelho (ADD-11).
@@ -31,8 +33,6 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 ### Desempenho
 
 - Testes: a suíte Python em paralelo caiu de cerca de 2min27s para 1min51s em 4 núcleos, com os mesmos testes e a mesma cobertura do modo serial (COV-21).
-
-- Android: ao trocar de servidor, a permissão de usar HTTP dada ao servidor anterior não volta mais ligada no novo, e o código de pareamento é apagado quando o formulário fecha ou o servidor é desligado. Os campos de busca, endereço e código passaram para a forma nova do Compose, sem mudança visual (ATV-18).
 
 ### Segurança
 
