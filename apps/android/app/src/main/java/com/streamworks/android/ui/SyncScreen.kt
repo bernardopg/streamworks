@@ -15,7 +15,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.inputText
+import androidx.compose.ui.semantics.password
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,14 +43,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.key
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.semantics.password
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
@@ -197,13 +199,19 @@ internal fun ControlRoomPanel(
         LaunchedEffect(expanded, url) { onFormOpen(expanded && url == saved) }
         androidx.activity.compose.BackHandler(expanded) { expanded = false }
     }
-    val draft = key(url) { rememberTextFieldState(url) }
+    // `rememberSaveable(url)` não confere a chave ao restaurar: com outro
+    // servidor salvo, a permissão de HTTP do anterior voltava ligada.
+    val (draft, cleartext) = key(url) {
+        rememberTextFieldState(url) to rememberSaveable { mutableStateOf(url.startsWith("http://")) }
+    }
+    var allowCleartext by cleartext
     // Sobrevive à rotação em memória, sem serializar o código no Bundle.
     val tokenDraft = retain { TextFieldState() }
     LaunchedEffect(tokenDraft) {
         snapshotFlow { tokenDraft.text }.collect { tokenDraft.undoState.clearHistory() }
     }
-    var allowCleartext by rememberSaveable(url) { mutableStateOf(url.startsWith("http://")) }
+    // Formulário fechado não guarda código: ele iria junto no próximo endereço.
+    LaunchedEffect(expanded) { if (!expanded) tokenDraft.clearText() }
     fun save() = onSave(draft.text.toString(), allowCleartext, tokenDraft.text.toString())
     val toggle = remember { FocusRequester() }
     if (LocalFormFactor.current == FormFactor.TV && !initiallyExpanded) {
@@ -280,6 +288,8 @@ internal fun ControlRoomPanel(
                         .padding(horizontal = Space.dp12, vertical = Space.dp12),
                 )
                 Spacer(Modifier.height(10.dp))
+                // `BasicSecureTextField` põe o código em claro na semântica, que
+                // serviços de acessibilidade leem; aqui saem só as bolinhas.
                 BasicTextField(
                     state = tokenDraft,
                     inputTransformation = SingleLineInput,
@@ -307,7 +317,10 @@ internal fun ControlRoomPanel(
                         inner()
                     },
                     modifier = Modifier
-                        .semantics { password() }
+                        .semantics {
+                            password()
+                            inputText = AnnotatedString("")
+                        }
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(Radius.Chip.dp))
                         .background(SW.appBackground, RoundedCornerShape(Radius.Chip.dp))
@@ -373,7 +386,8 @@ internal fun ControlRoomPanel(
                                 // Este botão some: sem passar o foco antes, o
                                 // D-pad ficava preso na tela sem nada focado.
                                 runCatching { connectFocus.requestFocus() }
-                                draft.setTextAndPlaceCursorAtEnd("")
+                                draft.clearText()
+                                tokenDraft.clearText()
                                 onClear()
                             }
                             .phoneTarget()

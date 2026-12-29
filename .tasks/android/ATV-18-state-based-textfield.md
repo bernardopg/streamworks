@@ -80,6 +80,31 @@ precisa de prova na caixa MXQ, não só nos testes.
   de `SyncScreen.kt` ficou sem cobertura. Rotação real e navegação física
   continuam pendentes.
 
+### Revisão independente em 2026-12-29
+
+Quatro defeitos achados por um agente que não escreveu o código, todos
+corrigidos com teste em `TextFieldsTest`:
+
+- Desfazer muda o texto sem passar pela `InputTransformation`, e a busca
+  ficava com a consulta antiga. O campo passou a ouvir o `TextFieldState` por
+  `snapshotFlow` (`rememberQueryField`).
+- Consulta devolvida com atraso pelo ViewModel apagava a letra digitada depois
+  dela. Os valores já avisados ficam numa fila, e o eco de um deles é ignorado.
+- "Usar sem servidor" e fechar o formulário deixavam o código de pareamento em
+  memória, e ele ia junto no endereço seguinte. Agora os dois apagam o código.
+- Restaurar a tela com outro servidor salvo trazia ligada a permissão de HTTP
+  do anterior: `rememberSaveable(url)` não confere a chave ao restaurar, e
+  `key(url)` confere.
+
+O código também saía em claro na semântica lida por serviços de
+acessibilidade. `BasicSecureTextField` não serve: no Compose 1.13.1 ele expõe
+o texto em `EditableText`. Ficou o `BasicTextField` com as bolinhas em
+`outputTransformation` e `inputText` vazio, e o teste confere que o código não
+aparece em nenhuma propriedade.
+
+`testDebugUnitTest lintDebug assembleDebug --offline --no-daemon` saiu com
+código 0, com 861 testes sem falha nem pulo.
+
 ### Roteiro em aparelho (pendente)
 
 - MXQ, API 24, somente teclas via `tools/android_device.sh keys`: abrir

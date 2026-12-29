@@ -17,9 +17,11 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.text.input.then
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -74,6 +76,39 @@ internal val SingleLineInput = InputTransformation {
     }
 }
 
+/**
+ * Texto do campo ligado à [query] do dono nos dois sentidos. Ouve o estado, e
+ * não a digitação: desfazer muda o texto sem passar pela `InputTransformation`.
+ */
+@Composable
+internal fun rememberQueryField(query: String, onQueryChange: (String) -> Unit): TextFieldState {
+    val state = remember { TextFieldState(query) }
+    val change by rememberUpdatedState(onQueryChange)
+    // Valores já avisados que o dono ainda não devolveu. Um deles chegando
+    // atrasado é eco, e não pode apagar o que foi digitado depois.
+    val sent = remember { ArrayDeque<String>() }
+    val last = remember { arrayOf(query) }
+    LaunchedEffect(query) {
+        val echo = sent.indexOf(query)
+        if (echo >= 0) repeat(echo + 1) { sent.removeFirst() }
+        else if (query != last[0]) {
+            sent.clear()
+            last[0] = query
+            state.setTextAndPlaceCursorAtEnd(query)
+        }
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect {
+            if (it != last[0]) {
+                last[0] = it
+                sent.addLast(it)
+                change(it)
+            }
+        }
+    }
+    return state
+}
+
 @Composable
 fun SearchBar(
     query: String,
@@ -82,11 +117,7 @@ fun SearchBar(
     onClose: () -> Unit,
     readOnly: Boolean = false,
 ) {
-    val state = remember { TextFieldState(query) }
-    // Só uma mudança externa deve substituir a seleção e a composição do IME.
-    LaunchedEffect(query) {
-        if (query != state.text.toString()) state.setTextAndPlaceCursorAtEnd(query)
-    }
+    val state = rememberQueryField(query, onQueryChange)
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     Row(
         Modifier
@@ -119,10 +150,7 @@ fun SearchBar(
                 modifier = Modifier.weight(1f),
             ) else androidx.compose.foundation.text.BasicTextField(
                 state = state,
-                inputTransformation = SingleLineInput.then {
-                    val edited = asCharSequence().toString()
-                    if (!edited.contentEquals(originalText)) onQueryChange(edited)
-                },
+                inputTransformation = SingleLineInput,
                 lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.weight(1f).phoneTarget(),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = SW.TextPrimary),

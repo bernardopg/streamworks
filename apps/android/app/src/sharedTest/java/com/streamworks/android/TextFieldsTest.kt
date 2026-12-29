@@ -3,6 +3,8 @@ package com.streamworks.android
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -110,5 +112,63 @@ class TextFieldsTest {
         fields[0].assertTextContains("https://local.invalid")
         fields[0].performSemanticsAction(SemanticsActions.RequestFocus).performImeAction()
         assertEquals("https://local.invalid" to "", saved)
+    }
+
+    @Test fun undoAndLateEchoesKeepTheQueryEqualToTheText() {
+        var query by mutableStateOf("")
+        val edits = mutableListOf<String>()
+        lateinit var state: TextFieldState
+        compose.setContent { state = rememberQueryField(query) { edits.add(it) } }
+        compose.runOnIdle { state.setTextAndPlaceCursorAtEnd("a") }
+        compose.runOnIdle { state.setTextAndPlaceCursorAtEnd("ab") }
+        // O dono devolve "a" depois de "ab" já estar na tela.
+        compose.runOnIdle { query = "a" }
+        compose.runOnIdle { assertEquals("ab", state.text.toString()) }
+        compose.runOnIdle { query = "ab" }
+        compose.runOnIdle { state.edit { append("c") } }
+        compose.runOnIdle { query = "abc" }
+        compose.runOnIdle { state.undoState.undo() }
+        compose.runOnIdle { assertEquals(state.text.toString(), edits.last()) }
+        compose.runOnIdle { query = edits.last() }
+        // Limpar por fora ainda vale, mesmo voltando a um valor já digitado.
+        compose.runOnIdle { query = "" }
+        compose.runOnIdle { assertEquals("", state.text.toString()) }
+    }
+
+    @Test fun disconnectingOrClosingTheFormForgetsTheCode() {
+        var url by mutableStateOf("https://a.invalid")
+        val codes = mutableListOf<String>()
+        compose.setContent {
+            StreamworksTheme {
+                CompositionLocalProvider(LocalFormFactor provides FormFactor.PHONE) {
+                    ControlRoomPanel(url, false, null, { _, _, code -> codes.add(code) }, { url = "" }, true)
+                }
+            }
+        }
+        val code = compose.onAllNodes(hasSetTextAction())[1]
+        code.performTextInput("segredo")
+        val semantics = code.fetchSemanticsNode().config
+        assertEquals("•".repeat(7), semantics[SemanticsProperties.EditableText].text)
+        assertEquals(emptyList<Any?>(), semantics.map { it.value }.filter { "segredo" in it.toString() })
+        compose.onNodeWithText("Usar sem servidor").performClick()
+        compose.onNodeWithText("Conectar").performClick()
+        assertEquals(listOf(""), codes)
+    }
+
+    @Test fun restoringWithAnotherServerDropsTheOldCleartextPermission() {
+        val restoration = StateRestorationTester(compose)
+        var url = "http://a.invalid"
+        var allowed: Boolean? = null
+        restoration.setContent {
+            StreamworksTheme {
+                CompositionLocalProvider(LocalFormFactor provides FormFactor.PHONE) {
+                    ControlRoomPanel(url, false, null, { _, http, _ -> allowed = http }, {}, true)
+                }
+            }
+        }
+        url = "https://b.invalid"
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Conectar").performClick()
+        assertEquals(false, allowed)
     }
 }
