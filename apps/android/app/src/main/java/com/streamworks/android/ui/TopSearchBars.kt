@@ -13,7 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.text.input.then
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -61,6 +67,13 @@ fun TopBar(
 
 // ---- Search bar (overlay) ------------------------------------------------
 
+// A colagem pode trazer quebras de linha mesmo com o IME em linha única.
+internal val SingleLineInput = InputTransformation {
+    for (i in length - 1 downTo 0) {
+        if (charAt(i) == '\n' || charAt(i) == '\r') replace(i, i + 1, " ")
+    }
+}
+
 @Composable
 fun SearchBar(
     query: String,
@@ -69,6 +82,11 @@ fun SearchBar(
     onClose: () -> Unit,
     readOnly: Boolean = false,
 ) {
+    val state = remember { TextFieldState(query) }
+    // Só uma mudança externa deve substituir a seleção e a composição do IME.
+    LaunchedEffect(query) {
+        if (query != state.text.toString()) state.setTextAndPlaceCursorAtEnd(query)
+    }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     Row(
         Modifier
@@ -100,19 +118,22 @@ fun SearchBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             ) else androidx.compose.foundation.text.BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
+                state = state,
+                inputTransformation = SingleLineInput.then {
+                    val edited = asCharSequence().toString()
+                    if (!edited.contentEquals(originalText)) onQueryChange(edited)
+                },
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.weight(1f).phoneTarget(),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = SW.TextPrimary),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(SW.VioletSoft),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = {
+                onKeyboardAction = {
                     // "Buscar" recolhe o teclado: ele cobria metade dos resultados.
                     focusManager.clearFocus()
                     onSubmit()
-                }),
-                decorationBox = { inner ->
+                },
+                decorator = { inner ->
                     Box(contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text("Buscar títulos e canais", color = SW.TextMuted, style = MaterialTheme.typography.bodyLarge)
