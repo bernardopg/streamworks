@@ -24,7 +24,11 @@ let backendPortConflictHandled = false;
 // O backend filho imprime a própria URL depois de abrir a porta. No Flatpak, só
 // essa linha autoriza falar com a porta: ela prova que quem atende é o filho.
 let ownBackendListening = false;
-let ownBackendConfirmed = false;
+let ownBackendStarting = false;
+let ownBackendFailure: string | null = null;
+let ownBackendListener: (() => void) | null = null;
+const ownBackendOrigins = new Set<string>();
+const OWN_BACKEND_TIMEOUT_MS = 30_000;
 let externalBackendResponding = false;
 let readyNotificationSent = false;
 let backendRestartTimer: ReturnType<typeof setTimeout> | null = null;
@@ -209,9 +213,8 @@ function scheduleBackendRestart(reason: string): void {
   backendRestartTimer = setTimeout(() => {
     backendRestartTimer = null;
     if (isQuitting || backendPortConflictHandled) return;
-    // Outro programa pegou a porta entre a escolha e a abertura. Depois que a
-    // janela carregou, a porta não muda: o backend tenta de novo na mesma.
-    if (flatpakId() && !ownBackendConfirmed) {
+    // Escolhe a porta de novo: outro programa pode ter ficado com ela.
+    if (flatpakId()) {
       void startOwnBackend();
       return;
     }
@@ -273,18 +276,50 @@ function prepareBackendWorkspace(): string | null {
   }
 }
 
-/** Flatpak: escolhe uma porta só deste app antes de subir o backend. */
+/** Flatpak: escolhe uma porta só deste app e sobe o backend nela. */
 export async function startOwnBackend(): Promise<void> {
+  if (isQuitting || pythonServer || ownBackendStarting) return;
+  ownBackendStarting = true;
+  ownBackendFailure = null;
+  // Uma falha ao preparar a pasta não pode valer para a nova tentativa.
+  if (packagedWorkspaceRoot === null) packagedWorkspaceRoot = undefined;
   try {
     setBackendPort(await flatpakBackendPort(app.getPath("userData")));
+    ownBackendOrigins.add(BACKEND_URL);
+    if (isQuitting) return;
+    startPythonServer();
+    if (!pythonServer) throw new Error("os arquivos do servidor não puderam ser preparados");
+    beginBackendReadyPolling();
   } catch (err: unknown) {
-    const detail = err instanceof Error ? err.message : String(err);
-    pushLog("main", `backend não iniciado: ${detail}`, "error");
-    return;
+    ownBackendFailure = err instanceof Error ? err.message : String(err);
+    pushLog("main", `backend não iniciado: ${ownBackendFailure}`, "error");
+  } finally {
+    ownBackendStarting = false;
   }
-  if (isQuitting) return;
-  startPythonServer();
-  beginBackendReadyPolling();
+}
+
+/** Espera o filho abrir a porta. Devolve o motivo quando isso não acontece. */
+export async function waitForOwnBackend(): Promise<string | null> {
+  for (let waited = 0; waited < OWN_BACKEND_TIMEOUT_MS; waited += 100) {
+    if (ownBackendListening) return null;
+    if (ownBackendFailure) return ownBackendFailure;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return "o servidor local não respondeu";
+}
+
+/** Avisa a cada vez que o filho abre a porta, que pode mudar em um reinício. */
+export function onOwnBackendListening(listener: () => void): void {
+  ownBackendListener = listener;
+}
+
+/**
+ * Flatpak: a página já aberta só fala com o endereço do backend enquanto o filho
+ * atende. Se ele cair, outro programa pode ficar com a porta e receberia o token.
+ */
+export function isOwnBackendRequestAllowed(url: string): boolean {
+  const { origin } = new URL(url);
+  return !ownBackendOrigins.has(origin) || (origin === BACKEND_URL && ownBackendListening);
 }
 
 export function startPythonServer(): void {
@@ -354,7 +389,7 @@ export function startPythonServer(): void {
     if (line) {
       if (pythonServer === child && line.split("\n").includes(`${BACKEND_URL}/`)) {
         ownBackendListening = true;
-        ownBackendConfirmed = true;
+        ownBackendListener?.();
       }
       console.log("[server]", line);
       pushLog("server", line);
@@ -387,10 +422,13 @@ export function startPythonServer(): void {
       error: err.message,
     });
   });
+  // `exit` vem antes de `close`: a porta fica livre assim que o processo sai.
+  child.on("exit", () => {
+    if (pythonServer === child) ownBackendListening = false;
+  });
   child.on("close", (code) => {
     // No Flatpak, porta ocupada é falha comum: reinicia em vez de reaproveitar.
     const portConflict = !flatpakId() && isBackendPortConflict(code);
-    if (pythonServer === child) ownBackendListening = false;
     console.log(
       portConflict
         ? `[main] backend filho encerrou: porta ${BACKEND_PORT} já atendida`

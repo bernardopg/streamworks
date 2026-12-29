@@ -7,7 +7,7 @@ import { flatpakId } from "./flatpak";
 import { deliverAddonLink, registerIpc, startUpdates } from "./ipc";
 import { setupIptvProtocol } from "./iptvProtocol";
 import { launcherReply } from "./launcher";
-import { CONTROL_TOKEN, beginBackendReadyPolling, installBackendShutdown, startOwnBackend, startPythonServer } from "./pythonBackend";
+import { CONTROL_TOKEN, beginBackendReadyPolling, installBackendShutdown, isOwnBackendRequestAllowed, startOwnBackend, startPythonServer } from "./pythonBackend";
 import { BACKEND_URL, trustedRendererOptions } from "./runtime";
 import { contentSecurityPolicy, isAllowedPermission } from "./securityPolicy";
 
@@ -103,7 +103,7 @@ if (!hasSingleInstanceLock) {
     if (app.isReady()) showMainWindow();
   });
 
-  app.whenReady().then(async () => {
+  app.whenReady().then(() => {
     // Em desenvolvimento o executável é o Electron genérico: registrar o
     // esquema apontaria o sistema para ele. O pacote (AUR, AppImage, deb)
     // registra pelo arquivo .desktop e aqui.
@@ -113,8 +113,16 @@ if (!hasSingleInstanceLock) {
     if (app.isPackaged && !flatpak && process.platform === "linux") startUpdates();
     loadDesktopWindowPreferences();
     setupIptvProtocol();
-    if (flatpak) await startOwnBackend();
-    else startPythonServer();
+    if (flatpak) {
+      session.defaultSession.webRequest.onBeforeRequest({ urls: ["http://127.0.0.1/*"] }, (details, callback) => {
+        callback({ cancel: !isOwnBackendRequestAllowed(details.url) });
+      });
+      // Sem `await`: a segurança e a janela ficam prontas antes de qualquer
+      // evento, e uma segunda abertura encontra a janela já criada.
+      void startOwnBackend();
+    } else {
+      startPythonServer();
+    }
 
     // CSP do renderer Electron: o HTML não carrega CSP própria (a tag foi removida
     // para não bloquear o modo PWA no Safari/iPad). Aqui injetamos via session só

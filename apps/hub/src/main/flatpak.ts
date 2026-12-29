@@ -71,7 +71,12 @@ export async function flatpakBackendPort(profile: string): Promise<number> {
   }
   const port = (await freePort(saved)) ?? (await freePort(0));
   if (port === null) throw new Error("nenhuma porta local livre para o backend");
-  mkdirSync(profile, { recursive: true });
-  writeFileSync(file, String(port));
+  try {
+    mkdirSync(profile, { recursive: true });
+    writeFileSync(file, String(port));
+  } catch (err: unknown) {
+    // A porta vale nesta abertura; só as preferências da tela não a acompanham.
+    console.warn("[main] porta do backend não foi guardada:", err);
+  }
   return port;
 }
