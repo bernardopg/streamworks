@@ -40,7 +40,10 @@ def engine(monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
 
 @pytest.fixture
 def fake() -> FakeTime:
-    return FakeTime()
+    clock = FakeTime()
+    # Inteiro: com a fração do relógio da máquina, somar 45 vezes 1 s não dá 45 s.
+    clock.now = 1_000_000.0
+    return clock
 
 
 @pytest.fixture
