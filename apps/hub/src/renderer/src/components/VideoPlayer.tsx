@@ -802,8 +802,23 @@ export default function VideoPlayer({
     const openTimeout = (usualMs: number, reopenMs = LIVE_REOPEN_TIMEOUT_MS) => reopening && hasAlternative() ? reopenMs : usualMs
     pauseWatchRef.current()
     const onUserPlay = () => { pausedByUser = false; playRequested = !video.paused }
+    // Vídeo mudo em janela oculta: quem pausa é o Chromium, que dá play na volta.
+    // Os outros motores voltam à borda; a saída do FFmpeg não tem trecho à frente
+    // para saltar, e cada saída somaria atraso até fechar o canal. Volume zero é
+    // o mesmo silêncio, e com ele o Chromium segue tocando.
+    const keepSilentLive = () => {
+      const { volume } = video
+      video.volume = 0
+      video.muted = false
+      document.addEventListener('visibilitychange', () => { video.muted = true; video.volume = volume }, { once: true })
+      video.play().catch(() => {})
+    }
     const onUserPause = () => {
       if (!playRequested || !video.paused || video.ended) return
+      if (isElectron() && monitoringLive && slowPath && !recording && video.muted && document.visibilityState === 'hidden') {
+        keepSilentLive()
+        return
+      }
       pausedByUser = true
       setHeld(true)
     }
