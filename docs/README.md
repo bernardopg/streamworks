@@ -6,6 +6,7 @@ contém somente instalação, visão geral e comandos de entrada.
 ## Plataformas
 
 - [StreamWorks Hub](platforms/hub.md) — desktop Electron e interface unificada.
+- [Hub em Flatpak](platforms/flatpak.md) — build, permissões, limites do sandbox e caminho para o Flathub.
 - [Web e iOS](platforms/web-ios.md) — PWA, Safari e acesso pela rede.
 - [Android e Android TV](platforms/android.md) — modos, build, assinatura e downgrade.
 - [Distribuição Android](platforms/android-distribution.md) — canais, assinatura e publicação.
@@ -16,6 +17,7 @@ contém somente instalação, visão geral e comandos de entrada.
 - [Regras do catálogo nos clientes](architecture/duplicated-rules.md) — chamadores, diferenças e vetores de paridade.
 - [Organograma dos pipelines](architecture/pipelines-organograma.html) — visão interativa de fontes, streams, EPG, logos, catálogo e operações.
 - [Topologia da operação](architecture/minimal-topology.md) — por que os timers ficam e o que saiu.
+- [Hub para Windows e macOS](architecture/hub-windows-macos.md) — custo, esforço e recomendação.
 - [Playback](architecture/playback.md) — HLS, MPEG-TS, DASH, transcode e mpv.
 - [Addons: arquitetura](architecture/addons.md) — contrato, agregador, motor de torrent, contas debrid e riscos.
 - [Autenticação do catálogo e contrato v2](catalog-auth-v2.md) — modelo de ameaça, tokens e chunks.
