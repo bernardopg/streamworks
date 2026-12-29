@@ -1552,3 +1552,23 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Correção (2026-12-28): "StreamWorks" em Space Grotesk Bold, como traçado.
   Sem teste automático: é um desenho fixo, conferido por imagem
   ([ATV-12](../android/ATV-12-distribution-android7.md)).
+
+## Playlist lida pela metade passava sem conferir placa nem trecho
+
+- Onde: `AsyncHttpClient.get_limited`, em `src/iptv_http.py`; achado em
+  2026-12-29, ao investigar por que 29 canais publicados mostravam só um aviso.
+- Ambiente: preflight HTTP, servidor que manda a playlist HLS em mais de um
+  pedaço.
+- Esperado: a playlist é lida inteira antes de julgar o canal. Observado: só o
+  primeiro pedaço era lido. Parada no cabeçalho, o canal passava sem conferir
+  trecho nem placa; parada no meio de um endereço, virava um falso HTTP 404.
+- Alcance: 1 de 237 playlists de hosts diferentes chegou em pedaços (35 de 3.175
+  bytes na primeira leitura). Não explica os 29 canais: eles vinham de dois
+  hosts que faltavam na lista de bloqueio em uso.
+- Causa confirmada: `StreamReader.read(n)` devolve o que já chegou, não `n`
+  bytes, e o corte só era percebido quando a leitura batia no teto.
+- Correção (2026-12-29): `_fill_playlist` lê até o fim ou até o teto; vencido
+  1 s, descarta a linha incompleta. Regressão em `tests/test_notice_slates.py`,
+  `test_playlist_that_stopped_at_the_header_still_shows_the_slate` e
+  `test_segment_address_cut_in_half_is_not_a_false_404`
+  ([PIPE-09](../pipeline/PIPE-09-notice-slates.md)).
