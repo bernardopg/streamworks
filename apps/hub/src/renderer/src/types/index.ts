@@ -67,6 +67,8 @@ export interface Channel {
    * mostra este nome enquanto existir.
    */
   card_name?: string;
+  /** ADD-11: a qual série o episódio pertence e os ids públicos do título. */
+  title_ref?: TitleRef;
   /** O link vence: o player pede outro por aqui antes de cada abertura. */
   temporary?: TemporaryStream;
   /**
@@ -83,6 +85,22 @@ export interface DebridStream {
   filename: string;
   /** Nome do serviço, para o texto da espera. */
   name: string;
+}
+
+/**
+ * O que identifica um título fora deste aparelho: serve para achar o próximo
+ * episódio, reabrir um título de addon sem a URL e marcar no Trakt e no SIMKL.
+ */
+export interface TitleRef {
+  series_id?: string;
+  series_title?: string;
+  season?: number;
+  episode?: number;
+  /** Tipo com que o addon conhece o título (`series`, `anime`…). */
+  addon_type?: string;
+  /** Ids da obra; em episódio, os da série. */
+  imdb?: string;
+  tmdb?: number;
 }
 
 /** Identificação de um stream de addon cujo link vence (portal Stalker). */

@@ -237,11 +237,14 @@ PRAGMA user_version=4;
 def _v4_catalog(path: Path, origins: int) -> sqlite3.Connection:
     connection = _raw_connection(path)
     connection.executescript(_V4_SCHEMA)
+    # Uma transação só: sem ela cada linha custa um fsync.
+    connection.execute("BEGIN")
     connection.executemany(
         "INSERT INTO stream_origins(run_id,variant_id,source_id,raw_title,"
         "raw_attrs_json,source_group_raw,ordinal) VALUES('run-a',1,1,'Canal','{}','g',?)",
         ((ordinal,) for ordinal in range(origins)),
     )
+    connection.execute("COMMIT")
     return connection
 
 

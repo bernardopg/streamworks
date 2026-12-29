@@ -79,6 +79,7 @@ function makeEmitter() {
 }
 
 vi.mock('@/api/client', () => ({
+  fetchTracking: () => Promise.resolve({ ok: true, services: [] }),
   // Os testes instalam window.electron fake, então o player segue o caminho Electron.
   isElectron: () => Boolean((window as unknown as { electron?: unknown }).electron),
   isServerStream: (url: string) => /\/api\/addons\/(torrent|remote)\//.test(url),
@@ -3053,6 +3054,34 @@ describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
     expect(saveVodProgress).toHaveBeenCalledWith(movie, 700, 3600)
     fireEvent(video, new Event('pause'))
     expect(saveVodProgress).toHaveBeenCalledTimes(2)
+  })
+
+  it('pausar, esconder a página e fechá-la mandam o progresso na hora', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const saveVodProgress = vi.fn()
+    const flushVodProgress = vi.fn()
+    const movie = channel({ id: 'filme', url: 'http://example.test/filme.m3u8', catalog: { kind: 'movie' } })
+    const view = await startHls({ channel: movie, context: { saveVodProgress, flushVodProgress } })
+    const video = getVideo()
+    Object.defineProperty(video, 'duration', { configurable: true, value: 3600 })
+    fireEvent(video, new Event('playing'))
+    video.currentTime = 700
+    Object.defineProperty(video, 'paused', { configurable: true, value: false })
+    await act(async () => { await vi.advanceTimersByTimeAsync(5100) })
+    // O intervalo só guarda no aparelho.
+    expect(saveVodProgress).toHaveBeenCalledTimes(1)
+    expect(flushVodProgress).not.toHaveBeenCalled()
+    fireEvent(video, new Event('pause'))
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+    visibility.mockRestore()
+    fireEvent(window, new Event('pagehide'))
+    expect(flushVodProgress).toHaveBeenCalledTimes(3)
+    view.unmount()
+    expect(flushVodProgress).toHaveBeenCalledTimes(4)
+    expect(saveVodProgress).toHaveBeenLastCalledWith(movie, 700, 3600)
   })
 
   it('título de addon retoma e grava pela chave do título, não pelo stream', async () => {

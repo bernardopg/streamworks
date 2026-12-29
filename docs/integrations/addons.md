@@ -292,6 +292,49 @@ separadamente.
 - **Progresso:** o ponto em que você parou é do título (`addon:tipo:id`), não da
   fonte: trocar de fonte ou abrir por outro addon retoma do mesmo ponto. No
   Hub, o título aparece em "Continuar assistindo" no Cinema.
+- **Entre aparelhos:** pause num navegador ou no Hub desktop e continue no
+  outro que usa o mesmo servidor. A posição chega ao pausar, ao fechar e a cada
+  20 s; o outro aparelho a busca ao abrir a página, ao voltar para ela e a cada
+  minuto. O app Android ainda não envia nem lê a posição.
+- **Próximos episódios:** quando você termina um episódio, o seguinte aparece
+  nessa fileira do Cinema. Se parou no meio, a série fica em "Continuar
+  assistindo".
+
+## Trakt e SIMKL
+
+Opcional e desligado por padrão. Conectado, o servidor conta ao serviço quando
+você começa, pausa e termina um filme ou episódio, e o Cinema mostra a sua lista
+**Para assistir**.
+
+1. Crie um aplicativo na sua conta do Trakt ou do SIMKL.
+2. Em **Configurações → Ajustes → Segredos**, defina `TRAKT_CLIENT_ID` (e
+   `TRAKT_CLIENT_SECRET`, se o Trakt lhe deu um) ou `SIMKL_CLIENT_ID`.
+3. Em **Configurações → Biblioteca**, toque em **Conectar**, abra o endereço
+   mostrado e digite o código. A sua senha não passa pelo StreamWorks.
+
+| Regra | Detalhe |
+| --- | --- |
+| O que é enviado | Só título com id do IMDb ou do TMDB: os de addon que usam esses ids e os do catálogo com ficha. Canal ao vivo nunca é enviado |
+| Assistido | A partir de 80%. Antes disso, parar conta como pausa |
+| Serviço fora do ar | Os eventos esperam no servidor e saem quando ele volta, com a hora da entrega |
+| Pausar ou sair | Desmarque a opção e nenhum pedido sai para o serviço. **Desconectar** apaga o token e a fila do servidor; revogue também o aplicativo no site do serviço |
+| Lista "Para assistir" | Abre a ficha pelos seus addons, então precisa de um que conheça ids do IMDb |
+
+O recurso foi testado com serviços sintéticos, não com contas de verdade.
+
+## Exportar e importar a biblioteca
+
+Em **Configurações → Biblioteca**. O arquivo JSON leva favoritos, progresso e a
+lista de addons, sem endereço de stream, senha nem token.
+
+- **Importar** mostra antes o que muda e só acrescenta: nada é apagado, e no
+  progresso vale o registro mais novo de cada título.
+- Addon configurado, com caminho próprio na URL ou criado a partir de uma lista
+  sua vai só com o nome. Instale-o de novo com a sua URL.
+- Favorito cujo canal não está no catálogo fica guardado no servidor e aparece na
+  lista quando o canal voltar.
+- Se não houver espaço para tudo, o que você já tem fica, e o resumo diz quantos
+  itens do arquivo ficaram de fora.
 
 ## Sua lista M3U ou conta Xtream
 
@@ -327,6 +370,22 @@ remove a lista, mas não a cria.
 | Arquivo | Enviado pelo Hub na LAN (até 256 MB), gravado no servidor aos poucos. Não é relido: para atualizar, envie de novo. Pelo gateway o envio não passa |
 | Guia | O `url-tvg` do cabeçalho da lista, o endereço informado no formulário ou, na conta Xtream, o `xmltv.php` do painel. Ele se soma ao guia do servidor pelo `tvg-id` do canal: o player mostra o programa atual e o próximo. Só canais com `tvg-id` entram, e o endereço do guia (que leva a credencial) não sai do servidor |
 | Programas anteriores (catch-up) | Na conta Xtream, canal com arquivo (`tv_archive` no `player_api.php`, até 7 dias) lista na ficha os programas que já passaram, pelo guia. Cada um toca pela URL `timeshift` do painel, no fuso que o próprio painel informa |
+
+### Pluto TV
+
+> **Sem canais no momento** (conferido em 2026-12-29): o Pluto TV mostra um aviso
+> no lugar dos canais fora dos aplicativos dele. O StreamWorks reconhece o aviso,
+> recusa o provedor novo e mostra o motivo no cartão de quem já o tinha. Se a
+> origem voltar atrás, os canais voltam na releitura.
+
+Em **Sua lista ou conta**, escolha **Pluto TV** e dê um nome; não há endereço
+para colar. Canais, logos e guia vêm direto da origem, na região do servidor,
+e cada abertura de canal usa uma sessão nova. Se a origem falhar, os canais já
+carregados continuam e o motivo aparece no cartão, sem afetar os outros addons.
+
+A opção só existe no Hub. O celular e a TV mostram e tocam o que o Hub criou.
+Samsung TV Plus, Plex, Tubi e Roku Channel não entraram; o motivo está no
+[levantamento](../architecture/addons.md#levantamento-das-outras-origens).
 
 ### Portal Stalker (experimental)
 

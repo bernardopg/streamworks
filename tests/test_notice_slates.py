@@ -176,7 +176,7 @@ def test_short_first_read_is_completed_without_failing(chunks, expected):
 
     async def run():
         async with AsyncHttpClient(timeout_seconds=1, user_agent="t") as client:
-            return await client._fill_video_head(Response(), b"G" * 100)
+            return await client._fill(Response(), b"G" * 100, slates.HEAD_BYTES)
 
     assert len(asyncio.run(run())) == expected
 
@@ -193,6 +193,45 @@ def test_video_arriving_in_pieces_is_still_recognised(offline):
         return response
 
     assert _validate([("/a.ts", slow)], "/a.ts").detail == "notice_slate=teste"
+
+
+def _in_pieces(*pieces, pause=0.05):
+    """Playlist que o servidor manda aos pedaços."""
+
+    async def handler(request):
+        response = web.StreamResponse(
+            headers={"Content-Type": "application/vnd.apple.mpegurl"}
+        )
+        await response.prepare(request)
+        for piece in pieces:
+            await response.write(piece.encode())
+            await asyncio.sleep(pause)
+        return response
+
+    return handler
+
+
+def test_playlist_that_stopped_at_the_header_still_shows_the_slate():
+    route = _in_pieces("#EXTM3U\n#EXT-X-VERSION:3\n", f"#EXTINF:5,\n{TAKEDOWN}\n")
+    result = _validate([("/m.m3u8", route)], "/m.m3u8")
+    assert result.detail == "notice_slate=servico_encerrado"
+
+
+def test_segment_address_cut_in_half_is_not_a_false_404():
+    route = _in_pieces("#EXTM3U\n#EXTINF:5,\n/seg", "mento.ts\n")
+    routes = [("/m.m3u8", route), ("/segmento.ts", _ts(b"G" * 5000))]
+    result = _validate(routes, "/m.m3u8")
+    assert result.ok, result.detail
+
+
+def test_playlist_that_never_ends_is_judged_by_its_whole_lines():
+    # O prazo vence com a segunda linha pela metade; vale a primeira.
+    route = _in_pieces(
+        "#EXTM3U\n#EXTINF:5,\n/a.ts\n#EXTINF:5,\n/me", "tade.ts", pause=2
+    )
+    routes = [("/m.m3u8", route), ("/a.ts", _ts(b"G" * 5000))]
+    result = _validate(routes, "/m.m3u8")
+    assert result.ok, result.detail
 
 
 # ── classe, descanso e segunda leitura ─────────────────────────────────────
