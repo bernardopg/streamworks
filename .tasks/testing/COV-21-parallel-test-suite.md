@@ -1,7 +1,7 @@
 ---
 id: COV-21
 title: "Suíte Python em paralelo e ciclo de teste curto"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: COV-00
 priority: High
@@ -25,7 +25,7 @@ A suíte completa leva mais de 6 minutos num núcleo só, e o ciclo local repete
 
 - [x] Mesmo número de testes e mesma cobertura do modo serial, em 5 execuções seguidas sem falha. — `9abf4b4`: 6210 aprovados e 3 pulados nas seis execuções, nenhuma diferença por arquivo (Notas).
 - [x] Tempo antes e depois registrado aqui; alvo de 2 minutos em 8 núcleos. — 104 a 115 s em 4 núcleos; em 8 núcleos não foi medido (Notas).
-- [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
+- [x] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`. — PR #340.
 
 ## Notas
 
