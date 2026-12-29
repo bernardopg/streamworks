@@ -236,6 +236,14 @@ it('persiste a geometria e a bandeja e só permite fechar de verdade ao sair', a
   expect(preventDefault).toHaveBeenCalledTimes(2)
 })
 
+it('janela escondida logo depois de abrir não reaparece sozinha', async () => {
+  const win = await boot()
+  win.emit('ready-to-show')
+  expect(win.show).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(12_000)
+  expect(win.show).toHaveBeenCalledTimes(1)
+})
+
 it('entrega links apenas uma vez e só abre HTTP(S) no shell', async () => {
   const win = await boot()
   const link = 'streamworks://addon?url=' + encodeURIComponent(media)

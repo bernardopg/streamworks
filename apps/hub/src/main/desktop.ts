@@ -212,8 +212,13 @@ export function createWindow(): void {
   if (windowState.maximized) mainWindow.maximize();
   trackWindowState(mainWindow);
 
+  // Uma vez só: depois dela, janela fora da tela é escolha de quem minimizou ou
+  // escondeu, e a rede de segurança de 12 s abaixo a traria de volta.
+  let revealed = false;
   const revealWindow = (): void => {
-    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isVisible()) return;
+    if (revealed || !mainWindow || mainWindow.isDestroyed()) return;
+    revealed = true;
+    if (mainWindow.isVisible()) return;
     mainWindow.show();
     // `boot_ready_ms` conta do início do processo até a janela visível, que é
     // o tempo que o usuário percebe — não o `ready` do Electron.
