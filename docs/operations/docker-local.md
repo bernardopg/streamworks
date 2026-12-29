@@ -194,7 +194,21 @@ No laptop:
   `STREAMWORKS_PUBLISH_ROOT` (raiz com `data/` e `playlists/`),
   `STREAMWORKS_PUBLISH_CONFIG_DIR` (a `config/` do control-room de lá) e
   `STREAMWORKS_PUBLISH_KEEP_SNAPSHOTS` (padrão 3); os tokens do `.env` não
-  entram no ambiente nem nos argumentos do rsync.
+  entram no ambiente nem nos argumentos do rsync. Com
+  `STREAMWORKS_PUBLISH_HOST_FALLBACK` (outro alias SSH do mesmo host, por
+  exemplo pela tailnet), a publicação troca de caminho quando o alias da LAN
+  não responde.
+- **Rede do notebook:** antes de `daily`, `full`, `vod`, `guide` e
+  `source-health`, `tools/ci/network_gate.py` espera a internet por até
+  3 minutos e adia o job se ela não vier ou se a conexão for limitada (ponto de
+  acesso de celular). O adiamento fica em
+  `data/run-state/network-deferred/<job>.json`, a unit termina sem erro e o
+  batimento seguinte com rede livre dispara o job. O Android e as redes
+  marcadas no NetworkManager são reconhecidos por ele; o iPhone, pelo gateway
+  fixo `172.20.10.1`. Para liberar uma rede:
+  `nmcli connection modify <nome> connection.metered no`. Para marcar outra
+  como limitada, use `yes`. Um run pedido no Hub ou no bot não passa pelo
+  porteiro.
 - **VOD:** em toda chamada, se o `vod-current.json` daqui aponta para um run
   que o host não tem, a publicação copia `manifest.json` e `vod.db` para
   `playlists/vod-snapshots/<run_id>` e só então troca o ponteiro. O

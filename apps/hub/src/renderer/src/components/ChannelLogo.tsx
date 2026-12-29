@@ -52,6 +52,8 @@ function logoSrc(logo: string): string {
   if (value.startsWith('//')) {
     return `${apiBase()}/api/logo-proxy?url=${encodeURIComponent(`https:${value}`)}`
   }
+  // ADD-10: capa de servidor remoto vem como caminho do backend.
+  if (value.startsWith('/api/')) return `${apiBase()}${value}`
   if (/^(data:image\/|blob:|file:|app:)/i.test(value)) return value
   return value
 }

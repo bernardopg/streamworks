@@ -1,7 +1,7 @@
 ---
 id: ATV-26
 title: "Fileira do Ao vivo reabre deslocada quando a ordem dos canais muda"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: ATV-00
 priority: Low
@@ -24,8 +24,8 @@ Na TV, a fileira "Esportes a seguir" muda de ordem conforme o guia anda. Ao volt
 
 - [x] Fileira que estava no começo continua no começo depois de uma mudança de ordem.
 - [x] Fileira rolada pela pessoa e o cartão focado não se movem.
-- [ ] Conferido na caixa, só por teclas.
-- [ ] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`.
+- [x] Conferido na caixa, só por teclas. — Em 2026-12-28, com o app aberto: às 04:38 o primeiro canal foi para o fim e a fileira passou a mostrar a ordem nova desde o primeiro cartão, igual à do servidor.
+- [x] Gates do `AGENTS.md` verdes e merge no `main` com o `CI ok`. — PR #324.
 
 ## Notas
 

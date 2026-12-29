@@ -368,6 +368,37 @@ aparelhos MAG.
 
 O recurso foi testado com um portal sintético, não com um de verdade.
 
+## Seu servidor: Jellyfin, Emby, Plex ou WebDAV
+
+Em **Configurações → Addons → Conectar Jellyfin, Emby, Plex ou WebDAV**. As
+bibliotecas de filmes e séries viram fileiras no Cinema e entram na busca.
+
+| Servidor | O que informar |
+| --- | --- |
+| Jellyfin / Emby | endereço e usuário com senha, ou uma chave de API (com o nome do usuário, se houver mais de um) |
+| Plex | gere o código, digite-o em [plex.tv/link](https://plex.tv/link) e escolha o servidor. O código vale até 15 minutos |
+| WebDAV | endereço da pasta de vídeos e usuário com senha, um token, ou nada se ela for aberta |
+
+- **Servidor na rede local ou em `http`:** libere o host antes, como em
+  [Addon na rede local](#addon-na-rede-local). No Plex, libere o IP dele.
+- **Testar** confere sem salvar. No cartão, a tomada testa de novo, a chave troca
+  a credencial (quando o token vence; as capas já salvas nos favoritos param de abrir) e a lixeira remove tudo, com a credencial.
+- **Progresso:** o ponto em que você parou vai para o Jellyfin, o Emby ou o Plex
+  ao pausar e ao fechar. O StreamWorks ainda não lê a posição que está lá.
+- **Conversão:** o que o navegador não toca é convertido pelo servidor de origem.
+  WebDAV só guarda arquivos: prefira MP4 com H.264 e AAC.
+- **Nomes no WebDAV:** `Nome (2015).mp4` vira filme e `Série S01E02.mkv`, ou
+  `Série/Season 01/S01E02.mkv`, vira episódio. Legenda com o mesmo nome
+  (`Nome (2015).pt.srt`) aparece no player. A pasta é relida a cada 12 horas ou
+  no botão de atualizar; os limites são 6 níveis e 20 mil arquivos.
+- **SMB:** monte o compartilhamento e publique a pasta por WebDAV ou Jellyfin.
+- **Android e TV:** as fileiras aparecem sem capa, e a ficha pede para atualizar o
+  aplicativo: os títulos ainda não tocam.
+
+Plex não encerra a sessão a pedido: depois de remover, revogue o StreamWorks em
+**Aparelhos Autorizados** na sua conta. O que foi testado está em
+[Servidores remotos](../architecture/remote-servers.md#o-que-foi-conferido-e-contra-o-quê).
+
 ## Onde ficam os dados
 
 O servidor guarda os addons em `data/addons.db` (arquivo `0600`). A URL de um

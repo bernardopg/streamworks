@@ -39,6 +39,8 @@
 #
 # Configuração no .env do compose (deploy/docker/.env), sem segredos:
 #   STREAMWORKS_PUBLISH_HOST         alias SSH do host de publicação (obrigatório)
+#   STREAMWORKS_PUBLISH_HOST_FALLBACK  outro alias do mesmo host, por outra rede
+#                                    (ex.: tailnet), usado se o primeiro não responde
 #   STREAMWORKS_PUBLISH_ROOT         raiz no host com data/ e playlists/ (ex.: iptv)
 #   STREAMWORKS_PUBLISH_CONFIG_DIR   config/ montada no control-room do host
 #   STREAMWORKS_PUBLISH_KEEP_SNAPSHOTS  snapshots mantidos no host (padrão 3)
@@ -59,6 +61,7 @@ env_value() {
 }
 
 HOST="${STREAMWORKS_PUBLISH_HOST:-$(env_value STREAMWORKS_PUBLISH_HOST)}"
+FALLBACK="${STREAMWORKS_PUBLISH_HOST_FALLBACK:-$(env_value STREAMWORKS_PUBLISH_HOST_FALLBACK)}"
 REMOTE_ROOT="${STREAMWORKS_PUBLISH_ROOT:-$(env_value STREAMWORKS_PUBLISH_ROOT)}"
 REMOTE_CONFIG="${STREAMWORKS_PUBLISH_CONFIG_DIR:-$(env_value STREAMWORKS_PUBLISH_CONFIG_DIR)}"
 KEEP="${STREAMWORKS_PUBLISH_KEEP_SNAPSHOTS:-$(env_value STREAMWORKS_PUBLISH_KEEP_SNAPSHOTS)}"
@@ -143,6 +146,15 @@ complete=1
 if [ -d "${LOCAL_ROOT}/data" ] && [ -d "${LOCAL_ROOT}/logs" ]; then
   python3 "${REPO}/tools/ci/publish_status.py" --root "$LOCAL_ROOT" >/dev/null ||
     echo "$(stamp) publish_status falhou; segue com o dashboard anterior" >&2
+fi
+
+# OPS-08: fora da rede de casa o alias da LAN não responde. O recibo segue com o
+# nome principal, porque o host é o mesmo: trocar de caminho não republica tudo.
+if [ -n "$FALLBACK" ] && ! "${SSH[@]}" "$HOST" true 2>/dev/null; then
+  echo "$(stamp) host principal sem resposta; tentando o caminho alternativo" >&2
+  HOST="$FALLBACK"
+  # O deploy_host.sh, no fim, usa a mesma conexão.
+  export STREAMWORKS_PUBLISH_HOST="$HOST"
 fi
 
 # 0. Pedidos de run feitos no host passam para o runner local.

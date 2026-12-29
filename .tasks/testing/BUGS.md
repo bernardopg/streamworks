@@ -1538,5 +1538,17 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Causa confirmada: a posição segue a chave do primeiro item visível.
 - Correção (2026-12-28): `KeepRowAtStart` pede o começo da fileira quando ela
   já estava lá e o foco está fora. Regressão em `RowStartTest.kt`,
-  `rowAtTheStartStaysAtTheStart`; falta conferir na caixa
+  `rowAtTheStartStaysAtTheStart`; conferido na caixa em 2026-12-28, com a
+  ordem mudando com o app aberto
   ([ATV-26](../android/ATV-26-row-offset-after-reorder.md)).
+
+## O banner do lançador do Android TV não dizia o nome do app
+
+- Onde: `apps/android/app/src/main/res/drawable/tv_banner.xml`; visto no
+  lançador do emulador Android TV API 24, em 2026-12-28, com o APK da 1.28.0.
+- Esperado: o banner traz o nome do app, porque o lançador da TV não escreve o
+  título embaixo dele. Observado: o símbolo e três barras claras.
+- Causa confirmada: as barras eram o esboço do texto e ficaram no arquivo.
+- Correção (2026-12-28): "StreamWorks" em Space Grotesk Bold, como traçado.
+  Sem teste automático: é um desenho fixo, conferido por imagem
+  ([ATV-12](../android/ATV-12-distribution-android7.md)).

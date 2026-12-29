@@ -21,8 +21,11 @@ import catalog_v3
 import channel_index
 import control_room_server as crs
 import pytest
+import remote_plex
+import remote_servers
 from addon_registry import AddonRegistry
 from support.addon_server import MANIFEST, RESOURCES, addon_server
+from support.media_server import PASSWORD, Jellyfin, Plex, media_server
 from support.debrid_server import KEYS, READY, debrid_server
 from support.stalker_portal import MAC, stalker_portal
 from test_channel_index import _FakeGuide, _guide_cards, _programme
@@ -225,9 +228,22 @@ def test_real_responses(tmp_path, monkeypatch):
     monkeypatch.setattr(
         addon_lists, "secrets", SimpleNamespace(token_hex=lambda _size: "0123456789")
     )
+    # Chaves fixas: o exemplo do stream remoto traz um bilhete que nada abre.
+    monkeypatch.setattr(
+        remote_servers,
+        "secrets",
+        SimpleNamespace(token_hex=lambda size: ("0123456789abcdef" * 8)[: size * 2]),
+    )
+    monkeypatch.setattr(
+        remote_plex,
+        "secrets",
+        SimpleNamespace(token_urlsafe=lambda _size: "login-sintetico"),
+    )
     with (
         addon_server() as (base, _),
         stalker_portal() as portal,
+        media_server(Jellyfin()) as media,
+        media_server(Plex()) as plex,
         debrid_server() as debrid,
         server_for(Catalog(card)) as (port, _store),
     ):
@@ -253,7 +269,9 @@ def test_real_responses(tmp_path, monkeypatch):
 
         lists = addon_lists.ListStore(tmp_path, clock=clock)
         monkeypatch.setattr(crs, "_ADDON_LISTS", (tmp_path, lists))
-        fetch = lists.wrap(fetch)
+        servers = remote_servers.RemoteServers(tmp_path, clock=clock, plex_tv=plex.url)
+        monkeypatch.setattr(crs, "_REMOTE_SERVERS", (tmp_path, servers))
+        fetch = servers.wrap(lists.wrap(fetch))
         registry = AddonRegistry(tmp_path, fetch=fetch, clock=clock)
         hub = addon_hub.AddonHub(
             registry,
@@ -519,6 +537,37 @@ def test_real_responses(tmp_path, monkeypatch):
                 name="addons-streams-portal",
             )["streams"]
             assert stream["expires"] is True
+            # ADD-10: servidor remoto; o stream é um caminho do próprio servidor.
+            form = {
+                "kind": "jellyfin",
+                "name": "Casa",
+                "url": media.url,
+                "username": "Ana",
+                "password": PASSWORD,
+            }
+            capture("addons/servers/test", form)
+            server = capture("addons/servers", form)["addon"]["id"]
+            login = {"id": server, "username": "Ana", "password": PASSWORD}
+            capture("addons/servers/login", login)
+            # O Hub declara que abre o proxy; o aplicativo Android ainda não.
+            shelf = f"addons/catalog/{server}/movie/v1"
+            listed = capture(f"{shelf}?remote=1", name="addons-catalog-remote")
+            assert listed["items"][0]["poster"].startswith(remote_servers.ROUTE)
+            older = capture(shelf, name="addons-catalog-remote-older")
+            assert older["items"][0]["poster"] == ""
+            title = f"addons/streams/movie/{listed['items'][0]['id']}"
+            (refused,) = capture(title, name="addons-streams-remote-older")["streams"]
+            assert refused["playable"] is False and "url" not in refused
+            (stream,) = capture(f"{title}?remote=1", name="addons-streams-remote")[
+                "streams"
+            ]
+            playing = {"stream": stream["url"], "position": 90, "duration": 600}
+            capture("addons/progress", {**playing, "event": "pause"})
+            capture("addons", name="addons-with-servers")
+            flow = {"flow": capture("addons/servers/plex/start", {})["flow"]}
+            plex.linked = True
+            capture("addons/servers/plex/status", flow)
+            capture("addons/servers/plex/cancel", flow)
             pair = capture("addons/pair", {})
             ticket = {"ticket": pair["ticket"]}
             capture("addons/pair/status", ticket)
@@ -538,6 +587,7 @@ def test_real_responses(tmp_path, monkeypatch):
 
 # Cada exceção identifica uma rota, sem liberar famílias inteiras por prefixo.
 EXCEPTIONS = {
+    "addons/remote": "fluxo binário de mídia de servidor remoto",
     "secrets": "conferida ao vivo contra o item de secrets-revoke.json",
     "logo-proxy": "imagem binária",
     "addons/torrent": "fluxo binário de mídia",
