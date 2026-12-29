@@ -36,6 +36,12 @@ SECRETS = {
             ("TORBOX_API_KEY", "TorBox"),
         )
     },
+    # ADD-21: endereço, e não senha, mas diz onde fica uma máquina da rede.
+    "ACESTREAM_ENGINE_URL": (
+        "Motor AceStream",
+        "Endereço do seu motor AceStream, como http://maquina:6878.",
+        "immediate",
+    ),
     CATALOG: ("Catálogo", "Tokens de leitura separados por vírgula.", "immediate"),
     CONTROL: (
         "Controle",

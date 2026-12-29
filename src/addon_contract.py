@@ -47,7 +47,9 @@ BASE_TYPES = ("movie", "series", "channel", "tv")
 SECTION_TYPES = cinema_sections.IDS
 TYPES = BASE_TYPES + SECTION_TYPES
 CATALOG_EXTRAS = ("search", "genre", "skip")
-STREAM_KINDS = ("url", "infoHash", "externalUrl", "ytId")
+STREAM_KINDS = ("url", "infoHash", "externalUrl", "ytId", "acestream", "nzb")
+#: Tipos que só tocam depois de um resolvedor do servidor (ADD-21).
+RESOLVED_KINDS = ("acestream", "nzb")
 #: Base dos addons internos (listas do usuário) e a página que eles servem.
 #: O protocolo não diz o tamanho da página de um addon de fora; o dos
 #: internos é conhecido, então o agregador sabe quando a fileira acabou.
@@ -62,6 +64,7 @@ INTERNAL_PAGE_SIZE = 100
 _ID_RE = re.compile(r"^[A-Za-z0-9._|:@+~-]{3,128}$")
 _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]{1,64})?$")
 _INFO_HASH_RE = re.compile(r"^(?:[0-9a-fA-F]{40}|[A-Za-z2-7]{32})$")
+_ACESTREAM_RE = re.compile(r"acestream://([0-9a-f]{40})/?", re.IGNORECASE)
 _YOUTUBE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _LANG_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]+")
@@ -703,15 +706,35 @@ def parse_clear_key(text: object) -> dict[str, str]:
     return clear_keys(pairs)
 
 
+def acestream_id(item: Mapping[str, Any]) -> str:
+    """Id de ``acestream://<40 hexadecimais>``, em minúsculas; senão, vazio.
+
+    O protocolo não tem campo próprio: addons da comunidade usam ``url``, e
+    ``externalUrl`` é o lugar do que abre em outro aplicativo.
+    """
+    for field in ("url", "externalUrl"):
+        value = item.get(field)
+        match = (
+            _ACESTREAM_RE.fullmatch(value.strip()) if isinstance(value, str) else None
+        )
+        if match:
+            return match.group(1).lower()
+    return ""
+
+
 def classify_stream(item: object) -> str:
-    """``url``, ``infoHash``, ``externalUrl``, ``ytId`` ou vazio (inválido)."""
+    """Um de ``STREAM_KINDS``, ou vazio (inválido)."""
     if not isinstance(item, dict):
         return ""
     if _http_url(item.get("url")):
         return "url"
+    if acestream_id(item):
+        return "acestream"
     info_hash = item.get("infoHash")
     if isinstance(info_hash, str) and _INFO_HASH_RE.fullmatch(info_hash):
         return "infoHash"
+    if _http_url(item.get("nzbUrl")):
+        return "nzb"
     if _http_url(item.get("externalUrl")):
         return "externalUrl"
     yt_id = item.get("ytId")
@@ -770,6 +793,18 @@ def parse_stream(item: object) -> dict[str, Any] | None:
         )
     elif kind == "externalUrl":
         stream["external_url"] = _http_url(item.get("externalUrl"))
+    elif kind == "acestream":
+        stream["ace_id"] = acestream_id(item)
+        # O motor entrega HLS.
+        stream["web_ready"] = True
+    elif kind == "nzb":
+        # ADD-21: o agregador troca a URL, que costuma levar a chave do
+        # indexador, por um id. ``servers`` traz senha de Usenet e é ignorado.
+        stream["nzb_url"] = _http_url(item.get("nzbUrl"))
+        stream["web_ready"] = not (
+            stream["not_web_ready"]
+            or stream["filename"].lower().endswith(_NOT_WEB_SUFFIXES)
+        )
     else:
         stream["yt_id"] = str(item["ytId"])
     return stream

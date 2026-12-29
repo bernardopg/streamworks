@@ -26,10 +26,12 @@ from http import HTTPStatus
 from typing import Any
 from urllib.parse import quote, unquote
 
+import addon_acestream
 import addon_contract
 import addon_debrid
 import addon_fetch
 import addon_late
+import addon_resolvers
 import addon_torrent
 import cinema_sections
 from addon_contract import AddonContractError
@@ -90,12 +92,15 @@ class AddonHub:
         stream_guard: Callable[[str], bool] = addon_fetch.stream_url_allowed,
         torrent: addon_torrent.TorrentEngine | None = None,
         debrid: addon_debrid.DebridDesk | None = None,
+        acestream: addon_acestream.AceEngine | None = None,
     ) -> None:
         self.registry = registry
         #: Motor de torrent do servidor (ADD-08); sem ele, ``infoHash`` não toca.
         self.torrent = torrent
         #: Contas debrid do usuário (ADD-07); sem chave, nada muda nos streams.
         self.debrid = debrid
+        #: AceStream e NZB (ADD-21): só tocam pelo que o usuário configurou.
+        self.resolvers = addon_resolvers.Resolvers(acestream, debrid)
         self._fetch = fetch
         self._clock = clock
         self._stream_guard = stream_guard
@@ -111,6 +116,7 @@ class AddonHub:
             pool, self._pool = self._pool, None
         if pool is not None:
             pool.shutdown(wait=True)
+        self.resolvers.close()
 
     def _executor(self) -> ThreadPoolExecutor:
         with self._pool_lock:
@@ -610,7 +616,10 @@ class AddonHub:
         def rank(item: Mapping[str, Any]) -> int:
             # HTTP direto; debrid em cache, que é HTTP com um passo a mais; e o
             # que demora a começar: motor de torrent (que ainda gasta a banda
-            # de casa) e debrid que só responde pedindo.
+            # de casa) e debrid que só responde pedindo. AceStream vem depois,
+            # com o que abre fora do app: ele nunca é a escolha automática.
+            if item["kind"] in addon_contract.RESOLVED_KINDS:
+                return addon_resolvers.rank(item)
             if item["kind"] != "infoHash":
                 return 0 if item["playable"] else 3
             if "debrid" in item:
@@ -632,6 +641,11 @@ class AddonHub:
             if self.debrid
             else {}
         )
+        pending = self.resolvers.offers(
+            [stream for _addon, _status, found in answers for stream in found or []],
+            reachable,
+            _PRIVATE_REASON,
+        )
         for addon, status, found in answers:
             reports.append(self._report(addon, status, len(found or [])))
             adult_addon = bool(addon.manifest.get("adult")) and addon.adult_allowed
@@ -643,6 +657,8 @@ class AddonHub:
                     continue
                 reason = _TORRENT_REASON if stream["kind"] == "infoHash" else ""
                 playable = stream["kind"] == "url"
+                if stream["kind"] in addon_contract.RESOLVED_KINDS:
+                    stream, reason = pending(stream)
                 if stream.get("info_hash") in offers:
                     offer = offers[stream["info_hash"]]
                     reason = _DEBRID_REASON if offer else _UNCACHED_REASON
@@ -797,6 +813,8 @@ def handle_get(
         if parts == ["debrid"]:
             desk = hub.debrid or addon_debrid.DebridDesk(lambda _key: "")
             return HTTPStatus.OK, desk.public()
+        if parts == ["acestream"]:
+            return HTTPStatus.OK, hub.resolvers.engine.public()
         if parts == ["search"]:
             return HTTPStatus.OK, hub.search(_first(query, "q"), owned=local_titles)
         if len(parts) == 4 and parts[0] == "catalog":
