@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import { homedir } from 'node:os'
@@ -27,14 +27,9 @@ let origin: FallbackOrigin | undefined
 let log = ''
 let native: Server | undefined
 const nativeRequests: string[] = []
+let launches = 0
 
-test.afterEach(async ({ browserName: _browserName }, testInfo) => {
-  if (testInfo.status !== testInfo.expectedStatus) {
-    await testInfo.attach('hub.log', { body: log, contentType: 'text/plain' })
-    console.log(log.slice(-6000))
-  }
-  await close()
-})
+test.afterEach(close)
 test.beforeAll(async () => {
   // Hub nativo de mentira: compatível, então seria reaproveitado sem o isolamento.
   native = createServer((req, res) => {
@@ -45,6 +40,8 @@ test.beforeAll(async () => {
   await new Promise<void>((done, fail) => native!.once('error', fail).listen(nativePort, '127.0.0.1', done))
 })
 test.afterAll(async () => {
+  // Só limpeza: um Hub que não fechou já reprovou o teste em close().
+  spawnSync('flatpak', ['kill', id])
   await origin?.close()
   native?.close()
 })
@@ -52,8 +49,17 @@ test.afterAll(async () => {
 async function open(): Promise<Page> {
   log = ''
   hub = spawn('flatpak', ['run', id, `--remote-debugging-port=${debugPort}`], { stdio: ['ignore', 'pipe', 'pipe'] })
-  hub.stdout?.on('data', chunk => { log += String(chunk) })
-  hub.stderr?.on('data', chunk => { log += String(chunk) })
+  // Um arquivo por abertura e por saída; o workflow os publica quando falha.
+  launches += 1
+  mkdirSync('test-results', { recursive: true })
+  for (const name of ['stdout', 'stderr'] as const) {
+    const file = join('test-results', `hub-${launches}-${name}.log`)
+    appendFileSync(file, '')
+    hub[name]!.on('data', chunk => {
+      log += String(chunk)
+      appendFileSync(file, chunk)
+    })
+  }
   // Só conecta com a janela já no endereço final: o Electron não anuncia ao
   // Playwright a janela criada depois da conexão.
   await expect.poll(async () => {
@@ -67,23 +73,27 @@ async function open(): Promise<Page> {
   return page
 }
 
-/** Fecha pela janela, como a pessoa, e confere que o backend não fica para trás. */
+const running = () => spawnSync('ps', ['-eo', 'pid=,args='], { encoding: 'utf8' }).stdout.split('\n')
+  .map(line => line.trim()).filter(line => /^\d+ \/app\/streamworks-hub\//.test(line))
+
+/** Fecha pela janela, como a pessoa. Processo que fica para trás reprova. */
 async function close() {
   if (!hub) return
-  const exited = new Promise(done => hub!.once('exit', done))
-  if (hub.exitCode === null) {
-    await browser?.contexts()[0]?.pages()[0]?.evaluate('window.electron.windowClose()').catch(() => {})
-    const timer = setTimeout(() => spawnSync('flatpak', ['kill', id]), 15_000)
-    await exited
-    clearTimeout(timer)
-  }
+  const [closing, connection] = [hub, browser]
   hub = browser = undefined
-  await expect.poll(() => fetch(`${backend}/api/state`).then(() => 'no ar', () => 'encerrado')).toBe('encerrado')
+  // Fechar a janela derruba a própria conexão que leva o pedido.
+  await connection?.contexts()[0]?.pages()[0]?.evaluate('window.electron.windowClose()').catch(() => {})
+  await expect.poll(() => closing.exitCode ?? closing.signalCode, { timeout: 15_000, message: 'o Hub encerrou sozinho' }).toBe(0)
+  // O processo sai antes de o Playwright saber. Sem esta espera, ele encerra o
+  // trace de um contexto que ainda consta como aberto e reprova o teste.
+  await expect.poll(() => connection?.isConnected() ?? false).toBe(false)
+  await expect.poll(running, { message: 'nenhum processo ficou para trás' }).toEqual([])
 }
 
 const proc = (pid: number, file: string) => readFileSync(`/proc/${pid}/${file}`, 'utf8')
 /** O kernel mostra as interfaces da rede em que o processo está. */
 const interfaces = (pid: number) => [...proc(pid, 'net/dev').matchAll(/^\s*([^:\s]+):/gm)].map(match => match[1])
+const profile = () => join(config, readdirSync(config).find(name => existsSync(join(config, name, 'workspace')))!)
 const seccompFilters = (pid: number) => Number(/^Seccomp_filters:\s+(\d+)/m.exec(proc(pid, 'status'))?.[1])
 
 test('abre a janela com o backend do pacote e avisa os limites do sandbox', async () => {
@@ -101,8 +111,7 @@ test('abre a janela com o backend do pacote e avisa os limites do sandbox', asyn
 
 test('o Chromium mantém o próprio sandbox, sem a rede do app', async () => {
   await open()
-  const processes = spawnSync('ps', ['-eo', 'pid=,args='], { encoding: 'utf8' }).stdout.split('\n')
-    .filter(line => line.includes('/app/streamworks-hub/')).map(line => line.trim())
+  const processes = running()
   expect(processes.length).toBeGreaterThan(0)
   expect(processes.filter(line => line.includes('--no-sandbox'))).toEqual([])
   const renderer = processes.find(line => line.includes('--type=renderer'))
@@ -125,8 +134,7 @@ test('canal coletado pela tela toca, também o que precisa de conversão', async
       `#EXTINF:-1 tvg-id="${format}.br" tvg-name="${name}" tvg-country="BR" group-title="Esportes",${name}\n${url}/${format}/${format}/index.m3u8\n`).join(''))
     return true
   })
-  const profile = readdirSync(config).find(name => existsSync(join(config, name, 'workspace')))
-  const workspace = join(config, profile!, 'workspace')
+  const workspace = join(profile(), 'workspace')
   for (const [file, text] of Object.entries({
     'sources.txt': `sintetica|${url}/lista.m3u|country/br/test|lista do teste\n`,
     'source_allowlist.txt': '127.0.0.1\n', 'discovery_seeds.txt': '', 'epgs.txt': '', 'filters.txt': '',
@@ -152,5 +160,30 @@ test('canal coletado pela tela toca, também o que precisa de conversão', async
     }), { timeout: 30_000, message: name }).toBe(engine)
     await page.mouse.move(400, 300)
     await page.getByLabel('Fechar player', { exact: true }).click()
+  }
+})
+
+test('porta tomada e escolha que não pode ser gravada não levam a outro backend', async () => {
+  const taken = new URL(backend)
+  const requests: string[] = []
+  const other = createServer((req, res) => {
+    requests.push(req.url ?? '')
+    res.end('{"ok":true}')
+  })
+  await new Promise<void>((done, fail) => other.once('error', fail).listen(Number(taken.port), '127.0.0.1', done))
+  const saved = join(profile(), 'backend-port')
+  rmSync(saved)
+  // Uma pasta no lugar do arquivo faz a leitura e a gravação falharem.
+  mkdirSync(saved)
+  try {
+    const page = await open()
+    expect([taken.origin, `http://127.0.0.1:${nativePort}`]).not.toContain(backend)
+    // Os dados deste Flatpak, e não os de outra instalação.
+    await page.evaluate(() => { location.hash = '#/live/esportes' })
+    await expect(page.getByRole('button', { name: /Assistir Canal Comum/ }).first()).toBeVisible()
+    expect(requests).toEqual([])
+    expect(nativeRequests).toEqual([])
+  } finally {
+    other.close()
   }
 })
