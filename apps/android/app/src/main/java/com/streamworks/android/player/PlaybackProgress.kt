@@ -7,19 +7,27 @@ import java.security.MessageDigest
 
 internal fun playbackHash(key: String) = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
 
-/** Só hash da chave, posição, duração e data; nenhum segredo ou título é persistido neste histórico. */
+/** Fontes antigas continuam identificadas só pelo hash, nunca pela URL. */
 internal class PlaybackProgress(
     private val preferences: SharedPreferences,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     constructor(context: Context) : this(context.getSharedPreferences("streamworks_vod_progress", Context.MODE_PRIVATE))
 
+    val shared = SharedProgress(preferences)
+
     private fun position(hash: String) = preferences.getLong(hash, 0).coerceAtLeast(0)
     private fun duration(hash: String) = preferences.getLong(hash + DURATION, 0)
     /** Zero nos registros até a 1.26, que não tinham data. */
     private fun savedAt(hash: String) = preferences.getLong(hash + SAVED_AT, 0)
 
-    fun read(key: String): Long = position(playbackHash(key))
+    fun read(key: String, aliases: List<String> = emptyList()): Long {
+        val old = latestHash(key, aliases)
+        return newest(key, aliases, old)?.point ?: old?.let(::position) ?: 0
+    }
+
+    private fun newest(key: String, aliases: List<String>, old: String?) =
+        shared.latest(listOf(key) + aliases)?.takeIf { old == null || it.stamp >= savedAt(old) }
 
     /**
      * Posição do título [key], que pode estar guardada por uma das fontes
@@ -38,14 +46,17 @@ internal class PlaybackProgress(
 
     /** Ler a vitrine não deve adotar nem regravar o progresso de outra fonte. */
     fun fraction(key: String, aliases: List<String>): Float? {
-        val hash = latestHash(key, aliases) ?: return null
-        val total = duration(hash)
-        val point = position(hash)
+        val hash = latestHash(key, aliases)
+        val record = newest(key, aliases, hash)
+        val total = record?.durationMs ?: hash?.let(::duration) ?: return null
+        val point = record?.point ?: hash?.let(::position) ?: return null
         return if (point > 0 && point < total) point.toFloat() / total else null
     }
 
     fun claim(key: String, aliases: List<String>): Long {
-        val found = latestHash(key, aliases) ?: return 0
+        val found = latestHash(key, aliases)
+        newest(key, aliases, found)?.let { return it.point }
+        if (found == null) return 0
         val own = playbackHash(key)
         if (found != own) preferences.edit {
             putLong(own, position(found))
@@ -61,7 +72,13 @@ internal class PlaybackProgress(
      * de "fora do ar", trailer) e não mexe no ponto do filme. Só a proporção
      * não basta: uma duração salva errada recusaria para sempre a certa.
      */
-    fun save(keys: List<String>, position: Long, duration: Long) {
+    fun save(keys: List<String>, position: Long, duration: Long, flush: Boolean = true) {
+        val id = progressId(keys.first())
+        if (id != null) {
+            val changed = shared.save(id, position, duration, now(), keys.drop(1))
+            if (changed || flush) SharedProgress.request(flush)
+            return
+        }
         val hashes = keys.map(::playbackHash).distinct()
         if (duration < NOTICE_MAX_MS && duration < duration(hashes.first()) / 2) return
         val date = now()

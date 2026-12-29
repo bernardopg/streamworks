@@ -310,22 +310,24 @@ Confira com uma conta real, antes de anunciar o recurso:
 
 ## App Android
 
-O app não mudou e continua compatível. Ele lê `favorites` e `history`, ignora os
-campos que não conhece e devolve o documento que acabou de ler
-(`PreferencesDocument.build`), então `progress` volta intacto; se outro aparelho
-gravou nesse meio-tempo, a mesclagem por título descarta a cópia antiga. O
-documento cabe no limite de 2 MiB da leitura dele.
+O Android usa a mesma sincronização de favoritos e recentes para buscar o
+progresso ao entrar no app, ao voltar e a cada 60 s em primeiro plano.
+A ficha e o player consultam o ponto local mais novo entre título e fontes.
+O id local `vod:vod_…` vira `vod_…`. Para um episódio de addon, o tipo
+`series` da consulta de fontes vira `episode` na chave do progresso.
 
-Para sincronizar o progresso o app precisará:
+Durante a reprodução, o player salva no aparelho a cada 5 s. A posição e a
+indicação de envio pendente ficam na mesma edição das preferências locais.
+Só as mudanças vão no POST de `progress`, com intervalo de 20 s durante a
+reprodução. Pausar, sair, trocar de título e ir para segundo plano antecipam
+o envio. Sem rede ou com servidor sem `progress`, o ponto fica no aparelho
+para a próxima sincronização compatível. O documento antigo continua levando
+`vod_progress` e os campos desconhecidos.
 
-1. ler `progress` e gravar com `POST /api/preferences {"progress": {…}}` (mesmo
-   token e escopo `preferences`, já aberto no gateway);
-2. usar as chaves acima: `vod:vod_…` vira `vod_…`, e título de addon é
-   `addon:<movie|episode>:<id>`;
-3. tirar da lista com `deleted`, nunca omitindo o título;
-4. gravar com marca maior que a do registro conhecido, adotar a da resposta e
-   desempatar pela ordem de `tests/fixtures/progress-order.json`;
-5. guardar a `revision` lida, enviá-la no `POST` e mesclar a lista quando a
-   resposta for `saved: false`. Até lá, um Android atrasado ainda troca a lista
-   inteira;
-6. aceitar item de histórico sem `url`, para ela poder sair do documento.
+A partir de 95% o título fica concluído. Voltar aos primeiros 5 s de um
+título em andamento grava uma exclusão. Uma resposta que corrige o relógio
+vale apenas para a versão enviada. Se o player avançou enquanto esperava,
+o ponto novo continua pendente. Canais ao vivo não entram no mapa.
+
+Continuam pendentes no Android a mesclagem de favoritos por `revision` e a
+leitura de itens de histórico sem `url`.

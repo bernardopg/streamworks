@@ -18,7 +18,7 @@ Continuar assistindo em qualquer aparelho e, para quem usa, scrobble em serviço
 ## Passos de implementação
 
 - [x] Progresso de VOD e de títulos de addon no documento de preferências sincronizado (`src/watch_progress.py`, campo `progress`), no Hub e na PWA.
-- [ ] Android: ler e gravar o progresso pelo contrato de [library-sync.md](../../docs/architecture/library-sync.md).
+- [x] Android: ler e gravar o progresso pelo contrato de [library-sync.md](../../docs/architecture/library-sync.md).
 - [x] Trakt e SIMKL: login por código de dispositivo, scrobble de início/pausa/fim, lista "para assistir" (`src/tracking.py`), provados contra serviço sintético.
 - [x] Fileira "Próximos episódios" a partir do progresso.
 - [x] Exportar e importar a biblioteca (JSON) e a lista de addons.
@@ -41,3 +41,23 @@ Desenho, decisões e limites em [library-sync.md](../../docs/architecture/librar
   a correção.
 - Os recentes ainda sincronizam a URL do filme e do addon: tirá-la faria o app
   Android 1.28 apagá-los. Registrado em [BUGS.md](../testing/BUGS.md).
+
+- 2026-12-29, Android, JVM. `SharedProgressTest` confere os exemplos de
+  preferências e os desempates nas duas ordens. O servidor sintético
+  interrompe a resposta da pausa, o cliente recriado reenvia e o segundo
+  retoma em 42,1 s. `CatalogViewModelTest` cobre a rota compartilhada,
+  `ResumePointTest` a ficha aberta e `PlaybackControllerPlaybackTest` a
+  retomada no player, a saída após exclusão remota e o canal ao vivo.
+  A prova entre aparelhos físicos e as medições continuam pendentes.
+
+### Prova em aparelhos (pendente)
+
+1. Parear celular e TV com o mesmo servidor isolado, catálogo, addon e
+   vídeos sintéticos. Pausar um filme em 01:12 no celular, voltar à TV e
+   conferir o ponto na ficha e no primeiro quadro do player.
+2. Repetir da TV para o celular com episódio e título de addon. Sem rede,
+   pausar, sair e reabrir o app. Conferir o ponto local, religar a rede e
+   verificar a retomada no outro aparelho.
+3. Concluir um título e remover outro no Hub isolado. Reconectar o aparelho
+   atrasado e conferir que nenhum ponto voltou. Tocar um canal ao vivo e
+   verificar que o mapa de progresso não mudou.

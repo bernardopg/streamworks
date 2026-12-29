@@ -26,8 +26,7 @@ import java.util.concurrent.TimeUnit
  * HUB-F5-ANDROID: favoritos e recentes compartilhados com o Hub.
  *
  * O documento é o mesmo `/api/preferences` da PWA/Electron (última escrita
- * vence por `updated_at` em ms). O Android lê e grava só `favorites` e
- * `history`; `vod_progress` e campos desconhecidos voltam intactos.
+ * vence por `updated_at` em ms). O progresso tem marca própria por título.
  */
 data class RemotePreferences(
     val updatedAt: Long,
@@ -141,7 +140,18 @@ class PreferencesSyncClient(
     suspend fun push(document: JsonObject): JsonObject =
         call(buildJsonObject { put("preferences", document) })
 
-    private suspend fun call(payload: JsonObject?): JsonObject = withContext(Dispatchers.IO) {
+    internal suspend fun syncProgress(document: JsonObject, store: com.streamworks.android.player.SharedProgress) =
+        withContext(Dispatchers.IO) {
+            val remote = document["progress"] as? JsonObject ?: return@withContext
+            store.merge(remote)
+            val sent = store.pending()
+            if (sent.isNotEmpty()) {
+                val accepted = call(buildJsonObject { put("progress", sent) }, "progress")
+                store.merge(accepted, sent)
+            }
+        }
+
+    private suspend fun call(payload: JsonObject?, field: String = "preferences"): JsonObject = withContext(Dispatchers.IO) {
         val token = validatedHttpToken(bearer())
         if (token.isBlank()) throw PreferencesUnauthorized("Sem token do aparelho")
         val builder = Request.Builder().url(url).header("Authorization", "Bearer $token")
@@ -170,7 +180,7 @@ class PreferencesSyncClient(
             val body = output.toByteArray().toString(Charsets.UTF_8)
             val root = json.parseToJsonElement(body).jsonObject
             check(root["ok"]?.jsonPrimitive?.booleanOrNull == true) { "Resposta recusada ou incompatível" }
-            root["preferences"]?.jsonObject ?: error("Resposta sem preferências")
+            root[field]?.jsonObject ?: error("Resposta sem $field")
         }
     }
 

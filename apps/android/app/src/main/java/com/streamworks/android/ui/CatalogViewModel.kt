@@ -47,6 +47,9 @@ import com.streamworks.android.data.PreferencesDocument
 import com.streamworks.android.data.PreferencesSyncClient
 import com.streamworks.android.data.PreferencesUnauthorized
 import kotlinx.coroutines.async
+import com.streamworks.android.player.PlaybackProgress
+import com.streamworks.android.player.SharedProgress
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -60,6 +63,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -287,6 +291,7 @@ class CatalogViewModel internal constructor(
     /** HUB-F5-ANDROID: último resultado da sincronização de favoritos/recentes. */
     private val _preferencesSync = MutableStateFlow<String?>(null)
     val preferencesSync: StateFlow<String?> = _preferencesSync.asStateFlow()
+    private val playbackProgress = PlaybackProgress(app)
     private val preferencesMutex = Mutex()
     private var preferencesBlockedForToken = false
 
@@ -345,21 +350,30 @@ class CatalogViewModel internal constructor(
         val base = controlRoomUrl.value
         if (base.isBlank() || preferencesBlockedForToken) return@launch
         preferencesMutex.withLock {
+            if (preferencesBlockedForToken || base != controlRoomUrl.value) return@withLock
             runCatching {
-                val client = PreferencesSyncClient(base, { repo.catalogCredentials.bearerToken() })
-                val remote = PreferencesDocument.parse(client.fetch())
-                when (PreferencesDocument.decide(prefs.updatedAt.value, remote)) {
+                // Uma troca de servidor entre GET e POST não pode mandar a
+                // credencial nova para o endereço anterior.
+                val token = kotlinx.coroutines.withContext(Dispatchers.IO) { repo.catalogCredentials.bearerToken() }
+                val client = PreferencesSyncClient(base, { token })
+                val remote = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    PreferencesDocument.parse(client.fetch())
+                }
+                var document = remote.raw
+                val message = when (PreferencesDocument.decide(prefs.updatedAt.value, remote)) {
                     PreferencesDecision.ADOPT_REMOTE -> {
                         prefs.adoptRemote(remote.favorites, remote.history, remote.updatedAt)
                         "Favoritos atualizados a partir do Hub"
                     }
                     PreferencesDecision.PUSH_LOCAL -> {
-                        val sent = client.push(
-                            PreferencesDocument.build(
-                                remote.raw, prefs.updatedAt.value, prefs.favorites.value, prefs.history.value,
-                            ),
-                        )
-                        val accepted = PreferencesDocument.parse(sent)
+                        val stamp = prefs.updatedAt.value
+                        val favorites = prefs.favorites.value
+                        val history = prefs.history.value
+                        val accepted = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                            val payload = PreferencesDocument.build(remote.raw, stamp, favorites, history)
+                            PreferencesDocument.parse(client.push(payload))
+                        }
+                        document = accepted.raw
                         if (accepted.updatedAt > prefs.updatedAt.value) {
                             prefs.adoptRemote(accepted.favorites, accepted.history, accepted.updatedAt)
                         }
@@ -367,6 +381,8 @@ class CatalogViewModel internal constructor(
                     }
                     PreferencesDecision.IN_SYNC -> "Favoritos em dia com o Hub"
                 }
+                client.syncProgress(document, playbackProgress.shared)
+                message
             }.onSuccess { message ->
                 _preferencesSync.value = message
                 DiagnosticsLogger.log("preferences", "synced")
@@ -389,11 +405,27 @@ class CatalogViewModel internal constructor(
         )
     }
 
-    init {
+    internal val libraryVisible = MutableStateFlow(false)
+
+    init { observePreferences() }
+
+    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+    private fun observePreferences() {
         // Mudança local de favoritos/recentes envia ao Hub com debounce; o
         // primeiro valor (estado carregado do disco) não dispara envio.
         viewModelScope.launch {
-            prefs.updatedAt.drop(1).debounce(2_000).collect { syncPreferences() }
+            kotlinx.coroutines.flow.merge(
+                prefs.updatedAt.drop(1).debounce(2_000).map { Unit },
+                SharedProgress.requests,
+                libraryVisible.flatMapLatest { visible ->
+                    kotlinx.coroutines.flow.flow {
+                        while (visible) {
+                            emit(Unit)
+                            kotlinx.coroutines.delay(60_000)
+                        }
+                    }
+                },
+            ).conflate().collect { syncPreferences().join() }
         }
     }
 

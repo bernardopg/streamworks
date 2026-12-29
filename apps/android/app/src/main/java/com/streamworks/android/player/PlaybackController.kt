@@ -230,37 +230,44 @@ class PlaybackController(context: Context) {
     // ADD-06: título de addon guarda o progresso pela chave do título
     // (`addon:tipo:id`), não pela URL: outra fonte do mesmo filme retoma do ponto.
     private var currentProgressKey: String? = null
-    private fun saveProgress() {
+    private var progressSources = emptyList<String>()
+    private var lastPoint: Long? = null
+    internal fun saveProgress(flush: Boolean = true) {
         // A do título primeiro; a da fonte reencontra o ponto se o título mudar de id.
         val keys = listOfNotNull(currentProgressKey, currentUrl).ifEmpty { return }
         // Não sobrescreve o ponto anterior com o zero transitório de outro item
         // ou do receiver enquanto o destino ainda está carregando.
         val state = activePlayer.playbackState
         if (resumable && activePlayer.duration > 0 && (state == Player.STATE_READY || state == Player.STATE_ENDED)) {
-            progressStore.save(keys, activePlayer.currentPosition, activePlayer.duration)
+            // Sair de um player pausado não regrava por cima do que a TV acabou de ver.
+            val position = activePlayer.currentPosition
+            if (lastPoint != position) {
+                progressStore.save(keys + progressSources, position, activePlayer.duration, flush)
+                lastPoint = position
+            } else if (flush && currentProgressKey?.let(::progressId) != null) SharedProgress.request(true)
         }
     }
     private val progressHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val progressTick = object : Runnable {
         override fun run() {
             if (resumable && activePlayer.isPlaying) {
-                saveProgress()
-                progressHandler.postDelayed(this, 10000)
+                saveProgress(flush = false)
+                progressHandler.postDelayed(this, 5000)
             }
         }
     }
     private val progressListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             progressHandler.removeCallbacks(progressTick)
-            if (resumable && activePlayer.isPlaying) progressHandler.postDelayed(progressTick, 10000)
-            else saveProgress()
+            if (resumable && activePlayer.isPlaying) progressHandler.postDelayed(progressTick, 5000)
+            else saveProgress(flush = !activePlayer.playWhenReady)
         }
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
             if (reason == Player.DISCONTINUITY_REASON_SEEK && !ownSeek) {
                 live.hold()
                 afterSeek = true
             }
-            saveProgress()
+            saveProgress(flush = !activePlayer.playWhenReady)
         }
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY && recoverable()) {
@@ -383,6 +390,8 @@ class PlaybackController(context: Context) {
         automaticUrl = null
         afterSeek = false
         currentUrl = url
+        lastPoint = null
+        progressSources = progressAliases.filter { progressId(it) != null }.take(6)
         currentProgressKey = progressKey?.takeIf { resumePlayback }
         currentReloadToken = reloadToken
         resumable = resumePlayback

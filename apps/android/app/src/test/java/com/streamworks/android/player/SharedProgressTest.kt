@@ -1,0 +1,186 @@
+package com.streamworks.android.player
+
+import com.streamworks.android.data.MemoryPreferences
+import com.streamworks.android.data.PreferencesDocument
+import com.streamworks.android.data.PreferencesSyncClient
+import com.sun.net.httpserver.HttpServer
+import java.io.File
+import java.net.InetSocketAddress
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class SharedProgressTest {
+    private val fixtures = generateSequence(File("").absoluteFile) { it.parentFile }
+        .map { it.resolve("tests/fixtures") }.first { it.isDirectory }
+    private fun fixture(name: String) = Json.parseToJsonElement(fixtures.resolve("$name.json").readText())
+    private val key = "vod:vod_a"
+    private val id = "vod_a"
+    private val disk = MemoryPreferences()
+    private var time = 100L
+    private val store = PlaybackProgress(disk) { time }
+    private fun records(record: JsonElement) = JsonObject(mapOf(id to record))
+
+    @Test fun ticksAreSpacedAndPauseBypassesTheInterval() {
+        assertTrue(SharedProgress.request(true, 100))
+        for (time in 101L..20099L step 1000) assertFalse(SharedProgress.request(false, time))
+        assertTrue(SharedProgress.request(false, 20100))
+        assertTrue(SharedProgress.request(true, 20101))
+    }
+
+    @Test fun sameWinnerInBothOrdersAndOnReplay() {
+        for (row in fixture("progress-order").jsonArray) {
+            val winner = row.jsonObject.getValue("winner")
+            val loser = row.jsonObject.getValue("loser")
+            for (pair in listOf(listOf(winner, loser), listOf(loser, winner))) {
+                val device = SharedProgress(MemoryPreferences())
+                for (point in pair + pair.last()) device.merge(records(point))
+                assertEquals(row.toString(), winner, device.latest(listOf(key)))
+                assertTrue(device.pending().isEmpty())
+            }
+        }
+    }
+
+    @Test fun episodeContractAndUnknownFieldsSurvivePlayback() {
+        val response = fixture("contracts/preferences-progress").jsonObject.getValue("progress").jsonObject
+        val local = "addon:series:tt7654321:1:2"
+        val wire = response.keys.single()
+        val original = response.getValue(wire).jsonObject
+        val extended = JsonObject(original + ("future" to JsonPrimitive("ok")))
+        store.shared.merge(JsonObject(mapOf(wire to extended)))
+        assertEquals(1830500, store.claim(local, emptyList()))
+        store.save(listOf(local, "https://private.invalid/video"), 1900000, 3600000)
+        val next = store.shared.pending().getValue(wire).jsonObject
+        assertEquals(1700000000001L, next.stamp)
+        assertEquals(1900000L, next.point)
+        assertEquals(extended["future"], next["future"])
+        assertEquals(original["series_id"], next["series_id"])
+        assertFalse(next.toString().contains("private"))
+        assertNull(progressId("addon:movie:https://private.invalid/video"))
+        assertNull(progressId("news"))
+    }
+
+    @Test fun delayedReplyNeverErasesLaterSeekAndAcceptedClockReplacesFuture() {
+        time = 900000
+        store.save(listOf(key), 44000, 100000)
+        val sent = store.shared.pending()
+        val corrected = records(JsonObject(sent.getValue(id).jsonObject + ("updated_at" to JsonPrimitive(200))))
+        store.save(listOf(key), 51000, 100000)
+        store.shared.merge(corrected, sent)
+        val latest = store.shared.pending()
+        assertEquals(51000L, latest.getValue(id).jsonObject.point)
+        val accepted = records(JsonObject(latest.getValue(id).jsonObject + ("updated_at" to JsonPrimitive(201))))
+        store.shared.merge(accepted, latest)
+        assertTrue(store.shared.pending().isEmpty())
+        assertEquals(201L, store.shared.latest(listOf(key))!!.stamp)
+        time = 210
+        store.save(listOf(key), 53000, 100000)
+        assertEquals(210L, store.shared.pending().getValue(id).jsonObject.stamp)
+        store.shared.merge(JsonObject(emptyMap()), store.shared.pending())
+        assertTrue(store.shared.pending().isEmpty())
+        assertEquals(53000, store.read(key))
+    }
+
+    @Test fun finishedDeletedAndRewatchSurviveRestartAndStalePeer() {
+        store.save(listOf(key), 42000, 100000)
+        val stale = store.shared.pending()
+        store.save(listOf(key), 95000, 100000)
+        store.shared.merge(stale)
+        assertEquals(JsonPrimitive(true), store.shared.pending().getValue(id).jsonObject["finished"])
+        store.save(listOf(key), 0, 100000)
+        assertEquals(0, PlaybackProgress(disk).read(key))
+        store.save(listOf(key), 43000, 100000)
+        assertEquals(.43f, store.fraction(key, emptyList()))
+        store.save(listOf(key), 0, 100000)
+        val deleted = store.shared.pending()
+        assertEquals(setOf("updated_at", "deleted"), deleted.getValue(id).jsonObject.keys)
+        val peer = PlaybackProgress(MemoryPreferences())
+        peer.shared.merge(stale)
+        peer.shared.merge(deleted)
+        peer.shared.merge(stale)
+        assertEquals(0L, peer.claim(key, emptyList()))
+        assertNull(peer.fraction(key, emptyList()))
+        assertTrue(peer.shared.pending().isEmpty())
+    }
+
+    @Test fun onlyNewestThousandRemainAndSourceAliasesCanResume() {
+        val batch = buildJsonObject {
+            for (index in 1..1001) put("vod_$index", buildJsonObject {
+                put("updated_at", index)
+                put("position", 40)
+                put("duration", 120)
+                put("ids", JsonArray(listOf(JsonPrimitive("vod_alias$index"))))
+            })
+        }
+        store.shared.merge(batch)
+        assertTrue(store.shared.pending().isEmpty())
+        assertEquals(0L, store.read("vod:vod_1"))
+        assertEquals(0L, store.read("vod:vod_alias1"))
+        assertEquals(40000L, store.read("vod:vod_alias1001"))
+    }
+
+    @Test fun oldServerKeepsItsOwnDocumentAndPendingMovie() = runBlocking {
+        val doc = fixture("contracts/preferences").jsonObject.getValue("preferences").jsonObject
+        val old = JsonObject(doc - "progress" + ("future" to JsonPrimitive(42)))
+        val parsed = PreferencesDocument.parse(old)
+        val built = PreferencesDocument.build(old, 10, parsed.favorites, parsed.history)
+        assertEquals(old["future"], built["future"])
+        assertEquals(old["vod_progress"], built["vod_progress"])
+        assertFalse("progress" in built)
+        store.save(listOf("addon:movie:tt1234567"), 40000, 100000)
+        PreferencesSyncClient("http://127.0.0.1:1", { error("não deve enviar") }).syncProgress(built, store.shared)
+        assertEquals(40000L, store.shared.pending().getValue("addon:movie:tt1234567").jsonObject.point)
+    }
+
+    @Test fun pauseOfflineRetryOnRestartThenResumeOnSecondDevice() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val document = fixture("contracts/preferences").jsonObject.getValue("preferences").jsonObject
+        var saved = document.getValue("progress").jsonObject
+        var posts = 0
+        server.createContext("/api/preferences") { request ->
+            val response = if (request.requestMethod == "GET") {
+                buildJsonObject { put("preferences", JsonObject(document + ("progress" to saved))) }
+            } else {
+                val body = Json.parseToJsonElement(request.requestBody.bufferedReader().readText()).jsonObject
+                check(body.keys == setOf("progress"))
+                if (++posts == 1) {
+                    request.sendResponseHeaders(200, 500)
+                    request.responseBody.write("""{"ok":true,"progress":""".toByteArray())
+                    request.responseBody.flush()
+                    request.close()
+                    return@createContext
+                }
+                saved = body.getValue("progress").jsonObject
+                buildJsonObject { put("progress", saved) }
+            }
+            val bytes = JsonObject(response + ("ok" to JsonPrimitive(true))).toString().toByteArray()
+            request.sendResponseHeaders(200, bytes.size.toLong())
+            request.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            suspend fun sync(device: PlaybackProgress) {
+                val client = PreferencesSyncClient("http://127.0.0.1:${server.address.port}", { "swd_token_de_teste_com_tamanho" })
+                client.syncProgress(client.fetch(), device.shared)
+            }
+            store.save(listOf(key, "vod:vod_b"), 42100, 100000)
+            val failure = runCatching { sync(store) }.exceptionOrNull()
+            assertEquals(failure?.javaClass?.simpleName, 1, posts)
+            assertNotNull("Resposta interrompida não pode confirmar o envio", failure)
+            val reopened = PlaybackProgress(disk)
+            assertEquals(42100L, reopened.read(key))
+            assertEquals(setOf(id), reopened.shared.pending().keys)
+            sync(reopened)
+            assertTrue(reopened.shared.pending().isEmpty())
+            val tv = PlaybackProgress(MemoryPreferences())
+            sync(tv)
+            assertEquals(42100L, tv.read(key))
+            assertEquals(42100L, tv.claim(key, emptyList()))
+            assertEquals(42100L, tv.read("vod:vod_b"))
+            assertEquals(2, posts)
+        } finally {
+            server.stop(0)
+        }
+    }
+}

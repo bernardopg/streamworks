@@ -268,6 +268,28 @@ class CatalogViewModelTest {
     // ---- Favoritos e recentes ------------------------------------------------
 
     @Test
+    fun foregroundAndPauseUseThePreferencesRouteWithoutTouchingFavorites() {
+        val path = "/api/preferences"
+        answer(path, preferences(0))
+        val vm = paired()
+        val store = com.streamworks.android.player.PlaybackProgress(app)
+        answers[path] = { request ->
+            if (request.body.isEmpty()) {
+                ok("""{"ok":true,"preferences":{"updated_at":0,"progress":{"vod_a":{"position":42.1,"duration":120,"updated_at":42}}}}""")
+            } else ok(request.body.replaceFirst("{", """{"ok":true,"""))
+        }
+        vm.libraryVisible.value = true
+        awaitMain("posição ao voltar") { store.read("vod:vod_a") == 42100L }
+        store.save(listOf("vod:vod_a"), 61000, 120000)
+        awaitMain("confirmação da pausa") { store.shared.pending().isEmpty() }
+        val post = asked.last { it.path == path && it.body.isNotEmpty() }
+        assertTrue(post.body.startsWith("""{"progress":{"vod_a":"""))
+        assertTrue(""""position":61.0""" in post.body)
+        assertFalse("favorites" in post.body)
+        vm.libraryVisible.value = false
+    }
+
+    @Test
     fun localFavoritesGoToTheHubAndKeepWhatItAlreadyHad() {
         answer("/api/preferences", preferences(0))
         val vm = paired()

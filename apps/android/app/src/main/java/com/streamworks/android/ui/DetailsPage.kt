@@ -126,6 +126,7 @@ fun ChannelDetailsPage(
                     maxLines = titleLines(2),
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (SourceChoice.hasIndividualSources(group)) ResumePoint(group.key, group.variants.flatMap { listOf(it.id, it.url) })
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                     CountryBadge(group.country)
                     if (!group.isRadio) QualityBadge(group.quality)
@@ -377,3 +378,17 @@ internal fun runtimeLabel(minutes: Int?): String? = when {
 
 /** O título com a fonte escolhida na frente: é a que o player abre, e as outras seguem de reserva. */
 internal fun VodTitle.startingAt(url: String): VodTitle = copy(sources = sources.sortedByDescending { it.url == url })
+
+@Composable
+internal fun ResumePoint(id: String, aliases: List<String>) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val point by key(id) {
+        androidx.compose.runtime.produceState(0L, aliases) {
+            val store = com.streamworks.android.player.PlaybackProgress(context)
+            com.streamworks.android.player.SharedProgress.changes.collect {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store.read(id, aliases) }
+            }
+        }
+    }
+    if (point > 0) Text("Continuar de ${com.streamworks.android.player.playbackTime(point)}", color = SW.TextSecondary)
+}
