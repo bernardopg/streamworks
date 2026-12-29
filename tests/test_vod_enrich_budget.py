@@ -57,8 +57,8 @@ class CountingClient:
 
 
 def test_series_get_their_own_budget(tmp_path: Path) -> None:
-    movies = {f"Filme {i:04d}": 1 for i in range(5000)}
-    series = {f"Detetives {i:03d}": 2 for i in range(500)}
+    movies = {f"Filme {i:04d}": 1 for i in range(500)}
+    series = {f"Detetives {i:03d}": 2 for i in range(50)}
     database = _catalog(tmp_path, movies, series)
     client = CountingClient()
 
@@ -66,15 +66,15 @@ def test_series_get_their_own_budget(tmp_path: Path) -> None:
         database,
         MetadataCache(tmp_path / "meta.db"),
         client,  # type: ignore[arg-type]
-        budgets={"movie": 3000, "series": 300},
+        budgets={"movie": 300, "series": 30},
         workers=4,
         log=lambda _m: None,
     )
 
     kinds = [kind for kind, _key in client.calls]
-    assert kinds.count("movie") == 3000
-    # Antes o orçamento era um só: 3.000 filmes e 0 séries.
-    assert kinds.count("series") == 300
+    assert kinds.count("movie") == 300
+    # Antes o orçamento era um só: os filmes o gastavam inteiro, com 0 séries.
+    assert kinds.count("series") == 30
 
 
 def test_single_budget_now_applies_to_each_kind(tmp_path: Path) -> None:

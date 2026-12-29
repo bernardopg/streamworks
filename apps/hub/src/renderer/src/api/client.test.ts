@@ -39,6 +39,8 @@ import {
   fetchAddonStreams,
   isServerStream,
   serverStreamUrl,
+  releaseAcestream,
+  resolveStream,
   sendPlaybackEvents,
   saveConfig,
   startValidate,
@@ -230,6 +232,47 @@ describe('api client', () => {
     fetchMock.mockResolvedValue(okJson({ ok: true, addons: [] }))
     expect((await fetchAddonStreams('movie', 'tt1')).streams).toEqual([])
     expect(serverStreamUrl('/api/addons/torrent/b.1.9.ab/f.mp4')).toBe('http://127.0.0.1:8472/api/addons/torrent/b.1.9.ab/f.mp4')
+  })
+
+  it('AceStream: o endereço vira URL do backend e reabrir espera a sessão anterior fechar (ADD-21)', async () => {
+    const path = '/api/addons/acestream/s.1.ab/index.m3u8'
+    const order: string[] = []
+    let closed: () => void = () => {}
+    fetchMock.mockImplementation((input: string) => {
+      order.push(input)
+      if (input.endsWith('/stop')) return new Promise((_done, fail) => { closed = () => fail(new Error('página fechada')) })
+      return Promise.resolve(okJson({ ok: true, url: path, name: 'AceStream' }))
+    })
+    releaseAcestream(`${window.location.origin}${path}`)
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST', keepalive: true, body: JSON.stringify({ url: `${window.location.origin}${path}` }) })
+    const resolver = { kind: 'acestream' as const, id: 'c'.repeat(40), filename: '', name: 'AceStream' }
+    const asked = resolveStream(resolver, new AbortController().signal)
+    await Promise.resolve()
+    expect(order).toEqual(['/api/addons/acestream/stop'])
+    closed()
+    const found = await asked
+    expect(order[1]).toBe('/api/addons/resolve')
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1].body))).toEqual({ kind: 'acestream', id: 'c'.repeat(40), filename: '' })
+    expect(found.url).toBe(`${window.location.origin}${path}`)
+    expect(isServerStream(found.url)).toBe(true)
+    expect(proxyUrl(found.url)).toBe(found.url)
+    fetchMock.mockReset()
+  })
+
+  it('AceStream: ao sair da página usa o beacon, menos no Electron (ADD-21)', () => {
+    const beacon = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(false)
+    Object.defineProperty(navigator, 'sendBeacon', { configurable: true, value: beacon })
+    fetchMock.mockResolvedValue(okJson({ ok: true }))
+    releaseAcestream('u', true)
+    expect(beacon).toHaveBeenCalledWith('/api/addons/acestream/stop', expect.any(Blob))
+    expect(fetchMock).not.toHaveBeenCalled()
+    releaseAcestream('u', true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    window.electron = {} as Window['electron']
+    releaseAcestream('u', true)
+    expect(beacon).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    Reflect.deleteProperty(navigator, 'sendBeacon')
   })
 
   it('modo web (PWA): URLs relativas e proxies HTTP quando sem window.electron', async () => {

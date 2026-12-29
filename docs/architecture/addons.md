@@ -81,7 +81,7 @@ como addon novo.
 | --- | --- | --- |
 | Catálogo | `/catalog/{type}/{id}.json`, `/catalog/{type}/{id}/{extra}.json` | `metas[]`: `id`, `type`, `name`, `poster`, `posterShape`, `releaseInfo`, `genres`, `description` |
 | Ficha | `/meta/{type}/{id}.json` | `meta` com `videos[]` (`id`, `title`, `season`, `episode`, `released`, `thumbnail`) |
-| Streams | `/stream/{type}/{id}.json` | `streams[]`, um dos campos: `url`, `infoHash` (+ `fileIdx`, `sources`), `externalUrl`, `ytId`; mais `name`, `title`/`description`, `subtitles[]`, `behaviorHints` (`notWebReady`, `bingeGroup`, `proxyHeaders.request`, `videoSize`, `filename`) |
+| Streams | `/stream/{type}/{id}.json` | `streams[]`, um dos campos: `url`, `infoHash` (+ `fileIdx`, `sources`), `nzbUrl`, `externalUrl`, `ytId`; mais `name`, `title`/`description`, `subtitles[]`, `behaviorHints` (`notWebReady`, `bingeGroup`, `proxyHeaders.request`, `videoSize`, `filename`) |
 | Legendas | `/subtitles/{type}/{id}.json` | `subtitles[]`: `id`, `url`, `lang` |
 | Ao vivo (extensão) | `/streamworks/live.json` | `channels[]`: `id`, `name`, `logo`, `group`, `tvg_id`, `streams[]` |
 | Guia (extensão) | `/streamworks/epg/{ids}.json` | mesmo formato de `/api/guide` (`now`, `next`) |
@@ -94,6 +94,7 @@ Tratamento de cada tipo de stream:
 | `infoHash` | com o motor de torrent ligado (ADD-08), toca pelo servidor, com o aviso de P2P; sem o motor, aparece desabilitado com o motivo. Com uma conta debrid, o item traz `debrid` e o player pede o link: [Resolvedores debrid](#resolvedores-debrid-add-07) |
 | `externalUrl` | abre fora do app (navegador ou app do sistema), com confirmação |
 | `ytId` | abre no app do YouTube quando existir; senão é ocultado |
+| `acestream://<id>` e `nzbUrl` | precisam de resolvedor: [AceStream e NZB](#acestream-e-nzb-add-21) |
 
 ### Onde ficam os dados
 
@@ -129,6 +130,8 @@ grupo, da melhor qualidade para a pior) e trazem `quality`, `audio` e
 | `GET /api/addons/torrent/<bilhete>/<nome>` | o arquivo do torrent, com `Range`, vindo do motor do servidor (ADD-08). O bilhete assinado sai de `/api/addons/streams` e é a credencial: o player não manda cabeçalho |
 | `POST /api/addons/resolve` | resolve `infoHash` pela conta debrid do usuário: [Resolvedores debrid](#resolvedores-debrid-add-07) |
 | `GET /api/addons/debrid`, `POST /api/addons/debrid/test` | contas debrid (definida ou ausente) e o teste de uma chave (só token de controle) |
+| `GET /api/addons/acestream`, `POST /api/addons/acestream/test` e `/stop` | motor AceStream (definido ou ausente), o teste dele (só token de controle) e o fim de uma sessão |
+| `GET /api/addons/acestream/<bilhete>/<arquivo>` | lista HLS e segmentos vindos do motor AceStream. Como no torrent, o bilhete é a credencial |
 | `POST /api/addons/pair`, `/pair/status`, `/pair/send`, `/pair/finish` | leva a URL de um addon até a TV por um código curto: [Instalar por código](#instalar-por-código) |
 
 As quatro rotas de escrita aceitam o token de controle ou o bearer de um
@@ -422,21 +425,142 @@ ADD-20), tipo `fast` em `POST /api/addons/lists`
 - **Pluto TV:** `api.pluto.tv/v2/channels` devolve, numa chamada sem login,
   os canais da região do IP de saída do servidor, com categoria, logo,
   endereço HLS e a programação das próximas 12 horas.
-- **Fluxo:** o endereço vem com os campos de sessão em branco; cada carga
-  preenche um identificador de aparelho e de sessão próprios. A releitura a
-  cada 12 horas renova os dois.
+- **Fluxo:** o endereço vem com os campos de sessão em branco. Cada pedido de
+  stream preenche um identificador de aparelho e de sessão novos e leva
+  `expires: true`, o mesmo campo do portal Stalker: o player do Hub pede outro
+  endereço ao abrir e ao reconectar. A sessão nova é montada no servidor, sem
+  chamar a origem.
 - **Guia:** a programação da mesma resposta vira XMLTV na hora
   (`pluto_xmltv`) e entra no índice de guia das listas pelo id
   `<slug>.plutotv`.
 - **Falha da origem:** a releitura mantém os canais anteriores e o erro
   aparece no card, como em qualquer lista.
 
-Medido em 2026-12-12 a partir da máquina de cálculo: 189 canais em 22
-categorias, carga em 1,8 s, guia "agora" casado e 8 de 8 fluxos de uma
-amostra respondendo.
+#### O Pluto TV hoje só entrega um aviso
 
-Samsung TV Plus e Plex ficaram fora desta fatia: a origem de cada um precisa
-do mesmo levantamento (API, sessão, região e termos de uso) antes de entrar.
+Em 2026-12-12 a origem respondia: 189 canais em 22 categorias, carga em 1,8 s e
+8 de 8 fluxos de uma amostra com HTTP 200. Aquela medição olhou só o status. Em
+2026-12-29, a partir da máquina de cálculo, a playlist de cada canal sorteado
+foi lida até os trechos de vídeo:
+
+| Endereço do fluxo | Canais | Amostra | Resultado |
+| --- | --- | --- | --- |
+| Catálogo, como o Hub monta | 189 | 30 | 28 com o clipe `takedownslates`, 2 sem resposta |
+| Sessão do `boot`, como o `discover-fast` monta | 187 | 30 | 30 com o mesmo clipe |
+| Identificador de canal inventado (controle) | — | 10 | 10 com o mesmo clipe |
+| Listas de terceiros, pelo redirecionador `jmp2.uk` | 740 | 36 | 35 com outro conteúdo, 1 sem resposta |
+
+O clipe diz "That's a wrap! Go to pluto.tv/where-to-watch". A playlist é válida
+e o vídeo decodifica, por isso nada antes disto acusava. O servidor só entrega
+o canal a quem se apresenta com a sessão do player oficial. Reproduzir essa
+sessão seria se passar pelo aplicativo do Pluto para contornar a recusa, o que
+a regra do levantamento abaixo proíbe. As listas de terceiros ainda funcionam
+porque o redirecionador devolve um endereço já assinado
+([detalhes](../reference/configuration.md#entradas-do-pluto-tv-que-ainda-vêm-de-terceiros)).
+Por isso:
+
+- `fast_pluto.only_notice` lê a playlist de até três canais. Se todos os que
+  responderam mostram o aviso, a carga falha com o motivo. Provedor novo não é
+  criado; no que já existe, os canais anteriores ficam e o cartão mostra o
+  erro. Falha de rede, página HTML ou corpo vazio não contam como aviso, e a
+  conferência toda dura no máximo 20 s. Ela usa a busca protegida de
+  `addon_fetch`, porque é a playlist que escolhe o endereço da variante;
+- `streamworks discover-fast` termina com erro e não grava M3U.
+
+Se o Pluto voltar a liberar os fluxos, a releitura de 12 horas recupera o
+provedor sozinha.
+
+#### Um cliente para o Hub e para o pipeline
+
+`src/fast_pluto.py` é o único código que fala com o Pluto TV: endereços,
+validação e conversão de canal e de programação. `src/addon_fast.py` monta os
+itens e o XMLTV do Hub; `fetch_fast_pluto` (`streamworks discover-fast`) grava
+o M3U do pipeline.
+
+- **Dois endereços, um formato:** o Hub usa o catálogo sem token
+  (`api.pluto.tv/v2/channels`) e o pipeline usa a sessão com token
+  (`boot.pluto.tv`). As duas respostas viram o mesmo `Channel`. O pipeline não
+  passou para o catálogo porque o servidor do fluxo e o logo vêm de campos
+  diferentes, e não foi possível provar contra o serviço real que os valores
+  são iguais. `tvg-id`, nome, grupo, logo e endereço são a identidade do canal.
+- **Transporte de quem chama:** o Hub usa a busca segura de `addon_fetch`. O
+  pipeline usa `http_text`, que segue `ALL_PROXY` para escolher a região; o
+  cliente confere os servidores que o boot indica (só `https` e sem
+  credencial, ou host liberado em `STREAMWORKS_ADDON_ALLOWED_HOSTS`) antes de
+  mandar o token.
+- **Identidade:** `tests/test_fast_pluto.py` compara, byte a byte, o M3U de
+  agora com o gravado pelo código anterior sobre a mesma resposta sintética.
+- **Mudou no pipeline:** região sem canal, JSON inválido ou resposta acima de
+  64 MB agora são erro e deixam o arquivo do dia como estava. Antes, a região
+  vazia gravava um M3U só com o cabeçalho.
+
+#### Levantamento das outras origens
+
+Feito em 2026-12-28. A regra: API pública da própria origem, sem login, sem
+contornar proteção e sem se passar por outro aplicativo. **Nenhuma das quatro
+passou**, então nenhum provedor novo entrou.
+
+**Limite do levantamento:** a rede da máquina usada recusa os endereços das
+quatro origens. Nenhuma API foi chamada e nenhum termo foi lido na página
+oficial. O que está abaixo vem de trechos devolvidos por busca e da
+documentação de projetos de terceiros. "Não confirmado" quer dizer que não
+apareceu fonte.
+
+| Origem | API pública documentada | O que os projetos de terceiros usam | Validade do endereço | Decisão |
+| --- | --- | --- | --- | --- |
+| Samsung TV Plus | Não encontrada | Espelho de terceiro para canais, logos e guia, e um encurtador para o fluxo; nenhum projeto visto fala com a Samsung [1][2] | Muda a cada abertura; prazo não confirmado [2] | Reprovada |
+| Plex | Não encontrada; um projeto chama o endereço de "API interna" [3] | Canais, grade e fluxo com `X-Plex-Token`, anônimo ou de conta [2][3][4] | Token anônimo de cerca de 6 horas, segundo a busca [4]; fluxo assinado a cada abertura [2] | Reprovada |
+| Tubi | Não encontrada | Canais tirados da página `/live`; guia e fluxo num endereço interno do site [2] | Fluxo assinado e curto, pedido a cada abertura; prazo não confirmado [2] | Reprovada |
+| Roku Channel | Não encontrada | Canais no endereço interno do site; o fluxo exige sessão anônima com estado e um pedido por abertura [2] | Assinado por abertura; prazo não confirmado [2] | Reprovada |
+
+| Origem | Países | Termos de uso |
+| --- | --- | --- |
+| Samsung TV Plus | 24 em 2022 [5]; lista atual não confirmada | Os termos dos EUA e do Reino Unido proíbem acesso automatizado (scripts, rastreadores) e fora da interface da Samsung, e limitam a região [6][7] |
+| Plex | Varia por país; lista não confirmada | Não confirmado: a busca não devolveu o texto oficial |
+| Tubi | EUA, Canadá, Reino Unido, Austrália e México, segundo um guia [8] | Robôs e rastreadores proibidos, segundo o resumo da ToS;DR [9] |
+| Roku Channel | EUA, Canadá e Reino Unido, segundo um guia [8] | Os termos do site proíbem robôs sem autorização [10]; os do canal limitam a aparelhos e players autorizados pela Roku [11] |
+
+Motivos da reprovação:
+
+- **Samsung TV Plus:** o que existe é lista e encurtador de terceiros, a
+  dependência que esta tarefa quer tirar. Falar direto com o serviço esbarra
+  nos termos.
+- **Plex:** depende de token do aplicativo num endereço interno, sem
+  documentação para uso externo. Há relatos de HTTP 403 no uso anônimo [12].
+- **Tubi:** seria extrair a página e usar o endereço interno do site, contra
+  os termos. Um projeto informa que o fluxo passou a pedir usuário e senha em
+  setembro de 2026 [13].
+- **Roku Channel:** exige reproduzir a sessão do player da Roku, e parte dos
+  canais tem DRM [14].
+
+**O Pluto TV e a mesma regra:** a versão europeia dos termos também exige
+autorização prévia para acesso por robô ou script [15]. Um projeto afirma que os
+fluxos pedem token desde 2026-01-26 [16], o que a medição de 2026-12-29 confirma.
+O provedor fica, porque se recupera sozinho se a origem mudar; tirá-lo do
+formulário é decisão do dono.
+
+Uma origem volta à mesa se publicar API para terceiros ou der autorização por
+escrito.
+
+Fontes, consultadas em 2026-12-28 (as marcadas com "busca" só foram vistas em
+trecho): [1] <https://github.com/matthuisman/samsung-tvplus-for-channels>
+(busca); [2] <https://github.com/TheBinaryNinja/masqueradarr>;
+[3] <https://github.com/dpopham/plex-iptv-channels> (busca);
+[4] <https://github.com/BuddyChewChew/plex-alt-fast-channels> (busca);
+[5] <https://en.wikipedia.org/wiki/Samsung_TV_Plus> (busca);
+[6] <https://terms-us.samsungtvpm.com/US/TV_Plus_US_tos_202105_eng.html>
+(busca, versão de 2021);
+[7] <https://terms.samsungconsent.com/qr44tugzbt/TC/1.1/GBR/GBR_eng.html>
+(busca); [8] <https://livenettv.mn/guides/free-live-tv-apps-alternatives> e
+outros guias sem vínculo com as origens (busca);
+[9] <https://edit.tosdr.org/documents/7991> (busca);
+[10] <https://docs.roku.com/api/v1/published/tos/en/IE/text> (busca);
+[11] <https://docs.roku.com/published/therokuchannel-userstermsandconditions/en/us>
+(busca, cópia antiga); [12] <https://github.com/BuddyChewChew/plex> (busca);
+[13] <https://github.com/BuddyChewChew/tubi-scraper> (busca);
+[14] <https://github.com/kineticman/FastChannels/issues/95> (busca);
+[15] <https://legal.paramount.com/uk/en/plutotv/terms-of-use> (busca);
+[16] <https://github.com/4v3ngR/pluto_tv_scraper>.
 
 ### Portal Stalker
 
@@ -654,7 +778,7 @@ a lei bloqueiam não ganham contorno no app.
 | 8 | Motor de torrent no servidor (HTTP com `Range`) | contêiner próprio | ADD-08 |
 | 9 | Provedores embutidos: lista M3U, conta Xtream Codes, portal Stalker, guia XMLTV | Android standalone e Control Room | ADD-09 |
 | 10 | Servidores remotos: Jellyfin/Emby, Plex, WebDAV e SMB (NAS) | Control Room e Android | ADD-10 |
-| 11 | Progresso e listas: Trakt/SIMKL e sincronização entre aparelhos | Control Room, Hub, Android | ADD-11 |
+| 11 | [Progresso e listas](library-sync.md): Trakt/SIMKL e sincronização entre aparelhos | Control Room, Hub, Android | ADD-11 |
 | 12 | SDK, addon de exemplo, verificador e o catálogo do StreamWorks como addon | `tools/addon_sdk/`, `src/addon_check.py`, `src/addon_export.py`, docs | ADD-12 |
 | 13 | Ponte com o Kodi: addon de vídeo que consome o StreamWorks | `integrations/kodi/`, `tools/build_kodi_addon.py` | ADD-13 |
 | 14 | Testes de contrato, fuzzing, E2E e documentação de uso | tudo | ADD-14 |
@@ -765,6 +889,7 @@ ou o bearer do aparelho com o escopo `catalog`, o mesmo que lê os streams.
 | `not_cached` | 404 | o título não está pronto, ou o serviço o recusa |
 | `no_video` | 422 | o torrent não tem vídeo, ou o índice não existe |
 | `unavailable` | 502 | serviço fora do ar, lento ou com resposta inválida |
+| `no_usenet` | 409 | NZB numa conta que não aceita Usenet |
 | `cancelled` | 408 | quem pediu fechou a conexão |
 | `bad_request` | 400 | hash, índice ou nome inválido |
 
@@ -837,6 +962,137 @@ item. No modo standalone não há servidor, então não há debrid.
 `STREAMWORKS_DEBRID_TEST_ORIGIN` troca a origem das quatro APIs por
 `<origem>/<serviço>` e existe só para os testes; o host também precisa estar
 em `STREAMWORKS_ADDON_ALLOWED_HOSTS`.
+
+## AceStream e NZB (ADD-21)
+
+Dois tipos que addons da comunidade devolvem e que só tocam por algo que o
+usuário configurou: um motor AceStream ou uma conta debrid com Usenet. O
+código é `src/addon_acestream.py` (motor e sessões), `src/addon_debrid.py`
+(NZB nas contas) e `src/addon_resolvers.py` (ofertas e rota de resolução).
+
+### Como os addons os descrevem
+
+| Tipo | Campo | Fonte | O que é aceito |
+| --- | --- | --- | --- |
+| NZB | `nzbUrl` | [Stream Object do SDK](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/stream.md) | `http` ou `https`, com a mesma validação e a mesma guarda de rede interna das outras URLs. `ftp`, que o protocolo admite, não. `servers` traz usuário e senha de Usenet: é ignorado e nunca repassado |
+| AceStream | `url` com `acestream://<id>` | sem campo no protocolo; é o que [um addon publicado](https://github.com/benedyktdryl/live-tv) faz | id de exatamente 40 hexadecimais. `externalUrl` com o mesmo esquema também vale, por ser o campo do que abre fora do app |
+
+URL HTTP no mesmo item vence os dois. Formato fora disso é descartado, como
+antes.
+
+### Contrato
+
+Em `/api/addons/streams`, `kind` pode ser `acestream` (com `ace_id`) ou `nzb`
+(com `nzb_id`). Os dois vêm **sempre com `playable: false` e sem `url`**: um
+aplicativo que não os conhece mostra o item indisponível, com o motivo. Quando
+há quem entregue, o item traz `resolver: {service, name, cached}`, com `cached`
+valendo `true` ou `null`, como em `debrid`. AceStream traz ainda `p2p` e
+`notice`, o aviso do IP.
+
+`POST /api/addons/resolve` aceita `{kind, id, filename}`, com o `ace_id` ou o
+`nzb_id`, e responde como no torrent. Sem `kind`, a rota continua a da ADD-07.
+No AceStream, `url` é um caminho do servidor. O `nzb_id` é um resumo do
+endereço, que costuma levar a chave do indexador; o endereço fica na memória
+do servidor, e um id desconhecido (servidor reiniciado, por exemplo) responde
+410 `unknown_source`: é só abrir o título de novo.
+
+Ordem na lista: NZB em cache junto do torrent em cache; NZB sem resposta de
+cache junto do torrent nessa situação; AceStream depois, com o que abre fora do
+app; por último, o que ninguém entrega. Cada tipo só usa o próprio caminho: um
+NZB que falha não vira torrent nem AceStream. O player do Hub nunca passa
+sozinho para um AceStream: ele só abre quando o usuário o escolhe. O mesmo vale
+para "continuar assistindo" e para o próximo episódio: sem outra fonte, abre a
+ficha.
+
+### Motor AceStream
+
+O motor é do usuário, em `ACESTREAM_ENGINE_URL` (tela de Addons ou `.env`).
+API: [Start Playback](https://docs.acestream.net/developers/start-playback/) e
+[API Reference](https://docs.acestream.net/developers/api-reference/).
+
+| Passo | Pedido ao motor |
+| --- | --- |
+| Teste e saúde (30 s em memória) | `GET /webui/api/service?method=get_version`: não abre transmissão |
+| Abrir | `GET /ace/manifest.m3u8?content_id=<id>&format=json&pid=<sessão>`, que devolve `playback_url`, `stat_url` e `command_url` |
+| Esperar | lê `playback_url` até haver segmento, por até 45 s; no fim do prazo, `stat_url` diz se faltaram participantes |
+| Tocar | lista e segmentos por `/api/addons/acestream/<bilhete>/…` |
+| Encerrar | `command_url?method=stop` |
+
+- **Rede local só com permissão.** O host precisa estar em
+  `STREAMWORKS_ADDON_ALLOWED_HOSTS`, a mesma lista dos addons da rede. Sem
+  isso, o motivo na tela diz o que fazer.
+- **O motor não escolhe o destino.** Todo endereço que ele devolve, no JSON ou
+  na lista, precisa ter o esquema, o host e a porta do próprio motor e ficar em
+  `/ace/`, fora das rotas de controle. Um que não cumpra derruba a resposta
+  inteira. Redirecionamento não é seguido.
+- **O aparelho não vê o motor.** A lista sai com nomes da sessão no lugar dos
+  endereços. O bilhete é HMAC, vale 12 h e some do log de acesso. Tipo de
+  conteúdo que não seja áudio ou vídeo vira `application/octet-stream`.
+- **Sessões.** No máximo 2 ao mesmo tempo (`STREAMWORKS_ACESTREAM_SESSIONS`, de
+  1 a 8). O player encerra ao fechar, trocar de fonte ou sair da página; a
+  esquecida é encerrada depois de 120 s sem pedido, por uma varredura que não
+  depende de outro acesso. Trocar ou remover o motor encerra as abertas. Quem
+  abre uma transmissão pede a parada uma vez em todo caminho de saída, desde que
+  o motor tenha informado o endereço de parada; sem ele, resta o prazo do motor.
+- **mpv.** A transmissão entregue ao mpv dura até ele fechar, não até o painel do
+  Hub fechar. No desktop o processo principal avisa; na web, o Hub lê o estado do
+  mpv do servidor a cada 10 s, só com a página aberta.
+- **Memória.** Cada segmento passa inteiro pela memória, com teto de 64 MiB.
+
+Erros: `not_configured`, `bad_address` e `blocked` (409), `busy` (429),
+`no_peers` (404), `slow` (504), `offline`, `invalid`, `foreign` e `refused`
+(502), `cancelled` (408), `ended` (410), `ticket` (403) e `missing` (404).
+
+### NZB pelas contas
+
+| Serviço | Usenet | Fluxo |
+| --- | --- | --- |
+| [TorBox](https://api-docs.torbox.app/docs/usenet) | sim | `usenet/checkcached` (MD5 do endereço), `usenet/createusenetdownload` com `add_only_if_cached`, `usenet/mylist`, `usenet/requestdl`; remove com `usenet/controlusenetdownload` |
+| [Premiumize](https://www.premiumize.me/api) | sim | `transfer/create`, `transfer/list` por até 5 s, `item/details` ou `folder/list`; remove com `transfer/delete` e `item/delete` |
+| Real-Debrid, AllDebrid | não | respondem "não aceita Usenet", sem pedido ao serviço |
+
+- **O serviço recebe o endereço do NZB**, com a chave do indexador que houver
+  nele, e é ele quem o baixa. O endereço não pode ser um redirecionamento.
+- **TorBox:** ausência em `checkcached` conta como "não sei", porque o serviço
+  não diz se normaliza o endereço antes do MD5. O envio tem limite publicado de
+  60 por hora; o servidor para em 50.
+- **Premiumize não tem consulta de cache nem envio "só se em cache" para NZB.**
+  O servidor cria a transferência e a remove se ela não terminar em 5 s, então
+  um NZB fora do cache começa a baixar e é interrompido. A pasta de uma
+  transferência com vários arquivos só é lida se tiver o nome dela, e nunca é
+  apagada: pode ser do usuário. Se a resposta da criação se perder, a
+  transferência fica na conta, porque a lista não diz de que endereço veio.
+
+### Não provado contra o serviço real
+
+Não houve motor AceStream, conta nem acesso de rede às páginas oficiais: o
+formato veio de trechos delas num buscador, do SDK do Stremio e do SDK oficial
+da TorBox no npm. Os testes usam `tests/support/acestream_server.py` e
+`tests/support/debrid_server.py`. Confira, em especial:
+
+- se o motor monta os endereços com o host do pedido. Se responder com outro
+  (`127.0.0.1` atrás de um proxy, por exemplo), o servidor recusa;
+- se todo segmento fica em `/ace/`, e se motor antigo aceita `content_id` (a
+  documentação antiga usa `id`);
+- o formato de erro do motor e os codecs: não há conversão, então HEVC, AC-3 ou
+  MP2 dependem do aparelho;
+- na Premiumize, se `src` aceita o endereço de um NZB, o `id` na resposta de
+  `transfer/create` e os campos `file_id` e `folder_id`. A API oficial cita NZB
+  de passagem, sem dizer isso com todas as letras;
+- na TorBox, a resposta a um NZB fora do cache.
+
+### O que falta no Android
+
+Com servidor, o app mostra os dois tipos como indisponíveis. Para tocar, ele
+precisa ler `resolver`, `nzb_id` e `ace_id`; mostrar `notice` antes de abrir um
+AceStream e nunca abri-lo sozinho; chamar `POST /catalog/api/addons/resolve` com
+`kind` e `id`, cancelando pelo fechamento da conexão; resolver o caminho de
+`url` contra o gateway, como faz com o torrent; pedir de novo ao reconectar, sem
+gravar o endereço; e chamar `POST /catalog/api/addons/acestream/stop` com `{url}`
+ao fechar. O gateway já deixa as duas rotas passarem. No modo standalone, o
+contrato do aparelho continua descartando os dois tipos; os vetores
+compartilhados (`stream_vectors.json`) não mudaram, e os casos novos estão em
+`tests/test_addon_acestream.py`.
 
 ## Dependências e pré-requisitos
 

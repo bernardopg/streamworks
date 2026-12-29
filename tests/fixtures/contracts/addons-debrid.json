@@ -6,28 +6,32 @@
       "defined": false,
       "id": "realdebrid",
       "name": "Real-Debrid",
-      "secret": "REALDEBRID_API_KEY"
+      "secret": "REALDEBRID_API_KEY",
+      "usenet": false
     },
     {
       "cache_check": false,
       "defined": false,
       "id": "alldebrid",
       "name": "AllDebrid",
-      "secret": "ALLDEBRID_API_KEY"
+      "secret": "ALLDEBRID_API_KEY",
+      "usenet": false
     },
     {
       "cache_check": true,
       "defined": false,
       "id": "premiumize",
       "name": "Premiumize",
-      "secret": "PREMIUMIZE_API_KEY"
+      "secret": "PREMIUMIZE_API_KEY",
+      "usenet": true
     },
     {
       "cache_check": true,
       "defined": true,
       "id": "torbox",
       "name": "TorBox",
-      "secret": "TORBOX_API_KEY"
+      "secret": "TORBOX_API_KEY",
+      "usenet": true
     }
   ]
 }

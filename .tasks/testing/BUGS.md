@@ -1542,6 +1542,42 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   ordem mudando com o app aberto
   ([ATV-26](../android/ATV-26-row-offset-after-reorder.md)).
 
+## Aparelho atrasado apagava os favoritos feitos nos outros
+
+- Onde: `save`, em `src/hub_preferences.py`; achado na revisão do PR #329, em
+  2026-12-28. O defeito é anterior a ele.
+- Ambiente: dois ou mais aparelhos no mesmo servidor.
+- Esperado: abrir um canal num aparelho atrasado só mexe nos recentes. Observado:
+  o documento dele, com marca mais nova, trocava a lista de favoritos inteira, e
+  os feitos nos outros sumiam.
+- Causa confirmada: favoritos, recentes e navegação têm uma marca só, a do
+  documento.
+- Correção (2026-12-28, PR #329): `/api/preferences` devolve `revision`, o Hub a
+  envia de volta, e o servidor não troca nada se a lista mudou depois. Regressão
+  em `test_watch_progress.py`,
+  `test_late_device_does_not_replace_favorites_it_never_read`, e em
+  `useLibrary.test.tsx`.
+- Limite: o app Android 1.28 e o Hub anterior não mandam a revisão e seguem a
+  regra antiga. Cenário: favorite um canal no Hub; no celular, sem sincronizar
+  antes, abra outro canal; o envio do celular retira o favorito. Proposta: o app
+  guardar a `revision` da última leitura, enviá-la e juntar as listas quando a
+  resposta vier com `saved: false`, como `rebaseFavorites` no Hub.
+
+## Recentes ainda sincronizam a URL de filme e de addon
+
+- Onde: `history` de `/api/preferences`, gravado por `pushHistory` em
+  `apps/hub/src/renderer/src/lib/library.ts` e pelo app Android; achado na revisão
+  do PR #329, em 2026-12-28.
+- Esperado: o documento guarda só o que identifica o título. Observado: o item
+  leva a URL e os cabeçalhos do stream, que podem conter credencial.
+- Causa confirmada: `decodeChannel`, em `PreferencesSync.kt`, descarta canal com
+  `url` vazia. Se o Hub parasse de mandá-la, o app 1.28 leria a lista sem esses
+  itens e, no envio seguinte, os apagaria para todos.
+- Sem correção. O progresso, a exportação e a "Minha lista" não levam a URL.
+- Proposta: o app passar a aceitar item de VOD e de addon sem `url`, buscando as
+  fontes pelo id. Depois de essa versão ser a mínima em uso, o Hub deixa de mandar
+  a URL e os cabeçalhos.
+
 ## O banner do lançador do Android TV não dizia o nome do app
 
 - Onde: `apps/android/app/src/main/res/drawable/tv_banner.xml`; visto no
@@ -1552,3 +1588,38 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Correção (2026-12-28): "StreamWorks" em Space Grotesk Bold, como traçado.
   Sem teste automático: é um desenho fixo, conferido por imagem
   ([ATV-12](../android/ATV-12-distribution-android7.md)).
+
+## Playlist lida pela metade passava sem conferir placa nem trecho
+
+- Onde: `AsyncHttpClient.get_limited`, em `src/iptv_http.py`; achado em
+  2026-12-29, ao investigar por que 29 canais publicados mostravam só um aviso.
+- Ambiente: preflight HTTP, servidor que manda a playlist HLS em mais de um
+  pedaço.
+- Esperado: a playlist é lida inteira antes de julgar o canal. Observado: só o
+  primeiro pedaço era lido. Parada no cabeçalho, o canal passava sem conferir
+  trecho nem placa; parada no meio de um endereço, virava um falso HTTP 404.
+- Alcance: 1 de 237 playlists de hosts diferentes chegou em pedaços (35 de 3.175
+  bytes na primeira leitura). Não explica os 29 canais: eles vinham de dois
+  hosts que faltavam na lista de bloqueio em uso.
+- Causa confirmada: `StreamReader.read(n)` devolve o que já chegou, não `n`
+  bytes, e o corte só era percebido quando a leitura batia no teto.
+- Correção (2026-12-29): `_fill_playlist` lê até o fim ou até o teto; vencido
+  1 s, descarta a linha incompleta. Regressão em `tests/test_notice_slates.py`,
+  `test_playlist_that_stopped_at_the_header_still_shows_the_slate` e
+  `test_segment_address_cut_in_half_is_not_a_false_404`
+  ([PIPE-09](../pipeline/PIPE-09-notice-slates.md)).
+
+## Teste do arquivamento de fontes ia à rede e não provava a etiqueta
+
+- Onde: `tests/test_fetch_health.py`, em
+  `test_dead_fetch_is_suggested_and_archived_with_the_operator_tag`. Defeito de
+  teste, sem impacto no produto.
+- Ambiente: Linux, Python 3.11, visto em 2026-12-29 na COV-21.
+- Esperado: `suggest_revival` ignora a linha que o operador arquivou. Observado:
+  o teste baixava uma URL sintética pela rede, esperava 1 s da nova tentativa e
+  nenhuma fonte virava candidata. Ele passava mesmo com a etiqueta ignorada.
+- Causa confirmada: `probe_playlist_health` não era substituído, e a falha de
+  DNS deixava a lista de candidatas sempre vazia.
+- Correção (2026-12-29): a sondagem é sintética e aprova toda fonte, e o teste
+  afirma que só a da quarentena comum é candidata. Com a etiqueta ignorada em
+  `_iter_quarantined_lines`, o teste novo falha e o antigo passava.

@@ -90,7 +90,8 @@ Selecione a linha do canal para abrir o player.
 Favoritos, recentes e progresso de VOD ficam no `localStorage` e, com o
 backend pronto, em `data/hub-preferences.json` via `GET`/`POST
 /api/preferences` (mesmo token de controle das mutações; última escrita vence
-pelo `updated_at`). Favoritos guardam a chave do grupo; os antigos, por id de
+pelo `updated_at`). O progresso é a exceção: ele é mesclado
+[por título](../architecture/library-sync.md), sem a URL do stream. Favoritos guardam a chave do grupo; os antigos, por id de
 variante, são resolvidos por `GET /api/channel-groups/lookup?keys=` e migrados.
 
 `GET /api/guide?ids=` devolve o programa atual e o próximo por `tvg-id`. O

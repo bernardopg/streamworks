@@ -76,6 +76,7 @@ function DebridCard({ service, onChanged }: { service: DebridService; onChanged:
         )}
       </div>
       {!service.cache_check && <p>Não informa o que está em cache: o player só descobre ao pedir o título.</p>}
+      {service.usenet && <p>Também resolve NZB (Usenet).</p>}
       {editing && (
         <form className="flex flex-wrap items-center gap-2" onSubmit={event => {
           event.preventDefault()

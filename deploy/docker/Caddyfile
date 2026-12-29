@@ -44,7 +44,8 @@
 	handle @device_preferences {
 		uri strip_prefix /catalog
 		request_body {
-			max_size 1MB
+			# Favoritos e navegação (1 MiB) mais o progresso (256 KiB, ADD-11).
+			max_size 2MB
 		}
 		reverse_proxy control-room:8472 {
 			header_up Host 127.0.0.1:8472
@@ -61,12 +62,13 @@
 	# (addons/pair, pair/status, pair/finish), que não altera o servidor e aceita
 	# o escopo "catalog". Cookie e token de controle não
 	# passam, como nas preferências. addons/resolve (ADD-07) devolve o link de um
-	# título pela conta debrid e também aceita o escopo "catalog".
+	# título pela conta debrid e também aceita o escopo "catalog". addons/acestream/stop
+	# (ADD-21) encerra a transmissão que o próprio aparelho abriu.
 	@device_addons {
 		path /catalog/api/addons /catalog/api/addons/update /catalog/api/addons/remove /catalog/api/addons/refresh /catalog/api/addons/configure /catalog/api/addons/lists \
 			/catalog/api/addons/servers /catalog/api/addons/servers/* \
 			/catalog/api/addons/pair /catalog/api/addons/pair/status /catalog/api/addons/pair/send /catalog/api/addons/pair/finish \
-			/catalog/api/addons/resolve
+			/catalog/api/addons/resolve /catalog/api/addons/acestream/stop
 		method POST
 	}
 	handle @device_addons {

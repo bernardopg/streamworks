@@ -21,6 +21,7 @@ import secrets
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -36,7 +37,7 @@ from contextlib import contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from functools import lru_cache
+from functools import lru_cache, partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -715,6 +716,7 @@ from iptv_logo import (  # noqa: E402
 )
 from iptv_vod_catalog import VodCatalog  # noqa: E402
 import hub_guide  # noqa: E402
+import addon_acestream  # noqa: E402
 import addon_debrid  # noqa: E402
 import addon_export  # noqa: E402
 import addon_fetch  # noqa: E402
@@ -722,6 +724,7 @@ import addon_hub  # noqa: E402
 import addon_list_artwork  # noqa: E402
 import addon_lists  # noqa: E402
 import addon_pairing  # noqa: E402
+import addon_resolvers  # noqa: E402
 import addon_torrent  # noqa: E402
 import remote_servers  # noqa: E402
 from addon_registry import AddonRegistry  # noqa: E402
@@ -731,6 +734,8 @@ import config_entities  # noqa: E402
 import config_sync  # noqa: E402
 import iptv_vod_sources  # noqa: E402
 import hub_preferences  # noqa: E402
+import library_transfer  # noqa: E402
+import tracking  # noqa: E402
 import runtime_settings  # noqa: E402
 import runtime_config  # noqa: E402
 import secret_store  # noqa: E402
@@ -5579,6 +5584,7 @@ def _user_agent_label(user_agent: str) -> str:
 
 
 _PATH_TOKEN_RE = re.compile(r"/addon(?:s/remote)?/[^/\s?]+")
+_ACE_TICKET_RE = re.compile(re.escape(addon_acestream.ROUTE) + r"[0-9a-f]+\.[^/\s?]+")
 _QUERY_URL_RE = re.compile(r"([?&]url=)[^&\s\"]+")
 
 
@@ -5589,6 +5595,7 @@ def _redact_path_token(text: str) -> str:
     dos proxies: a do stream leva usuário e senha da conta Xtream, ou o MAC do
     portal Stalker.
     """
+    text = _ACE_TICKET_RE.sub(addon_acestream.ROUTE + "[bilhete]", text)
     return _QUERY_URL_RE.sub(r"\1[url]", _PATH_TOKEN_RE.sub("/addon/[token]", text))
 
 
@@ -5671,15 +5678,31 @@ _MUTATING_PATHS = {
     *addon_pairing.DEVICE_SCOPES,
     # ADD-10: posição do filme, para o servidor de origem.
     remote_servers.PROGRESS_PATH,
-    # ADD-07: link do debrid e teste da chave.
-    *addon_debrid.POST_PATHS,
+    # ADD-07 e ADD-21: link do debrid ou do motor AceStream, e os testes.
+    *addon_resolvers.POST_PATHS,
     # Lista por arquivo: corpo grande, só pela LAN com o token do Hub.
     addon_lists.UPLOAD_PATH,
+    # ADD-11: conta do Trakt e do SIMKL, scrobble e importação da biblioteca.
+    *tracking.POST_PATHS,
+    library_transfer.IMPORT_PATH,
     *_PIPELINE_ENDPOINTS,
 }
 #: Leituras com dados pessoais (favoritos guardam URLs com credenciais): exigem
 #: o mesmo token de controle das mutações, que a PWA recebe por cookie.
-_PRIVATE_READ_PATHS = {"/api/preferences", "/api/devices"}
+_PRIVATE_READ_PATHS = {
+    "/api/preferences",
+    "/api/devices",
+    *tracking.GET_PATHS,
+    library_transfer.EXPORT_PATH,
+}
+#: Corpo máximo das rotas novas, conferido antes de ler.
+_BODY_LIMITS = {
+    **dict.fromkeys(addon_pairing.DEVICE_SCOPES, addon_pairing.MAX_BODY_BYTES),
+    **dict.fromkeys(tracking.POST_PATHS, tracking.MAX_BODY_BYTES),
+    library_transfer.IMPORT_PATH: library_transfer.MAX_BODY_BYTES,
+    # Favoritos e navegação (1 MiB) mais o progresso (256 KiB), com folga.
+    "/api/preferences": 2 * 1024 * 1024,
+}
 #: HUB-F5-ANDROID: rotas que também aceitam o bearer de um aparelho com o
 #: escopo indicado. Gestão de aparelhos (/api/devices*) continua só com o
 #: token de controle.
@@ -5697,6 +5720,8 @@ _DEVICE_SCOPED_PATHS = {
     # ADD-07: quem lê os streams pede o link do que vai tocar. Testar a chave,
     # como trocá-la, continua só com o token de controle.
     addon_debrid.RESOLVE_PATH: "catalog",
+    # ADD-21: e quem tocou pelo motor AceStream encerra a própria sessão.
+    addon_acestream.STOP_PATH: "catalog",
 }
 
 
@@ -5898,9 +5923,11 @@ def _catalog_read_protected(handler: BaseHTTPRequestHandler, path: str) -> bool:
         ("/api/catalog-snapshot", "/api/catalog-v2/", "/api/catalog-v3/")
     ):
         return True
-    if path.startswith((addon_torrent.ROUTE, remote_servers.ROUTE)):
+    if path.startswith(
+        (addon_torrent.ROUTE, addon_acestream.ROUTE, remote_servers.ROUTE)
+    ):
         # O player não manda o bearer; o bilhete assinado no caminho, que só
-        # sai de /api/addons/streams (autenticado), é a credencial.
+        # sai de rota autenticada, é a credencial.
         return False
     via_gateway = getattr(handler, "headers", {}).get(GATEWAY_HEADER, "") == "1"
     return via_gateway and path.startswith(GATEWAY_PROTECTED_PREFIXES)
@@ -6079,6 +6106,9 @@ def _preference_logo_urls() -> frozenset[str]:
     for entry in progress.values() if isinstance(progress, dict) else []:
         if isinstance(entry, dict):
             channels.append(entry.get("channel"))
+    # ADD-11: o registro de progresso tem a própria capa.
+    titles = document.get("progress")
+    channels.extend(titles.values() if isinstance(titles, dict) else [])
     urls: set[str] = set()
     for channel in channels:
         if not isinstance(channel, dict):
@@ -6541,7 +6571,8 @@ def json_response(
     *,
     etag: str | None = None,
     cache_control: str | None = None,
-) -> None:
+) -> bool:
+    """Responde em JSON; falso quando quem pediu já não recebia."""
     with _v2_phase("serialization"):
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     if (
@@ -6549,7 +6580,7 @@ def json_response(
         and etag
         and not_modified_response(handler, etag, cache_control)
     ):
-        return
+        return True
     # Grupos de canais passam de 400 KB em JSON; na PWA pela LAN isso pesa.
     compressed = len(raw) >= _GZIP_MIN_BYTES and _accepts_gzip(handler)
     if compressed:
@@ -6573,7 +6604,8 @@ def json_response(
     except (BrokenPipeError, ConnectionResetError):
         # Client disconnected after headers were prepared (for example a short
         # health check that closes the socket early).
-        return
+        return False
+    return True
 
 
 def json_bytes_response(
@@ -8662,9 +8694,72 @@ def _addon_hub() -> addon_hub.AddonHub:
                     debrid=addon_debrid.DebridDesk(
                         lambda key: secret_store.get(CONFIG_DIR, key)
                     ),
+                    # ADD-21: idem para o endereço do motor AceStream.
+                    acestream=addon_acestream.AceEngine(
+                        lambda: secret_store.get(CONFIG_DIR, addon_acestream.SECRET)
+                    ),
                 ),
             )
         return _ADDON_HUB[1]
+
+
+def _library_groups(store: ChannelStore, keys: list[str]) -> Mapping[str, Any]:
+    """Cards de agora por chave, como em ``/api/channel-groups/lookup``."""
+    index = _active_channel_index()
+    if index is None:
+        return store.lookup_groups(keys)
+    groups: Mapping[str, Any] = _index_lookup(index, keys)["groups"]
+    return groups
+
+
+_RELEASED: tuple[object, ...] = ()
+
+
+def _release_favorites(store: ChannelStore, vod_store: VodCatalog) -> None:
+    """ADD-11: favorito importado entra na lista quando o canal reaparece.
+
+    Confere uma vez por catálogo, ou a cada 10 min quando ele não tem run.
+    """
+    global _RELEASED
+    try:
+        waiting = hub_preferences.parked_path(DATA_DIR).stat().st_mtime_ns
+    except OSError:
+        return
+    stamp = (
+        DATA_DIR,
+        waiting,
+        store.published_run_id(),
+        vod_store.run_id(),
+        int(time.time() // 600),
+    )
+    if stamp == _RELEASED:
+        return
+    _RELEASED = stamp
+    try:
+        library_transfer.release(
+            DATA_DIR, partial(_library_groups, store), vod_store.item
+        )
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        # A leitura das preferências não pode falhar por causa da espera.
+        print(f"[warn] favoritos em espera: {type(exc).__name__}", file=sys.stderr)
+
+
+_TRACKING_LOCK = threading.Lock()
+_TRACKING: tuple[Path, tracking.Tracker] | None = None
+
+
+def _tracker() -> tracking.Tracker:
+    """Trakt e SIMKL do ``DATA_DIR`` atual (ADD-11)."""
+    global _TRACKING
+    with _TRACKING_LOCK:
+        if _TRACKING is None or _TRACKING[0] != DATA_DIR:
+            _TRACKING = (
+                DATA_DIR,
+                tracking.Tracker(
+                    DATA_DIR, lambda key: secret_store.get(CONFIG_DIR, key).strip()
+                ),
+            )
+        return _TRACKING[1]
 
 
 #: Códigos abertos para instalar addon na TV: só na memória, de propósito.
@@ -8827,6 +8922,21 @@ def torrent_response(
         stream.copy_to(handler.wfile)
 
 
+def acestream_response(
+    handler: BaseHTTPRequestHandler, engine: addon_acestream.AceEngine, path: str
+) -> None:
+    """``GET /api/addons/acestream/<bilhete>/<arquivo>``: lista ou segmento."""
+    try:
+        media = engine.read(path)
+    except addon_acestream.EngineError as exc:
+        body = addon_acestream.error_body(exc)
+        json_response(handler, body, status=exc.status, cache_control="no-store")
+        return
+    _write_binary_response(
+        handler, media.body, content_type=media.content_type, cache_control="no-store"
+    )
+
+
 #: Conexão ociosa entre pedidos fecha depois disto (cada uma prende uma thread).
 _KEEPALIVE_IDLE_SECONDS = 15
 _STREAMING_PATH_PREFIXES = (
@@ -8941,7 +9051,7 @@ def make_handler(
                         else "",
                         duration_ms=elapsed_ms,
                         ok=bool(status) and status < 500,
-                        path=path,
+                        path=_redact_path_token(path),
                         method=getattr(self, "command", ""),
                         status=status,
                         bytes=self._bytes,
@@ -9659,6 +9769,10 @@ def make_handler(
                 torrent_response(self, _addon_hub().torrent, parsed.path)
                 return
 
+            if parsed.path.startswith(addon_acestream.ROUTE):
+                acestream_response(self, _addon_hub().resolvers.engine, parsed.path)
+                return
+
             if parsed.path.startswith(remote_servers.ROUTE):
                 remote_servers.serve(
                     self, _remote_servers(), parsed.path, _send_cors_headers
@@ -9735,12 +9849,39 @@ def make_handler(
                 )
                 return
 
-            if parsed.path == "/api/preferences":
+            if parsed.path in tracking.GET_PATHS:
+                if not _authorized_private_read(self, parsed.path):
+                    return
+                track_code, track_body = tracking.handle_get(
+                    _tracker(), parsed.path, parse_qs(parsed.query)
+                )
+                json_response(
+                    self, track_body, status=track_code, cache_control="no-store"
+                )
+                return
+
+            if parsed.path == library_transfer.EXPORT_PATH:
                 if not _authorized_private_read(self, parsed.path):
                     return
                 json_response(
                     self,
-                    {"ok": True, "preferences": hub_preferences.load(DATA_DIR)},
+                    library_transfer.export(DATA_DIR, _addon_hub().registry),
+                    cache_control="no-store",
+                )
+                return
+
+            if parsed.path == "/api/preferences":
+                if not _authorized_private_read(self, parsed.path):
+                    return
+                _release_favorites(store, vod_store)
+                saved_document = hub_preferences.load(DATA_DIR)
+                json_response(
+                    self,
+                    {
+                        "ok": True,
+                        "preferences": saved_document,
+                        "revision": hub_preferences.revision(saved_document),
+                    },
                     cache_control="no-store",
                 )
                 return
@@ -9872,10 +10013,7 @@ def make_handler(
                     status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                 )
                 return
-            if (
-                parsed.path in addon_pairing.DEVICE_SCOPES
-                and size > addon_pairing.MAX_BODY_BYTES
-            ):
+            if size > _BODY_LIMITS.get(parsed.path, size):
                 json_response(
                     self,
                     {"ok": False, "error": "corpo grande demais"},
@@ -10060,22 +10198,24 @@ def make_handler(
                     )
                     return
 
-                if parsed.path in addon_debrid.POST_PATHS:
-                    debrid_status, debrid_body = addon_debrid.handle_post(
-                        _addon_hub().debrid,
+                if parsed.path in addon_resolvers.POST_PATHS:
+                    debrid_status, debrid_body = addon_resolvers.handle_post(
+                        _addon_hub().resolvers,
                         parsed.path,
                         payload,
                         cancelled=lambda: addon_debrid.client_gone(self.connection),
                     )
-                    if debrid_status == HTTPStatus.OK and "url" in debrid_body:
+                    if str(debrid_body.get("url", "")).startswith("http"):
                         # A sonda e o proxy só aceitam URL conhecida.
                         relay.remember(debrid_body["url"])
-                    json_response(
+                    if not json_response(
                         self,
                         debrid_body,
                         status=debrid_status,
                         cache_control="no-store",
-                    )
+                    ):
+                        # ADD-21: ninguém recebeu o endereço para encerrar.
+                        _addon_hub().resolvers.undelivered(debrid_body)
                     return
 
                 if parsed.path in addon_pairing.DEVICE_SCOPES:
@@ -10164,10 +10304,48 @@ def make_handler(
                     )
                     return
 
+                if parsed.path in tracking.POST_PATHS:
+                    track_code, track_body = tracking.handle_post(
+                        _tracker(), parsed.path, payload
+                    )
+                    json_response(
+                        self, track_body, status=track_code, cache_control="no-store"
+                    )
+                    return
+
+                if parsed.path == library_transfer.IMPORT_PATH:
+                    try:
+                        summary = library_transfer.import_document(
+                            DATA_DIR,
+                            _addon_hub().registry,
+                            payload.get("document"),
+                            apply=payload.get("apply") is True,
+                            groups=partial(_library_groups, store),
+                            vod_item=vod_store.item,
+                        )
+                    except ValueError as exc:
+                        json_response(
+                            self, {"ok": False, "error": str(exc)}, status=400
+                        )
+                        return
+                    json_response(
+                        self, {"ok": True, **summary}, cache_control="no-store"
+                    )
+                    return
+
                 if parsed.path == "/api/preferences":
                     try:
+                        # ADD-11: durante a reprodução vai só o progresso.
+                        if "progress" in payload and "preferences" not in payload:
+                            merged = hub_preferences.merge_progress(
+                                DATA_DIR, payload["progress"]
+                            )
+                            json_response(self, {"ok": True, "progress": merged})
+                            return
                         saved, current = hub_preferences.save(
-                            DATA_DIR, payload.get("preferences")
+                            DATA_DIR,
+                            payload.get("preferences"),
+                            payload.get("revision"),
                         )
                     except hub_preferences.PreferencesError as exc:
                         json_response(
@@ -10175,7 +10353,13 @@ def make_handler(
                         )
                         return
                     json_response(
-                        self, {"ok": True, "saved": saved, "preferences": current}
+                        self,
+                        {
+                            "ok": True,
+                            "saved": saved,
+                            "preferences": current,
+                            "revision": hub_preferences.revision(current),
+                        },
                     )
                     return
 
@@ -11077,6 +11261,8 @@ def main() -> int:
         daemon=True,
         name="catalog-v2-warm",
     ).start()
+    # ADD-11: scrobble que ficou na fila quando o servidor parou.
+    _tracker().resume()
     if freshness.alerts_enabled():
         freshness.start_alert_loop(ROOT, _server_shutting_down)
     try:
@@ -11132,6 +11318,7 @@ def main() -> int:
         _server_shutting_down.set()
         _stop_transcode_sessions()
         _terminate_current_job()
+        _tracker().close()
         server.server_close()
         iptv_events.emit(
             "process",

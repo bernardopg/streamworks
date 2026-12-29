@@ -358,9 +358,11 @@ _CHANNELS = [
 
 
 def test_fetch_fast_pluto_builds_m3u(project_env, tmp_path) -> None:
-    def fake_http_text(url, timeout=45, extra_headers=None):
+    def fake_http_text(url, timeout=45, extra_headers=None, max_bytes=0):
         if "boot" in url:
             return json.dumps(_BOOT)
+        if url.startswith(_BOOT["servers"]["stitcher"]):
+            return "#EXTM3U\n#EXTINF:5,\nhttps://cdn.example/filme/0.ts\n"
         assert extra_headers and "Authorization" in extra_headers
         return json.dumps({"data": _CHANNELS})
 
@@ -381,7 +383,7 @@ def test_fetch_fast_pluto_builds_m3u(project_env, tmp_path) -> None:
 def test_fetch_fast_pluto_respects_limit(project_env, tmp_path) -> None:
     many = [dict(_CHANNELS[0], slug=f"c{i}", name=f"C{i}") for i in range(10)]
 
-    def fake_http_text(url, timeout=45, extra_headers=None):
+    def fake_http_text(url, timeout=45, extra_headers=None, max_bytes=0):
         return json.dumps(_BOOT) if "boot" in url else json.dumps(many)
 
     with patch.object(iptv_pipeline, "http_text", side_effect=fake_http_text):

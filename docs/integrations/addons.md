@@ -31,6 +31,8 @@ entrega é responsabilidade de quem o instalou.
 | Instalação na TV por QR ou código | servidor e Hub (desktop e PWA): [como enviar](#enviar-para-a-tv-por-código). A tela na TV ainda não ([ADD-05](../../.tasks/addons/ADD-05-android-tv.md)) |
 | Torrents (`infoHash`): motor no servidor | sim, com o motor ligado (ADD-08, desligado por padrão): [como ligar](#motor-de-torrent). Sem ele, o stream aparece como indisponível |
 | Torrents (`infoHash`): conta debrid | Hub (desktop e PWA), com a sua conta: [como usar](#conta-debrid). No Android ainda não |
+| NZB (Usenet) | Hub (desktop e PWA), com conta TorBox ou Premiumize: [como usar](#nzb-usenet). No Android ainda não |
+| AceStream (`acestream://`) | Hub (desktop e PWA), com um motor seu: [como ligar](#motor-acestream). No Android ainda não |
 
 ## Instalar
 
@@ -214,6 +216,50 @@ O que esperar:
 Os quatro serviços ainda não foram conferidos com uma conta real: veja
 [o que falta provar](../architecture/addons.md#não-provado-contra-o-serviço-real).
 
+### NZB (Usenet)
+
+Fonte com o selo **Usenet** toca pela mesma conta, na TorBox ou na Premiumize.
+Real-Debrid e AllDebrid não aceitam Usenet; sem uma conta que aceite, a fonte
+aparece indisponível, com o motivo.
+
+- O serviço recebe o endereço do NZB, com a chave do seu indexador que houver
+  nele. O Hub e os aparelhos não recebem esse endereço.
+- A Premiumize não informa o que está pronto: um NZB que não está começa a
+  baixar na sua conta e é removido em segundos. A TorBox só entrega o que já tem.
+- "O endereço desta fonte venceu" aparece quando o servidor reiniciou: abra o
+  título de novo.
+
+## Motor AceStream
+
+Com um motor AceStream seu, a fonte `acestream://` toca pelo servidor. O
+StreamWorks não instala nem inclui o motor.
+
+**Antes de ligar:** AceStream é P2P. O endereço IP da máquina do motor fica
+visível a outros participantes da transmissão. O Hub mostra esse aviso na tela
+de Addons e em cada fonte, e só abre uma transmissão quando você a escolhe.
+
+1. Libere o host do motor no servidor, em `STREAMWORKS_ADDON_ALLOWED_HOSTS`
+   ([configuração](../reference/configuration.md)), e recrie o Control Room.
+   Se o servidor roda em Docker, `127.0.0.1` é o próprio contêiner: use o nome
+   ou o IP da máquina do motor.
+2. No Hub, abra **Configurações → Addons → Motor AceStream**, escolha
+   **Definir motor** e informe o endereço, como `http://maquina:6878`.
+3. Escolha **Testar motor**: o Hub mostra a versão, sem abrir transmissão.
+
+A tela mostra só se o motor está definido. **Remover motor** apaga o endereço e
+encerra o que estiver tocando. No `.env`, a variável é `ACESTREAM_ENGINE_URL`.
+
+O que esperar:
+
+- O começo leva até 45 segundos, enquanto o motor acha participantes; dá para
+  cancelar.
+- No máximo duas transmissões ao mesmo tempo
+  (`STREAMWORKS_ACESTREAM_SESSIONS`). Fechar o player encerra a sessão; a
+  esquecida é encerrada em dois minutos.
+- O vídeo toca como está, sem conversão.
+- O motor não foi conferido de verdade: veja
+  [o que falta provar](../architecture/addons.md#acestream-e-nzb-add-21).
+
 ## Motor de torrent
 
 Com o motor ligado, um stream de torrent toca como qualquer outro: o servidor
@@ -292,6 +338,49 @@ separadamente.
 - **Progresso:** o ponto em que você parou é do título (`addon:tipo:id`), não da
   fonte: trocar de fonte ou abrir por outro addon retoma do mesmo ponto. No
   Hub, o título aparece em "Continuar assistindo" no Cinema.
+- **Entre aparelhos:** pause num navegador ou no Hub desktop e continue no
+  outro que usa o mesmo servidor. A posição chega ao pausar, ao fechar e a cada
+  20 s; o outro aparelho a busca ao abrir a página, ao voltar para ela e a cada
+  minuto. O app Android ainda não envia nem lê a posição.
+- **Próximos episódios:** quando você termina um episódio, o seguinte aparece
+  nessa fileira do Cinema. Se parou no meio, a série fica em "Continuar
+  assistindo".
+
+## Trakt e SIMKL
+
+Opcional e desligado por padrão. Conectado, o servidor conta ao serviço quando
+você começa, pausa e termina um filme ou episódio, e o Cinema mostra a sua lista
+**Para assistir**.
+
+1. Crie um aplicativo na sua conta do Trakt ou do SIMKL.
+2. Em **Configurações → Ajustes → Segredos**, defina `TRAKT_CLIENT_ID` (e
+   `TRAKT_CLIENT_SECRET`, se o Trakt lhe deu um) ou `SIMKL_CLIENT_ID`.
+3. Em **Configurações → Biblioteca**, toque em **Conectar**, abra o endereço
+   mostrado e digite o código. A sua senha não passa pelo StreamWorks.
+
+| Regra | Detalhe |
+| --- | --- |
+| O que é enviado | Só título com id do IMDb ou do TMDB: os de addon que usam esses ids e os do catálogo com ficha. Canal ao vivo nunca é enviado |
+| Assistido | A partir de 80%. Antes disso, parar conta como pausa |
+| Serviço fora do ar | Os eventos esperam no servidor e saem quando ele volta, com a hora da entrega |
+| Pausar ou sair | Desmarque a opção e nenhum pedido sai para o serviço. **Desconectar** apaga o token e a fila do servidor; revogue também o aplicativo no site do serviço |
+| Lista "Para assistir" | Abre a ficha pelos seus addons, então precisa de um que conheça ids do IMDb |
+
+O recurso foi testado com serviços sintéticos, não com contas de verdade.
+
+## Exportar e importar a biblioteca
+
+Em **Configurações → Biblioteca**. O arquivo JSON leva favoritos, progresso e a
+lista de addons, sem endereço de stream, senha nem token.
+
+- **Importar** mostra antes o que muda e só acrescenta: nada é apagado, e no
+  progresso vale o registro mais novo de cada título.
+- Addon configurado, com caminho próprio na URL ou criado a partir de uma lista
+  sua vai só com o nome. Instale-o de novo com a sua URL.
+- Favorito cujo canal não está no catálogo fica guardado no servidor e aparece na
+  lista quando o canal voltar.
+- Se não houver espaço para tudo, o que você já tem fica, e o resumo diz quantos
+  itens do arquivo ficaram de fora.
 
 ## Sua lista M3U ou conta Xtream
 
@@ -327,6 +416,22 @@ remove a lista, mas não a cria.
 | Arquivo | Enviado pelo Hub na LAN (até 256 MB), gravado no servidor aos poucos. Não é relido: para atualizar, envie de novo. Pelo gateway o envio não passa |
 | Guia | O `url-tvg` do cabeçalho da lista, o endereço informado no formulário ou, na conta Xtream, o `xmltv.php` do painel. Ele se soma ao guia do servidor pelo `tvg-id` do canal: o player mostra o programa atual e o próximo. Só canais com `tvg-id` entram, e o endereço do guia (que leva a credencial) não sai do servidor |
 | Programas anteriores (catch-up) | Na conta Xtream, canal com arquivo (`tv_archive` no `player_api.php`, até 7 dias) lista na ficha os programas que já passaram, pelo guia. Cada um toca pela URL `timeshift` do painel, no fuso que o próprio painel informa |
+
+### Pluto TV
+
+> **Sem canais no momento** (conferido em 2026-12-29): o Pluto TV mostra um aviso
+> no lugar dos canais fora dos aplicativos dele. O StreamWorks reconhece o aviso,
+> recusa o provedor novo e mostra o motivo no cartão de quem já o tinha. Se a
+> origem voltar atrás, os canais voltam na releitura.
+
+Em **Sua lista ou conta**, escolha **Pluto TV** e dê um nome; não há endereço
+para colar. Canais, logos e guia vêm direto da origem, na região do servidor,
+e cada abertura de canal usa uma sessão nova. Se a origem falhar, os canais já
+carregados continuam e o motivo aparece no cartão, sem afetar os outros addons.
+
+A opção só existe no Hub. O celular e a TV mostram e tocam o que o Hub criou.
+Samsung TV Plus, Plex, Tubi e Roku Channel não entraram; o motivo está no
+[levantamento](../architecture/addons.md#levantamento-das-outras-origens).
 
 ### Portal Stalker (experimental)
 

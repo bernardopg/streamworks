@@ -139,7 +139,7 @@ def test_sampling_http_range_rejects_html(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "VALIDATED_DIR", tmp_path / "validated")
     monkeypatch.setattr(pipeline, "DATA_DIR", tmp_path)
     with ThreadingHTTPServer(("127.0.0.1", 0), Origin) as origin:
-        t = threading.Thread(target=origin.serve_forever, daemon=True)
+        t = threading.Thread(target=origin.serve_forever, args=(0.01,), daemon=True)
         t.start()
         try:
             source = tmp_path / "source.m3u"

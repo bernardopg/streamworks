@@ -19,6 +19,10 @@ const SWIPE_MAX_MS = 700
 const loadHls = () => import('hls.js').then(m => m.default)
 const loadMpegts = () => import('mpegts.js').then(m => m.default)
 const loadDashjs = () => import('dashjs')
+/** Endereço de uma fonte que o servidor resolve: conta debrid ou motor. */
+const askLink = ({ debrid, resolver }: Pick<Channel, 'debrid' | 'resolver'>, signal: AbortSignal) => resolver
+  ? resolveStream(resolver, signal)
+  : resolveDebrid(debrid!, signal)
 import ChannelLogo from './ChannelLogo'
 import QualityBadge from './QualityBadge'
 import CountryBadge from './CountryBadge'
@@ -26,9 +30,10 @@ import SeekBar from './SeekBar'
 import { audioOptions, preferredAudio, watchNativeAudio, type AudioMenu, type AudioOption, type RawAudioTrack } from '@/lib/audioTracks'
 import AudioTrackControl from './AudioTrackControl'
 import SubtitleControl from './SubtitleControl'
-import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiPlay, isElectron, isServerStream, resolveDebrid } from '@/api/client'
+import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiPlay, isElectron, isServerStream, releaseAcestream, resolveDebrid, resolveStream } from '@/api/client'
 import { probeStream } from '@/lib/streamProbe'
 import { LIVE_REOPEN_CONVERTED_MS, LIVE_REOPEN_TIMEOUT_MS, LiveSession, whenOnline } from '@/lib/liveRecovery'
+import { holdForMpv, releaseServerMpv } from '@/lib/mpvEngineSession'
 import { renewTemporaryUrl } from '@/lib/temporaryStream'
 import { useRemoteProgress } from '@/hooks/useRemoteProgress'
 import { formatPlaybackClock } from '@/lib/format'
@@ -36,6 +41,7 @@ import { displayTitle, friendlySourceName, resolutionLabel, sourceLabels } from 
 import { formatClock, useGuide } from '@/lib/guide'
 import { isAppleMobile, useMediaQuery } from '@/lib/media'
 import { progressEntry } from '@/lib/vod'
+import { createScrobbler } from '@/lib/tracking'
 import { appleNativeShowsVideo, hlsJsDropsTrack, sourcePlaylistState, watchNativePicture } from '@/lib/hlsCodecs'
 import * as presentation from '@/lib/videoPresentation'
 import { useAppContext } from '@/context/AppContext'
@@ -360,6 +366,12 @@ export default function VideoPlayer({
   // ADD-07: pedido do link ao debrid. O link fica só na memória do player.
   const [debrid, setDebrid] = useState<{ id: string; phase: 'asking' | 'ready' | 'cancelled'; url: string } | null>(null)
   const debridLinkRef = useRef<{ id: string; url: string } | null>(null)
+  // ADD-21: transmissão aberta no motor AceStream; quem abriu também encerra.
+  const acestreamRef = useRef('')
+  const releaseEngine = useCallback((leaving = false) => {
+    if (acestreamRef.current) releaseAcestream(acestreamRef.current, leaving)
+    acestreamRef.current = ''
+  }, [])
   const cancelDebridRef = useRef<() => void>(() => {})
   const debridPhase = debrid?.id === channel.id ? debrid.phase : null
   const [volume, setVolume] = useState(() => {
@@ -398,7 +410,7 @@ export default function VideoPlayer({
   /** Escuta de pausa e play da carga atual; sobrevive às reaberturas dela. */
   const pauseWatchRef = useRef<() => void>(() => {})
   const hideTimerRef = useRef<number | null>(null)
-  const { mpvAvailable, vodProgressFor, saveVodProgress } = useAppContext()
+  const { mpvAvailable, vodProgressFor, saveVodProgress, flushVodProgress } = useAppContext()
   const address = (debrid?.id === channel.id && debrid.url) || channel.url
   const streamKind = detectKind(address)
   const isVod = ['movie', 'episode', 'recording'].includes(channel.catalog?.kind ?? '')
@@ -453,6 +465,7 @@ export default function VideoPlayer({
     for (const cleanup of loadCleanupRef.current.splice(0)) cleanup()
     destroyDash(dashRef.current)
     dashRef.current = null
+    releaseEngine()
     const video = videoRef.current
     if (video) {
       video.pause()
@@ -465,7 +478,7 @@ export default function VideoPlayer({
       setCurrentBitrate(0)
       setAudioMenu(null)
     }
-  }, [])
+  }, [releaseEngine])
 
   /** Relata o que houve desde o primeiro quadro e zera a conta. */
   const closeWatch = useCallback(() => {
@@ -505,6 +518,9 @@ export default function VideoPlayer({
     let proxied = proxyUrl(url)
 
     const stillCurrent = () => loadSeqRef.current === seq
+    const viaEngine = channel.resolver?.kind === 'acestream'
+    // AceStream é P2P: só abre quando o usuário o escolhe, nunca como reserva.
+    const automatic = variants?.filter(v => v.id === channel.id || v.resolver?.kind !== 'acestream')
     const session = liveSessionRef.current
     // Programa gravado publicado como canal: pode terminar e não entra na volta ao ar.
     let recording = false
@@ -526,7 +542,7 @@ export default function VideoPlayer({
       if (!isVod && !recording && session.wasOnAir) {
         // Esgotados os pedidos de link, só as fontes de endereço fixo seguem na volta.
         const spent = Boolean(channel.temporary) && session.linksExhausted
-        const pool = spent ? variants?.filter(v => !v.temporary) : variants
+        const pool = spent ? automatic?.filter(v => !v.temporary) : automatic
         const target = spent && !pool?.length ? null : session.next(pool, channel.id, session.now())
         if (target && !(spent && target.id === channel.id)) {
           const variant = variants?.find(v => v.id === target.id)
@@ -548,7 +564,7 @@ export default function VideoPlayer({
       // bloqueada (403) ou fora do ar. Antes de mostrar "Fonte indisponível",
       // tenta as outras — o que o usuário faria à mão no drawer de fontes.
       triedSourcesRef.current.add(channel.id)
-      const next = variants?.find(v => !triedSourcesRef.current.has(v.id))
+      const next = automatic?.find(v => !triedSourcesRef.current.has(v.id))
       if (next && triedSourcesRef.current.size <= MAX_AUTO_SOURCE_FALLBACKS) {
         setConnectionNote(
           `Fonte ${channel.source ? friendlySourceName(channel.source) : 'atual'} falhou; tentando ${next.source ? friendlySourceName(next.source) : 'próxima fonte'}…`,
@@ -641,10 +657,11 @@ export default function VideoPlayer({
     }
     playingUrlRef.current = url
 
-    if (channel.debrid) {
+    if (channel.debrid || channel.resolver) {
       const known = debridLinkRef.current
       // Buscar no filme convertido recarrega: o link desta abertura ainda vale.
-      if (!fresh && known?.id === channel.id) url = known.url
+      // O do motor não: a sessão dele acabou com a carga anterior.
+      if (!fresh && !viaEngine && known?.id === channel.id) url = known.url
       else {
         const request = new AbortController()
         loadCleanupRef.current.push(() => request.abort())
@@ -659,10 +676,17 @@ export default function VideoPlayer({
           setStatus('error')
         }
         setDebrid({ id: channel.id, phase: 'asking', url: '' })
-        setConnectionNote(`Pedindo o link à sua conta ${channel.debrid.name}…`)
+        setConnectionNote(viaEngine
+          ? 'Procurando participantes pelo seu motor AceStream (P2P)…'
+          : `Pedindo o link à sua conta ${(channel.debrid ?? channel.resolver)!.name}…`)
         try {
-          url = (await resolveDebrid(channel.debrid, request.signal)).url
-          if (!stillCurrent()) return
+          url = (await askLink({ debrid: channel.debrid, resolver: channel.resolver }, request.signal)).url
+          if (!stillCurrent()) {
+            // Ficou pronto junto com o cancelamento: ninguém mais o encerraria.
+            if (viaEngine) releaseAcestream(url)
+            return
+          }
+          if (viaEngine) acestreamRef.current = url
           debridLinkRef.current = { id: channel.id, url }
         } catch (error) {
           if (!stillCurrent()) return
@@ -670,7 +694,7 @@ export default function VideoPlayer({
           // `url` só existe aqui com o motor de torrent ligado pelo usuário.
           if (!url) {
             setDebrid(null)
-            showError(reason, 'debrid')
+            showError(reason, viaEngine ? 'acestream' : 'debrid')
             return
           }
           setStreamNote(`${reason}. Tocando pelo motor de torrent do servidor (P2P).`)
@@ -725,7 +749,7 @@ export default function VideoPlayer({
         // player desistir dela custa uns 15 s; havendo outra fonte, passa já.
         // Na última fonte tenta mesmo assim: o servidor pode só rotular mal.
         if (isVod && kind === 'progressive' && /^text\/html(;|$)/i.test(probe.contentType)
-          && variants?.some(v => v.id !== channel.id && !triedSourcesRef.current.has(v.id))) {
+          && automatic?.some(v => v.id !== channel.id && !triedSourcesRef.current.has(v.id))) {
           showError('A origem respondeu com uma página no lugar do vídeo.', 'probe_html')
           return
         }
@@ -797,7 +821,7 @@ export default function VideoPlayer({
     let held = false
     let onHeld: ((held: boolean) => void) | null = null
     const setHeld = (value: boolean) => { if (held !== value) { held = value; onHeld?.(value) } }
-    const hasAlternative = () => (variants?.length ?? 0) > 1
+    const hasAlternative = () => (automatic?.length ?? 0) > 1
     const openTimeout = (usualMs: number, reopenMs = LIVE_REOPEN_TIMEOUT_MS) => reopening && hasAlternative() ? reopenMs : usualMs
     pauseWatchRef.current()
     const onUserPlay = () => { pausedByUser = false; playRequested = !video.paused }
@@ -871,7 +895,7 @@ export default function VideoPlayer({
       setStatus('loading')
       setConnectionNote(prev => prev.endsWith(RECONNECT_NOTE) ? prev : prev + RECONNECT_NOTE)
       afterNetwork(async () => {
-        if (channel.temporary) {
+        if (channel.temporary || viaEngine) {
           // O motor guarda o endereço antigo: outra carga pede o link e abre com ele.
           autoLoadRef.current = true
           reloadRef.current()
@@ -1600,6 +1624,10 @@ export default function VideoPlayer({
         setConnectionNote(prev => `${prev} · HLS falhou, voltando ao MPEG-TS`)
         playMpegTs(original)
       })
+    } else if (effectiveKind === 'hls' && isServerStream(url)) {
+      // ADD-21: a conversão e o relay não aceitam endereço do próprio servidor.
+      if (preferNativeHls) playNative(finalError, 25000)
+      else void tryHls(url, finalError)
     } else if (effectiveKind === 'hls') {
       if (isElectron()) {
         // Desktop: hls.js via MSE é estável no Chromium e toca a maioria dos
@@ -1663,7 +1691,7 @@ export default function VideoPlayer({
         tryNormalizedHls()
       }
     }
-  }, [clientId, channel.url, channel.id, channel.source, channel.headers, channel.clear_keys, channel.temporary, channel.debrid, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod, closeWatch])
+  }, [clientId, channel.url, channel.id, channel.source, channel.headers, channel.clear_keys, channel.temporary, channel.debrid, channel.resolver, variants, onPlay, destroyPlayers, mpvAvailable, onSwitchMode, isVod, closeWatch])
 
   // Trocar de canal (outro grupo de variantes) zera o histórico de tentativas;
   // alternar entre fontes do mesmo grupo preserva.
@@ -1680,11 +1708,13 @@ export default function VideoPlayer({
     liveSessionRef.current = new LiveSession()
     // Fechar o player ou a página também termina a sessão.
     const unregister = beforePageHide(closeWatch)
+    const unregisterEngine = beforePageHide(() => releaseEngine(true))
     return () => {
       unregister()
+      unregisterEngine()
       closeWatch()
     }
-  }, [attemptKey, closeWatch])
+  }, [attemptKey, closeWatch, releaseEngine])
   useEffect(() => {
     const loading = status === 'loading' || status === 'probing'
     const waiting = loading ? !gestureLoadRef.current : status === 'playing' && !paused && buffering && !seekWaitRef.current
@@ -1701,17 +1731,26 @@ export default function VideoPlayer({
     setStatus('mpv')
     setErrorMsg('')
     setConnectionNote('Entregando stream para o mpv...')
+    const viaEngine = channel.resolver?.kind === 'acestream'
+    const request = new AbortController()
+    loadCleanupRef.current.push(() => request.abort())
+    let release = () => {}
+    if (viaEngine) releaseServerMpv()
     try {
       const url = channel.temporary
         ? await renewTemporaryUrl(channel.temporary, new AbortController().signal).catch(() => channel.url)
         // Sem o debrid, a URL só existe com o motor de torrent ligado.
-        : channel.debrid
-          ? await resolveDebrid(channel.debrid, new AbortController().signal).then(link => link.url, error => {
+        : channel.debrid || channel.resolver
+          ? await askLink(channel, request.signal).then(link => link.url, error => {
             if (channel.url) return channel.url
             throw error
           })
           : channel.url
-      if (seq !== loadSeqRef.current) return
+      if (viaEngine) release = holdForMpv(url)
+      if (seq !== loadSeqRef.current) {
+        release()
+        return
+      }
       if (window.electron) {
         const result = await window.electron.mpvPlay(url, channel.title, channel.headers, !isVod)
         if (!result.ok) throw new Error(result.error || 'mpv não retornou sucesso')
@@ -1722,6 +1761,8 @@ export default function VideoPlayer({
         setConnectionNote('mpv abriu no desktop que roda o servidor')
       }
     } catch (err) {
+      release()
+      if (seq !== loadSeqRef.current) return
       const msg = err instanceof Error ? err.message : String(err)
       setStatus('error')
       setConnectionNote('mpv falhou')
@@ -1798,21 +1839,39 @@ export default function VideoPlayer({
       resumed = true
       video.currentTime = resumeAt
     }
-    const save = () => {
+    const entry = progressEntry(channel)
+    const point = () => {
       const windowInfo = vodWindow.current
       const duration = windowInfo?.total || video.duration
-      if (Number.isFinite(duration) && duration > 0 && video.currentTime > 0) {
-        saveVodProgress(progressEntry(channel), video.currentTime + (windowInfo?.offset ?? 0), duration)
-      }
+      if (!Number.isFinite(duration) || duration <= 0 || video.currentTime <= 0) return null
+      return { position: video.currentTime + (windowInfo?.offset ?? 0), duration }
     }
+    const save = () => {
+      const now = point()
+      if (now) saveVodProgress(entry, now.position, now.duration)
+    }
+    // ADD-11: o intervalo grava no aparelho e o servidor recebe em ritmo menor;
+    // pausar, sair do player e fechar a página mandam na hora.
+    const saveNow = () => { save(); flushVodProgress?.() }
+    const scrobbler = createScrobbler(entry, point)
+    const onPlaying = () => scrobbler.notify('start')
+    const onPause = () => { saveNow(); scrobbler.notify('pause') }
+    const onHidden = () => { if (document.visibilityState === 'hidden') saveNow() }
+    const onLeave = () => { saveNow(); scrobbler.close() }
     video.addEventListener('loadedmetadata', resume)
-    video.addEventListener('pause', save)
+    video.addEventListener('playing', onPlaying)
+    video.addEventListener('pause', onPause)
+    document.addEventListener('visibilitychange', onHidden)
+    window.addEventListener('pagehide', onLeave)
     const timer = window.setInterval(() => { if (!video.paused) save() }, VOD_PROGRESS_INTERVAL_MS)
     return () => {
-      save()
+      onLeave()
       window.clearInterval(timer)
       video.removeEventListener('loadedmetadata', resume)
-      video.removeEventListener('pause', save)
+      video.removeEventListener('playing', onPlaying)
+      video.removeEventListener('pause', onPause)
+      document.removeEventListener('visibilitychange', onHidden)
+      window.removeEventListener('pagehide', onLeave)
     }
     // A posição salva só importa ao abrir o título; regravá-la não reinicia.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2445,7 +2504,7 @@ export default function VideoPlayer({
                       <div className={`rounded-full border-2 border-violet-400 border-t-transparent animate-spin ${dock ? 'h-4 w-4' : 'h-7 w-7'}`} />
                     </div>
                     <div className={`mb-1 text-lg font-black text-white ${dock ? 'sr-only' : ''}`}>
-                      {debridPhase === 'asking' ? 'Pedindo ao debrid' : status === 'probing' ? 'Validando origem' : 'Abrindo stream'}
+                      {debridPhase === 'asking' ? (channel.resolver?.kind === 'acestream' ? 'Abrindo no AceStream' : 'Pedindo ao debrid') : status === 'probing' ? 'Validando origem' : 'Abrindo stream'}
                     </div>
                     {!minimized && <p className="text-sm leading-relaxed text-ink-400">{connectionNote || 'Testando a fonte antes de conectar o player.'}</p>}
                     {debridPhase === 'asking' && !dock && (

@@ -11,6 +11,9 @@ import ConfigSyncNotice from './ConfigSyncNotice'
 import type { ConfigItemKind } from '@/api/client'
 import DeviceTokensPanel from './DeviceTokensPanel'
 import AddonsPanel from './AddonsPanel'
+import TrackingPanel from './TrackingPanel'
+import LibraryTransferPanel from './LibraryTransferPanel'
+import { useAppContext } from '@/context/AppContext'
 import { validateFields } from '@/lib/configItems'
 import { deferEffect } from '@/lib/deferEffect'
 import { ADDON_LINK_EVENT, peekAddonLink, peekTvCode } from '@/lib/addonLink'
@@ -21,7 +24,7 @@ interface Props {
   backendReady: boolean
 }
 
-type Tab = 'epgs' | 'discovery_seeds' | 'logo_aliases' | 'historico' | 'ajustes' | 'geral' | 'fontes' | 'filtros' | 'bloqueados' | 'player' | 'desktop' | 'aparelhos' | 'addons'
+type Tab = 'epgs' | 'discovery_seeds' | 'logo_aliases' | 'historico' | 'ajustes' | 'geral' | 'fontes' | 'filtros' | 'bloqueados' | 'player' | 'desktop' | 'aparelhos' | 'addons' | 'biblioteca'
 
 const TABS: { id: Tab; label: string; config?: ConfigName; format: 'json' | 'text' }[] = [
   { id: 'ajustes', label: 'Ajustes', format: 'json' },
@@ -37,6 +40,7 @@ const TABS: { id: Tab; label: string; config?: ConfigName; format: 'json' | 'tex
   { id: 'desktop', label: 'Desktop', format: 'text' },
   { id: 'aparelhos', label: 'Aparelhos', format: 'text' },
   { id: 'addons', label: 'Addons', format: 'text' },
+  { id: 'biblioteca', label: 'Biblioteca', format: 'text' },
 ]
 
 const PLAYER_KEYS = {
@@ -166,6 +170,12 @@ function ConfigEditor({ config, format, backendReady }: { config: ConfigName; fo
       )}
     </div>
   )
+}
+
+/** ADD-11: contas de progresso e cópia da biblioteca. */
+function LibraryTab({ backendReady }: { backendReady: boolean }) {
+  const { syncNow } = useAppContext()
+  return <div className="max-w-2xl space-y-8"><TrackingPanel backendReady={backendReady} /><LibraryTransferPanel onImported={() => void syncNow?.()} /></div>
 }
 
 function usePreferenceSearch() {
@@ -434,6 +444,8 @@ export default function SettingsPanel({ backendReady }: Props) {
                 ? <DeviceTokensPanel backendReady={backendReady} />
                 : tab === 'addons'
                 ? <AddonsPanel backendReady={backendReady} />
+                : tab === 'biblioteca'
+                ? <LibraryTab backendReady={backendReady} />
                 : tab === 'fontes'
                   ? <SourcesTab backendReady={backendReady} />
                 : current.config === 'sources' || current.config === 'filters' || current.config === 'blocked_hosts'

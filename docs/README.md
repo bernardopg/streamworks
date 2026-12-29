@@ -19,6 +19,7 @@ contém somente instalação, visão geral e comandos de entrada.
 - [Topologia da operação](architecture/minimal-topology.md) — por que os timers ficam e o que saiu.
 - [Hub para Windows e macOS](architecture/hub-windows-macos.md) — custo, esforço e recomendação.
 - [Playback](architecture/playback.md) — HLS, MPEG-TS, DASH, transcode e mpv.
+- [Progresso entre aparelhos](architecture/library-sync.md) — mesclagem por título, exportação, Trakt e SIMKL.
 - [Addons: arquitetura](architecture/addons.md) — contrato, agregador, motor de torrent, contas debrid e riscos.
 - [Autenticação do catálogo e contrato v2](catalog-auth-v2.md) — modelo de ameaça, tokens e chunks.
 

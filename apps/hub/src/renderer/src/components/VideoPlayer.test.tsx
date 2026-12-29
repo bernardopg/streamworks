@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { vi, describe, it, onTestFinished, expect, beforeEach, afterEach } from 'vitest'
 import { AppContext } from '@/context/AppContext'
 import type { AppContextValue } from '@/context/AppContext'
-import { apiPlay, fetchAddonStreams, fetchGuide, resolveDebrid } from '@/api/client'
+import { releaseServerMpv } from '@/lib/mpvEngineSession'
+import { apiPlay, fetchAddonStreams, fetchGuide, releaseAcestream, resolveDebrid, resolveStream } from '@/api/client'
 import type { AddonStream } from '@/api/client'
 import { LiveSession, MAX_LINK_RENEWALS } from '@/lib/liveRecovery'
 import { resetGuideCache } from '@/lib/guide'
@@ -79,11 +80,12 @@ function makeEmitter() {
 }
 
 vi.mock('@/api/client', () => ({
+  fetchTracking: () => Promise.resolve({ ok: true, services: [] }),
   // Os testes instalam window.electron fake, então o player segue o caminho Electron.
   isElectron: () => Boolean((window as unknown as { electron?: unknown }).electron),
-  isServerStream: (url: string) => /\/api\/addons\/(torrent|remote)\//.test(url),
+  isServerStream: (url: string) => /\/api\/addons\/(torrent|remote|acestream)\//.test(url),
   proxyUrl: (url: string, context?: string) =>
-    /\/api\/addons\/(torrent|remote)\//.test(url) ? url : (window as unknown as { electron?: unknown }).electron
+    /\/api\/addons\/(torrent|remote|acestream)\//.test(url) ? url : (window as unknown as { electron?: unknown }).electron
       ? `iptv://stream?url=${encodeURIComponent(url)}${context ? `&context=${context}` : ''}`
       : `/hls-proxy?url=${encodeURIComponent(url)}`,
   hlsTsProxyUrl: (url: string, context?: string) =>
@@ -97,6 +99,8 @@ vi.mock('@/api/client', () => ({
   fetchAddonStreams: vi.fn(),
   reportRemoteProgress: vi.fn().mockResolvedValue(true),
   resolveDebrid: vi.fn(),
+  resolveStream: vi.fn(),
+  releaseAcestream: vi.fn(),
   fetchChannels: vi.fn(),
   fetchGuide: vi.fn().mockResolvedValue({ ok: true, ready: true, guide: {} }),
   apiProbe: vi.fn().mockResolvedValue({ ok: true, status: 200 }),
@@ -257,6 +261,7 @@ function channel(overrides: Partial<Channel> = {}): Channel {
 interface ElectronMock {
   streamProbe: ReturnType<typeof vi.fn>
   mpvPlay: ReturnType<typeof vi.fn>
+  onMpvClosed?: (cb: (url: string) => void) => () => void
 }
 
 function installElectron(overrides: Partial<ElectronMock> = {}): ElectronMock {
@@ -867,6 +872,119 @@ describe('VideoPlayer - recuperação após iniciar', () => {
       await waitFor(() => expect(electron.mpvPlay).toHaveBeenLastCalledWith('http://backend.test/api/addons/torrent/t/x', expect.any(String), undefined, false))
       renderPlayer({ channel: movie({ id: 'c' }), mode: 'mpv' })
       expect(await screen.findByText('Não foi possível abrir no mpv: TorBox: fora do cache')).toBeInTheDocument()
+    })
+  })
+
+  describe('NZB e AceStream (ADD-21)', () => {
+    const ticket = (n = 1) => `http://backend.test/api/addons/acestream/s${n}.1.ab/index.m3u8`
+    const resolver = { kind: 'acestream' as const, id: 'c'.repeat(40), filename: '', name: 'AceStream' }
+    const ace = (overrides: Partial<Channel> = {}) => channel({ id: 'ace', url: '', resolver, ...overrides })
+    beforeEach(() => {
+      h.hlsSupported = true
+      h.hlsInstances.length = 0
+      vi.mocked(resolveStream).mockReset().mockResolvedValue({ url: ticket(), name: 'AceStream' })
+      vi.mocked(releaseAcestream).mockReset()
+    })
+
+    it('toca o HLS do servidor e encerra a sessão ao fechar', async () => {
+      const { unmount } = renderPlayer({ channel: ace() })
+      await waitFor(() => expect(h.hlsInstances[0]?.loadSource).toHaveBeenCalledWith(ticket()))
+      expect(resolveStream).toHaveBeenCalledWith(resolver, expect.any(AbortSignal))
+      expect(releaseAcestream).not.toHaveBeenCalled()
+      unmount()
+      expect(vi.mocked(releaseAcestream).mock.calls).toEqual([[ticket(), false]])
+    })
+
+    it('sair da página também encerra, pelo envio próprio para isso', async () => {
+      const uninstall = installPlaybackReportFlush()
+      renderPlayer({ channel: ace() })
+      await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+      window.dispatchEvent(new Event('pagehide'))
+      expect(vi.mocked(releaseAcestream).mock.calls).toEqual([[ticket(), true]])
+      uninstall()
+    })
+
+    it('no mpv, a sessão dura até ele fechar, e não até o painel fechar', async () => {
+      let closed: (url: string) => void = () => {}
+      const electron = installElectron({ onMpvClosed: vi.fn(cb => { closed = cb; return () => {} }) })
+      const { unmount } = renderPlayer({ channel: ace(), mode: 'mpv' })
+      await waitFor(() => expect(electron.mpvPlay).toHaveBeenCalledWith(ticket(), expect.any(String), undefined, true))
+      unmount()
+      expect(releaseAcestream).not.toHaveBeenCalled()
+      closed('http://outro.test/x')
+      expect(releaseAcestream).not.toHaveBeenCalled()
+      closed(ticket())
+      expect(vi.mocked(releaseAcestream).mock.calls).toEqual([[ticket()]])
+    })
+
+    it('no mpv do servidor, abrir outra transmissão solta a anterior antes de pedir a nova', async () => {
+      removeElectron()
+      const first = renderPlayer({ channel: ace(), mode: 'mpv' })
+      await waitFor(() => expect(apiPlay).toHaveBeenCalledWith(ticket(), expect.any(String), true))
+      first.unmount()
+      expect(releaseAcestream).not.toHaveBeenCalled()
+      vi.mocked(resolveStream).mockReset().mockImplementation(async () => {
+        // O servidor recusa a segunda enquanto a primeira ocupa a vaga.
+        if (!vi.mocked(releaseAcestream).mock.calls.length) throw new Error('ocupado')
+        return { url: ticket(2), name: 'AceStream' }
+      })
+      renderPlayer({ channel: ace({ id: 'ace2' }), mode: 'mpv' })
+      await waitFor(() => expect(apiPlay).toHaveBeenCalledWith(ticket(2), expect.any(String), true))
+      expect(vi.mocked(releaseAcestream).mock.calls).toEqual([[ticket()]])
+      releaseServerMpv()
+    })
+
+    it('no mpv, a resolução que chega tarde é encerrada sem abrir nada', async () => {
+      const electron = installElectron()
+      let finish: (found: { url: string; name: string }) => void = () => {}
+      vi.mocked(resolveStream).mockImplementation(() => new Promise(done => { finish = done }))
+      const { unmount } = renderPlayer({ channel: ace(), mode: 'mpv' })
+      await waitFor(() => expect(resolveStream).toHaveBeenCalledTimes(1))
+      unmount()
+      expect(vi.mocked(resolveStream).mock.calls[0][1].aborted).toBe(true)
+      await act(async () => finish({ url: ticket(), name: 'AceStream' }))
+      expect(vi.mocked(releaseAcestream).mock.calls).toEqual([[ticket()]])
+      expect(electron.mpvPlay).not.toHaveBeenCalled()
+    })
+
+    it('mpv que não abre devolve a vaga', async () => {
+      installElectron({ mpvPlay: vi.fn().mockResolvedValue({ ok: false, error: 'mpv ausente' }) })
+      renderPlayer({ channel: ace(), mode: 'mpv' })
+      expect(await screen.findByText('Não foi possível abrir no mpv: mpv ausente')).toBeInTheDocument()
+      expect(vi.mocked(releaseAcestream).mock.calls).toEqual([[ticket()]])
+    })
+
+    it('mostra a espera, e cancelar encerra o que ficou pronto depois', async () => {
+      let finish: (found: { url: string; name: string }) => void = () => {}
+      vi.mocked(resolveStream).mockImplementation(() => new Promise(done => { finish = done }))
+      renderPlayer({ channel: ace() })
+      expect(await screen.findByText('Abrindo no AceStream')).toBeInTheDocument()
+      expect(screen.getByText(/pelo seu motor AceStream \(P2P\)/, { selector: 'p' })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancelar pedido' }))
+      expect(vi.mocked(resolveStream).mock.calls[0][1].aborted).toBe(true)
+      await act(async () => finish({ url: ticket(), name: 'AceStream' }))
+      expect(releaseAcestream).toHaveBeenCalledWith(ticket())
+      expect(h.hlsInstances).toHaveLength(0)
+    })
+
+    it('falha do motor mostra o motivo; tentar de novo abre outra sessão', async () => {
+      renderPlayer({ channel: ace() })
+      await waitFor(() => expect(h.hlsInstances).toHaveLength(1))
+      vi.mocked(resolveStream).mockRejectedValue(new Error('ninguém está transmitindo'))
+      h.hlsInstances[0].emit('hlsError', 'hlsError', { fatal: true, type: 'networkError', details: 'manifestLoadError' })
+      fireEvent.click(await screen.findByRole('button', { name: 'Testar novamente' }))
+      expect(await screen.findByText('ninguém está transmitindo')).toBeInTheDocument()
+      expect(resolveStream).toHaveBeenCalledTimes(2)
+      expect(releaseAcestream).toHaveBeenCalledTimes(1)
+    })
+
+    it('AceStream nunca é a reserva de outra fonte', async () => {
+      vi.mocked(resolveStream).mockRejectedValue(new Error('TorBox: fora do cache'))
+      const nzb = channel({ id: 'nzb', url: '', resolver: { kind: 'nzb', id: 'n1', filename: '', name: 'TorBox' } })
+      const { onPlay } = renderPlayer({ channel: nzb, variants: [nzb, ace()].map(item => ({ ...item, label: item.id }) as ChannelVariant) })
+      expect(await screen.findByText('TorBox: fora do cache')).toBeInTheDocument()
+      expect(onPlay).not.toHaveBeenCalled()
+      expect(resolveStream).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -3053,6 +3171,34 @@ describe('VideoPlayer - zapping, mini-player e continuar assistindo', () => {
     expect(saveVodProgress).toHaveBeenCalledWith(movie, 700, 3600)
     fireEvent(video, new Event('pause'))
     expect(saveVodProgress).toHaveBeenCalledTimes(2)
+  })
+
+  it('pausar, esconder a página e fechá-la mandam o progresso na hora', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const saveVodProgress = vi.fn()
+    const flushVodProgress = vi.fn()
+    const movie = channel({ id: 'filme', url: 'http://example.test/filme.m3u8', catalog: { kind: 'movie' } })
+    const view = await startHls({ channel: movie, context: { saveVodProgress, flushVodProgress } })
+    const video = getVideo()
+    Object.defineProperty(video, 'duration', { configurable: true, value: 3600 })
+    fireEvent(video, new Event('playing'))
+    video.currentTime = 700
+    Object.defineProperty(video, 'paused', { configurable: true, value: false })
+    await act(async () => { await vi.advanceTimersByTimeAsync(5100) })
+    // O intervalo só guarda no aparelho.
+    expect(saveVodProgress).toHaveBeenCalledTimes(1)
+    expect(flushVodProgress).not.toHaveBeenCalled()
+    fireEvent(video, new Event('pause'))
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+    visibility.mockRestore()
+    fireEvent(window, new Event('pagehide'))
+    expect(flushVodProgress).toHaveBeenCalledTimes(3)
+    view.unmount()
+    expect(flushVodProgress).toHaveBeenCalledTimes(4)
+    expect(saveVodProgress).toHaveBeenLastCalledWith(movie, 700, 3600)
   })
 
   it('título de addon retoma e grava pela chave do título, não pelo stream', async () => {

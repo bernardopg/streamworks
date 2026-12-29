@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, Play } from 'lucide-react'
 import { fetchAddonStreams, fetchAddonSubtitles } from '@/api/client'
 import type { AddonReport, AddonStream, AddonSubtitle } from '@/api/client'
-import type { Channel, ChannelVariant, SubtitleTrack } from '@/types'
+import type { Channel, ChannelVariant, SubtitleTrack, TitleRef } from '@/types'
 import { addonProgressKey, audioPreference, bingeGroupFor, rememberBingeGroup } from '@/lib/addonPreferences'
 
 // ADD-03/ADD-06: os streams que os addons do usuário têm para um título,
@@ -17,6 +17,8 @@ export interface SourceTitle {
   genre: string
   /** `live`: canal ao vivo (guia no player, sem progresso). */
   kind: 'movie' | 'episode' | 'live'
+  /** ADD-11: série, temporada e ids, para o progresso e o próximo episódio. */
+  ref?: TitleRef
 }
 
 interface Props {
@@ -42,6 +44,9 @@ interface Props {
   onPlay: (channel: Channel, variants?: ChannelVariant[]) => void
   onSubtitles?: (tracks: SubtitleTrack[]) => void
 }
+
+/** Fontes que não são HTTP: o selo diz de onde vêm (ADD-21). */
+const KIND_LABEL: Partial<Record<AddonStream['kind'], string>> = { acestream: 'AceStream', nzb: 'Usenet' }
 
 const AUDIO_LABEL: Record<string, string> = { dub: 'Dublado', leg: 'Legendado', dual: 'Dual áudio' }
 
@@ -82,7 +87,11 @@ export function streamVariants(streams: AddonStream[], title: SourceTitle, share
     const debrid = stream.debrid && stream.info_hash
       ? { debrid: { info_hash: stream.info_hash, file_idx: stream.file_idx ?? null, filename: stream.filename, name: stream.debrid.name } }
       : undefined
-    if (!debrid && (!stream.playable || !stream.url)) continue
+    const resolverId = stream.kind === 'nzb' ? stream.nzb_id : stream.ace_id
+    const resolver = stream.resolver && resolverId && (stream.kind === 'nzb' || stream.kind === 'acestream')
+      ? { resolver: { kind: stream.kind, id: resolverId, filename: stream.filename, name: stream.resolver.name } }
+      : undefined
+    if (!debrid && !resolver && (!stream.playable || !stream.url)) continue
     const index = variants.size
     // Link que vence: o player pede outro ao abrir e ao reconectar.
     const same = streams.filter(item => item.addon === stream.addon && item.name === stream.name && item.title === stream.title)
@@ -97,6 +106,7 @@ export function streamVariants(streams: AddonStream[], title: SourceTitle, share
       label: [stream.addon_name, stream.name].filter(Boolean).join(' · '),
       ...temporary,
       ...debrid,
+      ...resolver,
     })
   }
   return variants
@@ -115,6 +125,7 @@ export function streamChannel(stream: AddonStream, title: SourceTitle, subtitles
     source: stream.addon_name,
     quality,
     tvg_id: title.id,
+    ...(title.ref ? { title_ref: title.ref } : {}),
     subtitles: subtitles.length ? subtitles : undefined,
     catalog: {
       country: '',
@@ -212,7 +223,9 @@ export default function AddonSources({ type, id, alt, title, heading = 'Streams'
 
 function StreamRow({ stream, sameRelease, onPlay }: { stream: AddonStream; sameRelease: boolean; onPlay: () => void }) {
   const details = [formatSize(stream.size), stream.playable && stream.web_ready === false ? 'pode precisar de conversão' : ''].filter(Boolean).join(' · ')
-  const debrid = stream.info_hash ? stream.debrid : undefined
+  const torrentDebrid = stream.info_hash ? stream.debrid : undefined
+  const debrid = torrentDebrid ?? (stream.kind === 'nzb' ? stream.resolver : undefined)
+  const engine = stream.kind === 'acestream' ? stream.resolver : undefined
   const external = stream.kind === 'externalUrl'
     ? stream.external_url
     : stream.kind === 'ytId' ? `https://www.youtube.com/watch?v=${stream.yt_id}` : ''
@@ -221,6 +234,7 @@ function StreamRow({ stream, sameRelease, onPlay }: { stream: AddonStream; sameR
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="truncate text-sm font-bold text-ink-50">{stream.name || (stream.kind === 'infoHash' ? 'Torrent' : 'Stream')}</span>
+          {KIND_LABEL[stream.kind] && <span className="rounded border border-sky-400/30 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">{KIND_LABEL[stream.kind]}</span>}
           {stream.quality && <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink-100">{stream.quality}</span>}
           {stream.audio && <span className="rounded bg-violet-400/15 px-1.5 py-0.5 text-[10px] font-bold text-violet-200">{AUDIO_LABEL[stream.audio]}</span>}
           {debrid?.cached && <span className="rounded bg-sky-400/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-200" title={`Pronto na sua conta ${debrid.name}`}>Em cache</span>}
@@ -229,10 +243,12 @@ function StreamRow({ stream, sameRelease, onPlay }: { stream: AddonStream; sameR
         {stream.title && <div className="line-clamp-3 whitespace-pre-line text-xs text-ink-400">{stream.title}</div>}
         {debrid
           ? <div className="mt-0.5 text-[11px] text-ink-500">{[details, debrid.cached ? `pela sua conta ${debrid.name}` : `${debrid.name} não informa se está em cache; o player pede ao abrir`].filter(Boolean).join(' · ')}</div>
-          : (details || stream.reason) && <div className="mt-0.5 text-[11px] text-ink-500">{stream.reason || details}</div>}
-        {stream.p2p && stream.notice && <div className="mt-0.5 text-[11px] text-amber-200/80">{debrid ? `Se o debrid falhar: ${stream.notice}` : stream.notice}</div>}
+          : engine
+            ? <div className="mt-0.5 text-[11px] text-ink-500">{[details, 'pelo seu motor AceStream, só quando você escolher'].filter(Boolean).join(' · ')}</div>
+            : (details || stream.reason) && <div className="mt-0.5 text-[11px] text-ink-500">{stream.reason || details}</div>}
+        {stream.p2p && stream.notice && <div className="mt-0.5 text-[11px] text-amber-200/80">{torrentDebrid ? `Se o debrid falhar: ${stream.notice}` : stream.notice}</div>}
       </div>
-      {stream.playable || debrid
+      {stream.playable || debrid || engine
         ? <button onClick={onPlay} aria-label={`Assistir ${stream.name || 'stream'}`} className="flex min-h-10 flex-shrink-0 items-center gap-1.5 rounded-lg bg-violet-400 px-3 text-xs font-black text-black transition hover:bg-violet-300"><Play size={14} fill="currentColor" />Assistir</button>
         : external
           ? <a href={external} target="_blank" rel="noreferrer noopener" className="flex min-h-10 flex-shrink-0 items-center gap-1.5 rounded-lg border border-white/15 px-3 text-xs font-black text-ink-100 transition hover:bg-white/10"><ExternalLink size={14} />Abrir fora</a>

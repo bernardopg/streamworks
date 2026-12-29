@@ -383,6 +383,15 @@ function AddonTitleDrawer({ item, onClose, onPlay }: { item: AddonItem; onClose:
                 poster: shown.poster,
                 genre: shown.genres[0] ?? '',
                 kind: video ? 'episode' : isLive ? 'live' : 'movie',
+                ...(isLive ? {} : {
+                  ref: {
+                    addon_type: item.type,
+                    ...(isSeries && video ? {
+                      series_id: item.id, series_title: shown.name,
+                      ...(video.season != null && video.episode != null ? { season: video.season, episode: video.episode } : {}),
+                    } : {}),
+                  },
+                }),
               }}
               series={isSeries ? item.id : undefined}
               onPlay={onPlay}

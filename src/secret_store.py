@@ -26,6 +26,21 @@ SECRETS = {
         "Sincronize a credencial no gateway externo e recrie o serviço.",
         "restart",
     ),
+    "TRAKT_CLIENT_ID": (
+        "Trakt: Client ID",
+        "Identificador do aplicativo que você cria na sua conta do Trakt.",
+        "immediate",
+    ),
+    "TRAKT_CLIENT_SECRET": (
+        "Trakt: Client Secret",
+        "Segredo do mesmo aplicativo. Deixe ausente se o Trakt não deu um.",
+        "immediate",
+    ),
+    "SIMKL_CLIENT_ID": (
+        "SIMKL: Client ID",
+        "Identificador do aplicativo que você cria na sua conta do SIMKL.",
+        "immediate",
+    ),
     # ADD-07: contas debrid do usuário, também no cartão da tela de Addons.
     **{
         key: (name, f"Chave de API da conta {name}, para tocar torrents.", "immediate")
@@ -36,6 +51,12 @@ SECRETS = {
             ("TORBOX_API_KEY", "TorBox"),
         )
     },
+    # ADD-21: endereço, e não senha, mas diz onde fica uma máquina da rede.
+    "ACESTREAM_ENGINE_URL": (
+        "Motor AceStream",
+        "Endereço do seu motor AceStream, como http://maquina:6878.",
+        "immediate",
+    ),
     CATALOG: ("Catálogo", "Tokens de leitura separados por vírgula.", "immediate"),
     CONTROL: (
         "Controle",

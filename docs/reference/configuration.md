@@ -145,6 +145,42 @@ Na stack Docker, `tools/docker/setup_local.sh` (com
 nome ou URL. Uma linha já existente, mesmo comentada, é preservada para que uma
 implantação não reative quarentenas nem apague fontes adicionadas pela operação.
 
+### Entradas do Pluto TV que ainda vêm de terceiros
+
+O Pluto TV é a única origem FAST com cliente próprio (`src/fast_pluto.py`;
+levantamento em [`architecture/addons.md`](../architecture/addons.md)). Em
+2026-12-28 estas entradas ativas do repositório ainda dependem de quem publica
+a lista:
+
+| Arquivo | Entrada | Publicada por |
+| --- | --- | --- |
+| `sources.txt` | `br-pluto`, `mx-pluto`, `us-pluto`, `fr-pluto`, `it-pluto`, `de-pluto`, `uk-pluto` | iptv-org |
+| `sources.txt` | `br-iprtl-pluto` | iprtl |
+| `sources.txt` | `br-llorchico-pluto` | Llorchico |
+| `sources.txt`, só em parte Pluto | `br-newclews`, `global-freetv-zz-movies`, `global-prendly-nzm`, `br-rogerioronin-canais` | os donos das listas |
+| `epgs.txt` | `mjh-pluto-all`, `mjh-pluto-br` | i.mjh.nz |
+
+As listas mistas saíram do comentário de cada entrada; outra lista comunitária
+pode ter canal do Pluto sem dizer.
+
+Elas ficam, porque a origem direta não as substitui. Em 2026-12-29 o fluxo
+direto entregava só um clipe de aviso, em todos os canais que responderam
+([medição](../architecture/addons.md#o-pluto-tv-hoje-só-entrega-um-aviso)). Os
+endereços de `br-pluto`, `br-llorchico-pluto` e `us-pluto` passam pelo
+redirecionador `jmp2.uk`, que devolve um endereço do Pluto já assinado: 35 de
+36 sorteados deram outro conteúdo, e 1 não respondeu. As demais entradas não
+foram medidas.
+
+- **Não bloqueie `pluto.tv` inteiro nem `jmp2.uk`.** O aviso vem dos endereços
+  diretos, em `service-stitcher.clusters.pluto.tv` e `stitcher-ipv4.pluto.tv`,
+  que já estão em `blocked_hosts.txt`. A cópia em uso precisa dos dois: sem
+  eles, 29 canais publicados em 2026-12-28 mostravam só o aviso.
+- O redirecionador é de terceiros e pode parar. Pedidos em paralelo recebem
+  HTTP 429.
+- `discover-fast` fica fora dos jobs: hoje ele termina com erro. Se a origem
+  voltar a servir os canais, compare os ids do caminho do fluxo com os das
+  listas antes de trocar; o `tvg-id` não serve de chave.
+
 ### Quarentena, revive e arquivamento pelo operador
 
 Uma linha comentada com URL tem dois significados, e o pipeline os separa pela
@@ -633,7 +669,24 @@ As contas debrid usam `REALDEBRID_API_KEY`, `ALLDEBRID_API_KEY`,
 `PREMIUMIZE_API_KEY` e `TORBOX_API_KEY`, todas opcionais. O caminho normal é
 defini-las no Hub: [Conta debrid](../integrations/addons.md#conta-debrid).
 
+`ACESTREAM_ENGINE_URL` aponta para o seu
+[motor AceStream](../integrations/addons.md#motor-acestream) (sem ela, não há
+motor), e `STREAMWORKS_ACESTREAM_SESSIONS` limita as transmissões ao mesmo
+tempo (padrão 2, de 1 a 8). O host do motor precisa estar em
+`STREAMWORKS_ADDON_ALLOWED_HOSTS`.
+
 No Docker, as duas primeiras ficam em `deploy/docker/.env` (fora do git, permissão `600`).
+
+### Trakt e SIMKL
+
+Opcionais. Vazias, o recurso fica desligado. Também podem ser definidas em
+Configurações → Ajustes → Segredos, que vence o ambiente.
+
+| Variável | Padrão | Descrição |
+| --- | --- | --- |
+| `TRAKT_CLIENT_ID` | — | Client ID do aplicativo que você cria no Trakt. |
+| `TRAKT_CLIENT_SECRET` | — | Client Secret do mesmo aplicativo, se o Trakt deu um. |
+| `SIMKL_CLIENT_ID` | — | Client ID do aplicativo que você cria no SIMKL. |
 
 ### Execuções e snapshots
 

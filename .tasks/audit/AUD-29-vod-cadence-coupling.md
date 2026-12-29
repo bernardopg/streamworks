@@ -9,7 +9,7 @@ milestone: M13
 sprint: S00
 tags: [audit, medio, vod, fase-3]
 related_tasks: [PIPE-03, AUD-01]
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 ---
 ## Descrição
 
@@ -90,3 +90,9 @@ Fixtures sintéticas, sem fonte, URL ou dado do host real. Cada teste de regress
   fontes, 145 filmes (141 adultos) e 658 séries que só tinham essa conta. Tudo
   volta no teste em que a conta responder.
 - Falta medir o segundo dia em produção (daily de 29/12).
+- 2026-12-28, primeiro reteste por origem em produção: 1.000 títulos e 9.596
+  endereços em 7 min 37 s. 1.505 falharam, e 2 origens inteiras estavam fora:
+  273.756 fontes delas passaram a ceder a vez. Nenhum título sumiu, porque isso
+  exige falhar em dois dias. O arquivo chegou inteiro ao servidor (16,5 MB). Não
+  houve daily em 2026-12-29, com a máquina desligada; o segundo dia segue sem
+  medida.

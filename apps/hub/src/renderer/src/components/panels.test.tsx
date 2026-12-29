@@ -139,6 +139,13 @@ describe('SettingsPanel', () => {
     expect(screen.getByText(/não distribui nem recomenda addons/)).toBeInTheDocument()
   })
 
+  it('a aba Biblioteca traz as contas e a cópia', async () => {
+    render(<SettingsPanel backendReady={false} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Biblioteca' }))
+    expect(screen.getByRole('heading', { name: 'Trakt e SIMKL' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Exportar biblioteca' })).toBeInTheDocument()
+  })
+
   it('monta com abas e carrega config de texto', async () => {
     render(<SettingsPanel backendReady={true} />)
     expect(screen.getByText('Configurações')).toBeInTheDocument()

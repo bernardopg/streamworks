@@ -12,15 +12,27 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Addons (experimental): torrents (`infoHash`) tocam no Hub e na PWA pela sua conta Real-Debrid, AllDebrid, Premiumize ou TorBox, sem P2P no servidor. A chave se define, testa e revoga em Configurações → Addons. Nenhum dos quatro serviços foi conferido com uma conta real, e o app Android ainda não usa esse caminho (ADD-07).
 - Addons: selo "Em cache" nas fontes que o serviço confirma ter prontas, e pedido de link que se pode cancelar no player.
 - Addons (experimental): Jellyfin, Emby, Plex e pastas WebDAV viram fileiras no Cinema do Hub e da PWA, com ficha, busca e legendas. O ponto em que você parou volta para o servidor de origem, menos no WebDAV, que não guarda posição. O login do Plex por PIN ainda não foi conferido com uma conta real, e no app Android esses títulos aparecem sem tocar (ADD-10).
+- Addons (experimental): fontes AceStream tocam no Hub e na PWA pelo seu motor AceStream, definido em Configurações → Addons. Sem motor, a fonte aparece desabilitada com o motivo. Ainda não foi conferido com um motor real (ADD-21).
+- Addons (experimental): fontes NZB (Usenet) tocam pela sua conta TorBox ou Premiumize. Ainda não foi conferido com uma conta real (ADD-21).
 - Kodi: addon de vídeo para o Kodi 21 (`plugin.video.streamworks`), com canais ao vivo por categoria e o programa de agora, filmes, séries, busca e os favoritos do Hub, usando o token de aparelho. O zip passa a sair em cada release. A ponte por M3U e XMLTV continua igual (ADD-13).
+- Continue em outro aparelho: o progresso de filmes, episódios e títulos de addon é sincronizado por título entre os navegadores e o Hub desktop do mesmo servidor, sem guardar a URL do stream. O app Android ainda não participa (ADD-11).
+- Cinema: a fileira "Próximos episódios" mostra o episódio seguinte ao último que você terminou.
+- Trakt e SIMKL (opcional, desligado por padrão): marca o que você assistiu e mostra a sua lista "Para assistir". O login e o envio ainda não foram conferidos com uma conta real.
+- Biblioteca em JSON: Configurações → Biblioteca exporta e importa favoritos, progresso e a lista de addons, sem senha nem URL de stream.
 
 ### Corrigido
 
+- Addons: o provedor Pluto TV e o `streamworks discover-fast` avisam quando a origem entrega só um clipe de aviso no lugar dos canais, em vez de criar uma lista em que nada toca. Lista que já existe mantém os canais e mostra o motivo no cartão (ADD-20).
+- Validação: playlist HLS que o servidor manda em pedaços é lida inteira. Antes, só o começo contava: um aviso podia passar como canal, e um endereço cortado podia reprovar canal bom.
+- Favoritos: um Hub com a lista atrasada não apaga mais os favoritos feitos em outro aparelho (ADD-11).
 - Android TV: o banner do app no lançador mostra o nome StreamWorks. Antes havia três barras no lugar do texto (ATV-12).
 - Android: na TV e no celular, a fileira "Esportes a seguir" continua no começo quando a ordem dos canais muda com o guia. Antes ela podia reabrir rolada até o fim. Fileira que a pessoa rolou, ou com o foco dentro, não se move (ATV-26).
 - Cinema: quando uma conta de origem cai inteira, os filmes e episódios passam a começar por outra fonte já no reteste do mesmo dia. Se ela continuar fora no dia seguinte, saem da lista os títulos que só tinham essa fonte, e voltam sozinhos quando ela responder. Antes, a maior parte ficava até o run semanal.
+- Operação: os jobs da máquina de cálculo esperam a internet depois de ligar e não rodam pelo ponto de acesso do celular; o que foi adiado roda sozinho quando a rede volta. Antes, o daily atrasado disparava sem Wi-Fi, falhava em segundos e o dia ficava sem run (OPS-08). Sem caminho até o servidor, a publicação para com uma mensagem só, em vez de tentar cada passo.
 
-- Operação: os jobs da máquina de cálculo esperam a internet depois de ligar e não rodam pelo ponto de acesso do celular; o que foi adiado roda sozinho quando a rede volta. Antes, o daily atrasado disparava sem Wi-Fi, falhava em segundos e o dia ficava sem run (OPS-08).
+### Desempenho
+
+- Testes: a suíte Python em paralelo caiu de cerca de 2min27s para 1min51s em 4 núcleos, com os mesmos testes e a mesma cobertura do modo serial (COV-21).
 
 ### Segurança
 
@@ -3581,7 +3593,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Primeira release pública do StreamWorks Hub, pipeline Python e aplicativo
   Android/Android TV.
 
-[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.26.0...main
+[Não lançado]: https://github.com/bernardopg/streamworks/compare/v1.28.0...main
+
+[1.28.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.28.0
+
+[1.27.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.27.0
 [1.26.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.26.0
 [1.25.1]: https://github.com/bernardopg/streamworks/releases/tag/v1.25.1
 [1.25.0]: https://github.com/bernardopg/streamworks/releases/tag/v1.25.0

@@ -11,8 +11,10 @@ import type {
   OperationsOverviewResponse,
   PresetsResponse,
   RemoteStatusResponse,
+  ResolverStream,
   RunHistoryResponse,
   RunInsights,
+  TitleRef,
   VodEpisodesResponse,
   VodItem,
   VodSource,
@@ -91,12 +93,14 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return decodeResponse<T>(res)
 }
 
-async function post<T>(path: string, payload?: unknown, signal?: AbortSignal): Promise<T> {
+/** `keepalive` deixa o pedido terminar com a página fechando (corpo de até 64 KB). */
+async function post<T>(path: string, payload?: unknown, signal?: AbortSignal, keepalive = false): Promise<T> {
   const res = await fetch(`${apiBase()}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...controlHeaders() },
     credentials: 'include',
     body: payload == null ? undefined : JSON.stringify(payload),
+    ...(keepalive ? { keepalive } : {}),
     ...(signal ? { signal } : {}),
   })
   return decodeResponse<T>(res)
@@ -253,7 +257,24 @@ export interface PreferencesDocument {
   updated_at: number
   favorites: unknown[]
   history: unknown[]
-  vod_progress: Record<string, unknown>
+  /** Campo da 1.28. Nulo no envio: o servidor atual o ignora e o 1.28 recusa o documento. */
+  vod_progress: Record<string, unknown> | null
+  /** ADD-11: progresso por título; servidor antigo não manda. */
+  progress?: Record<string, ProgressRecord>
+}
+
+/** Um título no documento sincronizado. Sem URL de stream. */
+export interface ProgressRecord extends TitleRef {
+  updated_at: number
+  deleted?: boolean
+  position?: number
+  duration?: number
+  finished?: boolean
+  kind?: string
+  title?: string
+  logo?: string
+  /** Outras fontes do mesmo título no catálogo. */
+  ids?: string[]
 }
 
 /**
@@ -276,14 +297,114 @@ export async function sendPlaybackEvents(events: unknown[], keepalive = false): 
   }
 }
 
-export async function fetchPreferences(): Promise<{ ok: boolean; preferences: PreferencesDocument }> {
+export async function fetchPreferences(): Promise<{ ok: boolean; preferences: PreferencesDocument; revision?: string }> {
   return get('/api/preferences')
 }
 
 export async function savePreferences(
   preferences: PreferencesDocument,
-): Promise<{ ok: boolean; saved: boolean; preferences: PreferencesDocument }> {
-  return post('/api/preferences', { preferences })
+  /** A lista de favoritos que este aparelho leu; se ela mudou, o servidor não a troca. */
+  revision?: string,
+): Promise<{ ok: boolean; saved: boolean; preferences: PreferencesDocument; revision?: string }> {
+  return post('/api/preferences', { preferences, ...(revision ? { revision } : {}) })
+}
+
+/**
+ * Grava só o progresso, durante a reprodução. A resposta diz como ficou cada
+ * título: a marca que o servidor aceitou ou o registro mais novo de outro aparelho.
+ */
+export async function saveProgress(
+  progress: Record<string, ProgressRecord>,
+  keepalive = false,
+): Promise<{ ok: boolean; progress?: Record<string, ProgressRecord> }> {
+  return post('/api/preferences', { progress }, undefined, keepalive)
+}
+
+export interface TrackingService {
+  id: string
+  name: string
+  /** O Client ID está definido em Segredos. */
+  configured: boolean
+  keys: string[]
+  connected: boolean
+  enabled: boolean
+  needs_login: boolean
+  /** Eventos esperando o serviço voltar. */
+  pending: number
+  error: string
+}
+
+export interface TrackingTitle {
+  kind: 'movie' | 'series'
+  title: string
+  year: number | null
+  imdb: string
+  tmdb: number | null
+}
+
+export async function fetchTracking(): Promise<{ ok: boolean; services: TrackingService[] }> {
+  return get('/api/tracking')
+}
+
+export async function connectTracking(service: string): Promise<{
+  ok: boolean; user_code: string; verification_url: string; expires_in: number; interval: number
+}> {
+  return post('/api/tracking/connect', { service })
+}
+
+export async function pollTracking(service: string): Promise<{
+  ok: boolean; status: 'pending' | 'connected' | 'denied' | 'expired' | 'cancelled'; interval?: number
+}> {
+  return post('/api/tracking/poll', { service })
+}
+
+export async function updateTracking(service: string, enabled: boolean): Promise<{ ok: boolean; services: TrackingService[] }> {
+  return post('/api/tracking/update', { service, enabled })
+}
+
+/** Desiste do login em curso; a conta já conectada fica como está. */
+export async function cancelTracking(service: string): Promise<{ ok: boolean; services: TrackingService[] }> {
+  return post('/api/tracking/cancel', { service })
+}
+
+/** Apaga a conta e a fila. */
+export async function disconnectTracking(service: string): Promise<{ ok: boolean; services: TrackingService[] }> {
+  return post('/api/tracking/disconnect', { service })
+}
+
+export interface ScrobbleEvent {
+  action: 'start' | 'pause' | 'stop'
+  key: string
+  session: string
+  progress: ProgressRecord
+}
+
+export async function sendScrobble(event: ScrobbleEvent, keepalive = false): Promise<{ ok: boolean; accepted: number }> {
+  return post('/api/tracking/scrobble', event, undefined, keepalive)
+}
+
+export async function fetchWatchlist(service: string): Promise<{ ok: boolean; items: TrackingTitle[] }> {
+  return get(`/api/tracking/watchlist?service=${encodeURIComponent(service)}`)
+}
+
+export async function exportLibrary(): Promise<Record<string, unknown>> {
+  return get('/api/library/export')
+}
+
+export interface LibraryImportSummary {
+  ok: boolean
+  applied: boolean
+  /** `waiting`: sem canal no catálogo ou sem vaga; entra na lista quando houver. */
+  favorites: { new: number; existing: number; waiting: number; over_limit: number }
+  progress: { new: number; updated: number; unchanged: number; over_limit: number }
+  /** Itens do arquivo que não têm um formato válido. */
+  ignored: number
+  addons: { id: string; name: string; url: string; state: 'new' | 'installed' | 'needs_url' }[]
+}
+
+/** Sem `apply`, só confere o arquivo e diz o que mudaria. */
+export async function importLibrary(document: unknown, apply = false): Promise<LibraryImportSummary> {
+  return post('/api/library/import', { document, apply })
 }
 
 /** HUB-F5-ANDROID: credencial por aparelho (o segredo só volta na criação). */
@@ -460,12 +581,12 @@ export async function apiStop(): Promise<void> {
   await post('/api/stop')
 }
 
-const SERVER_STREAM_PATHS = ['/api/addons/torrent/', REMOTE_STREAM_PATH]
+const SERVER_STREAM_PATHS = ['/api/addons/torrent/', '/api/addons/acestream/', REMOTE_STREAM_PATH]
 
 /**
- * ADD-08 e ADD-10: stream que o próprio servidor entrega (torrent pelo motor ou
- * servidor remoto do usuário). Já vem da origem do backend, com `Range`: não
- * passa pelo proxy nem pela sonda, que abriria o arquivo duas vezes.
+ * ADD-08, ADD-10 e ADD-21: stream que o próprio servidor entrega (torrent ou
+ * AceStream pelo motor, ou servidor remoto do usuário). Já vem da origem do
+ * backend: não passa pelo proxy nem pela sonda, que abriria o arquivo duas vezes.
  */
 export function isServerStream(url: string): boolean {
   return SERVER_STREAM_PATHS.some(path => url.includes(path))
@@ -1064,7 +1185,7 @@ export interface AddonSubtitle {
 }
 
 export interface AddonStream {
-  kind: 'url' | 'infoHash' | 'externalUrl' | 'ytId'
+  kind: 'url' | 'infoHash' | 'externalUrl' | 'ytId' | 'acestream' | 'nzb'
   name: string
   title: string
   headers: Record<string, string>
@@ -1099,6 +1220,11 @@ export interface AddonStream {
    * dizer que o serviço não informa: só pedindo o link para saber.
    */
   debrid?: { service: string; name: string; cached: true | null }
+  /** ADD-21: o que `resolveStream` manda para NZB e para AceStream. */
+  nzb_id?: string
+  ace_id?: string
+  /** Quem entrega o NZB ou o AceStream; ausente, a fonte não toca (`reason`). */
+  resolver?: { service: string; name: string; cached: true | null }
 }
 
 /** ADD-07: conta debrid; a chave se define e revoga em `changeSecret(secret)`. */
@@ -1109,6 +1235,8 @@ export interface DebridService {
   defined: boolean
   /** O serviço informa o que está em cache; sem isso não há selo. */
   cache_check: boolean
+  /** ADD-21: a conta também resolve NZB. */
+  usenet?: boolean
 }
 
 export async function fetchDebridServices(signal?: AbortSignal): Promise<{ ok: boolean; services: DebridService[] }> {
@@ -1124,6 +1252,54 @@ export async function testDebridKey(service: string): Promise<{ ok: boolean; nam
 export async function resolveDebrid(stream: DebridStream, signal: AbortSignal): Promise<{ url: string; name: string }> {
   const { info_hash, file_idx, filename } = stream
   return post('/api/addons/resolve', { info_hash, file_idx, filename }, signal)
+}
+
+/** ADD-21: motor AceStream do usuário. O endereço só sobe, em `changeSecret(secret)`. */
+export interface AcestreamEngine {
+  ok: boolean
+  secret: string
+  defined: boolean
+  sessions: number
+  limit: number
+  notice: string
+}
+
+export async function fetchAcestreamEngine(signal?: AbortSignal): Promise<AcestreamEngine> {
+  return get('/api/addons/acestream', signal)
+}
+
+/** Pergunta a versão ao motor; não abre transmissão. */
+export async function testAcestreamEngine(): Promise<{ ok: boolean; version: string }> {
+  return post('/api/addons/acestream/test', {})
+}
+
+let releasing: Promise<unknown> = Promise.resolve()
+
+/**
+ * Encerra no motor a transmissão que tocava. `leaving`: a página está fechando,
+ * e o beacon é o envio feito para isso. Ele não leva o token do Electron, que
+ * continua no `fetch`. Se nem ele chegar, a sessão vence por prazo no servidor.
+ */
+export function releaseAcestream(url: string, leaving = false): void {
+  const path = `${apiBase()}/api/addons/acestream/stop`
+  const body = new Blob([JSON.stringify({ url })], { type: 'application/json' })
+  if (leaving && !isElectron() && navigator.sendBeacon?.(path, body)) return
+  releasing = fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...controlHeaders() },
+    credentials: 'include',
+    body: JSON.stringify({ url }),
+    keepalive: true,
+  }).catch(() => { /* a sessão esquecida vence por prazo no servidor */ })
+}
+
+/** Endereço do NZB ou do AceStream; abortar `signal` cancela no servidor. */
+export async function resolveStream(stream: ResolverStream, signal: AbortSignal): Promise<{ url: string; name: string }> {
+  // Reabrir a fonte encerra a sessão anterior, que ainda ocuparia uma vaga.
+  await releasing
+  const { kind, id, filename } = stream
+  const found = await post<{ url: string; name: string }>('/api/addons/resolve', { kind, id, filename }, signal)
+  return { ...found, url: serverStreamUrl(found.url)! }
 }
 
 export interface AddonReport {

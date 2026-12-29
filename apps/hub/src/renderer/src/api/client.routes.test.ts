@@ -38,6 +38,9 @@ describe('rotas do cliente HTTP', () => {
     ['fetchGuide', () => client.fetchGuide(['a.br', 'b.br']), '/api/guide?ids=a.br%2Cb.br'],
     ['fetchPreferences', () => client.fetchPreferences(), '/api/preferences'],
     ['listDevices', () => client.listDevices(), '/api/devices'],
+    ['fetchTracking', () => client.fetchTracking(), '/api/tracking'],
+    ['fetchWatchlist', () => client.fetchWatchlist('trakt'), '/api/tracking/watchlist?service=trakt'],
+    ['exportLibrary', () => client.exportLibrary(), '/api/library/export'],
     ['getRuntimeSettings', () => client.getRuntimeSettings(), '/api/runtime-settings'],
   ])('%s faz GET na rota certa', async (_name, call, expected) => {
     await call()
@@ -45,9 +48,30 @@ describe('rotas do cliente HTTP', () => {
     expect(init().method ?? 'GET').toBe('GET')
   })
 
+  it('só o pedido de quem está fechando a página usa keepalive', async () => {
+    await client.saveProgress({}, true)
+    expect(init().keepalive).toBe(true)
+  })
+
+  it('sendScrobble manda o evento inteiro, sem keepalive por padrão', async () => {
+    const event = { action: 'stop' as const, key: 'm', session: 'sessao-1', progress: { updated_at: 1 } }
+    await client.sendScrobble(event)
+    expect(path()).toBe('/api/tracking/scrobble')
+    expect(body()).toEqual(event)
+    expect(init().keepalive).toBeUndefined()
+  })
+
   it.each([
     ['activateRun', () => client.activateRun('r1'), '/api/run-history/activate', { run_id: 'r1' }],
     ['savePreferences', () => client.savePreferences({ updated_at: 1, favorites: [], history: [], vod_progress: {} }), '/api/preferences', { preferences: { updated_at: 1, favorites: [], history: [], vod_progress: {} } }],
+    ['saveProgress', () => client.saveProgress({ m: { updated_at: 1 } }), '/api/preferences', { progress: { m: { updated_at: 1 } } }],
+    ['connectTracking', () => client.connectTracking('trakt'), '/api/tracking/connect', { service: 'trakt' }],
+    ['pollTracking', () => client.pollTracking('trakt'), '/api/tracking/poll', { service: 'trakt' }],
+    ['updateTracking', () => client.updateTracking('trakt', false), '/api/tracking/update', { service: 'trakt', enabled: false }],
+    ['cancelTracking', () => client.cancelTracking('trakt'), '/api/tracking/cancel', { service: 'trakt' }],
+    ['savePreferences com a revisão lida', () => client.savePreferences({ updated_at: 1, favorites: [], history: [], vod_progress: {} }, 'r1'), '/api/preferences', { preferences: { updated_at: 1, favorites: [], history: [], vod_progress: {} }, revision: 'r1' }],
+    ['disconnectTracking', () => client.disconnectTracking('trakt'), '/api/tracking/disconnect', { service: 'trakt' }],
+    ['importLibrary só confere', () => client.importLibrary({ a: 1 }), '/api/library/import', { document: { a: 1 }, apply: false }],
     ['createDevice', () => client.createDevice('TV'), '/api/devices', { label: 'TV', scopes: ['catalog', 'preferences'] }],
     ['createDevice escopos', () => client.createDevice('TV', ['catalog']), '/api/devices', { label: 'TV', scopes: ['catalog'] }],
     ['revokeDevice', () => client.revokeDevice('abc'), '/api/devices/revoke', { id: 'abc' }],

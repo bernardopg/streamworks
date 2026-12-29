@@ -67,6 +67,8 @@ export interface Channel {
    * mostra este nome enquanto existir.
    */
   card_name?: string;
+  /** ADD-11: a qual série o episódio pertence e os ids públicos do título. */
+  title_ref?: TitleRef;
   /** O link vence: o player pede outro por aqui antes de cada abertura. */
   temporary?: TemporaryStream;
   /**
@@ -74,6 +76,17 @@ export interface Channel {
    * `url` fica vazia, ou é o motor de torrent quando ele está ligado.
    */
   debrid?: DebridStream;
+  /** ADD-21: NZB ou AceStream. O player pede o endereço ao abrir; `url` fica vazia. */
+  resolver?: ResolverStream;
+}
+
+/** O que o servidor precisa para entregar um NZB ou um AceStream. */
+export interface ResolverStream {
+  kind: 'nzb' | 'acestream';
+  id: string;
+  filename: string;
+  /** Nome da conta ou do motor, para o texto da espera. */
+  name: string;
 }
 
 /** O que o servidor precisa para resolver um torrent pela conta debrid. */
@@ -83,6 +96,22 @@ export interface DebridStream {
   filename: string;
   /** Nome do serviço, para o texto da espera. */
   name: string;
+}
+
+/**
+ * O que identifica um título fora deste aparelho: serve para achar o próximo
+ * episódio, reabrir um título de addon sem a URL e marcar no Trakt e no SIMKL.
+ */
+export interface TitleRef {
+  series_id?: string;
+  series_title?: string;
+  season?: number;
+  episode?: number;
+  /** Tipo com que o addon conhece o título (`series`, `anime`…). */
+  addon_type?: string;
+  /** Ids da obra; em episódio, os da série. */
+  imdb?: string;
+  tmdb?: number;
 }
 
 /** Identificação de um stream de addon cujo link vence (portal Stalker). */
@@ -677,6 +706,8 @@ declare global {
         live?: boolean,
       ) => Promise<{ ok: boolean; error?: string }>;
       mpvCheck: () => Promise<{ available: boolean }>;
+      /** A janela do mpv que tocava esta URL fechou. */
+      onMpvClosed?: (cb: (url: string) => void) => () => void;
       shellOpen: (url: string) => Promise<{ ok: boolean; error?: string }>;
       streamProbe: (url: string, headers?: Record<string, string>) => Promise<StreamProbeResult>;
       getWindowPreferences: () => Promise<{ minimizeToTray: boolean; trayAvailable: boolean; flatpak?: boolean }>;
