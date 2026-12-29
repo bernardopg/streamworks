@@ -1,6 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
+import { createServer, type Server } from 'node:http'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, expect, test, type Browser, type Page } from '@playwright/test'
@@ -11,10 +12,11 @@ import { startFallbackOrigin, type FallbackOrigin } from './fallbackOrigin'
 // depuração, que o `--share=network` deixa visível. Quem roda é
 // .github/workflows/flatpak.yml, com o Flatpak instalado do zero.
 const id = process.env.STREAMWORKS_HUB_FLATPAK ?? ''
-const backend = 'http://127.0.0.1:8472'
+// Porta comum, onde um Hub nativo estaria. O Flatpak usa a sua, gravada no perfil.
+const nativePort = 8472
+let backend = ''
 const debugPort = 9333
 const config = join(homedir(), '.var', 'app', id, 'config')
-const instances = join(process.env.XDG_RUNTIME_DIR ?? '', '.flatpak')
 
 test.skip(!id, 'defina STREAMWORKS_HUB_FLATPAK com o ID do Flatpak instalado')
 test.describe.configure({ mode: 'serial' })
@@ -23,6 +25,8 @@ let hub: ChildProcess | undefined
 let browser: Browser | undefined
 let origin: FallbackOrigin | undefined
 let log = ''
+let native: Server | undefined
+const nativeRequests: string[] = []
 
 test.afterEach(async ({ browserName: _browserName }, testInfo) => {
   if (testInfo.status !== testInfo.expectedStatus) {
@@ -31,7 +35,19 @@ test.afterEach(async ({ browserName: _browserName }, testInfo) => {
   }
   await close()
 })
-test.afterAll(() => origin?.close())
+test.beforeAll(async () => {
+  // Hub nativo de mentira: compatível, então seria reaproveitado sem o isolamento.
+  native = createServer((req, res) => {
+    nativeRequests.push(req.url ?? '')
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+      .end(JSON.stringify({ ok: true, web_app: true, api_version: 2, capabilities: ['scoped_job_control'] }))
+  })
+  await new Promise<void>((done, fail) => native!.once('error', fail).listen(nativePort, '127.0.0.1', done))
+})
+test.afterAll(async () => {
+  await origin?.close()
+  native?.close()
+})
 
 async function open(): Promise<Page> {
   log = ''
@@ -42,8 +58,9 @@ async function open(): Promise<Page> {
   // Playwright a janela criada depois da conexão.
   await expect.poll(async () => {
     const targets = await fetch(`http://127.0.0.1:${debugPort}/json/list`).then(res => res.json(), () => []) as { url: string }[]
-    return targets.map(target => target.url)
-  }, { timeout: 30_000, message: 'a janela carregou' }).toContain(`${backend}/app/`)
+    backend = targets.map(target => /^(http:\/\/127\.0\.0\.1:\d+)\/app\/$/.exec(target.url)?.[1]).find(Boolean) ?? ''
+    return backend
+  }, { timeout: 30_000, message: 'a janela carregou' }).not.toBe('')
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`)
   const page = browser.contexts()[0].pages()[0]
   await expect(page.getByRole('main', { name: 'Biblioteca IPTV' })).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 })
@@ -64,18 +81,10 @@ async function close() {
   await expect.poll(() => fetch(`${backend}/api/state`).then(() => 'no ar', () => 'encerrado')).toBe('encerrado')
 }
 
-const parent = (pid: number) => Number(/^PPid:\s+(\d+)/m.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))![1])
-
-/** Compartilhamentos com o sistema da instância do Flatpak que contém o processo. */
-function shared(pid: number): string {
-  const owners = new Map(readdirSync(instances).filter(name => existsSync(join(instances, name, 'pid')))
-    .map(name => [Number(readFileSync(join(instances, name, 'pid'), 'utf8')), name]))
-  for (let current = pid; current > 1; current = parent(current)) {
-    const instance = owners.get(current)
-    if (instance) return /^shared=(.*)$/m.exec(readFileSync(join(instances, instance, 'info'), 'utf8'))?.[1] ?? ''
-  }
-  throw new Error(`processo ${pid} fora do Flatpak`)
-}
+const proc = (pid: number, file: string) => readFileSync(`/proc/${pid}/${file}`, 'utf8')
+/** O kernel mostra as interfaces da rede em que o processo está. */
+const interfaces = (pid: number) => [...proc(pid, 'net/dev').matchAll(/^\s*([^:\s]+):/gm)].map(match => match[1])
+const seccompFilters = (pid: number) => Number(/^Seccomp_filters:\s+(\d+)/m.exec(proc(pid, 'status'))?.[1])
 
 test('abre a janela com o backend do pacote e avisa os limites do sandbox', async () => {
   const page = await open()
@@ -85,6 +94,9 @@ test('abre a janela com o backend do pacote e avisa os limites do sandbox', asyn
   await expect(page.getByRole('region', { name: 'Limites do Flatpak' })).toContainText('mpv externo')
   expect(await page.evaluate('window.electron.mpvCheck()')).toEqual({ available: false })
   expect(log).toContain('usando runtime Python portátil: /app/')
+  // O Hub nativo que já ocupava a porta comum não recebeu nenhum pedido.
+  expect(backend).not.toBe(`http://127.0.0.1:${nativePort}`)
+  expect(nativeRequests).toEqual([])
 })
 
 test('o Chromium mantém o próprio sandbox, sem a rede do app', async () => {
@@ -95,9 +107,12 @@ test('o Chromium mantém o próprio sandbox, sem a rede do app', async () => {
   expect(processes.filter(line => line.includes('--no-sandbox'))).toEqual([])
   const renderer = processes.find(line => line.includes('--type=renderer'))
   const server = processes.find(line => line.includes('control_room_server.py'))
-  expect(shared(parseInt(server!))).toContain('network')
-  // O Zypak põe o renderer em outra instância, criada por `flatpak-spawn --sandbox`.
-  expect(shared(parseInt(renderer!))).not.toContain('network')
+  const [app, page] = [parseInt(server!), parseInt(renderer!)]
+  // O backend tem a rede do sistema; o renderer, que abre conteúdo de fora, não.
+  expect(interfaces(app).length).toBeGreaterThan(1)
+  expect(interfaces(page).filter(name => name !== 'lo'), proc(page, 'status')).toEqual([])
+  // Além do filtro do Flatpak, que o backend também tem, há o do Chromium.
+  expect(seccompFilters(page)).toBeGreaterThan(seccompFilters(app))
 })
 
 test('canal coletado pela tela toca, também o que precisa de conversão', async () => {
@@ -117,7 +132,9 @@ test('canal coletado pela tela toca, também o que precisa de conversão', async
     'source_allowlist.txt': '127.0.0.1\n', 'discovery_seeds.txt': '', 'epgs.txt': '', 'filters.txt': '',
   })) await writeFile(join(workspace, 'config', file), text)
 
+  const previous = backend
   const page = await open()
+  expect(backend).toBe(previous)
   // A configuração da pessoa sobrevive a uma nova abertura.
   expect(await readFile(join(workspace, 'config', 'source_allowlist.txt'), 'utf8')).toBe('127.0.0.1\n')
   for (const [tab, button, preset] of [['pipeline', /^Update/, 'update'], ['validate', /^Validar com/, 'fast']] as const) {

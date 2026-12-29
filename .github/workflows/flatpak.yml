@@ -9,7 +9,14 @@ on:
     paths:
       - packaging/flatpak/**
       - tools/build_flatpak.sh
-      - apps/hub/src/main/flatpak.ts
+      - tools/prepare_python_runtime.sh
+      - requirements-runtime.txt
+      - apps/hub/package.json
+      - apps/hub/bun.lock
+      - apps/hub/electron.vite.config.ts
+      - apps/hub/src/main/**
+      - apps/hub/src/preload/**
+      - apps/hub/e2e/fallbackOrigin.ts
       - apps/hub/e2e/flatpak.spec.ts
       - .github/workflows/flatpak.yml
   workflow_dispatch:

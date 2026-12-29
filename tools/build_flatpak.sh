@@ -38,6 +38,8 @@ flatpak-builder --user --install-deps-from=flathub --force-clean \
   --disable-rofiles-fuse --state-dir="$WORK/state" --repo="$WORK/repo" \
   "$WORK/app" "$SOURCE/$ID.yml"
 
+# --runtime-repo só diz de onde vem o runtime. O arquivo não tem repositório de
+# atualização: `flatpak update` não acha versão nova; é preciso instalar outro.
 BUNDLE="$WORK/StreamWorks-Hub-$VERSION-x86_64.flatpak"
 flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
   "$WORK/repo" "$BUNDLE" "$ID" stable
