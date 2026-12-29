@@ -1,0 +1,88 @@
+# Flatpak do Hub (HUB-05): constrói, valida, instala do zero e abre o app sem
+# tela, com o sandbox ativo. Fica fora do `CI ok` e da release: baixa o runtime
+# do Flathub, e uma queda dele não pode travar merge nem publicação.
+# Desenho e permissões: docs/platforms/flatpak.md.
+name: Flatpak
+
+on:
+  pull_request:
+    paths:
+      - packaging/flatpak/**
+      - tools/build_flatpak.sh
+      - apps/hub/src/main/flatpak.ts
+      - apps/hub/e2e/flatpak.spec.ts
+      - .github/workflows/flatpak.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flatpak-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  flatpak:
+    name: Construir e abrir
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      ID: br.com.bebitterbebetter.streamworks
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-hub
+      - run: |
+          # O espelho já ficou parado 14 minutos: corte e tente de novo.
+          sudo timeout 90 apt-get update -qq || sudo timeout 90 apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            appstream appstream-compose dbus desktop-file-utils ffmpeg flatpak \
+            flatpak-builder xauth xdg-desktop-portal xdg-desktop-portal-gtk xvfb
+          # O AppArmor do Ubuntu 24.04 bloqueia os user namespaces que o
+          # bubblewrap e o sandbox do Chromium usam.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          flatpak remote-add --user --if-not-exists flathub \
+            https://dl.flathub.org/repo/flathub.flatpakrepo
+      - working-directory: apps/hub
+        run: npm run package:linux:dir
+      - run: tools/build_flatpak.sh
+      # Instala pelo arquivo final, como quem o recebe.
+      - run: |
+          flatpak install --user --noninteractive ./build/flatpak/*.flatpak
+          flatpak info --user "$ID"
+          flatpak info --user --show-permissions "$ID"
+          flatpak run "$ID" --version
+      # Só diagnóstico: a conversão de vídeo depende do FFmpeg do runtime.
+      - run: |
+          flatpak run --command=sh "$ID" <<'SH'
+          for name in ffmpeg ffprobe curl prlimit mpv; do
+            printf '%s: ' "$name"
+            command -v "$name" || echo ausente
+          done
+          ffmpeg -hide_banner -encoders 2>/dev/null | grep -E '264|aac' || true
+          SH
+      - working-directory: apps/hub
+        env:
+          STREAMWORKS_HUB_FLATPAK: ${{ env.ID }}
+        run: |
+          dbus-run-session -- xvfb-run --auto-servernum \
+            npm run test:e2e -- e2e/flatpak.spec.ts --project=demais --retries=0
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak-e2e-results
+          path: apps/hub/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hub-flatpak
+          path: build/flatpak/*.flatpak
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
