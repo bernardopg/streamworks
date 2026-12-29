@@ -92,9 +92,9 @@ def test_short_history_keeps_only_the_ceiling(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("cold", "scroll", "failed"),
     [
-        (1299.0, 11.6, None),
-        (1301.0, 9.0, "Abertura a frio"),
-        (1000.0, 11.8, "CPU por quadro"),
+        (1649.0, 17.0, None),
+        (1651.0, 9.0, "Abertura a frio"),
+        (1000.0, 17.2, "CPU por quadro"),
     ],
 )
 def test_regression_is_measured_against_the_median(
@@ -124,7 +124,7 @@ def test_only_the_recent_window_counts_and_the_ceiling_still_applies(
     old = [_run(n, cold=100) for n in range(50)]
     recent = [_run(100 + n, cold=5500) for n in range(history.WINDOW)]
     assert _invoke(tmp_path, old + recent, cold=5900)[0] == 0
-    # 5500 + 30% passaria de 6000: o teto absoluto continua valendo.
+    # 5500 + 65% passaria de 6000: o teto absoluto continua valendo.
     assert _invoke(tmp_path, old + recent, cold=6001)[0] == 1
 
 

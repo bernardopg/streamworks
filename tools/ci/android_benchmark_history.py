@@ -38,7 +38,8 @@ class Metric(NamedTuple):
     tolerance: float
 
 
-# A justificativa da tolerância, com as medições, está em
+# A tolerância é o dobro do maior desvio sobre a mediana em oito execuções do
+# mesmo app (+33% e +45%). As medições estão em
 # docs/platforms/android-benchmarks.md ("Histórico e regressão").
 METRICS = (
     Metric(
@@ -49,7 +50,7 @@ METRICS = (
         "timeToInitialDisplayMs",
         "median",
         ceiling=6000,
-        tolerance=0.30,
+        tolerance=0.65,
     ),
     Metric(
         "scroll_cpu_p90_ms",
@@ -59,7 +60,7 @@ METRICS = (
         "frameDurationCpuMs",
         "P90",
         ceiling=250,
-        tolerance=0.30,
+        tolerance=0.90,
     ),
 )
 
@@ -79,7 +80,10 @@ def read_report(results: Path) -> dict[str, float]:
 
 
 def cpu_model(cpuinfo: Path = Path("/proc/cpuinfo")) -> str:
-    """Processador do runner: a frota é mista e explica parte da variação."""
+    """Processador do runner, só para ler a tabela.
+
+    Não separa o histórico: o mesmo modelo já mediu de 987 a 1.410 ms.
+    """
     for line in cpuinfo.read_text(encoding="utf-8").splitlines():
         if line.startswith("model name"):
             return line.split(":", 1)[1].strip()
