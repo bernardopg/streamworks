@@ -642,24 +642,22 @@ class TestHostRateLimiter:
         limiter = HostRateLimiter(max_per_host=1, delay_ms=0)
         done = []
         lock = threading.Lock()
+        # Só se cumpre com os dois hosts dentro do limitador ao mesmo tempo.
+        together = threading.Barrier(2, timeout=5)
 
         def task(host):
             with limiter.borrow(f"http://{host}/stream"):
-                time.sleep(0.05)
+                together.wait()
                 with lock:
                     done.append(host)
 
         t1 = threading.Thread(target=task, args=("host-a.test",))
         t2 = threading.Thread(target=task, args=("host-b.test",))
-        start = time.monotonic()
         t1.start()
         t2.start()
         t1.join()
         t2.join()
-        elapsed = time.monotonic() - start
 
-        # Two different hosts with max_per_host=1 run concurrently → < 2×sleep
-        assert elapsed < 0.09
         assert set(done) == {"host-a.test", "host-b.test"}
 
     def test_same_host_serialized_when_max_per_host_1(self):
