@@ -44,7 +44,7 @@ celular. Desenho, medições e ordem no [plano](../../docs/platforms/android-tv-
 - [x] [ATV-23](ATV-23-series-page-art-episodes.md): Página da série com capa e nome dos episódios
 - [x] [ATV-24](ATV-24-release-visual-check.md): Inspeção visual da candidata à 1.28.0 na TV
 - [x] [ATV-25](ATV-25-debug-build-codec-crash.md): App de depuração fecha num canal que a versão de publicação toca
-- [ ] [ATV-26](ATV-26-row-offset-after-reorder.md): fileira do Ao vivo reabre deslocada quando a ordem dos canais muda
+- [x] [ATV-26](ATV-26-row-offset-after-reorder.md): fileira do Ao vivo reabre deslocada quando a ordem dos canais muda
 
 ## Critérios de aceite
 

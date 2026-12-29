@@ -1,0 +1,89 @@
+{
+  "addons": [
+    {
+      "adult": false,
+      "adult_allowed": false,
+      "catalogs": 1,
+      "checked_at": 1700000000,
+      "configurable": false,
+      "description": "Portal Stalker: 5 canais, 0 filmes e 0 séries.",
+      "enabled": true,
+      "failures": 0,
+      "health": "ok",
+      "id": "lista.0123456789",
+      "installed_at": 1700000000,
+      "last_error": "",
+      "last_error_message": "",
+      "logo": "",
+      "name": "Meu portal",
+      "p2p": false,
+      "position": 0,
+      "resources": [
+        "catalog",
+        "meta",
+        "stream"
+      ],
+      "types": [
+        "tv"
+      ],
+      "version": "1.0.0"
+    },
+    {
+      "adult": false,
+      "adult_allowed": false,
+      "catalogs": 4,
+      "checked_at": 1700000000,
+      "configurable": false,
+      "description": "Jellyfin 12.4.0: 3 bibliotecas.",
+      "enabled": true,
+      "failures": 0,
+      "health": "ok",
+      "id": "servidor.0123456789",
+      "installed_at": 1700000000,
+      "last_error": "",
+      "last_error_message": "",
+      "logo": "",
+      "name": "Casa",
+      "p2p": false,
+      "position": 1,
+      "resources": [
+        "catalog",
+        "meta",
+        "stream"
+      ],
+      "types": [
+        "movie",
+        "series"
+      ],
+      "version": "1.0.0"
+    }
+  ],
+  "can_manage": true,
+  "limits": {
+    "addons": 32
+  },
+  "lists": {
+    "lista.0123456789": {
+      "catchup": 0,
+      "error": "",
+      "guide": true,
+      "kind": "stalker",
+      "live": 5,
+      "movies": 0,
+      "refreshed_at": 1700000000,
+      "series": 0
+    }
+  },
+  "ok": true,
+  "servers": {
+    "servidor.0123456789": {
+      "api_key": false,
+      "credential": true,
+      "error": "",
+      "kind": "jellyfin",
+      "partial": false,
+      "progress": true,
+      "user": "Ana"
+    }
+  }
+}

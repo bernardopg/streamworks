@@ -1,0 +1,36 @@
+{
+  "addons": [
+    {
+      "count": 1,
+      "id": "servidor.0123456789",
+      "message": "",
+      "name": "Casa",
+      "status": "ok"
+    }
+  ],
+  "hidden_adult": 0,
+  "ok": true,
+  "streams": [
+    {
+      "addon": "servidor.0123456789",
+      "addon_name": "Casa",
+      "audio": "",
+      "binge_group": "servidor.0123456789:Original 1080p",
+      "clear_keys": {},
+      "drm": "",
+      "expires": true,
+      "filename": "",
+      "headers": {},
+      "kind": "url",
+      "name": "Original 1080p",
+      "not_web_ready": false,
+      "playable": false,
+      "quality": "FHD",
+      "reason": "vem do seu servidor de mídia; atualize o aplicativo para tocar",
+      "size": 10240,
+      "subtitles": [],
+      "title": "Filme 1080p · mp4 · h264 · aac",
+      "web_ready": true
+    }
+  ]
+}

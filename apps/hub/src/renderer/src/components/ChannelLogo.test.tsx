@@ -103,6 +103,13 @@ describe('ChannelLogo', () => {
     )
   })
 
+  it('capa de servidor remoto é um caminho do backend, também no Electron', () => {
+    window.electron = {} as Window['electron']
+    const logo = '/api/addons/remote/a.0.b.c/imagem'
+    render(<ChannelLogo channel={{ ...channel, logo }} />)
+    expect(screen.getByAltText('ESPN HD')).toHaveAttribute('src', `http://127.0.0.1:8472${logo}`)
+  })
+
   it('mantém fallback estável até a imagem terminar de decodificar', async () => {
     render(<ChannelLogo channel={channel} />)
 

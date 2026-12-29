@@ -227,6 +227,20 @@ def _https_url(value: object) -> str:
     return candidate
 
 
+#: Vídeo, legenda e imagem de um servidor remoto (ADD-10): o caminho é do próprio
+#: Control Room e leva um bilhete assinado. Um addon de fora que escreva um não
+#: ganha nada: sem a assinatura a rota responde 403.
+REMOTE_ROUTE = "/api/addons/remote/"
+_REMOTE_PATH_RE = re.compile(
+    re.escape(REMOTE_ROUTE) + r"[A-Za-z0-9._-]{1,3900}/[A-Za-z0-9._-]{1,80}"
+)
+
+
+def server_path(value: object) -> str:
+    """Caminho do proxy de servidor remoto, ou vazio."""
+    return value if isinstance(value, str) and _REMOTE_PATH_RE.fullmatch(value) else ""
+
+
 def image_url(value: object) -> str:
     """URL de pôster, fundo ou miniatura: ``https`` ou ``http`` com host.
 
@@ -235,6 +249,8 @@ def image_url(value: object) -> str:
     proxy de imagens do servidor, que só atende o que está nas listas do
     usuário. Imagem ``http`` de addon de terceiro fica sem aparecer.
     """
+    if server_path(value):
+        return server_path(value)
     if not isinstance(value, str) or len(value) > MAX_URL_LENGTH:
         return ""
     candidate = value.strip()
@@ -639,7 +655,7 @@ def parse_meta(raw: bytes | str | Mapping[str, Any]) -> dict[str, Any] | None:
 def _parse_subtitle(item: object) -> dict[str, str] | None:
     if not isinstance(item, dict):
         return None
-    url = _http_url(item.get("url"))
+    url = _http_url(item.get("url")) or server_path(item.get("url"))
     lang = item.get("lang")
     if not url or not isinstance(lang, str) or not _LANG_RE.fullmatch(lang.strip()):
         return None
@@ -726,7 +742,7 @@ def classify_stream(item: object) -> str:
     """Um de ``STREAM_KINDS``, ou vazio (inválido)."""
     if not isinstance(item, dict):
         return ""
-    if _http_url(item.get("url")):
+    if _http_url(item.get("url")) or server_path(item.get("url")):
         return "url"
     if acestream_id(item):
         return "acestream"
@@ -777,7 +793,7 @@ def parse_stream(item: object) -> dict[str, Any] | None:
     stream["quality"] = stream_quality(described)
     stream["audio"] = stream_audio(described)
     if kind == "url":
-        stream["url"] = _http_url(item.get("url"))
+        stream["url"] = _http_url(item.get("url")) or server_path(item.get("url"))
         path = stream["url"].split("?", 1)[0].split("#", 1)[0].lower()
         stream["web_ready"] = not (
             stream["not_web_ready"] or path.endswith(_NOT_WEB_SUFFIXES)

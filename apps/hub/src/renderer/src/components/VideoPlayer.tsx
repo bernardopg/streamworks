@@ -34,6 +34,7 @@ import { proxyUrl, hlsTsProxyUrl, hlsTranscodeProxyUrl, fetchChannels, apiPlay, 
 import { probeStream } from '@/lib/streamProbe'
 import { LIVE_REOPEN_CONVERTED_MS, LIVE_REOPEN_TIMEOUT_MS, LiveSession, whenOnline } from '@/lib/liveRecovery'
 import { renewTemporaryUrl } from '@/lib/temporaryStream'
+import { useRemoteProgress } from '@/hooks/useRemoteProgress'
 import { formatPlaybackClock } from '@/lib/format'
 import { displayTitle, friendlySourceName, resolutionLabel, sourceLabels } from '@/lib/display'
 import { formatClock, useGuide } from '@/lib/guide'
@@ -343,6 +344,8 @@ export default function VideoPlayer({
   const liveSessionRef = useRef(new LiveSession())
   // Links que vencem já abertos aqui: repetir um deles só repete a falha.
   const openedLinksRef = useRef<Set<string>>(new Set())
+  // ADD-10: o endereço aberto agora, para o progresso do servidor remoto.
+  const playingUrlRef = useRef('')
   // Reabre a fonte atual a partir de um temporizador, sem recriar o callback.
   const reloadRef = useRef<(jump?: { offset: number; total: number }) => void>(() => {})
   // AUD-19: a tentativa atual (abrir o canal ou "Tentar novamente"). Ela
@@ -363,8 +366,8 @@ export default function VideoPlayer({
   const debridLinkRef = useRef<{ id: string; url: string } | null>(null)
   // ADD-21: transmissão aberta no motor AceStream; quem abriu também encerra.
   const acestreamRef = useRef('')
-  const releaseEngine = useCallback(() => {
-    if (acestreamRef.current) releaseAcestream(acestreamRef.current)
+  const releaseEngine = useCallback((leaving = false) => {
+    if (acestreamRef.current) releaseAcestream(acestreamRef.current, leaving)
     acestreamRef.current = ''
   }, [])
   const cancelDebridRef = useRef<() => void>(() => {})
@@ -621,6 +624,7 @@ export default function VideoPlayer({
         }
         replaceLink(url, address)
         url = address
+        playingUrlRef.current = url
         proxied = proxyUrl(url, playbackContext)
         openedLinksRef.current.add(renewed)
         aired = false
@@ -649,6 +653,7 @@ export default function VideoPlayer({
       openedLinksRef.current.add(url).add(listed)
       kind = detectKind(url)
     }
+    playingUrlRef.current = url
 
     if (channel.debrid || channel.resolver) {
       const known = debridLinkRef.current
@@ -1701,7 +1706,7 @@ export default function VideoPlayer({
     liveSessionRef.current = new LiveSession()
     // Fechar o player ou a página também termina a sessão.
     const unregister = beforePageHide(closeWatch)
-    const unregisterEngine = beforePageHide(releaseEngine)
+    const unregisterEngine = beforePageHide(() => releaseEngine(true))
     return () => {
       unregister()
       unregisterEngine()
@@ -1809,6 +1814,7 @@ export default function VideoPlayer({
   // Continuar assistindo: retoma filmes/episódios e grava a posição.
   // Título de addon: a chave é do título (`addon:tipo:id`), não do stream.
   const progressKey = channel.progress_key ?? channel.id
+  useRemoteProgress(videoRef, playingUrlRef, `${mode}|${channel.id}`)
   const resumeAt = isVod ? vodProgressFor(progressKey)?.position : undefined
   useEffect(() => {
     const video = videoRef.current

@@ -67,6 +67,8 @@ describe('listImage', () => {
     expect(listImage('http://img.exemplo.invalid/a b.jpg')).toBe('/api/logo-proxy?url=http%3A%2F%2Fimg.exemplo.invalid%2Fa%20b.jpg')
     expect(listImage(' https://img.exemplo.invalid/a.jpg ')).toBe('https://img.exemplo.invalid/a.jpg')
     expect(listImage('')).toBe('')
+    // ADD-10: capa de servidor remoto vem como caminho do próprio backend.
+    expect(listImage('/api/addons/remote/a.0.b.c/imagem')).toBe('/api/addons/remote/a.0.b.c/imagem')
     expect(listImage(undefined)).toBe('')
     expect(listImage(null)).toBe('')
   })
@@ -255,6 +257,22 @@ describe('api client', () => {
     expect(isServerStream(found.url)).toBe(true)
     expect(proxyUrl(found.url)).toBe(found.url)
     fetchMock.mockReset()
+  })
+
+  it('AceStream: ao sair da página usa o beacon, menos no Electron (ADD-21)', () => {
+    const beacon = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(false)
+    Object.defineProperty(navigator, 'sendBeacon', { configurable: true, value: beacon })
+    fetchMock.mockResolvedValue(okJson({ ok: true }))
+    releaseAcestream('u', true)
+    expect(beacon).toHaveBeenCalledWith('/api/addons/acestream/stop', expect.any(Blob))
+    expect(fetchMock).not.toHaveBeenCalled()
+    releaseAcestream('u', true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    window.electron = {} as Window['electron']
+    releaseAcestream('u', true)
+    expect(beacon).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    Reflect.deleteProperty(navigator, 'sendBeacon')
   })
 
   it('modo web (PWA): URLs relativas e proxies HTTP quando sem window.electron', async () => {

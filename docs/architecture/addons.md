@@ -476,6 +476,12 @@ guarda, relê e serve os canais como os das outras listas. Tipo `stalker` em
   também no meio de palavras e codificados. Portal que usa token com menos de 8
   caracteres é recusado, porque filtrá-lo apagaria pedaço de nome. O link do fluxo é repassado como o portal o fez.
 
+### Servidores remotos
+
+Jellyfin, Emby, Plex e uma pasta WebDAV também são addons internos (ADD-10),
+com base `internal://servidor/<chave>`. Desenho, segurança, rotas e a análise
+de SMB em [remote-servers.md](remote-servers.md).
+
 ### Outros formatos de playlist
 
 Além do M3U em texto, a lista (por URL ou por arquivo) pode vir em

@@ -725,6 +725,7 @@ import addon_lists  # noqa: E402
 import addon_pairing  # noqa: E402
 import addon_resolvers  # noqa: E402
 import addon_torrent  # noqa: E402
+import remote_servers  # noqa: E402
 from addon_registry import AddonRegistry  # noqa: E402
 import device_tokens  # noqa: E402
 import playback_stats  # noqa: E402
@@ -5579,7 +5580,7 @@ def _user_agent_label(user_agent: str) -> str:
     return "unknown"
 
 
-_PATH_TOKEN_RE = re.compile(r"/addon/[^/\s?]+")
+_PATH_TOKEN_RE = re.compile(r"/addon(?:s/remote)?/[^/\s?]+")
 _ACE_TICKET_RE = re.compile(re.escape(addon_acestream.ROUTE) + r"[0-9a-f]+\.[^/\s?]+")
 _QUERY_URL_RE = re.compile(r"([?&]url=)[^&\s\"]+")
 
@@ -5645,7 +5646,11 @@ PLAYBACK_EVENTS_PATH = "/api/playback-events"
 #: Corpo máximo do lote de eventos; 200 eventos cabem com folga.
 PLAYBACK_EVENTS_MAX_BYTES = 65_536
 #: Escritas de addons: as do agregador e a criação de lista do usuário.
-_ADDON_POST_PATHS = (*addon_hub.POST_PATHS, addon_lists.POST_PATH)
+_ADDON_POST_PATHS = (
+    *addon_hub.POST_PATHS,
+    addon_lists.POST_PATH,
+    *remote_servers.POST_PATHS,
+)
 _MUTATING_PATHS = {
     "/api/play",
     "/api/stop",
@@ -5668,6 +5673,8 @@ _MUTATING_PATHS = {
     *_ADDON_POST_PATHS,
     # Instalar addon na TV por código (ADD-05).
     *addon_pairing.DEVICE_SCOPES,
+    # ADD-10: posição do filme, para o servidor de origem.
+    remote_servers.PROGRESS_PATH,
     # ADD-07 e ADD-21: link do debrid ou do motor AceStream, e os testes.
     *addon_resolvers.POST_PATHS,
     # Lista por arquivo: corpo grande, só pela LAN com o token do Hub.
@@ -5685,6 +5692,7 @@ _DEVICE_SCOPED_PATHS = {
     # AUD-19: todo aparelho pareado relata a reprodução com o escopo padrão,
     # sem pedir token novo.
     PLAYBACK_EVENTS_PATH: "catalog",
+    remote_servers.PROGRESS_PATH: "catalog",
     # ADD-05: instalar, alterar e remover addon pelo aparelho, só com o
     # escopo "addons", que não vem no token padrão.
     **dict.fromkeys(_ADDON_POST_PATHS, "addons"),
@@ -5896,7 +5904,9 @@ def _catalog_read_protected(handler: BaseHTTPRequestHandler, path: str) -> bool:
         ("/api/catalog-snapshot", "/api/catalog-v2/", "/api/catalog-v3/")
     ):
         return True
-    if path.startswith((addon_torrent.ROUTE, addon_acestream.ROUTE)):
+    if path.startswith(
+        (addon_torrent.ROUTE, addon_acestream.ROUTE, remote_servers.ROUTE)
+    ):
         # O player não manda o bearer; o bilhete assinado no caminho, que só
         # sai de rota autenticada, é a credencial.
         return False
@@ -8631,21 +8641,24 @@ _ADDON_HUB: tuple[Path, addon_hub.AddonHub] | None = None
 
 
 _ADDON_LISTS: tuple[Path, addon_lists.ListStore] | None = None
+_REMOTE_SERVERS: tuple[Path, remote_servers.RemoteServers] | None = None
 
 
 def _addon_hub() -> addon_hub.AddonHub:
     """Agregador de addons do ``DATA_DIR`` atual (um por processo)."""
-    global _ADDON_HUB, _ADDON_LISTS
+    global _ADDON_HUB, _ADDON_LISTS, _REMOTE_SERVERS
     with _ADDON_HUB_LOCK:
         if _ADDON_HUB is None or _ADDON_HUB[0] != DATA_DIR:
             # As listas do usuário são addons internos: a mesma busca atende
             # ``internal://lista/…`` do banco e o resto pela rede.
             lists = _new_list_store()
-            fetch = lists.wrap(addon_fetch.fetch)
+            servers = _new_remote_servers(lists)
+            fetch = servers.wrap(lists.wrap(addon_fetch.fetch))
             registry = AddonRegistry(DATA_DIR, fetch=fetch)
             lists.on_reload = registry.clear_cache
             lists.enabled = lambda: [addon.key for addon in registry.active()]
             _ADDON_LISTS = (DATA_DIR, lists)
+            _REMOTE_SERVERS = (DATA_DIR, servers)
             _ADDON_HUB = (
                 DATA_DIR,
                 addon_hub.AddonHub(
@@ -8687,6 +8700,23 @@ def _addon_lists() -> addon_lists.ListStore:
         if _ADDON_LISTS is None or _ADDON_LISTS[0] != DATA_DIR:
             _ADDON_LISTS = (DATA_DIR, _new_list_store())
         return _ADDON_LISTS[1]
+
+
+def _new_remote_servers(lists: addon_lists.ListStore) -> remote_servers.RemoteServers:
+    """Servidores remotos (ADD-10); a pasta WebDAV usa as fichas das listas."""
+    servers = remote_servers.RemoteServers(DATA_DIR)
+    servers.artwork = lists.artwork
+    return servers
+
+
+def _remote_servers() -> remote_servers.RemoteServers:
+    """Servidores remotos do ``DATA_DIR`` atual, os mesmos do agregador."""
+    global _REMOTE_SERVERS
+    lists = _addon_lists()
+    with _ADDON_HUB_LOCK:
+        if _REMOTE_SERVERS is None or _REMOTE_SERVERS[0] != DATA_DIR:
+            _REMOTE_SERVERS = (DATA_DIR, _new_remote_servers(lists))
+        return _REMOTE_SERVERS[1]
 
 
 def _vod_catalog(*, background: bool = False) -> VodCatalog:
@@ -8826,7 +8856,12 @@ def acestream_response(
 
 #: Conexão ociosa entre pedidos fecha depois disto (cada uma prende uma thread).
 _KEEPALIVE_IDLE_SECONDS = 15
-_STREAMING_PATH_PREFIXES = ("/hls-proxy", "/stream", addon_torrent.ROUTE)
+_STREAMING_PATH_PREFIXES = (
+    "/hls-proxy",
+    "/stream",
+    addon_torrent.ROUTE,
+    remote_servers.ROUTE,
+)
 
 
 def make_handler(
@@ -9655,11 +9690,17 @@ def make_handler(
                 acestream_response(self, _addon_hub().resolvers.engine, parsed.path)
                 return
 
+            if parsed.path.startswith(remote_servers.ROUTE):
+                remote_servers.serve(
+                    self, _remote_servers(), parsed.path, _send_cors_headers
+                )
+                return
+
             if parsed.path == "/api/addons" or parsed.path.startswith("/api/addons/"):
                 own_catalog = addon_export.CatalogExport(
                     vod_store, store, metadata_db=vod_store.metadata_db
                 )
-                addon_status, addon_body = addon_hub.handle_get(
+                addon_status, addon_body = remote_servers.handle_get(
                     _addon_hub(),
                     parsed.path,
                     parse_qs(parsed.query),
@@ -9675,6 +9716,7 @@ def make_handler(
                     addon_body["can_manage"] = _can_manage_addons(self)
                     # Quais addons são listas do usuário, com as contagens.
                     addon_body["lists"] = _addon_lists().public()
+                    addon_body["servers"] = _remote_servers().public()
                 json_response(
                     self, addon_body, status=addon_status, cache_control="no-store"
                 )
@@ -10033,9 +10075,16 @@ def make_handler(
                     )
                     return
 
-                if parsed.path in _ADDON_POST_PATHS:
-                    addon_status, addon_body = addon_lists.handle_post(
-                        _addon_lists(), _addon_hub(), parsed.path, payload
+                if (
+                    parsed.path in _ADDON_POST_PATHS
+                    or parsed.path == remote_servers.PROGRESS_PATH
+                ):
+                    addon_status, addon_body = remote_servers.handle_post(
+                        _remote_servers(),
+                        _addon_lists(),
+                        _addon_hub(),
+                        parsed.path,
+                        payload,
                     )
                     json_response(
                         self, addon_body, status=addon_status, cache_control="no-store"

@@ -51,6 +51,13 @@ ERROR_MESSAGES = {
     "portal_refused": "o portal recusou este MAC ou a conta está bloqueada",
     "portal_invalid": "o portal respondeu algo que não é o esperado",
     "portal_short_token": "o portal usa um token de sessão com menos de 8 caracteres",
+    # Servidores remotos (ADD-10): quem fala com eles é ``remote_servers``.
+    "remote_auth": "o servidor recusou a credencial; entre de novo",
+    "remote_invalid": "o endereço não respondeu como o servidor escolhido",
+    "remote_moved": "o servidor redirecionou para outro endereço; use o endereço final",
+    "remote_user": "informe o nome de um usuário do servidor para a chave de API",
+    "remote_plex_unreachable": "nenhum endereço deste servidor Plex respondeu; na "
+    "rede local, libere o IP dele em STREAMWORKS_ADDON_ALLOWED_HOSTS",
 }
 
 Resolver = Callable[[str, int], list[str]]
@@ -164,6 +171,9 @@ def checked_address(
         addresses = resolver(host, port)
     except OSError as exc:
         raise AddonFetchError("network") from exc
+    except UnicodeError as exc:
+        # Nome que o DNS não representa: parte vazia ou com mais de 63 letras.
+        raise AddonFetchError("blocked") from exc
     if not addresses:
         raise AddonFetchError("network")
     if not trusted and not all(_public_address(address) for address in addresses):
@@ -435,6 +445,9 @@ def _get(
                 if clock() > deadline:
                     raise AddonFetchError("timeout")
             return parse_max_age(response.getheader("Cache-Control"))
+        except UnicodeError as exc:
+            # ``Location`` com acento sem codificar: não cabe na linha do pedido.
+            raise AddonFetchError("blocked") from exc
         except TimeoutError as exc:
             raise AddonFetchError("timeout") from exc
         except (OSError, http.client.HTTPException) as exc:

@@ -607,6 +607,9 @@ class AddonHub:
                 )
 
         def reachable(url: str) -> bool:
+            # ADD-10: servidor do usuário, já conferido por quem fala com ele.
+            if addon_contract.server_path(url):
+                return True
             # Uma checagem (e um DNS) por host, não por stream.
             origin = "/".join(url.split("/", 3)[:3])
             if origin not in guarded:

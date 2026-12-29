@@ -82,7 +82,7 @@ test('sem motor fica desabilitado; com ele toca, e fechar encerra a sessão', as
   expect(asked.filter(url => url.startsWith(engine.url))).toEqual([])
 
   expect(engine.requests()).not.toContain('/ace/cmd/x/s1?method=stop')
-  await page.goto('about:blank')
+  await page.getByLabel('Fechar player', { exact: true }).click()
   await expect.poll(() => engine.requests()).toContain('/ace/cmd/x/s1?method=stop')
   expect(backend.serverLog()).not.toContain(engine.url)
 })

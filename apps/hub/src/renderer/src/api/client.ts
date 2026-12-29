@@ -36,6 +36,14 @@ export function apiBase(): string {
   return isElectron() ? 'http://127.0.0.1:8472' : ''
 }
 
+/** ADD-10: vídeo, legenda e capa de um servidor remoto, pelo proxy com bilhete. */
+export const REMOTE_STREAM_PATH = '/api/addons/remote/'
+/**
+ * Diz ao servidor que este cliente abre `REMOTE_STREAM_PATH`. Sem isso a fonte
+ * vem com `playable: false`, para o aplicativo que ainda não o conhece.
+ */
+const REMOTE_CLIENT = 'remote=1'
+
 /**
  * ADD-17: capa ou fundo de lista do usuário. Painel de IPTV publica imagem em
  * `http`, que a CSP do Hub (e o navegador, em página `https`) não carrega; o
@@ -43,6 +51,8 @@ export function apiBase(): string {
  */
 export function listImage(url: string | undefined | null): string {
   const value = (url ?? '').trim()
+  // ADD-10: capa de servidor remoto; o servidor devolve só o caminho.
+  if (value.startsWith(REMOTE_STREAM_PATH)) return `${apiBase()}${value}`
   if (!/^http:\/\//i.test(value)) return value
   return `${apiBase()}/api/logo-proxy?url=${encodeURIComponent(value)}`
 }
@@ -451,12 +461,12 @@ export async function apiStop(): Promise<void> {
   await post('/api/stop')
 }
 
-const SERVER_STREAM_PATHS = ['/api/addons/torrent/', '/api/addons/acestream/']
+const SERVER_STREAM_PATHS = ['/api/addons/torrent/', '/api/addons/acestream/', REMOTE_STREAM_PATH]
 
 /**
- * ADD-08 e ADD-21: stream que o próprio servidor entrega (torrent ou AceStream
- * pelo motor). Já vem da origem do backend: não passa pelo proxy nem pela sonda, que
- * faria o motor baixar o começo do arquivo duas vezes.
+ * ADD-08, ADD-10 e ADD-21: stream que o próprio servidor entrega (torrent ou
+ * AceStream pelo motor, ou servidor remoto do usuário). Já vem da origem do
+ * backend: não passa pelo proxy nem pela sonda, que abriria o arquivo duas vezes.
  */
 export function isServerStream(url: string): boolean {
   return SERVER_STREAM_PATHS.some(path => url.includes(path))
@@ -1145,9 +1155,16 @@ export async function testAcestreamEngine(): Promise<{ ok: boolean; version: str
 
 let releasing: Promise<unknown> = Promise.resolve()
 
-/** Encerra no motor a transmissão que tocava; vale também com a página fechando. */
-export function releaseAcestream(url: string): void {
-  releasing = fetch(`${apiBase()}/api/addons/acestream/stop`, {
+/**
+ * Encerra no motor a transmissão que tocava. `leaving`: a página está fechando,
+ * e o beacon é o envio feito para isso. Ele não leva o token do Electron, que
+ * continua no `fetch`. Se nem ele chegar, a sessão vence por prazo no servidor.
+ */
+export function releaseAcestream(url: string, leaving = false): void {
+  const path = `${apiBase()}/api/addons/acestream/stop`
+  const body = new Blob([JSON.stringify({ url })], { type: 'application/json' })
+  if (leaving && !isElectron() && navigator.sendBeacon?.(path, body)) return
+  releasing = fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...controlHeaders() },
     credentials: 'include',
@@ -1206,8 +1223,101 @@ export async function fetchAddons(signal?: AbortSignal): Promise<{
   addons: AddonRecord[]
   limits: { addons: number }
   lists?: Record<string, AddonListInfo>
+  servers?: Record<string, RemoteServerInfo>
 }> {
   return get('/api/addons', signal)
+}
+
+/** ADD-10: addon que é um servidor do usuário. O endereço e o segredo não voltam. */
+export interface RemoteServerInfo {
+  kind: 'jellyfin' | 'plex' | 'webdav'
+  user: string
+  /** Há credencial guardada? O valor nunca sai do servidor. */
+  credential: boolean
+  api_key: boolean
+  /** O servidor de origem guarda a posição do filme. */
+  progress: boolean
+  /** Pasta WebDAV maior que o limite de leitura: só uma parte entrou. */
+  partial: boolean
+  error: string
+}
+
+export type RemoteCredential =
+  | { username: string; password: string }
+  | { api_key: string; username?: string }
+  | { token: string }
+  /** Plex: o login por código (`flow`) e o servidor escolhido na conta. */
+  | { flow: string; server: string }
+
+export type RemoteServerInput = { kind: RemoteServerInfo['kind']; name: string; url?: string } & RemoteCredential
+
+export interface RemoteServerCheck {
+  ok: boolean
+  server: { product: string; version: string; libraries: string[] }
+}
+
+export async function addRemoteServer(input: RemoteServerInput): Promise<AddonResult> {
+  return post('/api/addons/servers', input)
+}
+
+/** Confere um servidor já guardado (`id`) ou o que ainda está no formulário. */
+export async function testRemoteServer(input: { id: string } | RemoteServerInput): Promise<RemoteServerCheck> {
+  return post('/api/addons/servers/test', input)
+}
+
+/** Troca a credencial de um servidor guardado, no mesmo endereço. */
+export async function loginRemoteServer(id: string, credential: RemoteCredential): Promise<AddonResult> {
+  return post('/api/addons/servers/login', { id, ...credential })
+}
+
+export interface PlexLogin {
+  flow: string
+  code: string
+  link: string
+  expires_in: number
+  poll_seconds: number
+}
+
+export interface PlexLoginStatus {
+  status: 'waiting' | 'authorized' | 'expired'
+  servers: { id: string; name: string; owned: boolean }[]
+}
+
+export async function startPlexLogin(): Promise<PlexLogin> {
+  return post('/api/addons/servers/plex/start', {})
+}
+
+export async function fetchPlexLogin(flow: string): Promise<PlexLoginStatus> {
+  return post('/api/addons/servers/plex/status', { flow })
+}
+
+export async function cancelPlexLogin(flow: string): Promise<void> {
+  await post('/api/addons/servers/plex/cancel', { flow })
+}
+
+export interface RemoteProgress {
+  /** O endereço que está tocando: o bilhete diz o título e a sessão. */
+  stream: string
+  event: 'start' | 'progress' | 'pause' | 'stop'
+  position: number
+  duration: number
+}
+
+/** `keepalive`: o pedido termina mesmo com a página fechando. */
+export async function reportRemoteProgress(report: RemoteProgress, keepalive = false): Promise<boolean> {
+  try {
+    const res = await fetch(`${apiBase()}/api/addons/progress`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...controlHeaders() },
+      credentials: 'include',
+      body: JSON.stringify(report),
+      keepalive,
+    })
+    return res.ok
+  } catch {
+    // Servidor de origem ou rede fora do ar: a reprodução não para por isso.
+    return false
+  }
 }
 
 /** O servidor baixa a lista antes de responder: pode levar um minuto. */
@@ -1297,23 +1407,22 @@ export async function fetchAddonCatalog(
   opts: { skip?: number; genre?: string; search?: string } = {},
   signal?: AbortSignal,
 ): Promise<{ ok: boolean; items: AddonItem[]; has_more?: boolean; next_skip?: number; error?: string; unanswered?: AddonMiss[] }> {
-  const params = new URLSearchParams()
+  const params = new URLSearchParams(REMOTE_CLIENT)
   if (opts.skip) params.set('skip', String(opts.skip))
   if (opts.genre) params.set('genre', opts.genre)
   if (opts.search) params.set('q', opts.search)
-  const query = params.toString()
-  return get(`${addonPath('catalog', row.addon, row.type, row.id)}${query ? `?${query}` : ''}`, signal)
+  return get(`${addonPath('catalog', row.addon, row.type, row.id)}?${params}`, signal)
 }
 
 export async function searchAddons(
   text: string,
   signal?: AbortSignal,
 ): Promise<{ ok: boolean; rows: AddonSearchRow[]; unanswered?: AddonMiss[] }> {
-  return get(`/api/addons/search?q=${encodeURIComponent(text)}`, signal)
+  return get(`/api/addons/search?q=${encodeURIComponent(text)}&${REMOTE_CLIENT}`, signal)
 }
 
 export async function fetchAddonMeta(type: string, id: string, signal?: AbortSignal): Promise<{ ok: boolean; meta: AddonMeta | null }> {
-  return get(addonPath('meta', type, id), signal)
+  return get(`${addonPath('meta', type, id)}?${REMOTE_CLIENT}`, signal)
 }
 
 function alternates(ids: string[]): string {
@@ -1332,11 +1441,11 @@ export async function fetchAddonStreams(
   prefer: { audio?: string; binge?: string } = {},
 ): Promise<{ ok: boolean; streams: AddonStream[]; addons: AddonReport[]; hidden_adult?: number }> {
   const params = new URLSearchParams(alternates(alt).slice(1))
+  params.set('remote', '1')
   if (prefer.audio) params.set('audio', prefer.audio)
   if (prefer.binge) params.set('binge', prefer.binge)
-  const query = params.toString()
   const found = await get<{ ok: boolean; streams: AddonStream[]; addons: AddonReport[]; hidden_adult?: number }>(
-    `${addonPath('streams', type, id)}${query ? `?${query}` : ''}`, signal,
+    `${addonPath('streams', type, id)}?${params}`, signal,
   )
   return { ...found, streams: (found.streams ?? []).map(stream => ({ ...stream, url: serverStreamUrl(stream.url) })) }
 }
