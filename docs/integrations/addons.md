@@ -330,6 +330,11 @@ remove a lista, mas não a cria.
 
 ### Pluto TV
 
+> **Sem canais no momento** (conferido em 2026-12-29): o Pluto TV mostra um aviso
+> no lugar dos canais fora dos aplicativos dele. O StreamWorks reconhece o aviso,
+> recusa o provedor novo e mostra o motivo no cartão de quem já o tinha. Se a
+> origem voltar atrás, os canais voltam na releitura.
+
 Em **Sua lista ou conta**, escolha **Pluto TV** e dê um nome; não há endereço
 para colar. Canais, logos e guia vêm direto da origem, na região do servidor,
 e cada abertura de canal usa uma sessão nova. Se a origem falhar, os canais já

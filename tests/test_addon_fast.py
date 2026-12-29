@@ -140,7 +140,8 @@ def test_timelines_become_xmltv() -> None:
     assert xml.startswith('<?xml version="1.0"') and xml.endswith("</tv>")
 
 
-def test_the_provider_becomes_a_list_with_guide(tmp_path: Path) -> None:
+def test_the_provider_becomes_a_list_with_guide(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(fast_pluto, "only_notice", lambda get_text, urls: False)
     origin = Origin()
     lists = ListStore(
         tmp_path, download=origin, clock=lambda: NOW, start_thread=lambda job: job()

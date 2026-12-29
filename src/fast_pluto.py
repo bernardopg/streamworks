@@ -16,6 +16,11 @@ A origem tem dois endereços, e cada saída continua no seu:
 As duas respostas viram o mesmo :class:`Channel`. O transporte é de quem chama:
 o Hub passa a busca segura de ``addon_fetch``; o pipeline passa ``http_text``,
 que segue o proxy configurado para escolher a região.
+
+Desde 2026 o servidor de fluxo responde a quem não é um aplicativo do Pluto com
+um clipe de aviso ("That's a wrap!") no lugar do canal, com HTTP 200 e playlist
+válida, até para canal que não existe. :func:`only_notice` reconhece isso, para
+ninguém receber uma lista em que nenhum canal toca.
 """
 
 from __future__ import annotations
@@ -25,21 +30,26 @@ import re
 import tempfile
 import time
 import uuid
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, BinaryIO
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 
 import addon_contract
 import addon_fetch
 import addon_list_formats
+import notice_slates
 
 CATALOG_URL = "https://api.pluto.tv/v2/channels"
 BOOT_URL = "https://boot.pluto.tv/v4/start"
 #: Horas de programação pedidas a cada carga (agora e as próximas).
 GUIDE_HOURS = 12
 MAX_BYTES = 64 * 1024 * 1024
+#: Canais conferidos por carga e teto de cada playlist HLS lida.
+NOTICE_SAMPLE = 3
+PLAYLIST_BYTES = 1024 * 1024
+NOTICE = "o Pluto TV mostra um aviso no lugar dos canais fora dos aplicativos dele"
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,80}$")
 _COUNTRY_RE = re.compile(r"^[A-Za-z]{2}$")
 _STAMP = "%Y-%m-%dT%H:00:00.000Z"
@@ -193,6 +203,36 @@ def programmes(row: Mapping[str, Any]) -> Iterator[Programme]:
                 episode.get("description") if isinstance(episode, dict) else "", 600
             ),
         )
+
+
+# -- aviso no lugar do canal -------------------------------------------------
+
+
+def _shows_notice(get_text: Callable[[str], str], url: str) -> bool:
+    """O canal toca o clipe de aviso? Playlist principal e a primeira variante."""
+    text = get_text(url)
+    if "#EXT-X-STREAM-INF" in text:
+        lines = (line.strip() for line in text.splitlines())
+        variant = next((line for line in lines if line and line[0] != "#"), "")
+        text = get_text(urljoin(url, variant))
+    return bool(notice_slates.slate_in_playlist(text))
+
+
+def only_notice(get_text: Callable[[str], str], urls: Iterable[str]) -> bool:
+    """Todos os canais da amostra que responderam mostram o aviso?
+
+    Falha de rede não prova nada: sem resposta nenhuma, a lista segue o caminho
+    de sempre.
+    """
+    seen = False
+    for url in list(urls)[:NOTICE_SAMPLE]:
+        try:
+            if not _shows_notice(get_text, url):
+                return False
+        except (addon_fetch.AddonFetchError, OSError, RuntimeError, ValueError):
+            continue
+        seen = True
+    return seen
 
 
 # -- catálogo, sem token -----------------------------------------------------

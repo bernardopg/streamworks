@@ -5210,6 +5210,12 @@ def fetch_fast_pluto(limit: int = 0, out_root: Path | None = None) -> dict:
     session = fast_pluto.session(_pluto_boot())
     channels = fast_pluto.session_channels(http_text, session, timeout=30)
     country = session.country
+    # Sem isto o M3U sairia cheio de canais que só tocam o aviso do Pluto.
+    if fast_pluto.only_notice(
+        lambda url: http_text(url, timeout=10, max_bytes=fast_pluto.PLAYLIST_BYTES),
+        (session.stream_url(channel.stream) for channel in channels),
+    ):
+        raise fast_pluto.PlutoError(fast_pluto.NOTICE)
 
     out_root = out_root or (RAW_DIR / today_str())
     out_path = out_root / "fast-pluto" / f"pluto_{country.lower()}.m3u"

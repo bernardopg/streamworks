@@ -433,9 +433,37 @@ ADD-20), tipo `fast` em `POST /api/addons/lists`
 - **Falha da origem:** a releitura mantém os canais anteriores e o erro
   aparece no card, como em qualquer lista.
 
-Medido em 2026-12-12 a partir da máquina de cálculo: 189 canais em 22
-categorias, carga em 1,8 s, guia "agora" casado e 8 de 8 fluxos de uma
-amostra respondendo.
+#### O Pluto TV hoje só entrega um aviso
+
+Em 2026-12-12 a origem respondia: 189 canais em 22 categorias, carga em 1,8 s e
+8 de 8 fluxos de uma amostra com HTTP 200. Aquela medição olhou só o status. Em
+2026-12-29, a partir da máquina de cálculo, a playlist de cada canal sorteado
+foi lida até os trechos de vídeo:
+
+| Endereço do fluxo | Canais | Amostra | Resultado |
+| --- | --- | --- | --- |
+| Catálogo, como o Hub monta | 189 | 30 | 28 com o clipe `takedownslates`, 2 sem resposta |
+| Sessão do `boot`, como o `discover-fast` monta | 187 | 30 | 30 com o mesmo clipe |
+| Identificador de canal inventado (controle) | — | 10 | 10 com o mesmo clipe |
+| Listas de terceiros, pelo redirecionador `jmp2.uk` | 740 | 36 | 35 com outro conteúdo, 1 sem resposta |
+
+O clipe diz "That's a wrap! Go to pluto.tv/where-to-watch". A playlist é válida
+e o vídeo decodifica, por isso nada antes disto acusava. O servidor só entrega
+o canal a quem se apresenta com a sessão do player oficial. Reproduzir essa
+sessão seria se passar pelo aplicativo do Pluto para contornar a recusa, o que
+a regra do levantamento abaixo proíbe. As listas de terceiros ainda funcionam
+porque o redirecionador devolve um endereço já assinado
+([detalhes](../reference/configuration.md#entradas-do-pluto-tv-que-ainda-vêm-de-terceiros)).
+Por isso:
+
+- `fast_pluto.only_notice` lê a playlist de até três canais. Se todos os que
+  responderam mostram o aviso, a carga falha com o motivo. Provedor novo não é
+  criado; no que já existe, os canais anteriores ficam e o cartão mostra o
+  erro. Falha de rede não conta como aviso;
+- `streamworks discover-fast` termina com erro e não grava M3U.
+
+Se o Pluto voltar a liberar os fluxos, a releitura de 12 horas recupera o
+provedor sozinha.
 
 #### Um cliente para o Hub e para o pipeline
 
@@ -501,10 +529,10 @@ Motivos da reprovação:
   canais tem DRM [14].
 
 **O Pluto TV e a mesma regra:** a versão europeia dos termos também exige
-autorização prévia para acesso por robô ou script [15], e o endereço do fluxo é
-montado com os campos do player web (`appName=web`). Um projeto afirma que os
-fluxos pedem token desde 2026-01-26 [16]; a medição de 2026-12-12, acima, tocou
-sem ele. O provedor já existia e ficou como estava: mantê-lo é decisão do dono.
+autorização prévia para acesso por robô ou script [15]. Um projeto afirma que os
+fluxos pedem token desde 2026-01-26 [16], o que a medição de 2026-12-29 confirma.
+O provedor fica, porque se recupera sozinho se a origem mudar; tirá-lo do
+formulário é decisão do dono.
 
 Uma origem volta à mesa se publicar API para terceiros ou der autorização por
 escrito.

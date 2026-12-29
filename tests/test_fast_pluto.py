@@ -24,6 +24,7 @@ from support.fast_origin import TOKEN, fast_origin
 FIXTURES = Path(__file__).parent / "fixtures" / "fast"
 ANSWER = json.loads((FIXTURES / "pluto-session.json").read_text(encoding="utf-8"))
 NOW = 1_800_000_000.0
+ONLY_NOTICE = fast_pluto.only_notice
 CATALOG = "/v2/channels"
 BOOT = "/v4/start"
 GUIDE = "/v2/guide/channels"
@@ -50,6 +51,8 @@ def origin(monkeypatch):
     with fast_origin() as server:
         monkeypatch.setattr(fast_pluto, "CATALOG_URL", server.base + CATALOG)
         monkeypatch.setattr(fast_pluto, "BOOT_URL", server.base + BOOT)
+        # O fluxo sintético não existe; o aviso tem os próprios testes.
+        monkeypatch.setattr(fast_pluto, "only_notice", lambda get_text, urls: False)
         server.answers = {
             CATALOG: [catalog_row(1), catalog_row(2)],
             BOOT: {
@@ -264,6 +267,77 @@ def test_the_pipeline_gives_up_at_the_deadline(origin, monkeypatch):
     session = fast_pluto.session(iptv_pipeline._pluto_boot())
     with pytest.raises(RuntimeError, match="timed out"):
         fast_pluto.session_channels(iptv_pipeline.http_text, session, timeout=1)
+
+
+# -- aviso no lugar do canal -------------------------------------------------
+
+MASTER = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n\nbaixa/playlist.m3u8?sid=1\n"
+CHANNEL = "#EXTM3U\n#EXTINF:5,\nhttps://cdn.example.invalid/clip/filme_1500/0.ts\n"
+SLATE = CHANNEL.replace("filme_1500", "x_ptv_takedownslates_all_1500")
+
+
+@pytest.mark.parametrize(
+    ("children", "expected"),
+    [
+        ([SLATE, SLATE, SLATE], True),
+        # Só a amostra é lida: o quarto canal não muda a resposta.
+        ([SLATE, SLATE, SLATE, CHANNEL], True),
+        # Um canal retirado não condena os outros.
+        ([SLATE, CHANNEL, SLATE], False),
+        # Falha de rede não prova nada, mas não esconde o aviso dos demais.
+        ([fast_pluto.addon_fetch.AddonFetchError("timeout"), SLATE], True),
+        ([fast_pluto.addon_fetch.AddonFetchError("timeout"), OSError("x")], False),
+        ([], False),
+    ],
+)
+def test_a_list_with_only_the_notice_is_recognized(children, expected):
+    def get_text(url: str) -> str:
+        number, _, rest = url.removeprefix("https://fluxo.example.invalid/").partition(
+            "/"
+        )
+        if rest == "master.m3u8":
+            return MASTER
+        assert rest == "baixa/playlist.m3u8?sid=1"
+        answer = children[int(number)]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    urls = (f"https://fluxo.example.invalid/{i}/master.m3u8" for i in range(9))
+    urls = [url for url, _child in zip(urls, children, strict=False)]
+    assert fast_pluto.only_notice(get_text, urls) is expected
+
+
+def test_a_media_playlist_without_variants_is_read_directly():
+    assert fast_pluto.only_notice(lambda _url: SLATE, ["https://a.example.invalid/"])
+
+
+def test_the_notice_is_an_error_and_keeps_what_was_there(origin, lists, monkeypatch):
+    key = add(lists)
+    monkeypatch.setattr(fast_pluto, "only_notice", ONLY_NOTICE)
+    origin.answers["/canal"] = SLATE.encode()
+    monkeypatch.setattr(
+        fast_pluto, "with_session", lambda *_args: f"{origin.base}/canal"
+    )
+    with pytest.raises(AddonContractError, match="mostra um aviso"):
+        lists.reload(key)
+    info = lists.public()[lists.addon_id(key)]
+    assert info["live"] == 2 and info["error"] == fast_pluto.NOTICE
+    # E quem ainda não tem a lista não a cria.
+    with pytest.raises(AddonContractError, match="mostra um aviso"):
+        add(lists)
+    assert len(lists.public()) == 1
+
+
+def test_the_pipeline_does_not_write_a_list_of_notices(origin, tmp_path, monkeypatch):
+    monkeypatch.setattr(fast_pluto, "only_notice", ONLY_NOTICE)
+    monkeypatch.setattr(
+        fast_pluto.Session, "stream_url", lambda self, path: f"{origin.base}/canal"
+    )
+    origin.answers["/canal"] = SLATE.encode()
+    with pytest.raises(fast_pluto.PlutoError, match="mostra um aviso"):
+        iptv_pipeline.fetch_fast_pluto(out_root=tmp_path)
+    assert list(tmp_path.iterdir()) == []
 
 
 # -- o provedor do Hub contra o servidor sintético ---------------------------

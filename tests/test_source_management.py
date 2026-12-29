@@ -361,6 +361,8 @@ def test_fetch_fast_pluto_builds_m3u(project_env, tmp_path) -> None:
     def fake_http_text(url, timeout=45, extra_headers=None, max_bytes=0):
         if "boot" in url:
             return json.dumps(_BOOT)
+        if url.startswith(_BOOT["servers"]["stitcher"]):
+            return "#EXTM3U\n#EXTINF:5,\nhttps://cdn.example/filme/0.ts\n"
         assert extra_headers and "Authorization" in extra_headers
         return json.dumps({"data": _CHANNELS})
 

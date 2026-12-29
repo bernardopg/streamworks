@@ -163,31 +163,23 @@ a lista:
 As listas mistas saíram do comentário de cada entrada; outra lista comunitária
 pode ter canal do Pluto sem dizer.
 
-Nenhuma foi trocada, porque falta provar que a origem direta entrega os mesmos
-canais:
+Elas ficam, porque a origem direta não as substitui. Em 2026-12-29 o fluxo
+direto entregava só um clipe de aviso, em todos os canais que responderam
+([medição](../architecture/addons.md#o-pluto-tv-hoje-só-entrega-um-aviso)). Os
+endereços de `br-pluto`, `br-llorchico-pluto` e `us-pluto` passam pelo
+redirecionador `jmp2.uk`, que devolve um endereço do Pluto já assinado: 35 de
+36 sorteados deram outro conteúdo, e 1 não respondeu. As demais entradas não
+foram medidas.
 
-- `discover-fast` traz só a região do IP de saída, uma por vez. As listas
-  cobrem sete países;
-- nenhum job agendado chama `discover-fast`: tirar as listas hoje tiraria os
-  canais do daily;
-- `service-stitcher.clusters.pluto.tv`, `stitcher-ipv4.pluto.tv` e
-  `prd.pluto.tv` estão em `blocked_hosts.txt`. Se o boot indicar um deles, o
-  `normalize` descarta tudo o que o `discover-fast` gravou;
-- `profiles.json` escolhe por nome de fonte (`br-pluto`). A saída direta entra
-  como `pluto_br`, no grupo `fast-pluto`, e nenhum perfil a cita.
-
-Para conferir, na máquina de cálculo, e só então trocar:
-
-1. Rode `streamworks discover-fast` e compare os nomes e o id do canal no
-   caminho do fluxo de `data/raw/<data>/fast-pluto/pluto_br.m3u` com os de
-   `br-pluto` e `br-llorchico-pluto` do mesmo dia. O `tvg-id` não serve de
-   chave: cada lista pode usar o seu.
-2. Veja o host dos endereços gravados. Se estiver na lista de bloqueio, teste
-   uma amostra no player antes de tirar o bloqueio.
-3. Com os mesmos canais tocando, inclua `discover-fast` entre `fetch` e
-   `merge` no job, ponha `pluto_br` nos perfis e desative as entradas do
-   Brasil. A configuração em uso é a de `STREAMWORKS_CONFIG_DIR`, não a do
-   repositório.
+- **Não bloqueie `pluto.tv` inteiro nem `jmp2.uk`.** O aviso vem dos endereços
+  diretos, em `service-stitcher.clusters.pluto.tv` e `stitcher-ipv4.pluto.tv`,
+  que já estão em `blocked_hosts.txt`. A cópia em uso precisa dos dois: sem
+  eles, 29 canais publicados em 2026-12-28 mostravam só o aviso.
+- O redirecionador é de terceiros e pode parar. Pedidos em paralelo recebem
+  HTTP 429.
+- `discover-fast` fica fora dos jobs: hoje ele termina com erro. Se a origem
+  voltar a servir os canais, compare os ids do caminho do fluxo com os das
+  listas antes de trocar; o `tvg-id` não serve de chave.
 
 ### Quarentena, revive e arquivamento pelo operador
 

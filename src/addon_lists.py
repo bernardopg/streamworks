@@ -202,6 +202,7 @@ _ERRORS = {
     "too_large": "a lista passou do limite de tamanho",
     "redirect": "o servidor da lista redirecionou vezes demais",
     "invalid": "a lista não tem canais reconhecidos",
+    "fast_notice": fast_pluto.NOTICE,
     **{
         category: addon_fetch.ERROR_MESSAGES[category]
         for category in (
@@ -1076,6 +1077,11 @@ class ListStore:
             raw.seek(0)
             return raw.read().decode("utf-8", "replace").splitlines()
 
+    def _playlist(self, url: str) -> str:
+        buffer = io.BytesIO()
+        self._download(url, buffer, limit=fast_pluto.PLAYLIST_BYTES, timeout=10.0)
+        return buffer.getvalue().decode("utf-8", "replace")
+
     def _load_fast(self, key: str, url: str) -> None:
         """Canais FAST direto da origem (``addon_fast``, ADD-20)."""
         if addon_fast.provider(url) != addon_fast.PLUTO:
@@ -1083,7 +1089,10 @@ class ListStore:
         with fast_pluto.catalog_rows(
             self._download, self._clock(), timeout=DOWNLOAD_TIMEOUT_SECONDS
         ) as rows:
-            self._save(key, addon_fast.parse_pluto(rows), {})
+            channels = list(addon_fast.parse_pluto(rows))
+        if fast_pluto.only_notice(self._playlist, (item["url"] for item in channels)):
+            raise addon_fetch.AddonFetchError("fast_notice")
+        self._save(key, channels, {})
         with self._connect() as connection:
             # O guia vem da mesma origem; o endereço interno diz qual.
             connection.execute(
