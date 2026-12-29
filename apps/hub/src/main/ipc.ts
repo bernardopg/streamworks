@@ -156,6 +156,12 @@ export function registerIpc(): void {
           stdio: "ignore",
         },
       );
+      // ADD-21: quem abriu uma transmissão para este mpv a encerra quando ele fecha.
+      const closed = (): void => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("mpv:closed", url);
+      };
+      child.once("exit", closed);
+      child.once("error", closed);
       child.unref();
       return { ok: true };
     } catch (err) {
