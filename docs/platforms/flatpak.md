@@ -58,7 +58,11 @@ No Flatpak isso misturaria os dados das duas instalações, então ele:
 - guarda a escolha em `backend-port`, no perfil, porque as preferências da tela
   são separadas por porta. Se a porta mudar, as que só existem na tela voltam
   ao padrão; favoritos e progresso ficam no backend;
-- só fala com a porta depois que o processo iniciado por ele avisa que a abriu.
+- só abre a interface depois que o processo iniciado por ele avisa que abriu a
+  porta. Em até 30 segundos sem isso, mostra o erro com **Tentar de novo** e
+  **Sair**. A interface local, que chamaria a API às cegas, não é usada;
+- corta os pedidos da página se o backend cair. Quando ele volta em outra porta,
+  a janela vai junto.
 
 AppImage, deb, rpm, pacman e AUR continuam como antes.
 
@@ -124,7 +128,12 @@ virtual. O teste:
 - abre a janela com um Hub nativo falso na 8472, que não pode receber pedido;
 - confere o aviso de limites e o isolamento do renderer;
 - coleta uma lista sintética, reabre o app e toca um canal H.264 e outro MPEG-2,
-  que o FFmpeg do runtime converte.
+  que o FFmpeg do runtime converte;
+- abre com a porta guardada tomada e o arquivo dela impossível de gravar, e
+  confere que nenhum pedido vai para outro programa;
+- fecha pela janela e reprova se algum processo ficar para trás.
+
+Em falha, os artefatos trazem o stdout e o stderr do Hub em cada abertura.
 
 O arquivo `.flatpak` fica 7 dias nos artefatos da execução.
 

@@ -80,6 +80,42 @@ repositório. Nada foi executado em Windows ou macOS.
 | Windows, instalador `nsis` | não montou: o electron-builder 26 precisa do Wine, e o Wine 9 do Ubuntu cai nesta máquina com `free(): invalid pointer` | carga de 147 MB | parou em 57 s |
 | macOS, `zip` sem assinatura | montou só o app, sem Python para macOS | 152 MB, com o Python errado dentro | não medido |
 
+### Repetir a medição
+
+O repositório não declara alvos de Windows ou macOS. A configuração sai do
+`package.json`, com o Python trocado, e fica fora do checkout. Rode na raiz, com
+`uv`, e depois do `bun install` em `apps/hub`.
+
+```bash
+work=$(mktemp -d)
+curl -fsSL -o "$work/python.tgz" \
+  https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.11.18+20261211-x86_64-pc-windows-msvc-install_only_stripped.tar.gz
+tar -xzf "$work/python.tgz" -C "$work"
+uv pip install --python-platform x86_64-pc-windows-msvc --python-version 3.11 \
+  --only-binary :all: --require-hashes -r requirements-runtime.txt \
+  --target "$work/python/Lib/site-packages"
+sh tools/prepare_electron_icons.sh
+cd apps/hub && npm run build
+WORK=$work node -e '
+  const build = require("./package.json").build, work = process.env.WORK
+  build.extraResources = build.extraResources.map(item =>
+    item.to === "python" ? { from: `${work}/python`, to: "python" } : item)
+  delete build.linux
+  delete build.pacman
+  build.directories = { output: `${work}/dist` }
+  build.icon = "build/icons/512x512.png"
+  build.win = { target: ["nsis", "zip"] }
+  build.mac = { target: ["zip"] }
+  require("fs").writeFileSync(`${work}/config.json`, JSON.stringify(build))'
+time npx electron-builder --win zip --x64 --publish never -c "$work/config.json"
+time npx electron-builder --win nsis --x64 --publish never -c "$work/config.json"
+npx electron-builder --mac zip --x64 --publish never -c "$work/config.json"
+ls -l "$work/dist"
+```
+
+O zip dos dois sistemas tem o mesmo nome: copie o do Windows antes de montar o
+do macOS. Os tempos incluem downloads na primeira vez e mudam com a rede.
+
 O instalador deve sair em um runner Windows, que dispensa o Wine. Assinatura e
 notarização do macOS só funcionam em um Mac.
 
