@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+# Uma por vez em cada ramo: duas juntas leriam o mesmo histórico e uma se perderia.
+concurrency:
+  group: android-benchmark-${{ github.ref }}
+
 defaults:
   run:
     shell: bash
@@ -17,8 +21,12 @@ jobs:
     name: Abertura e rolagem (API 34)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      actions: read # lê o artifact com o histórico da execução anterior
+      contents: read
     env:
       AVD_IMAGE: system-images;android-34;default;x86_64
+      HISTORY: android-benchmark-history
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,24 +50,39 @@ jobs:
             com.streamworks.benchmark/androidx.test.runner.AndroidJUnitRunner | tee instrumentation.log
           adb pull /sdcard/Android/media/com.streamworks.benchmark results
           grep -Eq '^OK \(2 tests\)' instrumentation.log
-      - name: Conferir medianas e percentis
+      # O histórico é um artifact pequeno que cada execução baixa da anterior e
+      # publica acrescido de uma linha: nada de ramo ou serviço à parte. Disparo
+      # num ramo continua o histórico do próprio ramo ou parte do `main`, e o
+      # `main` nunca lê o de um ramo. Artifact de PR de fork não conta.
+      - name: Buscar o histórico da execução anterior
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-
-          report, = Path("results").rglob("*benchmarkData.json")
-          tests = {b["name"]: b for b in json.loads(report.read_text())["benchmarks"]}
-          for case, metric, stat, limit in [
-              ("coldStart", "timeToInitialDisplayMs", "median", 6000),
-              ("scroll", "frameDurationCpuMs", "P90", 250),
-          ]:
-              section = "sampledMetrics" if case == "scroll" else "metrics"
-              value = tests[case][section][metric][stat]
-              print(f"{case} {metric} {stat} = {value} ms (teto {limit} ms)")
-              if not 0 < value <= limit:
-                  raise SystemExit(f"Fora do orçamento: {case}")
-          PY
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$HISTORY&per_page=100" --jq '
+            [.artifacts[] | select(.expired | not) | .workflow_run + {at: .created_at}
+              | select(.head_repository_id == .repository_id)]
+            | sort_by(.at)
+            | (map(select(.head_branch == env.GITHUB_REF_NAME)) | last)
+              // (map(select(.head_branch == "main")) | last)
+            | .id // empty')"
+          if [ -n "$run" ]; then
+            gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$HISTORY" -D previous
+          else
+            echo "Nenhuma execução anterior com histórico: vale só o teto."
+          fi
+      - name: Comparar com o histórico
+        run: |
+          python3 tools/ci/android_benchmark_history.py --results results \
+            --previous previous/history.json --output history/history.json \
+            --run-id "$GITHUB_RUN_ID" --sha "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+      # Também depois de uma regressão; sem medição não há arquivo novo.
+      - if: always() && hashFiles('history/history.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.HISTORY }}
+          path: history/history.json
+          retention-days: 90
+          if-no-files-found: error
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
