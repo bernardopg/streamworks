@@ -30,6 +30,10 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Cinema: quando uma conta de origem cai inteira, os filmes e episódios passam a começar por outra fonte já no reteste do mesmo dia. Se ela continuar fora no dia seguinte, saem da lista os títulos que só tinham essa fonte, e voltam sozinhos quando ela responder. Antes, a maior parte ficava até o run semanal.
 - Operação: os jobs da máquina de cálculo esperam a internet depois de ligar e não rodam pelo ponto de acesso do celular; o que foi adiado roda sozinho quando a rede volta. Antes, o daily atrasado disparava sem Wi-Fi, falhava em segundos e o dia ficava sem run (OPS-08). Sem caminho até o servidor, a publicação para com uma mensagem só, em vez de tentar cada passo.
 
+### Desempenho
+
+- Testes: a suíte Python em paralelo caiu de cerca de 2min27s para 1min51s em 4 núcleos, com os mesmos testes e a mesma cobertura do modo serial (COV-21).
+
 ### Segurança
 
 - Android: ferramentas de lint e de medição do módulo de benchmark usam versões corrigidas de Bouncy Castle, Guava, Wire, Commons Lang e HttpClient. Nenhuma delas vai para o APK.

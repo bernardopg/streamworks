@@ -1608,3 +1608,18 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   `test_playlist_that_stopped_at_the_header_still_shows_the_slate` e
   `test_segment_address_cut_in_half_is_not_a_false_404`
   ([PIPE-09](../pipeline/PIPE-09-notice-slates.md)).
+
+## Teste do arquivamento de fontes ia à rede e não provava a etiqueta
+
+- Onde: `tests/test_fetch_health.py`, em
+  `test_dead_fetch_is_suggested_and_archived_with_the_operator_tag`. Defeito de
+  teste, sem impacto no produto.
+- Ambiente: Linux, Python 3.11, visto em 2026-12-29 na COV-21.
+- Esperado: `suggest_revival` ignora a linha que o operador arquivou. Observado:
+  o teste baixava uma URL sintética pela rede, esperava 1 s da nova tentativa e
+  nenhuma fonte virava candidata. Ele passava mesmo com a etiqueta ignorada.
+- Causa confirmada: `probe_playlist_health` não era substituído, e a falha de
+  DNS deixava a lista de candidatas sempre vazia.
+- Correção (2026-12-29): a sondagem é sintética e aprova toda fonte, e o teste
+  afirma que só a da quarentena comum é candidata. Com a etiqueta ignorada em
+  `_iter_quarantined_lines`, o teste novo falha e o antigo passava.

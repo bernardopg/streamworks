@@ -14,6 +14,8 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import control_room_server as crs  # noqa: E402
@@ -663,20 +665,19 @@ def test_tor_proxy_environment_loads_settings_and_hardens_dns(
     assert env["IPTV_ACTIVE_PROBE"] == "0"
 
 
-def test_every_ui_operation_is_a_real_cli_command(tmp_path) -> None:
-    commands = ["validate", *_PIPELINE_ENDPOINTS.values()]
-    for command in commands:
-        completed = subprocess.run(
-            _streamworks_command(command, "--help"),
-            cwd=tmp_path,
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        assert completed.returncode == 0, (command, completed.stderr)
-        assert "usage:" in completed.stdout
-        assert command in completed.stdout.splitlines()[0]
+@pytest.mark.parametrize("command", ["validate", *_PIPELINE_ENDPOINTS.values()])
+def test_every_ui_operation_is_a_real_cli_command(tmp_path, command) -> None:
+    completed = subprocess.run(
+        _streamworks_command(command, "--help"),
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert "usage:" in completed.stdout
+    assert command in completed.stdout.splitlines()[0]
 
 
 def _post_json(port: int, path: str, payload: dict | None = None) -> dict:
@@ -707,7 +708,7 @@ def test_backend_state_advertises_the_operations_api_contract(monkeypatch) -> No
     server = ThreadingHTTPServer(
         ("127.0.0.1", 0), crs.make_handler(_StateMpv(), object(), object())
     )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     try:
         with urlopen(
@@ -735,7 +736,7 @@ def test_backend_state_returns_not_modified_for_matching_etag() -> None:
     server = ThreadingHTTPServer(
         ("127.0.0.1", 0), crs.make_handler(_StateMpv(), object(), object())
     )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     url = f"http://127.0.0.1:{server.server_address[1]}/api/state"
     try:
@@ -830,7 +831,7 @@ def test_cors_preflight_emits_credentials_header_once() -> None:
     server = ThreadingHTTPServer(
         ("127.0.0.1", 0), crs.make_handler(object(), object(), object())
     )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     try:
         request = Request(
@@ -869,7 +870,7 @@ def test_every_pipeline_http_button_dispatches_the_expected_command(
     server = ThreadingHTTPServer(
         ("127.0.0.1", 0), crs.make_handler(object(), object(), object())
     )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     try:
         port = server.server_address[1]
@@ -891,7 +892,7 @@ def test_validate_http_returns_the_job_id_captured_by_start(monkeypatch) -> None
     server = ThreadingHTTPServer(
         ("127.0.0.1", 0), crs.make_handler(object(), object(), object())
     )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     try:
         response = _post_json(
@@ -999,7 +1000,7 @@ def test_kodi_setup_http_contract_always_returns_normalized_status(monkeypatch) 
     server = ThreadingHTTPServer(
         ("127.0.0.1", 0), crs.make_handler(object(), object(), object())
     )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     try:
         result = _post_json(
@@ -1319,7 +1320,7 @@ def test_catalog_snapshot_endpoint_returns_versioned_complete_contract(
     server = ThreadingHTTPServer(
         ("127.0.0.1", 0), crs.make_handler(object(), object(), SnapshotStore())
     )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     try:
         with urlopen(

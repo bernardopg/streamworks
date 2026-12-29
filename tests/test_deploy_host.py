@@ -12,7 +12,6 @@ import json
 import os
 import sqlite3
 import subprocess
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -298,6 +297,11 @@ def test_remote_unhealthy_container_rolls_back(tmp_path, origin) -> None:
     root, state, env = _host(tmp_path, bare, first)
     target = _commit(work, {"src.py": "x = 4\n"}, "sem saúde")
     _stage_renderer(root)
+    # Relógio falso: a espera entre as consultas de saúde só é registrada.
+    waits = tmp_path / "waits"
+    sleep = tmp_path / "bin" / "sleep"
+    sleep.write_text(f'#!/bin/sh\necho "$1" >>"{waits}"\n', encoding="utf-8")
+    sleep.chmod(0o755)
 
     result = _run(
         "deploy_host_remote.sh",
@@ -307,6 +311,8 @@ def test_remote_unhealthy_container_rolls_back(tmp_path, origin) -> None:
         env={**env, "HEALTH": "unhealthy"},
     )
     assert result.returncode == 1
+    # Duas consultas, uma por segundo, até o prazo de 2 s.
+    assert waits.read_text(encoding="utf-8").split() == ["1", "1"]
     assert "voltando à versão anterior" in result.stderr
     # Imagem, renderer e checkout voltam ao que serviam antes.
     assert (state / "built").read_text(encoding="utf-8") == first
@@ -908,9 +914,10 @@ def test_publish_ships_vod_metadata_cache_when_it_changes(tmp_path: Path) -> Non
     assert "fichas do Cinema publicadas" not in again.stdout
 
     # Ficha nova: vai no ciclo seguinte.
-    time.sleep(1.1)
     with contextlib.closing(sqlite3.connect(meta)) as conn, conn:
         conn.execute("INSERT INTO fichas VALUES ('c')")
+    later = meta.stat().st_mtime + 2
+    os.utime(meta, (later, later))
     third = _run("publish_to_host.sh", env=env)
     assert "fichas do Cinema publicadas" in third.stdout
     assert _fichas(shipped) == 3
