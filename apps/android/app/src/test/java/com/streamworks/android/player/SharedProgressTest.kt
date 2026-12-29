@@ -61,6 +61,56 @@ class SharedProgressTest {
         assertEquals(0L, peer.read("vod:vod_b"))
     }
 
+    private fun record(at: Long, vararg ids: String) = buildJsonObject {
+        put("updated_at", at)
+        put("position", 25)
+        put("duration", 120)
+        put("finished", false)
+        if (ids.isNotEmpty()) put("ids", JsonArray(ids.map(::JsonPrimitive)))
+    }
+
+    @Test fun migratedPointDoesNotReturnWhenTheServerCorrectsTheClock() {
+        val hash = playbackHash(key)
+        disk.edit().putLong(hash, 40000).putLong("$hash:duration", 120000).putLong("$hash:at", 3600100).apply()
+        store.save(listOf(key), 65000, 120000)
+        val sent = store.shared.pending()
+        val corrected = JsonObject(sent.getValue(id).jsonObject + ("updated_at" to JsonPrimitive(100)))
+        store.shared.merge(records(corrected), sent)
+        assertEquals(65000L, store.read(key))
+        assertEquals(65000L, store.claim(key, emptyList()))
+        assertTrue(disk.all.keys.none { hash in it })
+    }
+
+    @Test fun removingReachesEverySourceOfTheTitleAndNoOther() {
+        store.shared.merge(buildJsonObject {
+            put("vod_a", record(1, "vod_b"))
+            put("vod_b", record(2, "vod_c"))
+            put("vod_x", record(3, "vod_y"))
+        })
+        store.save(listOf("vod:vod_c"), 0, 120000)
+        assertEquals(setOf("vod_a", "vod_b", "vod_c"), store.shared.pending().keys)
+        assertEquals(25000L, store.read("vod:vod_x"))
+        // Assistir de novo por qualquer fonte vence as exclusões.
+        time = 200
+        store.save(listOf(key), 31000, 120000)
+        assertEquals(31000L, store.read(key))
+    }
+
+    @Test fun lateClockStillRemovesTheNewestSource() {
+        time = 12
+        store.shared.merge(buildJsonObject {
+            put("vod_a", record(10, "vod_b"))
+            put("vod_b", record(100))
+        })
+        store.save(listOf(key), 0, 120000)
+        val sent = store.shared.pending()
+        for (source in listOf("vod_a", "vod_b")) {
+            val marker = sent.getValue(source).jsonObject
+            assertEquals(JsonPrimitive(true), marker["deleted"])
+            assertTrue(marker.stamp > 100)
+        }
+    }
+
     @Test fun ticksAreSpacedAndPauseBypassesTheInterval() {
         assertTrue(SharedProgress.request(true, 100))
         for (time in 101L..20099L step 1000) assertFalse(SharedProgress.request(false, time))

@@ -101,20 +101,49 @@ internal class SharedProgress(private val prefs: SharedPreferences, val server: 
         .flatMap { id -> listOfNotNull(record(id), prefs.getString(ALIAS + id, null)?.let(::record)) }
         .maxWithOrNull(progressOrder)
 
+    /**
+     * Todas as fontes já ligadas a este título, seguindo as listas nos dois
+     * sentidos: A guarda B, B guarda C, e C sozinha não sabe de A. Varre o
+     * mapa inteiro, então só a exclusão usa.
+     */
+    private fun sameTitle(start: Collection<String>): Set<String> {
+        val links = mutableMapOf<String, MutableSet<String>>()
+        fun link(left: String, right: String) {
+            links.getOrPut(left, ::mutableSetOf).add(right)
+            links.getOrPut(right, ::mutableSetOf).add(left)
+        }
+        for ((key, value) in prefs.all) {
+            if (key.startsWith(ALIAS) && value is String) link(key.removePrefix(ALIAS), value)
+            if (key.startsWith(RECORD)) key.removePrefix(RECORD).let { id ->
+                record(id)?.ids().orEmpty().mapNotNull(::progressId).forEach { link(id, it) }
+            }
+        }
+        val found = start.toMutableSet()
+        val queue = ArrayDeque(start)
+        while (queue.isNotEmpty()) links[queue.removeFirst()].orEmpty().forEach { if (found.add(it)) queue.add(it) }
+        return found
+    }
+
+    /** [previous] é o ponto que este armazenamento ainda não tem: ajuda a decidir, mas não conta como gravado. */
     fun save(id: String, position: Long, duration: Long, now: Long, aliases: List<String>, previous: JsonObject? = null): Boolean = synchronized(prefs) {
         if (duration !in 1000..604800000L || position !in 0..604800000L) return false
         val sources = (listOf(id) + aliases).mapNotNull(::progressId).distinct()
-        val known = listOfNotNull(latest(sources), previous).maxWithOrNull(progressOrder)
+        val own = latest(sources)
+        val known = listOfNotNull(own, previous).maxWithOrNull(progressOrder)
         val related = (sources + sources.mapNotNull { prefs.getString(ALIAS + it, null) } +
             known?.ids().orEmpty().mapNotNull(::progressId)).distinct().filter { it != id }
         if (duration < 600000 && duration < (known?.durationMs ?: 0) / 2) return false
         val finished = position >= duration * 0.95
         val deleted = !finished && position < 5000
         if (deleted && (known == null || known.point == 0L)) return false
-        if (finished && known?.flag("finished") == true) return false
-        if (known?.point == position && known.durationMs == duration && !deleted && !finished) return false
+        if (finished && own?.flag("finished") == true) return false
+        if (own?.point == position && own.durationMs == duration && !deleted && !finished) return false
+        // A exclusão vale para o título: alcança todas as fontes e passa da
+        // data de cada uma, senão a mais nova sobreviveria em outro aparelho.
+        val targets = if (deleted) sameTitle(related + id) else setOf(id)
+        val newest = (targets.mapNotNull(::record) + listOfNotNull(known)).maxOfOrNull { it.stamp } ?: 0
         val next = buildJsonObject {
-            put("updated_at", maxOf(now, (known?.stamp ?: 0) + 1))
+            put("updated_at", maxOf(now, newest + 1))
             if (deleted) put("deleted", true) else {
                 known?.forEach { (key, value) -> if (key in limits || key in METADATA) put(key, value) }
                 put("position", position / 1000.0)
@@ -127,7 +156,7 @@ internal class SharedProgress(private val prefs: SharedPreferences, val server: 
         }
         prefs.edit {
             // A lápide não leva ids. Cada fonte precisa de sua própria marca.
-            for (key in if (deleted) related + id else listOf(id)) {
+            for (key in targets) {
                 putString(RECORD + key, next.toString())
                 if (server != "") putBoolean(DIRTY + key, true)
             }

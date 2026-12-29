@@ -107,10 +107,23 @@ internal class PlaybackProgress(
             }
             val target = shared
             val date = now()
-            val changed = target.save(id, position, duration, date, aliases, legacy)
+            // A mesma escolha da leitura: sem registro neste servidor, vale o
+            // ponto local. Recomeçar o filme precisa saber que ele existe.
+            val copy = if (target !== local && target.latest(keys) == null) local.latest(keys) else null
+            val previous = listOfNotNull(legacy, copy).maxWithOrNull(progressOrder)
+            val changed = target.save(id, position, duration, date, aliases, previous)
             // Só o ponto assistido aqui acompanha a troca de servidor. A cópia
             // local não recebe metadados remotos nem entra em nenhum envio.
             if (target !== local && changed) local.save(id, position, duration, date, aliases, legacy)
+            // O registro antigo já virou o novo. Se ficasse, a data dele, de um
+            // relógio adiantado, venceria a que o servidor corrigiu.
+            if (changed && old != null && local.latest(keys) != null) preferences.edit {
+                for (hash in keys.map(::playbackHash)) {
+                    remove(hash)
+                    remove(hash + DURATION)
+                    remove(hash + SAVED_AT)
+                }
+            }
             if (changed || flush) SharedProgress.request(flush)
             return
         }

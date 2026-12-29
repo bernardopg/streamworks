@@ -289,6 +289,23 @@ class CatalogViewModelTest {
         assertEquals(50000L, device.read("vod:vod_remote"))
     }
 
+    @Test fun restartingOrFinishingAfterPairingUsesThePointWatchedOffline() {
+        val endpoint = ControlRoomEndpoint(app)
+        val device = com.streamworks.android.player.PlaybackProgress(app)
+        val (restarted, finished) = listOf("vod:vod_restart", "vod:vod_done")
+        device.save(listOf(restarted), 42000, 120000)
+        device.save(listOf(finished), 119000, 120000)
+        endpoint.save(base, true).getOrThrow()
+        assertEquals(42000L, device.claim(restarted, emptyList()))
+        device.save(listOf(restarted), 0, 120000)
+        device.save(listOf(finished), 119000, 120000)
+        assertEquals(0L, com.streamworks.android.player.PlaybackProgress(app).read(restarted))
+        // O que aconteceu depois do pareamento chega ao servidor.
+        assertEquals(setOf("vod_restart", "vod_done"), device.shared.pending().keys)
+        endpoint.clear()
+        assertEquals(0L, com.streamworks.android.player.PlaybackProgress(app).read(restarted))
+    }
+
     @Test fun repairingCancelsThePreviousPreferencesRead() {
         val path = "/api/preferences"
         answer(path, preferences(0))
