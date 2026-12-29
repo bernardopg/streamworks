@@ -41,7 +41,7 @@ antes do usuário. Divisão, metas e critérios de medição em [README.md](READ
 - [x] [COV-18](COV-18-site-coverage.md): Site público: cobertura do Vitest e do conferidor do build
 - [ ] [COV-19](COV-19-fuzz-python-315.md): Fuzzing no Python 3.15 quando o atheris publicar wheel cp315
 - [x] [COV-20](COV-20-searchoverlay-flaky.md): Teste de setas do SearchOverlay falha às vezes no CI
-- [ ] [COV-21](COV-21-parallel-test-suite.md): Suíte Python em paralelo e ciclo de teste curto
+- [x] [COV-21](COV-21-parallel-test-suite.md): Suíte Python em paralelo e ciclo de teste curto
 
 ## Critérios de aceite
 

@@ -40,7 +40,7 @@ nem distribui addons. Desenho em [addons.md](../../docs/architecture/addons.md).
 - [x] [ADD-18](ADD-18-clearkey-streams.md): Streams DASH com ClearKey no contrato e nos players
 - [x] [ADD-19](ADD-19-playlist-formats.md): Listas compactadas e outros formatos de playlist
 - [x] [ADD-20](ADD-20-fast-direct.md): Provedores FAST direto da origem (Pluto TV, Samsung TV Plus, Plex)
-- [ ] [ADD-21](ADD-21-acestream-usenet.md): AceStream e Usenet (NZB) como tipos de stream
+- [x] [ADD-21](ADD-21-acestream-usenet.md): AceStream e Usenet (NZB) como tipos de stream
 - [x] [ADD-22](ADD-22-saimo-android.md): Android: lista do Saimo e fontes alternativas no aparelho
 - [x] [ADD-23](ADD-23-cinema-sections.md): Seções do Cinema: Animes, Doramas, Novelas, Novelinhas e Desenhos
 - [x] [ADD-24](ADD-24-slow-addon-notice.md): Addon lento avisa e entra quando responde
