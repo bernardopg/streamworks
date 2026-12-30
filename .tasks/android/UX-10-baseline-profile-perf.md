@@ -9,7 +9,7 @@ milestone: M4
 sprint: S06
 tags: [android, performance]
 related_tasks: [ATV-09, UX-01]
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 ---
 ## Descrição
 
@@ -27,7 +27,7 @@ na execução noturna, sem prolongar os checks obrigatórios dos PRs. Metas no [
 ## Critérios de aceite
 
 - [ ] Metas de celular do documento de design atingidas em release no Moto G7.
-- [ ] Job de benchmark no CI com histórico.
+- [x] Job de benchmark no CI com histórico. `tools/ci/android_benchmark_history.py`, provado no ramo do PR #341; a primeira noite no `main` vem depois do merge.
 
 ## Notas
 
@@ -51,3 +51,14 @@ na execução noturna, sem prolongar os checks obrigatórios dos PRs. Metas no [
 - 2026-12-28 — Medição física. Moto G7: abertura 484 → 362 ms, tela completa
   617 → 493 ms e PSS 131 → 113 MB com o perfil. Caixa: 1.825 ms recém-instalada
   → 996 ms. Tabelas em [android-benchmarks.md](../../docs/platforms/android-benchmarks.md).
+- 2026-12-29 — O workflow noturno passou sozinho em 2026-12-28 (run
+  52342514121) e 2026-12-29 (run 52550139684). Cada execução agora continua o
+  histórico da anterior, mostra a tabela no resumo e reprova contra a mediana das
+  últimas dez aceitas e das cinco primeiras, com tolerância de 65% na abertura e
+  90% na rolagem (o dobro do pior desvio em oito execuções do mesmo app). Medição
+  reprovada fica guardada e não vira referência; mudar de patamar pede
+  `reset_reference` no disparo manual. Tabela e regras em
+  [android-benchmarks.md](../../docs/platforms/android-benchmarks.md), "Histórico
+  e regressão".
+- 2026-12-29 — Falta para fechar: as metas de celular no Moto G7 (abertura já
+  medida em 362 ms; o critério inteiro depende do aparelho).

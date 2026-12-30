@@ -26,6 +26,10 @@ RELEASE_SECRETS = {
 }
 
 
+# Jobs do `ci.yml` que o `CI ok` não espera. Entrar aqui é decisão, não descuido.
+CI_OK_EXCEPTIONS = {"android-emulator-experimental"}
+
+
 def _load(path: Path) -> dict[str, Any]:
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert isinstance(data, dict), path
@@ -93,11 +97,18 @@ def test_workflows_default_to_read_only_token() -> None:
 
 
 def test_ci_gate_aggregates_every_job() -> None:
-    """`CI ok` é o único check exigido no `main`; um job fora dele não bloqueia."""
+    """`CI ok` é o único check exigido no `main`; um job fora dele não bloqueia.
+
+    Só os emuladores experimentais ficam de fora: na espera, um deles atrasou o
+    `CI ok` em 70 s (run 52620654333).
+    """
     jobs = _ci_jobs()
     gate = jobs["ci-ok"]
     assert gate["if"] == "always()"
-    assert set(gate["needs"]) == set(jobs) - {"ci-ok"}
+    assert set(gate["needs"]) == set(jobs) - {"ci-ok"} - CI_OK_EXCEPTIONS
+    # Nenhum gate pode esperar um experimental por tabela.
+    for name in set(jobs) - CI_OK_EXCEPTIONS:
+        assert not CI_OK_EXCEPTIONS & set(jobs[name].get("needs", [])), name
 
 
 def test_ci_runs_with_pipefail() -> None:
@@ -164,6 +175,89 @@ def test_android_debug_starts_without_waiting_for_lint() -> None:
     jobs = _ci_jobs()
     assert jobs["android-debug"]["needs"] == ["changes"]
     assert set(jobs["android-emulator-smoke"]["needs"]) == {"changes", "android-debug"}
+
+
+def test_api34_blocks_the_merge_and_the_experimental_emulators_do_not() -> None:
+    """ATV-02: mesma receita nos três AVDs, e só a API 34 decide o merge."""
+    jobs = _ci_jobs()
+    required = jobs["android-emulator-smoke"]
+    experimental = jobs["android-emulator-experimental"]
+    assert "android-emulator-smoke" in jobs["ci-ok"]["needs"]
+    assert "continue-on-error" not in required
+    assert experimental["continue-on-error"] is True
+    assert experimental["strategy"]["fail-fast"] is False
+
+    action = "./.github/actions/android-emulator-smoke"
+    for job in (required, experimental):
+        assert [step["uses"].split("@")[0] for step in job["steps"]] == [
+            "actions/checkout",
+            action,
+        ]
+    assert required["steps"][1]["with"] == {
+        "profile": "api34",
+        "image": "system-images;android-34;default;x86_64",
+    }
+    assert experimental["strategy"]["matrix"]["include"] == [
+        {
+            "profile": "tv24",
+            "image": "system-images;android-24;android-tv;x86",
+            "test-class": "com.streamworks.android.TvFocusTest",
+        },
+        {
+            "profile": "api37",
+            "image": "system-images;android-37.2;default;x86_64",
+            "test-class": "",
+        },
+    ]
+
+
+def test_emulator_smoke_runs_the_whole_suite_unless_a_class_is_given(
+    tmp_path: Path,
+) -> None:
+    import subprocess
+
+    steps = _load(ACTIONS / "android-emulator-smoke" / "action.yml")["runs"]["steps"]
+    script = next(s["run"] for s in steps if "am instrument" in s.get("run", ""))
+    mock = 'adb() { echo "adb $*"; echo "$RESULT"; }\n'
+    for test_class, result, ok, expected in [
+        ("", "OK (96 tests)", True, "instrument -w com."),
+        ("a.TvTest", "OK (1 test)", True, "instrument -w -e class a.TvTest com."),
+        ("", "OK (0 tests)", False, "instrument -w com."),
+        ("", "INSTRUMENTATION_ABORTED: System has crashed.", False, "instrument"),
+    ]:
+        run = subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", mock + script],
+            cwd=tmp_path,
+            env={"TEST_CLASS": test_class, "RESULT": result},
+            text=True,
+            capture_output=True,
+        )
+        assert (run.returncode == 0) is ok, (result, run.stderr)
+        assert expected in run.stdout
+
+
+def test_benchmark_history_workflow_contract() -> None:
+    """UX-10: leitura mínima, uma por vez, motivo do recomeço fora do shell."""
+    workflow = _load(WORKFLOWS / "android-benchmark.yml")
+    job = workflow["jobs"]["benchmark"]
+    assert job["permissions"] == {"actions": "read", "contents": "read"}
+    assert workflow["concurrency"].get("cancel-in-progress", False) is False
+    assert workflow["on"]["workflow_dispatch"]["inputs"]["reset_reference"] == {
+        "description": "Recomeça a referência do histórico. Escreva o motivo "
+        "(ex.: imagem nova do emulador); vazio mantém a referência.",
+        "type": "string",
+        "default": "",
+    }
+    compare = next(s for s in job["steps"] if "_history.py" in s.get("run", ""))
+    assert compare["env"]["RESET"] == "${{ inputs.reset_reference }}"
+    assert '--reset "$RESET"' in compare["run"]
+    upload = next(
+        s
+        for s in job["steps"]
+        if (s.get("with") or {}).get("name") == "android-benchmark-history"
+    )
+    # A medição reprovada também precisa chegar à próxima execução.
+    assert upload["if"] == "always() && hashFiles('history/history.json') != ''"
 
 
 def test_python_floor_and_top_of_matrix() -> None:
@@ -245,7 +339,7 @@ def test_instrumentation_guard_matches_am_instrument_format() -> None:
     Sem `-r` a saída é legível e o grep nunca casa, reprovando um job cujos
     testes passaram — foi exatamente o que derrubou `android-emulator-smoke`.
     """
-    for path in _workflow_files():
+    for path in [*_workflow_files(), *_action_files()]:
         text = "\n".join(_code_lines(path))
         if "am instrument" not in text or re.search(r"am instrument\s+-r", text):
             continue
