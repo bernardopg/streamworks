@@ -467,8 +467,9 @@ Por isso:
   `addon_fetch`, porque é a playlist que escolhe o endereço da variante;
 - `streamworks discover-fast` termina com erro e não grava M3U.
 
-Se o Pluto voltar a liberar os fluxos, a releitura de 12 horas recupera o
-provedor sozinha.
+Desde 2026-12-30 o Hub não oferece Pluto TV em “Sua lista ou conta”. A API
+e as listas já cadastradas continuam disponíveis. Se a origem voltar a
+liberar os fluxos, a releitura de 12 horas recupera o provedor.
 
 #### Um cliente para o Hub e para o pipeline
 

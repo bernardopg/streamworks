@@ -9,7 +9,7 @@ milestone: M8
 sprint: S06
 tags: [addons, iptv]
 related_tasks: [ADD-09]
-last_updated: 2026-12-29
+last_updated: 2026-12-30
 ---
 ## Descrição
 
@@ -18,7 +18,7 @@ Os canais FAST chegam hoje por listas de terceiros, que somem (um repositório c
 ## Passos de implementação
 
 - [x] Levantar a API do Pluto TV e registrar a decisão em `docs/architecture/addons.md`. `api.pluto.tv/v2/channels` entrega canais, categoria, logo, fluxo HLS e programação numa chamada sem login; a API nova (`boot.pluto.tv` + `service-channels`) exige token de sessão por pedido e não traz nada a mais para este uso. Samsung TV Plus e Plex não foram levantados.
-- [x] Provedor embutido "Pluto TV" como addon interno: catálogo por categoria, stream HLS com os parâmetros de sessão e guia convertido para o índice do Hub. `src/addon_fast.py`, tipo `fast` no `ListStore` (`_load_fast`, `_guide_fetch`) e opção "Pluto TV" no formulário do Hub.
+- [x] Provedor embutido "Pluto TV" como addon interno: catálogo por categoria, stream HLS com os parâmetros de sessão e guia convertido para o índice do Hub. `src/addon_fast.py`, tipo `fast` no `ListStore` (`_load_fast`, `_guide_fetch`) e opção "Pluto TV" no formulário do Hub até 2026-12-30.
 - [x] Mesmo molde para as outras origens que passarem no levantamento. Samsung TV Plus, Plex, Tubi e Roku Channel foram reprovadas em 2026-12-28; motivos e fontes em `docs/architecture/addons.md`, "Levantamento das outras origens". As APIs e os termos oficiais não foram acessados: a rede da máquina os recusa.
 - [x] Decidir a troca das listas de terceiros pela origem direta. Não há troca: em 2026-12-29 a origem direta só entregava um clipe de aviso (58 de 60 fluxos sorteados; 2 sem resposta), e as listas tocavam pelo redirecionador (35 de 36). `src/fast_pluto.py` fica como cliente único, e a dependência das listas continua.
 - [x] Reconhecer o clipe de aviso: o Hub e o `discover-fast` recusam a carga com o motivo (`fast_pluto.only_notice`).
@@ -36,4 +36,4 @@ Os canais FAST chegam hoje por listas de terceiros, que somem (um repositório c
 - O formulário do celular e da TV ainda não tem a opção; o aparelho mostra e toca o provedor criado pelo Hub (rótulo "Canais FAST").
 - 2026-12-28: levantamento das outras origens e cliente único.
 - 2026-12-29: prova contra a origem real. Todo fluxo direto que respondeu tocou o clipe `takedownslates`, até para canal inventado (10 de 10); a medição de 12/12 só olhava o HTTP 200. Imitar a sessão do player oficial foi descartado pela regra do levantamento.
-- Decisão do dono: manter ou tirar a opção "Pluto TV" do formulário do Hub enquanto a origem recusa.
+- 2026-12-30: por decisão do dono, o Hub deixa de oferecer Pluto TV em "Sua lista ou conta" enquanto a origem entrega o clipe de aviso. A API, as listas existentes e a releitura automática continuam disponíveis. O teste de `AddonListForm` confere as cinco opções restantes.

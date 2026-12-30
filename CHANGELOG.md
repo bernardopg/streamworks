@@ -7,6 +7,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.29.0] - 2026-12-30
+
 ### Adicionado
 
 - Addons no Android e na TV com servidor (experimental): reprodução por conta debrid e NZB, AceStream com confirmação de P2P e bibliotecas Jellyfin, Emby, Plex e WebDAV com legendas. A preparação pode ser cancelada e a retomada pede um novo link. Ainda não foi conferido em aparelho com conta ou motor real (ADD-07, ADD-10, ADD-21).
@@ -29,6 +31,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Configuração: duas gravações ao mesmo tempo, pela interface, pelo bot ou por um job, não desfazem mais a alteração uma da outra. O "Desfazer" vale só para a última alteração do item (CFG-00).
 - Android: ao trocar de servidor, a permissão de usar HTTP dada ao servidor anterior não volta mais ligada no novo, e o código de pareamento é apagado quando o formulário fecha ou o servidor é desligado. Os campos de busca, endereço e código passaram para a forma nova do Compose, sem mudança visual (ATV-18).
 - Hub: tirar um filme de "Continuar assistindo" vale para todas as fontes dele. Antes, se ele tivesse sido visto por duas fontes, voltava pela outra (ADD-11).
+- Hub: a opção Pluto TV saiu de "Sua lista ou conta" enquanto a origem entrega apenas um aviso. As listas existentes continuam salvas e o servidor tenta atualizá-las a cada 12 horas.
 - Addons: o provedor Pluto TV e o `streamworks discover-fast` avisam quando a origem entrega só um clipe de aviso no lugar dos canais, em vez de criar uma lista em que nada toca. Lista que já existe mantém os canais e mostra o motivo no cartão (ADD-20).
 - Validação: playlist HLS que o servidor manda em pedaços é lida inteira. Antes, só o começo contava: um aviso podia passar como canal, e um endereço cortado podia reprovar canal bom.
 - Favoritos: um Hub ou um app Android com a lista atrasada não apaga mais os favoritos feitos em outro aparelho (ADD-11).

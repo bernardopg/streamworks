@@ -9,7 +9,7 @@ milestone: M8
 sprint: S08
 tags: [addons, torrent]
 related_tasks: [ADD-07, ADD-08]
-last_updated: 2026-12-29
+last_updated: 2026-12-30
 ---
 ## Descrição
 
@@ -28,6 +28,12 @@ Dois tipos de stream que addons da comunidade devolvem e o contrato ainda não t
 - [x] Merge no `main` com o `CI ok` verde. PR #338.
 
 ## Notas
+
+- 2026-12-30, PR #353. O teste de cancelamento Android agora controla a
+  entrega da credencial e da resposta HTTP. A versão anterior falhou na
+  431ª repetição local. A correção passou em 1.000 repetições e nos 12
+  testes de `AddonResolutionTest`. O motor é simulado e a prova com motor
+  real continua pendente. [Registro do teste](../testing/BUGS.md#o-teste-de-cancelamento-do-acestream-podia-esperar-uma-retomada-inexistente).
 
 - 2026-12-29: primeira entrega, no Hub e na PWA. Nada foi conferido contra um
   motor AceStream nem contra conta TorBox ou Premiumize reais.

@@ -6,6 +6,7 @@ import com.streamworks.android.ui.autoNextUrl
 import com.streamworks.android.ui.firstSourceToPlay
 import com.streamworks.android.ui.restoreAddon
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
@@ -180,21 +181,30 @@ class AddonResolutionTest {
         val screen = object : CoroutineDispatcher() {
             override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) { held.add(block) }
         }
-        fun step() = requireNotNull(held.poll(5, TimeUnit.SECONDS)).run()
+        fun nextStep(stage: String) = checkNotNull(held.poll(5, TimeUnit.SECONDS)) { stage }
+        // withContext(IO) pode terminar antes de suspender a tela. Só liberamos
+        // cada resultado depois que a etapa anterior devolveu o controle.
+        val releaseToken = CountDownLatch(1)
+        val client = RemoteHubClient(server.url("/catalog/").toString()) {
+            check(releaseToken.await(5, TimeUnit.SECONDS)) { "Credencial não liberada" }
+            "aparelho"
+        }
         val stream = AddonStream(kind = "acestream", ace_id = "a".repeat(40))
-        answer(fixture("resolve-acestream"))
-        val job = CoroutineScope(screen).launch { AddonSource(api, stream, "movie", "lua").open(true) }
-        step() // começa
-        step() // leu a credencial e pediu
-        val resume = requireNotNull(held.poll(5, TimeUnit.SECONDS)) // a resposta chegou
+        val job = CoroutineScope(screen).launch { AddonSource(client, stream, "movie", "lua").open(true) }
+        nextStep("Início da abertura").run()
+        releaseToken.countDown()
+        nextStep("Entrega da credencial").run()
         request("resolve")
+        answer(fixture("resolve-acestream"))
+        val resume = nextStep("Entrega da resposta do AceStream")
         answer(fixture("acestream-stop"))
         job.cancel()
         resume.run()
         val stop = request("acestream/stop")
         assertEquals(Json.parseToJsonElement(fixture("resolve-acestream")).jsonObject["url"],
             Json.parseToJsonElement(stop.body!!.utf8()).jsonObject["url"])
-        assertTrue(job.isCancelled)
+        assertTrue(job.isCancelled && job.isCompleted)
+        assertEquals(2, server.requestCount)
     }
 
     @Test fun oversizedAnswerIsRefusedEvenWithAValidStart() = runBlocking {

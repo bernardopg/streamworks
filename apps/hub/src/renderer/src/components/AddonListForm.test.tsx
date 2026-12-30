@@ -84,16 +84,12 @@ describe('AddonListForm', () => {
     expect(onSubmit).toHaveBeenCalledWith({ kind: 'saimo', name: 'Saimo canais', url: 'https://lista.exemplo.invalid/' })
   })
 
-  it('Pluto TV só pede o nome e envia o provedor', async () => {
-    const onSubmit = vi.fn().mockResolvedValue(true)
-    render(<AddonListForm disabled={false} busy={false} onSubmit={onSubmit} />)
-    fireEvent.click(screen.getByRole('radio', { name: 'Pluto TV' }))
-    for (const label of ['URL da lista', 'Endereço do Saimo', 'Servidor', 'Guia XMLTV (opcional)']) expect(screen.queryByLabelText(label)).not.toBeInTheDocument()
-    expect(screen.getByText(/direto da origem/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Adicionar' })).toBeDisabled()
-    fill('Nome', ' Pluto TV ')
-    fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }))
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ kind: 'fast', name: 'Pluto TV', provider: 'pluto' }))
+  it('não oferece Pluto TV e mantém as outras formas de cadastro', () => {
+    render(<AddonListForm disabled={false} busy={false} onSubmit={vi.fn()} />)
+    expect(screen.queryByRole('radio', { name: 'Pluto TV' })).not.toBeInTheDocument()
+    for (const name of ['Lista M3U', 'Arquivo', 'Conta Xtream', 'Portal Stalker', 'Saimo']) {
+      expect(screen.getByRole('radio', { name })).toBeVisible()
+    }
   })
 
   it('envia o portal Stalker com o aviso de experimental e limpa as credenciais', async () => {

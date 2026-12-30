@@ -23,8 +23,8 @@ de certificado) e CI próprio. Decidir pela demanda antes de investir.
 
 ## Critérios de aceite
 
-- [ ] Decisão registrada (fazer ou não) com custo estimado.
+- [x] Decisão registrada com [estimativa de custos](../../docs/architecture/hub-windows-macos.md#custo-de-assinatura).
 
 ## Notas
 
-- 2026-12-30: a análise recomenda não fazer agora. Falta a decisão do dono.
+- 2026-12-30: o dono deixou os pacotes de Windows e macOS para implementações futuras, sem data definida. A entrega atual mantém Linux e o acesso pelo navegador.
