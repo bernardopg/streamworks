@@ -1884,3 +1884,20 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Sem correção. Proposta: gerar o `&session=` em `tryNative` para toda saída do
   FFmpeg no Electron, com teste de queda no `packagedElectron.spec.ts`. O web tem
   esse teste (`liveRecovery.spec.ts`), mas passa por outro caminho.
+
+## O teste de cancelamento do AceStream podia esperar uma retomada inexistente
+
+- Em 2026-12-30, no PR #353, `aceOpenedDuringACancelIsStopped` em
+  `apps/android/app/src/test/java/com/streamworks/android/data/AddonResolutionTest.kt`
+  falhou no Android debug do GitHub Actions com JDK 27. No Linux local,
+  JDK 27 com dois processadores visíveis, a 431ª execução de `32974c03`
+  falhou na linha 189 ao esperar a entrega da resposta.
+- O teste contava com duas suspensões. Quando a leitura da credencial em
+  `withContext(Dispatchers.IO)` terminava antes da suspensão, a segunda
+  etapa já entregava a resposta e a fila ficava vazia antes de cancelar.
+- O teste agora libera a credencial depois que a abertura suspende e só
+  envia a resposta após observar o pedido de resolução. Cancela antes de
+  entregar o resultado à tela e confere uma resolução e uma parada da
+  mesma sessão. Foram 1.000 repetições sem falha e 12 testes da classe
+  aprovados. O prazo de espera e o app continuam iguais. A prova usa
+  servidor sintético e não valida um motor real ([ADD-21](../addons/ADD-21-acestream-usenet.md)).
