@@ -398,6 +398,76 @@ it.skipIf(process.platform !== 'linux')('no Flatpak, porta sempre tomada mostra 
   expect(contacted().some(url => url.includes(':8472'))).toBe(false)
 })
 
+/** O que o Hub decide sobre um pedido da página, sem fazê-lo. */
+const cancelled = (url: string) => {
+  const callback = vi.fn()
+  beforeRequest.mock.calls[0][1]({ url }, callback)
+  return callback.mock.calls[0][0].cancel as boolean
+}
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, a saída atrasada de um filho encerrado não autoriza a porta', async () => {
+  await flatpakBoot()
+  const first = await childAt(0)
+  const late = `http://127.0.0.1:${first.port}/\n`
+  first.child.emit('exit', 1)
+  first.child.stdout.emit('data', late)
+  await vi.advanceTimersByTimeAsync(900)
+  expect(contacted()).toEqual([])
+  expect(cancelled(late.trim())).toBe(true)
+  first.child.emit('close', 1)
+  await vi.advanceTimersByTimeAsync(750)
+  // O filho novo já existe, na mesma porta, e ainda não a abriu.
+  const second = await childAt(1)
+  expect(second.port).toBe(first.port)
+  first.child.stdout.emit('data', late)
+  await vi.advanceTimersByTimeAsync(900)
+  expect(contacted()).toEqual([])
+  expect(cancelled(late.trim())).toBe(true)
+  second.child.stdout.emit('data', late)
+  await vi.advanceTimersByTimeAsync(600)
+  expect(windows[0].loadURL).toHaveBeenCalledWith(`${late.trim()}app/`)
+  // `close` sozinho também revoga.
+  second.child.emit('close', 1)
+  expect(cancelled(late.trim())).toBe(true)
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, reconhece a confirmação partida e ignora linha sem fim', async () => {
+  await flatpakBoot()
+  const { child, port } = await childAt(0)
+  const url = `http://127.0.0.1:${port}/`
+  child.stdout.emit('data', 'x'.repeat(10_000) + url)
+  child.stdout.emit('data', '\n')
+  await vi.advanceTimersByTimeAsync(900)
+  expect(contacted()).toEqual([])
+  child.stdout.emit('data', `[info] início\n${url.slice(0, 12)}`)
+  await vi.advanceTimersByTimeAsync(300)
+  expect(contacted()).toEqual([])
+  child.stdout.emit('data', url.slice(12))
+  child.stdout.emit('data', '\n')
+  await vi.advanceTimersByTimeAsync(600)
+  expect(windows[0].loadURL).toHaveBeenCalledWith(`${url}app/`)
+  expect(showMessageBox).not.toHaveBeenCalled()
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, tentar de novo encerra o filho mudo e começa outro', async () => {
+  showMessageBox.mockResolvedValueOnce({ response: 0 }).mockImplementation(() => new Promise(() => {}))
+  await flatpakBoot()
+  const mute = await childAt(0)
+  await vi.advanceTimersByTimeAsync(31_000)
+  expect(showMessageBox).toHaveBeenCalledOnce()
+  expect(process.kill).toHaveBeenCalledWith(-mute.child.pid, 'SIGTERM')
+  expect(children).toHaveLength(1)
+  mute.child.emit('exit', null)
+  mute.child.emit('close', null)
+  await vi.advanceTimersByTimeAsync(0)
+  const { child, port } = await childAt(1)
+  child.stdout.emit('data', `http://127.0.0.1:${port}/\n`)
+  await vi.advanceTimersByTimeAsync(600)
+  expect(windows[0].loadURL).toHaveBeenCalledWith(`http://127.0.0.1:${port}/app/`)
+  expect(showMessageBox).toHaveBeenCalledOnce()
+  expect(children).toHaveLength(2)
+})
+
 it.skipIf(process.platform !== 'linux')('no Flatpak, sair do erro encerra o app', async () => {
   showMessageBox.mockResolvedValue({ response: 1 })
   spawn.mockImplementation(() => { throw Error('EACCES') })
@@ -412,21 +482,16 @@ it.skipIf(process.platform !== 'linux')('no Flatpak, sair do erro encerra o app'
 it.skipIf(process.platform !== 'linux')('no Flatpak, corta a página quando o backend cai e a leva para a porta nova', async () => {
   await flatpakBoot()
   const first = await childAt(0)
-  const verdict = (url: string) => {
-    const callback = vi.fn()
-    beforeRequest.mock.calls[0][1]({ url }, callback)
-    return callback.mock.calls[0][0].cancel
-  }
   const old = `http://127.0.0.1:${first.port}/api/state`
-  expect(verdict(old)).toBe(true)
+  expect(cancelled(old)).toBe(true)
   first.child.stdout.emit('data', `http://127.0.0.1:${first.port}/\n`)
   await vi.advanceTimersByTimeAsync(600)
-  expect(verdict(old)).toBe(false)
+  expect(cancelled(old)).toBe(false)
   // Um stream em outra porta local continua permitido.
-  expect(verdict('http://127.0.0.1:9000/live.ts')).toBe(false)
+  expect(cancelled('http://127.0.0.1:9000/live.ts')).toBe(false)
 
   first.child.emit('exit', 1)
-  expect(verdict(old)).toBe(true)
+  expect(cancelled(old)).toBe(true)
   const taken = createServer()
   await new Promise<void>(done => taken.listen(first.port, '127.0.0.1', done))
   try {
@@ -437,8 +502,8 @@ it.skipIf(process.platform !== 'linux')('no Flatpak, corta a página quando o ba
     second.child.stdout.emit('data', `http://127.0.0.1:${second.port}/\n`)
     await vi.advanceTimersByTimeAsync(600)
     expect(windows[0].loadURL).toHaveBeenLastCalledWith(`http://127.0.0.1:${second.port}/app/`)
-    expect(verdict(old)).toBe(true)
-    expect(verdict(`http://127.0.0.1:${second.port}/api/state`)).toBe(false)
+    expect(cancelled(old)).toBe(true)
+    expect(cancelled(`http://127.0.0.1:${second.port}/api/state`)).toBe(false)
   } finally {
     taken.close()
   }

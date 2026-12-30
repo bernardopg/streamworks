@@ -4,7 +4,7 @@ import { join } from "path";
 import { emitEvent } from "./events";
 import { flatpakId } from "./flatpak";
 import { secureWebPreferences } from "./securityPolicy";
-import { onOwnBackendListening, probeExistingBackend, startOwnBackend, waitForOwnBackend } from "./pythonBackend";
+import { onOwnBackendListening, probeExistingBackend, retryOwnBackend, waitForOwnBackend } from "./pythonBackend";
 import { BACKEND_URL, PROCESS_STARTED_AT, ROOT, WINDOW_ICON_PATH, beginQuit, isQuitting, isTrustedRenderer, openExternalSafe, pushLog } from "./runtime";
 import {
   initialWindowBounds,
@@ -390,7 +390,7 @@ async function loadOwnBackendRenderer(window: BrowserWindow): Promise<void> {
       app.quit();
       return;
     }
-    await startOwnBackend();
+    await retryOwnBackend();
   }
   // O backend que reinicia em outra porta leva a janela junto.
   onOwnBackendListening(() => {

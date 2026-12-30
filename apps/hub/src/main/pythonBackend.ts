@@ -29,6 +29,8 @@ let ownBackendFailure: string | null = null;
 let ownBackendListener: (() => void) | null = null;
 const ownBackendOrigins = new Set<string>();
 const OWN_BACKEND_TIMEOUT_MS = 30_000;
+// Só limita a memória de uma linha sem fim; a da URL tem uns 25 caracteres.
+const OWN_BACKEND_LINE_LIMIT = 4096;
 let externalBackendResponding = false;
 let readyNotificationSent = false;
 let backendRestartTimer: ReturnType<typeof setTimeout> | null = null;
@@ -298,6 +300,15 @@ export async function startOwnBackend(): Promise<void> {
   }
 }
 
+/**
+ * "Tentar de novo": um filho vivo que não confirmou a porta é encerrado antes,
+ * senão a nova tentativa só esperaria por ele outra vez.
+ */
+export async function retryOwnBackend(): Promise<void> {
+  if (pythonServer && !ownBackendListening) await stopPythonServer();
+  await startOwnBackend();
+}
+
 /** Espera o filho abrir a porta. Devolve o motivo quando isso não acontece. */
 export async function waitForOwnBackend(): Promise<string | null> {
   for (let waited = 0; waited < OWN_BACKEND_TIMEOUT_MS; waited += 100) {
@@ -384,13 +395,28 @@ export function startPythonServer(): void {
     packaged: app.isPackaged,
   });
 
+  // A confirmação é deste filho: depois que ele sai, a porta pode ser de outro
+  // programa, e a saída que ainda estava no pipe não autoriza mais nada.
+  let gone = false;
+  let pendingLine = "";
+  const revoke = (): void => {
+    gone = true;
+    if (pythonServer === child) ownBackendListening = false;
+  };
+  const confirmListening = (chunk: string): void => {
+    if (gone || pythonServer !== child || ownBackendListening) return;
+    // O pipe pode entregar a linha em pedaços.
+    const lines = (pendingLine + chunk).split("\n");
+    pendingLine = lines.pop()!.slice(-OWN_BACKEND_LINE_LIMIT);
+    if (!lines.some(line => line.trim() === `${BACKEND_URL}/`)) return;
+    ownBackendListening = true;
+    ownBackendListener?.();
+  };
+
   child.stdout?.on("data", (data) => {
+    confirmListening(data.toString());
     const line = data.toString().trim();
     if (line) {
-      if (pythonServer === child && line.split("\n").includes(`${BACKEND_URL}/`)) {
-        ownBackendListening = true;
-        ownBackendListener?.();
-      }
       console.log("[server]", line);
       pushLog("server", line);
     }
@@ -423,10 +449,9 @@ export function startPythonServer(): void {
     });
   });
   // `exit` vem antes de `close`: a porta fica livre assim que o processo sai.
-  child.on("exit", () => {
-    if (pythonServer === child) ownBackendListening = false;
-  });
+  child.on("exit", revoke);
   child.on("close", (code) => {
+    revoke();
     // No Flatpak, porta ocupada é falha comum: reinicia em vez de reaproveitar.
     const portConflict = !flatpakId() && isBackendPortConflict(code);
     console.log(
