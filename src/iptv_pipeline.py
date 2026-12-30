@@ -6299,6 +6299,9 @@ def fetch_sources(
             )
             if "sha256" not in item:
                 item["sha256"] = vod_sources.digest(raw_path)
+        # O relatório sai em /api/stats e no dashboard do gateway: a senha de
+        # ``http://usuario:senha@…`` fica só no sources.txt.
+        item["url"] = sanitize_url(str(item["url"]))
     (report_dir / f"{report_stem}.json").write_text(
         json.dumps(complete_manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )

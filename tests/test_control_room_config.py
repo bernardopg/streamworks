@@ -84,6 +84,40 @@ def test_config_payload_corrupt_json(config_env):
     assert out["ok"] is False
 
 
+def test_gui_settings_hides_and_keeps_the_credentials(config_env):
+    path = config_env["config"] / "gui_settings.json"
+    saved = {
+        "remote_playlist": {
+            "url": "https://gw.test/p/token/playlists/functional.m3u",
+            "status_url": "https://gw.test/status?key=segredo&run=1",
+            "interval_minutes": 15,
+        },
+        "proxy": {"all_proxy": "socks5h://ana:senha@tor:9050", "no_proxy": "::1"},
+    }
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    shown = crs._config_payload("gui_settings")["content"]
+    assert shown == {
+        "remote_playlist": {
+            "url": "https://gw.test/p/***/playlists/functional.m3u",
+            "status_url": "https://gw.test/status?key=***&run=***",
+            "interval_minutes": 15,
+        },
+        "proxy": {"all_proxy": "socks5h://***@tor:9050", "no_proxy": "::1"},
+    }
+    # Salvar o que a tela mostrou mantém a credencial e aplica o resto.
+    shown["remote_playlist"]["interval_minutes"] = 30
+    assert crs._save_config("gui_settings", shown)["ok"]
+    saved["remote_playlist"]["interval_minutes"] = 30
+    assert json.loads(path.read_text(encoding="utf-8")) == saved
+    # Endereço novo com o pedaço mascarado não tem de onde tirar o valor.
+    shown["proxy"]["all_proxy"] = "socks5h://***@outro:9050"
+    refused = crs._save_config("gui_settings", shown)
+    assert not refused["ok"] and "endereço completo" in refused["error"]
+    assert json.loads(path.read_text(encoding="utf-8")) == saved
+    shown["proxy"]["all_proxy"] = "socks5h://ana:nova@outro:9050"
+    assert crs._save_config("gui_settings", shown)["ok"]
+
+
 # ── _save_config ─────────────────────────────────────────────────────────────
 
 

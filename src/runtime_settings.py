@@ -84,7 +84,7 @@ SETTINGS: tuple[Setting, ...] = (
         "Validação",
         "Timeout da 1ª passagem (s)",
         "Tempo do ffmpeg antes de adiar o stream para a 2ª passagem.",
-        "float",
+        "int",
         2,
         60,
     ),

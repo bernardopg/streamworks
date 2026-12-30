@@ -8770,7 +8770,7 @@ def _new_list_store() -> addon_lists.ListStore:
     """Listas do usuário com as fichas do TMDB ligadas (ADD-17)."""
     lists = addon_lists.ListStore(DATA_DIR)
     lists.artwork = addon_list_artwork.ListArtwork.from_env(
-        DATA_DIR, VOD_METADATA_CACHE
+        DATA_DIR, VOD_METADATA_CACHE, lambda key: secret_store.get(CONFIG_DIR, key)
     )
     return lists
 
@@ -9895,7 +9895,7 @@ def make_handler(
                         {
                             "ok": True,
                             "kind": kind,
-                            "changes": config_entities.read_audit(DATA_DIR, kind),
+                            "changes": config_entities.public_audit(DATA_DIR, kind),
                         },
                         cache_control="no-store",
                     )
@@ -10549,6 +10549,36 @@ def _config_items_payload(kind: str) -> dict:
     return payload
 
 
+_SETTINGS_MASK = "***"
+#: Numa URL: ``usuário:senha@``, o token de ``/p/<token>/`` e a consulta.
+_SETTINGS_SECRET_RE = re.compile(
+    r"(?<=://)[^/@\s]+(?=@)|(?<=/p/)[^/?#\s]+|(?<==)[^&#\s]+"
+)
+
+
+def _mask_settings(value: object) -> object:
+    """``gui_settings.json`` sem credencial: a playlist remota leva o token."""
+    if isinstance(value, dict):
+        return {key: _mask_settings(item) for key, item in value.items()}
+    if isinstance(value, str) and "://" in value:
+        return _SETTINGS_SECRET_RE.sub(_SETTINGS_MASK, value)
+    return value
+
+
+def _unmask_settings(value: object, saved: object) -> object:
+    """Recoloca a credencial que a tela recebeu mascarada e devolveu igual."""
+    if isinstance(value, dict):
+        old = saved if isinstance(saved, dict) else {}
+        return {
+            key: _unmask_settings(item, old.get(key)) for key, item in value.items()
+        }
+    if isinstance(value, str) and "://" in value and _SETTINGS_MASK in value:
+        if value != _mask_settings(saved):
+            raise ValueError("escreva o endereço completo no lugar de ***")
+        return saved
+    return value
+
+
 def _config_payload(name: str) -> dict:
     """Lê um arquivo de config da whitelist. JSON é parseado; texto vai cru."""
     entry = EDITABLE_CONFIGS.get(name)
@@ -10569,7 +10599,7 @@ def _config_payload(name: str) -> dict:
                 "ok": True,
                 "name": name,
                 "format": "json",
-                "content": json.loads(raw),
+                "content": _mask_settings(json.loads(raw)),
             }
         except json.JSONDecodeError as exc:
             return {"ok": False, "error": f"json invalido no arquivo: {exc}"}
@@ -10610,6 +10640,10 @@ def _save_config(name: str, content: object, fmt_hint: str | None = None) -> dic
                 content = json.loads(content)
             except json.JSONDecodeError as exc:
                 return {"ok": False, "error": f"json invalido: {exc}"}
+        try:
+            content = _unmask_settings(content, runtime_config.read(path))
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
         try:
             text = json.dumps(content, ensure_ascii=False, indent=2) + "\n"
         except (TypeError, ValueError) as exc:
@@ -11263,8 +11297,15 @@ def main() -> int:
     ).start()
     # ADD-11: scrobble que ficou na fila quando o servidor parou.
     _tracker().resume()
-    if freshness.alerts_enabled():
-        freshness.start_alert_loop(ROOT, _server_shutting_down)
+    if BACKEND_MODE == "docker-local":
+        freshness.start_alert_loop(
+            ROOT,
+            _server_shutting_down,
+            # Conferido a cada ciclo: o token do bot pode entrar pela interface.
+            enabled=lambda: freshness.alerts_enabled(
+                {**os.environ, **secret_store.overrides(CONFIG_DIR)}
+            ),
+        )
     try:
         server = ControlRoomHTTPServer(
             (args.host, args.port), make_handler(mpv, relay, store, vod_store)

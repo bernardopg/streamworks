@@ -81,7 +81,10 @@ class ListArtwork:
     ) -> None:
         self.own_cache = data_dir / DB_NAME
         self.shared_cache = shared_cache
-        self.client = client
+        self._client = client
+        #: Lê a chave a cada uso: a que a interface troca vale na hora.
+        self._credential: Callable[[str], str] | None = None
+        self._token = ""
         self.budget = budget
         self._clock = clock
         self._start_thread = start_thread
@@ -92,13 +95,25 @@ class ListArtwork:
         self._spent = 0
 
     @classmethod
-    def from_env(cls, data_dir: Path, shared_cache: Path | None) -> ListArtwork:
-        token = os.environ.get("TMDB_API_TOKEN", "").strip()
-        return cls(
-            data_dir,
-            shared_cache=shared_cache,
-            client=TmdbClient(token) if token else None,
-        )
+    def from_env(
+        cls,
+        data_dir: Path,
+        shared_cache: Path | None,
+        credential: Callable[[str], str] = lambda key: os.environ.get(key, ""),
+    ) -> ListArtwork:
+        found = cls(data_dir, shared_cache=shared_cache)
+        found._credential = credential
+        return found
+
+    @property
+    def client(self) -> Lookup | None:
+        """O TMDB com a chave de agora; ``None`` sem chave."""
+        if self._credential is not None:
+            token = self._credential("TMDB_API_TOKEN").strip()
+            if token != self._token:
+                self._token = token
+                self._client = TmdbClient(token) if token else None
+        return self._client
 
     def sheets(self, kind: str, names: Iterable[str]) -> dict[str, dict[str, Any]]:
         """``nome -> ficha`` do que está em cache (o do pipeline e o das listas)."""
@@ -155,8 +170,9 @@ class ListArtwork:
             sheet: dict[str, Any] | None = None
             failed = False
             try:
-                assert self.client is not None
-                sheet = self.client.lookup(kind, key, year)
+                client = self.client
+                assert client is not None
+                sheet = client.lookup(kind, key, year)
             except Exception:  # noqa: BLE001 - rede do TMDB não derruba a fila
                 failed = True
             if not failed:
