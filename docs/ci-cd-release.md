@@ -206,7 +206,7 @@ núcleo do runner (`-n auto --dist worksteal`).
 ## Ensaio do pipeline em contêiner
 
 O workflow `pipeline-scale.yml` usa um runner Linux por até 60 minutos,
-com 1.000 canais e 1.240.000 entradas VOD. Para reproduzir em Linux com
+com 180.000 canais, o tamanho do daily real, e 1.240.000 entradas VOD. Para reproduzir em Linux com
 Docker, cgroup v2 com `memory.peak` e escrita em `/mnt/devcache/tmp`,
 execute o comando abaixo na raiz do checkout como usuário comum.
 
