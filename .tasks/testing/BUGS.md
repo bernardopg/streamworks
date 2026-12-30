@@ -1623,3 +1623,105 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Correção (2026-12-29): a sondagem é sintética e aprova toda fonte, e o teste
   afirma que só a da quarentena comum é candidata. Com a etiqueta ignorada em
   `_iter_quarantined_lines`, o teste novo falha e o antigo passava.
+
+## Senha da fonte aparecia nas Estatísticas e no dashboard
+
+- Onde: `fetch_sources`, em `src/iptv_pipeline.py`; achado em 2026-12-29 pela
+  varredura de segredos da CFG-00.
+- Ambiente: Linux, Python 3.11 e 3.15.
+- Esperado: a senha de `http://usuario:senha@servidor/lista.m3u`, formato
+  documentado, fica só no `sources.txt`. Observado: a URL inteira ia para
+  `fetch.json`, `fetch.tsv` e `latest.json`, e dali para `/api/stats` e para o
+  dashboard que o gateway serve.
+- Causa confirmada: o relatório do fetch gravava `spec.url` sem sanear. O
+  `catalog.db` já saneava.
+- Correção (2026-12-29): a URL passa por `sanitize_url` antes de gravar.
+  Regressão em `test_fetch_report_never_carries_the_source_password`
+  (`tests/test_http_p2.py`) e `tests/test_secret_sweep.py`.
+- Limites: relatório antigo continua com a URL até a retenção apagá-lo. Senha no
+  caminho (`/usuario/senha/`) não dá para reconhecer e continua no relatório.
+
+## A configuração avançada devolvia o token da playlist remota
+
+- Onde: `_config_payload`, em `src/control_room_server.py`; achado em 2026-12-29
+  na CFG-00.
+- Esperado: só `/api/playlists` leva o `PLAYLIST_TOKEN`. Observado:
+  `GET /api/config/gui_settings` devolvia `remote_playlist.url` com o token no
+  caminho, e o proxy com `usuário:senha@`, sem pedir o token de controle.
+- Causa confirmada: a rota devolvia o arquivo inteiro.
+- Correção (2026-12-29): a leitura mascara a credencial e a gravação a repõe
+  quando volta igual. Regressão em
+  `test_gui_settings_hides_and_keeps_the_credentials`
+  (`tests/test_control_room_config.py`) e `tests/test_secret_sweep.py`.
+
+## O histórico de alterações devolvia a URL inteira da fonte
+
+- Onde: `GET /api/config-items?kind=sources&audit=1`; achado em 2026-12-29 na
+  CFG-00.
+- Esperado: endereço mascarado, como diz o guia de configuração ao vivo.
+  Observado: só a tela mascarava; a resposta da API trazia a URL com a senha.
+- Correção (2026-12-29): `config_entities.public_audit` mascara no servidor. O
+  registro completo continua em `data/config_audit.jsonl`, como documentado.
+  Regressão em `test_lists_http_revision_and_audit`
+  (`tests/test_config_entities.py`) e `tests/test_secret_sweep.py`.
+
+## O editor de fontes recebe a senha da fonte sem pedir credencial
+
+- Onde: `GET /api/config/sources` e `GET /api/config-items?kind=sources`, na
+  Control Room; achado em 2026-12-29 na CFG-00. As duas rotas não saem pelo
+  gateway. EPGs, seeds e fontes do Cinema usam o mesmo código.
+- Esperado: nenhum segredo em API. Observado: a URL inteira, com a senha, para
+  quem alcança a porta da Control Room na LAN.
+- Causa confirmada: o editor mostra e regrava a linha como está no arquivo, e o
+  "Desfazer" de uma exclusão recria o item a partir do que a tela recebeu.
+- Sem correção: mascarar quebraria o "Desfazer", e exigir o token de controle na
+  leitura, como em `/api/preferences`, muda o contrato da API. É decisão do dono.
+- `PENDING`, em `tests/test_secret_sweep.py`, lista as duas rotas e reprova
+  quando elas mudarem.
+
+## Salvar o "Timeout da 1ª passagem" derrubava todo run seguinte
+
+- Onde: ajuste `IPTV_ACTIVE_FIRST_PASS_TIMEOUT`, em `src/runtime_settings.py`;
+  achado em 2026-12-29 na CFG-00.
+- Esperado: o valor vale no próximo run. Observado: `ValueError` ao importar
+  `iptv_pipeline`, com qualquer valor salvo, e o daily e a full não rodavam.
+- Causa confirmada: o catálogo dizia `float` e gravava `10.0`; o pipeline lê com
+  `int()`.
+- Correção (2026-12-29): o ajuste é inteiro. `10.0` já salvo vira `10`; valor
+  quebrado, como `8.5`, passa a ser ignorado e vale o herdado. Regressão em
+  `test_every_accepted_value_starts_the_pipeline` (`tests/test_live_reload.py`),
+  que sobe o pipeline com o limite de todos os ajustes.
+
+## O job de VOD ignorava os ajustes e segredos da interface
+
+- Onde: `tools/ci/run_vod_remote.sh`; achado em 2026-12-29 na CFG-00.
+- Esperado: valem no próximo run. Observado: o VOD rodava só com o `.env` e o
+  compose, inclusive a chave do TMDB, que é quem busca as fichas.
+- Causa confirmada: dos wrappers de run, era o único sem o
+  `runtime_settings.py --export`.
+- Correção (2026-12-29): o mesmo bloco dos outros. Regressão em
+  `test_every_run_takes_the_saved_values` (`tests/test_live_reload.py`).
+
+## Aviso dos jobs saía com o token antigo do bot
+
+- Onde: `tools/ci/notify_telegram.sh` e o alarme de frescor da Control Room;
+  achado em 2026-12-29 na CFG-00.
+- Esperado: o token trocado pela interface vale na hora. Observado: o bot usava o
+  novo, e os avisos, o antigo. Com o token só na interface, o alarme de frescor
+  nem subia.
+- Causa confirmada: o script relê o `.env` por cima do ambiente que recebe, e o
+  alarme conferia o ambiente uma vez, no início do servidor.
+- Correção (2026-12-29): o script lê o cofre depois do `.env`, e o alarme confere
+  a cada ciclo. Regressão em `test_notifications_use_the_rotated_bot_token`
+  (`tests/test_live_reload.py`) e
+  `test_alert_loop_asks_each_time_if_alerts_are_on` (`tests/test_freshness.py`).
+
+## As capas das listas nunca usavam a chave do TMDB da interface
+
+- Onde: `ListArtwork.from_env`, em `src/addon_list_artwork.py`; achado em
+  2026-12-29 na CFG-00.
+- Esperado: chave salva vale no próximo pedido. Observado: só a do ambiente
+  contava, e só a do início do processo.
+- Correção (2026-12-29): a chave é lida a cada uso. Regressão em
+  `test_the_key_saved_in_the_interface_is_read_at_each_use`
+  (`tests/test_addon_list_artwork.py`) e `tests/test_live_reload.py`.
