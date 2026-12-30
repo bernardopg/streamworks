@@ -24,6 +24,7 @@ import com.streamworks.android.data.AddonListInfo
 import com.streamworks.android.data.InstalledAddon
 import com.streamworks.android.data.MAX_ADDON_ROWS
 import com.streamworks.android.data.addonRef
+import com.streamworks.android.data.playerStreams
 import com.streamworks.android.data.registerSubtitles
 import com.streamworks.android.data.subtitlesFor
 import com.streamworks.android.data.AddonBackend
@@ -136,7 +137,7 @@ class RemoteHubViewModel internal constructor(
         }
         // Mesmo bearer do catálogo: pelo gateway, VOD e estatísticas exigem a credencial do aparelho.
         val store = CatalogCredentialStore(getApplication())
-        client = try { RemoteHubClient(base) { store.bearerToken() } }
+        client = try { RemoteHubClient(base) { store.bearerToken(base) } }
         catch (_: Exception) { mutable.value = mutable.value.copy(error = "Endereço do servidor inválido"); return }
         addonApi = client
         if (searchSeries != null) {
@@ -400,7 +401,7 @@ class RemoteHubViewModel internal constructor(
             try {
                 val streams = api.addonStreams(type, id, audio = addonPrefs.audio, binge = if (series.isBlank()) "" else addonPrefs.bingeGroup(series))
                 val group = streams.toPlaybackGroup(item, name)
-                streams.firstOrNull { it.playable && it.url == group?.primary?.url }?.binge_group
+                streams.playerStreams().firstOrNull()?.binge_group
                     ?.let { addonPrefs.rememberBingeGroup(series, it) }
                 if (group != null) {
                     // Sem legendas o título toca do mesmo jeito.

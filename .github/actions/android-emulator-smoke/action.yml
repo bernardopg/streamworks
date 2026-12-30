@@ -1,0 +1,70 @@
+name: Smoke no emulador Android
+description: Compila o app, sobe um AVD e roda os testes instrumentados.
+inputs:
+  profile:
+    description: Nome curto do AVD, usado no cache do SDK e no artifact de logs.
+    required: true
+  image:
+    description: Pacote da imagem de sistema no repositório do SDK.
+    required: true
+  test-class:
+    description: Classe de teste a rodar; vazio roda a suíte inteira.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-android-emulator
+    - uses: ./.github/actions/setup-android
+      with:
+        cache-key: android-sdk-emulator-${{ inputs.profile }}
+        sdk-packages: emulator ${{ inputs.image }}
+    # Compila antes do AVD: Gradle e emulador simultâneos deixavam o shell
+    # Android sem resposta e o ddmlib perdia até o nível de API do aparelho.
+    - shell: bash
+      working-directory: apps/android
+      run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon
+    - shell: bash
+      env:
+        AVD_IMAGE: ${{ inputs.image }}
+      run: tools/ci/android_emulator_boot.sh emulator.log "$AVD_IMAGE"
+    # Executa o runner de instrumentação sem UTP: o coletor do Gradle tenta
+    # montar /sdcard e é instável no AVD.
+    - shell: bash
+      env:
+        TEST_CLASS: ${{ inputs.test-class }}
+      run: |
+        adb install -r -t apps/android/app/build/outputs/apk/debug/app-debug.apk
+        adb install -r -t \
+          apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+        filters=()
+        if [ -n "$TEST_CLASS" ]; then
+          filters=(-e class "$TEST_CLASS")
+        fi
+        adb shell am instrument -w "${filters[@]}" \
+          com.streamworks.android.debug.test/androidx.test.runner.AndroidJUnitRunner |
+          tee instrumentation.log
+        # `am instrument` sai 0 mesmo com teste reprovado, então o resultado
+        # vem do log. `INSTRUMENTATION_CODE` só existe no formato cru (`-r`);
+        # aqui a saída é legível, e nela `OK (N tests)` some tanto em falha
+        # quanto em crash do processo. Aceitar N positivo evita quebrar o
+        # gate ao ampliar a suíte.
+        grep -Eq '^OK \([1-9][0-9]* tests?\)$' instrumentation.log
+    # O log da instrumentação já sai no passo dela. As quedas do próprio
+    # sistema (`System has crashed`, tv24 em 2026-12-29) só aparecem aqui.
+    - if: failure()
+      shell: bash
+      run: |
+        tail -n 100 emulator.log || true
+        timeout 60 adb logcat -d > logcat.txt || true
+        grep -E 'AndroidRuntime:|Fatal signal|F DEBUG|Watchdog|lowmemorykiller|avc: +denied' \
+          logcat.txt | tail -n 200 || true
+    - if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: android-emulator-smoke-${{ inputs.profile }}
+        path: |
+          emulator.log
+          instrumentation.log
+          logcat.txt
+        retention-days: 7
+        if-no-files-found: ignore

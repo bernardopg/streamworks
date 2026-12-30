@@ -177,7 +177,7 @@ object SourceChoice {
         val index = sources.indexOfFirst { it.url == currentUrl }
         if (index < 0) return null
         val current = sources[index]
-        val after = sources.drop(index + 1)
+        val after = sources.drop(index + 1).filterNot { it.addonSource?.ace == true }
         if (isTitle(group)) return after.firstOrNull()
         if (group.key.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX)) {
             return after.firstOrNull { current.quality != "4K" || it.quality != "4K" } ?: after.firstOrNull()
@@ -229,6 +229,7 @@ internal fun liveFallback(group: ChannelGroup, currentUrl: String, failedAt: Map
 
 /** Fonte que "Assistir" abre: a primeira tocável não denunciada; com todas denunciadas, a primeira. */
 internal fun firstSourceToPlay(group: ChannelGroup, reported: Set<String>): ChannelVariant {
-    val sources = SourceChoice.playable(group)
+    val all = SourceChoice.playable(group)
+    val sources = all.filterNot { it.addonSource?.ace == true }.ifEmpty { all }
     return sources.firstOrNull { it.url !in reported } ?: sources.first()
 }

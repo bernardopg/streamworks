@@ -1,3 +1,4 @@
+import { FlatpakNotice } from './FlatpakNotice'
 import { DesktopUpdates } from './DesktopUpdates'
 import { useState, useEffect, useCallback } from 'react'
 import { getConfig, saveConfig } from '@/api/client'
@@ -260,7 +261,7 @@ function DesktopSettings() {
   const { search, matches } = usePreferenceSearch()
   const bridge = window.electron
   const [draft, setDraft] = useState<boolean | null>(null)
-  const [preferences, setPreferences] = useState<{ minimizeToTray: boolean; trayAvailable: boolean } | null>(null)
+  const [preferences, setPreferences] = useState<{ minimizeToTray: boolean; trayAvailable: boolean; flatpak?: boolean } | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -304,6 +305,7 @@ function DesktopSettings() {
     <div className="max-w-xl space-y-3">
       {search}
       <div hidden={!matches('atualizações versão desktop')}><DesktopUpdates /></div>
+      {preferences.flatpak && <FlatpakNotice hidden={!matches('flatpak sandbox mpv bandeja vpn docker kodi atualizações desktop')} />}
       <details open hidden={!matches('janela minimizar para a bandeja desktop')} className="rounded-xl border border-white/10 bg-white/[0.025] p-4">
         <summary className="min-h-11 cursor-pointer text-sm">Janela · preferência local do Desktop</summary>
         <div className="flex items-start justify-between gap-5">

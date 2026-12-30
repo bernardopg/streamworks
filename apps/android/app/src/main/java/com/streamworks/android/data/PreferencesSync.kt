@@ -1,6 +1,7 @@
 package com.streamworks.android.data
 
 import com.streamworks.android.catalog.Channel
+import com.streamworks.android.player.cleanProgressMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -10,6 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -26,15 +28,19 @@ import java.util.concurrent.TimeUnit
  * HUB-F5-ANDROID: favoritos e recentes compartilhados com o Hub.
  *
  * O documento é o mesmo `/api/preferences` da PWA/Electron (última escrita
- * vence por `updated_at` em ms). O Android lê e grava só `favorites` e
- * `history`; `vod_progress` e campos desconhecidos voltam intactos.
+ * vence por `updated_at` em ms). O progresso tem marca própria por título.
  */
 data class RemotePreferences(
     val updatedAt: Long,
     val favorites: List<Channel>,
     val history: List<Channel>,
     val raw: JsonObject,
+    /** Favoritos que este app não sabe ler: ocupam lugar no limite e voltam como vieram. */
+    val unread: Int = 0,
 )
+
+/** [revision] identifica a lista de favoritos; servidor até a 1.28.0 não a manda. */
+data class PreferencesReply(val document: JsonObject, val revision: String?, val saved: Boolean)
 
 enum class PreferencesDecision { ADOPT_REMOTE, PUSH_LOCAL, IN_SYNC }
 
@@ -50,8 +56,17 @@ object PreferencesDocument {
             (entry as? JsonObject)?.get("channel")?.let(::decodeChannel)
         }
         val history = (document["history"] as? JsonArray).orEmpty().mapNotNull(::decodeChannel)
-        return RemotePreferences(updatedAt, favorites.distinctBy { it.id }, history.distinctBy { it.id }, document)
+        return RemotePreferences(
+            updatedAt, favorites.distinctBy { it.id }, history.distinctBy { it.id }, document, unreadFavorites(document).size,
+        )
     }
+
+    private fun unreadFavorites(document: JsonObject?): List<JsonObject> =
+        (document?.get("favorites") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .filter { entry -> channelId(entry).isNotBlank() && decodeChannel(entry.getValue("channel")) == null }
+
+    private fun channelId(entry: JsonObject): String =
+        ((entry["channel"] as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     private fun decodeChannel(element: JsonElement): Channel? = runCatching {
         json.decodeFromJsonElement<Channel>(element).takeIf { it.id.isNotBlank() && it.url.isNotBlank() }
@@ -89,23 +104,27 @@ object PreferencesDocument {
 
     /**
      * Documento a enviar: preserva `vod_progress`, campos extras e a chave de
-     * grupo (`key`)/`addedAt` dos favoritos que o Hub já conhecia.
+     * grupo (`key`)/`addedAt` dos favoritos que o Hub já conhecia. Favorito que
+     * este app não sabe ler volta como veio: ele não está na lista daqui, e
+     * deixá-lo de fora o apagaria para todos.
      */
     fun build(base: JsonObject?, updatedAt: Long, favorites: List<Channel>, history: List<Channel>): JsonObject {
+        val unread = unreadFavorites(base)
         val previous = (base?.get("favorites") as? JsonArray).orEmpty()
             .mapNotNull { it as? JsonObject }
-            .associateBy { entry -> (entry["channel"] as? JsonObject)?.get("id")?.jsonPrimitive?.content.orEmpty() }
-        val favoriteEntries = favorites.take(MAX_FAVORITES).map { channel ->
+            .associateBy(::channelId)
+        val favoriteEntries = favorites.take((MAX_FAVORITES - unread.size).coerceAtLeast(0)).map { channel ->
             val known = previous[hubId(channel.id)] ?: previous[channel.id]
             buildJsonObject {
                 put("key", known?.get("key") ?: JsonPrimitive(hubId(channel.id)))
                 put("channel", encodeChannel(channel))
                 put("addedAt", known?.get("addedAt") ?: JsonPrimitive(updatedAt))
             }
-        }
+        } + unread.take(MAX_FAVORITES)
         return buildJsonObject {
             base?.forEach { (name, value) ->
-                if (name !in setOf("updated_at", "favorites", "history")) put(name, value)
+                if (name == "progress" && value is JsonObject) put(name, cleanProgressMap(value))
+                else if (name !in setOf("progress", "updated_at", "favorites", "history")) put(name, value)
             }
             if (base?.containsKey("vod_progress") != true) put("vod_progress", JsonObject(emptyMap()))
             put("updated_at", updatedAt)
@@ -133,13 +152,38 @@ class PreferencesSyncClient(
     private val client: OkHttpClient = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).build(),
 ) {
-    private val url = ControlRoomEndpoint.normalize(base, allowCleartext = true).getOrThrow().trimEnd('/') + "/api/preferences"
+    private val server = ControlRoomEndpoint.normalize(base, allowCleartext = true).getOrThrow().trimEnd('/')
+    private val url = "$server/api/preferences"
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun fetch(): JsonObject = call(null)
+    suspend fun fetch(): PreferencesReply = reply(call(null))
 
-    suspend fun push(document: JsonObject): JsonObject =
-        call(buildJsonObject { put("preferences", document) })
+    /** Com [revision], o servidor só troca a lista se ela ainda for a que foi lida. */
+    suspend fun push(document: JsonObject, revision: String? = null): PreferencesReply = reply(
+        call(buildJsonObject {
+            put("preferences", document)
+            if (revision != null) put("revision", revision)
+        }),
+    )
+
+    private fun reply(root: JsonObject) = PreferencesReply(
+        root["preferences"] as? JsonObject ?: error("Resposta sem preferences"),
+        (root["revision"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() },
+        (root["saved"] as? JsonPrimitive)?.booleanOrNull != false,
+    )
+
+    internal suspend fun syncProgress(document: JsonObject, store: com.streamworks.android.player.SharedProgress) =
+        withContext(Dispatchers.IO) {
+            check(store.server == null || store.server == server)
+            val remote = document["progress"] as? JsonObject ?: return@withContext
+            store.merge(remote)
+            val sent = store.pending()
+            if (sent.isNotEmpty()) {
+                val accepted = call(buildJsonObject { put("progress", sent) })["progress"] as? JsonObject
+                    ?: error("Resposta sem progress")
+                store.merge(accepted, sent)
+            }
+        }
 
     private suspend fun call(payload: JsonObject?): JsonObject = withContext(Dispatchers.IO) {
         val token = validatedHttpToken(bearer())
@@ -170,7 +214,7 @@ class PreferencesSyncClient(
             val body = output.toByteArray().toString(Charsets.UTF_8)
             val root = json.parseToJsonElement(body).jsonObject
             check(root["ok"]?.jsonPrimitive?.booleanOrNull == true) { "Resposta recusada ou incompatível" }
-            root["preferences"]?.jsonObject ?: error("Resposta sem preferências")
+            root
         }
     }
 

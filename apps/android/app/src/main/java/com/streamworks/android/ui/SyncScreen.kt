@@ -15,7 +15,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.inputText
+import androidx.compose.ui.semantics.password
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,8 +41,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.key
+import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
@@ -182,16 +192,27 @@ internal fun ControlRoomPanel(
     initiallyExpanded: Boolean = false,
     onFormOpen: ((Boolean) -> Unit)? = null,
 ) {
-    var expanded by remember(initiallyExpanded) { mutableStateOf(initiallyExpanded) }
+    var expanded by rememberSaveable(initiallyExpanded) { mutableStateOf(initiallyExpanded) }
     if (onFormOpen != null) {
         // O servidor foi salvo: o formulário já cumpriu o papel dele.
         val saved = remember { url }
         LaunchedEffect(expanded, url) { onFormOpen(expanded && url == saved) }
         androidx.activity.compose.BackHandler(expanded) { expanded = false }
     }
-    var draft by remember(url) { mutableStateOf(url) }
-    var tokenDraft by remember { mutableStateOf("") }
-    var allowCleartext by remember(url) { mutableStateOf(url.startsWith("http://")) }
+    // `rememberSaveable(url)` não confere a chave ao restaurar: com outro
+    // servidor salvo, a permissão de HTTP do anterior voltava ligada.
+    val (draft, cleartext) = key(url) {
+        rememberTextFieldState(url) to rememberSaveable { mutableStateOf(url.startsWith("http://")) }
+    }
+    var allowCleartext by cleartext
+    // Sobrevive à rotação em memória, sem serializar o código no Bundle.
+    val tokenDraft = retain { TextFieldState() }
+    LaunchedEffect(tokenDraft) {
+        snapshotFlow { tokenDraft.text }.collect { tokenDraft.undoState.clearHistory() }
+    }
+    // Formulário fechado não guarda código: ele iria junto no próximo endereço.
+    LaunchedEffect(expanded) { if (!expanded) tokenDraft.clearText() }
+    fun save() = onSave(draft.text.toString(), allowCleartext, tokenDraft.text.toString())
     val toggle = remember { FocusRequester() }
     if (LocalFormFactor.current == FormFactor.TV && !initiallyExpanded) {
         val input = androidx.compose.ui.platform.LocalInputModeManager.current
@@ -240,24 +261,24 @@ internal fun ControlRoomPanel(
             )
             Spacer(Modifier.height(12.dp))
             if (LocalFormFactor.current == FormFactor.TV) {
-                TvServerField("Endereço do servidor", draft) { draft = it }
+                TvServerField("Endereço do servidor", draft.text.toString()) { draft.setTextAndPlaceCursorAtEnd(it) }
                 Spacer(Modifier.height(10.dp))
                 TvServerField(
                     if (tokenConfigured) "Código de acesso (deixe em branco para manter)" else "Código de acesso",
-                    tokenDraft, secret = true,
-                ) { tokenDraft = it }
+                    tokenDraft.text.toString(), secret = true,
+                ) { tokenDraft.setTextAndPlaceCursorAtEnd(it) }
             } else {
                 BasicTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    singleLine = true,
+                    state = draft,
+                    inputTransformation = SingleLineInput,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = SW.TextPrimary),
                     cursorBrush = SolidColor(SW.VioletSoft),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Uri,
                         imeAction = ImeAction.Done,
                     ),
-                    keyboardActions = KeyboardActions(onDone = { onSave(draft, allowCleartext, tokenDraft) }),
+                    onKeyboardAction = { save() },
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(Radius.Chip.dp))
@@ -267,22 +288,25 @@ internal fun ControlRoomPanel(
                         .padding(horizontal = Space.dp12, vertical = Space.dp12),
                 )
                 Spacer(Modifier.height(10.dp))
+                // `BasicSecureTextField` põe o código em claro na semântica, que
+                // serviços de acessibilidade leem; aqui saem só as bolinhas.
                 BasicTextField(
-                    value = tokenDraft,
-                    onValueChange = { tokenDraft = it },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    state = tokenDraft,
+                    inputTransformation = SingleLineInput,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    outputTransformation = {
+                        // Uma troca por posição preserva o cursor no meio do código.
+                        for (i in 0 until length) replace(i, i + 1, "•")
+                    },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = SW.TextPrimary),
                     cursorBrush = SolidColor(SW.VioletSoft),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Password,
                         imeAction = ImeAction.Done,
                     ),
-                    keyboardActions = KeyboardActions(
-                        onDone = { onSave(draft, allowCleartext, tokenDraft) }
-                    ),
-                    decorationBox = { inner ->
-                        if (tokenDraft.isEmpty()) {
+                    onKeyboardAction = { save() },
+                    decorator = { inner ->
+                        if (tokenDraft.text.isEmpty()) {
                             Text(
                                 if (tokenConfigured) "Código salvo (deixe em branco para manter)"
                                 else "Código de acesso (se necessário)",
@@ -293,6 +317,10 @@ internal fun ControlRoomPanel(
                         inner()
                     },
                     modifier = Modifier
+                        .semantics {
+                            password()
+                            inputText = AnnotatedString("")
+                        }
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(Radius.Chip.dp))
                         .background(SW.appBackground, RoundedCornerShape(Radius.Chip.dp))
@@ -341,7 +369,7 @@ internal fun ControlRoomPanel(
                         .background(SW.Violet, RoundedCornerShape(11.dp))
                         .focusRequester(connectFocus)
                         .focusHalo(11)
-                        .clickable { onSave(draft, allowCleartext, tokenDraft) }
+                        .clickable { save() }
                         .phoneTarget()
                         .padding(horizontal = 18.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -358,7 +386,8 @@ internal fun ControlRoomPanel(
                                 // Este botão some: sem passar o foco antes, o
                                 // D-pad ficava preso na tela sem nada focado.
                                 runCatching { connectFocus.requestFocus() }
-                                draft = ""
+                                draft.clearText()
+                                tokenDraft.clearText()
                                 onClear()
                             }
                             .phoneTarget()

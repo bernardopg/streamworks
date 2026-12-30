@@ -11,6 +11,7 @@ it('expõe só as duas pontes e encaminha argumentos, respostas e erros sem o ev
   vi.resetModules()
   expose.mockClear()
   vi.stubEnv('IPTV_CONTROL_TOKEN', 'sintetico')
+  vi.stubEnv('STREAMWORKS_BACKEND_URL', 'http://127.0.0.1:18472')
   try {
     await import('./index')
   } finally {
@@ -35,9 +36,10 @@ it('expõe só as duas pontes e encaminha argumentos, respostas e erros sem o ev
     takeAddonLink: ['addon:take-link'],
   }
   expect(Object.keys(api).sort()).toEqual([
-    ...Object.keys(calls), 'onServerLog', 'onAddonLink', 'onMpvClosed', 'controlToken', 'platform',
+    ...Object.keys(calls), 'onServerLog', 'onAddonLink', 'onMpvClosed', 'backendUrl', 'controlToken', 'platform',
   ].sort())
   expect(api.controlToken).toBe('sintetico')
+  expect(api.backendUrl).toBe('http://127.0.0.1:18472')
   expect(api.platform).toBe(process.platform)
   expect(Object.keys(updates).sort()).toEqual(['request', 'subscribe'])
   for (const [method, [channel, ...args]] of Object.entries(calls)) {
@@ -71,7 +73,7 @@ it('expõe token vazio quando o processo não o forneceu', async () => {
   vi.stubEnv('IPTV_CONTROL_TOKEN', undefined)
   try {
     await import('./index')
-    expect(expose).toHaveBeenCalledWith('electron', expect.objectContaining({ controlToken: '' }))
+    expect(expose).toHaveBeenCalledWith('electron', expect.objectContaining({ controlToken: '', backendUrl: 'http://127.0.0.1:8472' }))
   } finally {
     vi.unstubAllEnvs()
   }

@@ -121,7 +121,8 @@ padrão, cada `shutdown()` espera até 0,5 s.
 8. **Actions pinadas por SHA** (`uses: owner/action@<sha40> # vX.Y.Z`) e
    imagens de ferramenta só em `.github/ci-images/Dockerfile`, lidas com
    `tools/ci/ci_image.sh`. `tests/test_ci_workflows.py` reprova tag solta,
-   secret de release fora do ambiente `release`, job fora do `ci-ok` e
+   secret de release fora do ambiente `release`, job fora do `ci-ok` (a exceção
+   é `CI_OK_EXCEPTIONS`, no próprio teste) e
    `actions/checkout` sem `persist-credentials: false`; o zizmor reprova
    injeção de template e `cooldown` do Dependabot abaixo de 7 dias.
 9. **Dependências de produção só com hash.** `requirements-runtime.txt`,

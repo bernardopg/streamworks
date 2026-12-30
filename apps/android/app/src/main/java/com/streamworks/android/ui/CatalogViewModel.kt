@@ -44,9 +44,13 @@ import com.streamworks.android.data.DiagnosticsShare
 import com.streamworks.android.data.UserPrefs
 import com.streamworks.android.data.PreferencesDecision
 import com.streamworks.android.data.PreferencesDocument
+import com.streamworks.android.data.PreferencesReply
 import com.streamworks.android.data.PreferencesSyncClient
 import com.streamworks.android.data.PreferencesUnauthorized
 import kotlinx.coroutines.async
+import com.streamworks.android.player.PlaybackProgress
+import com.streamworks.android.player.SharedProgress
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -60,6 +64,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -68,6 +73,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 import java.text.Normalizer
 import java.util.Locale
 
@@ -106,7 +113,7 @@ class CatalogViewModel internal constructor(
     private val indexClient = ChannelIndexClient(
         httpClient = repo.httpClient,
         baseUrl = { repo.controlRoom.url.value },
-        bearerToken = { repo.catalogCredentials.bearerToken() },
+        bearerToken = { repo.catalogCredentials.bearerToken(it) },
     )
 
     /**
@@ -194,6 +201,7 @@ class CatalogViewModel internal constructor(
             _endpointError.value = normalized.exceptionOrNull()?.message ?: "URL inválida"
             return@launch
         }
+        invalidatePreferences()
         syncJob?.cancelAndJoin()
         // Daqui até o fim da troca nenhuma sonda do índice sai: um clique em
         // "Verificar o índice de canais" mandaria o token novo ao endereço
@@ -203,8 +211,6 @@ class CatalogViewModel internal constructor(
         categoryPager.onServerChanged()
         filterOverride.value = null
         try {
-            // Token ou máquina nova: uma recusa anterior de favoritos não vale mais.
-            preferencesBlockedForToken = false
             if (token.isBlank() && normalized.getOrNull() != controlRoomUrl.value) {
                 repo.catalogCredentials.clear().onFailure {
                     _endpointError.value = "Não foi possível remover a credencial da máquina anterior"
@@ -212,7 +218,7 @@ class CatalogViewModel internal constructor(
                 }
             }
             if (token.isNotBlank()) {
-                val saved = repo.catalogCredentials.save(token)
+                val saved = repo.catalogCredentials.save(token, normalized.getOrDefault(""))
                 if (saved.isFailure) {
                     _endpointError.value = saved.exceptionOrNull()?.message ?: "Token inválido"
                     return@launch
@@ -221,6 +227,9 @@ class CatalogViewModel internal constructor(
             repo.controlRoom.save(raw, allowCleartext)
                 .onSuccess {
                     _endpointError.value = null
+                    // Token ou máquina nova: uma recusa anterior de favoritos não vale mais.
+                    preferencesBlockedForToken = false
+                    credentialGeneration++
                     DiagnosticsLogger.log(
                         "endpoint",
                         "control_room_saved",
@@ -232,6 +241,8 @@ class CatalogViewModel internal constructor(
         } finally {
             // Endereço ou token novos: o que se sabia do índice era do
             // servidor anterior; a sincronização pedida acima traz a sonda.
+            changingServer = false
+            SharedProgress.changes.value++
             indexCatalog.onServerChanged()
         }
     }
@@ -267,6 +278,7 @@ class CatalogViewModel internal constructor(
 
     /** Volta ao modo standalone e reconstrói do catálogo embarcado. */
     fun clearControlRoomUrl() = viewModelScope.launch {
+        invalidatePreferences()
         syncJob?.cancelAndJoin()
         indexCatalog.onServerChanging()
         indexLibrary.onServerChanged()
@@ -280,6 +292,8 @@ class CatalogViewModel internal constructor(
             DiagnosticsLogger.log("endpoint", "control_room_cleared")
             sync()
         } finally {
+            changingServer = false
+            SharedProgress.changes.value++
             indexCatalog.onServerChanged()
         }
     }
@@ -287,8 +301,18 @@ class CatalogViewModel internal constructor(
     /** HUB-F5-ANDROID: último resultado da sincronização de favoritos/recentes. */
     private val _preferencesSync = MutableStateFlow<String?>(null)
     val preferencesSync: StateFlow<String?> = _preferencesSync.asStateFlow()
+    private val playbackProgress = PlaybackProgress(app)
     private val preferencesMutex = Mutex()
+    private var changingServer = false
+    private var activePreferences: Job? = null
+
+    private suspend fun invalidatePreferences() {
+        changingServer = true
+        activePreferences?.cancelAndJoin()
+    }
     private var preferencesBlockedForToken = false
+    /** Sobe a cada troca de token ou de servidor; só muda na thread principal. */
+    private var credentialGeneration = 0
 
     /**
      * "Agora" e "a seguir" do canal, para o painel INFO/GUIDE do player. Sem
@@ -299,7 +323,7 @@ class CatalogViewModel internal constructor(
         val ids = guideIds(group)
         if (base.isBlank() || ids.isEmpty()) return GuideInfo.Unavailable
         return try {
-            pickGuide(RemoteHubClient(base) { repo.catalogCredentials.bearerToken() }.guide(ids), ids)
+            pickGuide(RemoteHubClient(base) { repo.catalogCredentials.bearerToken(base) }.guide(ids), ids)
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -313,7 +337,7 @@ class CatalogViewModel internal constructor(
     @Synchronized
     private fun guideClient(base: String): RemoteHubClient {
         railClient?.takeIf { it.first == base }?.let { return it.second }
-        return RemoteHubClient(base) { repo.catalogCredentials.bearerToken() }.also { railClient = base to it }
+        return RemoteHubClient(base) { repo.catalogCredentials.bearerToken(base) }.also { railClient = base to it }
     }
 
     /** Doze cartões × oito ids por canal ficam abaixo do limite de 200 do guia. */
@@ -342,39 +366,94 @@ class CatalogViewModel internal constructor(
      * localmente; 401/403 suspende novas tentativas até o token ser trocado.
      */
     fun syncPreferences() = viewModelScope.launch {
-        val base = controlRoomUrl.value
-        if (base.isBlank() || preferencesBlockedForToken) return@launch
         preferencesMutex.withLock {
+            // Lidos aqui, juntos: quem esperou a vez atrás de outro pedido não
+            // pode levar o servidor de antes de uma troca. No meio dela nada
+            // sai: a troca sincroniza ao terminar.
+            if (changingServer) return@withLock
+            val base = controlRoomUrl.value
+            val credential = credentialGeneration
+            activePreferences = coroutineContext[Job]
+            kotlinx.coroutines.withContext(Dispatchers.IO) { playbackProgress.prune(base) }
+            if (base.isBlank() || preferencesBlockedForToken) return@withLock
             runCatching {
-                val client = PreferencesSyncClient(base, { repo.catalogCredentials.bearerToken() })
-                val remote = PreferencesDocument.parse(client.fetch())
-                when (PreferencesDocument.decide(prefs.updatedAt.value, remote)) {
-                    PreferencesDecision.ADOPT_REMOTE -> {
-                        prefs.adoptRemote(remote.favorites, remote.history, remote.updatedAt)
-                        "Favoritos atualizados a partir do Hub"
-                    }
-                    PreferencesDecision.PUSH_LOCAL -> {
-                        val sent = client.push(
-                            PreferencesDocument.build(
-                                remote.raw, prefs.updatedAt.value, prefs.favorites.value, prefs.history.value,
-                            ),
-                        )
-                        val accepted = PreferencesDocument.parse(sent)
-                        if (accepted.updatedAt > prefs.updatedAt.value) {
-                            prefs.adoptRemote(accepted.favorites, accepted.history, accepted.updatedAt)
-                        }
-                        "Favoritos enviados ao Hub"
-                    }
-                    PreferencesDecision.IN_SYNC -> "Favoritos em dia com o Hub"
+                // Uma troca de servidor entre GET e POST não pode mandar a
+                // credencial nova para o endereço anterior.
+                val token = kotlinx.coroutines.withContext(Dispatchers.IO) { repo.catalogCredentials.bearerToken(base) }
+                val client = PreferencesSyncClient(base, { token })
+                val reply = client.fetch()
+                val (document, message) = reply.revision?.let { shareFavorites(client, base, reply) }
+                    ?: replaceFavorites(client, reply.document)
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    client.syncProgress(document, playbackProgress.forServer(base))
                 }
+                message
             }.onSuccess { message ->
                 _preferencesSync.value = message
                 DiagnosticsLogger.log("preferences", "synced")
             }.onFailure { error ->
-                if (error is PreferencesUnauthorized) preferencesBlockedForToken = true
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                // A recusa de um token ou servidor já trocado não vale para o atual.
+                if (error is PreferencesUnauthorized && credential == credentialGeneration) preferencesBlockedForToken = true
                 _preferencesSync.value = PublishedCatalogClient.requestFailureMessage(error, "Falha ao sincronizar favoritos")
                 DiagnosticsLogger.log("preferences", "sync_failed", mapOf("kind" to error.javaClass.simpleName))
             }
+        }
+    }
+
+    /** Junta as listas e só envia sobre a que acabou de ler; devolve o documento do servidor e o aviso. */
+    private suspend fun shareFavorites(
+        client: PreferencesSyncClient, server: String, first: PreferencesReply,
+    ): Pair<JsonObject, String> {
+        var reply = first
+        val before = prefs.favorites.value to prefs.history.value
+        repeat(PREFERENCE_ATTEMPTS) {
+            val remote = withContext(Dispatchers.Default) { PreferencesDocument.parse(reply.document) }
+            prefs.mergeRemote(server, remote)
+            val stamp = prefs.updatedAt.value
+            val favorites = prefs.favorites.value
+            val history = prefs.history.value
+            if (stamp <= remote.updatedAt) {
+                val same = before == favorites to history
+                return reply.document to if (same) "Favoritos em dia com o Hub" else "Favoritos atualizados a partir do Hub"
+            }
+            val payload = withContext(Dispatchers.Default) {
+                PreferencesDocument.build(remote.raw, stamp, favorites, history)
+            }
+            prefs.favoritesSending(server, favorites)
+            reply = client.push(payload, reply.revision)
+            if (reply.saved) {
+                prefs.favoritesSaved(server, favorites)
+                return reply.document to "Favoritos enviados ao Hub"
+            }
+        }
+        // Outro aparelho gravou a cada tentativa: a próxima sincronização continua daqui.
+        return reply.document to "Favoritos mudando em outro aparelho; nova tentativa em instantes"
+    }
+
+    /** Servidor até a 1.28.0, sem `revision`: a lista mais nova troca a outra. */
+    private suspend fun replaceFavorites(client: PreferencesSyncClient, document: JsonObject): Pair<JsonObject, String> {
+        prefs.forgetFavoritesRead()
+        val remote = withContext(Dispatchers.Default) { PreferencesDocument.parse(document) }
+        return when (PreferencesDocument.decide(prefs.updatedAt.value, remote)) {
+            PreferencesDecision.ADOPT_REMOTE -> {
+                prefs.adoptRemote(remote.favorites, remote.history, remote.updatedAt)
+                document to "Favoritos atualizados a partir do Hub"
+            }
+            PreferencesDecision.PUSH_LOCAL -> {
+                val stamp = prefs.updatedAt.value
+                val favorites = prefs.favorites.value
+                val history = prefs.history.value
+                val accepted = withContext(Dispatchers.Default) {
+                    val payload = PreferencesDocument.build(document, stamp, favorites, history)
+                    PreferencesDocument.parse(client.push(payload).document)
+                }
+                if (accepted.updatedAt > prefs.updatedAt.value) {
+                    prefs.adoptRemote(accepted.favorites, accepted.history, accepted.updatedAt)
+                }
+                accepted.raw to "Favoritos enviados ao Hub"
+            }
+            PreferencesDecision.IN_SYNC -> document to "Favoritos em dia com o Hub"
         }
     }
 
@@ -384,16 +463,32 @@ class CatalogViewModel internal constructor(
         PlaybackReporter.configure(
             app.filesDir,
             { controlRoomUrl.value },
-            { repo.catalogCredentials.bearerToken() },
+            { repo.catalogCredentials.bearerToken(it) },
             television = isTelevision(app),
         )
     }
 
-    init {
+    internal val libraryVisible = MutableStateFlow(false)
+
+    init { observePreferences() }
+
+    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+    private fun observePreferences() {
         // Mudança local de favoritos/recentes envia ao Hub com debounce; o
         // primeiro valor (estado carregado do disco) não dispara envio.
         viewModelScope.launch {
-            prefs.updatedAt.drop(1).debounce(2_000).collect { syncPreferences() }
+            kotlinx.coroutines.flow.merge(
+                prefs.updatedAt.drop(1).debounce(2_000).map { Unit },
+                SharedProgress.requests,
+                libraryVisible.flatMapLatest { visible ->
+                    kotlinx.coroutines.flow.flow {
+                        while (visible) {
+                            emit(Unit)
+                            kotlinx.coroutines.delay(60_000)
+                        }
+                    }
+                },
+            ).conflate().collect { syncPreferences().join() }
         }
     }
 
@@ -627,7 +722,7 @@ class CatalogViewModel internal constructor(
             // O cache não depende da credencial: lido em paralelo com o
             // Keystore, que no Android 7 da caixa MXQ atrasava a tela inicial.
             val cached = async { repo.loadCached() }
-            repo.catalogCredentials.refresh()
+            repo.catalogCredentials.refresh(controlRoomUrl.value)
             cached.await()
             // Mesmo com cache, atualiza em segundo plano para não perpetuar listas obsoletas.
             syncCatalog()
@@ -768,7 +863,7 @@ class CatalogViewModel internal constructor(
         pendingTitle = viewModelScope.launch {
             val current = try {
                 kotlinx.coroutines.withTimeoutOrNull(2500L) {
-                    RemoteHubClient(base) { repo.catalogCredentials.bearerToken() }.sourcesOfAny(ids)
+                    RemoteHubClient(base) { repo.catalogCredentials.bearerToken(base) }.sourcesOfAny(ids)
                 }.orEmpty()
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
@@ -882,6 +977,7 @@ class CatalogViewModel internal constructor(
 
 /** Curto para não parecer atraso, longo para absorver a rajada de teclas. */
 private const val SEARCH_DEBOUNCE_MS = 120L
+private const val PREFERENCE_ATTEMPTS = 3
 
 /** Busca e seções do ViewModel, independentes da Application e do ciclo de vida. */
 internal class CatalogResults {

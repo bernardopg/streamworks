@@ -1,0 +1,63 @@
+# Flatpak do StreamWorks Hub. Empacota o build do electron-builder
+# (`apps/hub/dist/linux-unpacked`), com o Python portátil dentro.
+# Use tools/build_flatpak.sh. Decisões e permissões: docs/platforms/flatpak.md.
+#
+# Não serve para a submissão ao Flathub, que exige compilar do código-fonte sem
+# rede e um manifesto escrito por uma pessoa.
+id: br.com.bebitterbebetter.streamworks
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+# Traz o Zypak, que mantém o sandbox do Chromium por cima do Flatpak.
+base: org.electronjs.Electron2.BaseApp
+base-version: "26.08"
+default-branch: stable
+command: streamworks-hub
+separate-locales: false
+
+finish-args:
+  # Playlists, streams, guia, capas e o backend em 127.0.0.1:8472.
+  - --share=network
+  # Memória compartilhada do X11; sem ela a janela fica lenta ou não abre.
+  - --share=ipc
+  - --socket=wayland
+  # Só vale quando a sessão não tem Wayland.
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  # GPU: composição da janela e decodificação de vídeo por VA-API.
+  - --device=dri
+
+modules:
+  - name: streamworks-hub
+    buildsystem: simple
+    build-options:
+      # Binários prontos do Electron e do CPython: não há símbolo a separar.
+      strip: false
+      no-debuginfo: true
+    build-commands:
+      - install -d /app/streamworks-hub
+      - cp -a hub/. /app/streamworks-hub/
+      # O Zypak ocupa o lugar deste binário, que exigiria setuid.
+      - rm -f /app/streamworks-hub/chrome-sandbox
+      - install -Dm755 streamworks-hub.sh /app/bin/streamworks-hub
+      - install -Dm644 -t /app/share/applications ${FLATPAK_ID}.desktop
+      - install -Dm644 -t /app/share/metainfo ${FLATPAK_ID}.metainfo.xml
+      - |
+        for icon in icons/*/apps/streamworks.png; do
+          size=$(basename "$(dirname "$(dirname "$icon")")")
+          install -Dm644 "$icon" "/app/share/icons/hicolor/$size/apps/${FLATPAK_ID}.png"
+        done
+    sources:
+      - type: dir
+        path: ../../apps/hub/dist/linux-unpacked
+        dest: hub
+      - type: dir
+        path: ../../assets/icons/hicolor
+        dest: icons
+      - type: file
+        path: streamworks-hub.sh
+      - type: file
+        path: br.com.bebitterbebetter.streamworks.desktop
+      # Cópia com a versão do package.json, feita por tools/build_flatpak.sh.
+      - type: file
+        path: ../../build/flatpak/br.com.bebitterbebetter.streamworks.metainfo.xml

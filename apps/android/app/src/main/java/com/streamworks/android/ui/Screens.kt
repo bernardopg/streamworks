@@ -81,6 +81,13 @@ fun StreamworksRoot(vm: CatalogViewModel, isInPip: Boolean = false) {
     val endpointError by vm.endpointError.collectAsStateWithLifecycle()
     val remoteDestination by vm.remoteDestination.collectAsStateWithLifecycle()
     val playback = rememberPlaybackController()
+    androidx.lifecycle.compose.LifecycleStartEffect(vm) {
+        vm.libraryVisible.value = true
+        onStopOrDispose {
+            vm.libraryVisible.value = false
+            playback.current?.saveProgress()
+        }
+    }
     val activity = LocalActivity.current
     val tvRoot = LocalFormFactor.current == FormFactor.TV
     BackHandler(enabled = !isInPip && nowPlaying != null) {
@@ -366,7 +373,8 @@ internal fun CatalogScreen(
     } else null
     val savedProgress = if (showcase && !overlayOpen) {
         val context = androidx.compose.ui.platform.LocalContext.current
-        androidx.compose.runtime.produceState(emptyMap<String, Float>(), recents) {
+        val version by com.streamworks.android.player.SharedProgress.changes.collectAsStateWithLifecycle()
+        androidx.compose.runtime.produceState(emptyMap<String, Float>(), recents, version) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val store = com.streamworks.android.player.PlaybackProgress(context)
                 recents.recentTitles(cinema = true).cards.mapNotNull { card ->

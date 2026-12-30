@@ -83,6 +83,7 @@ data class ChannelVariant(
     @kotlinx.serialization.Transient val countryRecorded: Boolean = true,
     /** Dados reais do addon, sem a qualidade presumida pelo player. */
     @kotlinx.serialization.Transient val addonLabel: String? = null,
+    @kotlinx.serialization.Transient val addonSource: com.streamworks.android.data.AddonSource? = null,
 )
 
 /** Grupo de canais (nome-base + variantes). Espelha /api/channel-groups. */
