@@ -6,62 +6,121 @@ import pytest
 from public_url import (
     INVALID,
     MaskedUrlError,
+    holds_mask,
     public_field,
     public_lines,
-    public_text,
     public_url,
     restore_field,
     restore_lines,
 )
 
 
+S = "SENTINELA"
+
+
 @pytest.mark.parametrize(
     ("url", "shown"),
     [
         ("https://a.test/x/lista.m3u", "https://a.test/x/lista.m3u"),
-        ("http://u:p@a.test:8080/x", "http://***@a.test:8080/x"),
-        ("http://u@a.test/x", "http://***@a.test/x"),
-        # O pipeline aceita ``?`` e ``#`` na senha: tudo antes da ``@`` some.
-        ("http://u:p?q#r@a.test/x", "http://***@a.test/x"),
-        (
-            "https://a.test/x?pass=1&qualquer=2",
-            "https://a.test/x?pass=***&qualquer=***",
-        ),
-        (
-            "https://a.test/x?a=1;b=2&vazio=&&k=v=w",
-            "https://a.test/x?a=***&vazio=&&k=***",
-        ),
-        ("https://a.test/x?soovalor", "https://a.test/x?***"),
-        ("https://a.test/x#mac=1", "https://a.test/x#***"),
+        ("http://a.test:8080", "http://a.test:8080"),
+        ("https://[2001:db8::1]:8443/x", "https://[2001:db8::1]:8443/x"),
+        ("https://a.test/@canal/x", "https://a.test/@canal/x"),
         ("https://a.test/x?", "https://a.test/x?"),
-        (" https://a.test/x?k=com espaço ", " https://a.test/x?k=***"),
+        ("https://a.test/x?&&", "https://a.test/x?&&"),
+        # usuário e senha
+        (f"http://u:{S}@a.test:8080/x", "http://***@a.test:8080/x"),
+        (f"http://{S}@a.test/x", "http://***@a.test/x"),
+        (f"http://u:{S}@[::1]:80/x?k={S}", "http://***@[::1]:80/x?k=***"),
+        (f"http://u:p@{S}@a.test/x", "http://***@a.test/x"),
+        (f"http://u%3A{S}%40a.test/x", "http://***@a.test/x"),
+        (f"http://u%253A{S}%2540a.test/x", "http://***@a.test/x"),
+        (f"http://u:{S}?q#r@a.test/x", "http://u:***?***#***"),
+        ("http://u:123?q@a.test/x", "http://u:***?***"),
+        (f"http://a.test:{S}/x", "http://a.test:***/x"),
+        (f"http://%53{S}/x", "http://***/x"),
+        # a autoridade acaba antes da consulta e do fragmento
+        (f"https://a.test?pass=x@{S}", "https://a.test?pass=***"),
+        (f"https://a.test#x@{S}", "https://a.test#***"),
+        (f"https://u:{S}\\@a.test/x", "https://u:***\\@a.test/x"),
+        # consulta
+        (f"https://a.test/x?qualquer={S}&b={S}", "https://a.test/x?qualquer=***&b=***"),
+        (f"https://a.test/x?k={S}&k={S}", "https://a.test/x?k=***&k=***"),
+        (f"https://a.test/x?{S}", "https://a.test/x?***"),
+        (f"https://a.test/x?{S};k=1", "https://a.test/x?***;k=***"),
+        (f"https://a.test/x?a=1;{S}", "https://a.test/x?a=***;***"),
+        (f"https://a.test/x?{S}=", "https://a.test/x?***"),
+        (f"https://a.test/x?{S}==", "https://a.test/x?***"),
+        (f"https://a.test/x?%2553{S}=1", "https://a.test/x?***"),
+        (f"https://a.test/x?k=%2525{S}", "https://a.test/x?k=***"),
+        (f" https://a.test/x?k=com {S} ", " https://a.test/x?k=***"),
+        # fragmento e opções de player
+        (f"https://a.test/x?k=1#{S}", "https://a.test/x?k=***#***"),
+        (f"https://a.test/x|User-Agent={S}", "https://a.test/x|User-Agent=***"),
+        (
+            f"https://a.test/x|User-Agent=a b&Cookie=k={S}",
+            "https://a.test/x|User-Agent=***&Cookie=***",
+        ),
+        (f"https://a.test/x|{S}", "https://a.test/x|***"),
+        (f"https://a.test|Cookie={S}", "https://a.test|Cookie=***"),
+        # no caminho: separador codificado e URL dentro de URL
+        (f"https://a.test/x%3Fk%3D{S}", "https://a.test/x***"),
+        (f"https://a.test/x%253Fk%253D{S}", "https://a.test/x***"),
+        (
+            f"https://a.test/p/https://u:{S}@b.test/x",
+            "https://a.test/p/https://***@b.test/x",
+        ),
+        (
+            f"https://a.test/p/https://{S}@b.test/x",
+            "https://a.test/p/https://***@b.test/x",
+        ),
+        (f"https://a.test/https%3A%2F%2Fu%3A{S}%40b", "https://a.test/https***"),
         ("/caminho/local", INVALID),
         ("", INVALID),
     ],
 )
 def test_public_url(url: str, shown: str) -> None:
-    assert public_url(url) == shown
-    if shown != INVALID:
-        assert public_url(shown) == shown
+    got = public_url(url)
+    assert S not in got
+    assert got == shown
+    if got != INVALID:
+        # Quem edita devolve este texto: a forma pública dele é ele mesmo.
+        assert public_url(got) == got and public_field(got) == got
 
 
-def test_text_and_fields() -> None:
-    assert public_text("veja https://u:p@a.test/x?k=1, ou a=b") == (
-        "veja https://***@a.test/x?k=*** ou a=b"
-    )
-    assert public_field("nota a=b") == "nota a=b"
-    assert public_field("https://a.test/?k=um dois") == "https://a.test/?k=***"
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        (f"veja https://a.test/l?k=x'{S}", "veja https://a.test/l?k=***"),
+        (f'a "https://u:{S}@a.test/l", b', 'a "https://***@a.test/l", b'),
+        (f"url=https://a.test/?k=<{S}>", "url=***"),
+        (f"u:{S}@a.test:8080/", "***@a.test:8080/"),
+        (f"{S}@a.test:8080", "***@a.test:8080"),
+        (f"proxy u:{S}@[::1]:1/x?k={S}", "proxy ***@[::1]:1/x?k=***"),
+        (f"a.test/l?k={S}", "a.test/l?k=***"),
+        (f"User-Agent={S}", "User-Agent=***"),
+        (f"nota com Cookie:{S} no meio", "nota com Cookie=*** no meio"),
+        (f"https://a.test/l nota u:{S}@b.test", "https://a.test/l nota ***@b.test"),
+        ("http=200 type=audio/x-mpegurl", "http=200 type=audio/x-mpegurl"),
+        ("siga @canal, 10:30 às 12:00", "siga @canal, 10:30 às 12:00"),
+    ],
+)
+def test_text_and_fields(text: str, shown: str) -> None:
+    assert public_field(text) == shown
+    assert public_field(shown) == shown
 
 
 def test_a_field_returns_only_when_untouched() -> None:
     saved = "https://u:p@a.test/x?pass=1"
     assert restore_field(" https://***@a.test/x?pass=*** ", saved) == saved
     assert restore_field("https://novo.test/x", saved) == "https://novo.test/x"
-    assert restore_field("*** sem endereço", saved) == "*** sem endereço"
+    for note in ("*** sem endereço", "#***** topo *****", "nota (***)"):
+        assert not holds_mask(note) and restore_field(note, saved) == note
+    assert restore_field("***@a.test:1", "u:p@a.test:1") == "u:p@a.test:1"
     for value, stored in (
         ("https://***@outro.test/x?pass=***", saved),
         ("https://***@a.test/x?pass=***&mais=1", saved),
         ("https://***@a.test/x?pass=***", None),
+        ("***@outro.test:1", "u:p@a.test:1"),
     ):
         with pytest.raises(MaskedUrlError, match="endereço completo"):
             restore_field(value, stored)
@@ -71,14 +130,14 @@ SAVED = """# Fontes
 a|https://h.test/l.m3u?pass=da-a|g|nota
 b|https://h.test/l.m3u?pass=da-b|g|
 # c|http://u:p@c.test/l|g|desligada\r
-aberta|https://livre.test/l|g|a=b
+aberta|https://livre.test/l|g|texto livre
 """
 
 
 def test_lines_round_trip_with_moves_renames_and_notes() -> None:
     shown = public_lines(SAVED)
     assert "da-a" not in shown and "u:p" not in shown
-    assert "aberta|https://livre.test/l|g|a=b\n" in shown and "\r\n" in shown
+    assert "aberta|https://livre.test/l|g|texto livre\n" in shown and "\r\n" in shown
     assert restore_lines(shown, SAVED) == SAVED
     # Ordem trocada, uma apagada, uma com nota nova e uma religada.
     first, a, b, c, free = shown.splitlines(keepends=True)
@@ -106,23 +165,48 @@ def test_lines_refuse_what_they_cannot_prove(line: str) -> None:
         restore_lines(f"# topo\n{line}\n", SAVED)
 
 
-def test_repeated_name_needs_every_copy() -> None:
-    saved = "x|https://h.test/?k=1|g\nx|https://h.test/?k=2|g\n"
-    shown = public_lines(saved)
-    assert restore_lines(shown, saved) == saved
-    with pytest.raises(MaskedUrlError):
-        restore_lines(shown.splitlines(keepends=True)[0], saved)
-    same = "x|https://h.test/?k=1|g\nx|https://h.test/?k=1|g\n"
-    one = public_lines(same).splitlines(keepends=True)[0]
-    assert restore_lines(one * 3, same) == same.splitlines(keepends=True)[0] * 3
+DOUBLE = (
+    "x|https://h.test/?k=um|g1|primeira\n"
+    "x|https://h.test/?k=dois|g2|segunda\n"
+    "y|https://h.test/y|g|\n"
+)
 
 
-def test_source_reference_keeps_identity_and_is_stable() -> None:
+def test_repeated_entries_keep_their_own_credential() -> None:
+    first, second, other = public_lines(DOUBLE).splitlines(keepends=True)
+    assert restore_lines(first + second + other, DOUBLE) == DOUBLE
+    # Mexer em outra linha, ou entre as duas, não muda a ordem delas.
+    assert restore_lines(other + first + "# nota\n" + second, DOUBLE).count("k=um") == 1
+    for edited in (
+        second + first + other,
+        first + other,
+        second + other,
+        first + first + other,
+        first.replace("g1", "g2") + second.replace("g2", "g1") + other,
+        first.replace("primeira", "outra") + second + other,
+    ):
+        with pytest.raises(MaskedUrlError, match="linha 1: há mais de uma entrada 'x'"):
+            restore_lines(edited, DOUBLE)
+
+
+def test_entries_equal_in_everything_may_pass() -> None:
+    twins = "x|https://h.test/?k=um|g\nx|https://h.test/?k=dois|g\n"
+    assert restore_lines(public_lines(twins), twins) == twins
+    same = "x|https://h.test/?k=1|g\n"
+    assert restore_lines(public_lines(same) * 3, same * 2) == same * 3
+
+
+def test_source_reference_comes_only_from_the_whole_url() -> None:
     from iptv_catalog import source_url_ref
 
     one, two = (source_url_ref(f"https://a.test/l?pass={n}") for n in ("um", "dois"))
     assert one != two and one.startswith("https://a.test/l?pass=***#source-ref=")
-    # O cache de ingestão devolve a referência que recebeu.
-    assert source_url_ref(one) == one
     assert source_url_ref("https://A.test/l") == "https://a.test/l"
     assert source_url_ref("/raw/a.m3u") == INVALID
+    # Um fragmento com cara de referência é só parte da URL recebida.
+    fake = "#source-ref=" + "0" * 24
+    forged = {
+        source_url_ref(f"https://a.test/l?pass={n}{fake}") for n in ("um", "dois")
+    }
+    assert len(forged | {one, two}) == 4
+    assert not any(ref.endswith("0" * 24) for ref in forged)

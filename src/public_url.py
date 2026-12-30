@@ -1,9 +1,11 @@
 """A URL como pode aparecer em API, relatório e catálogo.
 
-Uma fonte pode levar credencial em ``usuario:senha@`` ou em qualquer parâmetro
-da consulta, com o nome que o painel escolheu. A forma pública troca as duas
-partes e o fragmento por ``***`` sem depender do nome do parâmetro. O caminho
-fica visível: credencial no caminho (``/usuario/senha/``) não dá para reconhecer.
+Uma fonte pode levar credencial em ``usuario:senha@``, em qualquer parâmetro da
+consulta, no fragmento ou nas opções ``|Cabeçalho=valor`` dos players. A forma
+pública troca tudo isso por ``***`` sem depender de lista de nomes. Na dúvida,
+mascara: esconder um valor inofensivo só atrapalha a leitura, e quem edita o
+recebe de volta (``restore_field``). O caminho fica visível: credencial no
+caminho (``/usuario/senha/``) não dá para reconhecer.
 
 A máscara apaga a diferença entre duas URLs que só mudam na consulta. Quem
 precisa distingui-las usa o fingerprint da URL original, nunca este texto.
@@ -12,17 +14,30 @@ precisa distingui-las usa o fingerprint da URL original, nunca este texto.
 from __future__ import annotations
 
 import re
-from collections import Counter
 
 MASK = "***"
 INVALID = "<url-invalida>"
-#: O usuário vai até a última ``@`` antes do caminho, como o pipeline o lê.
-_PARTS = re.compile(
-    r"(\s*[a-z][a-z0-9+.-]*://)([^/]*@)?([^?#]*)(?:\?([^#]*))?(?:#(.*))?",
-    re.IGNORECASE | re.DOTALL,
+_SCHEME = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
+#: Fim da autoridade. ``\`` vale ``/`` para navegador e player.
+_AUTHORITY_END = re.compile(r"[/\\?#|]")
+_AT = re.compile(r"@|%(?:25)*40", re.IGNORECASE)
+_HOST_PORT = re.compile(r"(\[[^\]]*\]|[^:]*)(?::(.*))?", re.DOTALL)
+#: No caminho: ``?``, ``#``, ``|`` ou ``://`` codificados, uma ou mais vezes.
+_ENCODED_BREAK = re.compile(
+    r"%(?:25)*(?:3f|23|7c)|%(?:25)*3a%(?:25)*2f%(?:25)*2f", re.IGNORECASE
 )
-_STARTS_WITH_SCHEME = re.compile(r"\s*[a-z][a-z0-9+.-]*://", re.IGNORECASE)
-_URL_IN_TEXT = re.compile(r"[a-z][a-z0-9+.-]*://[^\s\"'<>|]+", re.IGNORECASE)
+#: No caminho: ``usuario:senha@`` de outra URL, ou o que vier depois de ``//``.
+_NESTED_LOGIN = re.compile(r"[^/\s]*:[^/\s]*@|(?<=//)[^/\s]*@")
+#: Só um nome comum aparece. ``?token`` e ``?dG9rZW4=`` são o valor.
+_PARAMETER_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.\[\]-]{0,31}")
+#: Coluna ``User-Agent=...`` que sobra de uma URL com opções de player.
+_OPTION = re.compile(r"\s*[A-Za-z][A-Za-z0-9-]*=\S.*", re.DOTALL)
+_SECRET_WORD = re.compile(
+    r"(?:user-?agent|referr?er|cookie|(?:proxy-)?authorization|token|pass(?:word)?"
+    r"|senha|secret|api_?key|key|auth)[=:].+",
+    re.IGNORECASE,
+)
+_MASK_FORM = re.compile(r"(?<!\*)\*\*\*@|[=?#&;|:/](?<!\*)\*\*\*(?!\*)|^\s*\*\*\*\s*$")
 
 
 class MaskedUrlError(ValueError):
@@ -36,46 +51,105 @@ class MaskedUrlError(ValueError):
 
 
 def _parameter(text: str) -> str:
-    name, separator, value = text.partition("=")
-    if separator:
-        return f"{name}={MASK if value else ''}"
-    # Sem ``=`` o texto inteiro é o valor (``?token``).
-    return MASK if name else ""
+    name, _separator, value = text.partition("=")
+    # ``abc==`` é um valor em base64, e não o parâmetro ``abc``.
+    if value.strip("=") and _PARAMETER_NAME.fullmatch(name):
+        return f"{name}={MASK}"
+    return MASK if text else ""
+
+
+def _parameters(text: str) -> str:
+    return "".join(
+        part if index % 2 else _parameter(part)
+        for index, part in enumerate(re.split(r"([&;|])", text))
+    )
+
+
+def _authority(text: str, tail: str) -> str:
+    user = ""
+    for separator in _AT.finditer(text):
+        user, text_after = f"{MASK}@", text[separator.end() :]
+    if user:
+        text = text_after
+    match = _HOST_PORT.fullmatch(text)
+    assert match is not None
+    host, port = match.groups()
+    if "%" in host and not host.startswith("["):
+        host = MASK
+    if port:
+        # ``u:123?resto@host``: a senha tinha ``?``, e isto não era uma porta.
+        first = re.match(r"[^/\\]*", tail)
+        split_login = not user and first is not None and _AT.search(first[0])
+        port = MASK if split_login or not port.isascii() or not port.isdigit() else port
+    return user + host + ("" if port is None else f":{port}")
+
+
+def _path(text: str) -> str:
+    if broken := _ENCODED_BREAK.search(text):
+        text = text[: broken.start()] + MASK
+    return _NESTED_LOGIN.sub(f"{MASK}@", text)
 
 
 def public_url(url: str) -> str:
     """``url`` sem credencial; :data:`INVALID` se o texto não é uma URL."""
-    match = _PARTS.fullmatch(url)
-    if match is None:
+    start = _SCHEME.match(url.lstrip())
+    if start is None:
         return INVALID
-    scheme, user, place, query, fragment = match.groups()
-    shown = f"{scheme}{f'{MASK}@' if user else ''}{place}"
-    if query is not None:
-        shown += "?" + "&".join(map(_parameter, query.split("&")))
-    if fragment:
-        shown += f"#{MASK}"
-    return shown
+    begin = len(url) - len(url.lstrip()) + start.end()
+    rest = url[begin:]
+    end = _AUTHORITY_END.search(rest)
+    authority, tail = (rest[: end.start()], rest[end.start() :]) if end else (rest, "")
+    shown = url[:begin] + _authority(authority, tail)
+    split = re.search(r"[?#|]", tail)
+    if split is None:
+        return shown + _path(tail)
+    shown += _path(tail[: split.start()]) + split[0]
+    values = tail[split.end() :]
+    if split[0] == "?":
+        query, mark, fragment = values.partition("#")
+        return shown + _parameters(query) + mark + (MASK if fragment else "")
+    if split[0] == "|":
+        return shown + _parameters(values)
+    return shown + (MASK if values else "")
+
+
+def _token(text: str) -> str:
+    if scheme := _SCHEME.search(text):
+        before = text[: scheme.start()]
+        return (_token(before) if before else "") + public_url(text[scheme.start() :])
+    login = re.search(r"[^@]@[^@]|%(?:25)*40", text, re.IGNORECASE)
+    if login or re.search(r"\?.*=", text):
+        return public_url(f"x://{text}")[4:]
+    if _SECRET_WORD.fullmatch(text):
+        return re.split(r"[=:]", text, maxsplit=1)[0] + f"={MASK}"
+    return text
 
 
 def public_text(text: str) -> str:
-    """Texto livre (nota, mensagem de erro) com as URLs na forma pública."""
-    return _URL_IN_TEXT.sub(lambda match: public_url(match[0]), text)
+    """Texto livre (nota, mensagem de erro) com o que parece credencial oculto."""
+    return re.sub(r"\S+", lambda match: _token(match[0]), text)
 
 
 def public_field(value: str) -> str:
-    """Um campo ou coluna: a URL inteira, com espaço e tudo, ou texto livre."""
-    if _STARTS_WITH_SCHEME.match(value):
-        return public_url(value)
+    """Um campo ou coluna inteira: endereço, opção de player ou texto livre."""
+    if _SCHEME.match(value.lstrip()):
+        # Uma URL com espaço vai até o fim do campo; o texto depois dela também.
+        return public_text(public_url(value))
+    if _OPTION.fullmatch(value) and " " not in value.strip():
+        return value.partition("=")[0] + f"={MASK}"
     return public_text(value)
 
 
-def masked(value: object) -> bool:
-    return isinstance(value, str) and MASK in value and "://" in value
+def holds_mask(value: object) -> bool:
+    """O texto traz a máscara, e não só asteriscos de uma nota?"""
+    if not isinstance(value, str) or MASK not in value:
+        return False
+    return "://" in value or _MASK_FORM.search(value) is not None
 
 
 def restore_field(value: str, saved: object) -> str:
     """O valor gravado, se ``value`` é exatamente a forma pública dele."""
-    if not masked(value):
+    if not holds_mask(value):
         return value
     if isinstance(saved, str) and public_field(saved).strip() == value.strip():
         return saved
@@ -92,11 +166,15 @@ def _columns(line: str) -> tuple[str, list[str], str]:
     return columns[0].strip("# \t"), columns, line[len(body) :]
 
 
+def _public_line(columns: list[str]) -> str:
+    return "|".join(map(public_field, columns))
+
+
 def public_lines(text: str) -> str:
     shown = []
     for line in text.splitlines(keepends=True):
         _name, columns, ending = _columns(line)
-        shown.append("|".join(map(public_field, columns)) + ending)
+        shown.append(_public_line(columns) + ending)
     return "".join(shown)
 
 
@@ -104,38 +182,48 @@ def restore_lines(text: str, saved: str) -> str:
     """Repõe as credenciais de um arquivo editado a partir da forma pública.
 
     A linha pode mudar de lugar, de nome ou de nota. Duas entradas com a mesma
-    forma pública são distinguidas pelo nome; sem certeza, a edição é recusada.
+    forma pública são distinguidas pelo nome. Se o nome também é o mesmo, só a
+    sequência intocada delas prova qual credencial é de quem.
     """
     Key = tuple[str, int, str]
-    by_entry: dict[Key, list[str]] = {}
+    by_entry: dict[Key, list[tuple[str, str]]] = {}
     by_form: dict[str, set[str]] = {}
     for line in saved.splitlines():
         name, columns, _ending = _columns(line)
+        shown = _public_line(columns).strip()
         for index, column in enumerate(columns):
             form = public_field(column).strip()
-            if form != column.strip():
-                by_entry.setdefault((name, index, form), []).append(column)
+            if holds_mask(form):
+                by_entry.setdefault((name, index, form), []).append((column, shown))
                 by_form.setdefault(form, set()).add(column)
     lines = [_columns(line) for line in text.splitlines(keepends=True)]
-    wanted: Counter[Key] = Counter(
-        (name, index, column.strip())
-        for name, columns, _ending in lines
-        for index, column in enumerate(columns)
-        if masked(column)
-    )
-    used: Counter[Key] = Counter()
+    sent: dict[Key, list[str]] = {}
+    for name, columns, _ending in lines:
+        whole = "|".join(columns).strip()
+        for index, column in enumerate(columns):
+            if holds_mask(column):
+                sent.setdefault((name, index, column.strip()), []).append(whole)
+    used: dict[Key, int] = {}
     result = []
     for number, (name, columns, ending) in enumerate(lines, start=1):
         for index, column in enumerate(columns):
-            if not masked(column):
+            if not holds_mask(column):
                 continue
             key = (name, index, column.strip())
-            same_entry = by_entry.get(key, [])
+            entries = by_entry.get(key, [])
             same_form = by_form.get(key[2], set())
-            if len(set(same_entry)) == 1 or len(same_entry) == wanted[key]:
-                columns[index] = same_entry[min(used[key], len(same_entry) - 1)]
-                used[key] += 1
-            elif not same_entry and len(same_form) == 1:
+            if len({raw for raw, _shown in entries}) == 1:
+                columns[index] = entries[0][0]
+            elif entries and sent[key] == [shown for _raw, shown in entries]:
+                position = used.get(key, 0)
+                columns[index] = entries[position][0]
+                used[key] = position + 1
+            elif entries:
+                raise MaskedUrlError(
+                    f"linha {number}: há mais de uma entrada '{name}' com este "
+                    "endereço, e a ordem, a quantidade ou o texto delas mudou; "
+                )
+            elif len(same_form) == 1:
                 (columns[index],) = same_form
             else:
                 raise MaskedUrlError(f"linha {number}: ")

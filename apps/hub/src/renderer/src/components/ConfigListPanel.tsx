@@ -282,7 +282,7 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
         if (!res.ok) throw new Error(res.error ?? 'Falha ao salvar')
         passed.push(label)
         restored ||= res.action === 'add'
-        if (item) undo.push(action.action === 'delete' ? { action: 'restore', id: item.id } : {
+        if (item) undo.push(action.action === 'delete' ? { action: 'restore', id: item.id, op: res.op } : {
           action: 'state', id: item.id, state: item.state,
           ...(item.state === 'quarantine' && { reason: item.reason }),
         })
@@ -302,26 +302,30 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
     setBusy(false)
   }
 
-  const run = useCallback(async (actions: ConfigItemAction[], done: string, undo?: ConfigItemAction[]) => {
+  const run = useCallback(async (actions: ConfigItemAction[], done: string) => {
+    let undo: ConfigItemAction[] | undefined
     setBusy(true)
     setActionError(null)
     try {
       let revision = data?.revision
       let id: string | undefined
+      let op: string | undefined
       for (const action of actions) {
         const request = id ? { ...action, id } : action
         const res = await applyConfigItem(kind, revision ? { ...request, revision } : request)
         revision = res.revision
         id = res.id ?? request.id
         if (!res.ok) throw new Error(res.error ?? 'Falha ao salvar')
+        if (action.action === 'update' || action.action === 'delete') op = res.op
       }
-      if (!undo && id) {
+      if (actions[0].action === 'delete') undo = [{ action: 'restore', id: actions[0].id, op }]
+      else if (id) {
         const original = data?.items.find(item => item.id === actions[0].id)
         if (actions[0].action === 'add') undo = [{ action: 'delete', id }]
         else if (original) {
           undo = []
           if (actions.some(a => a.action === 'state')) undo.push({ action: 'state', id, state: original.state, reason: original.reason })
-          if (actions.some(a => a.action === 'update')) undo.push({ action: 'restore', id })
+          if (actions.some(a => a.action === 'update')) undo.push({ action: 'restore', id, op })
         }
       }
       setSelected([])
@@ -520,7 +524,7 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
           error={actionError}
           onClose={() => { setEditing(null); setActionError(null) }}
           onSubmit={actions => void run(actions, editing === 'new' ? 'Item adicionado.' : 'Alterações salvas.')}
-          onDelete={item => void run([{ action: 'delete', id: item.id }], `${itemLabel(kind, item)} apagado.`, [{ action: 'restore', id: item.id }])}
+          onDelete={item => void run([{ action: 'delete', id: item.id }], `${itemLabel(kind, item)} apagado.`)}
         />
       )}
     </div>

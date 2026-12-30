@@ -741,7 +741,7 @@ import runtime_config  # noqa: E402
 from public_url import (  # noqa: E402
     MASK,
     MaskedUrlError,
-    masked,
+    holds_mask,
     public_field,
     public_lines,
     restore_lines,
@@ -10373,7 +10373,7 @@ def make_handler(
 
                 if parsed.path in ("/api/runtime-settings", "/api/secrets"):
                     try:
-                        with runtime_config.write_lock:
+                        with runtime_config.locked(CONFIG_DIR):
                             result = _save_runtime(parsed.path, payload)
                     except (OSError, ValueError):
                         result = {
@@ -10390,18 +10390,18 @@ def make_handler(
 
                 if parsed.path == "/api/config-items":
                     try:
-                        result, operation = config_entities.apply_public(
+                        result = config_entities.apply_public(
                             str(payload.get("kind", "")).strip(),
                             CONFIG_DIR,
                             payload,
                             data_dir=DATA_DIR,
+                            record=config_sync.record_item,
                         )
                     except config_entities.ConfigItemError as exc:
                         json_response(
                             self, {"ok": False, "error": str(exc)}, status=400
                         )
                         return
-                    config_sync.record_item(DATA_DIR, result["kind"], operation)
                     json_response(self, result)
                     return
 
@@ -10563,8 +10563,6 @@ def _config_items_payload(kind: str) -> dict:
 
 #: Token da playlist do gateway, no caminho de ``remote_playlist.url``.
 _GATEWAY_TOKEN_RE = re.compile(r"(?<=/p/)[^/?#]+")
-#: ``usuário:senha@host:porta`` sem esquema, aceito nos campos de proxy.
-_BARE_LOGIN_RE = re.compile(r"^[^\s/@:]+:[^\s/@]*@(?=[^\s/@]+$)")
 #: Listas de texto com URL. Filtro e host bloqueado não são endereço.
 _URL_CONFIGS = frozenset({"sources", "epgs"})
 
@@ -10576,9 +10574,7 @@ def _mask_settings(value: object) -> object:
     if isinstance(value, list):
         return [_mask_settings(item) for item in value]
     if isinstance(value, str):
-        if "://" in value:
-            return _GATEWAY_TOKEN_RE.sub(MASK, public_field(value))
-        return _BARE_LOGIN_RE.sub(f"{MASK}@", value)
+        return _GATEWAY_TOKEN_RE.sub(MASK, public_field(value))
     return value
 
 
@@ -10587,7 +10583,7 @@ def _has_mask(value: object) -> bool:
         return any(map(_has_mask, value.values()))
     if isinstance(value, list):
         return any(map(_has_mask, value))
-    return isinstance(value, str) and (masked(value) or value.startswith(f"{MASK}@"))
+    return holds_mask(value)
 
 
 def _unmask_settings(value: object, saved: object) -> object:
@@ -10686,15 +10682,15 @@ def _save_config(name: str, content: object, fmt_hint: str | None = None) -> dic
     Ler o valor gravado, repor a credencial e escrever é uma operação só: sem a
     trava, a gravação que leu antes devolvia a senha antiga por cima da nova.
     """
-    with runtime_config.write_lock:
+    entry = EDITABLE_CONFIGS.get(name)
+    if entry is None:
+        return {"ok": False, "error": "config desconhecida ou nao editavel"}
+    with runtime_config.locked(entry[0].parent):
         return _save_config_locked(name, content)
 
 
 def _save_config_locked(name: str, content: object) -> dict:
-    entry = EDITABLE_CONFIGS.get(name)
-    if entry is None:
-        return {"ok": False, "error": "config desconhecida ou nao editavel"}
-    path, fmt = entry
+    path, fmt = EDITABLE_CONFIGS[name]
     if fmt == "json":
         # Valida que serializa e re-grava com indentação estável.
         if isinstance(content, str):
@@ -10725,7 +10721,6 @@ def _save_config_locked(name: str, content: object) -> dict:
                 return {"ok": False, "error": err}
         text = content if content.endswith("\n") else content + "\n"
 
-    path.parent.mkdir(parents=True, exist_ok=True)
     before = config_sync.digest(path)
     config_entities._write_lines(path, [text])
     config_sync.record_file(DATA_DIR, name, before, text)
@@ -11318,6 +11313,7 @@ def main() -> int:
     _server_shutting_down.clear()
     boot_started = time.monotonic()
     iptv_events.prune()
+    config_entities.protect_copies(CONFIG_DIR, DATA_DIR)
 
     ensure_dashboard()
     mpv = MpvController(MPV_SOCKET)

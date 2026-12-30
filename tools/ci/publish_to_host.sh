@@ -208,7 +208,7 @@ if [ -n "$REMOTE_CONFIG" ] && [ -n "$CONFIG_DIR" ] && [ -d "$CONFIG_DIR" ]; then
   # --ignore-missing-args, e o aviso acima sairia em todo batimento.
   if [ -z "$(find "$changes/pending" -name '*.json' -print -quit)" ] &&
     "${SSH[@]}" "$HOST" "mkdir -p '${remote_changes}/pending' && test -z \"\$(find '${remote_changes}' -path '*/pending/*.json' -print -quit)\""; then
-    "${RSYNC[@]}" --exclude '*.bak*' "${CONFIG_DIR}/" "${HOST}:${REMOTE_CONFIG}/"
+    "${RSYNC[@]}" --exclude '*.bak*' --exclude '.config.lock' "${CONFIG_DIR}/" "${HOST}:${REMOTE_CONFIG}/"
     if [ -f "$changes/results.json" ]; then
       "${RSYNC[@]}" "$changes/results.json" "${HOST}:${remote_changes}/"
     fi

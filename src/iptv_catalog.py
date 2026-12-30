@@ -27,7 +27,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import channel_families
 from iptv_slug import lookup_slugs as channel_lookup_slugs
-from public_url import INVALID, public_text, public_url
+from public_url import INVALID, MASK, public_text, public_url
 
 
 _DEFAULT_PORTS = {"http": 80, "https": 443, "rtmp": 1935, "rtmps": 1935}
@@ -41,7 +41,6 @@ CATALOG_SCHEMA_VERSION = 5
 # CatalogStore._drop_redundant_indexes.
 _REDUNDANT_INDEXES = ("idx_validation_run_variant", "idx_stream_variants_stream")
 _QUICK_CHECKED_CATALOGS: set[Path] = set()
-_SOURCE_REF = re.compile(r"#source-ref=[0-9a-f]{24}$")
 _URL_IN_METADATA = re.compile(r"(?:https?|rtmps?)://[^\s\"']+", re.IGNORECASE)
 
 
@@ -195,11 +194,10 @@ def source_url_ref(url: str) -> str:
     """A fonte no catálogo: forma pública e, se algo foi mascarado, a identidade.
 
     O sufixo vem da URL original. Sem ele, duas fontes de mesmo nome que só
-    diferem na consulta virariam a mesma linha.
+    diferem na consulta virariam a mesma linha. ``url`` é sempre a original: um
+    ``#source-ref=`` que venha nela é só um fragmento, e não uma referência.
     """
     url = url.strip()
-    if known := _SOURCE_REF.search(url):
-        return public_url(url[: known.start()]) + known.group()
     shown = public_url(url)
     if shown == INVALID or shown == url:
         return sanitize_url(url)
@@ -2043,7 +2041,7 @@ class CatalogStore:
         if cached is not None:
             return cached
         payload = json.dumps(metadata or {}, ensure_ascii=False, sort_keys=True)
-        if _SOURCE_REF.search(sanitized_ref):
+        if "#source-ref=" in sanitized_ref:
             # A linha da forma antiga vira esta: mantém o histórico da fonte e
             # tira do banco o valor que ela ainda mostrava.
             self.connection.execute(
@@ -2065,15 +2063,24 @@ class CatalogStore:
         return source_id
 
     def hide_retired_sources(self) -> None:
-        """Mascara a URL das fontes que já saíram da configuração."""
+        """Mascara a URL das fontes que já saíram da configuração.
+
+        A forma antiga reescrevia a consulta: ``?segredo`` virou ``segredo=``.
+        Não dá mais para separar nome de valor, então a consulta inteira some.
+        Ela também tirava o fragmento, e só a forma nova tem ``#``.
+        """
         rows = self.connection.execute(
             "SELECT source_id,url_ref FROM sources "
-            "WHERE url_ref LIKE '%?%' AND url_ref NOT LIKE '%#source-ref=%'"
+            "WHERE url_ref LIKE '%?%' AND url_ref NOT LIKE '%#%'"
         ).fetchall()
         for source_id, url_ref in rows:
             self.connection.execute(
                 "UPDATE OR IGNORE sources SET url_ref=? WHERE source_id=?",
-                (source_url_ref(str(url_ref)), source_id),
+                (
+                    f"{public_url(url_ref.partition('?')[0])}?{MASK}"
+                    f"#source-ref={_fingerprint(url_ref)}",
+                    source_id,
+                ),
             )
 
     def _variant_id(self, url: str) -> int:
@@ -2319,6 +2326,8 @@ class CatalogStore:
     ) -> bool:
         """Reutiliza ingestão equivalente; nenhum resultado de playback é copiado.
 
+        ``previous_ref`` e ``target_ref`` já são referências (``source_url_ref``).
+
         O chamador verifica conteúdo/semântica e mantém a transação. A origem
         precisa estar completa em um run terminal da mesma configuração.
         """
@@ -2334,8 +2343,6 @@ class CatalogStore:
         ):
             return False
         names = tuple(source_names or ())
-        previous_ref = source_url_ref(previous_ref)
-        target_ref = source_url_ref(target_ref)
         scope = "o.run_id=? AND s.url_ref=?"
         args: tuple[object, ...] = (previous_run_id, previous_ref)
         if names:

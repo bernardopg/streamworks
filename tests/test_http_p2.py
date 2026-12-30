@@ -855,7 +855,10 @@ def _check_fetch_reports(project_env, monkeypatch, base: str) -> None:
     run = PipelineRun("run-1", "2026-12-30T00:00:00", "cfg")
     with CatalogStore(database) as catalog:
         # Como as versões anteriores gravavam: uma fonte ativa e uma retirada.
-        for name, url in (("mesma", urls[0]), ("retirada", gone)):
+        # ``?senha-solta`` virou ``senha-solta=`` nessa forma.
+        loose = (f"{path}?senha-solta", f"{path}?senha-x;k=1", f"{path}?a=1&senha-y")
+        retired = [(f"retirada-{n}", url) for n, url in enumerate((gone, *loose))]
+        for name, url in (("mesma", urls[0]), *retired):
             catalog.connection.execute(
                 "INSERT INTO sources(name,url_ref,source_group) VALUES(?,?,'g')",
                 (name, sanitize_url(url)),

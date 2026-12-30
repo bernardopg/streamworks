@@ -124,12 +124,13 @@ describe('ConfigListPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Apagar' }))
     await user.click(screen.getByRole('button', { name: 'Não' }))
     await user.click(screen.getByRole('button', { name: 'Apagar' }))
+    api.applyConfigItem.mockResolvedValueOnce({ ok: true, action: 'delete', id: 'br-ruim', op: 'op-1' })
     await user.click(screen.getByRole('button', { name: 'Sim, apagar' }))
     expect(api.applyConfigItem).toHaveBeenCalledWith('sources', { action: 'delete', id: 'br-ruim' })
     // Só a identidade: o servidor recria o item pelo registro de auditoria.
     api.applyConfigItem.mockResolvedValueOnce({ ok: true, action: 'add', id: 'br-ruim' })
     await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
-    expect(api.applyConfigItem).toHaveBeenLastCalledWith('sources', { action: 'restore', id: 'br-ruim' })
+    expect(api.applyConfigItem).toHaveBeenLastCalledWith('sources', { action: 'restore', id: 'br-ruim', op: 'op-1' })
     expect(await screen.findByText('Item restaurado no fim da lista.')).toBeInTheDocument()
   })
 
@@ -161,7 +162,7 @@ describe('ConfigListPanel', () => {
 it('confirma o lote, continua após falha e restaura somente os apagados', async () => {
   const user = userEvent.setup()
   api.getConfigItems.mockResolvedValue(response(sources))
-  api.applyConfigItem.mockReset().mockRejectedValueOnce(new Error('conflito')).mockResolvedValue({ ok: true })
+  api.applyConfigItem.mockReset().mockRejectedValueOnce(new Error('conflito')).mockResolvedValue({ ok: true, op: 'op-2' })
   const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
   render(<ConfigListPanel kind="sources" backendReady />)
   await user.click(await screen.findByLabelText('Selecionar página'))
@@ -172,7 +173,7 @@ it('confirma o lote, continua após falha e restaura somente os apagados', async
   expect(screen.getByRole('status')).toHaveTextContent('br-ruim')
   await user.click(screen.getByText('Desfazer'))
   expect(api.applyConfigItem).toHaveBeenCalledTimes(3)
-  expect(api.applyConfigItem.mock.calls[2][1]).toEqual({ action: 'restore', id: 'br-ruim' })
+  expect(api.applyConfigItem.mock.calls[2][1]).toEqual({ action: 'restore', id: 'br-ruim', op: 'op-2' })
   confirm.mockRestore()
 })
 
@@ -226,7 +227,7 @@ it('edita uma fonte com credencial sem pedir nem inventar a senha', async () => 
   const user = userEvent.setup()
   const url = 'https://***@painel.test/lista.m3u?pass=***'
   api.getConfigItems.mockResolvedValue(response([{ ...sources[0], url }]))
-  api.applyConfigItem.mockReset().mockResolvedValue({ ok: true, action: 'update', id: 'br-pluto' })
+  api.applyConfigItem.mockReset().mockResolvedValue({ ok: true, action: 'update', id: 'br-pluto', op: 'op-3' })
   render(<ConfigListPanel kind="sources" backendReady />)
   await user.click(await screen.findByRole('button', { name: 'Editar br-pluto' }))
   const field = screen.getByLabelText(/URL da lista/)
@@ -245,6 +246,6 @@ it('edita uma fonte com credencial sem pedir nem inventar a senha', async () => 
   await user.click(screen.getByRole('button', { name: 'Salvar' }))
   expect(api.applyConfigItem.mock.calls[0][1]).toMatchObject({ action: 'update', fields: { url, notes: 'Pluto TV nova' } })
   await user.click(await screen.findByText('Desfazer'))
-  expect(api.applyConfigItem).toHaveBeenLastCalledWith('sources', { action: 'restore', id: 'br-pluto' })
+  expect(api.applyConfigItem).toHaveBeenLastCalledWith('sources', { action: 'restore', id: 'br-pluto', op: 'op-3' })
   expect(await screen.findByText('Restaurado (1): br-pluto')).toBeInTheDocument()
 })

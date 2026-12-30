@@ -510,7 +510,8 @@ def save(config_dir: Path, values: object) -> dict:
         "version": secrets.token_hex(8),
         "updated_at": runtime_config.now(),
     }
-    runtime_config.write(settings_path(config_dir), record)
+    with runtime_config.locked(config_dir):
+        runtime_config.write(settings_path(config_dir), record)
     return {"ok": True, "env": clean}
 
 
