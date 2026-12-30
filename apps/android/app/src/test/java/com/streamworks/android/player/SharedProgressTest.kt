@@ -125,12 +125,65 @@ class SharedProgressTest {
         assertEquals(25000L, store.read(key))
     }
 
+    /** Uma fonte sem registro, citada por dois episódios, não leva de um ao outro. */
+    @Test fun sharedSourceDoesNotJoinTwoEpisodes() {
+        store.shared.merge(buildJsonObject {
+            put("vod_a", record(100, "vod_b").with("episode" to 1))
+            put("vod_c", record(300, "vod_b").with("episode" to 2, "position" to 40))
+        })
+        assertEquals(25000L, store.read(key, listOf("vod:vod_b")))
+        assertEquals(0L, store.read("vod:vod_b"))
+        store.save(listOf(key, "vod:vod_b"), 0, 120000)
+        assertEquals(setOf("vod_a", "vod_b"), store.shared.pending().keys)
+        assertEquals(40000L, store.read("vod:vod_c"))
+    }
+
+    /** O mesmo, com a fonte sem número a dois passos: a identidade acompanha a busca. */
+    @Test fun sourceWithoutNumberDoesNotJoinTwoEpisodes() {
+        store.shared.merge(buildJsonObject {
+            put("vod_a", record(100, "vod_b").with("episode" to 1))
+            put("vod_b", record(90, "vod_c"))
+            put("vod_c", record(80).with("episode" to 2, "position" to 40))
+        })
+        store.save(listOf(key), 0, 120000)
+        assertEquals(setOf("vod_a", "vod_b"), store.shared.pending().keys)
+        assertEquals(40000L, store.read("vod:vod_c"))
+    }
+
+    @Test fun abandonedSourceDoesNotComeBackAfterADeletion() {
+        store.shared.merge(records(record(100, "vod_b")))
+        store.shared.merge(records(record(200, "vod_c")))
+        store.save(listOf(key), 0, 120000)
+        assertEquals(setOf("vod_a", "vod_c"), store.shared.pending().keys)
+        time = 300
+        store.save(listOf("vod:vod_b"), 31000, 120000)
+        assertNull(store.shared.pending().getValue("vod_b").jsonObject["ids"])
+        // A fonte que valia na exclusão segue ligada.
+        assertEquals(0L, store.read("vod:vod_c"))
+    }
+
+    /** A cópia sai antes; a gravação entra entre ela e a edição. */
+    private class Racing(private val disk: MemoryPreferences) : android.content.SharedPreferences by disk {
+        var play: (() -> Unit)? = null
+        override fun getAll() = disk.all.toMap().toMutableMap().also { play?.invoke(); play = null }
+    }
+
+    @Test fun pruningKeepsTheLinksOfATitlePlayedMeanwhile() {
+        val racing = Racing(disk)
+        val device = PlaybackProgress(racing) { time }
+        device.shared.merge(buildJsonObject {
+            put(id, record(1, "vod_b"))
+            for (index in 1..999) put("vod_$index", record(10_000L + index))
+        })
+        device.save(listOf("vod:vod_novo"), 30000, 120000)
+        racing.play = { time = 20_000; device.save(listOf(key), 31000, 120000) }
+        device.shared.prune()
+        assertEquals(31000L, device.read(key))
+        assertEquals(31000L, device.read("vod:vod_b"))
+    }
+
     @Test fun discardedAnswerLeavesNoLink() {
-        val racing = object : android.content.SharedPreferences by disk {
-            var play: (() -> Unit)? = null
-            // A cópia sai antes; a gravação entra entre ela e a edição.
-            override fun getAll() = disk.all.toMap().toMutableMap().also { play?.invoke(); play = null }
-        }
+        val racing = Racing(disk)
         val device = PlaybackProgress(racing) { time }
         device.save(listOf(key), 30000, 120000)
         device.shared.merge(buildJsonObject { put("vod_b", record(90)) })

@@ -97,50 +97,75 @@ internal val progressOrder = compareBy<JsonObject>(
 internal class SharedProgress(private val prefs: SharedPreferences, val server: String? = null) {
     private fun record(id: String) = prefs.getString(RECORD + id, null)?.let { Json.parseToJsonElement(it).jsonObject.cleanProgress() }
 
-    /** Os títulos cuja lista de fontes já citou [id]. Vale o que o registro deles diz agora, conferido na leitura. */
-    private fun owners(id: String): Set<String> = prefs.getStringSet(ALIAS + id, null).orEmpty()
+    /** Os títulos cuja lista de fontes cita [id]. A lápide não leva a lista: vale a que o título tinha antes dela. */
+    private fun owners(id: String): Set<String> = prefs.getStringSet(OWNERS + id, null).orEmpty()
+
+    /** O que distingue um título do outro. O primeiro valor conhecido fica. */
+    private fun identity(records: Iterable<JsonObject?>, known: Map<String, JsonElement> = emptyMap()): Map<String, JsonElement> =
+        records.fold(known) { all, record -> record?.filterKeys { it in IDENTITY }.orEmpty() + all }
 
     /** Episódios (ou tipos) diferentes não são o mesmo título, mesmo que uma lista antiga os ligue. */
-    private fun differ(left: JsonObject?, right: JsonObject?): Boolean {
-        if (left == null || right == null) return false
-        return IDENTITY.any { left[it] != null && right[it] != null && left[it] != right[it] }
-    }
+    private fun JsonObject?.differs(identity: Map<String, JsonElement>) =
+        this != null && identity.any { (field, value) -> get(field) != null && get(field) != value }
 
-    /** Registros dos títulos que têm [id] como fonte. A lápide não leva a lista, então só vale para fonte sem registro próprio. */
-    private fun owning(id: String, own: JsonObject?): List<Pair<String, JsonObject>> = owners(id).mapNotNull { owner ->
-        val saved = record(owner) ?: return@mapNotNull null
-        val linked = if (saved.flag("deleted")) own == null else id in saved.ids() && !differ(own, saved)
-        if (linked) owner to saved else null
+    /**
+     * Registros dos títulos que têm [id] como fonte e combinam com [title]. Se
+     * eles se contradizem, a fonte serve a mais de um título e não diz nada.
+     */
+    private fun owning(id: String, title: Map<String, JsonElement>): Map<String, JsonObject> {
+        val own = record(id)
+        val all = owners(id).mapNotNull { owner -> record(owner)?.let { owner to it } }.toMap()
+            .filterValues { if (it.flag("deleted")) own == null else !it.differs(identity(listOf(own), title)) }
+        return if (all.values.any { it.differs(identity(all.values)) }) emptyMap() else all
     }
 
     /** [linked] segue também as listas guardadas; sem ele valem só as [keys] que o catálogo deu. */
-    fun latest(keys: List<String>, linked: Boolean = true): JsonObject? = keys.mapNotNull(::progressId).distinct()
-        .flatMap { id ->
-            val own = record(id)
-            listOfNotNull(own) + if (linked) owning(id, own).map { it.second } else emptyList()
-        }
-        .maxWithOrNull(progressOrder)
+    fun latest(keys: List<String>, linked: Boolean = true): JsonObject? {
+        val ids = keys.mapNotNull(::progressId).distinct()
+        val own = ids.mapNotNull(::record)
+        val title = identity(own)
+        return (own + if (linked) ids.flatMap { owning(it, title).values } else emptyList()).maxWithOrNull(progressOrder)
+    }
 
     /**
      * Todas as fontes já ligadas a este título, seguindo as listas nos dois
-     * sentidos: A guarda B, B guarda C, e C sozinha não sabe de A.
+     * sentidos: A guarda B, B guarda C, e C sozinha não sabe de A. A identidade
+     * vai junto: por uma fonte sem registro não se chega a outro episódio.
      */
     private fun sameTitle(start: Collection<String>): Set<String> {
         val found = start.toMutableSet()
         val queue = ArrayDeque(found)
+        var title = identity(found.map(::record))
         while (queue.isNotEmpty()) {
             val id = queue.removeFirst()
-            val own = record(id)
-            val listed = own?.ids().orEmpty().mapNotNull(::progressId).filter { !differ(own, record(it)) }
-            for (other in listed + owning(id, own).map { it.first }) if (found.add(other)) queue.add(other)
+            for (other in record(id)?.ids().orEmpty().mapNotNull(::progressId) + owning(id, title).keys) {
+                val next = record(other)
+                if (next.differs(title) || !found.add(other)) continue
+                title = identity(listOf(next), title)
+                queue.add(other)
+            }
         }
         return found
     }
 
-    private fun SharedPreferences.Editor.link(id: String, record: JsonObject) {
-        for (source in record.ids()) {
-            if (progressId(source) == source && id !in owners(source)) putStringSet(ALIAS + source, owners(source) + id)
+    /** Mantém os dois sentidos do índice: a fonte que saiu da lista deixa de apontar para o título. */
+    private fun SharedPreferences.Editor.relink(records: Map<String, JsonObject>) {
+        val changed = mutableMapOf<String, MutableSet<String>>()
+        fun edit(source: String) = changed.getOrPut(source) { owners(source).toMutableSet() }
+        for ((id, record) in records) {
+            if (record.flag("deleted")) continue
+            val sources = record.ids().filter { progressId(it) == it }.toSet()
+            val before = prefs.getStringSet(SOURCES + id, null).orEmpty()
+            if (sources == before) continue
+            for (source in before - sources) edit(source).remove(id)
+            for (source in sources - before) edit(source).add(id)
+            putSet(SOURCES + id, sources)
         }
+        for ((source, ids) in changed) putSet(OWNERS + source, ids)
+    }
+
+    private fun SharedPreferences.Editor.putSet(key: String, value: Set<String>) {
+        if (value.isEmpty()) remove(key) else putStringSet(key, value)
     }
 
     /**
@@ -153,9 +178,9 @@ internal class SharedProgress(private val prefs: SharedPreferences, val server: 
         val sources = (listOf(id) + aliases).mapNotNull(::progressId).distinct()
         val own = latest(sources)
         val known = listOfNotNull(own, previous).maxWithOrNull(progressOrder)
-        val listed = own?.ids().orEmpty().mapNotNull(::progressId).filter { !differ(own, record(it)) }
-        val related = (sources + sources.flatMap { source -> owning(source, record(source)).map { it.first } } +
-            listed).distinct().filter { it != id }
+        val title = identity(sources.map(::record) + own)
+        val listed = own?.ids().orEmpty().mapNotNull(::progressId).filter { !record(it).differs(title) }
+        val related = (sources + sources.flatMap { owning(it, title).keys } + listed).distinct().filter { it != id }
         if (duration < 600000 && duration < (known?.durationMs ?: 0) / 2) return false
         val finished = position >= duration * 0.95
         val deleted = !finished && position < 5000
@@ -188,8 +213,8 @@ internal class SharedProgress(private val prefs: SharedPreferences, val server: 
             for ((key, value) in writes) {
                 putString(RECORD + key, value.toString())
                 if (server != "") putBoolean(DIRTY + key, true)
-                link(key, value)
             }
+            relink(writes)
         }
         changes.update { it + 1 }
         true
@@ -212,22 +237,19 @@ internal class SharedProgress(private val prefs: SharedPreferences, val server: 
             writes[id] = accepted
         }
         if (writes.isEmpty()) return
-        val links = mutableMapOf<String, MutableSet<String>>()
         synchronized(prefs) {
+            // Uma reprodução entrou no meio: nem o registro nem as ligações dele valem.
+            val accepted = writes.filterKeys { prefs.getString(RECORD + it, null) == snapshot[RECORD + it] }
             prefs.edit {
-                for ((id, record) in writes) {
-                    // Uma reprodução entrou no meio: nem o registro nem as ligações dele valem.
-                    if (prefs.getString(RECORD + id, null) != snapshot[RECORD + id]) continue
+                for ((id, record) in accepted) {
                     val value = record.toString()
-                    // Uma edição só vê o que já foi gravado: as ligações do lote somam aqui.
-                    for (source in record.ids()) if (progressId(source) == source) links.getOrPut(source, ::mutableSetOf).add(id)
                     if (value != snapshot[RECORD + id]) {
                         putString(RECORD + id, value)
                         changed = true
                     }
                     remove(DIRTY + id)
                 }
-                for ((source, ids) in links) if (!owners(source).containsAll(ids)) putStringSet(ALIAS + source, owners(source) + ids)
+                relink(accepted)
             }
         }
         if (changed) {
@@ -262,16 +284,16 @@ internal class SharedProgress(private val prefs: SharedPreferences, val server: 
                 .thenByDescending { entries.getValue(it).stamp },
         )
         synchronized(prefs) {
-            val expired = newest.drop(MAX_TITLES).map { it.removePrefix(RECORD) }.toSet()
+            // Só sai o que ninguém regravou desde a cópia, com as ligações dele.
+            val expired = newest.drop(MAX_TITLES).filter { prefs.getString(it, null) == snapshot[it] }
+                .map { it.removePrefix(RECORD) }.toSet()
             prefs.edit {
-                for ((key, value) in snapshot) {
-                    if (!key.startsWith(ALIAS) || value !is Set<*> || value.none { it in expired }) continue
-                    val kept = owners(key.removePrefix(ALIAS)) - expired
-                    if (kept.isEmpty()) remove(key) else putStringSet(key, kept)
-                }
-                for (key in newest.drop(MAX_TITLES)) if (prefs.getString(key, null) == snapshot[key]) {
-                    remove(key)
-                    remove(DIRTY + key.removePrefix(RECORD))
+                val sources = expired.flatMap { prefs.getStringSet(SOURCES + it, null).orEmpty() }.toSet()
+                for (source in sources) putSet(OWNERS + source, owners(source) - expired)
+                for (id in expired) {
+                    remove(RECORD + id)
+                    remove(DIRTY + id)
+                    remove(SOURCES + id)
                 }
             }
         }
@@ -292,7 +314,9 @@ internal class SharedProgress(private val prefs: SharedPreferences, val server: 
 
         val changes = MutableStateFlow(0L)
         private const val MAX_TITLES = 1000
-        private const val ALIAS = "sources:"
+        /** Quem cita a fonte, e quais fontes o título cita. */
+        private const val OWNERS = "owners:"
+        private const val SOURCES = "sources:"
         private const val RECORD = "record:"
         private const val DIRTY = "dirty:"
         private val METADATA = setOf("kind", "season", "episode", "tmdb")

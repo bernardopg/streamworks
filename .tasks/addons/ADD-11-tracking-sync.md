@@ -62,6 +62,9 @@ Desenho, decisões e limites em [library-sync.md](../../docs/architecture/librar
   exclusão que não alcançava a cadeia de fontes; exclusão que alcançava outro
   episódio por uma lista antiga ou de outro servidor; fonte com data no futuro
   que protegia as demais; poda que descartava um ponto ainda não enviado.
+- Quarta revisão, 2026-12-29, também com regressões: fonte comum que levava a
+  exclusão de um episódio a outro; ligação antiga que voltava depois de uma
+  exclusão; poda que desfazia a ligação de um título aberto no mesmo instante.
 
 ### Prova em aparelhos (pendente)
 

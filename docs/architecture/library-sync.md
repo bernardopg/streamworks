@@ -352,6 +352,10 @@ listas nos dois sentidos (A cita B, B cita C). Regras dessa busca:
   deixa de contar.
 - Registros com temporada, episódio ou tipo diferentes nunca são o mesmo
   título, mesmo que uma lista os ligue.
+- A identidade acompanha a busca. Uma fonte sem registro próprio, citada por
+  dois episódios, não leva de um ao outro.
+- O índice guarda os dois sentidos. A fonte que sai da lista deixa de apontar
+  para o título, e a exclusão conserva só as ligações que valiam antes dela.
 - Uma lista não passa de um servidor para outro. Da cópia local entra só a
   posição.
 - Cada lápide fica acima da data da própria fonte, não da maior de todas: o
