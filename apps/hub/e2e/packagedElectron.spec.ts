@@ -200,12 +200,12 @@ test.describe('segundo plano', () => {
   const AWAY_MS = 12_000
   // Quanto o atraso pode crescer até o fim da segunda saída; o defeito somava os
   // 12 s de cada uma. Quem segue tocando só perde a leitura (até 0,5 s em cada
-  // uma, com passo de 1 s na tela) e o recomeço no canal convertido (0,4 s).
+  // uma, com passo de 1 s na tela) e o recomeço no canal convertido (0,6 s).
   const NEVER_STOPPED_S = 2
   // Pausado, o hls.js reabre a três segmentos da borda, e a lista que ele tem
-  // pode estar um segmento velha: medido até 2 s. Três segmentos de 1 s.
+  // pode estar um segmento velha: medido até 2,1 s. Três segmentos de 1 s.
   const REJOINED_S = 3
-  // Relógio do vídeo contra o da máquina: até 0,42 s no recomeço do convertido.
+  // Relógio do vídeo contra o da máquina: até 0,55 s no recomeço do convertido.
   const CLOCK_S = 1
   const exits = ['minimizar', 'bandeja'] as const
   let manager: ChildProcess
