@@ -65,6 +65,8 @@ Desenho, decisões e limites em [library-sync.md](../../docs/architecture/librar
 - Quarta revisão, 2026-12-29, também com regressões: fonte comum que levava a
   exclusão de um episódio a outro; ligação antiga que voltava depois de uma
   exclusão; poda que desfazia a ligação de um título aberto no mesmo instante.
+- Quinta revisão, 2026-12-29: a exclusão parte da identidade do ponto que a tela
+  mostrou. Antes, a primeira fonte citada podia levar a outro episódio.
 
 ### Prova em aparelhos (pendente)
 

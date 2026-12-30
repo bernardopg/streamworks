@@ -130,12 +130,13 @@ internal class SharedProgress(private val prefs: SharedPreferences, val server: 
     /**
      * Todas as fontes já ligadas a este título, seguindo as listas nos dois
      * sentidos: A guarda B, B guarda C, e C sozinha não sabe de A. A identidade
-     * vai junto: por uma fonte sem registro não se chega a outro episódio.
+     * vai junto: por uma fonte sem registro não se chega a outro episódio. Ela
+     * começa pela do ponto que a tela mostrou, em [known].
      */
-    private fun sameTitle(start: Collection<String>): Set<String> {
+    private fun sameTitle(start: Collection<String>, known: Map<String, JsonElement>): Set<String> {
         val found = start.toMutableSet()
         val queue = ArrayDeque(found)
-        var title = identity(found.map(::record))
+        var title = identity(found.map(::record), known)
         while (queue.isNotEmpty()) {
             val id = queue.removeFirst()
             for (other in record(id)?.ids().orEmpty().mapNotNull(::progressId) + owning(id, title).keys) {
@@ -192,7 +193,7 @@ internal class SharedProgress(private val prefs: SharedPreferences, val server: 
             // fonte tem a sua, acima da própria data. Uma data só para todas não
             // serve: o servidor corta a que está muito no futuro, e com ela
             // cairia a das outras.
-            sameTitle(sources + listed + id).associateWith { key ->
+            sameTitle(sources + listed + id, title).associateWith { key ->
                 val last = maxOf(record(key)?.stamp ?: 0, if (key == id) previous?.stamp ?: 0 else 0)
                 buildJsonObject {
                     put("updated_at", maxOf(now, last + 1))

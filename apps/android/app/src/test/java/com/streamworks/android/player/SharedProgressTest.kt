@@ -150,6 +150,20 @@ class SharedProgressTest {
         assertEquals(40000L, store.read("vod:vod_c"))
     }
 
+    /** Sai o ponto que a tela mostrou, mesmo que a fonte sem número cite outro episódio antes. */
+    @Test fun removingFollowsThePointThatWasShown() {
+        store.shared.merge(buildJsonObject {
+            put("vod_a", record(100, "vod_b"))
+            put("vod_b", record(90).with("episode" to 2, "position" to 40))
+            put("vod_d", record(300, "vod_a").with("episode" to 1, "position" to 60))
+        })
+        assertEquals(60000L, store.read(key))
+        store.save(listOf(key), 0, 120000)
+        assertEquals(setOf("vod_a", "vod_d"), store.shared.pending().keys)
+        assertEquals(0L, store.read(key))
+        assertEquals(40000L, store.read("vod:vod_b"))
+    }
+
     @Test fun abandonedSourceDoesNotComeBackAfterADeletion() {
         store.shared.merge(records(record(100, "vod_b")))
         store.shared.merge(records(record(200, "vod_c")))
