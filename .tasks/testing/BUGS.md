@@ -1824,7 +1824,6 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   Room inicia, e a troca mantém dono, grupo e permissão. Regressão em
   `test_copies_of_a_private_file_stay_private` e `test_replacing_keeps_owner_and_group`
   (`tests/test_config_entities.py`); este exige root ou um segundo grupo.
-||||||| 4eab1b02
 
 ## Canal convertido e mudo ficava para trás a cada saída da janela
 

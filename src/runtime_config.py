@@ -9,7 +9,7 @@ import stat
 import tempfile
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -50,9 +50,13 @@ def _busy() -> TimeoutError:
 
 
 def _flock(path: Path, deadline: float) -> int:
-    # Só leitura basta para o ``flock``, e outro usuário também consegue abrir.
-    fd = os.open(path, os.O_RDONLY | os.O_CREAT | os.O_CLOEXEC, 0o644)
+    # Quem consegue abrir consegue segurar a trava: fica só com o dono da pasta,
+    # mesmo quando o root é o primeiro a usá-la.
+    fd = os.open(path, os.O_RDONLY | os.O_CREAT | os.O_CLOEXEC, 0o600)
     try:
+        folder = path.parent.stat()
+        with suppress(OSError):
+            os.fchown(fd, folder.st_uid, folder.st_gid)
         while True:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
