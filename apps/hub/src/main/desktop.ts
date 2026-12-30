@@ -4,7 +4,7 @@ import { join } from "path";
 import { emitEvent } from "./events";
 import { flatpakId } from "./flatpak";
 import { secureWebPreferences } from "./securityPolicy";
-import { onOwnBackendListening, probeExistingBackend, retryOwnBackend, waitForOwnBackend } from "./pythonBackend";
+import { isOwnBackendListening, onOwnBackendLost, probeExistingBackend, retryOwnBackend, waitForOwnBackend } from "./pythonBackend";
 import { BACKEND_URL, PROCESS_STARTED_AT, ROOT, WINDOW_ICON_PATH, beginQuit, isQuitting, isTrustedRenderer, openExternalSafe, pushLog } from "./runtime";
 import {
   initialWindowBounds,
@@ -366,36 +366,47 @@ async function loadRendererWithFallback(window: BrowserWindow): Promise<void> {
  */
 async function loadOwnBackendRenderer(window: BrowserWindow): Promise<void> {
   let loadedUrl = "";
-  const load = async (): Promise<boolean> => {
-    const url = BACKEND_URL;
-    if (!(await loadBackendRenderer(window))) return false;
-    loadedUrl = url;
-    return true;
-  };
-  for (;;) {
-    const failure = await waitForOwnBackend();
-    if (window.isDestroyed() || isQuitting) return;
-    if (!failure && (await load())) break;
-    window.show();
-    const { response } = await dialog.showMessageBox(window, {
-      type: "error",
-      title: "StreamWorks Hub",
-      message: "O servidor local do Hub não iniciou.",
-      detail: `Motivo: ${failure ?? "a interface não carregou"}. Seus dados foram mantidos.`,
-      buttons: ["Tentar de novo", "Sair"],
-      defaultId: 0,
-      cancelId: 1,
-    });
-    if (response !== 0) {
-      app.quit();
-      return;
+  let recovering = false;
+  // Vale para a abertura e para cada queda depois dela: o mesmo prazo, o mesmo
+  // diálogo e um só de cada vez.
+  const recover = async (): Promise<void> => {
+    if (recovering) return;
+    recovering = true;
+    try {
+      while (!window.isDestroyed() && !isQuitting) {
+        const failure = await waitForOwnBackend();
+        if (window.isDestroyed() || isQuitting) return;
+        if (!failure) {
+          const url = BACKEND_URL;
+          // Reinício na mesma porta não recarrega: a página retoma sozinha.
+          if (loadedUrl !== url && (await loadBackendRenderer(window))) loadedUrl = url;
+          if (loadedUrl === url && isOwnBackendListening()) return;
+          // Caiu durante o carregamento: espera o próximo reinício.
+          if (!isOwnBackendListening()) continue;
+        }
+        if (window.isDestroyed() || isQuitting) return;
+        window.show();
+        const { response } = await dialog.showMessageBox(window, {
+          type: "error",
+          title: "StreamWorks Hub",
+          message: loadedUrl ? "O servidor local do Hub parou." : "O servidor local do Hub não iniciou.",
+          detail: `Motivo: ${failure ?? "a interface não carregou"}. Seus dados foram mantidos.`,
+          buttons: ["Tentar de novo", "Sair"],
+          defaultId: 0,
+          cancelId: 1,
+        });
+        if (response !== 0) {
+          app.quit();
+          return;
+        }
+        await retryOwnBackend();
+      }
+    } finally {
+      recovering = false;
     }
-    await retryOwnBackend();
-  }
-  // O backend que reinicia em outra porta leva a janela junto.
-  onOwnBackendListening(() => {
-    if (!window.isDestroyed() && loadedUrl !== BACKEND_URL) void load();
-  });
+  };
+  onOwnBackendLost(() => void recover());
+  await recover();
 }
 
 async function loadBackendRenderer(window: BrowserWindow): Promise<boolean> {

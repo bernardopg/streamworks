@@ -468,6 +468,96 @@ it.skipIf(process.platform !== 'linux')('no Flatpak, tentar de novo encerra o fi
   expect(children).toHaveLength(2)
 })
 
+/** Abre a interface no primeiro filho e o derruba; devolve o substituto. */
+const replaced = async () => {
+  await flatpakBoot()
+  const first = await childAt(0)
+  first.child.stdout.emit('data', `http://127.0.0.1:${first.port}/\n`)
+  await vi.advanceTimersByTimeAsync(600)
+  expect(windows[0].loadURL).toHaveBeenCalledOnce()
+  first.child.emit('exit', 1)
+  first.child.emit('close', 1)
+  await vi.advanceTimersByTimeAsync(750)
+  return childAt(1)
+}
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, substituto mudo depois da abertura leva a um só diálogo e à recuperação', async () => {
+  let answer = (_choice: { response: number }) => {}
+  showMessageBox.mockImplementation(() => new Promise(done => { answer = done }))
+  const mute = await replaced()
+  await vi.advanceTimersByTimeAsync(90_000)
+  expect(showMessageBox).toHaveBeenCalledOnce()
+  expect(showMessageBox.mock.calls[0][1].message).toBe('O servidor local do Hub parou.')
+  answer({ response: 0 })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(process.kill).toHaveBeenCalledWith(-mute.child.pid, 'SIGTERM')
+  mute.child.emit('exit', null)
+  mute.child.emit('close', null)
+  await vi.advanceTimersByTimeAsync(0)
+  const third = await childAt(2)
+  third.child.stdout.emit('data', `http://127.0.0.1:${third.port}/\n`)
+  await vi.advanceTimersByTimeAsync(40_000)
+  expect(cancelled(`http://127.0.0.1:${third.port}/api/state`)).toBe(false)
+  expect(showMessageBox).toHaveBeenCalledOnce()
+  expect(children).toHaveLength(3)
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, reinício que confirma no prazo não mostra diálogo nem recarrega', async () => {
+  const { child, port } = await replaced()
+  child.stdout.emit('data', `http://127.0.0.1:${port}/\n`)
+  await vi.advanceTimersByTimeAsync(40_000)
+  expect(showMessageBox).not.toHaveBeenCalled()
+  expect(windows[0].loadURL).toHaveBeenCalledOnce()
+})
+
+it.skipIf(process.platform !== 'linux').each(['force-timeout', 'signal-failed'])('no Flatpak, não começa outro filho enquanto o anterior não sai (%s)', async reason => {
+  const answers: ((choice: { response: number }) => void)[] = []
+  showMessageBox.mockImplementation(() => new Promise(done => { answers.push(done) }))
+  await flatpakBoot()
+  const { child } = await childAt(0)
+  await vi.advanceTimersByTimeAsync(31_000)
+  if (reason === 'signal-failed') {
+    vi.mocked(process.kill).mockImplementation(() => { throw Error('EPERM') })
+    child.kill.mockReturnValue(false)
+  }
+  for (const attempt of [1, 2]) {
+    answers[attempt - 1]({ response: 0 })
+    await vi.advanceTimersByTimeAsync(5000)
+    for (let turn = 0; turn < 20; turn += 1) await new Promise(done => realImmediate(done))
+    expect(children).toHaveLength(1)
+    expect(showMessageBox).toHaveBeenCalledTimes(attempt + 1)
+    expect(showMessageBox.mock.calls[attempt][1].detail).toContain('o servidor anterior ainda não encerrou')
+  }
+  // Sair ainda alcança o filho preso.
+  vi.mocked(process.kill).mockClear()
+  app.emit('before-quit', { preventDefault: vi.fn() })
+  expect(process.kill).toHaveBeenCalledWith(-child.pid, 'SIGTERM')
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, filho preso que enfim sai é substituído', async () => {
+  showMessageBox.mockResolvedValueOnce({ response: 0 }).mockImplementation(() => new Promise(() => {}))
+  await flatpakBoot()
+  const { child } = await childAt(0)
+  await vi.advanceTimersByTimeAsync(36_000)
+  expect(children).toHaveLength(1)
+  child.emit('exit', null)
+  child.emit('close', null)
+  await vi.advanceTimersByTimeAsync(750)
+  await childAt(1)
+  expect(children).toHaveLength(2)
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, filho que saiu sem fechar o pipe não trava a nova tentativa', async () => {
+  showMessageBox.mockResolvedValueOnce({ response: 0 }).mockImplementation(() => new Promise(() => {}))
+  await flatpakBoot()
+  const { child } = await childAt(0)
+  Object.assign(child, { exitCode: 1 })
+  child.emit('exit', 1)
+  await vi.advanceTimersByTimeAsync(31_000)
+  await childAt(1)
+  expect(children).toHaveLength(2)
+})
+
 it.skipIf(process.platform !== 'linux')('no Flatpak, sair do erro encerra o app', async () => {
   showMessageBox.mockResolvedValue({ response: 1 })
   spawn.mockImplementation(() => { throw Error('EACCES') })

@@ -61,8 +61,9 @@ No Flatpak isso misturaria os dados das duas instalações, então ele:
 - só abre a interface depois que o processo iniciado por ele avisa que abriu a
   porta. Em até 30 segundos sem isso, mostra o erro com **Tentar de novo** e
   **Sair**. A interface local, que chamaria a API às cegas, não é usada;
-- corta os pedidos da página se o backend cair. Quando ele volta em outra porta,
-  a janela vai junto.
+- corta os pedidos da página se o backend cair e aplica o mesmo prazo e o mesmo
+  aviso ao reinício. Quando ele volta em outra porta, a janela vai junto;
+- só inicia outro backend depois que o anterior saiu.
 
 AppImage, deb, rpm, pacman e AUR continuam como antes.
 

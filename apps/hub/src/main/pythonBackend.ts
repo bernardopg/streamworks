@@ -26,7 +26,7 @@ let backendPortConflictHandled = false;
 let ownBackendListening = false;
 let ownBackendStarting = false;
 let ownBackendFailure: string | null = null;
-let ownBackendListener: (() => void) | null = null;
+let ownBackendLostListener: (() => void) | null = null;
 const ownBackendOrigins = new Set<string>();
 const OWN_BACKEND_TIMEOUT_MS = 30_000;
 // Só limita a memória de uma linha sem fim; a da URL tem uns 25 caracteres.
@@ -305,7 +305,21 @@ export async function startOwnBackend(): Promise<void> {
  * senão a nova tentativa só esperaria por ele outra vez.
  */
 export async function retryOwnBackend(): Promise<void> {
-  if (pythonServer && !ownBackendListening) await stopPythonServer();
+  const child = pythonServer;
+  if (child && !ownBackendListening) {
+    // O filho continua em `pythonServer` até sair de verdade: enquanto isso
+    // nenhum outro começa, e o encerramento do app ainda o alcança.
+    await terminateChildProcess(child, { kill: signal => signalBackendGroup(child, signal) });
+    if (pythonServer === child) {
+      if (child.exitCode === null && child.signalCode === null) {
+        ownBackendFailure = "o servidor anterior ainda não encerrou";
+        pushLog("main", `backend não iniciado: ${ownBackendFailure}`, "error");
+        return;
+      }
+      // Saiu, mas um neto segura o pipe e o `close` não vem.
+      pythonServer = null;
+    }
+  }
   await startOwnBackend();
 }
 
@@ -319,9 +333,13 @@ export async function waitForOwnBackend(): Promise<string | null> {
   return "o servidor local não respondeu";
 }
 
-/** Avisa a cada vez que o filho abre a porta, que pode mudar em um reinício. */
-export function onOwnBackendListening(listener: () => void): void {
-  ownBackendListener = listener;
+/** Avisa quando o filho que atendia sai: a janela aberta precisa de outro. */
+export function onOwnBackendLost(listener: () => void): void {
+  ownBackendLostListener = listener;
+}
+
+export function isOwnBackendListening(): boolean {
+  return ownBackendListening;
 }
 
 /**
@@ -401,7 +419,9 @@ export function startPythonServer(): void {
   let pendingLine = "";
   const revoke = (): void => {
     gone = true;
-    if (pythonServer === child) ownBackendListening = false;
+    if (pythonServer !== child || !ownBackendListening) return;
+    ownBackendListening = false;
+    ownBackendLostListener?.();
   };
   const confirmListening = (chunk: string): void => {
     if (gone || pythonServer !== child || ownBackendListening) return;
@@ -410,7 +430,6 @@ export function startPythonServer(): void {
     pendingLine = lines.pop()!.slice(-OWN_BACKEND_LINE_LIMIT);
     if (!lines.some(line => line.trim() === `${BACKEND_URL}/`)) return;
     ownBackendListening = true;
-    ownBackendListener?.();
   };
 
   child.stdout?.on("data", (data) => {
@@ -484,6 +503,20 @@ export function startPythonServer(): void {
   });
 }
 
+// Backend é spawnado com detached:true (process group próprio). Matar só o
+// PID deixaria netos (ex.: mpv spawnado pelo servidor) vivos. Mata o grupo
+// inteiro (-pid) para garantir liberação da porta e limpeza completa.
+function signalBackendGroup(child: ChildProcess, signal: NodeJS.Signals): boolean {
+  if (!child.pid) return false;
+  try {
+    process.kill(-child.pid, signal);
+    return true;
+  } catch {
+    // Grupo pode já ter saído; cai de volta para o kill direto do child.
+    return child.kill(signal);
+  }
+}
+
 function stopPythonServer(): Promise<void> {
   stopBackendReadyPolling();
   stopExternalBackendWatchdog();
@@ -496,24 +529,8 @@ function stopPythonServer(): Promise<void> {
   pythonServer = null;
   if (!child) return Promise.resolve();
 
-  // Backend é spawnado com detached:true (process group próprio). Matar só o
-  // PID deixaria netos (ex.: mpv spawnado pelo servidor) vivos. Mata o grupo
-  // inteiro (-pid) para garantir liberação da porta e limpeza completa.
-  const childWithGroup = child as ChildProcess & { pid: number };
-  const killProcessGroup = (signal: NodeJS.Signals): boolean => {
-    const pid = childWithGroup.pid;
-    if (!pid) return false;
-    try {
-      process.kill(-pid, signal);
-      return true;
-    } catch {
-      // Grupo pode já ter saído; cai de volta para o kill direto do child.
-      return child.kill(signal);
-    }
-  };
-
   const shutdown = terminateChildProcess(child, {
-    kill: killProcessGroup,
+    kill: signal => signalBackendGroup(child, signal),
   }).then((result) => {
     const level = result === "killed" || result === "force-timeout" ? "warn" : "info";
     pushLog("main", `backend shutdown: ${result}`, level);
