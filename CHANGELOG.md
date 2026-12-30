@@ -9,28 +9,35 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
-- Addons (experimental): torrents (`infoHash`) tocam no Hub e na PWA pela sua conta Real-Debrid, AllDebrid, Premiumize ou TorBox, sem P2P no servidor. A chave se define, testa e revoga em Configurações → Addons. Nenhum dos quatro serviços foi conferido com uma conta real, e o app Android ainda não usa esse caminho (ADD-07).
+- Addons no Android e na TV com servidor (experimental): reprodução por conta debrid e NZB, AceStream com confirmação de P2P e bibliotecas Jellyfin, Emby, Plex e WebDAV com legendas. A preparação pode ser cancelada e a retomada pede um novo link. Ainda não foi conferido em aparelho com conta ou motor real (ADD-07, ADD-10, ADD-21).
+- Addons (experimental): torrents (`infoHash`) tocam no Hub e na PWA pela sua conta Real-Debrid, AllDebrid, Premiumize ou TorBox, sem P2P no servidor. A chave se define, testa e revoga em Configurações → Addons. Nenhum dos quatro serviços foi conferido com uma conta real (ADD-07).
 - Addons: selo "Em cache" nas fontes que o serviço confirma ter prontas, e pedido de link que se pode cancelar no player.
-- Addons (experimental): Jellyfin, Emby, Plex e pastas WebDAV viram fileiras no Cinema do Hub e da PWA, com ficha, busca e legendas. O ponto em que você parou volta para o servidor de origem, menos no WebDAV, que não guarda posição. O login do Plex por PIN ainda não foi conferido com uma conta real, e no app Android esses títulos aparecem sem tocar (ADD-10).
+- Addons (experimental): Jellyfin, Emby, Plex e pastas WebDAV viram fileiras no Cinema do Hub e da PWA, com ficha, busca e legendas. O ponto em que você parou volta para o servidor de origem, menos no WebDAV, que não guarda posição. O login do Plex por PIN ainda não foi conferido com uma conta real (ADD-10).
 - Addons (experimental): fontes AceStream tocam no Hub e na PWA pelo seu motor AceStream, definido em Configurações → Addons. Sem motor, a fonte aparece desabilitada com o motivo. Ainda não foi conferido com um motor real (ADD-21).
 - Addons (experimental): fontes NZB (Usenet) tocam pela sua conta TorBox ou Premiumize. Ainda não foi conferido com uma conta real (ADD-21).
 - Kodi: addon de vídeo para o Kodi 21 (`plugin.video.streamworks`), com canais ao vivo por categoria e o programa de agora, filmes, séries, busca e os favoritos do Hub, usando o token de aparelho. O zip passa a sair em cada release. A ponte por M3U e XMLTV continua igual (ADD-13).
-- Continue em outro aparelho: o progresso de filmes, episódios e títulos de addon é sincronizado por título entre os navegadores e o Hub desktop do mesmo servidor, sem guardar a URL do stream. O app Android ainda não participa (ADD-11).
+- Continue em outro aparelho: o progresso de filmes, episódios e títulos de addon é sincronizado por título entre os navegadores e o Hub desktop do mesmo servidor, sem guardar a URL do stream (ADD-11).
+- Android: filmes e episódios continuam do ponto em que você parou em outro aparelho do mesmo servidor, no celular e na TV. Tirar um título de "Continuar assistindo" vale para todas as fontes dele (ADD-11).
 - Cinema: a fileira "Próximos episódios" mostra o episódio seguinte ao último que você terminou.
 - Trakt e SIMKL (opcional, desligado por padrão): marca o que você assistiu e mostra a sua lista "Para assistir". O login e o envio ainda não foram conferidos com uma conta real.
 - Biblioteca em JSON: Configurações → Biblioteca exporta e importa favoritos, progresso e a lista de addons, sem senha nem URL de stream.
+- Linux: Flatpak experimental do Hub, com permissões mínimas, porta própria e aviso dos limites do sandbox. Sai como artefato do CI e não acompanha as releases (HUB-05).
 
 ### Corrigido
 
+- Configuração: salvar o timeout da 1ª passagem não derruba mais o pipeline. O VOD, os avisos do Telegram e as capas das listas usam o que foi salvo na interface (CFG-00).
+- Configuração: duas gravações ao mesmo tempo, pela interface, pelo bot ou por um job, não desfazem mais a alteração uma da outra. O "Desfazer" vale só para a última alteração do item (CFG-00).
+- Android: ao trocar de servidor, a permissão de usar HTTP dada ao servidor anterior não volta mais ligada no novo, e o código de pareamento é apagado quando o formulário fecha ou o servidor é desligado. Os campos de busca, endereço e código passaram para a forma nova do Compose, sem mudança visual (ATV-18).
 - Hub: tirar um filme de "Continuar assistindo" vale para todas as fontes dele. Antes, se ele tivesse sido visto por duas fontes, voltava pela outra (ADD-11).
-
 - Addons: o provedor Pluto TV e o `streamworks discover-fast` avisam quando a origem entrega só um clipe de aviso no lugar dos canais, em vez de criar uma lista em que nada toca. Lista que já existe mantém os canais e mostra o motivo no cartão (ADD-20).
 - Validação: playlist HLS que o servidor manda em pedaços é lida inteira. Antes, só o começo contava: um aviso podia passar como canal, e um endereço cortado podia reprovar canal bom.
-- Favoritos: um Hub com a lista atrasada não apaga mais os favoritos feitos em outro aparelho (ADD-11).
+- Favoritos: um Hub ou um app Android com a lista atrasada não apaga mais os favoritos feitos em outro aparelho (ADD-11).
 - Android TV: o banner do app no lançador mostra o nome StreamWorks. Antes havia três barras no lugar do texto (ATV-12).
 - Android: na TV e no celular, a fileira "Esportes a seguir" continua no começo quando a ordem dos canais muda com o guia. Antes ela podia reabrir rolada até o fim. Fileira que a pessoa rolou, ou com o foco dentro, não se move (ATV-26).
 - Cinema: quando uma conta de origem cai inteira, os filmes e episódios passam a começar por outra fonte já no reteste do mesmo dia. Se ela continuar fora no dia seguinte, saem da lista os títulos que só tinham essa fonte, e voltam sozinhos quando ela responder. Antes, a maior parte ficava até o run semanal.
 - Operação: os jobs da máquina de cálculo esperam a internet depois de ligar e não rodam pelo ponto de acesso do celular; o que foi adiado roda sozinho quando a rede volta. Antes, o daily atrasado disparava sem Wi-Fi, falhava em segundos e o dia ficava sem run (OPS-08). Sem caminho até o servidor, a publicação para com uma mensagem só, em vez de tentar cada passo.
+- Hub desktop: canal que passa por conversão, assistido sem som, volta perto do ao vivo depois de minimizar ou ir para a bandeja. Antes, cada saída somava o tempo fora ao atraso (COV-14).
+- Hub desktop: a janela minimizada ou escondida logo depois de abrir não reaparece mais sozinha (COV-14).
 
 ### Desempenho
 
@@ -38,6 +45,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Segurança
 
+- Configuração: credenciais de fontes, guias e da playlist remota não aparecem mais na interface, nas Estatísticas, no dashboard, no histórico nem nos relatórios. O editor mostra `***` e mantém o valor gravado (CFG-00).
+- Configuração: a cópia `.bak` das listas e o histórico de alterações são legíveis só pelo dono do arquivo. Antes saíam abertos a outros usuários da máquina. Os arquivos antigos são corrigidos quando o servidor inicia (CFG-00).
 - Hub: o empacotador usa as versões corrigidas de `tar` (8.2.3) e `minimatch` (11.0.25). O app instalado não leva nenhuma das duas.
 - Android: ferramentas de lint e de medição do módulo de benchmark usam versões corrigidas de Bouncy Castle, Guava, Wire, Commons Lang e HttpClient. Nenhuma delas vai para o APK.
 

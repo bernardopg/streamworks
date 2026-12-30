@@ -427,8 +427,11 @@ def test_probe_curl_output_without_status_code_keeps_the_urllib_error() -> None:
     assert relay.remembered == []
 
 
-def test_main_without_open_returns_after_serve_and_wires_signals(monkeypatch) -> None:
+def test_main_without_open_returns_after_serve_and_wires_signals(
+    monkeypatch, tmp_path
+) -> None:
     events: list[str] = []
+    on: list = []
     handlers: dict[int, object] = {}
 
     class Server:
@@ -473,11 +476,17 @@ def test_main_without_open_returns_after_serve_and_wires_signals(monkeypatch) ->
         crs.signal, "signal", lambda signum, handler: handlers.update({signum: handler})
     )
     # AUD-10: no host de publicação o alarme de frescor sobe junto.
-    monkeypatch.setattr(crs.freshness, "alerts_enabled", lambda: True)
+    # O token que a interface gravou também conta.
+    config = tmp_path / "config"
+    monkeypatch.setattr(crs, "CONFIG_DIR", config)
+    monkeypatch.setattr(crs, "BACKEND_MODE", "docker-local")
+    monkeypatch.setenv("STREAMWORKS_BACKEND_MODE", "docker-local")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
     monkeypatch.setattr(
         crs.freshness,
         "start_alert_loop",
-        lambda root, stop: events.append("freshness"),
+        lambda root, stop, enabled: events.append("freshness") or on.append(enabled),
     )
 
     assert crs.main() == 0
@@ -485,6 +494,10 @@ def test_main_without_open_returns_after_serve_and_wires_signals(monkeypatch) ->
     assert relay.catalog_lookup("https://tv.test/index")
     assert not relay.catalog_lookup("https://tv.test/unknown")
     assert events == ["freshness", "serve", "term", "close"]
+    assert not on[0]()
+    secret = {"action": "set", "key": "TELEGRAM_BOT_TOKEN", "value": "sintetico"}
+    assert crs.secret_store.change(config, secret)["ok"]
+    assert on[0]()
     assert set(handlers) == {crs.signal.SIGINT, crs.signal.SIGTERM}
 
     # O handler instalado marca o desligamento antes de interromper o serve.

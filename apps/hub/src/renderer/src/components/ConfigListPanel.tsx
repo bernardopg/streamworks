@@ -4,7 +4,7 @@ import { applyConfigItem, getConfigItems } from '@/api/client'
 import type { ConfigItem, ConfigItemAction, ConfigItemKind, ConfigItemsResponse } from '@/api/client'
 import { deferEffect } from '@/lib/deferEffect'
 import {
-  KIND_SPECS, SOURCE_TYPES, filterItems, formatDate, itemDate, itemLabel, sortItems, validateFields,
+  KIND_SPECS, MASK, MASK_HELP, SOURCE_TYPES, filterItems, formatDate, itemDate, itemLabel, maskErrors, sortItems, validateFields,
 } from '@/lib/configItems'
 import type { KindSpec, SortKey, StateSpec } from '@/lib/configItems'
 import { useBackToClose } from '@/hooks/useBackToClose'
@@ -67,10 +67,11 @@ function ItemEditor({ kind, spec, item, busy, error, onClose, onSubmit, onDelete
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const errors = useMemo(() => validateFields(kind,
-    fields.mirror === item?.mirror ? { ...fields, mirror: '' } : fields,
-  ), [kind, fields, item])
   const original = useMemo(() => fieldsOf(spec, item), [spec, item])
+  const errors = useMemo(() => ({
+    ...validateFields(kind, fields.mirror === item?.mirror ? { ...fields, mirror: '' } : fields),
+    ...(kind === 'filters' ? {} : maskErrors(fields, original)),
+  }) as Record<string, string>, [kind, fields, item, original])
   const fieldsChanged = spec.fields.some(f => fields[f.key].trim() !== original[f.key].trim())
   const stateChanged = item != null && state !== item.state
   const dirty = item == null || fieldsChanged || stateChanged
@@ -137,7 +138,7 @@ function ItemEditor({ kind, spec, item, busy, error, onClose, onSubmit, onDelete
                   </select>
                   : <input {...common} type="text" spellCheck={false} autoComplete="off" ref={index === 0 ? (node => { firstField.current = node }) : undefined} />}
                 <p id={`${id}-help`} className={`mt-1 text-xs ${showError ? 'text-red-300' : 'text-ink-500'}`}>
-                  {showError || f.help}
+                  {showError || (kind !== 'filters' && fields[f.key].includes('://') && fields[f.key].includes(MASK) ? MASK_HELP : f.help)}
                 </p>
               </div>
             )
@@ -260,10 +261,6 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
 
   useEffect(() => deferEffect(load), [load])
 
-  function restore(item: ConfigItem): ConfigItemAction {
-    return { action: 'add', fields: fieldsOf(spec, item), state: item.state, reason: item.state === 'quarantine' ? item.reason : item.note ?? '' }
-  }
-
   async function batch(actions: ConfigItemAction[], originals?: ConfigItem[]) {
     // Sem `originals` é o Desfazer: apagar o item recém-incluído não pede confirmação.
     if (originals && actions[0]?.action === 'delete' && !window.confirm(`Apagar a seleção (${actions.length})? Os itens restaurados voltarão ao fim da lista.`)) return
@@ -273,6 +270,7 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
     const passed: string[] = []
     const failed: string[] = []
     const undo: ConfigItemAction[] = []
+    let restored = false
     let revision = data?.revision
     // Cada POST regrava o mesmo arquivo. Não disputar o próximo com o anterior.
     for (const [index, action] of actions.entries()) {
@@ -283,7 +281,8 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
         if (res.ok) revision = res.revision
         if (!res.ok) throw new Error(res.error ?? 'Falha ao salvar')
         passed.push(label)
-        if (item) undo.push(action.action === 'delete' ? restore(item) : {
+        restored ||= res.action === 'add'
+        if (item) undo.push(action.action === 'delete' ? { action: 'restore', id: item.id, op: res.op } : {
           action: 'state', id: item.id, state: item.state,
           ...(item.state === 'quarantine' && { reason: item.reason }),
         })
@@ -293,7 +292,7 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
     }
     setSelected([])
     if (passed.length) {
-      const text = actions.length === 1 && actions[0].action === 'add'
+      const text = !originals && actions.length === 1 && restored
         ? 'Item restaurado no fim da lista.'
         : `${originals ? 'Concluído' : 'Restaurado'} (${passed.length}): ${passed.join(', ')}`
       setNotice({ text, undo })
@@ -303,26 +302,30 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
     setBusy(false)
   }
 
-  const run = useCallback(async (actions: ConfigItemAction[], done: string, undo?: ConfigItemAction[]) => {
+  const run = useCallback(async (actions: ConfigItemAction[], done: string) => {
+    let undo: ConfigItemAction[] | undefined
     setBusy(true)
     setActionError(null)
     try {
       let revision = data?.revision
       let id: string | undefined
+      let op: string | undefined
       for (const action of actions) {
         const request = id ? { ...action, id } : action
         const res = await applyConfigItem(kind, revision ? { ...request, revision } : request)
         revision = res.revision
         id = res.id ?? request.id
         if (!res.ok) throw new Error(res.error ?? 'Falha ao salvar')
+        if (action.action === 'update' || action.action === 'delete') op = res.op
       }
-      if (!undo && id) {
+      if (actions[0].action === 'delete') undo = [{ action: 'restore', id: actions[0].id, op }]
+      else if (id) {
         const original = data?.items.find(item => item.id === actions[0].id)
         if (actions[0].action === 'add') undo = [{ action: 'delete', id }]
         else if (original) {
           undo = []
           if (actions.some(a => a.action === 'state')) undo.push({ action: 'state', id, state: original.state, reason: original.reason })
-          if (actions.some(a => a.action === 'update')) undo.push({ action: 'update', id, fields: fieldsOf(spec, original) })
+          if (actions.some(a => a.action === 'update')) undo.push({ action: 'restore', id, op })
         }
       }
       setSelected([])
@@ -338,7 +341,7 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
     } finally {
       setBusy(false)
     }
-  }, [data, kind, load, spec])
+  }, [data, kind, load])
 
   const visible = useMemo(() => {
     const filtered = filterItems(data?.items ?? [], query, stateFilter, typeFilter)
@@ -521,7 +524,7 @@ export default function ConfigListPanel({ kind, backendReady }: { kind: ConfigIt
           error={actionError}
           onClose={() => { setEditing(null); setActionError(null) }}
           onSubmit={actions => void run(actions, editing === 'new' ? 'Item adicionado.' : 'Alterações salvas.')}
-          onDelete={item => void run([{ action: 'delete', id: item.id }], `${itemLabel(kind, item)} apagado.`, [restore(item)])}
+          onDelete={item => void run([{ action: 'delete', id: item.id }], `${itemLabel(kind, item)} apagado.`)}
         />
       )}
     </div>

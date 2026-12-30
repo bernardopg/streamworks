@@ -24,7 +24,7 @@ mkdir -p "$STATE_CONFIG" "$ROOT/data" "$ROOT/playlists" "$ROOT/logs"
 
 # Defaults novos vêm do repositório; sources, bloqueios e preferências recuperados
 # têm precedência e depois recebem apenas defaults ainda ausentes.
-rsync -a --ignore-existing "$ROOT/config/" "$STATE_CONFIG/"
+rsync -a --ignore-existing --exclude '.config.lock' "$ROOT/config/" "$STATE_CONFIG/"
 if [ ! -f "$STATE_DIR/.initialized" ] && [ -d "$RECOVERED_CONFIG" ]; then
   for name in sources.txt blocked_hosts.txt gui_settings.json; do
     [ ! -f "$RECOVERED_CONFIG/$name" ] || cp -p "$RECOVERED_CONFIG/$name" "$STATE_CONFIG/$name"

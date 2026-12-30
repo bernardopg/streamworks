@@ -13,31 +13,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import tempfile
+import sys
 from pathlib import Path
 
-
-def _atomic_write(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    previous_mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
-    with tempfile.NamedTemporaryFile(
-        "w",
-        encoding="utf-8",
-        dir=path.parent,
-        prefix=f".{path.name}.",
-        suffix=".tmp",
-        delete=False,
-    ) as fh:
-        temp = Path(fh.name)
-        fh.write(content)
-        fh.flush()
-        os.fsync(fh.fileno())
-    try:
-        temp.chmod(previous_mode)
-        os.replace(temp, path)
-    finally:
-        temp.unlink(missing_ok=True)
+# Rodam avulsas, fora do pacote: a trava é a mesma dos outros escritores.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+import runtime_config  # noqa: E402
 
 
 def _blocked_host(line: str) -> str:
@@ -48,7 +29,7 @@ def seed_sources(default_path: Path, live_path: Path) -> bool:
     """Cria ``sources.txt`` apenas quando ainda não existe no destino."""
     if live_path.exists():
         return False
-    _atomic_write(live_path, default_path.read_text(encoding="utf-8"))
+    runtime_config.replace(live_path, default_path.read_text(encoding="utf-8"))
     return True
 
 
@@ -137,7 +118,7 @@ def merge_sources(default_path: Path, live_path: Path) -> list[str]:
         additions.append((name, line.rstrip()))
     if not additions:
         if policy_updated:
-            _atomic_write(live_path, existing_text)
+            runtime_config.replace(live_path, existing_text)
         return []
 
     content = existing_text.rstrip("\n")
@@ -145,7 +126,7 @@ def merge_sources(default_path: Path, live_path: Path) -> list[str]:
         content += "\n\n"
     content += "# Fontes versionadas adicionadas pelo deploy.\n"
     content += "\n".join(line for _name, line in additions) + "\n"
-    _atomic_write(live_path, content)
+    runtime_config.replace(live_path, content)
     return [name for name, _line in additions]
 
 
@@ -153,7 +134,7 @@ def merge_blocked_hosts(default_path: Path, live_path: Path) -> list[str]:
     """Acrescenta defaults ainda não cobertos, preservando o arquivo remoto."""
     default_lines = default_path.read_text(encoding="utf-8").splitlines()
     if not live_path.exists():
-        _atomic_write(live_path, "\n".join(default_lines) + "\n")
+        runtime_config.replace(live_path, "\n".join(default_lines) + "\n")
         return [host for line in default_lines if (host := _blocked_host(line))]
 
     existing_text = live_path.read_text(encoding="utf-8")
@@ -177,7 +158,7 @@ def merge_blocked_hosts(default_path: Path, live_path: Path) -> list[str]:
         content += "\n\n"
     content += "# Defaults versionados adicionados pelo deploy.\n"
     content += "\n".join(line for _host, line in additions) + "\n"
-    _atomic_write(live_path, content)
+    runtime_config.replace(live_path, content)
     return [host for host, _line in additions]
 
 
@@ -205,7 +186,10 @@ def main() -> int:
     parser.add_argument("--cleanup-defaults", action="store_true")
     args = parser.parse_args()
     try:
-        result = reconcile(args.config_dir, args.sources_default, args.blocked_default)
+        with runtime_config.locked(args.config_dir):
+            result = reconcile(
+                args.config_dir, args.sources_default, args.blocked_default
+            )
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     finally:
         if args.cleanup_defaults:

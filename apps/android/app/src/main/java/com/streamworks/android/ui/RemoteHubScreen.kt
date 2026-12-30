@@ -725,6 +725,8 @@ internal fun VodDetail(
             Column(verticalArrangement = Arrangement.spacedBy(Space.dp8)) {
                 Text(if (item.episode != null && series != null) series.displayTitle() else item.displayTitle(), color = SW.TextPrimary, style = if (tv) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 titleFacts(item).takeIf { it.isNotBlank() }?.let { Text(it, color = SW.TextSecondary, style = MaterialTheme.typography.titleSmall) }
+                if (addon) ResumePoint(item.id, emptyList())
+                else ResumePoint("vod:${item.id}", item.sources.flatMap { listOf("vod:${it.id}", it.url) } + item.url)
                 item.episode?.let { Text(episodeHeading(item, series), color = SW.TextMuted, style = MaterialTheme.typography.labelLarge) }
             }
         }

@@ -203,6 +203,17 @@ function isGithubBlobPage(url: string): boolean {
   }
 }
 
+/** O que o servidor põe no lugar da credencial de um endereço. */
+export const MASK = '***'
+export const MASK_HELP = `${MASK} esconde a credencial gravada. Deixe o endereço como está para mantê-la ou escreva-o completo.`
+
+/** Endereço com a máscara só vale igual ao recebido: o servidor não tem como completar outro. */
+export function maskErrors(fields: Record<string, string>, original: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(fields)
+    .filter(([key, value]) => value.includes('://') && value.includes(MASK) && value.trim() !== (original[key] ?? '').trim())
+    .map(([key]) => [key, `Escreva o endereço completo no lugar de ${MASK}.`]))
+}
+
 /** Mesmas regras do backend, para o erro aparecer no campo antes de salvar. */
 export function validateFields(kind: ConfigItemKind, fields: Record<string, string>): Record<string, string> {
   const errors: Record<string, string> = {}

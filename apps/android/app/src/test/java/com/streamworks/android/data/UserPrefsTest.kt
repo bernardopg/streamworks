@@ -28,6 +28,87 @@ class UserPrefsTest {
         assertTrue(UserPrefs(store).history.value.isEmpty())
     }
 
+    private fun remote(updatedAt: Long, favorites: List<Int>, history: List<Int> = emptyList()) =
+        RemotePreferences(updatedAt, favorites.map(::channel), history.map(::channel), kotlinx.serialization.json.JsonObject(emptyMap()))
+    private fun UserPrefs.ids() = favorites.value.map { it.id.toInt() }
+
+    @Test fun serverFavoritesJoinWhatChangedHere() {
+        val prefs = UserPrefs(store)
+        prefs.mergeRemote("a", remote(100, listOf(1, 2)))
+        assertEquals("nada mudou aqui: adota sem publicar de volta", listOf(1, 2) to 100L, prefs.ids() to prefs.updatedAt.value)
+        prefs.toggleFavorite(channel(2))
+        prefs.toggleFavorite(channel(3))
+        val stamp = prefs.updatedAt.value
+
+        // 1 saiu e 4 entrou por outro aparelho. A lista lida sobrevive ao reinício.
+        val next = UserPrefs(store)
+        next.mergeRemote("a", remote(200, listOf(4, 2), listOf(9)))
+        assertEquals(listOf(3, 4), next.ids())
+        assertEquals("já à frente: a marca não anda a cada tentativa", stamp, next.updatedAt.value)
+        assertTrue("os recentes daqui são os mais novos", next.history.value.isEmpty())
+
+        // O envio guardou [3, 4]; o que muda depois é relativo a ele.
+        next.favoritesSaved("a", next.favorites.value)
+        next.mergeRemote("a", remote(stamp + 50, listOf(4), listOf(9)))
+        assertEquals(listOf(4), UserPrefs(store).ids())
+        assertEquals(listOf("9"), UserPrefs(store).history.value.map { it.id })
+        assertEquals(stamp + 50, UserPrefs(store).updatedAt.value)
+    }
+
+    @Test fun nothingIsARemovalWithoutHavingReadThatServer() {
+        val prefs = UserPrefs(store)
+        prefs.mergeRemote("a", remote(100, listOf(1, 2)))
+        val future = System.currentTimeMillis() + 100_000
+        prefs.mergeRemote("b", remote(future, listOf(3)))
+        assertEquals(listOf(1, 2, 3), prefs.ids())
+        assertEquals("há o que enviar", future + 1, prefs.updatedAt.value)
+        prefs.favoritesSaved("b", prefs.favorites.value)
+        prefs.mergeRemote("b", remote(0, emptyList()))
+        assertEquals("servidor sem documento não desmarca nada", listOf(1, 2, 3), prefs.ids())
+        // A regra antiga troca a lista e esquece o que tinha sido lido.
+        prefs.mergeRemote("b", remote(future + 1, listOf(1, 2, 3)))
+        prefs.adoptRemote(listOf(channel(1)), emptyList(), future + 2)
+        prefs.mergeRemote("b", remote(future + 2, listOf(2)))
+        assertEquals(listOf(1, 2), prefs.ids())
+    }
+
+    @Test fun theLimitKeepsWhatTheServerAlreadyHas() {
+        val prefs = UserPrefs(store)
+        prefs.toggleFavorite(channel(9_999))
+        val full = (1..PreferencesDocument.MAX_FAVORITES).toList()
+        val future = System.currentTimeMillis() + 100_000
+        prefs.mergeRemote("a", remote(future, full))
+        assertEquals(full, prefs.ids())
+        assertEquals("nada a enviar", future, prefs.updatedAt.value)
+
+        // O que o app não lê também ocupa lugar: o novo não pode empurrar um já gravado.
+        val almost = full.drop(1)
+        val next = UserPrefs(MemoryPreferences()).apply { toggleFavorite(channel(9_999)) }
+        next.mergeRemote("a", remote(future, almost).copy(unread = 1))
+        assertEquals(almost, next.ids())
+    }
+
+    @Test fun aLostAnswerDoesNotBringBackWhatWasRemovedHere() {
+        val prefs = UserPrefs(store)
+        prefs.mergeRemote("a", remote(100, emptyList()))
+        prefs.toggleFavorite(channel(1))
+        prefs.toggleFavorite(channel(2))
+        prefs.favoritesSending("a", prefs.favorites.value)
+        // O servidor gravou e a resposta se perdeu; a pessoa desmarca o 1.
+        prefs.toggleFavorite(channel(1))
+        val next = UserPrefs(store)
+        next.mergeRemote("a", remote(200, listOf(2, 1)))
+        assertEquals(listOf(2), next.ids())
+        // Se o envio não chegou, o que ele levava continua por enviar.
+        next.favoritesSending("a", next.favorites.value)
+        next.mergeRemote("a", remote(300, emptyList()))
+        assertEquals("sem o 2 no servidor, a lista lida diz que ele saiu lá", emptyList<Int>(), next.ids())
+        next.toggleFavorite(channel(3))
+        next.favoritesSending("a", next.favorites.value)
+        next.mergeRemote("a", remote(400, emptyList()))
+        assertEquals(listOf(3), next.ids())
+    }
+
     @Test fun corruptPreferencesSearchLimitsAndBadSources() {
         store.values["favorites_v1"] = "{"
         store.values["search_v1"] = "?"

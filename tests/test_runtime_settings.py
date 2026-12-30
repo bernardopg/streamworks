@@ -26,7 +26,7 @@ def test_validate_normalizes_types_and_rejects_unknown_or_out_of_range() -> None
     )
     assert clean == {
         "IPTV_PRESET_WORKERS": "48",
-        "IPTV_ACTIVE_FIRST_PASS_TIMEOUT": "10.0",
+        "IPTV_ACTIVE_FIRST_PASS_TIMEOUT": "10",
         "IPTV_LOGO_SCAN": "0",
         "IPTV_HOST_CIRCUIT_BREAKER": "1",
         "IPTV_FULL_GATE_MODE": "audit",

@@ -1,6 +1,14 @@
 package com.streamworks.android
 
 import android.view.KeyEvent
+import androidx.compose.ui.test.assertIsFocused
+import com.streamworks.android.data.AddonSource
+import com.streamworks.android.data.AddonStream
+import com.streamworks.android.data.RemoteHubClient
+import com.streamworks.android.data.VodTitle
+import com.streamworks.android.data.toPlaybackGroup
+import com.streamworks.android.player.PlaybackProgress
+import java.util.concurrent.LinkedBlockingQueue
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.runtime.Composable
@@ -75,11 +83,23 @@ class PlayerOverlayTest {
     private var retries = 0
     private var closed = 0
 
+    private val events = LinkedBlockingQueue<RecordedRequest>()
+    private var slowResolve = false
+    private var resolvedPath = "/api/addons/acestream/sessao/audio.wav"
+
     @Before
     fun setUp() {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
-                if (request.url.encodedPath in onAir) MockResponse.Builder().code(200).body(wav(60)).build()
+                if (request.url.encodedPath.endsWith("/resolve")) {
+                    events.add(request)
+                    MockResponse.Builder().body("""{"ok":true,"url":"$resolvedPath"}""").apply {
+                        if (slowResolve) headersDelay(4, java.util.concurrent.TimeUnit.SECONDS)
+                    }.build()
+                } else if (request.url.encodedPath.endsWith("/stop")) {
+                    events.add(request)
+                    MockResponse.Builder().body("""{"ok":true,"stopped":true}""").build()
+                } else if (request.url.encodedPath in onAir) MockResponse.Builder().code(200).body(wav(60)).build()
                 else if (request.url.encodedPath == "/lenta") MockResponse.Builder().code(200).body(wav(60))
                     .headersDelay(4, java.util.concurrent.TimeUnit.SECONDS).build()
                 else MockResponse.Builder().code(404).build()
@@ -359,5 +379,108 @@ class PlayerOverlayTest {
         onAir += "/radio"
         open(card(source("/radio", "SD"), name = "Rádio Fixture"), tv = true)
         waitForPlayer(15_000) { compose.onAllNodesWithTag("audio-only").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun resolvedGroup(ace: Boolean = true): ChannelGroup {
+        val api = RemoteHubClient(address("/catalog/")) { "teste" }
+        val stream = AddonStream(kind = if (ace) "acestream" else "nzb", ace_id = "a", nzb_id = "b", notice = "P2P: IP visível")
+        val prepared = stream.copy(preparation = AddonSource(api, stream, "movie", "lua"))
+        onAir += "/catalog$resolvedPath"
+        return listOf(prepared, AddonStream(playable = true, url = address("/reserva")))
+            .toPlaybackGroup(VodTitle("addon:movie:lua", "Lua"), "Lua")!!
+    }
+
+    @Test fun aceCancelHasFocusAndMakesNoRequest() {
+        open(resolvedGroup(), tv = true)
+        compose.onNodeWithText("P2P: IP visível").assertIsDisplayed()
+        compose.onNodeWithText("Cancelar").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals(1, closed) }
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun preparingCanBeCancelledFromTv() {
+        slowResolve = true
+        open(resolvedGroup(false), tv = true)
+        awaitText("Preparando fonte…")
+        waitForPlayer(5000) { events.isNotEmpty() }
+        compose.onNodeWithText("Cancelar").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.runOnIdle { assertEquals(1, closed); shown = false }
+        compose.waitForIdle()
+        assertEquals(1, server.requestCount)
+    }
+
+    private fun startAce(): ChannelGroup {
+        val group = resolvedGroup()
+        open(group, tv = true)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.onNodeWithText("Abrir AceStream").assertIsFocused()
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForPlayer(15000) { compose.runOnUiThread { controller?.openUrl == group.primary.url } }
+        assertEquals("/catalog/api/addons/resolve", events.remove().url.encodedPath)
+        return group
+    }
+
+    private fun awaitStop() {
+        waitForPlayer(5000) { events.isNotEmpty() }
+        val request = events.remove()
+        assertEquals("/catalog/api/addons/acestream/stop", request.url.encodedPath)
+        assertEquals("""{"url":"$resolvedPath"}""", request.body!!.utf8())
+    }
+
+    @Test fun aceStopsWhenScreenLeaves() {
+        startAce()
+        compose.runOnIdle { shown = false }
+        awaitStop()
+    }
+
+    @Test fun aceStopsWhenSelectingAnotherSource() {
+        val group = startAce()
+        onAir += "/reserva"
+        compose.runOnIdle { url = group.variants.last().url }
+        awaitStop()
+        awaitPlaying("/reserva")
+    }
+
+    @Test fun aceStopsOnCloseAndRetryRequiresNewConsent() {
+        startAce()
+        compose.runOnIdle { controller!!.stopAndClear(); token++ }
+        awaitStop()
+        awaitText("Abrir AceStream?")
+        assertTrue(events.isEmpty())
+    }
+
+    @Test fun retryUsesFreshMediaAndTitlePosition() {
+        resolvedPath = "/api/addons/remote/primeiro.wav"
+        val group = resolvedGroup(false)
+        val progress = PlaybackProgress(compose.activity)
+        progress.save(listOf(group.key), 25000, 120000)
+        open(group)
+        waitForPlayer(15000) { compose.runOnUiThread { controller?.openUrl == group.primary.url } }
+        assertEquals("/catalog/api/addons/resolve", events.remove().url.encodedPath)
+        compose.runOnIdle {
+            controller!!.activePlayer.pause()
+            assertTrue(controller!!.activePlayer.currentPosition >= 25000)
+            resolvedPath = "/api/addons/remote/segundo.wav"
+            onAir += "/catalog$resolvedPath"
+            token++
+        }
+        waitForPlayer(15000) { compose.runOnUiThread {
+            controller?.activePlayer?.currentMediaItem?.localConfiguration?.uri?.path == "/catalog$resolvedPath"
+        } }
+        assertEquals("/catalog/api/addons/resolve", events.remove().url.encodedPath)
+        assertEquals(0L, progress.read(address("/catalog/api/addons/remote/primeiro.wav")))
+    }
+
+    @Test fun failedLinkRenewsOnceThenMovesToTheBackup() {
+        val group = resolvedGroup(false)
+        onAir.clear()
+        onAir += "/reserva"
+        open(group)
+        awaitPlaying("/reserva")
+        assertEquals(1, retries)
+        assertEquals(listOf(group.variants.last().url), picks)
+        assertEquals(2, events.size)
     }
 }

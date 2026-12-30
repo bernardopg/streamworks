@@ -39,6 +39,7 @@ describe('securityPolicy', () => {
     expect(production).not.toContain("'unsafe-eval'")
     expect(production).not.toContain("script-src 'self' 'unsafe-inline'")
     expect(production).toContain("frame-ancestors 'none'")
+    expect(contentSecurityPolicy(false, 'http://127.0.0.1:18472')).toMatch(/img-src 'self' http:\/\/127\.0\.0\.1:18472 .*connect-src 'self' http:\/\/127\.0\.0\.1:18472 /)
     expect(contentSecurityPolicy(true)).toContain("script-src 'self' 'unsafe-inline'")
     expect(TRUSTED_IPC_CHANNELS).toEqual([
       'addon:take-link',

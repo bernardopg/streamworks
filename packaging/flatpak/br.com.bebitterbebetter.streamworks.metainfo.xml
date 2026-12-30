@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>br.com.bebitterbebetter.streamworks</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>StreamWorks Hub</name>
+  <summary>Organize, check and play live channels</summary>
+  <summary xml:lang="pt_BR">Organize, valide e reproduza canais ao vivo</summary>
+  <developer id="br.com.bebitterbebetter">
+    <name>Bernardo Pinto Gomes</name>
+  </developer>
+  <description>
+    <p>StreamWorks Hub brings your own playlists together in one place. It checks which streams work, groups the sources of each channel and moves to the next one when a source fails.</p>
+    <p xml:lang="pt_BR">O StreamWorks Hub reúne as suas playlists em um só lugar. Ele confere quais transmissões funcionam, agrupa as fontes de cada canal e passa para a próxima quando uma falha.</p>
+    <p>It shows the programme guide, keeps favourites and history on your computer and also plays films and series from your sources.</p>
+    <p xml:lang="pt_BR">Mostra o guia de programação, guarda favoritos e histórico no seu computador e também reproduz filmes e séries das suas fontes.</p>
+    <p>The app does not provide channels or a subscription. In this version, external mpv, Docker jobs, VPN control and the system Kodi are not available.</p>
+    <p xml:lang="pt_BR">O aplicativo não fornece canais nem assinatura. Nesta versão, mpv externo, tarefas em Docker, controle de VPN e o Kodi do sistema não estão disponíveis.</p>
+  </description>
+  <launchable type="desktop-id">br.com.bebitterbebetter.streamworks.desktop</launchable>
+  <url type="homepage">https://streamworks.bebitterbebetter.com.br/</url>
+  <url type="bugtracker">https://github.com/bernardopg/streamworks/issues</url>
+  <url type="vcs-browser">https://github.com/bernardopg/streamworks</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Player</category>
+    <category>TV</category>
+  </categories>
+  <provides>
+    <mediatype>x-scheme-handler/streamworks</mediatype>
+  </provides>
+  <requires>
+    <internet>always</internet>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/bernardopg/streamworks/76bc7591b2bd84a2f9bdcd5fc653814685dd179e/docs/assets/screenshots/hub-ao-vivo.png</image>
+      <caption>Live channels</caption>
+      <caption xml:lang="pt_BR">Canais ao vivo</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/bernardopg/streamworks/76bc7591b2bd84a2f9bdcd5fc653814685dd179e/docs/assets/screenshots/hub-guia.png</image>
+      <caption>Programme guide</caption>
+      <caption xml:lang="pt_BR">Guia de programação</caption>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <!-- tools/build_flatpak.sh troca pela versão do package.json e pela data do CHANGELOG. -->
+    <release version="1.28.0" date="2026-12-28" />
+  </releases>
+</component>

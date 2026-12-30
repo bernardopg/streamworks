@@ -67,8 +67,10 @@ def record(data_dir: Path, change: Mapping[str, Any]) -> bool:
         return False
     pending = data_dir / PENDING
     pending.mkdir(parents=True, exist_ok=True)
-    # O nome dá a ordem da repetição. Arquivo 0600: o conteúdo é o do config.
-    name = f"{time.time_ns():020d}-{secrets.token_hex(4)}.json"
+    # O nome dá a ordem da repetição, também se o relógio voltar. Quem chama
+    # segura a trava da configuração. Arquivo 0600: o conteúdo é o do config.
+    last = max((int(name[:20]) for name in pending_names(data_dir)), default=0)
+    name = f"{max(time.time_ns(), last + 1):020d}-{secrets.token_hex(4)}.json"
     fd, tmp = tempfile.mkstemp(dir=pending, prefix=".", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -162,6 +164,9 @@ def _apply_item(change: Mapping[str, Any], config_dir: Path, data_dir: Path) -> 
             {key: value for key, value in payload.items() if key != "revision"},
             data_dir=data_dir,
             actor=ACTOR,
+            # O host já validou. Uma seed antiga restaurada lá tem colunas que a
+            # validação de item novo recusa.
+            replayed=True,
         )
     except config_entities.ConfigItemError:
         if kind not in config_entities.KINDS or not _already_applied(
@@ -174,10 +179,11 @@ def _apply_settings(change: Mapping[str, Any], config_dir: Path) -> None:
     delta = change.get("env")
     if not isinstance(delta, dict):
         raise config_entities.ConfigItemError("ajustes ilegíveis")
-    env: dict[str, Any] = {**runtime_settings.load(config_dir), **delta}
-    result = runtime_settings.save(
-        config_dir, {key: value for key, value in env.items() if value is not None}
-    )
+    with runtime_config.locked(config_dir):
+        env: dict[str, Any] = {**runtime_settings.load(config_dir), **delta}
+        result = runtime_settings.save(
+            config_dir, {key: value for key, value in env.items() if value is not None}
+        )
     if not result["ok"]:
         raise config_entities.ConfigItemError(result["error"])
 
@@ -187,15 +193,16 @@ def _apply_file(change: Mapping[str, Any], config_dir: Path) -> None:
     if name not in WHOLE_FILES or not isinstance(text, str):
         raise config_entities.ConfigItemError("arquivo fora da lista editável")
     path = config_dir / WHOLE_FILES[str(name)]
-    current = digest(path)
-    if current == hashlib.sha256(text.encode()).hexdigest():
-        return
-    if current != change.get("before"):
-        raise config_entities.ConfigItemError(
-            "o arquivo mudou na máquina de cálculo depois da edição; "
-            "recarregue e refaça"
-        )
-    config_entities._write_lines(path, [text])
+    with runtime_config.locked(config_dir):
+        current = digest(path)
+        if current == hashlib.sha256(text.encode()).hexdigest():
+            return
+        if current != change.get("before"):
+            raise config_entities.ConfigItemError(
+                "o arquivo mudou na máquina de cálculo depois da edição; "
+                "recarregue e refaça"
+            )
+        config_entities._write_lines(path, [text])
 
 
 def _label(change: Mapping[str, Any]) -> tuple[str, str]:

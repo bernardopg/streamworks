@@ -159,7 +159,8 @@ Lista completa, com a tarefa dona de cada item, em
 | Branches do relatório estático (`app.js`) | o V8 do Chromium dá blocos, e o conversor só traduz linhas | COV-11 |
 | Service worker e fluxos E2E (Playwright web e Electron) | usam `mockBackend.ts`; sem coleta | COV-12 |
 | Pipeline completo em container | sem teste de integração em escala | COV-13 |
-| iOS (PWA no Safari), Android em aparelho, Electron empacotado | sem teste automatizado | COV-14 |
+| iOS (PWA no Safari), Android em aparelho | sem teste automatizado | COV-14 |
+| Electron empacotado | `packagedElectron.spec.ts`, sem coletor de cobertura | COV-14 |
 | Fuzzing (`tools/fuzz/`) | harness fora do denominador | COV-15 |
 
 Cobertura medida no Linux não comprova macOS, Windows nem iOS.

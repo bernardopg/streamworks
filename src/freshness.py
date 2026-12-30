@@ -161,6 +161,7 @@ def start_alert_loop(
     *,
     interval: float = 600.0,
     notifier: Notifier | None = None,
+    enabled: Callable[[], bool] = lambda: True,
 ) -> threading.Thread:
     send = notifier or notify_script(root)
 
@@ -168,7 +169,8 @@ def start_alert_loop(
         # A primeira checagem espera um ciclo: no boot o publish ainda pode
         # estar a caminho.
         while not stop.wait(interval):
-            alert_stale(root, send)
+            if enabled():
+                alert_stale(root, send)
 
     thread = threading.Thread(target=loop, daemon=True, name="freshness-alerts")
     thread.start()

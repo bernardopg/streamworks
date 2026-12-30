@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import stat
+import threading
 from pathlib import Path
 
 import pytest
@@ -390,7 +393,7 @@ def test_write_failure_leaves_no_temp_file(cfg: Path, monkeypatch) -> None:
     def boom(*_args, **_kwargs):
         raise OSError("disco cheio")
 
-    monkeypatch.setattr(ce.os, "replace", boom)
+    monkeypatch.setattr(ce.runtime_config.os, "replace", boom)
     with pytest.raises(OSError, match="disco cheio"):
         ce.apply("filters", cfg, {"action": "add", "fields": {"pattern": "novo"}})
     assert [path.name for path in cfg.glob(".filters.txt.*")] == []
@@ -567,6 +570,10 @@ def test_lists_http_revision_and_audit(cfg, monkeypatch, kind, fields):
         assert request(port, "POST", endpoint, delete, token=True)[0] == 200
         audit = payload(request(port, "GET", listing + "&audit=1")[2])
         assert [event["action"] for event in audit["changes"]] == ["delete", "add"]
+        # A URL pode levar credencial; o registro completo fica no arquivo.
+        assert audit["changes"][1]["before"] is None
+        assert audit["changes"][1]["after"]["url"] == "••••"
+        assert fields["url"] in (crs.DATA_DIR / ce.AUDIT_FILE).read_text()
         assert not payload(request(port, "GET", listing)[2])["items"]
 
 
@@ -664,3 +671,396 @@ def test_seed_mirror_and_missing_columns_round_trip(tmp_path):
     first, second = path.read_text().splitlines()
     assert first.endswith(f"|editada (quarentena: 2026-12-01)|crawl|{mirror}")
     assert second.endswith(f"|fetch|{mirror}")
+
+
+SECRET_URL = "https://ana:senha@h.test/l.m3u?pass=senha"
+SHOWN_URL = "https://***@h.test/l.m3u?pass=***"
+
+
+@pytest.mark.parametrize("kind", ["sources", "vod_sources", "epgs", "discovery_seeds"])
+def test_credentials_never_reach_the_editor_and_survive_it(tmp_path, monkeypatch, kind):
+    config, data = tmp_path / "config", tmp_path / "data"
+    monkeypatch.setattr(crs, "CONFIG_DIR", config)
+    monkeypatch.setattr(crs, "DATA_DIR", data)
+    # Host que só publica: a operação segue para a máquina dos jobs.
+    (data / "run-state").mkdir(parents=True)
+    (data / "run-state" / "publish-source.json").write_text("{}")
+    monkeypatch.setattr(crs.config_sync, "is_publish_target", lambda _data: True)
+    path = config / ce.FILES[kind]
+    seen = b""
+    with server_for() as (port, _):
+
+        def call(body=None, query="", expected=200):
+            nonlocal seen
+            method = "POST" if body else "GET"
+            target = "/api/config-items" + ("" if body else f"?kind={kind}{query}")
+            sent = {"kind": kind, **body} if body else None
+            status, _head, data_ = request(port, method, target, sent, token=True)
+            seen += data_
+            assert status == expected, data_
+            return payload(data_)
+
+        fields = {"name": "a", "url": SECRET_URL, "group": "br", "notes": "n"}
+        extra = kind in ("vod_sources", "discovery_seeds")
+        if extra:
+            fields["mirror"] = "https://m.test/?t=senha-espelho"
+        added = call({"action": "add", "fields": fields})
+        original = path.read_text()
+        assert added["item"]["url"] == SHOWN_URL and "senha" in original
+        (row,) = call()["items"]
+        assert row["url"] == SHOWN_URL
+        if extra:
+            assert row["mirror"] == "https://m.test/?t=***"
+
+        # A máscara intocada mantém o valor; o resto muda.
+        shown = {key: row[key] for key in fields}
+        call({"action": "update", "id": "a", "fields": {**shown, "notes": "nova"}})
+        assert path.read_text() == original.replace("|n", "|nova")
+        call({"action": "restore", "id": "a"})
+        assert path.read_text() == original
+        for url in (SHOWN_URL.replace("h.test", "x.test"), SHOWN_URL + "&b=1"):
+            refused = call(
+                {"action": "update", "id": "a", "fields": {"url": url}}, expected=400
+            )
+            assert "endereço completo" in refused["error"]
+        refused = call(
+            {"action": "add", "fields": {**shown, "name": "b"}}, expected=400
+        )
+        assert "endereço completo" in refused["error"]
+        assert path.read_text() == original
+
+        # Trocar o endereço e desfazer: a credencial anterior volta do servidor.
+        call({"action": "update", "id": "a", "fields": {"url": "https://novo.test/l"}})
+        assert "senha@" not in path.read_text()
+        call({"action": "restore", "id": "a"})
+        assert path.read_text() == original
+        call({"action": "state", "id": "a", "state": "quarantine", "reason": "ruim"})
+        quarantined = path.read_text()
+        call({"action": "delete", "id": "a"})
+        assert "senha" not in path.read_text()
+        back = call({"action": "restore", "id": "a"})
+        assert back["action"] == "add" and back["item"]["url"] == SHOWN_URL
+        assert path.read_text() == quarantined
+        call({"action": "restore", "id": "nunca-existiu"}, expected=400)
+        call(query="&audit=1")
+    assert b"senha" not in seen
+    # A outra máquina não tem esta auditoria nem este valor gravado: a operação
+    # vai com o endereço completo, em arquivo 0600.
+    pending = [
+        data / crs.config_sync.PENDING / n for n in crs.config_sync.pending_names(data)
+    ]
+    assert all(file.stat().st_mode & 0o077 == 0 for file in pending)
+    text = "".join(file.read_text() for file in pending)
+    assert "***" not in text and "restore" not in text
+    # Repetida na outra máquina, a sequência chega ao mesmo arquivo.
+    other = tmp_path / "calculo"
+    applied, rejected = crs.config_sync.apply_pending(other, data)
+    assert (applied, rejected) == (8, 0)
+    assert (other / ce.FILES[kind]).read_text() == quarantined
+
+
+def test_undo_refuses_what_changed_since(tmp_path):
+    config, data = tmp_path / "config", tmp_path / "data"
+
+    def do(**payload):
+        return ce.apply("sources", config, payload, data_dir=data)
+
+    do(action="add", fields={"name": "a", "url": "https://um.test/"})
+    with pytest.raises(ce.ConfigItemError, match="nada a desfazer"):
+        do(action="restore", id="a")
+    do(action="update", id="a", fields={"url": "https://dois.test/"})
+    ce.apply("sources", config, {"action": "delete", "id": "a"})
+    ce.apply(
+        "sources",
+        config,
+        {"action": "add", "fields": {"name": "a", "url": "https://tres.test/"}},
+    )
+    with pytest.raises(ce.ConfigItemError, match="mudou depois"):
+        do(action="restore", id="a")
+    with pytest.raises(ce.ConfigItemError, match="nada a desfazer"):
+        ce.apply("sources", config, {"action": "restore", "id": "a"})
+
+
+def test_filters_and_hosts_undo_by_identity(tmp_path):
+    config, data = tmp_path / "config", tmp_path / "data"
+    for kind, fields, item in (
+        ("filters", {"pattern": "https?://h/.*k=v"}, "https?://h/.*k=v"),
+        ("blocked_hosts", {"host": "h.test", "note": "motivo"}, "h.test"),
+        (
+            "logo_aliases",
+            {"country": "br", "slug": "tv", "url": "https://l.test/a?v=1"},
+            None,
+        ),
+    ):
+        added = ce.apply(
+            kind, config, {"action": "add", "fields": fields}, data_dir=data
+        )
+        before = (config / ce.FILES[kind]).read_text()
+        item = item or added["id"]
+        ce.apply(kind, config, {"action": "delete", "id": item}, data_dir=data)
+        ce.apply(kind, config, {"action": "restore", "id": item}, data_dir=data)
+        assert (config / ce.FILES[kind]).read_text() == before
+    assert ce.public_item("filters", {"pattern": "http://h/k=v"}) == {
+        "pattern": "http://h/k=v"
+    }
+
+
+LEAKS = [
+    ("url", "https://h.test?pass=x@SENTINELA"),
+    ("url", "https://h.test#x@SENTINELA"),
+    ("url", "https://h.test/l?SENTINELA;k=1"),
+    ("notes", "veja https://h.test/l?k=x'SENTINELA"),
+    ("notes", "proxy u:SENTINELA@h.test:8080/"),
+    ("mirror", "https://h.test/l#SENTINELA"),
+    ("notes", "Authorization: Bearer SENTINELA"),
+    ("notes", "portal com senha: SENTINELA"),
+    ("notes", "veja https://h.test/l;Authorization=Bearer SENTINELA"),
+]
+
+
+@pytest.mark.parametrize(("field", "value"), LEAKS)
+def test_no_answer_repeats_the_credential(tmp_path, monkeypatch, field, value):
+    monkeypatch.setattr(crs, "CONFIG_DIR", tmp_path / "config")
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path / "data")
+    fields = {"name": "a", "url": "https://h.test/", "group": "br", field: value}
+    body = {"kind": "discovery_seeds", "action": "add", "fields": fields}
+    with server_for() as (port, _):
+        status, _, added = request(port, "POST", "/api/config-items", body, token=True)
+        assert status == 200, added
+        listed = request(port, "GET", "/api/config-items?kind=discovery_seeds")[2]
+        history = request(
+            port, "GET", "/api/config-items?kind=discovery_seeds&audit=1"
+        )[2]
+        (row,) = payload(listed)["items"]
+        back = {key: row[key] for key in fields} | {"group": "pt"}
+        edit = {"kind": body["kind"], "action": "update", "id": "a", "fields": back}
+        assert request(port, "POST", "/api/config-items", edit, token=True)[0] == 200
+    assert b"SENTINELA" not in added + listed + history
+    assert value in (tmp_path / "config" / "discovery_seeds.txt").read_text()
+
+
+def test_the_jobs_get_the_edits_in_the_order_of_the_file(tmp_path, monkeypatch):
+    """A primeira escrita para ao anotar a operação; a segunda não a ultrapassa."""
+    host, data = tmp_path / "host", tmp_path / "data"
+    monkeypatch.setattr(crs, "CONFIG_DIR", host)
+    monkeypatch.setattr(crs, "DATA_DIR", data)
+    monkeypatch.setattr(crs.config_sync, "is_publish_target", lambda _data: True)
+    line = "a|https://u:zero@h.test/l|br|"
+    for config in (host, tmp_path / "jobs"):
+        config.mkdir()
+        (config / "sources.txt").write_text(line + "\n")
+    paused, release = threading.Event(), threading.Event()
+    record = crs.config_sync.record_item
+
+    def slow(*args):
+        if not paused.is_set():
+            paused.set()
+            release.wait(0.4)
+        return record(*args)
+
+    monkeypatch.setattr(crs.config_sync, "record_item", slow)
+    with server_for() as (port, _):
+
+        def post(password):
+            fields = {"url": f"https://u:{password}@h.test/l"}
+            body = {"kind": "sources", "action": "update", "id": "a", "fields": fields}
+            assert (
+                request(port, "POST", "/api/config-items", body, token=True)[0] == 200
+            )
+
+        first = threading.Thread(target=post, args=("um",))
+        first.start()
+        assert paused.wait(3)
+        second = threading.Thread(target=post, args=("dois",))
+        second.start()
+        second.join(0.2)
+        release.set()
+        first.join(5)
+        second.join(5)
+    assert crs.config_sync.apply_pending(tmp_path / "jobs", data) == (2, 0)
+    final = (host / "sources.txt").read_text()
+    assert "u:dois@" in final
+    assert (tmp_path / "jobs" / "sources.txt").read_text() == final
+
+
+def test_pending_names_keep_the_order_when_the_clock_goes_back(tmp_path, monkeypatch):
+    sync = crs.config_sync
+    monkeypatch.setattr(sync, "is_publish_target", lambda _data: True)
+    clock = iter([2_000, 1_000, 3_000])
+    monkeypatch.setattr(sync.time, "time_ns", lambda: next(clock))
+    for number in range(3):
+        sync.record(tmp_path, {"n": number})
+    saved = [
+        json.loads((tmp_path / sync.PENDING / name).read_text())["n"]
+        for name in sync.pending_names(tmp_path)
+    ]
+    assert saved == [0, 1, 2]
+
+
+def test_undo_stops_at_the_life_of_the_item(tmp_path):
+    config, data = tmp_path / "config", tmp_path / "data"
+    path = config / "sources.txt"
+
+    def do(**payload):
+        return ce.apply("sources", config, payload, data_dir=data)
+
+    old = {"name": "a", "url": "https://u:antiga@h.test/", "group": "br"}
+    new = {**old, "url": "https://u:nova@h.test/"}
+    do(action="add", fields=old)
+    edited = do(action="update", id="a", fields=new)
+    deleted = do(action="delete", id="a")
+    do(action="add", fields=new)
+    saved = path.read_text()
+    # A edição era do item apagado; o recriado não tem o que desfazer.
+    for op in ("", edited["op"], deleted["op"]):
+        with pytest.raises(ce.ConfigItemError, match="nada a desfazer"):
+            do(action="restore", id="a", op=op)
+    assert path.read_text() == saved
+    # E só a última alteração, que é a que a tela mostrou.
+    first = do(action="update", id="a", fields={"group": "pt"})
+    second = do(action="update", id="a", fields={"group": "es"})
+    with pytest.raises(ce.ConfigItemError, match="outra alteração"):
+        do(action="restore", id="a", op=first["op"])
+    do(action="state", id="a", state="disabled")
+    assert do(action="restore", id="a", op=second["op"])["item"]["group"] == "pt"
+    # Recriado fora da interface: a exclusão registrada já não vale.
+    kept = path.read_text()
+    do(action="delete", id="a")
+    path.write_text(kept)
+    with pytest.raises(ce.ConfigItemError, match="nada a desfazer"):
+        do(action="restore", id="a")
+    do(action="update", id="a", fields={"group": "br"})
+    # Apagado fora da interface: a exclusão não está no histórico.
+    path.write_text("")
+    with pytest.raises(ce.ConfigItemError, match="nada a desfazer"):
+        do(action="restore", id="a")
+    # Renomeado: o nome antigo não é um item apagado.
+    do(action="add", fields={**old, "name": "b"})
+    do(action="update", id="b", fields={"name": "c"})
+    with pytest.raises(ce.ConfigItemError, match="nada a desfazer"):
+        do(action="restore", id="b")
+    assert do(action="restore", id="c")["id"] == "b"
+
+
+def _mode(path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def test_copies_of_a_private_file_stay_private(tmp_path):
+    config, data = tmp_path / "config", tmp_path / "data"
+    config.mkdir()
+    data.mkdir()
+    path = config / "sources.txt"
+    path.write_text("a|https://u:senha@h.test/l|br|\n")
+    path.chmod(0o600)
+    # O que uma versão anterior deixou aberto.
+    backup, audit = config / "sources.txt.bak", data / ce.AUDIT_FILE
+    for old in (backup, audit):
+        old.write_text("")
+        old.chmod(0o644)
+    previous = os.umask(0o022)
+    try:
+        ce.protect_copies(config, data)
+        assert (_mode(backup), _mode(audit)) == (0o600, 0o600)
+        for old in (backup, audit):
+            old.chmod(0o644)
+        ce.apply(
+            "sources",
+            config,
+            {"action": "update", "id": "a", "fields": {"group": "pt"}},
+            data_dir=data,
+        )
+        assert "senha" in backup.read_text() and "senha" in audit.read_text()
+        assert [_mode(f) for f in (path, backup, audit)] == [0o600] * 3
+        backup.unlink()
+        audit.unlink()
+        path.chmod(0o640)
+        ce.apply("sources", config, {"action": "delete", "id": "a"}, data_dir=data)
+        # O arquivo mantém a permissão que tinha; as cópias nascem fechadas.
+        assert [_mode(f) for f in (path, backup, audit)] == [0o640, 0o600, 0o600]
+    finally:
+        os.umask(previous)
+
+
+def test_the_history_is_born_private(tmp_path, monkeypatch):
+    """Sem depender do conserto, que só vem depois de o arquivo existir."""
+    monkeypatch.setattr(ce.runtime_config, "make_private", lambda _path: None)
+    previous = os.umask(0o022)
+    try:
+        ce.runtime_config.append_private(tmp_path / "novo" / "log", "linha\n")
+    finally:
+        os.umask(previous)
+    assert _mode(tmp_path / "novo" / "log") == 0o600
+
+
+def test_replacing_keeps_owner_and_group(tmp_path):
+    groups = [gid for gid in os.getgroups() if gid != os.getegid()]
+    if os.geteuid() == 0:
+        owner, group = 12345, 23456
+    elif groups:
+        owner, group = os.geteuid(), groups[0]
+    else:
+        pytest.skip("exige root ou um segundo grupo para trocar o do arquivo")
+    path = tmp_path / "sources.txt"
+    path.write_text("a|https://h.test/l|br|\n")
+    path.chmod(0o640)
+    os.chown(path, owner, group)
+    ce.apply("sources", tmp_path, {"action": "delete", "id": "a"})
+    for file, mode in ((path, 0o640), (tmp_path / "sources.txt.bak", 0o600)):
+        found = file.stat()
+        assert (found.st_uid, found.st_gid, _mode(file)) == (owner, group, mode)
+
+
+def test_a_group_that_cannot_be_kept_loses_access(tmp_path, monkeypatch):
+    path = tmp_path / "sources.txt"
+    path.write_text("a|https://h.test/l|br|\n")
+    path.chmod(0o664)
+    allowed = []
+
+    def fchown(_fd, uid, gid):
+        if not allowed or uid != -1:
+            raise PermissionError
+
+    monkeypatch.setattr(ce.runtime_config.os, "fchown", fchown)
+    ce.runtime_config.replace(path, "novo")
+    assert (_mode(path), path.read_text()) == (0o604, "novo")
+    path.chmod(0o664)
+    allowed.append(True)
+    ce.runtime_config.replace(path, "novo")
+    assert _mode(path) == 0o664
+
+
+LEGACY = "velha|https://u:senha@h.test/l|grupo antigo|nota  solta|modo livre|texto"
+
+
+@pytest.mark.parametrize("queued", ["atual", "anterior"])
+def test_a_legacy_seed_comes_back_on_both_machines(tmp_path, monkeypatch, queued):
+    host, jobs, data = tmp_path / "host", tmp_path / "jobs", tmp_path / "data"
+    sync = crs.config_sync
+    monkeypatch.setattr(sync, "is_publish_target", lambda _data: True)
+    for config in (host, jobs):
+        config.mkdir()
+        (config / "discovery_seeds.txt").write_text(f"# topo\n{LEGACY}\n")
+
+    def do(**payload):
+        return ce.apply_public(
+            "discovery_seeds", host, payload, data_dir=data, record=sync.record_item
+        )
+
+    op = do(action="delete", id="velha")["op"]
+    assert do(action="restore", id="velha", op=op)["item"]["mode"] == "modo livre"
+    if queued == "anterior":
+        # Como a fila ficava antes: um ``add`` comum, sem nada que o distinga.
+        last = data / sync.PENDING / sync.pending_names(data)[-1]
+        change = json.loads(last.read_text())
+        keep = ("action", "fields", "state", "reason")
+        change["payload"] = {k: v for k, v in change["payload"].items() if k in keep}
+        last.write_text(json.dumps(change))
+    assert sync.apply_pending(jobs, data) == (2, 0)
+    text = (host / "discovery_seeds.txt").read_text()
+    assert LEGACY in text
+    assert (jobs / "discovery_seeds.txt").read_text() == text
+    # Um item novo com esse texto continua recusado.
+    fields = dict(zip(("name", "url", "group"), ("n", "https://n.test/", "a b")))
+    with pytest.raises(ce.ConfigItemError, match="grupo inválido"):
+        do(action="add", fields=fields)

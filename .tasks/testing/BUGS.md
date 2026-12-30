@@ -5,6 +5,7 @@ expuseram. Cada entrada também fica na tarefa dona e na memória Headroom do
 repositório. Formato:
 
 ```markdown
+
 ## <Sintoma visível em uma frase>
 
 - Onde: `caminho/do/arquivo`, em `símbolo`.
@@ -253,7 +254,6 @@ documentado.
   estatísticas em `RemoteHubContractsTest`). O número precisa ser conferido
   no próximo run do `Coverage`.
 
-
 ## "Testar conexão" do Android dava HTTP 404 pelo gateway
 
 - Onde: `apps/android/app/src/main/java/com/streamworks/android/data/ServerReachability.kt`,
@@ -357,7 +357,6 @@ documentado.
 - Limites: se o sintoma voltar com a sonda respondendo, a causa está depois
   da sonda; capture o log do renderer (`getServerLogs`) e o estado do
   player nesse momento.
-
 
 ## Rádios e filmes publicados no gênero errado na playlist
 
@@ -792,7 +791,6 @@ documentado.
 - Limites: o Hub não lê o campo. O arquivo
   `groups-featured.json` dos testes do app é conferido contra o servidor por
   `tests/test_android_index_fixtures.py`.
-
 
 ## A categoria completa não permitia repetir uma atualização que falhou
 
@@ -1562,6 +1560,11 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   antes, abra outro canal; o envio do celular retira o favorito. Proposta: o app
   guardar a `revision` da última leitura, enviá-la e juntar as listas quando a
   resposta vier com `saved: false`, como `rebaseFavorites` no Hub.
+- Correção no Android (2026-12-29): `UserPrefs.mergeRemote` junta as listas e o
+  envio leva a `revision` lida. Regressões em `CatalogViewModelTest`,
+  `aLateDeviceKeepsTheFavoritesMadeElsewhere` e
+  `aListChangedDuringTheSendIsJoinedAndSentAgain`, e em `UserPrefsTest`. O app
+  até a 1.28.0 segue a regra antiga.
 
 ## Recentes ainda sincronizam a URL de filme e de addon
 
@@ -1624,6 +1627,153 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   afirma que só a da quarentena comum é candidata. Com a etiqueta ignorada em
   `_iter_quarantined_lines`, o teste novo falha e o antigo passava.
 
+## Senha da fonte aparecia nas Estatísticas e no dashboard
+
+- Onde: `fetch_sources`, em `src/iptv_pipeline.py`; achado em 2026-12-29 pela
+  varredura de segredos da CFG-00.
+- Ambiente: Linux, Python 3.11 e 3.15.
+- Esperado: a senha de `http://usuario:senha@servidor/lista.m3u`, formato
+  documentado, fica só no `sources.txt`. Observado: a URL inteira ia para
+  `fetch.json`, `fetch.tsv` e `latest.json`, e dali para `/api/stats` e para o
+  dashboard que o gateway serve.
+- Causa confirmada: o relatório do fetch gravava `spec.url` sem sanear. O
+  `catalog.db` já saneava.
+- A primeira correção usou `sanitize_url`, que só conhece alguns nomes de
+  parâmetro: `?pass=` continuou nos relatórios e na tabela de fontes do
+  `catalog.db`. Visto na revisão do PR #347.
+- Correção (2026-12-30): `src/public_url.py` mascara `usuario:senha@` e todo valor
+  da consulta. O catálogo acrescenta o fingerprint da URL original, reaproveita a
+  linha antiga da fonte e mascara as das fontes retiradas. Regressão em
+  `test_fetch_reports_and_catalog_never_carry_the_source_credential`
+  (`tests/test_http_p2.py`), `tests/test_public_url.py` e
+  `tests/test_secret_sweep.py`.
+- Completada na segunda revisão, no mesmo dia: `?pass=x@valor` sem barra antes, `;`,
+  parâmetro sem valor, aspas no texto livre e `usuario:senha@host/` sem esquema ainda
+  passavam. A migração mostrava como nome o segredo de `?segredo`, que a forma antiga
+  gravara como `segredo=`. Um `#source-ref=` vindo na URL valia como fingerprint. Os
+  casos estão em `tests/test_public_url.py`.
+- Limites: relatório antigo continua com a URL até a retenção apagá-lo. Senha no
+  caminho (`/usuario/senha/`) não dá para reconhecer e continua no relatório.
+  Endereço de stream no `catalog.db` segue com `sanitize_url`: ele já está nas
+  playlists, e a forma dele faz parte da identidade da variante entre runs.
+
+## A configuração avançada devolvia o token da playlist remota
+
+- Onde: `_config_payload`, em `src/control_room_server.py`; achado em 2026-12-29
+  na CFG-00.
+- Esperado: só `/api/playlists` leva o `PLAYLIST_TOKEN`. Observado:
+  `GET /api/config/gui_settings` devolvia `remote_playlist.url` com o token no
+  caminho, e o proxy com `usuário:senha@`, sem pedir o token de controle.
+- Causa confirmada: a rota devolvia o arquivo inteiro.
+- Correção (2026-12-29): a leitura mascara a credencial e a gravação a repõe
+  quando volta igual. Regressão em
+  `test_gui_settings_hides_and_keeps_the_credentials`
+  (`tests/test_control_room_config.py`) e `tests/test_secret_sweep.py`.
+- Completada em 2026-12-30, na revisão do PR #347: a máscara não entrava em listas,
+  e duas gravações ao mesmo tempo repunham a senha antiga por cima da nova. Agora
+  ler, repor e gravar é uma operação só, atômica e sob `runtime_config.write_lock`,
+  e lista reordenada ou encurtada com `***` é recusada. Regressão em
+  `test_gui_settings_refuses_ambiguous_lists` e
+  `test_a_slow_save_does_not_bring_the_old_credential_back`.
+
+## O histórico de alterações devolvia a URL inteira da fonte
+
+- Onde: `GET /api/config-items?kind=sources&audit=1`; achado em 2026-12-29 na
+  CFG-00.
+- Esperado: endereço mascarado, como diz o guia de configuração ao vivo.
+  Observado: só a tela mascarava; a resposta da API trazia a URL com a senha.
+- Correção (2026-12-29): `config_entities.public_audit` mascara no servidor. O
+  registro completo continua em `data/config_audit.jsonl`, como documentado.
+  Regressão em `test_lists_http_revision_and_audit`
+  (`tests/test_config_entities.py`) e `tests/test_secret_sweep.py`.
+
+## O editor de fontes recebe a senha da fonte sem pedir credencial
+
+- Onde: `GET /api/config/sources` e `GET /api/config-items?kind=sources`, na
+  Control Room; achado em 2026-12-29 na CFG-00. As duas rotas não saem pelo
+  gateway. EPGs, seeds e fontes do Cinema usam o mesmo código.
+- Esperado: nenhum segredo em API. Observado: a URL inteira, com a senha, para
+  quem alcança a porta da Control Room na LAN.
+- Causa confirmada: o editor mostra e regrava a linha como está no arquivo, e o
+  "Desfazer" de uma exclusão recria o item a partir do que a tela recebeu.
+- Correção (2026-12-30): as duas rotas devolvem a forma pública. A gravação repõe a
+  credencial de um endereço intocado e recusa o que mudou com `***` presente. O
+  "Desfazer" manda só a identidade (`action=restore`), e o servidor usa a auditoria.
+  Regressão em `test_credentials_never_reach_the_editor_and_survive_it`
+  (`tests/test_config_entities.py`),
+  `test_sources_text_hides_and_keeps_the_credentials`
+  (`tests/test_control_room_config.py`), `ConfigListPanel.test.tsx` e
+  `tests/test_secret_sweep.py`.
+- Completada na segunda revisão: o "Desfazer" voltava a uma edição anterior à exclusão
+  do item, e duas linhas de mesmo nome e endereço público, trocadas de lugar, trocavam
+  de credencial. Regressão em `test_undo_stops_at_the_life_of_the_item` e
+  `test_repeated_entries_keep_their_own_credential`.
+- O `/quarantine apply` do bot respondia com a linha inteira da fonte; passou a usar
+  a mesma forma. Regressão em `test_api_send_shell_and_locked_cli_helpers`.
+
+## Credencial separada do nome por um espaço passava pela máscara
+
+- Onde: `public_text`, em `src/public_url.py`; achado em 2026-12-29 na revisão da
+  CFG-00, antes do merge.
+- Esperado: `***` no lugar do valor. Observado: `Authorization: Bearer x` numa nota,
+  ou `senha: x`, saía inteiro em `/api/config-items` e `/api/config/sources`.
+- Causa confirmada: o texto era separado por espaços antes de procurar o nome.
+- Correção (2026-12-29): nome e valor são lidos juntos, também em `;token=x` no
+  caminho da URL. Regressão em `test_text_and_fields`, `test_public_url` e
+  `test_no_answer_repeats_the_credential`.
+- Limite: credencial solta, sem nome, esquema nem endereço ao lado, não dá para
+  reconhecer.
+
+## Salvar o "Timeout da 1ª passagem" derrubava todo run seguinte
+
+- Onde: ajuste `IPTV_ACTIVE_FIRST_PASS_TIMEOUT`, em `src/runtime_settings.py`;
+  achado em 2026-12-29 na CFG-00.
+- Esperado: o valor vale no próximo run. Observado: `ValueError` ao importar
+  `iptv_pipeline`, com qualquer valor salvo, e o daily e a full não rodavam.
+- Causa confirmada: o catálogo dizia `float` e gravava `10.0`; o pipeline lê com
+  `int()`.
+- Correção (2026-12-29): o ajuste é inteiro. `10.0` já salvo vira `10`; valor
+  quebrado, como `8.5`, passa a ser ignorado e vale o herdado. Regressão em
+  `test_every_accepted_value_starts_the_pipeline` (`tests/test_live_reload.py`),
+  que sobe o pipeline com o limite de todos os ajustes.
+
+## O job de VOD ignorava os ajustes e segredos da interface
+
+- Onde: `tools/ci/run_vod_remote.sh`; achado em 2026-12-29 na CFG-00.
+- Esperado: valem no próximo run. Observado: o VOD rodava só com o `.env` e o
+  compose, inclusive a chave do TMDB, que é quem busca as fichas.
+- Causa confirmada: dos wrappers de run, era o único sem o
+  `runtime_settings.py --export`.
+- Correção (2026-12-29): o mesmo bloco dos outros. Regressão em
+  `test_every_run_takes_the_saved_values` (`tests/test_live_reload.py`).
+
+## Aviso dos jobs saía com o token antigo do bot
+
+- Onde: `tools/ci/notify_telegram.sh` e o alarme de frescor da Control Room;
+  achado em 2026-12-29 na CFG-00.
+- Esperado: o token trocado pela interface vale na hora. Observado: o bot usava o
+  novo, e os avisos, o antigo. Com o token só na interface, o alarme de frescor
+  nem subia.
+- Causa confirmada: o script relê o `.env` por cima do ambiente que recebe, e o
+  alarme conferia o ambiente uma vez, no início do servidor.
+- Correção (2026-12-29): o script lê o cofre depois do `.env`, e o alarme confere
+  a cada ciclo. Regressão em `test_notifications_use_the_rotated_bot_token`
+  (`tests/test_live_reload.py`) e
+  `test_alert_loop_asks_each_time_if_alerts_are_on` (`tests/test_freshness.py`).
+
+## As capas das listas nunca usavam a chave do TMDB da interface
+
+- Onde: `ListArtwork.from_env`, em `src/addon_list_artwork.py`; achado em
+  2026-12-29 na CFG-00.
+- Esperado: chave salva vale no próximo pedido. Observado: só a do ambiente
+  contava, e só a do início do processo.
+- Correção (2026-12-29): a chave é lida a cada uso. Em 2026-12-30, chave e cliente
+  passaram a ser publicados juntos: outra thread podia ver a chave nova com o
+  cliente da antiga
+  (`test_another_thread_never_gets_the_client_of_the_old_key`). Regressão em
+  `test_the_key_saved_in_the_interface_is_read_at_each_use`
+  (`tests/test_addon_list_artwork.py`) e `tests/test_live_reload.py`.
+
 ## Hub: título tirado da lista voltava por outra fonte
 
 - Onde: `saveVodProgress` em `apps/hub/src/renderer/src/lib/library.ts`. Achado em
@@ -1637,3 +1787,100 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   dois sentidos, cada uma com data acima da sua. Regressão em `library.test.ts`,
   "tira o título da lista por qualquer fonte, cada uma com data acima da sua, e não mexe
   nos outros".
+
+## Dois processos gravando a configuração perdiam a alteração de um deles
+
+- Onde: `src/runtime_config.py` e todos os que gravam em `config/`; achado em
+  2026-12-30, na segunda revisão do PR #347.
+- Esperado: a última gravação vale. Observado: a trava era só entre threads, e um
+  processo que tinha lido antes devolvia a credencial antiga por cima da nova. A
+  quarentena lia o `sources.txt`, resgatava streams por minutos e regravava o que leu.
+- Correção (2026-12-30): `runtime_config.locked` usa `flock` em
+  `config/.config.lock`, com reentrada na mesma thread. Control Room, bot, jobs,
+  `sync_config.py` e `merge_mutable_config.py` passam por ela. Regressão, com processos
+  reais, em `tests/test_runtime_config.py`.
+- Limites: editor de texto e o `rsync` da publicação não usam a trava. A publicação só
+  copia quando não há mudança do Hub por aplicar.
+
+## A máquina dos jobs podia terminar com a credencial anterior
+
+- Onde: `POST /api/config-items` e `src/config_sync.py`; achado em 2026-12-30, na
+  segunda revisão do PR #347.
+- Esperado: a máquina dos jobs repete as edições na ordem do host. Observado: a operação
+  era anotada depois de soltar a trava, e a segunda edição podia ser anotada antes da
+  primeira. Uma seed antiga, apagada e restaurada, era recusada lá como item novo.
+- Correção (2026-12-30): a anotação fica dentro da trava, com nome sempre crescente, e a
+  repetição aceita o que o host já validou, inclusive o que já estava na fila. Regressão
+  em `test_the_jobs_get_the_edits_in_the_order_of_the_file` e
+  `test_a_legacy_seed_comes_back_on_both_machines` (`tests/test_config_entities.py`).
+
+## Cópia de segurança e histórico da configuração legíveis por outros
+
+- Onde: `src/config_entities.py`; achado em 2026-12-30, na segunda revisão do PR #347.
+- Esperado: cópia de arquivo 0600 continua 0600. Observado: com umask 022, o `.bak` e o
+  `config_audit.jsonl` saíam 0644, com a URL completa da fonte, e a troca do arquivo
+  mudava o grupo dele.
+- Correção (2026-12-30): os dois nascem 0600, os antigos são corrigidos quando a Control
+  Room inicia, e a troca mantém dono, grupo e permissão. Regressão em
+  `test_copies_of_a_private_file_stay_private` e `test_replacing_keeps_owner_and_group`
+  (`tests/test_config_entities.py`); este exige root ou um segundo grupo.
+
+## Canal convertido e mudo ficava para trás a cada saída da janela
+
+- Onde: `onUserPause`, em `apps/hub/src/renderer/src/components/VideoPlayer.tsx`;
+  achado pela COV-14 (fluxo 8 do roteiro) em 2026-12-29.
+- Ambiente: Electron 45 empacotado, Linux, canal que passa pelo FFmpeg
+  (MPEG-2, por exemplo), player sem som, janela minimizada ou na bandeja.
+- Esperado: voltar perto do ao vivo. Observado: o tempo fora virava atraso e
+  somava. Em duas saídas de 12 s, foi de 13,3 s para 25,5 s e 37,5 s, sem
+  recuperar enquanto o canal ficasse aberto.
+- Como reproduzir: abra um canal convertido, tire o som, minimize por 12 s e
+  volte; repita e compare com a origem.
+- Causa confirmada: o Chromium pausa vídeo mudo em janela oculta e dá play na
+  volta. O fMP4 do FFmpeg no Electron não tem trecho para saltar (`seekable`
+  termina em 0), e o player tomava a pausa por escolha de quem assiste.
+- Correção (2026-12-29): nesse caminho o mudo vira volume zero enquanto a janela
+  está oculta, e o Chromium não pausa. Medido depois, no pior de três: 13,0 s, 13,4 s e 14,5 s.
+  O volume, o mudo ou a pausa escolhidos com a janela oculta ficam como a pessoa
+  deixou. Regressão em `packagedElectron.spec.ts`, `Canal Convertido sem som
+  volta perto do ao vivo`, e em `VideoPlayer.test.tsx`, `canal convertido pelo FFmpeg
+  pausado`.
+- Ajuste da revisão (2026-12-29): a volta do som pertence ao canal que a pediu. Ao
+  trocar de canal ou fechar o player com a janela oculta, o mudo e o volume
+  escolhidos voltam na hora e os ouvintes saem. Regressão em `VideoPlayer.test.tsx`,
+  `troca de canal com a janela oculta` e `fechar o player com a janela oculta`.
+- Limites: canal convertido sem faixa de áudio não foi medido e pode continuar
+  pausando. O MPEG-TS mudo voltou à borda em 1 s numa sondagem, sem teste fixo.
+
+## A janela escondida logo após abrir voltava sozinha
+
+- Onde: `revealWindow`, em `apps/hub/src/main/desktop.ts`; achado pela COV-14 em
+  2026-12-29.
+- Ambiente: Electron empacotado, Linux; o código vale para todo desktop.
+- Esperado: janela minimizada ou na bandeja fica lá até a pessoa a chamar.
+  Observado: escondida nos primeiros 12 s, reaparecia ao completar os 12 s.
+- Como reproduzir: abra o Hub e minimize assim que a janela aparecer.
+- Causa confirmada: a rede de segurança para o `ready-to-show` que não dispara
+  só olhava se a janela estava visível, não se já tinha sido mostrada.
+- Correção (2026-12-29): a exibição automática acontece uma vez só. Regressão em
+  `src/main/index.test.ts`, `janela escondida logo depois de abrir não reaparece
+  sozinha`, e nos canais contínuos de `packagedElectron.spec.ts`.
+- Ajuste da revisão (2026-12-29): a exibição pedida pela segunda instância antes do
+  `ready-to-show` também conta. Regressão em `src/main/index.test.ts`, `janela aberta
+  pela segunda instância e escondida antes de carregar não reaparece`.
+
+## Canal convertido que cai não volta pela mesma URL no Electron
+
+- Onde: `tryNative` e `desktopFallback`, em
+  `apps/hub/src/renderer/src/components/VideoPlayer.tsx`; achado pela COV-14 em
+  2026-12-29. É queda de origem, não segundo plano.
+- Ambiente: Electron 45 empacotado, Linux, canal MPEG-2 sintético, origem 8 s
+  fora do ar.
+- Esperado: o canal volta segundos depois da origem. Observado: carregando, sem
+  imagem, por mais de 23 s, quando a medida terminou.
+- Causa provável: a reabertura usa a mesma URL `iptv://`, e o cache de mídia do
+  Chromium não entrega nada. O filme já evita isso com `&session=`. Com o mesmo
+  parâmetro no canal, a imagem voltou em 10,7 s. Uma medida de cada lado.
+- Sem correção. Proposta: gerar o `&session=` em `tryNative` para toda saída do
+  FFmpeg no Electron, com teste de queda no `packagedElectron.spec.ts`. O web tem
+  esse teste (`liveRecovery.spec.ts`), mas passa por outro caminho.

@@ -11,6 +11,7 @@ import com.streamworks.android.ui.isPipSupported
 import com.streamworks.android.ui.updatePipEligibility
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -21,6 +22,8 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class PipCompatTest {
+    @get:Rule val localNetwork = localNetworkGranted()
+
     @Test
     fun pipIsNoOpBelowApi26AndEntersPipFromApi26() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

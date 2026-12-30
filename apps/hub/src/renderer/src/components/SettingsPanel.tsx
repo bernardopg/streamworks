@@ -1,3 +1,4 @@
+import { FlatpakNotice } from './FlatpakNotice'
 import { DesktopUpdates } from './DesktopUpdates'
 import { useState, useEffect, useCallback } from 'react'
 import { getConfig, saveConfig } from '@/api/client'
@@ -13,7 +14,7 @@ import AddonsPanel from './AddonsPanel'
 import TrackingPanel from './TrackingPanel'
 import LibraryTransferPanel from './LibraryTransferPanel'
 import { useAppContext } from '@/context/AppContext'
-import { validateFields } from '@/lib/configItems'
+import { MASK, MASK_HELP, validateFields } from '@/lib/configItems'
 import { deferEffect } from '@/lib/deferEffect'
 import { ADDON_LINK_EVENT, peekAddonLink, peekTvCode } from '@/lib/addonLink'
 import { audioPreference, setAudioPreference } from '@/lib/addonPreferences'
@@ -165,6 +166,7 @@ function ConfigEditor({ config, format, backendReady }: { config: ConfigName; fo
       {format === 'text' && config === 'sources' && (
         <p className="text-[11px] text-ink-500">
           Formato por linha: <span className="font-mono text-ink-400">nome|url|grupo|notas</span>. Linhas com # são comentários.
+          {text.includes(MASK) && ` ${MASK_HELP}`}
         </p>
       )}
     </div>
@@ -259,7 +261,7 @@ function DesktopSettings() {
   const { search, matches } = usePreferenceSearch()
   const bridge = window.electron
   const [draft, setDraft] = useState<boolean | null>(null)
-  const [preferences, setPreferences] = useState<{ minimizeToTray: boolean; trayAvailable: boolean } | null>(null)
+  const [preferences, setPreferences] = useState<{ minimizeToTray: boolean; trayAvailable: boolean; flatpak?: boolean } | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -303,6 +305,7 @@ function DesktopSettings() {
     <div className="max-w-xl space-y-3">
       {search}
       <div hidden={!matches('atualizações versão desktop')}><DesktopUpdates /></div>
+      {preferences.flatpak && <FlatpakNotice hidden={!matches('flatpak sandbox mpv bandeja vpn docker kodi atualizações desktop')} />}
       <details open hidden={!matches('janela minimizar para a bandeja desktop')} className="rounded-xl border border-white/10 bg-white/[0.025] p-4">
         <summary className="min-h-11 cursor-pointer text-sm">Janela · preferência local do Desktop</summary>
         <div className="flex items-start justify-between gap-5">

@@ -405,8 +405,17 @@ def test_deploy_host_brings_the_host_to_main(tmp_path, origin) -> None:
     assert check.returncode == 3
     assert f"main em {target[:12]}" in check.stdout
 
+    # Os jobs repetem as mudanças do Hub do host com o código desta exportação.
+    # Ela chega à revisão nova antes do host: host novo com jobs antigos
+    # recusaria a operação que só a versão nova conhece (CFG-00).
+    env["STREAMWORKS_DEPLOY_HUB_BUILD"] += (
+        f" && cat ../../.revision > {tmp_path}/exported"
+        f" && cat {state}/running > {tmp_path}/host-at-build"
+    )
     result = _run("deploy_host.sh", env=env)
     assert result.returncode == 0, result.stderr
+    assert (tmp_path / "exported").read_text().strip() == target
+    assert (tmp_path / "host-at-build").read_text().strip() == first
     assert f"host em {target[:12]}" in result.stdout
     assert (state / "running").read_text(encoding="utf-8") == target
     assert _git(root, "rev-parse", "HEAD") == target

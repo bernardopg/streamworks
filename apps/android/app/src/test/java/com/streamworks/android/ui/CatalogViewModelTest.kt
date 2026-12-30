@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import mockwebserver3.Dispatcher
+import com.streamworks.android.data.PreferencesDocument
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
@@ -45,6 +46,8 @@ import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * COV-09: o estado da tela principal contra um servidor local. O modo sem
@@ -267,6 +270,117 @@ class CatalogViewModelTest {
 
     // ---- Favoritos e recentes ------------------------------------------------
 
+    @Test fun progressStaysWithItsServerAcrossDisconnectAndFirstPairing() {
+        val endpoint = ControlRoomEndpoint(app)
+        val device = com.streamworks.android.player.PlaybackProgress(app)
+        device.save(listOf("vod:vod_offline"), 37000, 120000)
+        endpoint.save(base, true).getOrThrow()
+        assertTrue(device.shared.pending().isEmpty())
+        assertEquals(37000L, device.read("vod:vod_offline"))
+        device.save(listOf("vod:vod_a"), 42000, 120000)
+        device.shared.merge(kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"vod_remote":{"updated_at":1,"duration":120,"position":50}}""",
+        ) as kotlinx.serialization.json.JsonObject)
+        endpoint.clear()
+        assertTrue(device.shared.pending().isEmpty())
+        endpoint.save(base + "other", true).getOrThrow()
+        assertTrue(device.shared.pending().isEmpty())
+        assertEquals(42000L, device.read("vod:vod_a"))
+        assertEquals(0L, device.read("vod:vod_remote"))
+        endpoint.save(base, true).getOrThrow()
+        assertEquals(setOf("vod_a"), device.shared.pending().keys)
+        assertEquals(50000L, device.read("vod:vod_remote"))
+    }
+
+    @Test fun restartingOrFinishingAfterPairingUsesThePointWatchedOffline() {
+        val endpoint = ControlRoomEndpoint(app)
+        val device = com.streamworks.android.player.PlaybackProgress(app)
+        val (restarted, finished) = listOf("vod:vod_restart", "vod:vod_done")
+        device.save(listOf(restarted), 42000, 120000)
+        device.save(listOf(finished), 119000, 120000)
+        endpoint.save(base, true).getOrThrow()
+        assertEquals(42000L, device.claim(restarted, emptyList()))
+        device.save(listOf(restarted), 0, 120000)
+        device.save(listOf(finished), 119000, 120000)
+        assertEquals(0L, com.streamworks.android.player.PlaybackProgress(app).read(restarted))
+        // O que aconteceu depois do pareamento chega ao servidor.
+        assertEquals(setOf("vod_restart", "vod_done"), device.shared.pending().keys)
+        endpoint.clear()
+        assertEquals(0L, com.streamworks.android.player.PlaybackProgress(app).read(restarted))
+    }
+
+    @Test fun sourcesOfOneServerSayNothingAboutAnother() {
+        val endpoint = ControlRoomEndpoint(app)
+        val device = com.streamworks.android.player.PlaybackProgress(app)
+        endpoint.save("http://um.invalid", true).getOrThrow()
+        device.save(listOf("vod:vod_first", "vod:vod_second"), 42000, 120000)
+        endpoint.save(base, true).getOrThrow()
+        // Aqui `vod_second` é outro título, com o ponto dele.
+        val row = """{"vod_second":{"position":55,"duration":120,"finished":false,"updated_at":100}}"""
+        device.shared.merge(kotlinx.serialization.json.Json.parseToJsonElement(row) as kotlinx.serialization.json.JsonObject)
+        device.save(listOf("vod:vod_first"), 0, 120000)
+        assertEquals(setOf("vod_first"), device.shared.pending().keys)
+        assertEquals(55000L, device.read("vod:vod_second"))
+    }
+
+    @Test fun repairingCancelsThePreviousPreferencesRead() {
+        val path = "/api/preferences"
+        answer(path, preferences(0))
+        val vm = paired()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val started = java.util.concurrent.CountDownLatch(1)
+        answers[path] = {
+            started.countDown()
+            release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            ok("""{"ok":true,"preferences":{"updated_at":0,"progress":{"vod_old":{"position":42,"duration":120,"updated_at":1}}}}""")
+        }
+        val old = vm.syncPreferences()
+        try {
+            awaitMain("pedido anterior") { started.count == 0L }
+            answer(path, preferences(0))
+            vm.saveControlRoomUrl(base, true, TOKEN)
+            awaitMain("cancelamento do pedido anterior") { old.isCancelled }
+        } finally {
+            release.countDown()
+        }
+        settled(vm)
+        assertEquals(0L, com.streamworks.android.player.PlaybackProgress(app).read("vod:vod_old"))
+    }
+
+    @Test fun standalonePrunesWithoutCallingPending() {
+        open()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val device = com.streamworks.android.player.PlaybackProgress(app)
+        device.save(listOf("vod:vod_0"), 42000, 120000)
+        val initial = System.currentTimeMillis()
+        awaitMain("data distinta") { System.currentTimeMillis() > initial }
+        for (index in 1..1000) device.save(listOf("vod:vod_$index"), 42000, 120000)
+        awaitMain("poda local") { device.shared.latest(listOf("vod:vod_0")) == null }
+        assertEquals(42000L, device.read("vod:vod_1000"))
+    }
+
+    @Test
+    fun foregroundAndPauseUseThePreferencesRouteWithoutTouchingFavorites() {
+        val path = "/api/preferences"
+        answer(path, preferences(0))
+        val vm = paired()
+        val store = com.streamworks.android.player.PlaybackProgress(app)
+        answers[path] = { request ->
+            if (request.body.isEmpty()) {
+                ok("""{"ok":true,"preferences":{"updated_at":0,"progress":{"vod_a":{"position":42.1,"duration":120,"updated_at":42}}}}""")
+            } else ok(request.body.replaceFirst("{", """{"ok":true,"""))
+        }
+        vm.libraryVisible.value = true
+        awaitMain("posição ao voltar") { store.read("vod:vod_a") == 42100L }
+        store.save(listOf("vod:vod_a"), 61000, 120000)
+        awaitMain("confirmação da pausa") { store.shared.pending().isEmpty() }
+        val post = asked.last { it.path == path && it.body.isNotEmpty() }
+        assertTrue(post.body.startsWith("""{"progress":{"vod_a":"""))
+        assertTrue(""""position":61.0""" in post.body)
+        assertFalse("favorites" in post.body)
+        vm.libraryVisible.value = false
+    }
+
     @Test
     fun localFavoritesGoToTheHubAndKeepWhatItAlreadyHad() {
         answer("/api/preferences", preferences(0))
@@ -303,6 +417,100 @@ class CatalogViewModelTest {
         assertEquals(listOf("c2"), vm.history.value.map { it.id })
     }
 
+    /** Servidor com `revision`: só troca a lista de quem leu a atual, como `hub_preferences.save`. */
+    private inner class SharedFavorites(var updatedAt: Long, vararg first: String) {
+        @Volatile var ids = first.toList()
+        /** Roda antes de cada envio ser julgado. */
+        @Volatile var beforePost: () -> Unit = {}
+        private val json = kotlinx.serialization.json.Json
+        private fun revision() = "r" + ids.joinToString("-")
+        private fun answer(saved: Boolean): MockResponse {
+            val favorites = ids.joinToString(",") {
+                """{"key":"$it","channel":{"id":"$it","title":"$it","url":"https://fixture.invalid/$it.m3u8"},"addedAt":1}"""
+            }
+            return ok("""{"ok":true,"saved":$saved,"revision":"${revision()}","preferences":{"updated_at":$updatedAt,"favorites":[$favorites],"history":[]}}""")
+        }
+        fun serve() {
+            answers["/api/preferences"] = { request ->
+                if (request.body.isEmpty()) answer(true) else {
+                    beforePost()
+                    val root = json.parseToJsonElement(request.body) as kotlinx.serialization.json.JsonObject
+                    val sent = PreferencesDocument.parse(root["preferences"] as kotlinx.serialization.json.JsonObject)
+                    val seen = (root["revision"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                    val saved = seen == revision() && sent.updatedAt >= updatedAt
+                    if (saved) { ids = sent.favorites.map { it.id }; updatedAt = sent.updatedAt }
+                    answer(saved)
+                }
+            }
+        }
+    }
+
+    private fun channel(id: String) = Channel(id, id, "https://fixture.invalid/$id.m3u8")
+
+    @Test
+    fun aLateDeviceKeepsTheFavoritesMadeElsewhere() {
+        val shared = SharedFavorites(50, "c1", "c2").apply { serve() }
+        val vm = paired()
+        awaitMain("lista do servidor") { vm.isFavorite("c1") && vm.isFavorite("c2") }
+        // Outro aparelho favorita um e tira outro; este só abriu um canal.
+        shared.ids = listOf("c3", "c2")
+        shared.updatedAt = 60
+        vm.prefs.pushHistory(channel("c9"))
+        vm.syncPreferences()
+        awaitMain("envio") { vm.preferencesSync.value == "Favoritos enviados ao Hub" }
+        assertEquals(listOf("c3", "c2"), shared.ids)
+        assertEquals(listOf("c3", "c2"), vm.prefs.favorites.value.map { it.id })
+        assertEquals(listOf("c9"), vm.history.value.map { it.id })
+    }
+
+    @Test
+    fun aServerWithoutRevisionInBetweenLeavesNoOldListBehind() {
+        val shared = SharedFavorites(50, "c1", "c2").apply { serve() }
+        val vm = paired()
+        awaitMain("lista do servidor") { vm.isFavorite("c1") }
+        // O servidor volta à 1.28.0, e este aparelho desmarca o c1 nela.
+        answers["/api/preferences"] = { request ->
+            if (request.body.isEmpty()) ok(preferences(50)) else ok(request.body.replaceFirst("{", """{"ok":true,"""))
+        }
+        vm.toggleFavorite(channel("c1"))
+        vm.syncPreferences()
+        awaitMain("envio pela regra antiga") { vm.preferencesSync.value == "Favoritos enviados ao Hub" }
+        // Outro aparelho favorita o c1 de novo, já no servidor atualizado.
+        shared.updatedAt = vm.prefs.updatedAt.value + 1
+        shared.serve()
+        vm.syncPreferences()
+        awaitMain("c1 de volta") { vm.isFavorite("c1") }
+        assertEquals(listOf("c1", "c2"), shared.ids)
+    }
+
+    @Test
+    fun aListChangedDuringTheSendIsJoinedAndSentAgain() {
+        val shared = SharedFavorites(50, "c1").apply { serve() }
+        val vm = paired()
+        awaitMain("lista do servidor") { vm.isFavorite("c1") }
+        var other = 0
+        shared.beforePost = { if (other++ == 0) { shared.ids = listOf("c5") + shared.ids; shared.updatedAt++ } }
+        vm.toggleFavorite(channel("c4"))
+        vm.toggleFavorite(channel("c1"))
+        vm.syncPreferences()
+        awaitMain("envio") { vm.preferencesSync.value == "Favoritos enviados ao Hub" }
+        assertEquals("a exclusão e os dois acréscimos valem", listOf("c4", "c5"), shared.ids)
+        assertEquals(2, other)
+
+        // Outro aparelho grava antes de todo envio: desiste por ora e nada se perde.
+        shared.beforePost = { other++; shared.ids = listOf("n$other") + shared.ids; shared.updatedAt = Long.MAX_VALUE / 4 + other }
+        val sent = other
+        vm.toggleFavorite(channel("c6"))
+        vm.syncPreferences()
+        awaitMain("nova tentativa depois") { vm.preferencesSync.value?.startsWith("Favoritos mudando") == true }
+        assertTrue("a mensagem só vem depois de três tentativas", other - sent >= 3)
+        assertTrue(vm.isFavorite("c6"))
+        shared.beforePost = {}
+        vm.syncPreferences()
+        awaitMain("chega depois") { "c6" in shared.ids }
+        assertTrue(shared.ids.containsAll(listOf("c4", "c5", "n3", "n4", "n5")))
+    }
+
     @Test
     fun aRefusedTokenStopsTheFavoritesUntilItIsReplaced() {
         val vm = connected()
@@ -318,6 +526,45 @@ class CatalogViewModelTest {
         answers["/api/preferences"] = { ok(preferences(90)) }
         vm.saveControlRoomUrl(base, allowCleartext = true, token = "swd_" + "b".repeat(43))
         awaitMain("token novo aceito") { vm.prefs.updatedAt.value == 90L }
+    }
+
+    @Test
+    fun aLateRefusalOfTheOldTokenDoesNotStopTheNewOne() {
+        val vm = connected()
+        val fresh = "swd_" + "b".repeat(43)
+        val replaced = CountDownLatch(1)
+        answers["/api/preferences"] = { request ->
+            if (request.token == "Bearer $fresh") ok(preferences(90))
+            else { replaced.await(20, TimeUnit.SECONDS); status(403) }
+        }
+        vm.saveControlRoomUrl(base, allowCleartext = true, token = TOKEN)
+        awaitMain("pedido com o token antigo") { count("/api/preferences") == 1 }
+        vm.saveControlRoomUrl(base, allowCleartext = true, token = fresh)
+        awaitMain("catálogo com o token novo") { asked.any { it.path == MANIFEST && it.token == "Bearer $fresh" } }
+        replaced.countDown()
+        awaitMain("recusa do antigo e aceite do novo") { vm.prefs.updatedAt.value == 90L }
+        val requests = count("/api/preferences")
+        vm.syncPreferences()
+        awaitMain("segue sincronizando") { count("/api/preferences") > requests }
+    }
+
+    @Test
+    fun aSyncQueuedBeforeTheServerChangedGoesToTheNewServer() {
+        val vm = connected()
+        val replaced = CountDownLatch(1)
+        answers["/api/preferences"] = { replaced.await(20, TimeUnit.SECONDS); status(403) }
+        answers["/outra/api/preferences"] = { ok(preferences(90)) }
+        vm.saveControlRoomUrl(base, allowCleartext = true, token = TOKEN)
+        awaitMain("pedido ao primeiro servidor") { count("/api/preferences") == 1 }
+        vm.syncPreferences()
+        vm.saveControlRoomUrl(server.url("/outra/").toString(), allowCleartext = true, token = "swd_" + "b".repeat(43))
+        awaitMain("servidor trocado") { vm.controlRoomUrl.value.endsWith("/outra") }
+        replaced.countDown()
+        awaitMain("favoritos do servidor novo") { vm.prefs.updatedAt.value == 90L }
+        val requests = count("/outra/api/preferences")
+        vm.syncPreferences()
+        awaitMain("segue sincronizando") { count("/outra/api/preferences") > requests }
+        assertEquals("o servidor antigo não recebe outro pedido", 1, count("/api/preferences"))
     }
 
     @Test

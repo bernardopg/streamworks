@@ -48,7 +48,7 @@ def test_instrumentation_targets_debug_test_package() -> None:
     runner = f"{DEBUG_ID}.test/androidx.test.runner.AndroidJUnitRunner"
     old_runner = f"{RELEASE_ID}.test/androidx.test.runner.AndroidJUnitRunner"
     for rel in (
-        ".github/workflows/ci.yml",
+        ".github/actions/android-emulator-smoke/action.yml",
         "docs/platforms/android.md",
         "docs/platforms/android-review.md",
     ):

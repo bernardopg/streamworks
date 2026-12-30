@@ -11,6 +11,21 @@ if [ -f "$ENV_FILE" ]; then
   . "$ENV_FILE"
   set +a
 fi
+# O token trocado pela UI vence o .env, como no bot (src/secret_store.py).
+SW_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/src"
+SW_CONFIG="${STREAMWORKS_ROOT:-/opt/streamworks}/config"
+UI_TOKEN="$(PYTHONPATH="$SW_SRC" python3 - "$SW_CONFIG" 2>/dev/null <<'PY' || true
+import sys
+from pathlib import Path
+
+import secret_store
+
+print(secret_store.overrides(Path(sys.argv[1])).get("TELEGRAM_BOT_TOKEN", ""))
+PY
+)"
+if [ -n "$UI_TOKEN" ]; then
+  export TELEGRAM_BOT_TOKEN="$UI_TOKEN"
+fi
 
 : "${TELEGRAM_BOT_TOKEN:?TELEGRAM_BOT_TOKEN ausente em $ENV_FILE}"
 : "${TELEGRAM_CHAT_ID:?TELEGRAM_CHAT_ID ausente em $ENV_FILE}"

@@ -73,6 +73,58 @@ endpoint só existe na Control Room e não sai pelo gateway. Gravar a credencial
 de playlist pela interface não altera o gateway nem esses links: atualize o
 ambiente por canal privado e recrie o serviço.
 
+### Endereços com credencial
+
+A API mostra toda URL na mesma forma: `***` no lugar de `usuário:senha@`, de cada
+valor da consulta (separada por `&` ou `;`), do fragmento e das opções de player
+(`|User-Agent=...`). Parâmetro sem valor (`?token`) ou de nome incomum some por
+inteiro. Notas e campos de texto passam pela mesma regra, e endereço sem esquema
+(`usuário:senha@host:porta`) também. Na dúvida, o valor é escondido: uma porta ou
+um e-mail pode aparecer como `***`.
+
+Vale para `/api/config-items`, `/api/config/sources`, `/api/config/epgs` e
+`/api/config/gui_settings`, que esconde também o token de `/p/<token>/`. O caminho
+continua visível: credencial no caminho (`/usuario/senha/lista.m3u`) não dá para
+reconhecer.
+
+- Salvar o endereço como foi mostrado mantém a credencial gravada.
+- Mudar outra parte dele com `***` presente é recusado: escreva-o completo.
+- No editor de texto, duas linhas com o mesmo nome e o mesmo endereço público só
+  voltam juntas e na ordem em que estavam. Trocá-las, apagar uma ou mudar o texto
+  delas é recusado, porque a credencial de uma iria para a outra.
+- Numa lista do JSON, reordenar ou remover itens com `***` também é recusado.
+- **Desfazer** manda o `id` e a operação (`action=restore`, com o `op` que a escrita
+  devolveu). O servidor recria o item, ou reverte a edição, pelo registro de
+  auditoria. Só vale para a última alteração do item: se ele foi apagado e recriado,
+  ou editado de novo, não há o que desfazer.
+
+O histórico (`audit=1`) mostra `••••` no lugar de toda URL. Os relatórios do run e
+a tabela de fontes do `catalog.db` gravam a forma pública. O que identifica a fonte
+é o fingerprint da URL original, então duas fontes que só diferem na consulta
+continuam separadas. O `catalog.db` guarda à parte os endereços de stream, que já
+estão nas playlists; neles só os parâmetros de nome conhecido são mascarados.
+
+### Quem pode gravar em `config/`, e com que permissão
+
+Control Room, bot, jobs e as ferramentas de `tools/ci` gravam sob a mesma trava, o
+arquivo `config/.config.lock`. Ela vale entre processos e contêineres que montam a
+mesma pasta. Quem espera mais de 30 segundos desiste sem gravar. Não apague nem
+copie esse arquivo: a publicação e o backup já o deixam de fora. Um editor de texto não usa a
+trava, então evite editar à mão durante um run.
+
+A troca de um arquivo mantém permissão, dono e grupo, quando o sistema permite. As
+cópias `.bak` e o `data/config_audit.jsonl` guardam a URL completa e são sempre
+`0600`. A Control Room corrige os antigos ao iniciar.
+
+O token do bot gravado pela interface também vale para os avisos dos jobs
+(`tools/ci/notify_telegram.sh`) e para o alarme de frescor. O do TMDB vale no
+próximo run, daily ou VOD, e na próxima ficha de um título de lista.
+
+O teste `tests/test_secret_sweep.py` grava um valor sentinela em cada lugar que
+guarda credencial e o procura em todas as rotas GET, nos erros das rotas de
+escrita, no log, no diagnóstico e nos relatórios. Rota nova com parâmetro precisa,
+em `cases()`, de um exemplo que responda 200.
+
 Consulte `/api/config-items?kind=runtime-settings&audit=1` ou
 `/api/config-items?kind=secrets&audit=1`. A auditoria de credenciais registra
 somente “definido” ou “ausente” antes e depois de cada operação.
@@ -105,7 +157,7 @@ comando, sem recriar contêiner.
 
 API: `GET /api/config-items?kind=<lista>` com `sources`, `vod_sources`, `blocked_hosts`,
 `filters`, `logo_aliases`, `epgs` ou `discovery_seeds` (com `audit=1` devolve o
-histórico) e `POST /api/config-items` com `action` (`add`, `update`, `state`
+histórico) e `POST /api/config-items` com `action` (`add`, `update`, `state`, `restore`
 ou `delete`), atrás do token de controle. A leitura devolve `revision`, o
 SHA-256 do arquivo; envie o valor na escrita para que ela seja recusada se o
 arquivo mudou nesse intervalo.

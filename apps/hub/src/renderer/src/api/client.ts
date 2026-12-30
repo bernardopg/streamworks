@@ -34,7 +34,7 @@ export function isElectron(): boolean {
 }
 
 export function apiBase(): string {
-  return isElectron() ? 'http://127.0.0.1:8472' : ''
+  return isElectron() ? (window.electron!.backendUrl ?? 'http://127.0.0.1:8472') : ''
 }
 
 /** ADD-10: vídeo, legenda e capa de um servidor remoto, pelo proxy com bilhete. */
@@ -61,7 +61,7 @@ export function listImage(url: string | undefined | null): string {
 // Host exibido nos chips de status da UI: no navegador o backend é a própria
 // origem que serve a PWA (porta configurável), não o padrão do Electron.
 export function backendHost(): string {
-  return isElectron() ? '127.0.0.1:8472' : window.location.host
+  return isElectron() ? new URL(apiBase()).host : window.location.host
 }
 
 function controlHeaders(): HeadersInit {
@@ -1041,7 +1041,10 @@ export interface ConfigItemsResponse {
 
 export interface ConfigItemAction {
   revision?: string
-  action: 'add' | 'update' | 'state' | 'delete'
+  /** `restore` desfaz a última exclusão ou edição do `id`: quem sabe a credencial é o servidor. */
+  action: 'add' | 'update' | 'state' | 'delete' | 'restore'
+  /** Em `restore`: a alteração a desfazer, como o servidor a devolveu. */
+  op?: string
   id?: string
   state?: string
   reason?: string
@@ -1051,6 +1054,10 @@ export interface ConfigItemAction {
 export interface ConfigItemResult {
   revision?: string
   ok: boolean
+  /** O que o servidor fez; `restore` volta como `add` ou `update`. */
+  action?: string
+  /** Identifica esta alteração no histórico, para o "Desfazer". */
+  op?: string
   id?: string
   item?: ConfigItem | null
   error?: string
