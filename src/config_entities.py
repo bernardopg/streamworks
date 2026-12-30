@@ -19,6 +19,10 @@ Estados por tipo:
   ser testado).
 - ``filters``: ``active``; ``disabled`` (prefixo ``#off``, para não confundir
   com comentário livre).
+
+Credencial: a API mostra a URL na forma pública (``public_url``). Quem edita
+devolve o ``***`` como recebeu, e a escrita repõe o valor gravado. Desfazer uma
+exclusão ou edição parte da auditoria, então a credencial nunca vai à tela.
 """
 
 from __future__ import annotations
@@ -28,18 +32,20 @@ import json
 import os
 import re
 import tempfile
-import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import urlparse
 
+import runtime_config
 from iptv_logo import normalize_logo_reference
+from public_url import public_field, restore_field
 
 _SPEC_KINDS = ("epgs", "discovery_seeds", "vod_sources")
 _NEW_LISTS = (*_SPEC_KINDS, "logo_aliases")
-_WRITE_LOCK = threading.Lock()
+#: A mesma trava de quem grava o arquivo inteiro na Control Room.
+_WRITE_LOCK = runtime_config.write_lock
 FILES = {
     **{kind: f"{kind}.txt" for kind in _NEW_LISTS},
     "sources": "sources.txt",
@@ -97,6 +103,16 @@ def _hostname(url: str) -> str:
         return urlparse(url).hostname or ""
     except ValueError:
         return ""
+
+
+def public_item(kind: str, item: Mapping[str, Any]) -> dict[str, Any]:
+    """O item como sai na API. Filtro é expressão regular, não endereço."""
+    if kind == "filters":
+        return dict(item)
+    return {
+        key: public_field(value) if isinstance(value, str) else value
+        for key, value in item.items()
+    }
 
 
 class ConfigItemError(ValueError):
@@ -646,7 +662,62 @@ def apply(
     actor: str = "ui",
 ) -> dict[str, Any]:
     with _WRITE_LOCK:
-        return _apply(kind, config_dir, payload, data_dir=data_dir, actor=actor)
+        return _apply(kind, config_dir, payload, data_dir=data_dir, actor=actor)[0]
+
+
+def apply_public(
+    kind: str, config_dir: Path, payload: Mapping[str, Any], *, data_dir: Path
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Escrita da interface: ``(resposta sem credencial, operação completa)``.
+
+    A operação leva os valores repostos, para a máquina dos jobs repeti-la.
+    """
+    with _WRITE_LOCK:
+        result, operation = _apply(kind, config_dir, payload, data_dir=data_dir)
+    if result["item"] is not None:
+        result = {**result, "item": public_item(kind, result["item"])}
+    return result, operation
+
+
+def _fields_of(state: Mapping[str, Any]) -> dict[str, str]:
+    """Só os campos do tipo num item gravado pela auditoria."""
+    meta = {"id", "line", "state", "reason", "state_date", "auto"}
+    return {key: str(value) for key, value in state.items() if key not in meta}
+
+
+def _undo(
+    kind: str, items: list[Item], data_dir: Path | None, item_id: str
+) -> dict[str, Any]:
+    """A operação que desfaz a última exclusão ou edição registrada do item."""
+    current = next((item for item in items if item.id == item_id), None)
+    records = read_audit(data_dir, kind, limit=100_000) if data_dir else []
+    for record in records:
+        before, after = record.get("before"), record.get("after")
+        if not isinstance(before, dict):
+            continue
+        fields = _fields_of(before)
+        if current is None:
+            if record.get("action") == "delete" and record.get("id") == item_id:
+                state = str(before.get("state", ""))
+                reason = str(before.get("reason", "")) if state == "quarantine" else ""
+                return {
+                    "action": "add",
+                    "fields": fields,
+                    "state": state,
+                    "reason": reason,
+                }
+        elif (
+            record.get("action") == "update"
+            and isinstance(after, dict)
+            and after.get("id") == item_id
+        ):
+            if any(
+                str(after.get(key, "")) != current.fields.get(key, "")
+                for key in ("url", "mirror")
+            ):
+                raise ConfigItemError("o item mudou depois desta edição")
+            return {"action": "update", "id": item_id, "fields": fields}
+    raise ConfigItemError(f"nada a desfazer para este item: {item_id}")
 
 
 def _apply(
@@ -656,10 +727,11 @@ def _apply(
     *,
     data_dir: Path | None = None,
     actor: str = "ui",
-) -> dict[str, Any]:
-    """Executa uma operação de item e devolve o item resultante.
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Executa uma operação de item; devolve o resultado e a operação completa.
 
-    ``payload["action"]``: ``add``, ``update``, ``state`` ou ``delete``.
+    ``payload["action"]``: ``add``, ``update``, ``state``, ``delete`` ou
+    ``restore``, que desfaz a última exclusão ou edição do ``id``.
     """
     _check_kind(kind)
     action = str(payload.get("action", "")).strip()
@@ -669,14 +741,45 @@ def _apply(
     revision = _revision(lines)
     if payload.get("revision", revision) != revision:
         raise ConfigItemError("revisão desatualizada, recarregue a lista")
+    undoing = action == "restore"
+    if undoing:
+        payload = _undo(kind, items, data_dir, str(payload.get("id", "")))
+        action = payload["action"]
     raw_fields = payload.get("fields")
     fields_in: Mapping[str, Any] = raw_fields if isinstance(raw_fields, Mapping) else {}
+    if fields_in and not undoing and kind != "filters":
+        stored = (
+            _find(items, str(payload.get("id", ""))).fields
+            if action == "update"
+            else {}
+        )
+        try:
+            fields_in = {
+                key: restore_field(value, stored.get(key))
+                if isinstance(value, str)
+                else value
+                for key, value in fields_in.items()
+            }
+        except ValueError as exc:
+            raise ConfigItemError(str(exc)) from exc
+    operation = {
+        key: payload[key]
+        for key in ("action", "id", "state", "reason")
+        if key in payload
+    }
+    if fields_in:
+        operation["fields"] = dict(fields_in)
     reason = " ".join(str(payload.get("reason", "")).split()).replace("|", "/")
     state = str(payload.get("state", "")).strip()
     before: dict[str, Any] | None = None
 
     if action == "add":
-        fields = _VALIDATORS[kind](fields_in)
+        # Item antigo restaurado mantém o texto livre que já tinha nas colunas.
+        fields = (
+            _validate_spec(fields_in, fields_in)
+            if undoing and kind in _SPEC_KINDS
+            else _VALIDATORS[kind](fields_in)
+        )
         _check_duplicates(kind, items, fields, None)
         _check_other_schedule(kind, config_dir, fields)
         state = state or _DEFAULT_STATE[kind]
@@ -712,7 +815,7 @@ def _apply(
                 "id": item_id,
                 "item": before,
                 "revision": revision,
-            }
+            }, operation
         if action == "delete":
             del lines[index]
         elif action == "update":
@@ -796,4 +899,4 @@ def _apply(
         "id": item_id,
         "item": after,
         "revision": _revision(lines),
-    }
+    }, operation

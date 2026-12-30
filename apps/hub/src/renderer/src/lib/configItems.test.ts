@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ConfigItem } from '@/api/client'
-import { KIND_SPECS, filterItems, formatDate, itemDate, itemLabel, sortItems, validateFields } from './configItems'
+import { KIND_SPECS, filterItems, formatDate, itemDate, itemLabel, maskErrors, sortItems, validateFields } from './configItems'
 
 const item = (over: Partial<ConfigItem>): ConfigItem => ({
   id: 'x', line: 1, state: 'active', reason: '', state_date: '', auto: false, updated_at: '', updated_by: '', ...over,
@@ -44,6 +44,15 @@ describe('configItems', () => {
     // Host exato: domínio parecido ou citado no caminho não é a página do GitHub.
     expect(validateFields('sources', { name: 'ok', url: 'https://github.com.exemplo.net/a/blob/x.m3u' })).toEqual({})
     expect(validateFields('sources', { name: 'ok', url: 'https://exemplo.net/github.com/a/blob/x.m3u' })).toEqual({})
+  })
+
+  it('aceita a máscara só como veio do servidor', () => {
+    const original = { url: 'https://***@a.b/c?k=***', notes: '' }
+    expect(validateFields('sources', { name: 'ok', url: original.url })).toEqual({})
+    expect(maskErrors({ url: ` ${original.url} `, notes: '*** nota' }, original)).toEqual({})
+    expect(Object.keys(maskErrors({ url: 'https://***@outro.b/c?k=***' }, original))).toEqual(['url'])
+    expect(Object.keys(maskErrors({ mirror: 'https://a.b/?k=***' }, original))).toEqual(['mirror'])
+    expect(maskErrors({ url: 'https://u:nova@a.b/c' }, original)).toEqual({})
   })
 
   it('valida hosts e filtros', () => {

@@ -738,6 +738,14 @@ import library_transfer  # noqa: E402
 import tracking  # noqa: E402
 import runtime_settings  # noqa: E402
 import runtime_config  # noqa: E402
+from public_url import (  # noqa: E402
+    MASK,
+    MaskedUrlError,
+    masked,
+    public_field,
+    public_lines,
+    restore_lines,
+)
 import secret_store  # noqa: E402
 from control_room_overview import (  # noqa: E402
     code_revision,
@@ -10382,7 +10390,7 @@ def make_handler(
 
                 if parsed.path == "/api/config-items":
                     try:
-                        result = config_entities.apply(
+                        result, operation = config_entities.apply_public(
                             str(payload.get("kind", "")).strip(),
                             CONFIG_DIR,
                             payload,
@@ -10393,7 +10401,7 @@ def make_handler(
                             self, {"ok": False, "error": str(exc)}, status=400
                         )
                         return
-                    config_sync.record_item(DATA_DIR, result["kind"], payload)
+                    config_sync.record_item(DATA_DIR, result["kind"], operation)
                     json_response(self, result)
                     return
 
@@ -10546,37 +10554,80 @@ def _config_items_payload(kind: str) -> dict:
         for item in payload["items"]:
             row = measured.get(iptv_vod_sources.url_fingerprint(item["url"]), {})
             item.update(iptv_vod_sources.measured_type(row))
+    # Depois da medição, que acha a fonte pela URL original.
+    payload["items"] = [
+        config_entities.public_item(kind, item) for item in payload["items"]
+    ]
     return payload
 
 
-_SETTINGS_MASK = "***"
-#: Numa URL: ``usuário:senha@``, o token de ``/p/<token>/`` e a consulta.
-_SETTINGS_SECRET_RE = re.compile(
-    r"(?<=://)[^/@\s]+(?=@)|(?<=/p/)[^/?#\s]+|(?<==)[^&#\s]+"
-)
+#: Token da playlist do gateway, no caminho de ``remote_playlist.url``.
+_GATEWAY_TOKEN_RE = re.compile(r"(?<=/p/)[^/?#]+")
+#: ``usuário:senha@host:porta`` sem esquema, aceito nos campos de proxy.
+_BARE_LOGIN_RE = re.compile(r"^[^\s/@:]+:[^\s/@]*@(?=[^\s/@]+$)")
+#: Listas de texto com URL. Filtro e host bloqueado não são endereço.
+_URL_CONFIGS = frozenset({"sources", "epgs"})
 
 
 def _mask_settings(value: object) -> object:
-    """``gui_settings.json`` sem credencial: a playlist remota leva o token."""
+    """``gui_settings.json`` sem credencial, em qualquer profundidade."""
     if isinstance(value, dict):
         return {key: _mask_settings(item) for key, item in value.items()}
-    if isinstance(value, str) and "://" in value:
-        return _SETTINGS_SECRET_RE.sub(_SETTINGS_MASK, value)
+    if isinstance(value, list):
+        return [_mask_settings(item) for item in value]
+    if isinstance(value, str):
+        if "://" in value:
+            return _GATEWAY_TOKEN_RE.sub(MASK, public_field(value))
+        return _BARE_LOGIN_RE.sub(f"{MASK}@", value)
     return value
+
+
+def _has_mask(value: object) -> bool:
+    if isinstance(value, dict):
+        return any(map(_has_mask, value.values()))
+    if isinstance(value, list):
+        return any(map(_has_mask, value))
+    return isinstance(value, str) and (masked(value) or value.startswith(f"{MASK}@"))
 
 
 def _unmask_settings(value: object, saved: object) -> object:
     """Recoloca a credencial que a tela recebeu mascarada e devolveu igual."""
+    if not _has_mask(value):
+        return value
     if isinstance(value, dict):
         old = saved if isinstance(saved, dict) else {}
         return {
             key: _unmask_settings(item, old.get(key)) for key, item in value.items()
         }
-    if isinstance(value, str) and "://" in value and _SETTINGS_MASK in value:
-        if value != _mask_settings(saved):
-            raise ValueError("escreva o endereço completo no lugar de ***")
-        return saved
-    return value
+    if isinstance(value, list):
+        return _unmask_list(value, saved if isinstance(saved, list) else [])
+    if value != _mask_settings(saved):
+        raise MaskedUrlError()
+    return saved
+
+
+def _unmask_list(value: list[object], saved: list[object]) -> list[object]:
+    """Item de lista não tem nome: só a posição e a forma dizem qual ele era.
+
+    Lista reordenada ou com item removido poderia dar a credencial de um item a
+    outro, então a gravação é recusada. Acrescentar no fim continua valendo.
+    """
+    shown = [_mask_settings(item) for item in saved]
+    if len(value) < len(shown):
+        raise MaskedUrlError("lista com item removido: ")
+    result: list[object] = []
+    for index, item in enumerate(value):
+        if not _has_mask(item):
+            result.append(item)
+        elif (
+            index < len(shown)
+            and item == shown[index]
+            and value.count(item) == shown.count(item)
+        ):
+            result.append(saved[index])
+        else:
+            raise MaskedUrlError(f"item {index + 1} da lista: ")
+    return result
 
 
 def _config_payload(name: str) -> dict:
@@ -10603,6 +10654,8 @@ def _config_payload(name: str) -> dict:
             }
         except json.JSONDecodeError as exc:
             return {"ok": False, "error": f"json invalido no arquivo: {exc}"}
+    if name in _URL_CONFIGS:
+        raw = public_lines(raw)
     return {"ok": True, "name": name, "format": "text", "content": raw}
 
 
@@ -10628,7 +10681,16 @@ def _validate_sources_text(text: str) -> str | None:
 
 
 def _save_config(name: str, content: object, fmt_hint: str | None = None) -> dict:
-    """Grava um arquivo da whitelist com validação por formato. Faz backup .bak."""
+    """Grava um arquivo da whitelist com validação por formato. Faz backup .bak.
+
+    Ler o valor gravado, repor a credencial e escrever é uma operação só: sem a
+    trava, a gravação que leu antes devolvia a senha antiga por cima da nova.
+    """
+    with runtime_config.write_lock:
+        return _save_config_locked(name, content)
+
+
+def _save_config_locked(name: str, content: object) -> dict:
     entry = EDITABLE_CONFIGS.get(name)
     if entry is None:
         return {"ok": False, "error": "config desconhecida ou nao editavel"}
@@ -10651,6 +10713,11 @@ def _save_config(name: str, content: object, fmt_hint: str | None = None) -> dic
     else:
         if not isinstance(content, str):
             return {"ok": False, "error": "config de texto exige string"}
+        if name in _URL_CONFIGS and path.exists():
+            try:
+                content = restore_lines(content, path.read_text(encoding="utf-8"))
+            except ValueError as exc:
+                return {"ok": False, "error": str(exc)}
         # sources.txt tem formato estruturado; valida antes de gravar lixo.
         if name == "sources":
             err = _validate_sources_text(content)
@@ -10659,15 +10726,8 @@ def _save_config(name: str, content: object, fmt_hint: str | None = None) -> dic
         text = content if content.endswith("\n") else content + "\n"
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        try:
-            path.with_suffix(path.suffix + ".bak").write_text(
-                path.read_text(encoding="utf-8"), encoding="utf-8"
-            )
-        except OSError:
-            pass  # backup é best-effort; não bloqueia o save
     before = config_sync.digest(path)
-    path.write_text(text, encoding="utf-8")
+    config_entities._write_lines(path, [text])
     config_sync.record_file(DATA_DIR, name, before, text)
     return {"ok": True, "name": name, "bytes": len(text.encode("utf-8"))}
 

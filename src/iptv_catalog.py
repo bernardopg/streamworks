@@ -27,6 +27,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import channel_families
 from iptv_slug import lookup_slugs as channel_lookup_slugs
+from public_url import INVALID, public_text, public_url
 
 
 _DEFAULT_PORTS = {"http": 80, "https": 443, "rtmp": 1935, "rtmps": 1935}
@@ -40,6 +41,7 @@ CATALOG_SCHEMA_VERSION = 5
 # CatalogStore._drop_redundant_indexes.
 _REDUNDANT_INDEXES = ("idx_validation_run_variant", "idx_stream_variants_stream")
 _QUICK_CHECKED_CATALOGS: set[Path] = set()
+_SOURCE_REF = re.compile(r"#source-ref=[0-9a-f]{24}$")
 _URL_IN_METADATA = re.compile(r"(?:https?|rtmps?)://[^\s\"']+", re.IGNORECASE)
 
 
@@ -187,6 +189,21 @@ def catalog_url_key(url: str) -> str:
 def logo_url_key(url: str) -> str:
     """Chave HMAC opaca para ativos de logo persistidos no catálogo."""
     return "logo:" + _fingerprint(canonicalize_stream_url(url).canonical_url)
+
+
+def source_url_ref(url: str) -> str:
+    """A fonte no catálogo: forma pública e, se algo foi mascarado, a identidade.
+
+    O sufixo vem da URL original. Sem ele, duas fontes de mesmo nome que só
+    diferem na consulta virariam a mesma linha.
+    """
+    url = url.strip()
+    if known := _SOURCE_REF.search(url):
+        return public_url(url[: known.start()]) + known.group()
+    shown = public_url(url)
+    if shown == INVALID or shown == url:
+        return sanitize_url(url)
+    return f"{shown}#source-ref={_fingerprint(url)}"
 
 
 def sanitize_logo_url(url: str) -> str:
@@ -2020,12 +2037,19 @@ class CatalogStore:
         group: str,
         metadata: Mapping[str, object] | None = None,
     ) -> int:
-        sanitized_ref = sanitize_url(url_ref)
+        sanitized_ref = source_url_ref(url_ref)
         cache_key = (name, sanitized_ref)
         cached = self._source_ids.get(cache_key)
         if cached is not None:
             return cached
         payload = json.dumps(metadata or {}, ensure_ascii=False, sort_keys=True)
+        if _SOURCE_REF.search(sanitized_ref):
+            # A linha da forma antiga vira esta: mantém o histórico da fonte e
+            # tira do banco o valor que ela ainda mostrava.
+            self.connection.execute(
+                "UPDATE OR IGNORE sources SET url_ref=? WHERE name=? AND url_ref=?",
+                (sanitized_ref, name, sanitize_url(url_ref)),
+            )
         self.connection.execute(
             """INSERT INTO sources(name,url_ref,source_group,metadata_json) VALUES(?,?,?,?)
             ON CONFLICT(name,url_ref) DO UPDATE SET source_group=excluded.source_group, metadata_json=excluded.metadata_json""",
@@ -2039,6 +2063,18 @@ class CatalogStore:
         )
         self._source_ids[cache_key] = source_id
         return source_id
+
+    def hide_retired_sources(self) -> None:
+        """Mascara a URL das fontes que já saíram da configuração."""
+        rows = self.connection.execute(
+            "SELECT source_id,url_ref FROM sources "
+            "WHERE url_ref LIKE '%?%' AND url_ref NOT LIKE '%#source-ref=%'"
+        ).fetchall()
+        for source_id, url_ref in rows:
+            self.connection.execute(
+                "UPDATE OR IGNORE sources SET url_ref=? WHERE source_id=?",
+                (source_url_ref(str(url_ref)), source_id),
+            )
 
     def _variant_id(self, url: str) -> int:
         return self._variant(url)[0]
@@ -2298,8 +2334,8 @@ class CatalogStore:
         ):
             return False
         names = tuple(source_names or ())
-        previous_ref = sanitize_url(previous_ref)
-        target_ref = sanitize_url(target_ref)
+        previous_ref = source_url_ref(previous_ref)
+        target_ref = source_url_ref(target_ref)
         scope = "o.run_id=? AND s.url_ref=?"
         args: tuple[object, ...] = (previous_run_id, previous_ref)
         if names:
@@ -2467,7 +2503,7 @@ class CatalogStore:
                 variant_id,
                 validation_status,
                 validation_stage,
-                sanitize_url(detail) if "://" in detail else detail[:500],
+                public_text(detail)[:500],
                 latency_ms,
                 datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 int(cache_hit),
@@ -2497,7 +2533,7 @@ class CatalogStore:
                 status,
                 http_status,
                 bytes_count,
-                sanitize_url(detail) if "://" in detail else detail[:500],
+                public_text(detail)[:500],
                 datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 raw_path,
             ),

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -116,6 +117,128 @@ def test_gui_settings_hides_and_keeps_the_credentials(config_env):
     assert json.loads(path.read_text(encoding="utf-8")) == saved
     shown["proxy"]["all_proxy"] = "socks5h://ana:nova@outro:9050"
     assert crs._save_config("gui_settings", shown)["ok"]
+
+
+PROXIES = [
+    {"nome": "a", "url": "http://ana:senha-a@px.test:1"},
+    {"nome": "b", "url": "http://bia:senha-b@px.test:1"},
+    "http://livre.test",
+]
+
+
+def _gui(config_env, content):
+    path = config_env["config"] / "gui_settings.json"
+    path.write_text(json.dumps(content), encoding="utf-8")
+    return path, crs._config_payload("gui_settings")["content"]
+
+
+def test_gui_settings_masks_and_restores_inside_lists(config_env):
+    saved = {"proxies": PROXIES, "fundo": [[{"u": ["x:senha-c@h.test:9"]}]], "n": [1]}
+    path, shown = _gui(config_env, saved)
+    assert "senha" not in json.dumps(shown)
+    assert shown["proxies"][0] == {"nome": "a", "url": "http://***@px.test:1"}
+    assert shown["fundo"] == [[{"u": ["***@h.test:9"]}]]
+    shown["proxies"].append("http://nova:senha-d@px.test:2")
+    shown["n"] = []
+    assert crs._save_config("gui_settings", shown)["ok"]
+    saved["proxies"] = [*PROXIES, "http://nova:senha-d@px.test:2"]
+    saved["n"] = []
+    assert json.loads(path.read_text(encoding="utf-8")) == saved
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda rows: [rows[1], rows[0], rows[2]],
+        lambda rows: rows[1:],
+        lambda rows: rows[:2],
+        lambda rows: [rows[0], {**rows[1], "nome": "outro"}, rows[2]],
+        lambda rows: [*rows, rows[0]],
+        lambda rows: [rows[2], rows[0], rows[1]],
+    ],
+    ids=["trocada", "sem-o-primeiro", "sem-o-ultimo", "editada", "copiada", "girada"],
+)
+def test_gui_settings_refuses_ambiguous_lists(config_env, edit):
+    path, shown = _gui(config_env, {"proxies": PROXIES})
+    before = path.read_bytes()
+    shown["proxies"] = edit(shown["proxies"])
+    refused = crs._save_config("gui_settings", shown)
+    assert not refused["ok"] and "endereço completo" in refused["error"]
+    assert path.read_bytes() == before
+
+
+def test_gui_settings_refuses_a_swap_between_equal_masks(config_env):
+    urls = ["http://ana:um@px.test", "http://bia:dois@px.test"]
+    _path, shown = _gui(config_env, {"urls": urls})
+    # As duas têm a mesma forma: não dá para saber qual ficou.
+    shown["urls"][1] = "http://novo.test"
+    assert not crs._save_config("gui_settings", shown)["ok"]
+
+
+def test_a_slow_save_does_not_bring_the_old_credential_back(config_env, monkeypatch):
+    """A gravação A lê, a B troca a senha, e a A termina por último."""
+    old = {"p": "http://u:antiga@px.test", "n": 1}
+    path, shown = _gui(config_env, old)
+    reading, release = threading.Event(), threading.Event()
+    unmask = crs._unmask_settings
+
+    def slow(value, saved):
+        if threading.current_thread().name == "lenta" and not reading.is_set():
+            reading.set()
+            release.wait(0.3)
+        return unmask(value, saved)
+
+    monkeypatch.setattr(crs, "_unmask_settings", slow)
+    results = {}
+
+    def save(name, content):
+        results[name] = crs._save_config("gui_settings", content)
+
+    first = threading.Thread(target=save, args=("a", {**shown, "n": 2}), name="lenta")
+    first.start()
+    assert reading.wait(2)
+    second = threading.Thread(
+        target=save, args=("b", {"p": "http://u:nova@px.test", "n": 3})
+    )
+    second.start()
+    second.join(0.1)
+    release.set()
+    first.join(5)
+    second.join(5)
+    assert results["a"]["ok"] and results["b"]["ok"]
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "p": "http://u:nova@px.test",
+        "n": 3,
+    }
+
+
+def test_an_interrupted_save_keeps_the_previous_file(config_env, monkeypatch):
+    path, shown = _gui(config_env, {"p": "http://u:senha@px.test"})
+    before = path.read_bytes()
+
+    def broken(_source, _target):
+        raise OSError("disco cheio")
+
+    monkeypatch.setattr(crs.config_entities.os, "replace", broken)
+    with pytest.raises(OSError, match="disco cheio"):
+        crs._save_config("gui_settings", shown)
+    assert path.read_bytes() == before
+
+
+def test_sources_text_hides_and_keeps_the_credentials(config_env):
+    path = config_env["config"] / "sources.txt"
+    text = "# topo\na|https://u:senha@h.test/l?k=senha|g|nota\nb|https://h.test/b|g|\n"
+    path.write_text(text, encoding="utf-8")
+    shown = crs._config_payload("sources")["content"]
+    assert "senha" not in shown and "b|https://h.test/b|g|" in shown
+    assert crs._save_config("sources", shown.replace("nota", "outra"))["ok"]
+    assert path.read_text(encoding="utf-8") == text.replace("nota", "outra")
+    refused = crs._save_config("sources", shown.replace("h.test/l", "h.test/x"))
+    assert not refused["ok"] and refused["error"].startswith("linha 2: escreva")
+    # Filtro é expressão regular: sai e volta como está.
+    pattern = "http://h\\.test/\\?k=v\n"
+    assert crs._save_config("filters", pattern)["ok"]
+    assert crs._config_payload("filters")["content"] == pattern
 
 
 # ── _save_config ─────────────────────────────────────────────────────────────

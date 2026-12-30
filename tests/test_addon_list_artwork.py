@@ -5,6 +5,7 @@ O TMDB é um cliente falso e as fichas são sintéticas.
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -224,6 +225,34 @@ def test_the_key_saved_in_the_interface_is_read_at_each_use(
     monkeypatch.delenv("TMDB_API_TOKEN")
     crs.secret_store.change(crs.CONFIG_DIR, {"action": "revoke", **secret})
     assert art.client is None
+
+
+def test_another_thread_never_gets_the_client_of_the_old_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = ["antiga"]
+    art = ListArtwork.from_env(tmp_path, None, lambda _name: key[0])
+    assert art.client is not None
+    building, release = threading.Event(), threading.Event()
+    build = artwork.TmdbClient
+
+    def slow(token: str) -> Any:
+        building.set()
+        release.wait(5)
+        return build(token)
+
+    monkeypatch.setattr(artwork, "TmdbClient", slow)
+    key[0] = "nova"
+    first = threading.Thread(target=lambda: art.client)
+    first.start()
+    assert building.wait(5)
+    # A primeira thread está entre a chave nova e o cliente novo.
+    monkeypatch.setattr(artwork, "TmdbClient", build)
+    seen = art.client
+    release.set()
+    first.join(5)
+    assert seen.headers["Authorization"] == "Bearer nova"
+    assert art.client.headers["Authorization"] == "Bearer nova"
 
 
 def test_a_running_queue_takes_new_titles_without_a_second_worker(

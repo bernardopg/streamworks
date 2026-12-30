@@ -81,10 +81,11 @@ class ListArtwork:
     ) -> None:
         self.own_cache = data_dir / DB_NAME
         self.shared_cache = shared_cache
-        self._client = client
         #: Lê a chave a cada uso: a que a interface troca vale na hora.
         self._credential: Callable[[str], str] | None = None
-        self._token = ""
+        #: ``(chave, cliente)`` numa atribuição só: outra thread nunca vê a
+        #: chave nova com o cliente da antiga.
+        self._current: tuple[str, Lookup | None] = ("", client)
         self.budget = budget
         self._clock = clock
         self._start_thread = start_thread
@@ -108,12 +109,13 @@ class ListArtwork:
     @property
     def client(self) -> Lookup | None:
         """O TMDB com a chave de agora; ``None`` sem chave."""
+        current = self._current
         if self._credential is not None:
             token = self._credential("TMDB_API_TOKEN").strip()
-            if token != self._token:
-                self._token = token
-                self._client = TmdbClient(token) if token else None
-        return self._client
+            if token != current[0]:
+                current = (token, TmdbClient(token) if token else None)
+                self._current = current
+        return current[1]
 
     def sheets(self, kind: str, names: Iterable[str]) -> dict[str, dict[str, Any]]:
         """``nome -> ficha`` do que está em cache (o do pipeline e o das listas)."""

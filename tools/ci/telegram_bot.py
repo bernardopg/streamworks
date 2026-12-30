@@ -48,6 +48,7 @@ from iptv_presets import (  # noqa: E402
 )
 from iptv_number_format import fmt_decimal, fmt_int, fmt_num, fmt_pct  # noqa: E402
 from iptv_vault import StreamVault  # noqa: E402
+from public_url import public_text  # noqa: E402
 from iptv_vod_metadata import metadata_coverage  # noqa: E402
 
 ENV_FILE = ROOT / ".env"
@@ -270,7 +271,8 @@ def streamworks_cli_locked(*args: str, timeout: int = 120) -> CommandResult:
 def _command_output(result: CommandResult, limit: int = 3000) -> str:
     if result.timed_out:
         return f"comando excedeu o limite de tempo ({result.returncode})"
-    return result.output[-limit:] or "sem saída"
+    # A saída da quarentena traz a linha da fonte, com a URL inteira.
+    return public_text(result.output)[-limit:] or "sem saída"
 
 
 def _queued_job() -> dict:

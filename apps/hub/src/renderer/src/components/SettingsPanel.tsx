@@ -13,7 +13,7 @@ import AddonsPanel from './AddonsPanel'
 import TrackingPanel from './TrackingPanel'
 import LibraryTransferPanel from './LibraryTransferPanel'
 import { useAppContext } from '@/context/AppContext'
-import { validateFields } from '@/lib/configItems'
+import { MASK, MASK_HELP, validateFields } from '@/lib/configItems'
 import { deferEffect } from '@/lib/deferEffect'
 import { ADDON_LINK_EVENT, peekAddonLink, peekTvCode } from '@/lib/addonLink'
 import { audioPreference, setAudioPreference } from '@/lib/addonPreferences'
@@ -165,6 +165,7 @@ function ConfigEditor({ config, format, backendReady }: { config: ConfigName; fo
       {format === 'text' && config === 'sources' && (
         <p className="text-[11px] text-ink-500">
           Formato por linha: <span className="font-mono text-ink-400">nome|url|grupo|notas</span>. Linhas com # são comentários.
+          {text.includes(MASK) && ` ${MASK_HELP}`}
         </p>
       )}
     </div>
