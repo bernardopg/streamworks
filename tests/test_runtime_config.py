@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import multiprocessing
 import os
+import subprocess
+import tarfile
 import threading
 import time
 from pathlib import Path
@@ -220,6 +222,28 @@ def test_the_lock_is_reentrant_and_survives_an_error(tmp_path: Path) -> None:
     assert (tmp_path / runtime_config.LOCK_NAME).stat().st_ino == inode
 
 
+def test_another_thread_waits_only_until_the_deadline(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(runtime_config, "LOCK_TIMEOUT", 0.02)
+    seen: list[str] = []
+
+    def other() -> None:
+        try:
+            with runtime_config.locked(tmp_path):
+                seen.append("entrou")
+        except TimeoutError:
+            seen.append("prazo")
+
+    with runtime_config.locked(tmp_path):
+        thread = threading.Thread(target=other)
+        thread.start()
+        thread.join(5)
+        assert seen == ["prazo"]
+    other()
+    assert seen == ["prazo", "entrou"]
+
+
 def test_a_forked_child_does_not_keep_the_lock(tmp_path: Path) -> None:
     with runtime_config.locked(tmp_path):
         # O que o filho de um ``fork`` executa logo ao nascer, noutra cópia.
@@ -242,3 +266,25 @@ def test_the_publication_never_replaces_the_lock() -> None:
     script = (Path(crs.__file__).parents[1] / "tools/ci/publish_to_host.sh").read_text()
     (line,) = (row for row in script.splitlines() if '"${CONFIG_DIR}/"' in row)
     assert f"--exclude '{runtime_config.LOCK_NAME}'" in line
+
+
+def test_backup_and_setup_leave_the_lock_behind(tmp_path: Path) -> None:
+    tools = Path(crs.__file__).parents[1] / "tools"
+    for name in ("config/sources.txt", f"config/{runtime_config.LOCK_NAME}"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text("x")
+    env = {"PATH": os.environ["PATH"], "ROOT": str(tmp_path)}
+
+    def run(script: str, start: str, **extra: str) -> None:
+        # A linha de verdade do script, não uma cópia dela.
+        rows = (tools / script).read_text().splitlines()
+        (line,) = (row for row in rows if row.startswith(start))
+        command = ["bash", "-euc", f"state_paths=(config)\n{line}"]
+        subprocess.run(command, env=env | extra, check=True)
+
+    archive = tmp_path / "estado.tar.gz"
+    run("ci/backup_state.sh", 'tar -C "$ROOT"', STATE_ARCHIVE=str(archive))
+    with tarfile.open(archive) as saved:
+        assert [m.name for m in saved if m.isfile()] == ["config/sources.txt"]
+    run("docker/setup_local.sh", "rsync -a", STATE_CONFIG=str(tmp_path / "novo"))
+    assert [f.name for f in (tmp_path / "novo").iterdir()] == ["sources.txt"]

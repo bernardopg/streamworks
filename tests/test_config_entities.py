@@ -812,6 +812,9 @@ LEAKS = [
     ("notes", "veja https://h.test/l?k=x'SENTINELA"),
     ("notes", "proxy u:SENTINELA@h.test:8080/"),
     ("mirror", "https://h.test/l#SENTINELA"),
+    ("notes", "Authorization: Bearer SENTINELA"),
+    ("notes", "portal com senha: SENTINELA"),
+    ("notes", "veja https://h.test/l;Authorization=Bearer SENTINELA"),
 ]
 
 

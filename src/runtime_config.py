@@ -45,10 +45,13 @@ def _forget_locks() -> None:
 os.register_at_fork(after_in_child=_forget_locks)
 
 
-def _flock(path: Path) -> int:
+def _busy() -> TimeoutError:
+    return TimeoutError("configuração em uso por outro processo; tente de novo")
+
+
+def _flock(path: Path, deadline: float) -> int:
     # Só leitura basta para o ``flock``, e outro usuário também consegue abrir.
     fd = os.open(path, os.O_RDONLY | os.O_CREAT | os.O_CLOEXEC, 0o644)
-    deadline = time.monotonic() + LOCK_TIMEOUT
     try:
         while True:
             try:
@@ -56,9 +59,7 @@ def _flock(path: Path) -> int:
                 return fd
             except BlockingIOError:
                 if time.monotonic() >= deadline:
-                    raise TimeoutError(
-                        "configuração em uso por outro processo; tente de novo"
-                    ) from None
+                    raise _busy() from None
                 time.sleep(0.01)
     except BaseException:
         os.close(fd)
@@ -77,9 +78,13 @@ def locked(config_dir: Path) -> Iterator[None]:
     key = config_dir.resolve()
     with _locks_guard:
         lock = _locks.setdefault(key, _DirectoryLock())
-    with lock.thread:
+    # Um prazo só para as duas esperas: a de outra thread e a de outro processo.
+    deadline = time.monotonic() + LOCK_TIMEOUT
+    if not lock.thread.acquire(timeout=LOCK_TIMEOUT):
+        raise _busy()
+    try:
         if lock.depth == 0:
-            lock.fd = _flock(key / LOCK_NAME)
+            lock.fd = _flock(key / LOCK_NAME, deadline)
         lock.depth += 1
         try:
             yield
@@ -88,6 +93,8 @@ def locked(config_dir: Path) -> Iterator[None]:
             if lock.depth == 0:
                 fd, lock.fd = lock.fd, -1
                 os.close(fd)
+    finally:
+        lock.thread.release()
 
 
 def _inherit(fd: int, original: os.stat_result, mode: int) -> None:

@@ -17,7 +17,8 @@ import re
 
 MASK = "***"
 INVALID = "<url-invalida>"
-_SCHEME = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
+#: Com limite: sem ele, um texto longo sem URL custava segundos.
+_SCHEME = re.compile(r"[a-z][a-z0-9+.-]{0,20}://", re.IGNORECASE)
 #: Fim da autoridade. ``\`` vale ``/`` para navegador e player.
 _AUTHORITY_END = re.compile(r"[/\\?#|]")
 _AT = re.compile(r"@|%(?:25)*40", re.IGNORECASE)
@@ -32,11 +33,27 @@ _NESTED_LOGIN = re.compile(r"[^/\s]*:[^/\s]*@|(?<=//)[^/\s]*@")
 _PARAMETER_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.\[\]-]{0,31}")
 #: Coluna ``User-Agent=...`` que sobra de uma URL com opções de player.
 _OPTION = re.compile(r"\s*[A-Za-z][A-Za-z0-9-]*=\S.*", re.DOTALL)
-_SECRET_WORD = re.compile(
-    r"(?:user-?agent|referr?er|cookie|(?:proxy-)?authorization|token|pass(?:word)?"
-    r"|senha|secret|api_?key|key|auth)[=:].+",
+#: Cabeçalho cujo valor tem espaço (``Bearer x``, ``Mozilla/5.0 (...)``). Sem
+#: letra antes: ``X-Api-Key`` e ``access_token`` valem, ``monkey`` não.
+_HEADER = r"(?<![A-Za-z0-9])(?:user-?agent|(?:proxy-)?authorization)"
+_SECRET = (
+    r"(?<![A-Za-z0-9])(?:referr?er|cookie|token|pass(?:word)?|senha|secret"
+    r"|api[-_]?key|key|auth)"
+)
+_IS = r"[\"']?\s*(?:[=:]|%(?:25)*3[ad])\s*"
+_BLANK = r"(?:\s|\+|%(?:25)*20)+"
+#: No caminho: ``;token=x``, parâmetro que não espera o ``?``.
+_MATRIX = re.compile(rf"(;(?:[A-Za-z0-9]+[-_])?(?:{_HEADER}|{_SECRET}))=[^;/]+", re.I)
+#: Nome e valor em texto livre. O cabeçalho leva o resto da linha.
+_NAMED = re.compile(
+    rf"(?P<header>{_HEADER}){_IS}\S.*"
+    rf"|(?P<secret>{_SECRET}){_IS}(?:(?:bearer|basic|digest|token){_BLANK})?"
+    r"(?=\S)(?:[^\s;]*;\s*)*[^\s;]*"
+    rf"|(?P<scheme>(?<![A-Za-z0-9])bearer){_BLANK}\S+"
+    rf"|(?P<basic>(?<![A-Za-z0-9])basic){_BLANK}[A-Za-z0-9+/_-]{{8,}}=*",
     re.IGNORECASE,
 )
+_WORD = re.compile(r"\S+")
 _MASK_FORM = re.compile(r"(?<!\*)\*\*\*@|[=?#&;|:/](?<!\*)\*\*\*(?!\*)|^\s*\*\*\*\s*$")
 
 
@@ -87,6 +104,7 @@ def _authority(text: str, tail: str) -> str:
 def _path(text: str) -> str:
     if broken := _ENCODED_BREAK.search(text):
         text = text[: broken.start()] + MASK
+    text = _MATRIX.sub(rf"\1={MASK}", text)
     return _NESTED_LOGIN.sub(f"{MASK}@", text)
 
 
@@ -120,14 +138,38 @@ def _token(text: str) -> str:
     login = re.search(r"[^@]@[^@]|%(?:25)*40", text, re.IGNORECASE)
     if login or re.search(r"\?.*=", text):
         return public_url(f"x://{text}")[4:]
-    if _SECRET_WORD.fullmatch(text):
-        return re.split(r"[=:]", text, maxsplit=1)[0] + f"={MASK}"
     return text
+
+
+def _words(text: str) -> str:
+    return _WORD.sub(lambda match: _token(match[0]), text)
 
 
 def public_text(text: str) -> str:
     """Texto livre (nota, mensagem de erro) com o que parece credencial oculto."""
-    return re.sub(r"\S+", lambda match: _token(match[0]), text)
+    shown, done = [], 0
+    while named := _NAMED.search(text, done):
+        start = named.start()
+        while start > done and not text[start - 1].isspace():
+            start -= 1
+        shown.append(_words(text[done:start]))
+        word = _WORD.match(text, start)
+        assert word is not None
+        before = text[start : named.start()]
+        if "://" in before:
+            # Opção de player numa URL. As outras, a máscara da URL já cobre.
+            hide = named["header"] and before[-1] in "?&;|#,"
+            hide = hide and not named[0].endswith(MASK)
+        else:
+            # ``key:senha@host`` numa URL é login, e ``u:senha@host/?token=x`` tem um.
+            hide = "://" not in word[0] and not _AT.search(before)
+        if hide:
+            shown.append(f"{_words(before)}{named[named.lastgroup or 0]}={MASK}")
+            done = named.end()
+        else:
+            shown.append(_token(word[0]))
+            done = word.end()
+    return "".join(shown) + _words(text[done:])
 
 
 def public_field(value: str) -> str:

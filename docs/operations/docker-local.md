@@ -121,6 +121,13 @@ ajustes) faz este caminho:
 4. só então a `config/` volta ao host. Se ficou alguma mudança por aplicar,
    aqui ou lá, a cópia espera o ciclo seguinte.
 
+A máquina de cálculo é atualizada antes do host: o `deploy_host.sh` troca a
+exportação do `main`, que os jobs leem, e só depois implanta lá. Mantenha essa
+ordem numa implantação manual. Com o host mais novo que os jobs, uma operação
+que só a versão nova conhece é recusada e o valor volta ao anterior. O mesmo
+vale para o primeiro batimento depois de um revert no `main`: aplique antes as
+mudanças pendentes.
+
 Edição do arquivo inteiro (modo avançado) só entra se o arquivo do cálculo
 ainda for o que a pessoa viu. O que é recusado volta ao valor anterior e
 aparece com o motivo, por sete dias, no topo de **Configurações**; o registro

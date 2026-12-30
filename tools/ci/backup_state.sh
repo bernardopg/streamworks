@@ -94,7 +94,8 @@ for optional in \
   [ ! -e "${ROOT}/${optional}" ] || state_paths+=("$optional")
 done
 STATE_ARCHIVE="${DEST}/playlist-state-${DATE}.tar.gz"
-tar -C "$ROOT" -czf "$STATE_ARCHIVE" "${state_paths[@]}"
+# A trava vale para o inode: restaurada, seria outra.
+tar -C "$ROOT" --exclude='config/.config.lock' -czf "$STATE_ARCHIVE" "${state_paths[@]}"
 tar -tzf "$STATE_ARCHIVE" >/dev/null
 chmod 600 "$STATE_ARCHIVE"
 

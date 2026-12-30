@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from public_url import (
     INVALID,
@@ -74,6 +76,11 @@ S = "SENTINELA"
             "https://a.test/p/https://***@b.test/x",
         ),
         (f"https://a.test/https%3A%2F%2Fu%3A{S}%40b", "https://a.test/https***"),
+        (f"https://a.test/l;token={S};v=1/x", "https://a.test/l;token=***;v=1/x"),
+        (
+            f"https://a.test/l;Authorization=Bearer {S}",
+            "https://a.test/l;Authorization=***",
+        ),
         ("/caminho/local", INVALID),
         ("", INVALID),
     ],
@@ -100,6 +107,24 @@ def test_public_url(url: str, shown: str) -> None:
         (f"User-Agent={S}", "User-Agent=***"),
         (f"nota com Cookie:{S} no meio", "nota com Cookie=*** no meio"),
         (f"https://a.test/l nota u:{S}@b.test", "https://a.test/l nota ***@b.test"),
+        (f"Authorization: Bearer {S}", "Authorization=***"),
+        (f"Authorization=Bearer {S}", "Authorization=***"),
+        (f"Proxy-Authorization: Custom a {S}", "Proxy-Authorization=***"),
+        (f'curl -H "Authorization: Basic {S}"', 'curl -H "Authorization=***'),
+        (f"Authorization%3A%20Bearer%20{S}", "Authorization=***"),
+        (f"usa Bearer {S} aqui", "usa Bearer=*** aqui"),
+        (f"usa Basic {S}== aqui", "usa Basic=*** aqui"),
+        (f"Cookie: a=1; b={S} fim", "Cookie=*** fim"),
+        (f"a senha: {S} vale", "a senha=*** vale"),
+        (f"X-Api-Key: {S}", "X-Api-Key=***"),
+        (f"access_token=Bearer {S} fim", "access_token=*** fim"),
+        (
+            f"veja https://a.test/l|Authorization=Bearer {S}",
+            "veja https://a.test/l|Authorization=***",
+        ),
+        (f"veja https://key:{S}@a.test/l", "veja https://***@a.test/l"),
+        (f"u:{S}@a.test/?token=x", "***@a.test/?token=***"),
+        ("plano Basic mensal, monkey: sim", "plano Basic mensal, monkey: sim"),
         ("http=200 type=audio/x-mpegurl", "http=200 type=audio/x-mpegurl"),
         ("siga @canal, 10:30 às 12:00", "siga @canal, 10:30 às 12:00"),
     ],
@@ -210,3 +235,11 @@ def test_source_reference_comes_only_from_the_whole_url() -> None:
     }
     assert len(forged | {one, two}) == 4
     assert not any(ref.endswith("0" * 24) for ref in forged)
+
+
+@pytest.mark.parametrize("piece", ["a", "a-", "://", "a:", "token=;", "bearer "])
+def test_a_long_text_is_cheap(piece: str) -> None:
+    started = time.process_time()
+    public_field(piece * (40_000 // len(piece)))
+    # Medido em 0,1 s. Antes do limite do esquema, passava de 7 s.
+    assert time.process_time() - started < 3
