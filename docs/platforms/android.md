@@ -396,7 +396,15 @@ instalados (no Hub, em Configurações → Addons), o Cinema ganha a aba
 "Assistir" pede os streams ao servidor e toca o melhor, com os demais como
 fontes do mesmo título no player (`MENU` troca; se um falha, entra o
 próximo). O botão de legendas do player liga a legenda que o addon traz, em
-português quando houver. Série de addon abre temporadas e episódios como as do catálogo. Em
+português quando houver.
+
+Com servidor, o celular e a TV também abrem fontes debrid e NZB e as
+bibliotecas Jellyfin, Emby, Plex e WebDAV. “Em cache” indica confirmação
+da conta. Durante a preparação, “Cancelar” fecha o pedido. AceStream exige
+confirmação do aviso de P2P a cada abertura e fica fora da troca automática.
+Ao retomar, o app pede uma fonte atual e usa o ponto salvo pelo título.
+
+Série de addon abre temporadas e episódios como as do catálogo. Em
 Configurações fica a tela **Addons**, com os addons do servidor e a saúde de
 cada um. Com o escopo `addons` no token do aparelho, ela também instala por
 URL (no celular), habilita, desabilita e remove; sem ele, só lista. Ver

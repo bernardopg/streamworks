@@ -122,13 +122,13 @@ canal apagava os favoritos feitos nos outros. A resposta de `/api/preferences`
 traz agora `revision`, que identifica a lista, e o Hub a devolve no `POST`:
 
 - igual à corrente: vale a regra da marca do documento;
-- diferente: nada é trocado (`saved: false`). O Hub junta a lista do servidor com
-  o que mudou nele desde a última leitura e envia de novo;
-- ausente: regra antiga, para os clientes atuais.
+- diferente: nada é trocado (`saved: false`). O aparelho junta a lista do
+  servidor com o que mudou nele desde a última leitura e envia de novo;
+- ausente: regra antiga, para o app Android até a 1.28.0 e o Hub da mesma época.
 
-`revision` fica ao lado de `preferences`, não dentro. O Android devolve o
-documento que acabou de ler junto com a lista **dele**, e uma revisão ali diria
-que ele viu favoritos que nunca mesclou.
+`revision` fica ao lado de `preferences`, não dentro. O Android até a 1.28.0
+devolve o documento que acabou de ler junto com a lista **dele**, e uma revisão
+ali diria que ele viu favoritos que nunca mesclou.
 
 ### Limites e poda
 
@@ -310,22 +310,89 @@ Confira com uma conta real, antes de anunciar o recurso:
 
 ## App Android
 
-O app não mudou e continua compatível. Ele lê `favorites` e `history`, ignora os
-campos que não conhece e devolve o documento que acabou de ler
-(`PreferencesDocument.build`), então `progress` volta intacto; se outro aparelho
-gravou nesse meio-tempo, a mesclagem por título descarta a cópia antiga. O
-documento cabe no limite de 2 MiB da leitura dele.
+O Android usa a mesma sincronização de favoritos e recentes para buscar o
+progresso ao entrar no app, ao voltar e a cada 60 s em primeiro plano.
+A ficha e o player consultam o ponto local mais novo entre título e fontes.
+O id local `vod:vod_…` vira `vod_…`. Para um episódio de addon, o tipo
+`series` da consulta de fontes vira `episode` na chave do progresso.
 
-Para sincronizar o progresso o app precisará:
+Durante a reprodução, o player salva no aparelho a cada 5 s. A posição e a
+indicação de envio pendente ficam na mesma edição das preferências locais.
+Só as mudanças vão no POST de `progress`, com intervalo de 20 s durante a
+reprodução. Pausar, sair, trocar de título e ir para segundo plano antecipam
+o envio. Sem rede ou com servidor sem `progress`, o ponto fica no aparelho
+para a próxima sincronização compatível. O documento antigo continua levando
+`vod_progress` e os campos desconhecidos. Dentro de `progress`, o Android
+aplica a lista de campos e os limites de `watch_progress.clean_record` tanto
+na leitura quanto nos dois tipos de envio.
 
-1. ler `progress` e gravar com `POST /api/preferences {"progress": {…}}` (mesmo
-   token e escopo `preferences`, já aberto no gateway);
-2. usar as chaves acima: `vod:vod_…` vira `vod_…`, e título de addon é
-   `addon:<movie|episode>:<id>`;
-3. tirar da lista com `deleted`, nunca omitindo o título;
-4. gravar com marca maior que a do registro conhecido, adotar a da resposta e
-   desempatar pela ordem de `tests/fixtures/progress-order.json`;
-5. guardar a `revision` lida, enviá-la no `POST` e mesclar a lista quando a
-   resposta for `saved: false`. Até lá, um Android atrasado ainda troca a lista
-   inteira;
-6. aceitar item de histórico sem `url`, para ela poder sair do documento.
+A partir de 95% o título fica concluído. Voltar aos primeiros 5 s de um
+título em andamento grava uma exclusão. Uma resposta que corrige o relógio
+vale apenas para a versão enviada. Se o player avançou enquanto esperava,
+o ponto novo continua pendente. Canais ao vivo não entram no mapa.
+
+Cada endereço base normalizado tem seu próprio arquivo de progresso e
+pendências. Trocar o endereço, desconectar ou reparear cancela a sincronização
+em curso. Ao voltar ao mesmo servidor, o app pode reenviar o que ficou
+pendente nele. A cópia local do que foi assistido neste aparelho permite
+retomar depois da troca, sem importar registros recebidos de outro servidor.
+O primeiro pareamento não publica o histórico do modo sem servidor. Só uma
+nova reprodução com o servidor configurado cria uma pendência para ele.
+
+O ponto das versões até a 1.28 participa da primeira gravação com sua duração
+e data originais, e o registro antigo é apagado: com a data de um relógio
+adiantado, ele venceria a que o servidor corrigiu. Por isso uma versão
+anterior, instalada por cima, não encontra os pontos já migrados.
+
+Ao excluir, o Android envia uma lápide por fonte do título, pois a lápide não
+carrega `ids` e o servidor mescla por chave. As fontes são achadas seguindo as
+listas nos dois sentidos (A cita B, B cita C). Regras dessa busca:
+
+- Vale a lista que o registro guarda agora. Uma ligação que o catálogo desfez
+  deixa de contar.
+- Registros com temporada, episódio ou tipo diferentes nunca são o mesmo
+  título, mesmo que uma lista os ligue.
+- A identidade acompanha a busca. Uma fonte sem registro próprio, citada por
+  dois episódios, não leva de um ao outro.
+- O índice guarda os dois sentidos. A fonte que sai da lista deixa de apontar
+  para o título, e a exclusão conserva só as ligações que valiam antes dela.
+- Uma lista não passa de um servidor para outro. Da cópia local entra só a
+  posição.
+- Cada lápide fica acima da data da própria fonte, não da maior de todas: o
+  servidor corta a data que passa de dois minutos no futuro, e uma data só
+  derrubaria a exclusão das outras fontes. O Hub faz igual.
+
+A sincronização poda os arquivos locais em segundo plano mesmo sem servidor
+ou com uma versão antiga, mantendo mil títulos por arquivo: primeiro os que
+ainda não chegaram ao servidor, depois os mais recentes.
+
+### Favoritos no Android
+
+O app guarda quais favoritos leu por último e de qual servidor
+(`UserPrefs.mergeRemote`). A cada sincronização:
+
+1. lê o documento e a `revision`;
+2. junta as listas: entra o que foi favoritado aqui e o que apareceu lá; sai o
+   que foi desmarcado de um dos lados depois da última leitura. Servidor que ele
+   nunca leu, ou que responde com marca zero, não desmarca nada;
+3. envia só se houver algo daqui, com a `revision` que acabou de ler. Se outro
+   aparelho gravou no meio, junta de novo, até três vezes. Depois disso, deixa
+   para a próxima sincronização.
+
+Consequências:
+
+- na primeira sincronização depois de atualizar o app, ou ao voltar a um
+  servidor depois de usar outro, um favorito desmarcado em outro aparelho pode
+  reaparecer uma vez. A escolha é não perder favorito;
+- resposta perdida: o app anota o que ia enviar, então o que a pessoa desmarcar
+  aqui depois continua desmarcado. Se, antes da próxima leitura, outro aparelho
+  desmarcar um favorito que só esse envio levou, ele volta uma vez: sem um
+  identificador por operação, o servidor não diz se o envio chegou. O Hub tem o
+  mesmo limite;
+- no limite de 500, ficam os que o servidor já tem, inclusive os que o app não lê;
+- favorito que o app não sabe ler volta no envio como veio;
+- os recentes seguem a marca do documento: vale a lista mais nova;
+- com servidor até a 1.28.0, sem `revision`, continua a regra antiga, e a lista
+  lida antes é esquecida.
+
+Continua pendente no Android a leitura de itens de histórico sem `url`.

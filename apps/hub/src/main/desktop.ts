@@ -1,9 +1,10 @@
-import { app, BrowserWindow, Menu, nativeImage, screen, session, Tray, type Event, type NativeImage } from "electron";
+import { app, BrowserWindow, dialog, Menu, nativeImage, screen, session, Tray, type Event, type NativeImage } from "electron";
 import { existsSync } from "fs";
 import { join } from "path";
 import { emitEvent } from "./events";
+import { flatpakId } from "./flatpak";
 import { secureWebPreferences } from "./securityPolicy";
-import { probeExistingBackend } from "./pythonBackend";
+import { isOwnBackendListening, onOwnBackendLost, probeExistingBackend, retryOwnBackend, waitForOwnBackend } from "./pythonBackend";
 import { BACKEND_URL, PROCESS_STARTED_AT, ROOT, WINDOW_ICON_PATH, beginQuit, isQuitting, isTrustedRenderer, openExternalSafe, pushLog } from "./runtime";
 import {
   initialWindowBounds,
@@ -76,11 +77,22 @@ function trackWindowState(win: BrowserWindow): void {
   });
 }
 
-export function windowPreferencesSnapshot(): { minimizeToTray: boolean; trayAvailable: boolean } {
-  return { minimizeToTray: minimizeToTrayEnabled, trayAvailable: tray !== null };
+interface WindowPreferencesSnapshot {
+  minimizeToTray: boolean;
+  trayAvailable: boolean;
+  /** Só aparece no Flatpak: a interface explica o que o sandbox não alcança. */
+  flatpak?: true;
 }
 
-export function setMinimizeToTray(enabled: boolean): { minimizeToTray: boolean; trayAvailable: boolean } {
+export function windowPreferencesSnapshot(): WindowPreferencesSnapshot {
+  return {
+    minimizeToTray: minimizeToTrayEnabled,
+    trayAvailable: tray !== null,
+    ...(flatpakId() ? { flatpak: true } : {}),
+  };
+}
+
+export function setMinimizeToTray(enabled: boolean): WindowPreferencesSnapshot {
   minimizeToTrayEnabled = enabled;
   const saved = persistWindowPreferences();
   if (!saved) pushLog("main", "não foi possível salvar preferência de minimizar para a bandeja", "warn");
@@ -340,6 +352,10 @@ function clearStaleServiceWorkers(): Promise<void> {
 async function loadRendererWithFallback(window: BrowserWindow): Promise<void> {
   const renderer = join(__dirname, "..", "renderer", "index.html");
   await clearStaleServiceWorkers();
+  if (flatpakId()) {
+    await loadOwnBackendRenderer(window);
+    return;
+  }
   // O backend serve o mesmo build e emite o cookie HttpOnly usado pelos
   // controles. Manter renderer e API na mesma origem também permite reutilizar
   // com segurança um backend já ativo na porta 8472 em qualquer plataforma.
@@ -353,6 +369,55 @@ async function loadRendererWithFallback(window: BrowserWindow): Promise<void> {
   }
 
   pushLog("main", "renderer e PWA local indisponíveis", "error");
+}
+
+/**
+ * Flatpak: a interface só abre no backend que este processo iniciou. O renderer
+ * local não serve de reserva, porque chamaria a API sem saber quem responde.
+ */
+async function loadOwnBackendRenderer(window: BrowserWindow): Promise<void> {
+  let loadedUrl = "";
+  let recovering = false;
+  // Vale para a abertura e para cada queda depois dela: o mesmo prazo, o mesmo
+  // diálogo e um só de cada vez.
+  const recover = async (): Promise<void> => {
+    if (recovering) return;
+    recovering = true;
+    try {
+      while (!window.isDestroyed() && !isQuitting) {
+        const failure = await waitForOwnBackend();
+        if (window.isDestroyed() || isQuitting) return;
+        if (!failure) {
+          const url = BACKEND_URL;
+          // Reinício na mesma porta não recarrega: a página retoma sozinha.
+          if (loadedUrl !== url && (await loadBackendRenderer(window))) loadedUrl = url;
+          if (loadedUrl === url && isOwnBackendListening()) return;
+          // Caiu durante o carregamento: espera o próximo reinício.
+          if (!isOwnBackendListening()) continue;
+        }
+        if (window.isDestroyed() || isQuitting) return;
+        window.show();
+        const { response } = await dialog.showMessageBox(window, {
+          type: "error",
+          title: "StreamWorks Hub",
+          message: loadedUrl ? "O servidor local do Hub parou." : "O servidor local do Hub não iniciou.",
+          detail: `Motivo: ${failure ?? "a interface não carregou"}. Seus dados foram mantidos.`,
+          buttons: ["Tentar de novo", "Sair"],
+          defaultId: 0,
+          cancelId: 1,
+        });
+        if (response !== 0) {
+          app.quit();
+          return;
+        }
+        await retryOwnBackend();
+      }
+    } finally {
+      recovering = false;
+    }
+  };
+  onOwnBackendLost(() => void recover());
+  await recover();
 }
 
 async function loadBackendRenderer(window: BrowserWindow): Promise<boolean> {

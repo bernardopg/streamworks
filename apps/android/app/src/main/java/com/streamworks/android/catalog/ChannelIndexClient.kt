@@ -51,7 +51,8 @@ import javax.net.ssl.SSLException
 internal class ChannelIndexClient(
     httpClient: OkHttpClient,
     private val baseUrl: () -> String,
-    private val bearerToken: () -> String,
+    /** Recebe o endereço do próprio pedido: ele pode mudar antes de o token ser lido. */
+    private val bearerToken: (String) -> String,
     private val userAgent: String = PublishedCatalogClient.DEFAULT_USER_AGENT,
     connectTimeoutMs: Long = PublishedCatalogClient.CONNECT_TIMEOUT_MS,
     readTimeoutMs: Long = PublishedCatalogClient.READ_TIMEOUT_MS,
@@ -246,12 +247,13 @@ internal class ChannelIndexClient(
         correlationId: String,
     ): Prepared {
         fun refused(error: IndexError) = Prepared(null, "", "", error)
-        val url = runCatching { endpoint(path, params) }.getOrNull() ?: return refused(IndexError.NotConfigured)
+        val base = runCatching { baseUrl().trim().trimEnd('/') }.getOrDefault("")
+        val url = runCatching { endpoint(base, path, params) }.getOrNull() ?: return refused(IndexError.NotConfigured)
         // Token com caractere inválido nunca seria aceito e não pode ir no
         // cabeçalho; cofre que falha ao ler também não entrega credencial.
         // Os dois valem como credencial recusada, sem fazer o pedido.
         val token = try {
-            validatedHttpToken(bearerToken())
+            validatedHttpToken(bearerToken(base))
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -329,8 +331,7 @@ internal class ChannelIndexClient(
      * [com.streamworks.android.data.ControlRoomEndpoint] também os recusa):
      * credencial na URL vaza em log, e a query se misturaria aos filtros.
      */
-    private fun endpoint(path: String, params: List<Pair<String, String>>): HttpUrl? {
-        val base = baseUrl().trim().trimEnd('/')
+    private fun endpoint(base: String, path: String, params: List<Pair<String, String>>): HttpUrl? {
         if (base.isEmpty()) return null
         val parsed = base.toHttpUrlOrNull() ?: return null
         if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return null

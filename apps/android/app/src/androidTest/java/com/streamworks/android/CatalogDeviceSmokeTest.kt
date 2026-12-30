@@ -8,11 +8,14 @@ import com.streamworks.android.data.CatalogCredentialStore
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class CatalogDeviceSmokeTest {
+    @get:Rule val localNetwork = localNetworkGranted()
+
     @Test
     fun credentialIsEncryptedAndSurvivesActivityRecreation() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()

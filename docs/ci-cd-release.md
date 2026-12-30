@@ -17,6 +17,8 @@ removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
     scorecard.yml            OpenSSF Scorecard na aba Security
     automerge.yml            auto-merge dos PRs do mantenedor e do Dependabot
     fuzz.yml                 fuzzing com Atheris (M3U, EPG, HLS, config); em PR e semanal
+    android-benchmark.yml    Macrobenchmark do app Android; noturno, com histórico
+    flatpak.yml              Flatpak do Hub: constrói, valida e abre; PR que o toca e manual
     coverage.yml             cobertura de todos os componentes; noturno, relatório e Pages
   actions/                   setup compartilhado (Python, Hub, Android)
   ci-images/Dockerfile       pins por digest das imagens de ferramenta
@@ -34,9 +36,11 @@ removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
 | Push no `main` | `CI` completo (inclui Android e emulador), `CodeQL`, `Scorecard` e `Grafo de dependências` |
 | Tag `vMAJOR.MINOR.PATCH` | `Release`: o `CI` inteiro via `workflow_call`, pacotes, checksums assinados, GitHub Release e AUR |
 | `workflow_dispatch` de `Release` no `main` | ensaio completo da release, assinando com as chaves reais, sem publicar |
+| PR que toca `packaging/flatpak/`, o processo principal ou as dependências do Hub, e `workflow_dispatch` | `Flatpak`: constrói, instala e abre o Hub sem tela; fora do `CI ok` porque depende do Flathub |
 | Domingo 02:17 (São Paulo) e `workflow_dispatch` | `Pipeline em escala` com fontes sintéticas, fora do gate de PR |
 | Toda segunda 03:00 (São Paulo) | `Auditoria`, `CodeQL` e `Scorecard` contra o `main` parado |
 | Toda noite 03:41 (São Paulo) e `workflow_dispatch` | `Coverage` no `main`, se entrou commit desde o último relatório completo |
+| Toda noite 03:27 (São Paulo) e `workflow_dispatch` | `Desempenho Android`: abertura e rolagem num AVD API 34, comparadas com a mediana das últimas execuções ([detalhes](platforms/android-benchmarks.md#histórico-e-regressão)) |
 | Push no `main` que toca o site ou os documentos, todo dia 06:30 (São Paulo) e `workflow_dispatch` | `Site`: build do Astro e deploy na Hostinger, se o site no ar não estiver no commit atual |
 
 O `Coverage` não é gate de merge: o PR continua barrado pelo
@@ -51,8 +55,8 @@ do repositório `COVERAGE_PAGES` vale `true` e o Pages usa a origem "GitHub
 Actions"; nenhum job faz push com o `GITHUB_TOKEN`. Detalhes em
 [`COVERAGE.md`](../COVERAGE.md).
 
-O job `ci-ok` agrega todos os jobs do `ci.yml` e é o único check exigido pela
-proteção do `main`. Assim, adicionar ou renomear um job não exige mexer na
+O job `ci-ok` agrega os jobs do `ci.yml`, menos `android-emulator-experimental`, e
+é o único check exigido pela proteção do `main`. Assim, adicionar ou renomear um job não exige mexer na
 regra, e um job pulado (Android em PR que não toca o app) não bloqueia o merge;
 um job que falhou ou foi cancelado bloqueia.
 
@@ -261,12 +265,26 @@ precisa da regra udev que libera o dispositivo ao usuário do runner, e
 `emulator -accel-check`, então o script continua utilizável em máquina sem KVM
 — apenas mais lento e instável.
 
-A linha API 34 continua obrigatória no `main`, nas tags e nos PRs que tocam
-Android ou CI. A linha experimental TV API 24 (x86, 1 GiB, D-pad) roda
-só `TvFocusTest` e tolera falha sem cancelar a API 34. Cada linha usa um
-runner por até 45 minutos, com cache do SDK e artifact de logs separados.
-Antes de tornar a TV obrigatória, medir duração e instabilidade em dez
-execuções e observar uma semana estável. Veja o [roteiro local](platforms/android.md#smoke-de-foco-no-android-tv-api-24).
+A API 34 continua obrigatória no `main`, nas tags e nos PRs que tocam Android ou
+CI. Os outros AVDs ficam no job `android-emulator-experimental`, fora do `needs` do
+`ci-ok`: não bloqueiam nem atrasam o merge. A exceção está em `CI_OK_EXCEPTIONS`,
+em `tests/test_ci_workflows.py`. Os dois jobs usam a mesma receita, a ação composta
+`.github/actions/android-emulator-smoke`. Cada AVD usa um runner por até 45 minutos,
+com cache do SDK e artifact de logs (com o logcat, quando reprova).
+
+| AVD | Imagem | O que roda |
+| --- | --- | --- |
+| `api34` | `android-34;default;x86_64` | a suíte inteira; obrigatória |
+| `tv24` | `android-24;android-tv;x86`, 1 GiB, D-pad | `TvFocusTest` |
+| `api37` | `android-37.2;default;x86_64` | a suíte inteira |
+
+A imagem da API 37 é a 37.2, e não a 37.0, porque o SELinux da 37.0 nega ao serviço
+ClearKey os buffers do decodificador e o `ClearKeyPlaybackTest` só passa ali com
+`setenforce 0`. Na release, que chama este workflow inteiro, os pacotes ainda
+esperam os experimentais terminarem, mas uma falha deles não a reprova.
+
+Antes de tornar a TV obrigatória, observar uma semana estável, que termina em
+2027-01-03. Veja o [roteiro local](platforms/android.md#smoke-de-foco-no-android-tv-api-24).
 
 ## Catálogo local e cutover
 
@@ -522,7 +540,7 @@ transitiva do Android também gera alerta do Dependabot.
 O `apps/hub/package.json` usa `overrides` aninhados para forçar
 `minimatch@^11.0.25` dentro de `app-builder-lib` e `@electron/universal`
 (GHSA-g3hv-75wg-m249 e GHSA-p9q2-3w37-w9wr; o electron-builder 26.18 ainda
-declara `^10`/`^9`) e `tar@^8.2.1` em toda a árvore (GHSA-4fq2-59rh-c7cw e
+declara `^10`/`^9`) e `tar@^8.2.2` em toda a árvore (GHSA-4fq2-59rh-c7cw, GHSA-h4px-73qx-fmc4 e
 GHSA-q375-c72j-q2hj). As duas só entram no build do instalador e no ESLint. A API usada por eles (`minimatch()` e `Minimatch`) é
 a mesma na 11, e o empacotamento foi validado com `electron-builder --linux
 dir`. Remova a override quando o electron-builder depender da 11.

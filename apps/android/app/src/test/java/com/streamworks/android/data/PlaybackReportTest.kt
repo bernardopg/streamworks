@@ -218,6 +218,22 @@ class PlaybackReportTest {
         assertEquals(2, server.requestCount)
     }
 
+    @Test fun theTokenIsAskedForTheServerOfTheRequest() = runBlocking {
+        server.enqueue(MockResponse.Builder().code(200).body("""{"ok":true}""").build())
+        val old = server.url("/").toString()
+        var current = old
+        val asked = mutableListOf<String>()
+        // A troca de servidor entra entre a escolha do endereço e a leitura do token.
+        PlaybackReporter.configure(folder.newFolder("troca"), { current.also { current = "http://novo.invalid" } }, { asked += it; "" }, television = false)
+        PlaybackReporter.awaitPendingWritesForTests()
+        current = old
+        PlaybackReporter.started("live", 10)
+        PlaybackReporter.awaitPendingWritesForTests()
+        current = old
+        PlaybackReporter.flush()
+        assertEquals(listOf(old), asked)
+    }
+
     @Test fun standaloneModeKeepsNothing() {
         val files = folder.newFolder("standalone")
         PlaybackReporter.configure(files, { "" }, { "" }, television = false)

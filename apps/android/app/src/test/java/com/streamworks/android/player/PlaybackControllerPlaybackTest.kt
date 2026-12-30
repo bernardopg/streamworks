@@ -223,6 +223,33 @@ class PlaybackControllerPlaybackTest {
     }
 
     @Test
+    fun liveDoesNotWriteAndExitingAPausedMovieDoesNotReviveDeletedProgress() {
+        val store = PlaybackProgress(context)
+        serve("/canal", 120)
+        open("/canal")
+        awaitPlaying()
+        playback.stopAndClear()
+        assertTrue(store.shared.pending().isEmpty())
+
+        val key = "vod:vod_film"
+        serve("/filme", 120)
+        store.shared.merge(kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"vod_film":{"updated_at":100,"position":42.1,"duration":120}}""",
+        ) as kotlinx.serialization.json.JsonObject)
+        playback.setMedia(url("/filme"), "Filme", "", resumePlayback = true, progressKey = key)
+        assertEquals(42100L, player.currentPosition)
+        awaitPlaying()
+        player.pause()
+        playback.saveProgress()
+        store.shared.merge(kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"vod_film":{"updated_at":99999999999999,"deleted":true}}""",
+        ) as kotlinx.serialization.json.JsonObject)
+        playback.stopAndClear()
+        assertEquals(0L, store.read(key))
+        assertTrue(store.shared.pending().isEmpty())
+    }
+
+    @Test
     fun movieResumesFromThePointSavedByTheTitle() {
         serve("/filme-a", 120)
         serve("/filme-b", 120)

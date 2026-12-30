@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { fetchKodiStatus, apiKodiSetup, apiKodiInstallAddon, apiKodiInstallInputstreams } from '@/api/client'
 import type { KodiStatus } from '@/types'
 import { deferEffect } from '@/lib/deferEffect'
+import { useFlatpak } from './FlatpakNotice'
 
 function StatusBadge({ ok, label }: { ok: boolean; label: string }) {
   return (
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export default function KodiPanel({ backendReady }: Props) {
+  const flatpak = useFlatpak()
   const [status, setStatus] = useState<KodiStatus | null>(null)
   const [loading, setLoading] = useState(false)
   const [actionMsg, setActionMsg] = useState<{ text: string; ok: boolean } | null>(null)
@@ -57,6 +59,16 @@ export default function KodiPanel({ backendReady }: Props) {
   const pvrInstalled = status?.pvr_iptvsimple === 'installed'
   const missingInputstreams = status?.missing_inputstreams ?? []
   const inputstreamsOk = missingInputstreams.length === 0
+
+  // A pasta ~/.kodi do sandbox é descartável: configurar aqui diria "salvo" e
+  // perderia tudo ao fechar o Hub.
+  if (flatpak) {
+    return (
+      <p className="rounded-xl border border-amber-400/15 bg-amber-400/5 p-3 text-xs text-amber-200">
+        Instalado por Flatpak, o Hub não alcança o Kodi do sistema. Para configurar o Kodi, use o pacote AppImage, deb, rpm ou AUR.
+      </p>
+    )
+  }
 
   return (
     <div className="space-y-4">

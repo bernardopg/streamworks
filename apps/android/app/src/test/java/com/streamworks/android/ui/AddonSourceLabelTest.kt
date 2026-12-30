@@ -9,6 +9,8 @@ import com.streamworks.android.data.VodTitle
 import com.streamworks.android.data.toPlaybackGroup
 import org.junit.Assert.assertEquals
 import org.junit.Rule
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -46,5 +48,13 @@ class AddonSourceLabelTest {
         }.toPlaybackGroup(VodTitle(id = "addon:movie:um", title = "Um"), "Um")!!
         val sources = SourceChoice.playable(group)
         assertEquals(listOf("Cinema (1)", "Outro", "Cinema (2)"), sources.map { SourceChoice.rowLabel(sources, it) })
+    }
+
+    @Test
+    fun expiredTicketIsRenewedAgainOnlyAfterTheVideoAdvanced() {
+        assertTrue(renewsTicket(null, 0, advanced = false))
+        assertFalse("a fonte ruim não reconecta sem fim", renewsTicket(0, 3_600_000, advanced = false))
+        assertFalse(renewsTicket(0, 59_999, advanced = true))
+        assertTrue(renewsTicket(0, 60_000, advanced = true))
     }
 }

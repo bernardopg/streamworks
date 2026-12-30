@@ -191,9 +191,11 @@ npm run package:linux
 ```
 
 O AppImage inclui o backend Python, configuração inicial, renderer e assets.
+O Flatpak tem build próprio, fora da release: veja [Hub em Flatpak](flatpak.md).
 Só há pacotes para Linux: o `package.json` não declara targets de Windows ou
 macOS, e o runtime Python embarcado (`tools/prepare_python_runtime.sh`) é o
-de Linux x86_64.
+de Linux x86_64. O custo de atender os outros dois está em
+[Hub para Windows e macOS](../architecture/hub-windows-macos.md).
 
 Antes do empacotamento, `tools/prepare_electron_icons.sh` monta
 `apps/hub/build/icons/NxN.png` a partir de `assets/icons/hicolor`. O

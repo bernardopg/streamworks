@@ -1069,13 +1069,75 @@ automática fica desligada para compilar o release sem aparelho. O R8 reescreve
 as regras para o DEX final e o ProfileInstaller atende a partir da API 24.
 
 O workflow Desempenho Android roda às 06h27 UTC ou por disparo manual.
-Exige o perfil instalado e mede cinco rodadas por cenário em API 34.
-Os tetos de 6.000 ms para a mediana até o primeiro quadro e 250 ms para o
-p90 de CPU por quadro durante a rolagem detectam regressões graves no
-runner compartilhado. O artefato mantém JSON, traces e logs por 30 dias.
+Exige o perfil instalado e mede cinco rodadas por cenário em API 34. O
+artefato da execução mantém JSON, traces e logs por 30 dias.
 A abertura inclui a montagem do catálogo sintético. As metas de tempo até a
 tela utilizável, fluidez e memória do [design](android-design.md) continuam
 dependendo da medição do release no aparelho físico.
+
+### Histórico e regressão
+
+`tools/ci/android_benchmark_history.py` junta cada execução ao histórico da
+anterior, mostra a tabela no resumo do job e reprova quando uma medida passa do
+limite. O histórico guarda todas as medições; a referência só usa as aceitas. O
+limite é a menor destas contas:
+
+- mediana das últimas dez aceitas mais a tolerância: pega a piora de uma vez;
+- mediana das cinco primeiras aceitas mais a tolerância: pega a piora lenta, que
+  arrastaria a mediana recente junto;
+- teto absoluto, o único que vale com menos de cinco aceitas.
+
+| Medida | Tolerância | Teto absoluto |
+| --- | --- | --- |
+| Mediana da abertura até o primeiro quadro | 65% | 6.000 ms |
+| p90 de CPU por quadro na rolagem | 90% | 250 ms |
+
+Uma regressão reprova todas as noites até o app melhorar. Quando o patamar muda
+por motivo legítimo (imagem do runner, versão do emulador), recomece a
+referência no disparo manual, com o motivo:
+
+```bash
+gh workflow run android-benchmark.yml --ref main -f reset_reference='emulador 38'
+```
+
+O recomeço não apaga medição. A tabela marca a execução em que ele aconteceu, e
+o motivo continua embaixo dela depois que a linha sai das últimas catorze. As
+cinco execuções seguintes voltam a valer só pelo teto.
+
+O histórico é o artefato `android-benchmark-history`, guardado por 90 dias e
+renovado a cada execução. O script o procura nas execuções concluídas deste
+workflow, inclusive as reprovadas. O `main` só continua o próprio histórico. O
+disparo num ramo continua o do ramo ou, na primeira vez, parte do `main`; assim
+dá para comparar uma mudança antes do merge.
+
+Cada registro é conferido antes da conta. Se o artefato mais novo não serve, vale
+o anterior, com aviso no log. Se há histórico publicado e nenhum serve, o job
+falha com exit 2 e não publica nada, até alguém recomeçar a referência.
+
+O GitHub guarda uma só execução pendente por ramo: com uma medição em curso e
+outra na fila, um terceiro disparo cancela a da fila, junto com o
+`reset_reference` dela. A opção `queue: max` evitaria isso, mas o actionlint
+1.7.12 do gate recusa a chave. Confira na lista de execuções se o recomeço rodou.
+
+A tolerância é o dobro do maior desvio sobre a mediana em oito execuções do
+mesmo app, em 2026-12-28 e 2026-12-29:
+
+| Execução | Processador do runner | Abertura | Rolagem p90 |
+| --- | --- | --- | --- |
+| 52342514121 | não registrado | 1.088,8 ms | 8,8 ms |
+| 52550139684 | não registrado | 1.008,3 ms | 8,7 ms |
+| 52616172803 | AMD EPYC 9V74 | 1.409,9 ms | 10,7 ms |
+| 52617405222 | Intel Xeon 6975P-C | 956,2 ms | 8,6 ms |
+| 52618039977 | Intel Xeon 8573C | 1.321,2 ms | 12,7 ms |
+| 52618709898 | AMD EPYC 9V74 | 1.116,3 ms | 8,8 ms |
+| 52619404527 | AMD EPYC 9V74 | 987,0 ms | 8,1 ms |
+| 52619923864 | AMD EPYC 9V45 | 1.024,6 ms | 7,8 ms |
+| Mediana | | 1.056,7 ms | 8,8 ms |
+| Pior desvio | | +33% | +45% |
+
+Separar o histórico por processador não ajuda: o mesmo modelo mediu de 987 a
+1.410 ms. Regressão menor que a tolerância aparece na tabela, mas só a bancada em
+aparelho físico a confirma.
 
 ### Validação local em 2026-12-28
 

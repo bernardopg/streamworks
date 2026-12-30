@@ -601,7 +601,9 @@ guarda, relê e serve os canais como os das outras listas. Tipo `stalker` em
 
 Jellyfin, Emby, Plex e uma pasta WebDAV também são addons internos (ADD-10),
 com base `internal://servidor/<chave>`. Desenho, segurança, rotas e a análise
-de SMB em [remote-servers.md](remote-servers.md).
+de SMB em [remote-servers.md](remote-servers.md). O Android e a TV declaram
+`remote=1`, renovam o bilhete ao abrir a fonte e enviam a posição ao
+gateway. As legendas passam pelo proxy de WebVTT do servidor.
 
 ### Outros formatos de playlist
 
@@ -950,14 +952,30 @@ de verdade, em especial:
   o servidor que pediu; no Hub desktop e no Android com reprodução direta, é o
   aparelho.
 
-### O que falta no Android
+### Android e TV com servidor
 
-O app ainda não chama a rota: mostra o item como indisponível. Ele precisa
-ler `debrid` no stream, mostrar o selo só com `cached: true`, chamar
-`POST /catalog/api/addons/resolve` ao abrir (o gateway já deixa passar, com o
-bearer do aparelho), permitir cancelar fechando a conexão, tocar `url` como
-HTTP e nunca gravá-la, e cair para a `url` do motor só quando ela vier no
-item. No modo standalone não há servidor, então não há debrid.
+O app mostra “Em cache” apenas com `cached: true`. Ao abrir a fonte, pede o
+link por `POST /catalog/api/addons/resolve` com o bearer do aparelho.
+Cancelar ou sair interrompe a chamada HTTP. Só há reserva pelo motor de
+torrent quando o próprio item oferece o caminho. O player guarda a posição
+pelo título e pede outro link ao tentar de novo. Histórico e favoritos
+recebem uma referência local, sem a URL assinada. O modo sem servidor não
+usa a conta debrid.
+
+O link vence com o filme pausado ou o app em segundo plano. Ao voltar, o que já
+estava no buffer toca, e o primeiro pedido recusado faz o app buscar outro link
+no mesmo ponto. Renovar a cada volta à tela custaria uma pausa e um pedido à
+conta sem necessidade. A renovação automática se repete só depois de o vídeo
+andar e de um minuto da anterior. AceStream não renova sozinho: pede nova
+confirmação.
+
+A sessão usa até o fim a credencial com que abriu. O token fica gravado junto
+do servidor dono dele, então trocar de servidor com um vídeo aberto não manda o
+token novo ao servidor anterior.
+Os dois ocupam uma só entrada cifrada, para uma gravação no meio da leitura não
+juntar o dono antigo ao token novo. Todo cliente do app pede o token para o
+endereço do próprio pedido, inclusive o catálogo, o índice, os favoritos e o
+relato de reprodução.
 
 `STREAMWORKS_DEBRID_TEST_ORIGIN` troca a origem das quatro APIs por
 `<origem>/<serviço>` e existe só para os testes; o host também precisa estar
@@ -1081,18 +1099,14 @@ da TorBox no npm. Os testes usam `tests/support/acestream_server.py` e
   de passagem, sem dizer isso com todas as letras;
 - na TorBox, a resposta a um NZB fora do cache.
 
-### O que falta no Android
+### Android e TV com servidor
 
-Com servidor, o app mostra os dois tipos como indisponíveis. Para tocar, ele
-precisa ler `resolver`, `nzb_id` e `ace_id`; mostrar `notice` antes de abrir um
-AceStream e nunca abri-lo sozinho; chamar `POST /catalog/api/addons/resolve` com
-`kind` e `id`, cancelando pelo fechamento da conexão; resolver o caminho de
-`url` contra o gateway, como faz com o torrent; pedir de novo ao reconectar, sem
-gravar o endereço; e chamar `POST /catalog/api/addons/acestream/stop` com `{url}`
-ao fechar. O gateway já deixa as duas rotas passarem. No modo standalone, o
-contrato do aparelho continua descartando os dois tipos; os vetores
-compartilhados (`stream_vectors.json`) não mudaram, e os casos novos estão em
-`tests/test_addon_acestream.py`.
+O app envia `kind`, `id` e `filename` à mesma rota do debrid. A troca
+automática pula AceStream. Para abrir o motor, inclusive depois de uma
+retomada, é preciso confirmar o aviso de P2P. O foco começa em “Cancelar”.
+Ao trocar, fechar ou destruir a tela, o app envia o caminho original em
+`POST /catalog/api/addons/acestream/stop`. O pedido é assíncrono e depende
+da conexão. Sem servidor, o app continua descartando os dois tipos.
 
 ## Dependências e pré-requisitos
 

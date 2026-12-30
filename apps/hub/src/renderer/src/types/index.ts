@@ -710,8 +710,8 @@ declare global {
       onMpvClosed?: (cb: (url: string) => void) => () => void;
       shellOpen: (url: string) => Promise<{ ok: boolean; error?: string }>;
       streamProbe: (url: string, headers?: Record<string, string>) => Promise<StreamProbeResult>;
-      getWindowPreferences: () => Promise<{ minimizeToTray: boolean; trayAvailable: boolean }>;
-      setMinimizeToTray: (enabled: boolean) => Promise<{ minimizeToTray: boolean; trayAvailable: boolean }>;
+      getWindowPreferences: () => Promise<{ minimizeToTray: boolean; trayAvailable: boolean; flatpak?: boolean }>;
+      setMinimizeToTray: (enabled: boolean) => Promise<{ minimizeToTray: boolean; trayAvailable: boolean; flatpak?: boolean }>;
       windowMinimize: () => Promise<void>;
       windowToggleMaximize: () => Promise<{ maximized: boolean }>;
       windowClose: () => Promise<void>;
@@ -720,6 +720,8 @@ declare global {
       onServerLog: (cb: (entry: LogEntry) => void) => () => void;
       takeAddonLink?: () => Promise<string | null>;
       onAddonLink?: (cb: () => void) => () => void;
+      /** Muda só no Flatpak, que usa uma porta própria. */
+      backendUrl?: string;
       controlToken: string;
       platform: string;
     };

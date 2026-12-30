@@ -3,12 +3,13 @@ import { app, net, Notification } from "electron";
 import { spawn, type ChildProcess } from "child_process";
 import { cpSync, existsSync, mkdirSync } from "fs";
 import { join } from "path";
-import { BACKEND_HOST, BACKEND_PORT, BACKEND_URL, ROOT, WINDOW_ICON_PATH, beginQuit, isQuitting, pushLog } from "./runtime";
+import { BACKEND_HOST, BACKEND_PORT, BACKEND_URL, ROOT, WINDOW_ICON_PATH, beginQuit, isQuitting, pushLog, setBackendPort } from "./runtime";
 import {
   isBackendPortConflict,
   isCompatibleBackendState,
   terminateChildProcess,
 } from "./backendLifecycle";
+import { flatpakBackendEnvironment, flatpakBackendPort, flatpakId } from "./flatpak";
 import { BOOT_ID, emitEvent, setEventsRoot } from "./events";
 
 export const CONTROL_TOKEN = randomBytes(32).toString("base64url");
@@ -20,6 +21,16 @@ const PACKAGED_PYTHON_PATH = join(process.resourcesPath, "python", "bin", "pytho
 let packagedWorkspaceRoot: string | null | undefined;
 let pythonServer: ChildProcess | null = null;
 let backendPortConflictHandled = false;
+// O backend filho imprime a própria URL depois de abrir a porta. No Flatpak, só
+// essa linha autoriza falar com a porta: ela prova que quem atende é o filho.
+let ownBackendListening = false;
+let ownBackendStarting = false;
+let ownBackendFailure: string | null = null;
+let ownBackendLostListener: (() => void) | null = null;
+const ownBackendOrigins = new Set<string>();
+const OWN_BACKEND_TIMEOUT_MS = 30_000;
+// Só limita a memória de uma linha sem fim; a da URL tem uns 25 caracteres.
+const OWN_BACKEND_LINE_LIMIT = 4096;
 let externalBackendResponding = false;
 let readyNotificationSent = false;
 let backendRestartTimer: ReturnType<typeof setTimeout> | null = null;
@@ -39,6 +50,7 @@ export async function probeExistingBackend(
   requireWebApp = false,
   requireCompatible = false,
 ): Promise<boolean> {
+  if (flatpakId() && !ownBackendListening) return false;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), BACKEND_PROBE_TIMEOUT_MS);
   timeout.unref();
@@ -203,6 +215,11 @@ function scheduleBackendRestart(reason: string): void {
   backendRestartTimer = setTimeout(() => {
     backendRestartTimer = null;
     if (isQuitting || backendPortConflictHandled) return;
+    // Escolhe a porta de novo: outro programa pode ter ficado com ela.
+    if (flatpakId()) {
+      void startOwnBackend();
+      return;
+    }
     startPythonServer();
     beginBackendReadyPolling();
   }, delay);
@@ -261,6 +278,79 @@ function prepareBackendWorkspace(): string | null {
   }
 }
 
+/** Flatpak: escolhe uma porta só deste app e sobe o backend nela. */
+export async function startOwnBackend(): Promise<void> {
+  if (isQuitting || pythonServer || ownBackendStarting) return;
+  ownBackendStarting = true;
+  ownBackendFailure = null;
+  // Uma falha ao preparar a pasta não pode valer para a nova tentativa.
+  if (packagedWorkspaceRoot === null) packagedWorkspaceRoot = undefined;
+  try {
+    setBackendPort(await flatpakBackendPort(app.getPath("userData")));
+    ownBackendOrigins.add(BACKEND_URL);
+    if (isQuitting) return;
+    startPythonServer();
+    if (!pythonServer) throw new Error("os arquivos do servidor não puderam ser preparados");
+    beginBackendReadyPolling();
+  } catch (err: unknown) {
+    ownBackendFailure = err instanceof Error ? err.message : String(err);
+    pushLog("main", `backend não iniciado: ${ownBackendFailure}`, "error");
+  } finally {
+    ownBackendStarting = false;
+  }
+}
+
+/**
+ * "Tentar de novo": um filho vivo que não confirmou a porta é encerrado antes,
+ * senão a nova tentativa só esperaria por ele outra vez.
+ */
+export async function retryOwnBackend(): Promise<void> {
+  const child = pythonServer;
+  if (child && !ownBackendListening) {
+    // O filho continua em `pythonServer` até sair de verdade: enquanto isso
+    // nenhum outro começa, e o encerramento do app ainda o alcança.
+    await terminateChildProcess(child, { kill: signal => signalBackendGroup(child, signal) });
+    if (pythonServer === child) {
+      if (child.exitCode === null && child.signalCode === null) {
+        ownBackendFailure = "o servidor anterior ainda não encerrou";
+        pushLog("main", `backend não iniciado: ${ownBackendFailure}`, "error");
+        return;
+      }
+      // Saiu, mas um neto segura o pipe e o `close` não vem.
+      pythonServer = null;
+    }
+  }
+  await startOwnBackend();
+}
+
+/** Espera o filho abrir a porta. Devolve o motivo quando isso não acontece. */
+export async function waitForOwnBackend(): Promise<string | null> {
+  for (let waited = 0; waited < OWN_BACKEND_TIMEOUT_MS; waited += 100) {
+    if (ownBackendListening) return null;
+    if (ownBackendFailure) return ownBackendFailure;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return "o servidor local não respondeu";
+}
+
+/** Avisa quando o filho que atendia sai: a janela aberta precisa de outro. */
+export function onOwnBackendLost(listener: () => void): void {
+  ownBackendLostListener = listener;
+}
+
+export function isOwnBackendListening(): boolean {
+  return ownBackendListening;
+}
+
+/**
+ * Flatpak: a página já aberta só fala com o endereço do backend enquanto o filho
+ * atende. Se ele cair, outro programa pode ficar com a porta e receberia o token.
+ */
+export function isOwnBackendRequestAllowed(url: string): boolean {
+  const { origin } = new URL(url);
+  return !ownBackendOrigins.has(origin) || (origin === BACKEND_URL && ownBackendListening);
+}
+
 export function startPythonServer(): void {
   if (pythonServer) return;
   stopExternalBackendWatchdog();
@@ -314,6 +404,7 @@ export function startPythonServer(): void {
     },
   );
   pythonServer = child;
+  ownBackendListening = false;
   const spawnedAt = Date.now();
   emitEvent("process", "backend_spawn", {
     ok: true,
@@ -322,7 +413,27 @@ export function startPythonServer(): void {
     packaged: app.isPackaged,
   });
 
+  // A confirmação é deste filho: depois que ele sai, a porta pode ser de outro
+  // programa, e a saída que ainda estava no pipe não autoriza mais nada.
+  let gone = false;
+  let pendingLine = "";
+  const revoke = (): void => {
+    gone = true;
+    if (pythonServer !== child || !ownBackendListening) return;
+    ownBackendListening = false;
+    ownBackendLostListener?.();
+  };
+  const confirmListening = (chunk: string): void => {
+    if (gone || pythonServer !== child || ownBackendListening) return;
+    // O pipe pode entregar a linha em pedaços.
+    const lines = (pendingLine + chunk).split("\n");
+    pendingLine = lines.pop()!.slice(-OWN_BACKEND_LINE_LIMIT);
+    if (!lines.some(line => line.trim() === `${BACKEND_URL}/`)) return;
+    ownBackendListening = true;
+  };
+
   child.stdout?.on("data", (data) => {
+    confirmListening(data.toString());
     const line = data.toString().trim();
     if (line) {
       console.log("[server]", line);
@@ -336,7 +447,7 @@ export function startPythonServer(): void {
     // EADDRINUSE é um fluxo recuperável: o Hub reaproveita o backend já ativo.
     // Não espelhar a linha crua "[error]" no Debug evita um falso alarme e a
     // mensagem consolidada abaixo descreve o estado que realmente importa.
-    if (isBackendPortConflict(null, text)) {
+    if (!flatpakId() && isBackendPortConflict(null, text)) {
       console.info("[server] backend já ativo; verificando instância existente");
       void handleBackendPortConflict();
       return;
@@ -356,8 +467,12 @@ export function startPythonServer(): void {
       error: err.message,
     });
   });
+  // `exit` vem antes de `close`: a porta fica livre assim que o processo sai.
+  child.on("exit", revoke);
   child.on("close", (code) => {
-    const portConflict = isBackendPortConflict(code);
+    revoke();
+    // No Flatpak, porta ocupada é falha comum: reinicia em vez de reaproveitar.
+    const portConflict = !flatpakId() && isBackendPortConflict(code);
     console.log(
       portConflict
         ? `[main] backend filho encerrou: porta ${BACKEND_PORT} já atendida`
@@ -388,6 +503,20 @@ export function startPythonServer(): void {
   });
 }
 
+// Backend é spawnado com detached:true (process group próprio). Matar só o
+// PID deixaria netos (ex.: mpv spawnado pelo servidor) vivos. Mata o grupo
+// inteiro (-pid) para garantir liberação da porta e limpeza completa.
+function signalBackendGroup(child: ChildProcess, signal: NodeJS.Signals): boolean {
+  if (!child.pid) return false;
+  try {
+    process.kill(-child.pid, signal);
+    return true;
+  } catch {
+    // Grupo pode já ter saído; cai de volta para o kill direto do child.
+    return child.kill(signal);
+  }
+}
+
 function stopPythonServer(): Promise<void> {
   stopBackendReadyPolling();
   stopExternalBackendWatchdog();
@@ -400,24 +529,8 @@ function stopPythonServer(): Promise<void> {
   pythonServer = null;
   if (!child) return Promise.resolve();
 
-  // Backend é spawnado com detached:true (process group próprio). Matar só o
-  // PID deixaria netos (ex.: mpv spawnado pelo servidor) vivos. Mata o grupo
-  // inteiro (-pid) para garantir liberação da porta e limpeza completa.
-  const childWithGroup = child as ChildProcess & { pid: number };
-  const killProcessGroup = (signal: NodeJS.Signals): boolean => {
-    const pid = childWithGroup.pid;
-    if (!pid) return false;
-    try {
-      process.kill(-pid, signal);
-      return true;
-    } catch {
-      // Grupo pode já ter saído; cai de volta para o kill direto do child.
-      return child.kill(signal);
-    }
-  };
-
   const shutdown = terminateChildProcess(child, {
-    kill: killProcessGroup,
+    kill: signal => signalBackendGroup(child, signal),
   }).then((result) => {
     const level = result === "killed" || result === "force-timeout" ? "warn" : "info";
     pushLog("main", `backend shutdown: ${result}`, level);
@@ -441,7 +554,7 @@ function sanitizedPythonEnvironment(): NodeJS.ProcessEnv {
   // Backend herda o boot_id do Hub: os eventos dos dois processos ficam na
   // mesma linha do tempo do diagnóstico.
   env.IPTV_BOOT_ID = BOOT_ID;
-  return env;
+  return { ...env, ...flatpakBackendEnvironment() };
 }
 
 // ── Rede de segurança para o backend Python órfão ───────────────────────────

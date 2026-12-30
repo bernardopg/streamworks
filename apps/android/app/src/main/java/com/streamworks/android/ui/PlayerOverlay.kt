@@ -151,6 +151,11 @@ internal fun openingLabel(group: ChannelGroup, currentUrl: String): String {
     return if (sources.size < 2 || index < 0) "" else "Abrindo a fonte ${index + 1} de ${sources.size}…"
 }
 
+private const val TICKET_RENEW_REST_MS = 60_000L
+
+internal fun renewsTicket(last: Long?, now: Long, advanced: Boolean): Boolean =
+    last == null || (advanced && now - last >= TICKET_RENEW_REST_MS)
+
 /** Do centro do vídeo ao texto de carregando: passa do botão de pausar, que tem 64 dp e o halo do foco. */
 private val STATUS_BELOW_CENTER = 56.dp
 
@@ -180,8 +185,20 @@ fun PlayerOverlay(
 ) {
     var error by remember(currentUrl, reloadToken) { mutableStateOf<String?>(null) }
     var playerState by remember(currentUrl, reloadToken) { mutableStateOf(PlayerState.BUFFERING) }
+    val variant = group.variants.firstOrNull { it.url == currentUrl } ?: group.primary
+    val preparing = currentUrl.startsWith(com.streamworks.android.data.ADDON_HANDLE) &&
+        group.key.startsWith(com.streamworks.android.data.ADDON_ID_PREFIX)
+    val session = if (preparing) androidx.compose.runtime.key(variant.addonSource, currentUrl, reloadToken) {
+        prepareAddon(controller, group, variant.addonSource, onPlayRelated, onClose) {
+            playerState = PlayerState.ERROR
+            error = it
+        }
+    } else null
     var autoTried by remember(currentUrl, reloadToken) { mutableStateOf(false) }
+    var renewedAt by remember(currentUrl) { mutableStateOf<Long?>(null) }
+    var advanced by remember(currentUrl, reloadToken) { mutableStateOf(false) }
     var autoTries by remember(group.key) { mutableStateOf(0) }
+    if (preparing && session == null && error == null) return
     var showSettings by remember { mutableStateOf(false) }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val casting = controller.isCasting
@@ -314,6 +331,7 @@ fun PlayerOverlay(
                 val previous = start
                 if (previous != null && position > previous) {
                     vodHistory.advanced(group.key, currentUrl, previous, position)
+                    advanced = true
                     break
                 }
                 start = position
@@ -323,6 +341,15 @@ fun PlayerOverlay(
         }
     }
     fun playbackFailed(message: String) {
+        // O bilhete vence com o filme pausado ou o app em segundo plano: uma
+        // reconexão com bilhete novo antes da queda normal para a reserva. Outra
+        // só depois de o vídeo andar, para a fonte ruim não reconectar sem fim.
+        val at = android.os.SystemClock.elapsedRealtime()
+        if (session != null && variant.addonSource?.ace == false && renewsTicket(renewedAt, at, advanced)) {
+            renewedAt = at
+            onRetry()
+            return
+        }
         if (SourceChoice.isTitle(group) && !casting && controller.openUrl == currentUrl) {
             vodHistory.failed(group.key, currentUrl, controller.canAssessVodSource())
         }
@@ -410,8 +437,6 @@ fun PlayerOverlay(
     }
 
     val subtitle = group.groupName.ifBlank { group.brand }
-    val variant = group.variants.firstOrNull { it.url == currentUrl } ?: group.primary
-
     Box(
         Modifier
             .fillMaxSize()
@@ -431,7 +456,8 @@ fun PlayerOverlay(
                     (if (immersive || isInPip) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    StreamPlayer(
+                    if (!preparing || session != null) StreamPlayer(
+                        session = session,
                         controller = controller,
                         url = currentUrl,
                         title = group.display_name,

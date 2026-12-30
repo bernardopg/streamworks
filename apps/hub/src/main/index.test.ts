@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -46,11 +47,12 @@ class Child extends EventEmitter {
 }
 const windows: WindowFake[] = []
 const children: Child[] = []
-const spawn = vi.fn((_file: string, _args: string[], _options: any) => {
+const startChild = (_file: string, _args: string[], _options: any) => {
   const child = new Child()
   children.push(child)
   return child
-})
+}
+const spawn = vi.fn(startChild)
 const handlers = new Map<string, (...args: any[]) => any>()
 const handle = vi.fn()
 const request = vi.fn()
@@ -60,6 +62,8 @@ const menu = vi.fn(items => items)
 const permission = vi.fn()
 const check = vi.fn()
 const headers = vi.fn()
+const beforeRequest = vi.fn()
+const showMessageBox = vi.fn()
 const clearStorageData = vi.fn().mockResolvedValue(undefined)
 const notify = vi.fn()
 const privileged = vi.fn()
@@ -70,7 +74,7 @@ const app = Object.assign(new EventEmitter(), {
   setName: vi.fn(), commandLine: { appendSwitch: vi.fn() },
   isReady: () => true, whenReady: () => Promise.resolve(),
   requestSingleInstanceLock: vi.fn(() => true), quit: vi.fn(), exit: vi.fn(),
-  setAsDefaultProtocolClient: vi.fn(),
+  setAsDefaultProtocolClient: vi.fn(), setDesktopName: vi.fn(),
 })
 
 vi.mock('electron', () => ({
@@ -85,9 +89,9 @@ vi.mock('electron', () => ({
     if (handlers.has(channel)) throw Error(channel)
     handlers.set(channel, listener)
   } },
-  shell: { openExternal }, net: { fetch: backend, request },
+  dialog: { showMessageBox }, shell: { openExternal }, net: { fetch: backend, request },
   session: { defaultSession: {
-    protocol: { handle }, clearStorageData, webRequest: { onHeadersReceived: headers },
+    protocol: { handle }, clearStorageData, webRequest: { onHeadersReceived: headers, onBeforeRequest: beforeRequest },
     setPermissionCheckHandler: check, setPermissionRequestHandler: permission,
   } },
 }))
@@ -130,6 +134,8 @@ beforeEach(() => {
   vi.stubEnv('IPTV_CONTROL_TOKEN', undefined)
   vi.stubEnv('ELECTRON_RENDERER_URL', undefined)
   vi.stubEnv('STREAMWORKS_CLOSE_TO_TRAY', '0')
+  vi.stubEnv('FLATPAK_ID', undefined)
+  vi.stubEnv('STREAMWORKS_BACKEND_URL', undefined)
   vi.stubEnv('PYTHONPATH', 'ignorar')
   vi.stubEnv('XDG_CACHE_HOME', home)
   for (const signal of signals) for (const listener of process.listeners(signal)) listeners.add(listener)
@@ -137,6 +143,8 @@ beforeEach(() => {
   for (const level of ['log', 'warn', 'info', 'error'] as const) vi.spyOn(console, level).mockImplementation(() => {})
   backend.mockImplementation(async () => Response.json(state))
   request.mockReset()
+  showMessageBox.mockReset()
+  spawn.mockReset().mockImplementation(startChild)
   app.isPackaged = false
 })
 afterEach(() => {
@@ -157,6 +165,12 @@ afterEach(() => {
   vi.unstubAllEnvs()
   rmSync(home, { recursive: true, force: true })
 })
+/** O Flatpak escolhe a porta com um soquete de verdade, fora do relógio falso. */
+const realImmediate = setImmediate
+async function childAt(index: number) {
+  for (let turn = 0; turn < 500 && !children[index]; turn += 1) await new Promise(done => realImmediate(done))
+  return { child: children[index], port: Number(spawn.mock.calls[index][1].at(-1)) }
+}
 async function boot() {
   await import('./index')
   await vi.advanceTimersByTimeAsync(0)
@@ -300,6 +314,7 @@ it.skipIf(process.platform !== 'linux')('copia o runtime no perfil e não execut
   // A atualização traz a lista nova sem trocar a que a pessoa editou.
   expect(cpSync).toHaveBeenCalledWith(expect.any(String), join(home, 'workspace', 'config'), { recursive: true, force: false })
   expect(app.setAsDefaultProtocolClient).toHaveBeenCalledWith('streamworks')
+  expect(app.setDesktopName).toHaveBeenCalledWith('streamworks.desktop')
   expect(await invoke('updates:request', null)).toMatchObject({ enabled: true })
   expect(update).not.toHaveBeenCalled()
   await invoke('updates:request', 'release')
@@ -308,6 +323,321 @@ it.skipIf(process.platform !== 'linux')('copia o runtime no perfil e não execut
   expect(update).toHaveBeenCalledWith('install')
   await vi.advanceTimersByTimeAsync(30000)
   expect(checkUpdates).toHaveBeenCalledOnce()
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, deixa bandeja, esquema e atualização para o sistema', async () => {
+  app.isPackaged = true
+  vi.stubEnv('FLATPAK_ID', 'br.com.bebitterbebetter.streamworks')
+  await import('./index')
+  await childAt(0)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(app.setDesktopName).toHaveBeenCalledWith('br.com.bebitterbebetter.streamworks.desktop')
+  expect(menu).not.toHaveBeenCalled()
+  expect(app.setAsDefaultProtocolClient).not.toHaveBeenCalled()
+  const own = { sender: { getURL: () => `${process.env.STREAMWORKS_BACKEND_URL}/app/` } }
+  expect(await handlers.get('updates:request')!(own, 'status')).toBeNull()
+  expect(await handlers.get('window:get-preferences')!(own)).toEqual({ minimizeToTray: false, trayAvailable: false, flatpak: true })
+  // A página da porta comum seria a de outra instalação.
+  await expect(invoke('window:get-preferences')).rejects.toThrow(IPC_UNTRUSTED_ORIGIN)
+  // Temporários em disco, e o token de controle continua chegando ao backend.
+  const { env } = spawn.mock.calls[0][2]
+  expect(env.TMPDIR).toBe(join(home, 'streamworks-tmp'))
+  expect(env.IPTV_CONTROL_TOKEN).toBeTruthy()
+})
+
+const flatpakBoot = async () => {
+  app.isPackaged = true
+  vi.stubEnv('FLATPAK_ID', 'br.com.bebitterbebetter.streamworks')
+  await import('./index')
+}
+/** Tudo que saiu do Hub por HTTP: sondas do processo principal e páginas. */
+const contacted = () => [
+  ...backend.mock.calls.map(([url]) => String(url)),
+  ...windows.flatMap(win => win.loadURL.mock.calls.map(([url]) => String(url))),
+]
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, ignora o Hub nativo da 8472 e só confia no backend que abriu', async () => {
+  // O backend nativo está no ar e é compatível: `backend` responde a tudo.
+  await flatpakBoot()
+  const { child, port } = await childAt(0)
+  expect(port).not.toBe(8472)
+  await vi.advanceTimersByTimeAsync(900)
+  expect(contacted()).toEqual([])
+  child.stdout.emit('data', `http://127.0.0.1:${port}/\n`)
+  await vi.advanceTimersByTimeAsync(600)
+  expect(windows[0].loadURL).toHaveBeenCalledWith(`http://127.0.0.1:${port}/app/`)
+  expect(process.env.STREAMWORKS_BACKEND_URL).toBe(`http://127.0.0.1:${port}`)
+  expect(contacted().filter(url => !url.startsWith(`http://127.0.0.1:${port}/`))).toEqual([])
+  expect(windows[0].loadFile).not.toHaveBeenCalled()
+  expect(showMessageBox).not.toHaveBeenCalled()
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, porta que não pode ser guardada não leva à 8472', async () => {
+  // Uma pasta no lugar do arquivo: ler e gravar falham.
+  mkdirSync(join(home, 'backend-port'))
+  await flatpakBoot()
+  const { child, port } = await childAt(0)
+  child.stdout.emit('data', `http://127.0.0.1:${port}/\n`)
+  await vi.advanceTimersByTimeAsync(600)
+  expect(port).not.toBe(8472)
+  expect(windows[0].loadURL).toHaveBeenCalledWith(`http://127.0.0.1:${port}/app/`)
+  expect(contacted().filter(url => !url.startsWith(`http://127.0.0.1:${port}/`))).toEqual([])
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, porta sempre tomada mostra o erro e tenta de novo sem falar com ninguém', async () => {
+  let answer = (_choice: { response: number }) => {}
+  showMessageBox.mockImplementation(() => new Promise(done => { answer = done }))
+  await flatpakBoot()
+  // Cada tentativa perde a porta para outro programa, por mais de 30 s.
+  let lost = 0
+  for (let step = 0; step < 60 && !showMessageBox.mock.calls.length; step += 1) {
+    await new Promise(done => realImmediate(done))
+    if (children[lost]) {
+      children[lost].stderr.emit('data', '[error] porta em uso (Address already in use)')
+      children[lost].emit('exit', 98)
+      children[lost].emit('close', 98)
+      lost += 1
+    }
+    await vi.advanceTimersByTimeAsync(1000)
+  }
+  expect(lost).toBeGreaterThan(2)
+  expect(showMessageBox).toHaveBeenCalledWith(windows[0], expect.objectContaining({
+    message: 'O servidor local do Hub não iniciou.', buttons: ['Tentar de novo', 'Sair'],
+  }))
+  expect(contacted()).toEqual([])
+  expect(windows[0].loadFile).not.toHaveBeenCalled()
+
+  answer({ response: 0 })
+  await vi.advanceTimersByTimeAsync(10_000)
+  const retry = await childAt(lost)
+  retry.child.stdout.emit('data', `http://127.0.0.1:${retry.port}/\n`)
+  await vi.advanceTimersByTimeAsync(600)
+  expect(windows[0].loadURL).toHaveBeenCalledWith(`http://127.0.0.1:${retry.port}/app/`)
+  expect(contacted().some(url => url.includes(':8472'))).toBe(false)
+})
+
+/** O que o Hub decide sobre um pedido da página, sem fazê-lo. */
+const cancelled = (url: string) => {
+  const callback = vi.fn()
+  beforeRequest.mock.calls[0][1]({ url }, callback)
+  return callback.mock.calls[0][0].cancel as boolean
+}
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, a saída atrasada de um filho encerrado não autoriza a porta', async () => {
+  await flatpakBoot()
+  const first = await childAt(0)
+  const late = `http://127.0.0.1:${first.port}/\n`
+  first.child.emit('exit', 1)
+  first.child.stdout.emit('data', late)
+  await vi.advanceTimersByTimeAsync(900)
+  expect(contacted()).toEqual([])
+  expect(cancelled(late.trim())).toBe(true)
+  first.child.emit('close', 1)
+  await vi.advanceTimersByTimeAsync(750)
+  // O filho novo já existe, na mesma porta, e ainda não a abriu.
+  const second = await childAt(1)
+  expect(second.port).toBe(first.port)
+  first.child.stdout.emit('data', late)
+  await vi.advanceTimersByTimeAsync(900)
+  expect(contacted()).toEqual([])
+  expect(cancelled(late.trim())).toBe(true)
+  second.child.stdout.emit('data', late)
+  await vi.advanceTimersByTimeAsync(600)
+  expect(windows[0].loadURL).toHaveBeenCalledWith(`${late.trim()}app/`)
+  // `close` sozinho também revoga.
+  second.child.emit('close', 1)
+  expect(cancelled(late.trim())).toBe(true)
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, reconhece a confirmação partida e ignora linha sem fim', async () => {
+  await flatpakBoot()
+  const { child, port } = await childAt(0)
+  const url = `http://127.0.0.1:${port}/`
+  child.stdout.emit('data', 'x'.repeat(10_000) + url)
+  child.stdout.emit('data', '\n')
+  await vi.advanceTimersByTimeAsync(900)
+  expect(contacted()).toEqual([])
+  child.stdout.emit('data', `[info] início\n${url.slice(0, 12)}`)
+  await vi.advanceTimersByTimeAsync(300)
+  expect(contacted()).toEqual([])
+  child.stdout.emit('data', url.slice(12))
+  child.stdout.emit('data', '\n')
+  await vi.advanceTimersByTimeAsync(600)
+  expect(windows[0].loadURL).toHaveBeenCalledWith(`${url}app/`)
+  expect(showMessageBox).not.toHaveBeenCalled()
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, tentar de novo encerra o filho mudo e começa outro', async () => {
+  showMessageBox.mockResolvedValueOnce({ response: 0 }).mockImplementation(() => new Promise(() => {}))
+  await flatpakBoot()
+  const mute = await childAt(0)
+  await vi.advanceTimersByTimeAsync(31_000)
+  expect(showMessageBox).toHaveBeenCalledOnce()
+  expect(process.kill).toHaveBeenCalledWith(-mute.child.pid, 'SIGTERM')
+  expect(children).toHaveLength(1)
+  mute.child.emit('exit', null)
+  mute.child.emit('close', null)
+  await vi.advanceTimersByTimeAsync(0)
+  const { child, port } = await childAt(1)
+  child.stdout.emit('data', `http://127.0.0.1:${port}/\n`)
+  await vi.advanceTimersByTimeAsync(600)
+  expect(windows[0].loadURL).toHaveBeenCalledWith(`http://127.0.0.1:${port}/app/`)
+  expect(showMessageBox).toHaveBeenCalledOnce()
+  expect(children).toHaveLength(2)
+})
+
+/** Abre a interface no primeiro filho e o derruba; devolve o substituto. */
+const replaced = async () => {
+  await flatpakBoot()
+  const first = await childAt(0)
+  first.child.stdout.emit('data', `http://127.0.0.1:${first.port}/\n`)
+  await vi.advanceTimersByTimeAsync(600)
+  expect(windows[0].loadURL).toHaveBeenCalledOnce()
+  first.child.emit('exit', 1)
+  first.child.emit('close', 1)
+  await vi.advanceTimersByTimeAsync(750)
+  return childAt(1)
+}
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, substituto mudo depois da abertura leva a um só diálogo e à recuperação', async () => {
+  let answer = (_choice: { response: number }) => {}
+  showMessageBox.mockImplementation(() => new Promise(done => { answer = done }))
+  const mute = await replaced()
+  await vi.advanceTimersByTimeAsync(90_000)
+  expect(showMessageBox).toHaveBeenCalledOnce()
+  expect(showMessageBox.mock.calls[0][1].message).toBe('O servidor local do Hub parou.')
+  answer({ response: 0 })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(process.kill).toHaveBeenCalledWith(-mute.child.pid, 'SIGTERM')
+  mute.child.emit('exit', null)
+  mute.child.emit('close', null)
+  await vi.advanceTimersByTimeAsync(0)
+  const third = await childAt(2)
+  third.child.stdout.emit('data', `http://127.0.0.1:${third.port}/\n`)
+  await vi.advanceTimersByTimeAsync(40_000)
+  expect(cancelled(`http://127.0.0.1:${third.port}/api/state`)).toBe(false)
+  expect(showMessageBox).toHaveBeenCalledOnce()
+  expect(children).toHaveLength(3)
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, reinício que confirma no prazo não mostra diálogo nem recarrega', async () => {
+  const { child, port } = await replaced()
+  child.stdout.emit('data', `http://127.0.0.1:${port}/\n`)
+  await vi.advanceTimersByTimeAsync(40_000)
+  expect(showMessageBox).not.toHaveBeenCalled()
+  expect(windows[0].loadURL).toHaveBeenCalledOnce()
+})
+
+it.skipIf(process.platform !== 'linux').each(['force-timeout', 'signal-failed'])('no Flatpak, não começa outro filho enquanto o anterior não sai (%s)', async reason => {
+  const answers: ((choice: { response: number }) => void)[] = []
+  showMessageBox.mockImplementation(() => new Promise(done => { answers.push(done) }))
+  await flatpakBoot()
+  const { child } = await childAt(0)
+  await vi.advanceTimersByTimeAsync(31_000)
+  if (reason === 'signal-failed') {
+    vi.mocked(process.kill).mockImplementation(() => { throw Error('EPERM') })
+    child.kill.mockReturnValue(false)
+  }
+  for (const attempt of [1, 2]) {
+    answers[attempt - 1]({ response: 0 })
+    await vi.advanceTimersByTimeAsync(5000)
+    for (let turn = 0; turn < 20; turn += 1) await new Promise(done => realImmediate(done))
+    expect(children).toHaveLength(1)
+    expect(showMessageBox).toHaveBeenCalledTimes(attempt + 1)
+    expect(showMessageBox.mock.calls[attempt][1].detail).toContain('o servidor anterior ainda não encerrou')
+  }
+  // Sair ainda alcança o filho preso.
+  vi.mocked(process.kill).mockClear()
+  app.emit('before-quit', { preventDefault: vi.fn() })
+  expect(process.kill).toHaveBeenCalledWith(-child.pid, 'SIGTERM')
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, filho preso que enfim sai é substituído', async () => {
+  showMessageBox.mockResolvedValueOnce({ response: 0 }).mockImplementation(() => new Promise(() => {}))
+  await flatpakBoot()
+  const { child } = await childAt(0)
+  await vi.advanceTimersByTimeAsync(36_000)
+  expect(children).toHaveLength(1)
+  child.emit('exit', null)
+  child.emit('close', null)
+  await vi.advanceTimersByTimeAsync(750)
+  await childAt(1)
+  expect(children).toHaveLength(2)
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, filho que saiu sem fechar o pipe não trava a nova tentativa', async () => {
+  showMessageBox.mockResolvedValueOnce({ response: 0 }).mockImplementation(() => new Promise(() => {}))
+  await flatpakBoot()
+  const { child } = await childAt(0)
+  Object.assign(child, { exitCode: 1 })
+  child.emit('exit', 1)
+  await vi.advanceTimersByTimeAsync(31_000)
+  await childAt(1)
+  expect(children).toHaveLength(2)
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, sair do erro encerra o app', async () => {
+  showMessageBox.mockResolvedValue({ response: 1 })
+  spawn.mockImplementation(() => { throw Error('EACCES') })
+  await flatpakBoot()
+  for (let turn = 0; turn < 50 && !spawn.mock.calls.length; turn += 1) await new Promise(done => realImmediate(done))
+  await vi.advanceTimersByTimeAsync(200)
+  expect(showMessageBox.mock.calls[0][1].detail).toContain('EACCES')
+  expect(app.quit).toHaveBeenCalled()
+  expect(contacted()).toEqual([])
+})
+
+it.skipIf(process.platform !== 'linux')('no Flatpak, corta a página quando o backend cai e a leva para a porta nova', async () => {
+  await flatpakBoot()
+  const first = await childAt(0)
+  const old = `http://127.0.0.1:${first.port}/api/state`
+  expect(cancelled(old)).toBe(true)
+  first.child.stdout.emit('data', `http://127.0.0.1:${first.port}/\n`)
+  await vi.advanceTimersByTimeAsync(600)
+  expect(cancelled(old)).toBe(false)
+  // Um stream em outra porta local continua permitido.
+  expect(cancelled('http://127.0.0.1:9000/live.ts')).toBe(false)
+
+  first.child.emit('exit', 1)
+  expect(cancelled(old)).toBe(true)
+  const taken = createServer()
+  await new Promise<void>(done => taken.listen(first.port, '127.0.0.1', done))
+  try {
+    first.child.emit('close', 1)
+    await vi.advanceTimersByTimeAsync(5000)
+    const second = await childAt(1)
+    expect(second.port).not.toBe(first.port)
+    second.child.stdout.emit('data', `http://127.0.0.1:${second.port}/\n`)
+    await vi.advanceTimersByTimeAsync(600)
+    expect(windows[0].loadURL).toHaveBeenLastCalledWith(`http://127.0.0.1:${second.port}/app/`)
+    expect(cancelled(old)).toBe(true)
+    expect(cancelled(`http://127.0.0.1:${second.port}/api/state`)).toBe(false)
+  } finally {
+    taken.close()
+  }
+})
+
+it.skipIf(process.platform !== 'linux')('segunda abertura durante o início usa a única janela, já com a segurança pronta', async () => {
+  await flatpakBoot()
+  // A porta ainda está sendo escolhida: nenhum backend foi iniciado.
+  expect(children).toHaveLength(0)
+  app.emit('second-instance', {}, ['hub'])
+  expect(windows).toHaveLength(1)
+  expect(windows[0].focus).toHaveBeenCalled()
+  for (const guard of [beforeRequest, headers, check, permission]) expect(guard).toHaveBeenCalledOnce()
+  const { child, port } = await childAt(0)
+  child.stdout.emit('data', `http://127.0.0.1:${port}/\n`)
+  await vi.advanceTimersByTimeAsync(600)
+  expect(windows).toHaveLength(1)
+})
+
+it.each([false, true])('a URL herdada do ambiente não muda o endereço da interface (empacotado: %s)', async packaged => {
+  app.isPackaged = packaged
+  vi.stubEnv('STREAMWORKS_BACKEND_URL', 'http://127.0.0.1:9999')
+  const win = await boot()
+  expect(process.env.STREAMWORKS_BACKEND_URL).toBe('http://127.0.0.1:8472')
+  expect(win.loadURL).toHaveBeenCalledWith(origin)
+  expect(beforeRequest).not.toHaveBeenCalled()
 })
 
 it('isola o Python, propaga logs e aguarda o grupo do filho sair', async () => {
