@@ -15,7 +15,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -51,6 +51,7 @@ def make_root(root: Path, dotenv: Mapping[str, str]) -> Path:
     # O job chama o Python da raiz; o ``curl`` falso anota o pedido e não sai.
     for path, body in (
         (root / ".venv" / "bin" / "python", f'exec "{sys.executable}" "$@"'),
+        (root / "bin" / "ffprobe", "echo '{}'"),
         (
             root / "bin" / "curl",
             f"printf '%s ' \"$@\" >>'{root}/curl.log'\necho >>'{root}/curl.log'\necho '{{}}'",
@@ -93,6 +94,36 @@ def run_job(root: Path, script: str = "run_pipeline_remote.sh", **extra: str) ->
     output = done.stdout + done.stderr
     assert done.returncode == 0, output[-3000:]
     return output
+
+
+@contextmanager
+def running_stages(root: Path, **extra: str) -> Iterator[Callable[[], str]]:
+    """As etapas do run em paralelo ao resto do teste, sem o wrapper.
+
+    Entrega uma função que espera o fim e devolve a saída.
+    """
+    process = subprocess.Popen(
+        [sys.executable, str(root / "streamworks"), "cli", "daily"],
+        cwd=root,
+        env=environment(root, extra),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+
+    def finish() -> str:
+        output, _ = process.communicate(timeout=60)
+        assert process.returncode == 0, output[-3000:]
+        return output
+
+    try:
+        yield finish
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        assert process.stdout is not None
+        process.stdout.close()
 
 
 def _spawn(root: Path, env: Mapping[str, str], log: Path, *args: str):

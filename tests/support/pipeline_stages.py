@@ -13,11 +13,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 if sys.argv[1:3] == ["cli", "daily"]:
     import iptv_pipeline as pipeline
 
-    pipeline.fetch_sources(timeout=5, workers=4)
-    pipeline.merge_playlists()
-    pipeline.normalize_playlist(scope="linear")
-    pipeline.validate_playlist(timeout=5, workers=4)
-    pipeline.render_dashboard(pipeline.build_stats())
+    with pipeline.pipeline_run():
+        pipeline.fetch_sources(timeout=5, workers=4)
+        pipeline.merge_playlists()
+        pipeline.normalize_playlist(scope="linear")
+        pipeline.validate_playlist(timeout=5, workers=4)
+        pipeline.render_dashboard(pipeline.build_stats())
 else:
     from streamworks_hub import main
 
