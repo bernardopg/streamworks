@@ -96,6 +96,81 @@ class SharedProgressTest {
         assertEquals(31000L, store.read(key))
     }
 
+    private fun JsonObject.with(vararg fields: Pair<String, Any>) = JsonObject(this + fields.associate { (name, value) ->
+        name to if (value is Number) JsonPrimitive(value) else JsonPrimitive(value.toString())
+    })
+
+    @Test fun oldListDoesNotDeleteAnotherEpisode() {
+        store.shared.merge(records(record(100, "vod_b").with("episode" to 1)))
+        // O catálogo mudou: hoje são dois episódios, e nenhum cita o outro.
+        store.shared.merge(buildJsonObject {
+            put("vod_a", record(200).with("episode" to 1))
+            put("vod_b", record(300).with("episode" to 2, "position" to 40))
+        })
+        assertEquals(25000L, store.read(key))
+        store.save(listOf(key), 0, 120000)
+        assertEquals(setOf("vod_a"), store.shared.pending().keys)
+        assertEquals(40000L, store.read("vod:vod_b"))
+        assertEquals(0L, store.read(key))
+    }
+
+    @Test fun listThatContradictsTheEpisodeNumberIsIgnored() {
+        store.shared.merge(buildJsonObject {
+            put("vod_a", record(300, "vod_b").with("season" to 1, "episode" to 1))
+            put("vod_b", record(100).with("season" to 1, "episode" to 2, "position" to 40))
+        })
+        assertEquals(40000L, store.read("vod:vod_b"))
+        store.save(listOf("vod:vod_b"), 0, 120000)
+        assertEquals(setOf("vod_b"), store.shared.pending().keys)
+        assertEquals(25000L, store.read(key))
+    }
+
+    @Test fun discardedAnswerLeavesNoLink() {
+        val racing = object : android.content.SharedPreferences by disk {
+            var play: (() -> Unit)? = null
+            // A cópia sai antes; a gravação entra entre ela e a edição.
+            override fun getAll() = disk.all.toMap().toMutableMap().also { play?.invoke(); play = null }
+        }
+        val device = PlaybackProgress(racing) { time }
+        device.save(listOf(key), 30000, 120000)
+        device.shared.merge(buildJsonObject { put("vod_b", record(90)) })
+        racing.play = { time = 101; device.save(listOf(key), 31000, 120000) }
+        device.shared.merge(records(record(500, "vod_b")))
+        assertEquals(31000L, device.read(key))
+        device.save(listOf(key), 0, 120000)
+        assertEquals(25000L, device.read("vod:vod_b"))
+    }
+
+    @Test fun futureSourceDoesNotProtectTheOthers() {
+        val now = 1_000_000L
+        time = now
+        val current = buildJsonObject {
+            put("vod_a", record(now + 110_000, "vod_b"))
+            put("vod_b", record(now + 500_000))
+        }
+        store.shared.merge(current)
+        store.save(listOf(key), 0, 120000)
+        // Como watch_progress.receive: a data além de dois minutos vira a hora do servidor.
+        fun capped(all: JsonObject, ceiling: Long) = all.mapValues { (_, value) ->
+            value.jsonObject.let { if (it.stamp > now + 120_000) it.with("updated_at" to ceiling) else it }
+        }
+        val sent = capped(store.shared.pending(), now)
+        for ((source, saved) in capped(current, now - 1)) {
+            val winner = listOf(saved, sent.getValue(source)).maxWith(progressOrder)
+            assertEquals(source, JsonPrimitive(true), winner["deleted"])
+        }
+    }
+
+    @Test fun pruningKeepsWhatWasNotSentYet() {
+        store.shared.merge(buildJsonObject { for (index in 1..1000) put("vod_$index", record(10_000L + index)) })
+        store.save(listOf(key), 30000, 120000)
+        store.shared.prune()
+        assertEquals(setOf(id), store.shared.pending().keys)
+        assertEquals(30000L, store.read(key))
+        assertEquals(0L, store.read("vod:vod_1"))
+        assertEquals(25000L, store.read("vod:vod_2"))
+    }
+
     @Test fun lateClockStillRemovesTheNewestSource() {
         time = 12
         store.shared.merge(buildJsonObject {
@@ -104,10 +179,10 @@ class SharedProgressTest {
         })
         store.save(listOf(key), 0, 120000)
         val sent = store.shared.pending()
-        for (source in listOf("vod_a", "vod_b")) {
+        for ((source, last) in listOf("vod_a" to 10, "vod_b" to 100)) {
             val marker = sent.getValue(source).jsonObject
             assertEquals(JsonPrimitive(true), marker["deleted"])
-            assertTrue(marker.stamp > 100)
+            assertTrue(marker.stamp > last)
         }
     }
 

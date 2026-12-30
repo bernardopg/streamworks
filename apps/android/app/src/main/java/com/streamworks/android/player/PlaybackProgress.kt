@@ -46,8 +46,11 @@ internal class PlaybackProgress(
         return newest(key, aliases, old)?.point ?: old?.let(::position) ?: 0
     }
 
+    /** Em outro servidor o mesmo id pode ser outra fonte: da cópia local valem só as [keys] do catálogo atual. */
+    private fun localPoint(keys: List<String>) = local.latest(keys, linked = shared === local)
+
     private fun newest(key: String, aliases: List<String>, old: String?) =
-        (shared.latest(listOf(key) + aliases) ?: local.latest(listOf(key) + aliases))
+        (shared.latest(listOf(key) + aliases) ?: localPoint(listOf(key) + aliases))
             ?.takeIf { old == null || it.stamp >= savedAt(old) }
 
     /**
@@ -109,7 +112,7 @@ internal class PlaybackProgress(
             val date = now()
             // A mesma escolha da leitura: sem registro neste servidor, vale o
             // ponto local. Recomeçar o filme precisa saber que ele existe.
-            val copy = if (target !== local && target.latest(keys) == null) local.latest(keys) else null
+            val copy = if (target !== local && target.latest(keys) == null) localPoint(keys) else null
             val previous = listOfNotNull(legacy, copy).maxWithOrNull(progressOrder)
             val changed = target.save(id, position, duration, date, aliases, previous)
             // Só o ponto assistido aqui acompanha a troca de servidor. A cópia
@@ -117,7 +120,7 @@ internal class PlaybackProgress(
             if (target !== local && changed) local.save(id, position, duration, date, aliases, legacy)
             // O registro antigo já virou o novo. Se ficasse, a data dele, de um
             // relógio adiantado, venceria a que o servidor corrigiu.
-            if (changed && old != null && local.latest(keys) != null) preferences.edit {
+            if (changed && old != null && localPoint(keys) != null) preferences.edit {
                 for (hash in keys.map(::playbackHash)) {
                     remove(hash)
                     remove(hash + DURATION)

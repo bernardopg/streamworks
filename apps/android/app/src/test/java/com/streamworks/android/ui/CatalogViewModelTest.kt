@@ -306,6 +306,20 @@ class CatalogViewModelTest {
         assertEquals(0L, com.streamworks.android.player.PlaybackProgress(app).read(restarted))
     }
 
+    @Test fun sourcesOfOneServerSayNothingAboutAnother() {
+        val endpoint = ControlRoomEndpoint(app)
+        val device = com.streamworks.android.player.PlaybackProgress(app)
+        endpoint.save("http://um.invalid", true).getOrThrow()
+        device.save(listOf("vod:vod_first", "vod:vod_second"), 42000, 120000)
+        endpoint.save(base, true).getOrThrow()
+        // Aqui `vod_second` é outro título, com o ponto dele.
+        val row = """{"vod_second":{"position":55,"duration":120,"finished":false,"updated_at":100}}"""
+        device.shared.merge(kotlinx.serialization.json.Json.parseToJsonElement(row) as kotlinx.serialization.json.JsonObject)
+        device.save(listOf("vod:vod_first"), 0, 120000)
+        assertEquals(setOf("vod_first"), device.shared.pending().keys)
+        assertEquals(55000L, device.read("vod:vod_second"))
+    }
+
     @Test fun repairingCancelsThePreviousPreferencesRead() {
         val path = "/api/preferences"
         answer(path, preferences(0))

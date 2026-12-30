@@ -340,10 +340,27 @@ O primeiro pareamento não publica o histórico do modo sem servidor. Só uma
 nova reprodução com o servidor configurado cria uma pendência para ele.
 
 O ponto das versões até a 1.28 participa da primeira gravação com sua duração
-e data originais. Ao excluir, o Android envia uma lápide por id associado
-conhecido, pois uma lápide não carrega `ids` e o servidor mescla por chave.
+e data originais, e o registro antigo é apagado: com a data de um relógio
+adiantado, ele venceria a que o servidor corrigiu. Por isso uma versão
+anterior, instalada por cima, não encontra os pontos já migrados.
+
+Ao excluir, o Android envia uma lápide por fonte do título, pois a lápide não
+carrega `ids` e o servidor mescla por chave. As fontes são achadas seguindo as
+listas nos dois sentidos (A cita B, B cita C). Regras dessa busca:
+
+- Vale a lista que o registro guarda agora. Uma ligação que o catálogo desfez
+  deixa de contar.
+- Registros com temporada, episódio ou tipo diferentes nunca são o mesmo
+  título, mesmo que uma lista os ligue.
+- Uma lista não passa de um servidor para outro. Da cópia local entra só a
+  posição.
+- Cada lápide fica acima da data da própria fonte, não da maior de todas: o
+  servidor corta a data que passa de dois minutos no futuro, e uma data só
+  derrubaria a exclusão das outras fontes. O Hub faz igual.
+
 A sincronização poda os arquivos locais em segundo plano mesmo sem servidor
-ou com uma versão antiga, mantendo os mil títulos mais recentes por arquivo.
+ou com uma versão antiga, mantendo mil títulos por arquivo: primeiro os que
+ainda não chegaram ao servidor, depois os mais recentes.
 
 Continuam pendentes no Android a mesclagem de favoritos por `revision` e a
 leitura de itens de histórico sem `url`.

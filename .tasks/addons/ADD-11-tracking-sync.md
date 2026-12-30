@@ -56,6 +56,13 @@ Desenho, decisões e limites em [library-sync.md](../../docs/architecture/librar
   por outra fonte e poda sem servidor. Conferir também no roteiro abaixo
   que trocar o endereço não publica o progresso anterior.
 
+- Segunda e terceira revisões independentes, 2026-12-29. Corrigidos, cada um
+  com teste que falha sem a correção: ponto migrado que voltava depois de o
+  servidor corrigir o relógio; recomeço ignorado no primeiro pareamento;
+  exclusão que não alcançava a cadeia de fontes; exclusão que alcançava outro
+  episódio por uma lista antiga ou de outro servidor; fonte com data no futuro
+  que protegia as demais; poda que descartava um ponto ainda não enviado.
+
 ### Prova em aparelhos (pendente)
 
 1. Parear celular e TV com o mesmo servidor isolado, catálogo, addon e
