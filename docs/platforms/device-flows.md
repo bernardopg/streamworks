@@ -68,12 +68,14 @@ de novo. O atraso é o que está na tela contra a origem sintética.
 | --- | --- | --- | --- |
 | Canal, com som | Segue tocando; o Chromium para de decodificar vídeo após uns 10 s | Atraso antes 2,5 s, depois 2,4 a 2,7 s | cresce menos de 2 s |
 | Canal, sem som (`hls.js`) | O Chromium pausa, e o `hls.js` acompanha a borda | Antes 2,6 s, depois 4,0 a 4,7 s | cresce menos de 3 s |
-| Canal convertido pelo FFmpeg, sem som | Segue tocando com volume zero | Antes 13,1 s, depois 13,0 a 14,5 s | cresce menos de 2 s |
+| Canal convertido pelo FFmpeg, sem som | Segue tocando com volume zero | Antes 12,5 a 13,1 s, depois 13,0 a 14,6 s | cresce menos de 3 s |
 | Filme, com som | Segue tocando no ritmo do relógio | Sem salto (0,02 s) | 1 s |
 | Filme, sem som | O Chromium pausa | No mesmo quadro (0,06 s) | 1 s |
 
-A leitura do atraso erra até 0,5 s. Quem segue tocando só perde isso e o
-recomeço do canal convertido (0,6 s). O `hls.js` reabre a três segmentos da
+A leitura do atraso erra até 0,5 s. Quem segue tocando só perde isso e, no
+canal convertido, o recomeço (0,6 s por saída). Depois das duas saídas o atraso
+do convertido cresceu de 1,1 a 2,1 s em quatro execuções do CI. Parte dessa perda
+aparece com a janela já de volta, e a causa dela não foi isolada. O `hls.js` reabre a três segmentos da
 borda, de 1 s na origem do teste. Os números são de 2026-12-29, em Xvfb e sem
 placa de vídeo; o ambiente de trabalho e a bandeja reais não entram neles. O
 canal convertido é medido depois dos 12 s de vídeo: a saída do FFmpeg para uma
