@@ -28,6 +28,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import email.utils
+import hashlib
 import json
 import os
 import re
@@ -93,8 +94,9 @@ ERRORS = {
     "refused": (409, "o serviço bloqueou a conta ou o endereço deste servidor"),
     "rate_limited": (429, "limite de pedidos ou de uso atingido; tente mais tarde"),
     "not_cached": (404, "o título não está em cache; escolha outra fonte"),
-    "no_video": (422, "o torrent não tem o vídeo pedido"),
+    "no_video": (422, "a fonte não tem o vídeo pedido"),
     "unavailable": (502, "o serviço não respondeu como esperado; tente mais tarde"),
+    "no_usenet": (409, "não aceita Usenet"),
     "cancelled": (408, "pedido cancelado"),
 }
 #: Com mais de um serviço, vale o erro que diz ao usuário o que fazer.
@@ -141,6 +143,16 @@ class Resolver(Protocol):
     def available(self, hashes: Sequence[str]) -> dict[str, bool | None]: ...
 
     def resolve(self, info_hash: str, file_idx: int | None) -> Link: ...
+
+    #: ADD-21: Usenet. ``available_nzb`` recebe os :func:`nzb_key`.
+    def available_nzb(self, keys: Sequence[str]) -> dict[str, bool | None]: ...
+
+    def resolve_nzb(self, url: str) -> Link: ...
+
+
+def nzb_key(url: str) -> str:
+    """MD5 do endereço do NZB: é por ele que a TorBox identifica o arquivo."""
+    return hashlib.md5(url.encode(), usedforsecurity=False).hexdigest()
 
 
 def _never() -> bool:
@@ -317,6 +329,9 @@ class DebridClient:
     base: ClassVar[str]
     #: O serviço tem consulta de disponibilidade que não mexe na conta?
     cache_check: ClassVar[bool] = False
+    #: O serviço documenta Usenet? E a consulta de cache de NZB?
+    usenet: ClassVar[bool] = False
+    nzb_check: ClassVar[bool] = False
     windows: ClassVar[tuple[tuple[int, float], ...]]
     #: Status com que o serviço pede para ir mais devagar.
     throttled: ClassVar[frozenset[int]] = frozenset({429})
@@ -352,14 +367,33 @@ class DebridClient:
         self, hashes: Sequence[str], budget: Budget | None = None
     ) -> dict[str, bool | None]:
         """O que está pronto; ``None`` é "não sei", nunca "não"."""
+        check = self._check_cache if self.cache_check else None
+        return self._available(hashes, budget, check)
+
+    def available_nzb(
+        self, keys: Sequence[str], budget: Budget | None = None
+    ) -> dict[str, bool | None]:
+        """O mesmo para NZB. Serviço sem Usenet responde "não", sem pedido."""
+        if not self.usenet:
+            return dict.fromkeys(keys, False)
+        return self._available(
+            keys, budget, self._check_nzb if self.nzb_check else None
+        )
+
+    def _available(
+        self,
+        hashes: Sequence[str],
+        budget: Budget | None,
+        check: Callable[[Budget, list[str]], dict[str, bool]] | None,
+    ) -> dict[str, bool | None]:
         found = {item: self.known.get(item) for item in hashes}
         missing = [item for item, ready in found.items() if ready is None]
-        if not self.cache_check or not missing:
+        if check is None or not missing:
             return found
         budget = budget or self.budget(AVAILABLE_SECONDS)
         for start in range(0, len(missing), BATCH):
             batch = missing[start : start + BATCH]
-            for info_hash, ready in self._check_cache(budget, batch).items():
+            for info_hash, ready in check(budget, batch).items():
                 self.known.put(info_hash, ready)
                 found[info_hash] = ready
         return found
@@ -372,16 +406,39 @@ class DebridClient:
         filename: str = "",
         budget: Budget | None = None,
     ) -> Link:
-        budget = budget or self.budget(RESOLVE_SECONDS)
-        lock = self._locks[int(info_hash[:2], 16) % _LOCKS]
+        return self._exclusive(
+            info_hash,
+            budget or self.budget(RESOLVE_SECONDS),
+            lambda left: self._resolve(left, info_hash, file_idx, filename),
+            learn=self.cache_check,
+        )
+
+    def resolve_nzb(
+        self, url: str, *, filename: str = "", budget: Budget | None = None
+    ) -> Link:
+        """Link do vídeo de um NZB; sem Usenet no serviço, falha sem pedido."""
+        if not self.usenet:
+            raise self._fail("no_usenet")
+        return self._exclusive(
+            nzb_key(url),
+            budget or self.budget(RESOLVE_SECONDS),
+            lambda left: self._resolve_nzb(left, url, filename),
+            learn=self.nzb_check,
+        )
+
+    def _exclusive(
+        self, key: str, budget: Budget, run: Callable[[Budget], Link], *, learn: bool
+    ) -> Link:
+        """Um pedido por título de cada vez, com a limpeza que ficou pendente."""
+        lock = self._locks[int(key[:2], 16) % _LOCKS]
         while not lock.acquire(timeout=min(0.25, budget.left())):
             pass
         try:
             self._retry_orphans()
-            return self._resolve(budget, info_hash, file_idx, filename)
+            return run(budget)
         except DebridError as exc:
-            if exc.code == "not_cached" and self.cache_check:
-                self.known.put(info_hash, False)
+            if exc.code == "not_cached" and learn:
+                self.known.put(key, False)
             if exc.code == "refused":
                 # "Permissão negada" também é o que uma conta vencida recebe.
                 self.account(budget)
@@ -416,6 +473,12 @@ class DebridClient:
         self, budget: Budget, info_hash: str, file_idx: int | None, filename: str
     ) -> Link:
         raise NotImplementedError  # pragma: no cover - cada serviço define o seu
+
+    def _check_nzb(self, budget: Budget, keys: list[str]) -> dict[str, bool]:
+        raise NotImplementedError  # pragma: no cover - só com ``nzb_check``
+
+    def _resolve_nzb(self, budget: Budget, url: str, filename: str) -> Link:
+        raise NotImplementedError  # pragma: no cover - só com ``usenet``
 
     def _account(self, budget: Budget) -> tuple[bool, int]:
         raise NotImplementedError  # pragma: no cover - cada serviço define o seu
@@ -504,7 +567,10 @@ class DebridClient:
 
     @contextlib.contextmanager
     def _adding(
-        self, known: set[str], info_hash: str
+        self,
+        known: set[str],
+        info_hash: str,
+        listing: Callable[[Budget], list[Item]] | None = None,
     ) -> Iterator[Callable[[str], str]]:
         """Remove da conta, se o bloco falhar, o que não estava em ``known``.
 
@@ -526,7 +592,9 @@ class DebridClient:
                 with contextlib.suppress(DebridError):
                     added = [
                         item.id
-                        for item in self._items(self.budget(CLEANUP_SECONDS))
+                        for item in (listing or self._items)(
+                            self.budget(CLEANUP_SECONDS)
+                        )
                         if item.info_hash == info_hash
                     ]
             for item in added:
@@ -827,6 +895,8 @@ class Premiumize(DebridClient):
     """https://www.premiumize.me/api (limite não publicado: 60 por minuto).
 
     ``/transfer/directdl`` não guarda nada na conta, então não há o que limpar.
+    NZB não passa por ela nem por ``/cache/check``: vira transferência, que é
+    removida se não terminar logo (ADD-21).
     """
 
     service = "premiumize"
@@ -834,7 +904,14 @@ class Premiumize(DebridClient):
     secret = "PREMIUMIZE_API_KEY"
     base = "https://www.premiumize.me/api"
     cache_check = True
+    usenet = True
     windows = ((60, 60.0),)
+
+    def __init__(self, key: str, **options: Any) -> None:
+        super().__init__(key, **options)
+        #: NZB -> transferência criada aqui: a lista do serviço não diz de que
+        #: endereço cada uma veio.
+        self._transfers: OrderedDict[str, str] = OrderedDict()
 
     def _error_code(self, payload: Any) -> str:
         """A API só manda texto: trecho conhecido vira código, o resto é falha."""
@@ -895,6 +972,68 @@ class Premiumize(DebridClient):
         chosen = pick(files, file_idx, filename)
         return Link(self._playable(chosen.id), _base_name(chosen.path), chosen.size)
 
+    # -- Usenet (ADD-21) ----------------------------------------------------------
+
+    def _remove(self, budget: Budget, item: str) -> None:
+        kind, _, number = item.partition(":")
+        self._call(budget, "POST", f"/{kind}/delete", form={"id": number})
+
+    def _transfer_rows(self, budget: Budget) -> dict[str, dict[str, Any]]:
+        answer = _dict(self._call(budget, "GET", "/transfer/list"))
+        return {
+            f"transfer:{row.get('id')}": row for row in _rows(answer.get("transfers"))
+        }
+
+    def _nzb_files(self, budget: Budget, row: Mapping[str, Any]) -> list[File]:
+        """Arquivos da transferência: um só (``file_id``) ou uma pasta."""
+        if row.get("file_id"):
+            query = {"id": row["file_id"]}
+            found = [_dict(self._call(budget, "GET", "/item/details", query=query))]
+        else:
+            query = {"id": str(row.get("folder_id") or "")}
+            folder = _dict(self._call(budget, "GET", "/folder/list", query=query))
+            if not query["id"] or folder.get("name") != row.get("name"):
+                # Pasta de outro nome pode ser a do usuário, com outros vídeos.
+                raise self._fail("unavailable")
+            found = _rows(folder.get("content"))
+        return [
+            File(item.get("link"), str(item.get("name") or ""), _int(item.get("size")))
+            for item in found[:MAX_FILES]
+        ]
+
+    def _resolve_nzb(self, budget: Budget, url: str, filename: str) -> Link:
+        key = nzb_key(url)
+        rows = self._transfer_rows(budget)
+        # Resposta perdida ao criar não tem como ser achada depois: a lista não
+        # traz o endereço, e remover por palpite apagaria algo do usuário.
+        with self._adding(set(rows), key, lambda _budget: []) as track:
+            item = self._transfers.get(key, "")
+            if item not in rows:
+                form = {"src": url}
+                answer = self._call(budget, "POST", "/transfer/create", form=form)
+                number = _dict(answer).get("id")
+                if not number:
+                    raise self._fail("unavailable")
+                item = track(f"transfer:{number}")
+                until = budget.clock() + SETTLE_SECONDS
+                while True:
+                    rows = self._transfer_rows(budget)
+                    state = _dict(rows.get(item)).get("status")
+                    if state in {"finished", "error"} or budget.clock() >= until:
+                        break
+                    budget.pause(POLL_SECONDS)
+                if _dict(rows.get(item)).get("file_id"):
+                    track(f"item:{rows[item]['file_id']}")
+            row = _dict(rows.get(item))
+            if row.get("status") != "finished":
+                raise self._fail("not_cached")
+            chosen = pick(self._nzb_files(budget, row), None, filename)
+            link = self._playable(chosen.id)
+        self._transfers[key] = item
+        while len(self._transfers) > CACHE_ENTRIES:
+            self._transfers.popitem(last=False)
+        return Link(link, _base_name(chosen.path), chosen.size)
+
 
 class TorBox(DebridClient):
     """https://api-docs.torbox.app/ (300 pedidos por minuto por rota)."""
@@ -904,6 +1043,8 @@ class TorBox(DebridClient):
     secret = "TORBOX_API_KEY"
     base = "https://api.torbox.app/v1/api"
     cache_check = True
+    usenet = True
+    nzb_check = True
     windows = ((200, 60.0),)
     codes: ClassVar[Mapping[Any, str]] = {
         "NO_AUTH": "invalid_key",
@@ -918,6 +1059,11 @@ class TorBox(DebridClient):
         "DOWNLOAD_TOO_LARGE": "not_cached",
         "BOZO_TORRENT": "not_cached",
     }
+
+    def __init__(self, key: str, **options: Any) -> None:
+        super().__init__(key, **options)
+        # O serviço aceita 60 envios de NZB por hora.
+        self._nzb_creates = RateLimit((50, 3600.0))
 
     def _error_code(self, payload: Any) -> str:
         document = _dict(payload)
@@ -968,17 +1114,17 @@ class TorBox(DebridClient):
         ]
 
     def _remove(self, budget: Budget, item: str) -> None:
-        self._json(
-            budget,
-            "/torrents/controltorrent",
-            {"torrent_id": _int(item), "operation": "delete"},
-        )
+        kind, _, number = item.rpartition(":")
+        path, name = "/torrents/controltorrent", "torrent_id"
+        if kind == "usenet":
+            path, name = "/usenet/controlusenetdownload", "usenet_id"
+        self._json(budget, path, {name: _int(number), "operation": "delete"})
 
-    def _files(self, budget: Budget, item: str) -> list[File]:
-        """Arquivos do torrent; recém-criado, ele leva um instante para tê-los."""
+    def _files(self, budget: Budget, listing: Callable[[Budget], Any]) -> list[File]:
+        """Arquivos do download; recém-criado, ele leva um instante para tê-los."""
         until = budget.clock() + SETTLE_SECONDS
         while True:
-            rows = _rows(_dict(self._list(budget, id=item)).get("files"))
+            rows = _rows(_dict(listing(budget)).get("files"))
             if rows or budget.clock() >= until:
                 break
             budget.pause(POLL_SECONDS)
@@ -987,14 +1133,12 @@ class TorBox(DebridClient):
             for row in sorted(rows, key=lambda row: _int(row.get("id")))
         ]
 
-    def _create(self, budget: Budget, info_hash: str) -> str:
+    def _create(
+        self, budget: Budget, path: str, fields: Mapping[str, str], name_of_id: str
+    ) -> str:
         """Acrescenta só se estiver em cache: fora dele, nada é criado."""
         boundary = secrets.token_hex(16)
-        fields = {
-            "magnet": _magnet(info_hash),
-            "add_only_if_cached": "true",
-            "allow_zip": "false",
-        }
+        fields = {**fields, "add_only_if_cached": "true"}
         body = "".join(
             f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'
             f"{value}\r\n"
@@ -1004,13 +1148,13 @@ class TorBox(DebridClient):
             self._data(
                 budget,
                 "POST",
-                "/torrents/createtorrent",
+                path,
                 data=(
                     f"multipart/form-data; boundary={boundary}",
                     f"{body}--{boundary}--\r\n".encode(),
                 ),
             )
-        ).get("torrent_id")
+        ).get(name_of_id)
         if not found:
             raise self._fail("unavailable")
         return str(found)
@@ -1023,8 +1167,15 @@ class TorBox(DebridClient):
             mine = [
                 item.id for item in items if item.info_hash == info_hash and item.ready
             ]
-            item = mine[0] if mine else track(self._create(budget, info_hash))
-            chosen = pick(self._files(budget, item), file_idx, filename)
+            fields = {"magnet": _magnet(info_hash), "allow_zip": "false"}
+            path = "/torrents/createtorrent"
+            item = (
+                mine[0]
+                if mine
+                else track(self._create(budget, path, fields, "torrent_id"))
+            )
+            files = self._files(budget, lambda left: self._list(left, id=item))
+            chosen = pick(files, file_idx, filename)
             url = self._data(
                 budget,
                 "GET",
@@ -1038,6 +1189,57 @@ class TorBox(DebridClient):
                 },
             )
             return Link(self._playable(url), _base_name(chosen.path), chosen.size)
+
+    # -- Usenet (ADD-21) ----------------------------------------------------------
+
+    def _check_nzb(self, budget: Budget, keys: list[str]) -> dict[str, bool]:
+        query = {"hash": ",".join(keys), "format": "list"}
+        answer = self._data(budget, "GET", "/usenet/checkcached", query=query)
+        ready = {str(row.get("hash") or "").lower() for row in _rows(answer)}
+        # Ausente continua "não sei": o serviço não diz se normaliza o endereço
+        # antes do MD5, e um falso "não" esconderia uma fonte que toca.
+        return {key: True for key in keys if key in ready}
+
+    def _nzb_list(self, budget: Budget, **query: Any) -> Any:
+        query = {"bypass_cache": "true", **query}
+        return self._data(budget, "GET", "/usenet/mylist", query=query)
+
+    def _nzb_items(self, budget: Budget, url: str) -> list[Item]:
+        key = nzb_key(url)
+        return [
+            Item(
+                f"usenet:{row.get('id')}",
+                key if row.get("hash") == key or row.get("original_url") == url else "",
+                row.get("download_present") is True,
+            )
+            for row in _rows(self._nzb_list(budget, limit=LIST_LIMIT))
+        ]
+
+    def _resolve_nzb(self, budget: Budget, url: str, filename: str) -> Link:
+        key = nzb_key(url)
+        items = self._nzb_items(budget, url)
+        with self._adding(
+            {item.id for item in items}, key, lambda left: self._nzb_items(left, url)
+        ) as track:
+            mine = [item.id for item in items if item.info_hash == key and item.ready]
+            if mine:
+                item = mine[0]
+            else:
+                self._nzb_creates.acquire(budget)
+                path = "/usenet/createusenetdownload"
+                created = self._create(budget, path, {"link": url}, "usenetdownload_id")
+                item = track(f"usenet:{created}")
+            number = item.partition(":")[2]
+            files = self._files(budget, lambda left: self._nzb_list(left, id=number))
+            chosen = pick(files, None, filename)
+            query = {
+                "token": self.key,
+                "usenet_id": number,
+                "file_id": chosen.id,
+                "zip_link": "false",
+            }
+            found = self._data(budget, "GET", "/usenet/requestdl", query=query)
+            return Link(self._playable(found), _base_name(chosen.path), chosen.size)
 
 
 #: Ordem de desempate quando mais de um serviço pode entregar o título.
@@ -1094,6 +1296,7 @@ class DebridDesk:
                     "secret": kind.secret,
                     "defined": kind.service in defined,
                     "cache_check": kind.cache_check,
+                    "usenet": kind.usenet,
                 }
                 for kind in self._services
             ],
@@ -1105,15 +1308,33 @@ class DebridDesk:
         ``cached`` é ``True`` (pronto) ou ``None`` (só pedindo para saber).
         ``None`` no lugar da oferta: todos os serviços disseram que não têm.
         """
-        clients = self.clients()
-        wanted = {raw: normal_hash(raw) for raw in hashes}
+        return self._offers(
+            self.clients(),
+            {raw: normal_hash(raw) for raw in hashes},
+            lambda client, items: client.available(items),
+        )
+
+    def offers_nzb(self, keys: Sequence[str]) -> dict[str, dict[str, Any] | None]:
+        """O mesmo para NZB, só com as contas que aceitam Usenet."""
+        return self._offers(
+            [client for client in self.clients() if client.usenet],
+            {key: key for key in keys},
+            lambda client, items: client.available_nzb(items),
+        )
+
+    def _offers(
+        self,
+        clients: list[DebridClient],
+        wanted: Mapping[str, str],
+        available: Callable[[DebridClient, list[str]], dict[str, bool | None]],
+    ) -> dict[str, dict[str, Any] | None]:
         unique = list(dict.fromkeys(item for item in wanted.values() if item))
         if not clients or not unique:
             return {}
 
         def ask(client: DebridClient) -> dict[str, bool | None]:
             try:
-                return client.available(unique)
+                return available(client, unique)
             except DebridError:
                 return {item: client.known.get(item) for item in unique}
 
@@ -1147,19 +1368,49 @@ class DebridDesk:
 
         Primeiro quem disse ter o título em cache, depois quem não sabe dizer.
         """
+        return self._first(
+            info_hash,
+            lambda client, budget: client.resolve(
+                info_hash, file_idx, filename=filename, budget=budget
+            ),
+            cancelled,
+        )
+
+    def resolve_nzb(
+        self,
+        url: str,
+        *,
+        filename: str = "",
+        cancelled: Callable[[], bool] = _never,
+    ) -> dict[str, Any]:
+        """O link do vídeo de um NZB, com a mesma ordem entre as contas."""
+        if not self._guard(url):
+            raise DebridError("unavailable")
+        return self._first(
+            nzb_key(url),
+            lambda client, budget: client.resolve_nzb(
+                url, filename=filename, budget=budget
+            ),
+            cancelled,
+        )
+
+    def _first(
+        self,
+        key: str,
+        ask: Callable[[DebridClient, Budget], Link],
+        cancelled: Callable[[], bool],
+    ) -> dict[str, Any]:
         clients = self.clients()
         if not clients:
             raise DebridError("not_configured")
         rank = {True: 0, None: 1, False: 2}
-        clients.sort(key=lambda client: rank[client.known.get(info_hash)])
+        clients.sort(key=lambda client: rank[client.known.get(key)])
         total = Budget(TOTAL_SECONDS, clock=self._clock, cancelled=cancelled)
         failure: DebridError | None = None
         for client in clients:
             try:
                 budget = client.budget(min(RESOLVE_SECONDS, total.left()), cancelled)
-                link = client.resolve(
-                    info_hash, file_idx, filename=filename, budget=budget
-                )
+                link = ask(client, budget)
             except DebridError as exc:
                 if exc.code in {"cancelled", "no_video"}:
                     raise
@@ -1231,7 +1482,11 @@ def handle_post(
             info_hash, file_idx, filename=filename[:255], cancelled=cancelled
         )
     except DebridError as exc:
-        body: dict[str, Any] = {"ok": False, "code": exc.code, "error": str(exc)}
-        if exc.retry_after:
-            body["retry_after"] = exc.retry_after
-        return exc.status, body
+        return error_response(exc)
+
+
+def error_response(exc: DebridError) -> Response:
+    body: dict[str, Any] = {"ok": False, "code": exc.code, "error": str(exc)}
+    if exc.retry_after:
+        body["retry_after"] = exc.retry_after
+    return exc.status, body

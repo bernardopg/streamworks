@@ -11,6 +11,7 @@ from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
+import addon_acestream
 import addon_debrid
 import addon_fetch
 import addon_hub
@@ -27,9 +28,10 @@ import tracking_services
 import remote_plex
 import remote_servers
 from addon_registry import AddonRegistry
+from support.acestream_server import ACE_ID, acestream_server
 from support.addon_server import MANIFEST, RESOURCES, addon_server
 from support.media_server import PASSWORD, Jellyfin, Plex, media_server
-from support.debrid_server import KEYS, READY, debrid_server
+from support.debrid_server import KEYS, NZB_READY, READY, debrid_server
 from support.stalker_portal import MAC, stalker_portal
 from support.tracking_server import CLIENT, tracking_server
 from test_channel_index import _FakeGuide, _guide_cards, _programme
@@ -250,6 +252,7 @@ def test_real_responses(tmp_path, monkeypatch):
         media_server(Jellyfin()) as media,
         media_server(Plex()) as plex,
         debrid_server() as debrid,
+        acestream_server() as ace,
         server_for(Catalog(card)) as (port, _store),
     ):
         answer = threading.Event()
@@ -272,6 +275,15 @@ def test_real_responses(tmp_path, monkeypatch):
         def clock():
             return 1700000000.0
 
+        # ADD-21: sessão e assinatura fixas; o exemplo não leva bilhete real.
+        monkeypatch.setattr(
+            addon_acestream,
+            "secrets",
+            SimpleNamespace(
+                token_hex=lambda size: "0" * size * 2,
+                token_bytes=lambda size: bytes(size),
+            ),
+        )
         lists = addon_lists.ListStore(tmp_path, clock=clock)
         monkeypatch.setattr(crs, "_ADDON_LISTS", (tmp_path, lists))
         servers = remote_servers.RemoteServers(tmp_path, clock=clock, plex_tv=plex.url)
@@ -288,6 +300,7 @@ def test_real_responses(tmp_path, monkeypatch):
                 lambda key: KEYS["torbox"] if key == "TORBOX_API_KEY" else "",
                 guard=lambda _url: True,
             ),
+            acestream=addon_acestream.AceEngine(lambda: ace.origin, clock=clock),
         )
         monkeypatch.setenv(addon_debrid.ENV_ORIGIN, debrid.origin)
         monkeypatch.setattr(
@@ -505,7 +518,31 @@ def test_real_responses(tmp_path, monkeypatch):
                     "addons/streams/movie/tt1234567", name="addons-streams-debrid"
                 )["streams"]
                 assert stream["debrid"]["cached"] is True
+                # ADD-21: os dois tipos que só tocam depois de um pedido.
+                pending = [
+                    {"nzbUrl": NZB_READY, "name": "Lua NZB"},
+                    {"url": f"acestream://{ACE_ID}", "name": "Lua ao vivo"},
+                ]
+                patch.setitem(RESOURCES, "stream", {"streams": pending})
                 registry.clear_cache(key)
+                nzb, live = capture(
+                    "addons/streams/movie/tt1234567", name="addons-streams-resolver"
+                )["streams"]
+                assert (nzb["playable"], live["playable"]) == (False, False)
+                registry.clear_cache(key)
+            capture("addons/acestream")
+            capture("addons/acestream/test", {})
+            capture(
+                "addons/resolve",
+                {"kind": "nzb", "id": nzb["nzb_id"], "filename": "lua.mp4"},
+                name="addons-resolve-nzb",
+            )
+            opened = capture(
+                "addons/resolve",
+                {"kind": "acestream", "id": live["ace_id"]},
+                name="addons-resolve-acestream",
+            )
+            capture("addons/acestream/stop", {"url": opened["url"]})
             # ADD-24: um addon que passa do prazo e, depois, um em pausa.
             slow = json.loads(request("addons", {"url": "https://lento.invalid"}))
             late = f"addons/catalog/{slow['addon']['id']}/movie/filmes"

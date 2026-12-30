@@ -11,6 +11,7 @@ import type {
   OperationsOverviewResponse,
   PresetsResponse,
   RemoteStatusResponse,
+  ResolverStream,
   RunHistoryResponse,
   RunInsights,
   TitleRef,
@@ -580,12 +581,12 @@ export async function apiStop(): Promise<void> {
   await post('/api/stop')
 }
 
-const SERVER_STREAM_PATHS = ['/api/addons/torrent/', REMOTE_STREAM_PATH]
+const SERVER_STREAM_PATHS = ['/api/addons/torrent/', '/api/addons/acestream/', REMOTE_STREAM_PATH]
 
 /**
- * ADD-08 e ADD-10: stream que o próprio servidor entrega (torrent pelo motor ou
- * servidor remoto do usuário). Já vem da origem do backend, com `Range`: não
- * passa pelo proxy nem pela sonda, que abriria o arquivo duas vezes.
+ * ADD-08, ADD-10 e ADD-21: stream que o próprio servidor entrega (torrent ou
+ * AceStream pelo motor, ou servidor remoto do usuário). Já vem da origem do
+ * backend: não passa pelo proxy nem pela sonda, que abriria o arquivo duas vezes.
  */
 export function isServerStream(url: string): boolean {
   return SERVER_STREAM_PATHS.some(path => url.includes(path))
@@ -1184,7 +1185,7 @@ export interface AddonSubtitle {
 }
 
 export interface AddonStream {
-  kind: 'url' | 'infoHash' | 'externalUrl' | 'ytId'
+  kind: 'url' | 'infoHash' | 'externalUrl' | 'ytId' | 'acestream' | 'nzb'
   name: string
   title: string
   headers: Record<string, string>
@@ -1219,6 +1220,11 @@ export interface AddonStream {
    * dizer que o serviço não informa: só pedindo o link para saber.
    */
   debrid?: { service: string; name: string; cached: true | null }
+  /** ADD-21: o que `resolveStream` manda para NZB e para AceStream. */
+  nzb_id?: string
+  ace_id?: string
+  /** Quem entrega o NZB ou o AceStream; ausente, a fonte não toca (`reason`). */
+  resolver?: { service: string; name: string; cached: true | null }
 }
 
 /** ADD-07: conta debrid; a chave se define e revoga em `changeSecret(secret)`. */
@@ -1229,6 +1235,8 @@ export interface DebridService {
   defined: boolean
   /** O serviço informa o que está em cache; sem isso não há selo. */
   cache_check: boolean
+  /** ADD-21: a conta também resolve NZB. */
+  usenet?: boolean
 }
 
 export async function fetchDebridServices(signal?: AbortSignal): Promise<{ ok: boolean; services: DebridService[] }> {
@@ -1244,6 +1252,54 @@ export async function testDebridKey(service: string): Promise<{ ok: boolean; nam
 export async function resolveDebrid(stream: DebridStream, signal: AbortSignal): Promise<{ url: string; name: string }> {
   const { info_hash, file_idx, filename } = stream
   return post('/api/addons/resolve', { info_hash, file_idx, filename }, signal)
+}
+
+/** ADD-21: motor AceStream do usuário. O endereço só sobe, em `changeSecret(secret)`. */
+export interface AcestreamEngine {
+  ok: boolean
+  secret: string
+  defined: boolean
+  sessions: number
+  limit: number
+  notice: string
+}
+
+export async function fetchAcestreamEngine(signal?: AbortSignal): Promise<AcestreamEngine> {
+  return get('/api/addons/acestream', signal)
+}
+
+/** Pergunta a versão ao motor; não abre transmissão. */
+export async function testAcestreamEngine(): Promise<{ ok: boolean; version: string }> {
+  return post('/api/addons/acestream/test', {})
+}
+
+let releasing: Promise<unknown> = Promise.resolve()
+
+/**
+ * Encerra no motor a transmissão que tocava. `leaving`: a página está fechando,
+ * e o beacon é o envio feito para isso. Ele não leva o token do Electron, que
+ * continua no `fetch`. Se nem ele chegar, a sessão vence por prazo no servidor.
+ */
+export function releaseAcestream(url: string, leaving = false): void {
+  const path = `${apiBase()}/api/addons/acestream/stop`
+  const body = new Blob([JSON.stringify({ url })], { type: 'application/json' })
+  if (leaving && !isElectron() && navigator.sendBeacon?.(path, body)) return
+  releasing = fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...controlHeaders() },
+    credentials: 'include',
+    body: JSON.stringify({ url }),
+    keepalive: true,
+  }).catch(() => { /* a sessão esquecida vence por prazo no servidor */ })
+}
+
+/** Endereço do NZB ou do AceStream; abortar `signal` cancela no servidor. */
+export async function resolveStream(stream: ResolverStream, signal: AbortSignal): Promise<{ url: string; name: string }> {
+  // Reabrir a fonte encerra a sessão anterior, que ainda ocuparia uma vaga.
+  await releasing
+  const { kind, id, filename } = stream
+  const found = await post<{ url: string; name: string }>('/api/addons/resolve', { kind, id, filename }, signal)
+  return { ...found, url: serverStreamUrl(found.url)! }
 }
 
 export interface AddonReport {

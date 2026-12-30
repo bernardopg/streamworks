@@ -12,6 +12,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Addons (experimental): torrents (`infoHash`) tocam no Hub e na PWA pela sua conta Real-Debrid, AllDebrid, Premiumize ou TorBox, sem P2P no servidor. A chave se define, testa e revoga em Configurações → Addons. Nenhum dos quatro serviços foi conferido com uma conta real, e o app Android ainda não usa esse caminho (ADD-07).
 - Addons: selo "Em cache" nas fontes que o serviço confirma ter prontas, e pedido de link que se pode cancelar no player.
 - Addons (experimental): Jellyfin, Emby, Plex e pastas WebDAV viram fileiras no Cinema do Hub e da PWA, com ficha, busca e legendas. O ponto em que você parou volta para o servidor de origem, menos no WebDAV, que não guarda posição. O login do Plex por PIN ainda não foi conferido com uma conta real, e no app Android esses títulos aparecem sem tocar (ADD-10).
+- Addons (experimental): fontes AceStream tocam no Hub e na PWA pelo seu motor AceStream, definido em Configurações → Addons. Sem motor, a fonte aparece desabilitada com o motivo. Ainda não foi conferido com um motor real (ADD-21).
+- Addons (experimental): fontes NZB (Usenet) tocam pela sua conta TorBox ou Premiumize. Ainda não foi conferido com uma conta real (ADD-21).
 - Kodi: addon de vídeo para o Kodi 21 (`plugin.video.streamworks`), com canais ao vivo por categoria e o programa de agora, filmes, séries, busca e os favoritos do Hub, usando o token de aparelho. O zip passa a sair em cada release. A ponte por M3U e XMLTV continua igual (ADD-13).
 - Continue em outro aparelho: o progresso de filmes, episódios e títulos de addon é sincronizado por título entre os navegadores e o Hub desktop do mesmo servidor, sem guardar a URL do stream. O app Android ainda não participa (ADD-11).
 - Cinema: a fileira "Próximos episódios" mostra o episódio seguinte ao último que você terminou.
@@ -19,6 +21,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Biblioteca em JSON: Configurações → Biblioteca exporta e importa favoritos, progresso e a lista de addons, sem senha nem URL de stream.
 
 ### Corrigido
+
+- Hub: tirar um filme de "Continuar assistindo" vale para todas as fontes dele. Antes, se ele tivesse sido visto por duas fontes, voltava pela outra (ADD-11).
 
 - Addons: o provedor Pluto TV e o `streamworks discover-fast` avisam quando a origem entrega só um clipe de aviso no lugar dos canais, em vez de criar uma lista em que nada toca. Lista que já existe mantém os canais e mostra o motivo no cartão (ADD-20).
 - Validação: playlist HLS que o servidor manda em pedaços é lida inteira. Antes, só o começo contava: um aviso podia passar como canal, e um endereço cortado podia reprovar canal bom.
@@ -34,6 +38,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Segurança
 
+- Hub: o empacotador usa as versões corrigidas de `tar` (8.2.1) e `minimatch` (11.0.25). O app instalado não leva nenhuma das duas.
 - Android: ferramentas de lint e de medição do módulo de benchmark usam versões corrigidas de Bouncy Castle, Guava, Wire, Commons Lang e HttpClient. Nenhuma delas vai para o APK.
 
 ## [1.28.0] - 2026-12-28

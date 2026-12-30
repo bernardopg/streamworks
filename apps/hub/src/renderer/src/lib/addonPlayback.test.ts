@@ -41,6 +41,16 @@ describe('addonPlayback', () => {
     expect(await addonPlayback(saved('vod_a'))).toBeNull()
   })
 
+  it('AceStream nunca é a escolha automática (ADD-21)', async () => {
+    const ace = stream({ kind: 'acestream', url: undefined, playable: false, ace_id: 'c'.repeat(40), resolver: { service: 'acestream', name: 'AceStream', cached: null } })
+    answer([ace, stream()])
+    const [channel, variants] = (await addonPlayback(episode))!
+    expect(channel.url).toBe('https://v.example.test/1.mp4')
+    expect(variants!.map(variant => variant.resolver?.kind)).toEqual([undefined, 'acestream'])
+    answer([ace])
+    expect(await addonPlayback(episode)).toBeNull()
+  })
+
   it('só pede streams quando não há URL guardada', () => {
     expect(needsAddonStreams(episode)).toBe(true)
     expect(needsAddonStreams({ ...episode, url: 'https://v.example.test/1.mp4' })).toBe(false)

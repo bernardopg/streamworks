@@ -5,6 +5,11 @@ import type { IpcRendererEvent } from "electron";
 contextBridge.exposeInMainWorld("electron", {
   mpvPlay: (url: string, title: string, headers?: Record<string, string>, live?: boolean) =>
     ipcRenderer.invoke("mpv:play", url, title, headers, live),
+  onMpvClosed: (cb: (url: string) => void) => {
+    const listener = (_e: IpcRendererEvent, url: string): void => cb(url);
+    ipcRenderer.on("mpv:closed", listener);
+    return () => ipcRenderer.removeListener("mpv:closed", listener);
+  },
   mpvCheck: () => ipcRenderer.invoke("mpv:check"),
   shellOpen: (url: string) => ipcRenderer.invoke("shell:open", url),
   streamProbe: (url: string, headers?: Record<string, string>) => ipcRenderer.invoke("stream:probe", url, headers),
