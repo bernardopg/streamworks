@@ -56,7 +56,7 @@ data class AddonCatalogs(
 @Serializable
 data class AddonItem(
     val id: String, val type: String, val name: String, val poster: String = "", val release_info: String = "",
-    val genres: List<String> = emptyList(), val description: String = "", val source: String? = null,
+    val genres: List<String> = emptyList(), val description: String = "", val source: String? = null, val background: String = "",
 )
 @Serializable
 data class AddonPage(
@@ -71,11 +71,11 @@ data class AddonSearch(
     val unanswered: List<UnansweredAddon> = emptyList(),
 )
 @Serializable
-data class AddonVideo(val id: String, val title: String = "", val season: Int? = null, val episode: Int? = null)
+data class AddonVideo(val id: String, val title: String = "", val season: Int? = null, val episode: Int? = null, val thumbnail: String = "")
 @Serializable
 data class AddonMeta(
     val id: String, val type: String, val name: String, val poster: String = "", val description: String = "",
-    val genres: List<String> = emptyList(), val videos: List<AddonVideo> = emptyList(),
+    val genres: List<String> = emptyList(), val videos: List<AddonVideo> = emptyList(), val background: String = "",
 )
 @Serializable
 data class AddonMetaEnvelope(val ok: Boolean = false, val meta: AddonMeta? = null)
@@ -92,6 +92,11 @@ data class AddonStream(
     val binge_group: String = "",
     /** ADD-18: chaves ClearKey do fluxo DASH (`KID -> chave`, hexadecimal). */
     val clear_keys: Map<String, String> = emptyMap(),
+    val addon: String = "", val expires: Boolean = false, val web_ready: Boolean = true,
+    val debrid: AddonOffer? = null, val resolver: AddonOffer? = null,
+    val ace_id: String = "", val nzb_id: String = "", val notice: String = "",
+    val info_hash: String = "", val file_idx: Int? = null, val filename: String = "",
+    @kotlinx.serialization.Transient val preparation: AddonSource? = null,
 )
 
 /** Legenda externa pronta para o player: URL do proxy do servidor, que entrega WebVTT. */
@@ -170,12 +175,17 @@ object AddonSubtitleStore {
     fun clear() = entries.clear()
 }
 
+/** A ordem precisa ser idêntica para a seleção, o grupo da série e as legendas. */
+internal fun List<AddonStream>.playerStreams() = filter {
+    it.preparation != null || (it.playable && (it.url.startsWith("http://") || it.url.startsWith("https://")))
+}.take(MAX_ADDON_VARIANTS)
+
 /**
  * Legendas de cada fonte: as do próprio stream primeiro, depois as dos addons
  * de legenda, sem repetir. `proxy` monta a URL do servidor para cada uma.
  */
 fun List<AddonStream>.registerSubtitles(group: ChannelGroup, shared: List<AddonSubtitle>, proxy: (String) -> String?) {
-    val playable = filter { it.playable && (it.url.startsWith("http://") || it.url.startsWith("https://")) }.take(MAX_ADDON_VARIANTS)
+    val playable = playerStreams()
     group.variants.forEachIndexed { index, variant ->
         val own = playable.getOrNull(index)?.subtitles.orEmpty()
         val tracks = (own + shared).distinctBy { it.url }.take(MAX_SUBTITLES_PER_SOURCE)
@@ -186,7 +196,7 @@ fun List<AddonStream>.registerSubtitles(group: ChannelGroup, shared: List<AddonS
 
 /** As legendas que [registerSubtitles] vai usar, na ordem, sem repetir. */
 fun List<AddonStream>.subtitlesFor(group: ChannelGroup, shared: List<AddonSubtitle>): List<AddonSubtitle> {
-    val playable = filter { it.playable && (it.url.startsWith("http://") || it.url.startsWith("https://")) }.take(MAX_ADDON_VARIANTS)
+    val playable = playerStreams()
     return group.variants.indices.flatMap { index ->
         (playable.getOrNull(index)?.subtitles.orEmpty() + shared).distinctBy { it.url }.take(MAX_SUBTITLES_PER_SOURCE)
     }.distinctBy { it.url }
@@ -260,7 +270,7 @@ fun AddonItem.toVodTitle(): VodTitle = VodTitle(
     logo = poster,
     genre = genres.firstOrNull().orEmpty(),
     year = Regex("\\d{4}").find(release_info)?.value?.toIntOrNull(),
-    meta = VodMeta(title = name, overview = description, genres = genres),
+    meta = VodMeta(title = name, overview = description, genres = genres, backdrop_path = background),
 )
 
 /** Temporadas que o addon listou, em ordem; especiais (0) ficam por último. */
@@ -276,11 +286,11 @@ fun AddonMeta.episodes(series: VodTitle, season: Int): List<VodTitle> = videos
         VodTitle(
             id = "$ADDON_ID_PREFIX$type:${video.id}",
             title = video.title.ifBlank { "Episódio ${video.episode ?: ""}".trim() },
-            logo = series.logo,
+            logo = video.thumbnail.ifBlank { series.logo },
             genre = series.genre,
             season = season,
             episode = video.episode ?: 0,
-            meta = VodMeta(title = video.title.ifBlank { series.displayName() }, overview = description, genres = genres),
+            meta = VodMeta(title = video.title.ifBlank { series.displayName() }, overview = description, genres = genres, backdrop_path = background),
         )
     }
 
@@ -299,7 +309,9 @@ private fun AddonStream.playerLabel(): String {
         "dub", "leg" -> audioPreferenceLabel(audio.lowercase())
         else -> audio.safeAddonText()
     }
-    return listOf(quality.safeAddonText(), language, addon_name.safeAddonText())
+    val offer = (debrid ?: resolver).takeIf { preparation != null }
+    val cache = if (offer?.cached == true) "Em cache" else ""
+    return listOf(quality.safeAddonText(), language, addon_name.safeAddonText(), offer?.name.orEmpty().safeAddonText(), cache)
         .filter { it.isNotEmpty() }.distinct().joinToString(" · ")
 }
 
@@ -323,22 +335,22 @@ private val KNOWN_QUALITIES = setOf("4K", "FHD", "HD", "SD")
  * as fontes de um título. `null` quando nenhum addon entregou algo tocável.
  */
 fun List<AddonStream>.toPlaybackGroup(title: VodTitle, name: String): ChannelGroup? {
-    val variants = filter { it.playable && (it.url.startsWith("http://") || it.url.startsWith("https://")) }
-        .take(MAX_ADDON_VARIANTS)
+    val variants = playerStreams()
         .mapIndexed { index, stream ->
             val quality = stream.quality.takeIf { it in KNOWN_QUALITIES } ?: "HD"
             ChannelVariant(
                 id = "${title.id}#$index",
                 title = name,
-                url = stream.url,
+                url = if (stream.preparation == null) stream.url else "$ADDON_HANDLE${title.id}#$index",
+                addonSource = stream.preparation,
                 logo = title.logo,
                 group = "Addons",
                 source = stream.addon_name,
                 quality = quality,
                 label = listOf(stream.addon_name, stream.name).filter { it.isNotBlank() }.joinToString(" · "),
                 addonLabel = stream.playerLabel(),
-                headers = stream.headers,
-            ).also { AddonClearKeyStore.put(stream.url, stream.clear_keys) }
+                headers = if (stream.preparation == null) stream.headers else emptyMap(),
+            ).also { AddonClearKeyStore.put(it.url, stream.clear_keys) }
         }.numberRepeatedLabels()
     val primary = variants.firstOrNull() ?: return null
     return ChannelGroup(

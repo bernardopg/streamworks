@@ -468,7 +468,7 @@ class CatalogRepository(
         httpClient = httpClient,
         filesDir = context.filesDir,
         baseUrl = { publishedCatalogUrl },
-        bearerToken = { credentialStore.bearerToken() },
+        bearerToken = credentialStore::bearerToken,
         currentSnapshot = { _snapshot.value },
         onProgress = { _progress.value = it },
         userAgent = userAgent,

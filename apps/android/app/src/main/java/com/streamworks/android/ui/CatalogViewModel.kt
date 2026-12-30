@@ -110,7 +110,7 @@ class CatalogViewModel internal constructor(
     private val indexClient = ChannelIndexClient(
         httpClient = repo.httpClient,
         baseUrl = { repo.controlRoom.url.value },
-        bearerToken = { repo.catalogCredentials.bearerToken() },
+        bearerToken = { repo.catalogCredentials.bearerToken(it) },
     )
 
     /**
@@ -208,8 +208,6 @@ class CatalogViewModel internal constructor(
         categoryPager.onServerChanged()
         filterOverride.value = null
         try {
-            // Token ou máquina nova: uma recusa anterior de favoritos não vale mais.
-            preferencesBlockedForToken = false
             if (token.isBlank() && normalized.getOrNull() != controlRoomUrl.value) {
                 repo.catalogCredentials.clear().onFailure {
                     _endpointError.value = "Não foi possível remover a credencial da máquina anterior"
@@ -217,7 +215,7 @@ class CatalogViewModel internal constructor(
                 }
             }
             if (token.isNotBlank()) {
-                val saved = repo.catalogCredentials.save(token)
+                val saved = repo.catalogCredentials.save(token, normalized.getOrDefault(""))
                 if (saved.isFailure) {
                     _endpointError.value = saved.exceptionOrNull()?.message ?: "Token inválido"
                     return@launch
@@ -226,6 +224,9 @@ class CatalogViewModel internal constructor(
             repo.controlRoom.save(raw, allowCleartext)
                 .onSuccess {
                     _endpointError.value = null
+                    // Token ou máquina nova: uma recusa anterior de favoritos não vale mais.
+                    preferencesBlockedForToken = false
+                    credentialGeneration++
                     DiagnosticsLogger.log(
                         "endpoint",
                         "control_room_saved",
@@ -300,15 +301,15 @@ class CatalogViewModel internal constructor(
     private val playbackProgress = PlaybackProgress(app)
     private val preferencesMutex = Mutex()
     private var changingServer = false
-    private var pairing = 0L
     private var activePreferences: Job? = null
 
     private suspend fun invalidatePreferences() {
         changingServer = true
-        pairing++
         activePreferences?.cancelAndJoin()
     }
     private var preferencesBlockedForToken = false
+    /** Sobe a cada troca de token ou de servidor; só muda na thread principal. */
+    private var credentialGeneration = 0
 
     /**
      * "Agora" e "a seguir" do canal, para o painel INFO/GUIDE do player. Sem
@@ -319,7 +320,7 @@ class CatalogViewModel internal constructor(
         val ids = guideIds(group)
         if (base.isBlank() || ids.isEmpty()) return GuideInfo.Unavailable
         return try {
-            pickGuide(RemoteHubClient(base) { repo.catalogCredentials.bearerToken() }.guide(ids), ids)
+            pickGuide(RemoteHubClient(base) { repo.catalogCredentials.bearerToken(base) }.guide(ids), ids)
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -333,7 +334,7 @@ class CatalogViewModel internal constructor(
     @Synchronized
     private fun guideClient(base: String): RemoteHubClient {
         railClient?.takeIf { it.first == base }?.let { return it.second }
-        return RemoteHubClient(base) { repo.catalogCredentials.bearerToken() }.also { railClient = base to it }
+        return RemoteHubClient(base) { repo.catalogCredentials.bearerToken(base) }.also { railClient = base to it }
     }
 
     /** Doze cartões × oito ids por canal ficam abaixo do limite de 200 do guia. */
@@ -362,17 +363,20 @@ class CatalogViewModel internal constructor(
      * localmente; 401/403 suspende novas tentativas até o token ser trocado.
      */
     fun syncPreferences() = viewModelScope.launch {
-        val base = controlRoomUrl.value
-        val generation = pairing
         preferencesMutex.withLock {
-            if (changingServer || generation != pairing || base != controlRoomUrl.value) return@withLock
+            // Lidos aqui, juntos: quem esperou a vez atrás de outro pedido não
+            // pode levar o servidor de antes de uma troca. No meio dela nada
+            // sai: a troca sincroniza ao terminar.
+            if (changingServer) return@withLock
+            val base = controlRoomUrl.value
+            val credential = credentialGeneration
             activePreferences = coroutineContext[Job]
             kotlinx.coroutines.withContext(Dispatchers.IO) { playbackProgress.prune(base) }
             if (base.isBlank() || preferencesBlockedForToken) return@withLock
             runCatching {
                 // Uma troca de servidor entre GET e POST não pode mandar a
                 // credencial nova para o endereço anterior.
-                val token = kotlinx.coroutines.withContext(Dispatchers.IO) { repo.catalogCredentials.bearerToken() }
+                val token = kotlinx.coroutines.withContext(Dispatchers.IO) { repo.catalogCredentials.bearerToken(base) }
                 val client = PreferencesSyncClient(base, { token })
                 val remote = kotlinx.coroutines.withContext(Dispatchers.IO) {
                     PreferencesDocument.parse(client.fetch())
@@ -408,7 +412,8 @@ class CatalogViewModel internal constructor(
                 DiagnosticsLogger.log("preferences", "synced")
             }.onFailure { error ->
                 if (error is kotlinx.coroutines.CancellationException) throw error
-                if (error is PreferencesUnauthorized) preferencesBlockedForToken = true
+                // A recusa de um token ou servidor já trocado não vale para o atual.
+                if (error is PreferencesUnauthorized && credential == credentialGeneration) preferencesBlockedForToken = true
                 _preferencesSync.value = PublishedCatalogClient.requestFailureMessage(error, "Falha ao sincronizar favoritos")
                 DiagnosticsLogger.log("preferences", "sync_failed", mapOf("kind" to error.javaClass.simpleName))
             }
@@ -421,7 +426,7 @@ class CatalogViewModel internal constructor(
         PlaybackReporter.configure(
             app.filesDir,
             { controlRoomUrl.value },
-            { repo.catalogCredentials.bearerToken() },
+            { repo.catalogCredentials.bearerToken(it) },
             television = isTelevision(app),
         )
     }
@@ -680,7 +685,7 @@ class CatalogViewModel internal constructor(
             // O cache não depende da credencial: lido em paralelo com o
             // Keystore, que no Android 7 da caixa MXQ atrasava a tela inicial.
             val cached = async { repo.loadCached() }
-            repo.catalogCredentials.refresh()
+            repo.catalogCredentials.refresh(controlRoomUrl.value)
             cached.await()
             // Mesmo com cache, atualiza em segundo plano para não perpetuar listas obsoletas.
             syncCatalog()
@@ -821,7 +826,7 @@ class CatalogViewModel internal constructor(
         pendingTitle = viewModelScope.launch {
             val current = try {
                 kotlinx.coroutines.withTimeoutOrNull(2500L) {
-                    RemoteHubClient(base) { repo.catalogCredentials.bearerToken() }.sourcesOfAny(ids)
+                    RemoteHubClient(base) { repo.catalogCredentials.bearerToken(base) }.sourcesOfAny(ids)
                 }.orEmpty()
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error

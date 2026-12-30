@@ -9,7 +9,7 @@ milestone: M8
 sprint: S11
 tags: [addons, torrent, secrets]
 related_tasks: [ADD-03, CFG-03]
-last_updated: 2026-12-28
+last_updated: 2026-12-29
 ---
 ## Descrição
 
@@ -38,7 +38,7 @@ Desenho, decisões e limites em [addons.md](../../docs/architecture/addons.md).
   [addons.md](../../docs/architecture/addons.md), "Resolvedores debrid". Prova:
   `tests/test_addon_debrid.py` (quatro APIs sintéticas, vazamento de chave em
   resposta, log, disco e diagnóstico) e `apps/hub/e2e/debrid.spec.ts`.
-- Falta para fechar: o app Android (celular e TV) chamar
-  `POST /catalog/api/addons/resolve`, e conferir cada serviço com uma conta de
+- Falta para fechar: conferir cada serviço com uma conta de
   verdade. A lista do que conferir está na mesma página, em "Não provado contra
   o serviço real".
+- 2026-12-29: Resolução cancelável no celular e na TV, selo só com cache confirmado e nova resolução ao retomar. Falta validar a reprodução em aparelho com conta real.

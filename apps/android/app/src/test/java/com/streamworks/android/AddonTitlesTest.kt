@@ -233,7 +233,7 @@ class AddonTitlesTest {
             assertEquals("rel-a", api.addonStreams("series", "sx1:1:2", audio = "dub", binge = "rel-a").single().binge_group)
             api.addonStreams("movie", "tt1", audio = "xx", binge = "b".repeat(200))
             api.addonStreams("movie", "tt1")
-            assertEquals(listOf("audio=dub&binge=rel-a", null, null), queries)
+            assertEquals(listOf("remote=1&audio=dub&binge=rel-a", "remote=1", "remote=1"), queries)
         } finally {
             server.stop(0)
         }
@@ -403,13 +403,13 @@ class AddonTitlesTest {
             assertEquals("Bearer device-token", bearer)
             assertEquals(
                 listOf(
-                    "/catalog/api/addons/streams/movie/p2p1",
+                    "/catalog/api/addons/streams/movie/p2p1?remote=1",
                     "/catalog/api/addons/catalogs",
-                    "/catalog/api/addons/catalog/org.exemplo.um/movie/destaques",
-                    "/catalog/api/addons/search?q=um",
-                    "/catalog/api/addons/meta/series/tt9",
-                    "/catalog/api/addons/meta/series/nada",
-                    "/catalog/api/addons/streams/series/tt9:1:1",
+                    "/catalog/api/addons/catalog/org.exemplo.um/movie/destaques?remote=1",
+                    "/catalog/api/addons/search?q=um&remote=1",
+                    "/catalog/api/addons/meta/series/tt9?remote=1",
+                    "/catalog/api/addons/meta/series/nada?remote=1",
+                    "/catalog/api/addons/streams/series/tt9:1:1?remote=1",
                     "/catalog/api/addons/subtitles/series/tt9:1:1",
                 ),
                 paths,

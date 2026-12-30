@@ -48,7 +48,7 @@ internal fun ConnectionPanel(
     onCinema: (() -> Unit)? = null,
     checkServer: suspend (android.content.Context, String) -> String = { context, address ->
         // O código de acesso fica fora da tela e é lido fora da thread principal.
-        val bearer = withContext(Dispatchers.IO) { CatalogCredentialStore(context).bearerToken() }
+        val bearer = withContext(Dispatchers.IO) { CatalogCredentialStore(context).bearerToken(address) }
         ServerReachability.check(address, bearer)
     },
 ) {

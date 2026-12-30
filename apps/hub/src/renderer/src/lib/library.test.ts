@@ -10,15 +10,16 @@ function channel(id: string, extra: Partial<Channel> = {}): Channel {
 beforeEach(() => localStorage.clear())
 
 describe('library', () => {
-  it('tira o título da lista por qualquer fonte, com data acima de todas, e não mexe nos outros', () => {
+  it('tira o título da lista por qualquer fonte, cada uma com data acima da sua, e não mexe nos outros', () => {
     const at = (updated_at: number, ...ids: string[]) => ({ updated_at, position: 25, duration: 120, finished: false, ids })
     const start = library.mergeProgress(library.EMPTY_LIBRARY, {
       vod_a: at(1, 'vod_b'), vod_b: at(100, 'vod_c'), vod_c: at(3), vod_x: at(4, 'vod_y'),
     })
     const state = library.saveVodProgress(start, start.vodProgress.vod_c.channel, 0, 120, 12)
     expect(library.continueWatching(state).map(entry => entry.channel.id)).toEqual(['vod_x'])
-    for (const id of ['vod_a', 'vod_b', 'vod_c']) {
-      expect(state.vodProgress[id]).toMatchObject({ deleted: true, updatedAt: 101 })
+    // Cada uma passa só da própria data: o servidor corta a que está no futuro.
+    for (const [id, updatedAt] of [['vod_a', 12], ['vod_b', 101], ['vod_c', 12]] as const) {
+      expect(state.vodProgress[id]).toMatchObject({ deleted: true, updatedAt })
     }
     // O aparelho que ainda tem a fonte mais nova não a traz de volta.
     expect(library.continueWatching(library.mergeProgress(state, { vod_b: at(100, 'vod_c') }))).toHaveLength(1)

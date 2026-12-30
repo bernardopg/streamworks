@@ -1,6 +1,6 @@
 # Servidores remotos: Jellyfin, Emby, Plex e WebDAV
 
-Estado: **implementado no servidor e no Hub** (ADD-10). Android e SMB ficam de
+Estado: **implementado no servidor, no Hub e no Android** (ADD-10). SMB fica de
 fora. O guia de uso está em
 [integrations/addons.md](../integrations/addons.md#seu-servidor-jellyfin-emby-plex-ou-webdav).
 
@@ -101,9 +101,9 @@ intervalo espera a troca acabar.
 ## Cliente que não conhece o proxy
 
 `playable` quer dizer "tem `url` que todo cliente abre", como na ADD-07. O
-caminho do proxy é relativo, e o app Android atual só sabe completar o do motor
-de torrent. Então quem abre `/api/addons/remote/` declara `remote=1` em
-`catalog`, `search`, `meta` e `streams`; o Hub declara. Sem isso:
+caminho do proxy é relativo, e clientes antigos só completam o do motor
+de torrent. Quem abre `/api/addons/remote/` declara `remote=1` em
+`catalog`, `search`, `meta` e `streams`; o Hub e o Android declaram. Sem isso:
 
 - a fonte sai com `playable: false`, sem `url` nem legendas, no fim da lista e
   com o motivo "atualize o aplicativo";
@@ -214,17 +214,16 @@ por um Jellyfin, que também converte. Se a demanda aparecer, o próximo passo �
 conector de **pasta local** sobre a montagem, reusando o índice do WebDAV, com a
 lista de pastas permitidas numa variável de ambiente.
 
-## O que o Android precisará
+## Android e TV
 
-O contrato está pronto; o app ainda não o usa. As fileiras já aparecem nele, sem
-capa, e a ficha pede para atualizar o aplicativo. Falta:
+O cliente completa pôster, fundo e miniatura com a origem e o prefixo do
+gateway. Ao abrir, busca um bilhete novo para a mesma edição e usa as
+legendas da resposta. A ordem do servidor é preservada, inclusive quando
+`web_ready` é falso. Se o aparelho não decodifica o original, o player pode
+passar à próxima fonte, inclusive à convertida se o servidor a oferecer.
 
-1. declarar `remote=1` nas leituras de catálogo, busca, ficha e streams;
-2. tratar `/api/addons/remote/` como já trata `/api/addons/torrent/`
-   (`SERVER_STREAM_PATH` em `RemoteHubClient.kt`), no stream, no pôster, no
-   fundo e na miniatura;
-3. escolher a fonte pelo aparelho: `Original` quando ele decodifica o arquivo,
-   mesmo com `web_ready: false`; senão a convertida;
-4. pedir os streams de novo ao abrir, por causa de `expires: true`;
-5. chamar `POST /api/addons/progress` ao começar, pausar e fechar, com o bearer
-   de escopo `catalog`. Pelo gateway, `POST /catalog/api/addons/progress`.
+O app envia `start`, `progress`, `pause` e `stop` a
+`POST /catalog/api/addons/progress` com a posição e a duração em segundos.
+A fila vive apenas durante a sessão e termina de enviar ao fechar. Falhas de
+envio não interrompem o vídeo. WebDAV não guarda o ponto. A validação em
+celular e TV com os servidores reais continua pendente.
