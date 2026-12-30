@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import mockwebserver3.Dispatcher
+import com.streamworks.android.data.PreferencesDocument
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
@@ -414,6 +415,81 @@ class CatalogViewModelTest {
         awaitMain("documento de outro aparelho") { vm.prefs.updatedAt.value == later }
         assertFalse(vm.isFavorite("c1"))
         assertEquals(listOf("c2"), vm.history.value.map { it.id })
+    }
+
+    /** Servidor com `revision`: só troca a lista de quem leu a atual, como `hub_preferences.save`. */
+    private inner class SharedFavorites(var updatedAt: Long, vararg first: String) {
+        @Volatile var ids = first.toList()
+        /** Roda antes de cada envio ser julgado. */
+        @Volatile var beforePost: () -> Unit = {}
+        private val json = kotlinx.serialization.json.Json
+        private fun revision() = "r" + ids.joinToString("-")
+        private fun answer(saved: Boolean): MockResponse {
+            val favorites = ids.joinToString(",") {
+                """{"key":"$it","channel":{"id":"$it","title":"$it","url":"https://fixture.invalid/$it.m3u8"},"addedAt":1}"""
+            }
+            return ok("""{"ok":true,"saved":$saved,"revision":"${revision()}","preferences":{"updated_at":$updatedAt,"favorites":[$favorites],"history":[]}}""")
+        }
+        fun serve() {
+            answers["/api/preferences"] = { request ->
+                if (request.body.isEmpty()) answer(true) else {
+                    beforePost()
+                    val root = json.parseToJsonElement(request.body) as kotlinx.serialization.json.JsonObject
+                    val sent = PreferencesDocument.parse(root["preferences"] as kotlinx.serialization.json.JsonObject)
+                    val seen = (root["revision"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                    val saved = seen == revision() && sent.updatedAt >= updatedAt
+                    if (saved) { ids = sent.favorites.map { it.id }; updatedAt = sent.updatedAt }
+                    answer(saved)
+                }
+            }
+        }
+    }
+
+    private fun channel(id: String) = Channel(id, id, "https://fixture.invalid/$id.m3u8")
+
+    @Test
+    fun aLateDeviceKeepsTheFavoritesMadeElsewhere() {
+        val shared = SharedFavorites(50, "c1", "c2").apply { serve() }
+        val vm = paired()
+        awaitMain("lista do servidor") { vm.isFavorite("c1") && vm.isFavorite("c2") }
+        // Outro aparelho favorita um e tira outro; este só abriu um canal.
+        shared.ids = listOf("c3", "c2")
+        shared.updatedAt = 60
+        vm.prefs.pushHistory(channel("c9"))
+        vm.syncPreferences()
+        awaitMain("envio") { vm.preferencesSync.value == "Favoritos enviados ao Hub" }
+        assertEquals(listOf("c3", "c2"), shared.ids)
+        assertEquals(listOf("c3", "c2"), vm.prefs.favorites.value.map { it.id })
+        assertEquals(listOf("c9"), vm.history.value.map { it.id })
+    }
+
+    @Test
+    fun aListChangedDuringTheSendIsJoinedAndSentAgain() {
+        val shared = SharedFavorites(50, "c1").apply { serve() }
+        val vm = paired()
+        awaitMain("lista do servidor") { vm.isFavorite("c1") }
+        var other = 0
+        shared.beforePost = { if (other++ == 0) { shared.ids = listOf("c5") + shared.ids; shared.updatedAt++ } }
+        vm.toggleFavorite(channel("c4"))
+        vm.toggleFavorite(channel("c1"))
+        vm.syncPreferences()
+        awaitMain("envio") { vm.preferencesSync.value == "Favoritos enviados ao Hub" }
+        assertEquals("a exclusão e os dois acréscimos valem", listOf("c4", "c5"), shared.ids)
+        assertEquals(2, other)
+
+        // Outro aparelho grava antes de todo envio: desiste por ora e nada se perde.
+        shared.beforePost = { other++; shared.ids = listOf("n$other") + shared.ids; shared.updatedAt = Long.MAX_VALUE / 4 + other }
+        val sent = other
+        vm.toggleFavorite(channel("c6"))
+        vm.syncPreferences()
+        awaitMain("nova tentativa depois") { vm.preferencesSync.value?.startsWith("Favoritos mudando") == true }
+        // O envio automático pode ter rodado também; cada sincronização tenta três vezes.
+        assertEquals(0, (other - sent) % 3)
+        assertTrue(vm.isFavorite("c6"))
+        shared.beforePost = {}
+        vm.syncPreferences()
+        awaitMain("chega depois") { "c6" in shared.ids }
+        assertTrue(shared.ids.containsAll(listOf("c4", "c5", "n3", "n4", "n5")))
     }
 
     @Test

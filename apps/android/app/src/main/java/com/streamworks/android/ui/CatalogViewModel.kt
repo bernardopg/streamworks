@@ -44,6 +44,7 @@ import com.streamworks.android.data.DiagnosticsShare
 import com.streamworks.android.data.UserPrefs
 import com.streamworks.android.data.PreferencesDecision
 import com.streamworks.android.data.PreferencesDocument
+import com.streamworks.android.data.PreferencesReply
 import com.streamworks.android.data.PreferencesSyncClient
 import com.streamworks.android.data.PreferencesUnauthorized
 import kotlinx.coroutines.async
@@ -72,6 +73,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 import java.text.Normalizer
 import java.util.Locale
 
@@ -378,31 +381,9 @@ class CatalogViewModel internal constructor(
                 // credencial nova para o endereço anterior.
                 val token = kotlinx.coroutines.withContext(Dispatchers.IO) { repo.catalogCredentials.bearerToken(base) }
                 val client = PreferencesSyncClient(base, { token })
-                val remote = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    PreferencesDocument.parse(client.fetch())
-                }
-                var document = remote.raw
-                val message = when (PreferencesDocument.decide(prefs.updatedAt.value, remote)) {
-                    PreferencesDecision.ADOPT_REMOTE -> {
-                        prefs.adoptRemote(remote.favorites, remote.history, remote.updatedAt)
-                        "Favoritos atualizados a partir do Hub"
-                    }
-                    PreferencesDecision.PUSH_LOCAL -> {
-                        val stamp = prefs.updatedAt.value
-                        val favorites = prefs.favorites.value
-                        val history = prefs.history.value
-                        val accepted = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                            val payload = PreferencesDocument.build(remote.raw, stamp, favorites, history)
-                            PreferencesDocument.parse(client.push(payload))
-                        }
-                        document = accepted.raw
-                        if (accepted.updatedAt > prefs.updatedAt.value) {
-                            prefs.adoptRemote(accepted.favorites, accepted.history, accepted.updatedAt)
-                        }
-                        "Favoritos enviados ao Hub"
-                    }
-                    PreferencesDecision.IN_SYNC -> "Favoritos em dia com o Hub"
-                }
+                val reply = client.fetch()
+                val (document, message) = reply.revision?.let { shareFavorites(client, base, reply) }
+                    ?: replaceFavorites(client, reply.document)
                 kotlinx.coroutines.withContext(Dispatchers.IO) {
                     client.syncProgress(document, playbackProgress.forServer(base))
                 }
@@ -417,6 +398,60 @@ class CatalogViewModel internal constructor(
                 _preferencesSync.value = PublishedCatalogClient.requestFailureMessage(error, "Falha ao sincronizar favoritos")
                 DiagnosticsLogger.log("preferences", "sync_failed", mapOf("kind" to error.javaClass.simpleName))
             }
+        }
+    }
+
+    /** Junta as listas e só envia sobre a que acabou de ler; devolve o documento do servidor e o aviso. */
+    private suspend fun shareFavorites(
+        client: PreferencesSyncClient, server: String, first: PreferencesReply,
+    ): Pair<JsonObject, String> {
+        var reply = first
+        val before = prefs.favorites.value to prefs.history.value
+        repeat(PREFERENCE_ATTEMPTS) {
+            val remote = withContext(Dispatchers.Default) { PreferencesDocument.parse(reply.document) }
+            prefs.mergeRemote(server, remote)
+            val stamp = prefs.updatedAt.value
+            val favorites = prefs.favorites.value
+            val history = prefs.history.value
+            if (stamp <= remote.updatedAt) {
+                val same = before == favorites to history
+                return reply.document to if (same) "Favoritos em dia com o Hub" else "Favoritos atualizados a partir do Hub"
+            }
+            val payload = withContext(Dispatchers.Default) {
+                PreferencesDocument.build(remote.raw, stamp, favorites, history)
+            }
+            reply = client.push(payload, reply.revision)
+            if (reply.saved) {
+                prefs.favoritesSaved(server, favorites)
+                return reply.document to "Favoritos enviados ao Hub"
+            }
+        }
+        // Outro aparelho gravou a cada tentativa: a próxima sincronização continua daqui.
+        return reply.document to "Favoritos mudando em outro aparelho; nova tentativa em instantes"
+    }
+
+    /** Servidor até a 1.28.0, sem `revision`: a lista mais nova troca a outra. */
+    private suspend fun replaceFavorites(client: PreferencesSyncClient, document: JsonObject): Pair<JsonObject, String> {
+        val remote = withContext(Dispatchers.Default) { PreferencesDocument.parse(document) }
+        return when (PreferencesDocument.decide(prefs.updatedAt.value, remote)) {
+            PreferencesDecision.ADOPT_REMOTE -> {
+                prefs.adoptRemote(remote.favorites, remote.history, remote.updatedAt)
+                document to "Favoritos atualizados a partir do Hub"
+            }
+            PreferencesDecision.PUSH_LOCAL -> {
+                val stamp = prefs.updatedAt.value
+                val favorites = prefs.favorites.value
+                val history = prefs.history.value
+                val accepted = withContext(Dispatchers.Default) {
+                    val payload = PreferencesDocument.build(document, stamp, favorites, history)
+                    PreferencesDocument.parse(client.push(payload).document)
+                }
+                if (accepted.updatedAt > prefs.updatedAt.value) {
+                    prefs.adoptRemote(accepted.favorites, accepted.history, accepted.updatedAt)
+                }
+                accepted.raw to "Favoritos enviados ao Hub"
+            }
+            PreferencesDecision.IN_SYNC -> document to "Favoritos em dia com o Hub"
         }
     }
 
@@ -940,6 +975,7 @@ class CatalogViewModel internal constructor(
 
 /** Curto para não parecer atraso, longo para absorver a rajada de teclas. */
 private const val SEARCH_DEBOUNCE_MS = 120L
+private const val PREFERENCE_ATTEMPTS = 3
 
 /** Busca e seções do ViewModel, independentes da Application e do ciclo de vida. */
 internal class CatalogResults {

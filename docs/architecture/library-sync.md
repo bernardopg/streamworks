@@ -122,13 +122,13 @@ canal apagava os favoritos feitos nos outros. A resposta de `/api/preferences`
 traz agora `revision`, que identifica a lista, e o Hub a devolve no `POST`:
 
 - igual à corrente: vale a regra da marca do documento;
-- diferente: nada é trocado (`saved: false`). O Hub junta a lista do servidor com
-  o que mudou nele desde a última leitura e envia de novo;
-- ausente: regra antiga, para os clientes atuais.
+- diferente: nada é trocado (`saved: false`). O aparelho junta a lista do
+  servidor com o que mudou nele desde a última leitura e envia de novo;
+- ausente: regra antiga, para o app Android até a 1.28.0 e o Hub da mesma época.
 
-`revision` fica ao lado de `preferences`, não dentro. O Android devolve o
-documento que acabou de ler junto com a lista **dele**, e uma revisão ali diria
-que ele viu favoritos que nunca mesclou.
+`revision` fica ao lado de `preferences`, não dentro. O Android até a 1.28.0
+devolve o documento que acabou de ler junto com a lista **dele**, e uma revisão
+ali diria que ele viu favoritos que nunca mesclou.
 
 ### Limites e poda
 
@@ -366,5 +366,27 @@ A sincronização poda os arquivos locais em segundo plano mesmo sem servidor
 ou com uma versão antiga, mantendo mil títulos por arquivo: primeiro os que
 ainda não chegaram ao servidor, depois os mais recentes.
 
-Continuam pendentes no Android a mesclagem de favoritos por `revision` e a
-leitura de itens de histórico sem `url`.
+### Favoritos no Android
+
+O app guarda quais favoritos leu por último e de qual servidor
+(`UserPrefs.mergeRemote`). A cada sincronização:
+
+1. lê o documento e a `revision`;
+2. junta as listas: entra o que foi favoritado aqui e o que apareceu lá; sai o
+   que foi desmarcado de um dos lados depois da última leitura. Servidor que ele
+   nunca leu, ou que responde com marca zero, não desmarca nada;
+3. envia só se houver algo daqui, com a `revision` que acabou de ler. Se outro
+   aparelho gravou no meio, junta de novo, até três vezes. Depois disso, deixa
+   para a próxima sincronização.
+
+Consequências:
+
+- na primeira sincronização depois de atualizar o app, ou ao voltar a um
+  servidor depois de usar outro, um favorito desmarcado em outro aparelho pode
+  reaparecer uma vez. A escolha é não perder favorito;
+- no limite de 500, ficam os que o servidor já tem;
+- favorito que o app não sabe ler volta no envio como veio;
+- os recentes seguem a marca do documento: vale a lista mais nova;
+- com servidor até a 1.28.0, sem `revision`, continua a regra antiga.
+
+Continua pendente no Android a leitura de itens de histórico sem `url`.

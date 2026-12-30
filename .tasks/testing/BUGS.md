@@ -1562,6 +1562,11 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   antes, abra outro canal; o envio do celular retira o favorito. Proposta: o app
   guardar a `revision` da última leitura, enviá-la e juntar as listas quando a
   resposta vier com `saved: false`, como `rebaseFavorites` no Hub.
+- Correção no Android (2026-12-29): `UserPrefs.mergeRemote` junta as listas e o
+  envio leva a `revision` lida. Regressões em `CatalogViewModelTest`,
+  `aLateDeviceKeepsTheFavoritesMadeElsewhere` e
+  `aListChangedDuringTheSendIsJoinedAndSentAgain`, e em `UserPrefsTest`. O app
+  até a 1.28.0 segue a regra antiga.
 
 ## Recentes ainda sincronizam a URL de filme e de addon
 

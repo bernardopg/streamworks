@@ -6,10 +6,12 @@ import com.streamworks.android.data.PreferencesDocument
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -104,6 +106,19 @@ class PreferencesSyncTest {
     }
 
     @Test
+    fun aFavoriteThisAppCannotReadGoesBackUntouched() {
+        val unread = Json.parseToJsonElement(
+            """{"key":"vod_9","channel":{"id":"vod_9","title":"Sem URL"},"addedAt":7}""",
+        ).jsonObject
+        val base = buildJsonObject { put("favorites", kotlinx.serialization.json.JsonArray(listOf(unread))) }
+        assertTrue(PreferencesDocument.parse(base).favorites.isEmpty())
+        val many = (1..600).map { Channel(id = "c$it", title = "C$it", url = "http://x/$it") }
+        val sent = PreferencesDocument.build(base, 8L, many, emptyList())["favorites"]!!.jsonArray
+        assertEquals(unread, sent.last())
+        assertEquals(PreferencesDocument.MAX_FAVORITES, sent.size)
+    }
+
+    @Test
     fun decideIsLastWriterWins() {
         val remote = PreferencesDocument.parse(hubDocument)
         assertEquals(PreferencesDecision.ADOPT_REMOTE, PreferencesDocument.decide(1L, remote))
@@ -134,8 +149,12 @@ class PreferencesSyncClientTest {
         val server = serve(200, """{"ok":true,"preferences":{"updated_at":3,"favorites":[],"history":[]}}""", seen)
         try {
             val client = com.streamworks.android.data.PreferencesSyncClient(base(server), { "swd_token_de_teste_com_tamanho" })
-            assertEquals(3L, PreferencesDocument.parse(client.fetch()).updatedAt)
-            client.push(PreferencesDocument.build(null, 4L, emptyList(), emptyList()))
+            assertEquals(3L, PreferencesDocument.parse(client.fetch().document).updatedAt)
+            val old = client.push(PreferencesDocument.build(null, 4L, emptyList(), emptyList()))
+            assertEquals(null to true, old.revision to old.saved)
+            assertTrue("sem revisão lida, o campo não vai", "revision" !in seen[1])
+            client.push(PreferencesDocument.build(null, 5L, emptyList(), emptyList()), "r1")
+            assertTrue(seen[2].endsWith("\"revision\":\"r1\"}"))
             assertTrue(seen[0].startsWith("GET Bearer swd_token_de_teste_com_tamanho"))
             assertTrue(seen[1].startsWith("POST Bearer swd_") && seen[1].contains("\"preferences\""))
         } finally {

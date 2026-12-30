@@ -420,7 +420,7 @@ class SharedProgressTest {
         try {
             suspend fun sync(device: PlaybackProgress) {
                 val client = PreferencesSyncClient("http://127.0.0.1:${server.address.port}", { "swd_token_de_teste_com_tamanho" })
-                client.syncProgress(client.fetch(), device.shared)
+                client.syncProgress(client.fetch().document, device.shared)
             }
             store.save(listOf(key, "vod:vod_b"), 42100, 100000)
             val failure = runCatching { sync(store) }.exceptionOrNull()
