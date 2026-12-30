@@ -1635,11 +1635,19 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   dashboard que o gateway serve.
 - Causa confirmada: o relatório do fetch gravava `spec.url` sem sanear. O
   `catalog.db` já saneava.
-- Correção (2026-12-29): a URL passa por `sanitize_url` antes de gravar.
-  Regressão em `test_fetch_report_never_carries_the_source_password`
-  (`tests/test_http_p2.py`) e `tests/test_secret_sweep.py`.
+- A primeira correção usou `sanitize_url`, que só conhece alguns nomes de
+  parâmetro: `?pass=` continuou nos relatórios e na tabela de fontes do
+  `catalog.db`. Visto na revisão do PR #347.
+- Correção (2026-12-30): `src/public_url.py` mascara `usuario:senha@` e todo valor
+  da consulta. O catálogo acrescenta o fingerprint da URL original, reaproveita a
+  linha antiga da fonte e mascara as das fontes retiradas. Regressão em
+  `test_fetch_reports_and_catalog_never_carry_the_source_credential`
+  (`tests/test_http_p2.py`), `tests/test_public_url.py` e
+  `tests/test_secret_sweep.py`.
 - Limites: relatório antigo continua com a URL até a retenção apagá-lo. Senha no
   caminho (`/usuario/senha/`) não dá para reconhecer e continua no relatório.
+  Endereço de stream no `catalog.db` segue com `sanitize_url`: ele já está nas
+  playlists, e a forma dele faz parte da identidade da variante entre runs.
 
 ## A configuração avançada devolvia o token da playlist remota
 
@@ -1653,6 +1661,12 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   quando volta igual. Regressão em
   `test_gui_settings_hides_and_keeps_the_credentials`
   (`tests/test_control_room_config.py`) e `tests/test_secret_sweep.py`.
+- Completada em 2026-12-30, na revisão do PR #347: a máscara não entrava em listas,
+  e duas gravações ao mesmo tempo repunham a senha antiga por cima da nova. Agora
+  ler, repor e gravar é uma operação só, atômica e sob `runtime_config.write_lock`,
+  e lista reordenada ou encurtada com `***` é recusada. Regressão em
+  `test_gui_settings_refuses_ambiguous_lists` e
+  `test_a_slow_save_does_not_bring_the_old_credential_back`.
 
 ## O histórico de alterações devolvia a URL inteira da fonte
 
@@ -1674,10 +1688,16 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   quem alcança a porta da Control Room na LAN.
 - Causa confirmada: o editor mostra e regrava a linha como está no arquivo, e o
   "Desfazer" de uma exclusão recria o item a partir do que a tela recebeu.
-- Sem correção: mascarar quebraria o "Desfazer", e exigir o token de controle na
-  leitura, como em `/api/preferences`, muda o contrato da API. É decisão do dono.
-- `PENDING`, em `tests/test_secret_sweep.py`, lista as duas rotas e reprova
-  quando elas mudarem.
+- Correção (2026-12-30): as duas rotas devolvem a forma pública. A gravação repõe a
+  credencial de um endereço intocado e recusa o que mudou com `***` presente. O
+  "Desfazer" manda só a identidade (`action=restore`), e o servidor usa a auditoria.
+  Regressão em `test_credentials_never_reach_the_editor_and_survive_it`
+  (`tests/test_config_entities.py`),
+  `test_sources_text_hides_and_keeps_the_credentials`
+  (`tests/test_control_room_config.py`), `ConfigListPanel.test.tsx` e
+  `tests/test_secret_sweep.py`.
+- O `/quarantine apply` do bot respondia com a linha inteira da fonte; passou a usar
+  a mesma forma. Regressão em `test_api_send_shell_and_locked_cli_helpers`.
 
 ## Salvar o "Timeout da 1ª passagem" derrubava todo run seguinte
 
@@ -1722,7 +1742,10 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   2026-12-29 na CFG-00.
 - Esperado: chave salva vale no próximo pedido. Observado: só a do ambiente
   contava, e só a do início do processo.
-- Correção (2026-12-29): a chave é lida a cada uso. Regressão em
+- Correção (2026-12-29): a chave é lida a cada uso. Em 2026-12-30, chave e cliente
+  passaram a ser publicados juntos: outra thread podia ver a chave nova com o
+  cliente da antiga
+  (`test_another_thread_never_gets_the_client_of_the_old_key`). Regressão em
   `test_the_key_saved_in_the_interface_is_read_at_each_use`
   (`tests/test_addon_list_artwork.py`) e `tests/test_live_reload.py`.
 

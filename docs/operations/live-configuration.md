@@ -47,6 +47,9 @@ veja [Precedência da configuração nos jobs](docker-local.md).
    uma automação mudou o arquivo depois que a tela foi aberta. Recarregue e
    refaça a alteração; nada foi gravado.
 
+Endereço com credencial aparece com `***`. Deixe-o como está para manter a
+credencial ou escreva-o completo para trocar.
+
 A interface reescreve só a linha do item, preserva comentários e guarda a
 versão anterior num arquivo `.bak`. Restaurar um item apagado o devolve no fim
 da lista; nos EPGs e nos aliases a ordem é a prioridade, então prefira

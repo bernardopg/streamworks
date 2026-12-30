@@ -73,11 +73,27 @@ endpoint só existe na Control Room e não sai pelo gateway. Gravar a credencial
 de playlist pela interface não altera o gateway nem esses links: atualize o
 ambiente por canal privado e recrie o serviço.
 
-`GET /api/config/gui_settings` troca por `***` o que é credencial nos endereços:
-o token de `/p/<token>/` da playlist remota, o `usuário:senha@` do proxy e os
-valores da consulta. Salvar com `***` no lugar mantém o valor gravado; para
-trocar o endereço, escreva-o completo. O histórico (`audit=1`) mostra `••••` no
-lugar de toda URL, e os relatórios do fetch gravam a URL da fonte sem a senha.
+### Endereços com credencial
+
+A API mostra toda URL na mesma forma: `***` no lugar de `usuário:senha@`, de cada
+valor da consulta, qualquer que seja o nome do parâmetro, e do fragmento. Vale
+para `/api/config-items`, `/api/config/sources`, `/api/config/epgs` e
+`/api/config/gui_settings`, que esconde também o token de `/p/<token>/`. O caminho
+continua visível: credencial no caminho (`/usuario/senha/lista.m3u`) não dá para
+reconhecer.
+
+- Salvar o endereço como foi mostrado mantém a credencial gravada.
+- Mudar outra parte dele com `***` presente é recusado: escreva-o completo.
+- Numa lista do JSON, reordenar ou remover itens com `***` também é recusado,
+  porque não dá para saber de qual item era a credencial.
+- **Desfazer** manda só o `id` (`action=restore`). O servidor recria o item, ou
+  reverte a edição, pelo registro de auditoria.
+
+O histórico (`audit=1`) mostra `••••` no lugar de toda URL. Os relatórios do run e
+a tabela de fontes do `catalog.db` gravam a forma pública. O que identifica a fonte
+é o fingerprint da URL original, então duas fontes que só diferem na consulta
+continuam separadas. O `catalog.db` guarda à parte os endereços de stream, que já
+estão nas playlists; neles só os parâmetros de nome conhecido são mascarados.
 
 O token do bot gravado pela interface também vale para os avisos dos jobs
 (`tools/ci/notify_telegram.sh`) e para o alarme de frescor. O do TMDB vale no
@@ -85,8 +101,8 @@ próximo run, daily ou VOD, e na próxima ficha de um título de lista.
 
 O teste `tests/test_secret_sweep.py` grava um valor sentinela em cada lugar que
 guarda credencial e o procura em todas as rotas GET, nos erros das rotas de
-escrita, no log, no diagnóstico e nos relatórios. Rota nova com parâmetro precisa
-de um exemplo em `samples()`.
+escrita, no log, no diagnóstico e nos relatórios. Rota nova com parâmetro precisa,
+em `cases()`, de um exemplo que responda 200.
 
 Consulte `/api/config-items?kind=runtime-settings&audit=1` ou
 `/api/config-items?kind=secrets&audit=1`. A auditoria de credenciais registra
@@ -120,7 +136,7 @@ comando, sem recriar contêiner.
 
 API: `GET /api/config-items?kind=<lista>` com `sources`, `vod_sources`, `blocked_hosts`,
 `filters`, `logo_aliases`, `epgs` ou `discovery_seeds` (com `audit=1` devolve o
-histórico) e `POST /api/config-items` com `action` (`add`, `update`, `state`
+histórico) e `POST /api/config-items` com `action` (`add`, `update`, `state`, `restore`
 ou `delete`), atrás do token de controle. A leitura devolve `revision`, o
 SHA-256 do arquivo; envie o valor na escrita para que ela seja recusada se o
 arquivo mudou nesse intervalo.
