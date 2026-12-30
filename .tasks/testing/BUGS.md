@@ -1637,3 +1637,56 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   dois sentidos, com data acima da mais nova. Regressão em `library.test.ts`,
   "tira o título da lista por qualquer fonte, com data acima de todas, e não mexe
   nos outros".
+
+## Canal convertido e mudo ficava para trás a cada saída da janela
+
+- Onde: `onUserPause`, em `apps/hub/src/renderer/src/components/VideoPlayer.tsx`;
+  achado pela COV-14 (fluxo 8 do roteiro) em 2026-12-29.
+- Ambiente: Electron 45 empacotado, Linux, canal que passa pelo FFmpeg
+  (MPEG-2, por exemplo), player sem som, janela minimizada ou na bandeja.
+- Esperado: voltar perto do ao vivo. Observado: o tempo fora virava atraso e
+  somava. Em duas saídas de 12 s, foi de 13,3 s para 25,5 s e 37,5 s, sem
+  recuperar enquanto o canal ficasse aberto.
+- Como reproduzir: abra um canal convertido, tire o som, minimize por 12 s e
+  volte; repita e compare com a origem.
+- Causa confirmada: o Chromium pausa vídeo mudo em janela oculta e dá play na
+  volta. O fMP4 do FFmpeg no Electron não tem trecho para saltar (`seekable`
+  termina em 0), e o player tomava a pausa por escolha de quem assiste.
+- Correção (2026-12-29): nesse caminho o mudo vira volume zero enquanto a janela
+  está oculta, e o Chromium não pausa. Medido depois, no pior de três: 13,0 s, 13,4 s e 14,5 s.
+  O volume, o mudo ou a pausa escolhidos com a janela oculta ficam como a pessoa
+  deixou. Regressão em `packagedElectron.spec.ts`, `Canal Convertido sem som
+  volta perto do ao vivo`, e em `VideoPlayer.test.tsx`, `canal convertido pelo FFmpeg
+  pausado`.
+- Limites: canal convertido sem faixa de áudio não foi medido e pode continuar
+  pausando. O MPEG-TS mudo voltou à borda em 1 s numa sondagem, sem teste fixo.
+
+## A janela escondida logo após abrir voltava sozinha
+
+- Onde: `revealWindow`, em `apps/hub/src/main/desktop.ts`; achado pela COV-14 em
+  2026-12-29.
+- Ambiente: Electron empacotado, Linux; o código vale para todo desktop.
+- Esperado: janela minimizada ou na bandeja fica lá até a pessoa a chamar.
+  Observado: escondida nos primeiros 12 s, reaparecia ao completar os 12 s.
+- Como reproduzir: abra o Hub e minimize assim que a janela aparecer.
+- Causa confirmada: a rede de segurança para o `ready-to-show` que não dispara
+  só olhava se a janela estava visível, não se já tinha sido mostrada.
+- Correção (2026-12-29): a exibição automática acontece uma vez só. Regressão em
+  `src/main/index.test.ts`, `janela escondida logo depois de abrir não reaparece
+  sozinha`, e nos canais contínuos de `packagedElectron.spec.ts`.
+
+## Canal convertido que cai não volta pela mesma URL no Electron
+
+- Onde: `tryNative` e `desktopFallback`, em
+  `apps/hub/src/renderer/src/components/VideoPlayer.tsx`; achado pela COV-14 em
+  2026-12-29. É queda de origem, não segundo plano.
+- Ambiente: Electron 45 empacotado, Linux, canal MPEG-2 sintético, origem 8 s
+  fora do ar.
+- Esperado: o canal volta segundos depois da origem. Observado: carregando, sem
+  imagem, por mais de 23 s, quando a medida terminou.
+- Causa provável: a reabertura usa a mesma URL `iptv://`, e o cache de mídia do
+  Chromium não entrega nada. O filme já evita isso com `&session=`. Com o mesmo
+  parâmetro no canal, a imagem voltou em 10,7 s. Uma medida de cada lado.
+- Sem correção. Proposta: gerar o `&session=` em `tryNative` para toda saída do
+  FFmpeg no Electron, com teste de queda no `packagedElectron.spec.ts`. O web tem
+  esse teste (`liveRecovery.spec.ts`), mas passa por outro caminho.
