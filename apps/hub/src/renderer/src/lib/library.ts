@@ -500,6 +500,25 @@ const SAME_TITLE_MIN_RATIO = 0.5
 const NOTICE_MAX_SECONDS = 600
 
 /**
+ * As entradas salvas do mesmo título, seguindo `source_ids` nos dois sentidos:
+ * a fonte principal muda de um catálogo para outro, e A guarda B sem B saber de A.
+ */
+function sameTitle(state: LibraryState, channel: Channel): string[] {
+  const links = new Map<string, Set<string>>()
+  const link = (left: string, right: string) => links.set(left, (links.get(left) ?? new Set()).add(right))
+  for (const { id, source_ids } of [channel, ...Object.values(state.vodProgress).map(entry => entry.channel)]) {
+    for (const source of source_ids ?? []) {
+      link(id, source)
+      link(source, id)
+    }
+  }
+  const found = new Set([channel.id])
+  // O `Set` visita também o que entra durante a volta.
+  for (const id of found) links.get(id)?.forEach(other => found.add(other))
+  return [...found].filter(id => state.vodProgress[id] && !state.vodProgress[id].deleted)
+}
+
+/**
  * Grava a posição de um VOD. Perto do fim, o título fica como assistido; no
  * começo, sai do "continuar". A marca passa sempre da que este aparelho já viu:
  * com o relógio atrasado, a posição nova perderia para a que ela substitui.
@@ -523,7 +542,14 @@ export function saveVodProgress(
   } else if (position < VOD_RESUME_MIN_SECONDS) {
     // Rever o começo de um título assistido não o desmarca.
     if (!known || known.deleted || known.finished) return state
-    entry = { channel: known.channel, position: 0, duration: 0, updatedAt, deleted: true }
+    // A exclusão vale para o título: marca cada fonte e passa da data de todas,
+    // senão a mais nova traria o título de volta.
+    const ids = sameTitle(state, known.channel)
+    const deletedAt = Math.max(updatedAt, ...ids.map(id => state.vodProgress[id].updatedAt + 1))
+    const removed = Object.fromEntries(ids.map(id => [id, {
+      channel: state.vodProgress[id].channel, position: 0, duration: 0, updatedAt: deletedAt, deleted: true,
+    }]))
+    return { ...state, vodProgress: prune({ ...state.vodProgress, ...removed }) }
   } else {
     entry = { channel, position, duration, updatedAt }
   }
