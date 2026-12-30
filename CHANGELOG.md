@@ -22,6 +22,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Configuração: salvar o timeout da 1ª passagem não derruba mais o pipeline. O VOD, os avisos do Telegram e as capas das listas usam o que foi salvo na interface (CFG-00).
+- Configuração: duas gravações ao mesmo tempo, pela interface, pelo bot ou por um job, não desfazem mais a alteração uma da outra. O "Desfazer" vale só para a última alteração do item (CFG-00).
 - Hub: tirar um filme de "Continuar assistindo" vale para todas as fontes dele. Antes, se ele tivesse sido visto por duas fontes, voltava pela outra (ADD-11).
 
 - Addons: o provedor Pluto TV e o `streamworks discover-fast` avisam quando a origem entrega só um clipe de aviso no lugar dos canais, em vez de criar uma lista em que nada toca. Lista que já existe mantém os canais e mostra o motivo no cartão (ADD-20).
@@ -38,6 +40,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Segurança
 
+- Configuração: credenciais de fontes, guias e da playlist remota não aparecem mais na interface, nas Estatísticas, no dashboard, no histórico nem nos relatórios. O editor mostra `***` e mantém o valor gravado (CFG-00).
+- Configuração: a cópia `.bak` das listas e o histórico de alterações são legíveis só pelo dono do arquivo. Antes saíam abertos a outros usuários da máquina. Os arquivos antigos são corrigidos quando o servidor inicia (CFG-00).
 - Hub: o empacotador usa as versões corrigidas de `tar` (8.2.3) e `minimatch` (11.0.25). O app instalado não leva nenhuma das duas.
 - Android: ferramentas de lint e de medição do módulo de benchmark usam versões corrigidas de Bouncy Castle, Guava, Wire, Commons Lang e HttpClient. Nenhuma delas vai para o APK.
 
