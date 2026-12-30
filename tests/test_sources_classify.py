@@ -7,6 +7,7 @@ import pytest
 
 import iptv_ops as ops
 import iptv_pipeline as pipeline
+from tests.support.config_lock import watch
 
 
 @pytest.mark.parametrize("split", [True, False])
@@ -203,6 +204,15 @@ def measured(project_env, monkeypatch):
     )
     report.write_text(json.dumps({"source_files": [row]}))
     return vs, src, dst, report, row
+
+
+def test_the_move_writes_both_lists_in_one_turn(measured, monkeypatch):
+    vs, src, dst, _, _ = measured
+    seen = watch(monkeypatch, vs, "_write", pipeline.CONFIG_DIR)
+    assert vs.migrate(True)["move"] == ["Panel"]
+    # As duas cópias de segurança e as duas listas.
+    assert seen == [True] * 4
+    assert src.read_bytes() == b"" and dst.read_text().startswith("Panel")
 
 
 def test_resume(measured, monkeypatch):

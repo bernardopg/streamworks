@@ -17,6 +17,8 @@ import pytest
 import runtime_config
 import runtime_settings
 import secret_store
+from tests.support.config_lock import watch
+from tests.test_control_room_http_contracts import request, server_for
 from tools.ci import merge_mutable_config, sync_config
 
 #: Processo novo, sem herdar trava nem thread: é o caso de um job ou do bot.
@@ -143,6 +145,54 @@ def test_every_writer_waits_for_the_other_process(
     # A mudança trazida do host esperou na fila, em vez de ser recusada.
     assert "do-host" in (config / "filters.txt").read_text()
     assert "# a|https://a.test/|g| (quarentena:" in text and "\nb|https" in text
+
+
+@pytest.mark.parametrize(
+    ("target", "name", "change"),
+    [
+        (
+            runtime_settings,
+            "load",
+            {"type": "settings", "env": {"IPTV_LOGO_SCAN": "1"}},
+        ),
+        (
+            config_sync,
+            "digest",
+            {"type": "file", "name": "filters", "before": "", "text": "novo\n"},
+        ),
+    ],
+    ids=["ajustes", "arquivo"],
+)
+def test_the_jobs_read_and_write_in_the_same_turn(
+    tmp_path: Path, monkeypatch, target, name, change
+) -> None:
+    """Ler antes da trava devolveria o que outro processo acabou de trocar."""
+    config, data = tmp_path / "config", tmp_path / "data"
+    config.mkdir()
+    if change["type"] == "file":
+        (config / "filters.txt").write_text("velho\n")
+        change = {**change, "before": config_sync.digest(config / "filters.txt")}
+    (data / config_sync.PENDING).mkdir(parents=True)
+    (data / config_sync.PENDING / "1.json").write_text(json.dumps(change))
+    seen = watch(monkeypatch, target, name, config)
+    assert config_sync.apply_pending(config, data) == (1, 0)
+    assert seen and seen[0]
+
+
+def test_settings_and_their_audit_share_one_turn(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(crs, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path / "data")
+    seen = watch(monkeypatch, config_entities, "_audit", tmp_path)
+    with server_for() as (port, _store):
+        for path, body in (
+            ("/api/runtime-settings", {"env": {"IPTV_LOGO_SCAN": "1"}}),
+            (
+                "/api/secrets",
+                {"action": "set", "key": "TMDB_API_TOKEN", "value": "sintetico"},
+            ),
+        ):
+            assert request(port, "POST", path, body, token=True)[0] == 200
+    assert seen == [True, True]
 
 
 def test_the_lock_is_reentrant_and_survives_an_error(tmp_path: Path) -> None:
