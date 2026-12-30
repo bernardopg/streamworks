@@ -9,7 +9,7 @@ milestone: M4
 sprint: S05
 tags: [android, tv, ui, deps]
 related_tasks: [ATV-11, UX-07]
-last_updated: 2026-12-29
+last_updated: 2026-12-30
 ---
 ## Descrição
 
@@ -47,7 +47,7 @@ precisa de prova na caixa MXQ, não só nos testes.
       deprecated do `BasicTextField`.
 - [ ] Busca, endereço e pareamento funcionam no Moto G7 e na caixa MXQ como
       antes (foco, IME, confirmação e saída pelo D-pad).
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Merge no `main` com o `CI ok` verde. — PR #350.
 
 ## Notas
 

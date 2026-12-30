@@ -199,9 +199,12 @@ test.describe('segundo plano', () => {
   // Chromium ainda decodifica vídeo com a janela oculta.
   const AWAY_MS = 12_000
   // Quanto o atraso pode crescer até o fim da segunda saída; o defeito somava os
-  // 12 s de cada uma. Quem segue tocando só perde a leitura (até 0,5 s em cada
-  // uma, com passo de 1 s na tela) e o recomeço no canal convertido (0,6 s).
+  // 12 s de cada uma. Quem segue tocando só perde a leitura: até 0,5 s em cada
+  // uma, com passo de 1 s na tela.
   const NEVER_STOPPED_S = 2
+  // O canal convertido perde também o recomeço, uns 0,6 s por saída. Com duas
+  // saídas e duas leituras a conta chega a 2,2 s: medido de 1,1 a 2,1 s no CI.
+  const CONVERTED_S = 3
   // Pausado, o hls.js reabre a três segmentos da borda, e a lista que ele tem
   // pode estar um segmento velha: medido até 2,1 s. Três segmentos de 1 s.
   const REJOINED_S = 3
@@ -353,7 +356,8 @@ test.describe('segundo plano', () => {
           report(`${name}, ${sound ? 'com' : 'sem'} som, ${how}`, { lagBefore, lagBack, lagLater, away, ran, framesAway })
           if (keepsPlaying) expect(Math.abs(ran - away)).toBeLessThan(CLOCK_S)
           // Contra o começo, e não contra a saída anterior: atraso que soma reprova.
-          for (const lag of [lagBack, lagLater]) expect(lag - lagBefore).toBeLessThan(keepsPlaying ? NEVER_STOPPED_S : REJOINED_S)
+          const limit = !keepsPlaying ? REJOINED_S : engine === 'native' ? CONVERTED_S : NEVER_STOPPED_S
+          for (const lag of [lagBack, lagLater]) expect(lag - lagBefore).toBeLessThan(limit)
         }
       } finally {
         await app.close()
