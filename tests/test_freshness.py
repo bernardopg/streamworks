@@ -166,6 +166,26 @@ def test_alert_loop_checks_after_each_interval(tmp_path: Path) -> None:
     assert not thread.is_alive()
 
 
+def test_alert_loop_asks_each_time_if_alerts_are_on(tmp_path: Path) -> None:
+    stop = threading.Event()
+    answers = iter([False, True])
+    sent: list[str] = []
+
+    def notifier(key: str, title: str, body: str) -> None:
+        sent.append(key)
+        stop.set()
+
+    thread = freshness.start_alert_loop(
+        tmp_path,
+        stop,
+        interval=0.01,
+        notifier=notifier,
+        enabled=lambda: next(answers),
+    )
+    thread.join(2)
+    assert not thread.is_alive() and sent and next(answers, None) is None
+
+
 def test_freshness_route_returns_503_when_stale(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(crs, "ROOT", tmp_path)
     monkeypatch.setattr(freshness.time, "time", lambda: NOW)

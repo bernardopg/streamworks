@@ -567,6 +567,10 @@ def test_lists_http_revision_and_audit(cfg, monkeypatch, kind, fields):
         assert request(port, "POST", endpoint, delete, token=True)[0] == 200
         audit = payload(request(port, "GET", listing + "&audit=1")[2])
         assert [event["action"] for event in audit["changes"]] == ["delete", "add"]
+        # A URL pode levar credencial; o registro completo fica no arquivo.
+        assert audit["changes"][1]["before"] is None
+        assert audit["changes"][1]["after"]["url"] == "••••"
+        assert fields["url"] in (crs.DATA_DIR / ce.AUDIT_FILE).read_text()
         assert not payload(request(port, "GET", listing)[2])["items"]
 
 

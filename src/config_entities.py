@@ -503,6 +503,27 @@ def read_audit(data_dir: Path, kind: str = "", limit: int = 100) -> list[dict]:
     return records[::-1][: max(1, limit)]
 
 
+def public_audit(data_dir: Path, kind: str = "") -> list[dict]:
+    """O histórico para a API: URL de fonte pode levar credencial no caminho."""
+
+    def hide(state: object) -> object:
+        if not isinstance(state, dict):
+            return state
+        return {
+            key: "••••" if isinstance(value, str) and "://" in value else value
+            for key, value in state.items()
+        }
+
+    return [
+        {
+            **record,
+            "before": hide(record.get("before")),
+            "after": hide(record.get("after")),
+        }
+        for record in read_audit(data_dir, kind)
+    ]
+
+
 def _last_changes(data_dir: Path | None, kind: str) -> dict[str, dict]:
     if data_dir is None:
         return {}

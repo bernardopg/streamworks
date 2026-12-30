@@ -819,6 +819,24 @@ def test_fetch_sources_uses_async_batch_for_http_sources(project_env, monkeypatc
     ).exists()
 
 
+def test_fetch_report_never_carries_the_source_password(
+    project_env, monkeypatch
+) -> None:
+    server, base = _server()
+    url = f"{base.replace('//', '//ana:senha@')}/playlist.m3u8"
+    spec = SourceSpec("privada", url, "test", "", "fetch")
+    monkeypatch.setattr(iptv_pipeline, "load_all_fetch_specs", lambda: [spec])
+    try:
+        assert iptv_pipeline.fetch_sources(timeout=2, workers=2)["ok"] == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+    day = project_env["reports"] / iptv_pipeline.today_str()
+    for name in ("fetch.json", "fetch.tsv"):
+        report = (day / name).read_text(encoding="utf-8")
+        assert "***@127.0.0.1" in report and "senha" not in report
+
+
 def test_half_open_probe_returns_recovered_host_to_the_cycle() -> None:
     """D3: host aberto ganha uma sonda por janela em vez de sumir do run."""
 

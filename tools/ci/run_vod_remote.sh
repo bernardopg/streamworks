@@ -18,6 +18,11 @@ ROOT="${STREAMWORKS_ROOT:-/opt/streamworks}"
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/load_env.sh"
 streamworks_load_env "$ROOT"
+# Ajustes salvos pela UI (config/runtime_settings.json) vencem o .env e
+# valem a partir deste run, sem recriar o contêiner.
+if RUNTIME_EXPORTS="$("${ROOT}/.venv/bin/python" "${ROOT}/src/runtime_settings.py" --export "${ROOT}/config" 2>/dev/null)"; then
+  eval "$RUNTIME_EXPORTS"
+fi
 
 PIPELINE_TZ="${STREAMWORKS_PIPELINE_TZ:-America/Sao_Paulo}"
 DISPLAY_TZ="${STREAMWORKS_DISPLAY_TZ:-$PIPELINE_TZ}"

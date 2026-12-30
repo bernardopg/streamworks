@@ -202,7 +202,28 @@ def test_without_a_token_nothing_is_asked(
     assert with_client.request("tv", "Canal") is False
     assert with_client.request("movie", "") is False
     monkeypatch.setenv("TMDB_API_TOKEN", "token-sintetico")
-    assert ListArtwork.from_env(tmp_path, None).client is not None
+    assert art.client is not None
+
+
+def test_the_key_saved_in_the_interface_is_read_at_each_use(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(crs, "CONFIG_DIR", tmp_path / "config")
+    monkeypatch.setattr(crs, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setenv("TMDB_API_TOKEN", "do-ambiente")
+    art = crs._new_list_store().artwork
+
+    def authorization() -> str:
+        assert art.client is art.client
+        return str(art.client.headers["Authorization"])
+
+    assert authorization() == "Bearer do-ambiente"
+    secret = {"key": "TMDB_API_TOKEN", "value": "da-interface"}
+    crs.secret_store.change(crs.CONFIG_DIR, {"action": "set", **secret})
+    assert authorization() == "Bearer da-interface"
+    monkeypatch.delenv("TMDB_API_TOKEN")
+    crs.secret_store.change(crs.CONFIG_DIR, {"action": "revoke", **secret})
+    assert art.client is None
 
 
 def test_a_running_queue_takes_new_titles_without_a_second_worker(

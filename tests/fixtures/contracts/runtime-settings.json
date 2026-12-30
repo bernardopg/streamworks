@@ -113,7 +113,7 @@
       "group": "Validação",
       "help": "Tempo do ffmpeg antes de adiar o stream para a 2ª passagem.",
       "key": "IPTV_ACTIVE_FIRST_PASS_TIMEOUT",
-      "kind": "float",
+      "kind": "int",
       "label": "Timeout da 1ª passagem (s)",
       "maximum": 60,
       "minimum": 2,
