@@ -2143,11 +2143,7 @@ describe('VideoPlayer - caminho MPEG-TS e content-type override', () => {
     expect(screen.getAllByText(/MPEG-TS live/).length).toBeGreaterThan(0)
   })
 
-  it.each([
-    ['mudo e oculto: foi o Chromium, segue em silêncio', { muted: true, hidden: true }, true],
-    ['com som e oculto: foi quem assiste', { muted: false, hidden: true }, false],
-    ['mudo e na tela: foi quem assiste', { muted: true, hidden: false }, false],
-  ])('canal convertido pelo FFmpeg pausado, %s', async (_name, { muted, hidden }, keepsPlaying) => {
+  async function startConverted() {
     renderPlayer({ channel: channel() })
     await waitFor(() => expect(h.hlsInstances.length).toBe(1))
     h.dropsTrack.mockReturnValueOnce(true)
@@ -2157,18 +2153,52 @@ describe('VideoPlayer - caminho MPEG-TS e content-type override', () => {
     Object.defineProperty(video, 'paused', { configurable: true, value: false })
     fireEvent(video, new Event('play'))
     fireEvent(video, new Event('loadeddata'))
-    video.muted = muted
     video.volume = 0.6
-    const play = vi.mocked(video.play).mockClear()
-    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(hidden ? 'hidden' : 'visible')
+    return video
+  }
+
+  const leaveWindow = (video: HTMLVideoElement, state: DocumentVisibilityState = 'hidden', pausedAfterMs = 5) => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(100_000)
+    fireEvent(document, new Event('visibilitychange'))
+    clock.mockReturnValue(100_000 + pausedAfterMs)
     Object.defineProperty(video, 'paused', { configurable: true, value: true })
     fireEvent(video, new Event('pause'))
+    clock.mockRestore()
+    return () => {
+      visibility.mockReturnValue('visible')
+      fireEvent(document, new Event('visibilitychange'))
+      visibility.mockRestore()
+    }
+  }
+
+  it.each([
+    ['mudo e oculto: foi o Chromium, segue em silêncio', { muted: true, hidden: true }, true],
+    ['mudo e oculto há tempo: foi quem assiste', { muted: true, hidden: true, afterMs: 5_000 }, false],
+    ['com som e oculto: foi quem assiste', { muted: false, hidden: true }, false],
+    ['mudo e na tela: foi quem assiste', { muted: true, hidden: false }, false],
+  ])('canal convertido pelo FFmpeg pausado, %s', async (_name, { muted, hidden, afterMs }: { muted: boolean; hidden: boolean; afterMs?: number }, keepsPlaying) => {
+    const video = await startConverted()
+    video.muted = muted
+    const play = vi.mocked(video.play).mockClear()
+    const comeBack = leaveWindow(video, hidden ? 'hidden' : 'visible', afterMs)
     expect(play).toHaveBeenCalledTimes(keepsPlaying ? 1 : 0)
     expect([video.muted, video.volume]).toEqual(keepsPlaying ? [false, 0] : [muted, 0.6])
-    visibility.mockReturnValue('visible')
-    fireEvent(document, new Event('visibilitychange'))
+    comeBack()
     expect([video.muted, video.volume]).toEqual([muted, 0.6])
-    visibility.mockRestore()
+  })
+
+  it.each([
+    ['volume aumentado', (video: HTMLVideoElement) => { video.volume = 0.4 }, [false, 0.4]],
+    ['volume aumentado e depois mudo', (video: HTMLVideoElement) => { video.volume = 0.4; video.muted = true }, [true, 0.4]],
+    ['mudo pedido de novo', (video: HTMLVideoElement) => { video.muted = true }, [true, 0.6]],
+  ])('canal convertido e mudo respeita o som escolhido com a janela oculta: %s', async (_name, choose, expected) => {
+    const video = await startConverted()
+    video.muted = true
+    const comeBack = leaveWindow(video)
+    choose(video)
+    comeBack()
+    expect([video.muted, video.volume]).toEqual(expected)
   })
 
   it('primeiro segmento com faixa que o hls.js pula vai direto à conversão', async () => {
