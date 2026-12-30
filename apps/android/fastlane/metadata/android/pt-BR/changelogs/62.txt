@@ -1,0 +1,1 @@
+O StreamWorks 1.29.0 permite continuar filmes e episódios em outro aparelho do mesmo servidor e protege os favoritos ao sincronizar. No celular e na TV, os addons experimentais incluem bibliotecas Plex, Jellyfin, Emby e WebDAV, fontes debrid e NZB e reprodução por AceStream com confirmação.

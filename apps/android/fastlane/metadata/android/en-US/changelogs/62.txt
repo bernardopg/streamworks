@@ -1,0 +1,1 @@
+StreamWorks 1.29.0 lets you resume movies and episodes on another device connected to the same server and protects favorites during sync. Experimental add-ons for phones and TVs include Plex, Jellyfin, Emby and WebDAV libraries, debrid and NZB sources, and AceStream playback with confirmation.
