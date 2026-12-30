@@ -45,22 +45,6 @@ def test_scale_gate():
             scale.check_peak(peak, 1000, events)
 
 
-def test_only_the_api34_image_blocks_the_merge():
-    jobs = yaml.safe_load(Path(".github/workflows/ci.yml").read_text())["jobs"]
-    job = jobs["android-emulator-smoke"]
-    assert job["continue-on-error"] == "${{ matrix.experimental }}"
-    assert job["strategy"]["fail-fast"] is False
-    assert {
-        row["image"]: row["experimental"]
-        for row in job["strategy"]["matrix"]["include"]
-    } == {
-        "system-images;android-24;android-tv;x86": True,
-        "system-images;android-34;default;x86_64": False,
-        "system-images;android-37.2;default;x86_64": True,
-    }
-    assert "android-emulator-smoke" in jobs["ci-ok"]["needs"]
-
-
 def test_reject_missing_vod_and_progress(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     reports = Path("data/reports/day")

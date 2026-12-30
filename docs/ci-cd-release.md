@@ -53,8 +53,8 @@ do repositório `COVERAGE_PAGES` vale `true` e o Pages usa a origem "GitHub
 Actions"; nenhum job faz push com o `GITHUB_TOKEN`. Detalhes em
 [`COVERAGE.md`](../COVERAGE.md).
 
-O job `ci-ok` agrega todos os jobs do `ci.yml` e é o único check exigido pela
-proteção do `main`. Assim, adicionar ou renomear um job não exige mexer na
+O job `ci-ok` agrega os jobs do `ci.yml`, menos `android-emulator-experimental`, e
+é o único check exigido pela proteção do `main`. Assim, adicionar ou renomear um job não exige mexer na
 regra, e um job pulado (Android em PR que não toca o app) não bloqueia o merge;
 um job que falhou ou foi cancelado bloqueia.
 
@@ -263,22 +263,23 @@ precisa da regra udev que libera o dispositivo ao usuário do runner, e
 `emulator -accel-check`, então o script continua utilizável em máquina sem KVM
 — apenas mais lento e instável.
 
-A linha API 34 continua obrigatória no `main`, nas tags e nos PRs que tocam
-Android ou CI. As outras são experimentais: toleram falha sem cancelar a API 34.
-Cada linha usa um runner por até 45 minutos, com cache do SDK e artifact de logs
-(com o logcat, quando reprova).
+A API 34 continua obrigatória no `main`, nas tags e nos PRs que tocam Android ou
+CI. Os outros AVDs ficam no job `android-emulator-experimental`, fora do `needs` do
+`ci-ok`: não bloqueiam nem atrasam o merge. A exceção está em `CI_OK_EXCEPTIONS`,
+em `tests/test_ci_workflows.py`. Os dois jobs usam a mesma receita, a ação composta
+`.github/actions/android-emulator-smoke`. Cada AVD usa um runner por até 45 minutos,
+com cache do SDK e artifact de logs (com o logcat, quando reprova).
 
-| Linha | Imagem | O que roda |
+| AVD | Imagem | O que roda |
 | --- | --- | --- |
 | `api34` | `android-34;default;x86_64` | a suíte inteira; obrigatória |
 | `tv24` | `android-24;android-tv;x86`, 1 GiB, D-pad | `TvFocusTest` |
-| `api37` | `android-37.2;default;x86_64` | a suíte inteira, menos as classes da linha de baixo |
-| `api37-player` | a mesma | `PlayerOverlayTest`, `PlayerPanelsTest` e `TouchNavigationTest` |
+| `api37` | `android-37.2;default;x86_64` | a suíte inteira |
 
-A API 37 vai em dois runners porque o `CI ok` espera a matriz toda: num só, ela
-terminou 64 s depois da API 34. A imagem é a 37.2, e não a 37.0, porque o SELinux
-da 37.0 nega ao serviço ClearKey os buffers do decodificador e o
-`ClearKeyPlaybackTest` só passa ali com `setenforce 0`.
+A imagem da API 37 é a 37.2, e não a 37.0, porque o SELinux da 37.0 nega ao serviço
+ClearKey os buffers do decodificador e o `ClearKeyPlaybackTest` só passa ali com
+`setenforce 0`. Na release, que chama este workflow inteiro, os pacotes ainda
+esperam os experimentais terminarem, mas uma falha deles não a reprova.
 
 Antes de tornar a TV obrigatória, observar uma semana estável, que termina em
 2027-01-03. Veja o [roteiro local](platforms/android.md#smoke-de-foco-no-android-tv-api-24).

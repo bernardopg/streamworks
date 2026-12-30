@@ -2,8 +2,9 @@
 #
 # Roda em PR, em push no `main` e, via `workflow_call`, como primeira etapa do
 # workflow de release (a tag só publica se este gate inteiro passar). O job
-# `ci-ok` agrega todos os outros e é o único check exigido pela proteção do
-# `main`, para que adicionar ou renomear um job não exija mexer na regra.
+# `ci-ok` agrega todos os outros, menos os emuladores experimentais, e é o único
+# check exigido pela proteção do `main`, para que adicionar ou renomear um job não
+# exija mexer na regra.
 name: CI
 
 on:
@@ -562,33 +563,7 @@ jobs:
           if-no-files-found: ignore
 
   android-emulator-smoke:
-    name: Android emulador (${{ matrix.profile }})
-    continue-on-error: ${{ matrix.experimental }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - profile: api34
-            image: system-images;android-34;default;x86_64
-            experimental: false
-          - profile: tv24
-            image: system-images;android-24;android-tv;x86
-            experimental: true
-          # O pacote traz a versão menor no nome; `android-37` não existe. A
-          # imagem 37.0 não serve: o SELinux dela nega ao ClearKey os buffers do
-          # decodificador, e o teste de DASH cifrado só passa em modo permissivo.
-          # A suíte vai em duas partes porque inteira terminaria depois da API 34
-          # e atrasaria o `CI ok`, que espera a matriz toda.
-          - profile: api37
-            image: system-images;android-37.2;default;x86_64
-            experimental: true
-          - profile: api37-player
-            image: system-images;android-37.2;default;x86_64
-            sdk: api37
-            experimental: true
-    env:
-      AVD_IMAGE: ${{ matrix.image }}
-      AVD_PROFILE: ${{ matrix.profile }}
+    name: Android emulador (api34)
     needs: [changes, android-debug]
     if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
@@ -597,58 +572,42 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-android-emulator
-      - uses: ./.github/actions/setup-android
+      - uses: ./.github/actions/android-emulator-smoke
         with:
-          cache-key: android-sdk-emulator-${{ matrix.sdk || matrix.profile }}
-          sdk-packages: emulator ${{ matrix.image }}
-      # Compila antes do AVD: Gradle e emulador simultâneos deixavam o shell
-      # Android sem resposta e o ddmlib perdia até o nível de API do aparelho.
-      - working-directory: apps/android
-        run: ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon
-      - run: tools/ci/android_emulator_boot.sh emulator.log "$AVD_IMAGE"
-      # Executa o runner de instrumentação sem UTP: o coletor do Gradle tenta
-      # montar /sdcard e é instável no AVD.
-      - run: |
-          adb install -r -t apps/android/app/build/outputs/apk/debug/app-debug.apk
-          adb install -r -t \
-            apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          # A mesma lista entra num lado e sai do outro: teste novo nunca fica
-          # fora das duas partes da API 37.
-          player=com.streamworks.android.PlayerOverlayTest
-          player+=,com.streamworks.android.PlayerPanelsTest
-          player+=,com.streamworks.android.TouchNavigationTest
-          case "$AVD_PROFILE" in
-            tv24) filters=(-e class com.streamworks.android.TvFocusTest) ;;
-            api37) filters=(-e notClass "$player") ;;
-            api37-player) filters=(-e class "$player") ;;
-            *) filters=() ;;
-          esac
-          adb shell am instrument -w "${filters[@]}" \
-            com.streamworks.android.debug.test/androidx.test.runner.AndroidJUnitRunner |
-            tee instrumentation.log
-          # `am instrument` sai 0 mesmo com teste reprovado, então o resultado
-          # vem do log. `INSTRUMENTATION_CODE` só existe no formato cru (`-r`);
-          # aqui a saída é legível, e nela `OK (N tests)` some tanto em falha
-          # quanto em crash do processo. Aceitar N positivo evita quebrar o
-          # gate ao ampliar a suíte.
-          grep -Eq '^OK \([1-9][0-9]* tests?\)$' instrumentation.log
-      # O log da instrumentação já sai no passo dela.
-      - if: failure()
-        run: |
-          tail -n 100 emulator.log || true
-          timeout 60 adb logcat -d > logcat.txt || true
-          grep -E 'avc: +denied|FATAL EXCEPTION|E AndroidRuntime' logcat.txt | tail -n 100 || true
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          profile: api34
+          image: system-images;android-34;default;x86_64
+
+  # Fora do `needs` do `ci-ok`: não bloqueia nem atrasa o merge. É a única
+  # exceção, e `tests/test_ci_workflows.py` a lista pelo nome.
+  android-emulator-experimental:
+    name: Android emulador (${{ matrix.profile }})
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: tv24
+            image: system-images;android-24;android-tv;x86
+            test-class: com.streamworks.android.TvFocusTest
+          # O pacote traz a versão menor no nome; `android-37` não existe. A
+          # imagem 37.0 não serve: o SELinux dela nega ao ClearKey os buffers do
+          # decodificador, e o teste de DASH cifrado só passa em modo permissivo.
+          - profile: api37
+            image: system-images;android-37.2;default;x86_64
+            test-class: ""
+    needs: [changes, android-debug]
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: android-emulator-smoke-${{ matrix.profile }}
-          path: |
-            emulator.log
-            instrumentation.log
-            logcat.txt
-          retention-days: 7
-          if-no-files-found: ignore
+          persist-credentials: false
+      - uses: ./.github/actions/android-emulator-smoke
+        with:
+          profile: ${{ matrix.profile }}
+          image: ${{ matrix.image }}
+          test-class: ${{ matrix.test-class }}
 
   audit:
     name: Auditoria
