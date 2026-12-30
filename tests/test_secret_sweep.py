@@ -2,9 +2,12 @@
 
 Cada lugar que guarda credencial recebe um valor sentinela próprio, pela API que
 a interface usa. Depois o teste lê tudo o que o sistema mostra e procura cada
-valor em claro, em base64 e percent-encoded, também dentro de URL. As rotas GET
-saem do código da Control Room e do ``Caddyfile``: rota nova sem parâmetro entra
-sozinha, e a que precisa de um exemplo reprova até ganhar um em ``samples``.
+valor em claro, em base64 e percent-encoded, também dentro de URL.
+
+As rotas GET saem do código da Control Room e do ``Caddyfile``. Rota nova sem
+parâmetro entra sozinha. A que lê a consulta ou parte do caminho reprova até
+ganhar em ``cases()`` um exemplo que responda 200: um 400 por falta de parâmetro
+não prova nada. Todo cenário declara o status esperado.
 """
 
 from __future__ import annotations
@@ -12,22 +15,33 @@ from __future__ import annotations
 import ast
 import base64
 import fnmatch
+import functools
+import gzip
+import hashlib
 import inspect
 import json
 import re
 import subprocess
 import sys
+import textwrap
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Any
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, NamedTuple
 from urllib.parse import quote
 
 import addon_hub
+import catalog_v3
+import channel_index
 import control_room_server as crs
 import pytest
 import remote_servers
 import secret_store
+from iptv_pipeline import Entry
+from iptv_vod import build_vod_database
+from iptv_vod_catalog import VOD_SNAPSHOT_CONTRACT
 from support import media_server
 from support.control_room import (
     CHAT,
@@ -36,7 +50,7 @@ from support.control_room import (
     control_room,
     environment,
     make_root,
-    run_job,
+    running_stages,
 )
 from support.media_server import Backend, Dav, Jellyfin, Plex, Reply
 from support.secret_sentinels import Sentinels
@@ -48,12 +62,12 @@ from support.tracking_server import tracking_server
 #: gateway.
 PLAYLISTS = "/api/playlists"
 PLAYLIST_TOKEN = "ambiente:PLAYLIST_TOKEN"
-#: Pendência registrada em .tasks/testing/BUGS.md, e não exceção aceita: o editor
-#: de fontes recebe a URL inteira, com a senha de ``http://usuario:senha@…``.
-#: Resolvida a decisão, este conjunto fica vazio e o teste cobra a mudança.
-PENDING = {
-    ("GET /api/config/sources", "fonte"),
-    ("GET /api/config-items?kind=sources", "fonte"),
+#: Rotas que não dá para responder 200 aqui, com quem prova o caminho feliz.
+WITHOUT_SUCCESS = {
+    "/api/addons/torrent/": "motor de torrent externo: tests/test_addon_torrent.py",
+    "/api/addons/acestream/": "motor AceStream: tests/test_addon_acestream.py",
+    "/api/logo-proxy": "só busca imagem em host público: tests/test_logo_p3.py",
+    "/stream-seg": "exige sessão do ffmpeg: tests/test_control_room_transcode.py",
 }
 #: Onde a credencial mora: arquivos 0600, fora de qualquer rota.
 VAULTS = {
@@ -71,21 +85,29 @@ OPERATOR_FILES = (".env", "config/*", "data/config_audit.jsonl")
 # -- rotas ------------------------------------------------------------------------
 
 
-def get_routes() -> tuple[set[str], set[str]]:
-    """``(exatas, prefixos)`` que o ``do_GET`` compara com o caminho do pedido."""
-    tree = ast.parse(inspect.getsource(crs))
-    (handler,) = (
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.FunctionDef) and node.name == "do_GET"
-    )
+def _do_get() -> ast.FunctionDef:
+    return _read_do_get(inspect.getsource(crs))
+
+
+@functools.lru_cache(maxsize=1)
+def _read_do_get(source: str) -> ast.FunctionDef:
+    # Só o método: analisar o módulo inteiro custava um terço de segundo.
+    start = source.index("        def do_GET(self)")
+    end = source.index("\n        def ", start + 1)
+    (handler,) = ast.parse(textwrap.dedent(source[start:end])).body
+    assert isinstance(handler, ast.FunctionDef)
+    return handler
+
+
+def _compared(tree: ast.AST) -> tuple[set[str], set[str]]:
+    """``(exatas, prefixos)`` que ``tree`` compara com o caminho do pedido."""
     exact: set[str] = set()
     prefixes: set[str] = set()
 
     def value(node: ast.expr) -> Any:
         return eval(compile(ast.Expression(node), "do_GET", "eval"), vars(crs))
 
-    for node in ast.walk(handler):
+    for node in ast.walk(tree):
         text = ast.unparse(node) if isinstance(node, ast.Compare | ast.Call) else ""
         if isinstance(node, ast.Compare) and "parsed.path" in text:
             assert ast.unparse(node.left) == "parsed.path", f"rota não lida: {text}"
@@ -97,6 +119,22 @@ def get_routes() -> tuple[set[str], set[str]]:
             found = value(node.args[0])
             prefixes |= {found} if isinstance(found, str) else set(found)
     return exact, prefixes
+
+
+def get_routes() -> tuple[set[str], set[str]]:
+    return _compared(_do_get())
+
+
+def parametrised_routes() -> set[str]:
+    """Rotas exatas cujo ramo do ``do_GET`` lê a consulta do pedido."""
+    found = set()
+    for branch in ast.walk(_do_get()):
+        if not isinstance(branch, ast.If):
+            continue
+        body = "\n".join(map(ast.unparse, [branch.test, *branch.body]))
+        if "parsed.query" in body:
+            found |= _compared(branch.test)[0]
+    return found
 
 
 def addon_resources() -> set[str]:
@@ -145,7 +183,8 @@ class Panel(Backend):
             url = f"{self.url}/live/{account}/101.ts"
             return Reply(200, f"#EXTM3U\n#EXTINF:-1,Canal da Conta\n{url}\n".encode())
         if path == "/lista.m3u":
-            return Reply(200, b"#EXTM3U\n#EXTINF:-1,Canal\nhttps://a.invalid/1.ts\n")
+            url = f"{self.url}/tv/ao-vivo.m3u8"
+            return Reply(200, f"#EXTM3U\n#EXTINF:-1,Canal\n{url}\n".encode())
         if path.endswith("/manifest.json"):
             row = {"type": "movie", "id": "filmes", "name": "Filmes"}
             manifest = {"id": "org.invalid.x", "version": "1.0.0", "name": "Cinema"}
@@ -154,8 +193,11 @@ class Panel(Backend):
         if "/catalog/" in path:
             return Reply(200, {"metas": []})
         if path == "/fonte.m3u":
-            url = f"{self.url}/ausente.ts"
+            url = f"{self.url}/ausente-{len(query)}-{len(headers)}.ts"
             return Reply(200, f"#EXTM3U\n#EXTINF:-1,Canal Um\n{url}\n".encode())
+        if path == "/tv/ao-vivo.m3u8":
+            text = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\n0.ts\n"
+            return Reply(200, text.encode(), "application/vnd.apple.mpegurl")
         return Reply(404)
 
 
@@ -255,7 +297,9 @@ def register_accounts(room: ControlRoom, world: World) -> dict[str, str]:
         answer = room.call("POST", "/api/tracking/poll", {"service": name})
         assert answer["status"] == "connected"
 
-    made = room.call("POST", "/api/devices", {"label": "tv", "scopes": ["catalog"]})
+    made = room.call(
+        "POST", "/api/devices", {"label": "tv", "scopes": ["catalog", "preferences"]}
+    )
     keys.known("token de aparelho", made["token"])
     ids["device"] = made["token"]
     return ids
@@ -264,8 +308,21 @@ def register_accounts(room: ControlRoom, world: World) -> dict[str, str]:
 # -- varredura --------------------------------------------------------------------
 
 
-def samples(room: ControlRoom, world: World, ids: dict[str, str]) -> dict[str, list]:
-    """Exemplos das rotas que só respondem algo útil com parâmetro."""
+class Case(NamedTuple):
+    path: str
+    status: int = 200
+
+
+#: Fora do 200 mesmo com a credencial certa, porque a raiz de teste é nova.
+PLAIN = {
+    "/api/freshness": 503,
+    "/favicon.ico": 404,
+    "/app": 301,
+}
+
+
+def cases(room: ControlRoom, world: World, ids: dict[str, str]) -> dict[str, list]:
+    """Pedidos das rotas que leem parâmetro, com o status de cada um."""
 
     def first(kind: str, media: str, row: str) -> str:
         page = room.call("GET", f"/api/addons/catalog/{ids[kind]}/{media}/{row}")
@@ -277,76 +334,166 @@ def samples(room: ControlRoom, world: World, ids: dict[str, str]) -> dict[str, l
         "emby": first("emby", "movie", "v1"),
         "plex": first("plex", "movie", "1"),
     }
-    streams = [f"/api/addons/streams/tv/{item}" for item in channels.values()]
-    streams += [f"/api/addons/streams/movie/{i}?remote=1" for i in movies.values()]
-    played = room.call("GET", streams[3])["streams"][0]["url"]
     account = quote(world.keys.value("lista xtream"), "")
     private = quote(f"{world.panel.url}/live/ana/{account}/101.ts", "")
+    # O endereço do stream ainda não foi entregue: o proxy tem de recusar.
+    refused = {
+        route: Case(f"{route}?url={private}", 403)
+        for route in ("/api/logo-proxy", "/api/probe", "/hls-proxy")
+    }
+    for case in refused.values():
+        assert room.request("GET", case.path)[0] == case.status, case
+    streams = [f"/api/addons/streams/tv/{item}" for item in channels.values()]
+    streams += [f"/api/addons/streams/movie/{i}?remote=1" for i in movies.values()]
+    remote = room.call("GET", streams[3])["streams"][0]
+    room.call("GET", streams[1])
+    live = quote(f"{world.panel.url}/tv/ao-vivo.m3u8", "")
+    series = room.call("GET", "/api/vod/series?limit=5")["items"][0]["id"]
+    episodes = f"/api/vod/series/{series}/episodes"
+    episode = room.call("GET", episodes)["items"][0]["id"]
+    chunk = json.loads(
+        room.request("GET", "/api/catalog-v2/manifest", headers=bearer(ids))[2]
+    )["chunks"][0]["path"]
+    v3 = json.loads(
+        room.request("GET", "/api/catalog-v3/manifest", headers=bearer(ids))[2]
+    )["parts"][0]["sha256"]
     kinds = [*crs.config_entities.FILES, "secrets", "runtime-settings"]
+    page = "limit=5&offset=0&q=canal&country=BR"
     return {
         "/addon/": [
-            f"/addon/{ids['device']}/manifest.json",
-            f"/addon/{ids['device']}/catalog/movie/x.json",
+            Case(f"/addon/{ids['device']}/manifest.json"),
+            Case(f"/addon/{ids['device']}/catalog/movie/x.json", 404),
         ],
         "/api/addons/": [
-            "/api/addons/catalogs",
-            "/api/addons/debrid",
-            "/api/addons/acestream",
-            "/api/addons/search?q=Canal",
-            *(f"/api/addons/catalog/{ids[k]}/tv/canais" for k in channels),
-            f"/api/addons/catalog/{ids['jellyfin']}/movie/v1?remote=1",
-            f"/api/addons/catalog/{ids['addon']}/movie/filmes",
-            *(f"/api/addons/meta/tv/{item}" for item in channels.values()),
-            *(f"/api/addons/meta/movie/{item}" for item in movies.values()),
-            *streams,
-            f"/api/addons/subtitles/movie/{movies['jellyfin']}",
+            Case("/api/addons/catalogs"),
+            Case("/api/addons/debrid"),
+            Case("/api/addons/acestream"),
+            Case("/api/addons/search?q=Canal"),
+            *(Case(f"/api/addons/catalog/{ids[k]}/tv/canais") for k in channels),
+            Case(f"/api/addons/catalog/{ids['jellyfin']}/movie/v1?remote=1"),
+            Case(f"/api/addons/catalog/{ids['addon']}/movie/filmes"),
+            *(Case(f"/api/addons/meta/tv/{item}") for item in channels.values()),
+            *(Case(f"/api/addons/meta/movie/{item}") for item in movies.values()),
+            *map(Case, streams),
+            Case(f"/api/addons/subtitles/movie/{movies['jellyfin']}"),
         ],
-        "/api/addons/torrent/": ["/api/addons/torrent/bilhete/filme.mkv"],
-        "/api/addons/acestream/": ["/api/addons/acestream/a.b/lista.m3u8"],
-        "/api/addons/remote/": [played, "/api/addons/remote/bilhete/video.mp4"],
-        "/api/addons/subtitle": [f"/api/addons/subtitle?url={private}"],
-        "/api/vod/": ["/api/vod/desconhecida"],
-        "/api/vod/series/": ["/api/vod/series/x/episodes"],
-        "/api/catalog-v2/chunks/": ["/api/catalog-v2/chunks/run/parte"],
+        "/api/addons": [Case("/api/addons?remote=1")],
+        "/api/addons/torrent/": [Case("/api/addons/torrent/bilhete/filme.mkv", 503)],
+        "/api/addons/acestream/": [Case("/api/addons/acestream/a.b/lista.m3u8", 403)],
+        "/api/addons/remote/": [
+            Case(remote["url"]),
+            Case("/api/addons/remote/bilhete/video.mp4", 403),
+        ],
+        "/api/addons/subtitle": [
+            Case(remote["subtitles"][0]["track"]),
+            Case(f"/api/addons/subtitle?url={private}", 404),
+        ],
+        "/api/vod/": [Case("/api/vod/desconhecida", 404), Case("/api/vod/summary")],
+        "/api/vod/summary": [Case("/api/vod/summary?view=titles")],
+        "/api/vod/sources": [
+            Case(f"/api/vod/sources?id={episode}"),
+            Case("/api/vod/sources?id=x", 404),
+        ],
+        "/api/vod/movies": [Case(f"/api/vod/movies?{page}")],
+        "/api/vod/recordings": [Case(f"/api/vod/recordings?{page}")],
+        "/api/vod/series": [Case(f"/api/vod/series?{page}")],
+        "/api/vod/series/": [
+            Case(f"{episodes}?season=1"),
+            Case("/api/vod/series/x/episodes", 404),
+        ],
+        "/api/categories": [Case("/api/categories?playlists=functional")],
+        "/api/channels": [Case(f"/api/channels?category=todos&{page}")],
+        "/api/channel-groups": [
+            Case(f"/api/channel-groups?playlists=functional&compact=1&{page}")
+        ],
+        "/api/channel-groups/lookup": [
+            Case("/api/channel-groups/lookup?keys=CANAL,x&country=BR")
+        ],
+        "/api/category-brands": [Case("/api/category-brands?category=todos")],
+        "/api/catalog.m3u": [Case("/api/catalog.m3u?playlists=functional")],
+        "/api/catalog-v2/manifest": [
+            Case("/api/catalog-v2/manifest"),
+            Case("/api/catalog-v2/manifest?country=BR"),
+            Case("/api/catalog-v2/manifest?country=x", 400),
+        ],
+        "/api/catalog-v2/chunks/": [
+            Case(chunk),
+            Case("/api/catalog-v2/chunks/run/parte", 404),
+        ],
         "/api/catalog-v3/": [
-            "/api/catalog-v3/manifest",
-            "/api/catalog-v3/parts/x.json",
+            Case("/api/catalog-v3/manifest"),
+            Case(f"/api/catalog-v3/parts/{v3}"),
+            Case("/api/catalog-v3/parts/x", 400),
         ],
-        "/api/config/": [f"/api/config/{name}" for name in crs.EDITABLE_CONFIGS],
+        "/api/config/": [Case(f"/api/config/{name}") for name in crs.EDITABLE_CONFIGS],
         "/api/config-items": [
-            *(f"/api/config-items?kind={k}&audit=1" for k in kinds),
-            *(f"/api/config-items?kind={k}" for k in crs.config_entities.FILES),
+            *(Case(f"/api/config-items?kind={k}&audit=1") for k in kinds),
+            *(Case(f"/api/config-items?kind={k}") for k in crs.config_entities.FILES),
+            Case("/api/config-items?kind=x", 400),
         ],
-        "/api/logo-proxy": [f"/api/logo-proxy?url={private}"],
-        "/api/probe": [f"/api/probe?url={private}"],
+        "/api/guide": [Case("/api/guide?ids=canal.br")],
+        "/api/guide/now": [Case("/api/guide/now?playlists=functional")],
+        "/api/run-history": [Case("/api/run-history?limit=5")],
+        "/internal/pipeline-queue": [Case("/internal/pipeline-queue?wait=0")],
+        "/api/logo-proxy": [refused["/api/logo-proxy"]],
+        "/api/probe": [Case(f"/api/probe?url={live}")],
+        "/api/tracking": [Case("/api/tracking?service=trakt")],
         "/api/tracking/watchlist": [
-            f"/api/tracking/watchlist?service={name}" for name in ("simkl", "trakt")
+            Case(f"/api/tracking/watchlist?service={name}")
+            for name in ("simkl", "trakt")
         ],
-        "/hls-proxy": [f"/hls-proxy?url={private}"],
-        "/stream-transcode": ["/stream-transcode?url=https%3A%2F%2Fa.invalid%2F1.ts"],
-        "/stream-seg": ["/stream-seg?id=x&i=0"],
+        "/hls-proxy": [Case(f"/hls-proxy?url={live}")],
+        "/stream-transcode": [
+            Case(f"/stream-transcode?url={live}&vod=1&metadata=1"),
+            Case("/stream-transcode?url=https%3A%2F%2Fa.invalid%2F1.ts", 403),
+        ],
+        "/stream-seg": [Case("/stream-seg?id=x&i=0", 404)],
     }
 
 
-def expand(examples: dict[str, list[str]]) -> dict[str, list[str]]:
+def plan(examples: dict[str, list[Case]]) -> dict[str, list[Case]]:
     """Todas as rotas GET com o que pedir em cada uma; reprova a que faltar."""
     exact, prefixes = get_routes()
-    unknown = {p for p in prefixes if not examples.get(p)}
-    asked = {path.split("?")[0] for paths in examples.values() for path in paths}
-    unknown |= {
+    works = {
+        route: [case.path for case in found if case.status == 200]
+        for route, found in examples.items()
+    }
+    missing = {
+        route
+        for route in parametrised_routes()
+        if not any("?" in path for path in works.get(route, []))
+    }
+    missing |= {route for route in prefixes if not works.get(route)}
+    missing -= set(WITHOUT_SUCCESS)
+    asked = {path.split("?")[0] for paths in works.values() for path in paths}
+    missing |= {
         f"/api/addons/{name}"
         for name in addon_resources()
         if not any(path.startswith(f"/api/addons/{name}") for path in asked)
     }
-    unknown |= {
+    missing |= {
         f"gateway {route}"
         for route, _marked in gateway_routes()
         if route not in exact and not fnmatch.filter(asked, route)
     }
-    assert not unknown, (
-        f"rota GET sem exemplo: acrescente em samples() {sorted(unknown)}"
+    assert not missing, (
+        f"sem exemplo que responda 200; acrescente em cases(): {sorted(missing)}"
     )
-    return {**{route: [route] for route in exact}, **examples}
+    plain = {route: [Case(route, PLAIN.get(route, 200))] for route in exact}
+    return {**plain, **examples}
+
+
+def bearer(ids: dict[str, str]) -> dict[str, str]:
+    # As partes do catálogo v3 só saem comprimidas.
+    return {"Authorization": f"Bearer {ids['device']}", "Accept-Encoding": "gzip"}
+
+
+def anonymous_status(case: Case, marked: bool) -> int:
+    """Pelo gateway e sem credencial: 401 no que é protegido."""
+    handler = SimpleNamespace(headers={crs.GATEWAY_HEADER: "1"} if marked else {})
+    path = case.path.split("?")[0]
+    protected = crs._catalog_read_protected(handler, path)
+    return 401 if protected or path in crs._PRIVATE_READ_PATHS else case.status
 
 
 def without_stream_urls(body: bytes) -> bytes:
@@ -364,63 +511,184 @@ def without_stream_urls(body: bytes) -> bytes:
 class Sweep:
     def __init__(self, keys: Sentinels) -> None:
         self.keys = keys
-        self.leaks: list[tuple[str, str]] = []
-        self.asked = 0
+        self.leaks: set[tuple[str, str]] = set()
+        self.wrong: list[str] = []
 
     def look(self, place: str, data: bytes | str, allowed: str = "") -> None:
-        self.asked += 1
-        self.leaks += [
-            (place, name)
-            for name in sorted(self.keys.found_in(data))
-            if name != allowed
-        ]
+        self.leaks |= {
+            (place, name) for name in self.keys.found_in(data) if name != allowed
+        }
 
-    def get(self, room: ControlRoom, path: str, headers: Any = None) -> int:
-        status, head, body = room.request("GET", path, headers=headers)
-        if path.startswith("/api/addons/streams/") and status == 200:
+    def get(self, room: ControlRoom, case: Case, headers: Any, status: int) -> None:
+        got, head, body = room.request("GET", case.path, headers=headers)
+        label = re.sub(r"[0-9a-f]{12,}|swd_[\w-]+", "…", case.path)
+        if got != status:
+            self.wrong.append(f"GET {label}: {got}, esperado {status}")
+        if body[:2] == b"\x1f\x8b":
+            body = gzip.decompress(body)
+        if case.path.startswith("/api/addons/streams/") and got == 200:
             body = without_stream_urls(body)
-        allowed = PLAYLIST_TOKEN if path == PLAYLISTS else ""
-        label = re.sub(r"[0-9a-f]{12,}|swd_[\w-]+", "…", path)
+        allowed = PLAYLIST_TOKEN if case.path == PLAYLISTS else ""
         self.look(f"GET {label}", head.encode() + body, allowed)
-        return status
+
+    def post(self, room: ControlRoom, path: str, body: Any, headers: Any = None):
+        status, head, data = room.request("POST", path, body, headers=headers)
+        self.look(f"POST {path} {status}", head.encode() + data)
+        return status, data
+
+
+#: Escritas que aceitam qualquer corpo: não há recusa a provocar.
+ALWAYS_OK = {"/api/stop"}
+#: Escritas em que um id desconhecido não é erro.
+IGNORES_ID = ALWAYS_OK | {
+    "/api/addons/servers/plex/status",
+    "/api/addons/servers/plex/cancel",
+    "/api/addons/pair",
+    "/api/addons/pair/status",
+}
 
 
 def write_errors(room: ControlRoom, sweep: Sweep, ids: dict[str, str]) -> None:
     """Toda rota de escrita recusada: sem token, corpo inválido e origem ruim."""
     jobs = {"/api/validate", *crs._PIPELINE_ENDPOINTS}
+    upload = crs.addon_lists.UPLOAD_PATH
     for path in sorted(crs._MUTATING_PATHS):
-        attempts: list[tuple[Any, Any]] = [({}, {}), (b"{", None)]
-        # Estas ignoram o corpo e começariam um job, ou não têm como falhar.
-        if path not in jobs | {"/api/stop"}:
-            attempts += [([], None), ({"id": "x", "service": "x"}, None)]
-        for body, headers in attempts:
-            status, head, data = room.request("POST", path, body, headers=headers)
-            sweep.look(f"POST {path} {status}", head.encode() + data)
-            assert status >= 400 or path in {
-                addon for addon in crs._MUTATING_PATHS if headers is None
-            }, path
-    failing: list[tuple[str, dict[str, Any]]] = [
-        *(("/api/addons/refresh", {"id": item}) for item in list(ids.values())[:-1]),
+        expected: list[tuple[Any, Any, set[int]]] = [({}, {}, {401})]
+        if path != upload:
+            expected.append((b"{", None, {400}))
+        # Começariam um job de verdade.
+        if path not in jobs:
+            refused = {400, 403, 404, 409, 500, 502}
+            expected += [
+                ([], None, {200} if path in ALWAYS_OK else refused),
+                # ``source`` faz as rotas do Kodi recusarem, em vez de configurá-lo.
+                (
+                    {"id": "x", "source": "/x"},
+                    None,
+                    {200} if path in IGNORES_ID else refused,
+                ),
+            ]
+        for body, headers, statuses in expected:
+            status, _data = sweep.post(room, path, body, headers)
+            if status not in statuses:
+                sweep.wrong.append(f"POST {path} {body!r}: {status} fora de {statuses}")
+    failing: list[tuple[str, dict[str, Any], int]] = [
         *(
-            (remote_servers.TEST_PATH, {"id": ids[kind]})
+            ("/api/addons/refresh", {"id": ids[kind]}, 502)
+            for kind in ("webdav", "xtream", "m3u", "stalker")
+        ),
+        *(
+            ("/api/addons/refresh", {"id": ids[kind]}, 400)
+            for kind in ("jellyfin", "emby", "plex", "addon")
+        ),
+        *(
+            (remote_servers.TEST_PATH, {"id": ids[kind]}, 502)
             for kind in ("jellyfin", "emby", "plex", "webdav")
         ),
         *(
-            ("/api/addons/debrid/test", {"service": name})
+            ("/api/addons/debrid/test", {"service": name}, 502)
             for name in ("realdebrid", "alldebrid", "premiumize", "torbox")
         ),
-        ("/api/addons/resolve", {"info_hash": "a" * 40, "file_idx": 0}),
-        ("/api/addons/acestream/test", {}),
-        ("/api/tracking/connect", {"service": "trakt"}),
-        ("/api/tracking/connect", {"service": "simkl"}),
+        ("/api/addons/resolve", {"info_hash": "a" * 40, "file_idx": 0}, 502),
+        # O host sentinela não está liberado: a recusa vem antes da rede.
+        ("/api/addons/acestream/test", {}, 409),
+        ("/api/tracking/connect", {"service": "trakt"}, 502),
+        ("/api/tracking/connect", {"service": "simkl"}, 502),
     ]
-    for path, body in failing:
-        status, head, data = room.request("POST", path, body)
-        sweep.look(f"POST {path} {status}", head.encode() + data)
-        assert status != 200 or b'"ok": false' in data or path.endswith("refresh"), (
-            path,
-            data,
-        )
+    for path, body, wanted in failing:
+        status, data = sweep.post(room, path, body)
+        if status != wanted or b'"ok": false' not in data:
+            sweep.wrong.append(f"POST {path} {body}: {status} {data[:200]!r}")
+
+
+def edit_lists(room: ControlRoom, sweep: Sweep, world: World) -> None:
+    """Fontes, EPG, seed e Cinema com credencial: incluir, apagar e desfazer."""
+    keys = world.keys
+    for kind in ("sources", "epgs", "discovery_seeds", "vod_sources"):
+        query = f"qualquer={quote(keys.value(f'{kind}: consulta'), '')}"
+        fields = {
+            "name": f"editada-{kind[:4]}",
+            "url": f"https://ana:{keys.core(f'{kind}: senha')}@a.invalid/l?{query}",
+            "group": "country/br",
+        }
+        if kind == "discovery_seeds":
+            mirror = quote(keys.value("espelho"), "")
+            fields["mirror"] = f"https://m.invalid/?p={mirror}"
+        for action in (
+            {"action": "add", "fields": fields},
+            {"action": "delete", "id": fields["name"]},
+            {"action": "restore", "id": fields["name"]},
+        ):
+            status, data = sweep.post(
+                room, "/api/config-items", {"kind": kind, **action}
+            )
+            assert status == 200, data
+        saved = (room.root / "config" / crs.config_entities.FILES[kind]).read_text()
+        assert fields["url"] in saved
+
+
+def publish_catalogs(root: Path, panel_url: str) -> None:
+    """Uma playlist, um índice de canais, o catálogo v3 e um título no Cinema."""
+    row = '#EXTINF:-1 tvg-id="canal.br" group-title="Notícias",Canal Um\n'
+    playlist = root / "playlists/current/functional.m3u"
+    playlist.write_text(f"#EXTM3U\n{row}{panel_url}/tv/ao-vivo.m3u8\n")
+    entry = Entry(
+        source="fixture",
+        source_url="https://source.invalid/list.m3u",
+        source_group="country/br/test",
+        source_notes="",
+        url="https://vod.invalid/series/show/S01E01.mp4",
+        title="Minha Série S01E01",
+        attrs={"iptv-vod-kind": "series", "tvg-country": "BR"},
+    )
+    snapshot = root / "playlists/vod-snapshots/run-vod"
+    snapshot.mkdir(parents=True)
+    build_vod_database([entry], snapshot / "vod.db", run_id="run-vod")
+    digest = hashlib.sha256((snapshot / "vod.db").read_bytes()).hexdigest()
+    pointer = {"run_id": "run-vod", "snapshot": str(snapshot)}
+    manifest = {
+        **pointer,
+        "contract": VOD_SNAPSHOT_CONTRACT,
+        "sha256": {"vod.db": digest},
+    }
+    (snapshot / "manifest.json").write_text(json.dumps(manifest))
+    (root / "playlists/vod-current.json").write_text(json.dumps(pointer))
+
+
+def publish_index(room: ControlRoom) -> None:
+    """O índice do run que o servidor adotou no início."""
+    run = json.loads((room.root / "playlists/current.json").read_text())["run_id"]
+    variant = {
+        "id": "1",
+        "title": "Canal Um",
+        "url": "https://a.invalid/1.m3u8",
+        "headers": {},
+        "source": "fixture",
+        "logo": "",
+        "tvg_id": "canal.br",
+        "label": "HD",
+        "country": "BR",
+        "quality": "HD",
+        "format": "HLS",
+        "health": "ok",
+        "reason": "",
+    }
+    card = {
+        "key": "CANAL",
+        "name": "Canal Um",
+        "brand": "Canal",
+        "genre": "noticias",
+        "sports": [],
+        "adult": False,
+        "logo": "",
+        "logo_candidates": [],
+        "variants": [variant],
+    }
+    derived = room.root / "playlists/snapshots" / run / "derived"
+    derived.mkdir(parents=True, exist_ok=True)
+    index = derived / "channel_index.db"
+    channel_index.write(index, [card], {"run_id": run, "cards": "1"})
+    catalog_v3.build(index, derived / "catalog-v3")
 
 
 def test_no_secret_leaves_the_vault(tmp_path, monkeypatch) -> None:
@@ -438,22 +706,31 @@ def test_no_secret_leaves_the_vault(tmp_path, monkeypatch) -> None:
         "STREAMWORKS_PUBLIC_BASE_URL": "https://gateway.invalid",
         "STREAMWORKS_ADDON_ALLOWED_HOSTS": "127.0.0.1",
         "IPTV_CATALOG_AUTH_MODE": "required",
+        "IPTV_CATALOG_MODE": "shadow",
         "IPTV_STREAM_VAULT": "0",
+        "IPTV_ACTIVE_PROBE": "0",
     }
     root = make_root(tmp_path / "raiz", {**ambient, **settings})
-    channel = '#EXTINF:-1 group-title="Notícias",Canal Um\nhttps://a.invalid/1.m3u8\n'
-    (root / "playlists/current/functional.m3u").write_text(f"#EXTM3U\n{channel}")
     sweep = Sweep(keys)
     with World(keys).running() as world:
-        remote = f"{world.panel.url}/p/{quote(keys.value('playlist remota'), '')}"
-        (root / "config" / "gui_settings.json").write_text(
-            json.dumps(
-                {
-                    "remote_playlist": {"url": f"{remote}/playlists/functional.m3u"},
-                    "proxy": {"all_proxy": f"socks5h://u:{keys.core('proxy')}@tor:1"},
-                }
-            )
-        )
+        panel = world.panel.url
+        remote = f"{panel}/p/{quote(keys.value('playlist remota'), '')}"
+        login = f"u:{keys.core('proxy')}@tor:1"
+        reserve = {"url": f"http://{panel[7:]}/?x={keys.core('proxy reserva')}"}
+        gui = {
+            "remote_playlist": {"url": f"{remote}/playlists/functional.m3u"},
+            "proxy": {"all_proxy": f"socks5h://{login}", "reservas": [reserve]},
+        }
+        (root / "config" / "gui_settings.json").write_text(json.dumps(gui))
+        # Senha em ``usuario:senha@`` e em parâmetros de nome qualquer, numa
+        # fonte que baixa e numa que falha.
+        rows = [
+            f"basica|{panel.replace('//', '//ana:' + keys.core('fonte: senha') + '@')}/fonte.m3u|g",
+            f"consulta|{panel}/fonte.m3u?pass={quote(keys.value('fonte: pass'), '')}|g",
+            f"falha|{panel}/404?u=ana&chave={quote(keys.value('fonte: chave'), '')}|g",
+        ]
+        (root / "config" / "sources.txt").write_text("\n".join(rows) + "\n")
+        publish_catalogs(root, panel)
         redirects = {
             "https://api.trakt.tv": world.tracking.url,
             "https://plex.tv": world.plex.url,
@@ -465,51 +742,39 @@ def test_no_secret_leaves_the_vault(tmp_path, monkeypatch) -> None:
             "STREAMWORKS_DEBRID_TEST_ORIGIN": world.echo.url,
         }
         with control_room(root, env, redirects) as room:
-            room.token = ambient[secret_store.CONTROL]
-            room.call(
-                "POST", "/api/runtime-settings", {"env": {"IPTV_LOG_REQUESTS": "1"}}
-            )
-            for key in secret_store.SECRETS:
-                value = keys.value(key)
-                if key == "ACESTREAM_ENGINE_URL":
-                    value = f"http://{host}.invalid:6878"
-                saved = room.call(
-                    "POST",
-                    "/api/secrets",
-                    {"action": "set", "key": key, "value": value},
-                )
-                sweep.look(f"POST /api/secrets {key}", json.dumps(saved))
-                if key == secret_store.CONTROL:
-                    room.token = value
-            password = keys.core("fonte")
-            source = {
-                "name": "fonte-privada",
-                "url": f"{world.panel.url.replace('//', f'//ana:{password}@')}/fonte.m3u",
-                "group": "country/br",
-            }
-            room.call(
-                "POST",
-                "/api/config-items",
-                {"kind": "sources", "action": "add", "fields": source},
-            )
-            ids = register_accounts(room, world)
-            # O run gera os relatórios enquanto a Control Room serve a raiz.
-            sweep.look("saída do job", run_job(root, **env))
-            assert any("ana" in str(call) for call in world.panel.calls)
+            # O run gera os relatórios enquanto as contas são cadastradas.
+            with running_stages(root, **env) as finish:
+                room.token = ambient[secret_store.CONTROL]
+                values = {"env": {"IPTV_LOG_REQUESTS": "1"}}
+                room.call("POST", "/api/runtime-settings", values)
+                for key in secret_store.SECRETS:
+                    value = keys.value(key)
+                    if key == "ACESTREAM_ENGINE_URL":
+                        value = f"http://{host}.invalid:6878"
+                    secret = {"action": "set", "key": key, "value": value}
+                    status, data = sweep.post(room, "/api/secrets", secret)
+                    assert status == 200, data
+                    if key == secret_store.CONTROL:
+                        room.token = value
+                edit_lists(room, sweep, world)
+                ids = register_accounts(room, world)
+                publish_index(room)
+                sweep.look("saída do job", finish())
+            assert sum(call[1] == "/fonte.m3u" for call in world.panel.calls) == 2
 
-            routes = expand(samples(room, world, ids))
-            bearer = {"Authorization": f"Bearer {ids['device']}"}
-            for paths in routes.values():
-                for path in paths:
-                    sweep.get(room, path)
-            asked = {path for paths in routes.values() for path in paths}
+            routes = plan(cases(room, world, ids))
+            everything = {case for found in routes.values() for case in found}
+            both = {"X-IPTV-Control-Token": room.token, **bearer(ids)}
+            for case in sorted(everything):
+                sweep.get(room, case, both, case.status)
             for route, marked in gateway_routes():
                 assert not fnmatch.fnmatch(PLAYLISTS, route)
                 assert not fnmatch.fnmatch("/api/secrets", route)
-                for path in fnmatch.filter(asked, f"{route}*"):
-                    via = {"X-StreamWorks-Gateway": "1"} if marked else {}
-                    sweep.get(room, path, {**via, **bearer})
-                    sweep.get(room, path, via)
+                via = {"X-StreamWorks-Gateway": "1"} if marked else {}
+                for case in sorted(everything):
+                    if fnmatch.fnmatch(case.path.split("?")[0], route):
+                        sweep.get(room, case, {**via, **bearer(ids)}, case.status)
+                        sweep.get(room, case, via, anonymous_status(case, marked))
             # Relatório HTML e os arquivos que o gateway serve direto do disco.
             for served in ("data/dashboard", "playlists/current"):
                 for file in (root / served).rglob("*"):
@@ -523,8 +788,13 @@ def test_no_secret_leaves_the_vault(tmp_path, monkeypatch) -> None:
             broken = (500, {"error": repr(world.tracking.requests)}, {})
             world.tracking.plan = {"/": [broken] * 50}
             write_errors(room, sweep, ids)
-            for path in ("/api/addons", "/api/tracking", *routes["/api/addons/"]):
-                sweep.get(room, path)
+            # O estado de erro que ficou gravado em cada conta.
+            for path in ("/api/addons", "/api/tracking"):
+                sweep.get(room, Case(path), both, 200)
+            for case in routes["/api/addons/"]:
+                if "/streams/" not in case.path:
+                    _status, head, body = room.request("GET", case.path)
+                    sweep.look(f"GET {case.path} com erro", head.encode() + body)
             log = room.log
     assert '"event": "access"' in log and "/hls-proxy" in log
     sweep.look("log do processo", log)
@@ -544,7 +814,7 @@ def test_no_secret_leaves_the_vault(tmp_path, monkeypatch) -> None:
     sweep.look("diagnóstico exportado", report)
 
     generated = {file.name for file in root.rglob("*") if file.is_file()}
-    assert {"report.html", "validation.json", "index.html"} <= generated
+    assert {"report.html", "validation.json", "index.html", "catalog.db"} <= generated
     for file in root.rglob("*"):
         name = file.relative_to(root).as_posix()
         if not file.is_file() or name.startswith(("src/", "tools/")):
@@ -557,25 +827,52 @@ def test_no_secret_leaves_the_vault(tmp_path, monkeypatch) -> None:
     held = b"".join((root / name).read_bytes() for name in VAULTS)
     missing = set(secret_store.SECRETS) - keys.found_in(held)
     assert not missing, f"o segredo nem chegou ao cofre: {missing}"
-    leaks = set(sweep.leaks)
-    assert not leaks - PENDING, sorted(leaks - PENDING)
-    assert leaks == PENDING, "pendência resolvida: tire-a de PENDING e do BUGS.md"
+    assert not sweep.leaks, sorted(sweep.leaks)
+    assert not sweep.wrong, "\n".join(sweep.wrong)
 
 
 def test_new_routes_cannot_be_missed(monkeypatch) -> None:
     exact, prefixes = get_routes()
+    reads_query = parametrised_routes()
     assert {"/api/state", "/api/secrets", "/api/tracking"} <= exact
+    assert {"/api/vod/sources", "/api/config-items", "/api/guide"} <= reads_query
+    assert "/api/state" not in reads_query
     assert ("/api/addons/*", True) in gateway_routes()
-    known = {prefix: [f"{prefix}x"] for prefix in prefixes}
-    known["/api/addons/"] = [f"/api/addons/{name}" for name in addon_resources()]
-    known["/api/catalog-v3/"] = ["/api/catalog-v3/manifest", "/api/catalog-v3/parts/x"]
-    monkeypatch.setitem(globals(), "get_routes", lambda: (exact | {"/nova"}, prefixes))
-    assert expand(known)["/nova"] == ["/nova"]
-    monkeypatch.setitem(
-        globals(), "get_routes", lambda: (exact, prefixes | {"/api/nova/"})
-    )
-    with pytest.raises(AssertionError, match="/api/nova/"):
-        expand(known)
+    good = {route: [Case(f"{route}?x=1")] for route in reads_query}
+    good |= {prefix: [Case(f"{prefix}x")] for prefix in prefixes}
+    good["/api/addons/"] = [Case(f"/api/addons/{name}") for name in addon_resources()]
+    good["/api/catalog-v3/"] = [
+        Case("/api/catalog-v3/manifest"),
+        Case("/api/catalog-v3/parts/x"),
+    ]
+    assert plan(good)["/api/state"] == [Case("/api/state")]
+
+    def with_route(line: str) -> None:
+        source = inspect.getsource(crs)
+        anchor = '            if parsed.path == "/api/presets":'
+        assert source.count(anchor) == 1
+        changed = source.replace(anchor, f"{line}\n{anchor}")
+        monkeypatch.setattr(inspect, "getsource", lambda _module: changed)
+
+    with monkeypatch.context() as patch:
+        patch.setitem(globals(), "addon_resources", lambda: set())
+        with_route('            if parsed.path == "/nova":\n                return')
+        assert plan(good)["/nova"] == [Case("/nova")]
+        with_route(
+            '            if parsed.path == "/nova":\n'
+            "                query = parse_qs(parsed.query)"
+        )
+        with pytest.raises(AssertionError, match="'/nova'"):
+            plan(good)
+        # Um exemplo que só mostra a recusa não basta.
+        with pytest.raises(AssertionError, match="'/nova'"):
+            plan({**good, "/nova": [Case("/nova", 400), Case("/nova?x=", 400)]})
+        assert plan({**good, "/nova": [Case("/nova?x=1")]})
+        with_route(
+            '            if parsed.path.startswith("/api/nova/"):\n                return'
+        )
+        with pytest.raises(AssertionError, match="/api/nova/"):
+            plan(good)
 
 
 # -- o detector -------------------------------------------------------------------
