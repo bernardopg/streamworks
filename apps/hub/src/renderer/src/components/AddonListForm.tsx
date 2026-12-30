@@ -16,7 +16,7 @@ interface Props {
 }
 
 export default function AddonListForm({ disabled, busy, onSubmit }: Props) {
-  const [kind, setKind] = useState<AddonListInput['kind']>('m3u')
+  const [kind, setKind] = useState<Exclude<AddonListInput['kind'], 'fast'>>('m3u')
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
   const [server, setServer] = useState('')
@@ -30,7 +30,7 @@ export default function AddonListForm({ disabled, busy, onSubmit }: Props) {
   const [fileKey, setFileKey] = useState(0)
 
   const filled = name.trim() && (
-    kind === 'fast' ? true : kind === 'stalker' ? portal.trim() && mac.trim() : kind === 'm3u' || kind === 'saimo' ? url.trim() : kind === 'file' ? file : server.trim() && username.trim() && password
+    kind === 'stalker' ? portal.trim() && mac.trim() : kind === 'm3u' || kind === 'saimo' ? url.trim() : kind === 'file' ? file : server.trim() && username.trim() && password
   )
 
   const submit = async () => {
@@ -40,8 +40,6 @@ export default function AddonListForm({ disabled, busy, onSubmit }: Props) {
       ? { kind, name: name.trim(), url: url.trim(), ...extra }
       : kind === 'saimo'
         ? { kind, name: name.trim(), url: url.trim() }
-      : kind === 'fast'
-        ? { kind, name: name.trim(), provider: 'pluto' }
       : kind === 'stalker'
         ? { kind, name: name.trim(), portal: portal.trim(), mac: mac.trim() }
       : kind === 'file' && file
@@ -66,7 +64,7 @@ export default function AddonListForm({ disabled, busy, onSubmit }: Props) {
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-xs font-black uppercase tracking-wider text-ink-200">Sua lista ou conta</h3>
         <div role="radiogroup" aria-label="Tipo" className="ml-auto flex flex-wrap rounded-lg border border-white/10 p-0.5 text-xs">
-          {([['m3u', 'Lista M3U'], ['file', 'Arquivo'], ['xtream', 'Conta Xtream'], ['stalker', 'Portal Stalker'], ['saimo', 'Saimo'], ['fast', 'Pluto TV']] as const).map(([value, label]) => (
+          {([['m3u', 'Lista M3U'], ['file', 'Arquivo'], ['xtream', 'Conta Xtream'], ['stalker', 'Portal Stalker'], ['saimo', 'Saimo']] as const).map(([value, label]) => (
             <button key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => setKind(value)} className={`rounded-md px-3 py-1.5 font-bold transition touch:min-h-11 ${kind === value ? 'bg-violet-500 text-white' : 'text-ink-400 hover:text-ink-100'}`}>{label}</button>
           ))}
         </div>
@@ -77,7 +75,6 @@ export default function AddonListForm({ disabled, busy, onSubmit }: Props) {
           ? ' O arquivo fica no servidor; para atualizar, envie de novo. Aceita M3U (também compactado em .gz), XSPF, PLS e JSON.'
           : ' O servidor baixa a lista agora e a relê a cada 12 horas.'}
         {kind === 'xtream' && ' O guia e os programas anteriores (catch-up) vêm do painel da conta.'}
-        {kind === 'fast' && ' Os canais, os logos e o guia do Pluto TV vêm direto da origem, na região do servidor; não há endereço para colar.'}
         {kind === 'saimo' && ' Cole o endereço de canais ou o de filmes do Saimo; cada um entra como uma lista, com as fontes alternativas de cada título.'}
       </p>
       {kind === 'stalker' && (

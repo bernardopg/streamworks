@@ -1,9 +1,9 @@
 # Hub para Windows e macOS: fazer ou não
 
-**Estado:** recomendação de 2026-12-29, à espera da decisão do dono. Tarefa
-[HUB-06](../../.tasks/hub/HUB-06-windows-macos.md).
+Em 2026-12-30 o dono decidiu deixar os pacotes para Windows e macOS para
+implementações futuras, sem data definida ([HUB-06](../../.tasks/hub/HUB-06-windows-macos.md)).
 
-**Recomendação: não fazer agora.** O Hub empacota para os dois sistemas, mas o
+O Hub empacota para os dois sistemas, mas o
 backend não inicia no Windows, e manter os dois exige assinatura paga e
 aparelhos de teste. Quem usa Windows ou macOS já abre a mesma interface pelo
 navegador, com o servidor em outra máquina ([Web e iOS](../platforms/web-ios.md)).
