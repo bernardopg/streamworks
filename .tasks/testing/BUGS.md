@@ -1713,6 +1713,19 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - O `/quarantine apply` do bot respondia com a linha inteira da fonte; passou a usar
   a mesma forma. Regressão em `test_api_send_shell_and_locked_cli_helpers`.
 
+## Credencial separada do nome por um espaço passava pela máscara
+
+- Onde: `public_text`, em `src/public_url.py`; achado em 2026-12-29 na revisão da
+  CFG-00, antes do merge.
+- Esperado: `***` no lugar do valor. Observado: `Authorization: Bearer x` numa nota,
+  ou `senha: x`, saía inteiro em `/api/config-items` e `/api/config/sources`.
+- Causa confirmada: o texto era separado por espaços antes de procurar o nome.
+- Correção (2026-12-29): nome e valor são lidos juntos, também em `;token=x` no
+  caminho da URL. Regressão em `test_text_and_fields`, `test_public_url` e
+  `test_no_answer_repeats_the_credential`.
+- Limite: credencial solta, sem nome, esquema nem endereço ao lado, não dá para
+  reconhecer.
+
 ## Salvar o "Timeout da 1ª passagem" derrubava todo run seguinte
 
 - Onde: ajuste `IPTV_ACTIVE_FIRST_PASS_TIMEOUT`, em `src/runtime_settings.py`;
