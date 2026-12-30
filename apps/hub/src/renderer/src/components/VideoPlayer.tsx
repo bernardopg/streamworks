@@ -120,6 +120,8 @@ const RECORDED_MIN_SECONDS = 600
 const LIVE_GAP_JUMP_MAX_S = 5
 // Atraso extra tolerado depois de uma travada antes de voltar à borda.
 const LIVE_CATCHUP_SLACK_S = 8
+/** Pausa do Chromium ao ocultar a janela: medida em 2 a 6 ms. */
+const HIDDEN_PAUSE_MS = 1000
 const RECONNECT_NOTE = ' · reconectando ao vivo'
 /** Espera por dados antes de avisar que o vídeo parou para carregar. */
 const BUFFERING_NOTICE_MS = 400
@@ -833,12 +835,22 @@ export default function VideoPlayer({
       const { volume } = video
       video.volume = 0
       video.muted = false
-      document.addEventListener('visibilitychange', () => { video.muted = true; video.volume = volume }, { once: true })
+      document.addEventListener('visibilitychange', () => {
+        // Volume acima de zero é escolha feita com a janela oculta: vale ela.
+        if (video.volume) return
+        video.muted = true
+        video.volume = volume
+      }, { once: true })
       video.play().catch(() => {})
     }
+    // A pausa do Chromium vem junto com a janela oculta; a que vem depois é de quem
+    // assiste (tecla de mídia, por exemplo) e vale.
+    let hiddenAt = -Infinity
+    const onHide = () => { if (document.visibilityState === 'hidden') hiddenAt = performance.now() }
     const onUserPause = () => {
       if (!playRequested || !video.paused || video.ended) return
-      if (isElectron() && monitoringLive && slowPath && !recording && video.muted && document.visibilityState === 'hidden') {
+      if (isElectron() && monitoringLive && slowPath && !recording && video.muted
+        && document.visibilityState === 'hidden' && performance.now() - hiddenAt < HIDDEN_PAUSE_MS) {
         keepSilentLive()
         return
       }
@@ -847,9 +859,11 @@ export default function VideoPlayer({
     }
     video.addEventListener('play', onUserPlay)
     video.addEventListener('pause', onUserPause)
+    document.addEventListener('visibilitychange', onHide)
     pauseWatchRef.current = () => {
       video.removeEventListener('play', onUserPlay)
       video.removeEventListener('pause', onUserPause)
+      document.removeEventListener('visibilitychange', onHide)
     }
     // Caiu com o canal pausado: espera o play, senão ele voltaria a tocar sozinho.
     let waitingForPlay = false
