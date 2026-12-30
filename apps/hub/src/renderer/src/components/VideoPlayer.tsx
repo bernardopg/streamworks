@@ -120,6 +120,8 @@ const RECORDED_MIN_SECONDS = 600
 const LIVE_GAP_JUMP_MAX_S = 5
 // Atraso extra tolerado depois de uma travada antes de voltar à borda.
 const LIVE_CATCHUP_SLACK_S = 8
+/** Pausa do Chromium ao ocultar a janela: medida em 2 a 6 ms. */
+const HIDDEN_PAUSE_MS = 1000
 const RECONNECT_NOTE = ' · reconectando ao vivo'
 /** Espera por dados antes de avisar que o vídeo parou para carregar. */
 const BUFFERING_NOTICE_MS = 400
@@ -409,6 +411,8 @@ export default function VideoPlayer({
   const loadCleanupRef = useRef<Array<() => void>>([])
   /** Escuta de pausa e play da carga atual; sobrevive às reaberturas dela. */
   const pauseWatchRef = useRef<() => void>(() => {})
+  /** Devolve o mudo trocado por volume zero com a janela oculta; `null` sem troca pendente. */
+  const restoreSoundRef = useRef<(() => void) | null>(null)
   const hideTimerRef = useRef<number | null>(null)
   const { mpvAvailable, vodProgressFor, saveVodProgress, flushVodProgress } = useAppContext()
   const address = (debrid?.id === channel.id && debrid.url) || channel.url
@@ -825,16 +829,49 @@ export default function VideoPlayer({
     const openTimeout = (usualMs: number, reopenMs = LIVE_REOPEN_TIMEOUT_MS) => reopening && hasAlternative() ? reopenMs : usualMs
     pauseWatchRef.current()
     const onUserPlay = () => { pausedByUser = false; playRequested = !video.paused }
+    // Vídeo mudo em janela oculta: quem pausa é o Chromium, que dá play na volta.
+    // Os outros motores voltam à borda; a saída do FFmpeg não tem trecho à frente
+    // para saltar, e cada saída somaria atraso até fechar o canal. Volume zero é
+    // o mesmo silêncio, e com ele o Chromium segue tocando.
+    const keepSilentLive = () => {
+      if (!restoreSoundRef.current) {
+        const { volume } = video
+        const restore = () => {
+          document.removeEventListener('visibilitychange', restore)
+          restoreSoundRef.current = null
+          // Volume acima de zero é escolha feita com a janela oculta: vale ela.
+          if (video.volume) return
+          video.muted = true
+          video.volume = volume
+        }
+        restoreSoundRef.current = restore
+        document.addEventListener('visibilitychange', restore)
+      }
+      video.volume = 0
+      video.muted = false
+      video.play().catch(() => {})
+    }
+    // A pausa do Chromium vem junto com a janela oculta; a que vem depois é de quem
+    // assiste (tecla de mídia, por exemplo) e vale.
+    let hiddenAt = -Infinity
+    const onHide = () => { if (document.visibilityState === 'hidden') hiddenAt = performance.now() }
     const onUserPause = () => {
       if (!playRequested || !video.paused || video.ended) return
+      if (isElectron() && monitoringLive && slowPath && !recording && video.muted
+        && document.visibilityState === 'hidden' && performance.now() - hiddenAt < HIDDEN_PAUSE_MS) {
+        keepSilentLive()
+        return
+      }
       pausedByUser = true
       setHeld(true)
     }
     video.addEventListener('play', onUserPlay)
     video.addEventListener('pause', onUserPause)
+    document.addEventListener('visibilitychange', onHide)
     pauseWatchRef.current = () => {
       video.removeEventListener('play', onUserPlay)
       video.removeEventListener('pause', onUserPause)
+      document.removeEventListener('visibilitychange', onHide)
     }
     // Caiu com o canal pausado: espera o play, senão ele voltaria a tocar sozinho.
     let waitingForPlay = false
@@ -1781,6 +1818,7 @@ export default function VideoPlayer({
     return () => {
       cancel()
       loadSeqRef.current += 1
+      pauseWatchRef.current()
       destroyPlayers(false)
     }
   }, [mode, channel.id, loadInline, openMpv, destroyPlayers])
@@ -1993,11 +2031,17 @@ export default function VideoPlayer({
     v.volume = volume
     v.muted = muted
     const onVol = () => {
+      // Volume zero posto pelo player com a janela oculta: para quem assiste, segue mudo.
+      if (restoreSoundRef.current && !v.volume) return
       setMuted(v.muted)
       setVolume(v.volume)
     }
     v.addEventListener('volumechange', onVol)
-    return () => v.removeEventListener('volumechange', onVol)
+    return () => {
+      v.removeEventListener('volumechange', onVol)
+      // A troca vale só para este canal: o próximo começa com o som escolhido.
+      restoreSoundRef.current?.()
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel.id])
 

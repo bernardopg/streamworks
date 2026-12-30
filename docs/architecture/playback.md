@@ -87,6 +87,14 @@ Detalhes que não são óbvios:
   o `dash.js` e o Android gastam o excesso com até 1,05x, e o player da Apple e o
   Android saltam para a borda depois da travada. Pausa e salto de quem assiste
   não são corrigidos.
+- **Janela oculta no Electron.** O Chromium pausa vídeo mudo fora da tela e dá
+  play na volta. O `hls.js` e o `mpegts.js` voltam à borda. A saída do FFmpeg é
+  um MP4 contínuo, sem trecho à frente para saltar, e somaria o tempo fora ao
+  atraso. No canal convertido o Hub troca o mudo por volume zero enquanto a
+  janela está oculta: o silêncio é o mesmo e o Chromium não pausa. Na volta, o
+  mudo e o volume de antes são repostos, a não ser que o volume tenha subido com
+  a janela oculta: essa escolha fica. Só a pausa que chega até 1 s depois de a
+  janela sair é do Chromium; uma pausa posterior (tecla de mídia) vale.
 - **mpv**: o ao vivo abre com `loop-playlist=inf`. `force` repete sem pausa
   contra uma origem que recusa.
 - **FFmpeg e `reconnect_streamed`**: em lista HLS sem `Content-Length`, o FFmpeg

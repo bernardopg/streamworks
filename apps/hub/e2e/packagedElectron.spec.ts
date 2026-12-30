@@ -1,10 +1,12 @@
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { startFallbackOrigin, type FallbackOrigin } from './fallbackOrigin'
+import { CLOCK, MPEG2, startLiveOrigin, type LiveOrigin } from './liveOrigin'
+import { openPackagedApp, type PackagedApp } from './packagedApp'
 
 // COV-14: o app como a pessoa o instala. Backend, Python e renderer vêm do
 // pacote, e a pasta pessoal começa vazia. `npm run package:linux:dir` monta o
@@ -20,6 +22,8 @@ test.describe.configure({ mode: 'serial' })
 let home: string
 let workspace: string
 let origin: FallbackOrigin
+let live: LiveOrigin
+let liveOld: LiveOrigin
 
 test.beforeAll(async () => {
   test.setTimeout(120_000)
@@ -27,21 +31,28 @@ test.beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), 'hub-pacote-'))
   workspace = join(home, 'perfil', 'workspace')
   origin = await startFallbackOrigin()
+  live = await startLiveOrigin()
+  liveOld = await startLiveOrigin(0, MPEG2)
 })
 
 test.afterAll(async () => {
   await origin?.close()
+  await live?.close()
+  await liveOld?.close()
   if (home) await rm(home, { recursive: true, force: true })
 })
 
-/** Abre o pacote sem nada do ambiente do repositório. */
-async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
+/** Argumentos e ambiente do pacote, sem nada do ambiente do repositório. */
+function clean() {
   const { PATH = '', DISPLAY = '', XAUTHORITY = '', XDG_RUNTIME_DIR = '', WAYLAND_DISPLAY = '' } = process.env
-  const app = await _electron.launch({
-    executablePath,
+  return {
     args: ['--no-sandbox', `--user-data-dir=${join(home, 'perfil')}`],
     env: { PATH, DISPLAY, XAUTHORITY, XDG_RUNTIME_DIR, WAYLAND_DISPLAY, HOME: home, LANG: 'C.UTF-8', STREAMWORKS_CLOSE_TO_TRAY: '0' },
-  })
+  }
+}
+
+async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
+  const app = await _electron.launch({ executablePath, ...clean() })
   const page = await app.firstWindow()
   await expect.poll(() => page.url(), { timeout: 30_000 }).toBe(`${backend}/app/`)
   await expect(page.getByRole('main', { name: 'Biblioteca IPTV' })).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 })
@@ -95,6 +106,8 @@ test('catálogo coletado pela tela aparece e toca, também o canal que precisa d
   origin.rule('/lista.m3u', (_request, res) => {
     res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl' }).end('#EXTM3U\n' + Object.entries(channels).map(([name, format]) =>
       `#EXTINF:-1 tvg-id="${format}.br" tvg-name="${name}" tvg-country="BR" group-title="Esportes",${name}\n${origin.url}/${format}/${format}/index.m3u8\n`).join('') +
+      `#EXTINF:-1 tvg-id="continuo.br" tvg-name="Canal Contínuo" tvg-country="BR" group-title="Esportes",Canal Contínuo\n${live.url}/continuo/index.m3u8\n` +
+      `#EXTINF:-1 tvg-id="convertido.br" tvg-name="Canal Convertido" tvg-country="BR" group-title="Esportes",Canal Convertido\n${liveOld.url}/convertido/index.m3u8\n` +
       `#EXTINF:-1 tvg-name="Filme Sintético (2020)" tvg-country="BR" group-title="Filmes",Filme Sintético (2020)\n${origin.url}/filme/h264/filme.mp4\n`)
     return true
   })
@@ -175,5 +188,199 @@ test('filme coletado pela tela é achado na busca, avança, volta e retoma depoi
     await between(page, 30, 45)
   } finally {
     await app.close()
+  }
+})
+
+// Fluxo 8 de docs/platforms/device-flows.md. As duas saídas que o app tem no
+// Linux (src/main/desktop.ts): minimizar a janela e, com "Minimizar para a
+// bandeja" ligado, fechar a janela, que só a esconde.
+test.describe('segundo plano', () => {
+  // Mais que os 8 s de atraso que o player tolera e que os 10 s em que o
+  // Chromium ainda decodifica vídeo com a janela oculta.
+  const AWAY_MS = 12_000
+  // Quanto o atraso pode crescer até o fim da segunda saída; o defeito somava os
+  // 12 s de cada uma. Quem segue tocando só perde a leitura (até 0,5 s em cada
+  // uma, com passo de 1 s na tela) e o recomeço no canal convertido (0,6 s).
+  const NEVER_STOPPED_S = 2
+  // Pausado, o hls.js reabre a três segmentos da borda, e a lista que ele tem
+  // pode estar um segmento velha: medido até 2,1 s. Três segmentos de 1 s.
+  const REJOINED_S = 3
+  // Relógio do vídeo contra o da máquina: até 0,55 s no recomeço do convertido.
+  const CLOCK_S = 1
+  const exits = ['minimizar', 'bandeja'] as const
+  let manager: ChildProcess
+
+  interface Moment {
+    state: string; minimized: boolean; shown: boolean; audible: boolean
+    at: number; clock: number; frames: number; paused: boolean; muted: boolean; volume: number; engine: string
+  }
+
+  test.beforeAll(async () => {
+    manager = spawn('python3', ['e2e/windowManager.py'], { stdio: ['ignore', 'pipe', 'inherit'] })
+    await new Promise((ready, reject) => {
+      manager.stdout!.once('data', ready)
+      manager.once('exit', code => { reject(new Error(`gerenciador de janelas saiu com ${code}`)) })
+    })
+  })
+  test.afterAll(() => { manager?.kill() })
+
+  const pause = (ms: number) => new Promise(done => setTimeout(done, ms))
+
+  async function moment(app: PackagedApp): Promise<Moment> {
+    const video = await app.renderer<object>(`(() => {
+      const video = document.querySelector('video')
+      return { state: document.visibilityState, at: Date.now() / 1000, clock: video.currentTime, paused: video.paused, muted: video.muted, volume: video.volume,
+        frames: video.getVideoPlaybackQuality().totalVideoFrames, engine: video.dataset.streamEngine }
+    })()`)
+    const window = await app.main<object>('({ minimized: win.isMinimized(), shown: win.isVisible(), audible: win.webContents.isCurrentlyAudible() })')
+    return { ...video, ...window } as Moment
+  }
+
+  /** Segundo da transmissão que a janela mostra, lido na faixa de `liveOrigin`. */
+  const onScreen = (app: PackagedApp) => app.main<number>(`win.webContents.executeJavaScript(\`(() => {
+      const video = document.querySelector('video')
+      const box = video.getBoundingClientRect()
+      const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight)
+      return { scale: scale / innerWidth, x: (box.x + (box.width - video.videoWidth * scale) / 2) / innerWidth,
+        y: (box.y + (box.height - video.videoHeight * scale) / 2) / innerWidth, width: video.videoWidth }
+    })()\`).then(async at => {
+      const image = await win.webContents.capturePage()
+      const { width } = image.getSize()
+      const pixels = image.toBitmap()
+      let second = 0
+      for (let bit = 0; bit < ${CLOCK.bits}; bit++) {
+        const x = Math.round((at.x + at.scale * at.width * (bit + 0.5) / ${CLOCK.bits}) * width)
+        const y = Math.round((at.y + at.scale * ${CLOCK.top + CLOCK.height / 2}) * width)
+        if (pixels[(y * width + x) * 4 + 1] > 127) second += 2 ** bit
+      }
+      return second
+    })`)
+
+  /** Distância do ao vivo, em segundos, do que está na tela. */
+  async function behind(app: PackagedApp, source: LiveOrigin, channel: string) {
+    const reads: number[] = []
+    for (let i = 0; i < 6; i++) {
+      reads.push(source.position(channel) - await onScreen(app))
+      await pause(250)
+    }
+    return Math.min(...reads)
+  }
+
+  /** O vídeo anda no ritmo do relógio e com quadros novos (25 por segundo). */
+  async function playing(app: PackagedApp) {
+    await expect(async () => {
+      const from = await moment(app)
+      await pause(1_000)
+      const to = await moment(app)
+      expect(to.state).toBe('visible')
+      expect(Math.abs((to.clock - from.clock) - (to.at - from.at))).toBeLessThan(0.3)
+      expect(to.frames - from.frames).toBeGreaterThan(15)
+    }).toPass({ timeout: 10_000 })
+  }
+
+  async function open(sound: boolean) {
+    const { args, env } = clean()
+    const app = await openPackagedApp(executablePath, `${backend}/app/`, args, env)
+    await app.renderer(`localStorage.setItem('iptv_muted', '${sound ? 0 : 1}'); location.reload()`)
+    return app
+  }
+
+  async function watch(app: PackagedApp, hash: string, card: RegExp) {
+    await app.withPage(async page => {
+      await expect(page.getByRole('main', { name: 'Biblioteca IPTV' })).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 })
+      await page.evaluate(to => { location.hash = to }, hash)
+      await page.getByRole('button', { name: card }).first().click()
+      await expect.poll(() => page.evaluate(() => (document.querySelector('video')?.currentTime ?? 0) > 1), { timeout: 30_000 }).toBe(true)
+    })
+    await playing(app)
+  }
+
+  /** Sai pelo botão da janela, fica fora e volta, conferindo a imagem nos três tempos. */
+  async function leave(app: PackagedApp, how: typeof exits[number], sound: boolean, keepsPlaying: boolean) {
+    await app.renderer(`window.electron.setMinimizeToTray(${how === 'bandeja'})`)
+    const before = await moment(app)
+    await app.renderer(`document.querySelector('[aria-label="${how === 'bandeja' ? 'Fechar' : 'Minimizar'} janela"]').click()`)
+    const away = { state: 'hidden', shown: false, minimized: how === 'minimizar', paused: !keepsPlaying }
+    // Sem esta prova o teste mediria uma janela aberta.
+    await expect.poll(() => moment(app), { timeout: 5_000 }).toMatchObject(away)
+    const start = await moment(app)
+    await pause(AWAY_MS)
+    const end = await moment(app)
+    // Só há som fora da tela se já havia antes de sair.
+    expect(end).toMatchObject({ ...away, audible: sound })
+    const ran = end.clock - start.clock
+    // O mesmo caminho do clique na bandeja e de abrir o app de novo: showMainWindow.
+    await app.main(`void electron.app.emit('second-instance', {}, [], '')`)
+    await expect.poll(() => moment(app), { timeout: 5_000 }).toMatchObject({
+      state: 'visible', shown: true, minimized: false, paused: false, muted: before.muted, volume: before.volume,
+    })
+    const back = await moment(app)
+    await playing(app)
+    return { ran, left: start.clock, away: end.at - start.at, framesAway: end.frames - start.frames,
+      jump: back.clock - end.clock, sinceReturn: back.at - end.at }
+  }
+
+  const report = (what: string, values: Record<string, number>) => {
+    const text = `${what}: ${Object.entries(values).map(([key, value]) => `${key} ${value.toFixed(2)}`).join(', ')}`
+    test.info().annotations.push({ type: 'segundo plano', description: text })
+    console.log(text)
+  }
+
+  for (const [name, sound, engine, keepsPlaying] of [
+    ['Canal Contínuo', true, 'hls', true],
+    // O Chromium pausa vídeo mudo fora da tela, e o hls.js acompanha a borda.
+    ['Canal Contínuo', false, 'hls', false],
+    // Pelo FFmpeg não há como voltar à borda: o player não deixa pausar.
+    ['Canal Convertido', false, 'native', true],
+  ] as const) {
+    test(`${name} ${sound ? 'com' : 'sem'} som volta perto do ao vivo`, async () => {
+      test.setTimeout(120_000)
+      const [source, channel] = engine === 'hls' ? [live, 'continuo'] : [liveOld, 'convertido']
+      const app = await open(sound)
+      try {
+        source.set(channel, 'on')
+        await watch(app, '#/live/esportes', new RegExp(`Assistir ${name}`))
+        expect((await moment(app)).engine).toBe(engine)
+        // Os controles somem da frente da faixa em 3 s. A saída do FFmpeg para uma
+        // vez perto dos 8 s de vídeo e perde 2,7 s, com a janela aberta ou não.
+        await expect.poll(async () => (await moment(app)).clock, { timeout: 20_000 }).toBeGreaterThan(engine === 'native' ? 12 : 5)
+        const lagBefore = await behind(app, source, channel)
+        for (const how of exits) {
+          const { ran, away, framesAway } = await leave(app, how, sound, keepsPlaying)
+          const lagBack = await behind(app, source, channel)
+          await pause(3_000)
+          const lagLater = await behind(app, source, channel)
+          report(`${name}, ${sound ? 'com' : 'sem'} som, ${how}`, { lagBefore, lagBack, lagLater, away, ran, framesAway })
+          if (keepsPlaying) expect(Math.abs(ran - away)).toBeLessThan(CLOCK_S)
+          // Contra o começo, e não contra a saída anterior: atraso que soma reprova.
+          for (const lag of [lagBack, lagLater]) expect(lag - lagBefore).toBeLessThan(keepsPlaying ? NEVER_STOPPED_S : REJOINED_S)
+        }
+      } finally {
+        await app.close()
+      }
+    })
+  }
+
+  for (const sound of [true, false]) {
+    test(`filme ${sound ? 'com som segue tocando' : 'sem som espera'} e volta no mesmo ponto`, async () => {
+      test.setTimeout(120_000)
+      const app = await open(sound)
+      try {
+        await watch(app, '#/cinema', /Filme Sintético/)
+        for (const how of exits) {
+          // Abaixo de 30 s o filme sai de "Continuar assistindo", por onde ele abre.
+          await app.renderer(`document.querySelector('video').currentTime = 32`)
+          await playing(app)
+          const { ran, left, away, framesAway, jump, sinceReturn } = await leave(app, how, sound, sound)
+          report(`Filme, ${sound ? 'com' : 'sem'} som, ${how}`, { left, away, ran, framesAway, jump, sinceReturn })
+          expect(Math.abs(ran - (sound ? away : 0))).toBeLessThan(CLOCK_S)
+          // Nem recomeça, nem salta: da volta em diante só anda o tempo que passou.
+          expect(jump).toBeGreaterThanOrEqual(0)
+          expect(jump - sinceReturn).toBeLessThan(CLOCK_S)
+        }
+      } finally {
+        await app.close()
+      }
+    })
   }
 })
