@@ -1,7 +1,7 @@
 ---
 id: ADD-21
 title: "AceStream e Usenet (NZB) como tipos de stream"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: ADD-00
 priority: Low
@@ -24,11 +24,12 @@ Dois tipos de stream que addons da comunidade devolvem e o contrato ainda não t
 ## Critérios de aceite
 
 - [x] Stream `acestream://` sintético toca com um motor de teste e aparece desabilitado sem ele. `apps/hub/e2e/acestream.spec.ts`.
-- [ ] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Gates do `AGENTS.md` para o que mudou, com exit code 0 visto. No CI do PR #338.
+- [x] Merge no `main` com o `CI ok` verde. PR #338.
 
 ## Notas
 
 - 2026-12-29: primeira entrega, no Hub e na PWA. Nada foi conferido contra um
   motor AceStream nem contra conta TorBox ou Premiumize reais. O app Android
   ainda não chama o resolvedor: mostra a fonte como indisponível, com o motivo.
+  Essa parte segue na ADD-07, que é a dona do resolvedor no app.
