@@ -1634,6 +1634,6 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Causa confirmada: a exclusão só marcava a fonte em uso, e a marca de exclusão
   não leva a lista de fontes.
 - Correção (2026-12-29): a exclusão marca todas as entradas ligadas ao título, nos
-  dois sentidos, com data acima da mais nova. Regressão em `library.test.ts`,
-  "tira o título da lista por qualquer fonte, com data acima de todas, e não mexe
+  dois sentidos, cada uma com data acima da sua. Regressão em `library.test.ts`,
+  "tira o título da lista por qualquer fonte, cada uma com data acima da sua, e não mexe
   nos outros".
