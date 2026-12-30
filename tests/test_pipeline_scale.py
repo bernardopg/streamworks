@@ -98,6 +98,10 @@ def test_scale_schedule_is_separate_from_pr():
     assert '--vod "$VOD"' in step["run"]
     scheduled = re.search(r"\|\| '(\d+)'", step["env"]["VOD"])
     assert scheduled is not None and int(scheduled[1]) >= 1200000
+    # O daily real passa de 170 mil canais; mil não provam o limite de 1 GiB.
+    assert '--live "$LIVE"' in step["run"]
+    live = re.search(r"\|\| '(\d+)'", step["env"]["LIVE"])
+    assert live is not None and int(live[1]) >= 180000
     artifact = job["steps"][-1]
     assert artifact["if"] == "always()"
     assert artifact["with"]["path"] == "coverage/pipeline-scale.jsonl"
