@@ -73,6 +73,21 @@ endpoint só existe na Control Room e não sai pelo gateway. Gravar a credencial
 de playlist pela interface não altera o gateway nem esses links: atualize o
 ambiente por canal privado e recrie o serviço.
 
+`GET /api/config/gui_settings` troca por `***` o que é credencial nos endereços:
+o token de `/p/<token>/` da playlist remota, o `usuário:senha@` do proxy e os
+valores da consulta. Salvar com `***` no lugar mantém o valor gravado; para
+trocar o endereço, escreva-o completo. O histórico (`audit=1`) mostra `••••` no
+lugar de toda URL, e os relatórios do fetch gravam a URL da fonte sem a senha.
+
+O token do bot gravado pela interface também vale para os avisos dos jobs
+(`tools/ci/notify_telegram.sh`) e para o alarme de frescor. O do TMDB vale no
+próximo run, daily ou VOD, e na próxima ficha de um título de lista.
+
+O teste `tests/test_secret_sweep.py` grava um valor sentinela em cada lugar que
+guarda credencial e o procura em todas as rotas GET, nos erros das rotas de
+escrita, no log, no diagnóstico e nos relatórios. Rota nova com parâmetro precisa
+de um exemplo em `samples()`.
+
 Consulte `/api/config-items?kind=runtime-settings&audit=1` ou
 `/api/config-items?kind=secrets&audit=1`. A auditoria de credenciais registra
 somente “definido” ou “ausente” antes e depois de cada operação.

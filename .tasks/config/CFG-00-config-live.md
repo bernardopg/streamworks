@@ -8,7 +8,7 @@ milestone: M6
 sprint: S09
 tags: [epic, config, hub, backend]
 related_tasks: [CFG-01, CFG-07]
-last_updated: 2026-12-09
+last_updated: 2026-12-29
 ---
 ## Descrição
 
@@ -30,6 +30,11 @@ Ajustes) já está no `main`.
 
 ## Critérios de aceite
 
-- [ ] Todas as filhas `Done`.
-- [ ] Mudar uma chave, fonte ou host pela UI vale no próximo request, comando do bot e run, sem deploy.
+- [x] Todas as filhas `Done`.
+- [x] Mudar uma chave, fonte ou host pela UI vale no próximo request, comando do bot e run, sem deploy.
 - [ ] Nenhum segredo em API, log ou HTML.
+
+## Notas
+
+- 2026-12-29, recarga: `tests/test_live_reload.py` sobe a Control Room, o bot (Telegram falso) e o `run_pipeline_remote.sh` em processos separados, muda uma chave, uma fonte e um host pela API e confere o próximo pedido, comando e run sem reiniciar nada. Quatro defeitos corrigidos, em [BUGS.md](../testing/BUGS.md): o timeout da 1ª passagem salvo derrubava o run, o VOD ignorava a interface, os avisos usavam o token antigo do bot e as capas das listas não viam a chave do TMDB.
+- 2026-12-29, segredos: `tests/test_secret_sweep.py` põe um sentinela em cada credencial e varre as rotas GET da Control Room e do gateway, os erros das rotas de escrita, o log, o diagnóstico, os relatórios e a auditoria. Três vazamentos corrigidos: senha da fonte nos relatórios e em `/api/stats`, token da playlist remota em `/api/config/gui_settings` e URL no histórico. O critério segue aberto por um ponto: o editor de fontes recebe a URL com a senha (`/api/config/sources` e `/api/config-items`), e mascarar ou exigir o token de controle ali é decisão do dono.
