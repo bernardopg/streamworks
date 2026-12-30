@@ -40,7 +40,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Segurança
 
-- Hub: o empacotador usa as versões corrigidas de `tar` (8.2.1) e `minimatch` (11.0.25). O app instalado não leva nenhuma das duas.
+- Hub: o empacotador usa as versões corrigidas de `tar` (8.2.3) e `minimatch` (11.0.25). O app instalado não leva nenhuma das duas.
 - Android: ferramentas de lint e de medição do módulo de benchmark usam versões corrigidas de Bouncy Castle, Guava, Wire, Commons Lang e HttpClient. Nenhuma delas vai para o APK.
 
 ## [1.28.0] - 2026-12-28

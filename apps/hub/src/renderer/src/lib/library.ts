@@ -542,13 +542,13 @@ export function saveVodProgress(
   } else if (position < VOD_RESUME_MIN_SECONDS) {
     // Rever o começo de um título assistido não o desmarca.
     if (!known || known.deleted || known.finished) return state
-    // A exclusão vale para o título: marca cada fonte e passa da data de todas,
-    // senão a mais nova traria o título de volta.
-    const ids = sameTitle(state, known.channel)
-    const deletedAt = Math.max(updatedAt, ...ids.map(id => state.vodProgress[id].updatedAt + 1))
-    const removed = Object.fromEntries(ids.map(id => [id, {
-      channel: state.vodProgress[id].channel, position: 0, duration: 0, updatedAt: deletedAt, deleted: true,
-    }]))
+    // A exclusão vale para o título: cada fonte passa da própria data, senão a
+    // mais nova o traria de volta. Uma data só para todas não serve: o servidor
+    // corta a que está muito no futuro, e com ela cairia a das outras.
+    const removed = Object.fromEntries(sameTitle(state, known.channel).map(id => {
+      const { channel: saved, updatedAt: last } = state.vodProgress[id]
+      return [id, { channel: saved, position: 0, duration: 0, updatedAt: Math.max(now, last + 1), deleted: true }]
+    }))
     return { ...state, vodProgress: prune({ ...state.vodProgress, ...removed }) }
   } else {
     entry = { channel, position, duration, updatedAt }
