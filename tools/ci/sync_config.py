@@ -21,9 +21,13 @@ from __future__ import annotations
 
 import argparse
 import os
-import shutil
-import tempfile
+import sys
+from contextlib import nullcontext
 from pathlib import Path
+
+# Rodam avulsas, fora do pacote: a trava é a mesma dos outros escritores.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+import runtime_config  # noqa: E402
 
 TOOLS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TOOLS_DIR.parent.parent
@@ -74,23 +78,6 @@ def parse_blocked(path: Path) -> tuple[list[str], dict[str, str]]:
     return header, entries
 
 
-def atomic_write(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(
-        dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp"
-    )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(content)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-
-
 def sync_blocked(repo_path: Path, live_path: Path, apply: bool) -> dict:
     repo_header, repo_entries = parse_blocked(repo_path)
     _, live_entries = parse_blocked(live_path)
@@ -116,8 +103,8 @@ def sync_blocked(repo_path: Path, live_path: Path, apply: bool) -> dict:
     live_current = live_path.read_text(encoding="utf-8") if live_path.exists() else ""
     changed = (repo_current != body) or (live_current != body)
     if apply and changed:
-        atomic_write(repo_path, body)
-        atomic_write(live_path, body)
+        runtime_config.replace(repo_path, body)
+        runtime_config.replace(live_path, body)
     return {
         "repo_hosts": len(repo_entries),
         "live_hosts": len(live_entries),
@@ -169,9 +156,10 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"repo: {repo_dir}")
     print(f"vivo: {live_dir}")
-    blocked = sync_blocked(
-        repo_dir / "blocked_hosts.txt", live_dir / "blocked_hosts.txt", args.apply
-    )
+    with runtime_config.locked(live_dir) if args.apply else nullcontext():
+        blocked = sync_blocked(
+            repo_dir / "blocked_hosts.txt", live_dir / "blocked_hosts.txt", args.apply
+        )
     print(
         f"blocked_hosts: repo={blocked['repo_hosts']} vivo={blocked['live_hosts']} "
         f"unido={blocked['merged_hosts']} conflitos={len(blocked['conflicts'])} "
@@ -196,8 +184,8 @@ def main(argv: list[str] | None = None) -> int:
         live_path = live_dir / "sources.txt"
         repo_path = repo_dir / "sources.txt"
         backup = repo_path.with_suffix(".txt.bak")
-        shutil.copy2(repo_path, backup)
-        shutil.copy2(live_path, repo_path)
+        runtime_config.backup(repo_path)
+        runtime_config.replace(repo_path, live_path.read_bytes())
         print(f"  -> vivo copiado para repo (backup em {backup})")
     elif only_live or only_repo or status_flips:
         print(

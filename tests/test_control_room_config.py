@@ -167,6 +167,23 @@ def test_gui_settings_refuses_ambiguous_lists(config_env, edit):
     assert path.read_bytes() == before
 
 
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        ("u:SENTINELA@h.test:8080/", "***@h.test:8080/"),
+        ("SENTINELA@h.test:8080", "***@h.test:8080"),
+        ("http://h.test?pass=x@SENTINELA", "http://h.test?pass=***"),
+        ("http://h.test/p/SENTINELA/x#SENTINELA", "http://h.test/p/***/x#***"),
+        ("http://h.test/x|User-Agent=SENTINELA", "http://h.test/x|User-Agent=***"),
+    ],
+)
+def test_gui_settings_hides_any_form_of_credential(config_env, value, shown):
+    path, content = _gui(config_env, {"proxy": {"http_proxy": value}})
+    assert content == {"proxy": {"http_proxy": shown}}
+    assert crs._save_config("gui_settings", content)["ok"]
+    assert json.loads(path.read_text())["proxy"]["http_proxy"] == value
+
+
 def test_gui_settings_refuses_a_swap_between_equal_masks(config_env):
     urls = ["http://ana:um@px.test", "http://bia:dois@px.test"]
     _path, shown = _gui(config_env, {"urls": urls})
@@ -219,7 +236,7 @@ def test_an_interrupted_save_keeps_the_previous_file(config_env, monkeypatch):
     def broken(_source, _target):
         raise OSError("disco cheio")
 
-    monkeypatch.setattr(crs.config_entities.os, "replace", broken)
+    monkeypatch.setattr(crs.runtime_config.os, "replace", broken)
     with pytest.raises(OSError, match="disco cheio"):
         crs._save_config("gui_settings", shown)
     assert path.read_bytes() == before

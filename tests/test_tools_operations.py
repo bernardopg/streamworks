@@ -196,7 +196,7 @@ def test_sync_live_backup(tmp_path, monkeypatch, capsys):
     assert (repo / "sources.txt").read_bytes() == (live / "sources.txt").read_bytes()
     assert not (repo / "epgs.txt").exists()
     with pytest.raises(OSError):
-        sync_config.atomic_write(repo, "fail")
+        sync_config.runtime_config.replace(repo, "fail")
     assert not list(tmp_path.glob(".repo.*.tmp"))
 
 

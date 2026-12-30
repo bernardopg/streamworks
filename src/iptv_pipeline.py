@@ -52,6 +52,7 @@ from typing import (
     Iterable,
     Iterator,
     Mapping,
+    ParamSpec,
     TextIO,
     TypeVar,
     cast,
@@ -110,6 +111,7 @@ import channel_reference
 import addon_fetch
 import fast_pluto
 import publish_guard
+import runtime_config
 from public_url import public_text, public_url
 from notice_slates import is_slate_detail
 from daily_network import DailyNetwork
@@ -3072,16 +3074,17 @@ def apply_dead_fetch_archive(
     today = date or today_str()
     reasons = {str(item["line"]): str(item["reason"]) for item in suggestions}
     sources_path = CONFIG_DIR / "sources.txt"
-    lines = sources_path.read_text(encoding="utf-8").splitlines()
     archived = 0
-    for index, line in enumerate(lines):
-        reason = reasons.get(line)
-        if reason is None:
-            continue
-        lines[index] = f"# [fetch {reason} {today}] {line}"
-        archived += 1
-    if archived:
-        sources_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with runtime_config.locked(CONFIG_DIR):
+        lines = sources_path.read_text(encoding="utf-8").splitlines()
+        for index, line in enumerate(lines):
+            reason = reasons.get(line)
+            if reason is None:
+                continue
+            lines[index] = f"# [fetch {reason} {today}] {line}"
+            archived += 1
+        if archived:
+            runtime_config.replace(sources_path, "\n".join(lines) + "\n")
     return archived
 
 
@@ -3104,7 +3107,6 @@ def apply_quarantine(
     if any(item.get("file") == vod_sources.VOD for item in suggestions):
         return vod_sources.quarantine(suggestions, today)
     sources_path = CONFIG_DIR / "sources.txt"
-    lines = sources_path.read_text(encoding="utf-8").splitlines()
 
     def names(item: dict[str, object]) -> list[str]:
         return [
@@ -3138,20 +3140,24 @@ def apply_quarantine(
     )
     by_line = {s["line"]: s for s in accepted}
     applied = 0
-    new_lines: list[str] = []
-    for line in lines:
-        info = by_line.get(line)
-        if info is not None:
-            rescued = rescue_of(info)["rescued"]
-            new_lines.append(
-                f"# {line} (quarentena: {_coerce_float(info['success_rate']):.0f}% "
-                f"valido, cofre {rescued} {today})"
-            )
-            applied += 1
-        else:
-            new_lines.append(line)
-    if applied:
-        sources_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    # O resgate acima demora: o arquivo é lido só agora, já com a trava, para
+    # não devolver a versão anterior a uma edição feita nesse meio-tempo.
+    with runtime_config.locked(CONFIG_DIR):
+        new_lines: list[str] = []
+        for line in sources_path.read_text(encoding="utf-8").splitlines():
+            info = by_line.get(line)
+            if info is not None:
+                rescued = rescue_of(info)["rescued"]
+                new_lines.append(
+                    f"# {line} (quarentena: "
+                    f"{_coerce_float(info['success_rate']):.0f}% "
+                    f"valido, cofre {rescued} {today})"
+                )
+                applied += 1
+            else:
+                new_lines.append(line)
+        if applied:
+            runtime_config.replace(sources_path, "\n".join(new_lines) + "\n")
     return applied
 
 
@@ -3513,6 +3519,22 @@ def suggest_collapsed_hosts(
     return suggestions
 
 
+P = ParamSpec("P")
+R = TypeVar("R")
+
+
+def _config_writer(function: Callable[P, R]) -> Callable[P, R]:
+    """Lê e regrava ``config/`` sob a trava comum a todos os escritores."""
+
+    @functools.wraps(function)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        with runtime_config.locked(CONFIG_DIR):
+            return function(*args, **kwargs)
+
+    return wrapper
+
+
+@_config_writer
 def apply_blocked_hosts(
     suggestions: list[dict[str, object]], ttl_days: int | None = None
 ) -> int:
@@ -3549,31 +3571,14 @@ def apply_blocked_hosts(
     existing = blocked_file.read_text(encoding="utf-8") if blocked_file.exists() else ""
     if existing and not existing.endswith("\n"):
         existing += "\n"
-    blocked_file.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        "w",
-        encoding="utf-8",
-        dir=blocked_file.parent,
-        prefix=f".{blocked_file.name}.",
-        suffix=".tmp",
-        delete=False,
-    ) as fh:
-        temporary = Path(fh.name)
-        fh.write(existing + "\n".join(lines) + "\n")
-        fh.flush()
-        os.fsync(fh.fileno())
-    try:
-        if blocked_file.exists():
-            temporary.chmod(blocked_file.stat().st_mode & 0o777)
-        os.replace(temporary, blocked_file)
-    finally:
-        temporary.unlink(missing_ok=True)
+    runtime_config.replace(blocked_file, existing + "\n".join(lines) + "\n")
     return len(lines)
 
 
 _BLOCKED_EXPIRY_RE = re.compile(r"expira\s+(\d{4}-\d{2}-\d{2})")
 
 
+@_config_writer
 def expire_blocked_hosts(today: str | None = None) -> list[str]:
     """F2: remove de ``blocked_hosts.txt`` linhas auto cujo ``expira`` já passou.
 
@@ -3600,47 +3605,16 @@ def expire_blocked_hosts(today: str | None = None) -> list[str]:
         kept.append(line)
     if not changed:
         return []
-    with tempfile.NamedTemporaryFile(
-        "w",
-        encoding="utf-8",
-        dir=blocked_file.parent,
-        prefix=f".{blocked_file.name}.",
-        suffix=".tmp",
-        delete=False,
-    ) as fh:
-        temporary = Path(fh.name)
-        fh.write("\n".join(kept) + ("\n" if kept else ""))
-        fh.flush()
-        os.fsync(fh.fileno())
-    try:
-        temporary.chmod(blocked_file.stat().st_mode & 0o777)
-        os.replace(temporary, blocked_file)
-    finally:
-        temporary.unlink(missing_ok=True)
+    _write_blocklist(blocked_file, kept)
     return reopened
 
 
 def _write_blocklist(blocked_file: Path, lines: list[str]) -> None:
     """Regrava ``blocked_hosts.txt`` de forma atômica, preservando a permissão."""
-    with tempfile.NamedTemporaryFile(
-        "w",
-        encoding="utf-8",
-        dir=blocked_file.parent,
-        prefix=f".{blocked_file.name}.",
-        suffix=".tmp",
-        delete=False,
-    ) as fh:
-        temporary = Path(fh.name)
-        fh.write("\n".join(lines) + ("\n" if lines else ""))
-        fh.flush()
-        os.fsync(fh.fileno())
-    try:
-        temporary.chmod(blocked_file.stat().st_mode & 0o777)
-        os.replace(temporary, blocked_file)
-    finally:
-        temporary.unlink(missing_ok=True)
+    runtime_config.replace(blocked_file, "\n".join(lines) + ("\n" if lines else ""))
 
 
+@_config_writer
 def stamp_blocked_hosts_ttl(
     days: int, *, apply: bool = False, today: str | None = None
 ) -> list[dict[str, str]]:
@@ -4003,6 +3977,7 @@ def stream_vault_unretire(source: str, date: str | None = None) -> dict[str, int
     return {"revived": revived, "released": released}
 
 
+@_config_writer
 def apply_revival(
     candidates: list[dict[str, object]],
     date: str | None = None,
@@ -4053,7 +4028,7 @@ def apply_revival(
         else:
             new_lines.append(line)
     if applied:
-        sources_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+        runtime_config.replace(sources_path, "\n".join(new_lines) + "\n")
         # A fonte volta a entregar os streams; a cópia do cofre sai. Só das
         # reativadas: a recusada segue fora do fetch e o cofre a cobre.
         release_sources_from_vault(
@@ -7383,7 +7358,7 @@ def _record_rendered_structure(playlist: Path) -> None:
                         run,
                         str(cached.get("run_id", "")),
                         str(cached.get("ref", "")),
-                        source.url,
+                        source_url_ref(source.url),
                         expected_count=cached["count"],
                     )
                 ):
@@ -7411,7 +7386,7 @@ def _record_rendered_structure(playlist: Path) -> None:
                         "digest": digest,
                         "signature": signature,
                         "run_id": run.run_id,
-                        "ref": source.url,
+                        "ref": source_url_ref(source.url),
                         "count": count,
                     },
                 )

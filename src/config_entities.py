@@ -29,12 +29,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
-import tempfile
+import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any, Mapping
 from urllib.parse import urlparse
 
@@ -44,8 +44,6 @@ from public_url import public_field, restore_field
 
 _SPEC_KINDS = ("epgs", "discovery_seeds", "vod_sources")
 _NEW_LISTS = (*_SPEC_KINDS, "logo_aliases")
-#: A mesma trava de quem grava o arquivo inteiro na Control Room.
-_WRITE_LOCK = runtime_config.write_lock
 FILES = {
     **{kind: f"{kind}.txt" for kind in _NEW_LISTS},
     "sources": "sources.txt",
@@ -222,7 +220,9 @@ def _format_source(fields: Mapping[str, str], state: str, reason: str) -> str:
     return line if state == "active" else f"# {line}"
 
 
-def _validate_source(fields: Mapping[str, str]) -> dict[str, str]:
+def _validate_source(
+    fields: Mapping[str, str], previous: Mapping[str, str] | None = None
+) -> dict[str, str]:
     name = str(fields.get("name", "")).strip()
     url = str(fields.get("url", "")).strip()
     group = str(fields.get("group", "")).strip() or "ungrouped"
@@ -235,7 +235,7 @@ def _validate_source(fields: Mapping[str, str]) -> dict[str, str]:
         parsed = urlparse(url)
         hostname = parsed.hostname
     except ValueError as exc:  # "http://[x": IPv6 malformado
-        raise ConfigItemError(f"URL inválida: {exc}") from exc
+        raise ConfigItemError("URL inválida") from exc
     if parsed.scheme not in ("http", "https") or not hostname:
         raise ConfigItemError("a URL precisa começar com http:// ou https://")
     # Host exato: "github.com" como substring casaria também
@@ -247,7 +247,8 @@ def _validate_source(fields: Mapping[str, str]) -> dict[str, str]:
     for label, value in (("url", url), ("grupo", group), ("notas", notes)):
         if "|" in value or _breaks_line(value):
             raise ConfigItemError(f"{label} não pode conter '|' nem quebra de linha")
-    if not re.fullmatch(r"[A-Za-z0-9_./-]+", group):
+    kept = previous is not None and previous.get("group") == fields.get("group")
+    if not kept and not re.fullmatch(r"[A-Za-z0-9_./-]+", group):
         raise ConfigItemError("grupo inválido: use o formato country/br/community")
     return {"name": name, "url": url, "group": group, "notes": notes}
 
@@ -395,7 +396,7 @@ def _parse_spec(line: str, number: int) -> Item | None:
 def _validate_spec(
     fields: Mapping[str, str], previous: Mapping[str, str] | None = None
 ) -> dict[str, str]:
-    clean = _validate_source(fields)
+    clean = _validate_source(fields, previous)
     # A validação de fonte compacta espaços internos. Uma alteração no
     # grupo não deve modificar a descrição original, mesmo com notas de estado.
     if previous and previous.get("notes") == fields.get("notes"):
@@ -495,12 +496,19 @@ def parse_items(kind: str, lines: list[str]) -> list[Item]:
 
 # --- Auditoria --------------------------------------------------------------------
 def _audit(data_dir: Path | None, record: dict[str, Any]) -> None:
+    """Uma linha no histórico. Ele guarda a URL completa: só o dono lê."""
     if data_dir is None:
         return
-    data_dir.mkdir(parents=True, exist_ok=True)
     record = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **record}
-    with (data_dir / AUDIT_FILE).open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+    runtime_config.append_private(
+        data_dir / AUDIT_FILE, json.dumps(record, ensure_ascii=False) + "\n"
+    )
+
+
+def protect_copies(config_dir: Path, data_dir: Path) -> None:
+    """Fecha o histórico e os ``.bak`` que versões anteriores deixaram abertos."""
+    for path in (data_dir / AUDIT_FILE, *config_dir.glob("*.bak")):
+        runtime_config.make_private(path)
 
 
 def read_audit(data_dir: Path, kind: str = "", limit: int = 100) -> list[dict]:
@@ -522,19 +530,19 @@ def read_audit(data_dir: Path, kind: str = "", limit: int = 100) -> list[dict]:
 def public_audit(data_dir: Path, kind: str = "") -> list[dict]:
     """O histórico para a API: URL de fonte pode levar credencial no caminho."""
 
-    def hide(state: object) -> object:
+    def hide(record_kind: str, state: object) -> object:
         if not isinstance(state, dict):
             return state
         return {
             key: "••••" if isinstance(value, str) and "://" in value else value
-            for key, value in state.items()
+            for key, value in public_item(record_kind, state).items()
         }
 
     return [
         {
             **record,
-            "before": hide(record.get("before")),
-            "after": hide(record.get("after")),
+            "before": hide(str(record.get("kind")), record.get("before")),
+            "after": hide(str(record.get("kind")), record.get("after")),
         }
         for record in read_audit(data_dir, kind)
     ]
@@ -599,17 +607,18 @@ def list_items(
 
 # --- Escrita -------------------------------------------------------------------------
 def _write_lines(path: Path, lines: list[str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        path.with_suffix(path.suffix + ".bak").write_bytes(path.read_bytes())
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
-            handle.writelines(lines)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    runtime_config.backup(path)
+    runtime_config.replace(path, "".join(lines))
+
+
+def _validate(
+    kind: str, fields: Mapping[str, str], previous: Mapping[str, str] | None
+) -> dict[str, str]:
+    if kind in _SPEC_KINDS:
+        return _validate_spec(fields, previous)
+    if kind == "sources":
+        return _validate_source(fields, previous)
+    return _VALIDATORS[kind](fields)
 
 
 def _find(items: list[Item], item_id: str) -> Item:
@@ -660,23 +669,41 @@ def apply(
     *,
     data_dir: Path | None = None,
     actor: str = "ui",
+    replayed: bool = False,
 ) -> dict[str, Any]:
-    with _WRITE_LOCK:
-        return _apply(kind, config_dir, payload, data_dir=data_dir, actor=actor)[0]
+    """``replayed``: outra máquina já validou e aplicou esta operação."""
+    with runtime_config.locked(config_dir):
+        result, _operation = _apply(
+            kind,
+            config_dir,
+            payload,
+            data_dir=data_dir,
+            actor=actor,
+            trusted=replayed,
+        )
+        return result
 
 
 def apply_public(
-    kind: str, config_dir: Path, payload: Mapping[str, Any], *, data_dir: Path
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Escrita da interface: ``(resposta sem credencial, operação completa)``.
+    kind: str,
+    config_dir: Path,
+    payload: Mapping[str, Any],
+    *,
+    data_dir: Path,
+    record: Callable[[Path, str, Mapping[str, Any]], object],
+) -> dict[str, Any]:
+    """Escrita da interface: a resposta sai sem credencial.
 
-    A operação leva os valores repostos, para a máquina dos jobs repeti-la.
+    ``record`` recebe a operação com os valores repostos, para a máquina dos
+    jobs repeti-la. Roda ainda com a trava: fora dela, outra edição podia ser
+    anotada antes desta, e a máquina dos jobs terminava com o valor antigo.
     """
-    with _WRITE_LOCK:
+    with runtime_config.locked(config_dir):
         result, operation = _apply(kind, config_dir, payload, data_dir=data_dir)
+        record(data_dir, kind, operation)
     if result["item"] is not None:
         result = {**result, "item": public_item(kind, result["item"])}
-    return result, operation
+    return result
 
 
 def _fields_of(state: Mapping[str, Any]) -> dict[str, str]:
@@ -686,38 +713,52 @@ def _fields_of(state: Mapping[str, Any]) -> dict[str, str]:
 
 
 def _undo(
-    kind: str, items: list[Item], data_dir: Path | None, item_id: str
+    kind: str, items: list[Item], data_dir: Path | None, item_id: str, op: str
 ) -> dict[str, Any]:
-    """A operação que desfaz a última exclusão ou edição registrada do item."""
+    """A operação que desfaz a última exclusão ou edição registrada do item.
+
+    A busca para na primeira inclusão, exclusão ou edição do item: o que veio
+    antes é de outra vida dele. ``op`` é o que a escrita devolveu, e garante que
+    se desfaz aquela alteração, e não outra feita depois.
+    """
     current = next((item for item in items if item.id == item_id), None)
+    refused = ConfigItemError(f"nada a desfazer para este item: {item_id}")
     records = read_audit(data_dir, kind, limit=100_000) if data_dir else []
     for record in records:
-        before, after = record.get("before"), record.get("after")
-        if not isinstance(before, dict):
+        action, before, after = (record.get(k) for k in ("action", "before", "after"))
+        ids = {record.get("id")} | {
+            state.get("id") for state in (before, after) if isinstance(state, dict)
+        }
+        if item_id not in ids or action not in ("add", "update", "delete"):
             continue
+        if action == "add" or not isinstance(before, dict):
+            raise refused
+        if op and record.get("op") != op:
+            raise ConfigItemError("houve outra alteração neste item depois desta")
         fields = _fields_of(before)
-        if current is None:
-            if record.get("action") == "delete" and record.get("id") == item_id:
-                state = str(before.get("state", ""))
-                reason = str(before.get("reason", "")) if state == "quarantine" else ""
-                return {
-                    "action": "add",
-                    "fields": fields,
-                    "state": state,
-                    "reason": reason,
-                }
-        elif (
-            record.get("action") == "update"
-            and isinstance(after, dict)
-            and after.get("id") == item_id
+        if action == "delete":
+            if current is not None or record.get("id") != item_id:
+                raise refused
+            state = str(before.get("state", ""))
+            reason = str(before.get("reason", "")) if state == "quarantine" else ""
+            return {
+                "action": "add",
+                "fields": fields,
+                "state": state,
+                "reason": reason,
+            }
+        if current is None or not isinstance(after, dict) or after.get("id") != item_id:
+            raise refused
+        # O motivo de um host muda com o estado, que tem o próprio "Desfazer".
+        free = {"note", "expires", "streams"}
+        if any(
+            str(after.get(key, "")) != value
+            for key, value in current.fields.items()
+            if key not in free
         ):
-            if any(
-                str(after.get(key, "")) != current.fields.get(key, "")
-                for key in ("url", "mirror")
-            ):
-                raise ConfigItemError("o item mudou depois desta edição")
-            return {"action": "update", "id": item_id, "fields": fields}
-    raise ConfigItemError(f"nada a desfazer para este item: {item_id}")
+            raise ConfigItemError("o item mudou depois desta edição")
+        return {"action": "update", "id": item_id, "fields": fields}
+    raise refused
 
 
 def _apply(
@@ -727,11 +768,13 @@ def _apply(
     *,
     data_dir: Path | None = None,
     actor: str = "ui",
+    trusted: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Executa uma operação de item; devolve o resultado e a operação completa.
 
     ``payload["action"]``: ``add``, ``update``, ``state``, ``delete`` ou
-    ``restore``, que desfaz a última exclusão ou edição do ``id``.
+    ``restore``, que desfaz a última exclusão ou edição do ``id``. ``trusted``
+    aceita o texto livre que um item antigo já tinha nas colunas opcionais.
     """
     _check_kind(kind)
     action = str(payload.get("action", "")).strip()
@@ -743,11 +786,18 @@ def _apply(
         raise ConfigItemError("revisão desatualizada, recarregue a lista")
     undoing = action == "restore"
     if undoing:
-        payload = _undo(kind, items, data_dir, str(payload.get("id", "")))
+        payload = _undo(
+            kind,
+            items,
+            data_dir,
+            str(payload.get("id", "")),
+            str(payload.get("op") or ""),
+        )
         action = payload["action"]
+    trusted = trusted or undoing
     raw_fields = payload.get("fields")
     fields_in: Mapping[str, Any] = raw_fields if isinstance(raw_fields, Mapping) else {}
-    if fields_in and not undoing and kind != "filters":
+    if fields_in and not trusted and kind != "filters":
         stored = (
             _find(items, str(payload.get("id", ""))).fields
             if action == "update"
@@ -774,12 +824,7 @@ def _apply(
     before: dict[str, Any] | None = None
 
     if action == "add":
-        # Item antigo restaurado mantém o texto livre que já tinha nas colunas.
-        fields = (
-            _validate_spec(fields_in, fields_in)
-            if undoing and kind in _SPEC_KINDS
-            else _VALIDATORS[kind](fields_in)
-        )
+        fields = _validate(kind, fields_in, fields_in if trusted else None)
         _check_duplicates(kind, items, fields, None)
         _check_other_schedule(kind, config_dir, fields)
         state = state or _DEFAULT_STATE[kind]
@@ -822,11 +867,7 @@ def _apply(
             merged = {**item.fields, **{k: str(v) for k, v in fields_in.items()}}
             # Algumas seeds antigas têm texto livre nas colunas opcionais.
             # Não force a correção delas ao editar outro campo.
-            fields = (
-                _validate_spec(merged, item.fields)
-                if kind in _SPEC_KINDS
-                else _VALIDATORS[kind](merged)
-            )
+            fields = _validate(kind, merged, merged if trusted else item.fields)
             _check_duplicates(kind, items, fields, item)
             if fields.get("url") != item.fields.get("url"):
                 _check_other_schedule(kind, config_dir, fields)
@@ -881,6 +922,7 @@ def _apply(
     _write_lines(path, lines)
     after_items = parse_items(kind, lines)
     after = next((i.to_json() for i in after_items if i.id == item_id), None)
+    op = secrets.token_hex(8)
     _audit(
         data_dir,
         {
@@ -890,6 +932,7 @@ def _apply(
             "actor": actor,
             "before": before,
             "after": after,
+            "op": op,
         },
     )
     return {
@@ -897,6 +940,7 @@ def _apply(
         "kind": kind,
         "action": action,
         "id": item_id,
+        "op": op,
         "item": after,
         "revision": _revision(lines),
     }, operation

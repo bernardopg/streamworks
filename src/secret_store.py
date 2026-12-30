@@ -154,7 +154,7 @@ def change(config_dir: Path, data: dict) -> dict:
             "error": "Informe uma credencial válida, sem quebras de linha.",
         }
     path = path_for(config_dir)
-    with runtime_config.write_lock:
+    with runtime_config.locked(config_dir):
         raw = runtime_config.read(path, strict=True)
         runtime_config.write(
             path,

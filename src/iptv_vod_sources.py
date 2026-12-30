@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import config_entities
+import runtime_config
 import iptv_pipeline as p
 from iptv_source_triage import url_fingerprint
 
@@ -96,9 +97,7 @@ def fresh(item: Mapping[str, Any]) -> bool:
 
 
 def _write(path: Path, data: str) -> None:
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as fh:
-        fh.write(data.encode())
-    Path(fh.name).replace(path)
+    runtime_config.replace(path, data)
 
 
 def _root() -> Path:
@@ -333,29 +332,33 @@ def _migrate(apply: bool) -> dict[str, Any]:
         return result
     if added:
         _stage(added, by_id)
-    if _text(src) != before or _text(dst) != original:
-        raise ValueError("configuração alterada durante a migração")
-    if added:
-        backup = Path(tempfile.mkdtemp(prefix="backup-", dir=_root()))
-        _write(backup / LINEAR, before)
-        _write(backup / VOD, original)
-        p.atomic_write_json(
-            pending,
-            {
-                "source": revision_before,
-                "destination": url_fingerprint(target),
-            },
+    # A coleta acima demora e fica fora da trava; a conferência, dentro.
+    with runtime_config.locked(p.CONFIG_DIR):
+        if _text(src) != before or _text(dst) != original:
+            raise ValueError("configuração alterada durante a migração")
+        if added:
+            backup = Path(tempfile.mkdtemp(prefix="backup-", dir=_root()))
+            _write(backup / LINEAR, before)
+            _write(backup / VOD, original)
+            p.atomic_write_json(
+                pending,
+                {
+                    "source": revision_before,
+                    "destination": url_fingerprint(target),
+                },
+            )
+            _write(dst, target)
+        if _text(src) != before or _text(dst) != target:
+            raise ValueError("configuração alterada durante a transferência")
+        _write(
+            src,
+            "".join(
+                line
+                for line in before.splitlines(keepends=True)
+                if line not in selected
+            ),
         )
-        _write(dst, target)
-    if _text(src) != before or _text(dst) != target:
-        raise ValueError("configuração alterada durante a transferência")
-    _write(
-        src,
-        "".join(
-            line for line in before.splitlines(keepends=True) if line not in selected
-        ),
-    )
-    pending.unlink(missing_ok=True)
+        pending.unlink(missing_ok=True)
     return result
 
 

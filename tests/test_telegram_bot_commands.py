@@ -371,7 +371,7 @@ def test_api_send_shell_and_locked_cli_helpers(bot, monkeypatch) -> None:
     assert bot._command_output(CommandResult()) == "sem saída"
     line = '{"line": "a|https://u:senha@h.test/l?pass=senha|g"}'
     shown = bot._command_output(CommandResult(stdout=line), limit=30)
-    assert "senha" not in shown and shown.endswith('?pass=***|g"}')
+    assert "senha" not in shown and shown.endswith("?pass=***|***")
 
 
 @pytest.mark.parametrize(
