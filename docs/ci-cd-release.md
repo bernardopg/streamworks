@@ -520,9 +520,10 @@ GitHub o grafo resolvido do Gradle a cada push no `main`, então dependência
 transitiva do Android também gera alerta do Dependabot.
 
 O `apps/hub/package.json` usa `overrides` aninhados para forçar
-`minimatch@^11.0.8` dentro de `app-builder-lib` e `@electron/universal`
-(GHSA-g3hv-75wg-m249, DoS em minimatch 7 a 11.0.0; o electron-builder 26.18
-ainda declara `^10`/`^9`). A API usada por eles (`minimatch()` e `Minimatch`) é
+`minimatch@^11.0.25` dentro de `app-builder-lib` e `@electron/universal`
+(GHSA-g3hv-75wg-m249 e GHSA-p9q2-3w37-w9wr; o electron-builder 26.18 ainda
+declara `^10`/`^9`) e `tar@^8.2.1` em toda a árvore (GHSA-4fq2-59rh-c7cw e
+GHSA-q375-c72j-q2hj). As duas só entram no build do instalador e no ESLint. A API usada por eles (`minimatch()` e `Minimatch`) é
 a mesma na 11, e o empacotamento foi validado com `electron-builder --linux
 dir`. Remova a override quando o electron-builder depender da 11.
 
