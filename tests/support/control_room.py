@@ -134,6 +134,8 @@ def _spawn(root: Path, env: Mapping[str, str], log: Path, *args: str):
             env=environment(root, env),
             stdout=handle,
             stderr=subprocess.STDOUT,
+            # O padrão do contêiner: arquivo novo sai legível por todos.
+            umask=0o022,
         )
 
 

@@ -80,6 +80,8 @@ VAULTS = {
 #: Configuração do operador, em claro por definição (``.env`` e ``config/``), e
 #: o registro completo que docs/operations/live-configuration.md declara.
 OPERATOR_FILES = (".env", "config/*", "data/config_audit.jsonl")
+#: Destes, os que o sistema cria: podem ter credencial, e só o dono lê.
+PRIVATE_COPIES = ("config/*.bak", "data/config_audit.jsonl")
 
 
 # -- rotas ------------------------------------------------------------------------
@@ -126,13 +128,16 @@ def get_routes() -> tuple[set[str], set[str]]:
 
 
 def parametrised_routes() -> set[str]:
-    """Rotas exatas cujo ramo do ``do_GET`` lê a consulta do pedido."""
+    """Rotas exatas cujo ramo do ``do_GET`` lê o pedido além do caminho.
+
+    Passar ``parsed`` inteiro a uma função conta: ela pode ler a consulta.
+    """
     found = set()
     for branch in ast.walk(_do_get()):
         if not isinstance(branch, ast.If):
             continue
         body = "\n".join(map(ast.unparse, [branch.test, *branch.body]))
-        if "parsed.query" in body:
+        if re.search(r"\bparsed\b(?!\.path\b)", body):
             found |= _compared(branch.test)[0]
     return found
 
@@ -313,11 +318,33 @@ class Case(NamedTuple):
     status: int = 200
 
 
-#: Fora do 200 mesmo com a credencial certa, porque a raiz de teste é nova.
+#: Rotas sem parâmetro, com o status esperado na raiz de teste. A lista é à mão
+#: de propósito: quem cria uma rota declara aqui que ela não lê nada do pedido,
+#: ou dá em ``cases()`` um exemplo com os parâmetros dela.
 PLAIN = {
+    "/": 200,
+    "/api/catalog-snapshot": 200,
+    "/api/catalog-snapshot-budget": 200,
+    "/api/config-sync": 200,
+    "/api/devices": 200,
     "/api/freshness": 503,
-    "/favicon.ico": 404,
+    "/api/kodi/status": 200,
+    "/api/library/export": 200,
+    "/api/operations/overview": 200,
+    "/api/playlist-status": 200,
+    "/api/playlists": 200,
+    "/api/preferences": 200,
+    "/api/presets": 200,
+    "/api/remote-status": 200,
+    "/api/run-insights": 200,
+    "/api/runtime-settings": 200,
+    "/api/secrets": 200,
+    "/api/state": 200,
+    "/api/stats": 200,
+    "/api/status": 200,
+    "/api/validate/status": 200,
     "/app": 301,
+    "/favicon.ico": 404,
 }
 
 
@@ -464,6 +491,7 @@ def plan(examples: dict[str, list[Case]]) -> dict[str, list[Case]]:
         if not any("?" in path for path in works.get(route, []))
     }
     missing |= {route for route in prefixes if not works.get(route)}
+    missing |= exact - set(PLAIN) - set(examples)
     missing -= set(WITHOUT_SUCCESS)
     asked = {path.split("?")[0] for paths in works.values() for path in paths}
     missing |= {
@@ -477,10 +505,14 @@ def plan(examples: dict[str, list[Case]]) -> dict[str, list[Case]]:
         if route not in exact and not fnmatch.filter(asked, route)
     }
     assert not missing, (
-        f"sem exemplo que responda 200; acrescente em cases(): {sorted(missing)}"
+        "sem cenário declarado; acrescente em cases() um exemplo que responda 200, "
+        f"ou em PLAIN se não lê nada do pedido: {sorted(missing)}"
     )
-    plain = {route: [Case(route, PLAIN.get(route, 200))] for route in exact}
-    return {**plain, **examples}
+    assert set(PLAIN) <= exact, f"rota que não existe mais: {set(PLAIN) - exact}"
+    return {
+        **{route: [Case(route, status)] for route, status in PLAIN.items()},
+        **examples,
+    }
 
 
 def bearer(ids: dict[str, str]) -> dict[str, str]:
@@ -815,6 +847,7 @@ def test_no_secret_leaves_the_vault(tmp_path, monkeypatch) -> None:
 
     generated = {file.name for file in root.rglob("*") if file.is_file()}
     assert {"report.html", "validation.json", "index.html", "catalog.db"} <= generated
+    copies = set()
     for file in root.rglob("*"):
         name = file.relative_to(root).as_posix()
         if not file.is_file() or name.startswith(("src/", "tools/")):
@@ -822,8 +855,12 @@ def test_no_secret_leaves_the_vault(tmp_path, monkeypatch) -> None:
         # O SQLite deixa -wal e -shm ao lado do banco enquanto está aberto.
         if re.sub(r"-(wal|shm)$", "", name) in VAULTS:
             assert file.stat().st_mode & 0o077 == 0, f"{name} legível por outros"
+        elif any(fnmatch.fnmatch(name, pattern) for pattern in PRIVATE_COPIES):
+            copies.add(name)
+            assert file.stat().st_mode & 0o077 == 0, f"{name} legível por outros"
         elif not any(fnmatch.fnmatch(name, pattern) for pattern in OPERATOR_FILES):
             sweep.look(f"arquivo {name}", file.read_bytes())
+    assert {"config/sources.txt.bak", "data/config_audit.jsonl"} <= copies
     held = b"".join((root / name).read_bytes() for name in VAULTS)
     missing = set(secret_store.SECRETS) - keys.found_in(held)
     assert not missing, f"o segredo nem chegou ao cofre: {missing}"
@@ -847,8 +884,9 @@ def test_new_routes_cannot_be_missed(monkeypatch) -> None:
     ]
     assert plan(good)["/api/state"] == [Case("/api/state")]
 
+    source = inspect.getsource(crs)
+
     def with_route(line: str) -> None:
-        source = inspect.getsource(crs)
         anchor = '            if parsed.path == "/api/presets":'
         assert source.count(anchor) == 1
         changed = source.replace(anchor, f"{line}\n{anchor}")
@@ -856,8 +894,20 @@ def test_new_routes_cannot_be_missed(monkeypatch) -> None:
 
     with monkeypatch.context() as patch:
         patch.setitem(globals(), "addon_resources", lambda: set())
+        # Nem a rota mais simples entra sem declaração.
+        for body in ("return", "return helper(self)", "return helper(parsed)"):
+            with_route(
+                f'            if parsed.path == "/nova":\n                {body}'
+            )
+            with pytest.raises(AssertionError, match="'/nova'"):
+                plan(good)
+        # Declarada sem parâmetro, mas a função recebe o pedido inteiro.
+        patch.setitem(PLAIN, "/nova", 200)
+        with pytest.raises(AssertionError, match="'/nova'"):
+            plan(good)
         with_route('            if parsed.path == "/nova":\n                return')
         assert plan(good)["/nova"] == [Case("/nova")]
+        patch.delitem(PLAIN, "/nova")
         with_route(
             '            if parsed.path == "/nova":\n'
             "                query = parse_qs(parsed.query)"
