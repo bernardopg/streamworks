@@ -25,8 +25,9 @@ class CatalogCredentialStore(context: Context, private val control: Boolean = fa
     private val appContext = context.applicationContext
     private val _configured = MutableStateFlow(false)
     private val encryptedPreferences by lazy { preferences() }
-    suspend fun refresh() = withContext(Dispatchers.IO) {
-        _configured.value = !read()?.second.isNullOrBlank()
+    /** Só conta a credencial que [server] pode receber. */
+    suspend fun refresh(server: String = "") = withContext(Dispatchers.IO) {
+        _configured.value = bearerToken(server).isNotBlank()
     }
     val configured: StateFlow<Boolean> = _configured.asStateFlow()
 

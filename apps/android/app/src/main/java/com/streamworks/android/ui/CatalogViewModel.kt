@@ -345,9 +345,11 @@ class CatalogViewModel internal constructor(
      * localmente; 401/403 suspende novas tentativas até o token ser trocado.
      */
     fun syncPreferences() = viewModelScope.launch {
-        val base = controlRoomUrl.value
-        if (base.isBlank() || preferencesBlockedForToken) return@launch
         preferencesMutex.withLock {
+            // Lidos aqui, juntos: quem esperou a vez atrás de outro pedido não
+            // pode levar o servidor de antes de uma troca.
+            val base = controlRoomUrl.value
+            if (base.isBlank() || preferencesBlockedForToken) return@launch
             val credential = credentialGeneration
             runCatching {
                 val client = PreferencesSyncClient(base, { repo.catalogCredentials.bearerToken(base) })
@@ -632,7 +634,7 @@ class CatalogViewModel internal constructor(
             // O cache não depende da credencial: lido em paralelo com o
             // Keystore, que no Android 7 da caixa MXQ atrasava a tela inicial.
             val cached = async { repo.loadCached() }
-            repo.catalogCredentials.refresh()
+            repo.catalogCredentials.refresh(controlRoomUrl.value)
             cached.await()
             // Mesmo com cache, atualiza em segundo plano para não perpetuar listas obsoletas.
             syncCatalog()

@@ -343,6 +343,25 @@ class CatalogViewModelTest {
     }
 
     @Test
+    fun aSyncQueuedBeforeTheServerChangedGoesToTheNewServer() {
+        val vm = connected()
+        val replaced = CountDownLatch(1)
+        answers["/api/preferences"] = { replaced.await(20, TimeUnit.SECONDS); status(403) }
+        answers["/outra/api/preferences"] = { ok(preferences(90)) }
+        vm.saveControlRoomUrl(base, allowCleartext = true, token = TOKEN)
+        awaitMain("pedido ao primeiro servidor") { count("/api/preferences") == 1 }
+        vm.syncPreferences()
+        vm.saveControlRoomUrl(server.url("/outra/").toString(), allowCleartext = true, token = "swd_" + "b".repeat(43))
+        awaitMain("servidor trocado") { vm.controlRoomUrl.value.endsWith("/outra") }
+        replaced.countDown()
+        awaitMain("favoritos do servidor novo") { vm.prefs.updatedAt.value == 90L }
+        val requests = count("/outra/api/preferences")
+        vm.syncPreferences()
+        awaitMain("segue sincronizando") { count("/outra/api/preferences") > requests }
+        assertEquals("o servidor antigo não recebe outro pedido", 1, count("/api/preferences"))
+    }
+
+    @Test
     fun theCardHeartFollowsAnySourceOfTheCard() {
         val vm = connected()
         val card = group("g", variant("g1"), variant("g2"))
