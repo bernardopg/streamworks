@@ -112,6 +112,7 @@ class PreferencesSyncTest {
         ).jsonObject
         val base = buildJsonObject { put("favorites", kotlinx.serialization.json.JsonArray(listOf(unread))) }
         assertTrue(PreferencesDocument.parse(base).favorites.isEmpty())
+        assertEquals(1, PreferencesDocument.parse(base).unread)
         val many = (1..600).map { Channel(id = "c$it", title = "C$it", url = "http://x/$it") }
         val sent = PreferencesDocument.build(base, 8L, many, emptyList())["favorites"]!!.jsonArray
         assertEquals(unread, sent.last())

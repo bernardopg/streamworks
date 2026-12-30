@@ -420,6 +420,7 @@ class CatalogViewModel internal constructor(
             val payload = withContext(Dispatchers.Default) {
                 PreferencesDocument.build(remote.raw, stamp, favorites, history)
             }
+            prefs.favoritesSending(server, favorites)
             reply = client.push(payload, reply.revision)
             if (reply.saved) {
                 prefs.favoritesSaved(server, favorites)
@@ -432,6 +433,7 @@ class CatalogViewModel internal constructor(
 
     /** Servidor até a 1.28.0, sem `revision`: a lista mais nova troca a outra. */
     private suspend fun replaceFavorites(client: PreferencesSyncClient, document: JsonObject): Pair<JsonObject, String> {
+        prefs.forgetFavoritesRead()
         val remote = withContext(Dispatchers.Default) { PreferencesDocument.parse(document) }
         return when (PreferencesDocument.decide(prefs.updatedAt.value, remote)) {
             PreferencesDecision.ADOPT_REMOTE -> {

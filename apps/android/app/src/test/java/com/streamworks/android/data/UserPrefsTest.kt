@@ -80,6 +80,33 @@ class UserPrefsTest {
         prefs.mergeRemote("a", remote(future, full))
         assertEquals(full, prefs.ids())
         assertEquals("nada a enviar", future, prefs.updatedAt.value)
+
+        // O que o app não lê também ocupa lugar: o novo não pode empurrar um já gravado.
+        val almost = full.drop(1)
+        val next = UserPrefs(MemoryPreferences()).apply { toggleFavorite(channel(9_999)) }
+        next.mergeRemote("a", remote(future, almost).copy(unread = 1))
+        assertEquals(almost, next.ids())
+    }
+
+    @Test fun aLostAnswerDoesNotBringBackWhatWasRemovedHere() {
+        val prefs = UserPrefs(store)
+        prefs.mergeRemote("a", remote(100, emptyList()))
+        prefs.toggleFavorite(channel(1))
+        prefs.toggleFavorite(channel(2))
+        prefs.favoritesSending("a", prefs.favorites.value)
+        // O servidor gravou e a resposta se perdeu; a pessoa desmarca o 1.
+        prefs.toggleFavorite(channel(1))
+        val next = UserPrefs(store)
+        next.mergeRemote("a", remote(200, listOf(2, 1)))
+        assertEquals(listOf(2), next.ids())
+        // Se o envio não chegou, o que ele levava continua por enviar.
+        next.favoritesSending("a", next.favorites.value)
+        next.mergeRemote("a", remote(300, emptyList()))
+        assertEquals("sem o 2 no servidor, a lista lida diz que ele saiu lá", emptyList<Int>(), next.ids())
+        next.toggleFavorite(channel(3))
+        next.favoritesSending("a", next.favorites.value)
+        next.mergeRemote("a", remote(400, emptyList()))
+        assertEquals(listOf(3), next.ids())
     }
 
     @Test fun corruptPreferencesSearchLimitsAndBadSources() {

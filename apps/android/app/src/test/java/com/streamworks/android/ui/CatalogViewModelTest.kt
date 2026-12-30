@@ -464,6 +464,26 @@ class CatalogViewModelTest {
     }
 
     @Test
+    fun aServerWithoutRevisionInBetweenLeavesNoOldListBehind() {
+        val shared = SharedFavorites(50, "c1", "c2").apply { serve() }
+        val vm = paired()
+        awaitMain("lista do servidor") { vm.isFavorite("c1") }
+        // O servidor volta à 1.28.0, e este aparelho desmarca o c1 nela.
+        answers["/api/preferences"] = { request ->
+            if (request.body.isEmpty()) ok(preferences(50)) else ok(request.body.replaceFirst("{", """{"ok":true,"""))
+        }
+        vm.toggleFavorite(channel("c1"))
+        vm.syncPreferences()
+        awaitMain("envio pela regra antiga") { vm.preferencesSync.value == "Favoritos enviados ao Hub" }
+        // Outro aparelho favorita o c1 de novo, já no servidor atualizado.
+        shared.updatedAt = vm.prefs.updatedAt.value + 1
+        shared.serve()
+        vm.syncPreferences()
+        awaitMain("c1 de volta") { vm.isFavorite("c1") }
+        assertEquals(listOf("c1", "c2"), shared.ids)
+    }
+
+    @Test
     fun aListChangedDuringTheSendIsJoinedAndSentAgain() {
         val shared = SharedFavorites(50, "c1").apply { serve() }
         val vm = paired()
@@ -483,8 +503,7 @@ class CatalogViewModelTest {
         vm.toggleFavorite(channel("c6"))
         vm.syncPreferences()
         awaitMain("nova tentativa depois") { vm.preferencesSync.value?.startsWith("Favoritos mudando") == true }
-        // O envio automático pode ter rodado também; cada sincronização tenta três vezes.
-        assertEquals(0, (other - sent) % 3)
+        assertTrue("a mensagem só vem depois de três tentativas", other - sent >= 3)
         assertTrue(vm.isFavorite("c6"))
         shared.beforePost = {}
         vm.syncPreferences()

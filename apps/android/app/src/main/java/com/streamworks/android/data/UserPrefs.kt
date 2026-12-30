@@ -52,7 +52,8 @@ class UserPrefs internal constructor(private val prefs: android.content.SharedPr
         save(KEY_FAVORITES, nextFavorites)
         save(KEY_HISTORY, nextHistory)
         _updatedAt.value = updatedAt
-        prefs.edit { putLong(KEY_UPDATED_AT, updatedAt); remove(KEY_FAVORITES_READ) }
+        prefs.edit { putLong(KEY_UPDATED_AT, updatedAt) }
+        forgetFavoritesRead()
     }
 
     /**
@@ -65,13 +66,15 @@ class UserPrefs internal constructor(private val prefs: android.content.SharedPr
     internal fun mergeRemote(server: String, remote: RemotePreferences) {
         // Marca zero é servidor sem documento: a lista vazia dele não quer
         // dizer que a pessoa desmarcou tudo.
-        val read = if (remote.updatedAt == 0L) emptySet() else favoritesRead(server)
+        val read = if (remote.updatedAt == 0L) emptySet() else ids(KEY_FAVORITES_READ, server)
+        // Envio sem resposta: o que ele levava e saiu daqui depois é exclusão.
+        val sent = if (remote.updatedAt == 0L) emptySet() else ids(KEY_FAVORITES_SENT, server)
         val here = _favorites.value.mapTo(HashSet()) { it.id }
         val there = remote.favorites.mapTo(HashSet()) { it.id }
-        val kept = remote.favorites.filter { it.id in here || it.id !in read }
+        val kept = remote.favorites.filter { it.id in here || (it.id !in read && it.id !in sent) }
         // No limite, quem fica de fora é o que ainda não foi gravado.
         val added = _favorites.value.filter { it.id !in there && it.id !in read }
-            .take((PreferencesDocument.MAX_FAVORITES - kept.size).coerceAtLeast(0))
+            .take((PreferencesDocument.MAX_FAVORITES - remote.unread - kept.size).coerceAtLeast(0))
         val favorites = added + kept
         val newer = remote.updatedAt > _updatedAt.value
         val history = if (newer) remote.history.take(MAX_HISTORY) else _history.value
@@ -89,20 +92,28 @@ class UserPrefs internal constructor(private val prefs: android.content.SharedPr
             putString(KEY_FAVORITES, json.encodeToString(favorites))
             putString(KEY_HISTORY, json.encodeToString(history))
             putLong(KEY_UPDATED_AT, stamp)
-            putFavoritesRead(server, there)
+            putIds(KEY_FAVORITES_READ, server, there)
+            remove(KEY_FAVORITES_SENT)
         }
         _updatedAt.value = stamp
     }
 
+    /** Antes de enviar: a resposta pode se perder depois de o servidor gravar. */
+    internal fun favoritesSending(server: String, sent: List<Channel>) =
+        prefs.edit { putIds(KEY_FAVORITES_SENT, server, sent.map { it.id }) }
+
     /** O servidor gravou [sent]. A lista de agora pode já ser outra. */
     internal fun favoritesSaved(server: String, sent: List<Channel>) =
-        prefs.edit { putFavoritesRead(server, sent.map { it.id }) }
+        prefs.edit { putIds(KEY_FAVORITES_READ, server, sent.map { it.id }); remove(KEY_FAVORITES_SENT) }
 
-    private fun favoritesRead(server: String): Set<String> =
-        loadStrings(KEY_FAVORITES_READ).takeIf { it.firstOrNull() == server }?.drop(1)?.toSet().orEmpty()
+    /** Num servidor sem `revision` a lista muda sem passar por aqui, e a lida deixa de valer. */
+    internal fun forgetFavoritesRead() = prefs.edit { remove(KEY_FAVORITES_READ); remove(KEY_FAVORITES_SENT) }
 
-    private fun android.content.SharedPreferences.Editor.putFavoritesRead(server: String, ids: Collection<String>) {
-        putString(KEY_FAVORITES_READ, json.encodeToString(listOf(server) + ids))
+    private fun ids(key: String, server: String): Set<String> =
+        loadStrings(key).takeIf { it.firstOrNull() == server }?.drop(1)?.toSet().orEmpty()
+
+    private fun android.content.SharedPreferences.Editor.putIds(key: String, server: String, ids: Collection<String>) {
+        putString(key, json.encodeToString(listOf(server) + ids))
     }
 
     private fun load(key: String): List<Channel> =
@@ -180,6 +191,7 @@ class UserPrefs internal constructor(private val prefs: android.content.SharedPr
     private companion object {
         const val KEY_FAVORITES = "favorites_v1"
         const val KEY_FAVORITES_READ = "favorites_read_v1"
+        const val KEY_FAVORITES_SENT = "favorites_sent_v1"
         const val KEY_HISTORY = "history_v1"
         const val KEY_SEARCH = "search_v1"
         const val KEY_REPORTED = "reported_v1"

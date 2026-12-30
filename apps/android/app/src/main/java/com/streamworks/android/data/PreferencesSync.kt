@@ -35,6 +35,8 @@ data class RemotePreferences(
     val favorites: List<Channel>,
     val history: List<Channel>,
     val raw: JsonObject,
+    /** Favoritos que este app não sabe ler: ocupam lugar no limite e voltam como vieram. */
+    val unread: Int = 0,
 )
 
 /** [revision] identifica a lista de favoritos; servidor até a 1.28.0 não a manda. */
@@ -54,8 +56,14 @@ object PreferencesDocument {
             (entry as? JsonObject)?.get("channel")?.let(::decodeChannel)
         }
         val history = (document["history"] as? JsonArray).orEmpty().mapNotNull(::decodeChannel)
-        return RemotePreferences(updatedAt, favorites.distinctBy { it.id }, history.distinctBy { it.id }, document)
+        return RemotePreferences(
+            updatedAt, favorites.distinctBy { it.id }, history.distinctBy { it.id }, document, unreadFavorites(document).size,
+        )
     }
+
+    private fun unreadFavorites(document: JsonObject?): List<JsonObject> =
+        (document?.get("favorites") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .filter { entry -> channelId(entry).isNotBlank() && decodeChannel(entry.getValue("channel")) == null }
 
     private fun channelId(entry: JsonObject): String =
         ((entry["channel"] as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull.orEmpty()
@@ -101,9 +109,9 @@ object PreferencesDocument {
      * deixá-lo de fora o apagaria para todos.
      */
     fun build(base: JsonObject?, updatedAt: Long, favorites: List<Channel>, history: List<Channel>): JsonObject {
-        val entries = (base?.get("favorites") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-        val unread = entries.filter { entry -> channelId(entry).isNotBlank() && decodeChannel(entry.getValue("channel")) == null }
-        val previous = entries
+        val unread = unreadFavorites(base)
+        val previous = (base?.get("favorites") as? JsonArray).orEmpty()
+            .mapNotNull { it as? JsonObject }
             .associateBy(::channelId)
         val favoriteEntries = favorites.take((MAX_FAVORITES - unread.size).coerceAtLeast(0)).map { channel ->
             val known = previous[hubId(channel.id)] ?: previous[channel.id]

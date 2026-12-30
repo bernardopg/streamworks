@@ -384,9 +384,15 @@ Consequências:
 - na primeira sincronização depois de atualizar o app, ou ao voltar a um
   servidor depois de usar outro, um favorito desmarcado em outro aparelho pode
   reaparecer uma vez. A escolha é não perder favorito;
-- no limite de 500, ficam os que o servidor já tem;
+- resposta perdida: o app anota o que ia enviar, então o que a pessoa desmarcar
+  aqui depois continua desmarcado. Se, antes da próxima leitura, outro aparelho
+  desmarcar um favorito que só esse envio levou, ele volta uma vez: sem um
+  identificador por operação, o servidor não diz se o envio chegou. O Hub tem o
+  mesmo limite;
+- no limite de 500, ficam os que o servidor já tem, inclusive os que o app não lê;
 - favorito que o app não sabe ler volta no envio como veio;
 - os recentes seguem a marca do documento: vale a lista mais nova;
-- com servidor até a 1.28.0, sem `revision`, continua a regra antiga.
+- com servidor até a 1.28.0, sem `revision`, continua a regra antiga, e a lista
+  lida antes é esquecida.
 
 Continua pendente no Android a leitura de itens de histórico sem `url`.
