@@ -48,6 +48,16 @@ def _zip(content: object, name: str = "history.json") -> bytes:
     return buffer.getvalue()
 
 
+def _broken_deflate() -> bytes:
+    """Zip com índice correto e bloco comprimido de um tipo que não existe."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("history.json", json.dumps([_run(1)]))
+    content = bytearray(buffer.getvalue())
+    content[30 + len("history.json")] = 0xFF
+    return bytes(content)
+
+
 class FakeGitHub:
     """Responde às três rotas usadas; o filtro `--jq` é conferido à parte."""
 
@@ -257,6 +267,8 @@ INVALID: dict[str, bytes] = {
     "JSON truncado": _zip(json.dumps([_run(1)])[:-9]),
     "zip sem o arquivo": _zip([_run(1)], name="outro.json"),
     "zip truncado": _zip([_run(1)])[:40],
+    "bloco comprimido corrompido": _broken_deflate(),
+    "número que não cabe em float": _zip([_run(1, cold=10**400)]),
 }
 
 

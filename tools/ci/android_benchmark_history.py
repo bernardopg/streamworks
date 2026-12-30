@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import io
 import json
-import math
 import re
 import statistics
 import subprocess
@@ -90,8 +89,8 @@ def is_measure(value: object) -> bool:
     return (
         isinstance(value, (int, float))
         and not isinstance(value, bool)
-        and math.isfinite(value)
-        and value > 0
+        # O teto recusa também NaN, infinito e inteiro que não cabe em float.
+        and 0 < value < 1e9
     )
 
 
@@ -125,7 +124,7 @@ def parse_history(content: bytes) -> list[Run]:
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             runs = json.loads(archive.read("history.json"))
-    except (zipfile.BadZipFile, KeyError, ValueError) as error:
+    except Exception as error:  # noqa: BLE001 - zip corrompido falha de muitas formas
         raise InvalidHistory(f"arquivo ilegível ({error})") from error
     if not isinstance(runs, list) or not runs:
         raise InvalidHistory("não é uma lista com execuções")
