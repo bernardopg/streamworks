@@ -13,7 +13,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -61,6 +69,46 @@ fun TopBar(
 
 // ---- Search bar (overlay) ------------------------------------------------
 
+// A colagem pode trazer quebras de linha mesmo com o IME em linha única.
+internal val SingleLineInput = InputTransformation {
+    for (i in length - 1 downTo 0) {
+        if (charAt(i) == '\n' || charAt(i) == '\r') replace(i, i + 1, " ")
+    }
+}
+
+/**
+ * Texto do campo ligado à [query] do dono nos dois sentidos. Ouve o estado, e
+ * não a digitação: desfazer muda o texto sem passar pela `InputTransformation`.
+ */
+@Composable
+internal fun rememberQueryField(query: String, onQueryChange: (String) -> Unit): TextFieldState {
+    val state = remember { TextFieldState(query) }
+    val change by rememberUpdatedState(onQueryChange)
+    // Valores já avisados que o dono ainda não devolveu. Um deles chegando
+    // atrasado é eco, e não pode apagar o que foi digitado depois.
+    val sent = remember { ArrayDeque<String>() }
+    val last = remember { arrayOf(query) }
+    LaunchedEffect(query) {
+        val echo = sent.indexOf(query)
+        if (echo >= 0) repeat(echo + 1) { sent.removeFirst() }
+        else if (query != last[0]) {
+            sent.clear()
+            last[0] = query
+            state.setTextAndPlaceCursorAtEnd(query)
+        }
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect {
+            if (it != last[0]) {
+                last[0] = it
+                sent.addLast(it)
+                change(it)
+            }
+        }
+    }
+    return state
+}
+
 @Composable
 fun SearchBar(
     query: String,
@@ -69,6 +117,7 @@ fun SearchBar(
     onClose: () -> Unit,
     readOnly: Boolean = false,
 ) {
+    val state = rememberQueryField(query, onQueryChange)
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     Row(
         Modifier
@@ -100,19 +149,19 @@ fun SearchBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             ) else androidx.compose.foundation.text.BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
+                state = state,
+                inputTransformation = SingleLineInput,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.weight(1f).phoneTarget(),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = SW.TextPrimary),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(SW.VioletSoft),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = {
+                onKeyboardAction = {
                     // "Buscar" recolhe o teclado: ele cobria metade dos resultados.
                     focusManager.clearFocus()
                     onSubmit()
-                }),
-                decorationBox = { inner ->
+                },
+                decorator = { inner ->
                     Box(contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text("Buscar títulos e canais", color = SW.TextMuted, style = MaterialTheme.typography.bodyLarge)
