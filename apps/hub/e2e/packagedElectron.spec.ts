@@ -341,8 +341,9 @@ test.describe('segundo plano', () => {
         source.set(channel, 'on')
         await watch(app, '#/live/esportes', new RegExp(`Assistir ${name}`))
         expect((await moment(app)).engine).toBe(engine)
-        // Os controles somem da frente da faixa em 3 s.
-        await pause(3_500)
+        // Os controles somem da frente da faixa em 3 s. A saída do FFmpeg para uma
+        // vez perto dos 8 s de vídeo e perde 2,7 s, com a janela aberta ou não.
+        await expect.poll(async () => (await moment(app)).clock, { timeout: 20_000 }).toBeGreaterThan(engine === 'native' ? 12 : 5)
         const lagBefore = await behind(app, source, channel)
         for (const how of exits) {
           const { ran, away, framesAway } = await leave(app, how, sound, keepsPlaying)
