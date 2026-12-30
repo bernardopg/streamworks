@@ -20,6 +20,9 @@ removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
     android-benchmark.yml    Macrobenchmark do app Android; noturno, com histórico
     flatpak.yml              Flatpak do Hub: constrói, valida e abre; PR que o toca e manual
     coverage.yml             cobertura de todos os componentes; noturno, relatório e Pages
+    mutation.yml             mutação Python por recorte, semanal ou manual
+    pipeline-scale.yml       carga sintética semanal ou manual
+    site.yml                 build e publicação do site, com verificação diária
   actions/                   setup compartilhado (Python, Hub, Android)
   ci-images/Dockerfile       pins por digest das imagens de ferramenta
   ci-tools/                  ferramentas Python do CI instaladas por hash
@@ -33,12 +36,12 @@ removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
 | Origem | Resultado |
 | --- | --- |
 | Pull request | `CI`, `CodeQL` e `Dependency review`; Android só se o PR tocar `apps/android/`, `.github/` ou `tools/ci/android_*` |
-| Push no `main` | `CI` completo (inclui Android e emulador), `CodeQL`, `Scorecard` e `Grafo de dependências` |
+| Push no `main` | `CI` completo (inclui Android e emulador), `CodeQL`, `Scorecard` e, quando muda o app ou seu ambiente de build, `Grafo de dependências` |
 | Tag `vMAJOR.MINOR.PATCH` | `Release`: o `CI` inteiro via `workflow_call`, pacotes, checksums assinados, GitHub Release e AUR |
 | `workflow_dispatch` de `Release` no `main` | ensaio completo da release, assinando com as chaves reais, sem publicar |
 | PR que toca `packaging/flatpak/`, o processo principal ou as dependências do Hub, e `workflow_dispatch` | `Flatpak`: constrói, instala e abre o Hub sem tela; fora do `CI ok` porque depende do Flathub |
 | Domingo 02:17 (São Paulo) e `workflow_dispatch` | `Pipeline em escala` com fontes sintéticas, fora do gate de PR |
-| Toda segunda 03:00 (São Paulo) | `Auditoria`, `CodeQL` e `Scorecard` contra o `main` parado |
+| Segunda às 03:00, 03:30 e 04:00 (São Paulo) | `Auditoria`, `CodeQL` e `Scorecard`, respectivamente, contra o `main` parado |
 | Toda noite 03:41 (São Paulo) e `workflow_dispatch` | `Coverage` no `main`, se entrou commit desde o último relatório completo |
 | Toda noite 03:27 (São Paulo) e `workflow_dispatch` | `Desempenho Android`: abertura e rolagem num AVD API 34, comparadas com a mediana das últimas execuções ([detalhes](platforms/android-benchmarks.md#histórico-e-regressão)) |
 | Push no `main` que toca o site ou os documentos, todo dia 06:30 (São Paulo) e `workflow_dispatch` | `Site`: build do Astro e deploy na Hostinger, se o site no ar não estiver no commit atual |
@@ -108,12 +111,15 @@ construído: ele existe porque o Dependabot não atualiza imagens citadas em
 `docker run` ou `container:` de workflow, mas atualiza tag e digest de cada
 `FROM`. Os jobs leem a imagem com `tools/ci/ci_image.sh <estágio>`.
 
-O job `hub-e2e` compila o renderer e executa Chromium e Electron com Playwright
+O job `build-hub` compila o Hub uma vez, em paralelo a ESLint, TypeScript e
+Vitest. Os três grupos de `hub-e2e` baixam o mesmo `hub-out` da execução.
+Cada grupo executa Chromium e Electron com Playwright
 em Linux headless. Ele roda em três runners, um por grupo do `projects` de
 `apps/hub/playwright.config.ts`; arquivo novo cai no grupo `demais`. O smoke Web cobre recuperação de backend em inicialização; o
 smoke Electron reutiliza o mesmo perfil em dois starts e verifica a bridge,
-token de controle, IPCs e URL final. O job também monta o pacote Linux
-(`npm run package:linux:dir`), e `packagedElectron.spec.ts` o abre com a pasta
+token de controle, IPCs e URL final. Só o grupo `alternativas` prepara o runtime portátil e monta
+o pacote Linux a partir desse build (`npm run package:linux:from-build`).
+O teste `packagedElectron.spec.ts` abre o pacote com a pasta
 pessoal vazia: primeiro uso, atualização de versão, coleta, validação,
 reprodução com conversão e segundo plano. Trace, screenshot e logs sanitizados são
 retidos somente quando o teste falha. O Ubuntu 24.04 bloqueia user namespaces
@@ -133,6 +139,38 @@ anti-regressão; módulos críticos mantêm metas mais altas nos testes locais
 da cobertura vai para o resumo do job. Os workflows usam `shell: bash`
 explícito, que liga `-o pipefail`: sem ele, `pytest | tee` sairia 0 com a suíte
 reprovada.
+
+### Samsung TV no CI e na release
+
+O grupo `demais` usa o Chromium, o FFmpeg e o renderer já disponíveis e
+executa `tools/tizen_device.sh test`. Os E2E usam o Control Room isolado,
+Caddy e mídia sintética. Os testes também abrem os dois arquivos de
+distribuição e comparam cada entrada com o app exercitado. Se passarem,
+o job envia somente `build/tizen/release/` como `streamworks-tizen` por
+sete dias. A matriz inteira continua obrigatória para `CI ok`.
+
+O ensaio e a tag baixam esse artefato do próprio CI reutilizável. O job
+`release-manifest` exige os dois arquivos, inclui as somas no manifesto,
+gera as assinaturas GPG e envia os arquivos com `release-metadata`.
+Na tag, a atestação de origem também cobre os dois. A release não faz
+login na Samsung, não assina com o perfil da TV e não publica no npm.
+Consulte [instalação e diagnóstico](platforms/samsung-tizen.md).
+
+### Onde se evita trabalho repetido
+
+| Workflows | Decisão |
+| --- | --- |
+| CI e Release | No gate, quatro compilações do Hub passam a uma e três montagens do pacote de teste passam a uma. A release mantém o build nativo e o smoke do AppImage no contêiner de distribuição. |
+| Auditoria e Mutação | O Trivy reutiliza os bancos por dia UTC e ainda confere atualizações a cada análise. A mutação reaproveita o cache pip pelos dois arquivos de requisitos e substitui execuções do mesmo recorte e ramo. |
+| Grafo de dependências e Scorecard | O grafo só roda em pushes com mudanças no Android, na preparação do SDK ou no próprio workflow, além do disparo manual. O Scorecard substitui a análise anterior do ramo quando entra um push. |
+| CodeQL, Dependency review e Auto-merge | Conservam a varredura, a verificação de dependências e a espera pelo gate obrigatório. Um novo commit já cancela análises obsoletas de PR. |
+| Flatpak e Fuzz | Já filtram os arquivos de entrada em PR. Os testes de sandbox e os alvos do Atheris têm dependências distintas. |
+| Coverage e Site | Conferem a revisão antes de repetir o trabalho agendado. O deploy do site permanece isolado dos artefatos de PR. |
+| Desempenho Android e Pipeline em escala | Preservam medições seriadas, histórico e parâmetros de cada ensaio. |
+
+Para medir tempo de máquina, compare a soma das durações dos jobs de
+execuções equivalentes. Para medir espera até o merge, compare a duração
+até `CI ok`. As contagens acima descrevem etapas eliminadas, sem estimar minutos.
 
 ## Segurança no gate
 
@@ -319,6 +357,8 @@ healthcheck falhar (AUD-12). Detalhes em
 | Pacote Linux | `.deb`, `.rpm`, `.pacman` | instalação nativa |
 | Arquivo Linux | `.tar.xz`, `.zip` | instalação e espelhamento manual |
 | Android | `.apk`, `.aab` | instalação e publicação em loja |
+| [Samsung TV](platforms/samsung-tizen.md) | `StreamWorks-Tizen-widget.zip` | conteúdo sem assinatura Samsung para empacotar localmente |
+| TizenBrew | `StreamWorks-TizenBrew.tgz` | módulo para publicação separada no npm |
 | Kodi 21 | `plugin.video.streamworks-<versão>.zip`, `addons.xml` | addon de vídeo ([kodi.md](integrations/kodi.md)); a versão é a do `addon.xml`, não a da release |
 | Arch Linux/AUR | `PKGBUILD`, `SRCINFO` | pacote `streamworks-bin` (o `SRCINFO` da release é o `.SRCINFO` do AUR; o GitHub não aceita asset com ponto inicial) |
 | Integridade | `SHA256SUMS`, `SHA256SUMS.asc`, `.asc` de cada binário | verificação dos downloads |
@@ -366,8 +406,8 @@ sendo requisito apenas para desenvolvimento e execução pelo checkout.
    `PKGBUILD` e `.SRCINFO`. No GitHub Actions a tag vem do próprio ref.
 3. Recompile o renderer com `streamworks desktop --rebuild` (ou
    `cd apps/hub && npm run build`) e confirme que a UI mostra a nova versão.
-   `apps/hub/out/` não é versionado e nenhum job de CI o publica: sem o
-   rebuild, o Hub continua servindo o bundle antigo com a versão anterior.
+   O artefato de CI `hub-out` não atualiza a cópia local de `apps/hub/out/`.
+   Sem recompilar, o Hub continua servindo a versão anterior.
 4. Se mudou algo em `release.yml`, nos secrets ou na assinatura, rode o ensaio
    antes da tag: `gh workflow run release.yml --ref main` executa o CI, os
    pacotes, a assinatura Android e GPG e a autenticação no AUR sem publicar.

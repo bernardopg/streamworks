@@ -14,6 +14,15 @@ describe("navigation", () => {
 });
 
 describe("downloads", () => {
+  it("respeita o início da distribuição Samsung nas releases e usa os nomes do CI", () => {
+    const samsung = (version: string) => downloads(version).filter((d) => d.platform === "Samsung TV");
+    expect(samsung("1.29.0")).toEqual([]);
+    for (const version of ["1.29.1", "1.30.0", "2.0.0"]) {
+      expect(samsung(version).map((d) => d.file)).toEqual(["StreamWorks-Tizen-widget.zip", "StreamWorks-TizenBrew.tgz"]);
+      for (const d of samsung(version)) expect(d.url).toContain("/download/v" + version + "/" + d.file);
+    }
+  });
+
   it("monta os nomes dos arquivos da release da versão", () => {
     const items = downloads("1.20.0");
     expect(items.map((d) => d.file)).toEqual([

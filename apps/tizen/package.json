@@ -1,0 +1,15 @@
+{
+  "name": "@bernardopg/streamworks-tv",
+  "version": "0.1.0",
+  "description": "StreamWorks para Samsung TV",
+  "license": "MIT",
+  "private": true,
+  "packageType": "app",
+  "appName": "StreamWorks",
+  "appPath": "web/index.html",
+  "keys": ["MediaPlayPause", "MediaPlay", "MediaPause", "MediaStop", "MediaFastForward", "MediaRewind", "ChannelUp", "ChannelDown"],
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node --test test/*.test.mjs"
+  }
+}

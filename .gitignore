@@ -115,3 +115,9 @@ htmlcov/
 
 # Inspeções visuais do app (capturas do aparelho do dono)
 /.report/
+
+# Tizen Studio e assinatura local
+*.wgt
+*.p12
+/apps/tizen/.buildResult/
+/apps/tizen/.settings/

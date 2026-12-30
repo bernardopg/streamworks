@@ -35,3 +35,6 @@ FROM ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee1
 
 # Vulnerabilidades conhecidas (OSV.dev) em todos os lockfiles do repositório.
 FROM ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde AS osv-scanner
+
+# Gateway real no E2E de Tizen. Mesma versão do gateway de publicação.
+FROM caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7 AS caddy

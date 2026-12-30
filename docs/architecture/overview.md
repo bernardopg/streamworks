@@ -12,6 +12,7 @@ streamworks
   ├─ web ──────> apps/hub/out/renderer + servidor Python
   └─ comando ──> src/iptv_ops.py ──> src/iptv_pipeline.py
 
+apps/tizen ────> gateway ──> Control Room, catálogo e mídia
 apps/android ──> fontes/config embarcadas ──> catálogo/cache no dispositivo
 ```
 
@@ -51,6 +52,14 @@ host de publicação — veja [Topologia de frontend](#topologia-de-frontend).
 Porta a normalização e categorização essenciais para Kotlin. O catálogo é
 gravado atomicamente no dispositivo, favoritos e histórico são locais, e o
 Media3 seleciona HLS, MPEG-TS, DASH claro ou mídia progressiva.
+
+### Samsung TV (`apps/tizen`)
+
+O [cliente Tizen](../platforms/samsung-tizen.md) carrega a mesma interface
+local no widget e no módulo TizenBrew. A navegação funciona com as teclas
+do controle. O cliente lê o catálogo do servidor, mantém os favoritos no
+dispositivo e pode reproduzir por AVPlay ou HTML5 com hls.js. O build copia
+a dependência do lockfile do Hub. O app da TV não depende do Electron.
 
 ### Site público (`site`)
 

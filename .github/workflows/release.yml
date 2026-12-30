@@ -275,6 +275,11 @@ jobs:
         with:
           name: release-aur
           path: release-aur
+      # O CI reutilizável roda nesta execução. Distribua os bytes testados.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: streamworks-tizen
+          path: release-tizen
       - name: Instalar Syft
         run: |
           curl --fail --silent --show-error --location --output /tmp/syft.tar.gz \
@@ -287,6 +292,7 @@ jobs:
           mkdir -p release-metadata
           syft dir:. -o "cyclonedx-json=release-metadata/StreamWorks-${VERSION}.cdx.json"
           cp CHANGELOG.md LICENSE release-metadata/
+          cp release-tizen/StreamWorks-Tizen-widget.zip release-tizen/StreamWorks-TizenBrew.tgz release-metadata/
           # Addon do Kodi (ADD-13): o SHA256SUMS assinado cobre o zip, então as
           # somas avulsas do empacotador não vão para a release.
           python3 tools/build_kodi_addon.py --output "$RUNNER_TEMP/kodi"
@@ -297,6 +303,7 @@ jobs:
             ../release-archives/* \
             ../release-android/* \
             ../release-aur/* \
+            StreamWorks-Tizen-widget.zip StreamWorks-TizenBrew.tgz \
             CHANGELOG.md LICENSE StreamWorks-*.cdx.json \
             plugin.video.*.zip addons.xml; do
             test -f "$file" || continue
@@ -322,7 +329,8 @@ jobs:
           gpg --batch --yes --armor --detach-sign --pinentry-mode loopback \
             --passphrase-file "$GNUPGHOME/passphrase" \
             --output SHA256SUMS.asc SHA256SUMS
-          for file in ../release-native/* ../release-archives/* ../release-android/*; do
+          for file in ../release-native/* ../release-archives/* ../release-android/* \
+            StreamWorks-Tizen-widget.zip StreamWorks-TizenBrew.tgz; do
             sig="${file##*/}.asc"
             gpg --batch --yes --armor --detach-sign --pinentry-mode loopback \
               --passphrase-file "$GNUPGHOME/passphrase" --output "$sig" "$file"
@@ -342,6 +350,8 @@ jobs:
             release-native/*
             release-archives/*
             release-android/*
+            release-metadata/StreamWorks-Tizen-widget.zip
+            release-metadata/StreamWorks-TizenBrew.tgz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-metadata

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1920,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>StreamWorks</title>
+  <link rel="stylesheet" href="tv.css">
+  <script src="$WEBAPIS/webapis/webapis.js"></script>
+  <script defer src="keys.js"></script>
+  <script defer src="hls.min.js"></script>
+  <script defer src="catalog.js"></script>
+  <script defer src="player.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <object id="av" type="application/avplayer"></object>
+  <video id="video" playsinline></video>
+  <main>
+    <header><img src="icon.png" alt="">StreamWorks<time></time></header>
+    <section id="content"></section>
+    <footer>Setas para navegar &nbsp; · &nbsp; OK para escolher &nbsp; · &nbsp; Voltar para retornar</footer>
+  </main>
+  <aside id="osd" hidden aria-live="polite"></aside>
+</body>
+</html>

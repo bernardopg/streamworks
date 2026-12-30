@@ -64,6 +64,17 @@ cd ../android
 ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
 ```
 
+### Samsung TV
+
+Com o Hub compilado, instale o Chromium com
+`(cd apps/hub && ./node_modules/.bin/playwright install chromium)`.
+Na raiz, rode `tools/tizen_device.sh test` com FFmpeg, zip, unzip e Caddy
+ou Docker. Os testes usam catálogo e mídia sintéticos. Para alterar uma
+distribuição, confira o conteúdo de ambos os arquivos em
+`build/tizen/release/` e os contratos em `tests/test_ci_workflows.py`.
+O [guia de Tizen](docs/platforms/samsung-tizen.md) separa o diagnóstico
+local da validação física. Nunca anexe perfil, DUID ou credencial à PR.
+
 ## Pull requests
 
 - Explique o problema, a solução, os riscos e como a mudança foi testada.

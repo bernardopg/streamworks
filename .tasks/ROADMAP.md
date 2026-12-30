@@ -63,7 +63,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | M9 — Catálogo único classificado e em produção | 13 | 1 | 0 | 93% |
 | M10 — Operação contínua e observável | 6 | 1 | 1 | 75% |
 | M11 — App nativo para iOS por sideload | 0 | 0 | 6 | 0% |
-| M12 — StreamWorks na TV Samsung (Tizen) | 0 | 0 | 7 | 0% |
+| M12 — StreamWorks na TV Samsung (Tizen) | 0 | 2 | 8 | 0% |
 | M13 — Saneamento dos pipelines | 52 | 0 | 5 | 91% |
 
 | Sprint | Datas | Done | In Progress | Progresso |
@@ -82,7 +82,7 @@ _Gerado do front matter por `python tools/tasks_check.py sync`. Não edite à m�
 | [S11](sprints/S11.md) | 2027-04-22 a 2027-05-05 | 3/7 | 2 | 43% |
 | [S12](sprints/S12.md) | 2027-05-06 a 2027-05-19 | 3/11 | 2 | 27% |
 | [S13](sprints/S13.md) | 2027-01-11 a 2027-01-24 | 0/5 | 0 | 0% |
-| [S14](sprints/S14.md) | 2027-01-11 a 2027-01-24 | 0/8 | 0 | 0% |
+| [S14](sprints/S14.md) | 2027-01-11 a 2027-01-24 | 0/11 | 2 | 0% |
 | [S15](sprints/S15.md) | 2026-12-27 a 2027-01-10 | 18/18 | 0 | 100% |
 <!-- board:end progress -->
 
@@ -211,4 +211,4 @@ LocalDevVPN, como já acontece com o WingDrive. Épico
 Q80AA de 55" (2021, Tizen 6.0): instalação pessoal pelo modo desenvolvedor
 com certificado Samsung ligado ao DUID da TV (ou pela TizenBrew), interface
 10-foot operável só com o controle e player `webapis.avplay`. Épico
-[TZN-00](tizen/TZN-00-samsung-tv-tizen.md). Tarefas: TZN-01 a TZN-06.
+[TZN-00](tizen/TZN-00-samsung-tv-tizen.md). Tarefas TZN-01 a TZN-09. [Instalação e QA](../docs/platforms/samsung-tizen.md).

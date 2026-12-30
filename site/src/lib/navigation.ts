@@ -34,6 +34,7 @@ export const navigation: DocSection[] = [
         source: "docs/platforms/android-distribution.md",
         slug: "android-distribuicao",
       },
+      { title: "Samsung TV e TizenBrew", source: "docs/platforms/samsung-tizen.md", slug: "samsung-tizen" },
       { title: "Kodi", source: "docs/integrations/kodi.md", slug: "kodi" },
       { title: "Addons", source: "docs/integrations/addons.md", slug: "addons" },
     ],

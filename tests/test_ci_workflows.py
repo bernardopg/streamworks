@@ -817,3 +817,70 @@ def test_android_coverage_needs_unit_and_emulator_reports(tmp_path: Path) -> Non
     subprocess.run(command, cwd=tmp_path, env=env, check=True)
     args = (tmp_path / "args").read_text()
     assert "android-unit.xml" in args and "android-instrumented.xml" in args
+
+
+def test_hub_matrix_reuses_one_build_and_only_packages_in_its_project() -> None:
+    jobs = _ci_jobs()
+    assert "build-hub" in jobs["hub-e2e"]["needs"]
+    assert {"eslint", "typescript", "vitest", "build-hub", "hub-e2e"} <= set(
+        jobs["ci-ok"]["needs"]
+    )
+    steps = jobs["hub-e2e"]["steps"]
+    download = next(s for s in steps if s.get("with", {}).get("name") == "hub-out")
+    assert download["with"]["path"] == "apps/hub/out"
+    (package,) = [s for s in steps if "package:linux:" in s.get("run", "")]
+    assert steps.index(download) < steps.index(package)
+    assert package["if"] == "matrix.project == 'alternativas'"
+    assert "STREAMWORKS_HUB_PACKAGE=dist/linux-unpacked" in package["run"]
+    scripts = json.loads((ROOT / "apps/hub/package.json").read_text())["scripts"]
+    assert "npm run package:linux:from-build" in package["run"]
+    assert "npm run build" not in scripts["package:linux:from-build"]
+
+
+def test_tizen_distribution_flows_from_e2e_to_signed_release(tmp_path: Path) -> None:
+    import hashlib
+    import subprocess
+
+    steps = _ci_jobs()["hub-e2e"]["steps"]
+    test = next(s for s in steps if s.get("run") == "tools/tizen_device.sh test")
+    upload = next(
+        s for s in steps if s.get("with", {}).get("name") == "streamworks-tizen"
+    )
+    assert steps.index(test) < steps.index(upload)
+    assert upload["if"] == test["if"] == "matrix.project == 'demais'"
+    assert upload["with"]["path"] == "build/tizen/release/"
+    jobs = _load(WORKFLOWS / "release.yml")["jobs"]
+    manifest = jobs["release-manifest"]["steps"]
+    download = next(
+        s for s in manifest if s.get("with", {}).get("name") == "streamworks-tizen"
+    )
+    source = tmp_path / download["with"]["path"]
+    source.mkdir()
+    meta = tmp_path / "release-metadata"
+    meta.mkdir()
+    files = ["StreamWorks-Tizen-widget.zip", "StreamWorks-TizenBrew.tgz"]
+    for name in files:
+        (source / name).write_text(name)
+    # Exercita a cópia e o manifesto de verdade. Syft e Kodi têm jobs/testes próprios.
+    script = next(s["run"] for s in manifest if "> SHA256SUMS" in s.get("run", ""))
+    copy = next(line for line in script.splitlines() if "cp release-tizen/" in line)
+    checksums = script[script.index("cd release-metadata") :]
+    subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", copy + "\n" + checksums],
+        cwd=tmp_path,
+        check=True,
+    )
+    assert set((meta / "SHA256SUMS").read_text().splitlines()) == {
+        hashlib.sha256(name.encode()).hexdigest() + "  " + name for name in files
+    }
+    sign = next(s["run"] for s in manifest if "gpg --batch" in s.get("run", ""))
+    subjects = next(
+        s["with"]["subject-path"]
+        for s in manifest
+        if "subject-path" in s.get("with", {})
+    )
+    for name in files:
+        assert name in sign and "release-metadata/" + name in subjects
+    assert "release-metadata/*" in jobs["publish-release"]["steps"][-1]["run"]
+    (source / files[0]).unlink()
+    assert subprocess.run(["bash", "-ec", copy], cwd=tmp_path).returncode != 0

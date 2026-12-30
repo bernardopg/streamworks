@@ -9,7 +9,7 @@ milestone: M12
 sprint: S14
 tags: [tizen, tv, tooling]
 related_tasks: [TZN-02, TZN-05]
-last_updated: 2026-12-10
+last_updated: 2026-12-30
 ---
 ## Descrição
 
@@ -23,7 +23,7 @@ provar a instalação com um app "olá mundo" antes de escrever o app de verdade
 - [ ] Conectar e ler o DUID: `sdb connect <IP_DA_TV>` e `sdb -s <IP_DA_TV>:26101 shell 0 getduid`.
 - [ ] No Certificate Manager, criar perfil do tipo **Samsung** (não Tizen): certificado de autor e certificado de distribuidor com o DUID da Q80AA, entrando com a conta Samsung.
 - [ ] Guardar `.p12`, senhas e DUID fora do Git (`~/.config/streamworks/tizen/`), com modelo de variáveis em `tools/tizen_device.env.example`.
-- [ ] Script `tools/tizen_device.sh` (`connect`, `duid`, `install`, `uninstall`, `logs`), no padrão de `tools/android_device.sh`, com ShellCheck 0.12.
+- [x] Script `tools/tizen_device.sh` (`connect`, `duid`, `install`, `uninstall`, `logs`), no padrão de `tools/android_device.sh`, com ShellCheck 0.12.
 - [ ] Instalar um `.wgt` "olá mundo" com `tizen install` e abrir na TV.
 - [ ] Desligar a TV da tomada, religar e conferir se o app continua instalado.
 
@@ -31,7 +31,7 @@ provar a instalação com um app "olá mundo" antes de escrever o app de verdade
 
 - [ ] `tools/tizen_device.sh install <wgt>` instala e abre o app de teste na Q80AA.
 - [ ] Persistência depois de desligar da tomada verificada e registrada nas notas.
-- [ ] Nenhum segredo nem identificador da TV versionado; ShellCheck verde.
+- [x] Nenhum segredo nem identificador da TV versionado; ShellCheck verde.
 
 ## Notas
 
@@ -45,3 +45,5 @@ provar a instalação com um app "olá mundo" antes de escrever o app de verdade
   modelos 2021+ dizem que o app fica; por isso o passo de verificação.
 - Alternativa sem GUI para gerar certificados: projetos da comunidade que
   chamam o serviço de certificados da Samsung (ex.: `tizencertificates`).
+
+2026-12-30. CLI 2.5.25, SDB 4.2.36 e esquemas Samsung TV 6.0 conferidos em Linux. O gerenciador de certificados abriu em sessão gráfica isolada. Extensão 2.0.75 preparada para o aceite do usuário. Faltam login, perfil Samsung, DUID e aparelho. A CLI retornou zero com perfil inexistente e pacote sem assinaturas. O teste do instalador exige recusa antes do SDB.
