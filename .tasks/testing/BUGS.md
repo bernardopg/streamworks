@@ -1725,3 +1725,17 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Correção (2026-12-29): a chave é lida a cada uso. Regressão em
   `test_the_key_saved_in_the_interface_is_read_at_each_use`
   (`tests/test_addon_list_artwork.py`) e `tests/test_live_reload.py`.
+
+## Hub: título tirado da lista voltava por outra fonte
+
+- Onde: `saveVodProgress` em `apps/hub/src/renderer/src/lib/library.ts`. Achado em
+  2026-12-29, na revisão da sincronização do Android (ADD-11).
+- Reproduzir: ver um filme pela fonte B, depois pela A, que tem B em
+  `source_ids`, e tirar o filme de "Continuar assistindo".
+- Esperado: o filme sai. Observado: o cartão da fonte B toma o lugar.
+- Causa confirmada: a exclusão só marcava a fonte em uso, e a marca de exclusão
+  não leva a lista de fontes.
+- Correção (2026-12-29): a exclusão marca todas as entradas ligadas ao título, nos
+  dois sentidos, com data acima da mais nova. Regressão em `library.test.ts`,
+  "tira o título da lista por qualquer fonte, com data acima de todas, e não mexe
+  nos outros".

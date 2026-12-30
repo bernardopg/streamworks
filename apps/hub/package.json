@@ -156,14 +156,14 @@
   },
   "overrides": {
     "webworkify-webpack": "$webworkify-webpack",
-    "tar": "^8.0.4",
+    "tar": "^8.2.1",
     "plist": "^5.0.1",
     "app-builder-lib": {
-      "minimatch": "^11.0.10",
+      "minimatch": "^11.0.25",
       "semver": "^7.8.6"
     },
     "@electron/universal": {
-      "minimatch": "^11.0.10"
+      "minimatch": "^11.0.25"
     }
   },
   "allowScripts": {

@@ -8,7 +8,7 @@ milestone: M5
 sprint: S07
 tags: [epic, pipeline, memory, performance]
 related_tasks: [PIPE-01, COV-13]
-last_updated: 2026-12-09
+last_updated: 2026-12-29
 ---
 ## Descrição
 
@@ -34,5 +34,22 @@ runs em produção fica no backlog local.
 ## Critérios de aceite
 
 - [ ] Todas as filhas `Done`.
-- [ ] Fixture de escala (COV-13) roda o pipeline linear com < 1 GB de pico.
+- [x] Fixture de escala (COV-13) roda o pipeline linear com < 1 GB de pico. Notas de 2026-12-29.
 - [ ] Nenhuma perda de positivos únicos nas comparações de antes/depois.
+
+## Notas
+
+- 2026-12-29, [run 52620502372](https://github.com/bernardopg/streamworks/actions/runs/52620502372)
+  do `pipeline-scale.yml`: 180 mil canais e 1,24 milhão de itens de VOD, um
+  cgroup de 1 GiB por etapa, sem swap. Todas terminaram, sem OOM.
+
+  | Etapa | Tempo | Maior processo |
+  | --- | --- | --- |
+  | merge | 115 s | 620 MiB |
+  | normalize linear | 97 s | 582 MiB |
+  | normalize de VOD | 178 s | 186 MiB |
+
+  O contêiner encosta no limite porque a conta inclui o cache de arquivos, que
+  o kernel devolve. Antes, o ensaio usava só mil canais e não provava nada sobre
+  o linear. Não cobre o `catalog.db` cheio de produção nem canais repetidos: os
+  180 mil são todos distintos.
