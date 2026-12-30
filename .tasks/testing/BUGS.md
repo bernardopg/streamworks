@@ -1623,3 +1623,17 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Correção (2026-12-29): a sondagem é sintética e aprova toda fonte, e o teste
   afirma que só a da quarentena comum é candidata. Com a etiqueta ignorada em
   `_iter_quarantined_lines`, o teste novo falha e o antigo passava.
+
+## Hub: título tirado da lista voltava por outra fonte
+
+- Onde: `saveVodProgress` em `apps/hub/src/renderer/src/lib/library.ts`. Achado em
+  2026-12-29, na revisão da sincronização do Android (ADD-11).
+- Reproduzir: ver um filme pela fonte B, depois pela A, que tem B em
+  `source_ids`, e tirar o filme de "Continuar assistindo".
+- Esperado: o filme sai. Observado: o cartão da fonte B toma o lugar.
+- Causa confirmada: a exclusão só marcava a fonte em uso, e a marca de exclusão
+  não leva a lista de fontes.
+- Correção (2026-12-29): a exclusão marca todas as entradas ligadas ao título, nos
+  dois sentidos, com data acima da mais nova. Regressão em `library.test.ts`,
+  "tira o título da lista por qualquer fonte, com data acima de todas, e não mexe
+  nos outros".
