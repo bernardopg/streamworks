@@ -59,6 +59,13 @@ class ConnectionsCopyTest {
 
     /** Na caixa, o catálogo ficou pronto no meio da digitação e o endereço se perdeu. */
     @Test fun readyCatalogWaitsForTheOpenConnectionForm() {
+        // Sem rede validada, a sincronização espera os 20 s de NETWORK_WAIT_MS antes
+        // de baixar, e o prazo de 30 s abaixo estourava num runner lento.
+        val connectivity = compose.activity.getSystemService(android.net.ConnectivityManager::class.java)
+        val network = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance()
+        org.robolectric.Shadows.shadowOf(network).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        org.robolectric.Shadows.shadowOf(network).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        org.robolectric.Shadows.shadowOf(connectivity).setNetworkCapabilities(connectivity.activeNetwork, network)
         val gate = java.util.concurrent.CountDownLatch(1)
         mockwebserver3.MockWebServer().use { server ->
             server.dispatcher = object : mockwebserver3.Dispatcher() {
