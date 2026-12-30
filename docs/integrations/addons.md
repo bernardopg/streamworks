@@ -31,6 +31,8 @@ entrega é responsabilidade de quem o instalou.
 | Instalação na TV por QR ou código | servidor e Hub (desktop e PWA): [como enviar](#enviar-para-a-tv-por-código). A tela na TV ainda não ([ADD-05](../../.tasks/addons/ADD-05-android-tv.md)) |
 | Torrents (`infoHash`): motor no servidor | sim, com o motor ligado (ADD-08, desligado por padrão): [como ligar](#motor-de-torrent). Sem ele, o stream aparece como indisponível |
 | Torrents (`infoHash`): conta debrid | Hub (desktop e PWA), com a sua conta: [como usar](#conta-debrid). No Android ainda não |
+| NZB (Usenet) | Hub (desktop e PWA), com conta TorBox ou Premiumize: [como usar](#nzb-usenet). No Android ainda não |
+| AceStream (`acestream://`) | Hub (desktop e PWA), com um motor seu: [como ligar](#motor-acestream). No Android ainda não |
 
 ## Instalar
 
@@ -213,6 +215,50 @@ O que esperar:
 
 Os quatro serviços ainda não foram conferidos com uma conta real: veja
 [o que falta provar](../architecture/addons.md#não-provado-contra-o-serviço-real).
+
+### NZB (Usenet)
+
+Fonte com o selo **Usenet** toca pela mesma conta, na TorBox ou na Premiumize.
+Real-Debrid e AllDebrid não aceitam Usenet; sem uma conta que aceite, a fonte
+aparece indisponível, com o motivo.
+
+- O serviço recebe o endereço do NZB, com a chave do seu indexador que houver
+  nele. O Hub e os aparelhos não recebem esse endereço.
+- A Premiumize não informa o que está pronto: um NZB que não está começa a
+  baixar na sua conta e é removido em segundos. A TorBox só entrega o que já tem.
+- "O endereço desta fonte venceu" aparece quando o servidor reiniciou: abra o
+  título de novo.
+
+## Motor AceStream
+
+Com um motor AceStream seu, a fonte `acestream://` toca pelo servidor. O
+StreamWorks não instala nem inclui o motor.
+
+**Antes de ligar:** AceStream é P2P. O endereço IP da máquina do motor fica
+visível a outros participantes da transmissão. O Hub mostra esse aviso na tela
+de Addons e em cada fonte, e só abre uma transmissão quando você a escolhe.
+
+1. Libere o host do motor no servidor, em `STREAMWORKS_ADDON_ALLOWED_HOSTS`
+   ([configuração](../reference/configuration.md)), e recrie o Control Room.
+   Se o servidor roda em Docker, `127.0.0.1` é o próprio contêiner: use o nome
+   ou o IP da máquina do motor.
+2. No Hub, abra **Configurações → Addons → Motor AceStream**, escolha
+   **Definir motor** e informe o endereço, como `http://maquina:6878`.
+3. Escolha **Testar motor**: o Hub mostra a versão, sem abrir transmissão.
+
+A tela mostra só se o motor está definido. **Remover motor** apaga o endereço e
+encerra o que estiver tocando. No `.env`, a variável é `ACESTREAM_ENGINE_URL`.
+
+O que esperar:
+
+- O começo leva até 45 segundos, enquanto o motor acha participantes; dá para
+  cancelar.
+- No máximo duas transmissões ao mesmo tempo
+  (`STREAMWORKS_ACESTREAM_SESSIONS`). Fechar o player encerra a sessão; a
+  esquecida é encerrada em dois minutos.
+- O vídeo toca como está, sem conversão.
+- O motor não foi conferido de verdade: veja
+  [o que falta provar](../architecture/addons.md#acestream-e-nzb-add-21).
 
 ## Motor de torrent
 

@@ -92,6 +92,8 @@ a suíte na **3.15**. Vale o piso: não use sintaxe ou tipagem indisponível em 
 Cada processo pega testes de qualquer arquivo, em qualquer ordem: teste novo não
 usa porta fixa, arquivo fora de `tmp_path` nem global de módulo sem `monkeypatch`,
 e o valor de `parametrize` não pode mudar entre execuções (hora, `set`, sorteio).
+Servidor HTTP de teste usa `serve_forever` com `args=(0.01,)`: com o intervalo
+padrão, cada `shutdown()` espera até 0,5 s.
 
 ## Armadilhas que já reprovaram o pipeline
 

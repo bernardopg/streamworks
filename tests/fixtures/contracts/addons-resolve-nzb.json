@@ -1,0 +1,8 @@
+{
+  "filename": "lua.mp4",
+  "name": "TorBox",
+  "ok": true,
+  "service": "torbox",
+  "size": 500000,
+  "url": "https://cdn.example.test/lua.mp4?assinatura=x"
+}

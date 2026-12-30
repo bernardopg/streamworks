@@ -26,7 +26,8 @@ pytestmark = pytest.mark.skipif(
 )
 
 # Job fictício: pega o lock, grava início e fim (relógio monotônico) e sai com
-# o código do helper. ``ao_esperar`` registra o aviso de espera.
+# o código do helper. ``ao_esperar`` registra o aviso de espera. Quem pega o lock
+# o segura até o teste fechar a entrada do processo (``_release``).
 JOB = r"""
 set -u
 . "$HELPER"
@@ -40,25 +41,30 @@ if [ "$rc" -ne 0 ]; then
   exit "$rc"
 fi
 printf 'inicio %s %s esperou=%s\n' "$NAME" "$(date +%s%N)" "$HEAVY_LOCK_WAITED" >>"$OUT"
-sleep "$HOLD"
+read -r _ || true
 printf 'fim %s %s\n' "$NAME" "$(date +%s%N)" >>"$OUT"
 """
 
 
-def _job(
-    tmp_path: Path, name: str, kind: str, wait: int, hold: float
-) -> subprocess.Popen[str]:
+def _job(tmp_path: Path, name: str, kind: str, wait: int) -> subprocess.Popen[str]:
     env = {
         "PATH": "/usr/bin:/bin",
         "HELPER": str(HELPER),
         "LOCK": str(tmp_path / "pipeline.lock"),
         "OUT": str(tmp_path / "eventos.log"),
         "WAIT": str(wait),
-        "HOLD": str(hold),
         "KIND": kind,
         "NAME": name,
     }
-    return subprocess.Popen(["bash", "-c", JOB], env=env, text=True)
+    return subprocess.Popen(
+        ["bash", "-c", JOB], env=env, text=True, stdin=subprocess.PIPE
+    )
+
+
+def _release(job: subprocess.Popen[str]) -> int:
+    """Encerra a tarefa do job e devolve o código de saída dele."""
+    job.communicate(timeout=20)
+    return job.returncode
 
 
 def _events(tmp_path: Path) -> list[str]:
@@ -76,11 +82,13 @@ def _wait_for(tmp_path: Path, prefix: str) -> None:
 
 
 def test_two_heavy_jobs_never_overlap_and_the_second_waits(tmp_path: Path) -> None:
-    first = _job(tmp_path, "daily-1", "daily", wait=0, hold=0.8)
+    first = _job(tmp_path, "daily-1", "daily", wait=0)
     _wait_for(tmp_path, "inicio daily-1")
-    second = _job(tmp_path, "vod-1", "vod", wait=20, hold=0.1)
-    assert first.wait(timeout=20) == 0
-    assert second.wait(timeout=20) == 0
+    second = _job(tmp_path, "vod-1", "vod", wait=20)
+    # O daily só termina depois que o VOD entrou na fila.
+    _wait_for(tmp_path, "espera vod-1")
+    assert _release(first) == 0
+    assert _release(second) == 0
 
     events = _events(tmp_path)
     spans = {}
@@ -103,11 +111,11 @@ def test_two_heavy_jobs_never_overlap_and_the_second_waits(tmp_path: Path) -> No
 
 
 def test_busy_lock_without_wait_is_skipped_with_the_holder(tmp_path: Path) -> None:
-    first = _job(tmp_path, "full-1", "full", wait=0, hold=1.0)
+    first = _job(tmp_path, "full-1", "full", wait=0)
     _wait_for(tmp_path, "inicio full-1")
-    second = _job(tmp_path, "daily-2", "daily", wait=0, hold=0.1)
-    assert second.wait(timeout=20) == 75
-    assert first.wait(timeout=20) == 0
+    second = _job(tmp_path, "daily-2", "daily", wait=0)
+    assert _release(second) == 75
+    assert _release(first) == 0
     events = _events(tmp_path)
     skipped = [line for line in events if line.startswith("pulado daily-2")]
     assert skipped == [
@@ -119,15 +127,15 @@ def test_busy_lock_without_wait_is_skipped_with_the_holder(tmp_path: Path) -> No
 
 
 def test_wait_runs_out_and_the_job_gives_up(tmp_path: Path) -> None:
-    first = _job(tmp_path, "full-2", "full", wait=0, hold=3.0)
+    first = _job(tmp_path, "full-2", "full", wait=0)
     _wait_for(tmp_path, "inicio full-2")
-    second = _job(tmp_path, "vod-2", "vod", wait=1, hold=0.1)
-    assert second.wait(timeout=20) == 75
+    second = _job(tmp_path, "vod-2", "vod", wait=1)
+    assert _release(second) == 75
     events = _events(tmp_path)
     assert any(line.startswith("espera vod-2|full full-2") for line in events)
     skipped = next(line for line in events if line.startswith("pulado vod-2"))
     assert int(re.search(r"esperou=(\d+)", skipped).group(1)) >= 1
-    assert first.wait(timeout=20) == 0
+    assert _release(first) == 0
     assert not any(line.startswith("inicio vod-2") for line in events)
 
 
@@ -135,18 +143,19 @@ def test_unregistered_holder_is_reported_as_such(tmp_path: Path) -> None:
     # Retenção e saúde de fontes usam o mesmo lock sem gravar dono.
     lock = tmp_path / "pipeline.lock"
     holder = subprocess.Popen(
-        ["flock", str(lock), "sleep", "2"], stdout=subprocess.DEVNULL
+        ["flock", str(lock), "sh", "-c", "echo pronto; read _ || true"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
     )
     try:
-        deadline = time.monotonic() + 5
-        while not lock.exists() and time.monotonic() < deadline:
-            time.sleep(0.02)
-        time.sleep(0.2)
-        job = _job(tmp_path, "daily-3", "daily", wait=0, hold=0.1)
-        assert job.wait(timeout=20) == 75
+        assert holder.stdout is not None
+        assert holder.stdout.readline().strip() == "pronto"
+        job = _job(tmp_path, "daily-3", "daily", wait=0)
+        assert _release(job) == 75
         assert "dono=job sem registro" in _events(tmp_path)[0]
     finally:
-        holder.wait(timeout=10)
+        holder.communicate(timeout=10)
 
 
 def test_heavy_jobs_share_one_lock_through_the_helper() -> None:

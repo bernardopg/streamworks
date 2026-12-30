@@ -1,0 +1,9 @@
+{
+  "defined": true,
+  "limit": 2,
+  "name": "AceStream",
+  "notice": "P2P: o IP da máquina do motor fica visível a outros participantes",
+  "ok": true,
+  "secret": "ACESTREAM_ENGINE_URL",
+  "sessions": 0
+}

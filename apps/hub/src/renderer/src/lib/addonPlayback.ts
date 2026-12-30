@@ -41,11 +41,14 @@ export async function addonPlayback(channel: Channel): Promise<VodPlayback | nul
       id: title.id, name: channel.title, poster: channel.logo, genre: channel.catalog?.genre ?? '', kind: title.kind, ref: channel.title_ref,
     }
     const found = [...streamVariants(streams, source, [], {}, { type: title.type, id: title.id })]
-    if (!found.length) return null
-    const [[stream]] = found
+    // ADD-21: AceStream é P2P e nunca abre sozinho. Fica entre as fontes, para a
+    // troca à mão; sendo só ele, a ficha abre e o usuário decide.
+    const chosen = found.find(([, variant]) => variant.resolver?.kind !== 'acestream')
+    if (!chosen) return null
+    const [stream, first] = chosen
     if (series && stream.binge_group) rememberBingeGroup(series, stream.binge_group)
     const variants = found.map(([, variant]) => variant)
-    return variants.length > 1 ? [variants[0], variants] : [variants[0]]
+    return variants.length > 1 ? [first, [first, ...variants.filter(variant => variant !== first)]] : [first]
   } catch {
     return null
   } finally {

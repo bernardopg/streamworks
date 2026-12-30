@@ -76,6 +76,17 @@ export interface Channel {
    * `url` fica vazia, ou é o motor de torrent quando ele está ligado.
    */
   debrid?: DebridStream;
+  /** ADD-21: NZB ou AceStream. O player pede o endereço ao abrir; `url` fica vazia. */
+  resolver?: ResolverStream;
+}
+
+/** O que o servidor precisa para entregar um NZB ou um AceStream. */
+export interface ResolverStream {
+  kind: 'nzb' | 'acestream';
+  id: string;
+  filename: string;
+  /** Nome da conta ou do motor, para o texto da espera. */
+  name: string;
 }
 
 /** O que o servidor precisa para resolver um torrent pela conta debrid. */
@@ -695,6 +706,8 @@ declare global {
         live?: boolean,
       ) => Promise<{ ok: boolean; error?: string }>;
       mpvCheck: () => Promise<{ available: boolean }>;
+      /** A janela do mpv que tocava esta URL fechou. */
+      onMpvClosed?: (cb: (url: string) => void) => () => void;
       shellOpen: (url: string) => Promise<{ ok: boolean; error?: string }>;
       streamProbe: (url: string, headers?: Record<string, string>) => Promise<StreamProbeResult>;
       getWindowPreferences: () => Promise<{ minimizeToTray: boolean; trayAvailable: boolean }>;

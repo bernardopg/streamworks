@@ -135,7 +135,7 @@ def test_real_ffmpeg_decodes_radio_but_rejects_early_eof(tmp_path, monkeypatch):
     with ThreadingHTTPServer(
         ("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(tmp_path))
     ) as server:
-        worker = Thread(target=server.serve_forever)
+        worker = Thread(target=server.serve_forever, args=(0.01,))
         worker.start()
         try:
             for seconds, expected in ((1, False), (7, True)):
