@@ -16,7 +16,16 @@ const id = process.env.STREAMWORKS_HUB_FLATPAK ?? ''
 const nativePort = 8472
 let backend = ''
 const debugPort = 9333
-const config = join(homedir(), '.var', 'app', id, 'config')
+const data = join(homedir(), '.var', 'app', id)
+const config = join(data, 'config')
+
+// Os testes trocam fontes e ajustes, apagam a porta guardada e encerram o app.
+// A recusa vem ao carregar o arquivo, antes de registrar qualquer passo: nem a
+// limpeza final roda sobre a instalação de alguém.
+if (id && process.env.STREAMWORKS_HUB_FLATPAK_DISPOSABLE !== '1' && existsSync(data) && readdirSync(data).length > 0) {
+  throw new Error(`${data} já tem dados e o teste os apagaria. Use outro usuário ou, se o perfil for descartável, ` +
+    'defina STREAMWORKS_HUB_FLATPAK_DISPOSABLE=1.')
+}
 
 test.skip(!id, 'defina STREAMWORKS_HUB_FLATPAK com o ID do Flatpak instalado')
 test.describe.configure({ mode: 'serial' })

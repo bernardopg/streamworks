@@ -133,6 +133,10 @@ virtual. O teste:
   confere que nenhum pedido vai para outro programa;
 - fecha pela janela e reprova se algum processo ficar para trás.
 
+O teste troca a configuração do app. Fora do CI, ele se recusa a rodar se
+`~/.var/app/<ID>` já tiver dados. Só defina `STREAMWORKS_HUB_FLATPAK_DISPOSABLE=1`
+em um perfil que possa ser perdido.
+
 Em falha, os artefatos trazem o stdout e o stderr do Hub em cada abertura.
 
 O arquivo `.flatpak` fica 7 dias nos artefatos da execução.

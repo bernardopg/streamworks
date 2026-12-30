@@ -78,6 +78,8 @@ jobs:
       - working-directory: apps/hub
         env:
           STREAMWORKS_HUB_FLATPAK: ${{ env.ID }}
+          # O runner é descartável; em outra máquina o teste recusa um perfil com dados.
+          STREAMWORKS_HUB_FLATPAK_DISPOSABLE: "1"
         run: |
           dbus-run-session -- xvfb-run --auto-servernum \
             npm run test:e2e -- e2e/flatpak.spec.ts --project=demais --retries=0
