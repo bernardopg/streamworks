@@ -1,7 +1,7 @@
 ---
 id: CFG-00
 title: "Épico: configuração ao vivo, tipada e sem texto cru"
-status: In Progress
+status: Done
 assignee: bernardopg
 priority: Medium
 milestone: M6
@@ -36,6 +36,7 @@ Ajustes) já está no `main`.
 
 ## Notas
 
+- 2026-12-30: fechada com o merge do PR #350, que leva o #347 e a última revisão dele.
 - 2026-12-29, recarga: `tests/test_live_reload.py` sobe a Control Room, o bot (Telegram falso) e o `run_pipeline_remote.sh` em processos separados, muda uma chave, uma fonte e um host pela API e confere o próximo pedido, comando e run sem reiniciar nada. Quatro defeitos corrigidos, em [BUGS.md](../testing/BUGS.md): o timeout da 1ª passagem salvo derrubava o run, o VOD ignorava a interface, os avisos usavam o token antigo do bot e as capas das listas não viam a chave do TMDB.
 - 2026-12-29, segredos: `tests/test_secret_sweep.py` põe um sentinela em cada credencial e varre as rotas GET da Control Room e do gateway, os erros das rotas de escrita, o log, o diagnóstico, os relatórios e a auditoria. Corrigidos: credencial da fonte nos relatórios, no catálogo e em `/api/stats`; token da playlist remota em `/api/config/gui_settings`; URL no histórico; e a URL da fonte no editor.
 - 2026-12-30, revisão do PR #347: a API, os relatórios e o catálogo usam uma forma pública única da URL (`src/public_url.py`). A única credencial que sai pela API é a declarada em `/api/playlists`; o endereço de stream que o player abre também leva a da conta, como a documentação das listas e do portal Stalker registra. Credencial no caminho da URL da fonte não é reconhecível e continua visível.
