@@ -1078,22 +1078,46 @@ dependendo da medição do release no aparelho físico.
 ### Histórico e regressão
 
 `tools/ci/android_benchmark_history.py` junta cada execução ao histórico da
-anterior, mostra a tabela no resumo do job e reprova quando uma medida passa da
-mediana das últimas dez execuções mais a tolerância:
+anterior, mostra a tabela no resumo do job e reprova quando uma medida passa do
+limite. O histórico guarda todas as medições; a referência só usa as aceitas. O
+limite é a menor destas contas:
+
+- mediana das últimas dez aceitas mais a tolerância: pega a piora de uma vez;
+- mediana das cinco primeiras aceitas mais a tolerância: pega a piora lenta, que
+  arrastaria a mediana recente junto;
+- teto absoluto, o único que vale com menos de cinco aceitas.
 
 | Medida | Tolerância | Teto absoluto |
 | --- | --- | --- |
 | Mediana da abertura até o primeiro quadro | 65% | 6.000 ms |
 | p90 de CPU por quadro na rolagem | 90% | 250 ms |
 
-Com menos de cinco execuções anteriores vale só o teto. A execução reprovada
-também entra no histórico: uma noite ruim não move a mediana, e uma mudança de
-patamar aceita (runner, emulador) para de reprovar quando vira maioria.
+Uma regressão reprova todas as noites até o app melhorar. Quando o patamar muda
+por motivo legítimo (imagem do runner, versão do emulador), recomece a
+referência no disparo manual, com o motivo:
+
+```bash
+gh workflow run android-benchmark.yml --ref main -f reset_reference='emulador 38'
+```
+
+O recomeço não apaga medição. A tabela marca a execução em que ele aconteceu, e
+o motivo continua embaixo dela depois que a linha sai das últimas catorze. As
+cinco execuções seguintes voltam a valer só pelo teto.
 
 O histórico é o artefato `android-benchmark-history`, guardado por 90 dias e
-renovado a cada execução. O `main` só continua o próprio histórico. O disparo
-num ramo continua o do ramo ou, na primeira vez, parte do `main`; assim dá para
-comparar uma mudança antes do merge.
+renovado a cada execução. O script o procura nas execuções concluídas deste
+workflow, inclusive as reprovadas. O `main` só continua o próprio histórico. O
+disparo num ramo continua o do ramo ou, na primeira vez, parte do `main`; assim
+dá para comparar uma mudança antes do merge.
+
+Cada registro é conferido antes da conta. Se o artefato mais novo não serve, vale
+o anterior, com aviso no log. Se há histórico publicado e nenhum serve, o job
+falha com exit 2 e não publica nada, até alguém recomeçar a referência.
+
+O GitHub guarda uma só execução pendente por ramo: com uma medição em curso e
+outra na fila, um terceiro disparo cancela a da fila, junto com o
+`reset_reference` dela. A opção `queue: max` evitaria isso, mas o actionlint
+1.7.12 do gate recusa a chave. Confira na lista de execuções se o recomeço rodou.
 
 A tolerância é o dobro do maior desvio sobre a mediana em oito execuções do
 mesmo app, em 2026-12-28 e 2026-12-29:

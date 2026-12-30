@@ -2,6 +2,13 @@ name: Desempenho Android
 
 on:
   workflow_dispatch:
+    inputs:
+      reset_reference:
+        description: >-
+          Recomeça a referência do histórico. Escreva o motivo (ex.: imagem nova do
+          emulador); vazio mantém a referência.
+        type: string
+        default: ""
   schedule:
     - cron: "27 6 * * *"
 
@@ -9,6 +16,9 @@ permissions:
   contents: read
 
 # Uma por vez em cada ramo: duas juntas leriam o mesmo histórico e uma se perderia.
+# O GitHub guarda só uma execução pendente por grupo: um terceiro disparo cancela o
+# que esperava, com o `reset_reference` dele. `queue: max` resolveria, mas o
+# actionlint 1.7.12 do gate ainda recusa a chave.
 concurrency:
   group: android-benchmark-${{ github.ref }}
 
@@ -26,7 +36,6 @@ jobs:
       contents: read
     env:
       AVD_IMAGE: system-images;android-34;default;x86_64
-      HISTORY: android-benchmark-history
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,37 +59,26 @@ jobs:
             com.streamworks.benchmark/androidx.test.runner.AndroidJUnitRunner | tee instrumentation.log
           adb pull /sdcard/Android/media/com.streamworks.benchmark results
           grep -Eq '^OK \(2 tests\)' instrumentation.log
-      # O histórico é um artifact pequeno que cada execução baixa da anterior e
-      # publica acrescido de uma linha: nada de ramo ou serviço à parte. Disparo
-      # num ramo continua o histórico do próprio ramo ou parte do `main`, e o
-      # `main` nunca lê o de um ramo. Artifact de PR de fork não conta.
-      - name: Buscar o histórico da execução anterior
+      # O histórico é um artifact pequeno que cada execução lê da anterior deste
+      # workflow e publica acrescido de uma linha: nada de ramo ou serviço à parte.
+      # Disparo num ramo continua o histórico do ramo ou parte do `main`, e o
+      # `main` nunca lê o de um ramo.
+      - name: Comparar com o histórico
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$HISTORY&per_page=100" --jq '
-            [.artifacts[] | select(.expired | not) | .workflow_run + {at: .created_at}
-              | select(.head_repository_id == .repository_id)]
-            | sort_by(.at)
-            | (map(select(.head_branch == env.GITHUB_REF_NAME)) | last)
-              // (map(select(.head_branch == "main")) | last)
-            | .id // empty')"
-          if [ -n "$run" ]; then
-            gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$HISTORY" -D previous
-          else
-            echo "Nenhuma execução anterior com histórico: vale só o teto."
-          fi
-      - name: Comparar com o histórico
+          RESET: ${{ inputs.reset_reference }}
         run: |
           python3 tools/ci/android_benchmark_history.py --results results \
-            --previous previous/history.json --output history/history.json \
-            --run-id "$GITHUB_RUN_ID" --sha "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
-      # Também depois de uma regressão; sem medição não há arquivo novo.
+            --output history/history.json --repo "$GITHUB_REPOSITORY" \
+            --branch "$GITHUB_REF_NAME" --run-id "$GITHUB_RUN_ID" --sha "$GITHUB_SHA" \
+            --reset "$RESET" | tee -a "$GITHUB_STEP_SUMMARY"
+      # Também depois de uma regressão. O script só grava o arquivo quando ele é válido.
       - if: always() && hashFiles('history/history.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ env.HISTORY }}
+          name: android-benchmark-history
           path: history/history.json
+          overwrite: true
           retention-days: 90
           if-no-files-found: error
       - if: always()
