@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
+        id="https://streamworks.bebitterbebetter.com.br/tv" version="0.1.0" viewmodes="maximized">
+    <tizen:application id="SwTvQ80A01.StreamWorks" package="SwTvQ80A01" required_version="6.0"/>
+    <name>StreamWorks</name>
+    <content src="web/index.html"/>
+    <icon src="web/icon.png"/>
+    <access origin="*" subdomains="true"/>
+    <tizen:privilege name="http://tizen.org/privilege/internet"/>
+    <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+    <tizen:profile name="tv-samsung"/>
+    <tizen:setting screen-orientation="landscape" background-support="disable" encryption="disable"
+                   install-location="auto" hwkey-event="enable"/>
+</widget>

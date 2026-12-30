@@ -1,0 +1,37 @@
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; overflow: hidden; color: #f9f8ff; font: 1.65vw Arial, sans-serif }
+main, video, object { position: absolute; width: 100vw; height: 100vh; top: 0; left: 0 }
+video { background: black }
+main { padding: 3.4vw 5.4vw; background: radial-gradient(ellipse at 88% 5%, #28204d, transparent 57%), #0b0a16 }
+header, .row, .title { display: flex; align-items: center }
+header { font-size: 2.1vw; font-weight: bold; letter-spacing: -.08vw; margin-bottom: 2.4vw }
+header img { width: 3.7vw; margin-right: .8vw }
+time { margin-left: auto; font-weight: normal; font-size: 1.65vw; letter-spacing: 0 }
+.title { justify-content: space-between; margin: 1.6vw 0 1.4vw }
+h1 { margin: 0; font-size: 3.2vw; letter-spacing: -.1vw; line-height: 1.15; max-width: 80% }
+h1, strong, small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+p, .title span, small, footer { color: #c1bdd9 }
+p { max-width: 75vw; line-height: 1.6 }
+.row { margin: 1.1vw 0 }
+button, input { font: inherit; color: inherit; border: 0; border-radius: .8vw; padding: .9vw 1.5vw; background: #2c2844; margin: 0 1vw 0 0 }
+input { display: block; margin: .55vw 0 1.2vw; width: 68vw; padding: 1.2vw; background: #1c1a31; border: .1vw solid #666181 }
+input::placeholder { color: #9793ae }
+button:focus, input:focus { outline: none; box-shadow: 0 0 0 .21vw #fff, 0 0 0 .42vw #9b76ff }
+button:focus { color: #fff; background: #6741c6 }
+.nav { justify-content: space-between; border-bottom: .1vw solid #403855; padding-bottom: 1.5vw }
+.nav button { background: transparent; margin: 0; color: #c9c5db }
+.nav button:focus { background: #6741c6; color: #fff }
+.tile { width: 21.35vw; height: 11.6vw; text-align: left; background: linear-gradient(120deg, #262239, #19172c); padding: 1.2vw 1.35vw; margin-right: 1.2vw }
+.tile:last-child { margin-right: 0 }
+.mark { display: block; position: relative; height: 4vw; font-size: 2.6vw; font-weight: 900; color: #b39aff; letter-spacing: -.16vw }
+.mark.loaded { color: transparent }
+.mark img { position: absolute; left: 0; height: 3.6vw; max-width: 12vw; object-fit: contain }
+strong, small { display: block }
+small { margin-top: .35vw; font-size: 1.32vw }
+.tile:focus small, .tile:focus .mark:not(.loaded) { color: #fff }
+footer { position: absolute; bottom: 2.5vw; font-size: 1.3vw }
+#osd { position: absolute; bottom: 4vw; left: 5vw; right: 5vw; background: rgba(13,10,27,.94); padding: 1.55vw 2vw; border-left: .35vw solid #a783ff }
+#osd strong { font-size: 2.2vw }
+#osd small { margin-bottom: .8vw }
+pre { line-height: 1.4; font-size: 1.45vw }

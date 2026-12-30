@@ -1901,3 +1901,22 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   mesma sessão. Foram 1.000 repetições sem falha e 12 testes da classe
   aprovados. O prazo de espera e o app continuam iguais. A prova usa
   servidor sintético e não valida um motor real ([ADD-21](../addons/ADD-21-acestream-usenet.md)).
+
+## Tizen perdia a posição de pausa e repetia o primeiro dígito na busca
+
+Em 2026-12-30, Linux, Chromium e Node 24, a troca para o campo da busca em
+`apps/tizen/web/app.js` também deixava o navegador digitar a tecla inicial.
+A consulta 24 ficava sem resultados. O handler agora consome o primeiro
+evento. Em `apps/tizen/web/player.js`, pausar depois de 1,2 s podia gravar
+apenas 963 ms do último `timeupdate` e perder o ponto de retomada. A pausa
+lê `currentTime`. Os casos de busca e MP4 em `apps/tizen/test/tv.test.mjs`
+reproduziram as falhas e passaram após as correções. IME e AVPlay reais
+pendentes em TZN-03 e TZN-04.
+
+## A CLI podia indicar sucesso ao criar widget sem assinatura
+
+Em 2026-12-30, Linux, Tizen CLI 2.5.25, `tizen package` com nome de perfil
+inexistente retornou zero e gerou um arquivo sem as duas assinaturas.
+`tools/tizen_device.sh` passou a conferir os membros do ZIP antes da
+instalação. `apps/tizen/test/device.test.mjs` garante que o arquivo sem
+assinaturas não chega ao SDB. A validação do certificado pela TV segue em TZN-01.

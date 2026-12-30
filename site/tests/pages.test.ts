@@ -17,6 +17,14 @@ const one = (page: JSDOM, selector: string) => {
 const text = (element: Element) => element.textContent?.replace(/\s+/g, " ").trim();
 
 describe("página inicial", () => {
+  it("orienta a instalação Samsung nas plataformas e nos downloads", async () => {
+    const page = await renderPage(Index);
+    const href = 'a[href="/docs/samsung-tizen/"]';
+    expect(text(one(page, "#plataformas " + href))).toContain("Preparar a TV");
+    expect(text(one(page, "#baixar " + href))).toContain("instalação de teste");
+    expect(docs.find((doc) => doc.slug === "samsung-tizen")?.source).toBe("docs/platforms/samsung-tizen.md");
+  });
+
   it("mostra a versão atual e oferece os arquivos dela", async () => {
     const page = await renderPage(Index);
     const version = text(one(page, ".pill-release .mono"))!;

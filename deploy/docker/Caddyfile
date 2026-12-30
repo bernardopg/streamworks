@@ -109,6 +109,23 @@
 		}
 	}
 
+	# A TV envia Authorization. Só as leituras de VOD aceitam preflight
+	# do módulo no loopback do TizenBrew e do widget local, sem cookies.
+	@tv_preflight {
+		path /catalog/api/vod/movies /catalog/api/vod/series /catalog/api/vod/series/*/episodes
+		method OPTIONS
+		header_regexp Origin ^(http://127[.]0[.]0[.]1:8081|null|file://)$
+	}
+	handle @tv_preflight {
+		header {
+			Access-Control-Allow-Origin "{http.request.header.Origin}"
+			Access-Control-Allow-Methods GET
+			Access-Control-Allow-Headers Authorization
+			Vary Origin
+		}
+		respond 204
+	}
+
 	# Leituras do app que não são o catálogo: Cinema (VOD), Estatísticas, o guia
 	# (EPG) do canal tocando e o índice de canais com filtros (CAT-02). Pelo
 	# Funnel elas ficariam públicas, e os títulos de VOD trazem URLs de stream
@@ -122,6 +139,12 @@
 		method GET
 	}
 	handle @app_read {
+		@tv {
+			path /catalog/api/vod/movies /catalog/api/vod/series /catalog/api/vod/series/*/episodes
+			header_regexp Origin ^(http://127[.]0[.]0[.]1:8081|null|file://)$
+		}
+		header @tv -Access-Control-Allow-Credentials
+		header @tv >Access-Control-Allow-Origin "{http.request.header.Origin}"
 		uri strip_prefix /catalog
 		reverse_proxy control-room:8472 {
 			header_up Host 127.0.0.1:8472

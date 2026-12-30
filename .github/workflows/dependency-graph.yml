@@ -9,6 +9,11 @@ name: Grafo de dependências
 on:
   push:
     branches: [main]
+    paths:
+      - apps/android/**
+      - tools/ci/android_*
+      - .github/actions/setup-android/**
+      - .github/workflows/dependency-graph.yml
   workflow_dispatch:
 
 permissions:

@@ -206,12 +206,13 @@ h1, h2, h3 { font-family: var(--display); font-weight: 800; letter-spacing: -0.0
 /* ---------- plataformas ---------- */
 .platforms-block { margin-top: 72px; }
 .platforms-block .subhead { text-align: center; }
-.platforms { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.platforms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .platform { padding: 22px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; gap: 12px; transition: border-color .3s, transform .3s; }
 .platform:hover { border-color: rgba(34, 211, 238, 0.35); transform: translateY(-3px); }
 .platform h4 { margin: 0; font: 700 18px var(--display); color: var(--text); }
 .platform p { margin: 0; color: var(--muted); font-size: 14.5px; }
-.platform .link-arrow { margin-top: auto; }
+.platform .pills { margin-top: auto; }
+.platform .install-label { padding-block: 8px; font-size: 14px; color: var(--green); }
 .cmd { display: block; width: fit-content; padding: 8px 12px; font-size: 13.5px; color: var(--green); background: rgba(0, 0, 0, 0.4); border-color: var(--line); }
 .cmd::before { content: "$ "; color: var(--faint); }
 
@@ -233,7 +234,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 800; letter-spacing: -0.0
 .download-notes h3 { font-size: 16px; margin-bottom: 12px; font-family: var(--font); font-weight: 600; letter-spacing: 0; }
 .download-notes p { margin: 0; color: var(--muted); font-size: 14.5px; }
 .download-notes .link-arrow { margin-top: 10px; font-size: 14px; }
-.download-all { text-align: center; margin: 26px 0 0; }
+.download-all { display: flex; justify-content: center; flex-wrap: wrap; gap: 14px 32px; text-align: center; margin: 26px 0 0; }
 .download-all a { color: var(--muted); font-size: 15px; border-bottom: 1px dashed var(--line-2); }
 .download-all a:hover { color: var(--text); }
 pre { margin: 0; padding: 14px 16px; border-radius: 12px; background: #05050a; border: 1px solid var(--line); overflow-x: auto; font-size: 13.5px; line-height: 1.6; }

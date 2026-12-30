@@ -9,6 +9,7 @@ contém somente instalação, visão geral e comandos de entrada.
 - [Hub em Flatpak](platforms/flatpak.md) — build, permissões, limites do sandbox e caminho para o Flathub.
 - [Web e iOS](platforms/web-ios.md) — PWA, Safari e acesso pela rede.
 - [Android e Android TV](platforms/android.md) — modos, build, assinatura e downgrade.
+- [Samsung TV e TizenBrew](platforms/samsung-tizen.md) — preparar, assinar, instalar, testar e depurar.
 - [Distribuição Android](platforms/android-distribution.md) — canais, assinatura e publicação.
 
 ## Arquitetura

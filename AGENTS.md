@@ -147,6 +147,7 @@ padrão, cada `shutdown()` espera até 0,5 s.
 | `.github/**`, `*.yml`                    | `yamllint`, `actionlint`, `zizmor`, `pytest tests/test_ci_workflows.py` |
 | `requirements-*.txt`, `deploy/docker/`   | hashes regenerados, `pip install --require-hashes` (job `docker-deps`)  |
 | `pyproject.toml`, `CHANGELOG.md`, versão | `tools/check_release_metadata.py`                                       |
+| `apps/tizen/**`, `tools/tizen_device.sh`, gateway do Tizen | Build do Hub, Chromium do Playwright e `tools/tizen_device.sh test` com FFmpeg, zip/unzip e Caddy ou Docker |
 | `apps/android/**`                        | `./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon`       |
 | `site/**`, `docs/**`, `README.md`        | `cd site && bun install && npm test && npm run build`                   |
 | `config/*.txt`                           | `python tools/ci/check_sources.py` (quando aplicável)                   |
@@ -268,6 +269,10 @@ hierarquia roadmap → milestone → épico → tarefa.
   scripts rodam em Node (`npm run ...`) — os testes com Vitest falharam sob
   Bun; o build experimental passou, mas não migramos o runtime das ferramentas.
   Não reintroduza `package-lock.json`.
+- `apps/tizen/`: Samsung TV, widget e módulo TizenBrew. Siga
+  [o guia](docs/platforms/samsung-tizen.md). O teste usa mídia sintética e
+  substitutos para SDB e AVPlay. Só conecte a aparelhos com autorização.
+  Mantenha certificados, DUID, tokens e o widget assinado fora do Git e do CI.
 - `apps/android/`: cliente nativo Kotlin/Compose, independente do backend.
 - `src/`: pipeline, CLI e `control_room_server.py`.
 - `site/`: site público em Astro (streamworks.bebitterbebetter.com.br). Lê os
@@ -288,8 +293,8 @@ hierarquia roadmap → milestone → épico → tarefa.
    rodou e por quê). A suíte completa pode ficar com o CI do PR.
 2. Se adicionou código em `src/`, confirme `TOTAL ... 93%` ou mais na saída da
    cobertura, na máquina ou no job `pytest` do PR.
-3. Se mexeu em `apps/hub`, rode `npm run build` — `build-hub` depende de
-   `eslint`, `typescript` e `vitest`.
+3. Se mexeu em `apps/hub`, rode os quatro gates do Hub. No CI, `build-hub`
+   alimenta os E2E e roda em paralelo a `eslint`, `typescript` e `vitest`.
 4. Se a mudança fecha passo ou critério de uma tarefa de `.tasks/`, atualize a
    tarefa e rode `python tools/tasks_check.py sync && python tools/tasks_check.py check`.
 5. No resumo final, liste os comandos executados e o resultado. Não declare

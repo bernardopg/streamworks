@@ -54,7 +54,7 @@ const features = [
     title: "Um catálogo, todas as telas",
     items: [
       "Hub desktop, PWA para navegador e iPhone.",
-      "App nativo para Android e Android TV.",
+      "App nativo para Android e Android TV. Cliente em teste para Samsung TV.",
       "Playlists <code>.m3u</code> para Kodi, TiviMate, VLC e afins.",
     ],
   },
@@ -223,14 +223,30 @@ const platforms = [
     title: "Android e Android TV",
     text: "App nativo com controle remoto, favoritos e histórico locais. Funciona sozinho ou ligado ao seu servidor.",
     tags: ["Android 7+", "Android TV", "Caixas de TV"],
-    cmd: "APK na release",
+    install: "APK na release",
     href: "/docs/android/",
     link: "Guia Android",
   },
   {
-    title: "Servidor e players externos",
-    text: "Pipeline agendado, gateway de playlists e bot do Telegram em contêineres. Qualquer player que leia <code>.m3u</code>.",
-    tags: ["Docker", "Kodi", "TiviMate", "VLC"],
+    title: "Samsung TV",
+    text: "Cliente em teste para a Q80AA. Use o controle para buscar canais, marcar favoritos e continuar uma série.",
+    tags: ["Tizen 6.0", "Widget", "TizenBrew"],
+    install: "Assinatura local do widget",
+    href: "/docs/samsung-tizen/",
+    link: "Preparar a TV",
+  },
+  {
+    title: "Kodi e players externos",
+    text: "Instale o addon de vídeo no Kodi ou abra a playlist da sua rede em um player compatível.",
+    tags: ["Kodi", "TiviMate", "VLC"],
+    install: "Addon ZIP ou playlist M3U",
+    href: "/docs/kodi/",
+    link: "Guia do Kodi",
+  },
+  {
+    title: "Servidor",
+    text: "Pipeline agendado, gateway de playlists e bot do Telegram em contêineres. Mantenha o catálogo atualizado na rede local.",
+    tags: ["Docker Compose", "Gateway"],
     cmd: "docker compose up -d",
     href: "/docs/docker/",
     link: "Stack Docker",
@@ -390,7 +406,7 @@ const inlineCode = (text: string) =>
       }
     </div>
     <div class="platforms-block" id="plataformas">
-      <h3 class="subhead" data-reveal>Um comando, quatro ambientes</h3>
+      <h3 class="subhead" data-reveal>Escolha onde assistir ou servir o catálogo</h3>
       <div class="platforms">
         {
           platforms.map((p) => (
@@ -402,7 +418,7 @@ const inlineCode = (text: string) =>
                   <li class="pill">{t}</li>
                 ))}
               </ul>
-              <code class="cmd">{p.cmd}</code>
+              {p.cmd ? <code class="cmd">{p.cmd}</code> : <span class="install-label">{p.install}</span>}
               <a class="link-arrow" href={p.href}>
                 {p.link} →
               </a>
@@ -430,7 +446,7 @@ const inlineCode = (text: string) =>
         <li>
           <strong>A publicação é atômica.</strong> Um run só substitui o catálogo se terminar bem e não encolher demais.
         </li>
-        <li><strong>Os clientes leem o mesmo catálogo:</strong> Hub, PWA, Android e players externos.</li>
+        <li><strong>Os clientes leem o mesmo catálogo:</strong> Hub, PWA, Android, Samsung TV e players externos.</li>
       </ol>
       <p class="center"><a class="link-arrow" href="/docs/arquitetura/">Ver a arquitetura completa →</a></p>
     </div>
@@ -521,6 +537,7 @@ streamworks doctor && streamworks`}</code></pre>
       </div>
     </div>
     <p class="download-all">
+      <a href="/docs/samsung-tizen/">Samsung TV · instalação de teste →</a>
       <a href={releaseUrl()} rel="noopener">Todos os arquivos da release no GitHub →</a>
     </p>
   </section>

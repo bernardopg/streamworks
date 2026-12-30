@@ -106,10 +106,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # O Trivy ainda verifica atualizações em cada execução. Evite arquivar
+      # uma cópia completa dos mesmos bancos a cada push.
+      - id: day
+        run: echo "utc=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/trivy
-          key: trivy-db-${{ github.run_id }}
+          key: trivy-db-${{ steps.day.outputs.utc }}
           restore-keys: trivy-db-
       - run: |
           trivy() {

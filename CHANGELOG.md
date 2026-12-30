@@ -7,6 +7,14 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- Cliente experimental para Samsung TV com Tizen, navegação por controle remoto, canais, filmes, séries e favoritos. O widget exige assinatura Samsung local. A publicação do módulo TizenBrew e o teste na TV física estão pendentes.
+
+### Alterado
+
+- CI do Hub compila uma vez para os três grupos de E2E. As próximas releases incluem os dois pacotes de teste Samsung nas somas assinadas e na atestação de origem.
+
 ## [1.29.0] - 2026-12-30
 
 ### Adicionado

@@ -9,7 +9,7 @@ milestone: M12
 sprint: S14
 tags: [tizen, tv, architecture, decision]
 related_tasks: [TZN-01, TZN-03, TZN-04]
-last_updated: 2026-12-10
+last_updated: 2026-12-30
 ---
 ## Descrição
 
@@ -34,8 +34,8 @@ Candidatas:
 - [ ] Ver no aparelho a versão do motor web (user agent) e o que ele aceita: ES2017+, `fetch`, MSE, `<video>` com hls.js.
 - [ ] Medir o acesso da TV ao servidor pela LAN (gateway do host de publicação) e decidir HTTP na LAN ou HTTPS.
 - [ ] Prova de conceito das três candidatas com uma tela e um player.
-- [ ] Decidir se a UI é a do Hub com modo TV ou uma UI própria leve (o Hub completo pode pesar demais para a TV).
-- [ ] Registrar a decisão em `docs/platforms/samsung-tizen.md`.
+- [x] Decidir se a UI é a do Hub com modo TV ou uma UI própria leve (o Hub completo pode pesar demais para a TV).
+- [x] Registrar a decisão em `docs/platforms/samsung-tizen.md`.
 
 ## Critérios de aceite
 
@@ -49,3 +49,5 @@ Candidatas:
   alcançar o servidor de forma confiável.
 - O `config.xml` precisa de `<access origin="*" subdomains="true"/>` e do
   privilégio `http://tizen.org/privilege/internet` para buscar o catálogo.
+
+2026-12-30. Escolha registrada no guia. Widget e módulo compartilham a interface. Testamos em Chromium com Control Room temporário e Caddy 2.11.9. O motor M76 é referência da Samsung. Faltam a medição e a conectividade da TV.

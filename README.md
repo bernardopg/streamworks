@@ -13,6 +13,16 @@
 </p>
 
 <p>
+  <a href="docs/platforms/hub.md"><img src="https://img.shields.io/badge/Linux-Hub-7c3aed" alt="Linux · Hub" /></a>
+  <a href="docs/platforms/flatpak.md"><img src="https://img.shields.io/badge/Flatpak-local-4a90d9" alt="Flatpak · build local" /></a>
+  <a href="docs/platforms/web-ios.md"><img src="https://img.shields.io/badge/Web-PWA%20e%20iOS-0891b2" alt="Web · PWA e iOS" /></a>
+  <a href="docs/platforms/android-distribution.md"><img src="https://img.shields.io/badge/Android%20e%20TV-APK-168443" alt="Android e Android TV · APK" /></a>
+  <a href="docs/platforms/samsung-tizen.md"><img src="https://img.shields.io/badge/Samsung%20TV-Tizen%20em%20teste-1565c0" alt="Samsung TV · Tizen em teste" /></a>
+  <a href="docs/platforms/samsung-tizen.md"><img src="https://img.shields.io/badge/TizenBrew-m%C3%B3dulo%20local-1565c0" alt="TizenBrew · módulo local" /></a>
+  <a href="docs/integrations/kodi.md"><img src="https://img.shields.io/badge/Kodi-addon-087ea4" alt="Kodi · addon" /></a>
+  <a href="docs/operations/docker-local.md"><img src="https://img.shields.io/badge/Servidor-Docker-2563eb" alt="Servidor · Docker" /></a>
+</p>
+<p>
   <a href="https://streamworks.bebitterbebetter.com.br"><b>Site</b></a> ·
   <a href="#instalação"><b>Instalar</b></a> ·
   <a href="#como-funciona"><b>Como funciona</b></a> ·
@@ -42,7 +52,7 @@ sem telemetria.
 | | |
 | --- | --- |
 | **Só canais que tocam** | Cada stream passa por validação em estágios (HTTP, manifesto e decodificação real com FFmpeg). O que falha descansa e é retestado depois. |
-| **Um catálogo, todas as telas** | Hub desktop (Electron), PWA para browser e iPhone, app Android e Android TV nativo, Kodi e qualquer player que leia `.m3u`. |
+| **Um catálogo, todas as telas** | Hub desktop (Electron), PWA para browser e iPhone, app Android e Android TV nativo, Samsung TV em teste, Kodi e qualquer player que leia `.m3u`. |
 | **Organizado de verdade** | Deduplicação, identidade de canal, 150+ grupos normalizados, logos conferidos, guia de programação e playlists prontas por país, idioma e gênero. |
 | **Ao vivo e Cinema** | Ative uma ou mais playlists no Hub. Busque canais e rádios em Ao vivo ou consulte filmes e séries por addon no Cinema. |
 | **Sua biblioteca** | Personalize os atalhos, salve títulos em Minha lista e retome a reprodução pelo [Hub](docs/platforms/hub.md). |
@@ -94,6 +104,13 @@ e instalá-lo. O app funciona sozinho ou conectado ao catálogo do seu servidor.
 Na TV ele é operado só pelo controle remoto, com teclado próprio na busca e
 o guia de programação no player.
 Detalhes em [Android](docs/platforms/android.md).
+
+**Samsung TV com Tizen**
+
+O [cliente para a Q80AA](docs/platforms/samsung-tizen.md) está em desenvolvimento.
+O CI gera um módulo TizenBrew e um widget para assinatura local. Para instalar
+em casa, prepare o Tizen Studio e siga o guia de `tools/tizen_device.sh setup`.
+A validação na TV física e a publicação no npm estão pendentes.
 
 </td>
 </tr>
@@ -155,6 +172,7 @@ flowchart LR
     F --> G[Playlists .m3u<br/>por seção]
     F --> H[Hub desktop<br/>e PWA]
     F --> I[Android<br/>e Android TV]
+    F --> K[Samsung TV<br/>Tizen em teste]
     G --> J[Kodi, TiviMate,<br/>VLC e outros]
 ```
 
@@ -167,20 +185,22 @@ flowchart LR
 4. **A publicação é atômica.** Um run só substitui o catálogo se terminar bem;
    o anterior continua no ar até lá. Se o novo catálogo encolher mais que o
    limite (30%), o daily segura a publicação e avisa no Telegram.
-5. **Os clientes consomem o mesmo catálogo**: Hub, PWA, Android e as playlists
+5. **Os clientes consomem o mesmo catálogo**: Hub, PWA, Android, Samsung TV e as playlists
    para players externos.
 
 <div align="center">
   <img src="docs/assets/screenshots/control-room-historico.png" alt="Histórico: taxa de sucesso, streams válidos, falhas de fontes e logos ao longo dos runs" width="92%" />
 </div>
 
-## Um comando, quatro ambientes
+## Plataformas e comandos
 
 | Plataforma | Como abrir | Tecnologia |
 | --- | --- | --- |
 | Hub desktop | `streamworks` | Electron · Linux |
 | Web e iOS | `streamworks web` | PWA · Safari e Chromium na rede local |
 | Android e TV | [APK da release](https://github.com/bernardopg/streamworks/releases/latest) | Kotlin · Compose · Media3 |
+| Samsung TV | [Instalação de teste](docs/platforms/samsung-tizen.md) | Tizen 6.0 · AVPlay e HTML5 |
+| Kodi | [Addon e playlists](docs/integrations/kodi.md) | ZIP · M3U e XMLTV |
 | Operações | `streamworks <comando>` | Python · CLI local |
 
 ```bash
@@ -199,7 +219,7 @@ A referência completa está em [Comandos](docs/reference/commands.md).
 | Para | Leia |
 | --- | --- |
 | Entender o projeto | [Arquitetura](docs/architecture/overview.md) · [Playback e fallbacks](docs/architecture/playback.md) |
-| Usar em cada plataforma | [Hub desktop](docs/platforms/hub.md) · [Web e iOS](docs/platforms/web-ios.md) · [Android](docs/platforms/android.md) · [Kodi](docs/integrations/kodi.md) · [Addons](docs/integrations/addons.md) |
+| Usar em cada plataforma | [Hub desktop](docs/platforms/hub.md) · [Web e iOS](docs/platforms/web-ios.md) · [Android](docs/platforms/android.md) · [Samsung TV](docs/platforms/samsung-tizen.md) · [Kodi](docs/integrations/kodi.md) · [Addons](docs/integrations/addons.md) |
 | Configurar | [Configuração](docs/reference/configuration.md) · [Comandos](docs/reference/commands.md) |
 | Operar um servidor | [Stack Docker](docs/operations/docker-local.md) · [Catálogo e snapshots](docs/operations/catalog.md) · [Control room](docs/operations/control-room.md) · [Observabilidade e Telegram](docs/operations/observability.md) |
 | Publicar e auditar | [CI/CD e releases](docs/ci-cd-release.md) · [Política de segurança](SECURITY.md) |
@@ -210,7 +230,8 @@ O índice completo fica em [docs/README.md](docs/README.md).
 ## Qualidade e segurança
 
 - **Testes:** mais de 4.000 testes Python com cobertura de branches acima de
-  93%, testes do Hub (Vitest e Playwright) e do Android (unidade e emulador).
+  93%, testes do Hub (Vitest e Playwright), do Android (unidade e emulador) e do Tizen
+  (pacotes, Chromium e gateway isolado).
   O estado medido de cada componente está em [Cobertura](COVERAGE.md).
 - **Gate único:** nada entra no `main` sem o check `CI ok`, com lint, tipos,
   testes, auditoria de dependências, varredura de segredos e CodeQL.
@@ -227,6 +248,7 @@ Para relatar uma vulnerabilidade, use o
 ```text
 apps/hub/        Electron + React + PWA (a mesma UI no desktop e no browser)
 apps/android/    app nativo para Android e Android TV
+apps/tizen/      Samsung TV, módulo TizenBrew e widget para assinatura local
 src/             pipeline, servidor (control room) e CLI em Python
 integrations/    addon de vídeo do Kodi
 config/          fontes, filtros e perfis de playlist

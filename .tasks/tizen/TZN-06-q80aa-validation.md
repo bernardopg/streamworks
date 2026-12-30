@@ -9,7 +9,7 @@ milestone: M12
 sprint: S14
 tags: [tizen, tv, validation, device]
 related_tasks: [TZN-04, TZN-05]
-last_updated: 2026-12-10
+last_updated: 2026-12-30
 ---
 ## Descrição
 
@@ -28,3 +28,7 @@ persistência da instalação e consumo de memória.
 - [ ] Zapping sem travar; falhas de canal explicadas.
 - [ ] App persiste depois de desligar da tomada.
 - [ ] Resultado registrado aqui, sem DUID, IP ou conta Samsung.
+
+## Notas
+
+2026-12-30. Roteiro em docs/platforms/samsung-tizen.md. Não houve sessão na TV. Vinte trocas no simulador de API e o vídeo do Playwright a 25 fps não medem fluidez, memória ou codecs na Q80AA.

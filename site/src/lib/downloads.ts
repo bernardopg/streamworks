@@ -42,5 +42,23 @@ export function downloads(version: string): Download[] {
     },
     { platform: "Verificação", label: "SHA256SUMS", detail: "Somas assinadas com a chave de release", file: "SHA256SUMS" },
   ];
+  // A 1.29.0 foi a última versão sem os dois artefatos da Samsung.
+  const [major, minor, patch] = version.split(".").map(Number);
+  if (major > 1 || (major === 1 && (minor > 29 || (minor === 29 && patch > 0)))) {
+    items.push(
+      {
+        platform: "Samsung TV",
+        label: "Widget Tizen",
+        detail: "ZIP para assinar no Tizen Studio antes de instalar",
+        file: "StreamWorks-Tizen-widget.zip",
+      },
+      {
+        platform: "Samsung TV",
+        label: "TizenBrew",
+        detail: "Pacote do módulo para publicação no npm",
+        file: "StreamWorks-TizenBrew.tgz",
+      },
+    );
+  }
   return items.map((d) => ({ ...d, url: `${REPO_URL}/releases/download/v${version}/${d.file}` }));
 }
