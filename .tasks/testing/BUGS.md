@@ -1644,6 +1644,11 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   `test_fetch_reports_and_catalog_never_carry_the_source_credential`
   (`tests/test_http_p2.py`), `tests/test_public_url.py` e
   `tests/test_secret_sweep.py`.
+- Completada na segunda revisão, no mesmo dia: `?pass=x@valor` sem barra antes, `;`,
+  parâmetro sem valor, aspas no texto livre e `usuario:senha@host/` sem esquema ainda
+  passavam. A migração mostrava como nome o segredo de `?segredo`, que a forma antiga
+  gravara como `segredo=`. Um `#source-ref=` vindo na URL valia como fingerprint. Os
+  casos estão em `tests/test_public_url.py`.
 - Limites: relatório antigo continua com a URL até a retenção apagá-lo. Senha no
   caminho (`/usuario/senha/`) não dá para reconhecer e continua no relatório.
   Endereço de stream no `catalog.db` segue com `sanitize_url`: ele já está nas
@@ -1696,6 +1701,10 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   `test_sources_text_hides_and_keeps_the_credentials`
   (`tests/test_control_room_config.py`), `ConfigListPanel.test.tsx` e
   `tests/test_secret_sweep.py`.
+- Completada na segunda revisão: o "Desfazer" voltava a uma edição anterior à exclusão
+  do item, e duas linhas de mesmo nome e endereço público, trocadas de lugar, trocavam
+  de credencial. Regressão em `test_undo_stops_at_the_life_of_the_item` e
+  `test_repeated_entries_keep_their_own_credential`.
 - O `/quarantine apply` do bot respondia com a linha inteira da fonte; passou a usar
   a mesma forma. Regressão em `test_api_send_shell_and_locked_cli_helpers`.
 
@@ -1762,3 +1771,40 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   dois sentidos, cada uma com data acima da sua. Regressão em `library.test.ts`,
   "tira o título da lista por qualquer fonte, cada uma com data acima da sua, e não mexe
   nos outros".
+
+## Dois processos gravando a configuração perdiam a alteração de um deles
+
+- Onde: `src/runtime_config.py` e todos os que gravam em `config/`; achado em
+  2026-12-30, na segunda revisão do PR #347.
+- Esperado: a última gravação vale. Observado: a trava era só entre threads, e um
+  processo que tinha lido antes devolvia a credencial antiga por cima da nova. A
+  quarentena lia o `sources.txt`, resgatava streams por minutos e regravava o que leu.
+- Correção (2026-12-30): `runtime_config.locked` usa `flock` em
+  `config/.config.lock`, com reentrada na mesma thread. Control Room, bot, jobs,
+  `sync_config.py` e `merge_mutable_config.py` passam por ela. Regressão, com processos
+  reais, em `tests/test_runtime_config.py`.
+- Limites: editor de texto e o `rsync` da publicação não usam a trava. A publicação só
+  copia quando não há mudança do Hub por aplicar.
+
+## A máquina dos jobs podia terminar com a credencial anterior
+
+- Onde: `POST /api/config-items` e `src/config_sync.py`; achado em 2026-12-30, na
+  segunda revisão do PR #347.
+- Esperado: a máquina dos jobs repete as edições na ordem do host. Observado: a operação
+  era anotada depois de soltar a trava, e a segunda edição podia ser anotada antes da
+  primeira. Uma seed antiga, apagada e restaurada, era recusada lá como item novo.
+- Correção (2026-12-30): a anotação fica dentro da trava, com nome sempre crescente, e a
+  repetição aceita o que o host já validou, inclusive o que já estava na fila. Regressão
+  em `test_the_jobs_get_the_edits_in_the_order_of_the_file` e
+  `test_a_legacy_seed_comes_back_on_both_machines` (`tests/test_config_entities.py`).
+
+## Cópia de segurança e histórico da configuração legíveis por outros
+
+- Onde: `src/config_entities.py`; achado em 2026-12-30, na segunda revisão do PR #347.
+- Esperado: cópia de arquivo 0600 continua 0600. Observado: com umask 022, o `.bak` e o
+  `config_audit.jsonl` saíam 0644, com a URL completa da fonte, e a troca do arquivo
+  mudava o grupo dele.
+- Correção (2026-12-30): os dois nascem 0600, os antigos são corrigidos quando a Control
+  Room inicia, e a troca mantém dono, grupo e permissão. Regressão em
+  `test_copies_of_a_private_file_stay_private` e `test_replacing_keeps_owner_and_group`
+  (`tests/test_config_entities.py`); este exige root ou um segundo grupo.
