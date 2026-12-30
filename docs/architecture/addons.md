@@ -972,6 +972,10 @@ confirmação.
 A sessão usa até o fim a credencial com que abriu. O token fica gravado junto
 do servidor dono dele, então trocar de servidor com um vídeo aberto não manda o
 token novo ao servidor anterior.
+Os dois ocupam uma só entrada cifrada, para uma gravação no meio da leitura não
+juntar o dono antigo ao token novo. Todo cliente do app pede o token para o
+endereço do próprio pedido, inclusive o catálogo, o índice, os favoritos e o
+relato de reprodução.
 
 `STREAMWORKS_DEBRID_TEST_ORIGIN` troca a origem das quatro APIs por
 `<origem>/<serviço>` e existe só para os testes; o host também precisa estar

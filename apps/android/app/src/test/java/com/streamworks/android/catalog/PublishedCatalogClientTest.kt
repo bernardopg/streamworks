@@ -77,6 +77,25 @@ class PublishedCatalogClientTest {
             countryScope = { scope },
         )
 
+    @Test
+    fun theTokenIsAskedForTheServerOfEachRequest() {
+        // O endereço muda a cada leitura: o token tem de seguir o do próprio pedido.
+        var reads = 0
+        val client = PublishedCatalogClient(
+            httpClient = OkHttpClient(), filesDir = tmp.root,
+            baseUrl = { server.url(if (reads++ % 2 == 0) "/um" else "/dois").toString() },
+            bearerToken = { "token-" + it.substringAfterLast('/') },
+            currentSnapshot = { null }, onProgress = {},
+        )
+        repeat(4) { server.enqueue(MockResponse.Builder().code(404).build()) }
+        repeat(2) { runCatching { runBlocking { client.fetch() } } }
+        assertTrue(server.requestCount > 0)
+        repeat(server.requestCount) {
+            val request = server.takeRequest()
+            assertEquals("Bearer token-" + request.url.pathSegments.first(), request.headers["Authorization"])
+        }
+    }
+
     private val etagFile get() = File(tmp.root, "catalog-v2-manifest.etag")
     private val chunkDir get() = File(tmp.root, "catalog-v2-chunks")
 

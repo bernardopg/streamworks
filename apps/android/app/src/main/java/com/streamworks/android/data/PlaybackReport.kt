@@ -180,7 +180,7 @@ class PlaybackEventQueue(private val file: File, private val max: Int = MAX_PEND
 /** POST `<base>/api/playback-events` com o bearer do aparelho. */
 class PlaybackEventsClient(
     private val base: String,
-    private val bearer: () -> String,
+    private val bearer: (String) -> String,
     private val client: OkHttpClient = OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).build(),
 ) {
@@ -191,7 +191,7 @@ class PlaybackEventsClient(
         runCatching {
             val url = ControlRoomEndpoint.normalize(base, allowCleartext = true).getOrThrow()
                 .trimEnd('/') + "/api/playback-events"
-            val token = validatedHttpToken(bearer())
+            val token = validatedHttpToken(bearer(base))
             val body = buildJsonObject {
                 put("events", json.encodeToJsonElement(ListSerializer(PlaybackEvent.serializer()), events))
             }.toString()
@@ -220,7 +220,7 @@ object PlaybackReporter : PlaybackSink {
 
     @Volatile private var queue: PlaybackEventQueue? = null
     @Volatile private var base: () -> String = { "" }
-    @Volatile private var bearer: () -> String = { "" }
+    @Volatile private var bearer: (String) -> String = { "" }
     @Volatile private var clientLabel = "android"
     @Volatile private var scheduled: Job? = null
     @Volatile private var lastWrite: Job? = null
@@ -228,7 +228,7 @@ object PlaybackReporter : PlaybackSink {
     /** Espera antes de mandar o lote; os testes a aumentam para mandar à mão. */
     @Volatile internal var flushDelayMs = FLUSH_DELAY_MS
 
-    fun configure(filesDir: File, base: () -> String, bearer: () -> String, television: Boolean) {
+    fun configure(filesDir: File, base: () -> String, bearer: (String) -> String, television: Boolean) {
         queue = PlaybackEventQueue(File(filesDir, "playback-events.json"))
         this.base = base
         this.bearer = bearer

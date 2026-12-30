@@ -36,7 +36,7 @@ internal class PublishedCatalogClient(
     httpClient: OkHttpClient,
     filesDir: File,
     private val baseUrl: () -> String,
-    private val bearerToken: () -> String,
+    private val bearerToken: (String) -> String,
     private val currentSnapshot: () -> CatalogSnapshot?,
     private val onProgress: (SyncProgress) -> Unit,
     private val userAgent: String = DEFAULT_USER_AGENT,
@@ -157,13 +157,13 @@ internal class PublishedCatalogClient(
         return if (SCOPE_PATTERN.matches(raw)) raw.uppercase(java.util.Locale.ROOT) else ""
     }
 
-    private fun requestBuilder(url: String, correlationId: String): Request.Builder {
+    private fun requestBuilder(server: String, url: String, correlationId: String): Request.Builder {
         val builder = Request.Builder()
             .url(url)
             .header("User-Agent", userAgent)
             .header("Accept", "application/json")
             .header("X-Streamworks-Correlation-ID", correlationId)
-        com.streamworks.android.data.validatedHttpToken(bearerToken()).takeIf { it.isNotBlank() }?.let {
+        com.streamworks.android.data.validatedHttpToken(bearerToken(server)).takeIf { it.isNotBlank() }?.let {
             builder.header("Authorization", "Bearer $it")
         }
         return builder
@@ -217,7 +217,7 @@ internal class PublishedCatalogClient(
         val correlationId = UUID.randomUUID().toString()
         var retryWithoutEtag = false
         val result = cancellationAware {
-            val builder = requestBuilder(manifestUrl, correlationId)
+            val builder = requestBuilder(base, manifestUrl, correlationId)
             // O ETag só vale junto do snapshot que ele descreve. Sem snapshot
             // completo em memória (cache local ilegível, só o recorte da tela
             // inicial) o 304 não teria o que devolver.
@@ -282,7 +282,7 @@ internal class PublishedCatalogClient(
                         "chunk v2 excede limite"
                     }
                     val chunkFile = validatedChunkFile(
-                        chunkUri(URI(base), manifest.run_id, descriptor.path).toString(),
+                        base, chunkUri(URI(base), manifest.run_id, descriptor.path).toString(),
                         descriptor.sha256, descriptor.bytes, correlationId,
                     )
                     // Streaming: o pedaço tem até 8 MiB, e lê-lo como String
@@ -375,13 +375,14 @@ internal class PublishedCatalogClient(
     private class V3Unavailable : IOException()
 
     private suspend fun fetchV3(scope: String, conditional: Boolean): CatalogSnapshot {
-        val base = baseUrl().trimEnd('/') + "/api/catalog-v3"
+        val server = baseUrl().trimEnd('/')
+        val base = "$server/api/catalog-v3"
         val query = if (scope.isEmpty()) "" else "?country=$scope"
         val correlation = UUID.randomUUID().toString()
         val current = fullPublishedSnapshot()?.takeIf {
             conditional && it.scope == scope && it.v3Etag.isNotBlank()
         }
-        val request = requestBuilder("$base/manifest$query", correlation)
+        val request = requestBuilder(server, "$base/manifest$query", correlation)
         current?.let { request.header("If-None-Match", it.v3Etag) }
         val responseData = httpClient.withCancellableResponse(request.build()) { response ->
             when (response.code) {
@@ -411,7 +412,7 @@ internal class PublishedCatalogClient(
         manifest.parts.forEachIndexed { index, part ->
             // O OkHttp negocia gzip e entrega o fluxo descomprimido ao verificador.
             val file = validatedChunkFile(
-                "$base/parts/${part.sha256}$query", part.sha256, part.bytes, correlation, v3 = true,
+                server, "$base/parts/${part.sha256}$query", part.sha256, part.bytes, correlation, v3 = true,
             )
             catalog.append(json, file, part)
             onProgress(SyncProgress(SyncPhase.FETCHING, total = total, done = index + 1, ok = index + 1))
@@ -429,6 +430,7 @@ internal class PublishedCatalogClient(
     }
 
     private suspend fun validatedChunkFile(
+        server: String,
         url: String,
         hash: String,
         bytes: Long,
@@ -443,7 +445,7 @@ internal class PublishedCatalogClient(
         }
         val temp = File(chunkCacheDir, ".${hash}.${UUID.randomUUID()}.tmp")
         try {
-            httpClient.withCancellableResponse(requestBuilder(url, correlationId).build()) { response ->
+            httpClient.withCancellableResponse(requestBuilder(server, url, correlationId).build()) { response ->
                 if (response.code in setOf(401, 403)) throw CatalogAuthenticationException()
                 if (v3 && response.code == 404) throw PartExpired()
                 if (!response.isSuccessful) throw IOException("parte respondeu HTTP ${response.code}")

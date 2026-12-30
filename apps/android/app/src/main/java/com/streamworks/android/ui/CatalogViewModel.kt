@@ -106,7 +106,7 @@ class CatalogViewModel internal constructor(
     private val indexClient = ChannelIndexClient(
         httpClient = repo.httpClient,
         baseUrl = { repo.controlRoom.url.value },
-        bearerToken = { repo.catalogCredentials.bearerToken(repo.controlRoom.url.value) },
+        bearerToken = { repo.catalogCredentials.bearerToken(it) },
     )
 
     /**
@@ -221,6 +221,7 @@ class CatalogViewModel internal constructor(
                     _endpointError.value = null
                     // Token ou máquina nova: uma recusa anterior de favoritos não vale mais.
                     preferencesBlockedForToken = false
+                    credentialGeneration++
                     DiagnosticsLogger.log(
                         "endpoint",
                         "control_room_saved",
@@ -289,6 +290,8 @@ class CatalogViewModel internal constructor(
     val preferencesSync: StateFlow<String?> = _preferencesSync.asStateFlow()
     private val preferencesMutex = Mutex()
     private var preferencesBlockedForToken = false
+    /** Sobe a cada troca de token ou de servidor; só muda na thread principal. */
+    private var credentialGeneration = 0
 
     /**
      * "Agora" e "a seguir" do canal, para o painel INFO/GUIDE do player. Sem
@@ -345,6 +348,7 @@ class CatalogViewModel internal constructor(
         val base = controlRoomUrl.value
         if (base.isBlank() || preferencesBlockedForToken) return@launch
         preferencesMutex.withLock {
+            val credential = credentialGeneration
             runCatching {
                 val client = PreferencesSyncClient(base, { repo.catalogCredentials.bearerToken(base) })
                 val remote = PreferencesDocument.parse(client.fetch())
@@ -371,8 +375,8 @@ class CatalogViewModel internal constructor(
                 _preferencesSync.value = message
                 DiagnosticsLogger.log("preferences", "synced")
             }.onFailure { error ->
-                // A recusa do servidor anterior não vale para o que acabou de entrar.
-                if (error is PreferencesUnauthorized && base == controlRoomUrl.value) preferencesBlockedForToken = true
+                // A recusa de um token ou servidor já trocado não vale para o atual.
+                if (error is PreferencesUnauthorized && credential == credentialGeneration) preferencesBlockedForToken = true
                 _preferencesSync.value = PublishedCatalogClient.requestFailureMessage(error, "Falha ao sincronizar favoritos")
                 DiagnosticsLogger.log("preferences", "sync_failed", mapOf("kind" to error.javaClass.simpleName))
             }
@@ -385,7 +389,7 @@ class CatalogViewModel internal constructor(
         PlaybackReporter.configure(
             app.filesDir,
             { controlRoomUrl.value },
-            { repo.catalogCredentials.bearerToken(controlRoomUrl.value) },
+            { repo.catalogCredentials.bearerToken(it) },
             television = isTelevision(app),
         )
     }
