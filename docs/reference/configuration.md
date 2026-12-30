@@ -108,7 +108,7 @@ estão nas playlists; neles só os parâmetros de nome conhecido são mascarados
 
 Control Room, bot, jobs e as ferramentas de `tools/ci` gravam sob a mesma trava, o
 arquivo `config/.config.lock`. Ela vale entre processos e contêineres que montam a
-mesma pasta. Quem espera mais de 30 segundos desiste sem gravar. Não apague nem
+mesma pasta. Quem espera mais de 30 segundos por outro processo desiste sem gravar. Não apague nem
 copie esse arquivo: a publicação já o deixa de fora. Um editor de texto não usa a
 trava, então evite editar à mão durante um run.
 

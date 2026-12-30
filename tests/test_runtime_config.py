@@ -220,6 +220,16 @@ def test_the_lock_is_reentrant_and_survives_an_error(tmp_path: Path) -> None:
     assert (tmp_path / runtime_config.LOCK_NAME).stat().st_ino == inode
 
 
+def test_only_the_owner_of_the_folder_can_hold_the_lock(tmp_path: Path) -> None:
+    if os.geteuid() == 0:
+        os.chown(tmp_path, 12345, 12345)
+    with runtime_config.locked(tmp_path):
+        pass
+    lock, folder = (tmp_path / runtime_config.LOCK_NAME).stat(), tmp_path.stat()
+    assert lock.st_mode & 0o777 == 0o600
+    assert (lock.st_uid, lock.st_gid) == (folder.st_uid, folder.st_gid)
+
+
 def test_a_forked_child_does_not_keep_the_lock(tmp_path: Path) -> None:
     with runtime_config.locked(tmp_path):
         # O que o filho de um ``fork`` executa logo ao nascer, noutra cópia.
