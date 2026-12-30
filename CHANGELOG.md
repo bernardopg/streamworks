@@ -15,7 +15,8 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Addons (experimental): fontes AceStream tocam no Hub e na PWA pelo seu motor AceStream, definido em Configurações → Addons. Sem motor, a fonte aparece desabilitada com o motivo. Ainda não foi conferido com um motor real (ADD-21).
 - Addons (experimental): fontes NZB (Usenet) tocam pela sua conta TorBox ou Premiumize. Ainda não foi conferido com uma conta real (ADD-21).
 - Kodi: addon de vídeo para o Kodi 21 (`plugin.video.streamworks`), com canais ao vivo por categoria e o programa de agora, filmes, séries, busca e os favoritos do Hub, usando o token de aparelho. O zip passa a sair em cada release. A ponte por M3U e XMLTV continua igual (ADD-13).
-- Continue em outro aparelho: o progresso de filmes, episódios e títulos de addon é sincronizado por título entre os navegadores e o Hub desktop do mesmo servidor, sem guardar a URL do stream. O app Android ainda não participa (ADD-11).
+- Continue em outro aparelho: o progresso de filmes, episódios e títulos de addon é sincronizado por título entre os navegadores e o Hub desktop do mesmo servidor, sem guardar a URL do stream (ADD-11).
+- Android: filmes e episódios continuam do ponto em que você parou em outro aparelho do mesmo servidor, no celular e na TV. Tirar um título de "Continuar assistindo" vale para todas as fontes dele (ADD-11).
 - Cinema: a fileira "Próximos episódios" mostra o episódio seguinte ao último que você terminou.
 - Trakt e SIMKL (opcional, desligado por padrão): marca o que você assistiu e mostra a sua lista "Para assistir". O login e o envio ainda não foram conferidos com uma conta real.
 - Biblioteca em JSON: Configurações → Biblioteca exporta e importa favoritos, progresso e a lista de addons, sem senha nem URL de stream.
