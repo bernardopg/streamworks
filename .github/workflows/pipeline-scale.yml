@@ -13,6 +13,10 @@ on:
         description: Entradas de VOD na fixture
         type: number
         default: 1240000
+      live:
+        description: Canais lineares na fixture
+        type: number
+        default: 180000
 
 permissions:
   contents: read
@@ -34,8 +38,9 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/devcache/tmp
-      - run: tools/ci/pipeline_scale.sh --live 1000 --vod "$VOD"
+      - run: tools/ci/pipeline_scale.sh --live "$LIVE" --vod "$VOD"
         env:
+          LIVE: ${{ inputs.live || '180000' }}
           VOD: ${{ inputs.vod || '1240000' }}
           MEMORY_MIB: ${{ inputs.memory_mib || '1024' }}
       - if: always()
