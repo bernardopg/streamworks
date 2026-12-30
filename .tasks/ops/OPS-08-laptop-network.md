@@ -1,7 +1,7 @@
 ---
 id: OPS-08
 title: "Jobs do notebook esperam a rede e não gastam o plano do celular"
-status: To Do
+status: Done
 assignee: bernardopg
 parent: OPS-00
 priority: High
@@ -43,9 +43,11 @@ tailnet.
 - [x] Teste: porteiro quebrado não impede o job.
 - [x] Teste: sem resposta na LAN a publicação segue pelo outro alias e não
       republica o que já foi (`tests/test_deploy_host.py`).
-- [ ] Na máquina de cálculo: um job adiado no celular e retomado em casa, com o
-      registro do systemd citado aqui.
-- [ ] Merge no `main` com o `CI ok` verde.
+- [x] Teste: quando nenhum caminho responde, o batimento tenta cada um uma vez,
+      registra uma mensagem e termina com erro, sem gravar o recibo.
+- [x] Na máquina de cálculo: um job adiado no celular e retomado fora dele, com o
+      registro do systemd citado aqui (Notas, 2026-12-29, 19:30).
+- [x] Merge no `main` com o `CI ok` verde (#333, `dbe14a68`, 2026-12-29).
 
 ## Notas
 
@@ -57,3 +59,18 @@ tailnet.
   alias da LAN sem resposta, publicou pelo caminho alternativo e atualizou o
   servidor para `b9527c37` às 17:22:53 (4 min 41 s, com a troca da imagem). Os
   batimentos anteriores do dia falhavam. Falta o job adiado e retomado em casa.
+- 2026-12-29, 17:33: a internet do celular caiu durante o batimento, e cada passo
+  esperou os seus 10 s até o erro. Agora ele para na primeira conferência; o das
+  17:48 já tinha publicado sozinho.
+- 2026-12-29, 19:30, prova do adiamento e da retomada. A máquina saiu do ponto
+  de acesso do celular para um Wi-Fi comum entre 19:48 e 20:04:
+
+  ```text
+  19:30:01 laptop_job.sh: job guide adiado: conexão limitada
+  19:30:01 systemd: Finished StreamWorks: job guide do pipeline.
+  20:04:19 laptop_job.sh: rede de volta: retomando guide
+  20:07:52 laptop_job.sh: guia: 1712 canais indexados em 205s; 6 guias com erro
+  20:08:31 systemd: Finished StreamWorks: job guide do pipeline.
+  ```
+
+  O adiamento não marcou a unit como falha, e a anotação sumiu no fim.

@@ -133,7 +133,7 @@ def _server(store):
     server = crs.ControlRoomHTTPServer(
         ("127.0.0.1", 0), crs.make_handler(_Mpv(), crs.HlsRelay(), store)
     )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     try:
         yield server.server_port

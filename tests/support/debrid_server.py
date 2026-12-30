@@ -29,6 +29,15 @@ KEYS = {
 }
 READY = "a" * 40
 MISSING = "b" * 40
+#: ADD-21: a consulta do endereço é a chave do indexador do usuário.
+NZB_KEY = "chave-do-indexador-0123456789"
+NZB_READY = f"https://indexador.example.test/lua.nzb?apikey={NZB_KEY}"
+NZB_MISSING = f"https://indexador.example.test/sol.nzb?apikey={NZB_KEY}"
+#: MD5 de cada endereço, como a TorBox o identifica (calculado com ``md5sum``).
+NZB_HASHES = {
+    NZB_READY: "56c13167daad8b23f976367547712157",
+    NZB_MISSING: "d034fb17a37372b7c5d3c2b2b34c7d3b",
+}
 #: Na ordem do torrent: o índice 0 não é vídeo e o 1 é a amostra.
 FILES = [
     ("Lua/leia.txt", 10),
@@ -50,6 +59,14 @@ class Debrid:
         self.files = {READY: FILES, MISSING: FILES}
         self.accounts: dict[str, dict[str, dict[str, Any]]] = {k: {} for k in KEYS}
         self.premium = True
+        #: NZB que os serviços têm prontos, e o que há em cada conta de Usenet.
+        self.nzb_cached = {NZB_READY}
+        self.nzb_files = FILES
+        self.usenet: dict[str, dict[str, dict[str, Any]]] = {
+            "premiumize": {},
+            "torbox": {},
+        }
+        self.folder_name = "Lua"
         self.faults: dict[str, Any] = {}
         #: ``(serviço/rota, parâmetros)`` de cada pedido, sem a chave.
         self.calls: list[tuple[str, dict[str, Any]]] = []
@@ -62,6 +79,11 @@ class Debrid:
     def add(self, service: str, info_hash: str, **extra: Any) -> str:
         self._next += 1
         self.accounts[service][str(self._next)] = {"hash": info_hash, **extra}
+        return str(self._next)
+
+    def add_nzb(self, service: str, url: str) -> str:
+        self._next += 1
+        self.usenet[service][str(self._next)] = {"url": url}
         return str(self._next)
 
     def link(self, name: str) -> str:
@@ -166,6 +188,34 @@ class Debrid:
             items = data["items[]"]
             items = items if isinstance(items, list) else [items]
             answer = {"response": [i.rsplit(":", 1)[1] in self.cached for i in items]}
+        elif route == "transfer/create":
+            answer = {"id": self.add_nzb("premiumize", data["src"]), "name": "Lua"}
+        elif route == "transfer/list":
+            single = len(self.nzb_files) == 1
+            answer = {
+                "transfers": [
+                    {
+                        "id": i,
+                        "name": "Lua",
+                        "status": "finished"
+                        if row["url"] in self.nzb_cached
+                        else "running",
+                        "file_id": f"arquivo-{i}" if single else None,
+                        "folder_id": "pasta",
+                    }
+                    for i, row in self.usenet["premiumize"].items()
+                ]
+            }
+        elif route in {"folder/list", "item/details"}:
+            rows = [
+                {"name": p.rsplit("/", 1)[1], "size": s, "link": self.link(p[4:])}
+                for p, s in self.nzb_files
+            ]
+            answer = {"name": self.folder_name, "content": rows}
+            answer = rows[0] if route == "item/details" else answer
+        elif route in {"transfer/delete", "item/delete"}:
+            self.usenet["premiumize"].pop(data["id"], None)
+            answer = {}
         else:
             assert route == "transfer/directdl"
             files = self.files[data["src"].rsplit(":", 1)[1]]
@@ -209,6 +259,8 @@ class Debrid:
             if info_hash not in self.cached:
                 return 404, {}, _torbox_error("DOWNLOAD_NOT_CACHED")
             answer = {"torrent_id": int(self.add("torbox", info_hash))}
+        elif route.startswith("usenet/"):
+            return self._torbox_usenet(route, data)
         elif route == "torrents/requestdl":
             path, _ = self.files[account[data["torrent_id"]]["hash"]][
                 int(data["file_id"])
@@ -218,6 +270,43 @@ class Debrid:
             assert route == "torrents/controltorrent"
             assert data["operation"] == "delete"
             del account[str(data["torrent_id"])]
+        return 200, {}, {"success": True, "error": None, "detail": "", "data": answer}
+
+    def _torbox_usenet(self, route: str, data: dict[str, Any]) -> Answer:
+        account = self.usenet["torbox"]
+        answer: Any = None
+        if route == "usenet/checkcached":
+            ready = {_nzb_hash(url) for url in self.nzb_cached}
+            answer = [{"hash": h} for h in data["hash"].split(",") if h in ready]
+        elif route == "usenet/mylist":
+            answer = [
+                {
+                    "id": int(i),
+                    "hash": _nzb_hash(row["url"]),
+                    "original_url": row["url"],
+                    "download_present": row["url"] in self.nzb_cached,
+                    "files": [
+                        {"id": n, "name": path, "size": size}
+                        for n, (path, size) in enumerate(self.nzb_files)
+                    ],
+                }
+                for i, row in account.items()
+            ]
+            if "id" in data:
+                answer = next(row for row in answer if str(row["id"]) == data["id"])
+        elif route == "usenet/createusenetdownload":
+            assert data["add_only_if_cached"] == "true"
+            if data["link"] not in self.nzb_cached:
+                return 404, {}, _torbox_error("DOWNLOAD_NOT_CACHED")
+            answer = {"usenetdownload_id": int(self.add_nzb("torbox", data["link"]))}
+        elif route == "usenet/requestdl":
+            assert data["usenet_id"] in account
+            path, _ = self.nzb_files[int(data["file_id"])]
+            answer = self.link(path.rsplit("/", 1)[1])
+        else:
+            assert route == "usenet/controlusenetdownload"
+            assert data["operation"] == "delete"
+            del account[str(data["usenet_id"])]
         return 200, {}, {"success": True, "error": None, "detail": "", "data": answer}
 
     def denied(self, service: str) -> Answer:
@@ -236,6 +325,10 @@ class Debrid:
         if isinstance(found, list):
             return found.pop(0) if found else None
         return found
+
+
+def _nzb_hash(url: str) -> str:
+    return NZB_HASHES.get(url, "0" * 32)
 
 
 def _folder(rows: list[dict[str, Any]]) -> dict[str, Any]:
