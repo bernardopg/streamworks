@@ -139,6 +139,33 @@ O que conferir a cada mudança de interface do Hub: a página "Ao vivo", a
 busca com o teclado aberto nos três escopos, o player em pé (pausar, trocar
 de fonte) e o mini-player.
 
+### Conferência no simulador de iOS (2026-12-29): app da Tela de Início
+
+iPhone 17 Pro simulado, iOS 27.2, backend sintético e um MP4 de 10 minutos com
+o segundo escrito na imagem. Fluxos 1, 5 e 8 do
+[roteiro](device-flows.md).
+
+| Verificação | Observado |
+| --- | --- |
+| Adicionar à Tela de Início | Nome "StreamWorks", ícone do app e "Abrir como app web" já ligado |
+| Abrir pelo ícone | Tela cheia, sem barra do Safari, com as áreas seguras respeitadas |
+| Filme pelo Cinema | Toca; o player avisa que PiP não existe no app da Tela de Início |
+| Cerca de 20 s em segundo plano | Volta ao filme e segue tocando; saiu aos 19 s e voltou aos 35 s |
+| Cerca de 70 s em segundo plano | O iOS descartou a página, e o app recomeçou no Início |
+| "Continuar assistindo" depois disso | "Parou em 5:05", e o filme retoma dali; a saída foi aos 4:47 |
+
+O filme andou de 16 a 18 s depois da saída, nas duas vezes, até o iOS suspender
+o app. Por isso a retomada fica um pouco à frente do último quadro visto. O
+simulador pode diferir do aparelho nesse ponto, que segue por conferir num
+iPhone físico.
+
+Ao abrir do zero, a tela fica branca antes do primeiro desenho: 5,7 s na
+gravação, com a máquina carregada. Pôr fundo escuro direto no HTML não mudou o
+tempo (5,3 s, uma medição de cada), então o branco vem de antes de a página ser
+desenhada. O que resta é a imagem de abertura do iOS
+(`apple-touch-startup-image`), uma por tamanho de tela. O simulador é muito mais
+lento que um iPhone para abrir o WebKit; meça no aparelho antes de criá-las.
+
 ### Conferência no simulador de iOS (2026-12-27): voltar e segundo plano
 
 iPhone 17 Pro simulado, iOS 27.2, backend sintético com 144 canais e a origem

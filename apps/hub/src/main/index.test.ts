@@ -263,6 +263,14 @@ it('recusa protocolo local antes de executar mpv e devolve falha de spawn', asyn
     detached: true, stdio: 'ignore',
   })
   expect(children[1].unref).toHaveBeenCalled()
+  // ADD-21: o renderer sabe quando a janela do mpv fecha, ou quando nem abre.
+  const { send } = windows.at(-1)!.webContents
+  children[1].emit('exit', 0)
+  expect(send).toHaveBeenLastCalledWith('mpv:closed', media)
+  await invoke('mpv:play', media, 'Canal')
+  send.mockClear()
+  children.at(-1)!.emit('error', new Error('ENOENT'))
+  expect(send).toHaveBeenCalledWith('mpv:closed', media)
   spawn.mockImplementationOnce(() => { throw Error('EACCES') })
   expect(await invoke('mpv:play', media, 'Canal')).toEqual({ ok: false, error: 'EACCES' })
 })
