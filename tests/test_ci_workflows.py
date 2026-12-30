@@ -96,6 +96,37 @@ def test_workflows_default_to_read_only_token() -> None:
         )
 
 
+def test_flatpak_runs_when_the_electron_side_changes() -> None:
+    """O processo principal decide porta, sandbox e pastas do pacote.
+
+    O workflow fica fora do `CI ok`, então o filtro é a única garantia de que a
+    mudança passa por um Flatpak de verdade.
+    """
+    import fnmatch
+
+    paths = _load(WORKFLOWS / "flatpak.yml")["on"]["pull_request"]["paths"]
+    main = "apps/hub/src/main"
+    for changed in (
+        f"{main}/pythonBackend.ts",
+        f"{main}/index.ts",
+        f"{main}/desktop.ts",
+        f"{main}/launcher.ts",
+        f"{main}/flatpak.ts",
+        "apps/hub/src/preload/index.ts",
+        "apps/hub/package.json",
+        "apps/hub/bun.lock",
+        "apps/hub/e2e/flatpak.spec.ts",
+        "packaging/flatpak/streamworks-hub.sh",
+        "tools/build_flatpak.sh",
+        "tools/prepare_python_runtime.sh",
+        "requirements-runtime.txt",
+        ".github/workflows/flatpak.yml",
+    ):
+        assert (ROOT / changed).is_file(), changed
+        assert any(fnmatch.fnmatch(changed, path) for path in paths), changed
+    assert "flatpak" not in _ci_jobs()
+
+
 def test_ci_gate_aggregates_every_job() -> None:
     """`CI ok` é o único check exigido no `main`; um job fora dele não bloqueia.
 

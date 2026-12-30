@@ -91,7 +91,7 @@ export default function RemoteStatusPanel({ backendReady, backendState }: {
               {docker ? 'Docker local' : 'Processo local'}
             </h2>
             <p className="mt-1 text-sm text-ink-400">
-              Operações conectadas ao serviço em 127.0.0.1:8472. Nenhum backend remoto configurado.
+              Operações conectadas ao serviço deste computador. Nenhum backend remoto configurado.
             </p>
           </div>
           <span className="w-fit rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-200">

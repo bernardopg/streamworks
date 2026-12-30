@@ -18,6 +18,7 @@ removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
     automerge.yml            auto-merge dos PRs do mantenedor e do Dependabot
     fuzz.yml                 fuzzing com Atheris (M3U, EPG, HLS, config); em PR e semanal
     android-benchmark.yml    Macrobenchmark do app Android; noturno, com histórico
+    flatpak.yml              Flatpak do Hub: constrói, valida e abre; PR que o toca e manual
     coverage.yml             cobertura de todos os componentes; noturno, relatório e Pages
   actions/                   setup compartilhado (Python, Hub, Android)
   ci-images/Dockerfile       pins por digest das imagens de ferramenta
@@ -35,6 +36,7 @@ removidos junto com o GitLab CI. Os workflows ficam em `.github/workflows/`:
 | Push no `main` | `CI` completo (inclui Android e emulador), `CodeQL`, `Scorecard` e `Grafo de dependências` |
 | Tag `vMAJOR.MINOR.PATCH` | `Release`: o `CI` inteiro via `workflow_call`, pacotes, checksums assinados, GitHub Release e AUR |
 | `workflow_dispatch` de `Release` no `main` | ensaio completo da release, assinando com as chaves reais, sem publicar |
+| PR que toca `packaging/flatpak/`, o processo principal ou as dependências do Hub, e `workflow_dispatch` | `Flatpak`: constrói, instala e abre o Hub sem tela; fora do `CI ok` porque depende do Flathub |
 | Domingo 02:17 (São Paulo) e `workflow_dispatch` | `Pipeline em escala` com fontes sintéticas, fora do gate de PR |
 | Toda segunda 03:00 (São Paulo) | `Auditoria`, `CodeQL` e `Scorecard` contra o `main` parado |
 | Toda noite 03:41 (São Paulo) e `workflow_dispatch` | `Coverage` no `main`, se entrou commit desde o último relatório completo |

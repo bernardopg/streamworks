@@ -21,6 +21,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Cinema: a fileira "Próximos episódios" mostra o episódio seguinte ao último que você terminou.
 - Trakt e SIMKL (opcional, desligado por padrão): marca o que você assistiu e mostra a sua lista "Para assistir". O login e o envio ainda não foram conferidos com uma conta real.
 - Biblioteca em JSON: Configurações → Biblioteca exporta e importa favoritos, progresso e a lista de addons, sem senha nem URL de stream.
+- Linux: Flatpak experimental do Hub, com permissões mínimas, porta própria e aviso dos limites do sandbox. Sai como artefato do CI e não acompanha as releases (HUB-05).
 
 ### Corrigido
 

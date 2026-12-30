@@ -3,11 +3,12 @@ import { writeSync } from "fs";
 import { join } from "path";
 import { ADDON_LINK_SCHEME, findAddonLink } from "./addonLink";
 import { createWindow, loadDesktopWindowPreferences, setupTray, showMainWindow } from "./desktop";
+import { flatpakId } from "./flatpak";
 import { deliverAddonLink, registerIpc, startUpdates } from "./ipc";
 import { setupIptvProtocol } from "./iptvProtocol";
 import { launcherReply } from "./launcher";
-import { CONTROL_TOKEN, beginBackendReadyPolling, installBackendShutdown, startPythonServer } from "./pythonBackend";
-import { trustedRendererOptions } from "./runtime";
+import { CONTROL_TOKEN, beginBackendReadyPolling, installBackendShutdown, isOwnBackendRequestAllowed, startOwnBackend, startPythonServer } from "./pythonBackend";
+import { BACKEND_URL, trustedRendererOptions } from "./runtime";
 import { contentSecurityPolicy, isAllowedPermission } from "./securityPolicy";
 
 // Antes do tema, da inicialização gráfica e da trava de instância única.
@@ -30,7 +31,8 @@ if (process.platform === "linux" && app.isPackaged && !process.env.XDG_CACHE_HOM
 }
 if (process.platform === "linux") {
   const linuxApp = app as typeof app & { setDesktopName?: (name: string) => void };
-  linuxApp.setDesktopName?.("streamworks.desktop");
+  // No Flatpak o .desktop tem o nome do ID; é por ele que o Wayland acha o ícone.
+  linuxApp.setDesktopName?.(`${flatpakId() ?? "streamworks"}.desktop`);
   app.commandLine.appendSwitch("class", "streamworks");
 }
 
@@ -105,11 +107,22 @@ if (!hasSingleInstanceLock) {
     // Em desenvolvimento o executável é o Electron genérico: registrar o
     // esquema apontaria o sistema para ele. O pacote (AUR, AppImage, deb)
     // registra pelo arquivo .desktop e aqui.
-    if (app.isPackaged) app.setAsDefaultProtocolClient(ADDON_LINK_SCHEME);
-    if (app.isPackaged && process.platform === "linux") startUpdates();
+    // No Flatpak, o .desktop exportado registra o esquema e o app não troca o próprio arquivo.
+    const flatpak = flatpakId();
+    if (app.isPackaged && !flatpak) app.setAsDefaultProtocolClient(ADDON_LINK_SCHEME);
+    if (app.isPackaged && !flatpak && process.platform === "linux") startUpdates();
     loadDesktopWindowPreferences();
     setupIptvProtocol();
-    startPythonServer();
+    if (flatpak) {
+      session.defaultSession.webRequest.onBeforeRequest({ urls: ["http://127.0.0.1/*"] }, (details, callback) => {
+        callback({ cancel: !isOwnBackendRequestAllowed(details.url) });
+      });
+      // Sem `await`: a segurança e a janela ficam prontas antes de qualquer
+      // evento, e uma segunda abertura encontra a janela já criada.
+      void startOwnBackend();
+    } else {
+      startPythonServer();
+    }
 
     // CSP do renderer Electron: o HTML não carrega CSP própria (a tag foi removida
     // para não bloquear o modo PWA no Safari/iPad). Aqui injetamos via session só
@@ -121,7 +134,7 @@ if (!hasSingleInstanceLock) {
       callback({
         responseHeaders: {
           ...details.responseHeaders,
-          "Content-Security-Policy": [contentSecurityPolicy(Boolean(process.env.ELECTRON_RENDERER_URL))],
+          "Content-Security-Policy": [contentSecurityPolicy(Boolean(process.env.ELECTRON_RENDERER_URL), BACKEND_URL)],
         },
       });
     });
@@ -139,9 +152,10 @@ if (!hasSingleInstanceLock) {
       callback(isAllowedPermission(permission, webContents.getURL(), trustedRendererOptions()));
     });
 
-    setupTray();
+    // Sem permissão para o StatusNotifier, a janela "minimizada" sumiria.
+    if (!flatpak) setupTray();
     createWindow();
-    beginBackendReadyPolling();
+    if (!flatpak) beginBackendReadyPolling();
 
     app.on("activate", () => {
       showMainWindow();

@@ -336,6 +336,9 @@ describe('api client', () => {
   it('backendHost: padrão do Electron ou host da própria página no navegador', () => {
     window.electron = {} as Window['electron']
     expect(backendHost()).toBe('127.0.0.1:8472')
+    window.electron = { backendUrl: 'http://127.0.0.1:18472' } as Window['electron']
+    expect(backendHost()).toBe('127.0.0.1:18472')
+    expect(serverStreamUrl('/api/addons/torrent/a/f.mp4')).toBe('http://127.0.0.1:18472/api/addons/torrent/a/f.mp4')
 
     window.electron = undefined
     expect(backendHost()).toBe(window.location.host)

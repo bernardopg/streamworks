@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=StreamWorks Hub
+GenericName=Streaming Hub
+Comment=Organiza, valida e reproduz canais ao vivo em uma central única.
+Exec=streamworks-hub %u
+Icon=br.com.bebitterbebetter.streamworks
+Terminal=false
+Categories=AudioVideo;Player;Video;TV;
+Keywords=streamworks;iptv;tv;streaming;hub;pwa;android;
+StartupNotify=true
+StartupWMClass=streamworks
+MimeType=x-scheme-handler/streamworks;
