@@ -668,3 +668,135 @@ def test_seed_mirror_and_missing_columns_round_trip(tmp_path):
     first, second = path.read_text().splitlines()
     assert first.endswith(f"|editada (quarentena: 2026-12-01)|crawl|{mirror}")
     assert second.endswith(f"|fetch|{mirror}")
+
+
+SECRET_URL = "https://ana:senha@h.test/l.m3u?pass=senha"
+SHOWN_URL = "https://***@h.test/l.m3u?pass=***"
+
+
+@pytest.mark.parametrize("kind", ["sources", "vod_sources", "epgs", "discovery_seeds"])
+def test_credentials_never_reach_the_editor_and_survive_it(tmp_path, monkeypatch, kind):
+    config, data = tmp_path / "config", tmp_path / "data"
+    monkeypatch.setattr(crs, "CONFIG_DIR", config)
+    monkeypatch.setattr(crs, "DATA_DIR", data)
+    # Host que só publica: a operação segue para a máquina dos jobs.
+    (data / "run-state").mkdir(parents=True)
+    (data / "run-state" / "publish-source.json").write_text("{}")
+    monkeypatch.setattr(crs.config_sync, "is_publish_target", lambda _data: True)
+    path = config / ce.FILES[kind]
+    seen = b""
+    with server_for() as (port, _):
+
+        def call(body=None, query="", expected=200):
+            nonlocal seen
+            method = "POST" if body else "GET"
+            target = "/api/config-items" + ("" if body else f"?kind={kind}{query}")
+            sent = {"kind": kind, **body} if body else None
+            status, _head, data_ = request(port, method, target, sent, token=True)
+            seen += data_
+            assert status == expected, data_
+            return payload(data_)
+
+        fields = {"name": "a", "url": SECRET_URL, "group": "br", "notes": "n"}
+        extra = kind in ("vod_sources", "discovery_seeds")
+        if extra:
+            fields["mirror"] = "https://m.test/?t=senha-espelho"
+        added = call({"action": "add", "fields": fields})
+        original = path.read_text()
+        assert added["item"]["url"] == SHOWN_URL and "senha" in original
+        (row,) = call()["items"]
+        assert row["url"] == SHOWN_URL
+        if extra:
+            assert row["mirror"] == "https://m.test/?t=***"
+
+        # A máscara intocada mantém o valor; o resto muda.
+        shown = {key: row[key] for key in fields}
+        call({"action": "update", "id": "a", "fields": {**shown, "notes": "nova"}})
+        assert path.read_text() == original.replace("|n", "|nova")
+        call({"action": "restore", "id": "a"})
+        assert path.read_text() == original
+        for url in (SHOWN_URL.replace("h.test", "x.test"), SHOWN_URL + "&b=1"):
+            refused = call(
+                {"action": "update", "id": "a", "fields": {"url": url}}, expected=400
+            )
+            assert "endereço completo" in refused["error"]
+        refused = call(
+            {"action": "add", "fields": {**shown, "name": "b"}}, expected=400
+        )
+        assert "endereço completo" in refused["error"]
+        assert path.read_text() == original
+
+        # Trocar o endereço e desfazer: a credencial anterior volta do servidor.
+        call({"action": "update", "id": "a", "fields": {"url": "https://novo.test/l"}})
+        assert "senha@" not in path.read_text()
+        call({"action": "restore", "id": "a"})
+        assert path.read_text() == original
+        call({"action": "state", "id": "a", "state": "quarantine", "reason": "ruim"})
+        quarantined = path.read_text()
+        call({"action": "delete", "id": "a"})
+        assert "senha" not in path.read_text()
+        back = call({"action": "restore", "id": "a"})
+        assert back["action"] == "add" and back["item"]["url"] == SHOWN_URL
+        assert path.read_text() == quarantined
+        call({"action": "restore", "id": "nunca-existiu"}, expected=400)
+        call(query="&audit=1")
+    assert b"senha" not in seen
+    # A outra máquina não tem esta auditoria nem este valor gravado: a operação
+    # vai com o endereço completo, em arquivo 0600.
+    pending = [
+        data / crs.config_sync.PENDING / n for n in crs.config_sync.pending_names(data)
+    ]
+    assert all(file.stat().st_mode & 0o077 == 0 for file in pending)
+    text = "".join(file.read_text() for file in pending)
+    assert "***" not in text and "restore" not in text
+    # Repetida na outra máquina, a sequência chega ao mesmo arquivo.
+    other = tmp_path / "calculo"
+    applied, rejected = crs.config_sync.apply_pending(other, data)
+    assert (applied, rejected) == (8, 0)
+    assert (other / ce.FILES[kind]).read_text() == quarantined
+
+
+def test_undo_refuses_what_changed_since(tmp_path):
+    config, data = tmp_path / "config", tmp_path / "data"
+
+    def do(**payload):
+        return ce.apply("sources", config, payload, data_dir=data)
+
+    do(action="add", fields={"name": "a", "url": "https://um.test/"})
+    with pytest.raises(ce.ConfigItemError, match="nada a desfazer"):
+        do(action="restore", id="a")
+    do(action="update", id="a", fields={"url": "https://dois.test/"})
+    ce.apply("sources", config, {"action": "delete", "id": "a"})
+    ce.apply(
+        "sources",
+        config,
+        {"action": "add", "fields": {"name": "a", "url": "https://tres.test/"}},
+    )
+    with pytest.raises(ce.ConfigItemError, match="mudou depois"):
+        do(action="restore", id="a")
+    with pytest.raises(ce.ConfigItemError, match="nada a desfazer"):
+        ce.apply("sources", config, {"action": "restore", "id": "a"})
+
+
+def test_filters_and_hosts_undo_by_identity(tmp_path):
+    config, data = tmp_path / "config", tmp_path / "data"
+    for kind, fields, item in (
+        ("filters", {"pattern": "https?://h/.*k=v"}, "https?://h/.*k=v"),
+        ("blocked_hosts", {"host": "h.test", "note": "motivo"}, "h.test"),
+        (
+            "logo_aliases",
+            {"country": "br", "slug": "tv", "url": "https://l.test/a?v=1"},
+            None,
+        ),
+    ):
+        added = ce.apply(
+            kind, config, {"action": "add", "fields": fields}, data_dir=data
+        )
+        before = (config / ce.FILES[kind]).read_text()
+        item = item or added["id"]
+        ce.apply(kind, config, {"action": "delete", "id": item}, data_dir=data)
+        ce.apply(kind, config, {"action": "restore", "id": item}, data_dir=data)
+        assert (config / ce.FILES[kind]).read_text() == before
+    assert ce.public_item("filters", {"pattern": "http://h/k=v"}) == {
+        "pattern": "http://h/k=v"
+    }

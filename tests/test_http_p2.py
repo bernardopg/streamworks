@@ -819,22 +819,75 @@ def test_fetch_sources_uses_async_batch_for_http_sources(project_env, monkeypatc
     ).exists()
 
 
-def test_fetch_report_never_carries_the_source_password(
+def test_fetch_reports_and_catalog_never_carry_the_source_credential(
     project_env, monkeypatch
 ) -> None:
-    server, base = _server()
-    url = f"{base.replace('//', '//ana:senha@')}/playlist.m3u8"
-    spec = SourceSpec("privada", url, "test", "", "fetch")
-    monkeypatch.setattr(iptv_pipeline, "load_all_fetch_specs", lambda: [spec])
-    try:
-        assert iptv_pipeline.fetch_sources(timeout=2, workers=2)["ok"] == 1
-    finally:
-        server.shutdown()
-        server.server_close()
+    from support.media_server import Backend, Reply, media_server
+
+    class Origin(Backend):
+        def answer(self, method, target, query, headers, body):
+            if target != "/playlist.m3u8":
+                return Reply(404)
+            # Conteúdo próprio: cópias iguais viram um arquivo só.
+            url = f"https://a.invalid/{sorted(query.values())}.ts".replace(" ", "")
+            return Reply(200, f"#EXTM3U\n#EXTINF:-1,Canal\n{url}\n".encode())
+
+    with media_server(Origin()) as origin:
+        _check_fetch_reports(project_env, monkeypatch, origin.url)
+
+
+def _check_fetch_reports(project_env, monkeypatch, base: str) -> None:
+    import iptv_vod_sources
+    from iptv_catalog import CatalogStore, PipelineRun, sanitize_url
+
+    path = f"{base}/playlist.m3u8"
+    private = path.replace("//", "//ana:senha-basic@")
+    # Mesmo nome e mesma forma pública: só o fingerprint distingue as duas.
+    urls = [f"{path}?pass=senha-um", f"{path}?pass=senha-dois", private]
+    gone = f"{path}?chave=senha-retirada"
+    specs = [
+        SourceSpec("mesma", urls[0], "g1", "", "fetch"),
+        SourceSpec("mesma", urls[1], "g2", "", "fetch"),
+        SourceSpec("basica", private, "g3", "", "fetch"),
+        SourceSpec("falha", f"{base}/404?pass=senha-404", "g4", "", "fetch"),
+    ]
+    database = project_env["data"] / "catalog.db"
+    run = PipelineRun("run-1", "2026-12-30T00:00:00", "cfg")
+    with CatalogStore(database) as catalog:
+        # Como as versões anteriores gravavam: uma fonte ativa e uma retirada.
+        for name, url in (("mesma", urls[0]), ("retirada", gone)):
+            catalog.connection.execute(
+                "INSERT INTO sources(name,url_ref,source_group) VALUES(?,?,'g')",
+                (name, sanitize_url(url)),
+            )
+    monkeypatch.setattr(iptv_pipeline, "load_all_fetch_specs", lambda: specs)
+    with iptv_pipeline.pipeline_run(run):
+        iptv_pipeline.fetch_sources(timeout=2, workers=2)
     day = project_env["reports"] / iptv_pipeline.today_str()
-    for name in ("fetch.json", "fetch.tsv"):
-        report = (day / name).read_text(encoding="utf-8")
-        assert "***@127.0.0.1" in report and "senha" not in report
+    rows = json.loads((day / "fetch.json").read_text(encoding="utf-8"))
+    stats = iptv_pipeline.build_stats(iptv_pipeline.today_str())
+    shown = [*day.iterdir(), *database.parent.glob("catalog.db*")]
+    assert {"fetch.json", "fetch.tsv", "catalog.db"} <= {file.name for file in shown}
+    for file in shown:
+        assert b"senha" not in file.read_bytes(), file.name
+    assert "senha" not in json.dumps(stats)
+    assert rows[0]["url"] == rows[1]["url"] == f"{path}?pass=***"
+    assert rows[2]["url"] == path.replace("//", "//***@")
+    # A identidade continua sendo a da URL original, em cada consumidor.
+    assert [row["id"] for row in rows[:3]] == [
+        iptv_vod_sources.url_fingerprint(url) for url in urls
+    ]
+    origins = iptv_vod_sources.origins(rows)
+    assert len({row["id"] for row in origins.values()}) == len(origins)
+    with CatalogStore(database) as catalog:
+        stored = catalog.connection.execute(
+            "SELECT s.source_id,s.name,s.url_ref,f.status FROM sources s "
+            "LEFT JOIN source_fetches f USING(source_id) ORDER BY s.source_id"
+        ).fetchall()
+    same = [row for row in stored if row["name"] == "mesma"]
+    assert len(same) == 2 and same[0]["url_ref"] != same[1]["url_ref"]
+    # A linha antiga foi reaproveitada: o histórico da fonte não recomeça.
+    assert same[0]["source_id"] == 1 and all(row["status"] == "ok" for row in same)
 
 
 def test_half_open_probe_returns_recovered_host_to_the_cycle() -> None:

@@ -126,10 +126,10 @@ describe('ConfigListPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Apagar' }))
     await user.click(screen.getByRole('button', { name: 'Sim, apagar' }))
     expect(api.applyConfigItem).toHaveBeenCalledWith('sources', { action: 'delete', id: 'br-ruim' })
+    // Só a identidade: o servidor recria o item pelo registro de auditoria.
+    api.applyConfigItem.mockResolvedValueOnce({ ok: true, action: 'add', id: 'br-ruim' })
     await user.click(await screen.findByRole('button', { name: 'Desfazer' }))
-    expect(api.applyConfigItem).toHaveBeenLastCalledWith('sources', expect.objectContaining({
-      action: 'add', state: 'quarantine', reason: '2% valido, cofre 12 2026-05-20', fields: expect.objectContaining({ name: 'br-ruim' }),
-    }))
+    expect(api.applyConfigItem).toHaveBeenLastCalledWith('sources', { action: 'restore', id: 'br-ruim' })
     expect(await screen.findByText('Item restaurado no fim da lista.')).toBeInTheDocument()
   })
 
@@ -172,7 +172,7 @@ it('confirma o lote, continua após falha e restaura somente os apagados', async
   expect(screen.getByRole('status')).toHaveTextContent('br-ruim')
   await user.click(screen.getByText('Desfazer'))
   expect(api.applyConfigItem).toHaveBeenCalledTimes(3)
-  expect(api.applyConfigItem.mock.calls[2][1]).toMatchObject({ action: 'add', state: 'quarantine', fields: { name: 'br-ruim' } })
+  expect(api.applyConfigItem.mock.calls[2][1]).toEqual({ action: 'restore', id: 'br-ruim' })
   confirm.mockRestore()
 })
 
@@ -219,5 +219,32 @@ it('edita aliases com revisão e desfaz pelo id novo', async () => {
   await user.click(screen.getByRole('button', { name: /Salvar/ }))
   expect(api.applyConfigItem).toHaveBeenCalledWith('logo_aliases', expect.objectContaining({ revision: 'r1', action: 'update' }))
   await user.click(await screen.findByText('Desfazer'))
-  expect(api.applyConfigItem).toHaveBeenCalledWith('logo_aliases', expect.objectContaining({ id: 'novo', fields: expect.objectContaining({ url: row.url }) }))
+  expect(api.applyConfigItem).toHaveBeenLastCalledWith('logo_aliases', expect.objectContaining({ action: 'restore', id: 'novo' }))
+})
+
+it('edita uma fonte com credencial sem pedir nem inventar a senha', async () => {
+  const user = userEvent.setup()
+  const url = 'https://***@painel.test/lista.m3u?pass=***'
+  api.getConfigItems.mockResolvedValue(response([{ ...sources[0], url }]))
+  api.applyConfigItem.mockReset().mockResolvedValue({ ok: true, action: 'update', id: 'br-pluto' })
+  render(<ConfigListPanel kind="sources" backendReady />)
+  await user.click(await screen.findByRole('button', { name: 'Editar br-pluto' }))
+  const field = screen.getByLabelText(/URL da lista/)
+  expect(field).toHaveValue(url)
+  expect(screen.getByText(/esconde a credencial gravada/)).toBeInTheDocument()
+
+  // Mudar outra parte com a máscara presente não chega ao servidor.
+  await user.type(field, 'x')
+  expect(screen.getByText(/Escreva o endereço completo/)).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Salvar' }))
+  expect(api.applyConfigItem).not.toHaveBeenCalled()
+
+  // Endereço intocado volta como veio; a descrição muda.
+  await user.type(field, '{Backspace}')
+  await user.type(screen.getByLabelText(/Descrição/), ' nova')
+  await user.click(screen.getByRole('button', { name: 'Salvar' }))
+  expect(api.applyConfigItem.mock.calls[0][1]).toMatchObject({ action: 'update', fields: { url, notes: 'Pluto TV nova' } })
+  await user.click(await screen.findByText('Desfazer'))
+  expect(api.applyConfigItem).toHaveBeenLastCalledWith('sources', { action: 'restore', id: 'br-pluto' })
+  expect(await screen.findByText('Restaurado (1): br-pluto')).toBeInTheDocument()
 })

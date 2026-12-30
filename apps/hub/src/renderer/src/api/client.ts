@@ -1041,7 +1041,8 @@ export interface ConfigItemsResponse {
 
 export interface ConfigItemAction {
   revision?: string
-  action: 'add' | 'update' | 'state' | 'delete'
+  /** `restore` desfaz a última exclusão ou edição do `id`: quem sabe a credencial é o servidor. */
+  action: 'add' | 'update' | 'state' | 'delete' | 'restore'
   id?: string
   state?: string
   reason?: string
@@ -1051,6 +1052,8 @@ export interface ConfigItemAction {
 export interface ConfigItemResult {
   revision?: string
   ok: boolean
+  /** O que o servidor fez; `restore` volta como `add` ou `update`. */
+  action?: string
   id?: string
   item?: ConfigItem | null
   error?: string

@@ -85,6 +85,7 @@ from iptv_catalog import (
     publish_snapshot,
     run_metadata,
     sanitize_url,
+    source_url_ref,
     title_country,
 )
 from iptv_catalog import _SENSITIVE_QUERY_KEY as _TOKEN_QUERY_KEY
@@ -109,6 +110,7 @@ import channel_reference
 import addon_fetch
 import fast_pluto
 import publish_guard
+from public_url import public_text, public_url
 from notice_slates import is_slate_detail
 from daily_network import DailyNetwork
 from stage_resources import StageResources
@@ -5413,7 +5415,7 @@ def discover_sources(
             manifest.append(
                 {
                     "seed": seed.name,
-                    "url": seed.url,
+                    "url": public_url(seed.url),
                     "status": "skipped",
                     "detail": error,
                     "found": 0,
@@ -5428,7 +5430,7 @@ def discover_sources(
             manifest.append(
                 {
                     "seed": seed.name,
-                    "url": seed.url,
+                    "url": public_url(seed.url),
                     "status": "fail",
                     "detail": error,
                     "found": 0,
@@ -5461,7 +5463,7 @@ def discover_sources(
         manifest.append(
             {
                 "seed": seed.name,
-                "url": seed.url,
+                "url": public_url(seed.url),
                 "status": "ok",
                 "raw_links": raw_count,
                 "found": added,
@@ -6282,6 +6284,7 @@ def fetch_sources(
                             detail=str(item.get("detail", "")),
                             raw_path=str(item.get("file", "")),
                         )
+                    catalog.hide_retired_sources()
             except Exception as exc:
                 feedback(
                     f"catalog: nao foi possivel registrar fetch ({exc})", level="warn"
@@ -6299,9 +6302,10 @@ def fetch_sources(
             )
             if "sha256" not in item:
                 item["sha256"] = vod_sources.digest(raw_path)
-        # O relatório sai em /api/stats e no dashboard do gateway: a senha de
-        # ``http://usuario:senha@…`` fica só no sources.txt.
-        item["url"] = sanitize_url(str(item["url"]))
+        # O relatório sai em /api/stats e no dashboard do gateway: a credencial
+        # fica só no sources.txt. O ``id`` acima já saiu da URL original.
+        item["url"] = public_url(str(item["url"]))
+        item["detail"] = public_text(str(item.get("detail", "")))
     (report_dir / f"{report_stem}.json").write_text(
         json.dumps(complete_manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -6635,7 +6639,7 @@ def _persist_ingest_batch(
     )
     signature = _ingest_signature(run) if enabled else ""
     digest = _ingest_fingerprint(entries) if enabled else ""
-    ref = sanitize_url(next(iter(entries))[0].source_url)
+    ref = source_url_ref(next(iter(entries))[0].source_url)
     names = sorted({entry.source for entry, _ in entries})
     cached = read_json_file(path, {}) if enabled else {}
     if (
@@ -7234,9 +7238,9 @@ def merge_playlists(
     )
     query_variants = [
         {
-            "endpoint": sanitize_url(endpoint),
+            "endpoint": source_url_ref(endpoint),
             "variants": len(variants),
-            "examples": [sanitize_url(value) for value in sorted(variants)[:3]],
+            "examples": [source_url_ref(value) for value in sorted(variants)[:3]],
             "decision": "review_only_query_preserved",
         }
         for endpoint, variants in query_endpoints.items()
