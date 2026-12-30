@@ -151,6 +151,11 @@ internal fun openingLabel(group: ChannelGroup, currentUrl: String): String {
     return if (sources.size < 2 || index < 0) "" else "Abrindo a fonte ${index + 1} de ${sources.size}…"
 }
 
+private const val TICKET_RENEW_REST_MS = 60_000L
+
+internal fun renewsTicket(last: Long?, now: Long, advanced: Boolean): Boolean =
+    last == null || (advanced && now - last >= TICKET_RENEW_REST_MS)
+
 /** Do centro do vídeo ao texto de carregando: passa do botão de pausar, que tem 64 dp e o halo do foco. */
 private val STATUS_BELOW_CENTER = 56.dp
 
@@ -190,7 +195,8 @@ fun PlayerOverlay(
         }
     } else null
     var autoTried by remember(currentUrl, reloadToken) { mutableStateOf(false) }
-    var renewed by remember(currentUrl) { mutableStateOf(false) }
+    var renewedAt by remember(currentUrl) { mutableStateOf<Long?>(null) }
+    var advanced by remember(currentUrl, reloadToken) { mutableStateOf(false) }
     var autoTries by remember(group.key) { mutableStateOf(0) }
     if (preparing && session == null && error == null) return
     var showSettings by remember { mutableStateOf(false) }
@@ -325,6 +331,7 @@ fun PlayerOverlay(
                 val previous = start
                 if (previous != null && position > previous) {
                     vodHistory.advanced(group.key, currentUrl, previous, position)
+                    advanced = true
                     break
                 }
                 start = position
@@ -334,9 +341,12 @@ fun PlayerOverlay(
         }
     }
     fun playbackFailed(message: String) {
-        // Uma reconexão com bilhete novo antes da queda normal para a reserva.
-        if (session != null && variant.addonSource?.ace == false && !renewed) {
-            renewed = true
+        // O bilhete vence com o filme pausado ou o app em segundo plano: uma
+        // reconexão com bilhete novo antes da queda normal para a reserva. Outra
+        // só depois de o vídeo andar, para a fonte ruim não reconectar sem fim.
+        val at = android.os.SystemClock.elapsedRealtime()
+        if (session != null && variant.addonSource?.ace == false && renewsTicket(renewedAt, at, advanced)) {
+            renewedAt = at
             onRetry()
             return
         }

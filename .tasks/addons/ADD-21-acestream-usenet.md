@@ -32,3 +32,4 @@ Dois tipos de stream que addons da comunidade devolvem e o contrato ainda não t
 - 2026-12-29: primeira entrega, no Hub e na PWA. Nada foi conferido contra um
   motor AceStream nem contra conta TorBox ou Premiumize reais.
 - 2026-12-29: Android e TV resolvem NZB e pedem confirmação antes de abrir AceStream. A troca automática pula o motor e a saída pede a parada da sessão. Falta validar com o controle físico e motor real.
+- 2026-12-29, revisão independente do Android. Corrigidos, cada um com teste que falha sem a correção: token do servidor novo enviado ao anterior ao fechar o vídeo; sessão do motor aberta quando a tela desistia entre a resposta e a entrega; resposta maior que 64 KiB aceita pelo começo; renovação do link que só acontecia uma vez por fonte.

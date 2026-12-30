@@ -51,7 +51,7 @@ internal fun prepareAddon(
         try {
             if (source == null) {
                 val base = ControlRoomEndpoint(context).url.value
-                val api = RemoteHubClient(base) { CatalogCredentialStore(context).bearerToken() }
+                val api = RemoteHubClient(base) { CatalogCredentialStore(context).bearerToken(base) }
                 onRestore(api.restoreAddon(group))
                 return@LaunchedEffect
             }

@@ -784,7 +784,7 @@ class PlaybackController(context: Context) {
         val subtitles = currentSubtitles
         if (subtitles.isEmpty()) return main
         val server = ControlRoomEndpoint(appContext).url.value
-        val token = runCatching { validatedHttpToken(CatalogCredentialStore(appContext).bearerToken()) }.getOrDefault("")
+        val token = runCatching { validatedHttpToken(CatalogCredentialStore(appContext).bearerToken(server)) }.getOrDefault("")
         val parsers = DefaultSubtitleParserFactory()
         // Standalone (ADD-05): a legenda já foi baixada, em UTF-8, para o cache do app.
         val cached = java.io.File(appContext.cacheDir, LocalAddonBackend.SUBTITLE_DIR).toURI().toString()

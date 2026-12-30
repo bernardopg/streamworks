@@ -65,13 +65,20 @@ data class VodEpisodes(
  */
 private const val VOD_TITLES_VIEW = "titles"
 private const val ADDON_MAX_BYTES = 4 * 1024 * 1024
+private const val RESOLUTION_MAX_BYTES = 64 * 1024
 /** ADD-08: caminho do stream que o próprio servidor entrega (torrent pelo motor). */
 private const val SERVER_STREAM_PATH = "/api/addons/torrent/"
 
-class RemoteHubClient(base: String, private val catalogToken: () -> String = { "" }) : AddonBackend, AddonPairService {
+class RemoteHubClient private constructor(
+    base: String,
+    private val catalogToken: () -> String,
+    shared: OkHttpClient?,
+) : AddonBackend, AddonPairService {
+    constructor(base: String, catalogToken: () -> String = { "" }) : this(base, catalogToken, null)
+
     private val baseUrl = ControlRoomEndpoint.normalize(base, allowCleartext = true).getOrThrow().toHttpUrl()
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
-    private val client = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS)
+    private val client = shared ?: OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).build()
     // Criar uma lista faz o servidor baixá-la antes de responder (até 3 min).
     private val patientClient by lazy { client.newBuilder().callTimeout(200, TimeUnit.SECONDS).build() }
@@ -228,6 +235,15 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
         return json.decodeFromString<AddonStreams>(request("api/addons/streams", params = params, maxBytes = ADDON_MAX_BYTES, segments = listOf(type, id))).streams
     }
 
+    /**
+     * O mesmo servidor com a credencial de agora. Quem reproduz fala com ele até
+     * o fim, mesmo que o aparelho troque de servidor no meio.
+     */
+    internal suspend fun pinned(): RemoteHubClient {
+        val token = withContext(Dispatchers.IO) { catalogToken() }
+        return RemoteHubClient(baseUrl.toString(), { token }, client)
+    }
+
     internal fun mediaClient(client: OkHttpClient) =
         client.forGateway(baseUrl.toString(), validatedHttpToken(catalogToken()))
 
@@ -236,16 +252,21 @@ class RemoteHubClient(base: String, private val catalogToken: () -> String = { "
     }
 
     // Nunca propaga o campo error nem exceções do parser, que podem conter o link.
-    internal suspend fun resolve(body: String): String {
+    /** [onReply] corre antes de um cancelamento poder descartar a resposta. */
+    internal suspend fun resolve(body: String, onReply: (String) -> Unit = {}): String {
         val builder = Request.Builder().url(baseUrl.newBuilder().addPathSegments("api/addons/resolve").build())
             .post(body.toRequestBody("application/json".toMediaType()))
         validatedHttpToken(catalogToken()).takeIf { it.isNotBlank() }?.let { builder.header("Authorization", "Bearer $it") }
         return patientClient.newBuilder().readTimeout(200, TimeUnit.SECONDS).build().withCancellableResponse(builder.build()) {
             if (it.code == 401 || it.code == 403) throw ResolutionFailure("unauthorized")
-            val reply = runCatching { json.decodeFromString<ResolutionReply>(it.peekBody(65536).string()) }
+            val reply = runCatching {
+                val source = it.body.source()
+                check(!source.request(RESOLUTION_MAX_BYTES + 1L)) { "Resposta excede o limite" }
+                json.decodeFromString<ResolutionReply>(source.readUtf8())
+            }
                 .getOrNull() ?: throw ResolutionFailure()
             if (!it.isSuccessful || !reply.ok) throw ResolutionFailure(reply.code)
-            reply.url
+            reply.url.also(onReply)
         }
     }
 

@@ -48,6 +48,7 @@ class AddonSource internal constructor(
 
     internal suspend fun open(confirmed: Boolean): AddonSession {
         if (ace && !confirmed) throw ResolutionFailure()
+        val api = api.pinned()
         if (remote) {
             // O bilhete expira. Uma nova consulta também renova as legendas da edição.
             val fresh = api.rawStreams(type, id).filter {
@@ -65,9 +66,13 @@ class AddonSource internal constructor(
                 put("id", JsonPrimitive(if (ace) stream.ace_id else stream.nzb_id))
             }
         }
+        // O servidor já abriu a sessão do AceStream quando responde. Se a tela
+        // desistir entre a resposta e a volta para cá, ninguém mais a encerraria.
+        var opened: String? = null
         val path = try {
-            api.resolve(payload.toString())
+            api.resolve(payload.toString()) { opened = it }
         } catch (error: CancellationException) {
+            if (ace) opened?.takeIf { it.startsWith(ACE_PATH) }?.let { AddonSession(api, it, ace = true).close(0, 0) }
             throw error
         } catch (error: Exception) {
             // Só o próprio item pode oferecer o motor de torrent como reserva.

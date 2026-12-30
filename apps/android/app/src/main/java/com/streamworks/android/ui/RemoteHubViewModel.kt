@@ -137,7 +137,7 @@ class RemoteHubViewModel internal constructor(
         }
         // Mesmo bearer do catálogo: pelo gateway, VOD e estatísticas exigem a credencial do aparelho.
         val store = CatalogCredentialStore(getApplication())
-        client = try { RemoteHubClient(base) { store.bearerToken() } }
+        client = try { RemoteHubClient(base) { store.bearerToken(base) } }
         catch (_: Exception) { mutable.value = mutable.value.copy(error = "Endereço do servidor inválido"); return }
         addonApi = client
         if (searchSeries != null) {

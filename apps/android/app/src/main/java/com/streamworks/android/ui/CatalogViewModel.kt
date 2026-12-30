@@ -106,7 +106,7 @@ class CatalogViewModel internal constructor(
     private val indexClient = ChannelIndexClient(
         httpClient = repo.httpClient,
         baseUrl = { repo.controlRoom.url.value },
-        bearerToken = { repo.catalogCredentials.bearerToken() },
+        bearerToken = { repo.catalogCredentials.bearerToken(repo.controlRoom.url.value) },
     )
 
     /**
@@ -203,8 +203,6 @@ class CatalogViewModel internal constructor(
         categoryPager.onServerChanged()
         filterOverride.value = null
         try {
-            // Token ou máquina nova: uma recusa anterior de favoritos não vale mais.
-            preferencesBlockedForToken = false
             if (token.isBlank() && normalized.getOrNull() != controlRoomUrl.value) {
                 repo.catalogCredentials.clear().onFailure {
                     _endpointError.value = "Não foi possível remover a credencial da máquina anterior"
@@ -212,7 +210,7 @@ class CatalogViewModel internal constructor(
                 }
             }
             if (token.isNotBlank()) {
-                val saved = repo.catalogCredentials.save(token)
+                val saved = repo.catalogCredentials.save(token, normalized.getOrDefault(""))
                 if (saved.isFailure) {
                     _endpointError.value = saved.exceptionOrNull()?.message ?: "Token inválido"
                     return@launch
@@ -221,6 +219,8 @@ class CatalogViewModel internal constructor(
             repo.controlRoom.save(raw, allowCleartext)
                 .onSuccess {
                     _endpointError.value = null
+                    // Token ou máquina nova: uma recusa anterior de favoritos não vale mais.
+                    preferencesBlockedForToken = false
                     DiagnosticsLogger.log(
                         "endpoint",
                         "control_room_saved",
@@ -299,7 +299,7 @@ class CatalogViewModel internal constructor(
         val ids = guideIds(group)
         if (base.isBlank() || ids.isEmpty()) return GuideInfo.Unavailable
         return try {
-            pickGuide(RemoteHubClient(base) { repo.catalogCredentials.bearerToken() }.guide(ids), ids)
+            pickGuide(RemoteHubClient(base) { repo.catalogCredentials.bearerToken(base) }.guide(ids), ids)
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -313,7 +313,7 @@ class CatalogViewModel internal constructor(
     @Synchronized
     private fun guideClient(base: String): RemoteHubClient {
         railClient?.takeIf { it.first == base }?.let { return it.second }
-        return RemoteHubClient(base) { repo.catalogCredentials.bearerToken() }.also { railClient = base to it }
+        return RemoteHubClient(base) { repo.catalogCredentials.bearerToken(base) }.also { railClient = base to it }
     }
 
     /** Doze cartões × oito ids por canal ficam abaixo do limite de 200 do guia. */
@@ -346,7 +346,7 @@ class CatalogViewModel internal constructor(
         if (base.isBlank() || preferencesBlockedForToken) return@launch
         preferencesMutex.withLock {
             runCatching {
-                val client = PreferencesSyncClient(base, { repo.catalogCredentials.bearerToken() })
+                val client = PreferencesSyncClient(base, { repo.catalogCredentials.bearerToken(base) })
                 val remote = PreferencesDocument.parse(client.fetch())
                 when (PreferencesDocument.decide(prefs.updatedAt.value, remote)) {
                     PreferencesDecision.ADOPT_REMOTE -> {
@@ -371,7 +371,8 @@ class CatalogViewModel internal constructor(
                 _preferencesSync.value = message
                 DiagnosticsLogger.log("preferences", "synced")
             }.onFailure { error ->
-                if (error is PreferencesUnauthorized) preferencesBlockedForToken = true
+                // A recusa do servidor anterior não vale para o que acabou de entrar.
+                if (error is PreferencesUnauthorized && base == controlRoomUrl.value) preferencesBlockedForToken = true
                 _preferencesSync.value = PublishedCatalogClient.requestFailureMessage(error, "Falha ao sincronizar favoritos")
                 DiagnosticsLogger.log("preferences", "sync_failed", mapOf("kind" to error.javaClass.simpleName))
             }
@@ -384,7 +385,7 @@ class CatalogViewModel internal constructor(
         PlaybackReporter.configure(
             app.filesDir,
             { controlRoomUrl.value },
-            { repo.catalogCredentials.bearerToken() },
+            { repo.catalogCredentials.bearerToken(controlRoomUrl.value) },
             television = isTelevision(app),
         )
     }
@@ -768,7 +769,7 @@ class CatalogViewModel internal constructor(
         pendingTitle = viewModelScope.launch {
             val current = try {
                 kotlinx.coroutines.withTimeoutOrNull(2500L) {
-                    RemoteHubClient(base) { repo.catalogCredentials.bearerToken() }.sourcesOfAny(ids)
+                    RemoteHubClient(base) { repo.catalogCredentials.bearerToken(base) }.sourcesOfAny(ids)
                 }.orEmpty()
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error

@@ -157,6 +157,58 @@ class AddonResolutionTest {
         assertTrue(job.isCancelled)
     }
 
+    @Test fun sessionKeepsTheCredentialItWasOpenedWith() = runBlocking {
+        var token = "aparelho"
+        val own = RemoteHubClient(server.url("/catalog/").toString()) { token }
+        val stream = AddonStream(kind = "acestream", ace_id = "a".repeat(40))
+        answer(fixture("resolve-acestream"))
+        val session = AddonSource(own, stream, "movie", "lua").open(true)
+        request("resolve")
+        // O aparelho passou para outro servidor com o vídeo aberto.
+        token = "outro-servidor"
+        answer(fixture("acestream-stop"))
+        session.close(0, 0)
+        request("acestream/stop")
+        val http = session.api.mediaClient(OkHttpClient())
+        answer("ok")
+        http.newCall(Request.Builder().url(session.url).build()).execute().close()
+        assertEquals("Bearer aparelho", server.takeRequest().headers["Authorization"])
+    }
+
+    @Test fun aceOpenedDuringACancelIsStopped() = runBlocking {
+        val held = java.util.concurrent.LinkedBlockingQueue<Runnable>()
+        val screen = object : CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) { held.add(block) }
+        }
+        fun step() = requireNotNull(held.poll(5, TimeUnit.SECONDS)).run()
+        val stream = AddonStream(kind = "acestream", ace_id = "a".repeat(40))
+        answer(fixture("resolve-acestream"))
+        val job = CoroutineScope(screen).launch { AddonSource(api, stream, "movie", "lua").open(true) }
+        step() // começa
+        step() // leu a credencial e pediu
+        val resume = requireNotNull(held.poll(5, TimeUnit.SECONDS)) // a resposta chegou
+        request("resolve")
+        answer(fixture("acestream-stop"))
+        job.cancel()
+        resume.run()
+        val stop = request("acestream/stop")
+        assertEquals(Json.parseToJsonElement(fixture("resolve-acestream")).jsonObject["url"],
+            Json.parseToJsonElement(stop.body!!.utf8()).jsonObject["url"])
+        assertTrue(job.isCancelled)
+    }
+
+    @Test fun oversizedAnswerIsRefusedEvenWithAValidStart() = runBlocking {
+        val source = streams("debrid").first().preparation!!
+        val valid = """{"ok":true,"url":"https://video.invalid/novo"}"""
+        for (tail in listOf(" ".repeat(66_000) + "resto", "resto")) {
+            answer(valid + tail)
+            assertTrue(runCatching { source.open(false) }.exceptionOrNull() is ResolutionFailure)
+            request("resolve")
+        }
+        answer(valid)
+        assertEquals("https://video.invalid/novo", source.open(false).url)
+    }
+
     @Test fun debridCanOnlyUseTheTorrentOfferedByThatItem() = runBlocking {
         val torrent = "/api/addons/torrent/bilhete/filme.mp4"
         val stream = AddonStream(kind = "infoHash", info_hash = "a".repeat(40), url = torrent)
