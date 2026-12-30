@@ -157,11 +157,10 @@ máquina usada não abre o site. Releia os
 [requisitos](https://docs.flathub.org/docs/for-app-authors/requirements) antes de
 enviar.
 
-**O manifesto deste repositório não pode ser enviado.** O Flathub recusa
-manifesto gerado ou editado com ajuda de IA, mesmo que isso seja declarado. O
-pedido, os commits e as respostas aos revisores também precisam ser de uma
-pessoa. No restante do app, o uso de IA precisa ser declarado, e o revisor pode
-recusar.
+**O manifesto deste repositório não serve para o envio.** Ele empacota o build
+pronto, e o Flathub exige que uma pessoa escreva o manifesto, o pedido, os commits
+e as respostas aos revisores. O Flathub também tem uma política própria para
+conteúdo gerado por ferramentas; leia-a nos requisitos antes de abrir o pedido.
 
 | Requisito | Situação |
 | --- | --- |
@@ -176,7 +175,7 @@ recusar.
 
 Depende do dono:
 
-1. Escrever o manifesto e decidir como declarar o uso de IA no projeto.
+1. Escrever o manifesto e conferir a política do Flathub sobre conteúdo gerado.
 2. Ter conta no GitHub e abrir o pedido no repositório `flathub/flathub`.
 3. Responder à revisão. Um app que lê listas de TV pode receber perguntas sobre
    conteúdo; o texto da loja já diz que ele não fornece canais.

@@ -19,11 +19,11 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Cinema: a fileira "Próximos episódios" mostra o episódio seguinte ao último que você terminou.
 - Trakt e SIMKL (opcional, desligado por padrão): marca o que você assistiu e mostra a sua lista "Para assistir". O login e o envio ainda não foram conferidos com uma conta real.
 - Biblioteca em JSON: Configurações → Biblioteca exporta e importa favoritos, progresso e a lista de addons, sem senha nem URL de stream.
+- Linux: Flatpak experimental do Hub, com permissões mínimas, porta própria e aviso dos limites do sandbox. Sai como artefato do CI e não acompanha as releases (HUB-05).
 
 ### Corrigido
 
 - Hub: tirar um filme de "Continuar assistindo" vale para todas as fontes dele. Antes, se ele tivesse sido visto por duas fontes, voltava pela outra (ADD-11).
-
 - Addons: o provedor Pluto TV e o `streamworks discover-fast` avisam quando a origem entrega só um clipe de aviso no lugar dos canais, em vez de criar uma lista em que nada toca. Lista que já existe mantém os canais e mostra o motivo no cartão (ADD-20).
 - Validação: playlist HLS que o servidor manda em pedaços é lida inteira. Antes, só o começo contava: um aviso podia passar como canal, e um endereço cortado podia reprovar canal bom.
 - Favoritos: um Hub com a lista atrasada não apaga mais os favoritos feitos em outro aparelho (ADD-11).
