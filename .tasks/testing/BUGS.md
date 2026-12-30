@@ -1658,6 +1658,10 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
   deixou. Regressão em `packagedElectron.spec.ts`, `Canal Convertido sem som
   volta perto do ao vivo`, e em `VideoPlayer.test.tsx`, `canal convertido pelo FFmpeg
   pausado`.
+- Ajuste da revisão (2026-12-29): a volta do som pertence ao canal que a pediu. Ao
+  trocar de canal ou fechar o player com a janela oculta, o mudo e o volume
+  escolhidos voltam na hora e os ouvintes saem. Regressão em `VideoPlayer.test.tsx`,
+  `troca de canal com a janela oculta` e `fechar o player com a janela oculta`.
 - Limites: canal convertido sem faixa de áudio não foi medido e pode continuar
   pausando. O MPEG-TS mudo voltou à borda em 1 s numa sondagem, sem teste fixo.
 
@@ -1674,6 +1678,9 @@ Validar primeiro no catálogo VOD e confirmar o destino antes da migração.
 - Correção (2026-12-29): a exibição automática acontece uma vez só. Regressão em
   `src/main/index.test.ts`, `janela escondida logo depois de abrir não reaparece
   sozinha`, e nos canais contínuos de `packagedElectron.spec.ts`.
+- Ajuste da revisão (2026-12-29): a exibição pedida pela segunda instância antes do
+  `ready-to-show` também conta. Regressão em `src/main/index.test.ts`, `janela aberta
+  pela segunda instância e escondida antes de carregar não reaparece`.
 
 ## Canal convertido que cai não volta pela mesma URL no Electron
 

@@ -244,6 +244,16 @@ it('janela escondida logo depois de abrir não reaparece sozinha', async () => {
   expect(win.show).toHaveBeenCalledTimes(1)
 })
 
+it('janela aberta pela segunda instância e escondida antes de carregar não reaparece', async () => {
+  const win = await boot()
+  app.emit('second-instance', {}, ['hub'])
+  expect(win.show).toHaveBeenCalledTimes(1)
+  win.emit('show')
+  win.emit('ready-to-show')
+  await vi.advanceTimersByTimeAsync(12_000)
+  expect(win.show).toHaveBeenCalledTimes(1)
+})
+
 it('entrega links apenas uma vez e só abre HTTP(S) no shell', async () => {
   const win = await boot()
   const link = 'streamworks://addon?url=' + encodeURIComponent(media)

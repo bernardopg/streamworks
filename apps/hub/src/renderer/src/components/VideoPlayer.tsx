@@ -411,6 +411,8 @@ export default function VideoPlayer({
   const loadCleanupRef = useRef<Array<() => void>>([])
   /** Escuta de pausa e play da carga atual; sobrevive às reaberturas dela. */
   const pauseWatchRef = useRef<() => void>(() => {})
+  /** Devolve o mudo trocado por volume zero com a janela oculta; `null` sem troca pendente. */
+  const restoreSoundRef = useRef<(() => void) | null>(null)
   const hideTimerRef = useRef<number | null>(null)
   const { mpvAvailable, vodProgressFor, saveVodProgress, flushVodProgress } = useAppContext()
   const address = (debrid?.id === channel.id && debrid.url) || channel.url
@@ -832,15 +834,21 @@ export default function VideoPlayer({
     // para saltar, e cada saída somaria atraso até fechar o canal. Volume zero é
     // o mesmo silêncio, e com ele o Chromium segue tocando.
     const keepSilentLive = () => {
-      const { volume } = video
+      if (!restoreSoundRef.current) {
+        const { volume } = video
+        const restore = () => {
+          document.removeEventListener('visibilitychange', restore)
+          restoreSoundRef.current = null
+          // Volume acima de zero é escolha feita com a janela oculta: vale ela.
+          if (video.volume) return
+          video.muted = true
+          video.volume = volume
+        }
+        restoreSoundRef.current = restore
+        document.addEventListener('visibilitychange', restore)
+      }
       video.volume = 0
       video.muted = false
-      document.addEventListener('visibilitychange', () => {
-        // Volume acima de zero é escolha feita com a janela oculta: vale ela.
-        if (video.volume) return
-        video.muted = true
-        video.volume = volume
-      }, { once: true })
       video.play().catch(() => {})
     }
     // A pausa do Chromium vem junto com a janela oculta; a que vem depois é de quem
@@ -1810,6 +1818,7 @@ export default function VideoPlayer({
     return () => {
       cancel()
       loadSeqRef.current += 1
+      pauseWatchRef.current()
       destroyPlayers(false)
     }
   }, [mode, channel.id, loadInline, openMpv, destroyPlayers])
@@ -2022,11 +2031,17 @@ export default function VideoPlayer({
     v.volume = volume
     v.muted = muted
     const onVol = () => {
+      // Volume zero posto pelo player com a janela oculta: para quem assiste, segue mudo.
+      if (restoreSoundRef.current && !v.volume) return
       setMuted(v.muted)
       setVolume(v.volume)
     }
     v.addEventListener('volumechange', onVol)
-    return () => v.removeEventListener('volumechange', onVol)
+    return () => {
+      v.removeEventListener('volumechange', onVol)
+      // A troca vale só para este canal: o próximo começa com o som escolhido.
+      restoreSoundRef.current?.()
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel.id])
 

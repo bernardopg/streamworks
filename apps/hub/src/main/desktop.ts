@@ -214,12 +214,11 @@ export function createWindow(): void {
 
   // Uma vez só: depois dela, janela fora da tela é escolha de quem minimizou ou
   // escondeu, e a rede de segurança de 12 s abaixo a traria de volta.
+  // A segunda instância também pode mostrá-la antes do `ready-to-show`.
   let revealed = false;
-  const revealWindow = (): void => {
-    if (revealed || !mainWindow || mainWindow.isDestroyed()) return;
+  const markRevealed = (): void => {
+    if (revealed) return;
     revealed = true;
-    if (mainWindow.isVisible()) return;
-    mainWindow.show();
     // `boot_ready_ms` conta do início do processo até a janela visível, que é
     // o tempo que o usuário percebe — não o `ready` do Electron.
     emitEvent("process", "boot_ready", {
@@ -228,7 +227,14 @@ export function createWindow(): void {
       durationMs: Date.now() - PROCESS_STARTED_AT,
     });
   };
+  const revealWindow = (): void => {
+    if (revealed || !mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isVisible()) { revealed = true; return; }
+    mainWindow.show();
+    markRevealed();
+  };
 
+  mainWindow.once("show", markRevealed);
   mainWindow.once("ready-to-show", revealWindow);
   mainWindow.webContents.once("did-finish-load", () => setTimeout(revealWindow, 100));
   // Streams IPTV com PTS quebrado fazem o mpegts.js emitir um warning por
