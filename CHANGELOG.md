@@ -9,8 +9,7 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
-- Android e TV com servidor: reprodução por conta debrid e NZB, AceStream com confirmação de P2P e bibliotecas Jellyfin, Emby, Plex e WebDAV com legendas. A preparação pode ser cancelada e a retomada pede um novo link (ADD-07, ADD-10, ADD-21).
-
+- Addons no Android e na TV com servidor (experimental): reprodução por conta debrid e NZB, AceStream com confirmação de P2P e bibliotecas Jellyfin, Emby, Plex e WebDAV com legendas. A preparação pode ser cancelada e a retomada pede um novo link. Ainda não foi conferido em aparelho com conta ou motor real (ADD-07, ADD-10, ADD-21).
 - Addons (experimental): torrents (`infoHash`) tocam no Hub e na PWA pela sua conta Real-Debrid, AllDebrid, Premiumize ou TorBox, sem P2P no servidor. A chave se define, testa e revoga em Configurações → Addons. Nenhum dos quatro serviços foi conferido com uma conta real (ADD-07).
 - Addons: selo "Em cache" nas fontes que o serviço confirma ter prontas, e pedido de link que se pode cancelar no player.
 - Addons (experimental): Jellyfin, Emby, Plex e pastas WebDAV viram fileiras no Cinema do Hub e da PWA, com ficha, busca e legendas. O ponto em que você parou volta para o servidor de origem, menos no WebDAV, que não guarda posição. O login do Plex por PIN ainda não foi conferido com uma conta real (ADD-10).
@@ -25,7 +24,6 @@ e o projeto adota [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 ### Corrigido
 
 - Hub: tirar um filme de "Continuar assistindo" vale para todas as fontes dele. Antes, se ele tivesse sido visto por duas fontes, voltava pela outra (ADD-11).
-
 - Addons: o provedor Pluto TV e o `streamworks discover-fast` avisam quando a origem entrega só um clipe de aviso no lugar dos canais, em vez de criar uma lista em que nada toca. Lista que já existe mantém os canais e mostra o motivo no cartão (ADD-20).
 - Validação: playlist HLS que o servidor manda em pedaços é lida inteira. Antes, só o começo contava: um aviso podia passar como canal, e um endereço cortado podia reprovar canal bom.
 - Favoritos: um Hub com a lista atrasada não apaga mais os favoritos feitos em outro aparelho (ADD-11).
