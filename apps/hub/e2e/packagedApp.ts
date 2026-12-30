@@ -78,7 +78,9 @@ export async function openPackagedApp(executable: string, url: string, args: str
           page.setDefaultTimeout(10_000)
           await run(page)
         } finally {
-          await browser.close()
+          // Sem esperar: a página fica solta na hora, mas com um canal do FFmpeg
+          // aberto o fechamento da conexão leva 30 s. O teste confere o `hidden`.
+          void browser.close().catch(() => {})
         }
       },
       close: async () => {
